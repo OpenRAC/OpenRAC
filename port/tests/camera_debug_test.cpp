@@ -589,6 +589,25 @@ void test_glide_walls() {
     CHECK(1 - scene::glide_ease(.9f) > 0);
 }
 
+// The hero runs at the eye and past where it started: the glide never jumps on the way.
+void test_glide_hero_runs_past() {
+    const renderer::Vec3 start{3, 0, 2};
+    scene::CameraGlide glide;
+    glide.start(renderer::look_along(start, {-1, 0, 0}, {0, 0, 1}), start, 3);
+    renderer::Vec3 last = start;
+    for (int i = 1; i < 180; ++i) {
+        const float hero_x = .05f * static_cast<float>(i);  // 3 units a second toward +x
+        const renderer::Vec3 pivot{hero_x, 0, 1};
+        const renderer::Vec3 end{hero_x - 3, 0, 2};
+        renderer::Mat4 view = renderer::look_along(end, {1, 0, 0}, {0, 0, 1});
+        renderer::Vec3 position = end;
+        glide.step(view, position, {.elapsed = static_cast<float>(i) / 60, .pivot = pivot});
+        CHECK(finite(view));
+        CHECK(distance(position, last) < .25f);
+        last = position;
+    }
+}
+
 // Face the hero stands in front of him at the given distance and height, looking back at him.
 void test_face_hero() {
     renderer::Vec3 position{};
@@ -618,6 +637,7 @@ int main() {
     test_glide_cancelled();
     test_glide_rotations();
     test_glide_arc();
+    test_glide_hero_runs_past();
     test_glide_walls();
     test_face_hero();
     return openrac::test::result();
