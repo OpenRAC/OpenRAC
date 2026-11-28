@@ -104,7 +104,17 @@ struct GameState {
     }
 
     // Returns the camera's view matrix, in the renderer's convention (looking down -Z, Y up).
-    renderer::Mat4 view() const { return renderer::look_along(camera_position, forward, up); }
+    // The Mirrored Levels cheat turns the game's left row around (update_camera's cross product):
+    // the view then flips its side axis too, so the world is drawn mirrored as on the console.
+    renderer::Mat4 view() const {
+        auto v = renderer::look_along(camera_position, forward, up);
+        if (renderer::dot(left, renderer::cross(up, forward)) < 0.0f) {
+            for (int c = 0; c < 4; ++c) {
+                v[4 * c] = -v[4 * c];
+            }
+        }
+        return v;
+    }
 
     // Returns a reversed-depth projection with the game's vertical field of view; the horizontal
     // one follows `aspect`, the target's width over its height.
