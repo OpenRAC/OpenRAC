@@ -46,6 +46,8 @@ bool meat_proxy_review_skips_flight();
 void camera_debug_event(const SDL_Event& event);
 // Freecam takes gameplay input but leaves developer shortcuts available.
 bool free_camera_enabled();
+// The picture comes from freecam: it is on, or the view is still gliding back from it.
+bool free_camera_drawn();
 // A gamepad's L3+R3 toggles freecam, held back from the game's pad (no map on its R3).
 void camera_pad_chord();
 // Start+Select opens the menu, taken from the game's pad (no pause, no map). Before the game's read.

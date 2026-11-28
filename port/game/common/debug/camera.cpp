@@ -142,6 +142,10 @@ bool free_camera_enabled() {
     return s.camera_tools.enabled;
 }
 
+bool free_camera_drawn() {
+    return s.camera_tools.enabled || s.camera_gliding.load(std::memory_order_relaxed);
+}
+
 // Alt or right-click owns relative mouse capture, which SDL hides and releases with window focus.
 bool camera_debug_capturing() {
     const bool typing = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
@@ -301,6 +305,7 @@ CameraDebugFrame camera_debug_frame() {
     // The level's walls, read while the freecam is on, for the glide back.
     const bool gliding = !tools.enabled && tools.return_mode == CameraReturn::Glide
                          && result.since_off < tools.return_seconds;
+    s.camera_gliding.store(gliding, std::memory_order_relaxed);
     if (tools.enabled || gliding) {
         result.walls = camera_walls(s.level);
     }

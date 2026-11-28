@@ -19,6 +19,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -202,6 +203,7 @@ struct State {
     bool camera_pad_flies = true;   // The left stick flies the freecam; else it moves the hero.
     bool camera_was_on = false;     // The freecam was on at the last input snapshot.
     std::uint64_t camera_off_time = 0;  // SDL nanoseconds when the freecam last turned off.
+    std::atomic<bool> camera_gliding{false};  // The view is gliding back to the game's camera.
     std::vector<ScriptedInput> script;
     std::optional<ImVec2> script_pointer;  // App-local pointer held by explicit input scripts.
     SDL_Keymod script_modifiers = SDL_KMOD_NONE;

@@ -822,7 +822,7 @@ stick and the triggers still fly it. The glide starts softly, covers most of the
 into the game's camera. It swings round Ratchet, sideways, rather than through him and
 turns toward him on the way. It reads the level's walls from its
 `collision.glb` and takes the way round (or over) with the fewest walls; the
-eye always stays on Ratchet's side of a wall. It banks a little in turns.
+eye always stays on Ratchet's side of a wall. A freecam left inside a wall or a hill still has to pass out through it. It banks a little in turns.
 During a glide, culling and PVS follow
 the drawn camera, so nothing pops in. Level travel, a reset or turning the
 freecam on again ends a glide. Freecam can show only geometry the game has submitted;

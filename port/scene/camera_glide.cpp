@@ -273,7 +273,7 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
     if (scene.walls == nullptr || !scene.pivot) {
         return;
     }
-    constexpr std::array<float, 3> kLifts = {0, 1.5f, 3};
+    constexpr std::array<float, 5> kLifts = {0, 1.5f, 3, 5, 8};
     constexpr int kSamples = 16;
     // Round the other side only when the two sides are nearly as far (the ends more than a right
     // angle apart).
@@ -282,9 +282,10 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
     float best = std::numeric_limits<float>::infinity();
     float best_lift = 0;
     float best_turn = short_way;
-    for (int candidate = 0; candidate < (both_ways ? 6 : 3); ++candidate) {
-        const float lift = kLifts[static_cast<std::size_t>(candidate % 3)];
-        const bool long_way = candidate >= 3;
+    constexpr int kHeights = static_cast<int>(kLifts.size());
+    for (int candidate = 0; candidate < (both_ways ? 2 : 1) * kHeights; ++candidate) {
+        const float lift = kLifts[static_cast<std::size_t>(candidate % kHeights)];
+        const bool long_way = candidate >= kHeights;
         m_lift = lift;
         m_turn = long_way ? short_way - std::copysign(2 * kPi, short_way) : short_way;
         // When no better: the plain swing, then the other side, then over (sideways is easier on
@@ -294,7 +295,8 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
         for (int i = 1; i <= kSamples; ++i) {
             const Vec3 at = path(to, scene.pivot, static_cast<float>(i) / kSamples);
             cost += 1 - scene.walls->clear(*scene.pivot, at);
-            cost += 2 * (scene.walls->clear(last, at) < 1 ? 1.0f : 0.0f);
+            // The eye passing through a wall costs most: that shows.
+            cost += 10 * (scene.walls->clear(last, at) < 1 ? 1.0f : 0.0f);
             last = at;
         }
         if (cost < best) {
