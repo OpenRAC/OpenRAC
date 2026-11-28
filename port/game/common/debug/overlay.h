@@ -64,6 +64,13 @@ constexpr std::array<const char*, kSectionCount> kSectionNames =
 // Developer menu and renderer-panel controls share the same opt-in camera settings.
 void camera_tools_controls();
 void place_review_camera(int level, scene::Vec3 position, scene::Vec3 forward);
+// Puts the freecam in front of the hero, looking at him (Developer > Freecam > Face the hero).
+// False with no hero now.
+bool face_the_hero();
+// Turns the freecam on; `pad_flies`: the gamepad's left stick flies it rather than leaving it.
+void freecam_on(bool pad_flies);
+// Turns the freecam off and puts its fly settings back as they came (Exit Freecam).
+void exit_freecam();
 void meat_proxy_review_window(const Shown& shown);
 
 inline renderer::Vec3 camera_forward(const renderer::Camera& camera) {
@@ -192,6 +199,9 @@ struct State {
           camera_look_y = 0;        // Mouse deltas consumed once per displayed snapshot.
     std::uint64_t camera_time = 0;  // SDL nanoseconds of the last input snapshot.
     bool camera_pad_chord = false;  // L3+R3 held on a gamepad: toggles freecam once per press.
+    bool camera_pad_flies = true;   // The left stick flies the freecam; else it moves the hero.
+    bool camera_was_on = false;     // The freecam was on at the last input snapshot.
+    std::uint64_t camera_off_time = 0;  // SDL nanoseconds when the freecam last turned off.
     std::vector<ScriptedInput> script;
     std::optional<ImVec2> script_pointer;  // App-local pointer held by explicit input scripts.
     SDL_Keymod script_modifiers = SDL_KMOD_NONE;

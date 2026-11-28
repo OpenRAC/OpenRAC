@@ -166,6 +166,16 @@ inline Settings read_settings(openrac::Mod& mod, float ticks_per_second) {
 
     // What the port itself does with them: the cursor, the mods' button labels, the gyro.
     openrac::frontend::set_mouse_with_gamepad(s.mouse_with_gamepad);
+    // The move keys, for the freecam's Leave on move (keys only: a mouse button is not one).
+    std::array<int, 8> moves{};
+    std::size_t at = 0;
+    for (const Action a :
+         {Action::MoveForward, Action::MoveBack, Action::MoveLeft, Action::MoveRight}) {
+        for (const int bind : s.binds.of(a)) {
+            moves[at++] = is_mouse(bind) ? 0 : bind;
+        }
+    }
+    openrac::frontend::set_move_keys(moves);
     openrac::frontend::set_prompt_device(s.prompt_device);
     openrac::frontend::set_gyro_options(s.gyro);
     return s;

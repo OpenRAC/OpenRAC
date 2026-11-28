@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// CameraGlide: lerp of the eye and slerp of the view's rotation, eased with smootherstep.
+
+#include "scene/camera_glide.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace openrac::scene {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kWallGap = .4f;       // units kept between the eye and a wall
+constexpr float kLookLean = .7f;      // how far it turns toward the pivot half way
+constexpr float kBankPerTurn = .08f;  // radians of bank per radian a second of turn
+constexpr float kMostBank = .07f;     // about 4 degrees
+
+// Element (row r, column c) of a column-major matrix.
+float at(const Mat4& m, int r, int c) {
+    return m[static_cast<std::size_t>(c * 4 + r)];
+}
+
+Quat normalised(const Quat& q) {
+    const float length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (!(length > 0)) {
+        return {0, 0, 0, 1};
+    }
+    return {q[0] / length, q[1] / length, q[2] / length, q[3] / length};
+}
+
+}  // namespace
+
+float glide_ease(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    // The Bezier's x(u) and y(u), with u found for x = t (Newton steps, bisection when they stall).
+    constexpr float x1 = .42f, y1 = 0, x2 = .12f, y2 = 1;
+    const auto bezier = [](float u, float a, float b) {
+        const float v = 1 - u;
+        return 3 * v * v * u * a + 3 * v * u * u * b + u * u * u;
+    };
+    float lo = 0;
+    float hi = 1;
+    float u = t;
+    for (int i = 0; i < 12; ++i) {
+        const float x = bezier(u, x1, x2) - t;
+        if (std::abs(x) < 1e-6f) {
+            break;
+        }
+        if (x > 0) {
+            hi = u;
+        } else {
+            lo = u;
+        }
+        const float v = 1 - u;
+        const float slope = 3 * v * v * x1 + 6 * v * u * (x2 - x1) + 3 * u * u * (1 - x2);
+        const float next = std::abs(slope) > 1e-6f ? u - x / slope : -1;
+        u = next > lo && next < hi ? next : (lo + hi) / 2;
+    }
+    return bezier(u, y1, y2);
+}
+
+float smootherstep(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+Quat view_rotation(const Mat4& view) {
+    // The view's rows are the eye's right, up and back axes in the world.
+    const Vec3 back = renderer::normalize({at(view, 2, 0), at(view, 2, 1), at(view, 2, 2)});
+    const Vec3 up_guess{at(view, 1, 0), at(view, 1, 1), at(view, 1, 2)};
+    const Vec3 right = renderer::normalize(renderer::cross(up_guess, back));
+    const Vec3 up = renderer::cross(back, right);
+    const float m[3][3] = {
+        {right[0], right[1], right[2]},
+        {up[0], up[1], up[2]},
+        {back[0], back[1], back[2]},
+    };
+    Quat q;
+    const float trace = m[0][0] + m[1][1] + m[2][2];
+    if (trace > 0) {
+        const float s = std::sqrt(trace + 1) * 2;
+        q = {(m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s, s / 4};
+    } else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+        const float s = std::sqrt(1 + m[0][0] - m[1][1] - m[2][2]) * 2;
+        q = {s / 4, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s, (m[2][1] - m[1][2]) / s};
+    } else if (m[1][1] > m[2][2]) {
+        const float s = std::sqrt(1 + m[1][1] - m[0][0] - m[2][2]) * 2;
+        q = {(m[0][1] + m[1][0]) / s, s / 4, (m[1][2] + m[2][1]) / s, (m[0][2] - m[2][0]) / s};
+    } else {
+        const float s = std::sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2;
+        q = {(m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, s / 4, (m[1][0] - m[0][1]) / s};
+    }
+    return normalised(q);
+}
+
+Mat4 view_from(const Quat& rotation, const Vec3& position) {
+    const float x = rotation[0], y = rotation[1], z = rotation[2], w = rotation[3];
+    const float r[3][3] = {
+        {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+        {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+        {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)},
+    };
+    Mat4 view = renderer::identity();
+    for (int row = 0; row < 3; ++row) {
+        float moved = 0;
+        for (int col = 0; col < 3; ++col) {
+            view[static_cast<std::size_t>(col * 4 + row)] = r[row][col];
+            moved += r[row][col] * position[static_cast<std::size_t>(col)];
+        }
+        view[static_cast<std::size_t>(12 + row)] = -moved;
+    }
+    return view;
+}
+
+Quat slerp(Quat a, const Quat& b, float t) {
+    float cosine = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    // q and -q are the same rotation: take the one nearer b, so the turn is the short one.
+    if (cosine < 0) {
+        cosine = -cosine;
+        for (float& v : a) {
+            v = -v;
+        }
+    }
+    float from = 1 - t;
+    float to = t;
+    // Nearly the same rotation: a straight blend is as good and has no division by ~0.
+    if (cosine < 0.9995f) {
+        const float angle = std::acos(std::min(cosine, 1.0f));
+        const float sine = std::sin(angle);
+        from = std::sin(from * angle) / sine;
+        to = std::sin(to * angle) / sine;
+    }
+    return normalised(
+        {from * a[0] + to * b[0],
+         from * a[1] + to * b[1],
+         from * a[2] + to * b[2],
+         from * a[3] + to * b[3]}
+    );
+}
+
+Vec3 arc(const Vec3& from, const Vec3& to, const Vec3& pivot, float t, bool long_way) {
+    Vec3 a{};
+    Vec3 b{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        a[i] = from[i] - pivot[i];
+        b[i] = to[i] - pivot[i];
+    }
+    const float near = std::sqrt(renderer::dot(a, a));
+    const float far = std::sqrt(renderer::dot(b, b));
+    constexpr float kTiny = 1e-4f;
+    Vec3 result{};
+    // An end on the pivot has no direction to turn: a straight line.
+    if (near < kTiny || far < kTiny) {
+        for (std::size_t i = 0; i < 3; ++i) {
+            result[i] = from[i] + (to[i] - from[i]) * t;
+        }
+        return result;
+    }
+    const Vec3 ua{a[0] / near, a[1] / near, a[2] / near};
+    const Vec3 ub{b[0] / far, b[1] / far, b[2] / far};
+    float angle = std::acos(std::clamp(renderer::dot(ua, ub), -1.0f, 1.0f));
+    Vec3 axis = renderer::cross(ua, ub);
+    if (renderer::dot(axis, axis) < kTiny * kTiny) {
+        // Opposite (or the same) directions: about the vertical, unless they are vertical.
+        axis = std::abs(ua[2]) < .99f ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+    }
+    axis = renderer::normalize(axis);
+    if (long_way) {
+        angle = 2 * kPi - angle;
+        axis = {-axis[0], -axis[1], -axis[2]};
+    }
+    // The direction turned by angle * t about the axis (which is at right angles to it).
+    const Vec3 side = renderer::cross(axis, ua);
+    const float c = std::cos(angle * t);
+    const float s = std::sin(angle * t);
+    const float length = near + (far - near) * t;
+    for (std::size_t i = 0; i < 3; ++i) {
+        result[i] = pivot[i] + (ua[i] * c + side[i] * s) * length;
+    }
+    return result;
+}
+
+void CameraGlide::start(const Mat4& view, const Vec3& position, float seconds) {
+    m_rotation = view_rotation(view);
+    m_position = position;
+    m_seconds = seconds;
+    m_active = seconds > 0;
+    m_planned = false;
+    m_lift = 0;
+    m_long_way = false;
+    m_reach = 1;
+    m_roll = 0;
+    m_last = 0;
+    m_has_yaw = false;
+}
+
+Vec3 CameraGlide::path(const Vec3& to, const std::optional<Vec3>& pivot, float e) const {
+    Vec3 at{};
+    if (pivot) {
+        at = arc(m_position, to, *pivot, e, m_long_way);
+        at[2] += m_lift * std::sin(kPi * e);
+    } else {
+        for (std::size_t i = 0; i < 3; ++i) {
+            at[i] = m_position[i] + (to[i] - m_position[i]) * e;
+        }
+    }
+    return at;
+}
+
+// Tries the paths and keeps the one along which the pivot is hidden least and the eye crosses
+// fewest walls (the plain swing wins a tie).
+void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
+    m_planned = true;
+    if (scene.walls == nullptr || !scene.pivot) {
+        return;
+    }
+    constexpr std::array<float, 3> kLifts = {0, 1.5f, 3};
+    constexpr int kSamples = 16;
+    // Round the other side only when the two sides are nearly as far (the ends nearly opposite).
+    const Vec3& p = *scene.pivot;
+    const Vec3 a =
+        renderer::normalize({m_position[0] - p[0], m_position[1] - p[1], m_position[2] - p[2]});
+    const Vec3 b = renderer::normalize({to[0] - p[0], to[1] - p[1], to[2] - p[2]});
+    const bool both_ways = renderer::dot(a, b) < -.7f;
+    float best = std::numeric_limits<float>::infinity();
+    float best_lift = 0;
+    bool best_long = false;
+    for (int candidate = 0; candidate < (both_ways ? 6 : 3); ++candidate) {
+        const float lift = kLifts[static_cast<std::size_t>(candidate % 3)];
+        m_lift = lift;
+        m_long_way = candidate >= 3;
+        float cost = lift * .01f + (m_long_way ? .02f : 0.0f);  // the plainer path, when no better
+        Vec3 last = m_position;
+        for (int i = 1; i <= kSamples; ++i) {
+            const Vec3 at = path(to, scene.pivot, static_cast<float>(i) / kSamples);
+            cost += 1 - scene.walls->clear(*scene.pivot, at);
+            cost += 2 * (scene.walls->clear(last, at) < 1 ? 1.0f : 0.0f);
+            last = at;
+        }
+        if (cost < best) {
+            best = cost;
+            best_lift = lift;
+            best_long = m_long_way;
+        }
+    }
+    m_lift = best_lift;
+    m_long_way = best_long;
+}
+
+void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
+    if (!m_active) {
+        return;
+    }
+    if (scene.elapsed >= m_seconds) {
+        m_active = false;  // the target's own pose is left as it is: no step at the end
+        return;
+    }
+    if (!m_planned) {
+        plan(position, scene);
+    }
+    const float dt = std::clamp(scene.elapsed - m_last, 0.0f, .1f);
+    m_last = scene.elapsed;
+    const float t = std::clamp(scene.elapsed / m_seconds, 0.0f, 1.0f);
+    const float e = glide_ease(t);
+    // The extras (walls, look, bank) are whole in the middle and gone at the end.
+    const float middle = std::sin(kPi * e);
+    const float fade = 1 - smootherstep((t - .8f) / .2f);
+    Vec3 eye = path(position, scene.pivot, e);
+
+    // Walls: the eye stays on the pivot's side of the first wall on the line to it, a little off
+    // the wall. It comes in at once and goes back out gently.
+    if (scene.walls != nullptr && scene.pivot) {
+        const Vec3& p = *scene.pivot;
+        const Vec3 out{eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]};
+        const float length = std::sqrt(renderer::dot(out, out));
+        float reach = 1;
+        if (length > kWallGap) {
+            const float clear = scene.walls->clear(p, eye);
+            if (clear < 1) {
+                reach = std::max(clear * length - kWallGap, 0.0f) / length;
+            }
+        }
+        m_reach = reach < m_reach ? reach : m_reach + (reach - m_reach) * (1 - std::exp(-dt * 4));
+        const float kept = 1 - (1 - m_reach) * fade;
+        for (std::size_t i = 0; i < 3; ++i) {
+            eye[i] = p[i] + out[i] * kept;
+        }
+    }
+
+    Quat turn = slerp(m_rotation, view_rotation(view), e);
+    // Half way, it leans toward looking at the pivot, so the hero stays in the picture.
+    if (scene.pivot) {
+        const Vec3 look{
+            (*scene.pivot)[0] - eye[0], (*scene.pivot)[1] - eye[1], (*scene.pivot)[2] - eye[2]
+        };
+        const float level = std::hypot(look[0], look[1]);
+        if (level > .1f) {
+            const Quat at = view_rotation(renderer::look_along(eye, look, {0, 0, 1}));
+            turn = slerp(turn, at, kLookLean * middle * fade);
+        }
+    }
+    Mat4 blended = view_from(turn, eye);
+
+    // A gentle bank into the turn: the heading's rate of turn, eased, faded at both ends.
+    const float yaw = std::atan2(-blended[6], -blended[2]);
+    float target_roll = 0;
+    if (m_has_yaw && dt > 0) {
+        float change = yaw - m_yaw;
+        change = std::remainder(change, 2 * kPi);
+        target_roll = std::clamp(change / dt * kBankPerTurn, -kMostBank, kMostBank);
+    }
+    m_yaw = yaw;
+    m_has_yaw = true;
+    m_roll += (target_roll * middle * fade - m_roll) * (1 - std::exp(-dt * 6));
+    if (m_roll != 0) {
+        // Rolling the eye left turns the picture right: a turn about the view's own axis.
+        const float c = std::cos(-m_roll);
+        const float s = std::sin(-m_roll);
+        Mat4 roll = renderer::identity();
+        roll[0] = c;
+        roll[1] = s;
+        roll[4] = -s;
+        roll[5] = c;
+        blended = renderer::multiply(roll, blended);
+    }
+    view = blended;
+    position = eye;
+}
+
+}  // namespace openrac::scene

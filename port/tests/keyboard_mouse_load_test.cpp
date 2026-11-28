@@ -83,6 +83,8 @@ void set_prompt_device(int) {}
 
 void set_mouse_with_gamepad(bool) {}
 
+void set_move_keys(const std::array<int, 8>&) {}
+
 void set_gyro_options(const openrac::platform::GyroOptions& options) {
     g_gyro_options = options;
 }

@@ -107,6 +107,12 @@ int fly_speed_index(float speed) {
     return best;
 }
 
+// The freecam's return times (0.5 to 5 s) and Face the hero's distance (1 to 10) and height (0 to 3
+// units, Ratchet's chest at about 1), each a choice of steps.
+constexpr float kReturnStep = .5f;
+constexpr float kFaceDistanceStep = .5f;
+constexpr float kFaceHeightStep = .25f;
+
 constexpr std::array<const char*, 5> kInspectNames =
     {"Main camera", "Shadow cascade 1", "Shadow cascade 2", "Shadow cascade 3", "Shadow cascade 4"};
 
@@ -599,6 +605,29 @@ Item own_item(Id id, std::uint8_t where) {
             it.can_raise = at < static_cast<int>(kFlySpeeds.size()) - 1;
             return it;
         }
+        case Id::FreecamReturn:
+            it.value = s.camera_tools.return_mode == CameraReturn::Glide ? "Glide" : "Jump";
+            return it;
+        case Id::FreecamReturnTime:
+            it.shown = s.camera_tools.return_mode == CameraReturn::Glide;
+            it.value = std::format("{:.1f} s", s.camera_tools.return_seconds);
+            it.can_lower = s.camera_tools.return_seconds > .5f;
+            it.can_raise = s.camera_tools.return_seconds < 5;
+            return it;
+        case Id::FreecamLeaveOnMove:
+            it.on = s.camera_tools.leave_on_move;
+            return it;
+        case Id::FreecamFaceDistance:
+            it.value = std::format("{:.1f} units", s.camera_tools.face_distance);
+            it.can_lower = s.camera_tools.face_distance > 1;
+            it.can_raise = s.camera_tools.face_distance < 10;
+            return it;
+        case Id::FreecamFaceHeight:
+            it.value = std::format("{:.2f} units", s.camera_tools.face_height);
+            it.can_lower = s.camera_tools.face_height > 0;
+            it.can_raise = s.camera_tools.face_height < 3;
+            return it;
+        case Id::FreecamFace:
         case Id::FreecamReset:
         case Id::FreecamExit:
             return it;
@@ -988,7 +1017,11 @@ bool act(Id id, int by) {
             step_slow_cpu(by);
             return false;
         case Id::Freecam:
-            s.camera_tools.enabled = !s.camera_tools.enabled;
+            if (s.camera_tools.enabled) {
+                s.camera_tools.enabled = false;
+            } else {
+                freecam_on(!keyboard_mouse_in_use());  // the device in hand flies it
+            }
             return false;
         case Id::FreecamMode:
             s.camera_tools.mode = s.camera_tools.mode == CameraDebugMode::FreeLook
@@ -1005,13 +1038,34 @@ bool act(Id id, int by) {
                 static_cast<int>(kFlySpeeds.size()) - 1
             ))];
             return false;
+        case Id::FreecamReturn:
+            s.camera_tools.return_mode = s.camera_tools.return_mode == CameraReturn::Glide
+                                             ? CameraReturn::Jump
+                                             : CameraReturn::Glide;
+            return false;
+        case Id::FreecamReturnTime:
+            s.camera_tools.return_seconds =
+                stepped(s.camera_tools.return_seconds, kReturnStep, by, .5f, 5);
+            return false;
+        case Id::FreecamLeaveOnMove:
+            s.camera_tools.leave_on_move = !s.camera_tools.leave_on_move;
+            return false;
+        case Id::FreecamFace:
+            face_the_hero();
+            return true;  // closes the menu, so the shot is in view at once
+        case Id::FreecamFaceDistance:
+            s.camera_tools.face_distance =
+                stepped(s.camera_tools.face_distance, kFaceDistanceStep, by, 1, 10);
+            return false;
+        case Id::FreecamFaceHeight:
+            s.camera_tools.face_height =
+                stepped(s.camera_tools.face_height, kFaceHeightStep, by, 0, 3);
+            return false;
         case Id::FreecamReset:
             s.camera_reset = true;
             return false;
         case Id::FreecamExit:
-            s.camera_tools = {};
-            s.camera_alt = 0;
-            s.camera_right_mouse = false;
+            exit_freecam();
             return false;
         case Id::FreecamHelp:
             return false;
@@ -1192,7 +1246,9 @@ void freecam_help(std::uint8_t where) {
         const std::string l3 = sony ? "L3" : "LS";
         const std::string r3 = sony ? "R3" : "RS";
         menu_key_rows({
-            {{l3}, "Move"},
+            // After Face the hero, or with the freecam turned on from the keyboard and mouse, the
+            // left stick moves Ratchet and lets the freecam go (Leave on move).
+            {{l3}, s.camera_pad_flies ? "Move" : "Move Ratchet, freecam off"},
             {{r3}, "Look"},
             {{r2, l2}, "Up, down"},
             {{pad_name(type, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),

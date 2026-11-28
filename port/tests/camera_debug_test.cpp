@@ -2,12 +2,14 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Camera-tool lifecycle and finite clip geometry; no SDL window, GPU or retail data is needed.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
 
 #include "game/common/debug_camera.h"
 #include "renderer/debug/debug_lines.h"
+#include "scene/camera_glide.h"
 #include "scene/sun_shadow.h"
 #include "tests/check.h"
 
@@ -292,6 +294,309 @@ void test_clip_geometry() {
     CHECK(!renderer::append_debug_frustum(lines, {}, {1, 1, 0}));
     CHECK(lines.empty());
 }
+
+float distance(const renderer::Vec3& a, const renderer::Vec3& b) {
+    const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return std::sqrt(x * x + y * y + z * z);
+}
+
+// How far apart two views turn, as the largest difference of their rotation parts.
+float turn_apart(const renderer::Mat4& a, const renderer::Mat4& b) {
+    float most = 0;
+    for (const int i : {0, 1, 2, 4, 5, 6, 8, 9, 10}) {
+        most = std::max(
+            most, std::abs(a[static_cast<std::size_t>(i)] - b[static_cast<std::size_t>(i)])
+        );
+    }
+    return most;
+}
+
+// The angle between two views' rotations, radians.
+float angle_apart(const renderer::Mat4& a, const renderer::Mat4& b) {
+    const auto p = scene::view_rotation(a);
+    const auto q = scene::view_rotation(b);
+    const float d = std::abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3]);
+    return 2 * std::acos(std::min(d, 1.0f));
+}
+
+bool finite(const renderer::Mat4& m) {
+    for (const float v : m) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Flies the freecam away from the game camera and turns it off: the frame that turns it off.
+void fly_away(frontend::DebugCamera& tools, frontend::CameraDebugFrame& frame) {
+    renderer::FrameInput input;
+    frame.settings.enabled = true;
+    frame.seconds = .1f;
+    frame.controls.back = true;
+    frame.controls.look_x = 60;  // about 50 degrees in all
+    for (int i = 0; i < 5; ++i) {
+        input.camera = camera();
+        tools.apply(input, frame, 1);
+    }
+    frame.controls = {};
+    frame.settings.enabled = false;
+    frame.since_off = 0;
+}
+
+// The glide starts on the freecam pose, closes in on the game camera with every frame and ends
+// exactly on it, with culling following the drawn camera until then.
+void test_glide_back() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    fly_away(tools, frame);
+    renderer::FrameInput input;
+    const auto game = camera();
+    // The freecam's last pose, from a frame that does not move it.
+    frame.settings.enabled = true;
+    frame.seconds = 0;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    const auto freecam = input.camera;
+    frame.settings.enabled = false;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(distance(input.camera.position, freecam.position) < 1e-4f);
+    CHECK(turn_apart(input.camera.view, freecam.view) < 1e-4f);
+    CHECK(!input.keep_pvs_history);
+    CHECK(tools.drawn());
+    float left = distance(input.camera.position, game.position);
+    float turned = angle_apart(input.camera.view, game.view);
+    const float start = left;
+    CHECK(left > 1);
+    CHECK(turned > .5f);
+    for (int i = 0; i < 19; ++i) {
+        frame.since_off += .1f;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(tools.drawn());
+        CHECK(!input.keep_pvs_history);
+        const float now = distance(input.camera.position, game.position);
+        const float now_turned = angle_apart(input.camera.view, game.view);
+        CHECK(now <= left + 1e-5f);
+        CHECK(now_turned <= turned + 1e-5f);
+        CHECK(input.camera.projection == game.projection);
+        left = now;
+        turned = now_turned;
+    }
+    CHECK(left < start * .01f);
+    frame.since_off += .1f;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(!tools.drawn());
+    CHECK(input.keep_pvs_history);
+    CHECK(input.camera.view == game.view);
+    CHECK(input.camera.position == game.position);
+}
+
+// A moving target pulls the glide along, and the glide ends on where it is then.
+void test_glide_follows_target() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    fly_away(tools, frame);
+    frame.settings.return_seconds = 1;
+    renderer::FrameInput input;
+    auto game = camera();
+    for (int i = 0; i < 25; ++i) {
+        frame.since_off += .05f;
+        game.position[0] += .5f;
+        game.view = renderer::look_along(game.position, {1, 0, 0}, {0, 0, 1});
+        input.camera = game;
+        tools.apply(input, frame, 1);
+    }
+    CHECK(!tools.drawn());
+    CHECK(input.camera.position == game.position);
+    CHECK(input.camera.view == game.view);
+}
+
+// Jump gives the game's camera back at once; travel, a reset or turning it on again end a glide.
+void test_glide_cancelled() {
+    const auto game = camera();
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        frame.settings.return_mode = frontend::CameraReturn::Jump;
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(input.camera.view == game.view);
+        CHECK(input.keep_pvs_history);
+        CHECK(!tools.drawn());
+    }
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(tools.drawn());
+        input.camera = game;
+        tools.apply(input, frame, 2);
+        CHECK(!tools.drawn());
+        CHECK(input.camera.view == game.view);
+        CHECK(input.camera.position == game.position);
+    }
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        frame.reset = true;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(!tools.drawn());
+        CHECK(input.camera.view == game.view);
+    }
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        frame.settings.enabled = true;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        frame.settings.enabled = false;
+        frame.settings.return_mode = frontend::CameraReturn::Jump;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(!tools.drawn());
+        CHECK(input.camera.view == game.view);
+    }
+}
+
+// Opposite views, and views a hair apart, blend with no NaN; the rotation survives a round trip.
+void test_glide_rotations() {
+    const renderer::Mat4 ahead = renderer::look_along({0, 0, 0}, {1, 0, 0}, {0, 0, 1});
+    const renderer::Mat4 behind = renderer::look_along({0, 0, 0}, {-1, 0, 0}, {0, 0, 1});
+    CHECK(turn_apart(scene::view_from(scene::view_rotation(ahead), {0, 0, 0}), ahead) < 1e-5f);
+    const auto eye = camera();
+    const auto round = scene::view_from(scene::view_rotation(eye.view), eye.position);
+    CHECK(turn_apart(round, eye.view) < 1e-5f);
+    for (int i = 12; i < 15; ++i) {
+        CHECK(
+            std::abs(round[static_cast<std::size_t>(i)] - eye.view[static_cast<std::size_t>(i)])
+            < 1e-4f
+        );
+    }
+    for (const auto& target : {behind, ahead}) {
+        scene::CameraGlide glide;
+        glide.start(ahead, {0, 0, 0}, 1);
+        for (int i = 0; i < 12; ++i) {
+            renderer::Mat4 view = target;
+            renderer::Vec3 position{1, 2, 3};
+            glide.step(view, position, {.elapsed = .1f * static_cast<float>(i + 1)});
+            CHECK(finite(view));
+            CHECK(std::isfinite(position[0]) && std::isfinite(position[1]));
+        }
+        CHECK(!glide.active());
+    }
+    CHECK(scene::smootherstep(0) == 0);
+    CHECK(scene::smootherstep(1) == 1);
+    CHECK(std::abs(scene::smootherstep(.5f) - .5f) < 1e-6f);
+}
+
+// Round the hero, the eye keeps away from him, even from straight in front to straight behind.
+void test_glide_arc() {
+    const renderer::Vec3 hero{0, 0, 1};
+    const renderer::Vec3 front{5, 0, 1};
+    const renderer::Vec3 behind{-3, 0, 2};
+    CHECK(distance(scene::arc(front, behind, hero, 0), front) < 1e-5f);
+    CHECK(distance(scene::arc(front, behind, hero, 1), behind) < 1e-4f);
+    for (int i = 0; i <= 20; ++i) {
+        const auto at = scene::arc(front, behind, hero, static_cast<float>(i) / 20);
+        CHECK(std::isfinite(at[0]) && std::isfinite(at[1]) && std::isfinite(at[2]));
+        CHECK(distance(at, hero) > 2.9f);
+    }
+    // Straight above the pivot to straight below still has a way round.
+    const auto mid = scene::arc({0, 0, 5}, {0, 0, -5}, {0, 0, 0}, .5f);
+    CHECK(std::abs(distance(mid, {0, 0, 0}) - 5) < 1e-4f);
+
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    fly_away(tools, frame);
+    const auto game = camera();
+    frame.pivot = renderer::Vec3{9, 9, 3};
+    renderer::FrameInput input;
+    for (int i = 0; i < 21; ++i) {
+        frame.since_off += .1f;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(finite(input.camera.view));
+    }
+    CHECK(!tools.drawn());
+    CHECK(input.camera.position == game.position);
+    CHECK(input.camera.view == game.view);
+}
+
+// A wall between the hero and the plain swing: the glide takes a path that keeps him in sight and
+// never puts the eye past the wall, and still ends on the target.
+void test_glide_walls() {
+    // A wall at x = 2 from y -10 to 10 and z 0 to 3, a hero at the origin.
+    const scene::CameraWalls walls({
+        {{{2, -10, 0}, {2, 10, 0}, {2, 10, 3}}},
+        {{{2, -10, 0}, {2, 10, 3}, {2, -10, 3}}},
+    });
+    CHECK(walls.clear({0, 0, 1}, {5, 0, 1}) < .5f);
+    CHECK(std::abs(walls.clear({0, 0, 1}, {5, 0, 1}) - .4f) < 1e-4f);
+    CHECK(walls.clear({0, 0, 1}, {0, 5, 1}) == 1);
+    CHECK(walls.clear({0, 0, 1}, {5, 0, 8}) == 1);  // over the wall
+
+    const renderer::Vec3 hero{0, 0, 1};
+    const renderer::Vec3 start{0, -5, 1};
+    const renderer::Vec3 end{0, 5, 1};
+    scene::CameraGlide glide;
+    glide.start(renderer::look_along(start, {0, 1, 0}, {0, 0, 1}), start, 2);
+    const auto target = renderer::look_along(end, {0, -1, 0}, {0, 0, 1});
+    for (int i = 1; i < 25; ++i) {
+        renderer::Mat4 view = target;
+        renderer::Vec3 position = end;
+        glide.step(
+            view, position, {.elapsed = .1f * static_cast<float>(i), .pivot = hero, .walls = &walls}
+        );
+        CHECK(finite(view));
+        CHECK(position[0] < 2);  // never past the wall
+        CHECK(walls.clear(hero, position) == 1);
+        if (!glide.active()) {
+            CHECK(position == end);
+            CHECK(view == target);
+        }
+    }
+    CHECK(!glide.active());
+    CHECK(scene::glide_ease(0) == 0);
+    CHECK(std::abs(scene::glide_ease(1) - 1) < 1e-5f);
+    float last = 0;
+    for (int i = 1; i <= 50; ++i) {
+        const float e = scene::glide_ease(static_cast<float>(i) / 50);
+        CHECK(e >= last);
+        last = e;
+    }
+    // Most of the way early, a long slow settle at the end.
+    CHECK(scene::glide_ease(.6f) > .85f);
+    CHECK(1 - scene::glide_ease(.9f) > 0);
+}
+
+// Face the hero stands in front of him at the given distance and height, looking back at him.
+void test_face_hero() {
+    renderer::Vec3 position{};
+    renderer::Vec3 forward{};
+    frontend::face_hero({10, 20, 30}, 0, 2.5f, 1, position, forward);
+    CHECK(distance(position, {12.5f, 20, 31}) < 1e-5f);
+    CHECK(distance(forward, {-1, 0, 0}) < 1e-5f);
+    frontend::face_hero({0, 0, 0}, 1.5707963f, 2, .5f, position, forward);
+    CHECK(distance(position, {0, 2, .5f}) < 1e-5f);
+    CHECK(distance(forward, {0, -1, 0}) < 1e-5f);
+}
 }  // namespace
 
 int main() {
@@ -305,5 +610,12 @@ int main() {
     test_analog_movement();
     test_stick_dead_zone();
     test_clip_geometry();
+    test_glide_back();
+    test_glide_follows_target();
+    test_glide_cancelled();
+    test_glide_rotations();
+    test_glide_arc();
+    test_glide_walls();
+    test_face_hero();
     return openrac::test::result();
 }

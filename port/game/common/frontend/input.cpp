@@ -8,6 +8,8 @@
 // (skip_after_mods). The events themselves reach platform::Input in frontend.cpp's frame loop.
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -111,6 +113,24 @@ void set_prompt_device(int device) {
 
 void set_mouse_with_gamepad(bool on) {
     g_mouse_with_gamepad = on;
+}
+
+namespace {
+std::array<std::atomic<int>, 8> g_move_keys{};
+}  // namespace
+
+void set_move_keys(const std::array<int, 8>& keys) {
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        g_move_keys[i].store(keys[i], std::memory_order_relaxed);
+    }
+}
+
+std::array<int, 8> move_keys() {
+    std::array<int, 8> keys{};
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        keys[i] = g_move_keys[i].load(std::memory_order_relaxed);
+    }
+    return keys;
 }
 
 void set_gyro_options(const platform::GyroOptions& options) {

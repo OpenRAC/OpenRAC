@@ -801,8 +801,31 @@ These are shadow-map bounds, not the unbounded sun caster extrusion. Switching
 back to **Free look** makes culling follow the camera again.
 
 **Reset to game camera** reseeds the freecam. **Exit Freecam**
-restores ordinary camera behavior. Poses reset on level travel and these developer
-settings are not saved. Freecam can show only geometry the game has submitted;
+restores ordinary camera behavior and the fly settings. Poses reset on level travel and these developer
+settings are not saved.
+
+Going back to the game's camera:
+
+| Row | What it does |
+| --- | --- |
+| **Return** | **Glide** (default): when the freecam turns off, the view moves from wherever the freecam is into the game's camera and ends exactly on it, following Ratchet while he moves. **Jump**: switches at once. |
+| **Return time** | How long the glide takes: 0.5 to 5 s, 2 s by default. |
+| **Leave on move** | On by default. Moving Ratchet turns the freecam off (and it glides back). Flying the freecam does not count: W/A/S/D/Q/E never do, and the left stick only counts when it does not fly the freecam (below). |
+| **Face the hero** | Puts the freecam in front of Ratchet, looking at him, from his position and facing. Works in Ratchet & Clank and Going Commando. |
+| **Face distance**, **Face height** | Where Face the hero puts it: units in front of him (2.5 by default) and above his feet (1, about his chest). |
+
+The left stick flies the freecam when the gamepad turned it on (L3+R3, or the
+menu row picked with the gamepad). After **Face the hero**, or when the
+keyboard or mouse turned it on, the left stick moves Ratchet instead: with
+**Leave on move** that ends the freecam and the view glides back. The right
+stick and the triggers still fly it. The glide starts softly, covers most of the way early and settles slowly
+into the game's camera. It swings round Ratchet rather than through him and
+turns toward him on the way. It reads the level's walls from its
+`collision.glb` and takes the way round (or over) with the fewest walls; the
+eye always stays on Ratchet's side of a wall. It banks a little in turns.
+During a glide, culling and PVS follow
+the drawn camera, so nothing pops in. Level travel, a reset or turning the
+freecam on again ends a glide. Freecam can show only geometry the game has submitted;
 it cannot revive inactive mobys or effects already culled by the game.
 
 While freecam is active, the F3 **Game** section shows the camera used for the

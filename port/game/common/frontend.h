@@ -43,6 +43,10 @@ namespace openrac::renderer {
 struct CloudShadowSettings;
 }
 
+namespace openrac::scene {
+class CameraWalls;
+}
+
 namespace openrac::frontend {
 
 // HDR output's state for the settings (docs/port/HDR.md): what the screen is sent, and what the
@@ -356,6 +360,10 @@ void open_controls(const std::filesystem::path& dir, const std::string& game);
 // (debug/menu_controls.cpp); null while no window is open.
 controls::Store* controls_store();
 platform::Input* input();
+
+// The walls of level `level` (its collision export) for the freecam's glide back: read on another
+// thread on the first ask, null until they are there or when they cannot be read.
+std::shared_ptr<const scene::CameraWalls> camera_walls(int level);
 
 // A mod asks for the cursor captured (relative mouse mode) or let go. Applied each frame, and let
 // go anyway while the window is not focused or the overlay or the debug menu is open.

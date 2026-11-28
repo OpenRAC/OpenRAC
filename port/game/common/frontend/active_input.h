@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <array>
 #include <string>
 
 #include "platform/gyro.h"
@@ -28,6 +29,11 @@ void set_prompt_device(int device);
 // True: in play the cursor stays captured on a gamepad as well, so the mouse (or a gyro a driver
 // turns into a mouse) turns the camera beside the pad. False: only on the keyboard and mouse.
 void set_mouse_with_gamepad(bool on);
+
+// The keys that move the hero, as HID usages (SDL's scancodes; 0 for none), set by the built-in
+// keyboard and mouse. The freecam's Leave on move watches them.
+void set_move_keys(const std::array<int, 8>& keys);
+std::array<int, 8> move_keys();
 
 // Gyro aiming (platform/gyro.h): the options, and the turn the last tick read (yaw > 0 left,
 // pitch > 0 up, radians). Returns false while no gyro is read.
