@@ -79,6 +79,11 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
     if (m_glide.active()) {
         input.keep_pvs_history = false;
     }
+    // The baked visibility is the game camera's: a freecam or its glide back sees everything, so
+    // nothing pops as it crosses the grid's cells (inspection shows the game camera's mask).
+    if (drawn() && !inspection) {
+        input.pvs_bypass = true;
+    }
     input.culling_inspection.reset();
     // The UI has five choices: the main view followed by four shadow cascades.
     if (inspection) {

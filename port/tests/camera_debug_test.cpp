@@ -377,6 +377,7 @@ void test_glide_back() {
         tools.apply(input, frame, 1);
         CHECK(tools.drawn());
         CHECK(!input.keep_pvs_history);
+        CHECK(input.pvs_bypass);  // the baked visibility is the game camera's
         const float now = distance(input.camera.position, game.position);
         const float now_turned = angle_apart(input.camera.view, game.view);
         CHECK(now <= left + 1e-5f);
@@ -388,9 +389,11 @@ void test_glide_back() {
     CHECK(left < start * .01f);
     frame.since_off += .1f;
     input.camera = game;
+    input.pvs_bypass = false;
     tools.apply(input, frame, 1);
     CHECK(!tools.drawn());
     CHECK(input.keep_pvs_history);
+    CHECK(!input.pvs_bypass);
     CHECK(input.camera.view == game.view);
     CHECK(input.camera.position == game.position);
 }

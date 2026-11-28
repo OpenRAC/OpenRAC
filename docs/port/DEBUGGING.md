@@ -823,8 +823,8 @@ into the game's camera. It swings round Ratchet, sideways, rather than through h
 turns toward him on the way. It reads the level's walls from its
 `collision.glb` and takes the way round (or over) with the fewest walls; the
 eye always stays on Ratchet's side of a wall. A freecam left inside a wall or a hill still has to pass out through it. It banks a little in turns.
-During a glide, culling and PVS follow
-the drawn camera, so nothing pops in. Level travel, a reset or turning the
+The freecam and its glide skip the level's baked visibility (PVS), which is the game
+camera's, and culling follows the drawn camera, so nothing pops in. Level travel, a reset or turning the
 freecam on again ends a glide. Freecam can show only geometry the game has submitted;
 it cannot revive inactive mobys or effects already culled by the game.
 
