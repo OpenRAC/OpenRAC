@@ -23,7 +23,7 @@ using Quat = std::array<float, 4>;
 float smootherstep(float t);
 
 // The glide's ease, 0 at 0 and 1 at 1: a soft start, most of the way early, then a long, slow
-// settle into the end (the cubic Bezier 0.42, 0, 0.12, 1). t is clamped to 0..1.
+// settle into the end (the cubic Bezier 0.35, 0, 0.25, 1). t is clamped to 0..1.
 float glide_ease(float t);
 
 // The rotation of a world-to-view matrix, as a unit quaternion. Its axes are made orthonormal
@@ -36,9 +36,9 @@ Mat4 view_from(const Quat& rotation, const Vec3& position);
 // Spherical blend from `a` to `b` along the shorter way round.
 Quat slerp(Quat a, const Quat& b, float t);
 
-// The point `t` of the way from `from` to `to` on an arc round `pivot`: the direction from the
-// pivot turns, the distance changes evenly. Opposite sides turn about the vertical (Z). With
-// `long_way`, it goes round the other side.
+// The point `t` of the way from `from` to `to` on an arc round the vertical through `pivot`: the
+// heading turns, the distance out and the height change evenly (two ends straight above or below
+// go over the top). With `long_way`, it goes round the other side.
 Vec3 arc(const Vec3& from, const Vec3& to, const Vec3& pivot, float t, bool long_way = false);
 
 // What a glide step knows of the frame besides the target camera.

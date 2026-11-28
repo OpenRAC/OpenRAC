@@ -332,6 +332,7 @@ bool finite(const renderer::Mat4& m) {
 void fly_away(frontend::DebugCamera& tools, frontend::CameraDebugFrame& frame) {
     renderer::FrameInput input;
     frame.settings.enabled = true;
+    frame.settings.return_seconds = 2;
     frame.seconds = .1f;
     frame.controls.back = true;
     frame.controls.look_x = 60;  // about 50 degrees in all
@@ -506,7 +507,8 @@ void test_glide_rotations() {
     CHECK(std::abs(scene::smootherstep(.5f) - .5f) < 1e-6f);
 }
 
-// Round the hero, the eye keeps away from him, even from straight in front to straight behind.
+// Round the hero, the eye keeps away from him and swings sideways, even from straight in front to
+// straight behind.
 void test_glide_arc() {
     const renderer::Vec3 hero{0, 0, 1};
     const renderer::Vec3 front{5, 0, 1};
@@ -517,6 +519,7 @@ void test_glide_arc() {
         const auto at = scene::arc(front, behind, hero, static_cast<float>(i) / 20);
         CHECK(std::isfinite(at[0]) && std::isfinite(at[1]) && std::isfinite(at[2]));
         CHECK(distance(at, hero) > 2.9f);
+        CHECK(at[2] > 1 - 1e-4f && at[2] < 2 + 1e-4f);  // round the side, never over the top
     }
     // Straight above the pivot to straight below still has a way round.
     const auto mid = scene::arc({0, 0, 5}, {0, 0, -5}, {0, 0, 0}, .5f);

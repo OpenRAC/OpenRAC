@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// CameraGlide: lerp of the eye and slerp of the view's rotation, eased with smootherstep.
+// CameraGlide: the eye swings round the hero to the target, the view's rotation is slerped, both eased.
 
 #include "scene/camera_glide.h"
 
@@ -37,7 +37,7 @@ Quat normalised(const Quat& q) {
 float glide_ease(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     // The Bezier's x(u) and y(u), with u found for x = t (Newton steps, bisection when they stall).
-    constexpr float x1 = .42f, y1 = 0, x2 = .12f, y2 = 1;
+    constexpr float x1 = .35f, y1 = 0, x2 = .25f, y2 = 1;
     const auto bezier = [](float u, float a, float b) {
         const float v = 1 - u;
         return 3 * v * v * u * a + 3 * v * u * u * b + u * u * u;
@@ -142,45 +142,67 @@ Quat slerp(Quat a, const Quat& b, float t) {
     );
 }
 
-Vec3 arc(const Vec3& from, const Vec3& to, const Vec3& pivot, float t, bool long_way) {
-    Vec3 a{};
-    Vec3 b{};
-    for (std::size_t i = 0; i < 3; ++i) {
-        a[i] = from[i] - pivot[i];
-        b[i] = to[i] - pivot[i];
-    }
+namespace {
+
+// The old way round in 3D, for two ends both straight above or below the pivot.
+Vec3 arc_over(const Vec3& a, const Vec3& b, const Vec3& pivot, float t, bool long_way) {
     const float near = std::sqrt(renderer::dot(a, a));
     const float far = std::sqrt(renderer::dot(b, b));
-    constexpr float kTiny = 1e-4f;
-    Vec3 result{};
-    // An end on the pivot has no direction to turn: a straight line.
-    if (near < kTiny || far < kTiny) {
-        for (std::size_t i = 0; i < 3; ++i) {
-            result[i] = from[i] + (to[i] - from[i]) * t;
-        }
-        return result;
-    }
     const Vec3 ua{a[0] / near, a[1] / near, a[2] / near};
     const Vec3 ub{b[0] / far, b[1] / far, b[2] / far};
     float angle = std::acos(std::clamp(renderer::dot(ua, ub), -1.0f, 1.0f));
     Vec3 axis = renderer::cross(ua, ub);
-    if (renderer::dot(axis, axis) < kTiny * kTiny) {
-        // Opposite (or the same) directions: about the vertical, unless they are vertical.
-        axis = std::abs(ua[2]) < .99f ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+    if (renderer::dot(axis, axis) < 1e-8f) {
+        axis = Vec3{1, 0, 0};
     }
     axis = renderer::normalize(axis);
     if (long_way) {
         angle = 2 * kPi - angle;
         axis = {-axis[0], -axis[1], -axis[2]};
     }
-    // The direction turned by angle * t about the axis (which is at right angles to it).
     const Vec3 side = renderer::cross(axis, ua);
     const float c = std::cos(angle * t);
     const float s = std::sin(angle * t);
     const float length = near + (far - near) * t;
+    Vec3 result{};
     for (std::size_t i = 0; i < 3; ++i) {
         result[i] = pivot[i] + (ua[i] * c + side[i] * s) * length;
     }
+    return result;
+}
+
+}  // namespace
+
+Vec3 arc(const Vec3& from, const Vec3& to, const Vec3& pivot, float t, bool long_way) {
+    const Vec3 a{from[0] - pivot[0], from[1] - pivot[1], from[2] - pivot[2]};
+    const Vec3 b{to[0] - pivot[0], to[1] - pivot[1], to[2] - pivot[2]};
+    constexpr float kTiny = 1e-4f;
+    const float near = std::hypot(a[0], a[1]);
+    const float far = std::hypot(b[0], b[1]);
+    Vec3 result{};
+    if (near < kTiny && far < kTiny) {
+        // Both ends straight above or below: round over the top, or straight when one is on it.
+        if (renderer::dot(a, a) < kTiny * kTiny || renderer::dot(b, b) < kTiny * kTiny) {
+            for (std::size_t i = 0; i < 3; ++i) {
+                result[i] = from[i] + (to[i] - from[i]) * t;
+            }
+            return result;
+        }
+        return arc_over(a, b, pivot, t, long_way);
+    }
+    // Round the vertical through the pivot: the heading turns, the distance out and the height
+    // change evenly. An end straight above takes the other end's heading.
+    const float from_heading = near < kTiny ? std::atan2(b[1], b[0]) : std::atan2(a[1], a[0]);
+    const float to_heading = far < kTiny ? from_heading : std::atan2(b[1], b[0]);
+    float turn = std::remainder(to_heading - from_heading, 2 * kPi);
+    if (long_way) {
+        turn -= std::copysign(2 * kPi, turn);
+    }
+    const float heading = from_heading + turn * t;
+    const float out = near + (far - near) * t;
+    result[0] = pivot[0] + std::cos(heading) * out;
+    result[1] = pivot[1] + std::sin(heading) * out;
+    result[2] = from[2] + (to[2] - from[2]) * t;
     return result;
 }
 
@@ -220,12 +242,12 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
     }
     constexpr std::array<float, 3> kLifts = {0, 1.5f, 3};
     constexpr int kSamples = 16;
-    // Round the other side only when the two sides are nearly as far (the ends nearly opposite).
+    // Round the other side only when the two sides are nearly as far (the ends more than a right
+    // angle apart).
     const Vec3& p = *scene.pivot;
-    const Vec3 a =
-        renderer::normalize({m_position[0] - p[0], m_position[1] - p[1], m_position[2] - p[2]});
-    const Vec3 b = renderer::normalize({to[0] - p[0], to[1] - p[1], to[2] - p[2]});
-    const bool both_ways = renderer::dot(a, b) < -.7f;
+    const Vec3 a = renderer::normalize({m_position[0] - p[0], m_position[1] - p[1], 0});
+    const Vec3 b = renderer::normalize({to[0] - p[0], to[1] - p[1], 0});
+    const bool both_ways = renderer::dot(a, b) < 0;
     float best = std::numeric_limits<float>::infinity();
     float best_lift = 0;
     bool best_long = false;
@@ -233,7 +255,9 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
         const float lift = kLifts[static_cast<std::size_t>(candidate % 3)];
         m_lift = lift;
         m_long_way = candidate >= 3;
-        float cost = lift * .01f + (m_long_way ? .02f : 0.0f);  // the plainer path, when no better
+        // When no better: the plain swing, then the other side, then over (sideways is easier on
+        // the eyes than up and over).
+        float cost = lift * .05f + (m_long_way ? .02f : 0.0f);
         Vec3 last = m_position;
         for (int i = 1; i <= kSamples; ++i) {
             const Vec3 at = path(to, scene.pivot, static_cast<float>(i) / kSamples);
@@ -266,13 +290,15 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
     m_last = scene.elapsed;
     const float t = std::clamp(scene.elapsed / m_seconds, 0.0f, 1.0f);
     const float e = glide_ease(t);
-    // The extras (walls, look, bank) are whole in the middle and gone at the end.
+    // The extras (walls, look, bank) are whole in the middle and gone at both ends: the start is
+    // the pose the freecam was left in, even behind a wall, so nothing jumps there.
     const float middle = std::sin(kPi * e);
     const float fade = 1 - smootherstep((t - .8f) / .2f);
+    const float grow = smootherstep(e / .3f);
     Vec3 eye = path(position, scene.pivot, e);
 
-    // Walls: the eye stays on the pivot's side of the first wall on the line to it, a little off
-    // the wall. It comes in at once and goes back out gently.
+    // Walls: the eye comes onto the pivot's side of the first wall on the line to it, a little
+    // off the wall: quickly in, gently back out.
     if (scene.walls != nullptr && scene.pivot) {
         const Vec3& p = *scene.pivot;
         const Vec3 out{eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]};
@@ -284,8 +310,9 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
                 reach = std::max(clear * length - kWallGap, 0.0f) / length;
             }
         }
-        m_reach = reach < m_reach ? reach : m_reach + (reach - m_reach) * (1 - std::exp(-dt * 4));
-        const float kept = 1 - (1 - m_reach) * fade;
+        const float rate = reach < m_reach ? 12.0f : 4.0f;
+        m_reach += (reach - m_reach) * (1 - std::exp(-dt * rate));
+        const float kept = 1 - (1 - m_reach) * fade * grow;
         for (std::size_t i = 0; i < 3; ++i) {
             eye[i] = p[i] + out[i] * kept;
         }
