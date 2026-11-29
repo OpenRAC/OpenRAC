@@ -146,6 +146,7 @@ export const app = $state<AppState>({
 export async function readGame() {
   if (!onAndroid) return;
   const wasRunning = app.game?.running ?? false;
+  const ranLibrary = app.game?.library ?? null;
 
   try {
     app.game = await api.gameStatus();
@@ -159,6 +160,10 @@ export async function readGame() {
     app.reportsChanged++;
     app.savesChanged++;
     void countCrashes();
+    // "openrac-rac1-pal" -> "rac1/pal".
+    const ran = ranLibrary?.match(/^openrac-([a-z0-9]+)-([a-z0-9_]+)$/);
+
+    if (ran?.[1] && ran[2]) void checkPcsx2Pack(`${ran[1]}/${ran[2]}`);
   }
 }
 
@@ -458,6 +463,7 @@ function handleExit(job: Job) {
     // The game may have saved: the Saves list reads the card again, without leaving the page.
     app.savesChanged++;
     void countCrashes();
+    void checkPcsx2Pack(version);
   }
 
   // The game stopping on its own is not a failed task: the Play page says what happened.
@@ -552,6 +558,21 @@ let discsSeq = 0;
 let crashesSeq = 0;
 
 /** How many crash reports each set-up game has, for the tiles and the Play page's badge. */
+/** After a Play: a PCSX2 pack that changed nothing says why (its game's log), once per Play. */
+export async function checkPcsx2Pack(version: string) {
+  const [game, name] = version.split("/");
+
+  if (!game || !name) return;
+
+  try {
+    const problem = await api.texturePacksPcsx2Problem(game, name);
+
+    if (problem) toast(problem, "error", undefined, undefined, { key: `pcsx2-pack:${version}` });
+  } catch {
+    // no install folder or log: nothing to tell
+  }
+}
+
 export async function countCrashes() {
   const seq = ++crashesSeq;
   const counts: AppState["crashes"] = {};

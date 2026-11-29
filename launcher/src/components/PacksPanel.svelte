@@ -9,6 +9,7 @@
   import {
     api,
     ask,
+    errorText,
     onAndroid,
     type PackView,
     pickFolder,
@@ -21,10 +22,17 @@
   import { grouped } from "$lib/format";
   import { keepRead, lastRead } from "$lib/lastRead";
   import { arrange, matches, steps } from "$lib/modsList";
-  import { PACKS, TEXTURES, VIEW } from "$lib/modsText";
+  import { PACKS, PCSX2, TEXTURES, VIEW } from "$lib/modsText";
   import { forget, modsView, movable, report, searching, shows } from "$lib/modsView.svelte";
+  import { hidePaths } from "$lib/paths";
   import { isPlaying } from "$lib/player.svelte";
-  import { packSummary, replaceSummary, textureCount } from "$lib/texturePacks";
+  import {
+    packsOn,
+    packSummary,
+    pcsx2Summary,
+    replaceSummary,
+    textureCount,
+  } from "$lib/texturePacks";
 
   import CommandBox from "./CommandBox.svelte";
   import Icon from "./Icon.svelte";
@@ -164,18 +172,19 @@
   const shown = $derived(
     arrange(packs, modsView.query, modsView.sort, (p) => [p.name, p.author, p.description]),
   );
-  const packShown = $derived(
-    !!pack && matches(modsView.query, TEXTURES.name, TEXTURES.badge, "PCSX2", pack.pcsx2Path),
+  const packShown = $derived(!!pack && matches(modsView.query, TEXTURES.name, TEXTURES.badge));
+  const pcsx2Shown = $derived(
+    !!pack?.pcsx2 && matches(modsView.query, pack.pcsx2.name, PCSX2.badge, "PCSX2"),
   );
 
   // What the list holds, for the toolbar (counts, Mods off, a search that finds nothing).
-  const found = $derived(shows("looks") ? shown.length + (packShown ? 1 : 0) : 0);
+  const found = $derived(
+    shows("looks") ? shown.length + (packShown ? 1 : 0) + (pcsx2Shown ? 1 : 0) : 0,
+  );
   $effect(() => {
     report("packs", {
-      counts: { looks: packs.length + (pack ? 1 : 0) },
-      on:
-        packs.filter((p) => p.enabled).length +
-        (pack?.enabled && (pack.packCount > 0 || pack.pcsx2Path) ? 1 : 0),
+      counts: { looks: packs.length + (pack ? 1 : 0) + (pack?.pcsx2 ? 1 : 0) },
+      on: packs.filter((p) => p.enabled).length + (pack?.enabled ? packsOn(pack) : 0),
       found,
     });
   });
@@ -183,11 +192,17 @@
     forget("packs");
   });
 
-  // The texture pack's own changes.
-  const setTextures = (enabled: boolean) =>
-    guardShown(api.texturePacksSet(v.game, v.name, { enabled })).then((next) => {
+  // The texture packs' own changes.
+  const setTextures = (change: Parameters<typeof api.texturePacksSet>[2]) =>
+    guardShown(api.texturePacksSet(v.game, v.name, change)).then((next) => {
       if (next) pack = next;
     });
+
+  async function removeOwn() {
+    if (!pack || !(await ask(TEXTURES.removeAsk(textureCount(pack.packCount)), PACKS.remove)))
+      return;
+    await setTextures({ removeOwn: true });
+  }
 
   const share = () =>
     guardShown(api.texturePacksExport(v.game, v.name)).then((done) => {
@@ -200,29 +215,51 @@
     });
 
   let choosingPcsx2 = $state(false);
-  async function selectPcsx2(clear = false) {
+  /** Adds a PCSX2 pack: its folder on desktop, its .zip on Android (the picker gives no folder). */
+  async function addPcsx2() {
     if (choosingPcsx2) return;
     choosingPcsx2 = true;
 
     try {
-      const source = clear ? "" : await pickFolder(`Choose a PCSX2 texture pack for ${v.serial}`);
+      const source = onAndroid
+        ? await pickZip(PCSX2.pickZip)
+        : await pickFolder(PCSX2.pickFolder(v.serial));
 
       if (source === null) return;
-      const next = await guardShown(api.texturePacksSet(v.game, v.name, { pcsx2: source }));
+      if (onAndroid) toast(PCSX2.unpacking, "info", undefined, undefined, { key: "pcsx2-pack" });
 
-      if (next) {
+      try {
+        const next = await (onAndroid
+          ? api.texturePacksImportPcsx2(v.game, v.name, source)
+          : api.texturePacksSet(v.game, v.name, { pcsx2: source }));
+
         pack = next;
-        toast(
-          clear
-            ? "PCSX2 pack selection cleared."
-            : next.enabled
-              ? "PCSX2 pack selected. It will be used from the next game start."
-              : "PCSX2 pack selected. Turn on texture packs to use it.",
-        );
+        const check = next.pcsx2Check;
+
+        // One toast: what was added and, when part of it cannot be used, what and why.
+        if (check)
+          toast(
+            PCSX2.added(textureCount(check.usable), check.warning),
+            "info",
+            undefined,
+            undefined,
+            {
+              key: "pcsx2-pack",
+            },
+          );
+      } catch (e) {
+        toast(hidePaths(errorText(e)).text, "error", undefined, undefined, { key: "pcsx2-pack" });
       }
     } finally {
       choosingPcsx2 = false;
     }
+  }
+
+  async function removePcsx2() {
+    const p = pack?.pcsx2;
+
+    if (!p || !(await ask(PCSX2.removeAsk(p.name, onAndroid), PACKS.remove))) return;
+    await setTextures({ pcsx2: "" });
   }
 
   async function replace() {
@@ -255,14 +292,14 @@
 
     {#if pack && packShown}
       <!-- The player's own texture pack: one per game, above the others, made on Make your own. -->
-      <div class="pack own" class:off={!pack.enabled}>
+      <div class="pack own" class:off={!pack.ownEnabled || !pack.enabled}>
         <input
           type="checkbox"
           role="switch"
           class="switch"
           aria-label={`Use ${TEXTURES.name}`}
-          checked={pack.enabled}
-          onchange={(e) => void setTextures(e.currentTarget.checked)}
+          checked={pack.ownEnabled}
+          onchange={(e) => void setTextures({ ownEnabled: e.currentTarget.checked })}
         />
         <div class="grow">
           <div class="name">
@@ -271,47 +308,71 @@
             >
           </div>
           <div class="dim small-text">{packSummary(pack)}</div>
-          {#if pack.pcsx2Path}<div class="dim small-text pcsx2-path">
-              PCSX2 · {pack.pcsx2Path}
-            </div>{/if}
         </div>
-        <!-- Import first: where a pack comes from is picked in its menu (a .zip, or PCSX2's folder). -->
+        <!-- Import first: where a pack comes from is picked in its menu (a .zip, or a PCSX2 pack). -->
         <Menu
           text={TEXTURES.import}
           icon="download"
           label={`${TEXTURES.import} into ${TEXTURES.name}`}
           items={[
             { label: TEXTURES.importZip, icon: "download" as const, run: () => void replace() },
-            ...(!onAndroid
-              ? [
-                  {
-                    label: TEXTURES.importPcsx2,
-                    icon: "folder" as const,
-                    run: () => void selectPcsx2(),
-                  },
-                ]
-              : []),
+            {
+              label: onAndroid ? PCSX2.importZip : PCSX2.importFolder,
+              icon: onAndroid ? ("download" as const) : ("folder" as const),
+              run: () => void addPcsx2(),
+            },
           ]}
         />
-        <Menu
-          label={`More for ${TEXTURES.name}`}
-          items={[
-            ...(onmake ? [{ label: TEXTURES.make, icon: "edit" as const, run: onmake }] : []),
-            ...(pack.packCount
-              ? [{ label: TEXTURES.share, icon: "upload" as const, run: () => void share() }]
-              : []),
-            ...(!onAndroid && pack.pcsx2Path
-              ? [
-                  {
-                    label: TEXTURES.clearPcsx2,
-                    icon: "trash" as const,
-                    danger: true,
-                    run: () => void selectPcsx2(true),
-                  },
-                ]
-              : []),
-          ]}
+        {#if onmake !== undefined || pack.packCount > 0}
+          <Menu
+            label={`More for ${TEXTURES.name}`}
+            items={[
+              ...(onmake ? [{ label: TEXTURES.make, icon: "edit" as const, run: onmake }] : []),
+              ...(pack.packCount
+                ? [{ label: TEXTURES.share, icon: "upload" as const, run: () => void share() }]
+                : []),
+            ]}
+          />
+        {/if}
+        {#if pack.packCount}
+          <button
+            class="icon remove"
+            aria-label={`Remove ${TEXTURES.name}`}
+            title={PACKS.remove}
+            onclick={() => void removeOwn()}><Icon name="trash" size={14} /></button
+          >
+        {/if}
+      </div>
+    {/if}
+
+    {#if pack?.pcsx2 && pcsx2Shown}
+      {@const p = pack.pcsx2}
+      <!-- The PCSX2 pack: its own switch; removing it forgets the folder (desktop) or deletes the
+           unpacked copy (Android). -->
+      <div class="pack" class:off={!p.enabled || !pack.enabled || p.broken}>
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          aria-label={`Use ${p.name}`}
+          checked={p.enabled}
+          onchange={(e) => void setTextures({ pcsx2Enabled: e.currentTarget.checked })}
         />
+        <div class="grow">
+          <div class="name">
+            {p.name}<span class="tag" title={PCSX2.badgeHint}
+              ><Icon name="image" size={12} />{PCSX2.badge}</span
+            >
+          </div>
+          <div class="dim small-text" class:warn={p.broken}>{pcsx2Summary(pack)}</div>
+          {#if p.warning && !p.broken}<div class="dim small-text">{p.warning}</div>{/if}
+        </div>
+        <button
+          class="icon remove"
+          aria-label={`Remove ${p.name}`}
+          title={PACKS.remove}
+          onclick={() => void removePcsx2()}><Icon name="trash" size={14} /></button
+        >
       </div>
     {/if}
 
@@ -391,8 +452,8 @@
 {/if}
 
 <style>
-  .pcsx2-path {
-    overflow-wrap: anywhere;
+  .warn {
+    color: var(--err, inherit);
   }
   /* What follows a name on its line, a space after it (Svelte trims the space). */
   .by {

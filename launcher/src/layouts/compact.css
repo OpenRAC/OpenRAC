@@ -147,7 +147,8 @@
 }
 :root:root:not([data-platform="android"]) .hero > .go > .go-row > .big {
   order: 1;
-  flex: 1 1 140px;
+  /* Play keeps its size: the Mods and Textures switches wrap under it when the row is short. */
+  flex: 1 0 220px;
   max-width: 260px;
   min-width: 0;
   height: 48px;
@@ -170,12 +171,12 @@
   order: 3;
   display: flex;
 }
-:root:root:not([data-platform="android"]) .hero > .go .with-mods {
+:root:root:not([data-platform="android"]) .hero > .go .band-switch {
   height: 48px;
 }
 /* The menu and the switch are one fill, as Export and Import beside them on the page. */
 :root:root:not([data-platform="android"]) .hero > .go .menu .trigger,
-:root:root:not([data-platform="android"]) .hero > .go .with-mods:not(.on) {
+:root:root:not([data-platform="android"]) .hero > .go .band-switch:not(.on) {
   background: var(--control-card);
 }
 :root:root:not([data-platform="android"]) .hero > .go > .line {
