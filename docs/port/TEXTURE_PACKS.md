@@ -111,9 +111,13 @@ Leave out the pictures you did not change: an unchanged copy only costs memory.
 
 **Key icons.** On the keyboard and mouse, the game's button icons show your
 keys. They are drawn into the font, but the font is still found by its file as
-the game made it, with the keys drawn over your picture. Each key icon is a
-texture of its own (24 x 16, dumped into `Interface/`), so you can replace
-it too.
+the game made it, with the keys drawn over your picture.
+
+All key icons come from one picture: `Interface/727338c69845d62e.png`. It
+holds the letters, digits, signs, arrows and mouse icons, one per square. Each
+key is built from it, so it fits any bound key. The two clear boxes at the
+bottom are the key itself (tab and narrow): leave them clear to keep the
+game's key. Alpha 128 is opaque. Any size with the same shape works.
 
 **Compare with the game.** The Texture pack switch in the menu's Developer tab, or its key (Ctrl+F2; change it in the same tab), hides and shows the pack. The HUD, menus
 and font change at once; world textures change at the next level.
