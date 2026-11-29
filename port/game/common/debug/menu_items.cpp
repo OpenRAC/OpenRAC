@@ -613,9 +613,6 @@ Item own_item(Id id, std::uint8_t where) {
             it.can_lower = s.camera_tools.return_seconds > .5f;
             it.can_raise = s.camera_tools.return_seconds < 5;
             return it;
-        case Id::FreecamLeaveOnMove:
-            it.on = s.camera_tools.leave_on_move;
-            return it;
         case Id::FreecamFaceDistance:
             it.value = std::format("{:.1f} units", s.camera_tools.face_distance);
             it.can_lower = s.camera_tools.face_distance > 1;
@@ -1016,11 +1013,7 @@ bool act(Id id, int by) {
             step_slow_cpu(by);
             return false;
         case Id::Freecam:
-            if (s.camera_tools.enabled) {
-                s.camera_tools.enabled = false;
-            } else {
-                freecam_on(!keyboard_mouse_in_use());  // the device in hand flies it
-            }
+            s.camera_tools.enabled = !s.camera_tools.enabled;
             return false;
         case Id::FreecamMode:
             s.camera_tools.mode = s.camera_tools.mode == CameraDebugMode::FreeLook
@@ -1045,9 +1038,6 @@ bool act(Id id, int by) {
         case Id::FreecamReturnTime:
             s.camera_tools.return_seconds =
                 stepped(s.camera_tools.return_seconds, kReturnStep, by, .5f, 5);
-            return false;
-        case Id::FreecamLeaveOnMove:
-            s.camera_tools.leave_on_move = !s.camera_tools.leave_on_move;
             return false;
         case Id::FreecamFace:
             face_the_hero();
@@ -1245,9 +1235,7 @@ void freecam_help(std::uint8_t where) {
         const std::string l3 = sony ? "L3" : "LS";
         const std::string r3 = sony ? "R3" : "RS";
         menu_key_rows({
-            // After Face the hero, or with the freecam turned on from the keyboard and mouse, the
-            // left stick moves Ratchet and lets the freecam go (Leave on move).
-            {{l3}, s.camera_pad_flies ? "Move" : "Move Ratchet, freecam off"},
+            {{l3}, "Move"},
             {{r3}, "Look"},
             {{r2, l2}, "Up, down"},
             {{pad_name(type, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),

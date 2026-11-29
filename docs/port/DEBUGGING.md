@@ -810,13 +810,8 @@ Going back to the game's camera:
 | --- | --- |
 | **Return** | **Glide** (default) moves the view smoothly into the game's camera. **Jump** switches at once. |
 | **Return time** | Glide length: 0.5 to 5 s, default 3 s. |
-| **Leave on move** | On by default. Moving Ratchet turns the freecam off. Flying it does not. |
 | **Face the hero** | Puts the freecam in front of Ratchet, looking at him. |
 | **Face distance**, **Face height** | Where Face the hero puts it: units in front of him (default 2.5) and above his feet (default 1). |
-
-The left stick flies the freecam when a gamepad turned it on. After **Face the
-hero**, or when it was turned on with keyboard or mouse, the left stick moves
-Ratchet. The right stick and triggers always fly it.
 
 The glide swings sideways round Ratchet and slows down at the end. It reads
 the level's walls from `collision.glb` and picks a path that does not cross

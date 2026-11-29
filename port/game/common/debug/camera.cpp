@@ -35,8 +35,7 @@ bool pad_chord_held() {
     return held;
 }
 
-// The gamepads fly the freecam (any of them, added up): left stick moves and strafes (unless it
-// moves the hero, camera_pad_flies), right stick looks, R2 rises and L2 sinks, R1 held is faster
+// The gamepads fly the freecam (any of them, added up): left stick moves and strafes, right stick looks, R2 rises and L2 sinks, R1 held is faster
 // and L1 held slower, as Shift and Ctrl.
 void pad_controls(scene::FlyControls& c, float seconds) {
     int count = 0;
@@ -61,10 +60,8 @@ void pad_controls(scene::FlyControls& c, float seconds) {
         float mx = axis(pad, SDL_GAMEPAD_AXIS_LEFTX);
         float my = axis(pad, SDL_GAMEPAD_AXIS_LEFTY);
         scene::stick_past_dead_zone(mx, my, kStickDeadZone);
-        if (s.camera_pad_flies) {
-            c.sideways += mx;
-            c.ahead -= my;  // SDL's sticks are positive down
-        }
+        c.sideways += mx;
+        c.ahead -= my;  // SDL's sticks are positive down
         float lx = axis(pad, SDL_GAMEPAD_AXIS_RIGHTX);
         float ly = axis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
         scene::stick_past_dead_zone(lx, ly, kStickDeadZone);
@@ -84,57 +81,6 @@ void pad_controls(scene::FlyControls& c, float seconds) {
     c.look_y += std::clamp(look_y, -1.0f, 1.0f) * step;
 }
 
-// Any gamepad's left stick pushed past the dead zone.
-bool left_stick_pushed() {
-    int count = 0;
-    SDL_JoystickID* ids = SDL_GetGamepads(&count);
-    if (ids == nullptr) {
-        return false;
-    }
-    bool pushed = false;
-    for (int i = 0; i < count && !pushed; ++i) {
-        if (SDL_Gamepad* pad = SDL_GetGamepadFromID(ids[i])) {
-            const float x = static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX));
-            const float y = static_cast<float>(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
-            pushed = std::sqrt(x * x + y * y) * kAxisScale > kStickDeadZone;
-        }
-    }
-    SDL_free(ids);
-    return pushed;
-}
-
-// The freecam's own keys (W A S D Q E, Shift, Ctrl) never count as moving the hero.
-bool fly_key(int scancode) {
-    switch (scancode) {
-        case SDL_SCANCODE_W:
-        case SDL_SCANCODE_A:
-        case SDL_SCANCODE_S:
-        case SDL_SCANCODE_D:
-        case SDL_SCANCODE_Q:
-        case SDL_SCANCODE_E:
-        case SDL_SCANCODE_LSHIFT:
-        case SDL_SCANCODE_RSHIFT:
-        case SDL_SCANCODE_LCTRL:
-        case SDL_SCANCODE_RCTRL:
-            return true;
-        default:
-            return false;
-    }
-}
-
-// The player moves the hero: the left stick when it does not fly the freecam, or one of the
-// game's move keys that is not a fly key.
-bool hero_moved(const bool* keys) {
-    if (!s.camera_pad_flies && left_stick_pushed()) {
-        return true;
-    }
-    for (const int key : move_keys()) {
-        if (key > 0 && key < SDL_SCANCODE_COUNT && !fly_key(key) && keys[key]) {
-            return true;
-        }
-    }
-    return false;
-}
 }  // namespace
 
 // Routes gameplay input away from the game while the window owns a free camera.
@@ -216,13 +162,7 @@ bool face_the_hero() {
         forward
     );
     place_review_camera(s.level, eye, forward);
-    s.camera_pad_flies = false;
     return true;
-}
-
-void freecam_on(bool pad_flies) {
-    s.camera_tools.enabled = true;
-    s.camera_pad_flies = pad_flies;
 }
 
 void exit_freecam() {
@@ -231,7 +171,6 @@ void exit_freecam() {
     tools = {};
     tools.return_mode = kept.return_mode;
     tools.return_seconds = kept.return_seconds;
-    tools.leave_on_move = kept.leave_on_move;
     tools.face_distance = kept.face_distance;
     tools.face_height = kept.face_height;
     s.camera_alt = 0;
@@ -260,7 +199,6 @@ void camera_pad_chord() {
             set_menu(false);  // holds back what is held, as below
         }
         s.camera_tools.enabled = !s.camera_tools.enabled;
-        s.camera_pad_flies = true;
         if (platform::Input* input = frontend::input()) {
             input->hold_back_held();
             input->refresh_pads();  // the pads already read this frame held the chord
@@ -281,12 +219,7 @@ CameraDebugFrame camera_debug_frame() {
     const bool focused = s.window && SDL_GetKeyboardFocus() == s.window;
     const bool typing = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
     camera_pad_chord();
-    // Leave on move: the player moving the hero gives the view back to the game.
-    auto& tools = s.camera_tools;
-    if (tools.enabled && tools.leave_on_move && focused && !typing && !s.menu_open
-        && hero_moved(SDL_GetKeyboardState(nullptr))) {
-        tools.enabled = false;
-    }
+    const auto& tools = s.camera_tools;
     result.settings = tools;
     if (!result.settings.enabled) {
         review_placement.reset();
@@ -355,7 +288,7 @@ void camera_tools_controls() {
     bool on = tools.enabled;
     if (ImGui::Checkbox("Enable Freecam", &on)) {
         if (on) {
-            freecam_on(false);
+            tools.enabled = true;
         } else {
             tools.enabled = false;
         }
@@ -391,7 +324,6 @@ void camera_tools_controls() {
     if (tools.return_mode == CameraReturn::Glide) {
         ImGui::SliderFloat("Return time", &tools.return_seconds, .5f, 5, "%.1f s");
     }
-    ImGui::Checkbox("Leave on move", &tools.leave_on_move);
     if (ImGui::Button("Face the hero")) {
         face_the_hero();
     }

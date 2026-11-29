@@ -33,7 +33,6 @@ struct CameraDebugSettings {
     float speed = 20;        // World units per second; Shift multiplies this by four.
     CameraReturn return_mode = CameraReturn::Glide;
     float return_seconds = 3;    // 0.5 to 5.
-    bool leave_on_move = true;   // Moving the hero turns the freecam off.
     float face_distance = 2.5f;  // Face the hero: units in front of him.
     float face_height = 1.0f;    // Face the hero: units above his feet, the eye and the aim.
 };

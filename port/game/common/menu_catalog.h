@@ -162,7 +162,6 @@ enum class Id : std::uint8_t {
     FreecamSpeed,
     FreecamReturn,
     FreecamReturnTime,
-    FreecamLeaveOnMove,
     FreecamFace,
     FreecamFaceDistance,
     FreecamFaceHeight,
