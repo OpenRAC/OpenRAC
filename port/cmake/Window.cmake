@@ -430,6 +430,9 @@ add_library(openrac_scene STATIC
   scene/screenshot.cpp
   scene/sun_shadow.cpp
   scene/fly_camera.cpp
+  scene/camera_glide.cpp
+  scene/camera_walls.cpp
+  scene/camera_walls_load.cpp
   scene/shadow_draws.cpp
   scene/shadow_scroll.cpp
 )
@@ -922,7 +925,8 @@ set_tests_properties(platform PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 openrac_add_test(touch_pad LIBS openrac_platform)
 
 openrac_add_test(camera_debug SOURCES tests/camera_debug_test.cpp
-                 game/common/frontend/debug_camera.cpp scene/fly_camera.cpp
+                 game/common/frontend/debug_camera.cpp scene/fly_camera.cpp scene/camera_glide.cpp
+                 scene/camera_walls.cpp
                  renderer/debug/debug_geometry.cpp scene/sun_shadow.cpp INCLUDES .)
 
 # The frontend's pure helpers (game/common/frontend/), built from their own sources: the game
