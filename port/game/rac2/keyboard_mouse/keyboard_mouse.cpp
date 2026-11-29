@@ -1509,7 +1509,7 @@ void add_controls_page(openrac::Mod& mod) {
             );
         }
 
-        mod.ui_pause_item("Keyboard and mouse", s_page_main);
+        mod.ui_pause_item("Keyboard / Mouse", s_page_main);
     } catch (const openrac::Error& e) {
         mod.warn(std::string("no keyboard and mouse page in the pause menu: ") + e.what());
     }

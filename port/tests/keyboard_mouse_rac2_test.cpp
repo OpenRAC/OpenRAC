@@ -1173,7 +1173,7 @@ void controls_page() {
     g_context = "menu";
     g_written.clear();
     load_ok();
-    CHECK(g_pause_item == "Keyboard and mouse" && g_pause_page >= 0);
+    CHECK(g_pause_item == "Keyboard / Mouse" && g_pause_page >= 0);
     const int main_page = g_pause_page;
     page_event(main_page, OPENRAC_UI_SHOW);
     const Page& m = g_pages[static_cast<std::size_t>(main_page)];
