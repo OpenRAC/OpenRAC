@@ -604,14 +604,24 @@ export const api = {
   texturePacksSet: (
     game: string,
     version: string,
-    change: { enabled?: boolean; dumping?: boolean; pcsx2?: string },
+    change: {
+      enabled?: boolean;
+      ownEnabled?: boolean;
+      pcsx2Enabled?: boolean;
+      dumping?: boolean;
+      pcsx2?: string;
+      removeOwn?: boolean;
+    },
   ) =>
     call<TexturePackView>("texture_packs_set", {
       game,
       version,
       enabled: change.enabled ?? null,
+      ownEnabled: change.ownEnabled ?? null,
+      pcsx2Enabled: change.pcsx2Enabled ?? null,
       dumping: change.dumping ?? null,
       pcsx2: change.pcsx2 ?? null,
+      removeOwn: change.removeOwn ?? null,
     }),
   /** Android: unpacks a PCSX2 pack's .zip (picked with pickZip) and uses it. */
   texturePacksImportPcsx2: (game: string, version: string, source: string) =>

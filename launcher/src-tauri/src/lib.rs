@@ -632,23 +632,30 @@ async fn texture_packs_view(
     version: String,
 ) -> Result<openrac_launcher_core::texture_packs::View, String> {
     let data = game_data_dir(&state, &game)?;
+    let serial = version_serial(&state, &game, &version)?;
     let home = openrac_launcher_core::saves::data_home();
     tauri::async_runtime::spawn_blocking(move || {
-        openrac_launcher_core::texture_packs::view(&home, &data, &game, &version)
+        openrac_launcher_core::texture_packs::view(&home, &data, &game, &version, &serial)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Switches the texture pack (`enabled`) or saving the textures at the next Play (`dumping`).
+/// Switches every texture pack (`enabled`), the player's own pack (`own_enabled`), the PCSX2 pack
+/// (`pcsx2_enabled`) or saving the textures at the next Play (`dumping`); adds a PCSX2 pack's
+/// folder (`pcsx2`; empty removes it); deletes the player's own pack (`remove_own`).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn texture_packs_set(
     state: State<'_, AppState>,
     game: String,
     version: String,
     enabled: Option<bool>,
+    own_enabled: Option<bool>,
+    pcsx2_enabled: Option<bool>,
     dumping: Option<bool>,
     pcsx2: Option<String>,
+    remove_own: Option<bool>,
 ) -> Result<openrac_launcher_core::texture_packs::View, String> {
     use openrac_launcher_core::texture_packs;
     let home = openrac_launcher_core::saves::data_home();
@@ -667,6 +674,22 @@ async fn texture_packs_set(
     if let Some(on) = enabled {
         texture_packs::set_enabled(&home, &game, &version, on)?;
         launcher_log::line(&format!("{game}/{version}: texture pack {}", if on { "on" } else { "off" }));
+    }
+    if let Some(on) = own_enabled {
+        texture_packs::set_own_enabled(&home, &game, &version, on)?;
+        launcher_log::line(&format!("{game}/{version}: own texture pack {}", if on { "on" } else { "off" }));
+    }
+    if let Some(on) = pcsx2_enabled {
+        texture_packs::pcsx2::set_enabled(&home, &game, &version, on)?;
+        launcher_log::line(&format!("{game}/{version}: PCSX2 pack {}", if on { "on" } else { "off" }));
+    }
+    if remove_own == Some(true) {
+        let data = game_data_dir(&state, &game)?;
+        let (g, v) = (game.clone(), version.clone());
+        tauri::async_runtime::spawn_blocking(move || texture_packs::remove_own(&data, &g, &v))
+            .await
+            .map_err(|e| e.to_string())??;
+        launcher_log::line(&format!("{game}/{version}: own texture pack removed"));
     }
     if let Some(on) = dumping {
         texture_packs::set_dumping(&home, &game, &version, on)?;

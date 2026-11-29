@@ -33,6 +33,8 @@ pub mod pcsx2;
 pub const MANIFEST: &str = "openrac-texture-pack.json";
 /// The port's setting that reads the pack (port/game/common/settings.h); on unless it says 0.
 pub const SWITCH: &str = "texture_pack";
+/// The port's setting for the player's own pack alone (the PCSX2 pack has its own switch).
+pub const OWN_SWITCH: &str = "own_texture_pack";
 /// The environment variable that makes the game save its textures (port/common/env.cpp).
 pub const DUMP_ENV: &str = "OPENRAC_DUMP_TEXTURES";
 
@@ -71,10 +73,13 @@ pub struct Folder {
 pub struct View {
     /// The port's id of the version: `rac2-ntsc`.
     pub id: String,
-    /// The `texture_pack` setting.
+    /// The `texture_pack` setting: every texture pack on or off (the game band's Textures switch).
     pub enabled: bool,
-    pub pcsx2_path: Option<String>,
-    /// What the PCSX2 pack just picked holds; only in the answer to picking it.
+    /// The `own_texture_pack` setting: the player's own pack on or off.
+    pub own_enabled: bool,
+    /// The PCSX2 pack's row, when one is added.
+    pub pcsx2: Option<pcsx2::View>,
+    /// What the PCSX2 pack just added holds; only in the answer to adding it.
     pub pcsx2_check: Option<pcsx2::Check>,
     /// Whether the next Play saves the textures.
     pub dumping: bool,
@@ -316,14 +321,16 @@ fn count_folders(items: &[Item]) -> Vec<Folder> {
 }
 
 /// The section's state for a version.
-pub fn view(data_home: &Path, data: &Path, game: &str, version: &str) -> Result<View, String> {
+/// `serial` is the version's disc (`SCUS_971.99`), which a PCSX2 pack must be made for.
+pub fn view(data_home: &Path, data: &Path, game: &str, version: &str, serial: &str) -> Result<View, String> {
     let id = id(game, version)?;
     let settings = std::fs::read_to_string(settings_file(data_home, game, version)).unwrap_or_default();
     let pack = items_under(&pack_dir(data, &id));
     let dump = items_under(&dump_dir(data_home, &id));
     Ok(View {
         enabled: read_switch(&settings, SWITCH).unwrap_or(true),
-        pcsx2_path: pcsx2::selected(data_home, game, version)?.map(|path| path.display().to_string()),
+        own_enabled: read_switch(&settings, OWN_SWITCH).unwrap_or(true),
+        pcsx2: pcsx2::view(data_home, game, version, serial)?,
         pcsx2_check: None,
         dumping: dump_flag(data_home, &id).is_file(),
         pack_count: texture_count(&pack),
@@ -341,6 +348,23 @@ pub fn set_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Res
     let file = settings_file(data_home, game, version);
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     write_settings(&file, &with_value(&text, SWITCH, if on { "1" } else { "0" }))
+}
+
+/// Switches the player's own pack on or off, leaving the other packs as they are.
+pub fn set_own_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Result<(), String> {
+    id(game, version)?;
+    let file = settings_file(data_home, game, version);
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    write_settings(&file, &with_value(&text, OWN_SWITCH, if on { "1" } else { "0" }))
+}
+
+/// Deletes the player's own pack (its pictures). The saved textures stay.
+pub fn remove_own(data: &Path, game: &str, version: &str) -> Result<(), String> {
+    let pack = pack_dir(data, &id(game, version)?);
+    match std::fs::remove_dir_all(&pack) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", pack.display())),
+        _ => Ok(()),
+    }
 }
 
 /// Switches saving the textures on or off for the next Play.
@@ -1083,7 +1107,7 @@ mod tests {
             fs::create_dir_all(dump.join(dir)).unwrap();
             fs::write(dump.join(dir).join(format!("{hash}.png")), png(1)).unwrap();
         }
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert!(v.enabled && !v.dumping);
         assert_eq!((v.dump_count, v.pack_count), (4, 0));
         let order: Vec<_> = v.dump.iter().map(|f| f.path.as_str()).collect();
@@ -1094,7 +1118,7 @@ mod tests {
         set_enabled(&home, "rac2", "ntsc", false).unwrap();
         let settings = fs::read_to_string(settings_file(&home, "rac2", "ntsc")).unwrap();
         assert!(settings.contains("texture_pack = 0"), "{settings}");
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert!(!v.enabled && v.dumping);
         set_dumping(&home, "rac2", "ntsc", false).unwrap();
         set_dumping(&home, "rac2", "ntsc", false).unwrap();
@@ -1130,7 +1154,7 @@ mod tests {
         assert!(pack.join(format!("Interface/{HASH_A}/0002.png")).is_file());
         assert!(pack.join(format!("Interface/{HASH_A}/animation.json")).is_file());
         assert!(pack.join(format!("Shared/{HASH_B}.gif")).is_file());
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert_eq!((v.pack_count, v.pack_animated), (4, 2));
         // A merge replaces an animation whole: the old frames go.
         let again = t.path().join("again.zip");
@@ -1193,7 +1217,7 @@ mod tests {
         let pack = pack_dir(&data, "rac2-ntsc");
         assert!(pack.join(format!("Interface/{HASH_A}.svg")).is_file());
         assert!(pack.join(format!("Shared/{HASH_A}.ktx2")).is_file());
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert_eq!(v.pack_count, 2);
         assert_eq!(v.pack.iter().find(|f| f.path == "Interface").map(|f| f.count), Some(1));
         // A merged SVG takes the texture's place: its other pictures go.

@@ -23,15 +23,17 @@ gives the game (`--data`) and the game id is the port's:
 Every picture in it or in its sub-folders whose name is a texture's hash is
 used: a `.png`, `.ktx2` or `.svg` (see [Picture formats](#picture-formats)).
 Other files are left alone, and the folders are only for you. The
-setting `texture_pack` (on by default, [SETTINGS.md](SETTINGS.md)) turns it
-off. It is a mod like the others: `--no-mods` (the launcher's Mods switch
-under Play off) leaves it out too. The log says how many textures the pack
-has at the start.
+setting `texture_pack` (on by default, [SETTINGS.md](SETTINGS.md)) turns all
+texture packs off; it is the launcher's **Textures** switch beside **Mods**.
+`own_texture_pack` turns off only your own pack. `--no-mods` does not turn
+texture packs off: pictures never change the game's logic. The log says how
+many textures the pack has at the start.
 
 ## In the launcher
 
 Your pack is a mod. It is the first row of **Graphics and sound packs** on
-**Mods → My mods**, with a switch (the `texture_pack` setting) and a menu:
+**Mods → My mods**, with a switch (the `own_texture_pack` setting), a
+remove button (it deletes your pack) and a menu:
 
 - **Share my pack…** saves it as a `.zip`. Pictures that are still exactly the
   game's own are left out (they come from your disc).
@@ -198,15 +200,18 @@ left out. Adding a texture replaces all of its pictures in your pack.
 On desktop, open **Mods > My mods**, then **Import** beside **Your texture
 pack**, and choose **A PCSX2 texture pack (folder)**. Select the extracted
 pack's `textures` folder, the matching disc-serial folder, or its
-`replacements` folder. The launcher remembers the folder for this game version
-and the game reads the pictures straight from it. Pick again to use another
-pack, or choose **Stop using the PCSX2 pack** in the three-dot menu. Turn on
-the texture-pack switch and start the game again to use it.
+`replacements` folder. The game reads the pictures straight from that folder.
 
 On Android, choose **A PCSX2 texture pack (.zip)** in the same menu and pick
 the pack's `.zip`. The launcher unpacks only the pictures for this disc into
 the app's files (extra mipmap levels are left out). Unpack a `.7z` or `.rar`
-pack and zip it first. **Stop using the PCSX2 pack** removes the unpacked copy.
+pack and zip it first.
+
+The pack then has its own row, like a mod: a switch, its name and how many
+textures it has. Its remove button forgets the folder on desktop (your files
+stay) and deletes the unpacked copy on Android. Adding another pack takes
+its place. The **Textures** switch beside **Mods** on Games turns all texture
+packs on or off.
 
 The launcher checks the pack when you pick it. It refuses a pack made for
 another disc serial and a pack with no picture OpenRAC can use, and it tells

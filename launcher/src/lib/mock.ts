@@ -34,6 +34,7 @@ import type { ModProfile } from "./generated/ModProfile";
 import type { ModSources } from "./generated/ModSources";
 import type { PackView } from "./generated/PackView";
 import type { Pcsx2PackCheck } from "./generated/Pcsx2PackCheck";
+import type { Pcsx2PackView } from "./generated/Pcsx2PackView";
 import type { Platform } from "./generated/Platform";
 import type { PluginInstalled } from "./generated/PluginInstalled";
 import type { PluginStatus } from "./generated/PluginStatus";
@@ -2519,9 +2520,21 @@ function samplePack(name: string): PackView {
 const mockPcsx2Check: Pcsx2PackCheck = {
   usable: 1840,
   skipped: 212,
-  warning:
-    "OpenRAC uses 1840 pictures of this PCSX2 pack. It cannot use 212 yet (212 4-bit textures): those textures stay as on the disc.",
+  warning: "212 of 2052 pictures can't be used yet (212 4-bit).",
 };
+
+/** A PCSX2 pack's row, as the preview pretends. */
+function mockPcsx2Pack(name: string): Pcsx2PackView {
+  return {
+    name,
+    path: `/home/you/Downloads/${name}/textures/SCUS-97199/replacements`,
+    enabled: true,
+    textures: mockPcsx2Check.usable,
+    warning: mockPcsx2Check.warning,
+    broken: false,
+  };
+}
+
 /** A game's texture pack and saved textures, as the preview pretends (`?notextures`: none yet). */
 /** The player's own interface runs, by version id, once "Make an interface run" ran. */
 const mockInterfaceRun: Record<string, InterfaceRun> = {};
@@ -2529,7 +2542,8 @@ const mockTextures: TexturePackView = query.has("notextures")
   ? {
       id: "",
       enabled: true,
-      pcsx2Path: null,
+      ownEnabled: true,
+      pcsx2: null,
       pcsx2Check: null,
       dumping: false,
       packCount: 0,
@@ -2543,7 +2557,8 @@ const mockTextures: TexturePackView = query.has("notextures")
       enabled: true,
       dumping: false,
       packCount: 38,
-      pcsx2Path: null,
+      ownEnabled: true,
+      pcsx2: query.has("pcsx2pack") ? mockPcsx2Pack("HD Ratchet") : null,
       pcsx2Check: null,
       packAnimated: 2,
       pack: [
@@ -3627,8 +3642,21 @@ export async function mockCall(
         id: `${String(args.game)}-${String(args.version)}`,
       });
     case "texture_packs_set":
-      if (typeof args.pcsx2 === "string") mockTextures.pcsx2Path = args.pcsx2 || null;
+      if (typeof args.pcsx2 === "string")
+        mockTextures.pcsx2 = args.pcsx2
+          ? mockPcsx2Pack(args.pcsx2.split(/[\\/]/).filter(Boolean).pop() ?? "PCSX2 pack")
+          : null;
       if (typeof args.enabled === "boolean") mockTextures.enabled = args.enabled;
+      if (typeof args.ownEnabled === "boolean") mockTextures.ownEnabled = args.ownEnabled;
+      if (typeof args.pcsx2Enabled === "boolean" && mockTextures.pcsx2)
+        mockTextures.pcsx2.enabled = args.pcsx2Enabled;
+
+      if (args.removeOwn === true) {
+        mockTextures.packCount = 0;
+        mockTextures.packAnimated = 0;
+        mockTextures.pack = [];
+      }
+
       if (typeof args.dumping === "boolean") mockTextures.dumping = args.dumping;
 
       return delay<TexturePackView>({
@@ -3637,7 +3665,12 @@ export async function mockCall(
         pcsx2Check: args.pcsx2 ? mockPcsx2Check : null,
       });
     case "texture_packs_import_pcsx2":
-      mockTextures.pcsx2Path = `/data/openrac/pcsx2_texture_packs/${String(args.game)}-${String(args.version)}/replacements`;
+      mockTextures.pcsx2 = mockPcsx2Pack(
+        String(args.source)
+          .split("/")
+          .pop()
+          ?.replace(/\.zip$/i, "") ?? "PCSX2 pack",
+      );
 
       return delay<TexturePackView>({
         ...mockTextures,

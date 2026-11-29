@@ -153,6 +153,31 @@ describe("Android launcher", () => {
     await expect.poll(() => mods.isChecked()).toBe(!before);
   });
 
+  it("turns the Textures switch beside the Mods switch", async () => {
+    await open("built&version=rac1/pal&page=library");
+    const textures = page.locator(".with-textures[role=switch]");
+
+    await textures.waitFor();
+    const before = await textures.isChecked();
+
+    await textures.click();
+    await expect.poll(() => textures.isChecked()).toBe(!before);
+  });
+
+  it("lists a PCSX2 pack as a row with its own switch and remove button", async () => {
+    await open("page=mods&version=rac1/pal&pcsx2pack");
+    const row = page.locator(".pack", { hasText: "PCSX2 pack" });
+
+    await row.waitFor();
+    const toggle = row.getByRole("switch");
+
+    await toggle.click();
+    await expect.poll(() => toggle.isChecked()).toBe(false);
+    page.once("dialog", (d) => void d.accept());
+    await row.getByRole("button", { name: "Remove HD Ratchet" }).click();
+    await row.waitFor({ state: "detached" });
+  });
+
   it("opens the game's logs from the menu beside the disc", async () => {
     await open("built&version=rac1/pal&page=library");
     await page.locator(".acts").getByRole("button", { name: "More actions" }).click();
@@ -371,18 +396,21 @@ describe("A controller", () => {
 
   it("turns the Mods switch by X and opens the game's page by Y", async () => {
     await open("built&version=rac1/pal&page=library");
-    const sw = page.locator(".extra [role=switch]");
+    const sw = page.locator(".extra .with-mods[role=switch]");
 
     await sw.waitFor();
     expect(await sw.isChecked()).toBe(false);
     await press("extra");
     await page.waitForFunction(
-      () => document.querySelector(".extra [role=switch]")?.getAttribute("aria-checked") === "true",
+      () =>
+        document.querySelector(".extra .with-mods[role=switch]")?.getAttribute("aria-checked") ===
+        "true",
     );
     await press("extra");
     await page.waitForFunction(
       () =>
-        document.querySelector(".extra [role=switch]")?.getAttribute("aria-checked") === "false",
+        document.querySelector(".extra .with-mods[role=switch]")?.getAttribute("aria-checked") ===
+        "false",
     );
     expect(await page.locator(".slot").count()).toBeGreaterThan(0);
     await press("more");
@@ -411,7 +439,7 @@ describe("A controller", () => {
     });
     await press("extra");
     await page.waitForTimeout(200);
-    expect(await page.locator(".extra [role=switch]").isChecked()).toBe(false);
+    expect(await page.locator(".extra .with-mods[role=switch]").isChecked()).toBe(false);
   });
 
   it("keeps the controller in the words beside the disc, and goes left to the disc, never the rail", async () => {
