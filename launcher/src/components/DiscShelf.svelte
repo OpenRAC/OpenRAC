@@ -38,6 +38,7 @@
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import ModsSwitch from "./ModsSwitch.svelte";
+  import TexturesSwitch from "./TexturesSwitch.svelte";
 
   let { games }: { games: GameView[] } = $props();
 
@@ -496,12 +497,6 @@
   /** A dialog or the "..." menu is open over the shelf: X and Y wait for it. */
   const covered = () => !!document.querySelector('[role="dialog"], [role="menu"]');
 
-  function openMods() {
-    if (!v || !playable || launching) return;
-    pickVersion(v.key);
-    app.page = "mods";
-  }
-
   /** X: the Mods switch, while it shows and nothing covers the shelf. */
   function toggleMods() {
     if (
@@ -690,7 +685,8 @@
                  show at once: alone it came in late and blinked. -->
             <div class="extra" in:fly|global={opened ? enter(4) : { duration: 0 }}>
               {#if startsGame && playable}
-                <ModsSwitch version={v} setUp={!!game.install?.extracted} onopen={openMods} />
+                <ModsSwitch version={v} setUp={!!game.install?.extracted} />
+                <TexturesSwitch version={v} />
               {/if}
               {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
             </div>
@@ -1058,31 +1054,16 @@
     margin-top: clamp(8px, 1.8vh, 12px);
   }
 
-  /* The Mods pill as on the desktop's game page, at the scale of the buttons above: as tall,
-     as round and filled as they are, its link a button inside it. */
-  .extra :global(.with-mods) {
+  /* The Mods and Textures switches at the scale of the buttons above: as tall and as round, filled as they are. */
+  .extra :global(.band-switch) {
     height: var(--ctl);
-    margin-top: 0;
-    padding: 0 6px 0 16px;
-    gap: 12px;
     border-radius: var(--radius);
     background: var(--control-card);
     font-size: var(--ctl-font);
   }
 
-  .extra :global(.with-mods > .dim) {
-    padding-right: 10px;
-  }
-
-  .extra :global(.with-mods .link) {
-    height: calc(var(--ctl) - 12px);
-    min-height: 0;
-    padding: 0 12px 0 14px;
-    border-radius: calc(var(--radius) - 3px);
-    margin: 0;
-    background: var(--control-card-hi);
-    font-size: var(--ctl-font);
-    transition: none;
+  .extra :global(.band-switch.on) {
+    background: var(--on-fill);
   }
 
   .go.primary {

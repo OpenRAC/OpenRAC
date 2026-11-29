@@ -407,6 +407,15 @@ const std::vector<Crop>* crops_for(const gs::Tex0& tex0, std::span<const std::ui
     return found != crops.end() ? &found->second : nullptr;
 }
 
+// The launcher reads these log lines to tell the player why a pack changes nothing.
+std::atomic<bool> told_first_use{false};
+
+void note_use() {
+    if (!told_first_use.exchange(true, std::memory_order_relaxed)) {
+        log::info("PCSX2 texture pack: first texture replaced");
+    }
+}
+
 }  // namespace
 
 void configure(const fs::path& replacements, LoadPng load_png) {
@@ -423,10 +432,15 @@ void configure(const fs::path& replacements, LoadPng load_png) {
     files.clear();
     crops.clear();
     crop_formats.clear();
+    told_first_use = false;
     if (replacements.empty()) {
         return;
     }
     std::error_code error;
+    if (!fs::is_directory(replacements, error)) {
+        log::warn("PCSX2 texture pack {}: the folder cannot be read", path_text(replacements));
+        return;
+    }
     for (fs::recursive_directory_iterator
              it(replacements, fs::directory_options::skip_permission_denied, error),
          end;
@@ -475,6 +489,8 @@ void configure(const fs::path& replacements, LoadPng load_png) {
             files.size(),
             crop_count
         );
+    } else {
+        log::warn("PCSX2 texture pack {}: no pictures it can use", path_text(replacements));
     }
 }
 
@@ -518,6 +534,7 @@ bool replace(
         return false;
     }
     image = *replacement;
+    note_use();
     return true;
 }
 
@@ -618,6 +635,7 @@ bool replace_crops(
         return false;
     }
     image = std::move(atlas);
+    note_use();
     return true;
 }
 

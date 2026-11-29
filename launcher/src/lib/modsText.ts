@@ -401,12 +401,11 @@ export const TEXTURES = {
   make: "Make your own",
   import: "Import",
   importZip: "A texture pack (.zip)…",
-  importPcsx2: "A PCSX2 texture pack (folder)…",
-  clearPcsx2: "Stop using the PCSX2 pack",
   share: "Share my pack…",
   replace: "Replace with a pack…",
   replaceYes: "Replace my pack",
   openFolder: "Open its folder",
+  removeAsk: (n: string) => `Delete your texture pack (${n})? This cannot be undone.`,
   pickTitle: "Choose a texture pack (.zip)",
   replaced: (n: string, kept: string | null) =>
     kept
@@ -425,17 +424,41 @@ export const TEXTURES = {
   goToFiles: "Settings, Files",
 } as const;
 
-/** Mods, the switch under Play on the game's page (GamePlayer.svelte): off,
+/** Mods, the switch beside Play on the game's page (GamePlayer.svelte): off,
  *  the default, the game starts with no mods at all; the Mods tab says so above its list. */
 export const WITH_MODS = {
   label: "Mods",
+  /** On the switch button: what a press does. */
+  enable: "Enable mods",
+  disable: "Disable mods",
   hint: "Play with your gameplay mods, packs, packed levels and Enhanced graphics from the Mods tab.",
-  /** Beside the switch when it is on: how many are switched on, a way to the Mods tab. */
-  count: (n: number | null) => (n === null || n === 0 ? "enabled" : `enabled: ${n}`),
-  /** Beside the switch when it is off. */
-  original: "disabled",
   offNotice: "Play starts the game without mods. Turn on Mods under Play to use them.",
   turnOn: "Turn on",
+} as const;
+
+/** A PCSX2 texture pack's row (PacksPanel.svelte; core/src/texture_packs/pcsx2.rs). */
+export const PCSX2 = {
+  badge: "PCSX2 pack",
+  badgeHint: "A texture pack made for the PCSX2 emulator, used as it is.",
+  importFolder: "A PCSX2 texture pack (folder)…",
+  importZip: "A PCSX2 texture pack (.zip)…",
+  pickFolder: (serial: string) => `Choose a PCSX2 texture pack for ${serial}`,
+  pickZip: "Choose a PCSX2 texture pack (.zip)",
+  unpacking: "Unpacking the PCSX2 pack…",
+  added: (n: string, warning: string | null) =>
+    `PCSX2 pack added: ${n}.${warning ? ` ${warning}` : ""}`,
+  removeAsk: (name: string, copy: boolean) =>
+    copy
+      ? `Remove "${name}"? Its unpacked copy is deleted; your .zip is kept.`
+      : `Remove "${name}"? The launcher forgets it; its folder is kept.`,
+} as const;
+
+/** The game band's Textures switch (TexturesSwitch.svelte): every texture pack of the game on or off. */
+export const WITH_TEXTURES = {
+  label: "Textures",
+  enable: "Enable textures",
+  disable: "Disable textures",
+  hint: "Play with your texture packs from the Mods tab: your own pack and a PCSX2 pack.",
 } as const;
 
 /** The level editor's tab (Mods.svelte). */

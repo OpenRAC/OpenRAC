@@ -632,36 +632,40 @@ async fn texture_packs_view(
     version: String,
 ) -> Result<openrac_launcher_core::texture_packs::View, String> {
     let data = game_data_dir(&state, &game)?;
+    let serial = version_serial(&state, &game, &version)?;
     let home = openrac_launcher_core::saves::data_home();
     tauri::async_runtime::spawn_blocking(move || {
-        openrac_launcher_core::texture_packs::view(&home, &data, &game, &version)
+        openrac_launcher_core::texture_packs::view(&home, &data, &game, &version, &serial)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Switches the texture pack (`enabled`) or saving the textures at the next Play (`dumping`).
+/// Switches every texture pack (`enabled`), the player's own pack (`own_enabled`), the PCSX2 pack
+/// (`pcsx2_enabled`) or saving the textures at the next Play (`dumping`); adds a PCSX2 pack's
+/// folder (`pcsx2`; empty removes it); deletes the player's own pack (`remove_own`).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn texture_packs_set(
     state: State<'_, AppState>,
     game: String,
     version: String,
     enabled: Option<bool>,
+    own_enabled: Option<bool>,
+    pcsx2_enabled: Option<bool>,
     dumping: Option<bool>,
     pcsx2: Option<String>,
+    remove_own: Option<bool>,
 ) -> Result<openrac_launcher_core::texture_packs::View, String> {
     use openrac_launcher_core::texture_packs;
     let home = openrac_launcher_core::saves::data_home();
+    let mut check = None;
     if let Some(source) = pcsx2 {
-        let serial = {
-            let config = state.config.lock().unwrap();
-            let catalog = openrac_launcher_core::catalog::load(config.root()?)?;
-            catalog.version(&format!("{game}/{version}")).ok_or("Unknown game version")?.serial.clone()
-        };
+        let serial = version_serial(&state, &game, &version)?;
         let selected_game = game.clone();
         let selected_version = version.clone();
         let selected_home = home.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        check = tauri::async_runtime::spawn_blocking(move || {
             texture_packs::pcsx2::select(&selected_home, &selected_game, &selected_version, &serial, &source)
         })
         .await
@@ -671,11 +675,80 @@ async fn texture_packs_set(
         texture_packs::set_enabled(&home, &game, &version, on)?;
         launcher_log::line(&format!("{game}/{version}: texture pack {}", if on { "on" } else { "off" }));
     }
+    if let Some(on) = own_enabled {
+        texture_packs::set_own_enabled(&home, &game, &version, on)?;
+        launcher_log::line(&format!("{game}/{version}: own texture pack {}", if on { "on" } else { "off" }));
+    }
+    if let Some(on) = pcsx2_enabled {
+        texture_packs::pcsx2::set_enabled(&home, &game, &version, on)?;
+        launcher_log::line(&format!("{game}/{version}: PCSX2 pack {}", if on { "on" } else { "off" }));
+    }
+    if remove_own == Some(true) {
+        let data = game_data_dir(&state, &game)?;
+        let (g, v) = (game.clone(), version.clone());
+        tauri::async_runtime::spawn_blocking(move || texture_packs::remove_own(&data, &g, &v))
+            .await
+            .map_err(|e| e.to_string())??;
+        launcher_log::line(&format!("{game}/{version}: own texture pack removed"));
+    }
     if let Some(on) = dumping {
         texture_packs::set_dumping(&home, &game, &version, on)?;
         launcher_log::line(&format!("{game}/{version}: saving textures {}", if on { "on" } else { "off" }));
     }
-    texture_packs_view(state, game, version).await
+    let mut view = texture_packs_view(state, game, version).await?;
+    view.pcsx2_check = check;
+    Ok(view)
+}
+
+/// The disc serial of a version (`SCUS_971.99`), which names its PCSX2 pack's folder.
+fn version_serial(state: &State<'_, AppState>, game: &str, version: &str) -> Result<String, String> {
+    let config = state.config.lock().unwrap();
+    let catalog = openrac_launcher_core::catalog::load(config.root()?)?;
+    Ok(catalog.version(&format!("{game}/{version}")).ok_or("Unknown game version")?.serial.clone())
+}
+
+/// Unpacks a PCSX2 pack's .zip for a version and picks it (Android, where a folder cannot be
+/// picked). The .zip's copy in the app's cache is removed after.
+#[tauri::command]
+async fn texture_packs_import_pcsx2(
+    state: State<'_, AppState>,
+    game: String,
+    version: String,
+    source: String,
+) -> Result<openrac_launcher_core::texture_packs::View, String> {
+    let serial = version_serial(&state, &game, &version)?;
+    let home = openrac_launcher_core::saves::data_home();
+    let (g, v) = (game.clone(), version.clone());
+    let check = tauri::async_runtime::spawn_blocking(move || {
+        let source = Path::new(&source);
+        let result = openrac_launcher_core::texture_packs::pcsx2::import_zip(&home, &g, &v, &serial, source);
+        if Platform::current() == Platform::Android {
+            let _ = std::fs::remove_file(source);
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    launcher_log::line(&format!("{game}/{version}: PCSX2 pack unpacked, {} pictures", check.usable));
+    let mut view = texture_packs_view(state, game, version).await?;
+    view.pcsx2_check = Some(check);
+    Ok(view)
+}
+
+/// Why the PCSX2 pack changed nothing in the version's last Play, from the game's log.
+#[tauri::command]
+async fn texture_packs_pcsx2_problem(
+    state: State<'_, AppState>,
+    game: String,
+    version: String,
+) -> Result<Option<String>, String> {
+    let data = game_data_dir(&state, &game)?;
+    let home = openrac_launcher_core::saves::data_home();
+    tauri::async_runtime::spawn_blocking(move || {
+        openrac_launcher_core::texture_packs::pcsx2::session_problem(&home, &data, &game, &version)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// What a pack's .zip holds, refused for another game's or one that is not a pack.
@@ -3324,6 +3397,8 @@ pub fn run() {
             texture_packs_view,
             interface_runs_view,
             texture_packs_set,
+            texture_packs_import_pcsx2,
+            texture_packs_pcsx2_problem,
             texture_packs_preview,
             texture_packs_import,
             texture_packs_export,
