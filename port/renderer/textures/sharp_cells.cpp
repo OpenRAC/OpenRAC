@@ -228,11 +228,94 @@ bool unpainted(
                                   * 4
                     );
                 }
-                cells.push_back({c.x, c.y, c.w, c.h, std::clamp(page.scale, 1, 16), c.sharp});
+                cells.push_back(
+                    {c.x,
+                     c.y,
+                     c.w,
+                     c.h,
+                     std::clamp(page.scale, 1, 16),
+                     c.sharp,
+                     c.blank,
+                     c.glyphs,
+                     page.atlas}
+                );
             }
         }
     }
     return !cells.empty();
+}
+
+void draw_glyphs(
+    const Found& c,
+    int atlas_width,
+    int atlas_height,
+    const std::uint8_t* atlas,
+    int width,
+    int height,
+    std::uint8_t* rgba
+) {
+    if (c.atlas == nullptr || c.atlas->width <= 0 || atlas_width <= 0 || atlas_height <= 0) {
+        return;
+    }
+    const double k = static_cast<double>(atlas_width) / c.atlas->width;
+    const double scale = c.scale;
+    for (const Glyph& g : c.glyphs) {
+        const double sx = g.ax * k, sy = g.ay * k, sw = g.aw * k, sh = g.ah * k;
+        const double dx = g.x * scale, dy = g.y * scale, dw = g.w * scale, dh = g.h * scale;
+        if (dw <= 0.0 || dh <= 0.0 || sw <= 0.0 || sh <= 0.0) {
+            continue;
+        }
+        // The part's own texels only, so a neighbour in the atlas never shows at its edge.
+        const int left = std::clamp(static_cast<int>(sx), 0, atlas_width - 1);
+        const int top = std::clamp(static_cast<int>(sy), 0, atlas_height - 1);
+        const int right =
+            std::clamp(static_cast<int>(std::ceil(sx + sw)) - 1, left, atlas_width - 1);
+        const int bottom =
+            std::clamp(static_cast<int>(std::ceil(sy + sh)) - 1, top, atlas_height - 1);
+        const auto texel = [&](int x, int y, int ch) {
+            x = std::clamp(x, left, right);
+            y = std::clamp(y, top, bottom);
+            return static_cast<double>(
+                atlas
+                    [(static_cast<std::size_t>(y) * static_cast<std::size_t>(atlas_width)
+                      + static_cast<std::size_t>(x))
+                         * 4
+                     + static_cast<std::size_t>(ch)]
+            );
+        };
+        const int x0 = std::max(static_cast<int>(std::floor(dx)), 0);
+        const int y0 = std::max(static_cast<int>(std::floor(dy)), 0);
+        const int x1 = std::min(static_cast<int>(std::ceil(dx + dw)), width);
+        const int y1 = std::min(static_cast<int>(std::ceil(dy + dh)), height);
+        for (int y = y0; y < y1; ++y) {
+            const double fy = sy + (y + 0.5 - dy) * sh / dh - 0.5;
+            const int ty = static_cast<int>(std::floor(fy));
+            const double wy = fy - ty;
+            for (int x = x0; x < x1; ++x) {
+                const double fx = sx + (x + 0.5 - dx) * sw / dw - 0.5;
+                const int tx = static_cast<int>(std::floor(fx));
+                const double wx = fx - tx;
+                double src[4];
+                for (int ch = 0; ch < 4; ++ch) {
+                    const double upper = texel(tx, ty, ch) * (1 - wx) + texel(tx + 1, ty, ch) * wx;
+                    const double lower =
+                        texel(tx, ty + 1, ch) * (1 - wx) + texel(tx + 1, ty + 1, ch) * wx;
+                    src[ch] = upper * (1 - wy) + lower * wy;
+                }
+                // Alpha as the GS reads it, as in every texture here: 0x80 is opaque.
+                const double alpha = std::min(src[3], 128.0);
+                const double a = alpha / 128.0;
+                std::uint8_t* o = rgba
+                                  + (static_cast<std::size_t>(y) * static_cast<std::size_t>(width)
+                                     + static_cast<std::size_t>(x))
+                                        * 4;
+                for (int ch = 0; ch < 3; ++ch) {
+                    o[ch] = static_cast<std::uint8_t>(std::lround(src[ch] * a + o[ch] * (1 - a)));
+                }
+                o[3] = static_cast<std::uint8_t>(std::lround(alpha + o[3] * (1 - a)));
+            }
+        }
+    }
 }
 
 }  // namespace openrac::renderer::sharp_cells
