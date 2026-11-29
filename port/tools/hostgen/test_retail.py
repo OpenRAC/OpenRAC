@@ -91,6 +91,15 @@ class Pairs(unittest.TestCase):
         self.assertNotIn((-1, 0x100200), r.called(include_jumps=False))
         self.assertIn((-1, 0x100200), r.called())
 
+    def test_pointed_entries_ignore_unaligned_known_starts(self):
+        # A: move v0, zero; mfhi zero; jr ra; nop. B, which a data word names: jr ra; nop. Read
+        # from 0x100001, A's words are a beq past B: an unaligned value called() formed must not
+        # count as a function start that B would be inside (rac3's level 39 state handlers).
+        r = program({0x100000: [0x00001025, 0x00000010, 0x03E00008, 0, 0x03E00008, 0]})
+        r.exe.append(retail.Part("data", 0x00180000, struct.pack("<I", 0x00100010), False))
+        self.assertIn((-1, 0x100010), r.pointed(set(), {(-1, 0x100000)}))
+        self.assertIn((-1, 0x100010), r.pointed(set(), {(-1, 0x100000), (-1, 0x100001)}))
+
     def code(self, r: retail.Retail, starts: dict[int, str]) -> retail.RetailCode:
         return retail.RetailCode(r, {-1: starts}, r.low)
 
