@@ -100,10 +100,17 @@ class Retail:
         inside a function, and some follow a return. Nor is an address inside a function that starts
         before it (`known`, the entries its calls found): one whose code branches past it, or code
         after it that branches back before it (a switch's case, reached through a table the scan
-        did not see)."""
+        did not see). Only a word-aligned address in `known` is a start: called() also gives the
+        values a lui and an addiu or ori form that happen to fall in code (constants, such as level
+        39's 0x005A523E), and one of those taken for a start read the words from there unaligned as
+        branches past the next entries, so level 39's state handlers 0x005A5920 and 0x005A5990
+        (D_004992B8) were left out of the multiplayer program and its online play stopped on a black
+        screen."""
         out: set[tuple[int, int]] = set()
         starts: dict[int, list[int]] = {}
         for h, a in known:
+            if a % 4:
+                continue
             starts.setdefault(h, []).append(a)
         for h in starts:
             starts[h].sort()
