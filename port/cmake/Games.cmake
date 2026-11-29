@@ -21,8 +21,25 @@ if(OPENRAC_IOS)
 endif()
 include(Differences)
 
-# hostgen uses every core itself: one game's translation at a time (Ninja).
-set_property(GLOBAL APPEND PROPERTY JOB_POOLS openrac_hostgen=1)
+# How many hostgen translations Ninja runs at once. Their reading and writing of the C use every
+# core, but their assembly stage is one process, and a second executable's translation (Up Your
+# Arsenal's multiplayer game) is nothing else: one at a time, a game's two translations took as
+# long as both. A translation from the disc takes up to about 12 GB (Up Your Arsenal PAL's: 11 GB,
+# its multiplayer game's 6 GB), so as many run side by side as the memory holds with 4 GB for the
+# rest, from one to four; OPENRAC_HOSTGEN_PARALLEL says otherwise.
+set(OPENRAC_HOSTGEN_PARALLEL "" CACHE STRING "How many hostgen translations run at once (empty: as many as the memory holds, up to 4)")
+if(OPENRAC_HOSTGEN_PARALLEL MATCHES "^[1-9][0-9]*$")
+  set(openrac_hostgen_depth ${OPENRAC_HOSTGEN_PARALLEL})
+else()
+  cmake_host_system_information(RESULT openrac_memory_mib QUERY TOTAL_PHYSICAL_MEMORY)
+  math(EXPR openrac_hostgen_depth "(${openrac_memory_mib} - 4096) / 12288")
+  if(openrac_hostgen_depth LESS 1)
+    set(openrac_hostgen_depth 1)
+  elseif(openrac_hostgen_depth GREATER 4)
+    set(openrac_hostgen_depth 4)
+  endif()
+endif()
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS openrac_hostgen=${openrac_hostgen_depth})
 
 set(OPENRAC_HOSTGEN  "${CMAKE_CURRENT_LIST_DIR}/../tools/hostgen/hostgen.py")
 set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../tools/versionmap/parity.py")
