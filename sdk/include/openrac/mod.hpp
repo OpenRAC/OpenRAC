@@ -571,12 +571,25 @@ inline Mod*& instance() {
 // Logs an exception that a hook or a callback let out, under the mod's id; defined after Mod.
 inline void report(const char* where, const char* what);
 
-// Returns the list of what a load took (one release function per hook point), to be let go of
-// before the library's next load: a load that the port called again on a library it opened again
-// before the system had unloaded it, or a test's. Never destroyed, for the reason of instance().
-inline std::deque<void (*)()>& taken() {
-    static auto* list = new std::deque<void (*)()>();
+// One hook point a load took: the built-in mod that took it (nullptr for a mod in a library of its
+// own) and the function that lets go of it.
+struct Taken {
+    const char* owner;
+    void (*release)();
+};
+
+// Returns the list of what a load took, to be let go of before that mod's next load: a load that
+// the port called again on a library it opened again before the system had unloaded it, or a
+// test's. Never destroyed, for the reason of instance().
+inline std::deque<Taken>& taken() {
+    static auto* list = new std::deque<Taken>();
     return *list;
+}
+
+// Returns the built-in mod whose load runs now (nullptr for a mod in a library of its own).
+inline const char*& loading() {
+    static const char* owner = nullptr;
+    return owner;
 }
 
 // Each hook point's replacement and original, one set per library: the statics of the specialisation
@@ -886,7 +899,7 @@ public:
         }
 
         H::original() = reinterpret_cast<typename H::Fp>(original);
-        detail::taken().push_back(&H::release);
+        detail::taken().push_back({detail::loading(), &H::release});
     }
 
     // Returns what a hook point this mod took goes on to (as the callable's `original`), for
@@ -3356,12 +3369,10 @@ inline void report(const char* where, const char* what) {
     }
 }
 
-// Runs `load_fn(mod)` for a mod built into the port's program: makes its Mod and turns an
-// exception out of `load_fn` into the mod's refusal. Returns 0 to load, 1 to refuse. Several
-// built-in mods share one program, so they share taken() and instance(): this never lets go of
-// what an earlier load took, as that would be another built-in mod's hooks.
+// Makes the Mod and runs `load_fn(mod)`, turning an exception out of `load_fn` into the mod's
+// refusal. Returns 0 to load, 1 to refuse.
 template <class Load>
-int load_built_in(const openrac_api* api, openrac_mod* handle, Load&& load_fn) {
+int run_load(const openrac_api* api, openrac_mod* handle, Load&& load_fn) {
     Mod* mod = nullptr;
 
     // A throw out of load_fn refuses the load with its message, as the interface has it.
@@ -3380,19 +3391,42 @@ int load_built_in(const openrac_api* api, openrac_mod* handle, Load&& load_fn) {
     return 1;
 }
 
-// Runs `load_fn(mod)` for openrac_mod_load, as load_built_in does, for a mod in a library of its
-// own. Returns 0 to load, 1 to refuse.
+// Runs `load_fn(mod)` for openrac_mod_load, a mod in a library of its own. Returns 0 to load, 1 to
+// refuse.
 template <class Load>
 int load(const openrac_api* api, openrac_mod* handle, Load&& load_fn) {
     // The port may load a library again before the system has unloaded it: let go of what the
     // earlier load took first.
-    for (auto release : taken()) {
-        release();
+    for (const Taken& t : taken()) {
+        t.release();
     }
 
     taken().clear();
+    loading() = nullptr;
 
-    return load_built_in(api, handle, std::forward<Load>(load_fn));
+    return run_load(api, handle, std::forward<Load>(load_fn));
+}
+
+// Runs `load_fn(mod)` for a mod built into the port's program, `id` its manifest's id. Returns 0 to
+// load, 1 to refuse. Built-in mods share one program, so they share taken() and instance(): this
+// lets go only of what this mod's own earlier load took, never another built-in mod's hooks.
+template <class Load>
+int load_built_in(const openrac_api* api, openrac_mod* handle, const char* id, Load&& load_fn) {
+    auto& list = taken();
+    for (auto it = list.begin(); it != list.end();) {
+        if (it->owner != nullptr && std::string_view(it->owner) == id) {
+            it->release();
+            it = list.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    loading() = id;
+    const int result = run_load(api, handle, std::forward<Load>(load_fn));
+    loading() = nullptr;
+
+    return result;
 }
 
 }  // namespace detail
