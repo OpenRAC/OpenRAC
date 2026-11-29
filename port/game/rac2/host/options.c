@@ -18,8 +18,10 @@
  * (func_002E48E8) both; the remembered values go in before its first run.
  *
  * The language (0x001A7BB4, a byte: the game's own index, which the menus' action type 9 sets) holds
- * its data's value, 0, from the start: no code writes it before a menu does (a watch of it from the
- * first frame through the title and its menus). The remembered index goes in with the Sound page.
+ * its data's value, 0, from the start on USA v1.01. PAL InitOnce picks it from the console language
+ * after the sound reset. The remembered index goes in with the Sound page, and also becomes the
+ * console language so PAL's subsequent initialization keeps it. Each frame keeps that console
+ * setting current too: returning to the title runs PAL InitOnce again.
  *
  * A loaded save carries all of them: the memory card's load (func_00298F00) copies each block of
  * the save into its place (func_0029B168, rac1's memcard_restore_data, the table at D_00256138),
@@ -35,6 +37,7 @@
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "openrac/openrac_mod.h"
+#include "options_language.h"
 #include "rac2.h"
 
 #define WIDESCREEN RAC2_ADDR(0x001A7BB1u)
@@ -68,6 +71,7 @@ void func_002E48E8(void) {
         const int language = openrac_game_option("game_language_index", -1);
         if (language >= 0 && language < LANGUAGES) {
             GREF(uint8_t, LANGUAGE) = (uint8_t)language;
+            rac2_remember_console_language(language);
         }
     }
     func_002E48E8__game();
@@ -891,5 +895,6 @@ void rac2_options_frame(void) {
             openrac_game_set_option(sound_keys[i], GREF(int, SOUND_WORD(i)));
         }
         openrac_game_set_option("game_language_index", GREF(uint8_t, LANGUAGE));
+        rac2_remember_console_language(GREF(uint8_t, LANGUAGE));
     }
 }
