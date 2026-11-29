@@ -801,8 +801,26 @@ These are shadow-map bounds, not the unbounded sun caster extrusion. Switching
 back to **Free look** makes culling follow the camera again.
 
 **Reset to game camera** reseeds the freecam. **Exit Freecam**
-restores ordinary camera behavior. Poses reset on level travel and these developer
-settings are not saved. Freecam can show only geometry the game has submitted;
+restores ordinary camera behavior and the fly settings. Poses reset on level travel. These
+settings are not saved.
+
+Going back to the game's camera:
+
+| Row | What it does |
+| --- | --- |
+| **Return** | **Glide** (default) moves the view smoothly into the game's camera. **Jump** switches at once. |
+| **Return time** | Glide length: 0.5 to 5 s, default 3 s. |
+| **Face the hero** | Puts the freecam in front of Ratchet, looking at him. |
+| **Face distance**, **Face height** | Where Face the hero puts it: units in front of him (default 2.5) and above his feet (default 1). |
+
+The glide swings sideways round Ratchet and slows down at the end. It reads
+the level's walls from `collision.glb` and picks a path that does not cross
+them. A freecam left inside a wall still has to pass out through it. While the
+freecam or its glide is drawn, culling follows the drawn camera and the
+level's baked visibility (PVS) is skipped. Level travel, a reset or turning the
+freecam on again ends a glide.
+
+Freecam can show only geometry the game has submitted;
 it cannot revive inactive mobys or effects already culled by the game.
 
 While freecam is active, the F3 **Game** section shows the camera used for the

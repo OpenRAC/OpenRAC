@@ -431,6 +431,9 @@ private:
     // The chip then draws nothing; scaled up, GL would still fill the window pixels between two
     // samples that the box overlaps (a sprite slid to just past the screen's last column).
     bool covers_no_pixel(std::initializer_list<const GsVertex*> corners) const;
+    // Whether a textured primitive's texels stay within one copy of its texture, each way
+    // (note_texel_span): a repeating texture it does not repeat is sampled clamped.
+    void note_texel_span(std::initializer_list<const GsVertex*> corners);
     float m_picture_scale_x = 1.0f;
     bool m_wide_2d = false;
     void emit_sprite(const GsVertex& a, const GsVertex& b);
@@ -547,6 +550,10 @@ private:
     std::size_t m_upload_bytes = 0;  // expected; 0 when no transfer is open
 
     bool m_state_dirty = true;
+    // The primitive being drawn reaches no texel past its texture's edges, along s and along t
+    // (note_texel_span): a REPEAT wrap is drawn as a clamp then.
+    bool m_within_s = false;
+    bool m_within_t = false;
     DirectState m_state;
     std::vector<DirectVertex> m_vertices;
     std::vector<DirectDraw> m_draws;

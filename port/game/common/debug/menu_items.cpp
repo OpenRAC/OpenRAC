@@ -107,6 +107,11 @@ int fly_speed_index(float speed) {
     return best;
 }
 
+// Steps for the freecam's return time, face distance and face height.
+constexpr float kReturnStep = .5f;
+constexpr float kFaceDistanceStep = .5f;
+constexpr float kFaceHeightStep = .25f;
+
 constexpr std::array<const char*, 5> kInspectNames =
     {"Main camera", "Shadow cascade 1", "Shadow cascade 2", "Shadow cascade 3", "Shadow cascade 4"};
 
@@ -599,6 +604,26 @@ Item own_item(Id id, std::uint8_t where) {
             it.can_raise = at < static_cast<int>(kFlySpeeds.size()) - 1;
             return it;
         }
+        case Id::FreecamReturn:
+            it.value = s.camera_tools.return_mode == CameraReturn::Glide ? "Glide" : "Jump";
+            return it;
+        case Id::FreecamReturnTime:
+            it.shown = s.camera_tools.return_mode == CameraReturn::Glide;
+            it.value = std::format("{:.1f} s", s.camera_tools.return_seconds);
+            it.can_lower = s.camera_tools.return_seconds > .5f;
+            it.can_raise = s.camera_tools.return_seconds < 5;
+            return it;
+        case Id::FreecamFaceDistance:
+            it.value = std::format("{:.1f} units", s.camera_tools.face_distance);
+            it.can_lower = s.camera_tools.face_distance > 1;
+            it.can_raise = s.camera_tools.face_distance < 10;
+            return it;
+        case Id::FreecamFaceHeight:
+            it.value = std::format("{:.2f} units", s.camera_tools.face_height);
+            it.can_lower = s.camera_tools.face_height > 0;
+            it.can_raise = s.camera_tools.face_height < 3;
+            return it;
+        case Id::FreecamFace:
         case Id::FreecamReset:
         case Id::FreecamExit:
             return it;
@@ -1005,13 +1030,31 @@ bool act(Id id, int by) {
                 static_cast<int>(kFlySpeeds.size()) - 1
             ))];
             return false;
+        case Id::FreecamReturn:
+            s.camera_tools.return_mode = s.camera_tools.return_mode == CameraReturn::Glide
+                                             ? CameraReturn::Jump
+                                             : CameraReturn::Glide;
+            return false;
+        case Id::FreecamReturnTime:
+            s.camera_tools.return_seconds =
+                stepped(s.camera_tools.return_seconds, kReturnStep, by, .5f, 5);
+            return false;
+        case Id::FreecamFace:
+            face_the_hero();
+            return true;  // closes the menu, so the shot is in view at once
+        case Id::FreecamFaceDistance:
+            s.camera_tools.face_distance =
+                stepped(s.camera_tools.face_distance, kFaceDistanceStep, by, 1, 10);
+            return false;
+        case Id::FreecamFaceHeight:
+            s.camera_tools.face_height =
+                stepped(s.camera_tools.face_height, kFaceHeightStep, by, 0, 3);
+            return false;
         case Id::FreecamReset:
             s.camera_reset = true;
             return false;
         case Id::FreecamExit:
-            s.camera_tools = {};
-            s.camera_alt = 0;
-            s.camera_right_mouse = false;
+            exit_freecam();
             return false;
         case Id::FreecamHelp:
             return false;

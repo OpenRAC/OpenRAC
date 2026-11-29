@@ -2008,7 +2008,8 @@ TickMobys pose_mobys(
         attached_catalog.reset();
     }
 #endif
-    const bool free_camera = debug_overlay::free_camera_enabled();
+    // Also while it glides back: a moby behind the game's camera stays until the view turns away.
+    const bool free_camera = debug_overlay::free_camera_drawn();
     // The view a draw distance exception is culled by: the game's own draw distance. Made once.
     std::optional<host::GameState> game_distance_view;
     // Every view of a split screen drawn in this capture: each moby tested from each view's camera

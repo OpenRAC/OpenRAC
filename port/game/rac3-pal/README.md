@@ -443,6 +443,21 @@ function against its code and fails the build on:
   `__extendsfdf2` was; the rule then found one more (`func_L01_004D59F8`, a third argument handed
   on to the printf at func_0011AF48).
 
+The multiplayer executable (`mp/hostgen.json`) is translated without the check so far. Run with it
+on (2026-11-29), it found 1,553 calls in level 39 and the maps whose caller reads $f0 from a callee
+translated as `int`: 44 routines that return a float in $f0 (the engine core's math, level 39's
+and the maps' copies of the vector and camera helpers), whose callers subtracted or compared
+whatever $f0 held before the call. The camera's head height (`0x00646B98`, map 40's `0x00518C98`)
+takes the crouch's drop from `func_L39_00632678` each tick: with a stale $f0 it fell 2.5 units a
+tick below the floor while L1 was held, and the camera dived through the ground, then crawled back
+at the spring's 1.28 a tick (a local match on Bakisi Isles, `OPENRAC_WATCH` on player
++0x1180 and +0x132C). They have their signatures now: level 39's and the core's in `mp/hostgen.json`
+`asm` `signatures` (carried to the maps' copies as `copy_signatures`), and the rows level 39 does
+not carry in `mp/maps.py` `ROW_SIGNATURES`. What the check still finds there is argument registers
+the code reads past its signature (about 70, mostly copies of six level 39 routines) and five
+calls that read $v0 after a float or void callee; turning the check on for the executable is
+left until those are given signatures too.
+
 The same check reads every function with C against its own retail code (`asmc.c_argument_drops`,
 the report's `c_argument_drops`): matched C may leave out an argument it only hands on to a call,
 whose register keeps the caller's value on the EE, so the bytes match while the translated call

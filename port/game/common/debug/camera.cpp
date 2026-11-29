@@ -9,6 +9,8 @@
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
 #include "frontend.h"
+#include "game/common/frontend/active_input.h"
+#include "openrac/game_host.h"
 #include "platform/input.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -33,8 +35,8 @@ bool pad_chord_held() {
     return held;
 }
 
-// The gamepads fly the freecam (any of them, added up): left stick moves and strafes, right stick
-// looks, R2 rises and L2 sinks, R1 held is faster and L1 held slower, as Shift and Ctrl.
+// The gamepads fly the freecam (any of them, added up): left stick moves and strafes, right stick looks, R2 rises and L2 sinks, R1 held is faster
+// and L1 held slower, as Shift and Ctrl.
 void pad_controls(scene::FlyControls& c, float seconds) {
     int count = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&count);
@@ -78,11 +80,16 @@ void pad_controls(scene::FlyControls& c, float seconds) {
     c.look_x += std::clamp(look_x, -1.0f, 1.0f) * step;
     c.look_y += std::clamp(look_y, -1.0f, 1.0f) * step;
 }
+
 }  // namespace
 
 // Routes gameplay input away from the game while the window owns a free camera.
 bool free_camera_enabled() {
     return s.camera_tools.enabled;
+}
+
+bool free_camera_drawn() {
+    return s.camera_tools.enabled || s.camera_gliding.load(std::memory_order_relaxed);
 }
 
 // Alt or right-click owns relative mouse capture, which SDL hides and releases with window focus.
@@ -135,6 +142,41 @@ void place_review_camera(int level, scene::Vec3 position, scene::Vec3 forward) {
     review_placement = CameraDebugPlacement{level, position, forward, ++placement_serial};
 }
 
+// The same framing on any planet of either game: the hero's position and yaw (the game's own
+// rotation z) and the two Face the hero settings. The left stick then moves the hero.
+bool face_the_hero() {
+    float position[3]{};
+    float rotation[3]{};
+    std::int32_t state = 0;
+    if (openrac_game_hero == nullptr || openrac_game_hero(position, rotation, &state) == 0) {
+        return false;
+    }
+    scene::Vec3 eye{};
+    scene::Vec3 forward{};
+    face_hero(
+        {position[0], position[1], position[2]},
+        rotation[2],
+        s.camera_tools.face_distance,
+        s.camera_tools.face_height,
+        eye,
+        forward
+    );
+    place_review_camera(s.level, eye, forward);
+    return true;
+}
+
+void exit_freecam() {
+    auto& tools = s.camera_tools;
+    const CameraDebugSettings kept = tools;
+    tools = {};
+    tools.return_mode = kept.return_mode;
+    tools.return_seconds = kept.return_seconds;
+    tools.face_distance = kept.face_distance;
+    tools.face_height = kept.face_height;
+    s.camera_alt = 0;
+    s.camera_right_mouse = false;
+}
+
 // L3+R3 on a gamepad turns freecam on (developer mode only, so a player's stray press does
 // not) and off. Checked where the window samples the freecam and before the game reads its pad,
 // so whichever comes first in a frame sees it. What is held then (L3 and R3 too) is held back from
@@ -177,18 +219,44 @@ CameraDebugFrame camera_debug_frame() {
     const bool focused = s.window && SDL_GetKeyboardFocus() == s.window;
     const bool typing = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
     camera_pad_chord();
-    result.settings = s.camera_tools;
+    const auto& tools = s.camera_tools;
+    result.settings = tools;
     if (!result.settings.enabled) {
         review_placement.reset();
     }
     result.placement = review_placement;
     result.reset = std::exchange(s.camera_reset, false);
+    const auto now = SDL_GetTicksNS();
+    // The glide back to the game's camera runs on this clock (CameraDebugFrame::since_off).
+    if (s.camera_was_on && !tools.enabled) {
+        s.camera_off_time = now;
+    }
+    s.camera_was_on = tools.enabled;
+    if (s.camera_off_time != 0) {
+        result.since_off = static_cast<float>(double(now - s.camera_off_time) / 1e9);
+    }
+    // The level's walls, read while the freecam is on, for the glide back.
+    const bool gliding = !tools.enabled && tools.return_mode == CameraReturn::Glide
+                         && result.since_off < tools.return_seconds;
+    s.camera_gliding.store(gliding, std::memory_order_relaxed);
+    if (tools.enabled || gliding) {
+        result.walls = camera_walls(s.level);
+    }
+    // While it glides back, the hero's chest: the view swings round him, not through him.
+    if (gliding) {
+        constexpr float kChest = 1.0f;  // units above his feet
+        float hero[3]{};
+        float rotation[3]{};
+        std::int32_t state = 0;
+        if (openrac_game_hero != nullptr && openrac_game_hero(hero, rotation, &state) != 0) {
+            result.pivot = scene::Vec3{hero[0], hero[1], hero[2] + kChest};
+        }
+    }
     // Ordinary player frames do not sample extra input or update a developer camera clock.
     if (!result.settings.enabled && !result.reset) {
         s.camera_time = 0;
         return result;
     }
-    const auto now = SDL_GetTicksNS();
     result.seconds = s.camera_time ? static_cast<float>(double(now - s.camera_time) / 1e9) : 0;
     s.camera_time = now;
     // Inactive windows and UI text entry must never move the fly camera.
@@ -217,7 +285,14 @@ CameraDebugFrame camera_debug_frame() {
 // Shares transient developer switches between the menu and renderer panel.
 void camera_tools_controls() {
     auto& tools = s.camera_tools;
-    ImGui::Checkbox("Enable Freecam", &tools.enabled);
+    bool on = tools.enabled;
+    if (ImGui::Checkbox("Enable Freecam", &on)) {
+        if (on) {
+            tools.enabled = true;
+        } else {
+            tools.enabled = false;
+        }
+    }
     int mode = static_cast<int>(tools.mode);
     if (ImGui::Combo("Mode", &mode, "Free look\0Culling inspection\0")) {
         tools.mode = static_cast<CameraDebugMode>(mode);
@@ -240,10 +315,20 @@ void camera_tools_controls() {
     }
     ImGui::SameLine();
     if (ImGui::Button("Exit Freecam")) {
-        tools = {};
-        s.camera_alt = 0;
-        s.camera_right_mouse = false;
+        exit_freecam();
     }
+    int back = static_cast<int>(tools.return_mode);
+    if (ImGui::Combo("Return", &back, "Glide\0Jump\0")) {
+        tools.return_mode = static_cast<CameraReturn>(back);
+    }
+    if (tools.return_mode == CameraReturn::Glide) {
+        ImGui::SliderFloat("Return time", &tools.return_seconds, .5f, 5, "%.1f s");
+    }
+    if (ImGui::Button("Face the hero")) {
+        face_the_hero();
+    }
+    ImGui::SliderFloat("Face distance", &tools.face_distance, 1, 10, "%.1f units");
+    ImGui::SliderFloat("Face height", &tools.face_height, 0, 3, "%.2f units");
     ImGui::TextWrapped(
         "W/S follow the view, A/D strafe, E up, Q down, Shift faster, Ctrl slower. Hold Alt or "
         "right-click to look (cursor hidden). F5 pauses the game; freecam still moves."

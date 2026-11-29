@@ -75,6 +75,7 @@
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
 #include "renderer/textures/texture_pool.h"
+#include "scene/camera_walls.h"
 #include "scene/gold_case_preview.h"
 #include "scene/level.h"
 #include "scene/level_renderer.h"
@@ -332,6 +333,38 @@ void preload_level(int number) {
         return read;
     });
     crash::level_breadcrumb("level preload queued", number);
+}
+
+std::shared_ptr<const scene::CameraWalls> camera_walls(int level) {
+    struct Walls {
+        int level = -1;
+        std::future<std::shared_ptr<const scene::CameraWalls>> reading;
+        std::shared_ptr<const scene::CameraWalls> ready;
+    };
+
+    static Walls walls;
+    if (!g || level < 0) {
+        return nullptr;
+    }
+    if (level != walls.level) {
+        walls.level = level;
+        walls.ready.reset();
+        const auto path = g->levels / std::format("level_{:02d}", level) / "collision.glb";
+        // A read still under way for another level is waited for here (its future ends with it).
+        walls.reading = std::async(std::launch::async, [path, level] {
+            std::string error;
+            auto read = scene::load_camera_walls(path, error);
+            if (!read) {
+                log::info("freecam: level {} has no walls for the glide back: {}", level, error);
+            }
+            return read;
+        });
+    }
+    if (walls.reading.valid()
+        && walls.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        walls.ready = walls.reading.get();
+    }
+    return walls.ready;
 }
 
 // The directional light bank, in the executable's terms (relocated to the loaded program's copy).
