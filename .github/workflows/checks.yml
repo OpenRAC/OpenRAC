@@ -20,7 +20,8 @@ run-name: >-
 # pull request (release/dev to master, .github/workflows/dev-release.yml starts this on
 # release/dev by hand). The merge queue runs everything else and no lint. develop's queue builds
 # the port's shared part and runs its tests, the enhanced Vulkan build, the launcher and the unit
-# tests (tools/ci_scope.py picks what the change can affect). master's queue (a dev release) runs
+# tests (tools/ci_scope.py picks what the change can affect), and Up Your Arsenal on Windows when
+# the change touches that game, hostgen or the games' build. master's queue (a dev release) runs
 # everything: hostgen, every game in every version and Windows; launcher.yml builds the installers
 # and publishes them in the same queue run. A game that breaks there is fixed on develop. A job a
 # run does not need reports skipped, which passes a required check. A push to master runs only the

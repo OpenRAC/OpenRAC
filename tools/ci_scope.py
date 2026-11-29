@@ -4,7 +4,9 @@
 
 The games (hostgen and each version's build) and Windows build only when everything is checked:
 master's merge queue, which a dev release goes through (the workflow gives no paths then), and a
-manual run. A game that breaks there is fixed on develop. Pull requests, develop's merge queue and
+manual run. A game that breaks there is fixed on develop. The one exception is Up Your Arsenal on
+Windows (windows_parts): develop's queue builds it too when the change touches that game, hostgen
+or the games' build, since no other run builds it on Windows. Pull requests, develop's merge queue and
 develop pushes build the port's shared part alone, and
 skip what their files cannot affect: the launcher's jobs when they change only port/, the port's
 jobs when they change only launcher/, and any build for Markdown that no build or test reads
@@ -142,15 +144,19 @@ TIERS = ("fast", "full")
 # multiplayer executable) are the biggest a player's Windows build makes.
 WINDOWS_PARTS = ("rac1-pal", "rac3-pal", "rac3-ntsc")
 # The Windows parts develop's queue builds when the change touches what they read: the game's own
-# folders, hostgen, and how the games are built and translated (the build script the launcher runs,
-# the games' CMake, the host library every game links). Up Your Arsenal had never been built on
-# Windows before they were added.
+# folders and its decomp, hostgen (which translates the decomp's C on the player's computer), and
+# the build the launcher runs (tools/build_port.py, the games' CMake). Up Your Arsenal had never
+# been built on Windows before these parts. Not the code every game shares (port/game/common/...),
+# which the Linux parts build in that queue and rac1-pal's Windows part with everything: a Windows
+# build of Up Your Arsenal is too slow for every change of the port's.
 WINDOWS_GAME_PARTS = {
     "rac3": ("rac3-pal", "rac3-ntsc"),
 }
-WINDOWS_BUILD_READS = ("port/tools/hostgen/", "port/cmake/Games.cmake", "port/game/common/",
-                       "tools/build_port.py", "tools/build_port_tools.py", "tools/openrac_common/",
-                       "port/CMakePresets.json")
+WINDOWS_BUILD_READS = ("port/tools/hostgen/", "port/cmake/Games.cmake", "port/CMakePresets.json",
+                       "tools/build_port.py", "tools/build_port_tools.py", "tools/openrac_common/")
+# The job itself, the actions it runs and this file: a change there builds every Windows part the
+# full tier has.
+WINDOWS_CI = (".github/workflows/checks.yml", ".github/actions/", "tools/ci_scope.py")
 
 
 def windows_parts(paths):
@@ -160,7 +166,7 @@ def windows_parts(paths):
     wanted = set()
     for game, parts in WINDOWS_GAME_PARTS.items():
         reads = (f"port/game/{game}/", f"port/game/{game}-", f"games/{game}/", *WINDOWS_BUILD_READS)
-        if any(path.startswith(EVERYTHING) or (path.startswith(reads) and not path.endswith(".md"))
+        if any(path.startswith(WINDOWS_CI) or (path.startswith(reads) and not path.endswith(".md"))
                for path in paths):
             wanted.update(parts)
     return [part for part in WINDOWS_PARTS if part in wanted]
