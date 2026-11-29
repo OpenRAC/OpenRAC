@@ -13,6 +13,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import pickle
 import re
 import shutil
 import struct
@@ -2287,6 +2289,45 @@ class InputsDigest(unittest.TestCase):
             self.assertNotEqual(before, with_exe)
             (source / "baserom" / "levels" / "level_00" / "code.bin").write_bytes(b"\0" * 8)
             self.assertNotEqual(with_exe, hostgen.inputs_digest(source, config, cfg, []))
+
+    def test_kept_hashes_give_the_same_fingerprint_and_follow_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, game = Path(tmp) / "decomp", Path(tmp) / "game" / "g"
+            (source / "src").mkdir(parents=True)
+            game.mkdir(parents=True)
+            unit = source / "src" / "a.c"
+            unit.write_text("int a(void) { return 1; }\n")
+            config = game / "hostgen.json"
+            config.write_text("{}")
+            cache = Path(tmp) / "gen" / "inputs.cache"
+            cfg = {"sources": ["src"], "includes": [], "symbols": []}
+            plain = hostgen.inputs_digest(source, config, cfg, [])
+            # A file changed just before it was read is hashed again next time (its time could be
+            # that of a change made just after).
+            self.assertEqual(plain, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
+            hostgen.save_input_cache(cache)
+            self.assertNotIn(str(unit), pickle.loads(cache.read_bytes()))
+            with mock.patch.object(hostgen, "_SETTLED_NS", -10 ** 18):
+                self.assertEqual(plain, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
+                # Only a translation writes the hashes down (save_input_cache).
+                self.assertNotIn(str(unit), pickle.loads(cache.read_bytes()))
+                hostgen.save_input_cache(cache)
+                self.assertIn(str(unit), pickle.loads(cache.read_bytes()))
+                with mock.patch.object(hostgen, "_file_sha256", return_value=b"x" * 32) as read:
+                    self.assertEqual(plain, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
+                    self.assertNotIn(str(unit), [c.args[0] for c in read.call_args_list])
+                # The same size and time, other bytes: its change time says so (not on Windows,
+                # whose st_ctime is the creation's).
+                stat = unit.stat()
+                unit.write_text("int a(void) { return 2; }\n")
+                if os.name != "nt":
+                    os.utime(unit, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                changed = hostgen.inputs_digest(source, config, cfg, [], cache=cache)
+                self.assertNotEqual(plain, changed)
+                self.assertEqual(changed, hostgen.inputs_digest(source, config, cfg, []))
+                # A cache it cannot read is no cache.
+                cache.write_bytes(b"not a pickle")
+                self.assertEqual(changed, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
 
 
 class SupersededDeclarations(unittest.TestCase):

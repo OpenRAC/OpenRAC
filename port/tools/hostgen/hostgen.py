@@ -1135,7 +1135,8 @@ def _file_digests(files: list[str], cache: Path | None) -> dict[str, bytes]:
     todo = []
     for f in files:
         st = os.stat(f)
-        stats[f] = key = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
+        # (Windows's st_ctime is the file's creation, which a change leaves as it is.)
+        stats[f] = key = (st.st_size, st.st_mtime_ns, 0 if os.name == "nt" else st.st_ctime_ns, st.st_ino)
         hit = known.get(f)
         if hit is not None and hit[0] == key:
             digests[f] = hit[1]
