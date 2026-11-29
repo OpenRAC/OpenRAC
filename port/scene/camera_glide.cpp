@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// CameraGlide: the eye swings round the hero to the target, the view's rotation is slerped, both eased.
+// CameraGlide: the eye swings round the hero to the target; the rotation is slerped.
 
 #include "scene/camera_glide.h"
 

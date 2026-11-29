@@ -107,8 +107,7 @@ int fly_speed_index(float speed) {
     return best;
 }
 
-// The freecam's return times (0.5 to 5 s) and Face the hero's distance (1 to 10) and height (0 to 3
-// units, Ratchet's chest at about 1), each a choice of steps.
+// Steps for the freecam's return time, face distance and face height.
 constexpr float kReturnStep = .5f;
 constexpr float kFaceDistanceStep = .5f;
 constexpr float kFaceHeightStep = .25f;

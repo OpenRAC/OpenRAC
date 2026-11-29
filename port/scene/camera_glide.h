@@ -22,12 +22,10 @@ using Quat = std::array<float, 4>;
 // 0 at 0, 1 at 1, with flat ends (6t^5 - 15t^4 + 10t^3); t is clamped to 0..1.
 float smootherstep(float t);
 
-// The glide's ease, 0 at 0 and 1 at 1: a soft start, most of the way early, then a long, slow
-// settle into the end (the cubic Bezier 0.35, 0, 0.25, 1). t is clamped to 0..1.
+// The glide's ease (cubic Bezier 0.35, 0, 0.25, 1): soft start, slow end. t is clamped to 0..1.
 float glide_ease(float t);
 
-// The rotation of a world-to-view matrix, as a unit quaternion. Its axes are made orthonormal
-// first, so a slightly skewed view still gives a clean rotation.
+// The rotation of a world-to-view matrix, as a unit quaternion (axes made orthonormal first).
 Quat view_rotation(const Mat4& view);
 
 // The world-to-view matrix of an eye at `position` turned by `rotation`.
@@ -36,9 +34,8 @@ Mat4 view_from(const Quat& rotation, const Vec3& position);
 // Spherical blend from `a` to `b` along the shorter way round.
 Quat slerp(Quat a, const Quat& b, float t);
 
-// The point `t` of the way from `from` to `to` on an arc round the vertical through `pivot`: the
-// heading turns, the distance out and the height change evenly (two ends straight above or below
-// go over the top). With `long_way`, it goes round the other side.
+// The point `t` of the way from `from` to `to`, turning sideways round `pivot`. With `long_way`,
+// it goes round the other side.
 Vec3 arc(const Vec3& from, const Vec3& to, const Vec3& pivot, float t, bool long_way = false);
 
 // What a glide step knows of the frame besides the target camera.
@@ -48,11 +45,8 @@ struct GlideScene {
     const CameraWalls* walls = nullptr;  // the level's walls: the path keeps out of them
 };
 
-// One glide: started from a pose, then stepped each display frame toward that frame's target.
-// With a pivot it picks, at its first step, the path round the pivot with the fewest walls in the
-// way (the plain swing sideways, round the other side, or lifted over); each step keeps the eye on the pivot's side of any
-// wall, and it banks a little into its turns. All of that fades out before the end, which is the
-// target exactly.
+// A glide from a held pose into a moving target camera. With a pivot it swings round it, picks the
+// path with the fewest walls and banks a little in turns. It ends exactly on the target.
 class CameraGlide {
 public:
     // Starts from `view` and `position` over `seconds` (a glide under a frame ends at once).
