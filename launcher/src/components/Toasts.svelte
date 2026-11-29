@@ -167,6 +167,9 @@
   }
 
   .toast {
+    /* Wide enough for a title, a line of reason and a button without crowding. */
+    min-width: min(380px, calc(100vw - 40px));
+    box-sizing: border-box;
     position: relative;
     overflow: hidden;
     display: flex;
@@ -300,6 +303,7 @@
 
   :global(html[data-platform="android"]) .toast {
     align-items: center;
+    width: min(100%, 520px);
     max-width: 560px;
     border-radius: 12px;
     pointer-events: auto;
