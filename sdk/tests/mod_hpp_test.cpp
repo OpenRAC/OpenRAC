@@ -2204,12 +2204,22 @@ void check_reload(const openrac_api& api, openrac_mod* handle) {
     CHECK(twice(1) == 102);
 }
 
-// Checks that a second mod built into the same program keeps the first one's hooks: its load
-// must not let go of them (they share the library's statics).
-void check_second_built_in(const openrac_api& api, openrac_mod* handle) {
+// Checks the loads of mods built into the same program: a built-in mod's second load takes its
+// hook again, and another built-in mod's load keeps it (they share the library's statics).
+void check_built_ins(const openrac_api& api, openrac_mod* handle) {
+    g_slots["Test_Twice"] = reinterpret_cast<void*>(&game_twice);
     g_failed.clear();
 
-    CHECK(openrac::detail::load_built_in(&api, handle, [](openrac::Mod&) {}) == 0);
+    // A library's load lets go of everything first.
+    CHECK(openrac::detail::load(&api, handle, [](openrac::Mod&) {}) == 0);
+
+    const auto first = [](openrac::Mod& m) {
+        m.hook<Test_Twice>([](auto original, int32_t x) { return original(x) + 100; });
+    };
+    CHECK(openrac::detail::load_built_in(&api, handle, "first", first) == 0);
+    g_slots["Test_Twice"] = reinterpret_cast<void*>(&game_twice);  // the port starts afresh too
+    CHECK(openrac::detail::load_built_in(&api, handle, "first", first) == 0);
+    CHECK(openrac::detail::load_built_in(&api, handle, "other", [](openrac::Mod&) {}) == 0);
     CHECK(g_failed.empty());
 
     auto twice = reinterpret_cast<int32_t (*)(int32_t)>(g_slots["Test_Twice"]);
@@ -3110,7 +3120,7 @@ int main() {
     }
     check_refused_loads(api, handle);
     check_reload(api, handle);
-    check_second_built_in(api, handle);
+    check_built_ins(api, handle);
 
     // The count of failed checks is the whole verdict.
     if (g_failures == 0) {
