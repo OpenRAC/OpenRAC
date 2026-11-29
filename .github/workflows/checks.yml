@@ -73,6 +73,8 @@ jobs:
       port: ${{ github.event.pull_request.draft && 'false' || steps.scope.outputs.port }}
       enhanced: ${{ github.event.pull_request.draft && 'false' || steps.scope.outputs.enhanced }}
       windows: ${{ github.event.pull_request.draft && 'false' || steps.scope.outputs.windows || 'true' }}
+      windows_parts: ${{ steps.scope.outputs.windows_parts || steps.parts.outputs.windows_parts }}
+      windows_part_names: ${{ steps.parts.outputs.windows_part_names }}
       launcher_systems: ${{ steps.scope.outputs.launcher_systems || '["Linux", "Windows"]' }}
       port_programs: ${{ steps.parts.outputs.port_programs }}
       port_part_names: ${{ steps.parts.outputs.port_part_names }}
@@ -93,6 +95,13 @@ jobs:
           # Check names: port_linux_common, port_linux_rac1_ntsc, ...
           print("port_part_names=" + json.dumps({part: "port_linux_" + part.replace("-", "_")
                                                  for part in ["common", *programs]}))
+          # The Windows parts when everything is checked (tools/ci_scope.py WINDOWS_PARTS).
+          import sys
+          sys.path.insert(0, "tools")
+          from ci_scope import WINDOWS_PARTS
+          print("windows_parts=" + json.dumps(list(WINDOWS_PARTS)))
+          print("windows_part_names=" + json.dumps({part: "port_windows_" + part.replace("-", "_")
+                                                    for part in WINDOWS_PARTS}))
           PY
       - id: scope
         env:
@@ -816,19 +825,27 @@ jobs:
           if [ "$NEEDED" = false ]; then test "$RESULT" = skipped; exit; fi
           test "$RESULT" = success
 
-  # The native port on Windows: rac1/pal's program built as the launcher's
-  # "Build the game" builds it (tools/build_port.py: Visual Studio's C++
-  # libraries and the Windows SDK, Clang, Ninja), then the runtime's tests and
-  # those of hostgen's that need no POSIX host. The port is written on Linux
-  # and macOS, and what only builds there (execinfo.h, fseeko) stops here.
-  port_windows:
-    name: port_windows
+  # The native port on Windows, as the launcher's "Build the game" builds it (tools/build_port.py:
+  # Visual Studio's C++ libraries and the Windows SDK, Clang, Ninja), in parts, each on its own
+  # runner (as port_linux): rac1-pal's with the runtime's tests and those of hostgen's that need no
+  # POSIX host, and each of Up Your Arsenal's programs (rac3-pal, rac3-ntsc) with its game tests,
+  # hostgen's translation of its ~34,000 files included. The port is written on Linux and macOS,
+  # and what only builds there (execinfo.h, fseeko, POSIX calls in host C, a path or a file name
+  # only POSIX takes) stops here. tools/ci_scope.py says which parts a run needs: every part when
+  # everything is checked (master's queue, a manual run), Up Your Arsenal's in develop's queue
+  # when the change touches that game, hostgen or how the games build.
+  port_windows_part:
+    name: "${{ fromJSON(needs.plan.outputs.windows_part_names || '{}')[matrix.part] || format('port_windows_{0}', matrix.part) }}"
     needs: plan
-    # Only when everything is checked (master's queue, a manual run).
-    if: ${{ !cancelled() && !(github.event_name == 'pull_request' || github.ref == 'refs/heads/release/dev') && needs.plan.outputs.docs_only != 'true' && needs.plan.outputs.windows == 'true' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' || github.ref == 'refs/heads/release/dev') && needs.plan.outputs.docs_only != 'true' && needs.plan.outputs.windows == 'true' && needs.plan.outputs.windows_parts != '[]' }}
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.windows_parts) }}
     env:
+      PART: ${{ matrix.part }}
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
@@ -840,27 +857,42 @@ jobs:
         with:
           python-version: "3.12"
 
+      # rac1-pal keeps the key it had before the parts, so its objects carry over.
       - uses: ./.github/actions/compiler-cache
         with:
-          key: checks-port-windows
-          max-size: 1G
+          key: ${{ matrix.part == 'rac1-pal' && 'checks-port-windows' || format('checks-port-windows-{0}', matrix.part) }}
+          max-size: ${{ matrix.part == 'rac1-pal' && '1G' || '2G' }}
       - uses: ./.github/actions/clang-windows
 
       - uses: ./.github/actions/port-build-cache
         with:
-          variant: windows-release
+          variant: ${{ matrix.part == 'rac1-pal' && 'windows-release' || format('windows-release-{0}', matrix.part) }}
           preset: release
 
       - name: Build openrac-rac1-pal and the runtime and diagnostic tests
+        if: matrix.part == 'rac1-pal'
         run: python tools/build_port.py rac1-pal --target runtime_test --target log_test --target crash_symbols_test --target breadcrumbs_test --target breadcrumbs_no_alloc_test --target render_worker_test
 
+      - name: Build openrac-${{ matrix.part }}
+        if: matrix.part != 'rac1-pal'
+        run: python tools/build_port.py "$env:PART"
+
       - name: Windows build environment tests
+        if: matrix.part == 'rac1-pal'
         run: python -m unittest discover -s tools -p test_build_port.py -v
 
       - name: The runtime and Windows diagnostic tests
+        if: matrix.part == 'rac1-pal'
         run: ctest --test-dir port/build/release -R "^(runtime|log|crash_symbols|crash_symbols_local|breadcrumbs|breadcrumbs_no_alloc|render_worker)$" --output-on-failure
 
+      - name: The game's tests
+        if: matrix.part != 'rac1-pal'
+        env:
+          SDL_VIDEO_DRIVER: offscreen
+        run: ctest --test-dir port/build/release --output-on-failure --no-tests=error -L "^game-$env:PART`$"
+
       - name: hostgen's tests
+        if: matrix.part == 'rac1-pal'
         run: python -m unittest discover -s port/tools/hostgen -v
 
       # What compiled before a failure still saves the next run the time.
@@ -869,3 +901,21 @@ jobs:
       - uses: ./.github/actions/port-build-cache/save
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/mesa-cache/save
+
+  # One check for every Windows part (master's ruleset requires port_windows by name). Skipped
+  # (which passes) on a pull request to develop: the merge queue runs it.
+  port_windows:
+    name: port_windows
+    needs: [plan, port_windows_part]
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' || github.ref == 'refs/heads/release/dev') && needs.plan.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every part
+        env:
+          RESULT: ${{ needs.port_windows_part.result }}
+          NEEDED: ${{ needs.plan.outputs.windows == 'true' && needs.plan.outputs.windows_parts != '[]' }}
+        # Skipped only when the change needs no Windows part.
+        run: |
+          if [ "$NEEDED" = false ]; then test "$RESULT" = skipped; exit; fi
+          test "$RESULT" = success
