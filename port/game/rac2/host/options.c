@@ -116,11 +116,13 @@ static int page_top;
 /* The page's name, one row's line, the Planets item's name and the Video row's description, in game
  * memory for the game's print. */
 static gaddr page_text;
+/* The game's Controls row's text id, shown as "Controller" (its name in the fifth buffer). */
+static int controls_text = -1;
 
 static gaddr page_buffers(void) {
     if (page_text == 0) {
-        page_text = openrac_guest_static(4 * TEXT_BYTES);
-        memset(G(page_text), 0, 4 * TEXT_BYTES);
+        page_text = openrac_guest_static(5 * TEXT_BYTES);
+        memset(G(page_text), 0, 5 * TEXT_BYTES);
     }
     return page_text;
 }
@@ -149,6 +151,11 @@ gaddr func_00288FB8(int id) {
         const gaddr help = page_buffers() + 3 * TEXT_BYTES;
         snprintf((char*)G(help), TEXT_BYTES, "Display, picture and frame rate settings.");
         return help;
+    }
+    if (id == controls_text && controls_text >= 0) {
+        const gaddr name = page_buffers() + 4 * TEXT_BYTES;
+        openrac_game_option_word("Controller", (char*)G(name), TEXT_BYTES);
+        return name;
     }
     if (id == TEXT_PLANETS) {
         const gaddr name = page_buffers() + 2 * TEXT_BYTES;
@@ -439,7 +446,7 @@ void func_0033C378(gaddr object) {
 
 /*
  * The pause menu's Options list (func_00341610's list 1) has a Video row after Camera and the
- * mods' rows above Controls (row_kind): a copy of the game's items and icons with more, and the rows drawn closer, so that nine fit in the panel
+ * mods' rows under Controls (row_kind): a copy of the game's items and icons with more, and the rows drawn closer, so that nine fit in the panel
  * made for eight. The row opens a copy of the Camera page's description, whose tick and draw
  * (func_002D2CE8, func_0033C590, func_0033C738: each level has its own copy of them, and of the
  * object they work on, and the port runs the executable's C for all of them, so these wraps hold
@@ -454,7 +461,8 @@ void func_0033C378(gaddr object) {
 #define TEXT_CAMERA_ROW RAC2_K(TEXT_CAMERA_ROW, 0x2D98, func_0033C468)
 #define VIDEO_ROW_AFTER 5 /* Camera's row */
 #define CONTROLS_ROW 3
-#define LIST_LABEL_WIDTH 156 /* the room a row's label has before its icon, at scale 1 */
+#define MOD_ROWS_AT (CONTROLS_ROW + 1) /* the mods' rows: under Controls */
+#define LIST_LABEL_WIDTH 156           /* the room a row's label has before its icon, at scale 1 */
 /* The title's Options list's icons: their sheet and their table (func_00341CE0 sets them). */
 #define TITLE_ICON_SHEET RAC2_K(TITLE_ICON_SHEET, 0xEAA6, func_00342118)
 #define TITLE_ICONS OPENRAC_DATA(RAC2_ADDR(0x001AE138u))
@@ -474,8 +482,8 @@ static int extra_rows(void) {
     return 1 + (mod_rows > 0 ? mod_rows : 0);
 }
 
-/* The list's rows: the game's down to Load, the mods' (settings pages, above Controls), the game's
- * Controls to Camera, Video, then the rest of the game's. What row `row` is: a game's row (its row
+/* The list's rows: the game's down to Controls, the mods' (settings pages), the game's Sound to
+ * Camera, Video, then the rest of the game's. What row `row` is: a game's row (its row
  * in the game's list in `*index`), Video, or a mod's (its item in `*index`). */
 enum {
     ROW_GAME,
@@ -493,12 +501,12 @@ static int video_row(void) {
 
 static int row_kind(int row, int* index) {
     const int mods = mods_shown();
-    if (row < CONTROLS_ROW) {
+    if (row < MOD_ROWS_AT) {
         *index = row;
         return ROW_GAME;
     }
-    if (row < CONTROLS_ROW + mods) {
-        *index = row - CONTROLS_ROW;
+    if (row < MOD_ROWS_AT + mods) {
+        *index = row - MOD_ROWS_AT;
         return ROW_MOD;
     }
     if (row < video_row()) {
@@ -610,6 +618,7 @@ static gaddr video_items_of(gaddr items) {
             rac2_mod_pause_page(i, mod_pages[i]);
         }
     }
+    controls_text = GREF(int32_t, items + ITEM_BYTES * CONTROLS_ROW + ITEM_TEXT);
     const gaddr camera = items + ITEM_BYTES * VIDEO_ROW_AFTER;
     const gaddr camera_page = GREF(gaddr, camera + ITEM_ARGUMENT);
     memcpy(G(video_page), G(camera_page), PAGE_BYTES);

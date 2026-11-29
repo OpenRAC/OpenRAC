@@ -180,6 +180,7 @@ constexpr Words kWords[] = {
     {{"Unlimited", "Illimitée", "Unbegrenzt", "Ilimitada", "Illimitata"}},
     {{"Display", "Écran", "Bildschirm", "Pantalla", "Schermo"}},
     {{"Video", "Vidéo", "Video", "Vídeo", "Video"}},
+    {{"Controller", "Manette", "Controller", "Mando", "Controller"}},
     {{"Video Options", "Options vidéo", "Videooptionen", "Opciones de vídeo", "Opzioni video"}},
     {{"Change the display, picture and frame rate",
       "Changer l'affichage, l'image et la fréquence",
@@ -188,8 +189,12 @@ constexpr Words kWords[] = {
       "Cambia schermo, immagine e fotogrammi"}},
 };
 // Texts with a number in them: the words around it.
-constexpr Words kCustom = {{"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}};
-constexpr Words kAnisotropic = {{"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}};
+constexpr Words kCustom = {
+    {"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}
+};
+constexpr Words kAnisotropic = {
+    {"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}
+};
 constexpr Words kStandardGraphics = {
     {" (standard graphics)",
      " (graphismes standard)",
@@ -197,8 +202,13 @@ constexpr Words kStandardGraphics = {
      " (gráficos estándar)",
      " (grafica standard)"}
 };
-constexpr Words kNotConnected =
-    {{" (not connected)", " (non connecté)", " (nicht verbunden)", " (no conectado)", " (non collegato)"}};
+constexpr Words kNotConnected = {
+    {" (not connected)",
+     " (non connecté)",
+     " (nicht verbunden)",
+     " (no conectado)",
+     " (non collegato)"}
+};
 
 }  // namespace
 
@@ -210,11 +220,16 @@ int language() {
         return 0;
     }
     switch (GREF(std::int32_t, fe->language)) {
-        case 2: return 1;
-        case 3: return 2;
-        case 4: return 3;
-        case 5: return 4;
-        default: return 0;
+        case 2:
+            return 1;
+        case 3:
+            return 2;
+        case 4:
+            return 3;
+        case 5:
+            return 4;
+        default:
+            return 0;
     }
 }
 
@@ -257,14 +272,16 @@ std::string game_text(const std::string& utf8) {
         char32_t letter;
         unsigned char code;
     } kCodes[] = {
-        {U'á', 0x84}, {U'à', 0x85}, {U'â', 0x86}, {U'ä', 0x87}, {U'é', 0x8C}, {U'è', 0x8D}, {U'ê', 0x8E},
-        {U'ë', 0x8F}, {U'í', 0x94}, {U'ì', 0x95}, {U'î', 0x96}, {U'ï', 0x97}, {U'ó', 0x9C}, {U'ò', 0x9D},
-        {U'ô', 0x9E}, {U'ö', 0x9F}, {U'ú', 0xA4}, {U'ù', 0xA5}, {U'û', 0xA6}, {U'ü', 0xA7}, {U'Á', 0x80},
-        {U'À', 0x81}, {U'Â', 0x82}, {U'Ä', 0x83}, {U'É', 0x88}, {U'È', 0x89}, {U'Ê', 0x8A}, {U'Ë', 0x8B},
-        {U'Í', 0x90}, {U'Ì', 0x91}, {U'Î', 0x92}, {U'Ï', 0x93}, {U'Ó', 0x98}, {U'Ò', 0x99}, {U'Ô', 0x9A},
-        {U'Ö', 0x9B}, {U'Ú', 0xA0}, {U'Ù', 0xA1}, {U'Û', 0xA2}, {U'Ü', 0xA3}, {U'Ñ', 0xA8}, {U'ñ', 0xA9},
+        {U'á', 0x84}, {U'à', 0x85}, {U'â', 0x86}, {U'ä', 0x87}, {U'é', 0x8C}, {U'è', 0x8D},
+        {U'ê', 0x8E}, {U'ë', 0x8F}, {U'í', 0x94}, {U'ì', 0x95}, {U'î', 0x96}, {U'ï', 0x97},
+        {U'ó', 0x9C}, {U'ò', 0x9D}, {U'ô', 0x9E}, {U'ö', 0x9F}, {U'ú', 0xA4}, {U'ù', 0xA5},
+        {U'û', 0xA6}, {U'ü', 0xA7}, {U'Á', 0x80}, {U'À', 0x81}, {U'Â', 0x82}, {U'Ä', 0x83},
+        {U'É', 0x88}, {U'È', 0x89}, {U'Ê', 0x8A}, {U'Ë', 0x8B}, {U'Í', 0x90}, {U'Ì', 0x91},
+        {U'Î', 0x92}, {U'Ï', 0x93}, {U'Ó', 0x98}, {U'Ò', 0x99}, {U'Ô', 0x9A}, {U'Ö', 0x9B},
+        {U'Ú', 0xA0}, {U'Ù', 0xA1}, {U'Û', 0xA2}, {U'Ü', 0xA3}, {U'Ñ', 0xA8}, {U'ñ', 0xA9},
         {U'Ç', 0xAA}, {U'ç', 0xAB}, {U'ß', 0xAC}, {U'¡', 0xAE}, {U'¿', 0xAF},
     };
+
     std::string out;
     for (std::size_t i = 0; i < utf8.size();) {
         const auto c = static_cast<unsigned char>(utf8[i]);
@@ -273,7 +290,8 @@ std::string game_text(const std::string& utf8) {
             ++i;
             continue;
         }
-        const char32_t letter = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(utf8[i + 1]) & 0x3Fu);
+        const char32_t letter =
+            ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(utf8[i + 1]) & 0x3Fu);
         i += 2;
         for (const auto& k : kCodes) {
             if (k.letter == letter) {
@@ -294,7 +312,8 @@ T stepped(const T (&list)[N], T current, int by, std::size_t count = N) {
     count = std::min(count, N);
     for (std::size_t i = 0; i < count; ++i) {
         if (list[i] == current) {
-            return list[(i + count + static_cast<std::size_t>(by + static_cast<int>(count))) % count];
+            return list
+                [(i + count + static_cast<std::size_t>(by + static_cast<int>(count))) % count];
         }
     }
     return list[0];
@@ -320,7 +339,9 @@ std::string value_of(int row) {
     const settings::Settings& s = settings::get();
     if (row >= kRows) {
         const int fix = fix_of_row(row);
-        return fix < 0 ? std::string() : fixes::on(fix) ? std::string("On") : std::string("Original");
+        return fix < 0          ? std::string()
+               : fixes::on(fix) ? std::string("On")
+                                : std::string("Original");
     }
     switch (row) {
         case kDisplayMode:
@@ -344,8 +365,9 @@ std::string value_of(int row) {
             return settings::name(s.hud);
         case kRenderScale:
             // As a factor: the game's font draws a pad button for the percent sign.
-            return s.render_scale % 100 == 0 ? std::format("{}x", s.render_scale / 100)
-                                             : std::format("{:.2f}x", static_cast<float>(s.render_scale) / 100.0f);
+            return s.render_scale % 100 == 0
+                       ? std::format("{}x", s.render_scale / 100)
+                       : std::format("{:.2f}x", static_cast<float>(s.render_scale) / 100.0f);
         case kMsaa:
             return s.msaa > 1 ? std::format("{}x", s.msaa) : std::string("Off");
         case kAnisotropy: {
@@ -369,7 +391,8 @@ std::string value_of(int row) {
         case kFrameRate:
             return settings::frame_rate_name(s);
         case kFrameCap:
-            return s.frame_rate == settings::FrameRate::Capped ? std::to_string(s.frame_cap) : std::string("Off");
+            return s.frame_rate == settings::FrameRate::Capped ? std::to_string(s.frame_cap)
+                                                               : std::string("Off");
         case kLowLatency:
             return s.low_latency_frames ? "On" : "Off";
         case kShowFps:
@@ -415,8 +438,12 @@ void step_value(int row, int by) {
             s.render_scale = stepped(settings::kRenderScales, s.render_scale, by);
             break;
         case kMsaa:
-            s.msaa = stepped(settings::kSampleCounts, s.msaa, by,
-                             offered(settings::kSampleCounts, renderer::FrameBuffer::max_samples()));
+            s.msaa = stepped(
+                settings::kSampleCounts,
+                s.msaa,
+                by,
+                offered(settings::kSampleCounts, renderer::FrameBuffer::max_samples())
+            );
             break;
         case kAnisotropy: {
             // Auto (0) first, then what the graphics card offers.
@@ -461,7 +488,8 @@ void step_value(int row, int by) {
                 while (at - 2 + 1 < kCaps && settings::kFrameCaps[at - 2 + 1] <= s.frame_cap) {
                     ++at;
                 }
-                if (by < 0 && settings::kFrameCaps[at - 2] != s.frame_cap && s.frame_cap > settings::kFrameCaps[0]) {
+                if (by < 0 && settings::kFrameCaps[at - 2] != s.frame_cap
+                    && s.frame_cap > settings::kFrameCaps[0]) {
                     ++at;  // going down from between two: to the one below, not past it
                 }
             }
@@ -483,7 +511,9 @@ void step_value(int row, int by) {
             if (s.frame_rate != settings::FrameRate::Capped) {
                 s.frame_rate = settings::FrameRate::Capped;
             } else {
-                s.frame_cap = std::clamp(s.frame_cap + by * 5, settings::kFrameCapMin, settings::kFrameCapMax);
+                s.frame_cap = std::clamp(
+                    s.frame_cap + by * 5, settings::kFrameCapMin, settings::kFrameCapMax
+                );
             }
             break;
         case kLowLatency:
@@ -552,14 +582,16 @@ constexpr gaddr kItemBytes = 12;  // an Options list item: label, action, page, 
 constexpr int kMaxItems = 8;
 
 struct Native {
-    gaddr items = 0;   // the Options list's items with the Video page's added, when the game's lack it
+    gaddr items =
+        0;  // the Options list's items with the Video page's added, when the game's lack it
     gaddr items_for = 0;  // the game's items those were made from (each program has its own copy)
-    gaddr rows = 0;    // the kShown rows the game is given, and the end
-    gaddr flags = 0;   // a byte per row shown
-    gaddr labels = 0;  // kShown strings of kTextBytes
-    gaddr values = 0;  // kShown strings of kTextBytes
-    int top = 0;       // the first row shown
+    gaddr rows = 0;       // the kShown rows the game is given, and the end
+    gaddr flags = 0;      // a byte per row shown
+    gaddr labels = 0;     // kShown strings of kTextBytes
+    gaddr values = 0;     // kShown strings of kTextBytes
+    int top = 0;          // the first row shown
 };
+
 Native n;
 
 void put_text(gaddr at, const std::string& text) {
@@ -600,8 +632,12 @@ void list_video_page(const openrac_front_end& fe) {
         n.items_for = fe.options_items;
         int count = 0;
         bool has_video = false;
-        while (count < kMaxItems && GREF(std::int16_t, fe.options_items + kItemBytes * static_cast<gaddr>(count)) != 0) {
-            has_video |= GREF(std::uint32_t, fe.options_items + kItemBytes * static_cast<gaddr>(count) + 4) == fe.video_page;
+        while (count < kMaxItems
+               && GREF(std::int16_t, fe.options_items + kItemBytes * static_cast<gaddr>(count))
+                      != 0) {
+            has_video |=
+                GREF(std::uint32_t, fe.options_items + kItemBytes * static_cast<gaddr>(count) + 4)
+                == fe.video_page;
             ++count;
         }
         if (has_video) {
@@ -613,9 +649,14 @@ void list_video_page(const openrac_front_end& fe) {
         const gaddr own = fe.options_items;
         const int before = count > 0 ? 1 : 0;
         std::memcpy(G(n.items), G(own), kItemBytes * static_cast<gaddr>(before));
-        std::memcpy(G(n.items + kItemBytes * static_cast<gaddr>(before)), G(fe.video_item), kItemBytes);
-        std::memcpy(G(n.items + kItemBytes * static_cast<gaddr>(before + 1)), G(own + kItemBytes * static_cast<gaddr>(before)),
-                    kItemBytes * static_cast<gaddr>(count - before));
+        std::memcpy(
+            G(n.items + kItemBytes * static_cast<gaddr>(before)), G(fe.video_item), kItemBytes
+        );
+        std::memcpy(
+            G(n.items + kItemBytes * static_cast<gaddr>(before + 1)),
+            G(own + kItemBytes * static_cast<gaddr>(before)),
+            kItemBytes * static_cast<gaddr>(count - before)
+        );
     }
     GREF(std::uint32_t, fe.options_list + 0x34) = n.items;
 }
@@ -714,12 +755,12 @@ std::uint32_t text(int id) {
  * program (each has its own menu data). */
 namespace pause_page {
 
-constexpr std::int16_t kSoundText = 20258;   // the Options items' "Sound" and "Camera"
+constexpr std::int16_t kSoundText = 20258;  // the Options items' "Sound" and "Camera"
 constexpr std::int16_t kCameraText = 20259;
-constexpr gaddr kPageBytes = 0x88;           // MenuPage
-constexpr gaddr kScreenBytes = 0x80;         // what of the Camera list widget is copied
+constexpr gaddr kPageBytes = 0x88;    // MenuPage
+constexpr gaddr kScreenBytes = 0x80;  // what of the Camera list widget is copied
 constexpr gaddr kChoiceBytes = 0x18;
-constexpr gaddr kTitleBytes = 0x58;          // the Camera page's title box: +0x34 its text
+constexpr gaddr kTitleBytes = 0x58;           // the Camera page's title box: +0x34 its text
 constexpr int kShownHere = page::kPauseRows;  // the rows shown at once
 static_assert(kShownHere == kPauseRowsShown);
 
@@ -736,16 +777,19 @@ struct Made {
     int extra = 1;           // the items after Sound: Video's and the mods'
 
     gaddr hints_for = 0, hints = 0;  // the Options hint box's texts by item, with Video's
-    gaddr pictures_for = 0, pictures = 0;  // the Options picture stream's entries by item, with Video's
+    gaddr pictures_for = 0,
+          pictures = 0;  // the Options picture stream's entries by item, with Video's
     int top = 0;
 };
+
 Made m;
 
 // ---- Menu item mapping ----
 
 int count_items(gaddr items, gaddr* camera, gaddr* sound) {
     int count = 0;
-    while (count < 16 && GREF(std::int16_t, items + page::kItemBytes * static_cast<gaddr>(count)) != 0) {
+    while (count < 16
+           && GREF(std::int16_t, items + page::kItemBytes * static_cast<gaddr>(count)) != 0) {
         const gaddr it = items + page::kItemBytes * static_cast<gaddr>(count);
         if (GREF(std::int16_t, it) == kCameraText) {
             *camera = it;
@@ -846,7 +890,9 @@ void make(gaddr items) {
     // Each time: in the language the game has now.
     page::put_text(page::pause_texts, "Video");
     page::put_text(page::pause_texts + page::kTextBytes, "Video Options");
-    page::put_text(page::pause_texts + 2 * page::kTextBytes, "Change the display, picture and frame rate");
+    page::put_text(
+        page::pause_texts + 2 * page::kTextBytes, "Change the display, picture and frame rate"
+    );
     const Rows video = make_rows(camera, sound, page::kTextVideo + 1, page::kPauseRowText);
     m.page = video.page;
     m.list = video.list;
@@ -918,8 +964,9 @@ void hints(gaddr options_page, gaddr game_items) {
 void pictures(gaddr options_page, gaddr list, gaddr game_items) {
     gaddr camera = 0, sound = 0;
     const int count = count_items(game_items, &camera, &sound);
-    const gaddr screen = pause_options::options_stream([](gaddr at) { return GREF(std::uint32_t, at); }, options_page,
-                                                       list, count);
+    const gaddr screen = pause_options::options_stream(
+        [](gaddr at) { return GREF(std::uint32_t, at); }, options_page, list, count
+    );
     if (screen == 0) {
         return;
     }
