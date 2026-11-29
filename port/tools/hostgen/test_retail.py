@@ -119,6 +119,44 @@ class Pairs(unittest.TestCase):
         block = code.get((-1, 0x00100000))[1]
         self.assertEqual(list(block.tables.values()), [table])
 
+    def test_pairs_read_at_once_are_those_read_as_the_code_is_asked_for(self):
+        text = assembler.assemble("func_00100000", 0x00100000, JUMP_TABLE, SYMBOLS)
+        labels = assembler.label_addresses(0x00100000, JUMP_TABLE)
+        words = words_of(text)
+        table = [labels["case0"], labels["case1"], labels["case2"]]
+        r = program({0x00100000: words, 0x00300000: table + [0, 41]})
+        r.levels = {3: [retail.Part("text", 0x00400000, struct.pack(f"<{len(words)}I", *words), True)]}
+        starts = {-1: {0x00100000: "func_00100000"}, 3: {0x00400000: "func_L03_00400000"}}
+        lazy = retail.RetailCode(r, starts, r.low)
+        lines = [(home, a) for home, base in ((-1, 0x00100000), (3, 0x00400000))
+                 for a in range(base, base + 4 * len(words), 4)]
+        expected = [(lazy.get(k)[0].word, lazy.get(k)[0].reloc) for k in lines]
+        for jobs in (1, 2):
+            with self.subTest(jobs=jobs):
+                retail._PAIRS_DONE.clear()
+                early = retail.RetailCode(r, starts, r.low)
+                early.read_pairs(jobs)
+                self.assertEqual(sorted(early._pairs), [(-1, 0x00100000), (-1, 0x00300000), (3, 0x00400000)])
+                self.assertEqual([(early.get(k)[0].word, early.get(k)[0].reloc) for k in lines], expected)
+        # A second reading of the same code with the same starts takes the answers worked out.
+        again = retail.RetailCode(r, starts, r.low)
+        again.read_pairs(2)
+        self.assertIs(again._pairs[(-1, 0x00100000)], early._pairs[(-1, 0x00100000)])
+        moved = retail.RetailCode(r, {**starts, 3: {0x00400004: "func_L03_00400004"}}, r.low)
+        moved.read_pairs(1)
+        self.assertIsNot(moved._pairs[(3, 0x00400000)], early._pairs[(3, 0x00400000)])
+
+    def test_called_is_read_again_for_other_code(self):
+        r = program({0x100000: [0x0C040040, 0, 0x08040080, 0],
+                     0x100100: [0x03E00008, 0], 0x100200: [0x03E00008, 0]})
+        first = r.called()
+        first.clear()
+        self.assertIn((-1, 0x100200), r.called())
+        other = program({0x100000: [0x0C040080, 0, 0, 0],
+                         0x100100: [0x03E00008, 0], 0x100200: [0x03E00008, 0]})
+        self.assertNotIn((-1, 0x100100), other.called())
+        self.assertIn((-1, 0x100200), other.called(include_jumps=False))
+
     def test_a_levels_six_digit_name_starts_nothing_in_the_executable(self):
         # Going Commando's level 2 C calls func_316150, level 2's function at that address. In
         # the executable 0x316150 is inside func_00315E20, whose jump table goes past it.
