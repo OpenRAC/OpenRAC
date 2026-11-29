@@ -2533,6 +2533,33 @@ class Places(unittest.TestCase):
             self.assertIn("OPENRAC_LDATA(0, 0x001BCA40u)", (out / "game" / "a.c").read_text())
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_level_function_takes_its_levels_place_of_a_global_by_another_name(self):
+        # PAL's func_L00_00329930 is v1.01's func_002B1C20, whose C reads g_ground_check_inhibit
+        # as ref_L00_00327858_02, the executable's 0x001A8D50: level 0's build put that datum at
+        # 0x001A9070. Level 0's 0x001A8D50 is text.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "game").mkdir(parents=True)
+            (src / "src" / "game" / "a.c").write_text(
+                "extern int ref_L00_00327858_02;\n"
+                "int func_L00_00420000(void) { return ref_L00_00327858_02; }\n")
+            (src / "functions.tsv").write_text(
+                "func_L00_00420000\tshared\t4\tfingerprint\t2\t00:00420000,01:00430000\n")
+            (root / "derived.json").write_text(json.dumps({
+                "values": {"ref_L00_00327858_02": "0x001a8d50"},
+                "level_data": {"0": {"D_001A8D50": "0x001a9070"}}}))
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv",
+                "symbols": [str(root / "derived.json")], "relocate": [0x1A7C80, 0x500000],
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            self.assertIn("OPENRAC_LDATA(0, 0x001A9070u)", (out / "game" / "a.c").read_text())
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_shared_level_data_uses_the_games_relocation_range(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
