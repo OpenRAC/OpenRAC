@@ -50,6 +50,7 @@ fn export_all(cfg: &Config) {
         files::Place,
         key_shortcuts::Row,
         index::IndexView,
+        index::Details,
         index::RevokedOff,
         index_apply::ApplyProgress,
         index_apply::ApplyResult,
