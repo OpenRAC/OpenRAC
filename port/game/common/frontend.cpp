@@ -574,6 +574,12 @@ void set_movie_playing(bool on) {
     }
 }
 
+void set_full_width_view() {
+    if (g) {
+        g->full_width_view = true;
+    }
+}
+
 bool show_picture(const std::uint8_t* rgba, int width, int height, float black) {
     // Movie frames also share the graphics context with pending world recording.
     if (!finish_render()) {

@@ -379,6 +379,8 @@ std::string value_of(int row) {
             return s.mute_unfocused ? "On" : "Off";
         case kSkipCutscenes:
             return s.skip_cutscenes ? "Start" : "Off";
+        case kCutsceneWidescreen:
+            return s.cutscene_widescreen ? "On" : "Off";
         case kResponsiveControls:
             return s.responsive_controls ? "On" : "Off";
         default:
@@ -498,6 +500,9 @@ void step_value(int row, int by) {
             break;
         case kSkipCutscenes:
             s.skip_cutscenes = !s.skip_cutscenes;
+            break;
+        case kCutsceneWidescreen:
+            s.cutscene_widescreen = !s.cutscene_widescreen;
             break;
         case kResponsiveControls:
             s.responsive_controls = !s.responsive_controls;

@@ -172,9 +172,10 @@ float prepare_target(SceneFrame& frame) {
     frame_size(output.box.width, output.box.height, render_scale, output.width, output.height);
     resize_target(frame);
 
-    // A wider picture preserves the central television framing; a movie's fills the width.
-    if (!frame.scene.movie && output.aspect > kTvAspect && output.box.width > 0
-        && output.box.height > 0) {
+    // A wider picture preserves the central television framing; a movie's fills the width, as does
+    // a view the game framed for a wide picture itself (Kept::full_width).
+    if (!frame.scene.movie && !frame.scene.full_width && output.aspect > kTvAspect
+        && output.box.width > 0 && output.box.height > 0) {
         return std::min(
             1.0f,
             kTvAspect * static_cast<float>(output.box.height) / static_cast<float>(output.box.width)

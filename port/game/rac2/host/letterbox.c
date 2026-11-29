@@ -67,7 +67,10 @@ void func_0027D900__game(void);
 void func_0027D900(void) {
     const gaddr cursor = RAC2_LIST_CURSOR;
     const gaddr before = GREF(gaddr, cursor);
+    /* With cutscenes in 16:9 (cutscene_wide.c) the bars still slide, but none is drawn. */
+    const int outer = rac2_cutscene_widescreen_begin();
     func_0027D900__game();
+    rac2_cutscene_widescreen_end(outer);
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
     if (!openrac_frame_native()
         || (list != NULL && strstr(list, RAC2_NAME(func_0027D900)) != NULL)) {
