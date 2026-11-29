@@ -1117,10 +1117,10 @@ _SETTLED_NS = 2_000_000_000
 def _file_digests(files: list[str], cache: Path | None) -> dict[str, bytes]:
     """Each file's SHA-256, the large ones on several threads (hashlib lets go of the interpreter
     while it reads a large file: a decompilation's directory can hold its disc images), streamed
-    rather than read whole. CACHE (the translation's inputs.cache) keeps the hashes by each file's size, times and
-    file number, and a file whose are the same is not read again: hashing the 400,000 files
-    (3 GB) of Up Your Arsenal's decompilation took half a minute of every translation. What it
-    learns is written by save_input_cache."""
+    rather than read whole. CACHE (the translation's inputs.cache) keeps the hashes by each file's
+    size, times and file number, and a file whose are the same is not read again: hashing the
+    400,000 files (3 GB) of Up Your Arsenal's decompilation took half a minute of every
+    translation. What it learns is written by save_input_cache."""
     known: dict = {}
     if cache is not None:
         try:
