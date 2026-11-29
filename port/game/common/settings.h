@@ -115,6 +115,9 @@ struct Settings {
     int aspect_custom_x = 16;
     int aspect_custom_y = 9;
     Hud hud = Hud::Centre;
+    // Pre-rendered movies in the 4:3 frame (side bars in a wider picture), as on a console at 4:3;
+    // off fills the picture, as the movies always did.
+    bool movie_standard_aspect = false;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture

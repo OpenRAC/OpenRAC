@@ -34,6 +34,7 @@ enum Row {
     kMuteUnfocused,
     kSkipCutscenes,
     kCutsceneWidescreen,
+    kMovieStandardAspect,
     kResponsiveControls,
     kRows
 };

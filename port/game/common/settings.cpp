@@ -379,6 +379,8 @@ void load(const std::filesystem::path& file) {
             known = parse(value, kAspect, s.aspect);
         } else if (key == "aspect_custom") {
             known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
+        } else if (key == "movie_standard_aspect") {
+            known = parse_bool(value, s.movie_standard_aspect);
         } else if (key == "hud") {
             known = parse(value, kHud, s.hud);
         } else if (key == "gameplay_fov") {

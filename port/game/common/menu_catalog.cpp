@@ -43,6 +43,9 @@ constexpr Entry kEntries[] = {
     {Id::Hud, Tab::Graphics, "Picture", kChoice, AG, "HUD",
      "Where the HUD sits on a wide picture: in the 4:3 middle, as on a console, or out at the "
      "screen's edges."},
+    {Id::MovieStandardAspect, Tab::Graphics, "Picture", kSwitch, A, "Movies in 4:3",
+     "On a wide picture, shows the pre-rendered movies in 4:3 with bars at the sides, as on a "
+     "console at 4:3. Off fills the picture."},
     {Id::RenderScale, Tab::Graphics, "Picture", kChoice, AG, "Render scale",
      "How many pixels the 3D world is drawn with, against the window's. Lower it on a slow "
      "device; raise it for a sharper picture."},
@@ -358,6 +361,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "picture",
     "gameplay_fov",
     "hud",
+    "movie_standard_aspect",
     "render_scale",
     "msaa",
     "anisotropy",
