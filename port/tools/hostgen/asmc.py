@@ -2730,11 +2730,12 @@ def apply_signatures(program: Program, a: dict, discovered: bool, host_text: str
         f.sig = Signature.of(ctype.parse(text))
 
 
-def run(program: Program, cfg: dict, source: Path, host_text: str = "") -> tuple[Stage, dict[str, Result]]:
+def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: int = 1) -> tuple[Stage, dict[str, Result]]:
     """Reads the assembly (when it is there), and translates every stub it has assembly for.
     The functions translated are given C (Function.unit "<asm>") and the signature their
     translation is written with, before the units are translated, so calls to them are matched
-    to it. Returns the stage's report and the translations by name."""
+    to it. Returns the stage's report and the translations by name. JOBS: the processes the
+    retail program's pairs are read in (retail.RetailCode.read_pairs)."""
     stage = Stage()
     a = asm_config(cfg)
     if a is None:
@@ -2802,6 +2803,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "") -> tuple
         from_retail = retail.RetailCode(source_of, retail.starts_of(program), source_of.low)
         from_retail.follow_far = bool(a.get("follow_saved_registers"))
         from_retail.pair_moves = bool(a.get("pair_through_moves"))
+        from_retail.read_pairs(jobs)
         index.code = retail.CombinedCode(index.code, from_retail)
         index.called |= source_of.called()
         stage.retail = source_of.label
@@ -2861,7 +2863,12 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "") -> tuple
             if not changed:
                 break
         return grown
+    # Each round of prepare_all followed every stub's flow again (_load), though only signatures
+    # change in them and a flow reads none: kept from round to round, as the signature check below
+    # keeps them, until the functions take their places (most of a second executable's translation).
+    tr._flows = {}
     prepare_all()
+    tr._flows = None
     for sym in found:
         program.functions[sym].unit = "<asm>"
     program.index_places()
