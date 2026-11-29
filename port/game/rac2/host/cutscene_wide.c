@@ -38,10 +38,15 @@ void rac2_cutscene_widescreen_end(int outer) {
     }
 }
 
-/* UpdateViewContext (func_0027AB40): with the byte set it takes the vertical view down by 0.75, so
- * a 16:9 picture shows across what the 4:3 one does, as the console's 16:9 mode frames it. */
+/* UpdateViewContext (func_0027AB40): with the byte set it takes the vertical view down by 0.75 and
+ * keeps the 4:3 horizontal one, for a television that stretches the picture to 16:9. The port's
+ * frame then fills the width with that horizontal view, not widened (openrac_game_full_width_view):
+ * the 4:3 picture's width across, its top and bottom cut, as the console showed it. */
 void func_0027AB40(void) {
     const int outer = rac2_cutscene_widescreen_begin();
     func_0027AB40__game();
+    if (outer >= 0) {
+        openrac_game_full_width_view();
+    }
     rac2_cutscene_widescreen_end(outer);
 }

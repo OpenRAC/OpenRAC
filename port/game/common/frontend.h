@@ -298,6 +298,11 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 // stretches the game's 16:9 picture (the movies are anamorphic).
 void set_movie_playing(bool on);
 
+// This tick's view was framed by the game for a wide picture (Going Commando's cutscenes in its own
+// 16:9 mode, openrac_game_full_width_view): the frame fills the width with the game's horizontal
+// tangent as it is, as a movie's does. Cleared when the tick is captured.
+void set_full_width_view();
+
 // Window frames since the player got control in a scripted run (OPENRAC_PRESS's and OPENRAC_WRITE's
 // c entries), -1 before.
 std::int64_t since_control();
