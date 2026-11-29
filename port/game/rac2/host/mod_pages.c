@@ -107,6 +107,12 @@ int rac2_mod_pause_help_text(int index) {
     return TEXT_PAUSE_HELP + index;
 }
 
+int rac2_mod_pause_is_keyboard(int index) {
+    char label[16];
+    return openrac_mod_pages_label(1, index, label, (int)sizeof(label))
+           && strcmp(label, "K+M") == 0;
+}
+
 void rac2_mod_pause_page(int index, gaddr page) {
     if (index >= 0 && index < OPENRAC_UI_PAUSE_ITEMS_MAX) {
         pause_pages[index] = page;
@@ -185,14 +191,16 @@ uint32_t rac2_mod_pages_text(int id) {
     if (id >= TEXT_PAUSE && id < TEXT_PAUSE_HELP + rac2_mod_pause_items()) {
         const int index = id < TEXT_PAUSE_HELP ? id - TEXT_PAUSE : id - TEXT_PAUSE_HELP;
         const gaddr text = pause_text(id);
-        if (!openrac_mod_pages_label(1, index, (char*)G(text), (int)LABEL_BYTES)) {
+        const int help = id >= TEXT_PAUSE_HELP;
+        if (!openrac_mod_pages_label(help ? 2 : 1, index, (char*)G(text), (int)LABEL_BYTES)) {
             return 0;
         }
-        /* The description beside the list, a line as the game's own rows have: "... settings." */
-        if (id >= TEXT_PAUSE_HELP) {
-            char* help = (char*)G(text);
-            const size_t length = strlen(help);
-            snprintf(help + length, LABEL_BYTES - length, " settings.");
+        /* The description beside the list, from the page's title, a line as the game's own rows
+         * have: "... settings." */
+        if (help) {
+            char* line = (char*)G(text);
+            const size_t length = strlen(line);
+            snprintf(line + length, LABEL_BYTES - length, " settings.");
         }
         return text;
     }

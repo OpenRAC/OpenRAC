@@ -1503,7 +1503,9 @@ void add_controls_page(openrac::Mod& mod) {
             );
         }
 
-        mod.ui_pause_item("Keyboard and mouse", s_page_main);
+        mod.ui_pause_item("K+M", s_page_main);
+        // Its title from the start: the list's description of the row reads it.
+        show(s_page_main, main_content());
     } catch (const openrac::Error& e) {
         mod.warn(std::string("no keyboard and mouse page in the pause menu: ") + e.what());
     }

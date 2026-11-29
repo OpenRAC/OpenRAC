@@ -249,9 +249,9 @@ inline std::string binds_text(const Binds& b) {
 
 // Whether the game's menu fonts draw every character of `text`: letters, digits and the signs
 // below. Going Commando's have no "%", "*", "=", "[", "]", "\\", "_", "`", "{", "|", "}", "~" and
-// nothing past ASCII, and "^" is Triangle's icon.
+// nothing past ASCII, and "#", "&", "@" and "^" are button icons.
 inline bool game_font_draws(std::string_view text) {
-    constexpr std::string_view kSigns = " !\"#$&'()+,-./:;<>?@";
+    constexpr std::string_view kSigns = " !\"$'()+,-./:;<>?";
     for (const char c : text) {
         const bool letter =
             (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');

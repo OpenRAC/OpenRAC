@@ -65,6 +65,13 @@ int rac2_mod_pause_help_text(int index);
 void rac2_mod_pause_page(int index, uint32_t page);
 uint32_t rac2_mod_pause_title(void);
 
+/* A box of flat colour in the game's screen (512 by 416, fractions kept), ABGR with 0x80 opaque
+ * (ui2d.c). */
+void rac2_ui_box(float left, float top, float right, float bottom, uint32_t colour);
+/* Whether the pause menu's mod item `index` is the built-in keyboard and mouse's (its list row
+ * shows a keyboard; mod_pages.c). */
+int rac2_mod_pause_is_keyboard(int index);
+
 /* The medium font centred on x, drawn smaller when wider than `max_width` (font.c). */
 void rac2_print_fit(int x, int y, uint32_t colour, uint32_t text, int max_width);
 

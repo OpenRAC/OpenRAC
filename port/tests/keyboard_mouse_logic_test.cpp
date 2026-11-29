@@ -1111,6 +1111,7 @@ void key_pages() {
     // Signs the game's fonts lack read as words.
     CHECK(kbm::controls::game_font_draws("Num -, Left click"));
     CHECK(!kbm::controls::game_font_draws("Num *") && !kbm::controls::game_font_draws("["));
+    CHECK(!kbm::controls::game_font_draws("#") && !kbm::controls::game_font_draws("&"));
     CHECK(kbm::controls::key_label("Equal") == "Equals");
     CHECK(kbm::controls::key_label("NumpadMultiply") == "Num multiply");
     CHECK(kbm::controls::key_label("IntlBackslash") == "ISO backslash");
