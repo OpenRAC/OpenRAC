@@ -5836,5 +5836,16 @@ class LevelCopies(unittest.TestCase):
         self.assertEqual(copies, [(40, 0x004C6DD8, 39, 0x005F4690), (40, 0x004CF2E0, 39, 0x005FCB98)])
 
 
+class PoolSizeTest(unittest.TestCase):
+    def test_windows_takes_at_most_61_workers(self):
+        self.assertEqual(hostgen.pool_size(128, windows=True), 61)
+        self.assertEqual(hostgen.pool_size(16, windows=True), 16)
+        self.assertEqual(hostgen.pool_size(128, windows=False), 128)
+        self.assertEqual(hostgen.pool_size(0, windows=False), 1)
+        args = hostgen.parse_arguments(["--game", "g.json", "--source", ".", "--out", "o", "--jobs", "200"])
+        self.assertEqual(args.jobs, 61 if os.name == "nt" else 200)
+
+
 if __name__ == "__main__":
     unittest.main()
+
