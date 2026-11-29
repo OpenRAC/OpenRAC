@@ -1290,7 +1290,22 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
                          "form, a candidate file each in DIR (for rac1-decomp's tools/fcheck.py)")
     ap.add_argument("--asm-console-names", type=Path, metavar="FILE",
                     help="with --asm-console: the functions to write (one a line), whether or not they have C")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    args.jobs = pool_size(args.jobs)
+    return args
+
+
+# Windows waits on at most 63 handles at once, and a process pool there refuses more than 61
+# workers (concurrent.futures.process, ValueError "max_workers must be <= 61"): a computer with
+# more threads than that ran no translation at all.
+WINDOWS_MAX_WORKERS = 61
+
+
+def pool_size(jobs: int, windows: bool = os.name == "nt") -> int:
+    """JOBS worker processes as this system's process pools take them: one at least, and on
+    Windows no more than WINDOWS_MAX_WORKERS."""
+    jobs = max(1, jobs)
+    return min(jobs, WINDOWS_MAX_WORKERS) if windows else jobs
 
 
 def apply_assembly_options(cfg: dict, args: argparse.Namespace) -> None:
