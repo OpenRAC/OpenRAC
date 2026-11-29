@@ -108,9 +108,9 @@ int rac2_mod_pause_help_text(int index) {
 }
 
 int rac2_mod_pause_is_keyboard(int index) {
-    char label[16];
+    char label[32];
     return openrac_mod_pages_label(1, index, label, (int)sizeof(label))
-           && strcmp(label, "K+M") == 0;
+           && strcmp(label, "Keyb. and Mouse") == 0;
 }
 
 void rac2_mod_pause_page(int index, gaddr page) {
