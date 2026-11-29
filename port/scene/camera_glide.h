@@ -72,14 +72,14 @@ private:
     float m_seconds = 0;
     bool m_active = false;
     bool m_planned = false;
-    float m_lift = 0;         // units the path rises over the pivot at its middle
-    float m_turn = 0;         // radians the heading turns round the pivot, signed
-    Vec3 m_pivot{};           // the pivot at the start
+    float m_lift = 0;  // units the path rises over the pivot at its middle
+    float m_turn = 0;  // radians the heading turns round the pivot, signed
+    Vec3 m_pivot{};    // the pivot at the start
     bool m_has_pivot = false;
-    float m_reach = 1;        // the eye's distance from the pivot allowed by walls, eased (0..1)
-    float m_roll = 0;         // radians, eased
-    float m_yaw = 0;          // the last step's heading
-    float m_last = 0;         // the last step's elapsed seconds
+    float m_reach = 1;  // the eye's distance from the pivot allowed by walls, eased (0..1)
+    float m_roll = 0;   // radians, eased
+    float m_yaw = 0;    // the last step's heading
+    float m_last = 0;   // the last step's elapsed seconds
     bool m_has_yaw = false;
 };
 

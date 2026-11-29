@@ -199,8 +199,10 @@ struct State {
     std::uint64_t camera_time = 0;  // SDL nanoseconds of the last input snapshot.
     bool camera_pad_chord = false;  // L3+R3 held on a gamepad: toggles freecam once per press.
     bool camera_was_on = false;     // The freecam was on at the last input snapshot.
-    std::uint64_t camera_off_time = 0;  // SDL nanoseconds when the freecam last turned off.
-    std::atomic<bool> camera_gliding{false};  // The view is gliding back to the game's camera.
+    // SDL nanoseconds when the freecam last turned off.
+    std::uint64_t camera_off_time = 0;
+    // The view is gliding back to the game's camera.
+    std::atomic<bool> camera_gliding{false};
     std::vector<ScriptedInput> script;
     std::optional<ImVec2> script_pointer;  // App-local pointer held by explicit input scripts.
     SDL_Keymod script_modifiers = SDL_KMOD_NONE;
