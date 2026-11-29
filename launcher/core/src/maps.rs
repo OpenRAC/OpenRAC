@@ -215,7 +215,7 @@ fn slice(data: &[u8], at: u64, length: u64) -> Result<&[u8], String> {
 }
 
 fn f32s(data: &[u8], at: u64, count: u64) -> Result<Vec<f32>, String> {
-    Ok(slice(data, at, count * 4)?.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    Ok(slice(data, at, count * 4)?.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
 }
 
 /// What `parts` make, appended to `out`.
@@ -245,7 +245,7 @@ fn build(parts: &[Value], own: &[u8], sources: &mut Sources, out: &mut Vec<u8>) 
                 let data = sources.get(num(1)?)?;
                 let m = matrix(items.get(4).unwrap_or(&Value::Null))?;
                 let values = f32s(&data, num(2)?, num(3)? * 3)?;
-                for p in values.chunks_exact(3) {
+                for p in values.as_chunks::<3>().0 {
                     let (x, y, z) = (p[0] as f64, p[1] as f64, p[2] as f64);
                     let v: [f64; 3] = if kind == "point" {
                         // OpenRAC Editor's gltf_read.point, in its order.
@@ -289,7 +289,7 @@ fn build(parts: &[Value], own: &[u8], sources: &mut Sources, out: &mut Vec<u8>) 
                     })
                     .collect();
                 if flip {
-                    for t in values.chunks_exact_mut(3) {
+                    for t in values.as_chunks_mut::<3>().0 {
                         t.swap(1, 2);
                     }
                 }
@@ -604,9 +604,9 @@ mod tests {
         let parts =
             serde_json::json!([["normal", 0, 12, 1, mhex(&mirror)], ["slot", 0, 0, 1], ["index", 0, 0, 3, 1, 1]]);
         build(parts.as_array().unwrap(), &[], &mut sources, &mut out).unwrap();
-        let floats: Vec<f32> = out[..20].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+        let floats: Vec<f32> = out[..20].as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
         assert_eq!(floats, vec![0.0, 0.0, 1.0, 1.0, 0.0]);
-        let indices: Vec<u32> = out[20..].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        let indices: Vec<u32> = out[20..].as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
         assert_eq!(indices, vec![tie[0] as u32, tie[2] as u32, tie[1] as u32]);
     }
 
