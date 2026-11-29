@@ -153,6 +153,8 @@ struct Settings {
     // A texture pack from <data>/texture_packs/<game id>/ (docs/port/TEXTURE_PACKS.md); takes
     // effect at the next start.
     bool texture_pack = true;
+    // The player's own pack in that folder; off leaves only the PCSX2 pack and mods.
+    bool own_texture_pack = true;
     // A PCSX2 pack's pictures are read on another thread (the original shows until then), and
     // optionally the whole pack at the start. Both take effect at the next start.
     bool pcsx2_pack_background = true;
