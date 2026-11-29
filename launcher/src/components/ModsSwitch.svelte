@@ -1,13 +1,13 @@
 <script module lang="ts">
   /** The last count read for each version: shown at once when the page comes back, which read it
-   *  again and blinked "enabled" to "enabled: 3". */
+   *  again and blinked the number in. */
   const lastCount: Record<string, number | null> = {};
 </script>
 
 <script lang="ts">
-  // Whether Play brings the mods (config.playWithMods): a switch, and beside it what it means, the
-  // state, "enabled: 3" or "disabled", which leads to the Mods tab. One pill under Play on the
-  // desktop's game page and beside the disc on Android's Games (X turns it there).
+  // Whether Play brings the mods (config.playWithMods): one switch button, lit while it is on, with
+  // how many mods are on. In the desktop's game page row and beside the disc on Android's Games
+  // (X turns it there).
   import type { VersionView } from "$lib/api";
   import { app } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
@@ -16,22 +16,29 @@
 
   import Icon from "./Icon.svelte";
 
-  let { version, setUp, onopen }: { version: VersionView; setUp: boolean; onopen: () => void } =
-    $props();
+  let { version, setUp }: { version: VersionView; setUp: boolean } = $props();
 
   const on = $derived(app.config?.playWithMods ?? false);
 
   /** How many mods are on for the game; null until read (or where they cannot be). */
   let count = $state<number | null>(null);
-  $effect(() => {
-    const shown = version;
+  /** The last number worth showing: it stays while the badge folds away, so it does not empty first. */
+  let last = $state(0);
+  const shown = $derived(on && count !== null && count > 0);
+  const text = $derived(last > 99 ? "99+" : String(last));
 
-    count = lastCount[shown.key] ?? null;
+  $effect(() => {
+    if (count !== null && count > 0) last = count;
+  });
+  $effect(() => {
+    const target = version;
+
+    count = lastCount[target.key] ?? null;
     if (!setUp) return;
     let current = true;
 
-    void modsOnCount(shown).then((n) => {
-      lastCount[shown.key] = n;
+    void modsOnCount(target).then((n) => {
+      lastCount[target.key] = n;
       if (current) count = n;
     });
 
@@ -41,64 +48,108 @@
   });
 </script>
 
-<div class="with-mods">
-  <label title={WITH_MODS.hint}
-    >{WITH_MODS.label}<input
-      type="checkbox"
-      role="switch"
-      class="switch"
-      checked={on}
-      disabled={!supports(app.info, "mods")}
-      onchange={(e) => void setWithMods(e.currentTarget.checked)}
-    /></label
-  >
-  {#if on}
-    <button class="link" onclick={onopen}
-      >{WITH_MODS.count(count)}<Icon name="next" size={12} /></button
-    >
-  {:else}
-    <span class="dim">{WITH_MODS.original}</span>
-  {/if}
-</div>
+<!-- One button that is the switch: the puzzle piece and "Mods", and, while mods are on, how many. The
+     number's room opens and closes with the width, so the button grows smoothly, not in a jump. -->
+<button
+  type="button"
+  class="with-mods"
+  class:on
+  role="switch"
+  aria-checked={on}
+  disabled={!supports(app.info, "mods")}
+  title={WITH_MODS.hint}
+  onclick={() => void setWithMods(!on)}
+>
+  <Icon name="mods" size={18} />
+  <span class="word">{WITH_MODS.label}</span>
+  <span class="room" class:shown>
+    <span class="clip"><span class="badge" aria-hidden={!shown}>{text}</span></span>
+  </span>
+</button>
 
 <style>
-  /* A quiet pill: its switch, then "enabled: 3" or "disabled". */
   .with-mods {
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    margin-top: 12px;
-    padding: 6px 14px;
+    margin: 0;
+    padding: 0 16px;
+    height: 44px;
     border-radius: var(--radius-sm);
     background: var(--control);
-    font-size: 0.875rem;
     color: var(--soft);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition:
+      background var(--fast) var(--ease),
+      color var(--fast) var(--ease);
   }
 
-  label {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    cursor: pointer;
+  .with-mods :global(svg) {
+    flex: none;
   }
 
-  /* Words in the pill, not a button in it: a press only dims them. As a button, its own box lit
-     up inside the pill on a tap, as the page slid away. The padding keeps a thumb's target. */
-  .link {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    min-height: 0;
-    margin: -8px -10px;
-    padding: 8px 10px;
-    background: none;
-    color: inherit;
-    font-weight: 500;
-    transition: opacity var(--fast);
+  /* On: the tint of a control that is on, the piece in the accent. */
+  .with-mods.on {
+    background: var(--on-fill);
+    color: var(--text);
   }
 
-  .link:active {
-    filter: none;
-    opacity: 0.7;
+  .with-mods.on :global(svg) {
+    color: var(--amber);
+  }
+
+  @media (hover: hover) {
+    :global(html:where(:not([data-input="pad"]))) .with-mods.on:hover:not(:disabled) {
+      background: var(--on-fill-hi);
+    }
+  }
+
+  /* The badge's room is 0 wide until there is a number: 0fr to 1fr moves the button's width with it. */
+  .room {
+    display: grid;
+    grid-template-columns: 0fr;
+    margin-left: -10px;
+    transition:
+      grid-template-columns var(--medium) var(--ease),
+      margin-left var(--medium) var(--ease);
+  }
+
+  .room.shown {
+    grid-template-columns: 1fr;
+    margin-left: 0;
+  }
+
+  .clip {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .badge {
+    display: block;
+    min-width: 1.5em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--amber);
+    color: var(--bar-ink-deep);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    transition: opacity var(--medium) var(--ease);
+  }
+
+  .room.shown .badge {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .room,
+    .badge {
+      transition: none;
+    }
   }
 </style>

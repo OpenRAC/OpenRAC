@@ -143,13 +143,14 @@ describe("Android launcher", () => {
 
   it("turns the Mods switch beside the disc, as Play's own", async () => {
     await open("built&version=rac1/pal&page=library");
-    const mods = page.locator(".with-mods").getByRole("switch");
+    const mods = page.locator(".with-mods[role=switch]");
 
     await mods.waitFor();
     const before = await mods.isChecked();
 
     await mods.click();
-    await expect(mods.isChecked()).resolves.toBe(!before);
+    // The button follows the saved setting, a moment after the press.
+    await expect.poll(() => mods.isChecked()).toBe(!before);
   });
 
   it("opens the game's logs from the menu beside the disc", async () => {
@@ -376,11 +377,12 @@ describe("A controller", () => {
     expect(await sw.isChecked()).toBe(false);
     await press("extra");
     await page.waitForFunction(
-      () => document.querySelector<HTMLInputElement>(".extra [role=switch]")?.checked,
+      () => document.querySelector(".extra [role=switch]")?.getAttribute("aria-checked") === "true",
     );
     await press("extra");
     await page.waitForFunction(
-      () => !document.querySelector<HTMLInputElement>(".extra [role=switch]")?.checked,
+      () =>
+        document.querySelector(".extra [role=switch]")?.getAttribute("aria-checked") === "false",
     );
     expect(await page.locator(".slot").count()).toBeGreaterThan(0);
     await press("more");

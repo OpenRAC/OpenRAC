@@ -24,7 +24,7 @@
   import ReportsBlock from "$components/ReportsBlock.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
   import { type ActionView, api, onAndroid, type ReportEntry } from "$lib/api";
-  import { app, clock, currentVersion, guard, jobs, openDevelop, run } from "$lib/app.svelte";
+  import { app, clock, currentVersion, guard, openDevelop, run } from "$lib/app.svelte";
   import { choiceFor, programOf } from "$lib/discChoice";
   import { pct } from "$lib/format";
   import { gameMenu, pageAsks, startsPlay } from "$lib/gameMenu.svelte";
@@ -72,26 +72,6 @@
   const showSteps = $derived(
     !!next && next.kind !== "play" && next.kind !== "playing" && next.kind !== "return",
   );
-
-  /** The last step towards playing that stopped with an error (set-up, build, levels), while nothing
-   *  runs. A toast says so (app.svelte.ts); the page only drops the button's hint meanwhile. */
-  const stopped = $derived.by(() => {
-    if (!v || next?.job) return null;
-    const ids = [
-      `install:${v.game}`,
-      "port-build",
-      "port-rebuild",
-      "port-levels",
-      "port-levels-check",
-      "overrides-stack",
-    ];
-    const mine = jobs.list.filter(
-      (j) => ids.includes(j.actionId) && (j.scope.kind === "repository" || j.scope.key === v.key),
-    );
-    const last = mine.at(-1);
-
-    return last?.state === "failed" ? last : null;
-  });
 
   /** The newest log or crash report: "Last played today at 18:15 on Batalia", under the main button. */
   let last = $state<ReportEntry | null>(null);
@@ -265,10 +245,13 @@
                    opens out, so the band grows smoothly rather than jumping. -->
               {#if startsGame}
                 <div transition:slide={GROW}>
-                  <ModsSwitch version={v} setUp={!!setUp} onopen={() => (app.page = "mods")} />
+                  <ModsSwitch version={v} setUp={!!setUp} />
                 </div>
               {/if}
-              {#if next.hint && !next.job && !stopped}<p class="line" transition:slide={GROW}>
+              {#if next.hint && (next.disabled || !next.primary) && !next.job}<p
+                  class="line"
+                  transition:slide={GROW}
+                >
                   {next.hint}
                 </p>{/if}
               {#if lastPlayed && next.kind === "play"}<p class="line last" transition:slide={GROW}>
