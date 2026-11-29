@@ -1061,14 +1061,15 @@ def boot_frontier(fns, program: Program, roots: list[str]) -> dict:
     return {"roots": roots, "reachable": len(seen), "missing": missing}
 
 
-def _files(path: Path):
+def _file_names(path: Path) -> list[str]:
     """PATH if it is a file, else every file below it (symbolic links to files included, the
-    folders they link to not followed), outside __pycache__. By os.scandir, whose listing names
-    each entry's kind: rglob and is_file asked the file system about each file again, and a
-    decompilation's folder holds hundreds of thousands (its setup's assembly)."""
+    folders they link to not followed), outside __pycache__, as strings. By os.scandir, whose
+    listing names each entry's kind: rglob and is_file asked the file system about each file
+    again, and a decompilation's folder holds hundreds of thousands (its setup's assembly)."""
     if path.is_file():
-        yield path
-    elif path.is_dir() and "__pycache__" not in path.parts:
+        return [str(path)]
+    out: list[str] = []
+    if path.is_dir() and "__pycache__" not in path.parts:
         folders = [str(path)]
         while folders:
             try:
@@ -1081,7 +1082,22 @@ def _files(path: Path):
                 if entry.is_dir(follow_symlinks=False):
                     folders.append(entry.path)
                 elif entry.is_file():
-                    yield Path(entry.path)
+                    out.append(entry.path)
+    return out
+
+
+def _files(path: Path):
+    """_file_names as paths."""
+    return map(Path, _file_names(path))
+
+
+def _relative_name(name: str, root: Path) -> str:
+    """NAME (one of _file_names(ROOT)) relative to ROOT, or its own name when it is ROOT."""
+    top = str(root)
+    if name == top:
+        return root.name
+    lead = top if top.endswith(os.sep) else top + os.sep
+    return name[len(lead):] if name.startswith(lead) else str(Path(name).relative_to(root))
 
 
 def _file_sha256(path: Path) -> bytes:
@@ -1098,7 +1114,7 @@ def _file_sha256(path: Path) -> bytes:
 _SETTLED_NS = 2_000_000_000
 
 
-def _file_digests(files: list[Path], cache: Path | None) -> dict[Path, bytes]:
+def _file_digests(files: list[str], cache: Path | None) -> dict[str, bytes]:
     """Each file's SHA-256, the large ones on several threads (hashlib lets go of the interpreter
     while it reads a large file: a decompilation's directory can hold its disc images), streamed
     rather than read whole. CACHE (the translation's inputs.cache) keeps the hashes by each file's size, times and
@@ -1115,12 +1131,12 @@ def _file_digests(files: list[Path], cache: Path | None) -> dict[Path, bytes]:
             known = {}
     read_at = time.time_ns()
     stats = {}
-    digests: dict[Path, bytes] = {}
+    digests: dict[str, bytes] = {}
     todo = []
     for f in files:
-        st = f.stat()
+        st = os.stat(f)
         stats[f] = key = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
-        hit = known.get(str(f))
+        hit = known.get(f)
         if hit is not None and hit[0] == key:
             digests[f] = hit[1]
         else:
@@ -1135,7 +1151,7 @@ def _file_digests(files: list[Path], cache: Path | None) -> dict[Path, bytes]:
             digests.update(zip(large, hashed))
     if cache is not None:
         settled = read_at - _SETTLED_NS
-        kept = {str(f): (key, digests[f]) for f, key in stats.items() if max(key[1], key[2]) < settled}
+        kept = {f: (key, digests[f]) for f, key in stats.items() if max(key[1], key[2]) < settled}
         _CACHE_UPDATE[cache] = kept if kept != known else None
     return digests
 
@@ -1203,13 +1219,14 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     paths += sorted(p for p in HERE.glob("*.py") if not p.name.startswith("test_"))
     # The shared helpers it reads its tables through (tools/openrac_common) are its code as well.
     paths += sorted(Path(tables.__file__).parent.glob("*.py"))
-    # Each file's own hash, worked out once (the include directories hold the sources again).
-    files = [(root, f) for root in paths for f in sorted(_files(root))]
+    # Each file's own hash, worked out once (the include directories hold the sources again). The
+    # names are strings: pathlib's sorting and relative_to over the 400,000 took seconds.
+    files = [(root, f) for root in paths for f in sorted(_file_names(root))]
     unique = list(dict.fromkeys(f for _, f in files))
     digests = _file_digests(unique, cache)
     h = hashlib.sha256()
     for root, f in files:
-        h.update(str(f.relative_to(root) if f != root else f.name).encode() + b"\0")
+        h.update(_relative_name(f, root).encode() + b"\0")
         h.update(digests[f])
     # The assembly the setup wrote and the player's disc (hostgen.json "asm", --asm, --asm-source,
     # --retail-*): C is translated from them too, so a new setup or a disc set up after a build
