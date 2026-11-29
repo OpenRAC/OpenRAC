@@ -322,7 +322,10 @@ class Translator:
             # cost every vector operation a few more for nothing.
             self.vu_flags = any((i := self.at(a)) is not None and i.op == "cfc2" and i.rd in (16, 17)
                                 for a in self.reach)
-            self.spr = self._spr_registers() if self.spr_copies else {}
+            # The scratchpad's DMA registers only the translation reads (_spr_access): worked out when
+            # it first asks (spr), not for the signature rounds and checks that follow the flows of
+            # every function with C.
+            self.spr = None
             self._check_inputs()
         except (AsmUnsupported, Unsupported) as e:
             if flows is not None:
@@ -330,8 +333,20 @@ class Translator:
             raise
         if flows is not None:
             flows[(self.home, self.entry_addr)] = (self.inline_calls, self.returns, self.reach, self.delay_only,
-                                                   self.jtables, self.vu_flags, self.spr)
+                                                   self.jtables, self.vu_flags, self._spr)
 
+    @property
+    def spr(self) -> dict:
+        """_spr_registers of the function _load followed, worked out once it is asked for."""
+        if self._spr is None:
+            self._spr = self._spr_registers() if self.spr_copies else {}
+        return self._spr
+
+    @spr.setter
+    def spr(self, value: dict | None) -> None:
+        self._spr = value
+
+    _spr: dict | None = None
     _inline_cache: dict = {}
 
     def _inline_target(self, target: int) -> bool:
