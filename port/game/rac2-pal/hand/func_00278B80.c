@@ -2,7 +2,7 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 
 /* TestLineVsGatheredTris (0x00278CE0): the decompilation's functional C
- * (nonmatching/functional/func_00278B80.c) with its two addresses as names. Its C writes them as
+ * (nonmatching/functional/func_00278CE0.c) with its two addresses as names. Its C writes them as
  * numbers, v1.01's, so USA v2.00 read another list and wrote its hits 0x80 bytes off: crate
  * pieces and ammo bounced and sank. TODO: remove once rac2-decomp names them. */
 
