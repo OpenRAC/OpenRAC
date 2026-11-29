@@ -836,7 +836,14 @@ void func_00341C20(gaddr list) {
     const int split = (int)(first_row + step * (PAUSE_OPTIONS_ROWS - 1.5f));
 
     func_00336320(list + LIST_TITLE_BAR);
-    panel_clip(0, split - 1);
+    /* Above the first row the art is the page's header, which meets the title bar: it keeps its
+     * size and place. The squeeze is about the first row, so both parts meet there. */
+    const int header = (int)first_row;
+    panel_clip(0, header - 1);
+    for (int i = 0; i < PANEL_SPRITE_ROWS; ++i) {
+        func_00336320(list + sprites[i]);
+    }
+    panel_clip(header, split - 1);
     for (int i = 0; i < PANEL_SPRITE_ROWS; ++i) {
         panel_sprite(list + sprites[i], first_row, 0.0f);
     }
@@ -850,12 +857,8 @@ void func_00341C20(gaddr list) {
     }
     panel_clip(0, GS_LAST_LINE);
 
-    /* The bar around the page's name is in the art: the name goes with it. */
-    const gaddr title = GREF(gaddr, list + LIST_TITLE_TEXT + SPRITE_POSITION);
-    const float title_y = GREF(float, title + 4u);
-    GREF(float, title + 4u) = title_y + (1.0f - list_tighter()) * (first_row - title_y);
+    /* The page's name sits in the header, which is not squeezed. */
     func_00336A78(list + LIST_TITLE_TEXT);
-    GREF(float, title + 4u) = title_y;
     const gaddr cursor_scale = GREF(gaddr, list + LIST_CURSOR + SPRITE_SCALE);
     const float cursor_height = GREF(float, cursor_scale + 4u);
     GREF(float, cursor_scale + 4u) = cursor_height * list_tighter();
