@@ -619,7 +619,7 @@
   }
 
   /* ---- Android: the band in the look of the Games tab ----
-     The picture whole and bright, sinking into the page on the left and at its foot; the name
+     The picture and its shade as on the desktop's band; the name
      written on it in two lines, no box. Play and its menu are beside the disc on Games; the band
      only leads back there. */
   :global(html[data-platform="android"]) .hero {
@@ -628,28 +628,6 @@
     align-content: end;
     padding: 20px 28px;
     border-radius: var(--radius);
-    background: var(--ink);
-  }
-
-  :global(html[data-platform="android"]) .hero-bg {
-    opacity: 1;
-  }
-
-  :global(html[data-platform="android"]) .hero-overlay {
-    background:
-      linear-gradient(
-        90deg,
-        var(--ink) 0%,
-        color-mix(in srgb, var(--ink) 80%, transparent) 26%,
-        transparent 60%
-      ),
-      linear-gradient(0deg, color-mix(in srgb, var(--ink) 92%, transparent) 0%, transparent 55%),
-      linear-gradient(
-        270deg,
-        color-mix(in srgb, var(--ink) 88%, transparent) 0%,
-        color-mix(in srgb, var(--ink) 60%, transparent) 30%,
-        transparent 50%
-      );
   }
 
   :global(html[data-platform="android"]) .hero > .title.box {
