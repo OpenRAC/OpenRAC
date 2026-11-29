@@ -149,7 +149,23 @@
 
   /** What is done less often than playing, in the menu beside the main button. */
   const menu = $derived(game && v ? gameMenu(game, v, next, () => void showLogs()) : []);
+
+  /** A failure's title as a sentence: "That step did not finish." */
+  function sentence(text: string): string {
+    return `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/\.$/, "")}.`;
+  }
 </script>
+
+{#snippet stoppedNote()}
+  {#if stopped}
+    <!-- What stopped, why in a few words, and the way to what it printed. -->
+    <div class="stopped" role="status" transition:slide={GROW}>
+      <strong>{stopped.title} stopped</strong>
+      <span>{sentence(toolFailure(stopped.lines).title)}</span>
+      <button class="link" onclick={() => (app.page = "tasks")}>See what it printed</button>
+    </div>
+  {/if}
+{/snippet}
 
 <GamesFrame>
   {#if !v || !game || !next}
@@ -241,16 +257,7 @@
             <button class="back" onclick={() => (app.page = "library")}
               ><Icon name="arrow" size={16} />Games</button
             >
-            {#if stopped}
-              <p class="stopped">
-                <Icon name="warn" size={14} />{stopped.title} stopped: {toolFailure(
-                  stopped.lines,
-                ).title.toLowerCase()}.
-                <button class="link" onclick={() => (app.page = "tasks")}
-                  >See what it printed</button
-                >
-              </p>
-            {/if}
+            {#if stopped}{@render stoppedNote()}{/if}
           {:else}
             <div class="go">
               <div class="go-row">
@@ -285,16 +292,7 @@
               {#if lastPlayed && next.kind === "play"}<p class="line last" transition:slide={GROW}>
                   {lastPlayed}
                 </p>{/if}
-              {#if stopped}
-                <p class="stopped" transition:slide={GROW}>
-                  <Icon name="warn" size={14} />{stopped.title} stopped: {toolFailure(
-                    stopped.lines,
-                  ).title.toLowerCase()}.
-                  <button class="link" onclick={() => (app.page = "tasks")}
-                    >See what it printed</button
-                  >
-                </p>
-              {/if}
+              {#if stopped}{@render stoppedNote()}{/if}
             </div>
           {/if}
 
@@ -698,6 +696,24 @@
     text-shadow: none;
   }
 
+  /* On the band's grid the note takes a row of its own, written from the left like the name. */
+  :global(html[data-platform="android"]) .hero > .stopped {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-self: stretch;
+    gap: 0 14px;
+    /* The link is a 44 px touch target: it sets the height. */
+    padding: 4px 16px;
+    max-width: none;
+    text-align: left;
+  }
+
+  :global(html[data-platform="android"]) .hero > .stopped .link {
+    margin-top: 0;
+  }
+
   /* Back to the shelf of discs: a plain button in the band's bottom right corner. */
   .hero > .back {
     position: absolute;
@@ -720,18 +736,32 @@
     color: var(--text);
   }
 
-  /* The last step that failed, under the main button: what stopped, and the way to its output. */
+  /* The last step that failed, under the main button: a calm note, the way to its output last. */
   .stopped {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    gap: 4px 8px;
+    gap: 2px;
+    box-sizing: border-box;
+    max-width: min(100%, 420px);
     margin: 0;
+    padding: 10px 16px 12px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--ink-deep) 72%, transparent);
+    text-align: center;
     font-size: 0.8125rem;
-    color: var(--err);
+    line-height: 1.4;
+    color: var(--tx2);
+  }
+
+  .stopped strong {
+    color: var(--text);
+    font-weight: 600;
+    text-wrap: balance;
   }
 
   .stopped .link {
+    margin-top: 6px;
     font-size: 0.8125rem;
   }
 
