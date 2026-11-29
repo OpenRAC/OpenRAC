@@ -28,6 +28,7 @@ static inline int rac2_console_language(int index) {
  * Keep it in step with the player's choice before that read can overwrite the game's index. */
 static inline void rac2_remember_console_language(int index) {
     const int language = rac2_console_language(index);
+
     if (language != 0) {
         openrac_game_language = language;
         openrac_game_set_option("game_language", language);
