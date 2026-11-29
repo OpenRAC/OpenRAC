@@ -3730,6 +3730,8 @@ void choose_repeat_frame(int level, bool debug) {
     // A movie's tick starts from a cleared frame: the game's picture before it does not show
     // around the movie.
     k.movie = g->movie_playing;
+    k.full_width = g->full_width_view;
+    g->full_width_view = false;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block

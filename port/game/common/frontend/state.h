@@ -171,6 +171,9 @@ struct Kept {
     bool world_under_menu = false;
     // A movie's tick (frontend::set_movie_playing).
     bool movie = false;
+    // A tick whose view the game framed for a wide picture itself (frontend::set_full_width_view):
+    // its horizontal tangent fills the width as it is, not widened as the picture.
+    bool full_width = false;
     // What the mods' overlays are drawn over (mods::overlay_phase, an OPENRAC_OVERLAY_* bit), read
     // on the game's thread when the tick was captured: not asked again when the frame is shown, as
     // a queued frame of play can be shown just after the game opened a menu.
@@ -457,6 +460,7 @@ struct State {
     // (a level's tick without a world: the vendor's darkening), else a cleared frame.
     TickPictures tick_pictures;
     bool movie_playing = false;  // set_movie_playing
+    bool full_width_view = false;  // set_full_width_view, this tick only
     // What the window is in now of the player's settings (apply_settings): the display mode, the
     // display; the picture's shape; the swap's wait as asked and as the
     // driver took it; whether the sound is held silent (the window lost the keyboard).

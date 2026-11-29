@@ -38,6 +38,7 @@
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import ModsSwitch from "./ModsSwitch.svelte";
+  import TexturesSwitch from "./TexturesSwitch.svelte";
 
   let { games }: { games: GameView[] } = $props();
 
@@ -685,6 +686,7 @@
             <div class="extra" in:fly|global={opened ? enter(4) : { duration: 0 }}>
               {#if startsGame && playable}
                 <ModsSwitch version={v} setUp={!!game.install?.extracted} />
+                <TexturesSwitch version={v} />
               {/if}
               {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
             </div>
@@ -1052,15 +1054,15 @@
     margin-top: clamp(8px, 1.8vh, 12px);
   }
 
-  /* The Mods switch at the scale of the buttons above: as tall and as round, filled as they are. */
-  .extra :global(.with-mods) {
+  /* The Mods and Textures switches at the scale of the buttons above: as tall and as round, filled as they are. */
+  .extra :global(.band-switch) {
     height: var(--ctl);
     border-radius: var(--radius);
     background: var(--control-card);
     font-size: var(--ctl-font);
   }
 
-  .extra :global(.with-mods.on) {
+  .extra :global(.band-switch.on) {
     background: var(--on-fill);
   }
 

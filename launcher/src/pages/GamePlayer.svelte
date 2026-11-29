@@ -23,6 +23,7 @@
   import ProgressBar from "$components/ProgressBar.svelte";
   import ReportsBlock from "$components/ReportsBlock.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
+  import TexturesSwitch from "$components/TexturesSwitch.svelte";
   import { type ActionView, api, onAndroid, type ReportEntry } from "$lib/api";
   import { app, clock, currentVersion, guard, openDevelop, run } from "$lib/app.svelte";
   import { choiceFor, programOf } from "$lib/discChoice";
@@ -244,8 +245,9 @@
               <!-- What comes and goes under the button (a read that arrives late, a job's end)
                    opens out, so the band grows smoothly rather than jumping. -->
               {#if startsGame}
-                <div transition:slide={GROW}>
+                <div class="switches" transition:slide={GROW}>
                   <ModsSwitch version={v} setUp={!!setUp} />
+                  <TexturesSwitch version={v} />
                 </div>
               {/if}
               {#if next.hint && (next.disabled || !next.primary) && !next.job}<p
@@ -346,6 +348,13 @@
 </GamesFrame>
 
 <style>
+  /* Mods and Textures side by side under Play. */
+  .switches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
   /* What is left to do, as one line: done steps are ticked, the rest are plain. */
   .steps {
     display: flex;

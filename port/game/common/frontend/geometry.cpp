@@ -233,6 +233,10 @@ CameraPose blend_pose(
     c.forward = renderer::normalize(f);
     c.left = renderer::normalize(renderer::cross(u, c.forward));
     c.up = renderer::cross(c.forward, c.left);
+    // A mirrored camera (the Mirrored Levels cheat) keeps its reversed left row between ticks.
+    if (renderer::dot(to.left, renderer::cross(to.up, to.forward)) < 0.0f) {
+        c.left = {-c.left[0], -c.left[1], -c.left[2]};
+    }
     return c;
 }
 
@@ -283,8 +287,9 @@ bool usable_view(const renderer::Mat4& view, const renderer::Mat4& projection) {
                        - at(0, 1) * (at(1, 0) * at(2, 2) - at(1, 2) * at(2, 0))
                        + at(0, 2) * (at(1, 0) * at(2, 1) - at(1, 1) * at(2, 0));
 
-    // A rotation keeps volumes: a determinant far from 1 squashes or mirrors the world.
-    if (!(det > 0.5 && det < 2.0)) {
+    // A rotation keeps volumes: a determinant far from +-1 squashes the world. -1 is the Mirrored
+    // Levels cheat's view.
+    if (!(std::fabs(det) > 0.5 && std::fabs(det) < 2.0)) {
         return false;
     }
 

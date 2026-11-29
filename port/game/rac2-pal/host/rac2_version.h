@@ -75,6 +75,8 @@
 #define RAC2_ADDR_0x001AE138u 0x001AE1B0u /* the release's build */
 #define RAC2_ADDR_0x001AE900u 0x001AE970u /* the release's build */
 #define RAC2_ADDR_0x001B15A0u 0x001B15A0u /* versionmap: exact */
+#define RAC2_ADDR_0x001B15A8u 0x001B15A8u /* versionmap: exact */
+#define RAC2_ADDR_0x001B15ACu 0x001B15ACu /* versionmap: exact */
 #define RAC2_ADDR_0x001B15FCu 0x001B15FCu /* versionmap: exact */
 #define RAC2_ADDR_0x001B1608u 0x001B1608u /* versionmap: exact */
 #define RAC2_ADDR_0x001B160Cu 0x001B160Cu /* versionmap: exact */
@@ -167,6 +169,7 @@
 #define RAC2_K_LIST_TITLE_BAR 0x98 /* v1.01 0x98; func_00341C20 as func_00343C88: 1 instructions */
 #define RAC2_K_LIST_TITLE_TEXT 0x1D0 /* v1.01 0x1D0; func_00341C20 as func_00343C88: 1 instructions */
 #define RAC2_K_MAIN_LIST_OFFSET 0x3EA78 /* v1.01 0x3E430; func_002D5748 as func_002D6320: 1 instructions */
+#define RAC2_K_MEGATURRET_PAL 0x1 /* v1.01 0x0; by hand: PAL's own Mega Turret update steps the unfold 1.2 a tick and misses its 6.5 (host/megaturret_pal.c) */
 #define RAC2_K_MAP_MARKERS 0x1 /* v1.01 0x1; by hand: PAL's map (func_PAL_00296870, src/pal/game/00296870-map-g8.c) is v1.01's DrawMapOverlay C, which draws no Mapper markers: the port draws v2.00's (host/map_markers.c) */
 #define RAC2_K_OPTIONS_LIST_OFFSET 0x3E810 /* v1.01 0x3E1D8; func_002D58A0 as func_002D6478: 1 instructions */
 #define RAC2_K_PAUSE_LIST_COUNT 0x1CC /* v1.01 0x1CC; by hand: func_00341610 as func_00343690: sw $a0, 0x1CC($s0) at +0x7c, as v1.01's at +0x74 (the list's count) */

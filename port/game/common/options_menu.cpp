@@ -180,6 +180,7 @@ constexpr Words kWords[] = {
     {{"Unlimited", "Illimitée", "Unbegrenzt", "Ilimitada", "Illimitata"}},
     {{"Display", "Écran", "Bildschirm", "Pantalla", "Schermo"}},
     {{"Video", "Vidéo", "Video", "Vídeo", "Video"}},
+    {{"Controller", "Manette", "Controller", "Mando", "Controller"}},
     {{"Video Options", "Options vidéo", "Videooptionen", "Opciones de vídeo", "Opzioni video"}},
     {{"Change the display, picture and frame rate",
       "Changer l'affichage, l'image et la fréquence",
@@ -378,6 +379,8 @@ std::string value_of(int row) {
             return s.mute_unfocused ? "On" : "Off";
         case kSkipCutscenes:
             return s.skip_cutscenes ? "Start" : "Off";
+        case kCutsceneWidescreen:
+            return s.cutscene_widescreen ? "On" : "Off";
         case kMovieStandardAspect:
             return s.movie_standard_aspect ? "On" : "Off";
         case kResponsiveControls:
@@ -499,6 +502,9 @@ void step_value(int row, int by) {
             break;
         case kSkipCutscenes:
             s.skip_cutscenes = !s.skip_cutscenes;
+            break;
+        case kCutsceneWidescreen:
+            s.cutscene_widescreen = !s.cutscene_widescreen;
             break;
         case kMovieStandardAspect:
             s.movie_standard_aspect = !s.movie_standard_aspect;

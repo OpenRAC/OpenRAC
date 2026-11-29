@@ -401,12 +401,11 @@ export const TEXTURES = {
   make: "Make your own",
   import: "Import",
   importZip: "A texture pack (.zip)…",
-  importPcsx2: "A PCSX2 texture pack (folder)…",
-  clearPcsx2: "Stop using the PCSX2 pack",
   share: "Share my pack…",
   replace: "Replace with a pack…",
   replaceYes: "Replace my pack",
   openFolder: "Open its folder",
+  removeAsk: (n: string) => `Delete your texture pack (${n})? This cannot be undone.`,
   pickTitle: "Choose a texture pack (.zip)",
   replaced: (n: string, kept: string | null) =>
     kept
@@ -435,6 +434,31 @@ export const WITH_MODS = {
   hint: "Play with your gameplay mods, packs, packed levels and Enhanced graphics from the Mods tab.",
   offNotice: "Play starts the game without mods. Turn on Mods under Play to use them.",
   turnOn: "Turn on",
+} as const;
+
+/** A PCSX2 texture pack's row (PacksPanel.svelte; core/src/texture_packs/pcsx2.rs). */
+export const PCSX2 = {
+  badge: "PCSX2 pack",
+  badgeHint: "A texture pack made for the PCSX2 emulator, used as it is.",
+  importFolder: "A PCSX2 texture pack (folder)…",
+  importZip: "A PCSX2 texture pack (.zip)…",
+  pickFolder: (serial: string) => `Choose a PCSX2 texture pack for ${serial}`,
+  pickZip: "Choose a PCSX2 texture pack (.zip)",
+  unpacking: "Unpacking the PCSX2 pack…",
+  added: (n: string, warning: string | null) =>
+    `PCSX2 pack added: ${n}.${warning ? ` ${warning}` : ""}`,
+  removeAsk: (name: string, copy: boolean) =>
+    copy
+      ? `Remove "${name}"? Its unpacked copy is deleted; your .zip is kept.`
+      : `Remove "${name}"? The launcher forgets it; its folder is kept.`,
+} as const;
+
+/** The game band's Textures switch (TexturesSwitch.svelte): every texture pack of the game on or off. */
+export const WITH_TEXTURES = {
+  label: "Textures",
+  enable: "Enable textures",
+  disable: "Disable textures",
+  hint: "Play with your texture packs from the Mods tab: your own pack and a PCSX2 pack.",
 } as const;
 
 /** The level editor's tab (Mods.svelte). */
@@ -575,9 +599,8 @@ export const added = {
   on: (name: string) => `Added ${name}. It is on from the game's next start.`,
   off: (name: string) => `Added ${name}. It is off: its row says why.`,
   pack: (name: string) => `Added ${name}.`,
-  map: (name: string) => `Added the map ${name} as a new planet: board the ship and pick it.`,
-  mapNeedsEditor: (name: string) =>
-    `${name} is a map: download OpenRAC Editor (Mods, Level editor) to add it.`,
+  map: (name: string, by: string) =>
+    `Added the map ${name}${by ? ` by ${by}` : ""} as a new planet: board the ship and pick it.`,
   several: (count: number) => `Added or updated ${count} mods; their settings are kept.`,
   packHereNot: (name: string) =>
     `${name} is a texture and model pack, which cannot be added here yet.`,
