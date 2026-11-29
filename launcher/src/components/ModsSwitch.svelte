@@ -56,12 +56,17 @@
   class:on
   role="switch"
   aria-checked={on}
+  aria-label={WITH_MODS.label}
   disabled={!supports(app.info, "mods")}
   title={WITH_MODS.hint}
   onclick={() => void setWithMods(!on)}
 >
   <Icon name="mods" size={18} />
-  <span class="word">{WITH_MODS.label}</span>
+  <!-- Both words in one cell, the wider sets the width: a press changes the word, not the size. -->
+  <span class="word" aria-hidden="true">
+    <span class:hidden={on}>{WITH_MODS.enable}</span>
+    <span class:hidden={!on}>{WITH_MODS.disable}</span>
+  </span>
   <span class="room" class:shown>
     <span class="clip"><span class="badge" aria-hidden={!shown}>{text}</span></span>
   </span>
@@ -104,6 +109,18 @@
     :global(html:where(:not([data-input="pad"]))) .with-mods.on:hover:not(:disabled) {
       background: var(--on-fill-hi);
     }
+  }
+
+  .word {
+    display: grid;
+  }
+
+  .word > span {
+    grid-area: 1 / 1;
+  }
+
+  .word > .hidden {
+    visibility: hidden;
   }
 
   /* The badge's room is 0 wide until there is a number: 0fr to 1fr moves the button's width with it. */

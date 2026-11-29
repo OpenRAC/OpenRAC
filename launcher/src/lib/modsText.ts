@@ -351,6 +351,9 @@ export const TEXTURES = {
  *  the default, the game starts with no mods at all; the Mods tab says so above its list. */
 export const WITH_MODS = {
   label: "Mods",
+  /** On the switch button: what a press does. */
+  enable: "Enable mods",
+  disable: "Disable mods",
   hint: "Play with your gameplay mods, packs, packed levels and Enhanced graphics from the Mods tab.",
   offNotice: "Play starts the game without mods. Turn on Mods under Play to use them.",
   turnOn: "Turn on",
