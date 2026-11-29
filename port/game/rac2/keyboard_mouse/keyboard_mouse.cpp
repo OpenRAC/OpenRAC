@@ -114,10 +114,10 @@ float s_follow_dx = 0.0f;
 float s_follow_dy = 0.0f;
 std::uint32_t s_follow_tick = kNoTick;
 constexpr std::uint32_t kFollowSeenTicks = 2;
-bool s_follows = false;       // the mouse turns the follow camera itself now
-bool s_gyro_on = false;       // the gyro aimed at the last tick: the frames between follow it too
+bool s_follows = false;   // the mouse turns the follow camera itself now
+bool s_gyro_on = false;   // the gyro aimed at the last tick: the frames between follow it too
 bool s_mouse_counts = false;  // the mouse counted at the last tick (cursor captured in play)
-bool s_pad_look = false;      // the pad's right stick has the camera
+bool s_pad_look = false;  // the pad's right stick has the camera
 kbm::OrbitTilt s_tilt;
 kbm::OrbitLocks s_follow_locks;  // what the game locked at the camera's last turn
 kbm::Vec3 s_follow_up = kbm::kWorldUp;

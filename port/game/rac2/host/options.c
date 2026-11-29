@@ -92,10 +92,7 @@ void func_002E48E8(void) {
  * its row to the next value, Left to the one before.
  * A level's pause menu shows the same rows from a Video item of its own in Options (below).
  */
-#define TEXT_WIDESCREEN                                                                            \
-    RAC2_K(                                                                                        \
-        TEXT_WIDESCREEN, 0x31E4, func_0033C738                                                     \
-    )                          /* "16:9 (widescreen)": the Options item, the page's title */
+#define TEXT_WIDESCREEN RAC2_K(TEXT_WIDESCREEN, 0x31E4, func_0033C738) /* "16:9 (widescreen)": the Options item, the page's title */
 #define TEXT_PLANETS 0x7F01    /* no text of the disc: the developer mode's Planets (below) */
 #define TEXT_VIDEO 0x7F02      /* no text of the disc: the pause Options list's Video row (below) */
 #define TEXT_VIDEO_HELP 0x7F03 /* no text of the disc: that row's description */
@@ -543,14 +540,10 @@ static float list_tighter(void) {
 #define PAUSE_LIST_CURSORS RAC2_K(PAUSE_LIST_CURSORS, 0x1B8u, func_00341610)
 /* The description's text id of the row the game's cursor is on, its eight rows and the row past them. */
 static const int options_help[9] = /* PAUSE_OPTIONS_ROWS + 1 of them read */
-    {RAC2_K(HELP_0, 0x2DA6, D_002652B0),
-     RAC2_K(HELP_1, 0x2DA7, D_002652B0),
-     RAC2_K(HELP_2, 0x2DA8, D_002652B0),
-     RAC2_K(HELP_3, 0x2D6C, D_002652B0),
-     RAC2_K(HELP_4, 0x2DAA, D_002652B0),
-     RAC2_K(HELP_5, 0x2DAB, D_002652B0),
-     RAC2_K(HELP_6, 0x2DAC, D_002652B0),
-     RAC2_K(HELP_7, 0x2DAE, D_002652B0),
+    {RAC2_K(HELP_0, 0x2DA6, D_002652B0), RAC2_K(HELP_1, 0x2DA7, D_002652B0),
+     RAC2_K(HELP_2, 0x2DA8, D_002652B0), RAC2_K(HELP_3, 0x2D6C, D_002652B0),
+     RAC2_K(HELP_4, 0x2DAA, D_002652B0), RAC2_K(HELP_5, 0x2DAB, D_002652B0),
+     RAC2_K(HELP_6, 0x2DAC, D_002652B0), RAC2_K(HELP_7, 0x2DAE, D_002652B0),
      RAC2_K(HELP_8, 0x2E1C, D_002652B0)};
 /* That table, for the rows past it (the game reads its next words for them). */
 #define HELP_TABLE OPENRAC_DATA(RAC2_ADDR(0x002652B0u))
