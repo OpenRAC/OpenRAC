@@ -35,7 +35,6 @@
   import { isBuilt, playerAct, playerState, playerVersion, updateStep } from "$lib/player.svelte";
   import { place, when } from "$lib/reports";
   import { themeStyle } from "$lib/themes";
-  import { toolFailure } from "$lib/toolErrors";
 
   // One game, whatever the region: the page plays the version your disc is (playerVersion),
   // always. Each disc's decompilation and actions are in the Develop tab.
@@ -75,7 +74,7 @@
   );
 
   /** The last step towards playing that stopped with an error (set-up, build, levels), while nothing
-   *  runs: the page says so under the main button, with the way to what it printed. */
+   *  runs. A toast says so (app.svelte.ts); the page only drops the button's hint meanwhile. */
   const stopped = $derived.by(() => {
     if (!v || next?.job) return null;
     const ids = [
@@ -149,23 +148,7 @@
 
   /** What is done less often than playing, in the menu beside the main button. */
   const menu = $derived(game && v ? gameMenu(game, v, next, () => void showLogs()) : []);
-
-  /** A failure's title as a sentence: "That step did not finish." */
-  function sentence(text: string): string {
-    return `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/\.$/, "")}.`;
-  }
 </script>
-
-{#snippet stoppedNote()}
-  {#if stopped}
-    <!-- What stopped, why in a few words, and the way to what it printed. -->
-    <div class="stopped" role="status" transition:slide={GROW}>
-      <strong>{stopped.title} stopped</strong>
-      <span>{sentence(toolFailure(stopped.lines).title)}</span>
-      <button class="link" onclick={() => (app.page = "tasks")}>See what it printed</button>
-    </div>
-  {/if}
-{/snippet}
 
 <GamesFrame>
   {#if !v || !game || !next}
@@ -253,11 +236,10 @@
 
           {#if onAndroid}
             <!-- Android: Play, the Mods switch and the menu are beside the disc on Games; the band only
-                 leads back there, and says what stopped. -->
+                 leads back there. -->
             <button class="back" onclick={() => (app.page = "library")}
               ><Icon name="arrow" size={16} />Games</button
             >
-            {#if stopped}{@render stoppedNote()}{/if}
           {:else}
             <div class="go">
               <div class="go-row">
@@ -286,13 +268,12 @@
                   <ModsSwitch version={v} setUp={!!setUp} onopen={() => (app.page = "mods")} />
                 </div>
               {/if}
-              {#if next.hint && !next.job}<p class="line" transition:slide={GROW}>
+              {#if next.hint && !next.job && !stopped}<p class="line" transition:slide={GROW}>
                   {next.hint}
                 </p>{/if}
               {#if lastPlayed && next.kind === "play"}<p class="line last" transition:slide={GROW}>
                   {lastPlayed}
                 </p>{/if}
-              {#if stopped}{@render stoppedNote()}{/if}
             </div>
           {/if}
 
@@ -696,24 +677,6 @@
     text-shadow: none;
   }
 
-  /* On the band's grid the note takes a row of its own, written from the left like the name. */
-  :global(html[data-platform="android"]) .hero > .stopped {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-self: stretch;
-    gap: 0 14px;
-    /* The link is a 44 px touch target: it sets the height. */
-    padding: 4px 16px;
-    max-width: none;
-    text-align: left;
-  }
-
-  :global(html[data-platform="android"]) .hero > .stopped .link {
-    margin-top: 0;
-  }
-
   /* Back to the shelf of discs: a plain button in the band's bottom right corner. */
   .hero > .back {
     position: absolute;
@@ -734,35 +697,6 @@
   .notice p {
     margin: 0;
     color: var(--text);
-  }
-
-  /* The last step that failed, under the main button: a calm note, the way to its output last. */
-  .stopped {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    box-sizing: border-box;
-    max-width: min(100%, 420px);
-    margin: 0;
-    padding: 10px 16px 12px;
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--ink-deep) 72%, transparent);
-    text-align: center;
-    font-size: 0.8125rem;
-    line-height: 1.4;
-    color: var(--tx2);
-  }
-
-  .stopped strong {
-    color: var(--text);
-    font-weight: 600;
-    text-wrap: balance;
-  }
-
-  .stopped .link {
-    margin-top: 6px;
-    font-size: 0.8125rem;
   }
 
   /* A game without a port yet: what is happening, how far it is, and where to follow it. */

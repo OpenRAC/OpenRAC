@@ -100,14 +100,11 @@
               >{t.bake.failure.level ? `${t.bake.failure.level} - ` : ""}{t.bake.failure
                 .code}</small
             >
-          {:else if t.details}
-            <details class="error-details">
-              <summary>Error details</summary>
-              <pre>{t.details}</pre>
-            </details>
+          {:else if t.reason}
+            <p class="reason">{t.reason}.</p>
             <div class="actions">
               <button
-                class="ghost small"
+                class="small"
                 onclick={() => {
                   app.page = "tasks";
                 }}>View details</button
@@ -222,12 +219,15 @@
     color: var(--amber);
   }
 
-  .toast.error {
-    background: color-mix(in srgb, var(--err) 14%, var(--panel));
-  }
-
+  /* A failure is the same card as the rest; only its icon is red, so it reads as a notice, not an
+     alarm. */
   .toast.error > :global(svg) {
     color: var(--err);
+  }
+
+  .message .reason {
+    margin: 2px 0 0;
+    color: var(--soft);
   }
 
   /* Dismiss: a 40 px target that reaches over the toast's padding, so a one-line toast stays one
@@ -270,11 +270,25 @@
     margin-top: 0;
   }
 
+  /* A failure has several lines: its icon and cross stay at the top, level with the title. */
+  :global(html[data-platform="android"]) .list[role="alert"] .toast {
+    align-items: flex-start;
+  }
+
+  :global(html[data-platform="android"]) .list[role="alert"] .toast > :global(svg) {
+    margin-top: 10px;
+  }
+
   /* Its Dismiss keeps a finger's size (app.css gives small buttons 44 px) without making the toast
      a line taller than its text: the button reaches over the toast's padding. */
   :global(html[data-platform="android"]) .toast button {
     min-height: 40px;
     min-width: 40px;
     margin: -10px -4px -10px 0;
+  }
+
+  /* An action button is a plain button in the text column, not the cross that reaches over padding. */
+  :global(html[data-platform="android"]) .toast .actions button {
+    margin: 0;
   }
 </style>

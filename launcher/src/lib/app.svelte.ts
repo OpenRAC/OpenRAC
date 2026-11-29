@@ -77,8 +77,8 @@ interface AppState {
     text: string;
     kind: "info" | "error";
     bake?: BakeNotice;
-    /** A failed task's last output lines, folders cut to their names. */
-    details?: string;
+    /** Why a failed task stopped, in a player's words; its output is on the Activity page. */
+    reason?: string;
   }[];
   update: UpdateInfo | null;
   showUpdateModal: boolean;
@@ -251,11 +251,11 @@ export function toast(
   text: string,
   kind: "info" | "error" = "info",
   bake?: BakeNotice,
-  details?: string,
+  reason?: string,
 ) {
   const id = ++toastId;
 
-  app.toasts.push({ id, text, kind, bake, details });
+  app.toasts.push({ id, text, kind, bake, reason });
   // No more than four errors at once: the oldest gives way.
   const errors = app.toasts.filter((t) => t.kind === "error");
 
@@ -440,8 +440,8 @@ function handleExit(job: Job) {
 
     toast(failure.title, "error", { failure, version, jobKey: job.key });
   } else if (job.state === "failed" && !job.actionId.startsWith("install:"))
-    // What the task printed last says why: without it the player only reads that it failed.
-    toast(`${job.title} failed`, "error", undefined, toolFailure(job.lines).details || undefined);
+    // Why it stopped, in a few words: without it the player only reads that it failed.
+    toast(`${job.title} failed`, "error", undefined, toolFailure(job.lines).title);
 
   // Played to the end since: the notice folds to a line (CrashNotice), the report still a click away.
   if (
