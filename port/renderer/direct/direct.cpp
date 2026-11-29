@@ -2752,14 +2752,7 @@ void DirectRenderer::release() {
         glDeleteTextures(1, &m_frame_copy);
         m_frame_copy = 0;
     }
-    for (auto& [block, o] : m_offscreen_targets) {
-        (void)block;
-        glDeleteFramebuffers(1, &o.framebuffer);
-        glDeleteRenderbuffers(1, &o.depth);
-        glDeleteTextures(1, &o.texture);
-    }
-    m_offscreen_targets.clear();
-    g_offscreen_textures.clear();
+    release_offscreen();
     for (auto& [id, p] : m_pictures) {
         (void)id;
         glDeleteTextures(1, &p.texture);
@@ -2802,6 +2795,7 @@ void DirectRenderer::prepare(const FrameInput& input, RenderState& state) {
     if (m_nothing) {
         return;
     }
+    fit_offscreen(state.target.height);
     m_interpreter->set_ui_quads(input.ui_quads);
     m_interpreter->set_screen_mobys(static_cast<bool>(input.screen_mobys));
     m_interpreter->set_picture(state.target.picture_scale_x, state.target.wide_2d);
@@ -2854,13 +2848,36 @@ void DirectRenderer::render(const FrameInput& input, RenderState& state) {
     publish_offscreen();
 }
 
+void DirectRenderer::release_offscreen() {
+    for (auto& [block, o] : m_offscreen_targets) {
+        (void)block;
+        glDeleteFramebuffers(1, &o.framebuffer);
+        glDeleteRenderbuffers(1, &o.depth);
+        glDeleteTextures(1, &o.texture);
+    }
+    m_offscreen_targets.clear();
+    g_offscreen_textures.clear();
+}
+
+void DirectRenderer::fit_offscreen(int frame_height) {
+    // The chip's frame is 448 rows high (PAL; NTSC's 416 rounds the same way at these sizes).
+    constexpr int kChipRows = 448;
+    const int scale =
+        std::clamp((frame_height + kChipRows - 1) / kChipRows, kOffscreenScale, kOffscreenMaxScale);
+    const int side = kOffscreenPixels * scale;
+    if (side != m_offscreen_side) {
+        release_offscreen();
+        m_offscreen_side = side;
+    }
+}
+
 const DirectRenderer::Offscreen& DirectRenderer::offscreen(std::uint32_t block) {
     for (const auto& [b, o] : m_offscreen_targets) {
         if (b == block) {
             return o;
         }
     }
-    const int size = kOffscreenPixels * kOffscreenScale;
+    const int size = m_offscreen_side;
     Offscreen o;
     glGenTextures(1, &o.texture);
     glBindTexture(GL_TEXTURE_2D, o.texture);
@@ -2909,8 +2926,8 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         s.target != 0 ? offscreen(s.target).framebuffer : render_state.target.framebuffer;
     // Where the draw goes: an off-screen target's square, or the frame.
     if (s.target != 0) {
-        glViewport(0, 0, kOffscreenPixels * kOffscreenScale, kOffscreenPixels * kOffscreenScale);
-        const float side = static_cast<float>(kOffscreenPixels * kOffscreenScale);
+        glViewport(0, 0, m_offscreen_side, m_offscreen_side);
+        const float side = static_cast<float>(m_offscreen_side);
         glUniform2f(m_uniforms.pixel_offset, 0.5f / side, -0.5f / side);
     } else {
         glViewport(0, 0, render_state.target.width, render_state.target.height);
@@ -3036,8 +3053,8 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 
     // The scissor, from the chip's pixels to the target's: the picture's 512 x 448 onto the frame,
     // or an off-screen target's square onto its texture.
-    const int target_width = s.target != 0 ? kOffscreenPixels * kOffscreenScale : render_state.target.width;
-    const int target_height = s.target != 0 ? kOffscreenPixels * kOffscreenScale : render_state.target.height;
+    const int target_width = s.target != 0 ? m_offscreen_side : render_state.target.width;
+    const int target_height = s.target != 0 ? m_offscreen_side : render_state.target.height;
     const float sx = static_cast<float>(target_width)
                      / static_cast<float>(s.target != 0 ? kOffscreenPixels : m_config.screen_width);
     const float sy = static_cast<float>(target_height)
@@ -3102,10 +3119,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         // An effect inside a panel works on the panel.
         if (s.target != 0) {
             const Offscreen& o = offscreen(s.target);
-            target =
-                {o.framebuffer,
-                 kOffscreenPixels * kOffscreenScale,
-                 kOffscreenPixels * kOffscreenScale};
+            target = {o.framebuffer, m_offscreen_side, m_offscreen_side};
         }
         m_screen_effects.apply(d.screen, target, readable(target));
         m_bound_sampler = 0xFFFFFFFF;
@@ -3121,10 +3135,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         RenderTarget target = render_state.target;
         if (s.target != 0) {
             const Offscreen& o = offscreen(s.target);
-            target =
-                {o.framebuffer,
-                 kOffscreenPixels * kOffscreenScale,
-                 kOffscreenPixels * kOffscreenScale};
+            target = {o.framebuffer, m_offscreen_side, m_offscreen_side};
         }
         keep_snapshot(d.snapshot, target);
         glBindFramebuffer(GL_FRAMEBUFFER, render_state.target.framebuffer);
@@ -3140,8 +3151,9 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         if (m_frame != nullptr && m_frame->target_mobys && s.target != 0) {
             const Offscreen& o = offscreen(s.target);
             glBindFramebuffer(GL_FRAMEBUFFER, o.framebuffer);
-            m_frame->target_mobys(d.mobys, o.framebuffer, kOffscreenPixels * kOffscreenScale, d.centre_x, d.centre_y,
-                                  d.clear_depth);
+            m_frame->target_mobys(
+                d.mobys, o.framebuffer, m_offscreen_side, d.centre_x, d.centre_y, d.clear_depth
+            );
             glDisable(GL_CULL_FACE);
             glDisable(GL_SCISSOR_TEST);
             use_program(m_masked);
@@ -3176,10 +3188,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     // A vendor or cockpit panel writes to its own colour and depth attachments.
     if (s.target != 0) {
         const auto& panel = offscreen(s.target);
-        target =
-            {panel.framebuffer,
-             kOffscreenPixels * kOffscreenScale,
-             kOffscreenPixels * kOffscreenScale};
+        target = {panel.framebuffer, m_offscreen_side, m_offscreen_side};
     }
 
     // The channels written.

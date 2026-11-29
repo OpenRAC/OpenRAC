@@ -193,9 +193,11 @@ struct DirectDraw {
 inline thread_local bool g_dump_draws = false;
 
 // An off-screen target covers this many chip pixels across and down (the largest the games' panels
-// use), drawn at kOffscreenScale times that resolution.
+// use), drawn at kOffscreenScale to kOffscreenMaxScale times that resolution: as many screen pixels
+// as the frame gives a chip row, so a vendor or pause panel is as sharp as the HUD beside it.
 inline constexpr int kOffscreenPixels = 512;
 inline constexpr int kOffscreenScale = 2;
+inline constexpr int kOffscreenMaxScale = 4;
 
 // The off-screen targets the 2D path has drawn (DirectRenderer), by GS block, with the GL texture
 // each is drawn in: a world quad that samples one (the cockpit screen's picture, Going Commando's
@@ -631,7 +633,12 @@ private:
         unsigned depth = 0;
     };
     std::vector<std::pair<std::uint32_t, Offscreen>> m_offscreen_targets;
+    // The targets' side in texels (kOffscreenPixels times the scale fit_offscreen chose).
+    int m_offscreen_side = kOffscreenPixels * kOffscreenScale;
     const Offscreen& offscreen(std::uint32_t block);
+    // Sizes the targets for a frame `frame_height` pixels high; a new size drops the old targets.
+    void fit_offscreen(int frame_height);
+    void release_offscreen();
     // Puts the targets drawn to in g_offscreen_textures.
     void publish_offscreen();
 
