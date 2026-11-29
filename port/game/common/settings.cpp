@@ -597,6 +597,8 @@ void load(const std::filesystem::path& file) {
             // Old switches merged into responsive_controls: dropped, so it starts off.
         } else if (key == "skip_cutscenes") {
             known = parse_bool(value, s.skip_cutscenes);
+        } else if (key == "cutscene_widescreen") {
+            known = parse_bool(value, s.cutscene_widescreen);
         } else if (key == "strafe" || key == "lock_strafe") {
             old_strafe = true;
         } else if (key == "volume") {
@@ -813,6 +815,7 @@ void save() {
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"
         << "low_latency_frames = " << (s.low_latency_frames ? 1 : 0) << "\n"
         << "skip_cutscenes = " << (s.skip_cutscenes ? 1 : 0) << "\n"
+        << "cutscene_widescreen = " << (s.cutscene_widescreen ? 1 : 0) << "\n"
         << "volume = " << s.volume << "\n"
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"

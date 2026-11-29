@@ -53,6 +53,11 @@ void rac2_install_play(void);
 void rac2_install_mod_pages(void);
 uint32_t rac2_mod_pages_text(int id);
 int rac2_mod_pages_tick(void);
+
+/* Cutscenes in 16:9 (cutscene_wide.c): sets the game's 16:9 byte for one call during a cutscene
+ * when the player asked for it, -1 when not; end puts back what begin returned. */
+int rac2_cutscene_widescreen_begin(void);
+void rac2_cutscene_widescreen_end(int outer);
 int rac2_mod_pages_draw(char* title, unsigned title_bytes);
 /* The pause menu's (options.c's Options list, after Video): the mods' items shown (at most
  * OPENRAC_UI_PAUSE_ITEMS_MAX), item `index`'s label's and description's text ids, its page (a copy

@@ -617,6 +617,12 @@ float openrac_game_picture_wider(void) {
     });
 }
 
+int openrac_game_cutscene_widescreen(void) {
+    return c_boundary::call("openrac_game_cutscene_widescreen", 0, [&]() -> int {
+        return settings::get().cutscene_widescreen && openrac_game_picture_wider() > 1.01f ? 1 : 0;
+    });
+}
+
 int openrac_game_ui_quad(const openrac_game_ui_rect* quad) {
     return c_boundary::call("openrac_game_ui_quad", -1, [&]() -> int {
 #ifdef OPENRAC_FRONTEND

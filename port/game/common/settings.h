@@ -274,6 +274,9 @@ struct Settings {
     std::string menu_bar_button = "start+back";
     bool mute_unfocused = false;  // silence while another window has the keyboard
     bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
+    // Going Commando's cutscenes in a wide picture as the console's own 16:9 mode frames them (no
+    // bars, the 4:3 side view); off keeps the 4:3 bars with the wider view.
+    bool cutscene_widescreen = false;
     // Lower input latency, off by default (the timing players know). Reads the pad again just
     // before each tick (frontend.h refresh_pads), and turns the camera in the frames between ticks
     // with the right stick as it is now (frontend/camera_latch.h, the picture only). The game's

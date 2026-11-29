@@ -459,6 +459,10 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::SkipCutscenes:
             it.on = set.skip_cutscenes;
             return it;
+        case Id::CutsceneWidescreen:
+            it.on = set.cutscene_widescreen;
+            it.shown = set.aspect != settings::Aspect::Standard;
+            return it;
         case Id::GameFixes:
             it.shown = fixes::count() > 0;
             return it;
@@ -900,6 +904,9 @@ bool act(Id id, int by) {
             return false;
         case Id::SkipCutscenes:
             change_setting(kSkipCutscenes, 1);
+            return false;
+        case Id::CutsceneWidescreen:
+            change_setting(kCutsceneWidescreen, 1);
             return false;
         case Id::GameFixes:
             return false;  // its switches, one a fix (draw_fixes)
