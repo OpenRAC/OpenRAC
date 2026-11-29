@@ -554,6 +554,35 @@ void textures_and_vif() {
     CHECK(!gif.vif(mscal));
 }
 
+// A repeating texture (CLAMP's default, REPEAT both ways) that a primitive shows once, its texels
+// from one edge to the other, is sampled clamped: drawn bigger than the console's picture, the
+// pixels along its edges would blend in the texture's other side (the multiplayer loading screen's
+// frame, four quarters meeting at the middle, had a line down each seam). One that repeats it
+// keeps the repeat, each way on its own.
+void repeat_shown_once_is_clamped() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder b;
+    std::vector<std::uint8_t> pixels(4 * 4 * 4, 0x40);
+    b.image(0x800, 1, gs::kPsmct32, 4, 4, pixels);
+    b.ad(
+        {{gs::kTex0_1, openrac::test::tex0(0x800, 1, gs::kPsmct32, 2, 2, true)},
+         {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
+         {gs::kUv, openrac::test::uv(0, 0)},
+         {gs::kXyz2, xyz2(0, 0, 0)},
+         {gs::kUv, openrac::test::uv(4, 4)},
+         {gs::kXyz2, xyz2(8, 8, 0)},
+         {gs::kUv, openrac::test::uv(0, 0)},
+         {gs::kXyz2, xyz2(8, 0, 0)},
+         {gs::kUv, openrac::test::uv(8, 4)},
+         {gs::kXyz2, xyz2(16, 8, 0)}}
+    );
+    CHECK(gif.gif(b.bytes));
+    CHECK(gif.draws().size() == 2);
+    CHECK(gif.draws()[0].state.clamp_s && gif.draws()[0].state.clamp_t);
+    CHECK(!gif.draws()[1].state.clamp_s && gif.draws()[1].state.clamp_t);
+}
+
 // A movie's picture (TexturePool::set_picture) under Going Commando's strips: their TEX0 is
 // 1024 x 1024 at the picture's block, as wide a buffer, over the 512 x 512 picture. A strip draws
 // the picture's texture (not nothing), its coordinates over the picture's size.
@@ -1558,6 +1587,7 @@ int main() {
     fill_over_the_world();
     scissor_of_a_shorter_buffer();
     textures_and_vif();
+    repeat_shown_once_is_clamped();
     movie_picture_strips();
     test_empty_alpha_draw_export();
     test_generated_texture_export();
