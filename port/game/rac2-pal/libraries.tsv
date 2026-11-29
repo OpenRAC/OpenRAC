@@ -12,6 +12,7 @@
 #
 # symbol	library	name	port	notes	signature (optional)
 func_L08_00423EA0	vehicle	MiningVehicleUpdate	wrap	Optional GH reverse correction scoped to this vehicle's thrust calculation; original when disabled (host/gh_fixes.c).
+func_00307CE8	weapon	MegaturretUpdatePal	wrap	PAL's own Mega Turret update: with the game fix fix_pal_megaturret a turret still unfolding past 1.0 targets, as PCSX2's patch has it; the disc's never reaches its 6.5 (host/megaturret_pal.c)
 func_002837E0	math	MiningThrustScale	wrap	Keep other vector scales unchanged; the mining update's second thrust scale uses the acceleration magnitude with the fix on.
 func_00340D78	menu	PlanetPlatinumCount	wrap	Optional GH per-planet platinum counter in the ship's planet page; original global statistics when disabled.
 func_0034F068	menu	UpdateItemStatusHud	wrap	Bolt totals past 9,999,999 as 12.3M in the counter's text (host/bolt_totals.c).
