@@ -23,8 +23,9 @@
   import ProgressBar from "$components/ProgressBar.svelte";
   import ReportsBlock from "$components/ReportsBlock.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
+  import TexturesSwitch from "$components/TexturesSwitch.svelte";
   import { type ActionView, api, onAndroid, type ReportEntry } from "$lib/api";
-  import { app, clock, currentVersion, guard, jobs, openDevelop, run } from "$lib/app.svelte";
+  import { app, clock, currentVersion, guard, openDevelop, run } from "$lib/app.svelte";
   import { choiceFor, programOf } from "$lib/discChoice";
   import { pct } from "$lib/format";
   import { gameMenu, pageAsks, startsPlay } from "$lib/gameMenu.svelte";
@@ -35,7 +36,6 @@
   import { isBuilt, playerAct, playerState, playerVersion, updateStep } from "$lib/player.svelte";
   import { place, when } from "$lib/reports";
   import { themeStyle } from "$lib/themes";
-  import { toolFailure } from "$lib/toolErrors";
 
   // One game, whatever the region: the page plays the version your disc is (playerVersion),
   // always. Each disc's decompilation and actions are in the Develop tab.
@@ -73,26 +73,6 @@
   const showSteps = $derived(
     !!next && next.kind !== "play" && next.kind !== "playing" && next.kind !== "return",
   );
-
-  /** The last step towards playing that stopped with an error (set-up, build, levels), while nothing
-   *  runs: the page says so under the main button, with the way to what it printed. */
-  const stopped = $derived.by(() => {
-    if (!v || next?.job) return null;
-    const ids = [
-      `install:${v.game}`,
-      "port-build",
-      "port-rebuild",
-      "port-levels",
-      "port-levels-check",
-      "overrides-stack",
-    ];
-    const mine = jobs.list.filter(
-      (j) => ids.includes(j.actionId) && (j.scope.kind === "repository" || j.scope.key === v.key),
-    );
-    const last = mine.at(-1);
-
-    return last?.state === "failed" ? last : null;
-  });
 
   /** The newest log or crash report: "Last played today at 18:15 on Batalia", under the main button. */
   let last = $state<ReportEntry | null>(null);
@@ -237,20 +217,10 @@
 
           {#if onAndroid}
             <!-- Android: Play, the Mods switch and the menu are beside the disc on Games; the band only
-                 leads back there, and says what stopped. -->
+                 leads back there. -->
             <button class="back" onclick={() => (app.page = "library")}
               ><Icon name="arrow" size={16} />Games</button
             >
-            {#if stopped}
-              <p class="stopped">
-                <Icon name="warn" size={14} />{stopped.title} stopped: {toolFailure(
-                  stopped.lines,
-                ).title.toLowerCase()}.
-                <button class="link" onclick={() => (app.page = "tasks")}
-                  >See what it printed</button
-                >
-              </p>
-            {/if}
           {:else}
             <div class="go">
               <div class="go-row">
@@ -275,26 +245,20 @@
               <!-- What comes and goes under the button (a read that arrives late, a job's end)
                    opens out, so the band grows smoothly rather than jumping. -->
               {#if startsGame}
-                <div transition:slide={GROW}>
-                  <ModsSwitch version={v} setUp={!!setUp} onopen={() => (app.page = "mods")} />
+                <div class="switches" transition:slide={GROW}>
+                  <ModsSwitch version={v} setUp={!!setUp} />
+                  <TexturesSwitch version={v} />
                 </div>
               {/if}
-              {#if next.hint && !next.job}<p class="line" transition:slide={GROW}>
+              {#if next.hint && (next.disabled || !next.primary) && !next.job}<p
+                  class="line"
+                  transition:slide={GROW}
+                >
                   {next.hint}
                 </p>{/if}
               {#if lastPlayed && next.kind === "play"}<p class="line last" transition:slide={GROW}>
                   {lastPlayed}
                 </p>{/if}
-              {#if stopped}
-                <p class="stopped" transition:slide={GROW}>
-                  <Icon name="warn" size={14} />{stopped.title} stopped: {toolFailure(
-                    stopped.lines,
-                  ).title.toLowerCase()}.
-                  <button class="link" onclick={() => (app.page = "tasks")}
-                    >See what it printed</button
-                  >
-                </p>
-              {/if}
             </div>
           {/if}
 
@@ -384,6 +348,13 @@
 </GamesFrame>
 
 <style>
+  /* Mods and Textures side by side under Play. */
+  .switches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
   /* What is left to do, as one line: done steps are ticked, the rest are plain. */
   .steps {
     display: flex;
@@ -640,7 +611,7 @@
   }
 
   /* ---- Android: the band in the look of the Games tab ----
-     The picture whole and bright, sinking into the page on the left and at its foot; the name
+     The picture and its shade as on the desktop's band; the name
      written on it in two lines, no box. Play and its menu are beside the disc on Games; the band
      only leads back there. */
   :global(html[data-platform="android"]) .hero {
@@ -649,28 +620,6 @@
     align-content: end;
     padding: 20px 28px;
     border-radius: var(--radius);
-    background: var(--ink);
-  }
-
-  :global(html[data-platform="android"]) .hero-bg {
-    opacity: 1;
-  }
-
-  :global(html[data-platform="android"]) .hero-overlay {
-    background:
-      linear-gradient(
-        90deg,
-        var(--ink) 0%,
-        color-mix(in srgb, var(--ink) 80%, transparent) 26%,
-        transparent 60%
-      ),
-      linear-gradient(0deg, color-mix(in srgb, var(--ink) 92%, transparent) 0%, transparent 55%),
-      linear-gradient(
-        270deg,
-        color-mix(in srgb, var(--ink) 88%, transparent) 0%,
-        color-mix(in srgb, var(--ink) 60%, transparent) 30%,
-        transparent 50%
-      );
   }
 
   :global(html[data-platform="android"]) .hero > .title.box {
@@ -718,21 +667,6 @@
   .notice p {
     margin: 0;
     color: var(--text);
-  }
-
-  /* The last step that failed, under the main button: what stopped, and the way to its output. */
-  .stopped {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    margin: 0;
-    font-size: 0.8125rem;
-    color: var(--err);
-  }
-
-  .stopped .link {
-    font-size: 0.8125rem;
   }
 
   /* A game without a port yet: what is happening, how far it is, and where to follow it. */

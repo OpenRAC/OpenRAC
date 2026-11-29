@@ -380,7 +380,20 @@ function move(dir: Direction) {
       (inAside ? null : nearest(box, candidates(reachable.filter(aside)), dir)),
     dir,
     items,
-    (part) => nearest(box, candidates(reachable.filter((el) => part.contains(el))), dir),
+    // Sideways, only a control in this one's row counts as "inside": the one on the row below is
+    // not to the left, however much further left it begins.
+    (part) =>
+      nearest(
+        box,
+        candidates(
+          reachable.filter(
+            (el) =>
+              part.contains(el) &&
+              (dir === "up" || dir === "down" || inLine(box, el.getBoundingClientRect(), dir)),
+          ),
+        ),
+        dir,
+      ),
   );
 
   if (!next && from !== document.activeElement && usable(from) && !textEntry(from)) {

@@ -9,6 +9,7 @@ import {
   app,
   cancel,
   copyingDisc,
+  failedKey,
   forgetWarning,
   gameWindow,
   guard,
@@ -650,7 +651,17 @@ async function prepareLevels(v: VersionView): Promise<boolean> {
   const ok = !!again && (await runChain(scope, [again]));
 
   await refresh();
-  if (!ok) toast("The levels still cannot be drawn: see Activity for which, and why.", "error");
+  // It takes the place of the check's own failure toast: one message, not two.
+  if (!ok)
+    toast(
+      "The levels still cannot be drawn: see Activity for which, and why.",
+      "error",
+      undefined,
+      undefined,
+      {
+        key: failedKey("port-levels-check", v.key),
+      },
+    );
 
   return ok;
 }

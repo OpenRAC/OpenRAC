@@ -1173,7 +1173,7 @@ void controls_page() {
     g_context = "menu";
     g_written.clear();
     load_ok();
-    CHECK(g_pause_item == "Keyboard / Mouse" && g_pause_page >= 0);
+    CHECK(g_pause_item == "Keyb. and Mouse" && g_pause_page >= 0);
     const int main_page = g_pause_page;
     page_event(main_page, OPENRAC_UI_SHOW);
     const Page& m = g_pages[static_cast<std::size_t>(main_page)];
@@ -1243,7 +1243,7 @@ void controls_page() {
     g_input.keys[kKeyW] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
     page_event(moving, OPENRAC_UI_FRAME);
     CHECK(g_written["jump"] == "KeyW" && g_written["move_forward"].empty());
-    CHECK(k.labels[0] == "Move forward: none");
+    CHECK(k.labels[0] == "Move forward: None");
 
     // Escape (Triangle, the page's own back) while a key is being taken keeps it, and stays.
     page_event(moving, OPENRAC_UI_CHOOSE, 5);
