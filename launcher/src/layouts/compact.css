@@ -76,7 +76,123 @@
   }
   :root:root .hero > .go {
     justify-self: center;
+    width: 100%;
+    max-width: 420px;
+    /* A spare column as wide as the menu's on the left: the button and what is under it are
+       centred on the band, as the name above is, not shifted by the menu beside them. */
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
   }
+  :root:root html:not([data-platform="android"]) .hero > .steps {
+    justify-content: center;
+  }
+  :root:root .hero > .go > :not(.go-row),
+  :root:root .hero > .go > .go-row > .big {
+    grid-column: 2;
+  }
+  :root:root .hero > .go > .go-row > :not(.big) {
+    grid-column: 3;
+  }
+}
+
+/* ---- Desktop: the band as on Android ----
+   The name written on the picture, no box; under it one row of Play, its menu and the Mods
+   switch, all 48 px tall, then the steps, everything from the left. Nothing has a fixed width:
+   the row wraps (Play and the menu stay together, Mods drops under them) down to a narrow window. */
+:root:root:not([data-platform="android"]) .hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  padding: clamp(18px, 4vw, 30px);
+  min-height: 240px;
+}
+:root:root:not([data-platform="android"]) .hero > .title {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+  font-size: clamp(26px, 5vw, 38px);
+  line-height: 1.1;
+  color: var(--on-game);
+  text-shadow: 0 2px 18px rgb(0 0 0 / 0.45);
+}
+:root:root:not([data-platform="android"]) .hero > .title .part {
+  white-space: normal;
+}
+:root:root:not([data-platform="android"]) .hero > .title small {
+  order: -1;
+  margin: 0 0 6px;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--glow);
+  text-shadow: none;
+}
+:root:root:not([data-platform="android"]) .hero > .go {
+  align-self: flex-start;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  max-width: 600px;
+}
+:root:root:not([data-platform="android"]) .hero > .go > .go-row {
+  display: contents;
+}
+:root:root:not([data-platform="android"]) .hero > .go > .go-row > .big {
+  order: 1;
+  flex: 1 1 140px;
+  max-width: 260px;
+  min-width: 0;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 24px;
+  font-size: 1rem;
+  justify-content: center;
+}
+:root:root:not([data-platform="android"]) .hero > .go .menu,
+:root:root:not([data-platform="android"]) .hero > .go .menu-slot {
+  order: 2;
+  flex: none;
+}
+:root:root:not([data-platform="android"]) .hero > .go .menu .trigger,
+:root:root:not([data-platform="android"]) .hero > .go .menu-slot {
+  width: 48px;
+  height: 48px;
+}
+:root:root:not([data-platform="android"]) .hero > .go > :not(.go-row, .line, .menu) {
+  order: 3;
+  display: flex;
+}
+:root:root:not([data-platform="android"]) .hero > .go .with-mods {
+  height: 48px;
+}
+/* The menu and the switch are one fill, as Export and Import beside them on the page. */
+:root:root:not([data-platform="android"]) .hero > .go .menu .trigger,
+:root:root:not([data-platform="android"]) .hero > .go .with-mods:not(.on) {
+  background: var(--control-card);
+}
+:root:root:not([data-platform="android"]) .hero > .go > .line {
+  order: 4;
+  flex: 1 0 100%;
+  grid-column: auto;
+  text-align: left;
+  max-width: 56ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root:root:not([data-platform="android"]) .hero > .steps {
+  margin-top: auto;
+  justify-content: flex-start;
+}
+:root:root:not([data-platform="android"]) .hero > .job {
+  align-self: stretch;
 }
 
 /* ---- The games: smaller cards, so more of them fit ---- */
