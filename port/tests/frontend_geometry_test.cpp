@@ -204,6 +204,19 @@ void test_blend_pose_moves_and_turns_part_way() {
     CHECK(near(half.left[0], -std::sin(angle)) && near(half.left[1], std::cos(angle)));
 }
 
+// The Mirrored Levels cheat reverses the game's left row; the blended pose keeps it reversed.
+void test_blend_pose_keeps_a_mirrored_left() {
+    CameraPose from = camera({0, 0, 0}, {1, 0, 0});
+    CameraPose to = camera({4, 2, 0}, {std::sqrt(0.5f), std::sqrt(0.5f), 0});
+    for (auto* pose : {&from, &to}) {
+        pose->left = {-pose->left[0], -pose->left[1], -pose->left[2]};
+    }
+    const CameraPose half = blend_pose(from, to, 0.5f);
+    const float angle = std::atan2(1.0f, 1.0f) / 2.0f;
+    CHECK(near(half.left[0], std::sin(angle)) && near(half.left[1], -std::cos(angle)));
+    CHECK(near(half.up[2], 1.0f));
+}
+
 // A camera that moved more than 8 units, or turned so its forwards' cosine is below 0.7, is a cut.
 void test_blend_pose_takes_a_cut_whole() {
     const CameraPose from = camera({0, 0, 0}, {1, 0, 0});
@@ -330,12 +343,12 @@ void test_usable_view_refuses_broken_matrices() {
     CHECK(!usable_view(view, inf));
     // look_along with forward along up: a side axis of zero, the world squashed onto a line.
     CHECK(!usable_view(openrac::renderer::look_along({0, 0, 0}, {0, 0, 1}, {0, 0, 1}), projection));
-    // A mirrored view and a projection that looks backwards.
+    // A mirrored view is the Mirrored Levels cheat's: drawn. A projection that looks backwards is not.
     Mat4 mirrored = view;
     mirrored[0] = -mirrored[0];
     mirrored[4] = -mirrored[4];
     mirrored[8] = -mirrored[8];
-    CHECK(!usable_view(mirrored, projection));
+    CHECK(usable_view(mirrored, projection));
     Mat4 backwards = projection;
     backwards[5] = -backwards[5];
     CHECK(!usable_view(view, backwards));
@@ -422,6 +435,7 @@ int main() {
     test_blend_matrix_moves_part_way();
     test_blend_matrix_takes_a_jump_or_a_turn_whole();
     test_blend_pose_moves_and_turns_part_way();
+    test_blend_pose_keeps_a_mirrored_left();
     test_blend_pose_takes_a_cut_whole();
     test_a_kept_pace_is_blended();
     test_a_shell_turns_part_way();
