@@ -378,6 +378,8 @@ std::string value_of(int row) {
             return s.mute_unfocused ? "On" : "Off";
         case kSkipCutscenes:
             return s.skip_cutscenes ? "Start" : "Off";
+        case kMovieStandardAspect:
+            return s.movie_standard_aspect ? "On" : "Off";
         case kResponsiveControls:
             return s.responsive_controls ? "On" : "Off";
         default:
@@ -497,6 +499,9 @@ void step_value(int row, int by) {
             break;
         case kSkipCutscenes:
             s.skip_cutscenes = !s.skip_cutscenes;
+            break;
+        case kMovieStandardAspect:
+            s.movie_standard_aspect = !s.movie_standard_aspect;
             break;
         case kResponsiveControls:
             s.responsive_controls = !s.responsive_controls;

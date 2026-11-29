@@ -244,6 +244,10 @@ Item own_item(Id id, std::uint8_t where) {
             it = row_choice(kHud);
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
+        case Id::MovieStandardAspect:
+            it.on = set.movie_standard_aspect;
+            it.shown = set.aspect != settings::Aspect::Standard;
+            return it;
         case Id::RenderScale:
             return row_choice(kRenderScale);
         case Id::Msaa:
@@ -717,6 +721,9 @@ bool act(Id id, int by) {
             return false;
         case Id::Hud:
             change_setting(kHud, by);
+            return false;
+        case Id::MovieStandardAspect:
+            change_setting(kMovieStandardAspect, 1);
             return false;
         case Id::RenderScale:
             change_setting(kRenderScale, by);

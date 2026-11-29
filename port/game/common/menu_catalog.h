@@ -64,6 +64,7 @@ enum class Id : std::uint8_t {
     Picture,
     GameplayFov,
     Hud,
+    MovieStandardAspect,
     RenderScale,
     Msaa,
     Anisotropy,
