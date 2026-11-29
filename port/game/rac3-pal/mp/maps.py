@@ -197,11 +197,30 @@ def all_places(source: Path) -> tuple[dict[tuple[int, str], dict[int, str]], dic
     return by_place, by_name
 
 
+# The real signatures of catalogue rows whose map copies no other table types: rows level 39 does
+# not carry (a single-player routine the maps share, a routine only the maps have), whose copies'
+# callers read a float result from $f0 that the signature hostgen infers from their registers
+# drops (asm.signature_check). func_L01_004513A8 and func_L01_00451700 are Veldin's C
+# (float (gaddr, gaddr, gaddr) and float (int, gaddr, int)).
+ROW_SIGNATURES = {
+    "func_L01_004513A8": "float (int, int, int)",
+    "func_L01_00451700": "float (int, int, int)",
+    "func_L40_003F21B8": "float (int, int, int, int, float)",
+}
+
+
 def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
     """The "asm" "signatures" a map's copies take: level 39's (this executable's hostgen.json) and
     the single-player levels' and frontbin's (the boot program's hostgen.json), which are the same
-    routines' (the catalogue's rows), at each map's place. Level 39's win where both give one."""
+    routines' (the catalogue's rows), at each map's place, and ROW_SIGNATURES' rows at theirs.
+    Level 39's win where both give one."""
     by_place, by_name = all_places(source)
+    rows: dict[str, str] = {}
+    for name, sig in ROW_SIGNATURES.items():
+        for m_ in MAPS:
+            place = by_name.get(name, {}).get(m_)
+            if place:
+                rows[f"func_L{m_}_{place}"] = sig
     boot = json.loads((HERE.parent / "hostgen.json").read_text())["asm"]["signatures"]
     out: dict[str, str] = {}
     for table in (boot, mp_cfg["asm"]["signatures"]):
@@ -216,7 +235,7 @@ def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
             for m_ in MAPS:
                 if places and m_ in places:
                     out[f"func_L{m_}_{places[m_]}"] = sig
-    return out
+    return {**rows, **out}
 
 
 def wrapped_row(m: int, place: str, l39: str, row: tuple, host: str) -> str:
