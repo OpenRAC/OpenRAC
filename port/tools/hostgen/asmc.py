@@ -2362,15 +2362,19 @@ class Translator:
         frame = 64 + sum(-i.imm for i in map(self.at, self.reach) if i.op in ("addiu", "daddiu") and i.rs == 29
                          and i.rt == 29 and i.imm < 0)
         decl.append(f"    OPENRAC_ASM_FRAME({frame});")
-        if self.wide and re.search(r"\b" + re.escape(self.wide["address"]) + r"\(", text):
+        # The body's words, and those a "(" follows: what `\bNAME\b` and `\bNAME\(` found, read
+        # once rather than searched for each name.
+        words = set(re.findall(r"\w+", text))
+        called = set(re.findall(r"(\w+)\(", text))
+        if self.wide and self.wide["address"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['address']}(openrac_u32, int);")
-        if self.wide and self.wide.get("scratch") and re.search(r"\b" + re.escape(self.wide["scratch"]) + r"\(", text):
+        if self.wide and self.wide.get("scratch") and self.wide["scratch"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['scratch']}(openrac_u32, openrac_u32);")
-        if self.wide and self.wide.get("rowoff") and re.search(r"\b" + re.escape(self.wide["rowoff"]) + r"\(", text):
+        if self.wide and self.wide.get("rowoff") and self.wide["rowoff"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['rowoff']}(openrac_u32, openrac_u32);")
-        if self.wide and re.search(r"\b" + re.escape(self.wide["bound"]) + r"\(", text):
+        if self.wide and self.wide["bound"] in called:
             decl.append(f"    extern int {self.wide['bound']}(int);")
-        if self.wide and re.search(r"\b" + re.escape(self.wide["span"]) + r"\(", text):
+        if self.wide and self.wide["span"] in called:
             decl.append(f"    extern int {self.wide['span']}(int);")
         decl.append("    openrac_u64 " + ", ".join(f"r{n} = 0" for n in gprs) + ";")
         if highs:
@@ -2384,11 +2388,11 @@ class Translator:
         extras += [("openrac_u32", f"spr{ch}_{field}") for ch in (8, 9) for field in self.SPR_FIELDS.values()]
         for t, name in extras:
             bare = name.split("[")[0]
-            if re.search(r"\b" + re.escape(bare) + r"\b", text):
+            if bare in words:
                 init = " = 0" if t not in ("openrac_ee_q",) and "[" not in name else ""
                 decl.append(f"    {t} {name}{init};")
         setup = ["    r29 = OPENRAC_ASM_SP();"]
-        if self.gp is not None and re.search(r"\br28\b", text):
+        if self.gp is not None and "r28" in words:
             setup.append(f"    r28 = {S32(hx(self.gp))};")
         setup.append("    OPENRAC_VU0_IN();")
         if self.wide_register_calls:
@@ -2878,12 +2882,14 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
             if not changed:
                 break
         return grown
-    # Each round of prepare_all followed every stub's flow again (_load), though only signatures
-    # change in them and a flow reads none: kept from round to round, as the signature check below
-    # keeps them, until the functions take their places (most of a second executable's translation).
-    tr._flows = {}
+    # Each round of prepare_all followed every stub's flow again (_load), and what its code reads
+    # (_live_arguments), though only signatures change in them: a flow reads none, and what the code
+    # reads is kept with the signatures of the callees it depends on. Both are kept from round to
+    # round, as the signature check below keeps them, until the functions take their places: the
+    # rounds were most of a second executable's translation.
+    tr._flows, tr._lives = {}, {}
     prepare_all()
-    tr._flows = None
+    tr._flows = tr._lives = None
     for sym in found:
         program.functions[sym].unit = "<asm>"
     program.index_places()
