@@ -78,6 +78,10 @@ interface AppState {
     kind: "info" | "error";
     /** How long it stays, in ms: the bar on its top runs down over this time. */
     ms: number;
+    /** A toast with the same key replaces the one on show, so a repeat is one toast, not two. */
+    key: string;
+    /** Where it happened, small under the message (a game's name). */
+    where?: string;
     bake?: BakeNotice;
     /** Why a failed task stopped, in a player's words; its output is on the Activity page. */
     reason?: string;
@@ -257,12 +261,15 @@ export function toast(
   kind: "info" | "error" = "info",
   bake?: BakeNotice,
   reason?: string,
+  opts: { key?: string; where?: string } = {},
 ) {
   const id = ++toastId;
-
   const ms = kind === "error" ? ERROR_MS : INFO_MS;
+  const key = opts.key ?? `${kind}:${text}`;
 
-  app.toasts.push({ id, text, kind, ms, bake, reason });
+  // The same message again is not a second toast: it takes the first one's place, with its time run anew.
+  for (const old of app.toasts.filter((t) => t.key === key)) expire(old.id);
+  app.toasts.push({ id, text, kind, ms, key, where: opts.where, bake, reason });
   // No more than four errors at once: the oldest gives way.
   const errors = app.toasts.filter((t) => t.kind === "error");
 
@@ -277,6 +284,22 @@ export function toast(
           expire(id);
         }, ms),
   });
+}
+
+/** A task that failed: its step ("Check the levels") as the message, the game small under it. One
+ *  per step and game, so a step run again replaces its earlier failure (failedKey). */
+function failedToast(job: Job, version: string | null) {
+  const [step = job.title, ...game] = job.title.split(" - ");
+
+  toast(`${step} failed`, "error", undefined, `${toolFailure(job.lines).title}.`, {
+    key: failedKey(job.actionId, version),
+    where: game.join(" - ") || undefined,
+  });
+}
+
+/** The key of a step's failure toast. */
+export function failedKey(actionId: string, version: string | null): string {
+  return `failed:${actionId}:${version ?? ""}`;
 }
 
 /** Puts a toast away. */
@@ -446,7 +469,7 @@ function handleExit(job: Job) {
     toast(failure.title, "error", { failure, version, jobKey: job.key });
   } else if (job.state === "failed" && !job.actionId.startsWith("install:"))
     // Why it stopped, in a few words: without it the player only reads that it failed.
-    toast(`${job.title} failed`, "error", undefined, toolFailure(job.lines).title);
+    failedToast(job, version);
 
   // Played to the end since: the notice folds to a line (CrashNotice), the report still a click away.
   if (

@@ -32,8 +32,10 @@
   // round) does not let a message go before it is read.
   let pointerOver = false;
   let focusWithin = false;
+  let held = $state(false);
   const hold = () => {
-    holdToasts(pointerOver || focusWithin);
+    held = pointerOver || focusWithin;
+    holdToasts(held);
   };
 </script>
 
@@ -41,6 +43,7 @@
      way (pad.ts), not as it passes the corner the toasts float over. -->
 <div
   class="toasts"
+  class:held
   role="presentation"
   data-pad-aside
   onpointerenter={() => {
@@ -102,7 +105,7 @@
                 .code}</small
             >
           {:else if t.reason}
-            <p class="reason">{t.reason}.</p>
+            <p class="reason">{t.reason}</p>
             <div class="actions">
               <button
                 class="small"
@@ -194,8 +197,7 @@
     animation: run var(--ms) linear forwards;
   }
 
-  .toasts:hover .timer,
-  .toasts:focus-within .timer {
+  .toasts.held .timer {
     animation-play-state: paused;
   }
 
