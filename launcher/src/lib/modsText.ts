@@ -402,6 +402,13 @@ export const TEXTURES = {
   import: "Import",
   importZip: "A texture pack (.zip)…",
   importPcsx2: "A PCSX2 texture pack (folder)…",
+  importPcsx2Zip: "A PCSX2 texture pack (.zip)…",
+  pickPcsx2Zip: "Choose a PCSX2 texture pack (.zip)",
+  unpackingPcsx2: "Unpacking the PCSX2 pack. A large pack takes a few minutes.",
+  pcsx2Ready: (n: string, on: boolean) =>
+    on
+      ? `PCSX2 pack ready: ${n}. It is used from the next game start.`
+      : `PCSX2 pack ready: ${n}. Turn on texture packs to use it.`,
   clearPcsx2: "Stop using the PCSX2 pack",
   share: "Share my pack…",
   replace: "Replace with a pack…",

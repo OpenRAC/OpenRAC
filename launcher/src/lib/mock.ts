@@ -33,6 +33,7 @@ import type { ModLoadSummary } from "./generated/ModLoadSummary";
 import type { ModProfile } from "./generated/ModProfile";
 import type { ModSources } from "./generated/ModSources";
 import type { PackView } from "./generated/PackView";
+import type { Pcsx2PackCheck } from "./generated/Pcsx2PackCheck";
 import type { Platform } from "./generated/Platform";
 import type { PluginInstalled } from "./generated/PluginInstalled";
 import type { PluginStatus } from "./generated/PluginStatus";
@@ -2514,6 +2515,13 @@ function samplePack(name: string): PackView {
   };
 }
 
+/** What a picked PCSX2 pack holds, as the preview pretends. */
+const mockPcsx2Check: Pcsx2PackCheck = {
+  usable: 1840,
+  skipped: 212,
+  warning:
+    "OpenRAC uses 1840 pictures of this PCSX2 pack. It cannot use 212 yet (212 4-bit textures): those textures stay as on the disc.",
+};
 /** A game's texture pack and saved textures, as the preview pretends (`?notextures`: none yet). */
 /** The player's own interface runs, by version id, once "Make an interface run" ran. */
 const mockInterfaceRun: Record<string, InterfaceRun> = {};
@@ -2522,6 +2530,7 @@ const mockTextures: TexturePackView = query.has("notextures")
       id: "",
       enabled: true,
       pcsx2Path: null,
+      pcsx2Check: null,
       dumping: false,
       packCount: 0,
       packAnimated: 0,
@@ -2535,6 +2544,7 @@ const mockTextures: TexturePackView = query.has("notextures")
       dumping: false,
       packCount: 38,
       pcsx2Path: null,
+      pcsx2Check: null,
       packAnimated: 2,
       pack: [
         { path: "Interface", label: "Interface", count: 12 },
@@ -3624,7 +3634,18 @@ export async function mockCall(
       return delay<TexturePackView>({
         ...mockTextures,
         id: `${String(args.game)}-${String(args.version)}`,
+        pcsx2Check: args.pcsx2 ? mockPcsx2Check : null,
       });
+    case "texture_packs_import_pcsx2":
+      mockTextures.pcsx2Path = `/data/openrac/pcsx2_texture_packs/${String(args.game)}-${String(args.version)}/replacements`;
+
+      return delay<TexturePackView>({
+        ...mockTextures,
+        id: `${String(args.game)}-${String(args.version)}`,
+        pcsx2Check: mockPcsx2Check,
+      });
+    case "texture_packs_pcsx2_problem":
+      return delay<string | null>(null);
     case "texture_packs_preview":
       // Only a file named like a texture pack is one; any other .zip is a mod or an overrides pack.
       if (!/texture/i.test(String(args.source)))

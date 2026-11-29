@@ -205,20 +205,40 @@
     choosingPcsx2 = true;
 
     try {
-      const source = clear ? "" : await pickFolder(`Choose a PCSX2 texture pack for ${v.serial}`);
+      // Android's picker gives no folder path: the pack's .zip is picked and unpacked instead.
+      const zip = !clear && onAndroid;
+      const source = clear
+        ? ""
+        : zip
+          ? await pickZip(TEXTURES.pickPcsx2Zip)
+          : await pickFolder(`Choose a PCSX2 texture pack for ${v.serial}`);
 
       if (source === null) return;
-      const next = await guardShown(api.texturePacksSet(v.game, v.name, { pcsx2: source }));
+      if (zip) toast(TEXTURES.unpackingPcsx2, "info", undefined, undefined, { key: "pcsx2-pack" });
+      const next = await guardShown(
+        zip
+          ? api.texturePacksImportPcsx2(v.game, v.name, source)
+          : api.texturePacksSet(v.game, v.name, { pcsx2: source }),
+      );
 
       if (next) {
         pack = next;
-        toast(
-          clear
-            ? "PCSX2 pack selection cleared."
-            : next.enabled
-              ? "PCSX2 pack selected. It will be used from the next game start."
-              : "PCSX2 pack selected. Turn on texture packs to use it.",
-        );
+        const check = next.pcsx2Check;
+
+        if (clear) toast("PCSX2 pack selection cleared.");
+        else if (check) {
+          toast(
+            TEXTURES.pcsx2Ready(textureCount(check.usable), next.enabled),
+            "info",
+            undefined,
+            undefined,
+            {
+              key: "pcsx2-pack",
+            },
+          );
+          // Part of the pack stays unused: the player is told what and why, not left guessing.
+          if (check.warning) toast(check.warning, "error");
+        }
       }
     } finally {
       choosingPcsx2 = false;
@@ -282,15 +302,11 @@
           label={`${TEXTURES.import} into ${TEXTURES.name}`}
           items={[
             { label: TEXTURES.importZip, icon: "download" as const, run: () => void replace() },
-            ...(!onAndroid
-              ? [
-                  {
-                    label: TEXTURES.importPcsx2,
-                    icon: "folder" as const,
-                    run: () => void selectPcsx2(),
-                  },
-                ]
-              : []),
+            {
+              label: onAndroid ? TEXTURES.importPcsx2Zip : TEXTURES.importPcsx2,
+              icon: onAndroid ? ("download" as const) : ("folder" as const),
+              run: () => void selectPcsx2(),
+            },
           ]}
         />
         <Menu
@@ -300,7 +316,7 @@
             ...(pack.packCount
               ? [{ label: TEXTURES.share, icon: "upload" as const, run: () => void share() }]
               : []),
-            ...(!onAndroid && pack.pcsx2Path
+            ...(pack.pcsx2Path
               ? [
                   {
                     label: TEXTURES.clearPcsx2,

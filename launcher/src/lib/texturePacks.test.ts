@@ -7,6 +7,7 @@ const view = (over: Partial<TexturePackView>): TexturePackView => ({
   id: "rac2-ntsc",
   enabled: true,
   pcsx2Path: null,
+  pcsx2Check: null,
   dumping: false,
   packCount: 0,
   packAnimated: 0,

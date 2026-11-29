@@ -74,6 +74,8 @@ pub struct View {
     /// The `texture_pack` setting.
     pub enabled: bool,
     pub pcsx2_path: Option<String>,
+    /// What the PCSX2 pack just picked holds; only in the answer to picking it.
+    pub pcsx2_check: Option<pcsx2::Check>,
     /// Whether the next Play saves the textures.
     pub dumping: bool,
     pub pack_count: u32,
@@ -322,6 +324,7 @@ pub fn view(data_home: &Path, data: &Path, game: &str, version: &str) -> Result<
     Ok(View {
         enabled: read_switch(&settings, SWITCH).unwrap_or(true),
         pcsx2_path: pcsx2::selected(data_home, game, version)?.map(|path| path.display().to_string()),
+        pcsx2_check: None,
         dumping: dump_flag(data_home, &id).is_file(),
         pack_count: texture_count(&pack),
         pack_animated: pack.iter().filter(|i| i.animated).count() as u32,

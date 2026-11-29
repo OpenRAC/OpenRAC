@@ -195,13 +195,24 @@ left out. Adding a texture replaces all of its pictures in your pack.
 
 ## PCSX2 packs
 
-In the desktop launcher, open **Mods > My mods**, then the three-dot menu
-beside **Your texture pack**, and choose **Choose PCSX2 Pack**. Select the
-extracted pack's `textures` folder, the matching disc-serial folder, or its
+On desktop, open **Mods > My mods**, then **Import** beside **Your texture
+pack**, and choose **A PCSX2 texture pack (folder)**. Select the extracted
+pack's `textures` folder, the matching disc-serial folder, or its
 `replacements` folder. The launcher remembers the folder for this game version
-and reads the images directly from it. Choose **Choose PCSX2 Pack** again to
-select another pack, or **Clear PCSX2 Pack** to remove the selection. Enable
-the texture-pack switch and restart the game to use it.
+and the game reads the pictures straight from it. Pick again to use another
+pack, or choose **Stop using the PCSX2 pack** in the three-dot menu. Turn on
+the texture-pack switch and start the game again to use it.
+
+On Android, choose **A PCSX2 texture pack (.zip)** in the same menu and pick
+the pack's `.zip`. The launcher unpacks only the pictures for this disc into
+the app's files (extra mipmap levels are left out). Unpack a `.7z` or `.rar`
+pack and zip it first. **Stop using the PCSX2 pack** removes the unpacked copy.
+
+The launcher checks the pack when you pick it. It refuses a pack made for
+another disc serial and a pack with no picture OpenRAC can use, and it tells
+you how many pictures it cannot use yet. After a game, it reads the game's log
+and tells you when the pack replaced nothing (for example, a pack made for
+another version or region).
 
 For a game started outside the launcher, set `OPENRAC_PCSX2_TEXTURE_PACK` to
 the `replacements` folder. A PCSX2 pack is loaded only from an explicitly
