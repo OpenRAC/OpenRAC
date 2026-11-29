@@ -86,6 +86,14 @@ impl ModError {
             ModError::new(ModErrorKind::NotFound, text)
         } else if lower.contains("could not be fetched") || lower.contains("curl") || lower.contains("timed out") {
             ModError::new(ModErrorKind::Transient, text).with(ModAction::Retry)
+        } else if lower.contains("not for this disc")
+            || lower.starts_with("it is not for ")
+            || lower.contains("not built for this computer")
+            || lower.contains("native mods do not run")
+        {
+            // A mod that does not fit this game, disc or computer (Manifest::runs_on): the
+            // player can see why and pick another, so the page shows the sentence itself.
+            ModError::new(ModErrorKind::UserFixable, text)
         } else {
             ModError::new(ModErrorKind::Bug, text)
         }
@@ -126,6 +134,20 @@ mod tests {
         assert_eq!((net.kind, net.action), (ModErrorKind::Transient, Some(ModAction::Retry)));
         assert_eq!(ModError::from("https://x: not found").kind, ModErrorKind::NotFound);
         assert_eq!(ModError::from("something odd").kind, ModErrorKind::Bug);
+    }
+
+    #[test]
+    fn a_mod_for_another_disc_or_computer_says_why() {
+        for text in [
+            "Not for this disc (pal): it runs on ntsc.",
+            "It is not for rac2.",
+            "Not built for this computer (windows-x86_64).",
+            "Native mods do not run on this system.",
+        ] {
+            let e = ModError::from(text);
+            assert_eq!(e.kind, ModErrorKind::UserFixable, "{text}");
+            assert_eq!(e.detail, text);
+        }
     }
 
     #[test]
