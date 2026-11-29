@@ -1107,19 +1107,44 @@ void key_pages() {
     CHECK((b.of(Action::MenuUp) == kbm::Binds{82, 0}));
     CHECK(kbm::controls::binds_text(b.of(Action::Jump)) == "KeyW");
     CHECK(kbm::controls::binds_label({20, 0}) == "Q");
+    CHECK(kbm::controls::binds_label({OPENRAC_BIND_NONE, OPENRAC_BIND_NONE}) == "None");
+    // Signs the game's fonts lack read as words.
+    CHECK(kbm::controls::game_font_draws("Num -, Left click"));
+    CHECK(!kbm::controls::game_font_draws("Num *") && !kbm::controls::game_font_draws("["));
+    CHECK(kbm::controls::key_label("Equal") == "Equals");
+    CHECK(kbm::controls::key_label("NumpadMultiply") == "Num multiply");
+    CHECK(kbm::controls::key_label("IntlBackslash") == "ISO backslash");
+    CHECK(kbm::controls::key_label("NumpadSubtract") == "Num -");
+    CHECK(kbm::controls::key_label("KeyW") == "W");
 
-    // The sensitivity's steps round trip.
-    CHECK(kbm::controls::sensitivity_step(1.0f) == 9 && kbm::controls::sensitivity_of(9) == 1.0f);
-    CHECK(kbm::controls::sensitivity_step(37.0f) == kbm::controls::kSensitivitySteps - 1);
-
-    // The aim's sensitivity by twentieths from 0.10 to 2.00, kept within them.
-    const kbm::controls::Steps& aim = kbm::controls::kAimSensitivitySteps;
-    const auto aims = kbm::controls::step_choices(aim);
+    // The sensitivity's steps, 0.1 to 3.0 by tenths.
+    const kbm::controls::Steps& look = kbm::controls::kSensitivitySteps;
+    const auto looks = kbm::controls::step_choices(look, 1.0f);
     CHECK(
-        aims.size() == 39 && aims.front() == "0.10" && aims[8] == "0.50" && aims.back() == "2.00"
+        looks.labels.size() == 30 && looks.labels.front() == "0.1" && looks.labels.back() == "3.0"
     );
-    CHECK(kbm::controls::step_of(aim, 1.0f) == 18 && kbm::controls::value_of(aim, 18) == 1.0f);
-    CHECK(kbm::controls::step_of(aim, 3.0f) == 38 && kbm::controls::step_of(aim, 0.0f) == 0);
+    CHECK(looks.chosen == 9 && kbm::controls::step_value(look, 1.0f, 9) == 1.0);
+    // A value the launcher set off the steps is a choice of its own, in its place.
+    const auto high = kbm::controls::step_choices(look, 9.8f);
+    CHECK(high.labels.size() == 31 && high.chosen == 30 && high.labels.back() == "9.8");
+    CHECK(kbm::controls::step_value(look, 9.8f, 30) == static_cast<double>(9.8f));
+    const auto between = kbm::controls::step_choices(look, 1.25f);
+    CHECK(between.labels.size() == 31 && between.chosen == 12 && between.labels[12] == "1.25");
+    CHECK(between.labels[11] == "1.2" && between.labels[13] == "1.3");
+    const auto low = kbm::controls::step_choices(look, 0.05f);
+    CHECK(low.chosen == 0 && low.labels.front() == "0.05" && low.labels[1] == "0.1");
+    CHECK(kbm::controls::step_value(look, 1.0f, 99) == 1.0);
+
+    // The aim's sensitivity by twentieths from 0.10 to 2.00.
+    const kbm::controls::Steps& aim = kbm::controls::kAimSensitivitySteps;
+    const auto aims = kbm::controls::step_choices(aim, 1.0f);
+    CHECK(
+        aims.labels.size() == 39 && aims.labels.front() == "0.10" && aims.labels[8] == "0.50"
+        && aims.labels.back() == "2.00"
+    );
+    CHECK(aims.chosen == 18 && kbm::controls::step_value(aim, 1.0f, 18) == 1.0);
+    const auto wide = kbm::controls::step_choices(aim, 3.0f);
+    CHECK(wide.chosen == 39 && wide.labels.back() == "3.00");
 }
 
 }  // namespace

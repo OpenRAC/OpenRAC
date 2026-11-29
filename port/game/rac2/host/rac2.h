@@ -54,6 +54,8 @@ void rac2_install_mod_pages(void);
 uint32_t rac2_mod_pages_text(int id);
 int rac2_mod_pages_tick(void);
 int rac2_mod_pages_draw(char* title, unsigned title_bytes);
+/* The two hint lines (0: Cross's, 1: Triangle's) a mod's page shows in the panel's hint box. */
+uint32_t rac2_mod_pages_hint(int which);
 /* The pause menu's (options.c's Options list, after Video): the mods' items shown (at most
  * OPENRAC_UI_PAUSE_ITEMS_MAX), item `index`'s label's and description's text ids, its page (a copy
  * of the Camera page's description) made known, and the text a pause page's title is drawn from. */
@@ -62,6 +64,25 @@ int rac2_mod_pause_label_text(int index);
 int rac2_mod_pause_help_text(int index);
 void rac2_mod_pause_page(int index, uint32_t page);
 uint32_t rac2_mod_pause_title(void);
+
+/* The medium font centred on x, drawn smaller when wider than `max_width` (font.c). */
+void rac2_print_fit(int x, int y, uint32_t colour, uint32_t text, int max_width);
+
+/* The port's pages in the game's option panels (page_rows.c): rows drawn as the Camera page draws
+ * its own, its colours, and at most RAC2_PAGE_SHOWN at a time. */
+#define RAC2_PAGE_SHOWN 7
+#define RAC2_PAGE_ROW_CHOSEN 0x80D0D0D0ull /* the cursor's row (func_0033C738's) */
+#define RAC2_PAGE_ROW_OTHER 0x70808080ull
+#define RAC2_PAGE_ROW_DIM 0x40505050ull
+#define RAC2_PAGE_ROW_TEXT 0x70B0B0A0ull
+/* How many of `rows` show now, the first shown in `*top`, moved so that the cursor's row shows. */
+int rac2_page_rows_window(int rows, int cursor, int* top);
+/* Row `slot` of the `shown` rows. */
+void rac2_page_row_draw(int slot, int shown, unsigned long long colour, const char* text);
+/* The marks that say rows are hidden above or below the window. */
+void rac2_page_marks_draw(int top, int shown, int rows);
+/* A text in place of the rows (a question), broken into lines that fit the panel. */
+void rac2_page_text_draw(const char* text, unsigned long long colour);
 
 /* The level's collision triangles in a box (collision_triangles.c, openrac_api.collision_triangles). */
 int rac2_collision_triangles(const float lo[3], const float hi[3], void* out, int max);

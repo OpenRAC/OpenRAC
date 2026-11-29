@@ -247,18 +247,69 @@ inline std::string binds_text(const Binds& b) {
     return out;
 }
 
-// The binds as the page shows them: "F, Middle click", "none".
+// Whether the game's menu fonts draw every character of `text`: letters, digits and the signs
+// below. Going Commando's have no "%", "*", "=", "[", "]", "\\", "_", "`", "{", "|", "}", "~" and
+// nothing past ASCII, and "^" is Triangle's icon.
+inline bool game_font_draws(std::string_view text) {
+    constexpr std::string_view kSigns = " !\"#$&'()+,-./:;<>?@";
+    for (const char c : text) {
+        const bool letter =
+            (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        if (!letter && kSigns.find(c) == std::string_view::npos) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A key's name as the page shows it: its menu label, or in words where the game's fonts lack a
+// sign of it ("Equals" for "=", "Num multiply" for "Num *"); a letter the layout prints that the
+// fonts lack reads as the key's place on a US keyboard.
+inline std::string key_label(std::string_view name) {
+    std::string label = openrac::keys::menu_label(name);
+    if (game_font_draws(label)) {
+        return label;
+    }
+    static constexpr std::pair<std::string_view, std::string_view> kWords[] = {
+        {"Equal", "Equals"},
+        {"BracketLeft", "Left bracket"},
+        {"BracketRight", "Right bracket"},
+        {"Backslash", "Backslash"},
+        {"IntlBackslash", "ISO backslash"},
+        {"Backquote", "Backquote"},
+        {"NumpadMultiply", "Num multiply"},
+        {"NumpadEqual", "Num equals"},
+        {"Minus", "Minus"},
+        {"Semicolon", "Semicolon"},
+        {"Quote", "Quote"},
+        {"Comma", "Comma"},
+        {"Period", "Period"},
+        {"Slash", "Slash"},
+        {"IntlHash", "Hash"},
+    };
+    for (const auto& [key, words] : kWords) {
+        if (key == name) {
+            return std::string(words);
+        }
+    }
+    if (name.size() == 4 && name.starts_with("Key")) {
+        return std::string(name.substr(3));
+    }
+    return std::string(name);
+}
+
+// The binds as the page shows them: "F, Middle click", "None".
 inline std::string binds_label(const Binds& b) {
     std::string out;
 
     for (int bind : b) {
         if (bind != OPENRAC_BIND_NONE) {
             out += out.empty() ? "" : ", ";
-            out += openrac::keys::menu_label(openrac_bind_to_name(bind));
+            out += key_label(openrac_bind_to_name(bind));
         }
     }
 
-    return out.empty() ? "none" : out;
+    return out.empty() ? "None" : out;
 }
 
 // Gives action `a` the one bind `bind`, and takes it from every other action of its group (two of a
@@ -351,61 +402,72 @@ inline bool escape_pressed(const openrac_input& in) {
 
 // ---- The sensitivity's steps ----
 
-// The page's steps of a mouse sensitivity: 0.1 to 3 by tenths (the launcher takes more).
-inline constexpr int kSensitivitySteps = 30;
-
-inline std::vector<std::string> sensitivity_choices() {
-    std::vector<std::string> out;
-
-    for (int i = 1; i <= kSensitivitySteps; ++i) {
-        out.push_back(std::to_string(i / 10) + "." + std::to_string(i % 10));
-    }
-
-    return out;
-}
-
-// The step nearest to `value` (one past the last shows as the last).
-inline int sensitivity_step(float value) {
-    const int i = static_cast<int>(std::lround(value * 10.0f)) - 1;
-    return i < 0 ? 0 : i >= kSensitivitySteps ? kSensitivitySteps - 1 : i;
-}
-
-inline float sensitivity_of(int step) {
-    return static_cast<float>(step + 1) / 10.0f;
-}
-
-// A setting's steps on the page, in hundredths: from `lo` to `hi` by `by`, shown with two places.
+// A setting's steps on the page, in hundredths: from `lo` to `hi` by `by`, shown with `places`
+// decimals.
 struct Steps {
     int lo;
     int hi;
     int by;
+    int places;
 };
 
-inline constexpr Steps kAimSensitivitySteps{10, 200, 5};
+// Mouse sensitivity: 0.1 to 3 by tenths. Aim sensitivity: 0.10 to 2.00 by twentieths.
+inline constexpr Steps kSensitivitySteps{10, 300, 10, 1};
+inline constexpr Steps kAimSensitivitySteps{10, 200, 5, 2};
 
-inline std::vector<std::string> step_choices(const Steps& s) {
-    std::vector<std::string> out;
+// A value in hundredths as the page shows it: at least `places` decimals, two when needed.
+inline std::string hundredths_label(int v, int places) {
+    const int fraction = v % 100;
+    std::string out =
+        std::to_string(v / 100) + "." + (fraction < 10 ? "0" : "") + std::to_string(fraction);
+    if (places < 2 && fraction % 10 == 0) {
+        out.pop_back();
+    }
+    return out;
+}
+
+// The page's choices of a setting. The launcher takes any value, so a value off the steps is
+// one more choice in its place, shown as it is.
+struct StepChoices {
+    std::vector<std::string> labels;
+    std::vector<double> values;
+    std::uint32_t chosen = 0;
+};
+
+inline StepChoices step_choices(const Steps& s, float value) {
+    StepChoices out;
+    const int now = static_cast<int>(std::lround(value * 100.0f));
+    const auto add = [&](int v, double as) {
+        out.labels.push_back(hundredths_label(v < 0 ? 0 : v, s.places));
+        out.values.push_back(as);
+    };
+    bool placed = false;
 
     for (int v = s.lo; v <= s.hi; v += s.by) {
-        const int fraction = v % 100;
-        out.push_back(
-            std::to_string(v / 100) + "." + (fraction < 10 ? "0" : "") + std::to_string(fraction)
-        );
+        if (!placed && now <= v) {
+            placed = true;
+            out.chosen = static_cast<std::uint32_t>(out.labels.size());
+            if (now < v) {
+                add(now, static_cast<double>(value));
+            }
+        }
+        add(v, static_cast<double>(v) / 100.0);
+    }
+
+    if (!placed) {
+        out.chosen = static_cast<std::uint32_t>(out.labels.size());
+        add(now, static_cast<double>(value));
     }
 
     return out;
 }
 
-// The step nearest to `value`, kept within the steps.
-inline int step_of(const Steps& s, float value) {
-    const int count = (s.hi - s.lo) / s.by + 1;
-    const float steps = (value * 100.0f - static_cast<float>(s.lo)) / static_cast<float>(s.by);
-    const int i = static_cast<int>(std::lround(steps));
-    return i < 0 ? 0 : i >= count ? count - 1 : i;
-}
-
-inline float value_of(const Steps& s, int step) {
-    return static_cast<float>(s.lo + step * s.by) / 100.0f;
+// The value of choice `index` of the choices made for `value` (the value itself when out of range).
+inline double step_value(const Steps& s, float value, int index) {
+    const StepChoices c = step_choices(s, value);
+    return index >= 0 && static_cast<std::size_t>(index) < c.values.size()
+               ? c.values[index]
+               : static_cast<double>(value);
 }
 
 }  // namespace kbm::controls

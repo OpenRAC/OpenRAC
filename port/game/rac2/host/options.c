@@ -87,11 +87,15 @@ void func_002E48E8(void) {
  * once the panel is in place (object + 0x2A8 zero), flips the 16:9 byte; its draw, func_0033C378,
  * draws the panel (func_0033AF48) and one line centred, "16:9 (widescreen): Off" (func_0027FAA8,
  * the menus' font, x the line's middle, the page's 512 by 416). Here the panel moves as before, and
- * the port's rows are drawn in it, PAGE_ROWS at a time, the one under the cursor brighter: Up and
- * Down move the cursor, Cross and Right step its row to the next value, Left to the one before.
+ * the port's rows are drawn in it as the Camera page draws its own (page_rows.c), RAC2_PAGE_SHOWN
+ * at a time, the one under the cursor brighter: Up and Down move the cursor, Cross and Right step
+ * its row to the next value, Left to the one before.
  * A level's pause menu shows the same rows from a Video item of its own in Options (below).
  */
-#define TEXT_WIDESCREEN RAC2_K(TEXT_WIDESCREEN, 0x31E4, func_0033C738) /* "16:9 (widescreen)": the Options item, the page's title */
+#define TEXT_WIDESCREEN                                                                            \
+    RAC2_K(                                                                                        \
+        TEXT_WIDESCREEN, 0x31E4, func_0033C738                                                     \
+    )                          /* "16:9 (widescreen)": the Options item, the page's title */
 #define TEXT_PLANETS 0x7F01    /* no text of the disc: the developer mode's Planets (below) */
 #define TEXT_VIDEO 0x7F02      /* no text of the disc: the pause Options list's Video row (below) */
 #define TEXT_VIDEO_HELP 0x7F03 /* no text of the disc: that row's description */
@@ -102,26 +106,21 @@ void func_002E48E8(void) {
 #define MENU_LEFT 0x8000u
 #define SOUND_MOVE 3 /* func_002E5E58's sounds, as the menus' pages play them */
 #define SOUND_CHOOSE 4
-#define PAGE_ROWS 7
-#define PAGE_TOP 118 /* the first row's y, and each next one's step */
-#define PAGE_STEP 21
-#define PAGE_MIDDLE 0x100
-#define ROW_CHOSEN 0x80F0F0F0ull /* the row under the cursor, the others (func_0033C738's) */
-#define ROW_OTHER 0x70808080ull
+#define PAGE_ROWS RAC2_PAGE_SHOWN /* the Planets page's jump on Left and Right */
 #define TEXT_BYTES 96
 /* The page object's cursor, 0 once its panel is in place (func_0033C2D8, func_0033C738). */
 #define CAMERA_CURSOR RAC2_K(CAMERA_CURSOR, 0x2A8u, func_0033C738)
 
 static int page_cursor;
 static int page_top;
-/* The page's name, one row's line, the Planets item's name, the Video row's description and an
- * empty line (a mod's page's hints: it draws its own footer), in game memory for the game's print. */
+/* The page's name, one row's line, the Planets item's name and the Video row's description, in game
+ * memory for the game's print. */
 static gaddr page_text;
 
 static gaddr page_buffers(void) {
     if (page_text == 0) {
-        page_text = openrac_guest_static(5 * TEXT_BYTES);
-        memset(G(page_text), 0, 5 * TEXT_BYTES);
+        page_text = openrac_guest_static(4 * TEXT_BYTES);
+        memset(G(page_text), 0, 4 * TEXT_BYTES);
     }
     return page_text;
 }
@@ -179,7 +178,7 @@ gaddr func_00288FB8(int id) {
     return func_00288FB8__hooked(id);
 }
 
-/* The Video rows' cursor: Up and Down move it (wrapping), the window of PAGE_ROWS follows it, and when
+/* The Video rows' cursor: Up and Down move it (wrapping), the window of rows follows it, and when
  * `can_step` Cross and Right step its row to the next value, Left to the one before. */
 static void video_rows_update(unsigned pressed, int can_step) {
     const int rows = openrac_game_option_rows();
@@ -198,12 +197,6 @@ static void video_rows_update(unsigned pressed, int can_step) {
     if (page_cursor != was) {
         func_002E5E58(SOUND_MOVE, 0, 0);
     }
-    /* The window follows the cursor. */
-    if (page_cursor < page_top) {
-        page_top = page_cursor;
-    } else if (page_cursor >= page_top + PAGE_ROWS) {
-        page_top = page_cursor - PAGE_ROWS + 1;
-    }
     const int by = (pressed & (MENU_CROSS | MENU_RIGHT)) ? 1 : (pressed & MENU_LEFT) ? -1 : 0;
     if (by != 0 && can_step) {
         openrac_game_option_step(page_cursor, by);
@@ -211,25 +204,25 @@ static void video_rows_update(unsigned pressed, int can_step) {
     }
 }
 
-/* The Video rows, PAGE_ROWS of them from the window's top, the one under the cursor brighter, each
- * centred on the page's middle. */
+/* The Video rows, the window of them that holds the cursor. */
 static void video_rows_draw(void) {
     const int rows = openrac_game_option_rows();
-    const gaddr line = page_buffers() + TEXT_BYTES;
+    if (page_cursor >= rows) {
+        page_cursor = rows > 0 ? rows - 1 : 0;
+    }
+    const int shown = rac2_page_rows_window(rows, page_cursor, &page_top);
     char label[TEXT_BYTES];
     char value[TEXT_BYTES];
-    for (int i = 0; i < PAGE_ROWS && page_top + i < rows; ++i) {
-        const int row = page_top + i;
+    char line[2 * TEXT_BYTES + 2];
+    for (int slot = 0; slot < shown; ++slot) {
+        const int row = page_top + slot;
         openrac_game_option_row_text(row, label, value, TEXT_BYTES);
-        snprintf((char*)G(line), TEXT_BYTES, value[0] != 0 ? "%s: %s" : "%s", label, value);
-        func_0027FAA8(
-            PAGE_MIDDLE,
-            PAGE_TOP + PAGE_STEP * i,
-            row == page_cursor ? ROW_CHOSEN : ROW_OTHER,
-            line,
-            -1
+        snprintf(line, sizeof line, value[0] != 0 ? "%s: %s" : "%s", label, value);
+        rac2_page_row_draw(
+            slot, shown, row == page_cursor ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER, line
         );
     }
+    rac2_page_marks_draw(page_top, shown, rows);
 }
 
 /*
@@ -322,6 +315,12 @@ static void planets_build(void) {
 }
 
 int func_002D58A0(void) {
+    /* The first item, the game's "16:9 (widescreen)" drawn smaller (0.9) to fit, is the port's
+     * "Video": as large as the others. */
+    if (openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE
+        && GREF(int32_t, OPTIONS_ITEMS + ITEM_TEXT) == TEXT_WIDESCREEN) {
+        GREF(float, OPTIONS_ITEMS) = 1.0f;
+    }
     const int result = func_002D58A0__game();
     const gaddr gui = GREF(gaddr, GUI);
     /* The title's page only: a level's pause menu has its own copy of the enter. */
@@ -359,11 +358,6 @@ static void planets_update(unsigned pressed, int can_choose) {
     if (planets_cursor != was) {
         func_002E5E58(SOUND_MOVE, 0, 0);
     }
-    if (planets_cursor < planets_top) {
-        planets_top = planets_cursor;
-    } else if (planets_cursor >= planets_top + PAGE_ROWS) {
-        planets_top = planets_cursor - PAGE_ROWS + 1;
-    }
     if ((pressed & MENU_CROSS) != 0 && can_choose && planets_level < 0) {
         planets_level = planets_nth(planets_cursor);
         func_002E5E58(SOUND_CHOOSE, 0, 0);
@@ -372,20 +366,18 @@ static void planets_update(unsigned pressed, int can_choose) {
 
 static void planets_draw(void) {
     const openrac_front_end* fe = openrac_game_front_end;
-    const gaddr line = page_buffers() + TEXT_BYTES;
-    const int rows = planets_count();
-    for (int i = 0; fe != NULL && i < PAGE_ROWS && planets_top + i < rows; ++i) {
-        const int row = planets_top + i;
+    const int rows = fe != NULL ? planets_count() : 0;
+    const int shown = rac2_page_rows_window(rows, planets_cursor, &planets_top);
+    char line[TEXT_BYTES];
+    for (int slot = 0; slot < shown; ++slot) {
+        const int row = planets_top + slot;
         const int level = planets_nth(row);
-        snprintf((char*)G(line), TEXT_BYTES, "%d  %s", level, fe->level_names[level]);
-        func_0027FAA8(
-            PAGE_MIDDLE,
-            PAGE_TOP + PAGE_STEP * i,
-            row == planets_cursor ? ROW_CHOSEN : ROW_OTHER,
-            line,
-            -1
+        snprintf(line, sizeof line, "%d  %s", level, fe->level_names[level]);
+        rac2_page_row_draw(
+            slot, shown, row == planets_cursor ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER, line
         );
     }
+    rac2_page_marks_draw(planets_top, shown, rows);
 }
 
 int func_0033C2D8(gaddr object, int buttons) {
@@ -419,12 +411,11 @@ static void title_hints(gaddr object, int mod_page) {
         return;
     }
     hints_cleared = mod_page ? object : 0;
-    const int empty = (int)(page_buffers() + 4 * TEXT_BYTES);
     func_0033B050(
         object + 8,
         (int)page_buffers(),
-        mod_page ? empty : func_00288FB8(TEXT_PAGE_TOGGLE),
-        mod_page ? empty : func_00288FB8(TEXT_PAGE_EXIT)
+        mod_page ? (int)rac2_mod_pages_hint(0) : func_00288FB8(TEXT_PAGE_TOGGLE),
+        mod_page ? (int)rac2_mod_pages_hint(1) : func_00288FB8(TEXT_PAGE_EXIT)
     );
 }
 
@@ -462,6 +453,8 @@ void func_0033C378(gaddr object) {
 #define PAUSE_LIST_COUNT RAC2_K(PAUSE_LIST_COUNT, 0x1CCu, func_00341610)
 #define TEXT_CAMERA_ROW RAC2_K(TEXT_CAMERA_ROW, 0x2D98, func_0033C468)
 #define VIDEO_ROW_AFTER 5 /* Camera's row */
+#define CONTROLS_ROW 3
+#define LIST_LABEL_WIDTH 156 /* the room a row's label has before its icon, at scale 1 */
 /* The title's Options list's icons: their sheet and their table (func_00341CE0 sets them). */
 #define TITLE_ICON_SHEET RAC2_K(TITLE_ICON_SHEET, 0xEAA6, func_00342118)
 #define TITLE_ICONS OPENRAC_DATA(RAC2_ADDR(0x001AE138u))
@@ -503,10 +496,14 @@ static float list_tighter(void) {
 #define PAUSE_LIST_CURSORS RAC2_K(PAUSE_LIST_CURSORS, 0x1B8u, func_00341610)
 /* The description's text id of the row the game's cursor is on, its eight rows and the row past them. */
 static const int options_help[9] = /* PAUSE_OPTIONS_ROWS + 1 of them read */
-    {RAC2_K(HELP_0, 0x2DA6, D_002652B0), RAC2_K(HELP_1, 0x2DA7, D_002652B0),
-     RAC2_K(HELP_2, 0x2DA8, D_002652B0), RAC2_K(HELP_3, 0x2D6C, D_002652B0),
-     RAC2_K(HELP_4, 0x2DAA, D_002652B0), RAC2_K(HELP_5, 0x2DAB, D_002652B0),
-     RAC2_K(HELP_6, 0x2DAC, D_002652B0), RAC2_K(HELP_7, 0x2DAE, D_002652B0),
+    {RAC2_K(HELP_0, 0x2DA6, D_002652B0),
+     RAC2_K(HELP_1, 0x2DA7, D_002652B0),
+     RAC2_K(HELP_2, 0x2DA8, D_002652B0),
+     RAC2_K(HELP_3, 0x2D6C, D_002652B0),
+     RAC2_K(HELP_4, 0x2DAA, D_002652B0),
+     RAC2_K(HELP_5, 0x2DAB, D_002652B0),
+     RAC2_K(HELP_6, 0x2DAC, D_002652B0),
+     RAC2_K(HELP_7, 0x2DAE, D_002652B0),
      RAC2_K(HELP_8, 0x2E1C, D_002652B0)};
 /* That table, for the rows past it (the game reads its next words for them). */
 #define HELP_TABLE OPENRAC_DATA(RAC2_ADDR(0x002652B0u))
@@ -588,6 +585,13 @@ static gaddr video_items_of(gaddr items) {
         memcpy(G(row), G(camera), ITEM_BYTES);
         GREF(int32_t, row + ITEM_TEXT) = rac2_mod_pause_label_text(i);
         GREF(gaddr, row + ITEM_ARGUMENT) = mod_pages[i];
+        /* A long label drawn smaller, as the game's own "16:9 (widescreen)" is, to stay clear of
+         * its row's icon. */
+        const gaddr label = (gaddr)rac2_mod_pages_text(rac2_mod_pause_label_text(i));
+        const int width = label != 0 ? func_0027F178(label, -1) : 0;
+        if (width > LIST_LABEL_WIDTH) {
+            GREF(float, row) = GREF(float, camera) * (float)LIST_LABEL_WIDTH / (float)width;
+        }
     }
     /* The rest and the zero item that ends the table. */
     memcpy(
@@ -623,10 +627,11 @@ void func_00341610(gaddr list, int which) {
     const gaddr icons = GREF(gaddr, list + PAUSE_LIST_ICONS);
     const unsigned before = VIDEO_ROW_AFTER + 1;
     memcpy(G(video_icons), G(icons), 4u * before);
-    /* The title list's first icon, the Video row's and the mods' rows' (list_icons draws it from
-     * that list's sheet). */
-    for (unsigned i = 0; i < extra; ++i) {
-        GREF(int32_t, video_icons + 4u * (before + i)) = GREF(int32_t, TITLE_ICONS);
+    /* The Video row's icon: the title list's first (list_icons draws it from that list's sheet);
+     * the mods' rows' (settings pages): the Controls row's. */
+    GREF(int32_t, video_icons + 4u * before) = GREF(int32_t, TITLE_ICONS);
+    for (unsigned i = 1; i < extra; ++i) {
+        GREF(int32_t, video_icons + 4u * (before + i)) = GREF(int32_t, icons + 4u * CONTROLS_ROW);
     }
     memcpy(
         G(video_icons + 4u * (before + extra)),
@@ -709,9 +714,7 @@ static void list_icons(gaddr list) {
         );
         func_00336920(
             icon,
-            i > VIDEO_ROW_AFTER && i <= VIDEO_ROW_AFTER + extra_rows()
-                ? TITLE_ICON_SHEET
-                : GREF(int, list + LIST_ICON_SHEET),
+            i == VIDEO_ROW_AFTER + 1 ? TITLE_ICON_SHEET : GREF(int, list + LIST_ICON_SHEET),
             GREF(int, icons + 4u * (gaddr)i)
         );
         GREF(unsigned int, func_00335E20(icon)) = i == chosen ? 0x70FFFEEDu : 0x60F0F0B0u;
@@ -730,8 +733,9 @@ void func_00341C20(gaddr list) {
     if (GREF(int, list + LIST_ON) == 0) {
         return;
     }
-    static const unsigned sprites[PANEL_SPRITE_ROWS] =
-        {0u, RAC2_K(LIST_SPRITE_1, 0x4Cu, func_00341C20), RAC2_K(LIST_SPRITE_2, 0xE4u, func_00341C20)};
+    static const unsigned sprites[PANEL_SPRITE_ROWS] = {
+        0u, RAC2_K(LIST_SPRITE_1, 0x4Cu, func_00341C20), RAC2_K(LIST_SPRITE_2, 0xE4u, func_00341C20)
+    };
     const gaddr origin = GREF(gaddr, list + LIST_ORIGIN);
     const float step = GREF(float, LIST_ICON_STEP);
     const float first_row =
@@ -770,9 +774,12 @@ void func_00341C20(gaddr list) {
 
 #define CAMERA_HIDDEN_ROW 3 /* 16:9: the page's fourth row */
 /* The page's data, each level's own copy (OPENRAC_DATA). */
-#define CAMERA_LINES OPENRAC_DATA(RAC2_ADDR(0x001ADE00u))  /* each line's x and y words, 8 bytes a line */
-#define CAMERA_ON_OFF OPENRAC_DATA(RAC2_ADDR(0x001ADE20u)) /* the text ids of "Normal" and "Inverted" */
-#define CAMERA_SPEEDS OPENRAC_DATA(RAC2_ADDR(0x001ADE28u)) /* the text ids of the three rotation speeds */
+#define CAMERA_LINES                                                                               \
+    OPENRAC_DATA(RAC2_ADDR(0x001ADE00u)) /* each line's x and y words, 8 bytes a line */
+#define CAMERA_ON_OFF                                                                              \
+    OPENRAC_DATA(RAC2_ADDR(0x001ADE20u)) /* the text ids of "Normal" and "Inverted" */
+#define CAMERA_SPEEDS                                                                              \
+    OPENRAC_DATA(RAC2_ADDR(0x001ADE28u)) /* the text ids of the three rotation speeds */
 #define CAMERA_UP_DOWN RAC2_ADDR(0x001A7BA4u)
 #define CAMERA_LEFT_RIGHT RAC2_ADDR(0x001A7BA8u)
 #define CAMERA_SPEED RAC2_ADDR(0x001A7BACu)
@@ -780,7 +787,6 @@ void func_00341C20(gaddr list) {
 #define TEXT_UP_DOWN RAC2_K(TEXT_UP_DOWN, 0x2DE2, func_0033C738)
 #define TEXT_LEFT_RIGHT RAC2_K(TEXT_LEFT_RIGHT, 0x2DE1, func_0033C738)
 #define TEXT_SPEED RAC2_K(TEXT_SPEED, 0x2F18, func_0033C738)
-#define CAMERA_CHOSEN 0x80D0D0D0ull
 
 int func_0033C590(gaddr object, int buttons) {
     unsigned pressed = (unsigned)buttons;
@@ -814,7 +820,7 @@ static void camera_line(gaddr object, int row, gaddr name, gaddr value) {
     func_0027FB40(
         GREF(int, CAMERA_LINES + 8u * (unsigned)row),
         GREF(int, CAMERA_LINES + 8u * (unsigned)row + 4u),
-        GREF(int, object + CAMERA_CURSOR) == row ? CAMERA_CHOSEN : ROW_OTHER,
+        GREF(int, object + CAMERA_CURSOR) == row ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER,
         line,
         -1
     );
@@ -839,8 +845,8 @@ static void camera_title(gaddr object) {
         object + 8,
         as == 2 ? (int)rac2_mod_pause_title()
                 : func_00288FB8(as == 1 ? TEXT_VIDEO : TEXT_CAMERA_TITLE),
-        as == 2 ? (int)(page_buffers() + 4 * TEXT_BYTES) : func_00288FB8(TEXT_PAGE_TOGGLE),
-        as == 2 ? (int)(page_buffers() + 4 * TEXT_BYTES) : func_00288FB8(TEXT_PAGE_EXIT)
+        as == 2 ? (int)rac2_mod_pages_hint(0) : func_00288FB8(TEXT_PAGE_TOGGLE),
+        as == 2 ? (int)rac2_mod_pages_hint(1) : func_00288FB8(TEXT_PAGE_EXIT)
     );
 }
 

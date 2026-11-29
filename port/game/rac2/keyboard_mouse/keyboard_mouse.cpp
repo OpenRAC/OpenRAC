@@ -114,10 +114,10 @@ float s_follow_dx = 0.0f;
 float s_follow_dy = 0.0f;
 std::uint32_t s_follow_tick = kNoTick;
 constexpr std::uint32_t kFollowSeenTicks = 2;
-bool s_follows = false;   // the mouse turns the follow camera itself now
-bool s_gyro_on = false;   // the gyro aimed at the last tick: the frames between follow it too
+bool s_follows = false;       // the mouse turns the follow camera itself now
+bool s_gyro_on = false;       // the gyro aimed at the last tick: the frames between follow it too
 bool s_mouse_counts = false;  // the mouse counted at the last tick (cursor captured in play)
-bool s_pad_look = false;  // the pad's right stick has the camera
+bool s_pad_look = false;      // the pad's right stick has the camera
 kbm::OrbitTilt s_tilt;
 kbm::OrbitLocks s_follow_locks;  // what the game locked at the camera's last turn
 kbm::Vec3 s_follow_up = kbm::kWorldUp;
@@ -1101,6 +1101,12 @@ openrac::UiItem switch_of(const char* label, bool on) {
     return openrac::UiItem::choice_of(label, {"Off", "On"}, on ? 1u : 0u);
 }
 
+// A setting's steps, the value now chosen.
+openrac::UiItem choice_of_steps(const char* label, const controls::Steps& steps, float value) {
+    controls::StepChoices c = controls::step_choices(steps, value);
+    return openrac::UiItem::choice_of(label, std::move(c.labels), c.chosen);
+}
+
 // The page as the settings are now. A preset's row shows Custom first when the keys are as
 // none of them.
 openrac::UiContent main_content() {
@@ -1111,19 +1117,11 @@ openrac::UiContent main_content() {
         openrac::UiItem::choice_of("Device", {"Auto", "Keyboard and mouse", "Gamepad"}, device)
     );
     c.items.push_back(
-        openrac::UiItem::choice_of(
-            "Mouse sensitivity",
-            controls::sensitivity_choices(),
-            static_cast<std::uint32_t>(controls::sensitivity_step(s_set.look.sensitivity))
-        )
+        choice_of_steps("Mouse sensitivity", controls::kSensitivitySteps, s_set.look.sensitivity)
     );
-    c.items.push_back(
-        openrac::UiItem::choice_of(
-            "Vertical sensitivity",
-            controls::sensitivity_choices(),
-            static_cast<std::uint32_t>(controls::sensitivity_step(s_set.look.sensitivity_y))
-        )
-    );
+    c.items.push_back(choice_of_steps(
+        "Vertical sensitivity", controls::kSensitivitySteps, s_set.look.sensitivity_y
+    ));
     c.items.push_back(switch_of("Invert vertical", s_set.look.invert_y));
     c.items.push_back(
         openrac::UiItem::choice_of(
@@ -1161,13 +1159,7 @@ openrac::UiContent combat_content() {
         openrac::UiItem::choice_of("Aim", {"Hold", "Toggle"}, s_aim_toggle ? 1u : 0u)
     );
     c.items.push_back(
-        openrac::UiItem::choice_of(
-            "Aim sensitivity",
-            controls::step_choices(controls::kAimSensitivitySteps),
-            static_cast<std::uint32_t>(
-                controls::step_of(controls::kAimSensitivitySteps, s_aim_sensitivity)
-            )
-        )
+        choice_of_steps("Aim sensitivity", controls::kAimSensitivitySteps, s_aim_sensitivity)
     );
     c.items.push_back(switch_of("Vignette while aiming", s_vignette));
     c.items.push_back(
@@ -1308,12 +1300,14 @@ void main_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
             break;
         case kRowSensitivity:
             s_mod->set_setting(
-                "mouse_sensitivity", static_cast<double>(controls::sensitivity_of(v))
+                "mouse_sensitivity",
+                controls::step_value(controls::kSensitivitySteps, s_set.look.sensitivity, v)
             );
             break;
         case kRowSensitivityY:
             s_mod->set_setting(
-                "mouse_sensitivity_y", static_cast<double>(controls::sensitivity_of(v))
+                "mouse_sensitivity_y",
+                controls::step_value(controls::kSensitivitySteps, s_set.look.sensitivity_y, v)
             );
             break;
         case kRowInvert:
@@ -1375,7 +1369,7 @@ void combat_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
         case kRowAimSensitivity:
             s_mod->set_setting(
                 "aim_sensitivity",
-                static_cast<double>(controls::value_of(controls::kAimSensitivitySteps, v))
+                controls::step_value(controls::kAimSensitivitySteps, s_aim_sensitivity, v)
             );
             break;
         case kRowVignette:
