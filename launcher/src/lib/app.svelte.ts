@@ -76,6 +76,8 @@ interface AppState {
     id: number;
     text: string;
     kind: "info" | "error";
+    /** How long it stays, in ms: the bar on its top runs down over this time. */
+    ms: number;
     bake?: BakeNotice;
     /** Why a failed task stopped, in a player's words; its output is on the Activity page. */
     reason?: string;
@@ -229,7 +231,9 @@ function keepAliveInBackground() {
 // ---- toasts ---------------------------------------------------------------------------
 
 let toastId = 0;
-/** The time an information toast has left, paused while the pointer or the focus is on the toasts. */
+const INFO_MS = 4000;
+const ERROR_MS = 12000;
+/** The time a toast has left, paused while the pointer or the focus is on the toasts. */
 // Not state: nothing is drawn from it.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const toastTimers = new Map<
@@ -246,7 +250,8 @@ function expire(id: number) {
   app.toasts = app.toasts.filter((t) => t.id !== id);
 }
 
-/** Says something for a moment; an error stays until it is dismissed, as it may need reading twice. */
+/** Says something for a moment: a few seconds, an error a good while longer (it may need reading
+ *  twice, and its output stays on the Activity page). A bar on the toast shows the time left. */
 export function toast(
   text: string,
   kind: "info" | "error" = "info",
@@ -255,23 +260,23 @@ export function toast(
 ) {
   const id = ++toastId;
 
-  app.toasts.push({ id, text, kind, bake, reason });
+  const ms = kind === "error" ? ERROR_MS : INFO_MS;
+
+  app.toasts.push({ id, text, kind, ms, bake, reason });
   // No more than four errors at once: the oldest gives way.
   const errors = app.toasts.filter((t) => t.kind === "error");
 
   if (errors.length > 4 && errors[0]) expire(errors[0].id);
 
-  if (kind === "info") {
-    toastTimers.set(id, {
-      left: 4000,
-      since: Date.now(),
-      handle: toastsHeld
-        ? null
-        : setTimeout(() => {
-            expire(id);
-          }, 4000),
-    });
-  }
+  toastTimers.set(id, {
+    left: ms,
+    since: Date.now(),
+    handle: toastsHeld
+      ? null
+      : setTimeout(() => {
+          expire(id);
+        }, ms),
+  });
 }
 
 /** Puts a toast away. */

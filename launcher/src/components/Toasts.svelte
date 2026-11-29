@@ -69,6 +69,7 @@
         out:fade={away}
         animate:flip={move}
       >
+        <i class="timer" style:--ms="{t.ms}ms" aria-hidden="true"></i>
         <Icon name="warn" size={16} />
         <div class="grow message">
           <strong>{t.text}</strong>
@@ -125,6 +126,7 @@
   <div class="list" role="status" aria-live="polite">
     {#each infos as t (t.id)}
       <div class="toast" class:rise={!onAndroid} in:fly={into} out:fade={away} animate:flip={move}>
+        <i class="timer" style:--ms="{t.ms}ms" aria-hidden="true"></i>
         <Icon name="info" size={16} />
         <span class="grow">{t.text}</span>
         <button
@@ -162,16 +164,51 @@
   }
 
   .toast {
+    position: relative;
+    overflow: hidden;
     display: flex;
     gap: 10px;
     align-items: flex-start;
     background: var(--card-hi);
-    --control: var(--control-card);
-    --control-hi: var(--control-card-hi);
+    /* One step lighter than a panel's buttons: the toast is itself a step lighter than a panel, so
+       its buttons keep the same contrast as Export or Import on a card. */
+    --control: var(--control-card-hi);
+    --control-hi: color-mix(in srgb, var(--control-card-hi) 92%, white);
     border-radius: var(--radius-sm);
     padding: 10px 8px 10px 14px;
     font-size: 0.875rem;
     box-shadow: var(--shadow-sm);
+  }
+
+  /* The time left: a thin line along the top that runs down; it waits with the toast while the
+     pointer or the focus is on the toasts. */
+  .timer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: var(--amber);
+    opacity: 0.8;
+    transform-origin: left;
+    animation: run var(--ms) linear forwards;
+  }
+
+  .toasts:hover .timer,
+  .toasts:focus-within .timer {
+    animation-play-state: paused;
+  }
+
+  @keyframes run {
+    to {
+      transform: scaleX(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .timer {
+      animation: none;
+    }
   }
 
   .message {

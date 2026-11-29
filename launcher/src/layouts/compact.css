@@ -76,6 +76,21 @@
   }
   :root:root .hero > .go {
     justify-self: center;
+    width: 100%;
+    max-width: 420px;
+    /* A spare column as wide as the menu's on the left: the button and what is under it are
+       centred on the band, as the name above is, not shifted by the menu beside them. */
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+  }
+  :root:root html:not([data-platform="android"]) .hero > .steps {
+    justify-content: center;
+  }
+  :root:root .hero > .go > :not(.go-row),
+  :root:root .hero > .go > .go-row > .big {
+    grid-column: 2;
+  }
+  :root:root .hero > .go > .go-row > :not(.big) {
+    grid-column: 3;
   }
 }
 
