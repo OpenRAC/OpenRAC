@@ -180,6 +180,7 @@ constexpr Words kWords[] = {
     {{"Unlimited", "Illimitée", "Unbegrenzt", "Ilimitada", "Illimitata"}},
     {{"Display", "Écran", "Bildschirm", "Pantalla", "Schermo"}},
     {{"Video", "Vidéo", "Video", "Vídeo", "Video"}},
+    {{"Controller", "Manette", "Controller", "Mando", "Controller"}},
     {{"Video Options", "Options vidéo", "Videooptionen", "Opciones de vídeo", "Opzioni video"}},
     {{"Change the display, picture and frame rate",
       "Changer l'affichage, l'image et la fréquence",
