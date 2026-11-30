@@ -1166,6 +1166,50 @@ void flat_item_to_the_edges() {
     CHECK(near(past_first.x, 520.5f / 256.0f - 1.0f) && near(past_last.x, 530.5f / 256.0f - 1.0f));
 }
 
+// A 2D item after a packet that drew in context 2 into an off-screen buffer (Up Your Arsenal's
+// frame copy) goes where context 1 draws: the frame, not that buffer.
+void item_after_context_two() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder b;
+    b.ad(
+        {{gs::kFrame1, std::uint64_t{8} << 16},
+         {gs::kFrame2, std::uint64_t{0x2000 / 32} | (std::uint64_t{4} << 16)},
+         {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false, false, true)},
+         {gs::kRgbaq, rgbaq(0xFF, 0, 0, 0x80)},
+         {gs::kXyz2, xyz2(0, 0, 0)},
+         {gs::kXyz2, xyz2(16, 16, 0)}}
+    );
+    std::vector<std::uint8_t> stream(12, 0);
+    const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
+    for (int i = 0; i < 4; ++i) {
+        stream.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
+    }
+    stream.insert(stream.end(), b.bytes.begin(), b.bytes.end());
+    FrameRecording r;
+    UiItem flat;
+    flat.flags = kUiItemFlat;
+    const float xs[4] = {0, 512, 0, 512}, ys[4] = {0, 0, 448, 448};
+    for (int i = 0; i < 4; ++i) {
+        flat.x[i] = xs[i];
+        flat.y[i] = ys[i];
+        flat.rgba[i] = 0x80FFFFFFu;
+    }
+    r.ui_items.push_back(flat);
+    FrameCommand item;
+    item.op = FrameOp::UiItem;
+    r.commands.push_back(item);
+    const std::vector<FrameSplice> splices{{stream.size(), 0}};
+    gif.set_commands(&r, splices, 0);
+    CHECK(gif.vif(stream));
+    gif.finish_commands();
+    CHECK(gif.draws().size() == 2);
+    if (gif.draws().size() == 2) {
+        CHECK(gif.draws()[0].state.target == 0x2000);
+        CHECK(gif.draws()[1].state.target == 0);
+    }
+}
+
 // Recorded commands spliced into a stream: before the DIRECT at their offset, after what came
 // before it; those past the stream's end at finish_commands.
 void recorded_splices_in_a_stream() {
@@ -1575,6 +1619,7 @@ void test_prepared_view_effect_is_not_replayed_on_composite() {
 
 int main() {
     blend_weights();
+    item_after_context_two();
     recorded_screen_effect();
     opaque_effects();
     sprite();
