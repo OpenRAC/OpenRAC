@@ -1,6 +1,7 @@
 {
   "id": "rac5",
   "title": "Ratchet & Clank: Size Matters",
+  "short": "SM",
   "year": 2008,
   "decomp": {
     "dir": "games/rac5/decomp",

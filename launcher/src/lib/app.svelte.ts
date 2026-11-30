@@ -31,7 +31,7 @@ import {
   watchFirstDraw,
 } from "./api";
 import { type BakeFailure, bakeFailure } from "./bakeFailure";
-import { withShownTitles } from "./labels";
+import { shortName, withShownTitles } from "./labels";
 import { stopSlides } from "./motion";
 import { hidePaths } from "./paths";
 import { backgroundStatus } from "./progress";
@@ -1170,11 +1170,8 @@ async function installFromDisc(game: string, title: string, found?: string): Pro
     image = plain;
   }
 
-  const job = queue.add(
-    { kind: "repository" },
-    `install:${game}`,
-    `Set up ${title} from your disc`,
-  );
+  const short = shortName(app.library, game);
+  const job = queue.add({ kind: "repository" }, `install:${game}`, `Setup ${short} from your disc`);
 
   starters[job.key] = () => api.installGame(game, image);
   jobs.selected = job.key;
@@ -1190,8 +1187,8 @@ async function installFromDisc(game: string, title: string, found?: string): Pro
 
   toast(
     ok
-      ? `${title} is set up from your disc.`
-      : `Setting ${title} up stopped: ${why ?? "Activity has what it printed."}`,
+      ? `${short} setup done.`
+      : `${short} setup stopped: ${why ?? "see Activity for its output."}`,
     ok ? "info" : "error",
   );
 

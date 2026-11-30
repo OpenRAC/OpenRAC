@@ -136,7 +136,7 @@ export const GAME_LIST = {
   notModdable: "Not moddable yet",
   early: "Early access",
   working: "Working…",
-  setUp: "Set it up first",
+  setUp: "Needs setup",
   ready: "Ready to mod",
 } as const;
 
@@ -468,8 +468,8 @@ export const EDITOR = {
   openTitle: "Open a level in OpenRAC Editor",
   packTitle: "Pack your changes",
   levelLabel: "Level to edit",
-  noDisc: "Set the game up from your disc first.",
-  setUp: "Set up the disc",
+  noDisc: "Run Setup from your disc first.",
+  setUp: "Setup",
   noEditor: "Levels open in OpenRAC Editor, OpenRAC's own level editor: download it once.",
   getEditor: "Download OpenRAC Editor",
   ready: "Move, turn or scale objects, then save in OpenRAC Editor.",
@@ -683,7 +683,7 @@ export const INTERFACE = {
   exported: (written: number, skipped: number) =>
     `Exported ${written}${skipped ? `; ${skipped} not on your disc` : ""}. They are in Exports, in Settings, Files.`,
   exportStopped: "The export stopped. The activity log says why.",
-  notReady: "Build the game and set up your disc first.",
+  notReady: "Run Setup and build the game first.",
   nothingYet: "Not available for this version yet.",
   nothingYetRun: "Make one first: the game plays a few routes hidden.",
   runAsk:
@@ -758,7 +758,7 @@ export const MOD_CODES = {
   trust: (label: string) => `I trust ${label}`,
   fresh: "Published in the last two days",
   otherGame: "This code is for another game.",
-  noGame: "Set up a game first, then enter the code again.",
+  noGame: "Run Setup for a game first, then enter the code again.",
   queued: "Another code came in: it opens when this one is closed.",
   otherOpenrac: (version: string) =>
     `It was made with OpenRAC ${version}. A party needs the same OpenRAC on every side.`,

@@ -266,7 +266,7 @@
 
           {#if showSteps}
             <ol class="steps" aria-label="Setting the game up">
-              <li class:done={!!setUp}>Disc set up</li>
+              <li class:done={!!setUp}>Setup done</li>
               {#if next.kind !== "unavailable" && (next.kind !== "set-up" || next.primary)}
                 <li class:done={built}>Game built</li>
                 {#if levels}<li class:done={levelsReady}>Levels ready</li>{/if}
@@ -296,8 +296,8 @@
             <p class="muted">
               OpenRAC is rebuilding {v.title} so it runs natively on your computer. Play appears here
               when it is ready{setUp
-                ? "; your disc is already set up for it."
-                : ". You can set your disc up now, so it is ready too."}
+                ? "; your setup is already done."
+                : ". You can run Setup now, so it is ready too."}
             </p>
             {#if v.progress}
               <div class="progress">
