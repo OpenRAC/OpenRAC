@@ -9,7 +9,7 @@ grey for two frames. This run fires the Nitro Launcher on Veldin three times and
 of every frame around the blasts (OPENRAC_SHOT). It fails when a picture is one flat colour, or
 when no picture near a blast is brighter than the frames before it.
 
-    python3 port/game/rac3-pal/flashes.py --exe <openrac-rac3-ntsc> --data <data> --levels <levels>
+    python3 port/tools/game_checks/rac3/flashes.py --exe <openrac-rac3-ntsc> --data <data> --levels <levels>
         [--out build/rac3-flashes]
 
 NTSC-U only: the item write is NTSC-U's hand_item_request (0x001A71D8). Exit status 0 when every
