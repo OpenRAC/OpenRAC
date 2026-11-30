@@ -123,9 +123,14 @@ def data_rows(source: Path, low: int, high: int, gp: int, split: Path | None = N
     out: set[tuple[str, int]] = set()
     for name, size, places in table:
         size &= ~3
+        # The multiplayer menus and maps are another executable's levels (call_copies leaves them
+        # out the same way): their copies pair with nothing here.
+        places = [(level, address) for level, address in places if level < MULTIPLAYER]
         if not name.startswith("func_L") or len(places) < 2 or size < 8:
             continue  # the executable's and the front end's names: hostgen relocates those itself
         home = int(name[6:8])
+        if home >= MULTIPLAYER:
+            continue
         codes = {level: words(programs[level], address, size) for level, address in places if level in programs}
         if codes.get(home) is None:
             continue

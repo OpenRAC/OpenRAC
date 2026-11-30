@@ -116,7 +116,9 @@ class DataCopiesTest(unittest.TestCase):
             "# name\tkind\tsize\tfingerprint\tremnant\tlevels\tplaces",
             "func_L03_00001000\tshared\t80\t0\t0\t2\t03:00001000,30:00002000",
             "func_L03_00001100\tshared\t80\t0\t0\t2\t03:00001100,30:00002100",
-            "func_L03_00001200\tshared\t80\t0\t0\t2\t03:00001200,30:00002200",
+            "func_L03_00001200\tshared\t80\t0\t0\t2\t03:00001200,30:00002200,39:00003200",
+            # A multiplayer map's function: another executable's level, left out.
+            "func_L39_00003000\tshared\t80\t0\t0\t2\t39:00003000,40:00004000",
         ]) + "\n"
         programs = {
             # 0x00201000 of level 3 is 0x00202000 in one copy and 0x00203000 in another: no pair.
@@ -126,6 +128,10 @@ class DataCopiesTest(unittest.TestCase):
             30: [(0x2000, code(lui(4, 0x20), lw(2, 4, 0x2000), JR_RA)),
                  (0x2100, code(lui(4, 0x20), lw(2, 4, 0x3000), JR_RA)),
                  (0x2200, code(lui(4, 0x20), lw(2, 4, 0x2800), JR_RA))],
+            # The multiplayer copy reads another field: no conflict for the story levels.
+            39: [(0x3200, code(lui(4, 0x20), lw(2, 4, 0x2C00), JR_RA)),
+                 (0x3000, code(lui(4, 0x20), lw(2, 4, 0x1000), JR_RA))],
+            40: [(0x4000, code(lui(4, 0x20), lw(2, 4, 0x1400), JR_RA))],
         }
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp)
