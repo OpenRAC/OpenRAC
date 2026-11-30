@@ -829,17 +829,27 @@ static uint32_t save_capture(uint8_t* out, uint32_t size) {
  * there is no game to compare, and none is said. The mods' data kept with the saves (interface
  * 1.16, mods.cpp follow_saves) follows the game by it: without it a Going Commando save's data was
  * written but never handed back when the save was loaded. Not Save_NewGame (func_00298E08): Load
- * Game runs it too, before the save is unpacked. */
+ * Game runs it too, before the save is unpacked.
+ *
+ * The play time is read from its chunk, not through rac2_save_info: this runs every frame, and the
+ * global section's checksum covers the play time, so now and then it comes out 0, which
+ * rac2_save_section_ok refuses; the game in progress would then look like a new one, and the
+ * mods' data would be dropped. save_capture has checked the sizes already. */
 static int save_slot_current(void) {
     static uint8_t now[RAC2_SAVE_SIZE];
-    int32_t level = -1, bolts_now, gold, seconds = 0;
+    int32_t level = -1;
     if (openrac_game_save_in_use < 0 || phase(&level) == OPENRAC_GAME_PHASE_FRONT_END) {
         return -1;
     }
-    const uint32_t size = save_capture(now, sizeof now);
-    if (size == 0 || !save_info(now, size, &level, &bolts_now, &gold, &seconds)) {
+    if (save_capture(now, sizeof now) == 0) {
         return -1;
     }
+    uint32_t bytes = 0;
+    const uint8_t* at = rac2_save_chunk(now + 8, RAC2_SAVE_GLOBAL_SIZE, RAC2_SAVE_CHUNK_TIME, &bytes);
+    if (at == NULL || bytes != 4) {
+        return -1;
+    }
+    const int32_t seconds = (int32_t)(rac2_save_u32(at) / RAC2_SAVE_TICKS_A_SECOND);
     return seconds >= openrac_game_save_in_use_seconds ? openrac_game_save_in_use : -1;
 }
 
