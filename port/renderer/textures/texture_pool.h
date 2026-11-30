@@ -206,9 +206,13 @@ public:
     // from `image` the first time, the same handle from then on (for the pool's life). Its alpha
     // is the game's (0x80 opaque); bilinear, one level.
     // A texture pack's picture stands in for it (texture_pack.h, by its RGBA texels; or a
-    // PCSX2-format pack's, by `indexed`'s indices and palette when given).
+    // PCSX2-format pack's, by `indexed`'s indices and palette when given). `opaque`: it is drawn
+    // without blending, so its alpha does not show (texture_pack::Origin::opaque).
     TextureHandle ui_image(
-        std::uint64_t hash, const Rgba8Image& image, const UiIndexed* indexed = nullptr
+        std::uint64_t hash,
+        const Rgba8Image& image,
+        const UiIndexed* indexed = nullptr,
+        bool opaque = false
     );
 
     // A distance field of `source` for drawing text sharp at any size, four times its size: in

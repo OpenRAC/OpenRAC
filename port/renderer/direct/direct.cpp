@@ -1227,7 +1227,10 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                     break;
                 }
                 s.texture = m_textures.ui_image(
-                    r.images[i].hash, *r.images[i].image, r.images[i].indexed.get()
+                    r.images[i].hash,
+                    *r.images[i].image,
+                    r.images[i].indexed.get(),
+                    !s.blend.enabled
                 );
                 s.sharp_scale = true;
             } else {
