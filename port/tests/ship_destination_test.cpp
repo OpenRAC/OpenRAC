@@ -26,7 +26,9 @@ void func_L00_00290030(int target);
 gaddr rac1_ship_destination_text(int id);
 int rac1_flight_pictures(gaddr to, uint32_t made);
 int func_002209A0(gaddr screen);
+void rac1_flight_font_capture(void);
 const char* openrac_game_mods_dir = "mods";
+bool caption_png = true;
 
 const char* openrac_game_destination_dir(int index) {
     return index == 0 ? "harbor" : index == 1 ? "arena" : nullptr;
@@ -35,7 +37,8 @@ const char* openrac_game_destination_dir(int index) {
 // Our PNGs: the picture one colour, the caption two; any other file missing.
 unsigned char* openrac_game_load_png(const char* path, int* width, int* height) {
     const bool picture = std::strstr(path, "level_01/textures/flight_picture.png") != nullptr;
-    const bool caption = std::strstr(path, "level_01/textures/flight_caption.png") != nullptr;
+    const bool caption =
+        caption_png && std::strstr(path, "level_01/textures/flight_caption.png") != nullptr;
     if (std::strcmp(path, "harbor/level_01/textures/ship_picture.png") == 0) {
         *width = 64;
         *height = 32;
@@ -250,5 +253,50 @@ int main() {
     func_002209A0(screen);
     func_002209A0(screen);
     CHECK(stream_reads == 3 && flushes == 1);
+    // Without a caption PNG: the name in the game's large font (effect texture 1), copied from the
+    // level's data. Every glyph a 10 x 12 block of full cover in the 256 x 128 font, advance 12.
+    constexpr gaddr effects = 0x0018D540, payload = 0x200000, metrics = 0x001DF3D0;
+    GREF(gaddr, 0x0015F560) = payload;
+    GREF(uint16_t, effects + 16 + 8) = 0x100;  // texels at payload + 0x1000
+    GREF(uint16_t, effects + 16 + 10) = 0;     // the CLUT at payload
+    GREF(int16_t, effects + 16 + 12) = 8;
+    GREF(int16_t, effects + 16 + 14) = 7;
+    GREF(uint32_t, payload + 4) = 0x80u << 24;  // colour 1 (its CLUT place is 1)
+    for (int y = 2; y < 14; ++y) {
+        for (int x = 2; x < 12; ++x) {
+            GREF(uint8_t, payload + 0x1000 + y * 256 + x) = 1;
+        }
+    }
+    for (int c = 32; c < 128; ++c) {
+        GREF(uint8_t, metrics + c * 4 + 3) = 12;
+    }
+    rac1_flight_font_capture();
+    caption_png = false;
+    GREF(int, table + 2 * 4) = static_cast<int>(own_picture - table);  // the lump as it came
+    for (int i = 0x14; i <= 133; i += 19) {
+        GREF(int, table + (i + 1) * 4) = static_cast<int>(own_caption - table);
+    }
+    CHECK(rac1_flight_pictures(lump, made) == 0x4420 + 0x2420);
+    const gaddr made_caption = table + GREF(int, table + (0x14 + 1) * 4);
+    CHECK(made_caption == lump + made + 0x4420 && GREF(int, made_caption + 8) == 256);
+    // "Harbor" (6 glyphs) scaled to 13-pixel capitals from row 9, centred, in the captions' blue.
+    const auto cover = [&](int x, int y) {
+        return GREF(uint8_t, made_caption + 0x420 + y * 256 + x);
+    };
+    int left = 256, right = -1, full = 0, outside = 0;
+    for (int x = 0; x < 256; ++x) {
+        full += cover(x, 15) == 0x80;
+        outside += cover(x, 4) + cover(x, 26);
+        if (cover(x, 15) != 0) {
+            left = left < x ? left : x;
+            right = x;
+        }
+    }
+    CHECK(full > 40 && outside == 0);
+    CHECK(left > 80 && right < 176 && std::abs((left + right) / 2 - 128) <= 4);
+    CHECK(
+        GREF(uint32_t, made_caption + 0x20 + 0x80 * 4)
+        == (29u | 123u << 8 | 211u << 16 | 0x80u << 24)
+    );
     return openrac::test::result();
 }

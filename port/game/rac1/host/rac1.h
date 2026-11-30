@@ -63,6 +63,8 @@ int rac1_ship_destination_shown(void);
 /* flight_pictures.c: the flight's lump just decompressed to `to` (`made` bytes) gets an added
  * destination's picture and caption after its end; returns the bytes added (0 for any other WAD). */
 int rac1_flight_pictures(gaddr to, uint32_t made);
+/* Copies the game's large font for those captions, before a WAD is decompressed over it. */
+void rac1_flight_font_capture(void);
 
 /* scene_actors.c: hide the scene's missing actors during the flight update (pack), then
  * restore the list (unpack). */

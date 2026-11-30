@@ -6,6 +6,7 @@
 #define OPENRAC_RAC1_H
 #include "openrac/game_host.h"
 #define RAC1_ADDR(a) a
+#define OPENRAC_DATA(a) (a)
 int func_00222848__game(gaddr menu);
 int func_0021BB90__game(gaddr menu);
 void func_L00_00290030__game(int target);
