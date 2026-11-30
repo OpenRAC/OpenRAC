@@ -8,9 +8,11 @@ and host C are written for PAL first.
 
 **Runs as far as PAL does**: the boot screens (the legal notice, the credit screen), the main
 menu with its labels, frames and background picture, and a level: Veldin loads and is drawn
-natively from the disc's level data, Ratchet in his armour, as on PAL. Every level function is
-translated from the disc's level programs (NTSC-U's own catalogue, `config/us/levels/functions.tsv`):
-rac3-decomp's level C is PAL's, named by PAL's level addresses.
+natively from the disc's level data, Ratchet in his armour, as on PAL. The levels' functions are
+rac3-decomp's C: src/levels through the release view (release_rac3.py names them as
+`config/us/map.tsv` does and gives each level's globals their NTSC-U values from
+`config/us/levels/names.tsv`) and NTSC-U's own src/us/levels; the rest of NTSC-U's catalogue
+(`config/us/levels/functions.tsv`) is translated from the disc's level programs.
 
 ```sh
 python3 tools/build_port.py rac3-ntsc --disc <your NTSC-U disc image>
@@ -100,8 +102,5 @@ exceptions).
   NTSC-U: `--version ntsc`, the boot screens, card notices, Load Game, New Game with and without a
   save, Options with its PROGRESSIVE SCAN row, Adjust Screen and its three languages; New Game
   reaches Veldin through the loading screen).
-- rac3-decomp's level C on NTSC-U (src/levels in the release view): its level names and its
-  levels' data names would need NTSC-U's values per level (rac3-decomp's NTSC-U build reads them
-  from the disc; they are not in its tables yet).
 - `asm.signature_check` is off for NTSC-U (release.json says why): its levels are translated from
   the disc, and rac3-pal's signatures cover PAL's names only (1,994 findings in 706 functions).
