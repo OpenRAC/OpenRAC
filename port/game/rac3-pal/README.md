@@ -71,6 +71,17 @@ python3 port/game/rac3-pal/menus.py --data <data> --out build/rac3-menus \
 owns (the level load, saving) is marked known and does not fail the
 run. `--list` prints the routes, `--only` picks some, `--jobs` runs several at once.
 
+## Testing the weapon flashes
+
+`flashes.py` fires the Nitro Launcher on Veldin three times (NTSC-U) and keeps a picture of every
+frame around the blasts. It fails when a picture is one flat colour, or when a blast's flash does
+not make the picture brighter (the game adds a grey box to the frame):
+
+```sh
+python3 port/game/rac3-pal/flashes.py --exe port/build/release/openrac-rac3-ntsc \
+    --data <data> --levels <levels>
+```
+
 ## How it starts
 
 The disc boots `SCES_524.56`, a loader at `0x00800000` whose data holds the game WAD-compressed
