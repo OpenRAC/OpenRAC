@@ -783,6 +783,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x001D9640u 0x001D92B0u
 #define RAC1_ADDR_0x001D9A70u 0x001D96E0u
 #define RAC1_ADDR_0x001DF3D0u 0x001DF050u
+/* The large font's texture for an added planet's flight caption (flight_pictures.c):
+ * level_texture_payload_address and effect_texture_definitions. */
+#define RAC1_ADDR_0x0015F560u 0x0015F460u
+#define RAC1_ADDR_0x0018D540u 0x0018D440u
 #define RAC1_ADDR_0x001DF770u 0x001DF3F0u
 #define RAC1_ADDR_0x001E8F80u 0x001E8C00u
 #define RAC1_ADDR_0x001E9E70u 0x001E9AB8u
