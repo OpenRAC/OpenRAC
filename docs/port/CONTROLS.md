@@ -216,12 +216,14 @@ N as every player" takes their own controls away):
   (on a desktop) whether the controllers play in the background.
 - **Players**: the controllers connected, each lit while a button is pressed
   on it, and each player's controller and keyboard.
-- **Menu** (desktop): the key and the controller button that open the menu.
 - **Touch controls** (touch screens): the on-screen buttons' size, the
   camera's speed, and editing where the buttons sit.
 - **Reset**: this game's controls back to every game's, or every game's to
   the defaults (pressed twice).
-- **Keyboard and mouse, Shortcuts**: the port's own keys (section 8).
+- **Hotkeys** (desktop, a sub tab of its own after Gamepad and Keyboard and
+  mouse): the key and the controller button that open the menu, and the
+  port's own keys (section 8). They are not game actions, so the other sub
+  tabs hold only the game's controls.
 
 ## 7. What it cannot do
 
@@ -248,8 +250,8 @@ every player or one, `controls_set`, `controls_reset`, `controls_reset_player`,
 The port's own keys, in `global.ini` for every game, as `shortcut_<id> = keys`:
 keys by comma, each with `Ctrl+`, `Shift+` or `Alt+` before it when held
 (`shortcut_full_screen = F11,Alt+Enter`). Empty binds none; a shortcut the file
-does not name has its default. The menu's Controls tab (Keyboard and mouse,
-Shortcuts) and the launcher's Settings, Controls change them.
+does not name has its default. The menu's Controls tab (Hotkeys) and the
+launcher's Settings, Controls change them.
 
 | Shortcut | Key | Default |
 |---|---|---|
@@ -268,5 +270,5 @@ Shortcuts) and the launcher's Settings, Controls change them.
 | Faster (Developer) | `shortcut_faster` | `F8` |
 | Level select (Developer) | `shortcut_level_select` | `F1` |
 
-Resetting every game's controls leaves the shortcuts as they are; Shortcuts back
+Resetting every game's controls leaves the shortcuts as they are; Hotkeys back
 to the defaults removes their lines.

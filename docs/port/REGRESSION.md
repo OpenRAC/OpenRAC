@@ -12,6 +12,9 @@ console.
 Everything it writes stays under `build/regress/` (ignored by git): runs in
 `runs/`, baselines in `baselines/`. Never commit them.
 
+Checks of one game's own pages or pictures (a menu walk, a weapon flash) live in
+[`port/tools/game_checks`](../../port/tools/game_checks/README.md), a folder for each game.
+
 ## Running
 
 From the repository root, with the port built
