@@ -373,14 +373,14 @@ void load(const std::filesystem::path& file) {
             known = parse_int(value, 0, 64, s.monitor);
         } else if (key == "resolution") {
             // Exclusive full screen's display mode, which the port no longer has: read, unused.
+        } else if (key == "movie_standard_aspect") {
+            // Movies in 4:3, which the port no longer has (movies fill the picture): read, unused.
         } else if (key == "window_size") {
             known = parse_pair(value, 'x', s.window_width, s.window_height);
         } else if (key == "aspect") {
             known = parse(value, kAspect, s.aspect);
         } else if (key == "aspect_custom") {
             known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
-        } else if (key == "movie_standard_aspect") {
-            known = parse_bool(value, s.movie_standard_aspect);
         } else if (key == "hud") {
             known = parse(value, kHud, s.hud);
         } else if (key == "gameplay_fov") {
