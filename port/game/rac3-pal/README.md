@@ -73,7 +73,7 @@ run. `--list` prints the routes, `--only` picks some, `--jobs` runs several at o
 
 ## Testing the weapon flashes
 
-`flashes.py` fires the Nitro Launcher on Veldin three times (NTSC-U) and keeps a picture of every
+`flashes.py` fires the Nitro Launcher on Veldin (NTSC-U) and keeps a picture of every
 frame around the blasts. It fails when a picture is one flat colour, or when a blast's flash does
 not make the picture brighter (the game adds a grey box to the frame):
 

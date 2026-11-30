@@ -5,7 +5,7 @@
 
 The Nitro blast's flash (func_L01_00360A00) draws a grey box over the screen that the console
 adds to the picture: the frame gets brighter. Drawn as a plain box it hid the picture under flat
-grey for two frames. This run fires the Nitro Launcher on Veldin three times and keeps a picture
+grey for two frames. This run fires the Nitro Launcher on Veldin and keeps a picture
 of every frame around the blasts (OPENRAC_SHOT). It fails when a picture is one flat colour, or
 when no picture near a blast is brighter than the frames before it.
 
@@ -32,12 +32,16 @@ ENV = {
     "OPENRAC_DIRECT": "1",
     "OPENRAC_GIVE": "all",
     "OPENRAC_INVINCIBLE": "1",
+    "OPENRAC_SKIP_SCENES": "1",
+    "OPENRAC_UNCAPPED": "1",
+    "OPENRAC_AUDIO_TICKED": "1",
     "OPENRAC_WRITE": "400:1A71D8:00000077:6",
     "OPENRAC_PRESS": "300:4000:10,470:0:78:128:0,590:2000:6,650:2000:6,710:2000:6",
 }
-# The frames the pictures cover, and each blast's flash (two frames each, about 20 after a shot).
+# The frames the pictures cover, and each full-screen flash (two frames each): an enemy's
+# explosion at 599, then the two Nitro blasts (shots at 590 and 710; the press at 650 fires nothing).
 FIRST, LAST = 560, 830
-FLASHES = [(613, 614), (671, 672), (791, 792)]
+FLASHES = [(599, 600), (671, 672), (791, 792)]
 
 # A picture is flat when this share of its pixels has its most common colour (the HUD stays on
 # top, so a flat frame is not quite one colour).
