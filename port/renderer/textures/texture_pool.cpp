@@ -343,7 +343,7 @@ bool TexturePool::ensure_mipmaps(TextureHandle texture) {
 }
 
 TextureHandle TexturePool::ui_image(
-    std::uint64_t hash, const Rgba8Image& image, const UiIndexed* indexed
+    std::uint64_t hash, const Rgba8Image& image, const UiIndexed* indexed, bool opaque
 ) {
     // Kept apart while the pack is hidden (texture_pack::set_shown), so both stay made.
     auto& images = texture_pack::shown() ? m_ui_images : m_ui_game_images;
@@ -360,7 +360,8 @@ TextureHandle TexturePool::ui_image(
     texture_pack::Replacement replaced;
     std::vector<sharp_cells::Found> painted;
     Rgba8Image game;
-    const bool packed = replace_painted(picture, {.interface = true}, &replaced, painted, game);
+    const bool packed =
+        replace_painted(picture, {.interface = true, .opaque = opaque}, &replaced, painted, game);
     bool pcsx2 = false;
     // A PCSX2 picture still being read: the original is drawn, and this is converted again once
     // it is ready (end_frame).
