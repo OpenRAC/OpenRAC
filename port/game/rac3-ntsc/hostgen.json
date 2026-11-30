@@ -253,6 +253,7 @@
     "func_L01_00440A88",
     "func_L01_0044E010"
   ],
+  "call_copies": "tables/call_copies.tsv",
   "call_copies_same_shape": true,
   "place_kinds_as_levels": [
     "frontbin"

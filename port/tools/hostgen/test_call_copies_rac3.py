@@ -81,6 +81,55 @@ class CallCopiesTest(unittest.TestCase):
         self.assertNotIn("func_L03_00000010", callers)
 
 
+class CarryTest(unittest.TestCase):
+    """--carry: PAL's table at another release's names and places, without its level programs."""
+
+    def carry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "config/us/levels").mkdir(parents=True)
+            (source / "config/us/map.tsv").write_text("\n".join([
+                "# PAL name\tprogram\tNTSC-U name\tplace\tsize\tstate\tstatus",
+                "func_L03_0034B248\tlevels\tfunc_L03_0034A688\t03:0034A688\t80\tC\tmatch",
+                "func_L03_00461E88\tlevels\tfunc_L03_0045E320\t03:0045E320\t8\tC\tmatch",
+                "func_L30_00442950\tlevels\tfunc_L30_0043F2C0\t30:0043F2C0\t8\tC\tmatch",
+                "func_L01_00400000\tlevels\tfunc_L01_003FF000\t01:003FF000\t80\tC\tdiffers",
+                "func_L01_00500000\tlevels\tfunc_L01_004FF000\t01:004FF000\t8\tC\tmatch",
+                "func_L01_00600000\tlevels\t-\t-\t80\tC\tnone",
+            ]) + "\n")
+            (source / "config/us/levels/functions.tsv").write_text("\n".join([
+                "# name\tkind\tsize\tfingerprint\tremnant\tlevels\tplaces",
+                "func_L03_0034A688\tshared\t80\t0\t0\t2\t03:0034A688,30:0034B928",
+                "func_L03_0045E320\tshared\t8\t0\t0\t2\t03:0045E320,30:0043EB48",
+                "func_L30_0043F2C0\tshared\t8\t0\t0\t1\t30:0043F2C0",
+                "func_L01_003FF000\tshared\t84\t0\t0\t2\t01:003FF000,02:003FE000",
+                "func_L01_004FF000\tshared\t8\t0\t0\t2\t01:004FF000,02:004FE000",
+            ]) + "\n")
+            primary = source / "pal.tsv"
+            primary.write_text(call_copies_rac3.HEADER + "".join(f"{row}\n" for row in (
+                "func_L03_0034B248\tfunc_L03_00461E88\t3\t0034B248\t80\t00461E88\t00000000\t27",
+                "func_L03_0034B248\tfunc_L30_00442950\t30\t0034C808\t80\t00442950\t00000000\t27",
+                "func_L01_00400000\tfunc_L01_00500000\t1\t00400000\t80\t00500000\t00000000\t3",
+                "func_L01_00600000\tfunc_L01_00500000\t1\t00600000\t80\t00500000\t00000000\t3",
+                "func_L03_0034B248\tfunc_L01_00500000\t5\t00355A48\t80\t00500000\t00000000\t9",
+            )))
+            return call_copies_rac3.carry(primary, source, None, "us")
+
+    def test_rows_get_the_releases_names_and_places_in_the_home_level(self):
+        rows, _ = self.carry()
+        self.assertIn(("func_L03_0034A688", "func_L03_0045E320", 3, 0x34A688, 80, 0x45E320, (27,)), rows)
+        self.assertIn(("func_L03_0034A688", "func_L30_0043F2C0", 30, 0x34B928, 80, 0x43F2C0, (27,)), rows)
+
+    def test_a_caller_with_other_code_keeps_its_row_but_not_the_jals(self):
+        rows, _ = self.carry()
+        self.assertIn(("func_L01_003FF000", "func_L01_004FF000", 1, 0x3FF000, 84, 0x4FF000, ()), rows)
+
+    def test_rows_with_no_caller_or_no_place_are_left_out(self):
+        rows, left = self.carry()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(left), 2)
+
+
 class SameShapeTest(unittest.TestCase):
     """hostgen.json "call_copies_same_shape": a C call reaches its copy's own callee only where that
     callee reads no register the named callee's call leaves unset."""
