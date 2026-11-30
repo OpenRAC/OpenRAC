@@ -439,7 +439,8 @@ void drawer(const Shown& shown) {
                 const ImVec2 pill_b(right, top.y + head * 0.5f + dp(15.0f));
                 const ImVec2 pill_a(pill_b.x - state_size.x - dp(20.0f), pill_b.y - dp(30.0f));
                 // A badge on the launcher's control fill (as the sections under it), soft text.
-                const float shown_badge = 1.0f - resume;
+                // Gone before Resume shows, so the two never read over each other.
+                const float shown_badge = std::clamp(1.0f - resume * 2.0f, 0.0f, 1.0f);
                 front->AddRectFilled(
                     pill_a, pill_b, ui_colors::fade(ui().control_card, shown_badge), dp(6.0f)
                 );
@@ -459,12 +460,15 @@ void drawer(const Shown& shown) {
                 // The badge's place and height, the sections' bar's under it.
                 const ImVec2 pill_b(right, top.y + head * 0.5f + dp(15.0f));
                 const ImVec2 pill_a(pill_b.x - size.x - dp(32.0f), pill_b.y - dp(30.0f));
-                front->AddRectFilled(pill_a, pill_b, ui_colors::fade(ui().amber, resume), dp(6.0f));
+                const float shown_resume = std::clamp(resume * 2.0f - 1.0f, 0.0f, 1.0f);
+                front->AddRectFilled(
+                    pill_a, pill_b, ui_colors::fade(ui().amber, shown_resume), dp(6.0f)
+                );
                 front->AddText(
                     font,
                     font->FontSize,
                     ImVec2(pill_a.x + dp(16.0f), std::round((pill_a.y + pill_b.y - size.y) * 0.5f)),
-                    ui_colors::fade(ui().bar_ink, resume),
+                    ui_colors::fade(ui().bar_ink, shown_resume),
                     label
                 );
                 // A tap on it (not the end of a drag) resumes; the pill is 30 dp tall, its tap
@@ -496,56 +500,45 @@ void drawer(const Shown& shown) {
             const float y0 = top.y + head + dp(2.0f);
             const float y1 = y0 + dp(30.0f);
             // Equal cells when the labels fit so; else each as wide as its label with the room
-            // shared out; on a screen too narrow even for that, the row slides to keep the lit
-            // section in view and the cells cut by its ends fade out.
+            // shared out; on a screen too narrow even for that, the labels shrink, so every
+            // section stays whole and readable.
             float sizes[kJumpCount];
             for (int i = 0; i < kJumpCount; ++i) {
                 sizes[i] = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, kJumps[i]).x;
             }
             const TabStrip strip = lay_out_tabs(sizes, room, 0.0f, dp(kJumpPad), FLT_MAX, true);
-            const float slide =
-                tween(ImGui::GetID("jumps slide"), tab_strip_slide(strip, in_view, room), kMedium);
             front->AddRectFilled(ImVec2(left, y0), ImVec2(right, y1), ui().control_card, dp(6.0f));
-            front->PushClipRect(ImVec2(left, y0), ImVec2(right, y1), true);
             for (int i = 0; i < kJumpCount; ++i) {
-                const float cell_left = strip.x[i] - slide;
+                const float cell_left = strip.x[i];
                 const float cell_right = cell_left + strip.w[i];
                 const ImVec2 ca(left + cell_left, y0);
                 const ImVec2 cb(left + cell_right, y1);
-                const float visible =
-                    strip.overflow ? tab_strip_shown(cell_left, cell_right, room) : 1.0f;
                 const float on = tween(ImGui::GetID(kJumps[i]), i == in_view ? 1.0f : 0.0f, kFast);
                 if (on > 0.0f) {
                     // The whole cell, as tall as Resume above it.
                     front->AddRectFilled(ca, cb, ui_colors::fade(ui().amber, on), dp(6.0f));
                 }
+                const float text = font->FontSize * strip.text_scale;
                 front->AddText(
                     font,
-                    font->FontSize,
+                    text,
                     centred_text(
-                        font,
-                        font->FontSize,
-                        kJumps[i],
-                        ImVec2((ca.x + cb.x) * 0.5f, (ca.y + cb.y) * 0.5f)
+                        font, text, kJumps[i], ImVec2((ca.x + cb.x) * 0.5f, (ca.y + cb.y) * 0.5f)
                     ),
-                    ui_colors::fade(
-                        ui_colors::mix(ui().soft, ui().bar_ink, on), std::max(visible, on)
-                    ),
+                    ui_colors::mix(ui().soft, ui().bar_ink, on),
                     kJumps[i]
                 );
-                // The tap area: the cell's part inside the row, the header's full height under
-                // Resume.
+                // The tap area: the cell, the header's full height under Resume.
                 const ImVec2 at = io.MouseClickedPos[0];
                 if (s.menu_open && ImGui::IsMouseReleased(0) && !s.menu_scroll.dragged
-                    && at.x >= std::max(ca.x, left) && at.x < std::min(cb.x, right)
-                    && at.y >= top.y + head && at.y <= top.y + header && s_jump_marks[i] > 0.0f) {
+                    && at.x >= ca.x && at.x < cb.x && at.y >= top.y + head && at.y <= top.y + header
+                    && s_jump_marks[i] > 0.0f) {
                     menu_sound(MenuSound::Page);
                     s_jump_section = i;
                     s_jump_hold = 0.3f;
                     s.menu_scroll.velocity = 0.0f;
                 }
             }
-            front->PopClipRect();
             // LB and RB step through the sections as a tap would, and the pad's focus goes along.
             const int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)   ? 1
                              : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) ? -1

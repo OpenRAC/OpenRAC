@@ -13,27 +13,20 @@
 namespace openrac::frontend::debug_overlay {
 
 struct TabStrip {
-    std::vector<float> x;   // each tab's left edge, from the strip's left, before any slide
-    std::vector<float> w;   // each tab's width
-    float total = 0.0f;     // the whole row's width
-    bool overflow = false;  // wider than the room: the row slides (tab_strip_slide)
+    std::vector<float> x;     // each tab's left edge, from the strip's left
+    std::vector<float> w;     // each tab's width
+    float total = 0.0f;       // the whole row's width
+    float text_scale = 1.0f;  // below 1 when the labels are drawn smaller to fit
 };
 
 // Lays out tabs whose labels are `text` wide, `gap` apart, in `room`. Each tab gets the label plus
 // padding between `pad_min` and `pad_max` (split on both sides).
 // `fill`: the row spans the whole room (a segmented control): equal tabs when the widest label
 // fits, else tabs as wide as their labels with the spare room shared out.
-// When even `pad_min` does not fit, the tabs keep `pad_min` and the row overflows.
+// When even `pad_min` does not fit, the labels shrink (text_scale) until every tab fits whole:
+// no tab is ever cut or hidden.
 TabStrip lay_out_tabs(
     std::span<const float> text, float room, float gap, float pad_min, float pad_max, bool fill
 );
-
-// How far an overflowing row slides left so tab `lit` sits in view, centred where it can be;
-// 0 when the row fits.
-float tab_strip_slide(const TabStrip& strip, int lit, float room);
-
-// How much of a tab at `left`..`right` (after the slide) is inside 0..`room`, from 0 to 1: a tab
-// cut by the strip's edge fades out by that much.
-float tab_strip_shown(float left, float right, float room);
 
 }  // namespace openrac::frontend::debug_overlay
