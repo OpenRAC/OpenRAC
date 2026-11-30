@@ -100,6 +100,42 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn(("func_L03_0034B248", "func_L30_00442950", 30, 0x2000, 80, 0x2100, (1,)), found)
 
 
+def lui(rt: int, upper: int) -> int:
+    return (0x0F << 26) | (rt << 16) | upper
+
+
+def lw(rt: int, base: int, offset: int) -> int:
+    return (0x23 << 26) | (base << 21) | (rt << 16) | offset
+
+
+class DataCopiesTest(unittest.TestCase):
+    """--data: level globals that do not pair with one address of another level."""
+
+    def test_a_global_two_levels_place_apart_is_read_from_the_running_copy(self):
+        catalogue = "\n".join([
+            "# name\tkind\tsize\tfingerprint\tremnant\tlevels\tplaces",
+            "func_L03_00001000\tshared\t80\t0\t0\t2\t03:00001000,30:00002000",
+            "func_L03_00001100\tshared\t80\t0\t0\t2\t03:00001100,30:00002100",
+            "func_L03_00001200\tshared\t80\t0\t0\t2\t03:00001200,30:00002200",
+        ]) + "\n"
+        programs = {
+            # 0x00201000 of level 3 is 0x00202000 in one copy and 0x00203000 in another: no pair.
+            3: [(0x1000, code(lui(4, 0x20), lw(2, 4, 0x1000), JR_RA)),
+                (0x1100, code(lui(4, 0x20), lw(2, 4, 0x1000), JR_RA)),
+                (0x1200, code(lui(4, 0x20), lw(2, 4, 0x1800), JR_RA))],
+            30: [(0x2000, code(lui(4, 0x20), lw(2, 4, 0x2000), JR_RA)),
+                 (0x2100, code(lui(4, 0x20), lw(2, 4, 0x3000), JR_RA)),
+                 (0x2200, code(lui(4, 0x20), lw(2, 4, 0x2800), JR_RA))],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "config/levels").mkdir(parents=True)
+            (source / "config/levels/functions.tsv").write_text(catalogue)
+            with mock.patch.object(call_copies_rac3, "level_programs", return_value=programs):
+                found = call_copies_rac3.data_rows(source, 0x1D5680, 0x700000, 0x1DC8B0)
+        self.assertEqual(found, [("func_L03_00001000", 0x201000), ("func_L03_00001100", 0x201000)])
+
+
 class SameShapeTest(unittest.TestCase):
     """hostgen.json "call_copies_same_shape": a C call reaches its copy's own callee only where that
     callee reads no register the named callee's call leaves unset."""

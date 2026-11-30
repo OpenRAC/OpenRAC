@@ -27,13 +27,15 @@ routine than the one the code calling it by that name reaches there (func_L01_00
 Annihilation Nation); the code written for the name keeps its callee. Re-run after a catalogue change (a decomp pin bump):
 
     python3 port/tools/hostgen/call_copies_rac3.py --source games/rac3/decomp \\
-        --split port/game/rac3-pal/tables/split_places.tsv --out port/game/rac3-pal/tables/call_copies.tsv
+        --split port/game/rac3-pal/tables/split_places.tsv --out port/game/rac3-pal/tables/call_copies.tsv \\
+        --data port/game/rac3-pal/tables/data_copies.tsv --game port/game/rac3-pal/hostgen.json
 
 NTSC-U's comes from its own level programs (baserom/us/levels), as each Going Commando release's
 does: release_carry_rac3.py writes it (write_copy_tables), or by hand:
 
     python3 port/tools/hostgen/call_copies_rac3.py --source games/rac3/decomp --version us \\
-        --split port/game/rac3-ntsc/tables/split_places.tsv --out port/game/rac3-ntsc/tables/call_copies.tsv
+        --split port/game/rac3-ntsc/tables/split_places.tsv --out port/game/rac3-ntsc/tables/call_copies.tsv \\
+        --data port/game/rac3-ntsc/tables/data_copies.tsv --game port/game/rac3-ntsc/hostgen.json
 """
 from __future__ import annotations
 
@@ -42,7 +44,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from copycalls import jal_target, words  # noqa: E402
+import json  # noqa: E402
+
+from copycalls import formed, jal_target, words  # noqa: E402
 from variant_callees import MAX_WRAPPER, apply_split, level_programs  # noqa: E402
 
 HEADER = "# caller\tcallee\thome\tcanon\tsize\town\texe\twords -- port/tools/hostgen/call_copies_rac3.py\n"
@@ -102,6 +106,58 @@ def rows(source: Path, split: Path | None = None, version: str | None = None
     return out
 
 
+def data_rows(source: Path, low: int, high: int, gp: int, split: Path | None = None,
+              version: str | None = None) -> list[tuple[str, int]]:
+    """data_copies.tsv, as copycalls.py's data_conflicts writes Going Commando's: the level functions
+    and the level globals they form that do not pair with one address of another level (one field
+    of a record in one level, two in another), and the globals small accessors form (another
+    level's copy may read another field). hostgen reads those where the running copy forms them
+    (openrac_data_in_copy). One row per function and global: name, address (in the name's level)."""
+    config, baserom = (source / "config" / version, source / "baserom" / version) if version else \
+        (source / "config", source / "baserom")
+    base, _ = catalogue(config / "levels/functions.tsv")
+    table = apply_split(base, split)
+    programs = level_programs(baserom / "levels")
+    pairs: dict[tuple[int, int, int], set[int]] = {}
+    users: dict[tuple[int, int], set[str]] = {}
+    out: set[tuple[str, int]] = set()
+    for name, size, places in table:
+        size &= ~3
+        if not name.startswith("func_L") or len(places) < 2 or size < 8:
+            continue  # the executable's and the front end's names: hostgen relocates those itself
+        home = int(name[6:8])
+        codes = {level: words(programs[level], address, size) for level, address in places if level in programs}
+        if codes.get(home) is None:
+            continue
+        canon = formed(codes[home], gp)
+        if size <= MAX_WRAPPER:
+            out.update((name, a) for a in canon.values() if low <= a < high)
+        for level, code in codes.items():
+            if level == home or code is None:
+                continue
+            mine = formed(code, gp)
+            for i, address in canon.items():
+                if low <= address < high and i in mine:
+                    pairs.setdefault((home, level, address), set()).add(mine[i])
+                    users.setdefault((home, address), set()).add(name)
+    for (home, _, address), seen in pairs.items():
+        if len(seen) > 1:
+            out |= {(user, address) for user in users[(home, address)]}
+    return sorted(out)
+
+
+def write_data(source: Path, out: Path, game: Path, split: Path | None = None, version: str | None = None) -> int:
+    """data_rows' table, written to out, with the relocated range and $gp from the game's hostgen.json."""
+    config = json.loads(game.read_text())
+    low, high = config["relocate"][:2]
+    names = data_rows(source, int(str(low), 0), int(str(high), 0), int(config["asm"]["gp"], 0), split, version)
+    out.write_text("# Written by port/tools/hostgen/call_copies_rac3.py --data from the level programs; do not edit.\n"
+                   + "".join(f"{n}\t{a:08X}\n" for n, a in names))
+    print(f"data_copies: {len(names)} uses, by {len({n for n, _ in names})} functions, of globals that do not pair",
+          file=sys.stderr)
+    return len(names)
+
+
 def write(source: Path, out: Path, split: Path | None = None, version: str | None = None) -> int:
     """The table, written to out; the count of its rows."""
     found = rows(source, split, version)
@@ -117,8 +173,14 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--split", type=Path, help="the game's tables/split_places.tsv, applied to the catalogue")
     ap.add_argument("--version", help="another release's catalogue and programs (us: NTSC-U's)")
+    ap.add_argument("--data", type=Path, help="also write data_copies.tsv (needs --game)")
+    ap.add_argument("--game", type=Path, help="the game's hostgen.json: its relocated range and $gp")
     args = ap.parse_args()
+    if args.data and not args.game:
+        ap.error("--data needs --game")
     write(args.source, args.out, args.split, args.version)
+    if args.data:
+        write_data(args.source, args.data, args.game, args.split, args.version)
     return 0
 
 
