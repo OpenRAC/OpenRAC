@@ -13,14 +13,15 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <version>
 
 namespace cutscene::json {
 
-// A number already checked against JSON's grammar, as std::from_chars reads it. Apple's libc++
-// has no from_chars for double on the macOS the mod is built for, so there a stream in the "C"
-// locale reads it; one too big or too small for a double fails there and is out of range.
+// A number already checked against JSON's grammar, as std::from_chars reads it. libc++ (macOS,
+// Linux, Android) has no from_chars for double, so there a stream in the "C" locale reads it;
+// one too big or too small for a double fails there and is out of range.
 inline std::from_chars_result to_double(const char* first, const char* last, double& d) {
-#if defined(__APPLE__)
+#if !defined(__cpp_lib_to_chars)
     std::istringstream in(std::string(first, last));
     in.imbue(std::locale::classic());
     in >> d;
