@@ -690,7 +690,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     if (!covered && probe_mode == 2) {
         return vec3(0.);
     }
-    bool fallback = !covered && probe_mode != 3;
+    bool directional_terrain = !original_lighting && probe_terrain_directional_only != 0;
+    bool fallback = !covered && probe_mode != 3 && !directional_terrain;
     bool original_metal = original_lighting && metal_pass != 0;
     vec3 diffuse = fallback_diffuse;
     vec3 rim = vec3(0.);
@@ -719,7 +720,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     if (shade_foliage) {
         vec4 foliage_selector = fallback && probe_receiver != 2 ? vec4(0.) : selector;
         foliage_colour = foliage_surface(v_world_position, n, toward_camera,
-            albedo, fallback ? vec3(0.) : indirect, foliage_selector, visibility, leaf, v_uv);
+            albedo, fallback ? vec3(0.) : indirect, foliage_selector, visibility, leaf, v_uv,
+            directional_terrain);
         if (!fallback) {
             return probe_display(probe_mode == 1 && foliage_debug == 0
                                      ? apply_probe_look(foliage_colour, emitted) : foliage_colour);

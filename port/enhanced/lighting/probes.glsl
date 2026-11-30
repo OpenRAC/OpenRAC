@@ -24,9 +24,9 @@ uniform vec3 probe_sunlight_scale;
 // XYZ is a world-space travel direction; W enables the primary-light override.
 uniform vec4 probe_sunlight_direction;
 uniform float probe_terrain_albedo;
-// 1: lighting anchored on the game's own (Going Commando): the original moby ambient is the floor of
-// a moby's diffuse GI, and terrain whose vertex colours carry the original lighting takes the
-// enhanced lighting relative to unshadowed sunlight (README, Retail anchoring).
+// Going Commando's relit terrain uses directional and probe lighting.
+uniform int probe_terrain_directional_only;
+// Preserve the authored moby ambient floor and, where enabled, the original terrain baseline.
 uniform int probe_retail_anchor;
 uniform float probe_normal_bias;
 uniform float probe_view_bias;
@@ -800,6 +800,7 @@ vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibili
         result += probe_shadowed_directional(radiance, cloud_loss, visibility, .1)
                   * ggx_specular(n, eye, -travel, roughness, f0);
     }
+    if (probe_terrain_directional_only != 0) return result;
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta=LOCAL_POSITION(i).xyz-p;
         float radius=LOCAL_POSITION(i).w,distance=length(delta);
@@ -846,6 +847,7 @@ void probe_direct_parts(
         }
 #endif
     }
+    if (probe_terrain_directional_only != 0) return;
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta = LOCAL_POSITION(i).xyz - p;
         float radius = LOCAL_POSITION(i).w;

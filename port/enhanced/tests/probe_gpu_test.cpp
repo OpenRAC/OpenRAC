@@ -704,6 +704,45 @@ void material_path(
         }
     }
 
+    if (layer == scene::Layer::Terrain && !glow) {
+        input.after_world_depth = {};
+        input.gtao = false;
+        scene.set_probe_lighting(true, 1.2f);
+        // Going Commando terrain keeps its probe contribution and responds to directional RGB.
+        // Neither an authored point light nor the original vertex path should affect it.
+        volume.grid.game_version = "rac2-ntsc";
+        CHECK(
+            lighting::scene_lighting(scene)
+                ->set_probe_volume(openrac::test::gpu_probes(volume), error)
+        );
+        renderer.render(input, {frame.id(), 32, 32});
+        CHECK(frame.read_rgba()[at] > 0);
+        scene.set_probe_lighting(true, 0);
+        level.light_sets[2] = .4f;
+        level.light_sets[6] = -1;
+        scene.set_light_sets(level.light_sets);
+        renderer.render(input, {frame.id(), 32, 32});
+        const auto sunlight = frame.read_rgba();
+        CHECK(sunlight[at] == 0 && sunlight[at + 1] == 0 && sunlight[at + 2] > 64);
+
+        std::array<float, 64> point{};
+        point[1] = 1.f;
+        point[6] = 1.f;
+        point[7] = 4.f;
+        scene.set_point_lights(point);
+        scene.set_terrain_point_lights(true);
+        renderer.render(input, {frame.id(), 32, 32});
+        CHECK(frame.read_rgba() == sunlight);
+
+        volume.grid.game_version = "rac2-pal";
+        CHECK(
+            lighting::scene_lighting(scene)
+                ->set_probe_volume(openrac::test::gpu_probes(volume), error)
+        );
+        renderer.render(input, {frame.id(), 32, 32});
+        CHECK(frame.read_rgba() == sunlight);
+    }
+
     renderer.clear_renderers();
     scene.release();
     frame.release();

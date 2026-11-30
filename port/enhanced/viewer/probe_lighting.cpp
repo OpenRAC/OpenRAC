@@ -986,14 +986,14 @@ void ProbeLighting::bind(
         glUniform4fv(shader.uniform("probe_look[0]"), look_count * 2, m_look_uniforms.data());
     }
     glUniform1f(shader.uniform("probe_gi_multiplier"), gi_multiplier);
+    const bool terrain = layer == scene::Layer::Terrain;
+    const bool relight_terrain = terrain && active() && m_grid.game_version.starts_with("rac2-");
+    glUniform1i(shader.uniform("probe_terrain_directional_only"), relight_terrain ? 1 : 0);
     glUniform1f(
         shader.uniform("probe_terrain_albedo"),
-        layer == scene::Layer::Terrain ? m_terrain_vertex_albedo : 0
+        terrain && !relight_terrain ? m_terrain_vertex_albedo : 0
     );
-    // Going Commando's original lighting is the anchor (README, Retail anchoring): its moby ambient
-    // and terrain vertex lighting carry more of each level's look than its dimmer skies give the
-    // bake. Up Your Arsenal lights its levels with the same routines. Ratchet & Clank keeps the
-    // tuned look it has.
+    // Going Commando and Up Your Arsenal retain the authored moby ambient floor.
     glUniform1i(
         shader.uniform("probe_retail_anchor"),
         active()

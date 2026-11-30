@@ -160,7 +160,7 @@ Re-export and rebake after tracked settings change. Profiles contain no extracte
 `sunlight_scale` multiplies primary sun RGB in runtime lighting and baked
 bounces; each channel accepts 0 to 4. Equal channels change strength without
 changing colour. `terrain_vertex_albedo` keeps authored terrain lighting as a
-material tint. Both settings require a rebake.
+material tint for the bake and for terrain paths that use the tint. Both settings require a rebake.
 
 `"strategy": "scene"` selects one coarse GI volume around all baked geometry and initial moby
 receivers, padded by one cell. It uses `sparse_spacing` and the normal lighting, emission,
@@ -595,20 +595,18 @@ Stylised exceptions are explicit, never inferred from texture colour. Controls d
 
 ## Retail anchoring
 
-Going Commando's probe lighting is anchored on the game's own lighting (`probe_retail_anchor`, set
-when the verified bake is a `rac2-*` one; Ratchet & Clank keeps its tuned look). Its skies are two
-to three times dimmer than Ratchet & Clank's and its terrain vertex colours carry the original
-lighting, sunlight included, so the unanchored path left Endako's shade far darker than the
-original and sunlit Barlow sand brighter, from taking the sun twice.
+Going Commando and Up Your Arsenal share the original moby ambient floor. Going Commando's
+enhanced terrain uses directional lights and probes. Its original vertex lighting and dynamic
+point lights are used in the original rendering mode.
 
 - A live moby's original ambient colour (+0x3C, 0x80 = 1.0) is the floor of its diffuse GI: the
   ambient multiplies gamma-encoded texels, so its linear equivalent (its 2.2 power) is compared with
   `indirect / pi` and only the missing luminance is added, in the ambient's hue. Brighter GI (sky,
   bounces, emitters, lava) stays as baked.
-- Terrain with `terrain_vertex_albedo` takes the enhanced lighting as a ratio to the same point in
-  unshadowed sunlight with unoccluded GI: sunlit ground keeps its original brightness, and shade,
-  GI and occlusion work from there. Cast shade keeps about a third of the sun (`0.1 + 0.9 x 0.28`)
-  instead of a tenth, as the original lighting had no cast shadows.
+- Up Your Arsenal terrain with `terrain_vertex_albedo` uses the ratio of shaded lighting to
+  unshadowed sunlight and unoccluded GI at the same point. Sunlit ground keeps its original
+  brightness. Cast shade keeps about a third of the sun (`0.1 + 0.9 x 0.28`) instead of a tenth,
+  as the original lighting had no cast shadows.
 
 Both apply to the combined view only; the diagnostic views (`OPENRAC_PROBE_VIEW`) are unchanged.
 
