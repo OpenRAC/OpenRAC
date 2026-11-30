@@ -20,7 +20,7 @@ from the start. It is a panel in the window's top left corner, drawn with
 the window's own resolution. Until it is first shown nothing of it exists
 (no ImGui context, no measurements beyond a few counters).
 
-The keys below are the defaults; each is a shortcut changed in Controls, Shortcuts
+The keys below are the defaults; each is a shortcut changed in Controls, Hotkeys
 ([CONTROLS.md](CONTROLS.md#8-shortcuts)).
 
 | Key | |

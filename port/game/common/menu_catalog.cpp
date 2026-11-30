@@ -28,7 +28,7 @@ constexpr Kind kPanel = Kind::Panel;
 constexpr Entry kEntries[] = {
     // ---- Graphics ----
     {Id::FullScreen, Tab::Graphics, "Display", kSwitch, D, "Full screen",
-     "Fills the screen with the game's window, or gives the window back. Its key is in Controls, Shortcuts."},
+     "Fills the screen with the game's window, or gives the window back. Its key is in Controls, Hotkeys."},
     {Id::DisplayMode, Tab::Graphics, "Display", kChoice, DG, "Display mode",
      "Windowed, or borderless full screen at the display's own resolution."},
     {Id::Monitor, Tab::Graphics, "Display", kChoice, D, "Monitor",
@@ -70,7 +70,7 @@ constexpr Entry kEntries[] = {
      "Waits for the display before showing a frame, which stops tearing. Off shows frames as "
      "soon as they are drawn."},
     {Id::FrameCounter, Tab::Graphics, "Frames", kChoice, AG, "Frame counter",
-     "Shows the frames a second in a corner of the picture. Its key is in Controls, Shortcuts."},
+     "Shows the frames a second in a corner of the picture. Its key is in Controls, Hotkeys."},
     {Id::Hdr, Tab::Graphics, "HDR", kChoice, AG, "HDR",
      "High dynamic range output, whenever the screen offers it, with Vulkan or with Metal on "
      "macOS. Turned on from Off, it starts with the game's next start (at once with Metal)."},
@@ -154,7 +154,7 @@ constexpr Entry kEntries[] = {
 
     // ---- Game ----
     {Id::Volume, Tab::Game, "Sound", kChoice, A, "Volume",
-     "The game's volume, in steps of 10%. Its keys are in Controls, Shortcuts."},
+     "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, D, "Mute in background",
      "Silences the game while another window has the focus."},
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
@@ -222,9 +222,9 @@ constexpr Entry kEntries[] = {
      "The mouse's sensitivity and feel, and the key for each action. Pick a key's row to replace "
      "it (press the new key, mouse button or wheel; Esc cancels), add a second or remove one. A "
      "mark: another action has that key too."},
-    {Id::Shortcuts, Tab::Controls, "Shortcuts", kPanel, D, "Shortcuts",
-     "The keys for the port's own actions: a screenshot, full screen, the volume, and the "
-     "developer's tools. Pick a row and press the new key; Ctrl, Shift or Alt may be held with "
+    {Id::Shortcuts, Tab::Controls, "Hotkeys", kPanel, D, "Hotkeys",
+     "The keys for the port's own actions: a screenshot, full screen, the volume, the texture "
+     "pack and the developer's tools. Pick a row and press the new key; Ctrl, Shift or Alt may be held with "
      "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
     {Id::FreecamHelp, Tab::Controls, "Freecam", kNote, A, "Freecam keys",
      "How to move the freecam (Developer tab), with the keyboard or the controller."},
@@ -244,7 +244,7 @@ constexpr Entry kEntries[] = {
     // ---- Developer ----
     {Id::DebugOverlay, Tab::Developer, "Inspect", kSwitch, A, "Debug overlay",
      "The frame's timings, the renderer's passes, memory, mobys and the game's state. Its key "
-     "is in Controls, Shortcuts."},
+     "is in Controls, Hotkeys."},
     {Id::MobyPicker, Tab::Developer, "Inspect", kSwitch, D, "Moby picker",
      "Click a moby in the picture to select it and see its fields."},
     {Id::ObjectViewer, Tab::Developer, "Inspect", kSwitch, D, "Object viewer",
@@ -263,20 +263,20 @@ constexpr Entry kEntries[] = {
      "Reads a PCSX2 pack's pictures at the start, smallest files first, until the cache is full. "
      "Uses more memory. Counts from the next start."},
     {Id::LevelSelect, Tab::Developer, "Level", kAction, A, "Level select",
-     "Goes to another level. Its key is in Controls, Shortcuts."},
+     "Goes to another level. Its key is in Controls, Hotkeys."},
     {Id::KeepPaused, Tab::Developer, "Time", kSwitch, A, "Keep paused",
      "The game waits while the menu is open; this keeps it paused once the menu is closed. A "
-     "key pauses and resumes in play (Controls, Shortcuts)."},
+     "key pauses and resumes in play (Controls, Hotkeys)."},
     {Id::StepTick, Tab::Developer, "Time", kAction, A, "Step one tick",
-     "Runs the game for one tick and pauses it again. Its key is in Controls, Shortcuts."},
+     "Runs the game for one tick and pauses it again. Its key is in Controls, Hotkeys."},
     {Id::Speed, Tab::Developer, "Time", kChoice, A, "Speed",
-     "Slows the game down, to half, a quarter and so on. Its keys are in Controls, Shortcuts."},
+     "Slows the game down, to half, a quarter and so on. Its keys are in Controls, Hotkeys."},
     {Id::Screenshot, Tab::Developer, "Capture", kAction, A, "Screenshot",
-     "Saves the picture once the menu has closed. Its key takes one in play (Controls, Shortcuts)."},
+     "Saves the picture once the menu has closed. Its key takes one in play (Controls, Hotkeys)."},
     {Id::RecordGameplay, Tab::Developer, "Record diagnostics", kAction, A, "Gameplay recording",
      "Records while you play, for the length below. Use it to catch stutters or a slow place or "
      "moment. It starts a moment after the menu closes; opening the menu ends it, and its "
-     "report is copied and saved. A key starts and stops one too (Controls, Shortcuts). "
+     "report is copied and saved. A key starts and stops one too (Controls, Hotkeys). "
      "Recordings are in the Files tab."},
     {Id::RecordLength, Tab::Developer, "Record diagnostics", kChoice, A, "Recording length",
      "How long a gameplay recording runs, or until it is stopped."},
