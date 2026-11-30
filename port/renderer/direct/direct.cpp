@@ -1387,7 +1387,11 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
         }
         image = &images[item.image];
     }
-    const std::uint32_t target = m_recorded_target != 0 ? m_recorded_target : offscreen_target();
+    // An item has no PRIM of its own: it goes where context 1 draws, not where the last packet's
+    // PRIM pointed (Up Your Arsenal's frame copy ends in context 2, on its 256 x 256 copy).
+    const gs::Frame& frame = m_context[0].frame;
+    const std::uint32_t target =
+        m_recorded_target != 0 ? m_recorded_target : (is_offscreen(frame) ? frame.fbp * 32 : 0);
     const float sw = static_cast<float>(m_config.screen_width);
     const float sh = static_cast<float>(m_config.screen_height);
     DirectState s;
