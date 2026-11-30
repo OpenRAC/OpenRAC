@@ -128,6 +128,12 @@ def _index_one(rel: str):
     return rel, part, problems, unit.fixes
 
 
+def _index_one_pickled(rel: str) -> bytes:
+    """_index_one's answer as the pool hands it back, pickled already: the main process keeps the
+    bytes for a second translation (main's FIRST) and reads them again rather than the units."""
+    return pickle.dumps(_index_one(rel), protocol=4)
+
+
 def _lower_one(rel: str):
     s = _STATE
     report = UnitReport(rel)
@@ -1055,11 +1061,43 @@ def boot_frontier(fns, program: Program, roots: list[str]) -> dict:
     return {"roots": roots, "reachable": len(seen), "missing": missing}
 
 
-def _files(path: Path):
+def _file_names(path: Path) -> list[str]:
+    """PATH if it is a file, else every file below it (symbolic links to files included, the
+    folders they link to not followed), outside __pycache__, as strings. By os.scandir, whose
+    listing names each entry's kind: rglob and is_file asked the file system about each file
+    again, and a decompilation's folder holds hundreds of thousands (its setup's assembly)."""
     if path.is_file():
-        yield path
-    elif path.is_dir():
-        yield from (p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+        return [str(path)]
+    out: list[str] = []
+    if path.is_dir() and "__pycache__" not in path.parts:
+        folders = [str(path)]
+        while folders:
+            try:
+                entries = list(os.scandir(folders.pop()))
+            except OSError:          # a folder it may not read, as rglob passes over it
+                continue
+            for entry in entries:
+                if entry.name == "__pycache__":
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(entry.path)
+                elif entry.is_file():
+                    out.append(entry.path)
+    return out
+
+
+def _files(path: Path):
+    """_file_names as paths."""
+    return map(Path, _file_names(path))
+
+
+def _relative_name(name: str, root: Path) -> str:
+    """NAME (one of _file_names(ROOT)) relative to ROOT, or its own name when it is ROOT."""
+    top = str(root)
+    if name == top:
+        return root.name
+    lead = top if top.endswith(os.sep) else top + os.sep
+    return name[len(lead):] if name.startswith(lead) else str(Path(name).relative_to(root))
 
 
 def _file_sha256(path: Path) -> bytes:
@@ -1070,11 +1108,77 @@ def _file_sha256(path: Path) -> bytes:
     return h.digest()
 
 
-def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str]) -> str:
+# A file's hash in inputs.cache is taken again when its size, times or file number change, and so
+# is the hash of one changed less than this long before it was read (its time could still be
+# that of a change made just after: git's "racily clean" files).
+_SETTLED_NS = 2_000_000_000
+
+
+def _file_digests(files: list[str], cache: Path | None) -> dict[str, bytes]:
+    """Each file's SHA-256, the large ones on several threads (hashlib lets go of the interpreter
+    while it reads a large file: a decompilation's directory can hold its disc images), streamed
+    rather than read whole. CACHE (the translation's inputs.cache) keeps the hashes by each file's
+    size, times and file number, and a file whose are the same is not read again: hashing the
+    400,000 files (3 GB) of Up Your Arsenal's decompilation took half a minute of every
+    translation. What it learns is written by save_input_cache."""
+    known: dict = {}
+    if cache is not None:
+        try:
+            known = pickle.loads(cache.read_bytes())
+        except (OSError, pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError):
+            known = {}
+        if not isinstance(known, dict):
+            known = {}
+    read_at = time.time_ns()
+    stats = {}
+    digests: dict[str, bytes] = {}
+    todo = []
+    for f in files:
+        st = os.stat(f)
+        # (Windows's st_ctime is the file's creation, which a change leaves as it is.)
+        stats[f] = key = (st.st_size, st.st_mtime_ns, 0 if os.name == "nt" else st.st_ctime_ns, st.st_ino)
+        hit = known.get(f)
+        if hit is not None and hit[0] == key:
+            digests[f] = hit[1]
+        else:
+            todo.append(f)
+    if todo:
+        # The large ones on threads, the small ones (nearly all) here meanwhile: handing each of
+        # those to a thread cost more than reading it.
+        large = [f for f in todo if stats[f][0] >= 1 << 20]
+        with ThreadPoolExecutor(max(1, min(8, os.cpu_count() or 1))) as ex:
+            hashed = ex.map(_file_sha256, large)
+            digests.update((f, _file_sha256(f)) for f in todo if stats[f][0] < 1 << 20)
+            digests.update(zip(large, hashed))
+    if cache is not None:
+        settled = read_at - _SETTLED_NS
+        kept = {f: (key, digests[f]) for f, key in stats.items() if max(key[1], key[2]) < settled}
+        _CACHE_UPDATE[cache] = kept if kept != known else None
+    return digests
+
+
+# The hashes inputs_digest worked out, by its CACHE, until save_input_cache writes them (or None
+# when they are those the cache holds): only a translation writes anything in its folder.
+_CACHE_UPDATE: dict[Path, dict | None] = {}
+
+
+def save_input_cache(cache: Path) -> None:
+    """Writes what inputs_digest learnt of the files' hashes to CACHE (_file_digests)."""
+    kept = _CACHE_UPDATE.pop(cache, None)
+    if kept is None:
+        return
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache.with_name(f"{cache.name}.{os.getpid()}.tmp")
+    tmp.write_bytes(pickle.dumps(kept, protocol=4))
+    os.replace(tmp, cache)
+
+
+def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cache: Path | None = None) -> str:
     """A fingerprint of everything hostgen reads: the decompilation's C and tables, the game's
     configuration, hostgen's own code and the openrac_common modules it imports, the Clang it parses with and the options. Equal
     fingerprints write the same files, so a build whose generated C is already in place (a CI
-    cache, a second configure) skips the translation."""
+    cache, a second configure) skips the translation. CACHE: where the files' hashes are kept
+    between runs (_file_digests)."""
     paths = [source / d for d in sorted(set(cfg["sources"] + cfg["includes"]))]
     paths += [source / t for t in cfg["symbols"]]
     # Aliases and catalogues outside the include directories count too.
@@ -1116,16 +1220,14 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str]) -> 
     paths += sorted(p for p in HERE.glob("*.py") if not p.name.startswith("test_"))
     # The shared helpers it reads its tables through (tools/openrac_common) are its code as well.
     paths += sorted(Path(tables.__file__).parent.glob("*.py"))
-    # Each file's own hash, worked out once (the include directories hold the sources again) and
-    # on several threads (hashlib lets go of the interpreter while it reads a large file: a
-    # decompilation's directory can hold its disc images), streamed rather than read whole.
-    files = [(root, f) for root in paths for f in sorted(_files(root))]
+    # Each file's own hash, worked out once (the include directories hold the sources again). The
+    # names are strings: pathlib's sorting and relative_to over the 400,000 took seconds.
+    files = [(root, f) for root in paths for f in sorted(_file_names(root))]
     unique = list(dict.fromkeys(f for _, f in files))
-    with ThreadPoolExecutor(max(1, min(8, os.cpu_count() or 1))) as ex:
-        digests = dict(zip(unique, ex.map(_file_sha256, unique)))
+    digests = _file_digests(unique, cache)
     h = hashlib.sha256()
     for root, f in files:
-        h.update(str(f.relative_to(root) if f != root else f.name).encode() + b"\0")
+        h.update(_relative_name(f, root).encode() + b"\0")
         h.update(digests[f])
     # The assembly the setup wrote and the player's disc (hostgen.json "asm", --asm, --asm-source,
     # --retail-*): C is translated from them too, so a new setup or a disc set up after a build
@@ -1188,7 +1290,22 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
                          "form, a candidate file each in DIR (for rac1-decomp's tools/fcheck.py)")
     ap.add_argument("--asm-console-names", type=Path, metavar="FILE",
                     help="with --asm-console: the functions to write (one a line), whether or not they have C")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    args.jobs = pool_size(args.jobs)
+    return args
+
+
+# Windows waits on at most 63 handles at once, and a process pool there refuses more than 61
+# workers (concurrent.futures.process, ValueError "max_workers must be <= 61"): a computer with
+# more threads than that ran no translation at all.
+WINDOWS_MAX_WORKERS = 61
+
+
+def pool_size(jobs: int, windows: bool = os.name == "nt") -> int:
+    """JOBS worker processes as this system's process pools take them: one at least, and on
+    Windows no more than WINDOWS_MAX_WORKERS."""
+    jobs = max(1, jobs)
+    return min(jobs, WINDOWS_MAX_WORKERS) if windows else jobs
 
 
 def apply_assembly_options(cfg: dict, args: argparse.Namespace) -> None:
@@ -1599,23 +1716,40 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     return host_rows
 
 
-def index_units(program: Program, state: dict, units: list[str], jobs: int) -> list[str]:
-    """Every unit's definitions merged into the program (in worker processes); the problems found."""
-    problems: list[str] = []
+def read_units(state: dict, units: list[str], jobs: int) -> list[bytes]:
+    """Every unit's definitions (in worker processes), each as _index_one_pickled gives them."""
     with ProcessPoolExecutor(jobs, initializer=_init, initargs=(state,)) as ex:
-        indexed = list(ex.map(_index_one, units))
+        indexed = list(ex.map(_index_one_pickled, units))
     # A unit read while another rewrote a header they share can fail to read, and its definitions
     # would be missing from the program (the prototypes then said what a caller's declaration
     # said, and the unit's own definition, read again by the lowering, contradicted them). The
     # headers are settled now: such a unit is read once more, alone.
     _init(state)
-    indexed = [_index_one(rel) if part is None else (rel, part, probs, fixes)
-               for rel, part, probs, fixes in indexed]
-    for rel, part, probs, _fixes in indexed:
+    return [_index_one_pickled(rel) if pickle.loads(blob)[1] is None else blob
+            for rel, blob in zip(units, indexed)]
+
+
+def merge_units(program: Program, indexed: list[bytes]) -> list[str]:
+    """The units' definitions (read_units) merged into the program; the problems found."""
+    problems: list[str] = []
+    for blob in indexed:
+        rel, part, probs, _fixes = pickle.loads(blob)
         problems += [f"{rel}: {p}" for p in probs]
         if part is not None:
             problems += merge(program, part)
     return problems
+
+
+def index_units(program: Program, state: dict, units: list[str], jobs: int) -> list[str]:
+    """Every unit's definitions merged into the program (in worker processes); the problems found."""
+    return merge_units(program, read_units(state, units, jobs))
+
+
+def prep_state(root: Path) -> dict[str, tuple[int, int]]:
+    """Each file of the prepared copy, by its size and time: whether the copy is still as the units
+    were read from it (main's FIRST)."""
+    return {str(p): (st.st_size, st.st_mtime_ns) for p in sorted(root.rglob("*")) if p.is_file()
+            for st in [p.stat()]}
 
 
 def settle_signatures(program: Program, cfg: dict, source: Path, host_sigs: dict[str, str]) -> list[str]:
@@ -1737,7 +1871,7 @@ def translate_from_assembly(program: Program, args: argparse.Namespace, cfg: dic
     # selection through a `void` wrapper and lost it). Only callees with C count, a function whose C
     # is left out for its assembly among them, so the assembly stage changes nothing of this.
     inherited_early = inherit_results(program)
-    asm_stage, asm_results = asmc.run(program, cfg, source, host_text)
+    asm_stage, asm_results = asmc.run(program, cfg, source, host_text, args.jobs)
     if args.asm_console:
         names = None
         if args.asm_console_names:
@@ -2053,9 +2187,12 @@ def vu0_refusals(reports: list[UnitReport]) -> frozenset[str]:
                      or any(_vu0_op(op) for op in f.asm_skipped))
 
 
-def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = None) -> int:
+def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = None, first: dict | None = None) -> int:
     """VU0_REFUSED: hostgen.json "vu0_assembly_from_retail"'s second translation, the functions
-    whose VU0 inline assembly the first did not write as C (vu0_refusals)."""
+    whose VU0 inline assembly the first did not write as C (vu0_refusals). FIRST: what the first
+    translation read that does not depend on them (the fingerprint, the prepared copy, the units'
+    definitions), which the second takes as it is while the prepared copy is unchanged. They were
+    a minute of a translation of Up Your Arsenal's, which the second spent again."""
     global RELEASE
     args = parse_arguments(argv)
     cfg = load_config(args.game)
@@ -2076,11 +2213,16 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
         print_outputs(source, cfg)
         return 0
     # The translation is skipped when what it reads is what it last wrote from.
-    digest = inputs_digest(source, args.game.resolve(), cfg, args.only + ["--allow-unreadable"] * args.allow_unreadable)
-    if is_up_to_date(out, digest, source, cfg) and not (args.program_out and not args.program_out.is_file()):
-        if not args.quiet:
-            print(f"hostgen: {out} is up to date")
-        return 0
+    if first is not None:
+        digest = first["digest"]
+    else:
+        digest = inputs_digest(source, args.game.resolve(), cfg, args.only + ["--allow-unreadable"] * args.allow_unreadable,
+                               cache=out / "inputs.cache")
+        if is_up_to_date(out, digest, source, cfg) and not (args.program_out and not args.program_out.is_file()):
+            if not args.quiet:
+                print(f"hostgen: {out} is up to date")
+            return 0
+        save_input_cache(out / "inputs.cache")
     stamp = out / "inputs.sha256"
     stamp.unlink(missing_ok=True)
     root = out / "prep"
@@ -2088,11 +2230,16 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     # left behind by a translation that was stopped.
     shutil.rmtree(root / ".openrac-header.lock", ignore_errors=True)
     started = time.time()
-    replacements = read_replacements(args, cfg, source)
-    used, overridden = prepare_sources(args, cfg, source, root, replacements)
-    units = units_of(root, cfg)
-    if args.only:
-        units = [u for u in units if u in args.only]
+    if first is not None and prep_state(root) != first["prep"]:
+        first = None
+    if first is not None:
+        used, overridden, units = first["used"], first["overridden"], first["units"]
+    else:
+        replacements = read_replacements(args, cfg, source)
+        used, overridden = prepare_sources(args, cfg, source, root, replacements)
+        units = units_of(root, cfg)
+        if args.only:
+            units = [u for u in units if u in args.only]
     # hostgen.json "headers": the port's own copies of headers of the decompilation, found first.
     headers = [(args.game.parent / cfg["headers"]).resolve()] if cfg.get("headers") else []
     flags = clangast.base_flags(headers + [Path(i) for i in cfg["includes"]] + [HERE / "include"], cfg["defines"])
@@ -2103,13 +2250,25 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     # The first translation writes every VU0 statement it can as C (vu0asm.py); those it cannot move
     # their functions to the assembly in a second one (users_of_vu0_assembly).
     program.vu0_refused = vu0_refused or frozenset()
-    problems = override_problems(root, replacements, overridden)
+    problems = list(first["override_problems"]) if first is not None else override_problems(root, replacements, overridden)
+    keep = {"digest": digest, "used": set(used), "overridden": set(overridden), "units": list(units),
+            "override_problems": list(problems)}
     try:
         host_rows = configure_program(program, args, cfg, source)
     except ValueError as e:
         print(f"hostgen: error: {e}", file=sys.stderr)
         return 1
-    problems += index_units(program, state, units, args.jobs)
+    if first is not None:
+        _init(state)
+        indexed = first["indexed"]
+    else:
+        indexed = read_units(state, units, args.jobs)
+    keep["indexed"] = indexed
+    if cfg.get("vu0_assembly_from_retail") and vu0_refused is None:
+        # The prepared copy as the units were read: a second translation takes their definitions
+        # while it still is.
+        keep["prep"] = prep_state(root)
+    problems += merge_units(program, indexed)
     host_sigs = {sym: sig for sym, (_name, sig) in host_rows.items()}
     if cfg.get("params_from_declarations"):
         # What the port's own C calls keeps the signature it calls it by (params_from_declarations leaves it).
@@ -2140,7 +2299,7 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
             # assembly. Listed in hostgen.json "from_assembly", they cost no second translation.
             print(f"hostgen: {len(moves)} function(s) whose VU0 inline assembly is not C, translated again "
                   f"from their assembly: {', '.join(sorted(moves))}", file=sys.stderr)
-            return main(argv, refused)
+            return main(argv, refused, keep)
 
     summary = write_outputs(out, args, cfg, program, units, reports, problems, host_rows, used, overridden,
                             inherited, asm_stage, asm_results)
@@ -2224,4 +2383,10 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    status = main()
+    # A translation from the disc holds gigabytes of objects, which the interpreter freed one by one
+    # as it shut down: ten seconds and more before the build went on. The system takes them back
+    # at once.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(status)

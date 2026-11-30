@@ -2096,6 +2096,11 @@ int openrac_mod_pages_label(int pause, int index, char* out, int size) {
             return 0;
         }
         label = p->label;
+        // 2: its page's title, for a description longer than a short label.
+        if (const mods::UiPage* page = mods::ui_page(p->page);
+            pause == 2 && page != nullptr && !page->title.empty()) {
+            label = page->title;
+        }
     } else {
         const mods::UiMainItem* m = mods::ui_main_item(index);
         if (m == nullptr) {

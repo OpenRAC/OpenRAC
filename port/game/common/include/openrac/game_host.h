@@ -364,7 +364,8 @@ extern const openrac_mod_pages_host* openrac_game_mod_pages;
 
 /* The mods' items: of the title's main menu (`pause` 0) or of the pause menu (1). Their count, and
  * item `index`'s label in the game's letters (at most `size` bytes with the end), and for a
- * main-menu item the game's item it goes after (0 New Game, 1 Load Game, 2 Options). */
+ * main-menu item the game's item it goes after (0 New Game, 1 Load Game, 2 Options). `pause` 2
+ * gives a pause item's page title instead of its label (the label when the page has none). */
 int openrac_mod_pages_items(int pause);
 int openrac_mod_pages_label(int pause, int index, char* out, int size);
 int openrac_mod_pages_after(int index);
@@ -1187,6 +1188,14 @@ int openrac_game_hud_hidden(void);
 /* How many times wider than the game's 4:3 the picture is (the player's aspect setting): its
  * horizontal tangent is the game's times this. 1 for a 4:3 picture, and without a window. */
 float openrac_game_picture_wider(void);
+
+/* Whether the player asked for cutscenes in the console's own 16:9 framing (the
+ * cutscene_widescreen setting) and the picture is wider than 4:3: 1 or 0. */
+int openrac_game_cutscene_widescreen(void);
+
+/* This tick's view is framed for a wide picture by the game itself (its 16:9 mode's tangents):
+ * the frame fills the width with the game's horizontal tangent, not widened. */
+void openrac_game_full_width_view(void);
 
 /* How many times the player's Field of View opens the gameplay camera's tangents (both of them),
  * at least 1: the frame's view tests open by as much, so that what the wider view shows is not

@@ -115,6 +115,9 @@ struct Settings {
     int aspect_custom_x = 16;
     int aspect_custom_y = 9;
     Hud hud = Hud::Centre;
+    // Pre-rendered movies in the 4:3 frame (side bars in a wider picture), as on a console at 4:3;
+    // off fills the picture, as the movies always did.
+    bool movie_standard_aspect = false;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
@@ -153,6 +156,12 @@ struct Settings {
     // A texture pack from <data>/texture_packs/<game id>/ (docs/port/TEXTURE_PACKS.md); takes
     // effect at the next start.
     bool texture_pack = true;
+    // The player's own pack in that folder; off leaves only the PCSX2 pack and mods.
+    bool own_texture_pack = true;
+    // A PCSX2 pack's pictures are read on another thread (the original shows until then), and
+    // optionally the whole pack at the start. Both take effect at the next start.
+    bool pcsx2_pack_background = true;
+    bool pcsx2_pack_precache = false;
     bool probe_spheres = false;        // diagnostic placement/fade overlay
     bool medial_axis_debug = false;    // Baked centre paths and junctions.
     bool ceiling_area_lights = false;  // Baked source rectangles and emitting-direction arrows.
@@ -261,12 +270,18 @@ struct Settings {
     // The key that opens and closes the menu, by its place on the keyboard: an SDL scancode name
     // ("`", the key under Escape; "F4", "M"), or "Alt" (either Alt pressed and let go by itself).
     std::string menu_bar_key = "`";
+    // The key that shows and hides the texture pack: an SDL scancode name, with "Ctrl+" before it
+    // when Ctrl is held ("Ctrl+F2").
+    std::string texture_pack_key = "Ctrl+F2";
     // The controller button that does the same (settings.ini's menu_button): "start+back", Start and
     // Select pressed together, which the game never sees (platform/menu_chord.h); an SDL gamepad
     // button name ("paddle1", the Steam Controller's R4; "misc1"); or "none".
     std::string menu_bar_button = "start+back";
     bool mute_unfocused = false;  // silence while another window has the keyboard
     bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
+    // Going Commando's cutscenes in a wide picture as the console's own 16:9 mode frames them (no
+    // bars, the 4:3 side view); off keeps the 4:3 bars with the wider view.
+    bool cutscene_widescreen = false;
     // Lower input latency, off by default (the timing players know). Reads the pad again just
     // before each tick (frontend.h refresh_pads), and turns the camera in the frames between ticks
     // with the right stick as it is now (frontend/camera_latch.h, the picture only). The game's

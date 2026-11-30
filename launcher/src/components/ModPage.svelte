@@ -12,6 +12,7 @@
   import { onDestroy, onMount, tick } from "svelte";
 
   import {
+    api,
     ask,
     type BakeStatus,
     type ModSources,
@@ -19,10 +20,12 @@
     type PluginPreset,
     type PluginView,
   } from "$lib/api";
+  import { guardShown } from "$lib/app.svelte";
   import { Saver, type SaveState } from "$lib/autosave";
   import { keybindConflicts, sharedBinds } from "$lib/keybinds";
   import { closeMod } from "$lib/modNav.svelte";
   import * as T from "$lib/modsText";
+  import { modTrust } from "$lib/modTrust.svelte";
   import { modHint, modKind, settingGroups, sharedWith } from "$lib/plugins";
   import { isPreset, presetChanges } from "$lib/presets";
   import { phaseLabel, readProgress } from "$lib/progress";
@@ -33,6 +36,7 @@
   import Menu, { type MenuItem } from "./Menu.svelte";
   import ModSetting from "./ModSetting.svelte";
   import Reason from "./Reason.svelte";
+  import TrustLabel from "./TrustLabel.svelte";
 
   let {
     mod,
@@ -45,11 +49,12 @@
     onenable,
     onupdate,
     onpin,
-    onfolder,
     onhomepage,
     onremove,
     ontool = () => undefined,
     builtIn = null,
+    onback = closeMod,
+    backTo = T.MOD_PAGE.crumbRoot,
   }: {
     mod: PluginView;
     source?: ModSources["mods"][string] | null;
@@ -62,7 +67,6 @@
     onenable: (on: boolean) => void;
     onupdate: () => void;
     onpin: (pin: boolean) => void;
-    onfolder: () => void;
     onhomepage: () => void;
     onremove: () => void;
     /** Shows the mod's own page (ModTool.svelte), for a mod that has one (`tool`). */
@@ -74,6 +78,9 @@
       onbake: () => void;
       ondelete: () => void;
     } | null;
+    /** Where Back goes, and its crumb: the Mods list, or Settings for Keyboard and mouse. */
+    onback?: () => void;
+    backTo?: string;
   } = $props();
 
   const bakeProgress = $derived(
@@ -153,6 +160,11 @@
   // ---- The page ----
 
   const kind = $derived(modKind(mod.kind));
+  /** What the mod list says about its checks: none for a mod not in it. */
+  const listed = $derived(modTrust.byId[mod.id] ?? null);
+  const listedVersion = $derived(listed?.versions.find((x) => x.version === mod.version) ?? null);
+  const built = $derived(listed?.versions[0]?.built ?? "");
+  const trustLabel = $derived(T.trustKey(listed?.trust));
   const shared = $derived(sharedWith(mod));
   const sourceLabel = (url: string) => url.replace(/^https?:\/\/(www\.)?github\.com\//, "");
   const cannotLoad = $derived(
@@ -180,7 +192,6 @@
           ...(mod.homepage
             ? [{ label: T.PANEL.homepage, icon: "external" as const, run: onhomepage }]
             : []),
-          { label: T.PANEL.openFolder, icon: "folder" as const, run: onfolder },
           { label: T.PANEL.remove, icon: "trash" as const, danger: true, run: onremove },
         ],
   );
@@ -189,7 +200,7 @@
 
   async function back() {
     await saver.flush();
-    closeMod();
+    onback();
   }
 
   onMount(() => {
@@ -237,7 +248,7 @@
       onclick={() => void back()}><Icon name="arrow" size={18} /></button
     >
     <ol>
-      <li><button class="crumb" onclick={() => void back()}>{T.MOD_PAGE.crumbRoot}</button></li>
+      <li><button class="crumb" onclick={() => void back()}>{backTo}</button></li>
       <li aria-current="page"><Icon name="next" size={14} /><span>{mod.name}</span></li>
     </ol>
   </nav>
@@ -363,9 +374,6 @@
             <dt>{T.PANEL.folder}</dt>
             <dd class="folder">
               <span class="mono">{mod.path}</span>
-              <button class="small" onclick={onfolder}
-                ><Icon name="folder" size={14} />{T.PANEL.openFolder}</button
-              >
             </dd>
           {/if}
           {#if developer}
@@ -377,6 +385,40 @@
         </dl>
       </div>
     </details>
+
+    {#if listed && !builtIn && !alwaysOn}
+      <details class="more about">
+        <summary>{T.SAFETY.title}</summary>
+        <div class="about-body">
+          <dl>
+            {#if trustLabel}
+              <dt>{T.SAFETY.label}</dt>
+              <dd class="label"><TrustLabel trust={trustLabel} /> {T.TRUST_HINT[trustLabel]}</dd>
+            {/if}
+            {#if built}
+              <dt>{T.SAFETY.built}</dt>
+              <dd>{built === "ci" ? T.SAFETY.builtCi : T.SAFETY.builtHand}</dd>
+            {/if}
+            {#if listedVersion?.scan}
+              <dt>{T.SAFETY.reach}</dt>
+              <dd>
+                {listedVersion.scan.labels.length > 0
+                  ? listedVersion.scan.labels.join(", ")
+                  : T.SAFETY.reachNone}
+              </dd>
+            {/if}
+            <dt class="mid">{T.SAFETY.problem}</dt>
+            <dd class="mid">
+              <button
+                class="small"
+                onclick={() => void guardShown(api.openUrl(T.reportUrl(mod.id)))}
+                ><Icon name="external" size={14} />{T.SAFETY.report}</button
+              >
+            </dd>
+          </dl>
+        </div>
+      </details>
+    {/if}
   </section>
 
   {#if builtIn}
@@ -838,9 +880,11 @@
     color: var(--body);
   }
 
+  /* One label width for every list, so About and Safety line up under each other. */
   dl {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: minmax(6.5em, max-content) minmax(0, 1fr);
+    align-items: baseline;
     gap: 8px 18px;
     margin: 0;
     font-size: 0.8125rem;
@@ -850,10 +894,20 @@
     color: var(--dim);
   }
 
+  /* A row whose value is a button: the label sits on the button's middle, not its icon. */
+  .mid {
+    align-self: center;
+  }
+
   dd {
     margin: 0;
     color: var(--body);
     overflow-wrap: anywhere;
+  }
+
+  dd.label :global(.trust) {
+    margin-right: 6px;
+    vertical-align: 1px;
   }
 
   .folder {
@@ -928,7 +982,7 @@
   }
 
   .reset-all {
-    min-height: 34px;
+    min-height: 40px;
   }
 
   .failure {

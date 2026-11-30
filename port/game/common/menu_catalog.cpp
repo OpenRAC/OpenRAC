@@ -28,7 +28,7 @@ constexpr Kind kPanel = Kind::Panel;
 constexpr Entry kEntries[] = {
     // ---- Graphics ----
     {Id::FullScreen, Tab::Graphics, "Display", kSwitch, D, "Full screen",
-     "Fills the screen with the game's window, or gives the window back. F11 does the same."},
+     "Fills the screen with the game's window, or gives the window back. Its key is in Controls, Shortcuts."},
     {Id::DisplayMode, Tab::Graphics, "Display", kChoice, DG, "Display mode",
      "Windowed, or borderless full screen at the display's own resolution."},
     {Id::Monitor, Tab::Graphics, "Display", kChoice, D, "Monitor",
@@ -43,6 +43,9 @@ constexpr Entry kEntries[] = {
     {Id::Hud, Tab::Graphics, "Picture", kChoice, AG, "HUD",
      "Where the HUD sits on a wide picture: in the 4:3 middle, as on a console, or out at the "
      "screen's edges."},
+    {Id::MovieStandardAspect, Tab::Graphics, "Picture", kSwitch, A, "Movies in 4:3",
+     "On a wide picture, shows the pre-rendered movies in 4:3 with bars at the sides, as on a "
+     "console at 4:3. Off fills the picture."},
     {Id::RenderScale, Tab::Graphics, "Picture", kChoice, AG, "Render scale",
      "How many pixels the 3D world is drawn with, against the window's. Lower it on a slow "
      "device; raise it for a sharper picture."},
@@ -70,7 +73,7 @@ constexpr Entry kEntries[] = {
      "Waits for the display before showing a frame, which stops tearing. Off shows frames as "
      "soon as they are drawn."},
     {Id::FrameCounter, Tab::Graphics, "Frames", kChoice, AG, "Frame counter",
-     "Shows the frames a second in a corner of the picture. F2 changes it too."},
+     "Shows the frames a second in a corner of the picture. Its key is in Controls, Shortcuts."},
     {Id::Hdr, Tab::Graphics, "HDR", kChoice, AG, "HDR",
      "High dynamic range output, whenever the screen offers it, with Vulkan or with Metal on "
      "macOS. Turned on from Off, it starts with the game's next start (at once with Metal)."},
@@ -154,11 +157,14 @@ constexpr Entry kEntries[] = {
 
     // ---- Game ----
     {Id::Volume, Tab::Game, "Sound", kChoice, A, "Volume",
-     "The game's volume, in steps of 10%. F9 and F10 change it too."},
+     "The game's volume, in steps of 10%. Its keys are in Controls, Shortcuts."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, D, "Mute in background",
      "Silences the game while another window has the focus."},
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
+    {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
+     "Going Commando, in a wide picture: cutscenes framed as the console's own 16:9 mode frames "
+     "them, with no bars. Off keeps the 4:3 bars."},
     {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
      "What the port changes from the console. On is the port's fix; off gives the console's "
      "behaviour back, bugs included. The launcher's page for the game says more about each."},
@@ -219,6 +225,12 @@ constexpr Entry kEntries[] = {
      "The mouse's sensitivity and feel, and the key for each action. Pick a key's row to replace "
      "it (press the new key, mouse button or wheel; Esc cancels), add a second or remove one. A "
      "mark: another action has that key too."},
+    {Id::Shortcuts, Tab::Controls, "Shortcuts", kPanel, D, "Shortcuts",
+     "The keys for the port's own actions: a screenshot, full screen, the volume, and the "
+     "developer's tools. Pick a row and press the new key; Ctrl, Shift or Alt may be held with "
+     "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
+    {Id::FreecamHelp, Tab::Controls, "Freecam", kNote, A, "Freecam keys",
+     "How to move the freecam (Developer tab), with the keyboard or the controller."},
     {Id::TouchActionButtons, Tab::Controls, "Touch controls", kSwitch, T, "Action buttons",
      "Buttons that show what they do (jump, fire, the ship's boost) and change with what the game "
      "is doing. Off: the DualShock's buttons."},
@@ -233,37 +245,47 @@ constexpr Entry kEntries[] = {
      "twice: the first asks."},
 
     // ---- Developer ----
-    {Id::DebugOverlay, Tab::Developer, "Tools", kSwitch, A, "Debug overlay",
-     "The frame's timings, the renderer's passes, memory, mobys and the game's state. F3 shows "
-     "and hides it."},
-    {Id::MobyPicker, Tab::Developer, "Tools", kSwitch, D, "Moby picker",
+    {Id::DebugOverlay, Tab::Developer, "Inspect", kSwitch, A, "Debug overlay",
+     "The frame's timings, the renderer's passes, memory, mobys and the game's state. Its key "
+     "is in Controls, Shortcuts."},
+    {Id::MobyPicker, Tab::Developer, "Inspect", kSwitch, D, "Moby picker",
      "Click a moby in the picture to select it and see its fields."},
-    {Id::ObjectViewer, Tab::Developer, "Tools", kSwitch, D, "Object viewer",
+    {Id::ObjectViewer, Tab::Developer, "Inspect", kSwitch, D, "Object viewer",
      "Look at a picked object on its own: its model, bones, lights and materials."},
-    {Id::MeatProxyReview, Tab::Developer, "Tools", kSwitch, D, "Meat Proxy Review",
+    {Id::MeatProxyReview, Tab::Developer, "Inspect", kSwitch, D, "Meat Proxy Review",
      "Open saved freecam views and record feedback."},
-    {Id::LevelSelect, Tab::Developer, "Tools", kAction, A, "Level select",
-     "Goes to another level. F1 opens it too."},
+    {Id::TexturePack, Tab::Developer, "Textures", kSwitch, A, "Texture pack",
+     "Shows or hides the texture pack's pictures, to compare them with the game's. Menus and the "
+     "font change at once; world textures change at the next level."},
+    {Id::TexturePackBackground, Tab::Developer, "Textures", kSwitch, A,
+     "Load PCSX2 pack in background",
+     "Reads a PCSX2 pack's pictures on another thread. The original picture shows until the "
+     "new one is ready, so the game does not wait for the disk. Counts from the next start."},
+    {Id::TexturePackPrecache, Tab::Developer, "Textures", kSwitch, A,
+     "Precache PCSX2 pack",
+     "Reads a PCSX2 pack's pictures at the start, smallest files first, until the cache is full. "
+     "Uses more memory. Counts from the next start."},
+    {Id::LevelSelect, Tab::Developer, "Level", kAction, A, "Level select",
+     "Goes to another level. Its key is in Controls, Shortcuts."},
     {Id::KeepPaused, Tab::Developer, "Time", kSwitch, A, "Keep paused",
-     "The game waits while the menu is open; this keeps it paused once the menu is closed. F5 "
-     "pauses and resumes in play."},
+     "The game waits while the menu is open; this keeps it paused once the menu is closed. A "
+     "key pauses and resumes in play (Controls, Shortcuts)."},
     {Id::StepTick, Tab::Developer, "Time", kAction, A, "Step one tick",
-     "Runs the game for one tick and pauses it again. F6 does the same."},
+     "Runs the game for one tick and pauses it again. Its key is in Controls, Shortcuts."},
     {Id::Speed, Tab::Developer, "Time", kChoice, A, "Speed",
-     "Slows the game down, to half, a quarter and so on. F7 and F8 do the same."},
+     "Slows the game down, to half, a quarter and so on. Its keys are in Controls, Shortcuts."},
     {Id::Screenshot, Tab::Developer, "Capture", kAction, A, "Screenshot",
-     "Saves the picture once the menu has closed. F12 takes one in play."},
+     "Saves the picture once the menu has closed. Its key takes one in play (Controls, Shortcuts)."},
     {Id::RecordGameplay, Tab::Developer, "Record diagnostics", kAction, A, "Gameplay recording",
      "Records while you play, for the length below. Use it to catch stutters or a slow place or "
      "moment. It starts a moment after the menu closes; opening the menu ends it, and its "
-     "report is copied and saved. Ctrl+F3 starts and stops one too."},
+     "report is copied and saved. A key starts and stops one too (Controls, Shortcuts). "
+     "Recordings are in the Files tab."},
     {Id::RecordLength, Tab::Developer, "Record diagnostics", kChoice, A, "Recording length",
      "How long a gameplay recording runs, or until it is stopped."},
     {Id::RecordSweep, Tab::Developer, "Record diagnostics", kAction, A, "Graphics sweep",
      "Stand still while it runs: it changes the graphics settings every few seconds, with "
      "VSync off, and measures what each one costs. Shown while Enhanced graphics is on."},
-    {Id::RecordFolder, Tab::Developer, "Record diagnostics", kAction, D, "Open recordings folder",
-     "Opens the folder the recordings and their reports are saved in."},
     {Id::SlowCpu, Tab::Developer, "Performance", kChoice, A, "Simulate slow CPU",
      "Makes each frame's work take longer, as on a weaker device's processor, to test how the "
      "game copes."},
@@ -277,12 +299,24 @@ constexpr Entry kEntries[] = {
      "shadows on)."},
     {Id::FreecamSpeed, Tab::Developer, "Freecam", kChoice, A, "Fly speed",
      "How fast the freecam flies, in the game's units a second."},
+    {Id::FreecamReturn, Tab::Developer, "Freecam", kChoice, A, "Return",
+     "How the view goes back to the game's camera. Glide moves smoothly; Jump switches at once."},
+    {Id::FreecamReturnTime, Tab::Developer, "Freecam", kChoice, A, "Return time",
+     "How long the glide back takes."},
+    {Id::FreecamFace, Tab::Developer, "Freecam", kAction, A, "Face the hero",
+     "Puts the freecam in front of Ratchet, looking at him."},
+    {Id::FreecamFaceDistance, Tab::Developer, "Freecam", kChoice, A, "Face distance",
+     "How far in front of Ratchet Face the hero puts the freecam."},
+    {Id::FreecamFaceHeight, Tab::Developer, "Freecam", kChoice, A, "Face height",
+     "How high above Ratchet's feet Face the hero puts the freecam."},
     {Id::FreecamReset, Tab::Developer, "Freecam", kAction, A, "Reset to game camera",
      "Puts the freecam where the game's camera is."},
     {Id::FreecamExit, Tab::Developer, "Freecam", kAction, A, "Exit freecam",
-     "Gives the view back to the game and puts the freecam's settings back as they came."},
-    {Id::FreecamHelp, Tab::Developer, "Freecam", kNote, A, "Freecam controls",
-     "How to move the freecam, with the keyboard or the controller, whichever was used last."},
+     "Gives the view back to the game and puts the fly settings back as they came."},
+    // ---- Files ----
+    {Id::FilePlaces, Tab::Files, "Your files", kPanel, A, "Your files",
+     "Where OpenRAC keeps what it saves. Pick a row to open its folder; when it cannot be "
+     "opened, its path is copied."},
 
     // ---- Program ----
     {Id::Quit, Tab::Program, "", kAction, A, "Quit game",
@@ -291,7 +325,7 @@ constexpr Entry kEntries[] = {
 // clang-format on
 
 constexpr std::array<const char*, kTabs> kTabNames =
-    {"Graphics", "Enhanced", "Game", "Controls", "Developer", "Program"};
+    {"Graphics", "Enhanced", "Game", "Controls", "Developer", "Files", "Program"};
 
 // The entries by Id, checked as the program is compiled: each Id once, in order.
 constexpr bool in_order() {
@@ -327,6 +361,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "picture",
     "gameplay_fov",
     "hud",
+    "movie_standard_aspect",
     "render_scale",
     "msaa",
     "anisotropy",
@@ -371,6 +406,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "volume",
     "mute_in_background",
     "skip_cutscenes",
+    "cutscene_widescreen",
     "game_fixes",
     "controls_file",
     "controls_player",
@@ -392,6 +428,8 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "player_two",
     "menu_open",
     "keyboard_mouse",
+    "shortcuts",
+    "freecam_help",
     "touch_action_buttons",
     "touch_button_size",
     "touch_camera_speed",
@@ -401,6 +439,9 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "moby_picker",
     "object_viewer",
     "meat_proxy_review",
+    "texture_pack",
+    "texture_pack_background",
+    "texture_pack_precache",
     "level_select",
     "keep_paused",
     "step_tick",
@@ -409,15 +450,19 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "record_gameplay",
     "record_length",
     "record_sweep",
-    "record_folder",
     "slow_cpu",
     "freecam",
     "freecam_mode",
     "freecam_inspect",
     "freecam_speed",
+    "freecam_return",
+    "freecam_return_time",
+    "freecam_face",
+    "freecam_face_distance",
+    "freecam_face_height",
     "freecam_reset",
     "freecam_exit",
-    "freecam_help",
+    "file_places",
     "quit",
 };
 

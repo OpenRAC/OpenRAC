@@ -74,6 +74,7 @@ add_library(openrac_platform STATIC
   platform/performance_hint.cpp
   platform/pump.cpp
   platform/rumble.cpp
+  platform/shortcut_keys.cpp
   platform/show_folder.cpp
   platform/touch_actions.cpp
   platform/touch_pad.cpp
@@ -86,6 +87,10 @@ target_include_directories(openrac_platform PRIVATE "${PROJECT_SOURCE_DIR}/../sd
 openrac_warnings(openrac_platform)
 # What the player bound each pad button to (platform/bindings.h).
 openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openrac_platform)
+# A shortcut's keys as the controls file writes them (platform/shortcut_keys.h).
+openrac_add_test(shortcut_keys SOURCES tests/shortcut_keys_test.cpp INCLUDES . LIBS openrac_platform)
+# What the desktop is given to open a folder (platform/show_folder.h).
+openrac_add_test(show_folder SOURCES tests/show_folder_test.cpp INCLUDES . LIBS openrac_platform)
 # The controls files and the store that layers them (platform/controls_file.h,
 # game/common/controls_store.h).
 openrac_add_test(controls SOURCES tests/controls_test.cpp game/common/controls_store.cpp
@@ -425,6 +430,9 @@ add_library(openrac_scene STATIC
   scene/screenshot.cpp
   scene/sun_shadow.cpp
   scene/fly_camera.cpp
+  scene/camera_glide.cpp
+  scene/camera_walls.cpp
+  scene/camera_walls_load.cpp
   scene/shadow_draws.cpp
   scene/shadow_scroll.cpp
 )
@@ -917,7 +925,8 @@ set_tests_properties(platform PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 openrac_add_test(touch_pad LIBS openrac_platform)
 
 openrac_add_test(camera_debug SOURCES tests/camera_debug_test.cpp
-                 game/common/frontend/debug_camera.cpp scene/fly_camera.cpp
+                 game/common/frontend/debug_camera.cpp scene/fly_camera.cpp scene/camera_glide.cpp
+                 scene/camera_walls.cpp
                  renderer/debug/debug_geometry.cpp scene/sun_shadow.cpp INCLUDES .)
 
 # The frontend's pure helpers (game/common/frontend/), built from their own sources: the game

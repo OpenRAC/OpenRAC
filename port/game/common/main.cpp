@@ -896,18 +896,24 @@ int main(int argc, char** argv) {
             log::info("enhanced rendering on (Vulkan only); probe bakes from {}",
                       g_options.probes.empty() ? std::string("nowhere") : g_options.probes.string());
         }
-        // A texture pack (docs/port/TEXTURE_PACKS.md): <data>/texture_packs/<game id>/, a mod like
-        // the others, so --no-mods leaves it out; OPENRAC_DUMP_TEXTURES=DIR writes every texture
-        // under the names a pack uses.
+        // A texture pack (docs/port/TEXTURE_PACKS.md): <data>/texture_packs/<game id>/ and a PCSX2
+        // pack. They follow the texture_pack setting (the launcher's Textures switch), not
+        // --no-mods: pictures never change game logic. OPENRAC_DUMP_TEXTURES=DIR writes every
+        // texture under the names a pack uses.
         {
             const auto dump = env::value(env::Var::DumpTextures);
-            const bool use_packs = settings::get().texture_pack && !g_options.no_mods;
+            const bool use_packs = settings::get().texture_pack;
             const auto pcsx2 = env::path(env::Var::Pcsx2TexturePack);
+            renderer::pcsx2_pack::set_loading(
+                settings::get().pcsx2_pack_background, settings::get().pcsx2_pack_precache
+            );
             renderer::pcsx2_pack::configure(
                 use_packs && pcsx2 ? *pcsx2 : fs::path{}, texture_pack_load<true>
             );
             renderer::texture_pack::configure(
-                use_packs ? g_options.data / "texture_packs" / openrac_game.id : fs::path{},
+                use_packs && settings::get().own_texture_pack
+                    ? g_options.data / "texture_packs" / openrac_game.id
+                    : fs::path{},
                 dump ? fs::path(std::string(*dump)) : fs::path{},
                 {texture_pack_load<false>,
                  texture_pack_save,

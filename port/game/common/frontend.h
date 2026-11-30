@@ -43,6 +43,10 @@ namespace openrac::renderer {
 struct CloudShadowSettings;
 }
 
+namespace openrac::scene {
+class CameraWalls;
+}
+
 namespace openrac::frontend {
 
 // HDR output's state for the settings (docs/port/HDR.md): what the screen is sent, and what the
@@ -294,6 +298,11 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 // stretches the game's 16:9 picture (the movies are anamorphic).
 void set_movie_playing(bool on);
 
+// This tick's view was framed by the game for a wide picture (Going Commando's cutscenes in its own
+// 16:9 mode, openrac_game_full_width_view): the frame fills the width with the game's horizontal
+// tangent as it is, as a movie's does. Cleared when the tick is captured.
+void set_full_width_view();
+
 // Window frames since the player got control in a scripted run (OPENRAC_PRESS's and OPENRAC_WRITE's
 // c entries), -1 before.
 std::int64_t since_control();
@@ -356,6 +365,10 @@ void open_controls(const std::filesystem::path& dir, const std::string& game);
 // (debug/menu_controls.cpp); null while no window is open.
 controls::Store* controls_store();
 platform::Input* input();
+
+// The walls of level `level` (its collision export) for the freecam's glide back: read on another
+// thread on the first ask, null until they are there or when they cannot be read.
+std::shared_ptr<const scene::CameraWalls> camera_walls(int level);
 
 // A mod asks for the cursor captured (relative mouse mode) or let go. Applied each frame, and let
 // go anyway while the window is not focused or the overlay or the debug menu is open.

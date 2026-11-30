@@ -162,6 +162,9 @@ float picture_aspect(int window_width, int window_height) {
     // A movie fills the window whatever the picture setting (set_movie_playing): the game sizes its
     // picture to the window's shape (rac2/host/movie.c), as a television would.
     if (g != nullptr && g->movie_playing && window_width > 0 && window_height > 0) {
+        if (settings::get().movie_standard_aspect) {
+            return kTvAspect;  // the console's 4:3 frame, bars at the sides
+        }
         return static_cast<float>(window_width) / static_cast<float>(window_height);
     }
     return settings::aspect_ratio(settings::get(), window_width, window_height);
@@ -571,6 +574,12 @@ void world_drawn(std::span<const std::uint8_t> ram) {
 void set_movie_playing(bool on) {
     if (g) {
         g->movie_playing = on;
+    }
+}
+
+void set_full_width_view() {
+    if (g) {
+        g->full_width_view = true;
     }
 }
 
