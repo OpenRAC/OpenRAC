@@ -193,7 +193,7 @@ std::string hdr_status() {
     return sent + "; " + screen + ".";
 }
 
-// The window's own keys (frontend/shortcuts.h, changed in Controls, Shortcuts): full screen and
+// The window's own keys (frontend/shortcuts.h, changed in Controls, Hotkeys): full screen and
 // the window, the port's volume down and up a tenth, the frame counter, the texture pack shown or
 // hidden to compare it with the game's, and enhanced graphics; none of them while a mod greys its
 // option out (option_off).
