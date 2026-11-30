@@ -31,6 +31,8 @@ pub struct Library {
 pub struct GameView {
     pub id: String,
     pub title: String,
+    /// The short name texts use ("GC"), from game.json.
+    pub short: String,
     pub year: Option<u32>,
     /// How far the game is set up from the player's disc; None while no
     /// install directory is known.
@@ -63,7 +65,7 @@ fn version_status(root: &std::path::Path, config: &Config, version: &Version) ->
             config.install_dir.as_deref().and_then(|dir| install::disc_image(dir, &version.game, &version.key));
         if let Some(image) = installed {
             status.disc.state = DiscState::Found;
-            status.disc.message = "set up from your disc".into();
+            status.disc.message = "setup from your disc".into();
             status.disc.path = Some(image);
         }
     }
@@ -128,6 +130,7 @@ pub fn library(config: &Config) -> Result<Library, String> {
                 .collect(),
             id: game.id,
             title: game.title,
+            short: game.short,
             year: game.year,
         })
         .collect();

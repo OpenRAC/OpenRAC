@@ -144,7 +144,7 @@ pub fn plan_extract(config: &Config, install: &Path, game: &str, image: &Path) -
         args.push("--link-image".into());
     }
     Ok(Plan {
-        title: format!("Set up {game} from your disc"),
+        title: format!("Setup {} from your disc", crate::catalog::short_name(root, game)),
         program: python,
         args,
         cwd: root.to_path_buf(),
@@ -553,6 +553,8 @@ mod tests {
         assert_eq!(plan.args.len(), if cfg!(target_os = "android") { 9 } else { 8 });
         assert!(!plan.args.iter().any(|a| a == "--boot-only"));
         assert_eq!(plan.cwd, PathBuf::from("/openrac"));
+        // No checkout at /openrac: the title falls back to the id.
+        assert_eq!(plan.title, "Setup rac1 from your disc");
         assert!(plan_extract(&Config::default(), Path::new("/data"), "rac1", &image).is_err());
         assert!(plan_extract(&config, Path::new("/data"), "rac 1", &image).is_err());
     }

@@ -293,17 +293,17 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     return {
       ...base,
       kind: "set-up",
-      label: found ? "Set up" : "Set up from your disc",
+      label: found ? "Setup" : "Setup from your disc",
       icon: "disc",
       hint: notInApp
-        ? `${noBuildHint} You can set your disc up now.`
+        ? `${noBuildHint} You can run Setup now.`
         : planned
-          ? "This game cannot be played yet. You can set your disc up now, ready for when it can."
+          ? "Not playable yet. You can run Setup now, so it is ready later."
           : found
             ? `${found.inFolder ? "Found in your games folder" : "Your disc image"}: ${fileName(found.path)}`
             : "Choose the image (.iso or .chd) of your own disc. OpenRAC never downloads a game.",
       primary: !planned,
-      status: planned ? "Not playable yet" : "Not set up",
+      status: planned ? "Not playable yet" : "No setup yet",
       tone: planned ? "info" : "warn",
     };
   }
@@ -314,7 +314,7 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       kind: "unavailable",
       label: "Not playable yet",
       icon: "play",
-      hint: "Your disc is set up. This game's PC port is not ready yet.",
+      hint: "Setup done. The PC port is not ready yet.",
       disabled: true,
       status: "Not playable yet",
       tone: "info",
@@ -342,9 +342,9 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       icon: "play",
       // Only a developer view shows another version than the disc's (playerVersion picks the
       // disc's): no region words, which a player never needs.
-      hint: "This is set up from another disc. Set up from this one to play it.",
+      hint: "Setup is from another disc. Run Setup from this one to play it.",
       disabled: true,
-      status: "Set up from another disc",
+      status: "Setup from another disc",
       tone: "info",
     };
   }
