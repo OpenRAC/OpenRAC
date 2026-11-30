@@ -263,6 +263,13 @@ void openrac_game_select_destination(int index) {
                                                      : campaign_mount.c_str();
     ++openrac_game_mods_generation;
 }
+
+const char* openrac_game_destination_dir(int index) {
+    return index >= 0 && static_cast<std::size_t>(index) < destination_mounts.size()
+               ? destination_mounts[index].c_str()
+               : nullptr;
+}
+
 int openrac_game_language = 1;
 int openrac_game_no_card = 0;
 int openrac_game_start_level = -1;

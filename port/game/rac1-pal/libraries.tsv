@@ -1146,6 +1146,7 @@ func_L00_0029A940	mpeg	prepare_movie_playback	wrap	a movie in a level: the RAM t
 func_L00_0029AB38	mpeg	unpark_movie_memory	wrap	after a movie in a level: the parked RAM read back from the GS's memory; run with the image transfers off, as the park was (rac1/host/movie.c)	void (void)
 func_00222848	port	ship_destination_menu	wrap	Append a host-owned ship destination without extending retail arrays	int (gaddr)
 func_0021BB90	port	ship_destination_selection	wrap	Track logical destinations while the native list keeps template IDs	int (gaddr)
+func_002209A0	port	ship_destination_picture	wrap	A destination's own picture on the ship's planet list	int (gaddr)
 func_L00_00290030	port	ship_destination_travel	wrap	Mount the selected map and request a real level load, including template aliases	void (int)
 func_L01_002FE498	render	NovalisWater_002FE498	wrap	Tag authored Novalis water for optional enhanced materials (rac1-pal/host/water.c); NTSC FUN_L01_002fd0c0	void(void)
 func_L01_002F74D0	render	NovalisWater_002F74D0	wrap	Tag authored Novalis water for optional enhanced materials; NTSC FUN_L01_002f60f8	void(gaddr)

@@ -112,6 +112,8 @@ extern int
     openrac_game_active_destination; /* -1: the campaign; otherwise an index in that registry */
 extern unsigned openrac_game_mods_generation;
 void openrac_game_select_destination(int index);
+/* The folder destination `index`'s files are read from, or NULL for none. */
+const char* openrac_game_destination_dir(int index);
 
 /* The first memory card's folder (the second is beside it, <folder>.slot2). */
 extern const char* openrac_game_card_dir;

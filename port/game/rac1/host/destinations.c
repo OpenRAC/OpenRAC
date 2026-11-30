@@ -176,6 +176,10 @@ static int text_destination(void) {
     return openrac_game_active_destination;
 }
 
+int rac1_ship_destination_shown(void) {
+    return text_destination();
+}
+
 /* A separate text ID keeps the original planet's label intact; the template planet's own area
  * and name (level_select_texts, D_001DE0C0: the area's text, then the planet's) read as nothing
  * and the destination's name while it is the planet in question, so its galaxy label and map

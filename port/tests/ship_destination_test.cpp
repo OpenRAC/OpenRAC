@@ -25,12 +25,27 @@ int func_0021BB90(gaddr menu);
 void func_L00_00290030(int target);
 gaddr rac1_ship_destination_text(int id);
 int rac1_flight_pictures(gaddr to, uint32_t made);
+int func_002209A0(gaddr screen);
 const char* openrac_game_mods_dir = "mods";
+
+const char* openrac_game_destination_dir(int index) {
+    return index == 0 ? "harbor" : index == 1 ? "arena" : nullptr;
+}
 
 // Our PNGs: the picture one colour, the caption two; any other file missing.
 unsigned char* openrac_game_load_png(const char* path, int* width, int* height) {
     const bool picture = std::strstr(path, "level_01/textures/flight_picture.png") != nullptr;
     const bool caption = std::strstr(path, "level_01/textures/flight_caption.png") != nullptr;
+    if (std::strcmp(path, "harbor/level_01/textures/ship_picture.png") == 0) {
+        *width = 64;
+        *height = 32;
+        auto* rgba = static_cast<unsigned char*>(std::calloc(64 * 32, 4));
+        for (int i = 0; i < 64 * 32; ++i) {
+            rgba[i * 4 + 1] = 90;
+            rgba[i * 4 + 3] = 255;
+        }
+        return rgba;
+    }
     if (!picture && !caption) {
         return nullptr;
     }
@@ -56,6 +71,30 @@ int func_00222848__game(gaddr) {
 
 int func_0021BB90__game(gaddr) {
     return result;
+}
+
+// The stream screen: a read in flight (state 3) is decoded into state 2.
+int stream_reads, registered_width = -1, registered_height = -1, flushes;
+
+int func_002209A0__game(gaddr screen) {
+    if (GREF(int, screen + 0x44) == 3) {
+        GREF(int, screen + 0x44) = 2;
+    } else if (GREF(int, screen + 0x44) == 2 && GREF(int, screen + 0x50) != 11) {
+        ++stream_reads;  // the selected level's picture read again
+        GREF(int, screen + 0x50) = 11;
+        GREF(int, screen + 0x44) = 3;
+    }
+    return 0;
+}
+
+uint64_t func_00205660(int width, int height, gaddr, gaddr, int, int) {
+    registered_width = width;
+    registered_height = height;
+    return 0x1234;
+}
+
+void func_0020C2F8(void) {
+    ++flushes;
 }
 
 void func_L00_00290030__game(int) {
@@ -182,5 +221,34 @@ int main() {
     CHECK(GREF(uint8_t, caption + 0x420) == 0 && GREF(uint8_t, caption + 0x421) == 1);
     CHECK(GREF(uint32_t, caption + 0x20 + 1 * 4) == (255u | 0x80u << 24));
     CHECK(rac1_flight_pictures(0x80000, 0x1000) == 0);  // any other WAD as it is
+    // The ship list's planet picture: the stream screen (flags 2) holds level 1's picture.
+    constexpr gaddr screen = 0x50000, image = 0x60000;
+    GREF(int, screen + 0x34) = 2;
+    GREF(int, screen + 0x44) = 2;
+    GREF(gaddr, screen + 0x48) = image;
+    GREF(int, screen + 0x50) = 11;
+    GREF(int, image + 8) = 64;
+    GREF(int, image + 12) = 32;
+    func_00222848(menu);
+    GREF(int, menu + 0x40) = 18;  // the cursor on "Harbor"
+    func_002209A0(screen);
+    CHECK(stream_reads == 1 && registered_width == -1);  // read again for the destination
+    func_002209A0(screen);
+    CHECK(registered_width == 6 && registered_height == 5 && flushes == 1);
+    CHECK(GREF(uint32_t, 0x001A01F0 + 0x258) == 0x1234);
+    CHECK(
+        GREF(uint32_t, image + 0x20) == (90u << 8 | 0x80u << 24)
+        && GREF(uint8_t, image + 0x420) == 0
+    );
+    func_002209A0(screen);
+    CHECK(stream_reads == 1 && flushes == 1);  // the same row: nothing again
+    GREF(int, menu + 0x40) = 19;  // "Arena" has no picture of its own: the template's stays
+    func_002209A0(screen);
+    func_002209A0(screen);
+    CHECK(stream_reads == 2 && flushes == 1);
+    GREF(int, menu + 0x40) = 0;  // the template's own row
+    func_002209A0(screen);
+    func_002209A0(screen);
+    CHECK(stream_reads == 3 && flushes == 1);
     return openrac::test::result();
 }

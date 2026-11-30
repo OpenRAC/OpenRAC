@@ -419,6 +419,14 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L01_00303810 game_FUN_L01_00302438
 #define func_L01_00303810__game game_FUN_L01_00302438__game
 
+/* The ship list's planet picture (flight_pictures.c): PAL update_menu_stream_image func_002209A0
+ * is FUN_0021f990 here, register_8bit_texture func_00205660 FUN_00204e30 and
+ * flush_pending_texture_uploads func_0020C2F8 FUN_0020b4a8 (the NTSC decomp's same calls). */
+#define func_002209A0 game_FUN_0021f990
+#define func_002209A0__game game_FUN_0021f990__game
+#define func_00205660 game_FUN_00204e30
+#define func_0020C2F8 game_FUN_0020b4a8
+
 /* ---- generated below ---- */
 
 /* Functions: games/rac1's name, this version's. */

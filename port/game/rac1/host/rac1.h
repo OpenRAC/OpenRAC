@@ -57,6 +57,9 @@ void rac1_options_frame(void);
 /* moby_pool.c: a WAD decompressed to `to` (hand.c's WadDecompress, after it wrote it): the gameplay
  * header's spare moby count raised while the level loader runs. */
 void rac1_wad_decompressed(gaddr to);
+/* The destination the planet texts and pictures are about now (destinations.c): the ship list's
+ * row under the cursor, the one picked, else the planet Ratchet is on; -1 for an original planet. */
+int rac1_ship_destination_shown(void);
 /* flight_pictures.c: the flight's lump just decompressed to `to` (`made` bytes) gets an added
  * destination's picture and caption after its end; returns the bytes added (0 for any other WAD). */
 int rac1_flight_pictures(gaddr to, uint32_t made);
