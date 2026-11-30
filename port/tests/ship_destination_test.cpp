@@ -11,7 +11,7 @@
 namespace {
 int vanilla_calls, requested = -1, mount = -1, result;
 const openrac_front_end descriptor{.levels = 19};
-const openrac_map_config maps[] = {{.name = "Harbor", .level = 1}, {.name = "Arena", .level = 1}};
+openrac_map_config maps[] = {{.name = "Harbor", .level = 1}, {.name = "Arena", .level = 1}};
 }  // namespace
 
 extern "C" {
@@ -298,5 +298,56 @@ int main() {
         GREF(uint32_t, made_caption + 0x20 + 0x80 * 4)
         == (29u | 123u << 8 | 211u << 16 | 0x80u << 24)
     );
+    // As the disc's font: each glyph in its own cell, fading from its own top (alpha 0x80 down by 6
+    // a row), and "p g y q j" start two rows higher in their cells than the glyphs beside them. Every
+    // glyph then comes out as bright as the others.
+    const auto clut_place = [](int i) {
+        return (i & 0xE7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1);
+    };
+    std::memset(G(payload + 0x1000), 0, 256 * 128);
+    for (int k = 0; k < 12; ++k) {
+        GREF(uint32_t, payload + clut_place(k + 1) * 4) = static_cast<uint32_t>(0x80 - 6 * k) << 24;
+    }
+    for (int c = 32; c < 128; ++c) {
+        const int u = c % 16 * 16, v = (c / 16 - 2) * 16;
+        const int top = std::strchr("pgyqj", c) != nullptr ? 0 : 2;
+        GREF(uint8_t, metrics + c * 4) = static_cast<uint8_t>(u);
+        GREF(uint8_t, metrics + c * 4 + 1) = static_cast<uint8_t>(v);
+        GREF(uint8_t, metrics + c * 4 + 2) = static_cast<uint8_t>(2 - top);
+        for (int y = 0; y < 12; ++y) {
+            for (int x = 2; x < 12; ++x) {
+                GREF(uint8_t, payload + 0x1000 + (v + top + y) * 256 + u + x) =
+                    static_cast<uint8_t>(y + 1);
+            }
+        }
+    }
+    rac1_flight_font_capture();
+    maps[0].name = "Hop gyq jo";
+    GREF(int, table + 2 * 4) = static_cast<int>(own_picture - table);
+    for (int i = 0x14; i <= 133; i += 19) {
+        GREF(int, table + (i + 1) * 4) = static_cast<int>(own_caption - table);
+    }
+    CHECK(rac1_flight_pictures(lump, made) == 0x4420 + 0x2420);
+    // Each glyph (a run of lit columns): its peak and its mean cover, alike within a little.
+    int glyphs = 0, low_peak = 0x80, low_mean = 0x80, high_mean = 0;
+    for (int x = 0; x < 256;) {
+        if (cover(x, 15) == 0) {
+            ++x;
+            continue;
+        }
+        int peak = 0, sum = 0, lit = 0;
+        for (; x < 256 && cover(x, 15) != 0; ++x) {
+            for (int y = 0; y < 32; ++y) {
+                peak = cover(x, y) > peak ? cover(x, y) : peak;
+                sum += cover(x, y) >= 0x40 ? cover(x, y) : 0;
+                lit += cover(x, y) >= 0x40;
+            }
+        }
+        ++glyphs;
+        low_peak = peak < low_peak ? peak : low_peak;
+        low_mean = sum / lit < low_mean ? sum / lit : low_mean;
+        high_mean = sum / lit > high_mean ? sum / lit : high_mean;
+    }
+    CHECK(glyphs == 8 && low_peak == 0x80 && high_mean - low_mean <= 4);
     return openrac::test::result();
 }
