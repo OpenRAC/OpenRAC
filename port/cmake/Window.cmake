@@ -933,6 +933,9 @@ openrac_add_test(camera_debug SOURCES tests/camera_debug_test.cpp
 # programs compile them through cmake/Games.cmake's glob.
 openrac_add_test(frontend_geometry SOURCES tests/frontend_geometry_test.cpp
                  game/common/frontend/geometry.cpp INCLUDES .)
+# The menu's tab rows (debug/tab_strip.cpp), pure arithmetic.
+openrac_add_test(tab_strip SOURCES tests/tab_strip_test.cpp game/common/debug/tab_strip.cpp
+                 INCLUDES .)
   openrac_add_test(effect_attachment SOURCES tests/effect_attachment_test.cpp
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)

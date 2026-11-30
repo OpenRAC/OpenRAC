@@ -20,6 +20,7 @@
 #include <SDL3/SDL.h>
 
 #include "debug/menu_ui.h"
+#include "debug/tab_strip.h"
 #include "renderer/gl/gl.h"
 #include "settings.h"
 
@@ -285,7 +286,12 @@ void pad_hints(const ImGuiViewport* viewport, const SDL_Rect& safe, float ease) 
     }
 }
 
-constexpr int kJumpCount = 5;  // Graphics, Enhanced, Game, Controls, Files
+constexpr int kJumpCount = 5;
+constexpr const char* kJumps[kJumpCount] = {"Graphics", "Enhanced", "Game", "Controls", "Files"};
+// The room a section's label has around it in the sections' row: at least this, and the drawer
+// widens for it where the screen allows.
+constexpr float kJumpPad = 14.0f;
+constexpr float kJumpPadWanted = 22.0f;
 float s_jump_marks[kJumpCount] = {};
 float s_jump_to = -1.0f;
 // The section a jump goes to, and how long after it lands the view stays on its heading: the
@@ -318,7 +324,17 @@ void drawer(const Shown& shown) {
     if (shown.window != nullptr && SDL_GetWindowSafeArea(shown.window, &safe)) {
         inset = static_cast<float>(safe.x);
     }
-    const float width = std::min(viewport->Size.x * 0.6f, dp(360.0f)) + inset;
+    // 360 dp, or wider when the sections' labels need it to sit with room around them (a large menu
+    // size); at most 60 % of the screen, so the game stays in sight, but on a narrow screen up to
+    // 340 dp or 88 % of it, so the rows and sections are not squeezed.
+    float labels = 0.0f;
+    for (const char* label : kJumps) {
+        labels += menu_fonts.bar->CalcTextSizeA(menu_fonts.bar->FontSize, FLT_MAX, 0.0f, label).x;
+    }
+    const float wanted = std::max(dp(360.0f), labels + kJumpCount * dp(kJumpPadWanted) + dp(36.0f));
+    const float screen = viewport->Size.x - inset;
+    const float most = std::max(screen * 0.6f, std::min(screen * 0.88f, dp(340.0f)));
+    const float width = std::min(wanted, most) + inset;
     const float x = viewport->Pos.x - width * (1.0f - ease);
     // The game blurred and dimmed under it, as under the desktop's menu.
     game_backdrop(viewport, shown, ease);
@@ -410,6 +426,14 @@ void drawer(const Shown& shown) {
                 std::clamp((ImGui::GetScrollY() - dp(30.0f)) / dp(24.0f), 0.0f, 1.0f);
             if (resume < 1.0f) {
                 const char* state = s.keep_paused ? "Paused" : "Paused while open";
+                // Where the logo ends: a long badge that would reach it says only "Paused".
+                const float logo_end =
+                    top.x + inset + dp(18.0f)
+                    + (s.logo_rect >= 0 ? io.Fonts->GetCustomRectByIndex(s.logo_rect)->Width
+                                        : dp(120.0f));
+                if (right - ImGui::CalcTextSize(state).x - dp(20.0f) < logo_end + dp(12.0f)) {
+                    state = "Paused";
+                }
                 const ImVec2 state_size = ImGui::CalcTextSize(state);
                 // As tall as the sections' bar under it, its right edge on the bar's.
                 const ImVec2 pill_b(right, top.y + head * 0.5f + dp(15.0f));
@@ -455,8 +479,6 @@ void drawer(const Shown& shown) {
             }
             // The sections, as a segmented control: the one in view in the accent; a tap scrolls
             // to its heading. Where each starts is from the last frame's layout (marks).
-            static constexpr const char* kJumps[kJumpCount] =
-                {"Graphics", "Enhanced", "Game", "Controls", "Files"};
             const float scroll = ImGui::GetScrollY();
             int in_view = 0;
             for (int i = 0; i < kJumpCount; ++i) {
@@ -468,43 +490,62 @@ void drawer(const Shown& shown) {
             if (s_jump_section >= 0) {
                 in_view = s_jump_section;
             }
+            ImFont* font = menu_fonts.bar;
             const float left = top.x + inset + dp(14.0f);
-            const float span = (right - left) / static_cast<float>(kJumpCount);
+            const float room = right - left;
             const float y0 = top.y + head + dp(2.0f);
             const float y1 = y0 + dp(30.0f);
-            front->AddRectFilled(
-                ImVec2(left, y0),
-                ImVec2(left + span * static_cast<float>(kJumpCount), y1),
-                ui().control_card,
-                dp(6.0f)
-            );
+            // Equal cells when the labels fit so; else each as wide as its label with the room
+            // shared out; on a screen too narrow even for that, the row slides to keep the lit
+            // section in view and the cells cut by its ends fade out.
+            float sizes[kJumpCount];
             for (int i = 0; i < kJumpCount; ++i) {
-                const ImVec2 ca(left + span * i, y0);
-                const ImVec2 cb(left + span * (i + 1), y1);
+                sizes[i] = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, kJumps[i]).x;
+            }
+            const TabStrip strip = lay_out_tabs(sizes, room, 0.0f, dp(kJumpPad), FLT_MAX, true);
+            const float slide =
+                tween(ImGui::GetID("jumps slide"), tab_strip_slide(strip, in_view, room), kMedium);
+            front->AddRectFilled(ImVec2(left, y0), ImVec2(right, y1), ui().control_card, dp(6.0f));
+            front->PushClipRect(ImVec2(left, y0), ImVec2(right, y1), true);
+            for (int i = 0; i < kJumpCount; ++i) {
+                const float cell_left = strip.x[i] - slide;
+                const float cell_right = cell_left + strip.w[i];
+                const ImVec2 ca(left + cell_left, y0);
+                const ImVec2 cb(left + cell_right, y1);
+                const float visible =
+                    strip.overflow ? tab_strip_shown(cell_left, cell_right, room) : 1.0f;
                 const float on = tween(ImGui::GetID(kJumps[i]), i == in_view ? 1.0f : 0.0f, kFast);
                 if (on > 0.0f) {
                     // The whole cell, as tall as Resume above it.
                     front->AddRectFilled(ca, cb, ui_colors::fade(ui().amber, on), dp(6.0f));
                 }
-                ImFont* font = menu_fonts.bar;
-                const ImVec2 size = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, kJumps[i]);
                 front->AddText(
                     font,
                     font->FontSize,
-                    ImVec2((ca.x + cb.x - size.x) * 0.5f, (ca.y + cb.y - size.y) * 0.5f),
-                    ui_colors::mix(ui().soft, ui().bar_ink, on),
+                    centred_text(
+                        font,
+                        font->FontSize,
+                        kJumps[i],
+                        ImVec2((ca.x + cb.x) * 0.5f, (ca.y + cb.y) * 0.5f)
+                    ),
+                    ui_colors::fade(
+                        ui_colors::mix(ui().soft, ui().bar_ink, on), std::max(visible, on)
+                    ),
                     kJumps[i]
                 );
+                // The tap area: the cell's part inside the row, the header's full height under
+                // Resume.
                 const ImVec2 at = io.MouseClickedPos[0];
                 if (s.menu_open && ImGui::IsMouseReleased(0) && !s.menu_scroll.dragged
-                    && at.x >= ca.x && at.x < cb.x && at.y >= top.y + head && at.y <= top.y + header
-                    && s_jump_marks[i] > 0.0f) {
+                    && at.x >= std::max(ca.x, left) && at.x < std::min(cb.x, right)
+                    && at.y >= top.y + head && at.y <= top.y + header && s_jump_marks[i] > 0.0f) {
                     menu_sound(MenuSound::Page);
                     s_jump_section = i;
                     s_jump_hold = 0.3f;
                     s.menu_scroll.velocity = 0.0f;
                 }
             }
+            front->PopClipRect();
             // LB and RB step through the sections as a tap would, and the pad's focus goes along.
             const int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)   ? 1
                              : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) ? -1

@@ -21,6 +21,7 @@
 
 #include "common/build_info.h"
 #include "debug/menu_ui.h"
+#include "debug/tab_strip.h"
 #include "openrac/game_host.h"
 #include "renderer/ui/backdrop_blur.h"
 
@@ -62,12 +63,12 @@ std::vector<BarTab> bar_tabs() {
 
 // A tab on the bar, a button of its own: the launcher's control fill, the accent's text, lighter
 // under the pointer, no edge; the open one is the accent's pill under it (drawn by the bar,
-// sliding from tab to tab), its name in the bar's dark ink. True when clicked.
-bool bar_tab(const char* name, bool open, float height) {
+// sliding from tab to tab), its name in the bar's dark ink. `width` comes from the bar's layout
+// (lay_out_tabs); `shown` fades a tab cut by the bar's edge. True when clicked.
+bool bar_tab(const char* name, bool open, float width, float height, float shown) {
     ImFont* font = menu_fonts.bar;
     ImGui::PushFont(font);
-    const ImVec2 text = ImGui::CalcTextSize(name);
-    const ImVec2 size(text.x + dp(28.0f), height);
+    const ImVec2 size(width, height);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const bool pressed = ImGui::InvisibleButton(name, size);
     ImDrawList* list = ImGui::GetWindowDrawList();
@@ -79,13 +80,15 @@ bool bar_tab(const char* name, bool open, float height) {
         list->AddRectFilled(
             a,
             b,
-            ui_colors::fade(ui_colors::mix(ui().panel, ui().control_card, hover), 1.0f - on),
+            ui_colors::fade(
+                ui_colors::mix(ui().panel, ui().control_card, hover), (1.0f - on) * shown
+            ),
             dp(6.0f)
         );
     }
     list->AddText(
         centred_text(font, font->FontSize, name, ImVec2(a.x + size.x * 0.5f, a.y + size.y * 0.5f)),
-        ui_colors::mix(ui().amber, ui().bar_ink, on),
+        ui_colors::fade(ui_colors::mix(ui().amber, ui().bar_ink, on), shown),
         name
     );
     ImGui::PopFont();
@@ -568,61 +571,74 @@ void menu_window(const Shown& shown) {
         const float logo_w = s.logo_rect >= 0
                                  ? ImGui::GetIO().Fonts->GetCustomRectByIndex(s.logo_rect)->Width
                                  : dp(120.0f);
-        list->PushClipRectFullScreen();
-        list->PopClipRect();
-        // The logo as on the launcher's desktop header: its mark in the accent, its name in the
-        // text's colour.
-        draw_logo(list, ImVec2(bar_a.x + dp(18.0f), bar_a.y + bar * 0.5f), ui().amber, ui().text);
         const float tab_h = dp(32.0f);
-        ImGui::SetCursorScreenPos(
-            ImVec2(bar_a.x + dp(18.0f) + logo_w + dp(22.0f), bar_a.y + (bar - tab_h) * 0.5f)
-        );
+        const float tab_y = bar_a.y + (bar - tab_h) * 0.5f;
+        // At the right: Quit and Resume, both bar buttons; the tabs take the room up to them.
+        ImGui::PushFont(menu_fonts.bar);
+        const float quit_w = ImGui::CalcTextSize(menu::entry(menu::Id::Quit).label).x + dp(28.0f);
+        const float resume_w = ImGui::CalcTextSize("Resume").x + dp(28.0f);
+        std::vector<float> labels;
+        for (int i = 0; i < tab_count; ++i) {
+            labels.push_back(ImGui::CalcTextSize(tabs[static_cast<std::size_t>(i)].name.c_str()).x);
+        }
+        ImGui::PopFont();
+        const float right = bar_a.x + viewport->Size.x - dp(18.0f);
+        const float quit_x = right - resume_w - dp(8.0f) - quit_w;
+        // In a narrow window the logo gives its room to the tabs.
+        const float gap = dp(6.0f);
+        const float with_logo = bar_a.x + dp(18.0f) + logo_w + dp(22.0f);
+        const bool logo =
+            !lay_out_tabs(labels, quit_x - dp(16.0f) - with_logo, gap, dp(16.0f), dp(28.0f), false)
+                 .overflow;
+        if (logo) {
+            // The logo as on the launcher's desktop header: its mark in the accent, its name in
+            // the text's colour.
+            draw_logo(
+                list, ImVec2(bar_a.x + dp(18.0f), bar_a.y + bar * 0.5f), ui().amber, ui().text
+            );
+        }
+        const float strip_x = logo ? with_logo : bar_a.x + dp(18.0f);
+        const float room = std::max(quit_x - dp(16.0f) - strip_x, dp(60.0f));
+        // Too many tabs for the room: they keep their size and slide, the open one in view, and
+        // the ones cut by an edge fade out there.
+        const TabStrip strip = lay_out_tabs(labels, room, gap, dp(16.0f), dp(28.0f), false);
+        const int pill_tab = s.menu_tab < tab_count ? s.menu_tab : s.menu_motion.last_tab;
+        const float slide =
+            tween(ImGui::GetID("tabs slide"), tab_strip_slide(strip, pill_tab, room), kMedium);
+        ImGui::PushClipRect(ImVec2(strip_x, bar_a.y), ImVec2(strip_x + room, bar_a.y + bar), true);
         // The open tab's pill in the accent, sliding from tab to tab.
-        const ImVec2 pill_at = ImGui::GetCursorScreenPos();
         list->ChannelsSplit(2);
         list->ChannelsSetCurrent(1);
-        float pill_x = pill_at.x;
-        float pill_w = 0.0f;
         for (int i = 0; i < tab_count; ++i) {
-            if (i > 0) {
-                ImGui::SameLine(0.0f, dp(6.0f));  // each tab on its own, with room between
-            }
-            const float x = ImGui::GetCursorScreenPos().x;
-            if (bar_tab(tabs[static_cast<std::size_t>(i)].name.c_str(), i == s.menu_tab, tab_h)) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            const float left = strip.x[k] - slide;
+            ImGui::SetCursorScreenPos(ImVec2(strip_x + left, tab_y));
+            const float visible =
+                strip.overflow ? tab_strip_shown(left, left + strip.w[k], room) : 1.0f;
+            if (bar_tab(tabs[k].name.c_str(), i == s.menu_tab, strip.w[k], tab_h, visible)) {
                 s.menu_tab = i;
                 s.menu_hover = -1;
                 s.menu_focus = true;
             }
-            // On Quit's or Resume's page the pill stays on the last tab and fades there, not
-            // sliding off to the bar's start.
-            const int pill_tab = s.menu_tab < tab_count ? s.menu_tab : s.menu_motion.last_tab;
-            if (i == pill_tab) {
-                pill_x = x;
-                pill_w = ImGui::GetItemRectSize().x;
-            }
         }
         list->ChannelsSetCurrent(0);
-        const float px = tween(ImGui::GetID("pill x"), pill_x, kMedium);
-        const float pw = tween(ImGui::GetID("pill w"), pill_w, kMedium);
+        // On Quit's or Resume's page the pill stays on the last tab and fades there, not sliding
+        // off to the bar's start. It eases in the row's own measure, so it moves with the row.
+        const std::size_t lit = static_cast<std::size_t>(std::clamp(pill_tab, 0, tab_count - 1));
+        const float px = tween(ImGui::GetID("pill x"), strip.x[lit], kMedium) - slide;
+        const float pw = tween(ImGui::GetID("pill w"), strip.w[lit], kMedium);
         const float pill_alpha =
             tween(ImGui::GetID("pill alpha"), s.menu_tab < tab_count ? 1.0f : 0.0f, kFast);
         list->AddRectFilled(
-            ImVec2(px, pill_at.y),
-            ImVec2(px + pw, pill_at.y + tab_h),
+            ImVec2(strip_x + px, tab_y),
+            ImVec2(strip_x + px + pw, tab_y + tab_h),
             ui_colors::fade(ui().amber, pill_alpha),
             dp(6.0f)
         );
         list->ChannelsMerge();
+        ImGui::PopClipRect();
 
-        // At the right: Quit and Resume, both bar buttons.
-        ImGui::PushFont(menu_fonts.bar);
-        const float quit_w = ImGui::CalcTextSize(menu::entry(menu::Id::Quit).label).x + dp(28.0f);
-        const float resume_w = ImGui::CalcTextSize("Resume").x + dp(28.0f);
-        ImGui::PopFont();
-        const float right = bar_a.x + viewport->Size.x - dp(18.0f);
-        ImGui::SetCursorScreenPos(
-            ImVec2(right - resume_w - dp(8.0f) - quit_w, bar_a.y + (bar - tab_h) * 0.5f)
-        );
+        ImGui::SetCursorScreenPos(ImVec2(quit_x, tab_y));
         // Quit opens its page, which asks first.
         const int quit_at = tab_count;
         if (bar_chip(
