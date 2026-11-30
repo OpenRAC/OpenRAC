@@ -60,21 +60,12 @@
 #define SOUND_CHOOSE 4
 #define SOUND_DENIED 5
 
-/* The page's layout (the screen's 512 by 416, x the middle): the rows in the panel, every one of
- * them (a page has at most 12), in the menus' first font (func_0027FAA8) up to ROWS_LARGE of them,
- * closer in the second (func_0027FB40) past that; the footer in the hint box under the panel, whose
- * own lines are emptied (options.c), in the second font. */
+/* The page's own footer in the hint box under the panel (the screen's 512 by 416, x the middle):
+ * its lines about the box's middle, which the game's two hint lines share. */
 #define PAGE_MIDDLE 0x100
-#define ROWS_LARGE 8
-#define ROW_TOP 112
-#define ROW_STEP 20
-#define ROWS_AREA 160 /* from ROW_TOP - 8 to the panel's foot */
-#define FOOTER_TOP 300
-#define FOOTER_STEP 16
-#define ROW_CHOSEN 0x80F0F0F0ull
-#define ROW_OTHER 0x70808080ull
-#define ROW_DIM 0x40505050ull
-#define ROW_TEXT 0x70B0B0A0ull
+#define FOOTER_MIDDLE 321
+#define FOOTER_STEP 18
+#define HINT_BYTES 48u
 #define LINE_BYTES 160u
 
 static gaddr main_items; /* the game's items and the mods', ended by a zero item */
@@ -114,6 +105,12 @@ int rac2_mod_pause_label_text(int index) {
 
 int rac2_mod_pause_help_text(int index) {
     return TEXT_PAUSE_HELP + index;
+}
+
+int rac2_mod_pause_is_keyboard(int index) {
+    char label[32];
+    return openrac_mod_pages_label(1, index, label, (int)sizeof(label))
+           && strcmp(label, "Keyb. and Mouse") == 0;
 }
 
 void rac2_mod_pause_page(int index, gaddr page) {
@@ -194,8 +191,16 @@ uint32_t rac2_mod_pages_text(int id) {
     if (id >= TEXT_PAUSE && id < TEXT_PAUSE_HELP + rac2_mod_pause_items()) {
         const int index = id < TEXT_PAUSE_HELP ? id - TEXT_PAUSE : id - TEXT_PAUSE_HELP;
         const gaddr text = pause_text(id);
-        if (!openrac_mod_pages_label(1, index, (char*)G(text), (int)LABEL_BYTES)) {
+        const int help = id >= TEXT_PAUSE_HELP;
+        if (!openrac_mod_pages_label(help ? 2 : 1, index, (char*)G(text), (int)LABEL_BYTES)) {
             return 0;
+        }
+        /* The description beside the list, from the page's title, a line as the game's own rows
+         * have: "... settings." */
+        if (help) {
+            char* line = (char*)G(text);
+            const size_t length = strlen(line);
+            snprintf(line + length, LABEL_BYTES - length, " settings.");
         }
         return text;
     }
@@ -309,55 +314,91 @@ int rac2_mod_pages_tick(void) {
     return drawn() >= 0;
 }
 
-static void print(int x, int y, unsigned long long colour, const char* text, int small) {
-    snprintf((char*)G(line), LINE_BYTES, "%s", text);
-    if (small) {
-        func_0027FB40(x, y, colour, line, -1);
-    } else {
-        func_0027FAA8(x, y, colour, line, -1);
+/* The page's two hint lines in the hint box under the panel (the panel's own, the prompt bar:
+ * options.c hands it these), what Cross and Triangle do now. */
+static gaddr hints;
+
+uint32_t rac2_mod_pages_hint(int which) {
+    if (hints == 0) {
+        hints = openrac_guest_static(2u * HINT_BYTES);
+        memset(G(hints), 0, 2u * HINT_BYTES);
     }
+    return hints + (gaddr)(which != 0) * HINT_BYTES;
 }
 
-/* The page's draw while a mod's page is drawn: its title into `title` (the panel's), its rows and
- * footer, or the question. 1 when it is. */
+static void hint(int which, const char* text) {
+    snprintf((char*)G(rac2_mod_pages_hint(which)), HINT_BYTES, "%s", text);
+}
+
+static void print(int x, int y, unsigned long long colour, const char* text) {
+    snprintf((char*)G(line), LINE_BYTES, "%s", text);
+    func_0027FB40(x, y, (int)colour, line, -1);
+}
+
+/* The page's draw while a mod's page is drawn: its title into `title` (the panel's), its rows as
+ * the game's Camera page draws its own (page_rows.c), the hints or the page's footer, or the
+ * question. 1 when it is. */
 int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
     if (drawn() < 0) {
         return 0;
     }
     static openrac_mod_pages_view view;
+    static int top;
+    static int last = -1;
+    /* Another page opens at its top. */
+    if (drawn() != last) {
+        last = drawn();
+        top = 0;
+    }
     if (!openrac_mod_pages_view_of(&view)) {
         /* Flying in before the port has made it the page shown: the title only. */
+        hint(0, "");
+        hint(1, "");
         return 1;
     }
     snprintf(title, title_bytes, "%s", view.title);
     if (view.asking) {
-        print(PAGE_MIDDLE, ROW_TOP + 2 * ROW_STEP, ROW_CHOSEN, view.question, 0);
-        print(PAGE_MIDDLE, FOOTER_TOP + FOOTER_STEP / 2, ROW_TEXT, "\x10 Yes   \x12 No", 1);
+        rac2_page_text_draw(view.question, RAC2_PAGE_ROW_CHOSEN);
+        hint(0, "\x10 Yes");
+        hint(1, "\x12 No");
         return 1;
     }
-    const int large = view.rows <= ROWS_LARGE;
-    const int step = large ? ROW_STEP : ROWS_AREA / (view.rows > 0 ? view.rows : 1);
-    const int first = large ? ROW_TOP : ROW_TOP - 8 + step / 2;
+    const int shown = rac2_page_rows_window(view.rows, view.cursor, &top);
     char text[LINE_BYTES];
-    for (int at = 0; at < view.rows; ++at) {
+    for (int slot = 0; slot < shown; ++slot) {
+        const int at = top + slot;
         const openrac_mod_pages_row* row = &view.row[at];
         if (row->value[0] != 0) {
             snprintf(text, sizeof text, "%s: %s", row->label, row->value);
         } else {
             snprintf(text, sizeof text, "%s", row->label);
         }
-        const unsigned long long colour = (row->flags & OPENRAC_MOD_PAGES_ROW_DISABLED) ? ROW_DIM
-                                          : (row->flags & OPENRAC_MOD_PAGES_ROW_TEXT)   ? ROW_TEXT
-                                          : at == view.cursor                           ? ROW_CHOSEN
-                                                                                        : ROW_OTHER;
-        print(PAGE_MIDDLE, first + step * at, colour, text, !large);
+        const unsigned long long colour =
+            (row->flags & OPENRAC_MOD_PAGES_ROW_DISABLED) ? RAC2_PAGE_ROW_DIM
+            : (row->flags & OPENRAC_MOD_PAGES_ROW_TEXT)   ? RAC2_PAGE_ROW_TEXT
+            : at == view.cursor                           ? RAC2_PAGE_ROW_CHOSEN
+                                                          : RAC2_PAGE_ROW_OTHER;
+        rac2_page_row_draw(slot, shown, colour, text);
     }
-    for (int i = 0; i < view.footer_lines; ++i) {
-        print(PAGE_MIDDLE, FOOTER_TOP + FOOTER_STEP * i, ROW_TEXT, view.footer[i], 1);
+    rac2_page_marks_draw(top, shown, view.rows);
+    /* The page's own footer in the hint box, its lines about the box's middle; else the hints, as
+     * the Camera page's: Cross toggles a choice and selects anything else, Triangle goes back. */
+    if (view.footer_lines > 0) {
+        hint(0, "");
+        hint(1, "");
+        for (int i = 0; i < view.footer_lines; ++i) {
+            print(
+                PAGE_MIDDLE,
+                FOOTER_MIDDLE - FOOTER_STEP * (view.footer_lines - 1) / 2 + FOOTER_STEP * i,
+                RAC2_PAGE_ROW_TEXT,
+                view.footer[i]
+            );
+        }
+        return 1;
     }
-    /* A page without a footer still says how to go back, in the hint box the game's lines left. */
-    if (view.footer_lines == 0) {
-        print(PAGE_MIDDLE, FOOTER_TOP + FOOTER_STEP / 2, ROW_TEXT, "\x10 Select   \x12 Back", 1);
-    }
+    const int cursor = view.cursor >= 0 && view.cursor < view.rows ? view.cursor : 0;
+    const int choice = view.rows > 0 && (view.row[cursor].flags & OPENRAC_MOD_PAGES_ROW_CHOICE);
+    hint(0, choice ? "\x10 Toggle" : "\x10 Select");
+    hint(1, "\x12 Back");
     return 1;
 }

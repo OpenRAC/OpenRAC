@@ -2008,7 +2008,8 @@ TickMobys pose_mobys(
         attached_catalog.reset();
     }
 #endif
-    const bool free_camera = debug_overlay::free_camera_enabled();
+    // Also while it glides back: a moby behind the game's camera stays until the view turns away.
+    const bool free_camera = debug_overlay::free_camera_drawn();
     // The view a draw distance exception is culled by: the game's own draw distance. Made once.
     std::optional<host::GameState> game_distance_view;
     // Every view of a split screen drawn in this capture: each moby tested from each view's camera
@@ -3729,6 +3730,8 @@ void choose_repeat_frame(int level, bool debug) {
     // A movie's tick starts from a cleared frame: the game's picture before it does not show
     // around the movie.
     k.movie = g->movie_playing;
+    k.full_width = g->full_width_view;
+    g->full_width_view = false;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block

@@ -102,6 +102,30 @@ int func_0027FB40(int x, int y, int style, gaddr text, int length) {
     return x;
 }
 
+/* The medium font centred on x, as func_0027FB40, but no wider than `max_width`: a longer line is
+ * drawn smaller in its place, its middle where the full line's would be. For the mouse it counts as
+ * a line of the full height, so it stays one of its list's rows. */
+void rac2_print_fit(int x, int y, uint32_t colour, gaddr text, int max_width) {
+    const int width = func_0027F198(text, -1);
+    if (width <= max_width || width <= 0) {
+        func_0027FB40(x, y, (int)colour, text, -1);
+        return;
+    }
+    const float scale = (float)max_width / (float)width;
+    const float left = (float)x - 0.5f * (float)max_width;
+    record_print((int)left, y, colour, text, -1, max_width, OPENRAC_DATA(FONT_SMALL));
+    func_0027F640(
+        left,
+        (float)y + 8.0f * (1.0f - scale),
+        colour,
+        text,
+        -1,
+        scale,
+        func_0027C878(2),
+        OPENRAC_DATA(FONT_SMALL)
+    );
+}
+
 int func_0027FBD8(int x, int y, int style, gaddr text, int length) {
     x -= func_0027F1B8(text, length) >> 1;
     record_print(

@@ -999,6 +999,11 @@ void SoundPlayer::run_grain(Script& s) {
             break;
         case GrainType::Stop:
             s.done = true;
+            // An explicit Stop releases the sound's tones, including samples that loop. Merely
+            // reaching the last grain still lets a tone play out naturally.
+            for (const std::size_t v : voices_of(s)) {
+                m_mixer.voice(v).key_off();
+            }
             break;
         case GrainType::RandPlay: {
             const std::int32_t options = std::max<std::int32_t>(p[0], 1);

@@ -17,6 +17,7 @@
 #include "enhanced/tests/water_test_bake.h"
 #include "enhanced/viewer/scene_lighting.h"
 #include "renderer/effects/effects.h"
+#include "renderer/frame/colour_graph.h"
 #include "renderer/frame/raster_pass.h"
 #include "renderer/frame/surface_chain.h"
 #include "renderer/gl/framebuffer.h"
@@ -444,6 +445,31 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
         effects.render(input, state);
         return target.read_rgba();
     };
+    // Pokitaru first updates its ocean from floating objects while the sky pass records: the FFT
+    // work must stay out of that pass, or the graph rejects the dispatch and the game stops.
+    settings.coastal_correction = false;
+    enhanced::set_water_debug_settings(settings);
+    ++input.frame;
+    glBindFramebuffer(GL_FRAMEBUFFER, target.id());
+    glViewport(0, 0, 64, 64);
+    glDepthMask(GL_TRUE);
+    glClearDepth(0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    std::string inside_error;
+    try {
+        const auto recorded = renderer::colour_pass("sky", state.target, [&] {
+            enhanced::prepare_water_deformation(input);
+        });
+        if (!recorded) {
+            inside_error = recorded.error().message;
+        }
+    } catch (const std::exception& error) {
+        inside_error = error.what();
+    }
+    CHECK(inside_error.empty());
+    if (!inside_error.empty()) {
+        std::fprintf(stderr, "ocean inside the sky pass: %s\n", inside_error.c_str());
+    }
     const auto offshore = draw(false);
     CHECK(draw(true) != offshore);
     CHECK(draw(false) == offshore);

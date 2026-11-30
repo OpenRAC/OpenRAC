@@ -1,6 +1,7 @@
 // The UI's shared state: settings, the library, navigation, toasts and the
 // job queue. Pages read `app` and call the functions below; nothing else
 // talks to the Rust side except through api.ts.
+
 import {
   type ActionView,
   api,
@@ -75,9 +76,15 @@ interface AppState {
     id: number;
     text: string;
     kind: "info" | "error";
+    /** How long it stays, in ms: the bar on its top runs down over this time. */
+    ms: number;
+    /** A toast with the same key replaces the one on show, so a repeat is one toast, not two. */
+    key: string;
+    /** Where it happened, small under the message (a game's name). */
+    where?: string;
     bake?: BakeNotice;
-    /** A failed task's last output lines, folders cut to their names. */
-    details?: string;
+    /** Why a failed task stopped, in a player's words; its output is on the Activity page. */
+    reason?: string;
   }[];
   update: UpdateInfo | null;
   showUpdateModal: boolean;
@@ -139,6 +146,7 @@ export const app = $state<AppState>({
 export async function readGame() {
   if (!onAndroid) return;
   const wasRunning = app.game?.running ?? false;
+  const ranLibrary = app.game?.library ?? null;
 
   try {
     app.game = await api.gameStatus();
@@ -152,6 +160,10 @@ export async function readGame() {
     app.reportsChanged++;
     app.savesChanged++;
     void countCrashes();
+    // "openrac-rac1-pal" -> "rac1/pal".
+    const ran = ranLibrary?.match(/^openrac-([a-z0-9]+)-([a-z0-9_]+)$/);
+
+    if (ran?.[1] && ran[2]) void checkPcsx2Pack(`${ran[1]}/${ran[2]}`);
   }
 }
 
@@ -228,7 +240,9 @@ function keepAliveInBackground() {
 // ---- toasts ---------------------------------------------------------------------------
 
 let toastId = 0;
-/** The time an information toast has left, paused while the pointer or the focus is on the toasts. */
+const INFO_MS = 4000;
+const ERROR_MS = 12000;
+/** The time a toast has left, paused while the pointer or the focus is on the toasts. */
 // Not state: nothing is drawn from it.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const toastTimers = new Map<
@@ -245,32 +259,52 @@ function expire(id: number) {
   app.toasts = app.toasts.filter((t) => t.id !== id);
 }
 
-/** Says something for a moment; an error stays until it is dismissed, as it may need reading twice. */
+/** Says something for a moment: a few seconds, an error a good while longer (it may need reading
+ *  twice, and its output stays on the Activity page). A bar on the toast shows the time left. */
 export function toast(
   text: string,
   kind: "info" | "error" = "info",
   bake?: BakeNotice,
-  details?: string,
+  reason?: string,
+  opts: { key?: string; where?: string } = {},
 ) {
   const id = ++toastId;
+  const ms = kind === "error" ? ERROR_MS : INFO_MS;
+  const key = opts.key ?? `${kind}:${text}`;
 
-  app.toasts.push({ id, text, kind, bake, details });
+  // The same message again is not a second toast: it takes the first one's place, with its time run anew.
+  for (const old of app.toasts.filter((t) => t.key === key)) expire(old.id);
+  app.toasts.push({ id, text, kind, ms, key, where: opts.where, bake, reason });
   // No more than four errors at once: the oldest gives way.
   const errors = app.toasts.filter((t) => t.kind === "error");
 
   if (errors.length > 4 && errors[0]) expire(errors[0].id);
 
-  if (kind === "info") {
-    toastTimers.set(id, {
-      left: 4000,
-      since: Date.now(),
-      handle: toastsHeld
-        ? null
-        : setTimeout(() => {
-            expire(id);
-          }, 4000),
-    });
-  }
+  toastTimers.set(id, {
+    left: ms,
+    since: Date.now(),
+    handle: toastsHeld
+      ? null
+      : setTimeout(() => {
+          expire(id);
+        }, ms),
+  });
+}
+
+/** A task that failed: its step ("Check the levels") as the message, the game small under it. One
+ *  per step and game, so a step run again replaces its earlier failure (failedKey). */
+function failedToast(job: Job, version: string | null) {
+  const [step = job.title, ...game] = job.title.split(" - ");
+
+  toast(`${step} failed`, "error", undefined, `${toolFailure(job.lines).title}.`, {
+    key: failedKey(job.actionId, version),
+    where: game.join(" - ") || undefined,
+  });
+}
+
+/** The key of a step's failure toast. */
+export function failedKey(actionId: string, version: string | null): string {
+  return `failed:${actionId}:${version ?? ""}`;
 }
 
 /** Puts a toast away. */
@@ -429,6 +463,7 @@ function handleExit(job: Job) {
     // The game may have saved: the Saves list reads the card again, without leaving the page.
     app.savesChanged++;
     void countCrashes();
+    void checkPcsx2Pack(version);
   }
 
   // The game stopping on its own is not a failed task: the Play page says what happened.
@@ -439,8 +474,8 @@ function handleExit(job: Job) {
 
     toast(failure.title, "error", { failure, version, jobKey: job.key });
   } else if (job.state === "failed" && !job.actionId.startsWith("install:"))
-    // What the task printed last says why: without it the player only reads that it failed.
-    toast(`${job.title} failed`, "error", undefined, toolFailure(job.lines).details || undefined);
+    // Why it stopped, in a few words: without it the player only reads that it failed.
+    failedToast(job, version);
 
   // Played to the end since: the notice folds to a line (CrashNotice), the report still a click away.
   if (
@@ -523,6 +558,21 @@ let discsSeq = 0;
 let crashesSeq = 0;
 
 /** How many crash reports each set-up game has, for the tiles and the Play page's badge. */
+/** After a Play: a PCSX2 pack that changed nothing says why (its game's log), once per Play. */
+export async function checkPcsx2Pack(version: string) {
+  const [game, name] = version.split("/");
+
+  if (!game || !name) return;
+
+  try {
+    const problem = await api.texturePacksPcsx2Problem(game, name);
+
+    if (problem) toast(problem, "error", undefined, undefined, { key: `pcsx2-pack:${version}` });
+  } catch {
+    // no install folder or log: nothing to tell
+  }
+}
+
 export async function countCrashes() {
   const seq = ++crashesSeq;
   const counts: AppState["crashes"] = {};
@@ -747,6 +797,19 @@ export async function saveConfig(config: Config): Promise<boolean> {
 }
 
 // ---- navigation ---------------------------------------------------------------------------
+
+/** Settings, Files: the one place every folder of the player's files opens from (FilesBlock.svelte);
+ *  other pages point here rather than open a folder. */
+export function openFilesSettings() {
+  settingsView.tab = "files";
+  app.page = "settings";
+}
+
+/** Settings' tabs (Settings.svelte), the same on desktop and Android. */
+export type SettingsTab = "general" | "games" | "controls" | "files" | "updates" | "advanced";
+
+/** The Settings tab open; kept while the player visits other pages. */
+export const settingsView = $state<{ tab: SettingsTab }>({ tab: "general" });
 
 export function openVersion(key: string) {
   app.version = key;

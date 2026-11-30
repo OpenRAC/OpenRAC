@@ -193,9 +193,11 @@ struct DirectDraw {
 inline thread_local bool g_dump_draws = false;
 
 // An off-screen target covers this many chip pixels across and down (the largest the games' panels
-// use), drawn at kOffscreenScale times that resolution.
+// use), drawn at kOffscreenScale to kOffscreenMaxScale times that resolution: as many screen pixels
+// as the frame gives a chip row, so a vendor or pause panel is as sharp as the HUD beside it.
 inline constexpr int kOffscreenPixels = 512;
 inline constexpr int kOffscreenScale = 2;
+inline constexpr int kOffscreenMaxScale = 4;
 
 // The off-screen targets the 2D path has drawn (DirectRenderer), by GS block, with the GL texture
 // each is drawn in: a world quad that samples one (the cockpit screen's picture, Going Commando's
@@ -431,6 +433,9 @@ private:
     // The chip then draws nothing; scaled up, GL would still fill the window pixels between two
     // samples that the box overlaps (a sprite slid to just past the screen's last column).
     bool covers_no_pixel(std::initializer_list<const GsVertex*> corners) const;
+    // Whether a textured primitive's texels stay within one copy of its texture, each way
+    // (note_texel_span): a repeating texture it does not repeat is sampled clamped.
+    void note_texel_span(std::initializer_list<const GsVertex*> corners);
     float m_picture_scale_x = 1.0f;
     bool m_wide_2d = false;
     void emit_sprite(const GsVertex& a, const GsVertex& b);
@@ -547,6 +552,10 @@ private:
     std::size_t m_upload_bytes = 0;  // expected; 0 when no transfer is open
 
     bool m_state_dirty = true;
+    // The primitive being drawn reaches no texel past its texture's edges, along s and along t
+    // (note_texel_span): a REPEAT wrap is drawn as a clamp then.
+    bool m_within_s = false;
+    bool m_within_t = false;
     DirectState m_state;
     std::vector<DirectVertex> m_vertices;
     std::vector<DirectDraw> m_draws;
@@ -631,7 +640,12 @@ private:
         unsigned depth = 0;
     };
     std::vector<std::pair<std::uint32_t, Offscreen>> m_offscreen_targets;
+    // The targets' side in texels (kOffscreenPixels times the scale fit_offscreen chose).
+    int m_offscreen_side = kOffscreenPixels * kOffscreenScale;
     const Offscreen& offscreen(std::uint32_t block);
+    // Sizes the targets for a frame `frame_height` pixels high; a new size drops the old targets.
+    void fit_offscreen(int frame_height);
+    void release_offscreen();
     // Puts the targets drawn to in g_offscreen_textures.
     void publish_offscreen();
 

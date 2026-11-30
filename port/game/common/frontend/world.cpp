@@ -75,6 +75,7 @@
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
 #include "renderer/textures/texture_pool.h"
+#include "scene/camera_walls.h"
 #include "scene/gold_case_preview.h"
 #include "scene/level.h"
 #include "scene/level_renderer.h"
@@ -334,6 +335,38 @@ void preload_level(int number) {
     crash::level_breadcrumb("level preload queued", number);
 }
 
+std::shared_ptr<const scene::CameraWalls> camera_walls(int level) {
+    struct Walls {
+        int level = -1;
+        std::future<std::shared_ptr<const scene::CameraWalls>> reading;
+        std::shared_ptr<const scene::CameraWalls> ready;
+    };
+
+    static Walls walls;
+    if (!g || level < 0) {
+        return nullptr;
+    }
+    if (level != walls.level) {
+        walls.level = level;
+        walls.ready.reset();
+        const auto path = g->levels / std::format("level_{:02d}", level) / "collision.glb";
+        // A read still under way for another level is waited for here (its future ends with it).
+        walls.reading = std::async(std::launch::async, [path, level] {
+            std::string error;
+            auto read = scene::load_camera_walls(path, error);
+            if (!read) {
+                log::info("freecam: level {} has no walls for the glide back: {}", level, error);
+            }
+            return read;
+        });
+    }
+    if (walls.reading.valid()
+        && walls.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        walls.ready = walls.reading.get();
+    }
+    return walls.ready;
+}
+
 // The directional light bank, in the executable's terms (relocated to the loaded program's copy).
 gaddr light_bank_address() {
     return openrac_game_front_end != nullptr ? openrac_game_front_end->light_bank : 0;
@@ -529,26 +562,6 @@ void use_level(int number) {
                     "level {}: {} mobys drawn as skins", wanted, g->moby_skins.by_spawn_id.size()
                 );
             }
-        }
-    }
-    // What the editor packs for its mod beside the placements (cutscenes, behaviours) plays only
-    // with that mod on: said in the picture, or the level looks broken.
-    if (!sources.edited.empty() && !mods::loaded("editor-runtime")) {
-        const std::filesystem::path dir = sources.edited.parent_path();
-        std::error_code missing;
-        if (std::filesystem::is_directory(dir / "cutscenes", missing)
-            || std::filesystem::is_regular_file(dir / "behaviours.json", missing)) {
-            log::warn(
-                "level {}: made in OpenRAC Editor, and the editor-runtime mod is off", wanted
-            );
-            debug_overlay::notify({
-                .id = "editor-runtime",
-                .title = "This level needs the editor-runtime mod",
-                .text =
-                    "Turn it on in Mods: without it, its cutscenes and moving objects do not play.",
-                .tone = debug_overlay::Tone::Warning,
-                .seconds = 10.0,
-            });
         }
     }
     // Portable Infobot presentations use a render-only skeleton, never a local scene's actors.

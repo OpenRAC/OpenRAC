@@ -709,7 +709,8 @@ impl Action {
                         env.push(pair);
                     }
                 }
-                if let Some(path) = crate::texture_packs::pcsx2::selected(&crate::saves::data_home(), &v.game, &v.name)?
+                if let Some(path) =
+                    crate::texture_packs::pcsx2::selected_for(&crate::saves::data_home(), &v.game, &v.name, &v.serial)?
                 {
                     let key = crate::texture_packs::pcsx2::ENV;
                     env.retain(|(name, _)| name != key);

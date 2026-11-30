@@ -4,7 +4,10 @@
  * WAD, which initialize_level_runtime decompresses and uploads) holds one planet picture per level
  * and one caption per language and level, found through its texture table. On the flight to an
  * added destination, the template level's entries point at the destination's own images instead,
- * built after the lump's end in the lump's own format; the game reads them as it reads its own. */
+ * built after the lump's end in the lump's own format; the game reads them as it reads its own.
+ * The disc's captions are the planet's name in the game's large font. Without a caption PNG, an
+ * added planet's caption is made the same way from its name: that font, the same blue and size. */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -33,10 +36,10 @@ static int clut_place(int i) {
     return (i & 0xE7) | ((i & 0x08) << 1) | ((i & 0x10) >> 1);
 }
 
-/* PNG at PATH as a texture of WIDTH x HEIGHT at AT, in the lump's format (TAG its first 8 bytes):
- * at most 256 colours, fewer bits per channel until they fit. Returns its size, 0 when the
- * file is missing or another size. */
-static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
+/* PNG at PATH as the palette and pixels of a texture of WIDTH x HEIGHT at AT (its head left as it
+ * is): at most 256 colours, fewer bits per channel until they fit. Returns 1, or 0 when the file
+ * is missing or another size. */
+static int fill(const char* path, int width, int height, gaddr at, const char* keeps) {
     int w = 0, h = 0;
     unsigned char* rgba = openrac_game_load_png(path, &w, &h);
     if (rgba == NULL) {
@@ -45,12 +48,13 @@ static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
     if (w != width || h != height) {
         fprintf(
             stderr,
-            "[warning] %s is %dx%d, not %dx%d: the flight keeps the template's\n",
+            "[warning] %s is %dx%d, not %dx%d: the %s keeps the template's\n",
             path,
             w,
             h,
             width,
-            height
+            height,
+            keeps
         );
         openrac_game_free_png(rgba);
         return 0;
@@ -83,6 +87,18 @@ static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
         }
     }
     openrac_game_free_png(rgba);
+    for (int i = 0; i < 256; ++i) {
+        GREF(uint32_t, at + TEXTURE_HEAD + clut_place(i) * 4) = i < colours ? palette[i] : 0;
+    }
+    return 1;
+}
+
+/* PNG at PATH as a texture of WIDTH x HEIGHT at AT, in the lump's format (TAG its first 8 bytes).
+ * Returns its size, 0 when the file is missing or another size. */
+static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
+    if (!fill(path, width, height, at, "flight")) {
+        return 0;
+    }
     memcpy(G(at), G(tag), 8);
     GREF(int, at + 8) = width;
     GREF(int, at + 12) = height;
@@ -90,10 +106,170 @@ static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
     GREF(int, at + 20) = 0;
     GREF(int, at + 24) = 0;
     GREF(int, at + 28) = 1;
-    for (int i = 0; i < 256; ++i) {
-        GREF(uint32_t, at + TEXTURE_HEAD + clut_place(i) * 4) = i < colours ? palette[i] : 0;
+    return (TEXTURE_HEAD + PALETTE_BYTES + width * height + 15) & ~15;
+}
+
+/* The large font: its glyphs (normal_font_metrics, {u, v, top, advance}, a 16-pixel cell each) and
+ * its texture, effect texture 1 (effect_texture_definitions, 16 bytes each: TEX0, the texels' and
+ * the CLUT's offsets in quadwords from level_texture_payload_address, log2 of width and height).
+ * The texture is 8-bit, grey, its alpha the glyph's cover. It sits in the level's data, which the
+ * flight's lump is decompressed over, so it is copied just before each decompress. */
+#define LARGE_FONT RAC1_ADDR(0x001DF3D0u)
+#define EFFECT_TEXTURES RAC1_ADDR(0x0018D540u)
+#define TEXTURE_PAYLOAD RAC1_ADDR(0x0015F560u)
+#define FONT_TEXTURE 1
+#define FONT_CELL 16
+#define FONT_MAX 256
+
+/* The disc's captions: cap height 13 pixels, caps from row 9, centred, in this blue (R, G, B). */
+#define CAPTION_CAP_HEIGHT 13.0f
+#define CAPTION_CAP_TOP 9.0f
+#define CAPTION_MARGIN 4
+#define CAPTION_WEIGHT 1.5f /* a little thinner, as their strokes are */
+static const unsigned char caption_blue[3] = {29, 123, 211};
+
+static unsigned char font_texels[FONT_MAX * FONT_MAX]; /* each texel's alpha, 0 to 0x80 */
+static unsigned char font_glyphs[256 * 4];
+static int font_width, font_height;
+
+void rac1_flight_font_capture(void) {
+    if (openrac_game_destination_count == 0) {
+        return; /* only the flights to added planets need it */
     }
-    return (TEXTURE_HEAD + PALETTE_BYTES + count + 15) & ~15;
+    const gaddr definition = OPENRAC_DATA(EFFECT_TEXTURES) + FONT_TEXTURE * 16u;
+    const int width_log2 = GREF(int16_t, definition + 12);
+    const int height_log2 = GREF(int16_t, definition + 14);
+    const gaddr payload = GREF(gaddr, OPENRAC_DATA(TEXTURE_PAYLOAD));
+    /* Only the font's own size: 256 x 128 (the flight's lump has other textures in this slot). */
+    if (width_log2 != 8 || height_log2 != 7 || payload == 0) {
+        return;
+    }
+    const int width = 1 << width_log2, height = 1 << height_log2;
+    const gaddr texels = payload + GREF(uint16_t, definition + 8) * 16u;
+    const gaddr clut = payload + GREF(uint16_t, definition + 10) * 16u;
+    if (texels > openrac_guest_ram_size - (uint32_t)(width * height)
+        || clut > openrac_guest_ram_size - PALETTE_BYTES) {
+        return;
+    }
+    /* The glyphs fade from top to bottom; the captions are one flat blue. Each row is evened out
+     * by its strongest texel, which leaves only the glyphs' soft edges. */
+    for (int y = 0; y < height; ++y) {
+        unsigned strongest = 0;
+        for (int x = 0; x < width; ++x) {
+            const unsigned index = GREF(uint8_t, texels + y * width + x);
+            const unsigned alpha = GREF(uint32_t, clut + clut_place((int)index) * 4u) >> 24;
+            font_texels[y * width + x] = (unsigned char)(alpha > 0x80 ? 0x80 : alpha);
+            strongest = alpha > strongest ? alpha : strongest;
+        }
+        for (int x = 0; x < width && strongest > 0; ++x) {
+            font_texels[y * width + x] =
+                (unsigned char)((font_texels[y * width + x] * 0x80u + strongest / 2) / strongest);
+        }
+    }
+    memcpy(font_glyphs, G(OPENRAC_DATA(LARGE_FONT)), sizeof(font_glyphs));
+    font_width = width;
+    font_height = height;
+}
+
+/* A glyph's cover at (x, y) in font texels, between texel centres. */
+static float cover(float x, float y) {
+    const int x0 = (int)floorf(x - 0.5f), y0 = (int)floorf(y - 0.5f);
+    const float fx = x - 0.5f - x0, fy = y - 0.5f - y0;
+    float sum = 0.0f;
+    for (int dy = 0; dy < 2; ++dy) {
+        for (int dx = 0; dx < 2; ++dx) {
+            const int tx = x0 + dx, ty = y0 + dy;
+            if (tx >= 0 && ty >= 0 && tx < font_width && ty < font_height) {
+                sum += font_texels[ty * font_width + tx] * (dx ? fx : 1.0f - fx)
+                       * (dy ? fy : 1.0f - fy);
+            }
+        }
+    }
+    return sum;
+}
+
+/* The rows of the cell where the capitals stand (an "H"), for the size and the line's place. */
+static void cap_rows(float* top, float* height) {
+    const unsigned char* h = font_glyphs + 'H' * 4;
+    int first = -1, last = -1;
+    for (int y = 0; y < FONT_CELL; ++y) {
+        for (int x = 0; x < FONT_CELL; ++x) {
+            if (h[1] + y < font_height && font_texels[(h[1] + y) * font_width + h[0] + x] >= 0x40) {
+                first = first < 0 ? y : first;
+                last = y;
+            }
+        }
+    }
+    *top = first < 0 ? 2.0f : (float)first + (int8_t)h[2];
+    *height = first < 0 ? 11.0f : (float)(last - first + 1);
+}
+
+/* NAME as a caption of WIDTH x HEIGHT at AT, in the lump's format (TAG its first 8 bytes): its
+ * printable characters in the large font, scaled to the disc's captions' cap height (smaller when
+ * it would not fit), centred. Index i is the blue at cover i (0 to 0x80). Returns its size, 0 when
+ * no font was copied. */
+static int write_caption(const char* name, gaddr tag, gaddr at) {
+    if (font_width == 0) {
+        return 0;
+    }
+    float cap_top, cap_height;
+    cap_rows(&cap_top, &cap_height);
+    float scale = CAPTION_CAP_HEIGHT / cap_height;
+    int advance = 0;
+    for (const char* c = name; *c != '\0'; ++c) {
+        const unsigned char ch = (unsigned char)*c;
+        if (ch >= 32 && ch < 127) {
+            advance += (int8_t)font_glyphs[ch * 4 + 3];
+        }
+    }
+    const float room = CAPTION_WIDTH - 2 * CAPTION_MARGIN;
+    if (advance * scale > room) {
+        scale = room / (float)advance;
+    }
+    const float width = advance * scale;
+    const float line_top =
+        CAPTION_CAP_TOP + (CAPTION_CAP_HEIGHT - cap_height * scale) / 2.0f - cap_top * scale;
+    const gaddr pixels = at + TEXTURE_HEAD + PALETTE_BYTES;
+    memset(G(at), 0, TEXTURE_HEAD + PALETTE_BYTES + CAPTION_WIDTH * CAPTION_HEIGHT);
+    float pen = (CAPTION_WIDTH - width) / 2.0f;
+    for (const char* c = name; *c != '\0'; ++c) {
+        const unsigned char ch = (unsigned char)*c;
+        if (ch < 32 || ch >= 127) {
+            continue;
+        }
+        const unsigned char* glyph = font_glyphs + ch * 4;
+        if (ch == ' ') { /* as the game's print: the space only moves on */
+            pen += (int8_t)glyph[3] * scale;
+            continue;
+        }
+        const float top = line_top + (int8_t)glyph[2] * scale;
+        const int x0 = (int)floorf(pen), x1 = (int)ceilf(pen + FONT_CELL * scale);
+        const int y0 = (int)floorf(top), y1 = (int)ceilf(top + FONT_CELL * scale);
+        for (int y = y0 < 0 ? 0 : y0; y < y1 && y < CAPTION_HEIGHT; ++y) {
+            for (int x = x0 < 0 ? 0 : x0; x < x1 && x < CAPTION_WIDTH; ++x) {
+                const float u = (x + 0.5f - pen) / scale, v = (y + 0.5f - top) / scale;
+                if (u < 0.0f || v < 0.0f || u >= FONT_CELL || v >= FONT_CELL) {
+                    continue;
+                }
+                const float sum =
+                    GREF(uint8_t, pixels + y * CAPTION_WIDTH + x)
+                    + 0x80 * powf(cover(glyph[0] + u, glyph[1] + v) / 0x80, CAPTION_WEIGHT);
+                GREF(uint8_t, pixels + y * CAPTION_WIDTH + x) =
+                    (unsigned char)(sum > 0x80 ? 0x80 : sum + 0.5f);
+            }
+        }
+        pen += (int8_t)glyph[3] * scale;
+    }
+    memcpy(G(at), G(tag), 8);
+    GREF(int, at + 8) = CAPTION_WIDTH;
+    GREF(int, at + 12) = CAPTION_HEIGHT;
+    GREF(int, at + 16) = PSM_8BIT;
+    GREF(int, at + 28) = 1;
+    for (int i = 0; i <= 0x80; ++i) {
+        GREF(uint32_t, at + TEXTURE_HEAD + clut_place(i) * 4) =
+            caption_blue[0] | caption_blue[1] << 8 | caption_blue[2] << 16 | (uint32_t)i << 24;
+    }
+    return (TEXTURE_HEAD + PALETTE_BYTES + CAPTION_WIDTH * CAPTION_HEIGHT + 15) & ~15;
 }
 
 int rac1_flight_pictures(gaddr to, uint32_t made) {
@@ -153,6 +329,10 @@ int rac1_flight_pictures(gaddr to, uint32_t made) {
         level
     );
     size = build(path, CAPTION_WIDTH, CAPTION_HEIGHT, caption, at);
+    const char* name = openrac_game_destinations[d].name;
+    if (size == 0 && name != NULL && name[0] != '\0') {
+        size = write_caption(name, caption, at);
+    }
     if (size != 0) {
         /* One caption for every language the lump has. */
         for (int index = FIRST_CAPTION + level; index <= entries; index += LEVELS) {
@@ -161,4 +341,87 @@ int rac1_flight_pictures(gaddr to, uint32_t made) {
         at += size;
     }
     return (int)(at - (to + made));
+}
+
+/* ---- The ship's planet list ---- */
+
+/* The list shows the planet under the cursor in a picture streamed from the disc by its level
+ * (update_menu_stream_image, a stream screen with flags 2), and a destination's row is its
+ * template's level. So when the row changes between a template and a destination the picture is
+ * read again, and a destination's row then shows its own level_NN/textures/ship_picture.png (the
+ * streamed picture's size, PNG) over the template's. */
+#define STREAM_FLAGS 0x34
+#define STREAM_STATE 0x44
+#define STREAM_BUFFER 0x48
+#define STREAM_LOADED 0x50
+#define STREAM_FIXED 0x1                     /* flags: one fixed entry */
+#define STREAM_LEVEL 0x2                     /* flags: the selected level's entry */
+#define MAP_SELECTION RAC1_ADDR(0x001A01F0u) /* level_map_selection */
+#define MAP_CLUT_VRAM 0x244
+#define MAP_TEX0_VRAM 0x248
+#define MAP_TEX0 0x258
+
+static gaddr pictured_screen;
+static int pictured = -1; /* the destination the stream's picture is of, -1 the template's */
+
+static int log2_size(int size) {
+    int n = 0;
+    while ((1 << n) < size && n < 16) {
+        ++n;
+    }
+    return n;
+}
+
+/* The decoded picture at the stream's buffer, replaced by destination D's own and sent again. */
+static void ship_picture(gaddr screen, int d) {
+    const char* folder = openrac_game_destination_dir(d);
+    const gaddr image = (gaddr)GREF(int, screen + STREAM_BUFFER);
+    if (folder == NULL || image == 0) {
+        return;
+    }
+    const int width = GREF(int, image + 8), height = GREF(int, image + 12);
+    if (width <= 0 || height <= 0 || width > 1024 || height > 1024) {
+        return;
+    }
+    char path[1024];
+    snprintf(
+        path,
+        sizeof(path),
+        "%s/level_%02d/textures/ship_picture.png",
+        folder,
+        openrac_game_destinations[d].level
+    );
+    if (!fill(path, width, height, image, "ship's list")) {
+        return;
+    }
+    const gaddr map = MAP_SELECTION;
+    GREF(uint64_t, map + MAP_TEX0) = (uint64_t)func_00205660(
+        log2_size(width),
+        log2_size(height),
+        image + TEXTURE_HEAD,
+        image + TEXTURE_HEAD + PALETTE_BYTES,
+        GREF(int, map + MAP_CLUT_VRAM),
+        GREF(int, map + MAP_TEX0_VRAM)
+    );
+    func_0020C2F8();
+}
+
+int func_002209A0(gaddr screen) {
+    const int flags = GREF(int, screen + STREAM_FLAGS);
+    if (openrac_game_destination_count == 0
+        || (flags & (STREAM_FIXED | STREAM_LEVEL)) != STREAM_LEVEL) {
+        return func_002209A0__game(screen);
+    }
+    const int d = rac1_ship_destination_shown();
+    if (screen != pictured_screen || d != pictured) {
+        GREF(int, screen + STREAM_LOADED) = -1; /* read the level's picture again */
+        pictured_screen = screen;
+        pictured = d;
+    }
+    const int before = GREF(int, screen + STREAM_STATE);
+    const int result = func_002209A0__game(screen);
+    if ((before == 1 || before == 3) && GREF(int, screen + STREAM_STATE) == 2 && d >= 0) {
+        ship_picture(screen, d);
+    }
+    return result;
 }

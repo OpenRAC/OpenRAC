@@ -373,7 +373,6 @@
       "func_L39_004B4D90": "int (int, int, int, int, int, int, int, int)",
       "func_L39_004B5000": "int (int, int, int, int, int, int, int)",
       "func_L39_004B6108": "int (int, int, int, int, int, int, int, int)",
-      "func_L39_004B9720": "int (int, int, int, int, int)",
       "func_L39_004C0E50": "int (int, int, int, int)",
       "func_L39_004CDA00": "int (int, float)",
       "func_L39_004CDB18": "int (int, int, int, int)",
@@ -568,15 +567,13 @@
       "func_L01_003B6B68_003B7290": "int (int, int, int, int, int, float)",
       "func_L01_004D7658": "int (void)",
       "func_L01_00432E38": "void (int, int, int)",
-      "func_L39_005001E8": "int (int, int, int, int, int)",
       "func_L39_005A4290": "int (int, int, int, int, int, int)",
       "func_0038F458": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)",
       "func_L01_003A9978": "int (int, int, int, int, int, int, int, int)",
       "func_L01_003EFAA0": "float (int)",
       "func_L01_003E4428": "float (int, float)",
       "func_L01_004B04D8": "void (unsigned int)",
-      "func_L01_004AD768": "void (unsigned int)",
-      "func_L01_003415F8": "int (int)"
+      "func_L01_004AD768": "void (unsigned int)"
     },
     "discover_entries": true,
     "dirs": [],
@@ -609,11 +606,9 @@
     "result_flow": true,
     "variant_callees": "tables/variant_callees.tsv",
     "signature_allow": {
-      "func_L01_00480098": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; some copies' callees read more): variant_callees",
-      "func_L01_004800B8": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
-      "func_L01_004A23D8": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
-      "func_L03_00507030": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
-      "func_L04_00523E58": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
+      "func_L01_0038B988": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
+      "func_L01_003B2DC8": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
+      "func_L01_00484A60": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers; the catalogue now files the copies right, and some copies' callees read more): variant_callees",
       "func_L01_0049E6F0": "hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees"
     }
   },

@@ -379,6 +379,8 @@ void load(const std::filesystem::path& file) {
             known = parse(value, kAspect, s.aspect);
         } else if (key == "aspect_custom") {
             known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
+        } else if (key == "movie_standard_aspect") {
+            known = parse_bool(value, s.movie_standard_aspect);
         } else if (key == "hud") {
             known = parse(value, kHud, s.hud);
         } else if (key == "gameplay_fov") {
@@ -404,6 +406,8 @@ void load(const std::filesystem::path& file) {
             known = parse_bool(value, s.enhanced_shadows);
         } else if (key == "texture_pack") {
             known = parse_bool(value, s.texture_pack);
+        } else if (key == "own_texture_pack") {
+            known = parse_bool(value, s.own_texture_pack);
         } else if (key == "pcsx2_pack_background") {
             known = parse_bool(value, s.pcsx2_pack_background);
         } else if (key == "pcsx2_pack_precache") {
@@ -597,6 +601,8 @@ void load(const std::filesystem::path& file) {
             // Old switches merged into responsive_controls: dropped, so it starts off.
         } else if (key == "skip_cutscenes") {
             known = parse_bool(value, s.skip_cutscenes);
+        } else if (key == "cutscene_widescreen") {
+            known = parse_bool(value, s.cutscene_widescreen);
         } else if (key == "strafe" || key == "lock_strafe") {
             old_strafe = true;
         } else if (key == "volume") {
@@ -739,6 +745,7 @@ void save() {
         << "\n"
         << "enhanced_shadows = " << (s.enhanced_shadows ? 1 : 0) << "\n"
         << "texture_pack = " << (s.texture_pack ? 1 : 0) << "\n"
+        << "own_texture_pack = " << (s.own_texture_pack ? 1 : 0) << "\n"
         << "pcsx2_pack_background = " << (s.pcsx2_pack_background ? 1 : 0) << "\n"
         << "pcsx2_pack_precache = " << (s.pcsx2_pack_precache ? 1 : 0) << "\n"
         << "probe_spheres = " << (s.probe_spheres ? 1 : 0) << "\n"
@@ -813,6 +820,7 @@ void save() {
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"
         << "low_latency_frames = " << (s.low_latency_frames ? 1 : 0) << "\n"
         << "skip_cutscenes = " << (s.skip_cutscenes ? 1 : 0) << "\n"
+        << "cutscene_widescreen = " << (s.cutscene_widescreen ? 1 : 0) << "\n"
         << "volume = " << s.volume << "\n"
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"
