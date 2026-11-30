@@ -29,11 +29,11 @@ Annihilation Nation); the code written for the name keeps its callee. Re-run aft
     python3 port/tools/hostgen/call_copies_rac3.py --source games/rac3/decomp \\
         --split port/game/rac3-pal/tables/split_places.tsv --out port/game/rac3-pal/tables/call_copies.tsv
 
-NTSC-U's, from its level programs (baserom/us/levels), or carried from PAL's without them:
+NTSC-U's comes from its own level programs (baserom/us/levels), as each Going Commando release's
+does: release_carry_rac3.py writes it (write_copy_tables), or by hand:
 
     python3 port/tools/hostgen/call_copies_rac3.py --source games/rac3/decomp --version us \\
-        --split port/game/rac3-ntsc/tables/split_places.tsv --out port/game/rac3-ntsc/tables/call_copies.tsv \\
-        [--carry port/game/rac3-pal/tables/call_copies.tsv]
+        --split port/game/rac3-ntsc/tables/split_places.tsv --out port/game/rac3-ntsc/tables/call_copies.tsv
 """
 from __future__ import annotations
 
@@ -102,44 +102,13 @@ def rows(source: Path, split: Path | None = None, version: str | None = None
     return out
 
 
-def carry(primary: Path, source: Path, split: Path | None, version: str
-          ) -> tuple[list[tuple[str, str, int, int, int, int, tuple[int, ...]]], list[str]]:
-    """The primary release's table (PAL's) at another release's names and places, for when its level
-    programs are not at hand: each caller and callee renamed by config/<version>/map.tsv and placed
-    by that release's catalogue in the row's home level. The jals' words are kept only where the
-    caller has the same code (map status `match`, the same size); else the row lists none, and
-    hostgen's shape check weighs every callee of the caller. A wrong place costs nothing at run
-    time: openrac_call_in_copy finds no jal to it in the home copy and calls the named function, as
-    without the row. Returns the rows and the ones left out."""
-    renamed, status = {}, {}
-    for line in (source / "config" / version / "map.tsv").read_text().splitlines():
-        cols = line.split("\t")
-        if line.startswith("#") or len(cols) < 7:
-            continue
-        renamed[cols[0]] = cols[2]
-        status[cols[0]] = cols[6]
-    base, _ = catalogue(source / "config" / version / "levels/functions.tsv")
-    table = apply_split(base, split)
-    sizes = {name: size & ~3 for name, size, _ in table}
-    places = {name: dict(p) for name, _, p in table}
-    out, left = [], []
-    for line in primary.read_text().splitlines():
-        cols = line.split("\t")
-        if line.startswith("#") or len(cols) < 8:
-            continue
-        caller, callee, home, size = cols[0], cols[1], int(cols[2]), int(cols[4])
-        words = tuple(int(w) for w in cols[7].split(",") if w)
-        mine, theirs = renamed.get(caller), renamed.get(callee, callee)
-        if mine is None or mine not in sizes:
-            left.append(f"{caller}\t{callee}\tcaller {status.get(caller, 'not in the map')}")
-            continue
-        if home not in places[mine] or home not in places.get(theirs, {}):
-            left.append(f"{caller}\t{callee}\tno place in level {home}")
-            continue
-        if status.get(caller) != "match" or sizes[mine] != size:
-            words = ()
-        out.append((mine, theirs, home, places[mine][home], sizes[mine], places[theirs][home], words))
-    return out, left
+def write(source: Path, out: Path, split: Path | None = None, version: str | None = None) -> int:
+    """The table, written to out; the count of its rows."""
+    found = rows(source, split, version)
+    out.write_text(HEADER + "".join(f"{c}\t{e}\t{lv}\t{pl:08X}\t{sz}\t{t:08X}\t00000000\t{','.join(map(str, w))}\n"
+                                    for c, e, lv, pl, sz, t, w in found))
+    print(f"call_copies: {len({r[0] for r in found})} callers, {len(found)} rows", file=sys.stderr)
+    return len(found)
 
 
 def main() -> int:
@@ -148,25 +117,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--split", type=Path, help="the game's tables/split_places.tsv, applied to the catalogue")
     ap.add_argument("--version", help="another release's catalogue and programs (us: NTSC-U's)")
-    ap.add_argument("--carry", type=Path, help="with --version, without its level programs: this table "
-                    "(rac3-pal's) at the release's names and places")
     args = ap.parse_args()
-    head = HEADER
-    if args.carry:
-        if not args.version:
-            ap.error("--carry needs --version")
-        found, left = carry(args.carry, args.source, args.split, args.version)
-        head += (f"# Carried from {args.carry.as_posix()} by config/{args.version}/map.tsv and "
-                 f"config/{args.version}/levels/functions.tsv ({len(left)} rows left out); "
-                 "write it from the disc's level programs when they are at hand (--version alone).\n")
-        for row in left:
-            print(f"left out: {row}", file=sys.stderr)
-    else:
-        found = rows(args.source, args.split, args.version)
-    text = head + "".join(f"{c}\t{e}\t{lv}\t{pl:08X}\t{sz}\t{t:08X}\t00000000\t{','.join(map(str, w))}\n"
-                            for c, e, lv, pl, sz, t, w in found)
-    args.out.write_text(text)
-    print(f"call_copies: {len({r[0] for r in found})} callers, {len(found)} rows", file=sys.stderr)
+    write(args.source, args.out, args.split, args.version)
     return 0
 
 

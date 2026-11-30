@@ -46,12 +46,13 @@ Nothing of PAL's port is copied here. The NTSC-U program is built from:
 | `host/rac3_names.tsv`, `host/rac3_addresses.h` | the shared host C's function names and addresses, NTSC-U's |
 | `host/rac3_version.h` | the shared host C's switch to NTSC-U (by hand) |
 | `checks/result_allow.tsv` | rac3-pal's, in NTSC-U's names |
-| `tables/call_copies.tsv` | calls that go to the running level's own copy of a function (call_copies_rac3.py). Carried from rac3-pal's with `--carry` for now; write it from NTSC-U's level programs when they are at hand |
+| `tables/call_copies.tsv` | calls that go to the running level's own copy of a function (call_copies_rac3.py), from NTSC-U's level programs |
 | `release/release.json` `level_addresses` | a level's own globals the shared C writes as `RAC3_LADDR(level, 0x...u)`, from the same instruction of the same code ([`rac3_level_pairs.py`](../../tools/hostgen/rac3_level_pairs.py), which reads both discs' level dumps) |
 
 After a change to rac3-pal's hostgen.json, libraries.tsv or the addresses its host C wraps, or a
 sync of `games/rac3/decomp`, write them again (the second needs both discs' level dumps in the
-decompilation's `baserom/`, for a new `RAC3_LADDR`):
+decompilation's `baserom/`, for a new `RAC3_LADDR`; the third writes `tables/call_copies.tsv` from
+NTSC-U's level dumps, `baserom/us/levels`, and leaves it as it is without them):
 
 ```sh
 python3 port/tools/hostgen/release_rac3.py --game port/game/rac3-ntsc/hostgen.json --source games/rac3/decomp
