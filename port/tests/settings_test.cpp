@@ -152,6 +152,8 @@ void test_reset_enhanced() {
     s.agx_exposure = 2;
     s.agx_brightness = 1;
     s.sun_direction_override = true;
+    s.sun_colour_override = true;
+    s.sun_colour = {.25f, .5f, .75f};
     s.probe_spheres = true;
     s.motion_blur = false;
     s.motion_blur_settings.samples = 64;
@@ -164,6 +166,7 @@ void test_reset_enhanced() {
     CHECK(s.volumetric_quality == renderer::VolumetricQuality::Off);
     CHECK(s.agx_preview && s.agx_exposure == .25f && s.agx_brightness == .5f);
     CHECK(!s.sun_direction_override && !s.probe_spheres);
+    CHECK(!s.sunlight_colour() && s.sun_colour == settings::Settings{}.sun_colour);
     CHECK(s.motion_blur && s.motion_blur_settings.samples == 16);
     CHECK(s.lily_momentum == .25f);
 }
@@ -361,7 +364,10 @@ void test_shadow_quality(const std::filesystem::path& file) {
 void test_sunlight_settings(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
     CHECK(!settings::Settings{}.sunlight_direction());
-    std::ofstream(file) << "sun_direction_override = 1\nsun_azimuth = 90\nsun_elevation = 0\n";
+    CHECK(!settings::Settings{}.sunlight_colour());
+    std::ofstream(file) << "sun_direction_override = 1\nsun_azimuth = 90\nsun_elevation = 0\n"
+                           "sun_colour_override = 1\nsun_colour_r = 0\nsun_colour_g = 0.5\n"
+                           "sun_colour_b = 0.75\n";
     settings::load(file);
     auto direction = settings::get().sunlight_direction();
     CHECK(direction.has_value());
@@ -373,15 +379,19 @@ void test_sunlight_settings(const std::filesystem::path& file) {
     settings::load(file);
     CHECK(settings::get().sun_direction_override);
     CHECK(settings::get().sun_azimuth == 90);
+    CHECK((settings::get().sunlight_colour() == std::array{0.f, .5f, .75f}));
     direction = settings::get().sunlight_direction();
     CHECK(std::abs((*direction)[2] + 1.f) < 1e-6f);
     settings::get().sun_direction_override = false;
     CHECK(!settings::get().sunlight_direction());
-    std::ofstream(file) << "sun_direction_override = bad\nsun_azimuth = nan\nsun_elevation = 91\n";
+    std::ofstream(file) << "sun_direction_override = bad\nsun_azimuth = nan\nsun_elevation = 91\n"
+                           "sun_colour_override = 1\nsun_colour_r = nan\nsun_colour_g = -1\n"
+                           "sun_colour_b = 2\n";
     settings::load(file);
     CHECK(!settings::get().sun_direction_override);
     CHECK(settings::get().sun_azimuth == 0);
     CHECK(settings::get().sun_elevation == 45);
+    CHECK((settings::get().sunlight_colour() == std::array{1.f, 1.f, 1.f}));
 }
 
 // Persists all counter modes, wraps both directions and accepts existing boolean settings.

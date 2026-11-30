@@ -110,7 +110,15 @@ public:
 
     bool has_data() const { return m_textures[0] != 0; }
 
-    bool active() const { return enabled && has_data() && mode != 0; }
+    bool active() const { return enabled && has_data() && view_mode() != 0; }
+
+    // Disabling launch-time coverage returns to the normal combined view.
+    int view_mode() const {
+        if (coverage_override.value_or(mode == 4)) {
+            return 4;
+        }
+        return mode == 4 ? 1 : mode;
+    }
 
     int mode_for_layer(scene::Layer layer, bool all_static_receivers) const;
 
@@ -123,11 +131,13 @@ public:
     }
 
     std::optional<lighting::Float3> runtime_sunlight_direction;
+    std::optional<lighting::Float3> runtime_sunlight_colour;
     bool enabled = true;
     float gi_multiplier = 1.0f;
     float normal_bias = 0.5f;
     float view_bias = 0.5f;
     int mode = 1;
+    std::optional<bool> coverage_override;
     bool backlight = false;
     bool show_spheres = false;
     bool gpu_spheres = true;  // GPU compaction; false retains the CPU reference for verification.

@@ -939,7 +939,7 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
         volume.probes.size(),
         m_grid.game_version,
         m_grid.level,
-        mode
+        view_mode()
     );
     log::info(
         "probe GI: read in {:.0f} ms, uploaded in {:.0f} ms",
@@ -955,13 +955,13 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
 int ProbeLighting::receiver_for_layer(scene::Layer layer, bool all_static_receivers) const {
     const bool static_receiver =
         layer == scene::Layer::Terrain
-        || ((mode == 2 || all_static_receivers)
+        || ((view_mode() == 2 || all_static_receivers)
             && (layer == scene::Layer::Ties || layer == scene::Layer::Shrubs));
     return static_receiver ? 1 : (layer == scene::Layer::Mobys ? 2 : 0);
 }
 
 int ProbeLighting::mode_for_layer(scene::Layer layer, bool all_static_receivers) const {
-    return active() && receiver_for_layer(layer, all_static_receivers) ? mode : 0;
+    return active() && receiver_for_layer(layer, all_static_receivers) ? view_mode() : 0;
 }
 
 void ProbeLighting::bind(
@@ -980,7 +980,7 @@ void ProbeLighting::bind(
     glUniform1i(shader.uniform("probe_receiver"), receiver);
     glUniform1i(shader.uniform("probe_mode"), mode_for_layer(layer, all_static_receivers));
     const int look_count =
-        active() && receiver && mode == 1 ? static_cast<int>(m_look_uniforms.size() / 8) : 0;
+        active() && receiver && view_mode() == 1 ? static_cast<int>(m_look_uniforms.size() / 8) : 0;
     glUniform1i(shader.uniform("probe_look_count"), look_count);
     if (look_count) {
         glUniform4fv(shader.uniform("probe_look[0]"), look_count * 2, m_look_uniforms.data());
@@ -1000,11 +1000,14 @@ void ProbeLighting::bind(
             && (m_grid.game_version.starts_with("rac2-")
                 || m_grid.game_version.starts_with("rac3-"))
     );
+    // The light bank already contains the chosen RGB when the live override is active.
+    const auto sunlight_scale =
+        runtime_sunlight_colour ? lighting::Float3{1, 1, 1} : m_sunlight_scale;
     glUniform3f(
         shader.uniform("probe_sunlight_scale"),
-        m_sunlight_scale[0],
-        m_sunlight_scale[1],
-        m_sunlight_scale[2]
+        sunlight_scale[0],
+        sunlight_scale[1],
+        sunlight_scale[2]
     );
     glUniform1f(shader.uniform("probe_normal_bias"), normal_bias);
     const auto direction_override =

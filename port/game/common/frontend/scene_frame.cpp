@@ -237,6 +237,8 @@ void set_lighting(SceneFrame& frame) {
     owner.scene.set_probe_bias(graphics.probe_normal_bias, graphics.probe_view_bias);
     if (auto* lighting = owner.scene.level_lighting()) {
         lighting->set_sunlight_direction(enhanced ? graphics.sunlight_direction() : std::nullopt);
+        lighting->set_sunlight_colour(enhanced ? graphics.sunlight_colour() : std::nullopt);
+        lighting->set_coverage_view(enhanced ? graphics.probe_coverage : std::nullopt);
     }
     owner.scene.set_probe_spheres(graphics.probe_spheres);
     owner.scene.set_area_lights(graphics.ceiling_area_lights);

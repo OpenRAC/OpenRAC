@@ -160,6 +160,7 @@ struct Settings {
     bool pcsx2_pack_background = true;
     bool pcsx2_pack_precache = false;
     bool probe_spheres = false;        // diagnostic placement/fade overlay
+    std::optional<bool> probe_coverage;  // Session override of the launch-time view.
     bool medial_axis_debug = false;    // Baked centre paths and junctions.
     bool ceiling_area_lights = false;  // Baked source rectangles and emitting-direction arrows.
     bool environment_probe_debug =
@@ -178,6 +179,9 @@ struct Settings {
     bool sun_direction_override = false;
     float sun_azimuth = 0, sun_elevation = 45;  // Light-source angles, degrees; Z is up.
     std::optional<std::array<float, 3>> sunlight_direction() const;
+    bool sun_colour_override = false;
+    std::array<float, 3> sun_colour{1, 1, 1};  // Direct light in linear RGB.
+    std::optional<std::array<float, 3>> sunlight_colour() const;
     // Restore this window's preferences without changing general graphics/audio or startup enablement.
     void reset_enhanced();
     // Sets the options a preset covers (upscaling, shadow quality and filtering, occlusion

@@ -488,12 +488,23 @@ void material_path(
         renderer.render(input, {frame.id(), 32, 32});
         const auto fallback = frame.read_rgba();
 
-        scene.set_probe_view(4);
+        auto* lighting = scene.level_lighting();
+        lighting->set_coverage_view(true);
+        CHECK(lighting->coverage_view());
         renderer.render(input, {frame.id(), 32, 32});
         const auto coverage = frame.read_rgba();
         CHECK(coverage[at] < 8 && coverage[at + 1] > 64);
         CHECK(coverage != fallback);
 
+        lighting->set_coverage_view(false);
+        CHECK(!lighting->coverage_view() && lighting->mode() == 0);
+        renderer.render(input, {frame.id(), 32, 32});
+        CHECK(frame.read_rgba() == fallback);
+
+        scene.set_probe_view(4);
+        CHECK(lighting->mode() == 1);
+        lighting->set_coverage_view(std::nullopt);
+        CHECK(lighting->coverage_view());
         scene.set_probe_lighting(false, 1.2f);
         renderer.render(input, {frame.id(), 32, 32});
         CHECK(frame.read_rgba() == fallback);
@@ -1647,6 +1658,29 @@ void main() {
     CHECK(std::abs(overridden[0] / 255.f - .2f) < .008f);
     CHECK(std::abs(overridden[1] / 255.f - .1f) < .008f);
     CHECK(std::abs(overridden[2] / 255.f - .1f) < .008f);
+
+    scene::LevelData level;
+    level.light_sets.assign(lights.begin(), lights.end());
+    renderer::TexturePool textures;
+    scene::LevelScene scene;
+    auto& scene_lighting = lighting::use_scene_lighting(scene);
+    CHECK(scene.upload(level, textures, error));
+    const auto check_colour = [&](std::optional<Float3> colour, Float3 expected) {
+        scene_lighting.set_sunlight_colour(colour);
+        shader.use();
+        scene.bind_surface_lighting(shader, {});
+        glUniform1f(shader.uniform("test_visibility"), 1);
+        glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
+        glViewport(0, 0, 4, 4);
+        glBindVertexArray(vao);
+        openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+        const auto pixels = frame.read_rgba();
+        for (unsigned c = 0; c < 3; ++c) {
+            CHECK(std::abs(pixels[c] / 255.f - expected[c]) < .008f);
+        }
+    };
+    check_colour(Float3{.5f, .1f, 0.f}, {.6f, .15f, .1f});
+    check_colour(std::nullopt, {.3f, .45f, .7f});
     CHECK(glGetError() == GL_NO_ERROR);
     glDeleteVertexArrays(1, &vao);
     frame.release();
