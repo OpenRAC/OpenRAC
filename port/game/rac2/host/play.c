@@ -845,7 +845,8 @@ static int save_slot_current(void) {
         return -1;
     }
     uint32_t bytes = 0;
-    const uint8_t* at = rac2_save_chunk(now + 8, RAC2_SAVE_GLOBAL_SIZE, RAC2_SAVE_CHUNK_TIME, &bytes);
+    const uint8_t* at =
+        rac2_save_chunk(now + 8, RAC2_SAVE_GLOBAL_SIZE, RAC2_SAVE_CHUNK_TIME, &bytes);
     if (at == NULL || bytes != 4) {
         return -1;
     }
