@@ -441,7 +441,6 @@ uniform vec3 material_dielectric; // Roughness (zero disables), F0, specular str
 uniform vec3 material_dielectric_tint;
 uniform float material_metallic; // Zero inherits original optics; authored metallic is stored plus one.
 vec4 thin_glass_surface();
-float thin_glass_coverage();
 
 // probes.glsl is inserted after the version line by probe_mesh_fragment().
 #ifdef OPENRAC_EARLY_LIGHTING
@@ -614,8 +613,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     }
 #endif
     bool cached_surface = false;
-    float fill_visibility;
     float cloudy_sun = 1.0;
+    float fill_visibility;
 #ifdef OPENRAC_EARLY_LIGHTING
     vec4 cached_lighting;
     float hero_visibility;
@@ -628,8 +627,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     float sun_visibility = cached_lighting.a;
 #else
     float sun_visibility = sun_shadow_visibility(v_world_position, n, n);
-    fill_visibility = fill_shadow_visibility(v_world_position, n);
     float hero_visibility = hero_shadow_visibility(v_world_position, n);
+    fill_visibility = fill_shadow_visibility(v_world_position, n);
 #endif
 #ifdef OPENRAC_CLOUD_SHADOWS
     if (cloud_shadow_shape.w > 0.0 && effect_pass == 0) {
@@ -643,10 +642,10 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     }
 #endif
     // Either projection casts a normal shadow in sunlight, including beyond cascade coverage.
+    float visibility = min(sun_visibility, hero_visibility);
     if (fill_shadow_end <= 0.0) {
         fill_visibility = visibility;
     }
-    float visibility = min(sun_visibility, hero_visibility);
     // Only the airborne footprint adds a platforming cue inside existing cascade shade.
     float hero_cue = 1.0;
     if (hero_shadow_receiver == 0) {
@@ -847,7 +846,6 @@ void main() {
     vec4 glass = vec4(0.);
     if (object_thin_glass == 1) {
         glass = thin_glass_surface();
-        glass.a *= thin_glass_coverage();
         if (metal_pass == 0) {
             out_colour = glass;
             return;

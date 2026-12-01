@@ -239,6 +239,10 @@ void properties_table(
     }
     const auto controls = material_control_properties(properties, inherited);
     for (const auto& [key, current] : controls) {
+        if (type == "glass-lit" && !key.starts_with("glass.") && !key.starts_with("reflection.")
+            && key != "surface.roughness" && key != "surface.reflectivity") {
+            continue;
+        }
         if (key == "type" || (key == "shading" && type != "lit")
             || ((key.starts_with("glass.") || key == "reflection.opacity") && type != "glass-lit")
             || (key.starts_with("foliage.") && type != "foliage")

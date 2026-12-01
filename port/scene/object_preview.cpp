@@ -9,7 +9,7 @@
 #include <exception>
 
 #include "renderer/gl/gl.h"
-#include "scene_shaders.h"
+#include "scene/object_preview_shader_source.h"
 
 namespace openrac::scene {
 using namespace gl;
@@ -17,12 +17,10 @@ using namespace gl;
 namespace {
 // Optional lighting is supplied without making the general preview depend on enhanced rendering.
 std::string preview_fragment(const PreviewLighting* lighting) {
-    std::string source = shaders::object_preview_frag;
     const auto code = lighting ? lighting->source()
                                : "vec3 preview_illumination(vec3 a,vec3 n,vec3 p,vec3 v,float d) "
                                  "{return preview_neutral(a,n);}";
-    source.insert(source.find("// PREVIEW_LIGHTING"), code);
-    return source;
+    return object_preview_fragment(code);
 }
 }  // namespace
 
@@ -153,8 +151,10 @@ void ObjectPreview::draw_parts(bool transparent) {
 
     for (const auto& part : m_mesh.parts) {
         const auto& material = part.material;
+        const bool glass = part.optics && part.optics->glass;
 
-        if (transparent ? (!material.blend && !material.cutout) : material.blend) {
+        if (transparent ? (!glass && !material.blend && !material.cutout)
+                        : (glass || material.blend)) {
             continue;
         }
 
@@ -185,6 +185,7 @@ void ObjectPreview::draw_parts(bool transparent) {
         );
         glUniform1i(m_shader.uniform("material_cutout"), material.cutout);
         glUniform1i(m_shader.uniform("studio_material"), part.optics.has_value());
+        glUniform1i(m_shader.uniform("studio_glass"), glass);
         if (part.optics) {
             const auto& optics = *part.optics;
             glUniform3f(
@@ -200,6 +201,22 @@ void ObjectPreview::draw_parts(bool transparent) {
                 optics.tint[2],
                 optics.strength
             );
+            if (optics.glass) {
+                const auto& pane = *optics.glass;
+                glUniform4f(
+                    m_shader.uniform("studio_transmission"),
+                    pane.tint[0],
+                    pane.tint[1],
+                    pane.tint[2],
+                    pane.transmission
+                );
+                glUniform3f(
+                    m_shader.uniform("studio_glass_parameters"),
+                    pane.reflection_opacity,
+                    pane.texture_colour,
+                    pane.texture_alpha ? 1.f : 0.f
+                );
+            }
         }
         glDrawArrays(GL_TRIANGLES, GLint(part.first), GLsizei(part.count));
     }
