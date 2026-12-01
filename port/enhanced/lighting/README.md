@@ -542,6 +542,15 @@ reference, shadowed sun, visible emission and the skybox. Bake-only emission gai
 transport, not visible surfaces.
 Water and authored chrome/glass packets use these captures in enhanced mode.
 
+Levels such as open space arenas can set `"environment_probes": {"global_probe": {}}` in
+`probe-bake.json` to bake one reflection capture over the whole level. Its influence encloses the
+render geometry and baked GI grids, and its camera defaults to the centre of that box. Set
+`"global_probe": {"origin": [x, y, z]}` to specify a world-space camera position. This mode uses
+the same static HDR capture as local probes and bypasses automatic floor-based placement.
+Preparing lighting imports shipped global probes and refreshes values still matching the last
+installed default. An authored origin takes precedence. Set `"global_probe": null` in the
+exported profile to keep automatic placement on that level.
+
 Captures sit near floor-space centres, normally 3 units above their actual supporting floor.
 Low ceilings can lower them to 2.55 units. The shared playable-floor analysis keeps walls,
 separate storeys, authored lighting boundaries and above/below swimming-water domains separate.
@@ -554,8 +563,9 @@ storeys and water media exempt pairs. Other merges require 85% shared receiver a
 GI signatures: Rec.709 luminance within 2:1 plus 0.02, and Oklab distance at most 0.06 at a common
 18% luminance. These are placement heuristics, not comparisons of finished cubemaps.
 Every accepted merge preserves coverage within the placement tolerances. Automatic placement drops
-unsafe captures and leaves uncovered areas to local GI. Setting `environment_probes.enabled` to
-`true` explicitly requires complete coverage and fails the bake if conflicts remain.
+unsafe captures and leaves uncovered areas to local GI. For automatic placement, explicitly
+setting `environment_probes.enabled` to `true` requires complete coverage and fails the bake
+if conflicts remain.
 
 `maximum_probes` defaults to 512 as a safety limit. Captures use 128x128 source faces and 128 GGX
 samples. `environment.orpe` version 6 stores a GPU-ready compressed HDR atlas, oriented influence and

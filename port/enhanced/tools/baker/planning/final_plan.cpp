@@ -92,7 +92,7 @@ json::Value seed_plan(const ProbeBatchOptions& options, const json::Value& reque
     const auto environment =
         load_level_bake_profile(options.level_directory, options.level_overrides).environment;
     const bool reflections =
-        environment.enabled
+        environment.uses_floor_placement()
         && (environment.require_full_coverage
             || std::filesystem::is_regular_file(request["whitelist"].string()));
 

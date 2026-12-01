@@ -128,6 +128,14 @@ class ProfileTests(unittest.TestCase):
                 profiles.write_bake_profile(SimpleNamespace(game='rac1', version='ntsc', id=1), directory)
             self.assertEqual((directory / 'probe-bake.json').read_text(), text)
 
+    def test_wupash_global_probe_default_records_ownership(self):
+        with tempfile.TemporaryDirectory() as temp:
+            export = Path(temp)
+            profiles.write_bake_profile(SimpleNamespace(game="rac2", version="pal", id=25), export)
+            profile = json.loads((export / "probe-bake.json").read_text())
+            ownership = json.loads((export / ".global-reflection-probe").read_text())
+            self.assertEqual(ownership, profile["environment_probes"]["global_probe"])
+
     def test_blarg_lighting_environments_are_exported_for_ntsc_only(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

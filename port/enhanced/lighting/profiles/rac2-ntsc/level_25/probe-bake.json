@@ -1,6 +1,9 @@
 {
   "version": 1,
   "strategy": "scene",
+  "environment_probes": {
+    "global_probe": {}
+  },
   "directional_light_gains": {
     "primary": 0.08,
     "fill": 6

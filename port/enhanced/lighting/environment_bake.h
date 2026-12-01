@@ -70,6 +70,7 @@ struct EnvironmentCaptureMove {
 
 struct EnvironmentPlacementReport {
     bool layered_regions = false;
+    bool global_probe = false;
 
     struct SurfaceSample {
         Float3 position{}, normal{};
