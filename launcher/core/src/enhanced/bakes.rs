@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //! Lighting and water preparation status, logs and cache management.
 
-use super::{BAKE_ACTION, NO_BAKER_HERE, SHIPS_BAKER, assemble_bake_mods};
+use super::{assemble_bake_mods, BAKE_ACTION, NO_BAKER_HERE, SHIPS_BAKER};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
