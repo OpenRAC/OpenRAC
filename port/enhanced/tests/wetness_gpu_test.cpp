@@ -200,7 +200,8 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
             const double lod = std::max(roughness, 1. / 3.) * 3 - 1;
             const double reflected = capture == 1 && i != 5 && i != 6 ? (2 + 2 * lod) * .0633 : 0;
             const double radiance = i == 8 ? 4. : i == 7 ? 2.5 : 1.5;
-            double expected = .25 * (1 - .66 * wet) + wet * 1.07 * (radiance * specular + reflected);
+            double expected =
+                .25 * (1 - .66 * wet) + wet * 1.07 * (radiance * specular + reflected);
             const double tolerance = 3e-5 * std::max(1., std::abs(expected));
             if (std::abs(actual - expected) >= tolerance) {
                 std::printf(
