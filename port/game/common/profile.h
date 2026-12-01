@@ -165,6 +165,11 @@ public:
     // Cloud shadows are opt-in per level.
     virtual renderer::CloudShadowSettings cloud_shadow_defaults(int /*level*/) const { return {}; }
 
+    // Enhanced directional light travels along this vector when the level supplies one.
+    virtual std::optional<renderer::Vec3> sunlight_direction_default(int /*level*/) const {
+        return std::nullopt;
+    }
+
     // Reads the camera and the live mobys from the game's active main memory, `ram`. `level` is
     // the level program loaded now (-1 for the boot program, the title and the menus): each has its
     // globals at other addresses. A table pointer outside memory leaves the moby list empty.

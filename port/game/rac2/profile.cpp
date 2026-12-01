@@ -33,6 +33,8 @@
 namespace openrac::game::rac2 {
 namespace {
 
+constexpr int kOozlaLevel = 1;
+
 // Each program's copy of the engine's globals. Every value was read from the instructions of that
 // program's copy of the same function, as levels' copies differ only in addresses:
 // - camera_rows: BuildViewMatrices (func_00279D18) keeps it in $s2: the camera's rotation rows
@@ -440,6 +442,30 @@ bool essential_moby(int class_id) {
 class Profile final : public host::GameProfile {
 public:
     explicit constexpr Profile(const Release& release) : release_(release) {}
+
+    renderer::CloudShadowSettings cloud_shadow_defaults(int level) const override {
+        if (level != kOozlaLevel) {
+            return {};
+        }
+        return {
+            .enabled = true,
+            .speed = .134f,
+            .direction = 214.f,
+            .undulation = .248f,
+            .scale = .091f,
+            .minimum = 0.f,
+            .maximum = 1.f,
+            .strength = .91f,
+        };
+    }
+
+    std::optional<renderer::Vec3> sunlight_direction_default(int level) const override {
+        if (level != kOozlaLevel) {
+            return std::nullopt;
+        }
+        // Ray travel for a source at azimuth -77.6° and elevation 75.6°.
+        return renderer::Vec3{-.0534025f, .2428885f, -.9685832f};
+    }
 
     host::GameState read_state(std::span<const std::uint8_t> ram, int level) const override {
         return read_game_state(ram, addresses(level), release_);
