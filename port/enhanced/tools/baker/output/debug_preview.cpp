@@ -15,6 +15,7 @@
 #include "debug_preview_html.h"
 #include "enhanced/lighting/probes.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
+#include "enhanced/tools/baker/output/gi_hint_report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/sources/activation.h"
@@ -294,6 +295,28 @@ std::filesystem::path write_debug_preview(
          << (report["surface_coverage"].is_object()
                  ? bake_json::json_text(report["surface_coverage"])
                  : "null");
+    const auto embed_profile_data = [&](std::string_view name, const bake_json::Object& fields) {
+        auto json = bake_json::json_text(bake_json::object_value(fields));
+        // Keep free text from terminating the embedded script.
+        for (std::size_t pos = 0; (pos = json.find('<', pos)) != std::string::npos; pos += 6) {
+            json.replace(pos, 1, "\\u003c");
+        }
+        page << ",\"" << name << "\":" << json;
+    };
+    embed_profile_data("bake_profile", bake_json::optional_object(level / "probe-bake.json"));
+    const auto manifest = bake_json::optional_object(level / "manifest.json");
+    if (manifest.contains("game") && manifest.contains("version") && manifest.contains("level")) {
+        embed_profile_data(
+            "bake_profile_target",
+            {{"game", manifest.at("game")},
+             {"version", manifest.at("version")},
+             {"level", manifest.at("level")}}
+        );
+    }
+    page << ",\"gi_hint_report\":"
+         << bake_json::json_text(
+                bake_json::object_value(bake_json::optional_object(bake / kGiHintReportName))
+            );
     page << ",\"mesh\":\"";
     const auto water_triangles = write_mesh(page, level);
     page << "\",\"water_triangles\":[";

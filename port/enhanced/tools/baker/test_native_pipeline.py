@@ -553,6 +553,38 @@ class NativePipeline(unittest.TestCase):
         self.run_bake()
         self.assertFalse((output/'environment.orpe').exists())
 
+    def test_gi_coverage_hints_bridge_a_doorway_and_report_open_space(self):
+        level = self.levels[0]
+        fixture_root = self.root/'shaft-fixture'
+        fixture_root.mkdir()
+        fixture, _, _ = exported_room(fixture_root, wall_opening=True)
+        shutil.copyfile(fixture/'collision.glb', level/'collision.glb')
+        profile = level/'probe-bake.json'
+        closed = dict(start=[0, 0, 1], end=[0, 0, 4], horizontal_spacing=4, vertical_spacing=1)
+        outside = dict(closed, start=[20, 20, 1], end=[20, 20, 4])
+        settings = dict(version=1, environment_probes=dict(enabled=False),
+                        regions=dict(interior_lighting=False, no_moby_seeds=True,
+                                     no_geometry_coverage=True, coverage_hints=[closed, outside]))
+        profile.write_text(json.dumps(settings))
+        self.run_bake()
+        output = self.cache/level.name
+        report_path = output/'gi-coverage-hints.json'
+        fitted, rejected = json.loads(report_path.read_text())['hints']
+        self.assertEqual(fitted['request'], closed)
+        self.assertGreater(fitted['samples'], fitted['missed'])
+        self.assertGreater(fitted['inferred_wall_samples'], 0)
+        self.assertEqual(fitted['missed'], len(fitted['uncovered']))
+        self.assertIn('wall', rejected['issue'])
+        self.assertEqual(rejected['position'][:2], [20, 20])
+        registry = json.loads((output/'regions.json').read_text())['regions']
+        self.assertIn(fitted['asset'], registry)
+        self.assertIn('probe_spacing 4 4 1', (output/(fitted['asset']+'.txt')).read_text())
+        self.assertIn('level_00: up to date', self.run_bake().stdout)
+
+        report_path.unlink()
+        self.assertIn('level_00: baked', self.run_bake().stdout)
+        self.assertTrue(report_path.is_file())
+
     def test_authored_probe_spacing_does_not_change_automatic_grids(self):
         level = self.levels[0]
         matrix = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]

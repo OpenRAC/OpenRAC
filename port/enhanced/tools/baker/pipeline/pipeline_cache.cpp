@@ -6,11 +6,13 @@
 
 #include "assets/disc/checksum.h"
 #include "common/profiler.h"
+#include "enhanced/tools/baker/output/gi_hint_report.h"
 #include "enhanced/tools/baker/output/report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator_protocol.h"
 #include "enhanced/tools/baker/pipeline/pipeline_internal.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
+#include "enhanced/tools/baker/planning/coverage_hints.h"
 #include "enhanced/tools/baker/sources/emission_textures.h"
 #include "enhanced/tools/baker/sources/interior_stage.h"
 #include "enhanced/tools/baker/sources/probe_fingerprint.h"
@@ -79,6 +81,10 @@ json::Value stamp(
         + (emission.empty() ? "" : ",\"emission_textures_sha256\":" + coordinator_string(emission))
         + ",\"moby_whitelist_sha256\":" + moby_hash + ",\"profile\":" + description
         + ",\"regions\":" + bake_json::json_text(settings)
+        + (settings["enabled"].boolean() ? ",\"dense_surface_coverage_version\":1" : "")
+        + (settings["coverage_hints"].items().empty()
+               ? ""
+               : ",\"gi_hint_fit_version\":" + std::to_string(kGiHintFitVersion))
         + ",\"interior\":" + interior_stage_profile()
         + ",\"reflections\":" + (resolved.environment.enabled ? "true" : "false")
         + (options.lz4_assets ? ",\"asset_storage\":\"lz4-v1\"" : "") + '}'
@@ -126,6 +132,9 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
         }
 
         std::vector<std::string> assets{"sparse.orpg"};
+        if (!identity["regions"]["coverage_hints"].items().empty()) {
+            assets.push_back(kGiHintReportName);
+        }
 
         // Every registered grid must be present before a level can be retained.
         for (const auto& value : names.items()) {
