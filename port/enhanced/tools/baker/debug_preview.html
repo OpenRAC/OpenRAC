@@ -1,142 +1,255 @@
-<section id="hoven-probe-view">
-  <h2>Lighting bake debug</h2>
-  <div class="viz-controls">
-    <label>View <select data-mode><option value="reflection">Reflection</option><option value="gi">GI</option><option value="spatial">Layered watershed</option></select></label>
-    <label>Pick <select data-pick-target><option value="probes">Probes / volumes</option><option value="island">Watershed islands</option><option value="spatial">Layered watershed</option><option value="fit">Fitted volumes</option><option value="failures">Placement failures</option><option value="mesh">Collision mesh</option><option value="medial">Area routes</option></select></label>
-    <label><input type="checkbox" data-watershed> Watershed islands</label>
-    <label title="Experimental layered free-space segmentation; does not drive probe placement"><input type="checkbox" data-spatial checked> Layered watershed (prototype)</label>
-    <label title="Area centres, isolated areas as flat circles, entrances and tunnel routes"><input type="checkbox" data-medial> Area routes</label>
-    <label><input type="checkbox" data-evidence checked> Playable evidence</label>
-    <label class="form-label">Geometry <select class="form-select" data-geometry><option value="features">Solid + feature edges</option><option value="solid">Solid</option><option value="wire">Wireframe</option><option value="off">Hidden</option></select></label>
-    <button type="button" class="btn" data-view>Top view</button>
-    <details class="preview-config" data-config>
-      <summary>Config</summary>
-      <div class="config-panel">
-        <strong>Opacity</strong>
+<main id="hoven-probe-view">
+  <header class="app-header">
+    <h1>Lighting bake debug</h1>
+    <fieldset class="mode-switch" aria-label="Bake view" data-mode>
+      <label><input type="radio" name="mode" value="reflection" checked><span>Reflections</span></label>
+      <label><input type="radio" name="mode" value="gi"><span>GI probes</span></label>
+      <label><input type="radio" name="mode" value="spatial"><span>Watershed</span></label>
+    </fieldset>
+    <details class="camera-help">
+      <summary>Camera controls</summary>
+      <dl>
+        <dt>Pick</dt><dd>Left click</dd>
+        <dt>Orbit</dt><dd><kbd>Alt</kbd> + left drag</dd>
+        <dt>Pan</dt><dd>Middle drag</dd>
+        <dt>Zoom</dt><dd>Scroll or <kbd>Alt</kbd> + right drag</dd>
+        <dt>Fly</dt><dd>Right drag + <kbd>W A S D Q E</kbd></dd>
+        <dt>Fly speed</dt><dd>Right mouse + scroll. Hold <kbd>Shift</kbd> to boost.</dd>
+        <dt>Frame selection</dt><dd><kbd>F</kbd></dd>
+      </dl>
+    </details>
+  </header>
+
+  <div class="workspace">
+    <section class="scene-panel" aria-label="Scene viewport">
+      <div class="viewport-toolbar">
+        <label>Pick <select data-pick-target>
+          <option value="probes">Probes / volumes</option><option value="island">Watershed islands</option>
+          <option value="spatial">Layered watershed</option><option value="fit">Fitted volumes</option>
+          <option value="failures">Placement failures</option><option value="mesh">Collision mesh</option>
+          <option value="medial">Area routes</option>
+        </select></label>
+        <div class="button-row">
+          <button type="button" data-view>Top view</button>
+          <button type="button" data-camera-reset>Reset camera</button>
+        </div>
+      </div>
+      <div class="viewport">
+        <canvas data-mesh aria-hidden="true"></canvas>
+        <canvas data-overlay tabindex="0" role="img" aria-label="Interactive bake scene. Click to pick, Alt and left drag to orbit, F to frame the selection."></canvas>
+        <div class="camera-speed-hud" data-camera-speed hidden role="status">
+          <strong>Camera speed <span data-camera-speed-value>1×</span></strong>
+          <small>Scroll to adjust · Shift to boost</small>
+        </div>
+      </div>
+      <div class="scene-legend" aria-label="Scene legend">
+        <span class="sample-legend"><span>■ Floor sample</span><span class="water-swatch">○ Water surface</span></span>
+        <span data-gi-legend hidden><span class="gi-swatch">□ GI volume / • Valid probe</span><span class="relocated-swatch">• Relocated</span><span class="disabled-swatch">× Disabled</span></span>
+        <span data-evidence-detail><span class="anchor-swatch">+ Gameplay anchor</span><span class="area-swatch">◇ Playable area</span><span class="swim-swatch">△ Swimming entry</span></span>
+      </div>
+    </section>
+
+    <aside class="sidebar display-panel" aria-labelledby="display-title">
+      <h2 id="display-title">Display</h2>
+      <div class="panel-group">
+        <h3>Scene overlays</h3>
+        <label class="select-field">Collision geometry
+          <select data-geometry><option value="features">Solid + feature edges</option><option value="solid">Solid</option><option value="wire">Wireframe</option><option value="off">Hidden</option></select>
+        </label>
+        <div class="checks">
+          <label><input type="checkbox" data-evidence checked> Playable evidence</label>
+          <label><input type="checkbox" data-medial> Area routes</label>
+          <label><input type="checkbox" data-watershed> Watershed islands</label>
+        </div>
+      </div>
+      <div class="panel-group" data-reflection-controls>
+        <h3>Reflections</h3>
+        <div class="checks">
+          <label><input type="checkbox" data-bounds checked> Influence boxes</label>
+          <label><input type="checkbox" data-projection> Parallax proxies</label>
+          <label><input type="checkbox" data-surface-coverage> Surface coverage</label>
+          <label class="sub-option"><input type="checkbox" data-surface-covered> Include strongly covered surfaces</label>
+        </div>
+      </div>
+      <div class="panel-group" data-gi-controls hidden>
+        <h3>GI probes</h3>
+        <div class="checks"><label><input type="checkbox" data-gi-probes> Individual probes</label></div>
+      </div>
+      <details class="panel-group display-disclosure" data-spatial-display>
+        <summary>Layered watershed</summary>
+        <div class="checks">
+          <label title="Experimental layered free-space segmentation"><input type="checkbox" data-spatial checked> Show prototype</label>
+        </div>
+        <div class="spatial-options" data-spatial-controls hidden>
+          <label class="select-field">Height bands
+            <select data-spatial-layer><option value="middle">Middle band</option><option value="all">All bands</option><option value="slice">Height slice</option></select>
+          </label>
+          <label class="slice-field" data-spatial-slice-control hidden><span>Slice Z <output data-spatial-height></output></span><input type="range" data-spatial-slice></label>
+          <div class="checks">
+            <label><input type="checkbox" data-spatial-spans> Span columns</label>
+            <label><input type="checkbox" data-spatial-portals checked> Portals</label>
+            <label><input type="checkbox" data-spatial-boundary checked> Boundary samples</label>
+            <label><input type="checkbox" data-spatial-crossings checked> Crossing lines</label>
+            <label><input type="checkbox" data-spatial-views> Visibility samples</label>
+            <label><input type="checkbox" data-spatial-view-rays> Selected view rays</label>
+          </div>
+          <details class="inline-disclosure" data-fit-options>
+            <summary>Volume fits</summary>
+            <div class="checks">
+              <label><input type="checkbox" data-fit-reflection> Fitted reflection (preview)</label>
+              <label><input type="checkbox" data-fit-gi> Fitted GI (preview)</label>
+            </div>
+          </details>
+        </div>
+      </details>
+      <details class="panel-group opacity-panel">
+        <summary>Overlay opacity</summary>
         <div data-alpha-controls></div>
         <button type="button" data-alpha-reset>Reset opacity</button>
-        <strong>Camera</strong>
-        <button type="button" data-camera-reset>Reset camera</button>
-      </div>
-    </details>
+      </details>
+    </aside>
+
+    <aside class="sidebar inspector-panel" aria-labelledby="inspector-title">
+      <h2 id="inspector-title">Inspector</h2>
+      <p class="inspector-hint">Click the scene to inspect a location.</p>
+      <section class="panel-group inspector-group">
+        <h3>Reflections</h3>
+        <div data-detail aria-live="polite"></div>
+        <p data-surface-detail hidden></p>
+        <div class="json-panel" data-region-detail hidden>
+          <button type="button" data-copy>Copy reflection probe JSON</button> <span data-copy-status role="status"></span>
+          <details><summary>Reflection probe JSON</summary><pre></pre></details>
+        </div>
+      </section>
+      <section class="panel-group inspector-group">
+        <h3>GI volumes</h3>
+        <div data-gi-detail hidden></div>
+        <div class="json-panel" data-gi-json hidden>
+          <button type="button" data-gi-copy>Copy GI volume JSON</button> <span data-gi-copy-status role="status"></span>
+          <details><summary>GI volume JSON</summary><pre></pre></details>
+        </div>
+      </section>
+      <details class="panel-group hint-editor" data-gi-hint-editor hidden>
+        <summary>GI coverage hints</summary>
+        <p>Place two points inside a shaft and set the probe spacing.</p>
+        <div class="button-row">
+          <button type="button" data-hint-add>Add hint</button>
+          <button type="button" data-hint-link hidden>Link level folder</button>
+          <button type="button" data-hint-import>Load profile</button>
+          <input type="file" accept=".json,application/json" data-hint-file hidden>
+        </div>
+        <p data-hint-profile-location hidden></p>
+        <label class="select-field" data-hint-list hidden>Hint <select data-hint-select></select></label>
+        <div data-hint-fields hidden>
+          <fieldset data-hint-endpoint="start">
+            <legend>Start point</legend>
+            <div class="hint-coordinates">
+              <label>X <input type="number" step="any" data-axis="0"></label>
+              <label>Y <input type="number" step="any" data-axis="1"></label>
+              <label>Z <input type="number" step="any" data-axis="2"></label>
+            </div>
+            <div class="button-row">
+              <button type="button" data-hint-pick="start" aria-pressed="false">Pick start</button>
+              <button type="button" data-hint-move="start" aria-pressed="false">Move start</button>
+            </div>
+          </fieldset>
+          <fieldset data-hint-endpoint="end">
+            <legend>End point</legend>
+            <div class="hint-coordinates">
+              <label>X <input type="number" step="any" data-axis="0"></label>
+              <label>Y <input type="number" step="any" data-axis="1"></label>
+              <label>Z <input type="number" step="any" data-axis="2"></label>
+            </div>
+            <div class="button-row">
+              <button type="button" data-hint-pick="end" aria-pressed="false">Pick end</button>
+              <button type="button" data-hint-move="end" aria-pressed="false">Move end</button>
+            </div>
+          </fieldset>
+          <div class="hint-spacing">
+            <label>Horizontal spacing <input type="number" step="any" min="0" data-hint-spacing="horizontal_spacing"></label>
+            <label>Vertical spacing <input type="number" step="any" min="0" data-hint-spacing="vertical_spacing"></label>
+          </div>
+          <div class="button-row">
+            <button type="button" data-hint-preview>Preview fit</button>
+            <button type="button" data-hint-remove>Remove hint</button>
+          </div>
+          <button type="button" data-hint-frame hidden>Frame preview</button>
+        </div>
+        <p data-hint-status role="status"></p>
+        <p data-hint-coverage></p>
+        <div class="button-row">
+          <button type="button" data-hint-save hidden>Save hints</button>
+          <button type="button" data-hint-export disabled>Download probe-bake.json</button>
+        </div>
+      </details>
+      <section class="panel-group inspector-group">
+        <h3>Placement failures</h3>
+        <div data-failure-controls hidden>
+          <div class="checks"><label><input type="checkbox" data-failures> Show failure markers</label></div>
+          <p data-failure-detail></p>
+          <div class="button-row">
+            <button type="button" data-failure-prev>Previous</button>
+            <button type="button" data-failure-next>Next</button>
+            <button type="button" data-failure-frame>Frame</button>
+          </div>
+          <details class="inline-disclosure">
+            <summary>Jump to first failure by type</summary>
+            <div class="button-row">
+              <button type="button" data-failure-kind="uncovered">Uncovered</button>
+              <button type="button" data-failure-kind="locality">Locality</button>
+              <button type="button" data-failure-kind="ownership">Ownership</button>
+            </div>
+          </details>
+        </div>
+        <div class="json-panel" data-failure-json hidden><button type="button" data-failure-copy>Copy failure JSON</button> <span data-failure-copy-status role="status"></span><details><summary>Failure JSON</summary><pre></pre></details></div>
+      </section>
+      <section class="panel-group inspector-group">
+        <h3>Watershed</h3>
+        <p data-watershed-detail hidden></p>
+        <p data-spatial-detail hidden></p>
+        <p data-spatial-portal-detail hidden></p>
+        <p data-island-detail hidden></p>
+        <div class="json-panel" data-spatial-json hidden>
+          <button type="button" data-spatial-copy>Copy spatial region JSON</button> <span data-spatial-copy-status role="status"></span>
+          <details><summary>Spatial region JSON</summary><pre></pre></details>
+        </div>
+        <div class="json-panel" data-island-json hidden>
+          <button type="button" data-island-copy>Copy island JSON</button> <span data-island-copy-status role="status"></span>
+          <details><summary>Watershed island JSON</summary><pre></pre></details>
+        </div>
+      </section>
+      <section class="panel-group inspector-group">
+        <h3>Volume fits</h3>
+        <p data-fit-detail hidden></p>
+        <div class="json-panel" data-fit-json hidden><button type="button" data-fit-copy>Copy fitted volume JSON</button> <span data-fit-copy-status role="status"></span><details><summary>Fitted volume JSON</summary><pre></pre></details></div>
+      </section>
+      <section class="panel-group inspector-group">
+        <h3>Area routes</h3>
+        <p class="medial-swatch" data-medial-detail hidden></p>
+        <div data-medial-selection hidden></div>
+        <div class="json-panel" data-medial-json hidden>
+          <button type="button" data-medial-copy>Copy route JSON</button> <span data-medial-copy-status role="status"></span>
+          <details><summary>Route JSON</summary><pre></pre></details>
+        </div>
+      </section>
+      <section class="panel-group inspector-group">
+        <h3>Collision mesh</h3>
+        <p data-mesh-detail hidden></p>
+        <div class="json-panel" data-mesh-json hidden>
+          <button type="button" data-mesh-copy>Copy mesh JSON</button> <span data-mesh-copy-status role="status"></span>
+          <details><summary>Mesh JSON</summary><pre></pre></details>
+        </div>
+      </section>
+    </aside>
   </div>
-  <div class="viz-controls" data-spatial-controls hidden>
-    <label>Height bands <select data-spatial-layer><option value="middle">Middle band</option><option value="all">All bands</option><option value="slice">Height slice</option></select></label>
-    <label data-spatial-slice-control hidden>Slice Z <input type="range" data-spatial-slice><output data-spatial-height></output></label>
-    <label><input type="checkbox" data-spatial-spans> Span columns</label>
-    <label><input type="checkbox" data-spatial-portals checked> Portals</label>
-    <label><input type="checkbox" data-spatial-boundary checked> Boundary samples</label>
-    <label><input type="checkbox" data-spatial-crossings checked> Crossing lines</label>
-    <label><input type="checkbox" data-spatial-views> Visibility samples</label>
-    <label><input type="checkbox" data-spatial-view-rays> Selected view rays</label>
-    <label><input type="checkbox" data-fit-reflection> Fitted reflection (preview)</label>
-    <label><input type="checkbox" data-fit-gi> Fitted GI (preview)</label>
-  </div>
-  <div class="text-small" data-spatial-detail hidden></div>
-  <div class="text-small" data-spatial-portal-detail hidden></div>
-  <div class="text-small" data-fit-detail hidden></div>
-  <div data-fit-json hidden><button type="button" data-fit-copy>Copy fitted volume JSON</button> <span data-fit-copy-status role="status"></span><details><summary>Fitted volume JSON</summary><pre></pre></details></div>
-  <div data-spatial-json hidden>
-    <button type="button" data-spatial-copy>Copy spatial region JSON</button> <span data-spatial-copy-status role="status"></span>
-    <details><summary>Prototype spatial region JSON</summary><pre></pre></details>
-  </div>
-  <div class="viz-controls" data-reflection-controls>
-    <label class="form-check"><input type="checkbox" class="form-check-input" data-bounds checked> Influence boxes</label>
-    <label><input type="checkbox" data-projection> Parallax proxies</label>
-    <label><input type="checkbox" data-surface-coverage> Surface coverage</label>
-    <label><input type="checkbox" data-surface-covered> Include strongly covered surfaces</label>
-  </div>
-  <div data-failure-controls hidden>
-    <strong>Unbaked reflection placement</strong>
-    <div class="viz-controls">
-      <label><input type="checkbox" data-failures> Placement failures</label>
-      <button type="button" data-failure-prev>Previous failure</button>
-      <button type="button" data-failure-next>Next failure</button>
-      <button type="button" data-failure-frame>Frame failure (F)</button>
-      <button type="button" data-failure-kind="uncovered">First uncovered</button>
-      <button type="button" data-failure-kind="locality">First locality conflict</button>
-      <button type="button" data-failure-kind="ownership">First ownership conflict</button>
-    </div>
-    <div class="text-small" data-failure-detail></div>
-    <div data-failure-json hidden><button type="button" data-failure-copy>Copy failure JSON</button> <span data-failure-copy-status role="status"></span><details><summary>Failure JSON</summary><pre></pre></details></div>
-  </div>
-  <div class="viz-controls" data-gi-controls hidden>
-    <label><input type="checkbox" data-gi-probes> Individual GI probes</label>
-  </div>
-  <div class="viewport">
-    <canvas data-mesh aria-hidden="true"></canvas>
-    <canvas data-overlay tabindex="0" role="img" aria-label="Rotatable 3D collision geometry, receiver samples, reflection captures, GI probes and volume bounds"></canvas>
-    <div class="camera-speed-hud" data-camera-speed hidden role="status" aria-live="polite">
-      <strong>Camera speed <span data-camera-speed-value>1×</span></strong>
-      <small>Scroll to adjust · Shift to boost</small>
-    </div>
-  </div>
-  <div class="text-small" data-detail aria-live="polite"></div>
-  <div class="text-small" data-surface-detail hidden></div>
-  <div class="text-small sample-legend"><span>■ Floor samples</span> · <span class="water-swatch">○ Water surface samples</span></div>
-  <div class="text-small" data-watershed-detail hidden></div>
-  <div class="text-small" data-evidence-detail><span style="color:#c07600">+ Gameplay anchor</span> · <span style="color:#b43fb5">◇ Manual playable area</span> · <span style="color:#008e9b">△ Swimming entry</span></div>
-  <div class="text-small medial-swatch" data-medial-detail hidden></div>
-  <div class="text-small" data-medial-selection hidden></div>
-  <div data-medial-json hidden>
-    <button type="button" class="btn" data-medial-copy>Copy route JSON</button> <span data-medial-copy-status role="status"></span>
-    <details><summary>Route JSON</summary><pre></pre></details>
-  </div>
-  <div class="text-small" data-mesh-detail hidden></div>
-  <div class="text-small" data-island-detail hidden></div>
-  <div data-island-json hidden>
-    <button type="button" class="btn" data-island-copy>Copy island JSON</button> <span data-island-copy-status role="status"></span>
-    <details><summary>Watershed island JSON</summary><pre></pre></details>
-  </div>
-  <div data-mesh-json hidden>
-    <button type="button" class="btn" data-mesh-copy>Copy mesh JSON</button> <span data-mesh-copy-status role="status"></span>
-    <details><summary>Mesh JSON</summary><pre></pre></details>
-  </div>
-  <div class="text-small" data-gi-detail hidden></div>
-  <div class="text-small" data-gi-legend hidden><span class="gi-swatch">□ GI volume / • Valid probe</span> · <span class="relocated-swatch">• Relocated</span> · <span class="disabled-swatch">× Disabled</span></div>
-  <div data-gi-json hidden>
-    <button type="button" class="btn" data-gi-copy>Copy GI volume JSON</button> <span data-gi-copy-status role="status"></span>
-    <details><summary>GI volume JSON</summary><pre></pre></details>
-  </div>
-  <div data-region-detail hidden>
-    <button type="button" class="btn" data-copy>Copy reflection probe JSON</button> <span data-copy-status role="status"></span>
-    <details><summary>Reflection probe JSON</summary><pre></pre></details>
-  </div>
-  <div class="text-small text-muted">Left click · pick selected target | Alt + left drag · orbit | Middle drag · pan | Scroll or Alt + right drag · zoom | Right drag + WASD/QE · fly | Right mouse + scroll · movement speed | F · frame</div>
   <script type="application/json" data-bake>__BAKE_DATA__</script>
-</section>
+</main>
 <style>
-:root { color-scheme:light dark; --background:Canvas; --muted-foreground:CanvasText; --viz-series-1:light-dark(#004fa8,#7bcaff); --reflection-color:light-dark(#d000d0,#ff70ff); --water-sample:light-dark(#1668db,#69b7ff); }
-body { margin:20px auto; max-width:1300px; padding:0 16px; font:15px system-ui,sans-serif; }
-.viz-controls { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-bottom:8px; }
-[hidden] { display:none !important; }
-.preview-config { position:relative; }
-.preview-config summary { cursor:pointer; padding:4px 8px; border:1px solid GrayText; border-radius:4px; }
-.config-panel { position:absolute; right:0; top:calc(100% + 6px); z-index:10; width:440px; max-width:calc(100vw - 32px); max-height:70vh; overflow:auto; padding:16px; box-sizing:border-box; background:Canvas; color:CanvasText; border:1px solid GrayText; border-radius:6px; box-shadow:0 6px 20px #0003; }
-.alpha-control { display:grid; grid-template-columns:minmax(130px,1fr) minmax(90px,140px) 42px; align-items:center; gap:10px; margin:12px 0; font-size:13px; }
-.alpha-control input { width:100%; min-width:0; margin:0; }
-.alpha-control output { text-align:right; font-variant-numeric:tabular-nums; }
-@media (max-width:480px) {
-  .alpha-control { grid-template-columns:1fr 42px; gap:6px; }
-  .alpha-control span { grid-column:1 / -1; }
-}
-.viewport { position:relative; height:clamp(340px, 68vh, 850px); background:var(--background); }
-.viewport canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
-.camera-speed-hud { position:absolute; z-index:2; bottom:18px; left:50%; transform:translateX(-50%); pointer-events:none; padding:9px 16px; border:1px solid GrayText; border-radius:8px; background:light-dark(#fffffff0,#17212af0); color:CanvasText; box-shadow:0 3px 14px #0003; text-align:center; white-space:nowrap; }
-.camera-speed-hud strong { font-variant-numeric:tabular-nums; }
-.camera-speed-hud small { display:block; margin-top:3px; opacity:.7; }
-.text-small { margin-top:6px; }
-pre { max-width:100%; overflow:auto; }
-.water-swatch { color:var(--water-sample); }
-.gi-swatch { color:light-dark(#237a36,#80dc91); }
-.relocated-swatch { color:light-dark(#b65b00,#ffc16b); }
-.disabled-swatch { color:light-dark(#b12a40,#ff8599); }
-.medial-swatch { color:var(--medial-color); }
-:root { --medial-color:light-dark(#8c23b0,#e19aff); }
-:root { --gi-color:light-dark(#237a36,#80dc91); --gi-relocated:light-dark(#b65b00,#ffc16b); --gi-disabled:light-dark(#b12a40,#ff8599); }
+__PREVIEW_STYLE__
 </style>
 <script>
 (() => {
+  __GI_HINTS_SCRIPT__
   const root = document.getElementById("hoven-probe-view");
   const canvas = root.querySelector("[data-overlay]");
   const meshCanvas = root.querySelector("[data-mesh]");
@@ -148,30 +261,39 @@ pre { max-width:100%; overflow:auto; }
   const regionDetail = root.querySelector("[data-region-detail]");
   const copyStatus = root.querySelector("[data-copy-status]");
   const geometry = root.querySelector("[data-geometry]");
-  const alphaDefinitions = [
-    ["surface","Surface coverage markers",80],
-    ["floor","Floor sample icons",56],
-    ["water","Water surface icons",50],
-    ["watershed","Watershed icons",95],
-    ["spatialCells","Prototype spatial cells",70],
-    ["spatialWire","Prototype span columns",35],
-    ["spatialPortals","Prototype portals",90],
-    ["reflection","Reflection capture icons",100],
-    ["failures","Placement failure markers",100],
-    ["giValid","Valid GI probe icons",70],
-    ["giRelocated","Relocated GI probe icons",70],
-    ["giDisabled","Disabled GI probe icons",70],
-    ["reflectionWire","Reflection wireframes",38],
-    ["giWire","GI volume wireframes",35],
-    ["fitWire","Fitted volume previews",60],
-    ["geometryWire","Collision edges / wireframe",100],
-    ["medialWire","Area / tunnel routes",90],
-    ["medialIcons","Area centres / entrance icons",90],
-    ["evidenceIcons","Playable evidence markers",100],
-    ["evidenceWire","Manual playable area boxes",90],
-    ["meshSelection","Picked collision triangle",100],
-    ["occluded","Overlays behind collision",20]
-  ];
+  const alphaGroups = {
+    "Geometry and evidence": [
+      ["geometryWire","Collision edges / wireframe",100],
+      ["meshSelection","Picked collision triangle",100],
+      ["evidenceIcons","Playable evidence markers",100],
+      ["evidenceWire","Manual playable area boxes",90],
+      ["medialWire","Area / tunnel routes",90],
+      ["medialIcons","Area centres / entrance icons",90],
+      ["occluded","Overlays behind collision",20]
+    ],
+    "Reflections": [
+      ["surface","Surface coverage markers",80],
+      ["floor","Floor sample icons",56],
+      ["water","Water surface icons",50],
+      ["reflection","Reflection capture icons",100],
+      ["failures","Placement failure markers",100],
+      ["reflectionWire","Reflection wireframes",38]
+    ],
+    "GI probes": [
+      ["giValid","Valid GI probe icons",70],
+      ["giRelocated","Relocated GI probe icons",70],
+      ["giDisabled","Disabled GI probe icons",70],
+      ["giWire","GI volume wireframes",35]
+    ],
+    "Watershed": [
+      ["watershed","Watershed icons",95],
+      ["spatialCells","Spatial cells",70],
+      ["spatialWire","Span columns",35],
+      ["spatialPortals","Portals",90],
+      ["fitWire","Fitted volumes",60]
+    ]
+  };
+  const alphaDefinitions = Object.values(alphaGroups).flat();
   const alpha = Object.fromEntries(alphaDefinitions.map(([key,,value])=>[key,value/100]));
   const alphaStorageKey = "openrac-bake-preview-opacity-v1";
   try {
@@ -183,7 +305,7 @@ pre { max-width:100%; overflow:auto; }
     }
   } catch {}
   const saveAlpha = () => { try { localStorage.setItem(alphaStorageKey,JSON.stringify(alpha)); } catch {} };
-  for (const [key,name] of alphaDefinitions) {
+  function alphaControl(key, name) {
     const label = document.createElement("label");
     label.className = "alpha-control";
     const title = document.createElement("span"); title.textContent = name;
@@ -192,12 +314,21 @@ pre { max-width:100%; overflow:auto; }
     input.value = String(Math.round(alpha[key]*100)); input.dataset.alpha = key;
     const output = document.createElement("output"); output.value = input.value + "%";
     label.append(title,input,output);
-    root.querySelector("[data-alpha-controls]").append(label);
     input.addEventListener("input", () => {
       alpha[key] = Number(input.value)/100;
       output.value = input.value + "%";
       saveAlpha(); draw();
     });
+    return label;
+  }
+  const alphaControls = root.querySelector("[data-alpha-controls]");
+  for (const [group, definitions] of Object.entries(alphaGroups)) {
+    const section = document.createElement("details");
+    section.className = "opacity-group";
+    const summary = document.createElement("summary");
+    summary.textContent = group;
+    section.append(summary, ...definitions.map(([key, name]) => alphaControl(key, name)));
+    alphaControls.append(section);
   }
   root.querySelector("[data-alpha-reset]").addEventListener("click", () => {
     for (const [key,,value] of alphaDefinitions) {
@@ -207,30 +338,24 @@ pre { max-width:100%; overflow:auto; }
     }
     saveAlpha(); draw();
   });
-  document.addEventListener("pointerdown", e => {
-    const config = root.querySelector("[data-config]");
-    if (!config.contains(e.target)) config.open = false;
+  const cameraHelp = root.querySelector(".camera-help");
+  document.addEventListener("pointerdown", event => {
+    if (!cameraHelp.contains(event.target)) cameraHelp.open = false;
   });
-  root.querySelector("[data-config]").addEventListener("keydown", e => {
-    if (e.key === "Escape") {
-      root.querySelector("[data-config]").open = false;
-      root.querySelector("[data-config] summary").focus();
-      e.stopPropagation();
-    }
+  cameraHelp.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !cameraHelp.open) return;
+    cameraHelp.open = false;
+    cameraHelp.querySelector("summary").focus();
   });
-  function placeConfig() {
-    const config = root.querySelector("[data-config]");
-    if (!config.open) return;
-    const panel = config.querySelector(".config-panel");
-    panel.style.transform = "";
-    const box = panel.getBoundingClientRect();
-    const shift = Math.max(16-box.left,Math.min(0,window.innerWidth-16-box.right));
-    panel.style.transform = `translateX(${shift}px)`;
-    panel.style.maxHeight = Math.max(100,window.innerHeight-box.top-16) + "px";
-  }
-  root.querySelector("[data-config]").addEventListener("toggle", placeConfig);
-  window.addEventListener("resize", placeConfig);
-  const {points, captures, owners, boxes, influence_captures = [], influence_owners = [], projection_bounds = [], projection_bounds_are_regions = false, mesh, spaces = [], watershed: reflectionWatershed = [], water = [], water_triangles = [], gi = [], islands = [], island_samples = [], evidence = [], playable_areas = [], medial = {segments:[],markers:[]}, spatial = null, surface_coverage = null, placement_failures = null} = JSON.parse(root.querySelector("[data-bake]").textContent);
+  const modePicker = root.querySelector("[data-mode]");
+  const modeInput = mode => modePicker.querySelector(`input[value="${mode}"]`);
+  const modeStorageKey = "openrac-bake-preview-mode-v1:" + location.pathname;
+  let mode = modePicker.querySelector("input[checked]").value;
+  const isGi = () => mode === "gi";
+  const isReflection = () => mode === "reflection";
+  const isSpatial = () => mode === "spatial";
+  const spatialDisplay = root.querySelector("[data-spatial-display]");
+  const {points, captures, owners, boxes, influence_captures = [], influence_owners = [], projection_bounds = [], projection_bounds_are_regions = false, mesh, spaces = [], watershed: reflectionWatershed = [], water = [], water_triangles = [], gi = [], islands = [], island_samples = [], evidence = [], playable_areas = [], medial = {segments:[],markers:[]}, spatial = null, surface_coverage = null, placement_failures = null, bake_profile = {}, bake_profile_target = null, gi_hint_report = {}} = JSON.parse(root.querySelector("[data-bake]").textContent);
   const surfaceToggle = root.querySelector('[data-surface-coverage]');
   const surfaceCovered = root.querySelector('[data-surface-covered]');
   const surfaceDetail = root.querySelector('[data-surface-detail]');
@@ -292,7 +417,7 @@ pre { max-width:100%; overflow:auto; }
   if (spatial?.experimental===false) {
     const label=root.querySelector('[data-spatial]').parentElement;
     label.title='Shared production regions used by GI and reflection placement';
-    label.lastChild.textContent=' Layered watershed (production)';
+    label.lastChild.textContent=' Show watershed overlay';
     root.querySelector('[data-fit-reflection]').parentElement.lastChild.textContent=' Fitted reflection volumes';
     root.querySelector('[data-fit-gi]').parentElement.lastChild.textContent=' Fitted GI grids';
   }
@@ -349,7 +474,8 @@ pre { max-width:100%; overflow:auto; }
   }
   spatialToggle.disabled=!spatialData.cells.length;
   if(spatialToggle.disabled)spatialToggle.checked=false;
-  root.querySelector('[data-mode] option[value="spatial"]').disabled=!spatialData.cells.length;
+  modeInput("spatial").disabled = !spatialData.cells.length;
+  spatialDisplay.hidden = !spatialData.cells.length && Object.values(fitToggles).every(toggle => toggle.disabled);
   root.querySelector('[data-pick-target] option[value="spatial"]').disabled=!spatialData.cells.length;
   let sliceLo=Infinity,sliceHi=-Infinity;
   for(const cell of spatialData.cells){sliceLo=Math.min(sliceLo,cell[2]);sliceHi=Math.max(sliceHi,cell[2]);}
@@ -419,17 +545,12 @@ pre { max-width:100%; overflow:auto; }
   medialToggle.disabled = medial.segments.length === 0 && medial.markers.length === 0;
   if (medialToggle.disabled) medialToggle.title = "Area route data is unavailable. Regenerate the debug preview from a completed bake.";
   const watershed = island_samples.length ? island_samples : reflectionWatershed;
-  const modePicker = root.querySelector("[data-mode]");
-  const isGi = () => modePicker.value === "gi";
-  const isReflection = () => modePicker.value === "reflection";
-  const isSpatial = () => modePicker.value === "spatial";
   let pickedGi = -1;
   const giProbes = root.querySelector("[data-gi-probes]");
   const giDetail = root.querySelector("[data-gi-detail]");
   const giJsonPanel = root.querySelector("[data-gi-json]");
   const giCopyStatus = root.querySelector("[data-gi-copy-status]");
   let giJson = "";
-  giProbes.disabled = gi.length === 0;
   const frameWorld = (p,[c,s],[a,b]=[1,0],[r,t]=[1,0]) => {
     const y=r*p[1]-t*p[2],z=t*p[1]+r*p[2],x=a*p[0]-b*z;return [c*x-s*y,s*x+c*y,b*p[0]+a*z];
   };
@@ -452,6 +573,7 @@ pre { max-width:100%; overflow:auto; }
     watershedDetail.textContent = "Watershed samples are unavailable in this bake report.";
   }
   const vertices = new Float32Array(Uint8Array.from(atob(mesh), c => c.charCodeAt(0)).buffer);
+  let hintEditor, hintPickRay;
   const pickTarget = root.querySelector("[data-pick-target]");
   pickTarget.querySelector('[value="fit"]').disabled=!Object.values(volumeFits).some(plan=>plan.volumes?.length);
   const failureControls=root.querySelector('[data-failure-controls]'),failureToggle=root.querySelector('[data-failures]');
@@ -1271,10 +1393,10 @@ pre { max-width:100%; overflow:auto; }
         }
       }
     }
-    const projectPacked = (p,offset) => {
+    const projectPacked = (p,offset,checkDepth=true) => {
       const x=p[offset]-origin[0],y=p[offset+1]-origin[1],d=p[offset+2]-origin[2];
       const z=x*depth[0]+y*depth[1]+d*depth[2];
-      if (top ? Math.abs(z)>far : z<near || z>far) return null;
+      if (checkDepth && (top ? Math.abs(z)>far : z<near || z>far)) return null;
       const pixels = top ? scale : scale/z;
       return [w/2+pixels*(x*right[0]+y*right[1]+d*right[2]),
         h/2-pixels*(x*up[0]+y*up[1]+d*up[2]),z];
@@ -1334,6 +1456,26 @@ pre { max-width:100%; overflow:auto; }
       }
       emit(start,1,previous);
     };
+    const strokeWorldLine = (a, b) => {
+      const start = dot(a.map((value, i) => value - origin[i]), depth);
+      const end = dot(b.map((value, i) => value - origin[i]), depth);
+      const minimum = top ? -far : near;
+      if (!Number.isFinite(start) || !Number.isFinite(end)
+        || (start < minimum && end < minimum) || (start > far && end > far)) return;
+      const delta = end - start;
+      let low = 0, high = 1;
+      if (delta !== 0) {
+        const enter = (minimum - start) / delta;
+        const exit = (far - start) / delta;
+        low = Math.max(0, Math.min(enter, exit));
+        high = Math.min(1, Math.max(enter, exit));
+      }
+      if (low >= high) return;
+      // Clip against the camera's depth interval before perspective division.
+      const at = t => projectPacked(a.map((value, i) => (1 - t) * value + t * b[i]), 0, false);
+      const from = at(low), to = at(high);
+      if (from.every(Number.isFinite) && to.every(Number.isFinite)) strokeDepthLine(from, to);
+    };
     const rayForScreen = (x,y) => {
       const sx = (x-w/2)/(top ? scale : focal());
       const sy = (h/2-y)/(top ? scale : focal());
@@ -1343,26 +1485,11 @@ pre { max-width:100%; overflow:auto; }
       const ray = direction.map(v=>v/length);
       return {start,ray};
     };
-    pickCollision = (x,y) => {
+    hintPickRay = (x, y) => ({...rayForScreen(x, y), near: top ? 0 : near, far: top ? 2 * far : far});
+    pickCollision = (x, y) => {
       if (geometry.value === "off") return null;
-      const {start,ray} = rayForScreen(x,y);
-      let picked=-1,closest=top ? 2*far : far;
-      for(let t=0;t<vertices.length;t+=9) {
-        const ax=vertices[t+3]-vertices[t],ay=vertices[t+4]-vertices[t+1],az=vertices[t+5]-vertices[t+2];
-        const bx=vertices[t+6]-vertices[t],by=vertices[t+7]-vertices[t+1],bz=vertices[t+8]-vertices[t+2];
-        const hx=ray[1]*bz-ray[2]*by,hy=ray[2]*bx-ray[0]*bz,hz=ray[0]*by-ray[1]*bx;
-        const det=ax*hx+ay*hy+az*hz;
-        if(Math.abs(det)<1e-10)continue;
-        const dx=start[0]-vertices[t],dy=start[1]-vertices[t+1],dz=start[2]-vertices[t+2];
-        const u=(dx*hx+dy*hy+dz*hz)/det;
-        if(u<0 || u>1)continue;
-        const qx=dy*az-dz*ay,qy=dz*ax-dx*az,qz=dx*ay-dy*ax;
-        const v=(ray[0]*qx+ray[1]*qy+ray[2]*qz)/det;
-        if(v<0 || u+v>1)continue;
-        const distance=(bx*qx+by*qy+bz*qz)/det;
-        if(distance>=(top?0:near) && distance<closest) {closest=distance;picked=t/9;}
-      }
-      return picked<0?null:{triangle:picked,position:start.map((v,k)=>v+closest*ray[k])};
+      const ray = hintPickRay(x, y);
+      return tracePreviewCollision(vertices, ray.start, ray.ray, ray.near, ray.far);
     };
     pickGiVolume = (x,y) => {
       const {start,ray} = rayForScreen(x,y);
@@ -1833,6 +1960,29 @@ pre { max-width:100%; overflow:auto; }
       ctx.lineTo(x-size,y); ctx.closePath(); ctx.fill();
     }
     ctx.globalAlpha = 1;
+    giProbes.disabled = gi.length === 0 && !hintEditor?.hasPreviewProbes();
+    hintEditor?.draw(ctx, project, strokeWorldLine, p => (top ? 1 : p[2]) / scale, giProbes.checked);
+    flushLines();
+  }
+  function showMetrics(panel, metrics, selection = "") {
+    const list = document.createElement("dl");
+    list.className = "metrics";
+    for (const [name, value] of metrics) {
+      const entry = document.createElement("div");
+      const label = document.createElement("dt");
+      const number = document.createElement("dd");
+      label.textContent = name;
+      number.textContent = value?.toLocaleString() ?? "—";
+      entry.append(label, number);
+      list.append(entry);
+    }
+    panel.replaceChildren(list);
+    if (selection) {
+      const note = document.createElement("p");
+      note.className = "selection-detail";
+      note.textContent = selection;
+      panel.append(note);
+    }
   }
   function select(redraw=true) {
     if(pickTarget.value!=='failures')pickedFailure=-1;
@@ -1860,8 +2010,13 @@ pre { max-width:100%; overflow:auto; }
       regionJson = JSON.stringify(region, null, 2);
       regionDetail.querySelector("pre").textContent = regionJson;
     }
-    detail.textContent = i < 0 ? captures.length + " captures · " + new Set(owners).size + " spaces with captures · " + points.length.toLocaleString() + " receiver locations"
-      : "Capture " + (i + 1) + " · region " + owners[i] + " · " + points.filter(p => p.includes(i,3)).length.toLocaleString() + " linked receiver locations · XYZ " + captures[i].map(x=>x.toFixed(1)).join(", ");
+    if (i < 0) {
+      showMetrics(detail, [["Captures", captures.length], ["Spaces with captures", new Set(owners).size], ["Receiver locations", points.length]]);
+    } else {
+      const position = captures[i].map(x => x.toFixed(1)).join(", ");
+      showMetrics(detail, [["Region", owners[i]], ["Linked receivers", points.filter(p => p.includes(i, 3)).length]],
+        `Capture ${i + 1} · XYZ ${position}`);
+    }
     if(redraw)draw();
   }
   async function copyJson(text, panel, status) {
@@ -1896,10 +2051,12 @@ pre { max-width:100%; overflow:auto; }
     medialSelection.hidden=!medialActive;
     medialJsonPanel.hidden=!medialActive || pickedMedial===-1;
     if(medialActive){medialToggle.checked=true;selectMedial(pickedMedial);}
-    if(pickTarget.value==='spatial'){spatialToggle.checked=true;updateSpatial();}
+    if(pickTarget.value==='spatial'){spatialDisplay.open=true;spatialToggle.checked=true;updateSpatial();}
     else spatialJsonPanel.hidden=true;
     if(pickTarget.value==='fit'){
+      spatialDisplay.open = true;
       spatialToggle.checked=true;
+      root.querySelector("[data-fit-options]").open = true;
       if(!Object.values(fitToggles).some(toggle=>toggle.checked)){const kind=Object.keys(fitToggles).find(kind=>!fitToggles[kind].disabled);if(kind)fitToggles[kind].checked=true;}
       updateSpatial();
     }else fitJsonPanel.hidden=true;
@@ -1935,12 +2092,20 @@ pre { max-width:100%; overflow:auto; }
     const disabled = volumes.reduce((n,v) => n+v.probes.filter(p=>p[3]===0).length,0);
     const relocated = volumes.reduce((n,v) => n+v.probes.filter(p=>p[3]===2).length,0);
     const v = gi[pickedGi];
-    giDetail.textContent = gi.length === 0 ? "GI volumes are unavailable in this bake." : `${volumes.length} GI volumes · ${total.toLocaleString()} probes · ${disabled.toLocaleString()} disabled · ${relocated.toLocaleString()} relocated`
-      + (v ? ` · Selected volume ${pickedGi}: ${v.name} · islands ${volumeIslands(v).join(", ") || "global"} · grid ${v.dimensions.join(" × ")} · spacing ${v.spacing.map(x=>Number(x.toFixed(3))).join(", ")}` : "");
+    if (gi.length === 0) {
+      giDetail.textContent = "GI volumes are unavailable in this bake.";
+    } else {
+      const selection = v
+        ? `${v.name} · islands ${volumeIslands(v).join(", ") || "global"} · grid ${v.dimensions.join(" × ")} · spacing ${v.spacing.map(x => Number(x.toFixed(3))).join(", ")}`
+        : "";
+      showMetrics(giDetail, [["Volumes", volumes.length], ["Probes", total], ["Disabled", disabled], ["Relocated", relocated]], selection);
+    }
     draw();
   }
-  let previousMode = modePicker.value, pickBeforeSpatial = pickTarget.value, spatialBeforeMode = spatialToggle.checked;
+  let pickBeforeSpatial = pickTarget.value, spatialBeforeMode = spatialToggle.checked;
   function updateMode() {
+    const previousMode = mode;
+    mode = modePicker.querySelector("input:checked").value;
     if(isSpatial() && previousMode!=="spatial") {
       pickBeforeSpatial=pickTarget.value;spatialBeforeMode=spatialToggle.checked;
       spatialToggle.checked=true;pickTarget.value="spatial";
@@ -1949,19 +2114,22 @@ pre { max-width:100%; overflow:auto; }
       spatialToggle.checked=spatialBeforeMode;
       if(pickTarget.value==="spatial") {pickTarget.value=pickBeforeSpatial;pickTarget.dispatchEvent(new Event("change"));}
     }
-    previousMode=modePicker.value;
     if(!isReflection()&&pickTarget.value==='failures')pickTarget.value=isSpatial()?'spatial':'probes';
     pickTarget.querySelector('option[value="failures"]').disabled=!isReflection()||!failureRecords.length;
     pickTarget.querySelector('option[value="probes"]').disabled=isSpatial();
     updateSpatial();
     root.querySelector("[data-reflection-controls]").hidden = !isReflection();
     root.querySelector("[data-gi-controls]").hidden = !isGi();
+    hintEditor.updateMode(isGi());
     detail.hidden = root.querySelector(".sample-legend").hidden = !isReflection();
     watershedDetail.hidden = watershed.length > 0 && !watershedToggle.checked;
     select();
     updateGi();
   }
-  modePicker.addEventListener("change", updateMode);
+  modePicker.addEventListener("change", () => {
+    updateMode();
+    try { localStorage.setItem(modeStorageKey, mode); } catch {}
+  });
   function selectGi(id) {
     pickedGi = id;
     selected = -1;
@@ -1998,6 +2166,7 @@ pre { max-width:100%; overflow:auto; }
     });
   }
   function stopDrag() {
+    if (drag?.mode === "hint") hintEditor.endMove();
     drag = undefined;
     keys.clear();
     cancelAnimationFrame(animation);
@@ -2005,6 +2174,16 @@ pre { max-width:100%; overflow:auto; }
   function dolly(delta) {
     distance = Math.max(radius*0.002, Math.min(initialDistance*16, distance*Math.exp(delta)));
     requestDraw();
+  }
+  function framePoints(positions, minimumDistance = radius * .002) {
+    pivot = [0, 1, 2].map(k => {
+      const values = positions.map(point => point[k]);
+      return (Math.min(...values) + Math.max(...values)) / 2;
+    });
+    distance = Math.max(
+      minimumDistance, 2.6 * Math.max(...positions.map(point => Math.hypot(...point.map((v, k) => v - pivot[k]))))
+    );
+    draw();
   }
   canvas.addEventListener("pointerenter", () => { hovered = true; });
   canvas.addEventListener("pointerleave", () => { hovered = false; });
@@ -2034,16 +2213,12 @@ pre { max-width:100%; overflow:auto; }
         : islandPositions.length ? islandPositions
         : region >= 0 ? corners.filter((_,i)=>regionOwner(i)===region).flat() : [];
       if (positions.length) {
-        pivot = [0,1,2].map(k => {
-          const values = positions.map(p => p[k]);
-          return (Math.min(...values)+Math.max(...values))/2;
-        });
-        distance = Math.max(pickTarget.value === "island" ? 4 : radius*0.002, 2.6*Math.max(...positions.map(p => Math.hypot(...p.map((v,k) => v-pivot[k])))));
+        framePoints(positions, pickTarget.value === "island" ? 4 : undefined);
       } else {
         pivot = center.slice();
         distance = initialDistance;
+        draw();
       }
-      draw();
       e.preventDefault();
     }
   });
@@ -2051,10 +2226,16 @@ pre { max-width:100%; overflow:auto; }
   window.addEventListener("blur", stopDrag);
   canvas.addEventListener("pointerdown", e => {
     if (drag || e.button > 2) return;
+    if (pendingDraw) draw();
     e.preventDefault();
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
-    const mode = e.button === 1 || (e.button === 0 && e.altKey && (e.ctrlKey || e.metaKey)) ? "pan"
+    const box = canvas.getBoundingClientRect();
+    const x = e.clientX - box.left, y = e.clientY - box.top;
+    const moveHint = e.button === 0 && !e.altKey && hintPickRay
+      && hintEditor.beginMove(x, y, hintPickRay(x, y));
+    const mode = moveHint ? "hint"
+      : e.button === 1 || (e.button === 0 && e.altKey && (e.ctrlKey || e.metaKey)) ? "pan"
       : e.button === 2 ? (e.altKey ? "zoom" : "fly")
       : e.altKey || e.pointerType === "touch" ? "orbit" : "pick";
     drag = {x:e.clientX,y:e.clientY,moved:false,mode,id:e.pointerId};
@@ -2069,6 +2250,11 @@ pre { max-width:100%; overflow:auto; }
     const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
     if (!drag.moved && Math.hypot(dx,dy)<3) return;
     Object.assign(drag,{x:e.clientX,y:e.clientY,moved:true});
+    if (drag.mode === "hint") {
+      const box = canvas.getBoundingClientRect();
+      hintEditor.move(hintPickRay(e.clientX - box.left, e.clientY - box.top));
+      return;
+    }
     if (drag.mode === "zoom") { dolly((dy-dx)*0.009); return; }
     if (drag.mode === "pan") {
       const {right,up} = axes();
@@ -2090,9 +2276,17 @@ pre { max-width:100%; overflow:auto; }
   }
   canvas.addEventListener("pointerup", e => {
     if (drag?.id !== e.pointerId) return;
+    if (drag.mode === "hint") {
+      stopDrag();
+      return;
+    }
     if(pendingDraw) draw();
     if (!drag.moved && (drag.mode === "pick" || e.pointerType === "touch")) {
       const r=canvas.getBoundingClientRect();
+      if (hintPickRay && hintEditor.pick(hintPickRay(e.clientX - r.left, e.clientY - r.top), top)) {
+        stopDrag();
+        return;
+      }
       if(pickTarget.value==='failures'){
         let hit=null,closest=9;const x=e.clientX-r.left,y=e.clientY-r.top;
         for(const mark of failureMarks){const d=Math.hypot(x-mark.p[0],y-mark.p[1]);if(d<9&&(!hit||(mark.visible&&!hit.visible)||(mark.visible===hit.visible&&d<closest))){hit=mark;closest=d;}}
@@ -2181,6 +2375,7 @@ pre { max-width:100%; overflow:auto; }
   });
   canvas.addEventListener("wheel", e => {
     e.preventDefault();
+    if (drag?.mode === "hint") return;
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1);
     if (drag?.mode === "fly") {
       flySpeedMultiplier = Math.max(.001, Math.min(20, flySpeedMultiplier*Math.exp(-delta*.002)));
@@ -2190,19 +2385,32 @@ pre { max-width:100%; overflow:auto; }
       dolly(delta*0.0015);
     }
   }, {passive:false});
+  const ignoredHintTriangles = new Uint8Array(vertices.length / 9);
+  for (const triangle of water_triangles) ignoredHintTriangles[triangle] = 1;
+  hintEditor = createGiHintEditor(root, bake_profile, bake_profile_target, gi_hint_report,
+    {vertices, ignored: ignoredHintTriangles}, requestDraw, framePoints);
+  root.querySelector("[data-gi-hint-editor]").addEventListener("toggle", requestDraw);
   new ResizeObserver(draw).observe(canvas);
   colorScheme.addEventListener("change",()=>{colors.clear();requestDraw();});
-  if(spatialData.gi_rejected){
-    modePicker.value='spatial';
-    fitToggles.gi.checked=true;
-  }
+  let savedMode;
+  try {
+    const value = localStorage.getItem(modeStorageKey);
+    savedMode = [...modePicker.querySelectorAll("input")].find(input => input.value === value && !input.disabled);
+  } catch {}
+  const showReflectionFailure = failureRecords.length && placement_failures.failed
+    && (!savedMode || savedMode.value === "reflection");
+  const showRejectedFit = !showReflectionFailure && spatialData.gi_rejected
+    && (!savedMode || savedMode.value === "spatial") && !modeInput("spatial").disabled;
+  const initialMode = savedMode ?? modeInput(showRejectedFit ? "spatial" : "reflection");
+  initialMode.checked = true;
+  if (showRejectedFit) fitToggles.gi.checked = true;
   updateMode();
-  if(spatialData.gi_rejected){
+  if (showRejectedFit) {
     pickTarget.value='fit';
     pickTarget.dispatchEvent(new Event('change'));
   }
-  if(failureRecords.length&&placement_failures.failed){
-    modePicker.value='reflection';pickTarget.value='failures';
+  if (showReflectionFailure) {
+    pickTarget.value='failures';
     selectFailure(failureUncovered.length?failureConflicts.length:0);updateMode();
   }
 })();

@@ -895,6 +895,12 @@ void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
             local.dimensions[0] = 13;
         }
 
+        if (i == 3) {
+            local.origin[0] = -1;
+            local.spacing[0] = 0.03125f;
+            local.dimensions[0] = 25;
+        }
+
         auto region = lighting::ProbeVolume::allocate(local);
         fill(
             region,
@@ -903,6 +909,14 @@ void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
             : i == 34           ? Float3{1, 1, 0}
                                 : Float3{1, 0, 1}
         );
+        if (i == 3) {
+            // This finer grid has only one valid corner near the checked overlap pixel.
+            for (auto& p : region.probes) {
+                p.valid = false;
+            }
+            const auto nx = local.dimensions[0], ny = local.dimensions[1];
+            region.probes[9 + nx * (4 + ny * 3)].valid = true;
+        }
         regions.push_back(std::move(region));
     }
 
@@ -1053,6 +1067,10 @@ void main() {
             std::printf("Translucent probe candidates: %u -> %u\n", full_total, broad_total);
             count_candidates = false;
             // Green, blue and yellow locals must coexist in one image.
+            const Float3 receiver{2.f * 4.5f / 35.f - 1, 2.f * 8.5f / 19.f - 1, 0};
+            const float weak_support =
+                lighting::probe_grid_support(regions[3], receiver, {0, 0, 1}, .02f, {});
+            CHECK(weak_support > 0 && weak_support < .2f);
             CHECK(tiled[(8 * width + 4) * 4 + 1] > 0);
             CHECK(
                 tiled[(8 * width + 4) * 4] > 0 && tiled[(8 * width + 4) * 4 + 2] > 0

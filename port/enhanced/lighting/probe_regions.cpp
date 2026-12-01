@@ -152,9 +152,9 @@ std::optional<ProbeSample> sample_probe_regions(
         if (!sample) {
             continue;
         }
-        const float c = sample->coverage;
         const float w = std::clamp(region.weight, 0.0f, 1.0f)
-                        * probe_boundary_weight(region.volume->grid, p) * c * c * (3 - 2 * c);
+                        * probe_boundary_weight(region.volume->grid, p)
+                        * probe_support_weight(sample->coverage);
         for (unsigned a = 0; a < 3; ++a) {
             local.irradiance[a] += sample->irradiance[a] * w;
         }

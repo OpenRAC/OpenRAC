@@ -236,7 +236,11 @@ void set_lighting(SceneFrame& frame) {
     owner.scene.set_gameplay_rim_lift(enhanced, 0.09f, 7.1f);
     owner.scene.set_probe_bias(graphics.probe_normal_bias, graphics.probe_view_bias);
     if (auto* lighting = owner.scene.level_lighting()) {
-        lighting->set_sunlight_direction(enhanced ? graphics.sunlight_direction() : std::nullopt);
+        auto sunlight_direction = enhanced ? graphics.sunlight_direction() : std::nullopt;
+        if (enhanced && !sunlight_direction) {
+            sunlight_direction = owner.profile->sunlight_direction_default(scene.level);
+        }
+        lighting->set_sunlight_direction(sunlight_direction);
         lighting->set_sunlight_colour(enhanced ? graphics.sunlight_colour() : std::nullopt);
         lighting->set_coverage_view(enhanced ? graphics.probe_coverage : std::nullopt);
     }

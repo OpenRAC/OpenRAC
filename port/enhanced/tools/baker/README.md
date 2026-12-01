@@ -46,17 +46,43 @@ To inspect reflection captures, influence boxes and linked receivers over the co
 openrac-enhanced-baker --debug-preview-from /cache/ntsc/level_01 --level-dir /exports/ntsc/level_01
 ```
 
-Open `bake-preview.html` in the bake directory. **View** switches between **Reflection**, **GI**
-and **Layered watershed**. The page works offline and includes exported collision geometry,
+Open `bake-preview.html` in the bake directory. Switch between **Reflections**, **GI probes** and
+**Watershed** at the top. The page works offline and includes exported collision geometry,
 so keep the preview and its data local. Use `--no-prototypes` to skip regenerating experimental
 placement overlays. A native `--batch-output` run can generate the page with `--debug-preview`.
 
-Use **Pick** to select captures, GI grids, watershed islands, collision pieces, area routes,
-cells or portals. **F** frames the selection. The JSON copy controls export the selected record,
+Use **Pick** above the scene to select captures, GI grids, watershed islands, collision pieces,
+area routes, cells or portals. **F** frames the selection. The **Inspector** copies the selected record,
 including probe dimensions and classification counts for GI, and influence and projection bounds
-for reflection. **Config** adjusts overlay opacity and restores the default camera. The camera
-and movement speed are remembered per preview path. Hold the right mouse button and scroll to
-adjust fly speed. Ordinary scrolling zooms.
+for reflection. **Display** groups overlays and opacity sliders. Use **Reset camera** above the
+scene to restore the default camera. The selected view, camera and movement speed are remembered
+per preview path.
+Hold the right mouse button and scroll to adjust fly speed. Ordinary scrolling zooms.
+
+For a straight vertical shaft, open **GI probes** → **GI coverage hints**.
+
+1. Set two points inside the openings and choose horizontal and vertical spacing in world units.
+   **Pick start** and **Pick end** use collision. In top view, enter Z first to pick XY in that
+   plane. **Move start**, **Move end**, or a click on an endpoint shows its handles. Drag an arrow
+   along one axis or a square within a plane.
+2. **Preview fit** estimates the grid and probe count in the background. **Frame preview** brings
+   the grid into view. **Individual probes** shows both baked and preview positions. Red marks
+   show a failed fit or a gap measured by the last bake.
+3. **Link level folder** selects the export containing `manifest.json`. The editor checks its
+   game, version and level. **Save hints** updates `probe-bake.json` and preserves its other
+   settings. The browser remembers the folder and may ask for permission again on **Load profile**.
+   With a browser that lacks folder access, use **Load profile** and **Download probe-bake.json**
+   to edit the copy beside the manifest. Rebake after saving.
+
+Each `regions.coverage_hints` entry stores `start` and `end` XYZ coordinates plus
+`horizontal_spacing` and `vertical_spacing`. The baker searches up to 32 world units sideways
+for walls, bridges isolated openings backed by neighbouring hits, and checks the finished grid
+at the requested spacing. `gi-coverage-hints.json` records fit failures, budget limits and
+measured gaps.
+
+Automatic dense GI grids can grow by one probe layer per face when nearby visible surfaces
+sample mainly coarse GI in a grid's fade band. The planner targets a 90% dense blend and checks
+the per-grid probe budget before growing a volume. The bake log reports the added probes.
 
 **Geometry** switches between solid shading, feature edges, wireframe and hidden geometry.
 Overlays behind collision fade by default. **Playable evidence** shows gameplay anchors,
