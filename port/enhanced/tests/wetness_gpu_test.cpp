@@ -34,11 +34,18 @@ using namespace openrac;
 using namespace openrac::gl;
 #ifdef OPENRAC_VULKAN
 void ggx_coat_reference() {
-    // Compile the production wet-coat function, not a second shader implementation.
-    std::string mesh(scene::shaders::mesh_frag);
+    // Compile the production wet coat and its directional-light selection.
+    const std::string mesh(scene::shaders::mesh_frag);
     const auto begin = mesh.find("vec3 wet_coat(");
     const auto end = mesh.find("\n#else", begin);
     CHECK(begin != std::string::npos && end != std::string::npos);
+    const std::string probe_source(lighting::shaders::probes_glsl);
+    const auto light_begin = probe_source.find("void probe_directional_light(");
+    const auto light_end = probe_source.find("\n#ifdef OPENRAC_SHADING_BRDF", light_begin);
+    CHECK(light_begin != std::string::npos && light_end != std::string::npos);
+    if (end == std::string::npos || light_end == std::string::npos) {
+        return;
+    }
     std::string fragment = "#version 430 core\n";
     fragment += lighting::shaders::shading_brdf_glsl;
     fragment += lighting::shaders::environment_glsl;
@@ -53,8 +60,13 @@ vec4 v_probe_selector;
 vec4 probe_sunlight_direction=vec4(0);
 vec3 probe_sunlight_scale=vec3(1);
 vec4 light_sets[64];
+vec4 level_directional_lights[4];
+int probe_mode;
+const float fill_shadow_end=0.;
+const vec3 fill_shadow_direction=vec3(0);
 vec3 probe_unit(vec3 v){return length(v)>0.?normalize(v):vec3(0);}
 )";
+    fragment += probe_source.substr(light_begin, light_end - light_begin);
     fragment += mesh.substr(begin, end - begin);
     fragment += R"(
 layout(location=0) out vec4 result;
@@ -65,6 +77,9 @@ void main() {
     v_probe_selector=vec4(0,1,test==7?.75:.25,1);
     light_sets[0]=vec4(1); light_sets[4]=vec4(3);
     light_sets[1]=light_sets[5]=vec4(0,0,test==4?1.:-1.,0);
+    probe_mode=test==8?1:0;
+    level_directional_lights[0]=vec4(4);
+    level_directional_lights[1]=vec4(0,0,-1,0);
     vec3 eye=test==5?vec3(1,0,0):(test==6?vec3(0,0,-1):vec3(0,0,1));
     float value=wet_coat(vec3(.25),vec3(0,0,1),eye,test==3?0.:1.).r;
     uint b=floatBitsToUint(value);
@@ -91,13 +106,14 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
         return;
     }
     renderer::FrameBuffer target;
-    CHECK(target.create(8, 1, error));
+    constexpr unsigned cases = 9;
+    CHECK(target.create(cases, 1, error));
     unsigned vao = 0;
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     shader.use();
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
-    glViewport(0, 0, 8, 1);
+    glViewport(0, 0, cases, 1);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     // A known atlas separates reflection strength and roughness from direct-light GGX.
@@ -168,9 +184,9 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
         glUniform1i(shader.uniform("environment_count"), capture != 0 ? 1 : 0);
         glUniform1i(shader.uniform("reflection_outside"), capture == 2 ? 1 : 0);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
-        std::array<unsigned char, 32> pixels{};
-        glReadPixels(0, 0, 8, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-        for (unsigned i = 0; i < 8; ++i) {
+        std::array<unsigned char, cases * 4> pixels{};
+        glReadPixels(0, 0, cases, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        for (unsigned i = 0; i < cases; ++i) {
             unsigned at = i * 4;
             auto bits = std::uint32_t(pixels[at]) | (std::uint32_t(pixels[at + 1]) << 8)
                         | (std::uint32_t(pixels[at + 2]) << 16)
@@ -183,8 +199,8 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
                 (i >= 3 && i <= 6) ? 0. : .0633 / (4 * 3.141592653589793 * std::pow(roughness, 4));
             const double lod = std::max(roughness, 1. / 3.) * 3 - 1;
             const double reflected = capture == 1 && i != 5 && i != 6 ? (2 + 2 * lod) * .0633 : 0;
-            double expected =
-                .25 * (1 - .66 * wet) + wet * 1.07 * ((i == 7 ? 2.5 : 1.5) * specular + reflected);
+            const double radiance = i == 8 ? 4. : i == 7 ? 2.5 : 1.5;
+            double expected = .25 * (1 - .66 * wet) + wet * 1.07 * (radiance * specular + reflected);
             const double tolerance = 3e-5 * std::max(1., std::abs(expected));
             if (std::abs(actual - expected) >= tolerance) {
                 std::printf(

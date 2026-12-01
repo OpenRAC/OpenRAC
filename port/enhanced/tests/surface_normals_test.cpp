@@ -40,6 +40,7 @@ using namespace openrac;
 scene::LevelData smooth_level(float sign, bool skinned, bool cutout) {
     scene::LevelData level;
     level.light_sets.resize(256);
+    level.fill_light = true;
     // Red arrives from +X, blue from -X, so a flat +Z normal receives neither.
     level.light_sets[0] = 1;
     level.light_sets[10] = 1;
