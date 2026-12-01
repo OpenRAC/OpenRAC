@@ -542,6 +542,14 @@ class NativePipeline(unittest.TestCase):
                 if local_regions:
                     self.assertTrue(all(set(shared['volumes'][name]) <= ids for name in registered))
                     self.assertEqual(evidence['regions'], [])
+                    # A bake from before support-weighted selection must redo its reflections.
+                    stamp_path = output/'openrac-bake.json'
+                    stamp = json.loads(stamp_path.read_text())
+                    del stamp['dense_probe_selection_version']
+                    stamp_path.write_text(json.dumps(stamp))
+                    result = self.run_bake()
+                    self.assertIn('Verified environment probes', result.stdout)
+                    self.assertIn(f'{level.name}: baked', result.stdout)
         self.assertIn('up to date', self.run_bake().stdout)
         (output/'environment.orpe').unlink()
         self.assertIn(f'{level.name}: baked', self.run_bake().stdout)

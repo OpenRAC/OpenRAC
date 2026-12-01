@@ -142,6 +142,14 @@ std::optional<ProbeSample> sample_local_probes(
 // dark, with a smooth low-visibility fade rather than bright coarse fallback.
 void validate_probe_pair(const ProbeVolume& coarse, const ProbeVolume& dense);
 float probe_boundary_weight(const ProbeGrid& grid, Float3 position);
+// Call for points inside the grid. Measures normal-weighted valid support before occlusion.
+float probe_grid_support(
+    const ProbeVolume& volume, Float3 position, Float3 normal, float normal_bias, Float3 view_offset
+);
+
+inline float probe_support_weight(float support) {
+    return support * support * (3 - 2 * support);
+}
 std::optional<ProbeSample> sample_probe_volumes(
     const ProbeVolume& coarse,
     const ProbeVolume* dense,

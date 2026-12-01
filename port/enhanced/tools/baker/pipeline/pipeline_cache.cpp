@@ -82,6 +82,10 @@ json::Value stamp(
         + ",\"moby_whitelist_sha256\":" + moby_hash + ",\"profile\":" + description
         + ",\"regions\":" + bake_json::json_text(settings)
         + (settings["enabled"].boolean() ? ",\"dense_surface_coverage_version\":1" : "")
+        + (settings["enabled"].boolean()
+                   && (resolved.environment.enabled || settings["adaptive_density"].boolean())
+               ? ",\"dense_probe_selection_version\":1"
+               : "")
         + (settings["coverage_hints"].items().empty()
                ? ""
                : ",\"gi_hint_fit_version\":" + std::to_string(kGiHintFitVersion))

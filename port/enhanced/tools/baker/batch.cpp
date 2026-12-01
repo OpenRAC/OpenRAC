@@ -46,7 +46,7 @@ std::string density_identity(
     const ProbeGrid& grid, const bake_detail::ProbeDensitySettings& settings
 ) {
     return std::format(
-        "adaptive_source_hash {}\nadaptive_policy 2 {} {} {}\n",
+        "adaptive_source_hash {}\nadaptive_policy 3 {} {} {}\n",
         grid.settings_hash,
         settings.enabled,
         settings.relative_error,
