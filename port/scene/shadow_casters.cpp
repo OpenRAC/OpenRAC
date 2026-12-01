@@ -47,7 +47,13 @@ void LevelScene::draw_shadow_map(
     static constexpr const char* kMapNames[] = {"sun0 map", "sun1 map", "sun2 map", "sun3 map"};
     const char* pass_name = cascade < kSunCascades ? kMapNames[cascade] : "sun shadow map";
     if (hero) {
-        pass_name = "Ratchet shadow";
+        const bool fill =
+            cascade == kSpaceShipFill || atlas_view == static_cast<int>(kSpaceShipFill);
+        pass_name = m_space_shadows && m_ship_shadow_sphere
+                        ? (fill ? "ship fill shadow" : "ship sun shadow")
+                        : "Ratchet shadow";
+    } else if (m_space_shadows && cascade == kSpaceFillCascade) {
+        pass_name = "space fill shadow";
     }
     const stats::Scope pass(
         pass_name, atlas_view < 0 && (hero || !detailed_timing) ? stats::kGpu : 0

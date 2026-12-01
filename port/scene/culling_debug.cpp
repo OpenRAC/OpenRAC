@@ -24,7 +24,8 @@ std::optional<renderer::Mat4> LevelScene::inspection_clip(const renderer::FrameI
         return renderer::multiply(camera.projection, camera.view);
     }
     // A missing or invalid cascade cannot provide a matching visibility volume.
-    if (!m_sun_ready || target > kSunCascades) {
+    const unsigned sun_count = m_space_shadows ? kSpaceSunCascades : kSunCascades;
+    if (!m_sun_ready || target > sun_count) {
         return std::nullopt;
     }
     return m_sun_cascades.matrices[target - 1];

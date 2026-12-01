@@ -417,6 +417,7 @@ add_library(openrac_scene STATIC
   scene/hero_shadow.cpp
   scene/level.cpp
   scene/chrome_geometry.cpp
+  scene/mesh_winding.cpp
   scene/tie_relight.cpp
   scene/material_overrides.cpp
   scene/material_resolve.cpp
@@ -465,6 +466,7 @@ openrac_add_test(material_transport SOURCES enhanced/tests/material_transport_te
 add_library(openrac_scene_renderer STATIC
   scene/culling_debug.cpp
   scene/level_renderer.cpp
+  scene/level_transparency.cpp
   scene/object_preview.cpp
   scene/depth_prepass.cpp
   scene/level_instances.cpp
@@ -481,6 +483,7 @@ add_library(openrac_scene_renderer STATIC
 openrac_embed_shaders(openrac_scene_renderer scene openrac::scene
   "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/object_preview.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/object_preview.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/glass_composite.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh_depth.vert"
@@ -550,6 +553,7 @@ openrac_embed_shaders(openrac_enhanced_viewer enhanced_viewer openrac::lighting
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/environment_preview.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/environment_selection.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/thin_glass.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/glass_composite.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/wetness.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/foliage.glsl"

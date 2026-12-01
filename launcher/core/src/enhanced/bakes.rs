@@ -100,7 +100,26 @@ fn made_by(stamp: &Value, profile: &str) -> bool {
         && stamp["baker_profile_sha256"].as_str() == Some(digest.as_str())
 }
 
-fn verified_bake(baked: &Path, reflections: bool) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReflectionRequirement {
+    Optional,
+    Automatic,
+    Global,
+}
+
+impl ReflectionRequirement {
+    fn from_stamp(stamp: &Value) -> Self {
+        if stamp["profile"]["global_reflection_probe"].is_object() {
+            Self::Global
+        } else if stamp["reflections"] == Value::Bool(true) {
+            Self::Automatic
+        } else {
+            Self::Optional
+        }
+    }
+}
+
+fn verified_bake(baked: &Path, reflections: ReflectionRequirement) -> bool {
     let Some(result) = std::fs::read_to_string(baked.join("bake-result.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -111,17 +130,24 @@ fn verified_bake(baked: &Path, reflections: bool) -> bool {
         return false;
     }
     if result["empty"] == Value::Bool(true) {
-        return true;
+        return reflections != ReflectionRequirement::Global;
     }
     let present = |name: &str| {
         Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name)
             && name.ends_with(".orpg")
             && std::fs::metadata(baked.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
     };
-    let environment_ready = result.get("environment").is_none()
-        && (!reflections || result["environment_unavailable"] == Value::Bool(true))
-        || result["environment"].as_str() == Some("environment.orpe")
-            && std::fs::metadata(baked.join("environment.orpe")).is_ok_and(|m| m.is_file() && m.len() > 0);
+    let environment_ready = match result.get("environment") {
+        None => match reflections {
+            ReflectionRequirement::Optional => true,
+            ReflectionRequirement::Automatic => result["environment_unavailable"] == Value::Bool(true),
+            ReflectionRequirement::Global => false,
+        },
+        Some(name) => {
+            name.as_str() == Some("environment.orpe")
+                && std::fs::metadata(baked.join("environment.orpe")).is_ok_and(|m| m.is_file() && m.len() > 0)
+        }
+    };
     environment_ready
         && present("sparse.orpg")
         && match result.get("regions") {
@@ -208,6 +234,7 @@ fn bake_status_with_mods(
     let version = version.replace('/', "-");
     bake_status_selected(levels, probes, baker, SHIPS_BAKER, mods, &|level, overrides, stamp| {
         if lighting_profile_needs_refresh(profiles, &version, level)
+            || global_probe_default_needs_refresh(profiles, &version, level)
             || !prepared_emission(level, baker, profiles, game, &version, stamp)
             || !matches_modded_source(baker, level, overrides, stamp)
         {
@@ -259,6 +286,56 @@ fn lighting_profile_needs_refresh(profiles: &Path, version: &str, level: &Path) 
     let installed = sha256(&local);
     let recorded = std::fs::read_to_string(ownership).ok();
     installed.as_ref().is_some_and(|digest| digest != &shipped && recorded.as_ref() == Some(digest))
+}
+
+fn same_global_probe(left: &Value, right: &Value) -> bool {
+    // Native JSON parses both integer and fractional coordinates as doubles.
+    let origin = |probe: &Value| {
+        let fields = probe.as_object().filter(|fields| fields.len() == 1)?;
+        let xyz = fields.get("origin")?.as_array().filter(|xyz| xyz.len() == 3)?;
+        Some([xyz[0].as_f64()?, xyz[1].as_f64()?, xyz[2].as_f64()?])
+    };
+    left == right || origin(left).is_some_and(|xyz| origin(right) == Some(xyz))
+}
+
+// Match native source preparation so a changed shipped default invalidates the old bake.
+fn global_probe_default_needs_refresh(profiles: &Path, version: &str, level: &Path) -> bool {
+    let version = match version {
+        "rac2-pal" | "rac2-ntsc2" => "rac2-ntsc",
+        other => other,
+    };
+    let read =
+        |path: &Path| std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let Some(id) = read(&level.join("manifest.json")).and_then(|m| m["level"].as_u64()) else {
+        return false;
+    };
+    let name = format!("level_{id:02}");
+    let Some(shipped) = read(&profiles.join(version).join(name).join("probe-bake.json")) else {
+        return false;
+    };
+    let environment = &shipped["environment_probes"];
+    let candidate = &environment["global_probe"];
+    let has_default = candidate.is_object() && environment["enabled"] != Value::Bool(false);
+    let path = level.join("probe-bake.json");
+    let ownership = level.join(".global-reflection-probe");
+    if !path.exists() {
+        return has_default && !ownership.exists();
+    }
+    let Some(local) = read(&path).filter(Value::is_object) else { return false };
+    let current = match local.get("environment_probes") {
+        None => None,
+        Some(Value::Object(settings)) if settings.get("enabled") != Some(&Value::Bool(false)) => {
+            settings.get("global_probe")
+        }
+        _ => return false,
+    };
+    if ownership.exists() {
+        return current.is_some_and(|probe| {
+            read(&ownership).filter(Value::is_object).is_some_and(|installed| same_global_probe(probe, &installed))
+                && (!has_default || !same_global_probe(probe, candidate))
+        });
+    }
+    has_default && current.is_none_or(|probe| same_global_probe(probe, candidate))
 }
 
 /// [`bake_status`] on a computer that gets the baker or not (`ships_baker`, SHIPS_BAKER), with the
@@ -353,7 +430,7 @@ fn bake_status_selected(
                 && s["lighting_environments_sha256"].as_str()
                     == sha256(&level.join("lighting-environments.json")).as_deref()
                 && has_baker
-                && verified_bake(&baked, s["reflections"] == Value::Bool(true))
+                && verified_bake(&baked, ReflectionRequirement::from_stamp(s))
                 && prepared_water(&level, &manifest)
                 && prepared_ocean(&level)
                 && profile(&level, overrides.as_deref(), s).is_some_and(|p| made_by(s, &p))
@@ -506,12 +583,12 @@ mod tests {
         for text in [r#"{"verified":true}"#, r#"{"verified":false}"#, r#"{"verified":true,"regions":["missing.orpg"]}"#]
         {
             std::fs::write(root.join("bake-result.json"), text).unwrap();
-            assert!(!verified_bake(root, false));
+            assert!(!verified_bake(root, ReflectionRequirement::Optional));
         }
         std::fs::write(root.join("bake-result.json"), r#"{"verified":true,"regions":[]}"#).unwrap();
-        assert!(verified_bake(root, false));
+        assert!(verified_bake(root, ReflectionRequirement::Optional));
         std::fs::write(root.join("sparse.orpg"), "").unwrap();
-        assert!(!verified_bake(root, false));
+        assert!(!verified_bake(root, ReflectionRequirement::Optional));
     }
 
     #[test]
@@ -537,31 +614,36 @@ mod tests {
         let root = temp.path();
         std::fs::write(root.join("sparse.orpg"), "probe bytes").unwrap();
         std::fs::write(root.join("bake-result.json"), r#"{"verified":true,"regions":[]}"#).unwrap();
-        assert!(verified_bake(root, false));
-        assert!(!verified_bake(root, true));
+        assert!(verified_bake(root, ReflectionRequirement::Optional));
+        assert!(!verified_bake(root, ReflectionRequirement::Automatic));
         std::fs::write(
             root.join("bake-result.json"),
             r#"{"verified":true,"regions":[],"environment_unavailable":true}"#,
         )
         .unwrap();
-        assert!(verified_bake(root, true));
+        assert!(verified_bake(root, ReflectionRequirement::Automatic));
+        assert!(!verified_bake(root, ReflectionRequirement::Global));
+        std::fs::write(root.join("bake-result.json"), r#"{"verified":true,"empty":true}"#).unwrap();
+        assert!(verified_bake(root, ReflectionRequirement::Automatic));
+        assert!(!verified_bake(root, ReflectionRequirement::Global));
         std::fs::write(
             root.join("bake-result.json"),
             r#"{"verified":true,"regions":[],"environment":"environment.orpe"}"#,
         )
         .unwrap();
-        assert!(!verified_bake(root, false));
-        assert!(!verified_bake(root, true));
+        assert!(!verified_bake(root, ReflectionRequirement::Optional));
+        assert!(!verified_bake(root, ReflectionRequirement::Automatic));
         std::fs::write(root.join("environment.orpe"), "reflections").unwrap();
-        assert!(verified_bake(root, true));
+        assert!(verified_bake(root, ReflectionRequirement::Automatic));
+        assert!(verified_bake(root, ReflectionRequirement::Global));
         std::fs::write(root.join("environment.orpe"), "").unwrap();
-        assert!(!verified_bake(root, true));
+        assert!(!verified_bake(root, ReflectionRequirement::Automatic));
         std::fs::write(
             root.join("bake-result.json"),
             r#"{"verified":true,"regions":[],"environment":"../other.orpe"}"#,
         )
         .unwrap();
-        assert!(!verified_bake(root, false));
+        assert!(!verified_bake(root, ReflectionRequirement::Optional));
     }
 
     #[test]
@@ -771,6 +853,48 @@ mod tests {
         std::fs::remove_file(level.join(name)).unwrap();
         assert!(!pending());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn global_probe_default_refresh_respects_authored_profiles() {
+        let root = tempfile::tempdir().unwrap();
+        let level = root.path().join("level_03");
+        let shipped = root.path().join("rac2-ntsc/level_25");
+        std::fs::create_dir_all(&level).unwrap();
+        std::fs::create_dir_all(&shipped).unwrap();
+        std::fs::write(level.join("manifest.json"), r#"{"level":25}"#).unwrap();
+        let profile = level.join("probe-bake.json");
+        std::fs::write(shipped.join("probe-bake.json"), r#"{"version":1,"environment_probes":{"global_probe":{}}}"#)
+            .unwrap();
+        let pending = || global_probe_default_needs_refresh(root.path(), "rac2-pal", &level);
+        assert!(pending());
+        std::fs::write(&profile, r#"{"version":1,"sky_intensity":0.5}"#).unwrap();
+        assert!(pending());
+        for settings in [r#"{"global_probe":null}"#, r#"{"global_probe":{"origin":[1,2,3]}}"#, r#"{"enabled":false}"#] {
+            std::fs::write(&profile, format!(r#"{{"version":1,"environment_probes":{settings}}}"#)).unwrap();
+            assert!(!pending());
+        }
+        let authored = |origin: &str| {
+            std::fs::write(&profile, format!(r#"{{"version":1,"environment_probes":{{"global_probe":{origin}}}}}"#))
+                .unwrap();
+        };
+        authored("{}");
+        assert!(pending());
+        let ownership = level.join(".global-reflection-probe");
+        std::fs::write(&ownership, "{}").unwrap();
+        assert!(!pending());
+        std::fs::write(
+            shipped.join("probe-bake.json"),
+            r#"{"version":1,"environment_probes":{"global_probe":{"origin":[1,2,3]}}}"#,
+        )
+        .unwrap();
+        assert!(pending());
+        authored(r#"{"origin":[1,2,3]}"#);
+        assert!(!pending());
+        std::fs::write(&ownership, r#"{"origin":[1.0,2.0,3.0]}"#).unwrap();
+        assert!(!pending());
+        std::fs::write(shipped.join("probe-bake.json"), r#"{"version":1}"#).unwrap();
+        assert!(pending());
     }
 
     #[test]

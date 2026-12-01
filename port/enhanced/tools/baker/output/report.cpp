@@ -93,6 +93,14 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     }
     if (profile.environment.enabled) {
         output << ",\"reflections\":true";
+        if (const auto& probe = profile.environment.global_probe) {
+            output << ",\"global_reflection_probe\":{";
+            if (const auto& origin = probe->origin) {
+                output << "\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
+                       << (*origin)[2] << ']';
+            }
+            output << '}';
+        }
     }
     output << ",\"bounces\":" << settings.bounces << ",\"sky\":\""
            << (settings.use_level_sky ? "level" : "uniform") << "\""

@@ -443,6 +443,61 @@ class Profile final : public host::GameProfile {
 public:
     explicit constexpr Profile(const Release& release) : release_(release) {}
 
+    std::array<std::uint32_t, 14> space_shadow_parts(
+        std::span<const std::uint8_t> ram, const host::GameState& state
+    ) const override {
+        std::array<std::uint32_t, 14> parts{};
+
+        constexpr int kShipEquipmentHolder = 0xFBF;
+        constexpr std::uint32_t kPrivateVars = 0x68;
+        // The flight controller keeps the hull in its first part slot. Paired
+        // slots hold the mirrored wings and equipment selected for this ship.
+        constexpr std::array<std::uint32_t, 14> kPartOffsets{
+            0x40,
+            0x44,
+            0x48,
+            0x4c,
+            0xac,
+            0x1f0,
+            0x1f4,
+            0x1f8,
+            0x1fc,
+            0x200,
+            0x204,
+            0x208,
+            0x274,
+            0x278
+        };
+        for (const auto& moby : state.mobys) {
+            if (moby.class_id != kShipEquipmentHolder) {
+                continue;
+            }
+
+            const auto vars = at<std::uint32_t>(ram, moby.address + kPrivateVars);
+            if (vars == 0 || vars > ram.size() || ram.size() - vars < kPartOffsets.back() + 4) {
+                continue;
+            }
+
+            for (std::size_t i = 0; i < parts.size(); ++i) {
+                const auto part = at<std::uint32_t>(ram, vars + kPartOffsets[i]);
+                if (part == 0 || part > ram.size() || ram.size() - part < kPrivateVars + 4) {
+                    continue;
+                }
+
+                const auto part_vars = at<std::uint32_t>(ram, part + kPrivateVars);
+                if (part_vars != 0 && at<std::uint32_t>(ram, part_vars) == moby.address) {
+                    parts[i] = part;
+                }
+            }
+
+            if (parts.front() != 0) {
+                return parts;
+            }
+            parts = {};
+        }
+        return parts;
+    }
+
     renderer::CloudShadowSettings cloud_shadow_defaults(int level) const override {
         if (level != kOozlaLevel) {
             return {};

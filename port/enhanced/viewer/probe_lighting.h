@@ -44,6 +44,7 @@ struct ProbeBakeRead {
     std::string path;  // The sparse grid's file; its folder holds the companion files.
     lighting::ProbeActivation expected;
     std::vector<ProbeLookRegion> look_regions;
+    std::optional<std::array<float, 2>> directional_light_gains;
     lighting::ProbeVolume volume;
     std::vector<lighting::ProbeVolume> regions;
     std::optional<std::uint64_t> environment_gi_hash;
@@ -122,12 +123,18 @@ public:
 
     int mode_for_layer(scene::Layer layer, bool all_static_receivers) const;
 
+    std::optional<std::array<float, 2>> directional_light_gains() const {
+        return active() ? m_directional_light_gains : std::nullopt;
+    }
+
     // Resolves the runtime override, verified level override, then authored travel direction.
     lighting::Float3 sunlight_direction(lighting::Float3 authored) const {
         // The submitted frame clears the runtime override outside enhanced graphics.
-        return runtime_sunlight_direction.value_or(
-            active() ? m_sunlight_direction.value_or(authored) : authored
-        );
+        return runtime_sunlight_direction.value_or(default_sunlight_direction(authored));
+    }
+
+    lighting::Float3 default_sunlight_direction(lighting::Float3 authored) const {
+        return active() ? m_sunlight_direction.value_or(authored) : authored;
     }
 
     std::optional<lighting::Float3> runtime_sunlight_direction;
@@ -183,6 +190,7 @@ private:
     lighting::ProbeGrid m_grid;
     int m_early_ambient_probe = 0;  // Representative base probe index plus one, or zero.
     lighting::Float3 m_sunlight_scale{1, 1, 1};
+    std::optional<std::array<float, 2>> m_directional_light_gains;
     // Loaded only after scene and bake settings verification; cleared on release.
     std::optional<lighting::Float3> m_sunlight_direction;
     float m_terrain_vertex_albedo = 0;   // Authored terrain tint strength of the loaded bake.

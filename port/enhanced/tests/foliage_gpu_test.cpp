@@ -44,6 +44,11 @@ vec3 material_dielectric=vec3(0.),material_dielectric_tint=vec3(1.);
 float sun_shadow_visibility(vec3 p,vec3 n,vec3 g){return test_shadow;}
 float hero_shadow_visibility(vec3 p,vec3 n){return 1.;}
 vec3 probe_unit(vec3 v){return v*inversesqrt(max(dot(v,v),1e-12));}
+void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3 travel) {
+    colour = light_sets[light * 2];
+    travel = light_sets[light * 2 + 1].xyz;
+    if (light == 0 && probe_sunlight_direction.w != 0.) travel = probe_sunlight_direction.xyz;
+}
 #define LOCAL_LIGHT_LOOP(i) for(int i=0;i<8;++i)
 #define LOCAL_POSITION(i) probe_point_position[i]
 #define LOCAL_COLOUR(i) probe_point_colour[i]

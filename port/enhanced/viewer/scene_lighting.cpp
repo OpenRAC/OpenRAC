@@ -252,15 +252,19 @@ void SceneLighting::bind_material(
     const int class_id = found != m_reflection_classes.end() ? found->second : -1;
     const auto material =
         response ? response->reflection : enhanced::reflection_material_for(source.name, class_id);
-    // Only the generated pane reads the transmission parameters.
     if (glass_surface) {
-        const auto glass = response ? response->glass : enhanced::ThinGlassSettings{};
+        const auto& glass = response->glass;
         gl::glUniform4f(
             shader.uniform("object_glass_transmission"),
             glass.tint[0],
             glass.tint[1],
             glass.tint[2],
             glass.transmission
+        );
+        gl::glUniform2f(
+            shader.uniform("object_glass_texture"),
+            glass.texture_colour,
+            glass.texture_alpha ? 1.f : 0.f
         );
     }
     gl::glUniform3f(
@@ -326,8 +330,16 @@ renderer::Vec3 SceneLighting::sunlight_direction(renderer::Vec3 authored) const 
     return m_probes.sunlight_direction(authored);
 }
 
+renderer::Vec3 SceneLighting::default_sunlight_direction(renderer::Vec3 authored) const {
+    return m_probes.default_sunlight_direction(authored);
+}
+
 std::optional<renderer::Vec3> SceneLighting::sunlight_colour() const {
     return m_probes.runtime_sunlight_colour;
+}
+
+std::optional<std::array<float, 2>> SceneLighting::directional_light_gains() const {
+    return m_probes.directional_light_gains();
 }
 
 bool SceneLighting::early_supported() const {

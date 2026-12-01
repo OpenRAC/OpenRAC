@@ -165,6 +165,13 @@ public:
     // Cloud shadows are opt-in per level.
     virtual renderer::CloudShadowSettings cloud_shadow_defaults(int /*level*/) const { return {}; }
 
+    // Hull first, followed by its attached meshes. Zero addresses denote absent parts.
+    virtual std::array<std::uint32_t, 14> space_shadow_parts(
+        std::span<const std::uint8_t>, const GameState&
+    ) const {
+        return {};
+    }
+
     // Enhanced directional light travels along this vector when the level supplies one.
     virtual std::optional<renderer::Vec3> sunlight_direction_default(int /*level*/) const {
         return std::nullopt;

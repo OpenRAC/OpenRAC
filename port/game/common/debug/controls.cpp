@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <imgui.h>
 #include <string_view>
 
@@ -20,6 +21,7 @@
 #include "enhanced/renderer/wetness.h"
 #include "frontend.h"
 #include "options_menu.h"
+#include "scene/level.h"
 #include "settings.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -457,7 +459,85 @@ void cloud_shadow_controls(settings::Settings& graphics) {
     control_tip("Restore this level's defaults. Cloud tuning applies live for this session.");
 }
 
-void enhanced_settings_window() {
+static bool directional_light_controls(
+    const char* name,
+    settings::DirectionalLightSettings& light,
+    std::optional<renderer::Vec3> default_direction,
+    const scene::DirectionalLightDefaults& level_light,
+    float default_shadow_distance
+) {
+    if (!ImGui::TreeNode(name)) {
+        return false;
+    }
+    auto defaults = settings::DirectionalLightSettings{};
+    if (default_direction) {
+        constexpr float degrees = 180.f / 3.14159265358979323846f;
+        const auto [x, y, z] = *default_direction;
+        defaults.azimuth = std::atan2(-y, -x) * degrees;
+        defaults.elevation = std::atan2(-z, std::hypot(x, y)) * degrees;
+    }
+
+    bool changed = checkbox("Override light direction", &light.direction_override);
+    ImGui::BeginDisabled(!light.direction_override);
+    auto& angles = light.direction_override ? light : defaults;
+    changed |= slider_float(
+        "Azimuth", &angles.azimuth, -180, 180, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
+    );
+    changed |= slider_float(
+        "Elevation", &angles.elevation, -90, 90, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
+    );
+    ImGui::EndDisabled();
+    if (ImGui::Button("Restore level light direction")) {
+        light.direction_override = false;
+        light.azimuth = defaults.azimuth;
+        light.elevation = defaults.elevation;
+        changed = true;
+    }
+    changed |= checkbox("Override light colour", &light.colour_override);
+    ImGui::BeginDisabled(!light.colour_override);
+    auto default_colour = level_light.colour.value_or(light.colour);
+    changed |= colour_edit(
+        "Light colour (linear RGB)",
+        light.colour_override ? light.colour.data() : default_colour.data()
+    );
+    ImGui::EndDisabled();
+    changed |= slider_float(
+        "Intensity",
+        &light.intensity,
+        0.f,
+        settings::DirectionalLightSettings::kMaxIntensity,
+        "%.2fx",
+        ImGuiSliderFlags_AlwaysClamp
+    );
+    control_tip("Applies to direct lighting. Bounce light still uses the bake.");
+    if (!light.colour_override && level_light.intensity != 1.f) {
+        ImGui::TextDisabled("Level intensity %.2fx", level_light.intensity);
+    }
+    const float level_distance = level_light.shadow_distance.value_or(default_shadow_distance);
+    bool override_distance = light.shadow_distance.has_value();
+    if (checkbox("Override shadow distance", &override_distance)) {
+        light.shadow_distance = override_distance ? std::optional{level_distance} : std::nullopt;
+        changed = true;
+    }
+    float distance = light.shadow_distance.value_or(level_distance);
+    ImGui::BeginDisabled(!override_distance);
+    if (slider_float(
+            "Shadow distance",
+            &distance,
+            renderer::kMinDirectionalShadowDistance,
+            renderer::kMaxDirectionalShadowDistance,
+            "%.0f units",
+            ImGuiSliderFlags_AlwaysClamp
+        )) {
+        light.shadow_distance = distance;
+        changed = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::TreePop();
+    return changed;
+}
+
+void enhanced_settings_window(const Shown& shown) {
     if (!s.enhanced_settings) {
         return;
     }
@@ -600,38 +680,30 @@ void enhanced_settings_window() {
             "%.2fx",
             ImGuiSliderFlags_AlwaysClamp
         );
-        if (ImGui::TreeNode("Main directional light")) {
-            changed |= checkbox("Override light direction", &graphics.sun_direction_override);
-            ImGui::BeginDisabled(!graphics.sun_direction_override);
-            changed |= slider_float(
-                "Azimuth",
-                &graphics.sun_azimuth,
-                -180,
-                180,
-                "%.1f degrees",
-                ImGuiSliderFlags_AlwaysClamp
+        const std::array<scene::DirectionalLightDefaults, 2> empty_lights{};
+        const auto& level_lights =
+            shown.picker_level ? shown.picker_level->directional_lights : empty_lights;
+        changed |= directional_light_controls(
+            "Main directional light",
+            graphics.sun_light,
+            shown.default_light_directions[0],
+            level_lights[0],
+            renderer::kSunShadowDistance
+        );
+        if (shown.default_light_directions[1]) {
+            changed |= directional_light_controls(
+                "Fill directional light",
+                graphics.fill_light,
+                shown.default_light_directions[1],
+                level_lights[1],
+                renderer::kFillShadowDistance
             );
-            changed |= slider_float(
-                "Elevation",
-                &graphics.sun_elevation,
-                -90,
-                90,
-                "%.1f degrees",
-                ImGuiSliderFlags_AlwaysClamp
+        }
+        if (shown.picker_level && ImGui::Button("Copy directional lights JSON")) {
+            const auto json = settings::directional_lights_json(
+                *shown.picker_level, graphics.sun_light, graphics.fill_light
             );
-            ImGui::EndDisabled();
-            if (ImGui::Button("Restore level light direction")) {
-                graphics.sun_direction_override = false;
-                graphics.sun_azimuth = 0;
-                graphics.sun_elevation = 45;
-                changed = true;
-            }
-            changed |= checkbox("Override light colour", &graphics.sun_colour_override);
-            ImGui::BeginDisabled(!graphics.sun_colour_override);
-            changed |= colour_edit("Light colour (linear RGB)", graphics.sun_colour.data());
-            ImGui::EndDisabled();
-            control_tip("Applies to direct lighting. Bounce light still uses the bake.");
-            ImGui::TreePop();
+            ImGui::SetClipboardText(json.c_str());
         }
         if (ImGui::TreeNode("Nanotech orb lights (Ratchet & Clank 1)")) {
             auto& light = graphics.nanotech_light;
@@ -656,11 +728,8 @@ void enhanced_settings_window() {
             graphics.gtao_settings = defaults.gtao_settings;
             graphics.probe_gi_multiplier = defaults.probe_gi_multiplier;
             graphics.nanotech_light = defaults.nanotech_light;
-            graphics.sun_direction_override = defaults.sun_direction_override;
-            graphics.sun_azimuth = defaults.sun_azimuth;
-            graphics.sun_elevation = defaults.sun_elevation;
-            graphics.sun_colour_override = defaults.sun_colour_override;
-            graphics.sun_colour = defaults.sun_colour;
+            graphics.sun_light = defaults.sun_light;
+            graphics.fill_light = defaults.fill_light;
             changed = true;
         }
     }
@@ -861,6 +930,11 @@ void enhanced_settings_window() {
     cloud_shadow_controls(graphics);
     if (ImGui::CollapsingHeader("Experimental")) {
         ImGui::TextDisabled("Work in progress. Disabled by default.");
+        changed |= checkbox("Transparent back faces first", &graphics.transparent_back_faces_first);
+        control_tip(
+            "Repairs winding where topology or authored normals establish the face direction, "
+            "then draws transparent mesh backs before fronts."
+        );
         if (ImGui::TreeNode("Atmosphere and fog")) {
             ImGui::TextDisabled("Quality is saved; other controls are session only.");
             auto atmosphere = enhanced::atmosphere_settings();

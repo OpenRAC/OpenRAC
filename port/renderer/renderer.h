@@ -196,6 +196,8 @@ struct FrameInput {
     TextureFilter texture_filter = TextureFilter::Normal;
     ShadowQuality shadow_quality = ShadowQuality::High;
     ShadowFilter shadow_filter = ShadowFilter::Soft;
+    float sun_shadow_distance = kSunShadowDistance;
+    float fill_shadow_distance = kFillShadowDistance;
     // The game frontend supplies its setting. Standalone renderer callers use 2x2 cells.
     EarlyLightingQuality early_lighting_quality = EarlyLightingQuality::High;
     CloudShadowSettings cloud_shadows;
@@ -204,6 +206,8 @@ struct FrameInput {
     bool sun_pixel_shadow = false;
     bool hero_pixel_shadow = false;
     bool hero_airborne = false;
+    bool space_shadows = false;
+    bool transparent_back_faces_first = false;
     bool enhanced_water = false;
     std::span<const WaterImpulse>
         water_impulses;                    // Owned tick snapshot; consumed once per game tick.

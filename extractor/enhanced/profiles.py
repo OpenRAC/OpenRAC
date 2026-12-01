@@ -25,6 +25,7 @@ def profile_name(game: str, version: str) -> str:
 def write_bake_profile(level, directory: Path) -> None:
     """Copy only this game's, disc version's and level's profile into the new export."""
     for root, filename in ((PROFILE_ROOT, "probe-bake.json"),
+                           (PROFILE_ROOT, "directional-lighting.json"),
                            (PROFILE_ROOT, "lighting-environments.json"),
                            (WATER_PROFILE_ROOT, "water-boundaries.json"),
                            (WATER_PROFILE_ROOT, "ocean-profile.json")):
@@ -35,6 +36,14 @@ def write_bake_profile(level, directory: Path) -> None:
             if filename == "lighting-environments.json":
                 digest = hashlib.sha256((directory / filename).read_bytes()).hexdigest()
                 (directory / ".lighting-environments.sha256").write_text(digest, encoding="ascii")
+            if filename == "probe-bake.json":
+                environment = json.loads(source.read_text(encoding="utf-8")).get("environment_probes", {})
+                probe = environment.get("global_probe")
+                ownership = directory / ".global-reflection-probe"
+                if isinstance(probe, dict) and environment.get("enabled") is not False:
+                    ownership.write_text(json.dumps(probe) + "\n", encoding="utf-8")
+                else:
+                    ownership.unlink(missing_ok=True)
     for filename in ("object-lights.json", "foliage-materials.json"):
         shared = PROFILE_ROOT / level.game / filename
         if shared.is_file():

@@ -303,11 +303,11 @@ BatchGridPlan plan_batch_grids(
         anchored_islands = !anchors.items().empty();
     }
 
-    if ((!plan["regions"].items().empty() || anchored_islands
-         || load_level_bake_profile(options.level_directory).environment.enabled)
+    const auto environment =
+        load_level_bake_profile(options.level_directory, options.level_overrides).environment;
+    if ((!plan["regions"].items().empty() || anchored_islands || environment.uses_floor_placement())
         && fs::exists(options.output_directory / "interior-inference.json")
         && fs::exists(options.output_directory / "seed-plan.json")) {
-        const auto environment = load_level_bake_profile(options.level_directory).environment;
         floors = read_environment_floors(
             options.output_directory,
             options.level_directory,

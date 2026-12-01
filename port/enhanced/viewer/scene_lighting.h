@@ -126,7 +126,9 @@ public:
 
     // Resolves the primary sunlight override for direct lighting and shadows.
     renderer::Vec3 sunlight_direction(renderer::Vec3 authored) const override;
+    renderer::Vec3 default_sunlight_direction(renderer::Vec3 authored) const override;
     std::optional<renderer::Vec3> sunlight_colour() const override;
+    std::optional<std::array<float, 2>> directional_light_gains() const override;
 
     bool early_supported() const override;
 

@@ -230,6 +230,23 @@ The optional top-level `look_regions` list scales Enhanced diffuse lighting with
 boxes. Each box takes `bounds`, a `feather` in world units and a `diffuse_gain`. A gain of
 zero can fade a shaft into darkness. Material emission is evaluated separately.
 
+Enhanced direct lighting uses one main light across the level. A level's
+`directional-lighting.json` enables its shared fill with `{"version": 1, "fill_light": true}`.
+With shadows enabled, the fill gets its own shadow map. A missing file or `false` disables
+the fill. This is a runtime setting and can be changed in an existing export without rebaking.
+The renderer initializes both lights from the level's first authored set.
+Optional `main` and `fill` objects set level defaults for `colour` (linear RGB, 0 through 1),
+`intensity` (0 through 64) and `direction` (world-space ray travel). Use **Copy directional lights
+JSON** in Enhanced Developer Settings to export the current values.
+The developer intensity sliders multiply the level defaults. With a colour override active, the
+slider scales the override colour directly.
+Each light also accepts `shadow_distance` in world units from 16 through 1024. Without a level
+value, the main light uses 256 units and the fill uses 128. Both distances can be overridden in
+Enhanced Developer Settings and are included in the copied JSON when set.
+The optional `directional_light_gains` object sets their `primary` and `fill` gains and enables
+the authored backlight response. Its static receivers use directional lights and probe GI.
+In-game colour overrides replace the corresponding profiled colour.
+
 Use Classic captures as visual references only. Fix Enhanced lighting through probe placement,
 baked light sources and, where appropriate, emissive materials. Do not blend Classic diffuse
 lighting into Enhanced to match a reference. Review the resulting Enhanced bake from the
@@ -525,6 +542,15 @@ reference, shadowed sun, visible emission and the skybox. Bake-only emission gai
 transport, not visible surfaces.
 Water and authored chrome/glass packets use these captures in enhanced mode.
 
+Levels such as open space arenas can set `"environment_probes": {"global_probe": {}}` in
+`probe-bake.json` to bake one reflection capture over the whole level. Its influence encloses the
+render geometry and baked GI grids, and its camera defaults to the centre of that box. Set
+`"global_probe": {"origin": [x, y, z]}` to specify a world-space camera position. This mode uses
+the same static HDR capture as local probes and bypasses automatic floor-based placement.
+Preparing lighting imports shipped global probes and refreshes values still matching the last
+installed default. An authored origin takes precedence. Set `"global_probe": null` in the
+exported profile to keep automatic placement on that level.
+
 Captures sit near floor-space centres, normally 3 units above their actual supporting floor.
 Low ceilings can lower them to 2.55 units. The shared playable-floor analysis keeps walls,
 separate storeys, authored lighting boundaries and above/below swimming-water domains separate.
@@ -537,8 +563,9 @@ storeys and water media exempt pairs. Other merges require 85% shared receiver a
 GI signatures: Rec.709 luminance within 2:1 plus 0.02, and Oklab distance at most 0.06 at a common
 18% luminance. These are placement heuristics, not comparisons of finished cubemaps.
 Every accepted merge preserves coverage within the placement tolerances. Automatic placement drops
-unsafe captures and leaves uncovered areas to local GI. Setting `environment_probes.enabled` to
-`true` explicitly requires complete coverage and fails the bake if conflicts remain.
+unsafe captures and leaves uncovered areas to local GI. For automatic placement, explicitly
+setting `environment_probes.enabled` to `true` requires complete coverage and fails the bake
+if conflicts remain.
 
 `maximum_probes` defaults to 512 as a safety limit. Captures use 128x128 source faces and 128 GGX
 samples. `environment.orpe` version 6 stores a GPU-ready compressed HDR atlas, oriented influence and

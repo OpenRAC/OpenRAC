@@ -7,6 +7,7 @@
 #include "enhanced/viewer/object_preview_shader_source.h"
 #include "enhanced/viewer/shader_sources.h"
 #include "renderer/gl/shader_recipe.h"
+#include "scene/object_preview_shader_source.h"
 #include "scene/shader_recipes.h"
 
 namespace openrac::renderer {
@@ -49,9 +50,11 @@ void preview_recipes(ShaderRecipes& recipes) {
               "preview_neutral(a,n);}"
           ),
           enhanced::object_preview_lighting_source()}) {
-        std::string fragment(scene::shaders::object_preview_frag);
-        fragment.insert(fragment.find("// PREVIEW_LIGHTING"), code);
-        recipes.graphics("object viewer", scene::shaders::object_preview_vert, fragment);
+        recipes.graphics(
+            "object viewer",
+            scene::shaders::object_preview_vert,
+            scene::object_preview_fragment(code)
+        );
     }
 }
 

@@ -794,7 +794,8 @@ void draw_overlay(const FramePresentation& output) {
          output.picker_layers,
          output.freecam,
          output.camera_level,
-         output.enhanced_graphics}
+         output.enhanced_graphics,
+         output.default_light_directions}
     );
 }
 
