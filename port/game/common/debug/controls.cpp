@@ -9,6 +9,7 @@
 #include <imgui.h>
 #include <string_view>
 
+#include "common/env.h"
 #include "debug/overlay.h"
 #include "enhanced/fsr3/fsr3.h"
 #include "enhanced/renderer/atmosphere.h"
@@ -599,7 +600,7 @@ void enhanced_settings_window() {
             "%.2fx",
             ImGuiSliderFlags_AlwaysClamp
         );
-        if (ImGui::TreeNode("Main light direction")) {
+        if (ImGui::TreeNode("Main directional light")) {
             changed |= checkbox("Override light direction", &graphics.sun_direction_override);
             ImGui::BeginDisabled(!graphics.sun_direction_override);
             changed |= slider_float(
@@ -625,10 +626,11 @@ void enhanced_settings_window() {
                 graphics.sun_elevation = 45;
                 changed = true;
             }
-            control_tip(
-                "Updates direct lighting and shadows. Baked bounce lighting keeps its baked "
-                "direction."
-            );
+            changed |= checkbox("Override light colour", &graphics.sun_colour_override);
+            ImGui::BeginDisabled(!graphics.sun_colour_override);
+            changed |= colour_edit("Light colour (linear RGB)", graphics.sun_colour.data());
+            ImGui::EndDisabled();
+            control_tip("Applies to direct lighting. Bounce light still uses the bake.");
             ImGui::TreePop();
         }
         if (ImGui::TreeNode("Nanotech orb lights (Ratchet & Clank 1)")) {
@@ -657,6 +659,8 @@ void enhanced_settings_window() {
             graphics.sun_direction_override = defaults.sun_direction_override;
             graphics.sun_azimuth = defaults.sun_azimuth;
             graphics.sun_elevation = defaults.sun_elevation;
+            graphics.sun_colour_override = defaults.sun_colour_override;
+            graphics.sun_colour = defaults.sun_colour;
             changed = true;
         }
     }
@@ -793,6 +797,14 @@ void enhanced_settings_window() {
         if (wetness_view) {
             ImGui::TextDisabled("Blue: wet. Grey: dry. Session only; dries in 20 seconds.");
         }
+        bool coverage =
+            graphics.probe_coverage.value_or(env::value(env::Var::ProbeView) == "coverage");
+        if (checkbox("Probe coverage", &coverage)) {
+            graphics.probe_coverage = coverage;
+        }
+        if (coverage) {
+            ImGui::TextDisabled("Cyan: sparse. Green: dense. Magenta: uncovered.");
+        }
         changed |= checkbox("Probe spheres", &graphics.probe_spheres);
         changed |= checkbox("Ceiling area lights", &graphics.ceiling_area_lights);
         changed |= checkbox("Medial axis", &graphics.medial_axis_debug);
@@ -834,6 +846,7 @@ void enhanced_settings_window() {
         }
         if (ImGui::Button("Reset diagnostics")) {
             const settings::Settings defaults;
+            graphics.probe_coverage = false;
             graphics.probe_spheres = defaults.probe_spheres;
             graphics.ceiling_area_lights = defaults.ceiling_area_lights;
             graphics.medial_axis_debug = defaults.medial_axis_debug;

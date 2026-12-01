@@ -326,6 +326,10 @@ renderer::Vec3 SceneLighting::sunlight_direction(renderer::Vec3 authored) const 
     return m_probes.sunlight_direction(authored);
 }
 
+std::optional<renderer::Vec3> SceneLighting::sunlight_colour() const {
+    return m_probes.runtime_sunlight_colour;
+}
+
 bool SceneLighting::early_supported() const {
     return EarlyLighting::supported();
 }
@@ -416,11 +420,15 @@ bool SceneLighting::active() const {
 }
 
 int SceneLighting::mode() const {
-    return m_probes.mode;
+    return m_probes.view_mode();
 }
 
 void SceneLighting::set_mode(int mode) {
     m_probes.mode = mode;
+}
+
+void SceneLighting::set_coverage_view(std::optional<bool> shown) {
+    m_probes.coverage_override = shown;
 }
 
 void SceneLighting::set_lighting(bool enabled, float multiplier) {
@@ -430,6 +438,10 @@ void SceneLighting::set_lighting(bool enabled, float multiplier) {
 
 void SceneLighting::set_sunlight_direction(std::optional<renderer::Vec3> direction) {
     m_probes.runtime_sunlight_direction = direction;
+}
+
+void SceneLighting::set_sunlight_colour(std::optional<renderer::Vec3> colour) {
+    m_probes.runtime_sunlight_colour = colour;
 }
 
 // A missing bake changes lighting, while this switch follows the submitted graphics settings.

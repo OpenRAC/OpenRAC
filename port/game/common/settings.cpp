@@ -30,6 +30,7 @@ void Settings::reset_enhanced() {
     volumetric_quality = defaults.volumetric_quality;
     nanotech_light = defaults.nanotech_light;
     probe_spheres = defaults.probe_spheres;
+    probe_coverage.reset();
     ceiling_area_lights = defaults.ceiling_area_lights;
     probe_gi_multiplier = defaults.probe_gi_multiplier;
     probe_normal_bias = defaults.probe_normal_bias;
@@ -37,6 +38,8 @@ void Settings::reset_enhanced() {
     sun_direction_override = defaults.sun_direction_override;
     sun_azimuth = defaults.sun_azimuth;
     sun_elevation = defaults.sun_elevation;
+    sun_colour_override = defaults.sun_colour_override;
+    sun_colour = defaults.sun_colour;
     gtao = defaults.gtao;
     gtao_settings = defaults.gtao_settings;
     temporal_quality = defaults.temporal_quality;
@@ -51,6 +54,10 @@ void Settings::reset_enhanced() {
     temporal_sharpness = defaults.temporal_sharpness;
     texture_filter = defaults.texture_filter;
     effects_detail = defaults.effects_detail;
+}
+
+std::optional<std::array<float, 3>> Settings::sunlight_colour() const {
+    return sun_colour_override ? std::optional{sun_colour} : std::nullopt;
 }
 
 namespace {
@@ -453,6 +460,14 @@ void load(const std::filesystem::path& file) {
             known = parse_float(value, -180.f, 180.f, s.sun_azimuth);
         } else if (key == "sun_elevation") {
             known = parse_float(value, -90.f, 90.f, s.sun_elevation);
+        } else if (key == "sun_colour_override") {
+            known = parse_bool(value, s.sun_colour_override);
+        } else if (key == "sun_colour_r") {
+            known = parse_float(value, 0.f, 1.f, s.sun_colour[0]);
+        } else if (key == "sun_colour_g") {
+            known = parse_float(value, 0.f, 1.f, s.sun_colour[1]);
+        } else if (key == "sun_colour_b") {
+            known = parse_float(value, 0.f, 1.f, s.sun_colour[2]);
         } else if (key == "gtao") {
             known = parse_bool(value, s.gtao);
         } else if (key == "gtao_quality") {
@@ -764,6 +779,10 @@ void save() {
         << "sun_direction_override = " << (s.sun_direction_override ? 1 : 0) << "\n"
         << "sun_azimuth = " << s.sun_azimuth << "\n"
         << "sun_elevation = " << s.sun_elevation << "\n"
+        << "sun_colour_override = " << (s.sun_colour_override ? 1 : 0) << "\n"
+        << "sun_colour_r = " << s.sun_colour[0] << "\n"
+        << "sun_colour_g = " << s.sun_colour[1] << "\n"
+        << "sun_colour_b = " << s.sun_colour[2] << "\n"
         << "gtao = " << (s.gtao ? 1 : 0) << "\n"
         << "gtao_quality = " << kGtaoQuality[static_cast<int>(s.gtao_settings.quality)] << "\n"
         << "gtao_slices = " << s.gtao_settings.slices << "\n"

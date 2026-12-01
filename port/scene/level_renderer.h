@@ -897,6 +897,7 @@ private:
     std::unique_ptr<LevelLighting> m_lighting;  // The probe and early lighting; null: none.
     bool m_early_capable = false;
     void bind_hero_shadow(const renderer::Shader& shader) const;
+    void bind_light_sets(const renderer::Shader& shader) const;
     void bind_shadow_atlas(const renderer::Shader& shader) const;
     void bind_sun_shadow(
         const renderer::Shader& shader,

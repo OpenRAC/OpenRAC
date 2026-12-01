@@ -1624,9 +1624,7 @@ void LevelScene::draw_visible_layer(
         glUniform1i(shader.uniform("skinning"), palettes ? 1 : 0);
         glUniform1i(shader.uniform("palette_texture"), static_cast<GLint>(kPaletteUnit));
         glUniform1i(shader.uniform("light_texture"), static_cast<GLint>(kLightUnit));
-        if (m_light_sets.size() == 16 * 16) {
-            glUniform4fv(shader.uniform("light_sets"), 64, m_light_sets.data());
-        }
+        bind_light_sets(shader);
         std::array<float, 32> point_positions{}, point_colours{};
         for (std::size_t i = 0; i < 8; ++i) {
             std::copy_n(m_point_lights.data() + i * 8, 4, point_colours.data() + i * 4);

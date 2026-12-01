@@ -93,12 +93,31 @@ void LevelScene::bind_atmosphere(const renderer::Shader& shader) const {
     }
 }
 
+void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
+    constexpr std::size_t kSetCount = 16;
+    constexpr std::size_t kSetFloats = 16;
+    const auto location = shader.uniform("light_sets");
+    if (location < 0 || m_light_sets.size() != kSetCount * kSetFloats) {
+        return;
+    }
+    const auto colour = m_lighting ? m_lighting->sunlight_colour() : std::nullopt;
+    if (!colour) {
+        glUniform4fv(location, 64, m_light_sets.data());
+        return;
+    }
+    std::array<float, kSetCount * kSetFloats> lights;
+    std::ranges::copy(m_light_sets, lights.begin());
+    // Each set starts with primary RGB and backlight. Preserve backlight and secondary fill.
+    for (std::size_t set = 0; set < kSetCount; ++set) {
+        std::ranges::copy(*colour, lights.begin() + set * kSetFloats);
+    }
+    glUniform4fv(location, 64, lights.data());
+}
+
 void LevelScene::bind_surface_lighting(
     const renderer::Shader& shader, const renderer::Camera& camera
 ) const {
-    if (m_light_sets.size() == std::size_t{16} * 16) {
-        glUniform4fv(shader.uniform("light_sets"), 64, m_light_sets.data());
-    }
+    bind_light_sets(shader);
     std::array<float, 32> positions{}, colours{};
     for (std::size_t i = 0; i < 8; ++i) {
         std::copy_n(m_point_lights.data() + i * 8, 4, colours.data() + i * 4);
