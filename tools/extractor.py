@@ -40,6 +40,12 @@ import shutil
 import sys
 from pathlib import Path
 
+if sys.version_info < (3, 10):
+    sys.exit(
+        "OpenRAC's tools need Python 3.10 or newer "
+        "(this is Python %d.%d)." % sys.version_info[:2]
+    )
+
 from openrac_common import digest, disc_files, files, games, iso9660, paths
 
 SECTOR = iso9660.SECTOR
