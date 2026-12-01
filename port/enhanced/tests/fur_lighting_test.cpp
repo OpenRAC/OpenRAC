@@ -35,6 +35,11 @@ vec4 probe_point_position[8],probe_point_colour[8];
 #define LOCAL_ATTENUATION(d,r) (1.0-(d)/(r))
 
 vec3 probe_unit(vec3 v){return v*inversesqrt(max(dot(v,v),1e-12));}
+void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3 travel) {
+    colour = light_sets[light * 2];
+    travel = light_sets[light * 2 + 1].xyz;
+    if (light == 0 && probe_sunlight_direction.w != 0.) travel = probe_sunlight_direction.xyz;
+}
 )";
 
 const char* const kCases = R"(

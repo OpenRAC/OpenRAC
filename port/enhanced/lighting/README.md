@@ -230,6 +230,23 @@ The optional top-level `look_regions` list scales Enhanced diffuse lighting with
 boxes. Each box takes `bounds`, a `feather` in world units and a `diffuse_gain`. A gain of
 zero can fade a shaft into darkness. Material emission is evaluated separately.
 
+Enhanced direct lighting uses one main light across the level. A level's
+`directional-lighting.json` enables its shared fill with `{"version": 1, "fill_light": true}`.
+With shadows enabled, the fill gets its own shadow map. A missing file or `false` disables
+the fill. This is a runtime setting and can be changed in an existing export without rebaking.
+The renderer initializes both lights from the level's first authored set.
+Optional `main` and `fill` objects set level defaults for `colour` (linear RGB, 0 through 1),
+`intensity` (0 through 64) and `direction` (world-space ray travel). Use **Copy directional lights
+JSON** in Enhanced Developer Settings to export the current values.
+The developer intensity sliders multiply the level defaults. With a colour override active, the
+slider scales the override colour directly.
+Each light also accepts `shadow_distance` in world units from 16 through 1024. Without a level
+value, the main light uses 256 units and the fill uses 128. Both distances can be overridden in
+Enhanced Developer Settings and are included in the copied JSON when set.
+The optional `directional_light_gains` object sets their `primary` and `fill` gains and enables
+the authored backlight response. Its static receivers use directional lights and probe GI.
+In-game colour overrides replace the corresponding profiled colour.
+
 Use Classic captures as visual references only. Fix Enhanced lighting through probe placement,
 baked light sources and, where appropriate, emissive materials. Do not blend Classic diffuse
 lighting into Enhanced to match a reference. Review the resulting Enhanced bake from the

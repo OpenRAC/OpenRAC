@@ -353,6 +353,12 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
                 region.diffuse_gain = number(box["diffuse_gain"], 0, 2);
                 profile.look_regions.push_back(region);
             }
+        } else if (key == "directional_light_gains") {
+            if (!value.is_object() || !value["primary"].is_number() || !value["fill"].is_number()) {
+                fail("directional_light_gains requires primary and fill gains");
+            }
+            profile.directional_light_gains =
+                std::array{number(value["primary"], 0, 16), number(value["fill"], 0, 16)};
         } else if (key == "sky_intensity") {
             bake.sky_intensity = number(value, 0, 1e6);
         } else if (key == "sky_weight") {

@@ -36,6 +36,24 @@ renderer::Camera camera(float height) {
 void cpu() {
     const auto c = camera(12);
     const auto cascades = scene::sun_cascades(c, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
+    const auto space_sun = scene::sun_cascades(
+        c, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200}, 256, renderer::ShadowQuality::High, 0, 2
+    );
+    const auto space_fill = scene::sun_cascades(
+        c,
+        {-1, 0, 1},
+        {-100, -100, -10},
+        {100, 100, 200},
+        128,
+        renderer::ShadowQuality::High,
+        0,
+        1,
+        2
+    );
+    CHECK(space_sun.ends[0] > space_sun.near_distance && space_sun.ends[0] < space_sun.ends[1]);
+    CHECK(std::abs(space_sun.ends[1] - 256.f) < 1e-3f && space_sun.ends[2] == 0);
+    CHECK(std::abs(space_fill.ends[0] - 128.f) < 1e-3f && space_fill.ends[1] == 0);
+    CHECK(space_fill.travel_direction[2] > 0);
     CHECK(std::abs(cascades.near_distance - .1f) < 1e-4f);
     CHECK(std::abs(cascades.ends.back() - 256) < 1e-3f);
     CHECK(cascades.ends[0] < 12);  // reserve the first cascade for nearby receivers
@@ -542,6 +560,7 @@ void gpu() {
         lighting::scene_lighting(scene)->set_probe_volume(openrac::test::gpu_probes(probes), error)
     );
     scene.set_probe_view(3);
+    scene.set_directional_light_controls(true, std::nullopt, std::nullopt, {1, 1});
     CHECK(test::shadow_probe_fixture(scene, error));
     CHECK(scene.enable_sun_shadow(true, error));
     CHECK(

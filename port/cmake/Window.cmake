@@ -417,6 +417,7 @@ add_library(openrac_scene STATIC
   scene/hero_shadow.cpp
   scene/level.cpp
   scene/chrome_geometry.cpp
+  scene/mesh_winding.cpp
   scene/tie_relight.cpp
   scene/material_overrides.cpp
   scene/material_resolve.cpp
@@ -465,6 +466,7 @@ openrac_add_test(material_transport SOURCES enhanced/tests/material_transport_te
 add_library(openrac_scene_renderer STATIC
   scene/culling_debug.cpp
   scene/level_renderer.cpp
+  scene/level_transparency.cpp
   scene/object_preview.cpp
   scene/depth_prepass.cpp
   scene/level_instances.cpp

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 #pragma once
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -63,6 +64,7 @@ struct LevelBakeProfile {
     LegacyProbeSampling legacy_sampling;
     std::optional<bool> legacy_nearby_lights;
     std::vector<ProbeLookRegion> look_regions;
+    std::optional<std::array<float, 2>> directional_light_gains;
     std::vector<PlayableArea> playable_areas;
     std::vector<BakeAreaEmitter> area_lights;
     Float3 sparse_spacing{256, 256, 256};

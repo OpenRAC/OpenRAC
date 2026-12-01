@@ -132,8 +132,16 @@ public:
     // Returns the configured primary sunlight direction, or the authored direction without an override.
     virtual renderer::Vec3 sunlight_direction(renderer::Vec3 authored) const = 0;
 
+    virtual renderer::Vec3 default_sunlight_direction(renderer::Vec3 authored) const {
+        return authored;
+    }
+
     // Primary direct-light RGB to upload in place of each set's authored colour.
     virtual std::optional<renderer::Vec3> sunlight_colour() const { return std::nullopt; }
+
+    virtual std::optional<std::array<float, 2>> directional_light_gains() const {
+        return std::nullopt;
+    }
 
     // Returns whether this GPU and build can draw the early lighting at all.
     virtual bool early_supported() const = 0;

@@ -161,10 +161,13 @@ SunCascades sun_cascades(
     renderer::Vec3 high,
     float distance,
     renderer::ShadowQuality quality,
-    float far_slack
+    float far_slack,
+    unsigned count,
+    unsigned first_resolution
 ) {
     using namespace renderer;
-    if (!std::isfinite(distance) || distance <= 1 || !std::isfinite(dot(direction, direction))
+    if (first_resolution >= kSunCascades || count == 0 || count > kSunCascades - first_resolution
+        || !std::isfinite(distance) || distance <= 1 || !std::isfinite(dot(direction, direction))
         || dot(direction, direction) < 1e-8f) {
         throw std::runtime_error("invalid sun shadow configuration");
     }
@@ -179,8 +182,8 @@ SunCascades sun_cascades(
         std::abs(result.travel_direction[2]) > .95f ? Vec3{0, 1, 0} : Vec3{0, 0, 1}
     );
     float previous = result.near_distance;
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        const float fraction = static_cast<float>(i + 1) / kSunCascades;
+    for (unsigned i = 0; i < count; ++i) {
+        const float fraction = static_cast<float>(i + 1) / static_cast<float>(count);
         result.ends[i] =
             kSunSplitLambda * result.near_distance
                 * std::pow(distance / result.near_distance, fraction)
@@ -217,7 +220,8 @@ SunCascades sun_cascades(
             radius = std::max(radius, std::sqrt(dot(p, p)));
         }
         radius = std::ceil(radius * 16) / 16;
-        const int resolution = kSunResolutions[i] / shadow_resolution_divisor(quality);
+        const int resolution =
+            kSunResolutions[first_resolution + i] / shadow_resolution_divisor(quality);
         radius *=
             static_cast<float>(resolution) / (resolution - 6);  // snapping + filtered PCF margin
         auto light_centre = transform_point(basis, centre);

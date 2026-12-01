@@ -19,6 +19,10 @@ class ProfileTests(unittest.TestCase):
             profiles.write_bake_profile(SimpleNamespace(game="rac2", version="ntsc2", id=5), directory)
             shared = profiles.PROFILE_ROOT / "rac2-ntsc/level_05/probe-bake.json"
             self.assertEqual((directory / "probe-bake.json").read_bytes(), shared.read_bytes())
+            self.assertEqual(
+                json.loads((directory / "directional-lighting.json").read_text()),
+                {"version": 1, "fill_light": True},
+            )
 
     def test_object_lights_shared_by_pal_and_ntsc(self):
         """Model-attached lights share definitions across revisions and reach standalone exports."""

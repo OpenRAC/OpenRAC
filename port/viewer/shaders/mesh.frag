@@ -449,7 +449,7 @@ uniform int gameplay_rim_enabled;
 vec3 gameplay_rim(vec3 indirect, vec3 normal_view, vec3 toward_camera);
 bool early_surface(
     vec3 eye_position, vec3 normal_view, out vec4 result,
-    out float hero_visibility, out float cloudy_sun
+    out float hero_visibility, out float cloudy_sun, out float fill_visibility
 );
 #endif
 // This replaces RGB only. Alpha tests, fading and blend equations stay in
@@ -459,15 +459,12 @@ bool early_surface(
 vec3 wet_coat(vec3 linear_colour, vec3 n, vec3 toward_camera, float visibility) {
     float wet = clamp(v_hero_wetness, 0., 1.);
     if (hero_wetness_enabled == 0 || wet <= 0.) return linear_colour;
-    int a = (int(v_probe_selector.x + .5) & 15) * 4;
-    int b = (int(v_probe_selector.y + .5) & 15) * 4;
-    float blend = clamp(v_probe_selector.z, 0., 1.);
-    vec3 travel = probe_sunlight_direction.w != 0. ? probe_sunlight_direction.xyz
-        : mix(light_sets[a + 1].xyz, light_sets[b + 1].xyz, blend);
+    vec4 colour;
+    vec3 travel;
+    probe_directional_light(0, v_probe_selector, colour, travel);
     vec3 light = probe_unit(-travel), eye = probe_unit(toward_camera);
     float roughness = mix(hero_wetness_material.z, hero_wetness_material.w, wet);
-    vec3 radiance = max(mix(light_sets[a].rgb, light_sets[b].rgb, blend), vec3(0.))
-        * probe_sunlight_scale;
+    vec3 radiance = max(colour.rgb, vec3(0.)) * probe_sunlight_scale;
 #ifdef OPENRAC_CLOUD_SHADOWS
     radiance *= cloud_sun_attenuation;
 #endif
@@ -512,7 +509,7 @@ vec3 retail_ambient_floor(vec3 indirect, vec3 ambient) {
 }
 
 vec3 standard_surface(vec3 diffuse, vec3 albedo, vec3 indirect, vec3 n, vec3 toward_camera,
-                      vec4 selector, float visibility, vec3 receiver_normal) {
+                      vec4 selector, float visibility, float fill_visibility, vec3 receiver_normal) {
     bool metal_packet = metal_pass != 0;
     vec3 optics = metal_packet ? object_reflection_material : material_dielectric;
     if ((!metal_packet && probe_mode != 1) || translucent_pass != 0 || effect_pass != 0
@@ -531,7 +528,8 @@ vec3 standard_surface(vec3 diffuse, vec3 albedo, vec3 indirect, vec3 n, vec3 tow
     }
     vec3 broad = max(indirect, vec3(0.)) / 3.14159265359 * surface_fresnel(nv, f0);
     vec3 specular = environment_specular_surface_frame(v_world_position, v_world_position + receiver_normal * .5, receiver_normal, n, eye, nv, roughness, f0, broad)
-        + surface_specular_direct(v_world_position, n, eye, selector, visibility, roughness, f0);
+        + surface_specular_direct(v_world_position, n, eye, selector, visibility,
+                                  fill_visibility, roughness, f0);
     float grazing_tint = .5 * dielectric_fresnel(nv, 0.)
         * smoothstep(.35, .65, roughness) * (1. - metallic);
     vec3 reflection_colour = mix(vec3(1.), clamp(albedo, 0., 1.), grazing_tint);
@@ -616,12 +614,13 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     }
 #endif
     bool cached_surface = false;
+    float fill_visibility;
     float cloudy_sun = 1.0;
 #ifdef OPENRAC_EARLY_LIGHTING
     vec4 cached_lighting;
     float hero_visibility;
     cached_surface = early_surface(
-        eye_position, mat3(view) * n, cached_lighting, hero_visibility, cloudy_sun
+        eye_position, mat3(view) * n, cached_lighting, hero_visibility, cloudy_sun, fill_visibility
     );
     if (!hero_shadow_applies(n)) {
         hero_visibility = 1.0;
@@ -629,6 +628,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     float sun_visibility = cached_lighting.a;
 #else
     float sun_visibility = sun_shadow_visibility(v_world_position, n, n);
+    fill_visibility = fill_shadow_visibility(v_world_position, n);
     float hero_visibility = hero_shadow_visibility(v_world_position, n);
 #endif
 #ifdef OPENRAC_CLOUD_SHADOWS
@@ -643,6 +643,9 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     }
 #endif
     // Either projection casts a normal shadow in sunlight, including beyond cascade coverage.
+    if (fill_shadow_end <= 0.0) {
+        fill_visibility = visibility;
+    }
     float visibility = min(sun_visibility, hero_visibility);
     // Only the airborne footprint adds a platforming cue inside existing cascade shade.
     float hero_cue = 1.0;
@@ -663,8 +666,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         fur_direct = fur_direct_lighting(fur_surface, v_world_position, fur_selector, visibility, albedo);
     }
 #endif
-    // Without a probe asset, retain the original authored lighting and apply
-    // the same shadow floor. This also covers holes in probe coverage.
+    // Classic or unavailable Enhanced lighting retains the authored diffuse and shadow floor.
     // Legacy prelighting may already contain authored brightness. Preserve that
     // component while shadowing the remaining diffuse, without adding it twice.
     vec3 fallback_diffuse = max(probe_linear(original) - emitted, vec3(0.0))
@@ -691,7 +693,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         return vec3(0.);
     }
     bool directional_terrain = !original_lighting && probe_terrain_directional_only != 0;
-    bool fallback = !covered && probe_mode != 3 && !directional_terrain;
+    bool fallback = original_lighting;
     bool original_metal = original_lighting && metal_pass != 0;
     vec3 diffuse = fallback_diffuse;
     vec3 rim = vec3(0.);
@@ -730,9 +732,11 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #endif
     if (!fallback) {
         // Fine fur changes material response; shadow tests, probe lookup bias and cached GI keep smooth normals.
-        vec3 directional, local, cloud_loss;
-        probe_direct_parts(v_world_position, surface_n, selector, directional, local, cloud_loss);
-        vec3 direct = probe_shadowed_directional(directional, cloud_loss, visibility, 0.1) + local;
+        vec3 directional, local, cloud_loss, fill;
+        probe_direct_parts(v_world_position, surface_n, selector, directional, local, cloud_loss, fill);
+        vec3 direct = probe_shadowed_directional_pair(
+            directional, fill, cloud_loss, visibility, fill_visibility, 0.1
+        ) + local;
         vec3 illumination = probe_mode == 2
                                 ? indirect / 3.14159265359
                                 : (probe_mode == 3 ? direct : direct + indirect / 3.14159265359);
@@ -746,8 +750,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
             && probe_mode == 1) {
             // The same lights at two visibilities, from the one loop above.
             vec3 open = directional + local + open_indirect / 3.14159265359;
-            vec3 shaded = probe_shadowed_directional(
-                directional, cloud_loss, visibility, mix(0.1, 1.0, 0.28)
+            vec3 shaded = probe_shadowed_directional_pair(
+                directional, fill, cloud_loss, visibility, fill_visibility, mix(0.1, 1.0, 0.28)
             ) + local + indirect / 3.14159265359;
             illumination = (shaded + 0.02) / (open + 0.02);
         }
@@ -774,7 +778,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
                               : vec3(0.))
             : indirect;
         surface = standard_surface(diffuse, albedo, irradiance, surface_n, toward_camera,
-                                   selector, visibility, receiver_normal);
+                                   selector, visibility, fill_visibility, receiver_normal);
     }
     if (original_metal) {
         return probe_display(surface + emitted);
@@ -890,7 +894,9 @@ void main() {
                 vec4 cached;
                 float hero_visibility;
                 float cloudy_sun;
-                if (early_surface(eye_position, normal_view, cached, hero_visibility, cloudy_sun)) {
+                float fill_visibility;
+                if (early_surface(eye_position, normal_view, cached, hero_visibility,
+                                  cloudy_sun, fill_visibility)) {
                     vec3 rim = gameplay_rim(cached.rgb * probe_gi_multiplier, normal_view, -eye_position);
                     rgb = probe_display(probe_linear(rgb) + rim);
                 }

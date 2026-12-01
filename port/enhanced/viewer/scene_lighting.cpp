@@ -252,7 +252,6 @@ void SceneLighting::bind_material(
     const int class_id = found != m_reflection_classes.end() ? found->second : -1;
     const auto material =
         response ? response->reflection : enhanced::reflection_material_for(source.name, class_id);
-    // Only the generated pane reads the transmission parameters.
     if (glass_surface) {
         const auto glass = response ? response->glass : enhanced::ThinGlassSettings{};
         gl::glUniform4f(
@@ -331,10 +330,18 @@ std::optional<renderer::Vec3> SceneLighting::sunlight_colour() const {
 }
 
 bool SceneLighting::early_supported() const {
+renderer::Vec3 SceneLighting::default_sunlight_direction(renderer::Vec3 authored) const {
+    return m_probes.default_sunlight_direction(authored);
+}
+
     return EarlyLighting::supported();
 }
 
 void SceneLighting::load(const scene::LevelData& level) {
+std::optional<std::array<float, 2>> SceneLighting::directional_light_gains() const {
+    return m_probes.directional_light_gains();
+}
+
 #ifdef OPENRAC_LIGHT_AUTHORING
     if (gl::enhanced_rendering_available()) {
         m_object_lights.load(level);

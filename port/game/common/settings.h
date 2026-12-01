@@ -31,6 +31,11 @@
 #include "renderer/textures/texture_filter.h"
 #include "renderer/ui/fps_counter.h"
 
+namespace openrac::scene {
+struct DirectionalLightDefaults;
+struct LevelData;
+}  // namespace openrac::scene
+
 namespace openrac::settings {
 
 // The F2 cycle: hidden, the existing frame counter, or separate CPU/GPU measurements.
@@ -106,6 +111,30 @@ inline constexpr bool kHandheldDefaults = true;
 inline constexpr bool kHandheldDefaults = false;
 #endif
 
+struct DirectionalLightSettings {
+    static constexpr float kMaxIntensity = 8.f;
+    bool direction_override = false;
+    float azimuth = 0, elevation = 45;  // Light-source angles in degrees, Z up.
+    bool colour_override = false;
+    std::array<float, 3> colour{1, 1, 1};  // Linear RGB.
+    float intensity = 1.f;
+    std::optional<float> shadow_distance;
+
+    std::optional<std::array<float, 3>> travel_direction() const;
+
+    std::optional<std::array<float, 3>> direct_colour() const {
+        return colour_override ? std::optional{colour} : std::nullopt;
+    }
+
+    scene::DirectionalLightDefaults resolve(const scene::DirectionalLightDefaults& defaults) const;
+};
+
+std::string directional_lights_json(
+    const scene::LevelData& level,
+    const DirectionalLightSettings& main,
+    const DirectionalLightSettings& fill
+);
+
 struct Settings {
     DisplayMode display_mode = DisplayMode::Windowed;
     int monitor = 0;  // 0: the display the window is on; n: the nth display, counted from 1
@@ -166,6 +195,7 @@ struct Settings {
     bool environment_probe_debug =
         false;  // Baked reflection capture positions and influence boxes.
     float probe_gi_multiplier = 1.0f;
+    bool transparent_back_faces_first = false;
     // The settings sweep's experiments alone (debug/capture.cpp); never saved.
     bool sweep_rim_light_off = false;
     bool sweep_probe_lighting_off = false;
@@ -176,12 +206,7 @@ struct Settings {
     bool sweep_one_triangle = false;
     float probe_normal_bias = 0.5f;  // receiver offsets in world units
     float probe_view_bias = 0.5f;
-    bool sun_direction_override = false;
-    float sun_azimuth = 0, sun_elevation = 45;  // Light-source angles, degrees; Z is up.
-    std::optional<std::array<float, 3>> sunlight_direction() const;
-    bool sun_colour_override = false;
-    std::array<float, 3> sun_colour{1, 1, 1};  // Direct light in linear RGB.
-    std::optional<std::array<float, 3>> sunlight_colour() const;
+    DirectionalLightSettings sun_light, fill_light;
     // Restore this window's preferences without changing general graphics/audio or startup enablement.
     void reset_enhanced();
     // Sets the options a preset covers (upscaling, shadow quality and filtering, occlusion

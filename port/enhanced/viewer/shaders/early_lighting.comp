@@ -127,8 +127,8 @@ void main() {
         values[index] = early_pack_light(early_ambient(), 1.0);
         guides[index * 2] = 0u;
         guides[index * 2 + 1] = 255u << 20u;
-        if (early_cloud_guides != 0) {
-            guides[half_extent.x * half_extent.y * 2 + index] = 255u;
+        if (early_cloud_guides != 0 || fill_shadow_end > 0.0) {
+            guides[half_extent.x * half_extent.y * 2 + index] = 0xffffu;
         }
         return;
     }
@@ -151,10 +151,11 @@ void main() {
     }
     irradiance *= ao;
     float shadow = sun_shadow_visibility(world, normal, normal);
-    if (early_cloud_guides != 0) {
-        float cloudy_sun = clouded_sun_visibility(world, shadow);
+    if (early_cloud_guides != 0 || fill_shadow_end > 0.0) {
+        float cloudy_sun = early_cloud_guides != 0 ? clouded_sun_visibility(world, shadow) : shadow;
+        float fill = fill_shadow_visibility(world, normal);
         guides[half_extent.x * half_extent.y * 2 + index] =
-            uint(round(clamp(cloudy_sun, 0.0, 1.0) * 255.0));
+            uint(round(clamp(cloudy_sun, 0.0, 1.0) * 255.0)) | (uint(round(fill * 255.0)) << 8u);
     }
     uint hero = uint(round(clamp(hero_shadow_sample(world, normal), 0.0, 1.0) * 255.0));
     values[index] = early_pack_light(irradiance, shadow);

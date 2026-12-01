@@ -581,6 +581,14 @@ int main() {
         bool denied = false;
 
         try {
+    {
+        const auto profile = root / "directional-lighting.json";
+        for (const auto state : {"true", "false"}) {
+            std::ofstream(profile) << "{\"version\":1,\"fill_light\":" << state << '}';
+            CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
+        }
+        std::filesystem::remove(profile);
+    }
             load_level_probes(asset, level, wanted);
         } catch (const std::runtime_error&) {
             denied = true;
