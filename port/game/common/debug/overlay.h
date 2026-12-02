@@ -542,7 +542,7 @@ void reset_enhanced();
 // Draws the independent Enhanced Settings window with launcher-ordered main choices and advanced
 // tuning, diagnostics and water sections; disabled where the level has no compatible probe data. A
 // change is saved and marked for the window to apply. Defined in debug/controls.cpp.
-void enhanced_settings_window();
+void enhanced_settings_window(const Shown& shown);
 
 // ---- The performance capture (common/perf_capture.h) ----
 

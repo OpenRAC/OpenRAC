@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "presets": {
+    "space-ice": {
+      "type": "glass-lit",
+      "surface": {
+        "roughness": 0.38,
+        "reflectivity": 0.035
+      },
+      "glass": {
+        "transmission": 0.18,
+        "tint": [0.44, 0.28, 0.58],
+        "texture_colour": 1,
+        "texture_alpha": true
+      }
+    }
+  },
+  "overrides": [
+    {
+      "id": "space-ice",
+      "name": "Space Ice",
+      "match": {
+        "layer": "moby",
+        "texture_file_sha256": "906bba72a9337c4e8153f8cca1e836e3283a80f07baa256acf41be4fc650e7f4"
+      },
+      "material": "space-ice"
+    }
+  ]
+}

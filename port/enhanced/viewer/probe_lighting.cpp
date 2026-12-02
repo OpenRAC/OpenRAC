@@ -631,6 +631,7 @@ ProbeBakeRead read_bake(
     auto profile = lighting::load_level_bake_profile(level.dir, level.overrides);
     expected = profile.activation;
     read.look_regions = std::move(profile.look_regions);
+    read.directional_light_gains = profile.directional_light_gains;
     if (!environment(env::Var::ProbeRays).empty()) {
         expected.bake.rays_per_probe = rays_from_environment();
         expected.bake.adaptive_rays = false;
@@ -858,6 +859,7 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
         m_regions.size()
     );
     m_sunlight_scale = expected.bake.sunlight_scale;
+    m_directional_light_gains = read.directional_light_gains;
     // Optional markers are loaded only after the corresponding probe bake passed validation.
     const auto medial =
         m_medial_axis.load(std::filesystem::path(path).parent_path() / "medial-axis.json");
@@ -955,7 +957,7 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
 int ProbeLighting::receiver_for_layer(scene::Layer layer, bool all_static_receivers) const {
     const bool static_receiver =
         layer == scene::Layer::Terrain
-        || ((view_mode() == 2 || all_static_receivers)
+        || ((active() || all_static_receivers)
             && (layer == scene::Layer::Ties || layer == scene::Layer::Shrubs));
     return static_receiver ? 1 : (layer == scene::Layer::Mobys ? 2 : 0);
 }
@@ -977,6 +979,7 @@ void ProbeLighting::bind(
     m_selection.bind(shader, camera, depth_matched);
     m_environment.bind(shader, active(), camera);
     const int receiver = receiver_for_layer(layer, all_static_receivers);
+    const bool classic_directional_response = directional_light_gains().has_value();
     glUniform1i(shader.uniform("probe_receiver"), receiver);
     glUniform1i(shader.uniform("probe_mode"), mode_for_layer(layer, all_static_receivers));
     const int look_count =
@@ -988,7 +991,10 @@ void ProbeLighting::bind(
     glUniform1f(shader.uniform("probe_gi_multiplier"), gi_multiplier);
     const bool terrain = layer == scene::Layer::Terrain;
     const bool relight_terrain = terrain && active() && m_grid.game_version.starts_with("rac2-");
-    glUniform1i(shader.uniform("probe_terrain_directional_only"), relight_terrain ? 1 : 0);
+    glUniform1i(
+        shader.uniform("probe_terrain_directional_only"),
+        relight_terrain || (classic_directional_response && receiver == 1) ? 1 : 0
+    );
     glUniform1f(
         shader.uniform("probe_terrain_albedo"),
         terrain && !relight_terrain ? m_terrain_vertex_albedo : 0
@@ -1022,7 +1028,9 @@ void ProbeLighting::bind(
     );
     glUniform1f(shader.uniform("probe_view_bias"), view_bias);
     glUniform1i(shader.uniform("probe_effect"), 0);
-    glUniform1i(shader.uniform("probe_backlight"), backlight ? 1 : 0);
+    glUniform1i(
+        shader.uniform("probe_backlight"), backlight || classic_directional_response ? 1 : 0
+    );
     glUniform1i(shader.uniform("probe_irradiance"), kFirstUnit);
     glUniform1i(shader.uniform("probe_moments"), kFirstUnit + 1);
     glUniform1i(shader.uniform("probe_metadata"), kFirstUnit + 2);
@@ -1236,6 +1244,7 @@ void ProbeLighting::release() {
     show_area_lights = false;
     show_environment_probes = false;
     m_sunlight_scale = {1, 1, 1};
+    m_directional_light_gains.reset();
     m_sunlight_direction.reset();
     runtime_sunlight_direction.reset();
     m_terrain_vertex_albedo = 0;

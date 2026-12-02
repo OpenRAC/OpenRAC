@@ -24,6 +24,7 @@
 #include "renderer/vulkan/vkgl.h"
 #endif
 #include "scene/level_renderer.h"
+#include "scene/mesh_winding.h"
 #include "scene/object_preview.h"
 #include "tests/check.h"
 #include "tests/graph_fixture.h"
@@ -314,6 +315,7 @@ void material_path(
 ) {
     scene::LevelData level;
     level.light_sets.resize(256);
+    level.light_sets[6] = -1;
     // Keep the receiver in front of the camera; a coplanar eye makes Fresnel fully grazing.
     const Float3 triangle_positions[] = {{-1, -1, -.5f}, {1, -1, -.5f}, {0, 1, -.5f}};
 
@@ -729,9 +731,7 @@ void material_path(
         renderer.render(input, {frame.id(), 32, 32});
         CHECK(frame.read_rgba()[at] > 0);
         scene.set_probe_lighting(true, 0);
-        level.light_sets[2] = .4f;
-        level.light_sets[6] = -1;
-        scene.set_light_sets(level.light_sets);
+        lighting::scene_lighting(scene)->set_sunlight_colour(Float3{0, 0, .4f});
         renderer.render(input, {frame.id(), 32, 32});
         const auto sunlight = frame.read_rgba();
         CHECK(sunlight[at] == 0 && sunlight[at + 1] == 0 && sunlight[at + 2] > 64);
@@ -760,6 +760,30 @@ void material_path(
 }
 
 // Actual blended mesh passes must preserve alpha coverage, ordering and GI outside opaque depth.
+void closed_shell_winding() {
+    // A tetrahedron with separate vertices on each face, as at mesh material seams.
+    constexpr std::array<Float3, 4> points{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    constexpr std::array faces{0, 1, 2, 0, 1, 3, 0, 3, 2, 1, 2, 3};
+    std::array<scene::Vertex, 12> vertices{};
+    std::array<std::uint32_t, 12> indices{};
+    for (unsigned i = 0; i < faces.size(); ++i) {
+        std::ranges::copy(points[faces[i]], vertices[i].position);
+        indices[i] = i;
+    }
+    CHECK(scene::repair_mesh_winding(vertices, indices) == 1);
+    CHECK((std::array{indices[0], indices[1], indices[2]} == std::array{0u, 2u, 1u}));
+    CHECK(scene::repair_mesh_winding(vertices, indices) == 0);
+    for (unsigned i = 0; i < indices.size(); i += 3) {
+        std::swap(indices[i + 1], indices[i + 2]);
+    }
+    CHECK(scene::repair_mesh_winding(vertices, indices) == 4);
+    auto duplicate = std::vector<std::uint32_t>(indices.begin(), indices.end());
+    duplicate.insert(duplicate.end(), {0, 1, 2});
+    const auto before = duplicate;
+    CHECK(scene::repair_mesh_winding(vertices, duplicate) == 0);
+    CHECK(duplicate == before);
+}
+
 void translucent_region_scene(
     const lighting::ProbeVolume& base, const std::vector<lighting::ProbeVolume>& regions
 ) {
@@ -790,6 +814,31 @@ void translucent_region_scene(
         model.primitives.push_back({0, 3, material});
         level.models.push_back(model);
     }
+    // Two translucent faces in one material run, with the near face stored first.
+    const auto shell_vertices = level.vertices;
+    for (int face = 0; face < 2; ++face) {
+        for (auto vtx : shell_vertices) {
+            vtx.position[2] = face == 0 ? .5f : 0.f;
+            vtx.colour[0] = face == 0 ? 1.f : 0.f;
+            vtx.colour[1] = 0.f;
+            vtx.colour[2] = face == 0 ? 0.f : 1.f;
+            vtx.normal[2] = face == 0 ? 1.f : -1.f;
+            level.vertices.push_back(vtx);
+        }
+    }
+    level.indices.insert(level.indices.end(), {3, 4, 5, 6, 8, 7});
+    scene::Material shell_material;
+    shell_material.cutout = true;
+    shell_material.colour[3] = .5f;
+    level.materials.push_back(shell_material);
+    scene::Model shell;
+    shell.min = {-1, -1, 0};
+    shell.max = {1, 1, .5f};
+    shell.primitives.push_back({3, 6, 2});
+    level.models.push_back(shell);
+    level.indices.insert(level.indices.end(), {3, 5, 4, 6, 8, 7});
+    shell.primitives[0].first_index = 9;
+    level.models.push_back(shell);
     level.instances[std::size_t(scene::Layer::Terrain)].push_back({});
     renderer::Renderer renderer;
     scene::LevelScene scene;
@@ -840,6 +889,35 @@ void translucent_region_scene(
         CHECK(target.read_rgba() == reference);
     }
     CHECK(selections == 8);
+    scene.set_probe_view(0);
+    input.after_world_depth = {};
+    input.clear_colour = {0, 0, 0, 1};
+    scene.set_instances(scene::Layer::Terrain, {});
+    scene.set_instances(scene::Layer::Mobys, {});
+    scene::Instance shell_instance;
+    shell_instance.model = 2;
+    scene.set_instances(scene::Layer::Ties, {shell_instance});
+    const unsigned centre = (9 * 35 + 17) * 4;
+    renderer.render(input, {target.id(), 35, 19});
+    const auto stored_order = target.read_rgba();
+    CHECK(stored_order[centre + 2] > stored_order[centre]);
+    input.transparent_back_faces_first = true;
+    renderer.render(input, {target.id(), 35, 19});
+    const auto back_faces_first = target.read_rgba();
+    CHECK(back_faces_first[centre] > back_faces_first[centre + 2]);
+    CHECK(back_faces_first[centre + 2] > 0);
+    input.transparent_back_faces_first = false;
+    renderer.render(input, {target.id(), 35, 19});
+    CHECK(target.read_rgba() == stored_order);
+    shell_instance.model = 3;
+    scene.set_instances(scene::Layer::Ties, {shell_instance});
+    scene.prepare_transparent_winding(level);
+    input.transparent_back_faces_first = true;
+    renderer.render(input, {target.id(), 35, 19});
+    CHECK(target.read_rgba() == back_faces_first);
+    input.transparent_back_faces_first = false;
+    renderer.render(input, {target.id(), 35, 19});
+    CHECK(target.read_rgba() == stored_order);
     scene.release();
     renderer.release();
     renderer::render_opt::reset();
@@ -1139,6 +1217,7 @@ void main() {
         target.release();
     }
 
+    closed_shell_winding();
     translucent_region_scene(base, regions);
     CHECK(glGetError() == GL_NO_ERROR);
     probes.release();
@@ -1625,9 +1704,10 @@ void sunlight_rgb_correction() {
     const auto source =
         std::string("#version 410 core\n") + lighting::shaders::probes_glsl + R"glsl(
 uniform float test_visibility;
+uniform vec4 test_selector;
 layout(location = 0) out vec4 result;
 void main() {
-    result = vec4(probe_direct(vec3(0), vec3(0,0,1), vec4(0), test_visibility), 1);
+    result = vec4(probe_direct(vec3(0), vec3(0,0,1), test_selector, test_visibility), 1);
 }
 )glsl";
     CHECK(shader.build("sunlight RGB correction", vertex, source, error));
@@ -1683,22 +1763,31 @@ void main() {
     scene::LevelScene scene;
     auto& scene_lighting = lighting::use_scene_lighting(scene);
     CHECK(scene.upload(level, textures, error));
-    const auto check_colour = [&](std::optional<Float3> colour, Float3 expected) {
-        scene_lighting.set_sunlight_colour(colour);
-        shader.use();
-        scene.bind_surface_lighting(shader, {});
-        glUniform1f(shader.uniform("test_visibility"), 1);
-        glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
-        glViewport(0, 0, 4, 4);
-        glBindVertexArray(vao);
-        openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
-        const auto pixels = frame.read_rgba();
-        for (unsigned c = 0; c < 3; ++c) {
-            CHECK(std::abs(pixels[c] / 255.f - expected[c]) < .008f);
-        }
-    };
-    check_colour(Float3{.5f, .1f, 0.f}, {.6f, .15f, .1f});
-    check_colour(std::nullopt, {.3f, .45f, .7f});
+    const auto check_colour =
+        [&](std::optional<Float3> colour, Float3 expected, int mode, bool fill_enabled) {
+            scene_lighting.set_sunlight_colour(colour);
+            scene.set_directional_light_controls(fill_enabled, std::nullopt, std::nullopt, {1, 1});
+            shader.use();
+            scene.bind_surface_lighting(shader, {});
+            glUniform1i(shader.uniform("probe_mode"), mode);
+            glUniform4f(shader.uniform("test_selector"), 1, 0, 0, 0);
+            glUniform1f(shader.uniform("test_visibility"), 1);
+            glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
+            glViewport(0, 0, 4, 4);
+            glBindVertexArray(vao);
+            openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+            const auto pixels = frame.read_rgba();
+            for (unsigned c = 0; c < 3; ++c) {
+                CHECK(std::abs(pixels[c] / 255.f - expected[c]) < .008f);
+            }
+        };
+    // Set 1 is dark in the fixture. Classic selects it and Enhanced ignores it.
+    check_colour(Float3{.5f, .1f, 0.f}, {}, 0, true);
+    check_colour(Float3{.5f, .1f, 0.f}, {.6f, .15f, .1f}, 3, true);
+    check_colour(std::nullopt, {.3f, .45f, .7f}, 3, true);
+    check_colour(std::nullopt, {.2f, .4f, .6f}, 3, false);
+    scene.set_light_sets(std::vector<float>(256));
+    check_colour(std::nullopt, {.3f, .45f, .7f}, 3, true);
     CHECK(glGetError() == GL_NO_ERROR);
     glDeleteVertexArrays(1, &vao);
     frame.release();

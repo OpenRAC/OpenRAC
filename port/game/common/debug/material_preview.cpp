@@ -37,12 +37,23 @@ bool update_preview_materials(const scene::MaterialBindings& bindings, std::uint
         }
         const auto response = enhanced::material_response(source, binding.values.properties);
         const auto& optics = response.reflection;
-        const float metallic = std::max(response.metallic, 0.f);
-        if (!studio_preview.update_material(
-                index,
-                binding.surface(),
-                {optics.tint, optics.roughness, optics.reflectivity, optics.strength, metallic}
-            )) {
+        scene::PreviewOptics preview;
+        preview.tint = optics.tint;
+        preview.roughness = optics.roughness;
+        preview.reflectivity = optics.reflectivity;
+        preview.strength = optics.strength;
+        preview.metallic = std::max(response.metallic, 0.f);
+        if (response.glass_surface) {
+            const auto& glass = response.glass;
+            preview.glass = scene::PreviewGlass{
+                glass.tint,
+                glass.transmission,
+                optics.opacity,
+                glass.texture_colour,
+                glass.texture_alpha
+            };
+        }
+        if (!studio_preview.update_material(index, binding.surface(), preview)) {
             return false;
         }
     }

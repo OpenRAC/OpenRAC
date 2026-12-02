@@ -323,7 +323,7 @@ bool prepare_interiors(
     if (!explicit_input) {
         const auto environment =
             load_level_bake_profile(options.level_directory, options.level_overrides).environment;
-        if (!environment.enabled || environment.require_full_coverage) {
+        if (!environment.uses_floor_placement() || environment.require_full_coverage) {
             return false;
         }
     }

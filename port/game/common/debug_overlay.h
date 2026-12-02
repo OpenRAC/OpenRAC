@@ -122,6 +122,7 @@ struct Shown {
     bool freecam = false;   // The picture's camera came from freecam.
     int camera_level = -1;  // Level that supplied the rendered camera.
     bool enhanced_graphics = false;
+    std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
 };
 
 void draw(const Shown& shown);

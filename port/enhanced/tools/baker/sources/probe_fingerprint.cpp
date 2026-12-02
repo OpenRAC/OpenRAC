@@ -67,7 +67,8 @@ std::vector<std::filesystem::path> source_paths(
 
         if ((overlay && name.starts_with("bake-inputs/")) || name == "pvs.json"
             || name == "sunlight-calibration.json" || name == "foliage-materials.json"
-            || name == "ocean-profile.json" || name == "ocean.wave" || name == "ocean-bake.json"
+            || name == "directional-lighting.json" || name == "ocean-profile.json"
+            || name == "ocean.wave" || name == "ocean-bake.json"
             || entry.path().filename() == "material-overrides.json"
             || name.starts_with(".water-native-")) {
             continue;

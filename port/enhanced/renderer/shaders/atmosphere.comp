@@ -24,9 +24,12 @@ void main() {
     vec3 ray=atmosphere_forward+atmosphere_right*ndc.x*atmosphere_tangents.x
                                   +atmosphere_up*ndc.y*atmosphere_tangents.y;
     float ray_scale=length(ray);vec3 direction=ray/ray_scale;
-    vec3 to_sun=probe_sunlight_direction.w!=0.?-probe_sunlight_direction.xyz:-light_sets[1].xyz;
+    vec4 sun_colour;
+    vec3 travel;
+    probe_directional_light(0, vec4(0.0), sun_colour, travel);
+    vec3 to_sun=-travel;
     to_sun=dot(to_sun,to_sun)>1e-8?normalize(to_sun):vec3(0,0,1);
-    vec3 sun=max(light_sets[0].rgb,vec3(0))*probe_sunlight_scale;
+    vec3 sun=max(sun_colour.rgb,vec3(0))*probe_sunlight_scale;
     float phase=atmosphere_phase(dot(direction,to_sun),atmosphere_scatter.z);
     float log_far=log(1.+atmosphere_height.w);
     // Ray/sphere intersections are invariant along a column. Keep the original

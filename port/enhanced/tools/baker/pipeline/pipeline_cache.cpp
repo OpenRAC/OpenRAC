@@ -48,10 +48,11 @@ json::Value stamp(
     const auto whitelist = options.profiles / manifest["game"].string() / "moby-seeds.json";
     const auto overrides = level_overrides(options, level);
     const auto settings = region_settings(level, overrides);
-    const auto moby_hash = (settings["enabled"].boolean() || resolved.environment.enabled)
-                                   && std::filesystem::is_regular_file(whitelist)
-                               ? coordinator_string(bake_json::file_hash(whitelist))
-                               : "null";
+    const auto moby_hash =
+        (settings["enabled"].boolean() || resolved.environment.uses_floor_placement())
+                && std::filesystem::is_regular_file(whitelist)
+            ? coordinator_string(bake_json::file_hash(whitelist))
+            : "null";
     auto description = describe_level_bake_profile(resolved);
 
     // The launcher's existing profile digest excludes trailing command-line whitespace.
@@ -123,9 +124,10 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
             return false;
         }
 
-        // Sky-only scenes are reusable without a sparse grid or reflection asset.
+        const bool global_probe = identity["profile"]["global_reflection_probe"].is_object();
+        // A sky-only scene can skip lighting unless it explicitly requests a capture.
         if (result["empty"].boolean()) {
-            return true;
+            return !global_probe;
         }
 
         const auto& names = result["regions"];
@@ -153,8 +155,13 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
             assets.push_back(name);
         }
 
-        // Enabled reflections require their captured environment asset too.
-        if (identity["reflections"].boolean() && !result["environment_unavailable"].boolean()) {
+        const bool needs_environment =
+            global_probe
+            || (identity["reflections"].boolean() && !result["environment_unavailable"].boolean());
+        if (needs_environment || result.members().contains("environment")) {
+            if (result["environment"].string() != "environment.orpe") {
+                return false;
+            }
             assets.push_back("environment.orpe");
         }
 

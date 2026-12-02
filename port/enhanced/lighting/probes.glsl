@@ -65,11 +65,16 @@ uniform mat4 sun_shadow_view;
 uniform vec4 sun_shadow_ends;
 uniform float sun_shadow_near;
 uniform int sun_shadow_enabled;
+uniform int sun_shadow_count;
+uniform float fill_shadow_end;
+uniform int ship_fill_shadow_enabled;
+uniform vec3 fill_shadow_direction;
 uniform int sun_shadow_fast;
 uniform int sun_shadow_separate_maps;
 uniform int shadow_atlas_enabled;
 uniform vec4 shadow_atlas_rects[5];
 uniform vec4 light_sets[64];
+uniform vec4 level_directional_lights[4]; // Main colour/direction, then fill colour/direction.
 uniform vec4 probe_point_position[8];
 uniform vec4 probe_point_colour[8];
 // Default local lights retain the standalone shader's original eight-light interface.
@@ -825,7 +830,8 @@ float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
         return 1.0;
     }
     float distance = -(sun_shadow_view * vec4(p, 1.0)).z;
-    if (distance < sun_shadow_near || distance >= sun_shadow_ends.w) {
+    int last = sun_shadow_count == 2 ? 1 : 3;
+    if (distance < sun_shadow_near || distance >= sun_shadow_ends[last]) {
         return 1.0;
     }
     int cascade = distance < sun_shadow_ends.x
@@ -838,7 +844,7 @@ float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
         float start = cascade == 0 ? sun_shadow_near : sun_shadow_ends[cascade - 1];
         blend = smoothstep(mix(start, sun_shadow_ends[cascade], 0.9),
                            sun_shadow_ends[cascade], distance);
-        if (blend > 0.0 && cascade < 3) {
+        if (blend > 0.0 && cascade < last) {
             samples = 2;
         }
     }
@@ -861,6 +867,22 @@ float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
 #endif
 }
 
+float fill_shadow_visibility(vec3 p, vec3 n) {
+    if (fill_shadow_end <= 0.0) {
+        return 1.0;
+    }
+    float distance = -(sun_shadow_view * vec4(p, 1.0)).z;
+    float visibility = 1.0;
+    if (distance >= sun_shadow_near && distance < fill_shadow_end) {
+        float world = sun_cascade_visibility(2, p, n, n);
+        visibility = mix(world, 1.0, smoothstep(fill_shadow_end * 0.9, fill_shadow_end, distance));
+    }
+    if (ship_fill_shadow_enabled != 0) {
+        visibility = min(visibility, sun_cascade_visibility(3, p, n, n));
+    }
+    return visibility;
+}
+
 // Legacy diffuse has no separate direct light channel. Its floor keeps authored ambient light.
 float probe_fallback_diffuse_shadow(float visibility) {
 #ifdef OPENRAC_CLOUD_SHADOWS
@@ -877,25 +899,51 @@ vec3 probe_shadowed_directional(
            + (directional - cloud_loss) * ((1.0 - shadow_floor) * visibility);
 }
 
+vec3 probe_shadowed_directional_pair(
+    vec3 directional, vec3 fill, vec3 cloud_loss, float sun_visibility,
+    float fill_visibility, float shadow_floor
+) {
+    return probe_shadowed_directional(directional, cloud_loss, sun_visibility, shadow_floor)
+           + fill * ((1.0 - shadow_floor) * (fill_visibility - sun_visibility));
+}
+
+// Classic receivers retain the game's per-object selection. Enhanced uses the level-wide pair.
+void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3 travel) {
+    int offset = light * 2;
+    if (probe_mode != 0) {
+        colour = level_directional_lights[offset];
+        travel = level_directional_lights[offset + 1].xyz;
+    } else {
+        int a = (int(selector.x + 0.5) & 15) * 4 + offset;
+        int b = (int(selector.y + 0.5) & 15) * 4 + offset;
+        float blend = clamp(selector.z, 0.0, 1.0);
+        colour = mix(light_sets[a], light_sets[b], blend);
+        travel = mix(light_sets[a + 1].xyz, light_sets[b + 1].xyz, blend);
+    }
+    if (light == 0 && probe_sunlight_direction.w != 0.0) travel = probe_sunlight_direction.xyz;
+    if (light == 1 && fill_shadow_end > 0.0) travel = fill_shadow_direction;
+}
+
 #ifdef OPENRAC_SHADING_BRDF
 vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibility,
-                             float roughness,vec3 f0) {
-    int a=(int(selector.x+.5)&15)*4,b=(int(selector.y+.5)&15)*4;
-    float blend=clamp(selector.z,0.,1.);
+                             float fill_visibility,float roughness,vec3 f0) {
     vec3 result=vec3(0);
     for(int light=0;light<2;++light) {
-        int offset=light*2;
-        vec3 radiance=max(mix(light_sets[a+offset].rgb,light_sets[b+offset].rgb,blend),vec3(0));
-        vec3 travel=probe_unit(mix(light_sets[a+offset+1].xyz,light_sets[b+offset+1].xyz,blend));
+        vec4 colour;
+        vec3 travel;
+        probe_directional_light(light, selector, colour, travel);
+        travel = probe_unit(travel);
+        vec3 radiance = max(colour.rgb, vec3(0));
         vec3 cloud_loss = vec3(0.0);
         if(light==0) {
-            if(probe_sunlight_direction.w!=0.) travel=probe_sunlight_direction.xyz;
             radiance*=probe_sunlight_scale;
 #ifdef OPENRAC_CLOUD_SHADOWS
             cloud_loss = radiance * (1.0 - cloud_sun_attenuation);
 #endif
         }
-        result += probe_shadowed_directional(radiance, cloud_loss, visibility, .1)
+        result += probe_shadowed_directional(
+                      radiance, cloud_loss, light == 0 ? visibility : fill_visibility, .1
+                  )
                   * ggx_specular(n, eye, -travel, roughness, f0);
     }
     if (probe_terrain_directional_only != 0) return result;
@@ -913,23 +961,18 @@ vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibili
 
 // Split full directional and local radiance, and report how much of the primary light clouds remove.
 void probe_direct_parts(
-    vec3 p, vec3 n, vec4 selector, out vec3 directional, out vec3 local, out vec3 cloud_loss
+    vec3 p, vec3 n, vec4 selector, out vec3 directional, out vec3 local, out vec3 cloud_loss,
+    out vec3 fill
 ) {
-    int a = (int(selector.x + 0.5) & 15) * 4;
-    int b = (int(selector.y + 0.5) & 15) * 4;
-    float blend = clamp(selector.z, 0.0, 1.0);
     directional = vec3(0.0);
     local = vec3(0.0);
     cloud_loss = vec3(0.0);
+    fill = vec3(0.0);
     for (int light = 0; light < 2; ++light) {
-        int offset = light * 2;
-        vec4 colour = mix(light_sets[a + offset], light_sets[b + offset], blend);
-        vec3 direction =
-            probe_unit(mix(light_sets[a + offset + 1].xyz, light_sets[b + offset + 1].xyz, blend));
-        // All authored primary sets share the override; secondary fill keeps its direction.
-        if (light == 0 && probe_sunlight_direction.w != 0.0) {
-            direction = probe_sunlight_direction.xyz;
-        }
+        vec4 colour;
+        vec3 direction;
+        probe_directional_light(light, selector, colour, direction);
+        direction = probe_unit(direction);
         float d = float(dot(mp_vec3(-direction), mp_vec3(n)));
         float response = probe_backlight != 0 ? max(d, -abs(colour.w) * d) : max(d, 0.0);
         // Both the primary sun and secondary directional fill retain 10%.
@@ -939,6 +982,9 @@ void probe_direct_parts(
         mp_vec3 contribution = max(mp_vec3(colour.rgb), mp_vec3(0)) * mp_vec3(correction)
             * mp_float(response);
         directional += vec3(contribution);
+        if (light == 1) {
+            fill = vec3(contribution);
+        }
 #ifdef OPENRAC_CLOUD_SHADOWS
         if (light == 0) {
             cloud_loss = vec3(contribution) * (1.0 - cloud_sun_attenuation);
@@ -972,8 +1018,8 @@ void probe_direct_parts(
 }
 
 vec3 probe_direct(vec3 p, vec3 n, vec4 selector, float visibility) {
-    vec3 directional, local, cloud_loss;
-    probe_direct_parts(p, n, selector, directional, local, cloud_loss);
+    vec3 directional, local, cloud_loss, fill;
+    probe_direct_parts(p, n, selector, directional, local, cloud_loss, fill);
     return probe_shadowed_directional(directional, cloud_loss, visibility, 0.1) + local;
 }
 
