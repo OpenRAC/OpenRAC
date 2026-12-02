@@ -31,6 +31,7 @@ type HookPoint =
     | "rac3.hud.markers.draw"
     | "rac3.combat.melee_at_joint"
     | "rac3.moby.update_collision_sphere"
+    | "rac3.combat.ball_damage"
     | "Bolt_Collect"
     | "Bolt_SpawnPickup"
     | "Bolt_SpawnPickups"
@@ -46,6 +47,7 @@ type HookPoint =
     | "Item_Upgrade"
     | "Level_GiveItems"
     | "Level_Load"
+    | "Moby_BallDamage"
     | "Moby_MeleeAtJoint"
     | "Moby_PostHit"
     | "Moby_RecordDeath"
@@ -111,6 +113,8 @@ type Hud_DrawMarkersFn = (player: number) -> ()
 type Moby_MeleeAtJointFn = (attacker: number, joint: number, radius: number, flags: number, distance: number, scale: number, first: number, second: number, mode: number) -> number
 -- rac3.moby.update_collision_sphere (Moby_UpdateCollisionSphere) void(u32,i32,u32,f32,f32): Updates an indexed collision sphere using a guest vector and two scale parameters. The moby collision pointer must refer to compatible writable sphere records. PAL catalogue lists a copy in all 49 levels; Veldin 0x00439790, Florana 0x004119C8, Marcadia 0x00448F10. Hooks must preserve this requirement when forwarding.
 type Moby_UpdateCollisionSphereFn = (moby: number, index: number, vector: number, fa: number, fb: number) -> ()
+-- rac3.combat.ball_damage (Moby_BallDamage) i32(u32,u32,i32,i32,i32,i32,f32,f32,f32): Damages everything in a ball around a position for an attacker (ball_damage_pushed): fills the hit record with flags, first, second and damage, pushes by (cos yaw, sin yaw, 1) of the attacker times scale, and runs the ball query with radius and mode. Enemy attacks such as leaps, charges and blade swings call it with flags 1 (the hero's side); 0x10000 hits any target. Returns the query's result. rac3.combat.melee_at_joint calls it. The PAL catalogue lists one copy in every level: the 34 story levels (1-14, 16-24, 26-36) and the multiplayer levels 39-53.
+type Moby_BallDamageFn = (attacker: number, position: number, flags: number, first: number, second: number, mode: number, radius: number, damage: number, scale: number) -> number
 
 declare openrac: {
     game: string,

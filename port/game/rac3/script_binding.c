@@ -8,7 +8,7 @@
 
 #include "openrac/script_binding.h"
 
-static const openrac_script_point k_points[25];
+static const openrac_script_point k_points[26];
 
 /* Shape S0: void(i32) (amount). */
 typedef void (*S0_fn)(int32_t);
@@ -373,6 +373,32 @@ static void S17_call(void* original, const openrac_script_value* v, openrac_scri
 }
 #define S17_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S17_THUNK(N, I, 0) S17_THUNK(N, I, 1) S17_THUNK(N, I, 2) S17_THUNK(N, I, 3) S17_THUNK(N, I, 4) S17_THUNK(N, I, 5) S17_THUNK(N, I, 6) S17_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
 
+/* Shape S18: i32(u32,u32,i32,i32,i32,i32,f32,f32,f32) (attacker, position, flags, first, second, mode, radius, damage, scale). */
+typedef int32_t (*S18_fn)(uint32_t, uint32_t, int32_t, int32_t, int32_t, int32_t, float, float, float);
+static const uint8_t k_S18_kinds[] = {OPENRAC_SV_U32, OPENRAC_SV_U32, OPENRAC_SV_I32, OPENRAC_SV_I32, OPENRAC_SV_I32, OPENRAC_SV_I32, OPENRAC_SV_F32, OPENRAC_SV_F32, OPENRAC_SV_F32};
+static const char* const k_S18_names[] = {"attacker", "position", "flags", "first", "second", "mode", "radius", "damage", "scale"};
+static void S18_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
+    r->i = ((S18_fn)original)((uint32_t)v[0].i, (uint32_t)v[1].i, (int32_t)v[2].i, (int32_t)v[3].i, (int32_t)v[4].i, (int32_t)v[5].i, (float)v[6].f, (float)v[7].f, (float)v[8].f);
+}
+#define S18_THUNK(N, I, K) static int32_t N##_##K(uint32_t attacker, uint32_t position, int32_t flags, int32_t first, int32_t second, int32_t mode, float radius, float damage, float scale) { \
+    openrac_script_value v[9] = {{0, 0.0}}; \
+    v[0].i = (int64_t)attacker; \
+    v[1].i = (int64_t)position; \
+    v[2].i = (int64_t)flags; \
+    v[3].i = (int64_t)first; \
+    v[4].i = (int64_t)second; \
+    v[5].i = (int64_t)mode; \
+    v[6].f = (double)radius; \
+    v[7].f = (double)damage; \
+    v[8].f = (double)scale; \
+    openrac_script_value r = {0, 0.0}; \
+    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
+        return ((S18_fn)k_##N##_links[K].original)(attacker, position, flags, first, second, mode, radius, damage, scale); \
+    } \
+    return (int32_t)r.i; \
+}
+#define S18_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S18_THUNK(N, I, 0) S18_THUNK(N, I, 1) S18_THUNK(N, I, 2) S18_THUNK(N, I, 3) S18_THUNK(N, I, 4) S18_THUNK(N, I, 5) S18_THUNK(N, I, 6) S18_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
+
 S0_POINT(Hero_TakeDamage, 0) /* rac3.player.take_damage */
 S1_POINT(Item_Give, 1) /* rac3.item.give */
 S2_POINT(Item_Upgrade, 2) /* rac3.item.upgrade */
@@ -398,8 +424,9 @@ S14_POINT(Hero_SwitchItem, 21) /* rac3.player.switch_item */
 S15_POINT(Hud_DrawMarkers, 22) /* rac3.hud.markers.draw */
 S16_POINT(Moby_MeleeAtJoint, 23) /* rac3.combat.melee_at_joint */
 S17_POINT(Moby_UpdateCollisionSphere, 24) /* rac3.moby.update_collision_sphere */
+S18_POINT(Moby_BallDamage, 25) /* rac3.combat.ball_damage */
 
-static const openrac_script_point k_points[25] = {
+static const openrac_script_point k_points[26] = {
     {"rac3.player.take_damage", "void(i32)", 1, k_S0_kinds, k_S0_names, OPENRAC_SV_VOID, k_Hero_TakeDamage_links, k_Hero_TakeDamage_thunks, S0_call},
     {"rac3.item.give", "void(i32)", 1, k_S1_kinds, k_S1_names, OPENRAC_SV_VOID, k_Item_Give_links, k_Item_Give_thunks, S1_call},
     {"rac3.item.upgrade", "i32(i32)", 1, k_S2_kinds, k_S2_names, OPENRAC_SV_I32, k_Item_Upgrade_links, k_Item_Upgrade_thunks, S2_call},
@@ -425,9 +452,10 @@ static const openrac_script_point k_points[25] = {
     {"rac3.hud.markers.draw", "void(i32)", 1, k_S15_kinds, k_S15_names, OPENRAC_SV_VOID, k_Hud_DrawMarkers_links, k_Hud_DrawMarkers_thunks, S15_call},
     {"rac3.combat.melee_at_joint", "i32(u32,i32,f32,i32,f32,f32,i32,i32,i32)", 9, k_S16_kinds, k_S16_names, OPENRAC_SV_I32, k_Moby_MeleeAtJoint_links, k_Moby_MeleeAtJoint_thunks, S16_call},
     {"rac3.moby.update_collision_sphere", "void(u32,i32,u32,f32,f32)", 5, k_S17_kinds, k_S17_names, OPENRAC_SV_VOID, k_Moby_UpdateCollisionSphere_links, k_Moby_UpdateCollisionSphere_thunks, S17_call},
+    {"rac3.combat.ball_damage", "i32(u32,u32,i32,i32,i32,i32,f32,f32,f32)", 9, k_S18_kinds, k_S18_names, OPENRAC_SV_I32, k_Moby_BallDamage_links, k_Moby_BallDamage_thunks, S18_call},
 };
 
-static const openrac_script_alias k_aliases[85] = {
+static const openrac_script_alias k_aliases[88] = {
     {"Bolt_Collect", "rac3.bolt.collect"},
     {"Bolt_SpawnPickup", "rac3.bolt.spawn_pickup"},
     {"Bolt_SpawnPickups", "rac3.bolt.spawn_pickups"},
@@ -443,6 +471,7 @@ static const openrac_script_alias k_aliases[85] = {
     {"Item_Upgrade", "rac3.item.upgrade"},
     {"Level_GiveItems", "rac3.level.give_items"},
     {"Level_Load", "rac3.level.load"},
+    {"Moby_BallDamage", "rac3.combat.ball_damage"},
     {"Moby_MeleeAtJoint", "rac3.combat.melee_at_joint"},
     {"Moby_PostHit", "rac3.combat.post_hit"},
     {"Moby_RecordDeath", "rac3.moby.record_death"},
@@ -472,9 +501,11 @@ static const openrac_script_alias k_aliases[85] = {
     {"func_L01_004366B0", "rac3.moby.update_collision_sphere"},
     {"func_L01_00439790", "rac3.moby.update_collision_sphere"},
     {"func_L01_004412D0", "rac3.moby.record_death"},
+    {"func_L01_00443648", "rac3.combat.ball_damage"},
     {"func_L01_00443790", "rac3.combat.melee_at_joint"},
     {"func_L01_00443840", "rac3.combat.post_hit"},
     {"func_L01_004443E8", "rac3.moby.record_death"},
+    {"func_L01_00446780", "rac3.combat.ball_damage"},
     {"func_L01_004468C8", "rac3.combat.melee_at_joint"},
     {"func_L01_00446978", "rac3.combat.post_hit"},
     {"func_L01_0044A0E8", "rac3.bolt.spawn_pickups"},
@@ -521,8 +552,8 @@ static const openrac_script_field k_fields[1] = {
 };
 
 static const openrac_script_binding k_binding = {
-    "rac3", 2, k_discs, 25, k_points, 0, k_fields, NULL,
-    85, k_aliases,
+    "rac3", 2, k_discs, 26, k_points, 0, k_fields, NULL,
+    88, k_aliases,
 };
 
 const openrac_script_binding* openrac_game_script_binding(void) {

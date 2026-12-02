@@ -261,3 +261,11 @@ rac3.moby.update_collision_sphere (Moby_UpdateCollisionSphere) void(u32,i32,u32,
 ```lua
 type Moby_UpdateCollisionSphereFn = (moby: number, index: number, vector: number, fa: number, fb: number) -> ()
 ```
+
+### `Moby_BallDamageFn`
+
+rac3.combat.ball_damage (Moby_BallDamage) i32(u32,u32,i32,i32,i32,i32,f32,f32,f32): Damages everything in a ball around a position for an attacker (ball_damage_pushed): fills the hit record with flags, first, second and damage, pushes by (cos yaw, sin yaw, 1) of the attacker times scale, and runs the ball query with radius and mode. Enemy attacks such as leaps, charges and blade swings call it with flags 1 (the hero's side); 0x10000 hits any target. Returns the query's result. rac3.combat.melee_at_joint calls it. The PAL catalogue lists one copy in every level: the 34 story levels (1-14, 16-24, 26-36) and the multiplayer levels 39-53.
+
+```lua
+type Moby_BallDamageFn = (attacker: number, position: number, flags: number, first: number, second: number, mode: number, radius: number, damage: number, scale: number) -> number
+```

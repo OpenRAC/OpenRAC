@@ -211,6 +211,14 @@ struct Moby_UpdateCollisionSphere {
     using fn = void (*)(uint32_t, int32_t, uint32_t, float, float);
 };
 
+// Damages everything in a ball around a position for an attacker (ball_damage_pushed): fills the hit record with flags, first, second and damage, pushes by (cos yaw, sin yaw, 1) of the attacker times scale, and runs the ball query with radius and mode. Enemy attacks such as leaps, charges and blade swings call it with flags 1 (the hero's side); 0x10000 hits any target. Returns the query's result. rac3.combat.melee_at_joint calls it. The PAL catalogue lists one copy in every level: the 34 story levels (1-14, 16-24, 26-36) and the multiplayer levels 39-53.
+struct Moby_BallDamage {
+    static constexpr const char* id = "rac3.combat.ball_damage";
+    static constexpr const char* name = "Moby_BallDamage";
+    static constexpr const char* signature = "i32(u32,u32,i32,i32,i32,i32,f32,f32,f32)";
+    using fn = int32_t (*)(uint32_t, uint32_t, int32_t, int32_t, int32_t, int32_t, float, float, float);
+};
+
 namespace hooks {
     namespace bolt {
         using collect = rac3::Bolt_Collect;
@@ -218,6 +226,7 @@ namespace hooks {
         using spawn_pickups = rac3::Bolt_SpawnPickups;
     }  // namespace bolt
     namespace combat {
+        using ball_damage = rac3::Moby_BallDamage;
         using melee_at_joint = rac3::Moby_MeleeAtJoint;
         using post_hit = rac3::Moby_PostHit;
     }  // namespace combat
