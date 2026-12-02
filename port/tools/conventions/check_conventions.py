@@ -449,6 +449,68 @@ def clang_format_findings(root, clang_format, paths, gating):
     return findings
 
 
+def changed_line_ranges(root, since, paths):
+    """Returns `{path: [(start, end), ...]}` for added or modified hunks since `since`."""
+    if not paths:
+        return {}
+    result = subprocess.run(
+        ["git", "diff", "-U0", "--no-color", since, "--", *sorted(paths)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        print(f"touched lines: git diff failed: {result.stderr.strip()}", file=sys.stderr)
+        return {}
+
+    ranges = {}
+    current = None
+    for line in result.stdout.splitlines():
+        if line.startswith("+++ "):
+            target = line[4:]
+            current = target[2:] if target.startswith("b/") else None
+        elif line.startswith("@@") and current:
+            match = re.search(r"\+(\d+)(?:,(\d+))?", line)
+            if not match:
+                continue
+            start = int(match.group(1))
+            count = int(match.group(2)) if match.group(2) is not None else 1
+            if count > 0:
+                ranges.setdefault(current, []).append((start, start + count - 1))
+    return ranges
+
+
+def touched_line_findings_via_lines(root, clang_format, since, paths, gating):
+    """Fallback when git-clang-format is absent: runs clang-format --lines on each changed hunk."""
+    findings = []
+    for path, hunks in sorted(changed_line_ranges(root, since, paths).items()):
+        line_args = [f"--lines={start}:{end}" for start, end in hunks]
+        result = subprocess.run(
+            [*clang_format, "--dry-run", "-Werror", *line_args, path],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0 and "support Objective-C" not in result.stderr:
+            reported = [
+                int(m.group(1))
+                for m in re.finditer(r":(\d+):\d+: (?:error|warning)", result.stderr)
+            ]
+            seen = set()
+            lines = [ln for ln in (reported or [hunks[0][0]]) if not (ln in seen or seen.add(ln))]
+            for line in lines:
+                findings.append(
+                    Finding(
+                        path,
+                        line,
+                        "format",
+                        "clang-format would change this changed line",
+                        gating=gating,
+                    )
+                )
+    return findings
+
+
 def touched_line_findings(root, clang_format, since, paths, gating):
     """Reports what git-clang-format would change on the lines changed since `since`."""
     if not paths:
@@ -458,8 +520,7 @@ def touched_line_findings(root, clang_format, since, paths, gating):
     binary = clang_format[-1]
     tool = shutil.which("git-clang-format") or str(Path(binary).with_name("git-clang-format"))
     if not Path(tool).exists():
-        print("touched lines: git-clang-format not found, skipped", file=sys.stderr)
-        return []
+        return touched_line_findings_via_lines(root, clang_format, since, paths, gating)
 
     command = [tool, "--binary", binary, "--diff", "--quiet", since, "--"] + sorted(paths)
     result = subprocess.run(command, cwd=root, capture_output=True, text=True)
