@@ -6,13 +6,16 @@
 // debug/drawer.cpp on a touch screen.
 
 #include <string>
+#include <string_view>
 
 #include <SDL3/SDL.h>
 
 #include "debug/menu_ui.h"
 #include "debug_overlay.h"
 #include "frontend.h"
+#include "frontend/shortcuts.h"
 #include "platform/input.h"
+#include "renderer/textures/texture_pack.h"
 #include "settings.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -23,12 +26,13 @@ bool menu_window_possible() {
     return !drawer_possible();
 }
 
-// A menu item presses the key the port already answers, as the macOS menus do.
-void press(SDL_Keycode key) {
+// A menu item presses the shortcut the port already answers, as the macOS menus do, whatever
+// key the player gave it (none too).
+void press(shortcuts::Id id) {
     SDL_Event event;
     SDL_zero(event);
+    shortcuts::as_press(id, event.key);
     event.type = SDL_EVENT_KEY_DOWN;
-    event.key.key = key;
     event.key.down = true;
     SDL_PushEvent(&event);
     event.type = SDL_EVENT_KEY_UP;
@@ -95,6 +99,22 @@ std::string menu_bar_button_label() {
             return name != nullptr ? std::string(name) : std::string("?");
         }
     }
+}
+
+void toggle_texture_pack() {
+    namespace pack = renderer::texture_pack;
+    if (!pack::has_pictures()) {
+        notify({.id = "texture_pack", .title = "No texture pack is in use"});
+        return;
+    }
+    pack::set_shown(!pack::shown());
+    notify({
+        .id = "texture_pack",
+        .title = pack::shown() ? "Texture pack shown" : "Texture pack hidden",
+        .text = "World textures change at the next level.",
+        .keys = {shortcuts::label(shortcuts::Id::TexturePack)},
+        .seconds = 3.0,
+    });
 }
 
 std::string menu_key_label() {

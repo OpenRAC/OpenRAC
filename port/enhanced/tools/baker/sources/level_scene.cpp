@@ -286,14 +286,19 @@ BakeSceneExport export_probe_scene(
     if (surfaces && analyze_liquids) {
         export_rac2_liquids(level, out);
     }
+    auto profile = level.dir.empty() ? LevelBakeProfile{}
+                                     : load_level_bake_profile(level.dir, level.overrides);
     if (out.scene.triangles.empty()) {
-        throw NothingToBake("no static render geometry to bake");
+        if (!profile.environment.enabled || !profile.environment.global_probe) {
+            throw NothingToBake("no static render geometry to bake");
+        }
+        // A sky capture still needs a GI field to anchor its influence and runtime identity.
+        out.bounds_min = level.bounds_min;
+        out.bounds_max = level.bounds_max;
     }
     include_receivers(level, out);
     export_proxy_emitters(level, out);
-    if (!level.dir.empty()) {
-        out.scene.area_emitters = load_level_bake_profile(level.dir, level.overrides).area_lights;
-    }
+    out.scene.area_emitters = std::move(profile.area_lights);
     out.scene_hash = probe_scene_hash(level, out, light_set, liquid_source);
     return out;
 }

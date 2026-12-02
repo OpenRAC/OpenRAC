@@ -103,9 +103,11 @@ void option(Options& options, const std::string& key, const std::string& value) 
 
 // Rejects region controls whose types or values do not match the defaults.
 void validate_regions(const json::Value& settings, const json::Value& defaults) {
-    // Authored volumes are optional. The other fields have scalar defaults.
+    // Authored volumes and coverage hints are optional.
     for (const auto& [key, value] : settings.members()) {
-        const auto expected = key == "authored" ? json::Value::Type::Array : defaults[key].type();
+        const auto expected = key == "authored" || key == "coverage_hints"
+                                  ? json::Value::Type::Array
+                                  : defaults[key].type();
 
         // Unknown or mistyped controls cannot silently alter default coverage.
         if (expected == json::Value::Type::Null || value.type() != expected
@@ -344,6 +346,9 @@ json::Value region_settings(
 
     const auto result = bake_json::object_value(settings);
     validate_regions(result, defaults);
+    if (result["coverage_hints"].items().empty()) {
+        settings.erase("coverage_hints");
+    }
 
     // Scene placement uses complete geometry bounds without floor-seeded allocations or ceiling sources.
     if (load_level_bake_profile(level, overrides).strategy == BakeStrategy::Scene) {

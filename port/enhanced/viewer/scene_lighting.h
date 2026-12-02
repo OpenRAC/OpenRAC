@@ -118,7 +118,7 @@ public:
     std::array<float, 3> sky_tint(std::uint32_t model, int slot) const override;
     std::string early_fragment(std::string source) const override;
 
-    bool coverage_view() const override { return m_probes.mode == 4; }
+    bool coverage_view() const override { return mode() == 4; }
 
     int probe_mode_for_layer(scene::Layer layer, bool all_static_receivers) const override {
         return m_probes.mode_for_layer(layer, all_static_receivers);
@@ -126,6 +126,9 @@ public:
 
     // Resolves the primary sunlight override for direct lighting and shadows.
     renderer::Vec3 sunlight_direction(renderer::Vec3 authored) const override;
+    renderer::Vec3 default_sunlight_direction(renderer::Vec3 authored) const override;
+    std::optional<renderer::Vec3> sunlight_colour() const override;
+    std::optional<std::array<float, 2>> directional_light_gains() const override;
 
     bool early_supported() const override;
 
@@ -137,10 +140,12 @@ public:
     bool active() const override;
     int mode() const override;
     void set_mode(int mode) override;
+    void set_coverage_view(std::optional<bool> shown) override;
     void set_lighting(bool enabled, float multiplier) override;
     void set_material_overrides(bool enabled) override;
     void set_bias(float normal, float view) override;
     void set_sunlight_direction(std::optional<renderer::Vec3> direction) override;
+    void set_sunlight_colour(std::optional<renderer::Vec3> colour) override;
     void set_spheres(bool shown) override;
     void set_area_lights(bool shown) override;
     void set_medial_axis_debug(bool shown) override;

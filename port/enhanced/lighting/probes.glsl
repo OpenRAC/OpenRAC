@@ -24,9 +24,9 @@ uniform vec3 probe_sunlight_scale;
 // XYZ is a world-space travel direction; W enables the primary-light override.
 uniform vec4 probe_sunlight_direction;
 uniform float probe_terrain_albedo;
-// 1: lighting anchored on the game's own (Going Commando): the original moby ambient is the floor of
-// a moby's diffuse GI, and terrain whose vertex colours carry the original lighting takes the
-// enhanced lighting relative to unshadowed sunlight (README, Retail anchoring).
+// Going Commando's relit terrain uses directional and probe lighting.
+uniform int probe_terrain_directional_only;
+// Preserve the authored moby ambient floor and, where enabled, the original terrain baseline.
 uniform int probe_retail_anchor;
 uniform float probe_normal_bias;
 uniform float probe_view_bias;
@@ -65,11 +65,16 @@ uniform mat4 sun_shadow_view;
 uniform vec4 sun_shadow_ends;
 uniform float sun_shadow_near;
 uniform int sun_shadow_enabled;
+uniform int sun_shadow_count;
+uniform float fill_shadow_end;
+uniform int ship_fill_shadow_enabled;
+uniform vec3 fill_shadow_direction;
 uniform int sun_shadow_fast;
 uniform int sun_shadow_separate_maps;
 uniform int shadow_atlas_enabled;
 uniform vec4 shadow_atlas_rects[5];
 uniform vec4 light_sets[64];
+uniform vec4 level_directional_lights[4]; // Main colour/direction, then fill colour/direction.
 uniform vec4 probe_point_position[8];
 uniform vec4 probe_point_colour[8];
 // Default local lights retain the standalone shader's original eight-light interface.
@@ -176,6 +181,67 @@ vec2 probe_depth_sample(ivec2 tile, vec3 direction) {
 vec2 probe_axis(vec2 axis) { return dot(axis,axis)>.5 ? axis : vec2(1,0); }
 vec3 probe_world(vec3 p,vec4 q) { if(dot(q,q)<.5)q=vec4(0,0,0,1);return p+2.*cross(q.xyz,cross(q.xyz,p)+q.w*p); }
 vec3 probe_local(vec3 p,vec4 q) { return probe_world(p,vec4(-q.xyz,q.w)); }
+
+void probe_grid_cell(
+    vec3 receiver, vec3 origin, vec3 spacing, vec4 frame, vec3 dimensions,
+    out ivec3 cell, out mp_vec3 fraction
+) {
+    vec3 coordinate = clamp(probe_local(receiver - origin,frame) / spacing, vec3(0.0), dimensions - 1.0);
+    cell = min(ivec3(floor(coordinate)), ivec3(dimensions) - 2);
+    fraction = mp_vec3(coordinate - vec3(cell));
+}
+
+ivec3 probe_corner_offset(int corner) {
+    return ivec3(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+}
+
+float probe_corner_weight(mp_vec3 fraction, ivec3 high) {
+    mp_vec3 f = mix(mp_vec3(1) - fraction, fraction, mp_vec3(high));
+    return float(f.x * f.y * f.z);
+}
+
+ivec2 probe_metadata_tile(ivec3 at, vec3 dimensions, int index_offset) {
+    int index = index_offset + at.x + int(dimensions.x) * (at.y + int(dimensions.y) * at.z);
+    return ivec2(index % probe_tiles_x, index / probe_tiles_x);
+}
+
+float probe_wrap_weight(vec3 delta, float distance, vec3 n) {
+    if (distance <= 1e-6) {
+        return 1.0;
+    }
+    float wrap = max(0.05, (1.0 - dot(delta / distance, n)) * 0.5);
+    return wrap * wrap;
+}
+
+// Use the same normal-weighted validity as sampling, before any occlusion tests.
+float probe_grid_support(
+    vec3 receiver, vec3 n, vec3 origin, vec3 spacing, vec4 frame, vec3 dimensions,
+    int index_offset
+) {
+    ivec3 cell;
+    mp_vec3 fraction;
+    probe_grid_cell(receiver, origin, spacing, frame, dimensions, cell, fraction);
+    float support = 0.0;
+    float valid_support = 0.0;
+    for (int corner = 0; corner < 8; ++corner) {
+        ivec3 high = probe_corner_offset(corner);
+        float weight = probe_corner_weight(fraction, high);
+        if (weight <= 0.0) {
+            continue;
+        }
+        ivec3 at = cell + high;
+        vec4 metadata = texelFetch(probe_metadata, probe_metadata_tile(at, dimensions, index_offset), 0);
+        vec3 position = origin + probe_world(vec3(at) * spacing + metadata.xyz, frame);
+        vec3 delta = receiver - position;
+        weight *= probe_wrap_weight(delta, length(delta), n);
+        support += weight;
+        if (metadata.w >= 0.5) {
+            valid_support += weight;
+        }
+    }
+    return support > 0.0 ? clamp(valid_support / support, 0.0, 1.0) : 0.0;
+}
+
 // Keep the irradiance power decode FP32: half SFU/conversion overhead regresses GI passes.
 bool sample_probe_grid(
     vec3 p,
@@ -199,9 +265,9 @@ bool sample_probe_grid(
     vec3 receiver = p + surface_bias;
     // Select and interpolate the same biased receiver used for visibility.
     // Keep volume membership and the behind-surface guard at the real surface.
-    coordinate = clamp(probe_local(receiver - origin,frame) / spacing, vec3(0.0), dimensions - 1.0);
-    ivec3 cell = min(ivec3(floor(coordinate)), ivec3(dimensions) - 2);
-    mp_vec3 fraction = mp_vec3(coordinate - vec3(cell));
+    ivec3 cell;
+    mp_vec3 fraction;
+    probe_grid_cell(receiver, origin, spacing, frame, dimensions, cell, fraction);
 #ifdef OPENRAC_USE_FP16
     mp_vec3 short_irradiance = mp_vec3(0);
 #endif
@@ -216,12 +282,10 @@ bool sample_probe_grid(
     vec2 atlas_extent = vec2(textureSize(probe_irradiance, 0));
 #endif
     for (int corner = 0; corner < 8; ++corner) {
-        ivec3 high = ivec3(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
-        mp_vec3 f = mix(mp_vec3(1) - fraction, fraction, mp_vec3(high));
-        float weight = float(f.x * f.y * f.z);
+        ivec3 high = probe_corner_offset(corner);
+        float weight = probe_corner_weight(fraction, high);
         ivec3 at = cell + high;
-        int index = index_offset + at.x + int(dimensions.x) * (at.y + int(dimensions.y) * at.z);
-        ivec2 tile = ivec2(index % probe_tiles_x, index / probe_tiles_x);
+        ivec2 tile = probe_metadata_tile(at, dimensions, index_offset);
 #ifndef OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE
         if (weight <= 0.0) {
             continue;
@@ -236,11 +300,7 @@ bool sample_probe_grid(
         vec3 position = origin + probe_world(vec3(at) * spacing + metadata.xyz,frame);
         vec3 delta = receiver - position;
         float distance = length(delta);
-        if (distance > 1e-6) {
-            vec3 direction = delta / distance;
-            float wrap = max(0.05, (1.0 - dot(direction, n)) * 0.5);
-            weight *= wrap * wrap;
-        }
+        weight *= probe_wrap_weight(delta, distance, n);
         support += weight;
         if (metadata.w < 0.5) {
             continue;
@@ -334,44 +394,88 @@ uint probe_candidate_word(ivec2 pixel, int word) {
         .r;
 }
 
-ivec3 probe_choose_regions(vec3 p) {
-    ivec3 best = ivec3(-1);
-    vec3 scores = vec3(0);
-    int count = int(texelFetch(probe_region_masks, 0).r);
-    for (int word = 0; word < (count + 31) / 32; ++word) {
-#ifdef OPENRAC_PROBE_PIXEL
-        uint bits = probe_candidate_word(OPENRAC_PROBE_PIXEL, word);
+bool probe_region_precedes(float score, int id, float other_score, int other_id) {
+    return score > other_score || (score == other_score && id < other_id);
+}
+
+float probe_region_boundary(vec3 coordinate, vec3 dimensions) {
+    vec3 edge = min(coordinate, (dimensions - 1.0 - coordinate) * vec3(1.0, 1.0, 0.5));
+    return smoothstep(0.0, 1.0, min(edge.x, min(edge.y, edge.z)));
+}
+
+ivec3 probe_choose_regions(vec3 p, vec3 n, vec3 receiver) {
+#ifdef OPENRAC_PROBE_FAST
+    const int last = 0;
 #else
-        uint bits = probe_candidate_word(ivec2(gl_FragCoord.xy), word);
+    const int last = 2;
 #endif
-        while (bits != 0u) {
-            int slot = word * 32 + findLSB(bits);
-            bits &= bits - 1u;
-            if (slot >= count) {
-                continue;
+    int count = int(texelFetch(probe_region_masks, 0).r);
+    ivec3 best = ivec3(-1);
+    // Read probe metadata for ranking only when more grids overlap than we can sample.
+    for (int pass = 0; pass < 2; ++pass) {
+        best = ivec3(-1);
+        vec3 scores = vec3(0);
+        bool overflow = false;
+        for (int word = 0; word < (count + 31) / 32 && !overflow; ++word) {
+#ifdef OPENRAC_PROBE_PIXEL
+            uint bits = probe_candidate_word(OPENRAC_PROBE_PIXEL, word);
+#else
+            uint bits = probe_candidate_word(ivec2(gl_FragCoord.xy), word);
+#endif
+            while (bits != 0u) {
+                int slot = word * 32 + findLSB(bits);
+                bits &= bits - 1u;
+                if (slot >= count) {
+                    continue;
+                }
+                int id = int(texelFetch(probe_region_masks, 1 + slot).r);
+                vec4 origin = probe_regions[id * 4];
+                vec3 step = probe_regions[id * 4 + 1].xyz;
+                vec3 dimensions = probe_regions[id * 4 + 2].xyz;
+                vec4 frame = probe_regions[id * 4 + 3];
+                vec3 coordinate = probe_local(p - origin.xyz, frame) / step;
+                float influence = probe_region_boundary(coordinate, dimensions);
+                float score = influence / (step.x * step.y * step.z);
+                if (score <= 0.0) {
+                    continue;
+                }
+                if (pass == 0 && best[last] >= 0) {
+                    overflow = true;
+                    break;
+                }
+                // The geometric score is an upper bound, even if every tap is valid.
+                if (!probe_region_precedes(score, id, scores[last], best[last])) {
+                    continue;
+                }
+                if (pass != 0) {
+                    float support = probe_grid_support(
+                        receiver, n, origin.xyz, step, frame, dimensions, int(origin.w)
+                    );
+                    score *= smoothstep(0.0, 1.0, support);
+                    if (score <= 0.0 || !probe_region_precedes(score, id, scores[last], best[last])) {
+                        continue;
+                    }
+                }
+                if (probe_region_precedes(score, id, scores.x, best.x)) {
+                    best.z = best.y;
+                    scores.z = scores.y;
+                    best.y = best.x;
+                    scores.y = scores.x;
+                    best.x = id;
+                    scores.x = score;
+                } else if (probe_region_precedes(score, id, scores.y, best.y)) {
+                    best.z = best.y;
+                    scores.z = scores.y;
+                    best.y = id;
+                    scores.y = score;
+                } else {
+                    best.z = id;
+                    scores.z = score;
+                }
             }
-            int id = int(texelFetch(probe_region_masks, 1 + slot).r);
-            vec3 step = probe_regions[id * 4 + 1].xyz;
-            vec3 c = probe_local(p - probe_regions[id * 4].xyz,probe_regions[id*4+3]) / step;
-            vec3 edge = min(c, (probe_regions[id * 4 + 2].xyz - 1.0 - c) * vec3(1.0, 1.0, 0.5));
-            float influence = smoothstep(0.0, 1.0, min(edge.x, min(edge.y, edge.z)));
-            float score = influence / (step.x * step.y * step.z);
-            if (score > scores.x || (score > 0.0 && score == scores.x && id < best.x)) {
-                best.z = best.y;
-                scores.z = scores.y;
-                best.y = best.x;
-                scores.y = scores.x;
-                best.x = id;
-                scores.x = score;
-            } else if (score > scores.y || (score > 0.0 && score == scores.y && id < best.y)) {
-                best.z = best.y;
-                scores.z = scores.y;
-                best.y = id;
-                scores.y = score;
-            } else if (score > scores.z || (score > 0.0 && score == scores.z && id < best.z)) {
-                best.z = id;
-                scores.z = score;
-            }
+        }
+        if (!overflow) {
+            break;
         }
     }
     return best;
@@ -385,7 +489,7 @@ bool sample_probe_irradiance(
     float confidence = 0.0;
     ivec3 chosen = ivec3(-1);
     if (probe_gpu_selection != 0) {
-        chosen = probe_choose_regions(p);
+        chosen = probe_choose_regions(p, n, p + surface_bias);
     }
 #ifdef OPENRAC_PROBE_FAST
     // Blended surfaces read only the best volume (Enhanced, lossy).
@@ -416,8 +520,7 @@ bool sample_probe_irradiance(
             continue;
         }
         vec3 coordinate = probe_local(p - origin,frame) / spacing;
-        vec3 edge = min(coordinate, (dimensions - 1.0 - coordinate) * vec3(1.0, 1.0, 0.5));
-        float boundary = smoothstep(0.0, 1.0, min(edge.x, min(edge.y, edge.z))) * weight;
+        float boundary = probe_region_boundary(coordinate, dimensions) * weight;
         // Zero-influence borders cannot contribute even when their probes are valid.
         if (boundary <= 0.0) {
             continue;
@@ -727,7 +830,8 @@ float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
         return 1.0;
     }
     float distance = -(sun_shadow_view * vec4(p, 1.0)).z;
-    if (distance < sun_shadow_near || distance >= sun_shadow_ends.w) {
+    int last = sun_shadow_count == 2 ? 1 : 3;
+    if (distance < sun_shadow_near || distance >= sun_shadow_ends[last]) {
         return 1.0;
     }
     int cascade = distance < sun_shadow_ends.x
@@ -740,7 +844,7 @@ float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
         float start = cascade == 0 ? sun_shadow_near : sun_shadow_ends[cascade - 1];
         blend = smoothstep(mix(start, sun_shadow_ends[cascade], 0.9),
                            sun_shadow_ends[cascade], distance);
-        if (blend > 0.0 && cascade < 3) {
+        if (blend > 0.0 && cascade < last) {
             samples = 2;
         }
     }
@@ -763,6 +867,22 @@ float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
 #endif
 }
 
+float fill_shadow_visibility(vec3 p, vec3 n) {
+    if (fill_shadow_end <= 0.0) {
+        return 1.0;
+    }
+    float distance = -(sun_shadow_view * vec4(p, 1.0)).z;
+    float visibility = 1.0;
+    if (distance >= sun_shadow_near && distance < fill_shadow_end) {
+        float world = sun_cascade_visibility(2, p, n, n);
+        visibility = mix(world, 1.0, smoothstep(fill_shadow_end * 0.9, fill_shadow_end, distance));
+    }
+    if (ship_fill_shadow_enabled != 0) {
+        visibility = min(visibility, sun_cascade_visibility(3, p, n, n));
+    }
+    return visibility;
+}
+
 // Legacy diffuse has no separate direct light channel. Its floor keeps authored ambient light.
 float probe_fallback_diffuse_shadow(float visibility) {
 #ifdef OPENRAC_CLOUD_SHADOWS
@@ -779,27 +899,54 @@ vec3 probe_shadowed_directional(
            + (directional - cloud_loss) * ((1.0 - shadow_floor) * visibility);
 }
 
+vec3 probe_shadowed_directional_pair(
+    vec3 directional, vec3 fill, vec3 cloud_loss, float sun_visibility,
+    float fill_visibility, float shadow_floor
+) {
+    return probe_shadowed_directional(directional, cloud_loss, sun_visibility, shadow_floor)
+           + fill * ((1.0 - shadow_floor) * (fill_visibility - sun_visibility));
+}
+
+// Classic receivers retain the game's per-object selection. Enhanced uses the level-wide pair.
+void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3 travel) {
+    int offset = light * 2;
+    if (probe_mode != 0) {
+        colour = level_directional_lights[offset];
+        travel = level_directional_lights[offset + 1].xyz;
+    } else {
+        int a = (int(selector.x + 0.5) & 15) * 4 + offset;
+        int b = (int(selector.y + 0.5) & 15) * 4 + offset;
+        float blend = clamp(selector.z, 0.0, 1.0);
+        colour = mix(light_sets[a], light_sets[b], blend);
+        travel = mix(light_sets[a + 1].xyz, light_sets[b + 1].xyz, blend);
+    }
+    if (light == 0 && probe_sunlight_direction.w != 0.0) travel = probe_sunlight_direction.xyz;
+    if (light == 1 && fill_shadow_end > 0.0) travel = fill_shadow_direction;
+}
+
 #ifdef OPENRAC_SHADING_BRDF
 vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibility,
-                             float roughness,vec3 f0) {
-    int a=(int(selector.x+.5)&15)*4,b=(int(selector.y+.5)&15)*4;
-    float blend=clamp(selector.z,0.,1.);
+                             float fill_visibility,float roughness,vec3 f0) {
     vec3 result=vec3(0);
     for(int light=0;light<2;++light) {
-        int offset=light*2;
-        vec3 radiance=max(mix(light_sets[a+offset].rgb,light_sets[b+offset].rgb,blend),vec3(0));
-        vec3 travel=probe_unit(mix(light_sets[a+offset+1].xyz,light_sets[b+offset+1].xyz,blend));
+        vec4 colour;
+        vec3 travel;
+        probe_directional_light(light, selector, colour, travel);
+        travel = probe_unit(travel);
+        vec3 radiance = max(colour.rgb, vec3(0));
         vec3 cloud_loss = vec3(0.0);
         if(light==0) {
-            if(probe_sunlight_direction.w!=0.) travel=probe_sunlight_direction.xyz;
             radiance*=probe_sunlight_scale;
 #ifdef OPENRAC_CLOUD_SHADOWS
             cloud_loss = radiance * (1.0 - cloud_sun_attenuation);
 #endif
         }
-        result += probe_shadowed_directional(radiance, cloud_loss, visibility, .1)
+        result += probe_shadowed_directional(
+                      radiance, cloud_loss, light == 0 ? visibility : fill_visibility, .1
+                  )
                   * ggx_specular(n, eye, -travel, roughness, f0);
     }
+    if (probe_terrain_directional_only != 0) return result;
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta=LOCAL_POSITION(i).xyz-p;
         float radius=LOCAL_POSITION(i).w,distance=length(delta);
@@ -814,23 +961,18 @@ vec3 surface_specular_direct(vec3 p,vec3 n,vec3 eye,vec4 selector,float visibili
 
 // Split full directional and local radiance, and report how much of the primary light clouds remove.
 void probe_direct_parts(
-    vec3 p, vec3 n, vec4 selector, out vec3 directional, out vec3 local, out vec3 cloud_loss
+    vec3 p, vec3 n, vec4 selector, out vec3 directional, out vec3 local, out vec3 cloud_loss,
+    out vec3 fill
 ) {
-    int a = (int(selector.x + 0.5) & 15) * 4;
-    int b = (int(selector.y + 0.5) & 15) * 4;
-    float blend = clamp(selector.z, 0.0, 1.0);
     directional = vec3(0.0);
     local = vec3(0.0);
     cloud_loss = vec3(0.0);
+    fill = vec3(0.0);
     for (int light = 0; light < 2; ++light) {
-        int offset = light * 2;
-        vec4 colour = mix(light_sets[a + offset], light_sets[b + offset], blend);
-        vec3 direction =
-            probe_unit(mix(light_sets[a + offset + 1].xyz, light_sets[b + offset + 1].xyz, blend));
-        // All authored primary sets share the override; secondary fill keeps its direction.
-        if (light == 0 && probe_sunlight_direction.w != 0.0) {
-            direction = probe_sunlight_direction.xyz;
-        }
+        vec4 colour;
+        vec3 direction;
+        probe_directional_light(light, selector, colour, direction);
+        direction = probe_unit(direction);
         float d = float(dot(mp_vec3(-direction), mp_vec3(n)));
         float response = probe_backlight != 0 ? max(d, -abs(colour.w) * d) : max(d, 0.0);
         // Both the primary sun and secondary directional fill retain 10%.
@@ -840,12 +982,16 @@ void probe_direct_parts(
         mp_vec3 contribution = max(mp_vec3(colour.rgb), mp_vec3(0)) * mp_vec3(correction)
             * mp_float(response);
         directional += vec3(contribution);
+        if (light == 1) {
+            fill = vec3(contribution);
+        }
 #ifdef OPENRAC_CLOUD_SHADOWS
         if (light == 0) {
             cloud_loss = vec3(contribution) * (1.0 - cloud_sun_attenuation);
         }
 #endif
     }
+    if (probe_terrain_directional_only != 0) return;
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta = LOCAL_POSITION(i).xyz - p;
         float radius = LOCAL_POSITION(i).w;
@@ -872,8 +1018,8 @@ void probe_direct_parts(
 }
 
 vec3 probe_direct(vec3 p, vec3 n, vec4 selector, float visibility) {
-    vec3 directional, local, cloud_loss;
-    probe_direct_parts(p, n, selector, directional, local, cloud_loss);
+    vec3 directional, local, cloud_loss, fill;
+    probe_direct_parts(p, n, selector, directional, local, cloud_loss, fill);
     return probe_shadowed_directional(directional, cloud_loss, visibility, 0.1) + local;
 }
 

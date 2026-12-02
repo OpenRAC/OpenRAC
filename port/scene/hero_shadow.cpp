@@ -76,6 +76,28 @@ std::optional<bool> hero_airborne(
     return airborne >= kMinimumAirFrames;
 }
 
+static renderer::Mat4 local_shadow_projection(
+    renderer::Vec3 centre,
+    renderer::Vec3 direction,
+    renderer::Vec3 up,
+    float half_extent,
+    float upstream,
+    float reach
+) {
+    using namespace renderer;
+    Vec3 eye = centre;
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        eye[axis] -= direction[axis] * upstream;
+    }
+    const auto view = look_along(eye, direction, up);
+    // OpenGL reverse Z: near z=0 -> +1, far z=-reach -> -1.
+    Mat4 projection = identity();
+    projection[0] = projection[5] = 1 / half_extent;
+    projection[10] = 2 / reach;
+    projection[14] = 1;
+    return multiply(projection, view);
+}
+
 HeroShadowProjection hero_shadow_projection(
     renderer::Vec3 centre, renderer::Vec3 main_direction, float airborne_blend
 ) {
@@ -102,18 +124,20 @@ HeroShadowProjection hero_shadow_projection(
     }
     result.direction[2] -= blend;
     result.direction = normalize(result.direction);
-    constexpr float half_extent = 4, upstream = 4, reach = 72;
-    Vec3 eye = centre;
-    for (unsigned axis = 0; axis < 3; ++axis) {
-        eye[axis] -= result.direction[axis] * upstream;
-    }
-    const auto view = look_along(eye, result.direction, up);
-    // OpenGL reverse Z: near z=0 -> +1, far z=-reach -> -1.
-    Mat4 projection = identity();
-    projection[0] = projection[5] = 1 / half_extent;
-    projection[10] = 2 / reach;
-    projection[14] = 1;
-    result.matrix = multiply(projection, view);
+    result.matrix = local_shadow_projection(centre, result.direction, up, 4, 4, 72);
     return result;
+}
+
+renderer::Mat4 ship_shadow_projection(
+    renderer::Vec3 centre, float radius, renderer::Vec3 direction
+) {
+    using namespace renderer;
+    // The ship's map follows the light even when it shines up from below the hull.
+    const float length_squared = dot(direction, direction);
+    direction = std::isfinite(length_squared) && length_squared > 1e-8f ? normalize(direction)
+                                                                        : Vec3{0, 0, -1};
+    const Vec3 up = std::abs(direction[2]) > .95f ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
+    const float extent = std::max(4.f, radius * 1.25f);
+    return local_shadow_projection(centre, direction, up, extent, extent, extent * 2 + 64);
 }
 }  // namespace openrac::scene

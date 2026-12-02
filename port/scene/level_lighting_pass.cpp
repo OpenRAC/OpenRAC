@@ -93,12 +93,47 @@ void LevelScene::bind_atmosphere(const renderer::Shader& shader) const {
     }
 }
 
+std::optional<renderer::Vec3> LevelScene::authored_light_direction(bool fill) const {
+    renderer::Vec3 direction;
+    std::copy_n(
+        m_level_directional_lights.data() + (fill ? 12 : 4), direction.size(), direction.begin()
+    );
+    const float squared = renderer::dot(direction, direction);
+    return std::isfinite(squared) && squared > 1e-8f ? std::optional{direction} : std::nullopt;
+}
+
+void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
+    const auto classic = shader.uniform("light_sets");
+    if (classic >= 0 && m_light_sets.size() == 16 * 16) {
+        glUniform4fv(classic, 64, m_light_sets.data());
+    }
+    const auto enhanced = shader.uniform("level_directional_lights");
+    if (enhanced < 0) {
+        return;
+    }
+    const auto colour = m_lighting ? m_lighting->sunlight_colour() : std::nullopt;
+    const auto gains = m_lighting ? m_lighting->directional_light_gains() : std::nullopt;
+    const auto scales = gains.value_or(std::array{1.f, 1.f});
+    auto lights = m_level_directional_lights;
+    if (m_fill_direction_override) {
+        std::ranges::copy(*m_fill_direction_override, lights.begin() + 12);
+    }
+    // Explicit RGB replaces the profiled colour. Intensity applies to either colour source.
+    for (std::size_t channel = 0; channel < 3; ++channel) {
+        lights[channel] = m_directional_intensity[0]
+                          * (colour ? (*colour)[channel] : lights[channel] * scales[0]);
+        const auto fill = channel + 8;
+        const float fill_colour =
+            m_fill_colour_override ? (*m_fill_colour_override)[channel] : lights[fill] * scales[1];
+        lights[fill] = m_fill_light_enabled ? fill_colour * m_directional_intensity[1] : 0.f;
+    }
+    glUniform4fv(enhanced, 4, lights.data());
+}
+
 void LevelScene::bind_surface_lighting(
     const renderer::Shader& shader, const renderer::Camera& camera
 ) const {
-    if (m_light_sets.size() == std::size_t{16} * 16) {
-        glUniform4fv(shader.uniform("light_sets"), 64, m_light_sets.data());
-    }
+    bind_light_sets(shader);
     std::array<float, 32> positions{}, colours{};
     for (std::size_t i = 0; i < 8; ++i) {
         std::copy_n(m_point_lights.data() + i * 8, 4, colours.data() + i * 4);
@@ -119,6 +154,17 @@ void LevelScene::bind_sun_shadow(
         return;
     }
     glUniform1i(shader.uniform("sun_shadow_enabled"), m_sun_ready ? 1 : 0);
+    glUniform1i(
+        shader.uniform("sun_shadow_count"), m_space_shadows ? kSpaceSunCascades : kSunCascades
+    );
+    glUniform1f(shader.uniform("fill_shadow_end"), m_sun_ready ? m_fill_shadow_end : 0.f);
+    glUniform1i(shader.uniform("ship_fill_shadow_enabled"), m_sun_ready && m_ship_fill_ready);
+    glUniform3f(
+        shader.uniform("fill_shadow_direction"),
+        m_fill_direction[0],
+        m_fill_direction[1],
+        m_fill_direction[2]
+    );
     glUniform1i(shader.uniform("sun_shadow_fast"), filter == renderer::ShadowFilter::Fast ? 1 : 0);
     int separate = 0;
     for (unsigned i = 0; i < kSunCascades; ++i) {
@@ -150,7 +196,8 @@ void LevelScene::bind_sun_shadow(
             unsigned texture = m_scroll_shadows[i].combined;
             if (!m_scroll_shadows[i].active) {
                 texture = m_shadow_atlas_active ? m_shadow_atlas->depth_texture()
-                                                : m_sun_maps[i]->depth_texture();
+                          : m_sun_maps[i]       ? m_sun_maps[i]->depth_texture()
+                                                : 0;
             }
             glBindTexture(GL_TEXTURE_2D, texture);
         }

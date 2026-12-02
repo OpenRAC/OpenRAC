@@ -322,7 +322,10 @@ class Translator:
             # cost every vector operation a few more for nothing.
             self.vu_flags = any((i := self.at(a)) is not None and i.op == "cfc2" and i.rd in (16, 17)
                                 for a in self.reach)
-            self.spr = self._spr_registers() if self.spr_copies else {}
+            # The scratchpad's DMA registers only the translation reads (_spr_access): worked out when
+            # it first asks (spr), not for the signature rounds and checks that follow the flows of
+            # every function with C.
+            self.spr = None
             self._check_inputs()
         except (AsmUnsupported, Unsupported) as e:
             if flows is not None:
@@ -330,8 +333,20 @@ class Translator:
             raise
         if flows is not None:
             flows[(self.home, self.entry_addr)] = (self.inline_calls, self.returns, self.reach, self.delay_only,
-                                                   self.jtables, self.vu_flags, self.spr)
+                                                   self.jtables, self.vu_flags, self._spr)
 
+    @property
+    def spr(self) -> dict:
+        """_spr_registers of the function _load followed, worked out once it is asked for."""
+        if self._spr is None:
+            self._spr = self._spr_registers() if self.spr_copies else {}
+        return self._spr
+
+    @spr.setter
+    def spr(self, value: dict | None) -> None:
+        self._spr = value
+
+    _spr: dict | None = None
     _inline_cache: dict = {}
 
     def _inline_target(self, target: int) -> bool:
@@ -2347,15 +2362,19 @@ class Translator:
         frame = 64 + sum(-i.imm for i in map(self.at, self.reach) if i.op in ("addiu", "daddiu") and i.rs == 29
                          and i.rt == 29 and i.imm < 0)
         decl.append(f"    OPENRAC_ASM_FRAME({frame});")
-        if self.wide and re.search(r"\b" + re.escape(self.wide["address"]) + r"\(", text):
+        # The body's words, and those a "(" follows: what `\bNAME\b` and `\bNAME\(` found, read
+        # once rather than searched for each name.
+        words = set(re.findall(r"\w+", text))
+        called = set(re.findall(r"(\w+)\(", text))
+        if self.wide and self.wide["address"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['address']}(openrac_u32, int);")
-        if self.wide and self.wide.get("scratch") and re.search(r"\b" + re.escape(self.wide["scratch"]) + r"\(", text):
+        if self.wide and self.wide.get("scratch") and self.wide["scratch"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['scratch']}(openrac_u32, openrac_u32);")
-        if self.wide and self.wide.get("rowoff") and re.search(r"\b" + re.escape(self.wide["rowoff"]) + r"\(", text):
+        if self.wide and self.wide.get("rowoff") and self.wide["rowoff"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['rowoff']}(openrac_u32, openrac_u32);")
-        if self.wide and re.search(r"\b" + re.escape(self.wide["bound"]) + r"\(", text):
+        if self.wide and self.wide["bound"] in called:
             decl.append(f"    extern int {self.wide['bound']}(int);")
-        if self.wide and re.search(r"\b" + re.escape(self.wide["span"]) + r"\(", text):
+        if self.wide and self.wide["span"] in called:
             decl.append(f"    extern int {self.wide['span']}(int);")
         decl.append("    openrac_u64 " + ", ".join(f"r{n} = 0" for n in gprs) + ";")
         if highs:
@@ -2369,11 +2388,11 @@ class Translator:
         extras += [("openrac_u32", f"spr{ch}_{field}") for ch in (8, 9) for field in self.SPR_FIELDS.values()]
         for t, name in extras:
             bare = name.split("[")[0]
-            if re.search(r"\b" + re.escape(bare) + r"\b", text):
+            if bare in words:
                 init = " = 0" if t not in ("openrac_ee_q",) and "[" not in name else ""
                 decl.append(f"    {t} {name}{init};")
         setup = ["    r29 = OPENRAC_ASM_SP();"]
-        if self.gp is not None and re.search(r"\br28\b", text):
+        if self.gp is not None and "r28" in words:
             setup.append(f"    r28 = {S32(hx(self.gp))};")
         setup.append("    OPENRAC_VU0_IN();")
         if self.wide_register_calls:
@@ -2730,11 +2749,12 @@ def apply_signatures(program: Program, a: dict, discovered: bool, host_text: str
         f.sig = Signature.of(ctype.parse(text))
 
 
-def run(program: Program, cfg: dict, source: Path, host_text: str = "") -> tuple[Stage, dict[str, Result]]:
+def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: int = 1) -> tuple[Stage, dict[str, Result]]:
     """Reads the assembly (when it is there), and translates every stub it has assembly for.
     The functions translated are given C (Function.unit "<asm>") and the signature their
     translation is written with, before the units are translated, so calls to them are matched
-    to it. Returns the stage's report and the translations by name."""
+    to it. Returns the stage's report and the translations by name. JOBS: the processes the
+    retail program's pairs are read in (retail.RetailCode.read_pairs)."""
     stage = Stage()
     a = asm_config(cfg)
     if a is None:
@@ -2802,6 +2822,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "") -> tuple
         from_retail = retail.RetailCode(source_of, retail.starts_of(program), source_of.low)
         from_retail.follow_far = bool(a.get("follow_saved_registers"))
         from_retail.pair_moves = bool(a.get("pair_through_moves"))
+        from_retail.read_pairs(jobs)
         index.code = retail.CombinedCode(index.code, from_retail)
         index.called |= source_of.called()
         stage.retail = source_of.label
@@ -2861,7 +2882,14 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "") -> tuple
             if not changed:
                 break
         return grown
+    # Each round of prepare_all followed every stub's flow again (_load), and what its code reads
+    # (_live_arguments), though only signatures change in them: a flow reads none, and what the code
+    # reads is kept with the signatures of the callees it depends on. Both are kept from round to
+    # round, as the signature check below keeps them, until the functions take their places: the
+    # rounds were most of a second executable's translation.
+    tr._flows, tr._lives = {}, {}
     prepare_all()
+    tr._flows = tr._lives = None
     for sym in found:
         program.functions[sym].unit = "<asm>"
     program.index_places()

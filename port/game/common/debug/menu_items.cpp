@@ -29,6 +29,8 @@
 #include "mods.h"
 #include "options_menu.h"
 #include "renderer/gl/gl.h"
+#include "renderer/textures/pcsx2_pack.h"
+#include "renderer/textures/texture_pack.h"
 #include "renderer/ui/menu_icons.h"
 #include "settings.h"
 
@@ -104,6 +106,11 @@ int fly_speed_index(float speed) {
     }
     return best;
 }
+
+// Steps for the freecam's return time, face distance and face height.
+constexpr float kReturnStep = .5f;
+constexpr float kFaceDistanceStep = .5f;
+constexpr float kFaceHeightStep = .25f;
 
 constexpr std::array<const char*, 5> kInspectNames =
     {"Main camera", "Shadow cascade 1", "Shadow cascade 2", "Shadow cascade 3", "Shadow cascade 4"};
@@ -452,6 +459,10 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::SkipCutscenes:
             it.on = set.skip_cutscenes;
             return it;
+        case Id::CutsceneWidescreen:
+            it.on = set.cutscene_widescreen;
+            it.shown = set.aspect != settings::Aspect::Standard;
+            return it;
         case Id::GameFixes:
             it.shown = fixes::count() > 0;
             return it;
@@ -491,6 +502,8 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::KeyboardMouse:
             it.shown = keyboard_mouse_shown();
             return it;
+        case Id::Shortcuts:
+            return it;  // its panel (debug/menu_controls.cpp)
         case Id::TouchActionButtons:
             it.on = set.touch_style == 0;
             return it;
@@ -525,6 +538,18 @@ Item own_item(Id id, std::uint8_t where) {
             it.shown = s.developer;
             it.on = s.meat_proxy_review;
             return it;
+        case Id::TexturePack:
+            it.shown = renderer::texture_pack::has_pictures();
+            it.on = renderer::texture_pack::shown();
+            return it;
+        case Id::TexturePackBackground:
+            it.shown = renderer::pcsx2_pack::enabled();
+            it.on = set.pcsx2_pack_background;
+            return it;
+        case Id::TexturePackPrecache:
+            it.shown = renderer::pcsx2_pack::enabled();
+            it.on = set.pcsx2_pack_precache;
+            return it;
         case Id::LevelSelect:
             it.shown = s.developer;
             return it;
@@ -557,8 +582,6 @@ Item own_item(Id id, std::uint8_t where) {
             it.shown = !capture_pending() && enhanced_on();
             it.label = std::format("Graphics sweep ({:.0f} s)", settings_sweep_seconds());
             return it;
-        case Id::RecordFolder:
-            return it;
         case Id::SlowCpu:
             it.shown = slow_cpu::available();
             it.value = slow_cpu_name();
@@ -585,6 +608,26 @@ Item own_item(Id id, std::uint8_t where) {
             it.can_raise = at < static_cast<int>(kFlySpeeds.size()) - 1;
             return it;
         }
+        case Id::FreecamReturn:
+            it.value = s.camera_tools.return_mode == CameraReturn::Glide ? "Glide" : "Jump";
+            return it;
+        case Id::FreecamReturnTime:
+            it.shown = s.camera_tools.return_mode == CameraReturn::Glide;
+            it.value = std::format("{:.1f} s", s.camera_tools.return_seconds);
+            it.can_lower = s.camera_tools.return_seconds > .5f;
+            it.can_raise = s.camera_tools.return_seconds < 5;
+            return it;
+        case Id::FreecamFaceDistance:
+            it.value = std::format("{:.1f} units", s.camera_tools.face_distance);
+            it.can_lower = s.camera_tools.face_distance > 1;
+            it.can_raise = s.camera_tools.face_distance < 10;
+            return it;
+        case Id::FreecamFaceHeight:
+            it.value = std::format("{:.2f} units", s.camera_tools.face_height);
+            it.can_lower = s.camera_tools.face_height > 0;
+            it.can_raise = s.camera_tools.face_height < 3;
+            return it;
+        case Id::FreecamFace:
         case Id::FreecamReset:
         case Id::FreecamExit:
             return it;
@@ -596,6 +639,10 @@ Item own_item(Id id, std::uint8_t where) {
                            "to far). Objects not submitted by the game cannot be revealed here.";
             }
             return it;
+
+        // ---- Files ----
+        case Id::FilePlaces:
+            return it;  // its panel (debug/menu_files.cpp)
 
         // ---- Program ----
         case Id::Quit:
@@ -653,7 +700,7 @@ bool act(Id id, int by) {
     switch (id) {
         // ---- Graphics ----
         case Id::FullScreen:
-            press(SDLK_F11);
+            press(shortcuts::Id::FullScreen);
             return false;
         case Id::DisplayMode:
             change_setting(kDisplayMode, by);
@@ -858,6 +905,9 @@ bool act(Id id, int by) {
         case Id::SkipCutscenes:
             change_setting(kSkipCutscenes, 1);
             return false;
+        case Id::CutsceneWidescreen:
+            change_setting(kCutsceneWidescreen, 1);
+            return false;
         case Id::GameFixes:
             return false;  // its switches, one a fix (draw_fixes)
 
@@ -886,6 +936,8 @@ bool act(Id id, int by) {
             return false;
         case Id::KeyboardMouse:
             return false;  // its rows (debug/menu_keyboard_mouse.cpp)
+        case Id::Shortcuts:
+            return false;  // its panel (debug/menu_controls.cpp)
         case Id::TouchActionButtons:
             set.touch_style = set.touch_style == 0 ? 1 : 0;
             settings::save();
@@ -919,8 +971,19 @@ bool act(Id id, int by) {
         case Id::MeatProxyReview:
             s.meat_proxy_review = !s.meat_proxy_review;
             return s.meat_proxy_review;
+        case Id::TexturePack:
+            renderer::texture_pack::set_shown(!renderer::texture_pack::shown());
+            return false;
+        case Id::TexturePackBackground:
+            set.pcsx2_pack_background = !set.pcsx2_pack_background;
+            settings::save();
+            return false;
+        case Id::TexturePackPrecache:
+            set.pcsx2_pack_precache = !set.pcsx2_pack_precache;
+            settings::save();
+            return false;
         case Id::LevelSelect:
-            press(SDLK_F1);
+            press(shortcuts::Id::LevelSelect);
             return true;
         case Id::KeepPaused:
             s.keep_paused = !s.keep_paused;
@@ -953,9 +1016,6 @@ bool act(Id id, int by) {
         case Id::RecordSweep:
             toggle_settings_sweep();
             return true;
-        case Id::RecordFolder:
-            open_capture_folder();
-            return false;
         case Id::SlowCpu:
             step_slow_cpu(by);
             return false;
@@ -977,16 +1037,38 @@ bool act(Id id, int by) {
                 static_cast<int>(kFlySpeeds.size()) - 1
             ))];
             return false;
+        case Id::FreecamReturn:
+            s.camera_tools.return_mode = s.camera_tools.return_mode == CameraReturn::Glide
+                                             ? CameraReturn::Jump
+                                             : CameraReturn::Glide;
+            return false;
+        case Id::FreecamReturnTime:
+            s.camera_tools.return_seconds =
+                stepped(s.camera_tools.return_seconds, kReturnStep, by, .5f, 5);
+            return false;
+        case Id::FreecamFace:
+            face_the_hero();
+            return true;  // closes the menu, so the shot is in view at once
+        case Id::FreecamFaceDistance:
+            s.camera_tools.face_distance =
+                stepped(s.camera_tools.face_distance, kFaceDistanceStep, by, 1, 10);
+            return false;
+        case Id::FreecamFaceHeight:
+            s.camera_tools.face_height =
+                stepped(s.camera_tools.face_height, kFaceHeightStep, by, 0, 3);
+            return false;
         case Id::FreecamReset:
             s.camera_reset = true;
             return false;
         case Id::FreecamExit:
-            s.camera_tools = {};
-            s.camera_alt = 0;
-            s.camera_right_mouse = false;
+            exit_freecam();
             return false;
         case Id::FreecamHelp:
             return false;
+
+        // ---- Files ----
+        case Id::FilePlaces:
+            return false;  // its panel (debug/menu_files.cpp)
 
         // ---- Program ----
         case Id::Quit:
@@ -1147,7 +1229,10 @@ namespace {
 // The freecam's keys, for the device in hand: the controller's (on Android always, it has no
 // keys of its own) or the keyboard and mouse.
 void freecam_help(std::uint8_t where) {
-    if (where == menu::kTouch || s.menu_motion.pad) {
+    // The Controls tab's sub tab says which, when it has a Keyboard and mouse one; else the device
+    // used last.
+    const bool sub_tabs = where == menu::kDesktop && keyboard_mouse_shown();
+    if (where == menu::kTouch || (sub_tabs ? s.controls_sub_tab == 0 : s.menu_motion.pad)) {
         const SDL_GamepadType type = pad_type();
         const bool sony = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4
                           || type == SDL_GAMEPAD_TYPE_PS5;
@@ -1316,53 +1401,120 @@ bool draw_tab(menu::Tab tab, std::uint8_t where, const SectionFilter& only) {
 
 namespace {
 
+// The Hotkeys sub tab's sections: the keys of OpenRAC's own actions (a screenshot, full screen,
+// the texture pack...) and the key and button that open this menu, none of them a game action.
+constexpr std::string_view kPortKeys = "Hotkeys";
+constexpr std::string_view kMenu = "Menu";
+// The freecam's keys: the Keyboard and mouse sub tab shows the keyboard's, the Gamepad one the
+// controller's.
+constexpr std::string_view kFreecam = "Freecam";
+
+bool hotkeys(std::string_view section) {
+    return section == kPortKeys || section == kMenu;
+}
+
 // The Gamepad sub tab's sections before the gyro's: the controller's own, its sticks and vibration.
-// The players, the menu's button and Reset come after it.
+// The players and Reset come after it.
 bool before_gyro(std::string_view section) {
     return section == "Controller" || section == "Buttons" || section == "Left stick"
            || section == "Right stick" || section == "Triggers and buttons"
            || section == "Vibration";
 }
 
+// The Controls tab's sub tabs, by what they hold (overlay.h's controls_sub_tab).
+enum SubTab : int {
+    kGamepad = 0,
+    kKeyboardMouse = 1,
+    kHotkeys = 2
+};
+
 }  // namespace
 
 bool draw_controls_tab(std::uint8_t where) {
-    if (where != menu::kDesktop || !keyboard_mouse_shown()) {
+    if (where != menu::kDesktop) {
         return draw_tab(menu::Tab::Controls, where);
     }
-    static constexpr const char* kNames[] = {"Gamepad", "Keyboard and mouse"};
-    static constexpr const char* kHelps[] = {
-        "The controller's buttons, sticks, vibration and gyro, and the players.",
-        "The mouse's feel and the key for each action. The tab opens on the device you used last."
+    const bool kbm_shown = keyboard_mouse_shown();
+
+    struct Sub {
+        SubTab id;
+        const char* name;
+        const char* help;
     };
-    // Opened, or come to from another tab: the device in use picks.
-    if (s.menu_focus || s.controls_sub_tab < 0) {
-        s.controls_sub_tab = frontend::keyboard_mouse_in_use() ? 1 : 0;
+
+    static constexpr const char* kGamepadHelp =
+        "The controller's buttons, sticks, vibration and gyro, and the players.";
+    static constexpr const char* kKeyboardMouseHelp =
+        "The mouse's feel and the key for each action. The tab opens on the device you used last.";
+    static constexpr const char* kHotkeysHelp =
+        "Keys for OpenRAC itself, not the game: the menu, a screenshot, full screen, the texture "
+        "pack and the developer's tools.";
+    static constexpr Sub kAll[] = {
+        {kGamepad, "Gamepad", kGamepadHelp},
+        {kKeyboardMouse, "Keyboard and mouse", kKeyboardMouseHelp},
+        {kHotkeys, "Hotkeys", kHotkeysHelp},
+    };
+    const char* names[3];
+    const char* helps[3];
+    SubTab ids[3];
+    int count = 0;
+    for (const Sub& sub : kAll) {
+        if (sub.id == kKeyboardMouse && !kbm_shown) {
+            continue;
+        }
+        names[count] = sub.name;
+        helps[count] = sub.help;
+        ids[count] = sub.id;
+        ++count;
     }
-    const menu::Entry& panel = menu::entry(menu::Id::KeyboardMouse);
-    const int picked = menu_sub_tabs(
-        kNames, kHelps, 2, s.controls_sub_tab, static_cast<int>(menu::Id::KeyboardMouse)
-    );
-    if (picked != s.controls_sub_tab) {
-        s.controls_sub_tab = picked;
+    // Opened, or come to from another tab: the device in use picks.
+    if (s.menu_focus || s.controls_sub_tab < 0
+        || (s.controls_sub_tab == kKeyboardMouse && !kbm_shown)) {
+        s.controls_sub_tab =
+            kbm_shown && frontend::keyboard_mouse_in_use() ? kKeyboardMouse : kGamepad;
+    }
+    int current = 0;
+    for (int i = 0; i < count; ++i) {
+        if (ids[i] == s.controls_sub_tab) {
+            current = i;
+        }
+    }
+    const int picked =
+        menu_sub_tabs(names, helps, count, current, static_cast<int>(menu::Id::KeyboardMouse));
+    if (picked != current) {
+        s.controls_sub_tab = ids[picked];
         s.menu_motion.scroll_target = 0.0f;  // the other page from its top
     }
-    if (s.controls_sub_tab == 1) {
+    if (s.controls_sub_tab == kHotkeys) {
+        draw_tab(menu::Tab::Controls, where, hotkeys);
+        return true;
+    }
+    if (s.controls_sub_tab == kKeyboardMouse) {
         // Its panel's first card (the presets, the reset) right under the sub tabs, as the
         // launcher's page has them; its own sections follow with their headings.
         ImGui::Dummy(ImVec2(0.0f, dp(16.0f)));
         card_begin();
         draw_entry(menu::Id::KeyboardMouse, where);
         card_end();
+        // The freecam's keys, after the game's.
+        draw_tab(menu::Tab::Controls, where, [](std::string_view section) {
+            return section == kFreecam;
+        });
         return true;
     }
-    const std::string_view kbm = panel.section;
+    if (!kbm_shown) {
+        draw_tab(menu::Tab::Controls, where, [](std::string_view section) {
+            return !hotkeys(section);
+        });
+        return true;
+    }
+    const std::string_view kbm = menu::entry(menu::Id::KeyboardMouse).section;
     draw_tab(menu::Tab::Controls, where, [kbm](std::string_view section) {
         return before_gyro(section) && section != kbm;
     });
     keyboard_mouse_gyro();
     draw_tab(menu::Tab::Controls, where, [kbm](std::string_view section) {
-        return !before_gyro(section) && section != kbm;
+        return !before_gyro(section) && section != kbm && !hotkeys(section);
     });
     return true;
 }

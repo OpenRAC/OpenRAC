@@ -214,6 +214,72 @@ void refresh_lighting_environments(
         throw std::runtime_error(stamped.error().message);
     }
 }
+
+// Compare only the installed field so edits to the rest of the exported profile stay independent.
+void refresh_global_probe_default(
+    const std::filesystem::path& level, const std::filesystem::path& shipped_path
+) {
+    if (!std::filesystem::is_regular_file(shipped_path)) {
+        return;
+    }
+    const auto shipped = bake_json::document(shipped_path);
+    const auto& settings = shipped["environment_probes"];
+    const auto& candidate = settings["global_probe"];
+    const bool has_default = candidate.is_object() && settings["enabled"].boolean(true);
+    const auto path = level / "probe-bake.json";
+    const auto ownership = level / ".global-reflection-probe";
+    const bool tracked = std::filesystem::exists(ownership);
+    const auto record = [&] {
+        save(ownership, candidate);
+    };
+    if (!std::filesystem::exists(path)) {
+        if (has_default && !tracked) {
+            save(path, shipped);
+            record();
+        }
+        return;
+    }
+    auto local = bake_json::optional_object(path);
+    const auto found = local.find("environment_probes");
+    bake_json::Object environment;
+    if (found != local.end()) {
+        const auto& current = found->second;
+        if (!current.is_object() || !current["enabled"].boolean(true)) {
+            return;
+        }
+        environment = current.members();
+    }
+    const auto current = environment.find("global_probe");
+    if (tracked) {
+        if (current == environment.end()
+            || !bake_json::equivalent(current->second, bake_json::document(ownership))) {
+            return;
+        }
+        if (has_default && bake_json::equivalent(current->second, candidate)) {
+            return;
+        }
+    } else if (current != environment.end()) {
+        // Older exports with the current default can start tracking it without a rebake.
+        if (has_default && bake_json::equivalent(current->second, candidate)) {
+            record();
+        }
+        return;
+    } else if (!has_default) {
+        return;
+    }
+    if (has_default) {
+        environment["global_probe"] = candidate;
+    } else {
+        environment.erase("global_probe");
+    }
+    local["environment_probes"] = bake_json::object_value(environment);
+    save(path, bake_json::object_value(local));
+    if (has_default) {
+        record();
+    } else {
+        std::filesystem::remove(ownership);
+    }
+}
 }  // namespace
 
 void prepare_sources(
@@ -221,6 +287,13 @@ void prepare_sources(
 ) {
     const profiling::Zone timing("Prepare exported bake sources");
     const auto manifest = bake_json::document(level / "manifest.json");
+    const auto identity = manifest["game"].string() + '-' + manifest["version"].string();
+    const auto directory = options.profiles / identity;
+    const auto name = std::format("level_{:02}", static_cast<int>(manifest["level"].number()));
+    const auto tracked_level = directory / name;
+    const auto shared = identity == "rac2-pal" || identity == "rac2-ntsc2" ? "rac2-ntsc" : identity;
+    refresh_global_probe_default(level, options.profiles / shared / name / "probe-bake.json");
+
     const auto profile = bake_json::optional_object(level / "probe-bake.json");
     const bool water = profile.contains("water_sources");
 
@@ -231,8 +304,9 @@ void prepare_sources(
 
     const auto overrides = level_overrides(options, level);
     const auto settings = region_settings(level, overrides);
+    const auto environment = load_level_bake_profile(level, overrides).environment;
     const bool gameplay = settings["enabled"].boolean() || settings["interior_lighting"].boolean()
-                          || load_level_bake_profile(level, overrides).environment.enabled;
+                          || environment.uses_floor_placement();
 
     // Current exports retain gameplay inputs; older exports must be regenerated.
     if (gameplay && !manifest["collision"].is_null()
@@ -253,10 +327,6 @@ void prepare_sources(
         prepare_ocean(level, coast->second);
     }
 
-    const auto identity = manifest["game"].string() + '-' + manifest["version"].string();
-    const auto directory = options.profiles / identity;
-    const auto tracked_level =
-        directory / std::format("level_{:02}", static_cast<int>(manifest["level"].number()));
     refresh_lighting_environments(level, tracked_level / "lighting-environments.json");
     const auto result = prepare_level_emission(
         level,

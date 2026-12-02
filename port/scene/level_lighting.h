@@ -132,6 +132,17 @@ public:
     // Returns the configured primary sunlight direction, or the authored direction without an override.
     virtual renderer::Vec3 sunlight_direction(renderer::Vec3 authored) const = 0;
 
+    virtual renderer::Vec3 default_sunlight_direction(renderer::Vec3 authored) const {
+        return authored;
+    }
+
+    // Primary direct-light RGB to upload in place of each set's authored colour.
+    virtual std::optional<renderer::Vec3> sunlight_colour() const { return std::nullopt; }
+
+    virtual std::optional<std::array<float, 2>> directional_light_gains() const {
+        return std::nullopt;
+    }
+
     // Returns whether this GPU and build can draw the early lighting at all.
     virtual bool early_supported() const = 0;
 
@@ -165,6 +176,9 @@ public:
     // Sets the probe view of mode().
     virtual void set_mode(int mode) = 0;
 
+    // Overrides coverage for the session. An empty value follows the configured probe view.
+    virtual void set_coverage_view(std::optional<bool> /*shown*/) {}
+
     // Turns probe lighting on or off and sets its multiplier.
     virtual void set_lighting(bool enabled, float multiplier) = 0;
 
@@ -176,6 +190,9 @@ public:
 
     // Runtime primary-light override; null restores the verified profile/authored direction.
     virtual void set_sunlight_direction(std::optional<renderer::Vec3> /*direction*/) {}
+
+    // An empty override restores the authored colour and the bake profile's RGB scale.
+    virtual void set_sunlight_colour(std::optional<renderer::Vec3> /*colour*/) {}
 
     // Shows or hides the probe placement overlay.
     virtual void set_spheres(bool shown) = 0;

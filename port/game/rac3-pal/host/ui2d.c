@@ -55,6 +55,7 @@
 #include <string.h>
 
 #include "../../common/lib/ui_quad.h"
+#include "effect_state.h"
 #include "exec.h"
 #include "game_protos.h"
 #include "mp/game_protos.h"
@@ -1162,7 +1163,29 @@ void func_0038B310(int y0, int y1, int x0, int x1, unsigned long long c) {
     }
 }
 
+/* A flat box over the whole screen, drawn after the game set ALPHA_1 to add, subtract or darken
+ * (rac3_flat_box_blend), such as the Nitro blast's flash (grey 0x80 added at alpha 0x80). It is
+ * drawn as a fill of the whole window with that blend, so the picture gets brighter as on the
+ * console, not hidden under flat grey. False for any other box. */
+static int blended_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long long c) {
+    const int blend = rac3_flat_box_blend();
+    if (blend < 0 || !openrac_frame_native()) {
+        return 0;
+    }
+    const int w = GREF(int16_t, rac3_ui_frame() + 0x150u);
+    const int h = GREF(int16_t, rac3_ui_frame() + 0x152u);
+    if (x0 > 0 || y0 > 0 || x1 < w || y1 < h) {
+        return 0;
+    }
+    anchor_at(cursor);
+    openrac_frame_fill(NULL, (uint32_t)c, blend | OPENRAC_PICTURE_WHOLE);
+    return 1;
+}
+
 void func_L01_00405AD8(int y0, int y1, int x0, int x1, unsigned long long c) {
+    if (blended_box(rac3_ui2d_level().cursor, y0, y1, x0, x1, c)) {
+        return;
+    }
     if (!flat_box(rac3_ui2d_level().cursor, y0, y1, x0, x1, c)) {
         func_L01_00405AD8__game(y0, y1, x0, x1, c);
     }

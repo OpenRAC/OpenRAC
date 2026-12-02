@@ -133,6 +133,25 @@ class TierTest(unittest.TestCase):
         self.assertFalse(full["windows"])
         self.assertTrue(plan(None, PROGRAMS, releases=RELEASES)["windows"])
 
+    def test_up_your_arsenal_builds_on_windows_in_the_full_tier(self):
+        self.assertEqual(plan(None, PROGRAMS)["windows_parts"], ["rac1-pal", "rac3-pal", "rac3-ntsc"])
+        for path in ("port/game/rac3-pal/host/mp_net.c", "port/game/rac3-ntsc/tables/x.tsv",
+                     "port/game/rac3/parity.tsv", "games/rac3/decomp", "port/tools/hostgen/asmc.py",
+                     "port/cmake/Games.cmake", "tools/build_port.py", "tools/openrac_common/proc.py",
+                     ".github/workflows/checks.yml", ".github/actions/clang-windows/action.yml"):
+            result = plan([path], PROGRAMS)
+            self.assertEqual(result["windows_parts"], ["rac3-pal", "rac3-ntsc"], path)
+            self.assertTrue(result["windows"], path)
+            # Never on a pull request: its fast tier is the lint jobs.
+            self.assertEqual(self.fast([path])["windows_parts"], [], path)
+            self.assertFalse(self.fast([path])["windows"], path)
+        for path in ("port/game/rac3-pal/README.md", "port/game/rac1-pal/host/x.c", "port/game/common/lib/x.c",
+                     "port/renderer/frame.cpp", "games/rac2/decomp", ".github/workflows/ios.yml",
+                     "docs/port/HDR.md", "launcher/src/App.svelte"):
+            result = plan([path], PROGRAMS)
+            self.assertEqual(result["windows_parts"], [], path)
+            self.assertFalse(result["windows"], path)
+
     def test_the_launcher_on_windows_runs_in_the_full_tier(self):
         self.assertEqual(self.fast(["launcher/core/src/lib.rs"])["launcher_systems"], ["Linux"])
         self.assertEqual(plan(["launcher/core/src/lib.rs"], PROGRAMS)["launcher_systems"], ["Linux"])

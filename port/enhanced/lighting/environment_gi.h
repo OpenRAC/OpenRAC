@@ -21,25 +21,48 @@ public:
         }
     }
 
-    // Same three highest interior-boundary scores as probe_choose_regions, without camera culling.
+    // Same three highest supported interior-boundary scores as the shader, without camera culling.
     std::optional<ProbeSample> sample_result(
         Float3 p, Float3 n, Float3 view, const EnvironmentBakeSettings& options
     ) const {
-        std::array<WeightedProbeRegion, 3> selected{};
-        std::array<float, 3> scores{};
+        std::array<WeightedProbeRegion, kDenseProbeSlots> selected{};
+        const auto view_offset = mul(view, options.view_bias);
 
         if (const auto found = m_bins.find(bin(p)); found != m_bins.end()) {
-            for (unsigned id : found->second) {
-                const auto& volume = m_volumes[id];
-                const auto& spacing = volume.grid.spacing;
-                const float score =
-                    probe_boundary_weight(volume.grid, p) / (spacing[0] * spacing[1] * spacing[2]);
-                insert(selected, scores, score, volume);
+            for (bool rank_by_support : {false, true}) {
+                selected = {};
+                std::array<float, kDenseProbeSlots> scores{};
+                bool overflow = false;
+                for (unsigned id : found->second) {
+                    const auto& volume = m_volumes[id];
+                    const auto& spacing = volume.grid.spacing;
+                    float score = probe_boundary_weight(volume.grid, p)
+                                  / (spacing[0] * spacing[1] * spacing[2]);
+                    if (score <= 0) {
+                        continue;
+                    }
+                    if (!rank_by_support && selected.back().volume) {
+                        overflow = true;
+                        break;
+                    }
+                    if (score <= scores.back()) {
+                        continue;
+                    }
+                    if (rank_by_support) {
+                        score *= probe_support_weight(
+                            probe_grid_support(volume, p, n, options.normal_bias, view_offset)
+                        );
+                    }
+                    insert(selected, scores, score, volume);
+                }
+                if (!overflow) {
+                    break;
+                }
             }
         }
 
         return sample_probe_regions(
-            m_volumes[0], selected, p, n, {options.normal_bias, mul(view, options.view_bias)}
+            m_volumes[0], selected, p, n, {options.normal_bias, view_offset}
         );
     }
 
@@ -82,17 +105,17 @@ private:
 
     // Insertion preserves runtime region-ID tie breaking while retaining only three contributors.
     static void insert(
-        std::array<WeightedProbeRegion, 3>& selected,
-        std::array<float, 3>& scores,
+        std::array<WeightedProbeRegion, kDenseProbeSlots>& selected,
+        std::array<float, kDenseProbeSlots>& scores,
         float score,
         const ProbeVolume& volume
     ) {
-        for (unsigned slot = 0; slot < 3; ++slot) {
+        for (unsigned slot = 0; slot < selected.size(); ++slot) {
             if (score <= scores[slot]) {
                 continue;
             }
 
-            for (unsigned move = 2; move > slot; --move) {
+            for (unsigned move = kDenseProbeSlots - 1; move > slot; --move) {
                 scores[move] = scores[move - 1];
                 selected[move] = selected[move - 1];
             }

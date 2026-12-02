@@ -58,7 +58,7 @@ export interface FlowInput {
 
 /** The buttons' words. */
 export const STEP_LABEL: Record<Step, string> = {
-  "set-up": "Set up the disc",
+  "set-up": "Setup",
   "get-editor": "Download OpenRAC Editor",
   "choose-editor": "Choose its folder",
   prepare: "Read the levels and open",
@@ -89,7 +89,7 @@ export const OUTDATED_LINE: Record<OutdatedReason, string> = {
     "The editor now builds PAL levels from the 60 Hz version of the game, the one OpenRAC plays. Yours come from the 50 Hz version, so they cannot be packed as they are.",
   schema:
     "This editor puts more into each level than the one that made yours, so they need reading again before they can be packed.",
-  version: "They were read from another version of the game's disc than the one set up now.",
+  version: "They were read from another disc version than your current setup.",
 };
 
 /** Said right above the Update button: what it does, and that nothing is lost. */
@@ -264,7 +264,7 @@ export function editorStage(input: FlowInput): Stage {
       kind: "repack",
       tone: "warn",
       title: "Pack your changes again",
-      line: "Your packed levels were made from another version of the game. Pack again so they match the disc set up now.",
+      line: "Your packed levels are from another game version. Pack again to match your current setup.",
       primary: "pack",
       secondary: ["open"],
     };

@@ -13,6 +13,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import pickle
 import re
 import shutil
 import struct
@@ -2288,6 +2290,45 @@ class InputsDigest(unittest.TestCase):
             (source / "baserom" / "levels" / "level_00" / "code.bin").write_bytes(b"\0" * 8)
             self.assertNotEqual(with_exe, hostgen.inputs_digest(source, config, cfg, []))
 
+    def test_kept_hashes_give_the_same_fingerprint_and_follow_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, game = Path(tmp) / "decomp", Path(tmp) / "game" / "g"
+            (source / "src").mkdir(parents=True)
+            game.mkdir(parents=True)
+            unit = source / "src" / "a.c"
+            unit.write_text("int a(void) { return 1; }\n")
+            config = game / "hostgen.json"
+            config.write_text("{}")
+            cache = Path(tmp) / "gen" / "inputs.cache"
+            cfg = {"sources": ["src"], "includes": [], "symbols": []}
+            plain = hostgen.inputs_digest(source, config, cfg, [])
+            # A file changed just before it was read is hashed again next time (its time could be
+            # that of a change made just after).
+            self.assertEqual(plain, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
+            hostgen.save_input_cache(cache)
+            self.assertNotIn(str(unit), pickle.loads(cache.read_bytes()))
+            with mock.patch.object(hostgen, "_SETTLED_NS", -10 ** 18):
+                self.assertEqual(plain, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
+                # Only a translation writes the hashes down (save_input_cache).
+                self.assertNotIn(str(unit), pickle.loads(cache.read_bytes()))
+                hostgen.save_input_cache(cache)
+                self.assertIn(str(unit), pickle.loads(cache.read_bytes()))
+                with mock.patch.object(hostgen, "_file_sha256", return_value=b"x" * 32) as read:
+                    self.assertEqual(plain, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
+                    self.assertNotIn(str(unit), [c.args[0] for c in read.call_args_list])
+                # The same size and time, other bytes: its change time says so (not on Windows,
+                # whose st_ctime is the creation's).
+                stat = unit.stat()
+                unit.write_text("int a(void) { return 2; }\n")
+                if os.name != "nt":
+                    os.utime(unit, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                changed = hostgen.inputs_digest(source, config, cfg, [], cache=cache)
+                self.assertNotEqual(plain, changed)
+                self.assertEqual(changed, hostgen.inputs_digest(source, config, cfg, []))
+                # A cache it cannot read is no cache.
+                cache.write_bytes(b"not a pickle")
+                self.assertEqual(changed, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
+
 
 class SupersededDeclarations(unittest.TestCase):
     def test_header_declaration_a_definition_contradicts_takes_its_prototype(self):
@@ -2490,6 +2531,33 @@ class Places(unittest.TestCase):
                                            "--source", str(src), "--out", str(out),
                                            "--jobs", "1", "--quiet"]), 0)
             self.assertIn("OPENRAC_LDATA(0, 0x001BCA40u)", (out / "game" / "a.c").read_text())
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_level_function_takes_its_levels_place_of_a_global_by_another_name(self):
+        # PAL's func_L00_00329930 is v1.01's func_002B1C20, whose C reads g_ground_check_inhibit
+        # as ref_L00_00327858_02, the executable's 0x001A8D50: level 0's build put that datum at
+        # 0x001A9070. Level 0's 0x001A8D50 is text.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "game").mkdir(parents=True)
+            (src / "src" / "game" / "a.c").write_text(
+                "extern int ref_L00_00327858_02;\n"
+                "int func_L00_00420000(void) { return ref_L00_00327858_02; }\n")
+            (src / "functions.tsv").write_text(
+                "func_L00_00420000\tshared\t4\tfingerprint\t2\t00:00420000,01:00430000\n")
+            (root / "derived.json").write_text(json.dumps({
+                "values": {"ref_L00_00327858_02": "0x001a8d50"},
+                "level_data": {"0": {"D_001A8D50": "0x001a9070"}}}))
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv",
+                "symbols": [str(root / "derived.json")], "relocate": [0x1A7C80, 0x500000],
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            self.assertIn("OPENRAC_LDATA(0, 0x001A9070u)", (out / "game" / "a.c").read_text())
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_shared_level_data_uses_the_games_relocation_range(self):
@@ -3297,6 +3365,29 @@ class Places(unittest.TestCase):
             self.assertEqual(len(problems), 1, problems)
             self.assertIn("a.c:3:", problems[0])
             self.assertIn("argument 3 is int for long long", problems[0])
+
+    def test_abicheck_leaves_the_registers_form_with_its_stack_doublewords(self):
+        # A call through an address passes the EE's registers as they are and, since #896, four
+        # doublewords from 0($sp): the callee's thunk takes them by kind, so position decides nothing.
+        with tempfile.TemporaryDirectory() as tmp:
+            gen = Path(tmp)
+            (gen / "game_protos.h").write_text("float func_004439C0(float a0, float a1);\n")
+            (gen / "functions.c").write_text(
+                "static const openrac_fn_entry k_exe[] = {\n"
+                "    {0x004439C0u, (openrac_host_fn)func_004439C0, \"func_004439C0\"},\n};\n")
+            regs = ", ".join(["openrac_u64"] * 8 + ["float"] * 8 + ["openrac_u64"] * 4)
+            args = ", ".join(["0"] * 8 + ["0.0f"] * 8 + ["0"] * 4)
+            ints = ", ".join(["openrac_u64"] * 12)
+            (gen / "a.c").write_text(
+                "void func_002729A0(gaddr a0)\n{\n"
+                f"    f0 = GFN(float (*)({regs}), OPENRAC_CODE(0x004439C0u))({args});\n"
+                f"    GFN(int (*)({ints}), OPENRAC_CODE(0x004439C0u))({', '.join(['0'] * 12)});\n"
+                "    GFN(float (*)(int, float), OPENRAC_CODE(0x004439C0u))(1, 2.0f);\n"
+                "}\n")
+            import abicheck
+            problems, _ = abicheck.check(gen)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("a.c:5:", problems[0])
 
     def test_without_the_disc_a_verified_signature_the_port_calls_is_declared(self):
         import asmc
@@ -5772,5 +5863,16 @@ class LevelCopies(unittest.TestCase):
         self.assertEqual(copies, [(40, 0x004C6DD8, 39, 0x005F4690), (40, 0x004CF2E0, 39, 0x005FCB98)])
 
 
+class PoolSizeTest(unittest.TestCase):
+    def test_windows_takes_at_most_61_workers(self):
+        self.assertEqual(hostgen.pool_size(128, windows=True), 61)
+        self.assertEqual(hostgen.pool_size(16, windows=True), 16)
+        self.assertEqual(hostgen.pool_size(128, windows=False), 128)
+        self.assertEqual(hostgen.pool_size(0, windows=False), 1)
+        args = hostgen.parse_arguments(["--game", "g.json", "--source", ".", "--out", "o", "--jobs", "200"])
+        self.assertEqual(args.jobs, 61 if os.name == "nt" else 200)
+
+
 if __name__ == "__main__":
     unittest.main()
+

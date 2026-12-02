@@ -93,6 +93,82 @@ class NativePipeline(unittest.TestCase):
         self.assertNotEqual(before[0],paths[0].stat().st_mtime_ns)
         self.assertEqual(before[1],paths[1].stat().st_mtime_ns)
 
+    def test_global_probe_default_migrates_existing_profiles(self):
+        profiles = self.root/'profiles'
+        shipped = profiles/'rac1-ntsc/level_08'
+        shipped.mkdir(parents=True)
+        tracked = shipped/'probe-bake.json'
+        tracked.write_text('{"version":1,"environment_probes":{"global_probe":{}}}')
+        profile, opt_out = [level/'probe-bake.json' for level in self.levels]
+        local = {'version': 1, 'sky_intensity': 0.75,
+                 'regions': {'enabled': False, 'interior_lighting': False},
+                 'environment_probes': {'resolution': 4, 'filter_samples': 1}}
+        profile.write_text(json.dumps(local))
+        excluded = {**local, 'environment_probes': {'global_probe': None}}
+        opt_out.write_text(json.dumps(excluded))
+        args = ('--profiles-dir', profiles)
+        self.run_bake(*args)
+        local['environment_probes']['global_probe'] = {}
+        self.assertEqual(json.loads(profile.read_text()), local)
+        self.assertEqual(json.loads(opt_out.read_text()), excluded)
+        baked = self.cache/'level_00'
+        self.assertTrue((baked/'environment.orpe').is_file())
+        ownership = profile.parent/'.global-reflection-probe'
+        self.assertEqual(json.loads(ownership.read_text()), {})
+
+        # A shipped update refreshes the imported field and preserves other local values.
+        tracked.write_text('{"version":1,"environment_probes":{"global_probe":{"origin":[0,0,2]}}}')
+        self.assertIn('level_00: baked', self.run_bake(*args).stdout)
+        local['environment_probes']['global_probe'] = {'origin': [0, 0, 2]}
+        self.assertEqual(json.loads(profile.read_text()), local)
+        self.assertEqual(json.loads(ownership.read_text()), {'origin': [0, 0, 2]})
+        captures = json.loads((baked/'environment-report.json').read_text())['probes']
+        self.assertEqual([capture['position'] for capture in captures], [[0, 0, 2]])
+
+        tracked.write_text('{"version":1,"environment_probes":{"global_probe":{"origin":[4,5,6]}}}')
+        local['environment_probes']['global_probe'] = {'origin': [1, 2, 3]}
+        profile.write_text(json.dumps(local))
+        self.run_bake(*args)
+        self.assertEqual(json.loads(profile.read_text()), local)
+        captures = json.loads((baked/'environment-report.json').read_text())['probes']
+        self.assertEqual([capture['position'] for capture in captures], [[1, 2, 3]])
+
+        # Removing a shipped default removes only the owned field.
+        local['environment_probes']['global_probe'] = {'origin': [0, 0, 2]}
+        profile.write_text(json.dumps(local))
+        tracked.write_text('{"version":1}')
+        self.run_bake(*args)
+        del local['environment_probes']['global_probe']
+        self.assertEqual(json.loads(profile.read_text()), local)
+        self.assertFalse(ownership.exists())
+
+    def test_global_probe_bakes_without_static_geometry_and_replaces_empty_cache(self):
+        level = self.levels[0]
+        manifest = json.loads((level/'manifest.json').read_text())
+        del manifest['terrain']
+        (level/'manifest.json').write_text(json.dumps(manifest))
+        (level/'probe-bake.json').write_text(json.dumps({
+            'version': 1, 'strategy': 'scene',
+            'environment_probes': {'global_probe': {}, 'resolution': 4, 'filter_samples': 1}}))
+        self.run_bake()
+        baked = self.cache/'level_00'
+        reflection = baked/'environment.orpe'
+        self.assertTrue(reflection.is_file())
+        captures = json.loads((baked/'environment-report.json').read_text())['probes']
+        self.assertEqual(len(captures), 1)
+        reflection.unlink()
+        (baked/'bake-result.json').write_text('{"verified":true,"empty":true}')
+        self.assertIn('level_00: baked', self.run_bake().stdout)
+        self.assertTrue(reflection.is_file())
+        self.assertIn('level_00: up to date', self.run_bake().stdout)
+        registry = baked/'bake-result.json'
+        result = json.loads(registry.read_text())
+        del result['environment']
+        registry.write_text(json.dumps(result))
+        self.assertTrue(reflection.is_file())
+        self.assertIn('level_00: baked', self.run_bake().stdout)
+        self.assertEqual(json.loads(registry.read_text())['environment'], reflection.name)
+
     def test_modded_placement_bake_matches_runtime_and_invalidates_on_edit(self):
         level = self.levels[0]
         manifest = json.loads((level/'manifest.json').read_text())
@@ -542,6 +618,14 @@ class NativePipeline(unittest.TestCase):
                 if local_regions:
                     self.assertTrue(all(set(shared['volumes'][name]) <= ids for name in registered))
                     self.assertEqual(evidence['regions'], [])
+                    # A bake from before support-weighted selection must redo its reflections.
+                    stamp_path = output/'openrac-bake.json'
+                    stamp = json.loads(stamp_path.read_text())
+                    del stamp['dense_probe_selection_version']
+                    stamp_path.write_text(json.dumps(stamp))
+                    result = self.run_bake()
+                    self.assertIn('Verified environment probes', result.stdout)
+                    self.assertIn(f'{level.name}: baked', result.stdout)
         self.assertIn('up to date', self.run_bake().stdout)
         (output/'environment.orpe').unlink()
         self.assertIn(f'{level.name}: baked', self.run_bake().stdout)
@@ -552,6 +636,38 @@ class NativePipeline(unittest.TestCase):
         (level/'probe-bake.json').write_text(json.dumps(settings))
         self.run_bake()
         self.assertFalse((output/'environment.orpe').exists())
+
+    def test_gi_coverage_hints_bridge_a_doorway_and_report_open_space(self):
+        level = self.levels[0]
+        fixture_root = self.root/'shaft-fixture'
+        fixture_root.mkdir()
+        fixture, _, _ = exported_room(fixture_root, wall_opening=True)
+        shutil.copyfile(fixture/'collision.glb', level/'collision.glb')
+        profile = level/'probe-bake.json'
+        closed = dict(start=[0, 0, 1], end=[0, 0, 4], horizontal_spacing=4, vertical_spacing=1)
+        outside = dict(closed, start=[20, 20, 1], end=[20, 20, 4])
+        settings = dict(version=1, environment_probes=dict(enabled=False),
+                        regions=dict(interior_lighting=False, no_moby_seeds=True,
+                                     no_geometry_coverage=True, coverage_hints=[closed, outside]))
+        profile.write_text(json.dumps(settings))
+        self.run_bake()
+        output = self.cache/level.name
+        report_path = output/'gi-coverage-hints.json'
+        fitted, rejected = json.loads(report_path.read_text())['hints']
+        self.assertEqual(fitted['request'], closed)
+        self.assertGreater(fitted['samples'], fitted['missed'])
+        self.assertGreater(fitted['inferred_wall_samples'], 0)
+        self.assertEqual(fitted['missed'], len(fitted['uncovered']))
+        self.assertIn('wall', rejected['issue'])
+        self.assertEqual(rejected['position'][:2], [20, 20])
+        registry = json.loads((output/'regions.json').read_text())['regions']
+        self.assertIn(fitted['asset'], registry)
+        self.assertIn('probe_spacing 4 4 1', (output/(fitted['asset']+'.txt')).read_text())
+        self.assertIn('level_00: up to date', self.run_bake().stdout)
+
+        report_path.unlink()
+        self.assertIn('level_00: baked', self.run_bake().stdout)
+        self.assertTrue(report_path.is_file())
 
     def test_authored_probe_spacing_does_not_change_automatic_grids(self):
         level = self.levels[0]

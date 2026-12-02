@@ -187,6 +187,22 @@ void registers_and_skips() {
     CHECK(!q.playing(s));
 }
 
+void stop_grain_releases_looping_tones() {
+    SoundPlayer p;
+    // An explicitly timed Stop ends a looping tone even though the sample has no natural end.
+    // Replaying the effect must not leave earlier instances sounding behind it.
+    const auto bank = p.load_bank(make_bank({{127, 0, 0, 0, {{kTone}, {kStop, 24}}}}));
+    for (int play = 0; play < 4; ++play) {
+        const auto sound = p.play(bank, 0);
+        CHECK(render_ticks(p, 12) > 1000);
+        CHECK(p.playing(sound) && active_voices(p) == 1);
+        render_ticks(p, 200);
+        CHECK(!p.playing(sound));
+        CHECK(active_voices(p) == 0);
+        CHECK(render_ticks(p, 4) == 0);
+    }
+}
+
 void instance_limits() {
     // Limit 1, the oldest gives way.
     SoundPlayer p;
@@ -264,6 +280,7 @@ int main() {
     volume_and_pan();
     tone_on_and_off();
     registers_and_skips();
+    stop_grain_releases_looping_tones();
     instance_limits();
     pausing_and_groups();
     pausing_keeps_envelopes();

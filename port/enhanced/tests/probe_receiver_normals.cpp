@@ -131,6 +131,7 @@ void test_probe_receiver_normals() {
     lighting::use_scene_lighting(scene);
     std::string error;
     CHECK(scene.upload(level, renderer.textures(), error));
+    scene.set_directional_light_controls(true, std::nullopt, std::nullopt, {1, 1});
     CHECK(
         renderer.add(std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Terrain), error)
     );

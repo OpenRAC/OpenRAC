@@ -62,7 +62,7 @@ printed its strings (none empty or "(null)"), changed after the press and still 
 picture of each step is kept. Re-run it after every change to the front end:
 
 ```sh
-python3 port/game/rac3-pal/menus.py --data <data> --out build/rac3-menus \
+python3 port/tools/game_checks/rac3/menus.py --data <data> --out build/rac3-menus \
     --exe "port/build/release/apps/openrac-rac3-pal/Ratchet & Clank 3 (PAL).app/Contents/MacOS/Ratchet & Clank 3 (PAL)"
 ```
 
@@ -70,6 +70,17 @@ python3 port/game/rac3-pal/menus.py --data <data> --out build/rac3-menus \
 `menu.log`, `pages.txt` (the frames where the page changed) and `run.log`. A failure another branch
 owns (the level load, saving) is marked known and does not fail the
 run. `--list` prints the routes, `--only` picks some, `--jobs` runs several at once.
+
+## Testing the weapon flashes
+
+`flashes.py` fires the Nitro Launcher on Veldin (NTSC-U) and keeps a picture of every
+frame around the blasts. It fails when a picture is one flat colour, or when a blast's flash does
+not make the picture brighter (the game adds a grey box to the frame):
+
+```sh
+python3 port/tools/game_checks/rac3/flashes.py --exe port/build/release/openrac-rac3-ntsc \
+    --data <data> --levels <levels>
+```
 
 ## How it starts
 
@@ -442,6 +453,21 @@ function against its code and fails the build on:
   `__fixunsdfsi`, `__truncdfsf2`) are the host's now (libraries.tsv, common/lib/libc.c), as
   `__extendsfdf2` was; the rule then found one more (`func_L01_004D59F8`, a third argument handed
   on to the printf at func_0011AF48).
+
+The multiplayer executable (`mp/hostgen.json`) is translated without the check so far. Run with it
+on (2026-11-29), it found 1,553 calls in level 39 and the maps whose caller reads $f0 from a callee
+translated as `int`: 44 routines that return a float in $f0 (the engine core's math, level 39's
+and the maps' copies of the vector and camera helpers), whose callers subtracted or compared
+whatever $f0 held before the call. The camera's head height (`0x00646B98`, map 40's `0x00518C98`)
+takes the crouch's drop from `func_L39_00632678` each tick: with a stale $f0 it fell 2.5 units a
+tick below the floor while L1 was held, and the camera dived through the ground, then crawled back
+at the spring's 1.28 a tick (a local match on Bakisi Isles, `OPENRAC_WATCH` on player
++0x1180 and +0x132C). They have their signatures now: level 39's and the core's in `mp/hostgen.json`
+`asm` `signatures` (carried to the maps' copies as `copy_signatures`), and the rows level 39 does
+not carry in `mp/maps.py` `ROW_SIGNATURES`. What the check still finds there is argument registers
+the code reads past its signature (about 70, mostly copies of six level 39 routines) and five
+calls that read $v0 after a float or void callee; turning the check on for the executable is
+left until those are given signatures too.
 
 The same check reads every function with C against its own retail code (`asmc.c_argument_drops`,
 the report's `c_argument_drops`): matched C may leave out an argument it only hands on to a call,

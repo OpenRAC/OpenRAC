@@ -23,6 +23,9 @@ It writes, in port/game/rac3-ntsc:
   (tools/hostgen/release_host.py writes the shared C with them, cmake/Games.cmake);
 - host/rac3_addresses.h: each RAC3_ADDR(0x...u) the shared host C and profile write, at NTSC-U's
   address (the global of that address renamed, else release.json's `addresses`);
+- tables/call_copies.tsv and data_copies.tsv: the calls and globals a folded level function takes
+  from its running copy, from NTSC-U's own level programs (call_copies_rac3.py --version us;
+  skipped without them);
 - release/release_carry.json: what rests on less than the same code: the host functions and wraps
   whose NTSC-U twin is other code (`differs`), the rows left out, the addresses not found, and the
   literal addresses the shared host C writes outside RAC3_ADDR() whose global NTSC-U has elsewhere.
@@ -355,6 +358,21 @@ def merge(base: dict, over: dict) -> dict:
     return out
 
 
+def write_copy_tables(source: Path) -> None:
+    """call_copies_rac3.py's tables for NTSC-U (call_copies, data_copies), from NTSC-U's own level
+    programs (baserom/us/levels, rac3-decomp's `tools/levels.py --version us dump`), as
+    release_carry.py's run_copycalls writes each Going Commando release's from its own disc. Never
+    carried from PAL's: a place's jals and globals are read from the code that runs there."""
+    import call_copies_rac3
+    if not any((source / "baserom/us/levels").glob("*.elf")):
+        print("rac3-ntsc: no NTSC-U level programs in baserom/us/levels: "
+              "tables/call_copies.tsv and data_copies.tsv left as they are", file=sys.stderr)
+        return
+    split = RELEASE / "tables/split_places.tsv"
+    call_copies_rac3.write(source, RELEASE / "tables/call_copies.tsv", split, "us")
+    call_copies_rac3.write_data(source, RELEASE / "tables/data_copies.tsv", RELEASE / "hostgen.json", split, "us")
+
+
 def host_files() -> list[Path]:
     return sorted([*(PRIMARY / "host").glob("*.c"), *(PRIMARY / "host").glob("*.h"), PRIMARY / "profile.cpp"])
 
@@ -365,6 +383,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="rac3-decomp (default: games/rac3/decomp)")
     ap.add_argument("--check", action="store_true",
                     help="write nothing: fail when a table differs from what it would be written as")
+    ap.add_argument("--no-copycalls", action="store_true",
+                    help="leave the copy tables (call_copies_rac3.py's) as they are")
     args = ap.parse_args(argv)
     source = args.source.resolve()
     stale: list[str] = []
@@ -768,6 +788,8 @@ def main(argv: list[str] | None = None) -> int:
           f"{len(report['differs'])} on other code")
     for file, found in report["unwrapped"].items():
         print(f"  {file}: not in RAC3_ADDR(), elsewhere on NTSC-U: {', '.join(dict.fromkeys(found))}")
+    if not args.check and not args.no_copycalls:
+        write_copy_tables(source)
     if stale:
         print(f"rac3-ntsc: {', '.join(stale)} not what release_carry_rac3.py writes from rac3-pal's tables "
               f"and the decompilation: run it (port/game/rac3-ntsc/README.md)", file=sys.stderr)

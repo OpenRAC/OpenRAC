@@ -72,6 +72,12 @@ class AllLevelBake(unittest.TestCase):
             self.assertFalse(batch.up_to_date(output, stamp))
             (output/'environment.orpe').write_bytes(b'reflections')
             self.assertTrue(batch.up_to_date(output, stamp))
+            stamp['global_reflection_probe'] = True
+            (output/batch.STAMP).write_text(json.dumps(stamp))
+            self.assertFalse(batch.up_to_date(output, stamp))
+            (output/'bake-result.json').write_text(
+                '{"verified":true,"regions":[],"environment":"environment.orpe"}')
+            self.assertTrue(batch.up_to_date(output, stamp))
 
     def setUp(self):
         emission = patch.object(batch.bake_level, 'prepare_emission')

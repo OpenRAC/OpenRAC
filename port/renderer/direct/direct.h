@@ -146,6 +146,8 @@ struct DirectState {
     // A glyph of the 2D layer's text drawn natively: the texture is the font's distance field
     // (TexturePool::distance_field), its alpha the distance to the glyphs' edge.
     bool distance_field = false;
+    // A picture the game's data gives, drawn larger than it is: cubic scaling instead of bilinear.
+    bool sharp_scale = false;
     TextureHandle field = 0;  // its distance field, beside the texture itself
     // The whole target's on a target wider than the picture, as a fade is (kWholeMarker).
     bool whole = false;
@@ -191,9 +193,11 @@ struct DirectDraw {
 inline thread_local bool g_dump_draws = false;
 
 // An off-screen target covers this many chip pixels across and down (the largest the games' panels
-// use), drawn at kOffscreenScale times that resolution.
+// use), drawn at kOffscreenScale to kOffscreenMaxScale times that resolution: as many screen pixels
+// as the frame gives a chip row, so a vendor or pause panel is as sharp as the HUD beside it.
 inline constexpr int kOffscreenPixels = 512;
 inline constexpr int kOffscreenScale = 2;
+inline constexpr int kOffscreenMaxScale = 4;
 
 // The off-screen targets the 2D path has drawn (DirectRenderer), by GS block, with the GL texture
 // each is drawn in: a world quad that samples one (the cockpit screen's picture, Going Commando's
@@ -429,6 +433,9 @@ private:
     // The chip then draws nothing; scaled up, GL would still fill the window pixels between two
     // samples that the box overlaps (a sprite slid to just past the screen's last column).
     bool covers_no_pixel(std::initializer_list<const GsVertex*> corners) const;
+    // Whether a textured primitive's texels stay within one copy of its texture, each way
+    // (note_texel_span): a repeating texture it does not repeat is sampled clamped.
+    void note_texel_span(std::initializer_list<const GsVertex*> corners);
     float m_picture_scale_x = 1.0f;
     bool m_wide_2d = false;
     void emit_sprite(const GsVertex& a, const GsVertex& b);
@@ -436,6 +443,21 @@ private:
     void emit_point(const GsVertex& a);
     void emit_quad(const DirectVertex corners[4]);
     void append_vertices(std::span<const DirectVertex> vertices);
+
+    // The last flat sprites, as the games draw a bevelled text frame from seven of them (rac1's
+    // DrawUIFrame): when the newest seven are such a frame, they are drawn as one rectangle with
+    // round corners instead of stairs.
+    struct FlatSprite {
+        GsVertex a, b;
+        std::size_t begin = 0, end = 0;  // its vertices in m_vertices
+    };
+
+    void note_strip_rect(const GsVertex& last);
+    void round_ui_frame(const GsVertex& last);
+    std::vector<FlatSprite> m_flat_sprites;
+    GsVertex m_strip_first;
+    std::size_t m_strip_begin = 0;
+    int m_strip_triangles = 0;
     // An image transfer into the draw buffer: its pixels drawn where the chip would store them.
     void draw_frame_upload(const ImageUpload& upload);
     // The frame snapshot over the whole target (kFrameMarker).
@@ -530,6 +552,10 @@ private:
     std::size_t m_upload_bytes = 0;  // expected; 0 when no transfer is open
 
     bool m_state_dirty = true;
+    // The primitive being drawn reaches no texel past its texture's edges, along s and along t
+    // (note_texel_span): a REPEAT wrap is drawn as a clamp then.
+    bool m_within_s = false;
+    bool m_within_t = false;
     DirectState m_state;
     std::vector<DirectVertex> m_vertices;
     std::vector<DirectDraw> m_draws;
@@ -614,7 +640,12 @@ private:
         unsigned depth = 0;
     };
     std::vector<std::pair<std::uint32_t, Offscreen>> m_offscreen_targets;
+    // The targets' side in texels (kOffscreenPixels times the scale fit_offscreen chose).
+    int m_offscreen_side = kOffscreenPixels * kOffscreenScale;
     const Offscreen& offscreen(std::uint32_t block);
+    // Sizes the targets for a frame `frame_height` pixels high; a new size drops the old targets.
+    void fit_offscreen(int frame_height);
+    void release_offscreen();
     // Puts the targets drawn to in g_offscreen_textures.
     void publish_offscreen();
 
@@ -636,7 +667,8 @@ private:
 
     struct Uniforms {
         int textured, tcc, tfx, tex_alpha_scale, fog_enable, fog_colour, alpha_test, alpha_ref,
-            alpha_keep_failing, distance_field, tex_T1, pixel_offset, source_scale, source_fix;
+            alpha_keep_failing, distance_field, sharp_scale, tex_T1, pixel_offset, source_scale,
+            source_fix;
     } m_uniforms{};  // those of the program in use
 
     std::array<Uniforms, 2> m_program_uniforms{};

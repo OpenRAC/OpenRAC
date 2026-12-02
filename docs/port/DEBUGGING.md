@@ -20,6 +20,9 @@ from the start. It is a panel in the window's top left corner, drawn with
 the window's own resolution. Until it is first shown nothing of it exists
 (no ImGui context, no measurements beyond a few counters).
 
+The keys below are the defaults; each is a shortcut changed in Controls, Hotkeys
+([CONTROLS.md](CONTROLS.md#8-shortcuts)).
+
 | Key | |
 |---|---|
 | F3 | show or hide the overlay |
@@ -27,7 +30,7 @@ the window's own resolution. Until it is first shown nothing of it exists
 | F5 | pause or resume the game |
 | F6 | run one tick, then pause again |
 | F7 / F8 | slower / faster: the game at 1/2, 1/4, 1/8, 1/16 of its speed |
-| F12 | write the window without notification cards to `openrac_window_<tick>.png` in the working directory |
+| F12 | write the window without notification cards to `openrac_window_<tick>.png` in the Screenshots folder (the menu's Files tab) |
 
 Screenshots taken with Enhanced graphics enabled add `_enhanced` before `.png`. This applies
 to F12, menu screenshots, `OPENRAC_SHOT`, and `OPENRAC_OVERLAY_SHOT`.
@@ -579,7 +582,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_RAC3_FLIGHT_LOG` | any but empty or 0 | Up Your Arsenal: a line on stderr for each pass of the boot program's loading flight (`0x003BCE00`): the pass, whether the files count as read, the loader's state, the scene playing and its tick against its last, the approach flag, the tick stretch, the scene pack's parts (`0x001D8CD4`) and the flight's way (`0x001D8CE8` to `0x001D8CEC`). | `port/game/rac3-pal/host/loading.c` |
 | `OPENRAC_RAC3_LOAD_SECONDS` | seconds, `0` for instant | Up Your Arsenal: how long the boot program's loading flight treats the files as still being read (default 10, about a retail disc load), so the flight plays its laps and then the approach at normal speed. | `port/game/rac3-pal/host/loading.c` |
 | `OPENRAC_RAC3_MAX_PLAYERS` | `9`-`24` | Up Your Arsenal online play (PAL): the players a game this console hosts takes, past the CREATE page's 8 (the room's per-player tables grow to it, `mp_wide.c`). | `port/game/rac3-pal/host/mp_net.c` |
-| `OPENRAC_RAC3_MENU_LOG` | path | Up Your Arsenal: one line a frame of the front end's state words (mode, boot state, boot screen, the pad's held and pressed buttons) and every string the font printed, with its place; read by the scripted menu walk (`port/game/rac3-pal/menus.py`). | `port/game/rac3-pal/host/menu_log.c` |
+| `OPENRAC_RAC3_MENU_LOG` | path | Up Your Arsenal: one line a frame of the front end's state words (mode, boot state, boot screen, the pad's held and pressed buttons) and every string the font printed, with its place; read by the scripted menu walk (`port/tools/game_checks/rac3/menus.py`). | `port/game/rac3-pal/host/menu_log.c` |
 | `OPENRAC_RAC3_MOBYS` | `FRAME,...` | Up Your Arsenal, with `OPENRAC_RAC3_HERO`: at those frames, a line for each live moby within 500 units of the hero, in its log. | `port/game/rac3-pal/host/hero_log.c` |
 | `OPENRAC_RAC3_MP_FIXES_LOG` | any but empty or 0 | Up Your Arsenal multiplayer maps: each stock-bug fix (a gadget moby with no class, kill stealing, dead shooting, the flux light, the net clock's stalls...) the first times it acts, in the log. | `port/game/rac3-pal/host/mp_fixes.c` |
 | `OPENRAC_RAC3_MP_STOCK` | any but empty or 0 | Up Your Arsenal multiplayer maps: runs the game's own code with none of the port's stock-bug fixes, to compare. | `port/game/rac3-pal/host/mp_fixes.c` |
@@ -798,8 +801,26 @@ These are shadow-map bounds, not the unbounded sun caster extrusion. Switching
 back to **Free look** makes culling follow the camera again.
 
 **Reset to game camera** reseeds the freecam. **Exit Freecam**
-restores ordinary camera behavior. Poses reset on level travel and these developer
-settings are not saved. Freecam can show only geometry the game has submitted;
+restores ordinary camera behavior and the fly settings. Poses reset on level travel. These
+settings are not saved.
+
+Going back to the game's camera:
+
+| Row | What it does |
+| --- | --- |
+| **Return** | **Glide** (default) moves the view smoothly into the game's camera. **Jump** switches at once. |
+| **Return time** | Glide length: 0.5 to 5 s, default 3 s. |
+| **Face the hero** | Puts the freecam in front of Ratchet, looking at him. |
+| **Face distance**, **Face height** | Where Face the hero puts it: units in front of him (default 2.5) and above his feet (default 1). |
+
+The glide swings sideways round Ratchet and slows down at the end. It reads
+the level's walls from `collision.glb` and picks a path that does not cross
+them. A freecam left inside a wall still has to pass out through it. While the
+freecam or its glide is drawn, culling follows the drawn camera and the
+level's baked visibility (PVS) is skipped. Level travel, a reset or turning the
+freecam on again ends a glide.
+
+Freecam can show only geometry the game has submitted;
 it cannot revive inactive mobys or effects already culled by the game.
 
 While freecam is active, the F3 **Game** section shows the camera used for the

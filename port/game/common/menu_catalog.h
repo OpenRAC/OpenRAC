@@ -48,6 +48,7 @@ enum class Tab : std::uint8_t {
     Game,
     Controls,
     Developer,
+    Files,
     Program,
     Count
 };
@@ -109,6 +110,7 @@ enum class Id : std::uint8_t {
     Volume,
     MuteInBackground,
     SkipCutscenes,
+    CutsceneWidescreen,
     GameFixes,
     // Controls
     ControlsFile,
@@ -131,6 +133,8 @@ enum class Id : std::uint8_t {
     PlayerTwo,
     MenuOpen,
     KeyboardMouse,
+    Shortcuts,
+    FreecamHelp,
     TouchActionButtons,
     TouchButtonSize,
     TouchCameraSpeed,
@@ -141,6 +145,9 @@ enum class Id : std::uint8_t {
     MobyPicker,
     ObjectViewer,
     MeatProxyReview,
+    TexturePack,
+    TexturePackBackground,
+    TexturePackPrecache,
     LevelSelect,
     KeepPaused,
     StepTick,
@@ -149,15 +156,20 @@ enum class Id : std::uint8_t {
     RecordGameplay,
     RecordLength,
     RecordSweep,
-    RecordFolder,
     SlowCpu,
     Freecam,
     FreecamMode,
     FreecamInspect,
     FreecamSpeed,
+    FreecamReturn,
+    FreecamReturnTime,
+    FreecamFace,
+    FreecamFaceDistance,
+    FreecamFaceHeight,
     FreecamReset,
     FreecamExit,
-    FreecamHelp,
+    // Files
+    FilePlaces,
     // Program
     Quit,
     Count

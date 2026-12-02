@@ -16,6 +16,10 @@ inline constexpr unsigned kEnvironmentBrdfSize = 64;
 // Omit the sharpest capture level while retaining its source resolution for GGX filtering.
 inline constexpr unsigned kEnvironmentFirstMip = 1;
 
+struct GlobalEnvironmentProbe {
+    std::optional<Float3> origin;
+};
+
 // Per-level capture safety limit, not a placement target.
 struct EnvironmentBakeSettings {
     bool enabled = false;
@@ -28,6 +32,9 @@ struct EnvironmentBakeSettings {
     float merge_overlap = .85f, merge_loss_fraction = .005f;
     unsigned merge_max_misses = 2;
     float merge_brightness_ratio = 2, merge_colour_distance = .06f;
+    std::optional<GlobalEnvironmentProbe> global_probe;
+
+    bool uses_floor_placement() const { return enabled && !global_probe; }
 };
 
 // The capture point and the geometry proxy used for box-projected reflections.

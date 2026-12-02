@@ -105,8 +105,15 @@ def level_stamp(level: Path, baker_hash: str, options, profile=None) -> dict:
         levels_format = None
     config = json.loads((level/'probe-bake.json').read_text()) if (level/'probe-bake.json').exists() else {}
     resolved = profile or {}
-    explicit_reflections = config.get('environment_probes', {}).get('enabled', False)
-    reflections = resolved.get('reflections', explicit_reflections and resolved.get('strategy') != 'scene')
+    environment = config.get('environment_probes', {})
+    has_global_setting = isinstance(environment.get('global_probe'), dict)
+    explicit_reflections = environment.get('enabled', has_global_setting)
+    reflections = resolved.get(
+        'reflections', explicit_reflections and (has_global_setting or resolved.get('strategy') != 'scene')
+    )
+    global_probe = reflections and isinstance(
+        resolved.get('global_reflection_probe', environment.get('global_probe')), dict
+    )
     return {'version': STAMP_VERSION, 'planner_sha256': planner_hash(),
             'region_settings_sha256': digest.sha256(level/'probe-regions.json') if (level/'probe-regions.json').exists() else None,
             'profile_sha256': digest.sha256(level/'probe-bake.json') if (level/'probe-bake.json').exists() else None,
@@ -115,7 +122,8 @@ def level_stamp(level: Path, baker_hash: str, options, profile=None) -> dict:
             'manifest_sha256': digest.sha256(manifest), 'levels_format': levels_format,
             'baker_profile_sha256': baker_hash, 'options': bake_options(options),
             'water_mask_sha256': digest.sha256(level/'water.bin') if (level/'water.bin').exists() else None,
-            **({'environment_probes': 20} if reflections else {})}
+            **({'environment_probes': 20} if reflections else {}),
+            **({'global_reflection_probe': True} if global_probe else {})}
 
 
 def up_to_date(output: Path, stamp: dict, profile: dict | None = None) -> bool:
@@ -131,6 +139,11 @@ def up_to_date(output: Path, stamp: dict, profile: dict | None = None) -> bool:
         result = json.loads((output/'bake-result.json').read_text())
         if not isinstance(result, dict) or result.get('verified') is not True:
             return False
+        if stamp.get('global_reflection_probe'):
+            environment = output/'environment.orpe'
+            if (result.get('empty') or result.get('environment') != environment.name
+                or not environment.is_file() or environment.stat().st_size == 0):
+                return False
         if not empty_bake(output):
             regions = result.get('regions', [])
             if not isinstance(regions, list):

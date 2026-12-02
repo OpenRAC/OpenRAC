@@ -324,6 +324,15 @@ bool LevelScene::upload(
     }
     m_materials = level.materials;
     m_light_sets = level.light_sets;
+    m_fill_light_enabled = level.fill_light;
+    m_level_directional_lights = {};
+    if (m_light_sets.size() == 16 * 16) {
+        std::copy_n(
+            m_light_sets.begin(),
+            m_level_directional_lights.size(),
+            m_level_directional_lights.begin()
+        );
+    }
     renderer::Rgba8Image white(1, 1);
     white.set_texel(0, 0, 0xFFFFFFFFu);
     m_white = textures.add(std::move(white), renderer::AlphaScale::Full, "white");
@@ -727,6 +736,7 @@ bool LevelScene::add_loaded_models(
 
     if (vertex_count != 0) {
         MeshBuffers buffers;
+        buffers.first_vertex = first_vertex;
         glGenBuffers(1, &buffers.vertices);
         glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
         glBufferData(
@@ -1022,6 +1032,10 @@ void LevelScene::release() {
     m_terrain_far.clear();
     m_terrain_chunk = -1;
     m_cpu_indices.clear();
+    for (auto& repair : m_repaired_winding) {
+        glDeleteBuffers(1, &repair.buffer);
+    }
+    m_repaired_winding.clear();
     // Nothing to choose from until the next level (choose_scenery).
     m_scenery = {};
     m_moved = {};
@@ -1128,6 +1142,18 @@ std::vector<Instance> LevelScene::animated_instances(double seconds) const {
     return result;
 }
 
+bool LevelScene::terrain_primitive_visible(
+    const Primitive& primitive, const Pvs::Mask& mask
+) const {
+    if (primitive.terrain_fragment >= 0 && m_terrain_chunk >= 0
+        && primitive.terrain_chunk != m_terrain_chunk) {
+        return false;
+    }
+    const auto fragment = static_cast<std::size_t>(primitive.terrain_fragment);
+    return (fragment >= m_terrain_far.size() || !m_terrain_far[fragment])
+           && Pvs::visible(mask, primitive.occlusion);
+}
+
 // Builds a compact stream only when the terrain visibility mask changes.
 const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
     std::uint32_t model, const Pvs::Mask& mask
@@ -1139,16 +1165,7 @@ const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
         cached.index_bytes = 0;
         std::vector<std::uint32_t> visible_indices;
         for (const auto& primitive : m_models[model].primitives) {
-            const auto fragment = static_cast<std::size_t>(primitive.terrain_fragment);
-            // Another streamed chunk than the game's: not drawn (move_scenery).
-            if (primitive.terrain_fragment >= 0 && m_terrain_chunk >= 0
-                && primitive.terrain_chunk != m_terrain_chunk) {
-                ++cached.rejected;
-                continue;
-            }
-            const bool far = primitive.terrain_fragment >= 0 && fragment < m_terrain_far.size()
-                             && m_terrain_far[fragment];
-            if (far || !Pvs::visible(mask, primitive.occlusion)) {
+            if (!terrain_primitive_visible(primitive, mask)) {
                 ++cached.rejected;
                 continue;
             }
@@ -1210,6 +1227,10 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
             continue;
         }
         const auto& materials = m_classic_materials[group.model];
+        if (!state.depth_prepass && group.model < m_repaired_winding.size()) {
+            const auto& repair = m_repaired_winding[group.model];
+            buffer(repair.buffer, repair.bytes);
+        }
         // Vulkan's GPU-driven draws bind the output of the culler in the backend.
         // CPU draws select the same prepared stream as the VAO in draw_visible_layer.
         if (sky) {
@@ -1624,9 +1645,7 @@ void LevelScene::draw_visible_layer(
         glUniform1i(shader.uniform("skinning"), palettes ? 1 : 0);
         glUniform1i(shader.uniform("palette_texture"), static_cast<GLint>(kPaletteUnit));
         glUniform1i(shader.uniform("light_texture"), static_cast<GLint>(kLightUnit));
-        if (m_light_sets.size() == 16 * 16) {
-            glUniform4fv(shader.uniform("light_sets"), 64, m_light_sets.data());
-        }
+        bind_light_sets(shader);
         std::array<float, 32> point_positions{}, point_colours{};
         for (std::size_t i = 0; i < 8; ++i) {
             std::copy_n(m_point_lights.data() + i * 8, 4, point_colours.data() + i * 4);
@@ -2021,6 +2040,13 @@ void LevelScene::draw_visible_layer(
             std::uint32_t run_first = 0;
             std::uint32_t run_count = 0;
             int run_material = -1;
+            const auto* repair = input.transparent_back_faces_first
+                                         && g.model < m_repaired_winding.size()
+                                         && m_repaired_winding[g.model].buffer
+                                     ? &m_repaired_winding[g.model]
+                                     : nullptr;
+            const bool filter_repaired_terrain =
+                repair && translucent && gpu_view.use_pvs && layer == Layer::Terrain;
             const auto flush = [&] {
                 if (run_count == 0) {
                     return;
@@ -2095,8 +2121,9 @@ void LevelScene::draw_visible_layer(
                     set_material = run_material;
                     set_variant = variant;
                 }
+                const bool glass =
+                    metal && enhanced_material && m_lighting->material_glass(g.model, run_material);
                 if (metal && enhanced_material) {
-                    const bool glass = m_lighting->material_glass(g.model, run_material);
                     if (glass != premultiplied) {
                         glBlendFuncSeparate(
                             glass ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE
@@ -2104,11 +2131,35 @@ void LevelScene::draw_visible_layer(
                         premultiplied = glass;
                     }
                 }
-                submit_instances(batch, run_first, run_count, instances);
+                // Keep the depth-writing alpha passes intact. A depth-tested transparent shell
+                // can draw its back faces before its front faces with the same blend state.
+                const bool back_faces_first =
+                    input.transparent_back_faces_first && !state.depth_prepass
+                    && (translucent || glass
+                        || (effects && !moby_step.depth_write && (g.blend == 1 || g.blend == 3)));
+                const bool repaired = back_faces_first && repair;
+                const auto first_index = repaired ? run_first - repair->first_index : run_first;
+                if (repaired) {
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, repair->buffer);
+                }
+                if (back_faces_first) {
+                    glEnable(GL_CULL_FACE);
+                    glCullFace(GL_FRONT);
+                    submit_instances(batch, first_index, run_count, instances);
+                    glCullFace(GL_BACK);
+                }
+                submit_instances(batch, first_index, run_count, instances);
+                if (back_faces_first) {
+                    glDisable(GL_CULL_FACE);
+                }
+                if (repaired) {
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers_of(g.model).indices);
+                }
                 rigid_prepass_draws += group_rigid ? 1u : 0u;
-                ++state.stats.draw_calls;
+                const unsigned draws = back_faces_first ? 2 : 1;
+                state.stats.draw_calls += draws;
                 state.stats.triangles += static_cast<std::uint64_t>(run_count / 3)
-                                         * static_cast<std::uint64_t>(instances);
+                                         * static_cast<std::uint64_t>(instances) * draws;
                 // Extra surfaces own their displaced depth; they cannot reuse the body's equal test.
                 const int layers = mobys && pass == 0 && !state.depth_prepass && m_lighting
                                        ? m_lighting->surface_layers(g.model, run_first, run_count)
@@ -2134,7 +2185,7 @@ void LevelScene::draw_visible_layer(
                 pass <= 1 && !mobys && g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
             const auto* primitives = &m_models[model].primitives;
             bool compact_indices = false;
-            if (gpu_view.use_pvs && layer == Layer::Terrain) {
+            if (gpu_view.use_pvs && layer == Layer::Terrain && !filter_repaired_terrain) {
                 const auto& cached = prepare_terrain_indices(model, gpu_view.pvs);
                 pvs_primitives_rejected += cached.rejected;
                 if (cached.rejected) {
@@ -2146,6 +2197,10 @@ void LevelScene::draw_visible_layer(
                 }
             }
             for (const Primitive& p : *primitives) {
+                if (filter_repaired_terrain && !terrain_primitive_visible(p, gpu_view.pvs)) {
+                    ++pvs_primitives_rejected;
+                    continue;
+                }
                 const auto& material = m_materials[static_cast<std::size_t>(p.material)];
                 const bool glass =
                     enhanced_materials && m_lighting->material_glass(g.model, p.material);

@@ -102,6 +102,24 @@ class PackTests(unittest.TestCase):
         self.assertEqual(overrides.describe(used),
                          {"level_00": {"models": ["moby_0"], "textures": ["moby_0001"]}})
 
+    def test_editor_props_and_skins_are_used(self):
+        # The editor packs spinning props and moby skins beside the placements; a skin keeps its
+        # own skeleton's names.
+        asset = "0123456789abcdef01234567"
+        pack = write_pack(self.root / "map", "Map", {
+            "level_11/animated.json": b'{"format": 1, "objects": []}',
+            f"level_11/animated/{asset}/model.glb": glb(),
+            f"level_11/animated/{asset}/textures/static_{asset}.png": rgb_png(2, 2, (1, 2, 3)),
+            "level_11/skins.json": b'{"format": 1, "skins": []}',
+            f"level_11/skins/{asset}/model.glb": glb("Bone"),
+            "level_11/animated/not-a-hash/model.glb": glb()})
+        _, used, ignored, problems = overrides.check(pack)
+        self.assertEqual(used, ["level_11/animated.json", f"level_11/animated/{asset}/model.glb",
+                                f"level_11/animated/{asset}/textures/static_{asset}.png",
+                                "level_11/skins.json", f"level_11/skins/{asset}/model.glb"])
+        self.assertEqual(ignored, ["level_11/animated/not-a-hash/model.glb"])
+        self.assertEqual(problems, [])
+
     def test_models_of_levels_before_the_metal_packets_are_flagged(self):
         for made, flagged in ((1, True), (2, False), (overrides.LEVELS_FORMAT, False)):
             pack = write_pack(self.root / f"made-{made}", "Old", {"level_00/mobys/moby_0.glb": glb()},

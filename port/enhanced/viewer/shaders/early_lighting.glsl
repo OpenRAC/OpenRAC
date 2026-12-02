@@ -54,11 +54,13 @@ bool early_surface(
     vec3 normal_view,
     out vec4 result,
     out float hero_visibility,
-    out float cloudy_sun
+    out float cloudy_sun,
+    out float fill_visibility
 ) {
     result = vec4(0, 0, 0, 1);
     hero_visibility = 1.0;
     cloudy_sun = 1.0;
+    fill_visibility = 1.0;
 #ifdef OPENRAC_EARLY_TRANSLUCENT
     // A blended fringe reads the lighting of the cached surface nearest its own (blended-early-light):
     // a hard cutoff to the original lighting showed as 4x4 bright blocks.
@@ -114,6 +116,7 @@ bool early_surface(
     result = vec4(0);
     hero_visibility = 0.0;
     cloudy_sun = 0.0;
+    fill_visibility = 0.0;
     float total = 0.0;
     for (int i = 0; i < 4; ++i) {
         int x = i & 1, y = i >> 1;
@@ -131,19 +134,24 @@ bool early_surface(
         uint bits = texelFetch(early_guides, index * 2 + 1).r;
         result += sample_value * weight;
         hero_visibility += float((bits >> 20u) & 255u) / 255.0 * weight;
+        bool use_cloud = false;
 #ifdef OPENRAC_CLOUD_SHADOWS
-        if (early_cloud_guides != 0 && cloud_shadow_shape.w > 0.0) {
-            int cloud_index = half_extent.x * half_extent.y * 2 + index;
-            cloudy_sun += float(texelFetch(early_guides, cloud_index).r) / 255.0 * weight;
-        } else
+        use_cloud = early_cloud_guides != 0 && cloud_shadow_shape.w > 0.0;
 #endif
-        {
+        if (use_cloud || fill_shadow_end > 0.0) {
+            int extra_index = half_extent.x * half_extent.y * 2 + index;
+            uint extra = texelFetch(early_guides, extra_index).r;
+            cloudy_sun += (use_cloud ? float(extra & 255u) / 255.0 : sample_value.a) * weight;
+            fill_visibility += float((extra >> 8u) & 255u) / 255.0 * weight;
+        } else {
             cloudy_sun += sample_value.a * weight;
+            fill_visibility += weight;
         }
         total += weight;
     }
     result /= total;
     hero_visibility /= total;
     cloudy_sun /= total;
+    fill_visibility /= total;
     return true;
 }

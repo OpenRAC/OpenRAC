@@ -20,7 +20,7 @@ import bake_all
 BAKER = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.argv) > 1 else None
 
 
-def exported_room(root):
+def exported_room(root, *, wall_opening=False):
     """A closed box, one lighting boundary and ordinary GLB vertex colours; no retail data."""
     level, output = root/'level', root/'bake'
     level.mkdir()
@@ -31,6 +31,10 @@ def exported_room(root):
              ((8,8,0),(8,8,5),(-8,8,5),(-8,8,0)),
              ((-8,8,0),(-8,8,5),(-8,-8,5),(-8,-8,0)),
              ((8,-8,0),(8,-8,5),(8,8,5),(8,8,0))]
+    if wall_opening:
+        panels = [(-8, -1, 0, 5), (1, 8, 0, 5), (-1, 1, 0, 2), (-1, 1, 3, 5)]
+        quads[3:4] = [((x1,8,z0),(x1,8,z1),(x0,8,z1),(x0,8,z0))
+                      for x0, x1, z0, z1 in panels]
     positions = [vertex for a,b,c,d in quads for triangle in ((a,b,c),(a,c,d)) for vertex in triangle]
     binary = b''.join(struct.pack('<3f', *vertex) for vertex in positions)
     document = {'asset': {'version':'2.0'}, 'buffers':[{'byteLength':len(binary)}],
@@ -113,6 +117,7 @@ class BakerCli(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             html = (output/'bake-preview.html').read_text(encoding='utf-8')
             data = json.loads(html.split('data-bake>', 1)[1].split('</script>', 1)[0])
+            self.assertEqual(data['bake_profile_target'], {'game': 'rac1', 'version': 'ntsc', 'level': 1})
             self.assertEqual(data['captures'], report['capture_positions'])
             self.assertEqual(data['owners'], report['owners'])
             self.assertEqual(data['boxes'], report['capture_bounds'])

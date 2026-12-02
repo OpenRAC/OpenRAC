@@ -448,7 +448,8 @@
     "func_00280A58",
     "func_00280AC8",
     "func_00280B38",
-    "func_00338770"
+    "func_00338770",
+    "openrac_rac2_bolt_pickup_limit"
   ],
   "from_assembly": [],
   "roots": [

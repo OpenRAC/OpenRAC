@@ -542,6 +542,40 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
     m_camera_visibility[static_cast<std::size_t>(layer)].recording = 0;
     if (layer == Layer::Mobys) {
         m_wetness_hero.reset();
+        m_ship_shadow_sphere.reset();
+        bool has_hull = false;
+        renderer::Vec3 ship_low{3e38f, 3e38f, 3e38f}, ship_high{-3e38f, -3e38f, -3e38f};
+
+        for (const auto& instance : instances) {
+            if (!instance.ship_shadow_part || !instance.hero_shadow_caster
+                || instance.model >= m_models.size()) {
+                continue;
+            }
+
+            auto data = instance_data(instance);
+            data.palette = -1;  // The hull parts require their own transformed model bounds.
+            const auto bounds = instance_bounds(m_models[instance.model], data, {}, true, false);
+            if (!bounds.valid) {
+                continue;
+            }
+
+            has_hull |= instance.ship_shadow_anchor;
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                ship_low[axis] = std::min(ship_low[axis], bounds.low[axis]);
+                ship_high[axis] = std::max(ship_high[axis], bounds.high[axis]);
+            }
+        }
+
+        if (has_hull) {
+            renderer::Vec3 centre, half;
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                centre[axis] = (ship_low[axis] + ship_high[axis]) * .5f;
+                half[axis] = (ship_high[axis] - ship_low[axis]) * .5f;
+            }
+            m_ship_shadow_sphere =
+                std::array{centre[0], centre[1], centre[2], std::sqrt(renderer::dot(half, half))};
+        }
+
         for (const auto& instance : instances) {
             if (instance.hero_shadow_anchor) {
                 m_wetness_hero = instance;
@@ -550,8 +584,8 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
         }
         m_hero_centre.reset();
         for (const auto& instance : instances) {
-            if (instance.hero_shadow_caster && instance.moby_light[3] < 1.5f
-                && instance.tint[3] > 0) {
+            if (instance.hero_shadow_caster && !instance.ship_shadow_part
+                && instance.moby_light[3] < 1.5f && instance.tint[3] > 0) {
                 m_hero_centre =
                     renderer::Vec3{instance.matrix[12], instance.matrix[13], instance.matrix[14]};
                 break;

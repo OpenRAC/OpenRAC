@@ -455,6 +455,17 @@ int main() {
     profile_source(R"({"version":1,"environment_probes":{"enabled":true,"maximum_probes":256}})");
     CHECK(load_level_bake_profile(root).environment.maximum_probes == 256);
     CHECK(reflection_profile.environment.normal_bias == .25f);
+    profile_source(R"({"version":1,"strategy":"scene","environment_probes":{"global_probe":{}}})");
+    const auto global = load_level_bake_profile(root).environment;
+    CHECK(global.enabled && !global.uses_floor_placement());
+    CHECK(global.global_probe && !global.global_probe->origin);
+    profile_source(
+        R"({"version":1,"strategy":"scene","environment_probes":{"global_probe":{"origin":[0,-12,5]}}})"
+    );
+    const auto positioned = load_level_bake_profile(root).environment;
+    CHECK((positioned.global_probe && positioned.global_probe->origin == Float3{0, -12, 5}));
+    profile_source(R"({"version":1,"environment_probes":{"enabled":false,"global_probe":{}}})");
+    CHECK(!load_level_bake_profile(root).environment.enabled);
     profile_source(R"({"version":1,"sky_intensity":0.75,"sky_weight":0.3,"rays":32,"bounces":2,
         "environment":[0.1,0.2,0.3],"sparse_spacing":[64,64,64],
         "dense_spacing":[4,4,2],"resolution":6,"light_set":2,"sunlight_scale":[0.4,0.7,1.2],
@@ -568,6 +579,14 @@ int main() {
         CHECK(
             export_probe_scene(level, 0, expected.environment).scene_hash == volume.grid.scene_hash
         );
+        std::filesystem::remove(profile);
+    }
+    {
+        const auto profile = root / "directional-lighting.json";
+        for (const auto state : {"true", "false"}) {
+            std::ofstream(profile) << "{\"version\":1,\"fill_light\":" << state << '}';
+            CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
+        }
         std::filesystem::remove(profile);
     }
     const auto bytes = encode_probes(volume);
