@@ -265,3 +265,37 @@ void func_L01_00303810(gaddr moby) {
     anchor();
     openrac_frame_wide(0);
 }
+
+/*
+ * Pokitaru's ship HUD (draw_ship_hud): the radar at the bottom right and the missile pips at the left
+ * are screen elements; the reticle and the lock-on boxes after them follow the world. With
+ * "HUD: Edges" the radar and the pips go out to the picture's sides; the side ends at the reticle,
+ * the first draw to ask for the reticle's texture (0x11).
+ */
+static int ship_hud_side;
+
+static void ship_hud_end(void) {
+    if (ship_hud_side != 0) {
+        anchor();
+        openrac_frame_hud_side(0, 0);
+        ship_hud_side = 0;
+    }
+}
+
+void func_L11_00313218(gaddr moby) {
+    ship_hud_side = openrac_game_hud_side();
+    if (ship_hud_side != 0) {
+        anchor();
+        openrac_frame_hud_side(ship_hud_side, 0);
+    }
+    func_L11_00313218__game(moby);
+    ship_hud_end();
+}
+
+unsigned long long func_001F4868(int effect) {
+    enum { RETICLE = 0x11 };
+    if (effect == RETICLE) {
+        ship_hud_end();
+    }
+    return func_001F4868__game(effect);
+}
