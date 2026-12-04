@@ -299,6 +299,8 @@ def cmd_coverage(args) -> int:
     merged = coverage_mod.merge(files)
     for game, (programs, particles) in merged.items():
         print(coverage_mod.table(game, programs, particles, args.top))
+    for game, n in coverage_mod.states(files).items():
+        print(f"{game}: {n['states']} GS states on {n['levels']} levels, {n['never_drawn']} never drawn by the port")
     if args.json:
         Path(args.json).write_text(json.dumps(
             {g: {"programs": [r.as_dict() for r in ps], "particles": [r.as_dict() for r in qs]}
