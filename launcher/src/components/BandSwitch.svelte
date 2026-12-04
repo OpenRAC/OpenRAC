@@ -14,6 +14,7 @@
     disable,
     hint,
     disabled = false,
+    compact = false,
     onclick,
   }: {
     /** A class for the page's own rules (`with-mods`, `with-textures`). */
@@ -27,6 +28,8 @@
     disable: string;
     hint: string;
     disabled?: boolean;
+    /** Only the name (Mods, Textures): the lit icon says whether it is on. For a narrow row. */
+    compact?: boolean;
     onclick: () => void;
   } = $props();
 
@@ -50,14 +53,18 @@
   aria-checked={on}
   aria-label={label}
   {disabled}
-  title={hint}
+  title={compact ? `${on ? disable : enable}. ${hint}` : hint}
   {onclick}
 >
   <Icon name={icon} size={18} />
   <!-- Both words in one cell, the wider sets the width: a press changes the word, not the size. -->
   <span class="word" aria-hidden="true">
-    <span class:hidden={on}>{enable}</span>
-    <span class:hidden={!on}>{disable}</span>
+    {#if compact}
+      <span>{label}</span>
+    {:else}
+      <span class:hidden={on}>{enable}</span>
+      <span class:hidden={!on}>{disable}</span>
+    {/if}
   </span>
   <span class="room" class:shown>
     <span class="clip"><span class="badge" aria-hidden={!shown}>{text}</span></span>

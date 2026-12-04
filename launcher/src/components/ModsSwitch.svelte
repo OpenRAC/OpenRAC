@@ -15,7 +15,11 @@
 
   import BandSwitch from "./BandSwitch.svelte";
 
-  let { version, setUp }: { version: VersionView; setUp: boolean } = $props();
+  let {
+    version,
+    setUp,
+    compact = false,
+  }: { version: VersionView; setUp: boolean; compact?: boolean } = $props();
 
   const on = $derived(app.config?.playWithMods ?? false);
 
@@ -41,6 +45,7 @@
 </script>
 
 <BandSwitch
+  {compact}
   kind="with-mods"
   icon="mods"
   {on}

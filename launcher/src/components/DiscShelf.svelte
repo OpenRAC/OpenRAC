@@ -685,8 +685,10 @@
                  show at once: alone it came in late and blinked. -->
             <div class="extra" in:fly|global={opened ? enter(4) : { duration: 0 }}>
               {#if startsGame && playable}
-                <ModsSwitch version={v} setUp={!!game.install?.extracted} />
-                <TexturesSwitch version={v} />
+                <!-- Short names: with their counts, "Enable mods" and "Enable textures" took a
+                     second row beside the disc. -->
+                <ModsSwitch compact version={v} setUp={!!game.install?.extracted} />
+                <TexturesSwitch compact version={v} />
               {/if}
               {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
             </div>
