@@ -22,10 +22,9 @@
   import Menu from "$components/Menu.svelte";
   import ModsSwitch from "$components/ModsSwitch.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
-  import ReportsBlock from "$components/ReportsBlock.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
   import TexturesSwitch from "$components/TexturesSwitch.svelte";
-  import { type ActionView, api, onAndroid, type ReportEntry } from "$lib/api";
+  import { type ActionView, api, onAndroid } from "$lib/api";
   import { app, clock, currentVersion, guard, openDevelop, run } from "$lib/app.svelte";
   import { choiceFor, programOf } from "$lib/discChoice";
   import { pct } from "$lib/format";
@@ -35,7 +34,6 @@
   import { gameArt, hideMissing } from "$lib/media";
   import { arrive, reduced } from "$lib/motion";
   import { isBuilt, playerAct, playerState, playerVersion, updateStep } from "$lib/player.svelte";
-  import { place, when } from "$lib/reports";
   import { themeStyle } from "$lib/themes";
 
   // One game, whatever the region: the page plays the version your disc is (playerVersion),
@@ -75,40 +73,11 @@
     !!next && next.kind !== "play" && next.kind !== "playing" && next.kind !== "return",
   );
 
-  /** The newest log or crash report: "Last played today at 18:15 on Batalia", under the main button. */
-  let last = $state<ReportEntry | null>(null);
-  /** The newest read wins: switching games while one is read drops the older answer. */
-  let reading = 0;
-  $effect(() => {
-    // Again whenever the game ends (app.reportsChanged) or another game is shown.
-    const game = v?.game;
-    const mine = ++reading;
-
-    last = null;
-    if (!game || !setUp) return;
-    void api
-      .reportsList(game)
-      .then((entries) => {
-        if (mine === reading) last = entries[0] ?? null;
-      })
-      .catch(() => undefined);
-  });
-  const lastPlayed = $derived.by(() => {
-    if (!last) return "";
-    const day = when(last.time);
-
-    return `Last played ${day.charAt(0).toLowerCase()}${day.slice(1)} ${place(last)}`;
-  });
-
-  /** Android's Help, folded at the page's foot until opened. */
-  let helpOpen = $state(false);
-
-  /** The desktop's open tile under the band (GameTiles). */
+  /** The open tile under the band (GameTiles). */
   let tile = $state<Tile>("saves");
 
-  /** The menu's way to the logs: Help (the Logs tile on the desktop), with its logs unfolded. */
+  /** The menu's way to the logs: the Logs tile, with its logs unfolded. */
   async function showLogs() {
-    helpOpen = true;
     tile = "logs";
     await tick();
     document.getElementById("logs-list")?.setAttribute("open", "");
@@ -251,8 +220,8 @@
                    opens out, so the band grows smoothly rather than jumping. -->
               {#if startsGame}
                 <div class="switches" transition:slide={GROW}>
-                  <ModsSwitch version={v} setUp={!!setUp} />
-                  <TexturesSwitch version={v} />
+                  <ModsSwitch compact version={v} setUp={!!setUp} />
+                  <TexturesSwitch compact version={v} />
                 </div>
               {/if}
               {#if next.hint && (next.disabled || !next.primary) && !next.job}<p
@@ -260,9 +229,6 @@
                   transition:slide={GROW}
                 >
                   {next.hint}
-                </p>{/if}
-              {#if lastPlayed && next.kind === "play"}<p class="line last" transition:slide={GROW}>
-                  {lastPlayed}
                 </p>{/if}
             </div>
           {/if}
@@ -318,13 +284,13 @@
             </p>
           </section>
         {/if}
-        {#if setUp && !onAndroid}
-          <!-- The desktop: Saves, Backups and Logs as three tiles, the picked one open under them. -->
+        {#if setUp}
+          <!-- Saves, Backups and Logs as three tiles, the picked one open under them. -->
           <div class="below" in:fly|global={arrive(90)}>
             <GameTiles version={v} program={choice ? programOf(v.key) : null} bind:tab={tile} />
           </div>
-        {:else if !!setUp || portReady}
-          <!-- Android: the saves alone here; Help folds at the page's foot, as a player seldom needs it. -->
+        {:else if portReady}
+          <!-- Not set up yet, but playable: the saves alone. -->
           <div class="below" in:fly|global={arrive(90)}>
             <SaveManagerBlock version={v} />
           </div>
@@ -337,16 +303,6 @@
           <!-- What the port does otherwise than the PS2 game; the game fixes switch back. Folded on
                Android, under a line of what it holds. -->
           <DifferencesBlock version={v} foldable={onAndroid} />
-        {/if}
-        {#if setUp && onAndroid}
-          <div in:fly|global={arrive(120)}>
-            <ReportsBlock
-              game={v.game}
-              program={choice ? programOf(v.key) : null}
-              foldable
-              bind:unfolded={helpOpen}
-            />
-          </div>
         {/if}
       </div>
     {/key}
@@ -610,10 +566,6 @@
   .big:active:not(:disabled) {
     transform: none;
     box-shadow: none;
-  }
-
-  .last {
-    color: var(--lav);
   }
 
   /* ---- Android: the band in the look of the Games tab ----

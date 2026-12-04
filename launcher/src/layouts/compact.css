@@ -94,16 +94,17 @@
   }
 }
 
-/* ---- Desktop: the band as on Android ----
-   The name written on the picture, no box; under it one row of Play, its menu and the Mods
-   switch (Play and the menu 48 px tall, the switches 40 px), then the steps, everything from
-   the left. Nothing has a fixed width: the row wraps (Play and the menu stay together, Mods
-   drops under them) down to a narrow window. */
+/* ---- Desktop: the band ----
+   The name written on the picture, no box, on the left; the actions in a column on the right
+   (user): Play and its menu (48 px), under them Mods and Textures, half each (40 px). The steps
+   and a job's strip take the band's full width below. A narrow window puts the column under
+   the name. */
 :root:root:not([data-platform="android"]) .hero {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
+  gap: 18px 28px;
   padding: clamp(18px, 4vw, 30px);
   min-height: 240px;
 }
@@ -134,23 +135,31 @@
   text-shadow: none;
 }
 :root:root:not([data-platform="android"]) .hero > .go {
-  align-self: flex-start;
+  justify-self: end;
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: stretch;
-  gap: 10px;
-  width: 100%;
-  max-width: 600px;
+  gap: 8px;
+  width: 320px;
+  max-width: 100%;
+}
+@media (max-width: 900px) {
+  :root:root:not([data-platform="android"]) .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root:root:not([data-platform="android"]) .hero > .go {
+    justify-self: start;
+  }
 }
 :root:root:not([data-platform="android"]) .hero > .go > .go-row {
   display: contents;
 }
 :root:root:not([data-platform="android"]) .hero > .go > .go-row > .big {
   order: 1;
-  /* Play keeps its size: the Mods and Textures switches wrap under it when the row is short. */
-  flex: 1 0 220px;
-  max-width: 260px;
+  /* Play fills the column beside its menu. */
+  flex: 1 1 0;
+  max-width: none;
   min-width: 0;
   height: 48px;
   min-height: 48px;
@@ -171,9 +180,17 @@
 :root:root:not([data-platform="android"]) .hero > .go > :not(.go-row, .line, .menu) {
   order: 3;
   display: flex;
+  flex: 1 0 100%;
+}
+/* Mods and Textures: half the column each. */
+:root:root:not([data-platform="android"]) .hero > .go > .switches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 :root:root:not([data-platform="android"]) .hero > .go .band-switch {
   /* Lower than Play (user): the main action stays the biggest button. */
+  justify-content: center;
   height: 40px;
   min-height: 40px;
   padding: 0 14px;
@@ -195,11 +212,12 @@
   overflow-wrap: anywhere;
 }
 :root:root:not([data-platform="android"]) .hero > .steps {
-  margin-top: auto;
+  grid-column: 1 / -1;
   justify-content: flex-start;
 }
 :root:root:not([data-platform="android"]) .hero > .job {
-  align-self: stretch;
+  grid-column: 1 / -1;
+  justify-self: stretch;
 }
 
 /* ---- The games: smaller cards, so more of them fit ---- */
