@@ -11,6 +11,7 @@
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <format>
 #include <memory>
@@ -407,6 +408,68 @@ const std::vector<Crop>* crops_for(const gs::Tex0& tex0, std::span<const std::ui
     return found != crops.end() ? &found->second : nullptr;
 }
 
+// Atlases already composed, by what they were made from: a texture the game uploads again (or
+// that was let go while unused and comes back) is not composed again. A few at most: each can
+// be tens of MB.
+constexpr std::size_t kAtlasesKept = 4;
+
+struct ComposedAtlas {
+    std::uint64_t key = 0;
+    std::shared_ptr<const Rgba8Image> image;
+    std::uint64_t used = 0;
+};
+
+std::mutex atlas_lock;
+std::vector<ComposedAtlas> composed_atlases;
+std::uint64_t atlas_uses = 0;
+std::uint64_t atlas_generation = 0;
+
+std::shared_ptr<const Rgba8Image> composed_atlas(std::uint64_t key) {
+    const std::lock_guard guard(atlas_lock);
+    for (auto& atlas : composed_atlases) {
+        if (atlas.key == key) {
+            atlas.used = ++atlas_uses;
+            return atlas.image;
+        }
+    }
+    return nullptr;
+}
+
+void keep_atlas(std::uint64_t key, std::uint64_t generation, std::shared_ptr<const Rgba8Image> image) {
+    const std::lock_guard guard(atlas_lock);
+    if (generation != atlas_generation) {
+        return;
+    }
+    if (composed_atlases.size() >= kAtlasesKept) {
+        composed_atlases.erase(std::ranges::min_element(composed_atlases, {}, &ComposedAtlas::used));
+    }
+    composed_atlases.push_back({key, std::move(image), ++atlas_uses});
+}
+
+void forget_atlases() {
+    const std::lock_guard guard(atlas_lock);
+    composed_atlases.clear();
+    ++atlas_generation;
+}
+
+// Copies `picture` scaled (nearest) into `atlas`'s `width` x `height` texels at `x`, `y`. The
+// source column of each texel is worked out once for the whole rectangle.
+void blit_scaled(Rgba8Image& atlas, int x, int y, int width, int height, const Rgba8Image& picture) {
+    std::vector<int> columns(static_cast<std::size_t>(width));
+    for (int i = 0; i < width; ++i) {
+        columns[i] = static_cast<int>(std::int64_t{i} * picture.width / width);
+    }
+    for (int row = 0; row < height; ++row) {
+        const int from = static_cast<int>(std::int64_t{row} * picture.height / height);
+        const std::uint8_t* in = picture.pixels.data() + static_cast<std::size_t>(from) * picture.width * 4;
+        std::uint8_t* out = atlas.pixels.data()
+                            + (static_cast<std::size_t>(y + row) * atlas.width + static_cast<std::size_t>(x)) * 4;
+        for (int i = 0; i < width; ++i) {
+            std::memcpy(out + static_cast<std::size_t>(i) * 4, in + static_cast<std::size_t>(columns[i]) * 4, 4);
+        }
+    }
+}
+
 // The launcher reads these log lines to tell the player why a pack changes nothing.
 std::atomic<bool> told_first_use{false};
 
@@ -429,6 +492,7 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         ++pack_generation;
         cache_limit = precaching ? kPrecacheBytes : kCacheBytes;
     }
+    forget_atlases();
     files.clear();
     crops.clear();
     crop_formats.clear();
@@ -569,14 +633,42 @@ bool replace_crops(
         || raster.size() != static_cast<std::size_t>(width) * height || image.pixels.empty()) {
         return false;
     }
-    Rgba8Image atlas;
-    int scale_x = 0, scale_y = 0;
+    // What the atlas is made of: the texels it covers, their colours and the picture under the
+    // crops (the original or a whole-texture replacement).
+    XXH3_state_t state;
+    XXH3_64bits_reset(&state);
+    const std::array<std::int32_t, 6> sizes{
+        width, height, tex0.width(), tex0.height(), image.width, image.height
+    };
+    XXH3_64bits_update(&state, sizes.data(), sizeof(sizes));
+    XXH3_64bits_update(&state, raster.data(), raster.size());
+    XXH3_64bits_update(&state, palette.data(), palette.size_bytes());
+    XXH3_64bits_update(&state, image.pixels.data(), image.pixels.size());
+    const std::uint64_t atlas_key = XXH3_64bits_digest(&state);
+    if (auto found = composed_atlas(atlas_key)) {
+        image = *found;
+        note_use();
+        return true;
+    }
+    std::uint64_t generation = 0;
+    {
+        const std::lock_guard guard(atlas_lock);
+        generation = atlas_generation;
+    }
+    // The crops whose texels match, with their pictures. While any of them is still being read in
+    // the background the original is drawn: the atlas is composed once, when all are ready, not
+    // again for each picture as it arrives.
+    struct Match {
+        const Crop* crop;
+        std::shared_ptr<const Rgba8Image> picture;
+    };
+    std::vector<Match> matches;
+    bool waiting = false;
     for (const auto& crop : *entries) {
         if (crop.right > width || crop.bottom > height) {
             continue;
         }
         const int w = crop.right - crop.left;
-        const int h = crop.bottom - crop.top;
         // PCSX2 hashes a region's expanded indices row by row, even for swizzled textures.
         XXH3_state_t hash;
         XXH3_64bits_reset(&hash);
@@ -586,10 +678,22 @@ bool replace_crops(
         if (XXH3_64bits_digest(&hash) != crop.hash) {
             continue;
         }
-        const auto picture = picture_for(crop.file, AlphaScale::Gs, pending);
-        if (!picture) {
-            continue;
+        bool later = false;
+        auto picture = picture_for(crop.file, AlphaScale::Gs, pending != nullptr ? &later : nullptr);
+        waiting = waiting || later;
+        if (picture) {
+            matches.push_back({&crop, std::move(picture)});
         }
+    }
+    if (waiting) {
+        *pending = true;
+        return false;
+    }
+    Rgba8Image atlas;
+    int scale_x = 0, scale_y = 0;
+    for (const auto& [crop, picture] : matches) {
+        const int w = crop->right - crop->left;
+        const int h = crop->bottom - crop->top;
         if (atlas.pixels.empty()) {
             scale_x = std::max({1, (picture->width + w - 1) / w, image.width / tex0.width()});
             scale_y = std::max({1, (picture->height + h - 1) / h, image.height / tex0.height()});
@@ -599,42 +703,26 @@ bool replace_crops(
                 continue;
             }
             atlas = Rgba8Image(width * scale_x, height * scale_y);
+            // Under the crops: the texture's own picture over its extent, the palette's colours
+            // past it.
+            blit_scaled(atlas, 0, 0, tex0.width() * scale_x, tex0.height() * scale_y, image);
             for (int y = 0; y < atlas.height; ++y) {
-                for (int x = 0; x < atlas.width; ++x) {
-                    const int sx = x / scale_x;
-                    const int sy = y / scale_y;
-                    const auto pixel =
-                        sx < tex0.width() && sy < tex0.height()
-                            ? image.texel(
-                                  static_cast<int>(
-                                      std::int64_t{x} * image.width / (tex0.width() * scale_x)
-                                  ),
-                                  static_cast<int>(
-                                      std::int64_t{y} * image.height / (tex0.height() * scale_y)
-                                  )
-                              )
-                            : palette[raster[sy * width + sx]];
-                    atlas.set_texel(x, y, pixel);
+                const int sy = y / scale_y;
+                const int from = sy < tex0.height() ? tex0.width() * scale_x : 0;
+                for (int x = from; x < atlas.width; ++x) {
+                    atlas.set_texel(x, y, palette[raster[sy * width + x / scale_x]]);
                 }
             }
         }
-        for (int y = 0; y < h * scale_y; ++y) {
-            for (int x = 0; x < w * scale_x; ++x) {
-                atlas.set_texel(
-                    crop.left * scale_x + x,
-                    crop.top * scale_y + y,
-                    picture->texel(
-                        x * picture->width / (w * scale_x), y * picture->height / (h * scale_y)
-                    )
-                );
-            }
-        }
-        log::verbose("PCSX2 cropped texture: {}", path_text(crop.file.filename()));
+        blit_scaled(atlas, crop->left * scale_x, crop->top * scale_y, w * scale_x, h * scale_y, *picture);
+        log::verbose("PCSX2 cropped texture: {}", path_text(crop->file.filename()));
     }
     if (atlas.pixels.empty()) {
         return false;
     }
-    image = std::move(atlas);
+    auto shared = std::make_shared<const Rgba8Image>(std::move(atlas));
+    image = *shared;
+    keep_atlas(atlas_key, generation, std::move(shared));
     note_use();
     return true;
 }
