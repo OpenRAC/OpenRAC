@@ -711,6 +711,7 @@ fn version_serial(state: &State<'_, AppState>, game: &str, version: &str) -> Res
 /// picked). The .zip's copy in the app's cache is removed after.
 #[tauri::command]
 async fn texture_packs_import_pcsx2(
+    app: AppHandle,
     state: State<'_, AppState>,
     game: String,
     version: String,
@@ -721,7 +722,18 @@ async fn texture_packs_import_pcsx2(
     let (g, v) = (game.clone(), version.clone());
     let check = tauri::async_runtime::spawn_blocking(move || {
         let source = Path::new(&source);
-        let result = openrac_launcher_core::texture_packs::pcsx2::import_zip(&home, &g, &v, &serial, source);
+        let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // How far the unpacking is (`pcsx2-unpack`), once a percent at most.
+        let mut told = None;
+        let mut progress = |copied: u64, total: u64| {
+            let percent = if total == 0 { 100 } else { copied.saturating_mul(100) / total };
+            if told != Some(percent) {
+                told = Some(percent);
+                let _ = app.emit("pcsx2-unpack", android::DiscCopy { name: name.clone(), copied, total });
+            }
+        };
+        let result =
+            openrac_launcher_core::texture_packs::pcsx2::import_zip(&home, &g, &v, &serial, source, &mut progress);
         if Platform::current() == Platform::Android {
             let _ = std::fs::remove_file(source);
         }
