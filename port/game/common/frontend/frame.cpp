@@ -4195,11 +4195,16 @@ bool frame(
     }
     log_mobys_near_hero(ram, state);
     auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
+    // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends here as a skipped one does,
+    // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
+    // the mobys it needs itself (openrac_game_moby_chain), so its memory stays the same.
+    static const bool no_render = env::flag(env::Var::NoRender);
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
-    if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1 && world_ran
-        && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
-        && g->hud->retain_uploads(packets.packets)) {
-        ++g->skipped;
+    const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
+                          && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
+                          && g->hud->retain_uploads(packets.packets);
+    if (no_render || catch_up) {
+        g->skipped += catch_up ? 1 : 0;
         ++g->index;
         g->ui_quads.clear();
         g->moby_cameras.clear();
