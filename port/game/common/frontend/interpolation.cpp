@@ -53,6 +53,7 @@
 #include "mod_overlay.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "openrac/sound_engine.h"
 #include "platform/performance_hint.h"
 #include "platform/pump.h"
 #include "platform/window.h"
@@ -1274,7 +1275,20 @@ bool hold() {
     if (debug_overlay::holding() && !finish_render()) {
         return false;
     }
+    // The game's sound waits with it, so it stays in step (the menu's own sounds still play).
+    struct SoundHeld {
+        bool held = false;
+        ~SoundHeld() {
+            if (held) {
+                openrac_sound_hold(0);
+            }
+        }
+    } sound_held;
     while (g && g->window && debug_overlay::holding()) {
+        if (!sound_held.held) {
+            sound_held.held = true;
+            openrac_sound_hold(1);
+        }
         SDL_Event event;
         while (platform::poll_event(event)) {
             if (event.type == SDL_EVENT_QUIT) {
