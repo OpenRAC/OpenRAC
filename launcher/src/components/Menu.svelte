@@ -243,8 +243,8 @@
     font-weight: inherit;
     letter-spacing: inherit;
     color: inherit;
-    /* The lighter coal of a control: black read too dark over the picture. */
-    background: var(--control-card-hi);
+    /* The same fill as the buttons beside it (Mods, the menu, Game page). */
+    background: var(--control-card);
   }
 
   :global(html[data-platform="android"]) .words.chip {
