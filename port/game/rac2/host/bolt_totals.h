@@ -2,8 +2,8 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* Going Commando's bolt totals past 9,999,999. The HUD's counter panel has room for seven digits
  * and the Load page clamps the total it lists; a mod that pays out more would overflow the one
- * and read as capped on the other. From 10,000,000 both show the total in millions, to a tenth:
- * "12.3M". Below that nothing changes. */
+ * and read as capped on the other. The HUD shows the full total in a smaller font; the Load page
+ * shows it in millions, to a tenth: "12.3M". Below 10,000,000 nothing changes. */
 #ifndef OPENRAC_RAC2_BOLT_TOTALS_H
 #define OPENRAC_RAC2_BOLT_TOTALS_H
 
@@ -25,6 +25,15 @@ static inline int rac2_bolts_compact(char* out, size_t size, int32_t bolts) {
     const int32_t tenths = bolts / 100000;
     snprintf(out, size, "%d.%dM", (int)(tenths / 10), (int)(tenths % 10));
     return 1;
+}
+
+/* The HUD counter's text scale for a total of `digits` digits: full up to seven, 80% at eight,
+ * 64% (80% again) from nine. */
+static inline float rac2_bolts_scale(int digits) {
+    if (digits >= 9) {
+        return 0.64f;
+    }
+    return digits == 8 ? 0.8f : 1.0f;
 }
 
 #endif
