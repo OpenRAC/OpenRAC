@@ -29,8 +29,6 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 }
 
 /* What this version leaves out of the shared C (rac1.h, RAC1_OMIT), and why. */
-/* List ownership: the NTSC decomp's wrapper ABI/carry has not been validated here; retain its path. */
-#define RAC1_OMIT_frame_list_ownership 1
 /* Native letterbox bars (letterbox.c): the caller state is proved on PAL v2.00 level 6 only. */
 #define RAC1_OMIT_func_001F5148 1
 /* Hoven's and Oltanis' effect lists on the native strip record (strips.c): carried to PAL v2.00 first. */
@@ -549,6 +547,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_00230A90__game game_FUN_0022f778__game
 #define func_00234620 game_FUN_00233308
 #define func_002347F0 game_FUN_002334d8
+#define func_002348E8 game_FUN_002335d0
+#define func_002348E8__game game_FUN_002335d0__game
+#define func_00234948 game_FUN_00233630
+#define func_00234948__game game_FUN_00233630__game
 #define func_00235118 func_00233E00
 #define func_002352C8 game_FUN_00233fb0
 #define func_00235EF0 game_FUN_00234bd8
