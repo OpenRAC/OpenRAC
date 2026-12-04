@@ -93,6 +93,10 @@ pub struct PlannedMod {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, type = "Record<string, Record<string, unknown>>")]
     pub settings: BTreeMap<String, Map<String, Value>>,
+    /// Packs only: the address of the pack's own file, read once on install so the download counts.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub counter: Option<String>,
 }
 
 /// A mod offered beside the change set: recommended (ticked) or suggested (not).
@@ -657,6 +661,10 @@ fn build(r: &Resolver, round: Round) -> InstallPlan {
             reach: v.and_then(|v| v.scan.as_ref()).map(|s| s.labels.clone()).unwrap_or_default(),
             built: v.and_then(|v| v.built.clone()).unwrap_or_default(),
             settings,
+            counter: v
+                .and_then(|v| v.file.as_ref())
+                .zip(m.filter(|m| m.kind == "pack" && !m.index_base.is_empty()))
+                .map(|(file, m)| format!("{}{file}", m.index_base)),
         };
         if planned.kind == "pack" {
             let mods: Vec<String> = v.map(|v| v.requires.iter().map(|q| q.id.clone()).collect()).unwrap_or_default();
@@ -1185,9 +1193,15 @@ mod tests {
 
     #[test]
     fn a_pack_is_its_requires() {
-        let index = fixture();
+        let mut index = fixture();
+        let pack = index.mods.iter_mut().find(|m| m.id == "randomizer-pack").unwrap();
+        pack.index_base = "https://index.test/".into();
+        pack.versions[0].file = Some("pack-randomizer-pack-1.0.0.json".into());
         let plan = plan_with(&index, &[], DEV, false, &[want("randomizer-pack")]);
         assert!(!plan.blocked, "{plan:#?}");
+        // Its own file, read on install for the download count.
+        assert_eq!(plan.packs[0].counter.as_deref(), Some("https://index.test/pack-randomizer-pack-1.0.0.json"));
+        assert!(plan.install.iter().all(|m| m.counter.is_none()));
         let got: BTreeSet<&str> = plan.install.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(got, ["camera-base", "camera-tweaks", "item-randomizer", "xbox-icons"].into());
         assert!(plan.install.iter().all(|m| m.auto && m.kind != "pack"));
