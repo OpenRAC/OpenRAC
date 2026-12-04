@@ -289,7 +289,7 @@ BakeSceneExport export_probe_scene(
     auto profile = level.dir.empty() ? LevelBakeProfile{}
                                      : load_level_bake_profile(level.dir, level.overrides);
     if (out.scene.triangles.empty()) {
-        if (!profile.environment.enabled || !profile.environment.global_probe) {
+        if (!profile.environment.enabled || !profile.environment.has_authored_placement()) {
             throw NothingToBake("no static render geometry to bake");
         }
         // A sky capture still needs a GI field to anchor its influence and runtime identity.

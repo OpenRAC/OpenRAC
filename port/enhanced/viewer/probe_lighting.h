@@ -115,6 +115,9 @@ public:
 
     // Disabling launch-time coverage returns to the normal combined view.
     int view_mode() const {
+        if (review_view) {
+            return *review_view;
+        }
         if (coverage_override.value_or(mode == 4)) {
             return 4;
         }
@@ -144,9 +147,11 @@ public:
     float normal_bias = 0.5f;
     float view_bias = 0.5f;
     int mode = 1;
+    std::optional<int> review_view;
     std::optional<bool> coverage_override;
     bool backlight = false;
     bool show_spheres = false;
+    bool show_invalid_slots = false;
     bool gpu_spheres = true;  // GPU compaction; false retains the CPU reference for verification.
     bool show_medial_axis = false;
     bool show_area_lights = false;  // Exact generated source rectangles and emitting directions.
@@ -226,6 +231,8 @@ private:
     void bind_sphere_attributes(unsigned buffer);
 
     std::vector<Sphere> m_spheres, m_visible_spheres;
+    std::span<const Sphere> sphere_sources() const;
+    std::size_t m_valid_spheres = 0;
     renderer::Shader m_sphere_shader;
     unsigned m_sphere_vao = 0, m_sphere_buffer = 0, m_sphere_indices = 0;
 };

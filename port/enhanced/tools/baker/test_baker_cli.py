@@ -20,7 +20,8 @@ import bake_all
 BAKER = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.argv) > 1 else None
 
 
-def exported_room(root, *, wall_opening=False):
+def exported_room(root, *, wall_opening=False, extra_triangles=(), extra_colour=None,
+                  solid=False, depth_scale=1):
     """A closed box, one lighting boundary and ordinary GLB vertex colours; no retail data."""
     level, output = root/'level', root/'bake'
     level.mkdir()
@@ -35,13 +36,27 @@ def exported_room(root, *, wall_opening=False):
         panels = [(-8, -1, 0, 5), (1, 8, 0, 5), (-1, 1, 0, 2), (-1, 1, 3, 5)]
         quads[3:4] = [((x1,8,z0),(x1,8,z1),(x0,8,z1),(x0,8,z0))
                       for x0, x1, z0, z1 in panels]
-    positions = [vertex for a,b,c,d in quads for triangle in ((a,b,c),(a,c,d)) for vertex in triangle]
+    faces = [triangle for a,b,c,d in quads for triangle in ((a,b,c),(a,c,d))]
+    positions = [(x, y * depth_scale, z)
+                 for a,b,c in faces for x,y,z in ((a,c,b) if solid else (a,b,c))]
+    positions.extend(vertex for triangle in extra_triangles for vertex in triangle)
     binary = b''.join(struct.pack('<3f', *vertex) for vertex in positions)
     document = {'asset': {'version':'2.0'}, 'buffers':[{'byteLength':len(binary)}],
                 'bufferViews':[{'buffer':0,'byteOffset':0,'byteLength':len(binary)}],
                 'accessors':[{'bufferView':0,'componentType':5126,'count':len(positions),'type':'VEC3'}],
                 'materials':[{}],
                 'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}], 'nodes':[{'mesh':0}]}
+    if extra_colour is not None:
+        colours = [(1, 1, 1)] * (len(positions) - 3 * len(extra_triangles))
+        colours.extend([extra_colour] * (3 * len(extra_triangles)))
+        colour_bytes = b''.join(struct.pack('<3f', *colour) for colour in colours)
+        document['bufferViews'].append({'buffer':0, 'byteOffset':len(binary),
+                                        'byteLength':len(colour_bytes)})
+        document['accessors'].append({'bufferView':1, 'componentType':5126,
+                                      'count':len(positions), 'type':'VEC3'})
+        document['meshes'][0]['primitives'][0]['attributes']['COLOR_0'] = 1
+        binary += colour_bytes
+        document['buffers'][0]['byteLength'] = len(binary)
     text = json.dumps(document).encode()
     text += b' '*((-len(text))%4)
     payload = struct.pack('<II',len(text),0x4e4f534a)+text+struct.pack('<II',len(binary),0x004e4942)+binary
@@ -98,6 +113,219 @@ def emission_mesh(level, authored=False, pixel=b'\xff\xff\xff\xff'):
 class BakerCli(unittest.TestCase):
     def run_baker(self, *arguments):
         return subprocess.run([str(BAKER), *map(str, arguments)], capture_output=True, text=True)
+
+    def test_structure_preview_checks_seeds_and_one_hop_contacts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            level, _, output = exported_room(Path(temporary), extra_triangles=[
+                ((7.5, 0, 1), (10, 0, 1), (9, 0, 3)),
+                ((10, 0, 1), (12, 0, 1), (11, 1, 1)),
+            ])
+            profile = dict(version=1, target=dict(game='rac1', version='ntsc', level=1),
+                           hints=[dict(name='Room', spacing=2, exterior_band=4,
+                                       picks=[dict(piece_id=0, triangle_index=0,
+                                                   triangle_vertices=[[-8,-8,0],[8,-8,0],[8,8,0]])],
+                                       seeds=[dict(side='interior', position=[0,0,2.5]),
+                                              dict(side='exterior', position=[0,-11,2.5]),
+                                              dict(side='interior', position=[0,-11,2.5]),
+                                              dict(side='exterior', position=[0,0,2.5]),
+                                              dict(side='interior', position=[0,0,.01])])])
+            (level/'structure-hints.json').write_text(json.dumps(profile))
+            result = self.run_baker('--structure-preview', output, '--level-dir', level)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads((output/'structure-placement.json').read_text())
+            self.assertEqual(report['method'], 'spatial_watershed')
+            group = report['groups'][0]
+            self.assertEqual([record['piece'] for record in group['contacts']], [1])
+            self.assertEqual(['issue' in seed for seed in group['seeds']], [False, False, True, True, True])
+            self.assertTrue(group['interior_probes'] and group['exterior_probes'])
+            for side in ('interior', 'exterior'):
+                fit = group[side + '_fit']
+                self.assertGreater(fit['basins'], 0)
+                self.assertLess(fit['voxel_spacing'], fit['probe_spacing'])
+                self.assertGreaterEqual(fit['visibility_splits'], 0)
+                self.assertEqual(sum(box['cells'] for box in fit['boxes']), fit['cells'])
+                self.assertEqual(sum(box['probes'] for box in fit['boxes']), len(group[side + '_probes']))
+                self.assertTrue(all(len(box['corners']) == 8 for box in fit['boxes']))
+
+    def test_structure_preview_sets_interior_and_exterior_spacing_independently(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            level, _, output = exported_room(Path(temporary))
+            hint = dict(name='Room', spacing=2, exterior_band=4,
+                        picks=[dict(piece_id=0, triangle_index=0,
+                                    triangle_vertices=[[-8,-8,0],[8,-8,0],[8,8,0]])],
+                        seeds=[dict(side='interior', position=[0,0,2.5]),
+                               dict(side='exterior', position=[0,-11,2.5])])
+            profile = dict(version=1, target=dict(game='rac1', version='ntsc', level=1),
+                           hints=[hint])
+
+            def preview():
+                (level/'structure-hints.json').write_text(json.dumps(profile))
+                result = self.run_baker('--structure-preview', output, '--level-dir', level)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads((output/'structure-placement.json').read_text())['groups'][0]
+
+            legacy = preview()
+            self.assertEqual(legacy['interior_fit']['probe_spacing'], .75)
+            self.assertEqual(legacy['exterior_fit']['probe_spacing'], 2)
+            hint['interior_spacing'] = 1.25
+            interior = preview()
+            self.assertEqual(interior['interior_fit']['probe_spacing'], 1.25)
+            self.assertEqual(interior['exterior_fit'], legacy['exterior_fit'])
+            hint['exterior_spacing'] = 3
+            both = preview()
+            self.assertEqual(both['exterior_fit']['probe_spacing'], 3)
+            self.assertEqual(both['interior_fit'], interior['interior_fit'])
+            hint['exterior_band'] = 2
+            narrower = preview()
+            self.assertEqual(narrower['interior_fit'], both['interior_fit'])
+            self.assertEqual(narrower['interior_probes'], both['interior_probes'])
+            self.assertNotEqual(narrower['exterior_fit']['cells'], both['exterior_fit']['cells'])
+            hint['exterior_band'] = 4
+            del hint['spacing']
+            explicit = preview()
+            self.assertEqual(explicit['interior_fit']['probe_spacing'], 1.25)
+            self.assertEqual(explicit['exterior_fit']['probe_spacing'], 3)
+            hint['interior_spacing'] = 0
+            (level/'structure-hints.json').write_text(json.dumps(profile))
+            result = self.run_baker('--structure-preview', output, '--level-dir', level)
+            self.assertNotEqual(result.returncode, 0)
+
+    def test_structure_preview_rejects_seeds_inside_solid(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            level, _, output = exported_room(Path(temporary), solid=True)
+            profile = dict(version=1, target=dict(game='rac1', version='ntsc', level=1),
+                           hints=[dict(name='Solid', spacing=2, exterior_band=4,
+                                       picks=[dict(piece_id=0, triangle_index=0,
+                                                   triangle_vertices=[[-8,-8,0],[8,8,0],[8,-8,0]])],
+                                       seeds=[dict(side='interior', position=[0,0,2.5]),
+                                              dict(side='exterior', position=[0,-11,2.5])])])
+            (level/'structure-hints.json').write_text(json.dumps(profile))
+            result = self.run_baker('--structure-preview', output, '--level-dir', level)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            group = json.loads((output/'structure-placement.json').read_text())['groups'][0]
+            self.assertIn('closed collision solid', group['seeds'][0]['issue'])
+            self.assertNotIn('issue', group['seeds'][1])
+            self.assertFalse(group['interior_probes'])
+            self.assertTrue(group['exterior_probes'])
+
+    def test_structure_preview_fits_only_seed_visible_faces(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            hidden_face = [(29, 10, 1), (31, 10, 1), (30, 10, 3)]
+            level, _, output = exported_room(Path(temporary), extra_triangles=[
+                ((27, 8, -3), (33, 8, -3), (33, 8, 7)),
+                ((27, 8, -3), (33, 8, 7), (27, 8, 7)),
+                hidden_face,
+            ])
+            profile = dict(
+                version=1, target=dict(game='rac1', version='ntsc', level=1),
+                hints=[dict(name='Panel', spacing=2, exterior_band=6,
+                            picks=[dict(piece_id=2, triangle_index=14, triangle_vertices=hidden_face)],
+                            seeds=[dict(side='exterior', position=[30, 6, 2])])],
+            )
+            for seed, visible in (([30, 6, 2], False), ([30, 12, 2], True)):
+                with self.subTest(seed=seed):
+                    profile['hints'][0]['seeds'][0]['position'] = seed
+                    (level/'structure-hints.json').write_text(json.dumps(profile))
+                    result = self.run_baker('--structure-preview', output, '--level-dir', level)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    group = json.loads((output/'structure-placement.json').read_text())['groups'][0]
+                    self.assertNotIn('issue', group['seeds'][0])
+                    self.assertEqual(bool(group['exterior_fit']['boxes']), visible)
+                    self.assertEqual(bool(group['exterior_probes']), visible)
+
+    def test_structure_preview_floods_interior_beyond_seed_radius(self):
+        for wall_edge, reaches_end, seed_height in ((2, True, 2.5), (8, False, 2.35)):
+            with self.subTest(wall_edge=wall_edge), tempfile.TemporaryDirectory() as temporary:
+                divider = [
+                    ((-8, 0, 0), (wall_edge, 0, 0), (wall_edge, 0, 5)),
+                    ((-8, 0, 0), (wall_edge, 0, 5), (-8, 0, 5)),
+                ]
+                level, _, output = exported_room(Path(temporary), depth_scale=8,
+                                                 extra_triangles=divider)
+                profile = dict(
+                    version=1, target=dict(game='rac1', version='ntsc', level=1),
+                    hints=[dict(name='Long corridor', spacing=4, interior_spacing=1, exterior_band=6,
+                                picks=[dict(piece_id=0, triangle_index=0,
+                                            triangle_vertices=[[-8,-64,0],[8,-64,0],[8,64,0]])],
+                                seeds=[dict(side='interior', position=[0, -56, seed_height])])],
+                )
+                (level/'structure-hints.json').write_text(json.dumps(profile))
+                result = self.run_baker('--structure-preview', output, '--level-dir', level)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                group = json.loads((output/'structure-placement.json').read_text())['groups'][0]
+                self.assertEqual(group['interior_fit']['attached_seeds'], 1)
+                probes = group['interior_probes']
+                self.assertEqual(any(p[1] > 52 for p in probes), reaches_end)
+                self.assertTrue(all(-64 < p[1] < 64 and 0 < p[2] < 5 for p in probes))
+                if not reaches_end:
+                    # This lattice has a row of 945 interior cells 0.35 units above the floor.
+                    # It should reach those cells without using them to cross the divider.
+                    self.assertGreaterEqual(group['interior_fit']['cells'], 4500)
+                    self.assertTrue(any(p[1] < -2 and .22 < p[2] < .5 for p in probes))
+                    self.assertTrue(all(p[1] < 0 for p in probes))
+
+    def test_structure_preview_ignores_ship_pass_through_faces_in_feltzin(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            divider = [((-8, 0, 0), (8, 0, 0), (8, 0, 5)),
+                       ((-8, 0, 0), (8, 0, 5), (-8, 0, 5))]
+            level, _, output = exported_room(Path(temporary), extra_triangles=divider,
+                                             extra_colour=(.11858777, .89328889, .02589750))
+            manifest = json.loads((level/'manifest.json').read_text())
+            for level_id, reaches_other_side in ((5, True), (3, False)):
+                identity = dict(game='rac2', version='ntsc', level=level_id)
+                (level/'manifest.json').write_text(json.dumps(dict(manifest, **identity)))
+                profile = dict(version=1, target=identity, hints=[dict(
+                    name='Split room', spacing=4, exterior_band=6,
+                    picks=[dict(piece_id=0, triangle_index=0,
+                                triangle_vertices=[[-8,-8,0],[8,-8,0],[8,8,0]])],
+                    seeds=[dict(side='interior', position=[0,-4,2.5])])])
+                (level/'structure-hints.json').write_text(json.dumps(profile))
+                result = self.run_baker('--structure-preview', output, '--level-dir', level)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                group = json.loads((output/'structure-placement.json').read_text())['groups'][0]
+                self.assertEqual(any(p[1] > 2 for p in group['interior_probes']), reaches_other_side)
+
+    def test_native_gi_support_is_read_only_and_rejects_bad_receivers(self):
+        import bake_level
+        from dataclasses import asdict
+        with tempfile.TemporaryDirectory() as temporary:
+            level, _, output = exported_room(Path(temporary))
+            command = [str(BAKER), '--level-dir', str(level), '--batch-output', str(output),
+                       '--rays', '16', '--bounces', '0', '--threads', '1']
+            with NativeBatch(command, output/'batch.log') as native:
+                coarse, emission, identity = bake_level.inspection(native.inspection)
+                settings = bake_level.RegionSettings(enabled=False)
+                profile = dict(dense_spacing=[4,4,2], probe_format_version=10, bake_version=5)
+                request = native.planning_request(level, coarse, profile, None, settings.planner_options())
+                request.update(type='bake_level', region_settings=asdict(settings),
+                               scene_hash=identity, emission=emission)
+                native.finish(request)
+            receivers = Path(temporary)/'receivers.json'
+            points = dict(version=1, game_version='rac1-ntsc', level=1,
+                          receivers=[dict(position=[0, 0, 2], normal=[0, 0, 1]),
+                                     dict(position=[10000, 10000, 10000], normal=[0, 0, 1])])
+            receivers.write_text(json.dumps(points))
+            before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                      for p in output.iterdir() if p.is_file()}
+            checked = self.run_baker('--audit-gi', output, '--receivers', receivers)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            report = json.loads(checked.stdout)
+            self.assertEqual(report['receiver_count'], 2)
+            self.assertEqual(sum(report['counts'].values()), 10)
+            self.assertEqual(report['counts']['dense'], 0)
+            self.assertEqual(report['counts']['mixed'], 0)
+            self.assertGreater(report['counts']['sparse'], 0)
+            self.assertTrue(all(v['support']=='missing' for v in report['samples'][1]['views']))
+            after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in output.iterdir() if p.is_file()}
+            self.assertEqual(before, after)
+            for change in ({'level': 2}, {'receivers': []},
+                           {'receivers': [dict(position=[0,0,0], normal=[0,0,0])]},
+                           {'normal_bias': -1}):
+                receivers.write_text(json.dumps(points | change))
+                rejected = self.run_baker('--audit-gi', output, '--receivers', receivers)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertFalse(rejected.stdout.strip())
 
     def test_debug_preview_from_saved_bake(self):
         with tempfile.TemporaryDirectory(prefix='debug preview ') as temporary:

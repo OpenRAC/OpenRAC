@@ -992,7 +992,7 @@ int main() {
     const auto global =
         bake_environment(scene, {}, std::span(&volume, 1), {}, global_options, {1}, &global_report);
     CHECK(global.probes.size() == 1 && global.influences.size() == 1);
-    CHECK(global_report.global_probe);
+    CHECK(global_report.global_capture == 0);
     CHECK((global.probes.at(0).position == Float3{0, 0, 8}));
     CHECK((global.influences.at(0).minimum == Float3{-22, -22, -2}));
     CHECK((global.influences.at(0).maximum == Float3{22, 22, 18}));

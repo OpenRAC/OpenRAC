@@ -498,6 +498,13 @@ void material_path(
         CHECK(coverage[at] < 8 && coverage[at + 1] > 64);
         CHECK(coverage != fallback);
 
+        lighting->set_review_view(0);
+        CHECK(lighting->mode() == 0);
+        renderer.render(input, {frame.id(), 32, 32});
+        CHECK(frame.read_rgba() == fallback);
+        lighting->set_review_view(std::nullopt);
+        CHECK(lighting->coverage_view());
+
         lighting->set_coverage_view(false);
         CHECK(!lighting->coverage_view() && lighting->mode() == 0);
         renderer.render(input, {frame.id(), 32, 32});
@@ -1657,17 +1664,20 @@ void sphere_overlay() {
     // rather than the nominal x=-0.5 position.
     volume.probes[0].offset = {0.5f, 0, 0};
     volume.probes[0].relocated = true;
+    volume.probes[1].valid = false;
     lighting::ProbeLighting probes;
     std::string error;
     CHECK(probes.upload(openrac::test::gpu_probes(volume), error));
     probes.show_spheres = true;
     renderer::FrameBuffer frame;
-    CHECK(frame.create(32, 32, error));
+    constexpr int width = 320, height = 32;
+    CHECK(frame.create(width, height, error));
     renderer::TexturePool textures;
-    renderer::RenderState state{textures, {frame.id(), 32, 32}, {}};
+    renderer::RenderState state{textures, {frame.id(), width, height}, {}};
     renderer::FrameInput input;
+    input.camera.projection[0] = .1f;
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
-    glViewport(0, 0, 32, 32);
+    glViewport(0, 0, width, height);
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0, 0, 0, 1);
     glDepthMask(GL_TRUE);
@@ -1675,11 +1685,24 @@ void sphere_overlay() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     probes.draw_spheres(input, state);
     auto pixels = frame.read_rgba();
-    const auto centre = (16 * 32 + 16) * 4;
+    const auto centre = (16 * width + 160) * 4;
     CHECK(pixels[centre] > pixels[centre + 1] && pixels[centre + 1] > pixels[centre + 2]);
-    CHECK(pixels[(16 * 32 + 8) * 4] == 0);
+    CHECK(pixels[(16 * width + 152) * 4] == 0);
     CHECK(state.stats.draw_calls == 1);
     check_sphere_reference(probes, input, state, frame);
+    const auto invalid_centre = (16 * width + 280) * 4;
+    CHECK(pixels[invalid_centre] == 0);
+    probes.show_invalid_slots = true;
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    probes.draw_spheres(input, state);
+    pixels = frame.read_rgba();
+    CHECK(pixels[invalid_centre] > pixels[invalid_centre + 1]);
+    CHECK(pixels[invalid_centre + 2] > pixels[invalid_centre + 1]);
+    check_sphere_reference(probes, input, state, frame);
+    probes.show_invalid_slots = false;
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    probes.draw_spheres(input, state);
+    CHECK(frame.read_rgba()[invalid_centre] == 0);
     // A nearer opaque surface must hide the placement markers (reverse Z).
     glClearDepth(1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);

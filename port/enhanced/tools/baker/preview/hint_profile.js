@@ -20,9 +20,9 @@ function coverageHintList(profile) {
   return Array.isArray(profile.regions?.coverage_hints) ? profile.regions.coverage_hints : [];
 }
 
-// Order within a hint object does not change the authored values.
-function coverageHintSignature(hints) {
-  return JSON.stringify(hints, (_, value) => value && typeof value === "object" && !Array.isArray(value)
+// Object key order is irrelevant, while list order is part of the profile.
+function profileListSignature(values) {
+  return JSON.stringify(values, (_, value) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
     : value);
 }
@@ -47,7 +47,7 @@ async function storedProfileFolder(key, folder) {
   }
 }
 
-function createHintProfileFiles(target) {
+function createHintProfileFiles(target, select = coverageHintList, replace = withCoverageHints) {
   const available = typeof window.showDirectoryPicker === "function"
     && typeof target?.game === "string" && typeof target.version === "string"
     && Number.isInteger(target.level);
@@ -93,23 +93,23 @@ function createHintProfileFiles(target) {
   async function writeProfile(handle, hints, baseProfile) {
     await checkLevel(handle);
     const conflict = () => new Error(
-      "The saved hints changed. Download your edits or reload the profile before saving."
+      "The saved settings changed. Download your edits or reload the profile before saving."
     );
-    const baseHints = coverageHintList(baseProfile);
+    const baseValues = select(baseProfile);
     let file;
     try {
       file = await handle.getFileHandle(fileName);
     } catch (error) {
       if (error.name !== "NotFoundError") throw error;
-      if (baseHints.length) throw conflict();
+      if (baseValues.length) throw conflict();
       file = await handle.getFileHandle(fileName, {create: true});
     }
     const writable = await file.createWritable({mode: "exclusive"});
     try {
       const latest = await readProfileFile(file);
-      if (coverageHintSignature(coverageHintList(latest)) !== coverageHintSignature(baseHints))
+      if (profileListSignature(select(latest)) !== profileListSignature(baseValues))
         throw conflict();
-      const data = withCoverageHints(latest, hints);
+      const data = replace(latest, hints);
       await writable.write(JSON.stringify(data, null, 2) + "\n");
       await writable.close();
       return data;

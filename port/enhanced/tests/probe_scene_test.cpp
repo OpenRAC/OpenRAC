@@ -589,6 +589,12 @@ int main() {
         }
         std::filesystem::remove(profile);
     }
+    {
+        const auto profile = root / "atmosphere.json";
+        std::ofstream(profile) << R"({"version":1,"quality":"medium","haze":1.02})";
+        CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
+        std::filesystem::remove(profile);
+    }
     const auto bytes = encode_probes(volume);
     {
         std::ofstream output(asset, std::ios::binary);

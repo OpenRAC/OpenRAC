@@ -26,6 +26,7 @@
 #include "common/log.h"
 #include "common/profiler.h"
 #include "materials/catalog.h"
+#include "renderer/settings/atmosphere_settings.h"
 #include "renderer/settings/shadow_settings.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture_pack.h"
@@ -961,6 +962,74 @@ static std::optional<DirectionalLightDefaults> read_directional_light(const json
     return result;
 }
 
+static std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::path& path) {
+    std::error_code ignored;
+    if (!fs::is_regular_file(path, ignored)) {
+        return {};
+    }
+    json::Value doc;
+    std::string error;
+    if (!json::parse_file(path.string(), doc, error)) {
+        log::warn("{}: {}", path.string(), error);
+        return {};
+    }
+    if (doc["version"].number() != 1) {
+        log::warn("{}: expected atmosphere profile version 1", path.string());
+        return {};
+    }
+
+    renderer::AtmosphereSettings result;
+    if (const auto& quality = doc["quality"]; !quality.is_null()) {
+        const auto& keys = renderer::kVolumetricQualityKeys;
+        const auto match = std::ranges::find_if(keys, [&](std::string_view key) {
+            return key == quality.string();
+        });
+        if (match == std::end(keys)) {
+            log::warn("{}: invalid atmosphere quality", path.string());
+            return {};
+        }
+        result.quality = static_cast<renderer::VolumetricQuality>(match - std::begin(keys));
+    }
+    if (const auto& colour = doc["skybox_colour"]; !colour.is_null()) {
+        if (colour.type() != json::Value::Type::Bool) {
+            log::warn("{}: skybox_colour must be a boolean", path.string());
+            return {};
+        }
+        result.skybox_colour = colour.boolean();
+    }
+
+    const struct {
+        const char* key;
+        float& output;
+        float min, max;
+    } fields[] = {
+        {"haze", result.haze, 0, 4},
+        {"distance", result.distance, 10, 2000},
+        {"depth_falloff", result.depth_falloff, 0, 8},
+        {"height_density", result.height_density, 0, 1},
+        {"base_height", result.base_height, -100000, 100000},
+        {"height_falloff", result.height_falloff, 0, 4},
+        {"sun_strength", result.sun_strength, 0, 1},
+        {"jitter_size", result.jitter_size, 0, 1},
+        {"anisotropy", result.anisotropy, -.8f, .8f},
+    };
+
+    for (const auto& field : fields) {
+        const auto& entry = doc[field.key];
+        if (entry.is_null()) {
+            continue;
+        }
+        const double number = entry.number(std::numeric_limits<double>::quiet_NaN());
+        if (!(number >= field.min && number <= field.max)) {
+            log::warn("{}: invalid atmosphere {}", path.string(), field.key);
+            return {};
+        }
+        field.output = static_cast<float>(number);
+    }
+    log::info("Loaded atmosphere profile {}", path.string());
+    return std::make_shared<const renderer::AtmosphereSettings>(result);
+}
+
 bool load_level(
     const fs::path& dir,
     LevelData& out,
@@ -997,6 +1066,7 @@ bool load_level(
         return false;
     }
     out.game = manifest["game"].string();
+    out.atmosphere = read_atmosphere(override_of(dir / "atmosphere.json", out, nullptr));
     const auto lighting_path = override_of(dir / "directional-lighting.json", out, nullptr);
     std::error_code lighting_error;
     if (fs::is_regular_file(lighting_path, lighting_error)) {

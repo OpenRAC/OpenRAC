@@ -1634,6 +1634,12 @@ namespace openrac::vkgl {
 
 using namespace detail;
 
+ScopedDepthClamp::ScopedDepthClamp() : m_previous(std::exchange(g->state.depth_clamp, true)) {}
+
+ScopedDepthClamp::~ScopedDepthClamp() {
+    g->state.depth_clamp = m_previous;
+}
+
 // ---- The frame's samples ----
 
 bool resolve_dropping_samples(unsigned framebuffer, unsigned resolve_framebuffer) {

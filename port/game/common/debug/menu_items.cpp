@@ -1020,7 +1020,7 @@ bool act(Id id, int by) {
             step_slow_cpu(by);
             return false;
         case Id::Freecam:
-            s.camera_tools.enabled = !s.camera_tools.enabled;
+            set_freecam_enabled(!s.camera_tools.enabled);
             return false;
         case Id::FreecamMode:
             s.camera_tools.mode = s.camera_tools.mode == CameraDebugMode::FreeLook

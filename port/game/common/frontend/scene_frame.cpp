@@ -257,6 +257,7 @@ void set_lighting(SceneFrame& frame) {
         lighting->set_sunlight_direction(sunlight_direction);
         lighting->set_sunlight_colour(enhanced ? main.colour : std::nullopt);
         lighting->set_coverage_view(enhanced ? graphics.probe_coverage : std::nullopt);
+        lighting->set_review_view(frame.output.camera_debug.review_lighting_for(scene.level));
     }
     const bool level_fill = owner.level.fill_light;
     if (level_fill) {
@@ -271,7 +272,7 @@ void set_lighting(SceneFrame& frame) {
         enhanced ? fill.colour : std::nullopt,
         enhanced ? std::array{main.intensity, fill.intensity} : std::array{1.f, 1.f}
     );
-    owner.scene.set_probe_spheres(graphics.probe_spheres);
+    owner.scene.set_probe_spheres(graphics.probe_spheres, graphics.invalid_probe_slots);
     owner.scene.set_area_lights(graphics.ceiling_area_lights);
     owner.scene.set_medial_axis_debug(graphics.medial_axis_debug);
     owner.scene.set_environment_probe_debug(graphics.environment_probe_debug);

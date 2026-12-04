@@ -11,6 +11,7 @@ using Point = std::array<float, 3>;
 struct Triangle {
     std::array<Point, 3> vertices;
     bool support = true;  // water may block rays but is not walkable ground
+    bool ship_pass_through = false;
 };
 
 struct Transition {

@@ -26,21 +26,27 @@ def write_bake_profile(level, directory: Path) -> None:
     """Copy only this game's, disc version's and level's profile into the new export."""
     for root, filename in ((PROFILE_ROOT, "probe-bake.json"),
                            (PROFILE_ROOT, "directional-lighting.json"),
+                           (PROFILE_ROOT, "atmosphere.json"),
+                           (PROFILE_ROOT, "structure-hints.json"),
                            (PROFILE_ROOT, "lighting-environments.json"),
                            (WATER_PROFILE_ROOT, "water-boundaries.json"),
                            (WATER_PROFILE_ROOT, "ocean-profile.json")):
-        source = root / profile_name(level.game, level.version) / f"level_{level.id:02}" / filename
+        profile = (f"{level.game}-{level.version}" if filename == "structure-hints.json"
+                   else profile_name(level.game, level.version))
+        source = root / profile / f"level_{level.id:02}" / filename
         # Unconfigured levels use the baker and runtime's built-in defaults.
         if source.is_file():
             shutil.copyfile(source, directory / source.name)
-            if filename == "lighting-environments.json":
+            if filename in ("lighting-environments.json", "structure-hints.json"):
                 digest = hashlib.sha256((directory / filename).read_bytes()).hexdigest()
-                (directory / ".lighting-environments.sha256").write_text(digest, encoding="ascii")
+                (directory / f".{source.stem}.sha256").write_text(digest, encoding="ascii")
             if filename == "probe-bake.json":
                 environment = json.loads(source.read_text(encoding="utf-8")).get("environment_probes", {})
-                probe = environment.get("global_probe")
+                volumes = environment.get("authored_volumes")
+                probe = volumes if isinstance(volumes, list) else environment.get("global_probe")
                 ownership = directory / ".global-reflection-probe"
-                if isinstance(probe, dict) and environment.get("enabled") is not False:
+                has_default = isinstance(probe, dict) or (isinstance(probe, list) and bool(probe))
+                if has_default and environment.get("enabled") is not False:
                     ownership.write_text(json.dumps(probe) + "\n", encoding="utf-8")
                 else:
                     ownership.unlink(missing_ok=True)

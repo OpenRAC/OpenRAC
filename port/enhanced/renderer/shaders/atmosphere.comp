@@ -7,7 +7,10 @@ uniform int atmosphere_slices;
 uniform vec3 atmosphere_eye,atmosphere_right,atmosphere_up,atmosphere_forward;
 uniform vec4 atmosphere_tangents;
 uniform vec4 atmosphere_fog,atmosphere_colour;
+uniform sampler2D atmosphere_sky_panorama;
+uniform int atmosphere_use_sky_colour;
 uniform vec4 atmosphere_height; // density, base Z, falloff, far
+uniform float atmosphere_depth_falloff;
 uniform vec4 atmosphere_scatter; // haze multiplier, sunlight strength, g, shadow jitter size
 uniform vec4 atmosphere_centres[8],atmosphere_media[8];
 uniform int atmosphere_volume_count;
@@ -24,6 +27,14 @@ void main() {
     vec3 ray=atmosphere_forward+atmosphere_right*ndc.x*atmosphere_tangents.x
                                   +atmosphere_up*ndc.y*atmosphere_tangents.y;
     float ray_scale=length(ray);vec3 direction=ray/ray_scale;
+    vec3 medium_colour=atmosphere_colour.rgb;
+    if(atmosphere_use_sky_colour!=0) {
+        // The level panorama starts at +Y, with +Z in the top row.
+        const float pi=3.14159265359;
+        float longitude=direction.y!=0. ? atan(direction.x,direction.y) : .5*pi*sign(direction.x);
+        vec2 uv=vec2(longitude/(2.*pi),acos(clamp(direction.z,-1.,1.))/pi);
+        medium_colour=textureLod(atmosphere_sky_panorama,uv,0.).rgb;
+    }
     vec4 sun_colour;
     vec3 travel;
     probe_directional_light(0, vec4(0.0), sun_colour, travel);
@@ -77,7 +88,12 @@ void main() {
         float aerial=max(0.,log(previous/current))*atmosphere_scatter.x/max(ds,1e-6);
         previous=current;
         float density=atmosphere_height.x*exp(clamp(-atmosphere_height.z*max(0.,world.z-atmosphere_height.y),-80.,0.))*ray_scale;
-        vec3 scattering=atmosphere_colour.rgb*density;
+        if(atmosphere_depth_falloff>0.) {
+            float depth_weight=exp(-atmosphere_depth_falloff*(start+end)*.5/atmosphere_height.w);
+            aerial*=depth_weight;
+            density*=depth_weight;
+        }
+        vec3 scattering=medium_colour*density;
 #ifndef OPENRAC_ATMOSPHERE_NO_VOLUMES
         for(int v=0;v<atmosphere_volume_count;++v) {
             float lo=max(start,intervals[v].x);
@@ -119,7 +135,7 @@ void main() {
             }
             vec3 illumination=atmosphere_illumination(sun,phase,visibility,atmosphere_scatter.y);
             fog_source=scattering*illumination;
-            source=(atmosphere_colour.rgb*aerial+scattering)*illumination;
+            source=(medium_colour*aerial+scattering)*illumination;
             // Existing point-light records use a bounded, linear range attenuation.
             for(int l=0;l<8;++l) {
                 if((light_mask&(1u<<uint(l)))==0u) continue;
@@ -129,7 +145,7 @@ void main() {
                 if(distance<radius) {
                     vec3 light=atmosphere_point_colour(probe_point_colour[l].rgb,1.-distance/radius);
                     fog_source+=scattering*light;
-                    source+=(atmosphere_colour.rgb*aerial+scattering)*light;
+                    source+=(medium_colour*aerial+scattering)*light;
                 }
             }
             combined=atmosphere_step(combined,source,aerial+density,ds);

@@ -13,6 +13,7 @@
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator_protocol.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
+#include "enhanced/tools/baker/planning/structure_hints.h"
 
 namespace openrac::lighting {
 namespace {
@@ -78,6 +79,9 @@ void register_outputs(
     if (!plan["coverage_hints"].items().empty()) {
         require_asset(options.output_directory / kGiHintReportName);
         text += ",\"gi_hint_report\":" + coordinator_string(kGiHintReportName);
+    }
+    if (std::filesystem::is_regular_file(options.output_directory / kStructurePlacementReport)) {
+        text += ",\"structure_placement\":" + coordinator_string(kStructurePlacementReport);
     }
 
     // Optional reflection captures are registered only after their stage completed.

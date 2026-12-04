@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 #include "enhanced/tools/baker/sources/activation.h"
 
+#include <algorithm>
 #include <bit>
 #include <cfenv>
 #include <cmath>
@@ -146,6 +147,47 @@ std::optional<GlobalEnvironmentProbe> read_global_probe(const json::Value& value
     };
 }
 
+std::vector<AuthoredEnvironmentVolume> read_authored_volumes(const json::Value& value) {
+    if (!value.is_array() || value.items().size() > kEnvironmentProbeLimit) {
+        throw std::runtime_error("environment authored_volumes requires a bounded array");
+    }
+    std::vector<AuthoredEnvironmentVolume> result;
+    bool whole_level = false;
+    for (const auto& volume : value.items()) {
+        if (volume.members().contains("bounds")) {
+            const auto& members = volume.members();
+            if (whole_level || volume["bounds"].string() != "level"
+                || members.size() > 1 + std::size_t(members.contains("origin"))) {
+                throw std::runtime_error(
+                    "expected at most one reflection volume with level bounds"
+                );
+            }
+            whole_level = true;
+            result.push_back(
+                {.origin = read_world_coordinates(volume["origin"], "reflection volume origin"),
+                 .level_bounds = true}
+            );
+            continue;
+        }
+        for (const auto& [key, ignored] : volume.members()) {
+            if (key != "minimum" && key != "maximum" && key != "origin") {
+                throw std::runtime_error("unknown authored reflection volume field: " + key);
+            }
+        }
+        const auto lo = read_world_coordinates(volume["minimum"], "reflection volume minimum");
+        const auto hi = read_world_coordinates(volume["maximum"], "reflection volume maximum");
+        if (!lo || !hi) {
+            throw std::runtime_error("reflection volumes require minimum and maximum coordinates");
+        }
+        AuthoredEnvironmentVolume box{
+            *lo, *hi, read_world_coordinates(volume["origin"], "reflection volume origin")
+        };
+        box.origin = box.bounded_origin();
+        result.push_back(box);
+    }
+    return result;
+}
+
 // Shared strict reflection schema, including partial overrides in a mod profile.
 EnvironmentBakeSettings read_environment_profile(
     const json::Value& value, EnvironmentBakeSettings result
@@ -155,7 +197,21 @@ EnvironmentBakeSettings read_environment_profile(
     }
 
     for (const auto& [key, setting] : value.members()) {
+        if (key == "authored_volumes") {
+            result.authored_volumes = read_authored_volumes(setting);
+            result.global_probe.reset();
+            if (!result.authored_volumes.empty() && !value.members().contains("enabled")) {
+                result.enabled = true;
+            }
+            continue;
+        }
         if (key == "global_probe") {
+            if (value.members().contains("authored_volumes")) {
+                continue;
+            }
+            std::erase_if(result.authored_volumes, [](const auto& volume) {
+                return volume.level_bounds;
+            });
             result.global_probe = read_global_probe(setting);
             if (result.global_probe && !value.members().contains("enabled")) {
                 result.enabled = true;
@@ -525,7 +581,7 @@ LevelBakeProfile load_level_bake_profile(
 
     // Scene GI also serves background exports that have no data for reflection placement.
     if (profile.strategy == BakeStrategy::Scene && !has_placement_inputs
-        && !profile.environment.global_probe) {
+        && !profile.environment.has_authored_placement()) {
         profile.environment.enabled = false;
     }
 

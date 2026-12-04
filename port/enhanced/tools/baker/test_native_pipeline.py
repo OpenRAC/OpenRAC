@@ -169,6 +169,68 @@ class NativePipeline(unittest.TestCase):
         self.assertIn('level_00: baked', self.run_bake().stdout)
         self.assertEqual(json.loads(registry.read_text())['environment'], reflection.name)
 
+    def test_authored_reflection_boxes_bake_without_playable_floors(self):
+        level = self.levels[0]
+        manifest = json.loads((level/'manifest.json').read_text())
+        del manifest['terrain']
+        (level/'manifest.json').write_text(json.dumps(manifest))
+        volumes = [
+            {'minimum': [-8, -4, -2], 'maximum': [0, 4, 2], 'origin': [-3, 0, 1]},
+            {'minimum': [0, -4, -2], 'maximum': [8, 4, 2]},
+            {'bounds': 'level'},
+        ]
+        profile = {'version': 1, 'strategy': 'scene', 'environment_probes': {
+            'authored_volumes': volumes, 'resolution': 4, 'filter_samples': 1}}
+        path = level/'probe-bake.json'
+        path.write_text(json.dumps(profile))
+        self.run_bake()
+        baked = self.cache/'level_00'
+        self.assertTrue((baked/'environment.orpe').is_file())
+        report = json.loads((baked/'environment-placement-report.json').read_text())
+        self.assertEqual(report['placement_source'], 'authored_volumes')
+        self.assertEqual(report['authored_volumes'], 3)
+        self.assertEqual(report['global_capture'], 2)
+        captures = json.loads((baked/'environment-report.json').read_text())['probes']
+        self.assertEqual(len(captures), 3)
+        self.assertEqual([c['position'] for c in captures[:2]], [[-3, 0, 1], [4, 0, 0]])
+        for capture, volume in zip(captures[:2], volumes[:2]):
+            self.assertEqual(capture['minimum'], volume['minimum'])
+            self.assertEqual(capture['maximum'], volume['maximum'])
+        self.assertIn('level_00: up to date', self.run_bake().stdout)
+        volumes[0]['origin'] = [-2, 0, 0]
+        path.write_text(json.dumps(profile))
+        self.assertIn('level_00: baked', self.run_bake().stdout)
+        volumes[0]['origin'] = [100, 0, 0]
+        path.write_text(json.dumps(profile))
+        invalid = subprocess.run([str(BAKER), '--level-dir', str(level), '--print-profile'],
+                                 capture_output=True, text=True, timeout=20)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn('origin must be inside', invalid.stderr)
+
+    def test_legacy_whole_level_default_migrates_to_volume_list(self):
+        level = self.levels[0]
+        profiles = self.root/'profiles'
+        shipped = profiles/'rac1-ntsc/level_08/probe-bake.json'
+        shipped.parent.mkdir(parents=True)
+        settings = {'global_probe': {}, 'resolution': 4, 'filter_samples': 1}
+        path = level/'probe-bake.json'
+        profile = {'version': 1, 'strategy': 'scene', 'environment_probes': settings}
+        path.write_text(json.dumps(profile))
+        replacement = {'authored_volumes': [{'bounds': 'level'}]}
+        shipped.write_text(json.dumps({'version': 1, 'environment_probes': replacement}))
+        self.run_bake('--profiles-dir', profiles)
+        saved = json.loads(path.read_text())['environment_probes']
+        self.assertNotIn('global_probe', saved)
+        self.assertEqual(saved['authored_volumes'], replacement['authored_volumes'])
+        self.assertEqual(saved['resolution'], 4)
+        ownership = level/'.global-reflection-probe'
+        self.assertEqual(json.loads(ownership.read_text()), replacement['authored_volumes'])
+        self.assertIn('level_00: up to date', self.run_bake('--profiles-dir', profiles).stdout)
+        replacement['authored_volumes'][0]['origin'] = [0, 0, 2]
+        shipped.write_text(json.dumps({'version': 1, 'environment_probes': replacement}))
+        self.assertIn('level_00: baked', self.run_bake('--profiles-dir', profiles).stdout)
+        self.assertEqual(json.loads(ownership.read_text()), replacement['authored_volumes'])
+
     def test_modded_placement_bake_matches_runtime_and_invalidates_on_edit(self):
         level = self.levels[0]
         manifest = json.loads((level/'manifest.json').read_text())
@@ -278,6 +340,48 @@ class NativePipeline(unittest.TestCase):
         report = self.cache/'variants'/key/'level_00'/'interior-input.json'
         self.assertEqual(json.loads(report.read_text())['source_sha256'],
                          hashlib.sha256(gameplay + collision).hexdigest())
+
+    def test_structure_placement_uses_prepared_collision_and_rejects_stale_picks(self):
+        level = self.levels[0]
+        profile = dict(version=1, target=dict(game='rac1', version='ntsc', level=8),
+                       hints=[dict(name='Room', spacing=4, exterior_band=4,
+                                   picks=[dict(piece_id=0, triangle_index=0,
+                                               triangle_vertices=[[-8,-8,0],[8,-8,0],[8,8,0]])],
+                                   seeds=[dict(side='interior', position=[0,0,2.5])])])
+        (level/'structure-hints.json').write_text(json.dumps(profile))
+        mods = self.root/'mods'
+        override = mods/'level_00'
+        inputs = override/'bake-inputs'
+        inputs.mkdir(parents=True)
+        (override/'data_ntsc.bin').write_bytes(b'packed collision')
+        prepared = inputs/'collision.glb'
+        collision = bytearray((level/'collision.glb').read_bytes())
+        json_length, = struct.unpack_from('<I', collision, 12)
+        start = 28 + json_length
+        for offset in range(start + 8, len(collision), 12):
+            if struct.unpack_from('<f', collision, offset)[0] == 5:
+                struct.pack_into('<f', collision, offset, 8)
+        prepared.write_bytes(collision)
+
+        args = ('--mods-dir', mods, '--compression', 'none')
+        self.run_bake(*args)
+        key = subprocess.check_output([str(BAKER), '--print-mod-key', str(override)], text=True).strip()
+        variant = self.cache/'variants'/key
+        report = variant/'level_00'/'structure-placement.json'
+        published = report.read_bytes()
+        group = json.loads(published)['groups'][0]
+        self.assertEqual(group['bounds'][1][2], 8)
+        self.assertNotIn('issue', group['seeds'][0])
+        self.assertIn('level_00: up to date', self.run_bake(*args).stdout)
+
+        # Changing only the prepared GLB must invalidate the bake cache, while keeping
+        # the runtime variant key and retaining the last verified bake if the pick fails.
+        struct.pack_into('<f', collision, start, -7.5)
+        prepared.write_bytes(collision)
+        self.run_bake(*args, success=False)
+        failed_log = (variant/'.level_00.partial'/'batch.log').read_text(encoding='utf-8')
+        self.assertIn('structure pick vertices changed; re-pick the piece', failed_log)
+        self.assertEqual(report.read_bytes(), published)
 
     def test_lz4_storage_defaults_on_and_is_part_of_the_cache_identity(self):
         check = subprocess.run(self.command('--lz4-assets', '--dry-run'),
@@ -417,6 +521,9 @@ class NativePipeline(unittest.TestCase):
             }, {
                 'output': 'tinted-emission.png', 'mask': mask.name, 'mode': 'tint',
                 'source': 'textures/fixture.png', 'colour': [255, 128, 0],
+            }, {
+                'output': 'cyan-emission.png', 'mode': 'source',
+                'source': 'textures/fixture.png', 'cyan_range': [10, 50],
             }],
         }
         recipe_path.write_text(json.dumps(recipes))
@@ -433,6 +540,7 @@ class NativePipeline(unittest.TestCase):
         self.assertEqual(read_rgb_row(generated), [0, 0, 0, 50, 80, 100, 100, 160, 200])
         self.assertEqual(read_rgb_row(generated.with_name('tinted-emission.png')),
                          [0, 0, 0, 50, 40, 0, 100, 80, 0])
+        self.assertEqual(read_rgb_row(generated.with_name('cyan-emission.png')), [100, 160, 200]*3)
         self.assertEqual(self.run_bake('--profiles-dir', profiles).stdout.count('up to date'), 2)
         previous = generated.read_bytes()
         generated.unlink()
@@ -448,6 +556,7 @@ class NativePipeline(unittest.TestCase):
         self.assertIn('level_00: baked', result.stdout)
         self.assertIn('level_01: up to date', result.stdout)
         self.assertEqual(read_rgb_row(generated), [80, 120, 160, 0, 0, 0, 80, 120, 160])
+        self.assertEqual(read_rgb_row(generated.with_name('cyan-emission.png')), [74, 111, 148]*3)
         previous = generated.read_bytes()
         write_row(mask, 2, 0, [255, 0])
         self.run_bake('--profiles-dir', profiles, success=False)

@@ -189,6 +189,7 @@ struct Settings {
     bool pcsx2_pack_background = true;
     bool pcsx2_pack_precache = false;
     bool probe_spheres = false;        // diagnostic placement/fade overlay
+    bool invalid_probe_slots = false;  // Session-only placement diagnostics.
     std::optional<bool> probe_coverage;  // Session override of the launch-time view.
     bool medial_axis_debug = false;    // Baked centre paths and junctions.
     bool ceiling_area_lights = false;  // Baked source rectangles and emitting-direction arrows.

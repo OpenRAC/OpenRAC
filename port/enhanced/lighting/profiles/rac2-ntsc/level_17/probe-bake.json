@@ -1,4 +1,19 @@
 {
   "version": 1,
-  "light_set": 2
+  "light_set": 2,
+  "regions": {
+    "authored": [
+      {
+        "bounds": [
+          712,
+          472,
+          132,
+          748,
+          504,
+          160
+        ],
+        "spacing": 4
+      }
+    ]
+  }
 }

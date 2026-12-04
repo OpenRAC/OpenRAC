@@ -75,7 +75,7 @@ std::string json_text(const json::Value& value) {
     throw std::runtime_error("invalid bake JSON value");
 }
 
-json::Value document(const std::filesystem::path& path) {
+json::Value document(const std::filesystem::path& path, bool allow_array) {
     const auto bytes = source_bytes(path);
     // The JSON parser borrows this bounded byte buffer only until parsing completes.
     const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -83,8 +83,11 @@ json::Value document(const std::filesystem::path& path) {
     std::string error;
 
     // Unreadable or malformed documents cannot seed a valid plan.
-    if (!json::parse(text, value, error) || !value.is_object()) {
+    if (!json::parse(text, value, error)) {
         throw std::runtime_error("invalid bake JSON input: " + error);
+    }
+    if (!value.is_object() && !(allow_array && value.is_array())) {
+        throw std::runtime_error("invalid bake JSON input type: " + path.string());
     }
 
     return value;

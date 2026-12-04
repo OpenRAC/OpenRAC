@@ -13,6 +13,7 @@
 #include "enhanced/tools/baker/pipeline/pipeline_internal.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/planning/coverage_hints.h"
+#include "enhanced/tools/baker/planning/structure_hints.h"
 #include "enhanced/tools/baker/sources/emission_textures.h"
 #include "enhanced/tools/baker/sources/interior_stage.h"
 #include "enhanced/tools/baker/sources/probe_fingerprint.h"
@@ -80,6 +81,12 @@ json::Value stamp(
                      )
                : "")
         + (emission.empty() ? "" : ",\"emission_textures_sha256\":" + coordinator_string(emission))
+        + (std::filesystem::is_regular_file(level / "structure-hints.json")
+               ? ",\"structure_hints_sha256\":"
+                     + coordinator_string(bake_json::file_hash(level / "structure-hints.json"))
+                     + ",\"structure_placement_version\":"
+                     + std::to_string(kStructurePlacementVersion)
+               : "")
         + ",\"moby_whitelist_sha256\":" + moby_hash + ",\"profile\":" + description
         + ",\"regions\":" + bake_json::json_text(settings)
         + (settings["enabled"].boolean() ? ",\"dense_surface_coverage_version\":1" : "")
@@ -124,10 +131,13 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
             return false;
         }
 
-        const bool global_probe = identity["profile"]["global_reflection_probe"].is_object();
+        const auto& profile = identity["profile"];
+        const bool authored_reflections =
+            profile["global_reflection_probe"].is_object()
+            || !profile["authored_reflection_volumes"].items().empty();
         // A sky-only scene can skip lighting unless it explicitly requests a capture.
         if (result["empty"].boolean()) {
-            return !global_probe;
+            return !authored_reflections;
         }
 
         const auto& names = result["regions"];
@@ -140,6 +150,9 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
         std::vector<std::string> assets{"sparse.orpg"};
         if (!identity["regions"]["coverage_hints"].items().empty()) {
             assets.push_back(kGiHintReportName);
+        }
+        if (result["structure_placement"].string() == kStructurePlacementReport) {
+            assets.push_back(kStructurePlacementReport);
         }
 
         // Every registered grid must be present before a level can be retained.
@@ -156,7 +169,7 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
         }
 
         const bool needs_environment =
-            global_probe
+            authored_reflections
             || (identity["reflections"].boolean() && !result["environment_unavailable"].boolean());
         if (needs_environment || result.members().contains("environment")) {
             if (result["environment"].string() != "environment.orpe") {

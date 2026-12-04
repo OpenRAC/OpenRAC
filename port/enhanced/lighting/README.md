@@ -381,6 +381,10 @@ The native baker reads `source` from the local export. It must match the mask si
 encoded RGB channels from black to full colour. Optional `gain` scales those channels
 before they are clamped. The output is opaque.
 
+In `source` mode, `cyan_range` can replace `mask`. Give two increasing thresholds
+in the range 0–255. The score is the lesser of the green and blue channels minus
+the red channel. The weight rises smoothly between the thresholds.
+
 Use `materials/<layer>/textures/<output>` as the level-relative `emission.texture`.
 The baker installs the generated image and its material layer before checking the
 bake cache. The game and the baker use that same image with their respective
@@ -542,14 +546,17 @@ reference, shadowed sun, visible emission and the skybox. Bake-only emission gai
 transport, not visible surfaces.
 Water and authored chrome/glass packets use these captures in enhanced mode.
 
-Levels such as open space arenas can set `"environment_probes": {"global_probe": {}}` in
-`probe-bake.json` to bake one reflection capture over the whole level. Its influence encloses the
-render geometry and baked GI grids, and its camera defaults to the centre of that box. Set
-`"global_probe": {"origin": [x, y, z]}` to specify a world-space camera position. This mode uses
-the same static HDR capture as local probes and bypasses automatic floor-based placement.
-Preparing lighting imports shipped global probes and refreshes values still matching the last
-installed default. An authored origin takes precedence. Set `"global_probe": null` in the
-exported profile to keep automatic placement on that level.
+The Bake Debugger's **Author reflection volumes** section writes
+`environment_probes.authored_volumes` in `probe-bake.json`. For a local volume, enter
+world-axis-aligned `minimum` and `maximum` coordinates. The box defines the influence and the
+parallax proxy. A level can also include one entry with `"bounds": "level"` to enclose the render
+geometry and baked GI grids. Both volume types accept an optional `origin` and default their
+capture to the centre. A local capture must be inside its box.
+
+An authored list replaces floor-based placement. Set it to an empty list to use automatic
+placement. Older `global_probe` settings remain readable and appear as a whole-level entry in
+the editor. Preparing lighting refreshes shipped volumes while they match their installed
+defaults. Save or download the profile, then rebake to create the new captures.
 
 Captures sit near floor-space centres, normally 3 units above their actual supporting floor.
 Low ceilings can lower them to 2.55 units. The shared playable-floor analysis keeps walls,

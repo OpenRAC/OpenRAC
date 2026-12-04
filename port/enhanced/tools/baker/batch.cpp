@@ -26,6 +26,7 @@
 #include "enhanced/tools/baker/output/gi_hint_report.h"
 #include "enhanced/tools/baker/output/probe_output.h"
 #include "enhanced/tools/baker/output/report.h"
+#include "enhanced/tools/baker/output/structure_placement_report.h"
 #include "enhanced/tools/baker/planning/batch_grids.h"
 #include "enhanced/tools/baker/probe_rounding.h"
 #include "enhanced/tools/baker/sources/probe_fingerprint.h"
@@ -107,7 +108,7 @@ ProbeBatchResult run_probe_batch(
     auto baker = std::make_unique<ProbeBaker>(
         exported.scene, options.settings, options.threads, &workers, &emission_cache
     );
-    const auto [jobs, floors, layout, spatial, hints, density] =
+    const auto [jobs, floors, layout, spatial, hints, density, structures] =
         plan_batch_grids(exported, sparse_grid, options, {options.threads, &workers}, output);
     const auto receivers =
         density.enabled && !floors.empty()
@@ -116,7 +117,8 @@ ProbeBatchResult run_probe_batch(
               )
             : std::vector<bake_detail::ProbeDensityReceiver>{};
 
-    if (probe_input_hash(level.dir, level.overrides) != options.source_snapshot) {
+    if (probe_input_hash(level.dir, level.overrides) != options.source_snapshot
+        || structure_hints_hash(level.dir) != structures.source_sha256) {
         throw std::runtime_error("source level changed during planning; no batch started");
     }
 
@@ -168,7 +170,7 @@ ProbeBatchResult run_probe_batch(
         auto final_job = job;
 
         if (options.resume) {
-            if (const auto bytes = finished_bytes(job)) {
+            if (const auto bytes = job.structure ? std::nullopt : finished_bytes(job)) {
                 // Cached validation stays ordered without serialising newly baked outputs.
                 require_output(outputs.finish());
                 try {
@@ -230,6 +232,21 @@ ProbeBatchResult run_probe_batch(
             [&](std::size_t baked, std::size_t) { report_done(done + baked); },
             options.threads
         );
+        if (job.structure) {
+            const auto& structure = structures.grids[*job.structure];
+            for (std::size_t i = 0; i < volume.probes.size(); ++i) {
+                auto& probe = volume.probes[i];
+                const auto actual = volume.position(i);
+                auto nominal = actual;
+                for (unsigned a = 0; a < 3; ++a) {
+                    nominal[a] -= probe.offset[a];
+                }
+                if (!structure.mask[i]
+                    || (probe.valid && !structure.relocation_clear(nominal, actual))) {
+                    probe = {};
+                }
+            }
+        }
         done += job.grid.probe_count();
         report_done(done);
         auto owned = std::make_shared<ProbeGridOutput>(
@@ -270,6 +287,7 @@ ProbeBatchResult run_probe_batch(
 
     require_output(outputs.finish());
     report_gi_hints(options.output_directory, hints, output);
+    report_structure_bake(options.output_directory, structures, output);
 
     // Release GI acceleration before constructing reflection capture state.
     baker.reset();
@@ -307,7 +325,8 @@ ProbeBatchResult run_probe_batch(
         output
     );
 
-    if (probe_input_hash(level.dir, level.overrides) != options.source_snapshot) {
+    if (probe_input_hash(level.dir, level.overrides) != options.source_snapshot
+        || structure_hints_hash(level.dir) != structures.source_sha256) {
         throw std::runtime_error(
             "source level changed during the bake; no manifest was registered"
         );

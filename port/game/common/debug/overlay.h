@@ -64,10 +64,11 @@ constexpr std::array<const char*, kSectionCount> kSectionNames =
 
 // Developer menu and renderer-panel controls share the same opt-in camera settings.
 void camera_tools_controls();
-void place_review_camera(int level, scene::Vec3 position, scene::Vec3 forward);
 // Puts the freecam in front of the hero, looking at him (Developer > Freecam > Face the hero).
 // False with no hero now.
 bool face_the_hero();
+// Toggles freecam while preserving its controls and ending any review on disable.
+void set_freecam_enabled(bool enabled);
 // Turns the freecam off and puts its fly settings back as they came (Exit Freecam).
 void exit_freecam();
 void meat_proxy_review_window(const Shown& shown);
@@ -190,7 +191,9 @@ struct ControlsMenu {
 // tick gave it, and what its panels, windows, menus and drawer were set to. One exists (s).
 struct State {
     CameraDebugSettings
-        camera_tools;           // Window-thread developer settings, never shared with worker.
+        camera_tools;  // Window-thread developer settings, never shared with worker.
+    std::optional<CameraDebugPlacement> review_placement;
+    std::uint64_t review_placement_serial = 0;
     bool camera_reset = false;  // Pending reseed from the game camera.
     unsigned camera_alt = 0;    // Left/right Alt bits; releasing one must not release the other.
     bool camera_right_mouse = false;  // Right-click is an alternative mouse-look hold.

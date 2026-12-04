@@ -306,10 +306,10 @@ public:
         }
     }
 
-    void set_probe_spheres(bool shown) {
+    void set_probe_spheres(bool shown, bool show_invalid = false) {
         // Without registered lighting there are no probes to show.
         if (m_lighting) {
-            m_lighting->set_spheres(shown);
+            m_lighting->set_spheres(shown, show_invalid);
         }
     }
 

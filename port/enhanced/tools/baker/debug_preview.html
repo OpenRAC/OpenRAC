@@ -28,6 +28,7 @@
           <option value="spatial">Layered watershed</option><option value="fit">Fitted volumes</option>
           <option value="failures">Placement failures</option><option value="mesh">Collision mesh</option>
           <option value="medial">Area routes</option>
+          <option value="structure">Structure pieces</option>
         </select></label>
         <div class="button-row">
           <button type="button" data-view>Top view</button>
@@ -121,6 +122,31 @@
           <details><summary>Reflection probe JSON</summary><pre></pre></details>
         </div>
       </section>
+      <details class="panel-group inspector-group hint-editor" data-reflection-editor>
+        <summary>Author reflection volumes</summary>
+        <div class="button-row">
+          <button type="button" data-reflection-edit-add>Add volume at camera</button>
+          <button type="button" data-reflection-edit-add-level>Add whole-level volume</button>
+          <button type="button" data-reflection-edit-frame>Frame volume</button>
+        </div>
+        <label class="select-field" data-reflection-edit-selection hidden>Volume <select data-reflection-edit-select></select></label>
+        <div data-reflection-edit-fields hidden>
+          <div data-reflection-edit-coordinates></div>
+          <div class="button-row">
+            <button type="button" data-reflection-edit-origin>Capture from camera</button>
+            <button type="button" data-reflection-edit-centre>Use default capture</button>
+            <button type="button" data-reflection-edit-remove>Remove volume</button>
+          </div>
+        </div>
+        <div class="button-row">
+          <button type="button" data-reflection-edit-link>Link level folder</button>
+          <button type="button" data-reflection-edit-load>Load profile</button>
+          <button type="button" data-reflection-edit-save>Save volumes</button>
+          <button type="button" data-reflection-edit-export>Download probe-bake.json</button>
+          <input type="file" accept=".json" data-reflection-edit-file hidden>
+        </div>
+        <p data-reflection-edit-status role="status"></p>
+      </details>
       <section class="panel-group inspector-group">
         <h3>GI volumes</h3>
         <div data-gi-detail hidden></div>
@@ -129,6 +155,40 @@
           <details><summary>GI volume JSON</summary><pre></pre></details>
         </div>
       </section>
+      <details class="panel-group hint-editor" data-structure-editor hidden>
+        <summary>Structure hints</summary>
+        <div class="button-row">
+          <button type="button" data-structure-add>Add structure</button>
+          <button type="button" data-structure-import>Import JSON</button>
+          <button type="button" data-structure-export>Download JSON</button>
+          <input type="file" accept=".json,application/json" data-structure-file hidden>
+        </div>
+        <p data-structure-status role="status"></p>
+        <label class="select-field" data-structure-list hidden>Structure <select data-structure-select></select></label>
+        <div data-structure-fields hidden>
+          <label class="select-field">Name <input type="text" data-structure-name></label>
+          <div class="hint-spacing">
+            <label>Colour <input type="color" data-structure-colour></label>
+            <label>Interior probe spacing <input type="number" min="0.1" max="128" step="any" data-structure-interior-spacing></label>
+            <label>Exterior probe spacing <input type="number" min="0.1" max="128" step="any" data-structure-exterior-spacing></label>
+            <label>Exterior band <input type="number" min="0.1" max="256" step="any" data-structure-band></label>
+          </div>
+          <div class="button-row">
+            <button type="button" data-structure-pick>Pick pieces</button>
+            <button type="button" data-structure-frame>Frame structure</button>
+          </div>
+          <div data-structure-members role="region" aria-label="Structure pieces" tabindex="0" hidden></div>
+          <p data-structure-placement></p>
+          <label><input type="checkbox" data-structure-show-probes> Show fitted boxes and planned probes</label>
+          <p>Fly to a point in free space to add a seed. Interior seeds are circles and exterior seeds are diamonds.</p>
+          <div class="button-row">
+            <button type="button" data-structure-seed="interior">Add interior seed at camera</button>
+            <button type="button" data-structure-seed="exterior">Add exterior seed at camera</button>
+          </div>
+          <div data-structure-seeds></div>
+          <button type="button" data-structure-remove>Remove structure</button>
+        </div>
+      </details>
       <details class="panel-group hint-editor" data-gi-hint-editor hidden>
         <summary>GI coverage hints</summary>
         <p>Place two points inside a shaft and set the probe spacing.</p>
@@ -355,7 +415,7 @@ __PREVIEW_STYLE__
   const isReflection = () => mode === "reflection";
   const isSpatial = () => mode === "spatial";
   const spatialDisplay = root.querySelector("[data-spatial-display]");
-  const {points, captures, owners, boxes, influence_captures = [], influence_owners = [], projection_bounds = [], projection_bounds_are_regions = false, mesh, spaces = [], watershed: reflectionWatershed = [], water = [], water_triangles = [], gi = [], islands = [], island_samples = [], evidence = [], playable_areas = [], medial = {segments:[],markers:[]}, spatial = null, surface_coverage = null, placement_failures = null, bake_profile = {}, bake_profile_target = null, gi_hint_report = {}} = JSON.parse(root.querySelector("[data-bake]").textContent);
+  const {points, captures, owners, boxes, influence_captures = [], influence_owners = [], projection_bounds = [], projection_bounds_are_regions = false, global_capture = null, authored_reflection_count = 0, mesh, spaces = [], watershed: reflectionWatershed = [], water = [], water_triangles = [], gi = [], islands = [], island_samples = [], evidence = [], playable_areas = [], medial = {segments:[],markers:[]}, spatial = null, surface_coverage = null, placement_failures = null, bake_profile = {}, bake_profile_target = null, gi_hint_report = {}, structure_hints = {}, structure_placement = {}} = JSON.parse(root.querySelector("[data-bake]").textContent);
   const surfaceToggle = root.querySelector('[data-surface-coverage]');
   const surfaceCovered = root.querySelector('[data-surface-covered]');
   const surfaceDetail = root.querySelector('[data-surface-detail]');
@@ -573,7 +633,7 @@ __PREVIEW_STYLE__
     watershedDetail.textContent = "Watershed samples are unavailable in this bake report.";
   }
   const vertices = new Float32Array(Uint8Array.from(atob(mesh), c => c.charCodeAt(0)).buffer);
-  let hintEditor, hintPickRay;
+  let hintEditor, hintPickRay, structureEditor, reflectionEditor;
   const pickTarget = root.querySelector("[data-pick-target]");
   pickTarget.querySelector('[value="fit"]').disabled=!Object.values(volumeFits).some(plan=>plan.volumes?.length);
   const failureControls=root.querySelector('[data-failure-controls]'),failureToggle=root.querySelector('[data-failures]');
@@ -708,6 +768,7 @@ __PREVIEW_STYLE__
   const meshCopyStatus = root.querySelector("[data-mesh-copy-status]");
   let meshPieces, trianglePieces, pickedMesh = -1, pickedTriangle = -1, meshHit = null, meshJson = "";
   let pickCollision = () => null, meshSelectionBuffer, meshSelectionVertices = 0;
+  const structureBuffers = new Map();
   function buildMeshPieces() {
     if (meshPieces) return;
     const count = vertices.length/9, parent = Int32Array.from({length:count},(_,i)=>i);
@@ -1074,13 +1135,17 @@ __PREVIEW_STYLE__
   const include = (x,y,z) => [x,y,z].forEach((v,k) => {
     lo[k] = Math.min(lo[k],v); hi[k] = Math.max(hi[k],v);
   });
-  if (points.length || captures.length || watershed.length) {
-    for (const p of [...points,...captures,...watershed]) include(...p.slice(0,3));
-  } else {
+  // Reflection cameras and their influence can lie far outside the playable scene.
+  for (const p of points) include(p[0],p[1],p[2]);
+  for (const p of watershed) include(p[0],p[1],p[2]);
+  if (!lo.some((v,k) => hi[k] > v)) {
     for (let i=0; i<vertices.length; i+=3) include(vertices[i],vertices[i+1],vertices[i+2]);
   }
-  if (!Number.isFinite(lo[0])) {
+  if (!lo.some((v,k) => hi[k] > v)) {
     for (const corners of giCorners) for (const p of corners) include(...p);
+  }
+  if (!Number.isFinite(lo[0])) {
+    for (const p of captures) include(p[0],p[1],p[2]);
   }
   const center = lo.map((v,k) => Number.isFinite(v) ? (v+hi[k])/2 : 0);
   const radius = Number.isFinite(lo[0]) ? Math.max(1, Math.hypot(...hi.map((v,k)=>v-center[k]))) : 1;
@@ -1178,6 +1243,9 @@ __PREVIEW_STYLE__
     const u = i & 1 ? X : x, v = i & 2 ? Y : y;
     return frameWorld([u,v,i & 4 ? Z : z],[c,s],[a,b],[r,t]);
   }));
+  const authoredReflections = reflectionVolumeList(bake_profile);
+  const wholeLevelCapture = global_capture ?? (authored_reflection_count === authoredReflections.length
+    ? authoredReflections.findIndex(volume => volume.bounds === "level") : -1);
   const initialDistance = radius * 2.6;
   let pivot = center.slice(), distance = initialDistance, top = false;
   let azimuth = -0.45, tilt = 0.73, drag, markers = [], flySpeedMultiplier = 1;
@@ -1186,7 +1254,12 @@ __PREVIEW_STYLE__
   let cameraSaveTimer, lastCameraState;
   try {
     const saved = JSON.parse(localStorage.getItem(cameraStorageKey) || "null");
-    if (saved && typeof saved==="object"
+    // Older previews saved a radius of one around a lone whole-level camera.
+    const previousWholeLevelPivot = captures[wholeLevelCapture];
+    const wasMisframed = previousWholeLevelPivot && Array.isArray(saved?.pivot) && saved.pivot.every(
+      (v,k) => Math.abs(v-previousWholeLevelPivot[k]) < .001
+    ) && (saved.distance <= 2.6 || saved.distance > initialDistance * 4);
+    if (saved && typeof saved==="object" && !wasMisframed
         && Array.isArray(saved.pivot) && saved.pivot.length === 3
         && saved.pivot.every(v=>typeof v==="number" && Number.isFinite(v) && Math.abs(v)<1e9)
         && [saved.distance,saved.azimuth,saved.tilt,saved.flySpeedMultiplier].every(v=>typeof v==="number" && Number.isFinite(v))
@@ -1279,7 +1352,18 @@ __PREVIEW_STYLE__
       gl.viewport(0,0,meshCanvas.width,meshCanvas.height);
       gl.disable(gl.BLEND);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      if (geometry.value !== "off") {
+      const structures = structureEditor?.surfaces();
+      if (structures) {
+        const active = new Set(structures.map(group => group.data));
+        for (const [data, buffer] of structureBuffers) {
+          if (!active.has(data)) {
+            gl.deleteBuffer(buffer);
+            structureBuffers.delete(data);
+          }
+        }
+      }
+      const showGeometry = geometry.value !== "off";
+      if (showGeometry || structures?.length) {
         const lines = geometry.value === "wire";
         const features = geometry.value === "features";
         if(features) buildFeatureEdges();
@@ -1325,8 +1409,35 @@ __PREVIEW_STYLE__
         if (!lines && (features || (meshSelectionBuffer && pickTarget.value === "mesh"))) {
           gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
         }
-        gl.drawArrays(lines ? gl.LINES : gl.TRIANGLES, 0, vertices.length / (lines ? 1.5 : 3));
+        if (showGeometry) {
+          gl.drawArrays(lines ? gl.LINES : gl.TRIANGLES, 0, vertices.length / (lines ? 1.5 : 3));
+        }
         gl.disable(gl.POLYGON_OFFSET_FILL);
+        if (structures?.length) {
+          gl.disableVertexAttribArray(shade);gl.vertexAttrib1f(shade,1);
+          gl.disableVertexAttribArray(wet);gl.vertexAttrib1f(wet,0);
+          gl.uniform1i(uniform("directionalLighting"),0);
+          gl.enable(gl.BLEND);
+          gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(!showGeometry);
+          gl.depthFunc(gl.LEQUAL);
+          for (const {data, colour, selected} of structures) {
+            let buffer = structureBuffers.get(data);
+            if (!buffer) {
+              buffer = gl.createBuffer();
+              structureBuffers.set(data, buffer);
+              gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+              gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+            } else {
+              gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            }
+            gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+            gl.uniform4f(uniform("tint"),...colour,selected ? .60 : .38);
+            gl.drawArrays(gl.TRIANGLES,0,data.length/3);
+          }
+          gl.depthMask(true);
+          gl.depthFunc(gl.LESS);
+        }
         if(features && featureVertices) {
           gl.uniform1i(uniform("directionalLighting"),0);
           gl.bindBuffer(gl.ARRAY_BUFFER,featureWire);gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
@@ -1338,7 +1449,7 @@ __PREVIEW_STYLE__
           gl.depthMask(false);gl.depthFunc(gl.LEQUAL);gl.drawArrays(gl.LINES,0,featureVertices);
           gl.depthMask(true);gl.depthFunc(gl.LESS);
         }
-        if (meshSelectionBuffer && pickTarget.value === "mesh") {
+        if (showGeometry && meshSelectionBuffer && pickTarget.value === "mesh") {
           gl.disableVertexAttribArray(wet);gl.vertexAttrib1f(wet,0);
           gl.uniform1i(uniform("directionalLighting"),0);
           gl.bindBuffer(gl.ARRAY_BUFFER,meshSelectionBuffer);
@@ -1347,8 +1458,8 @@ __PREVIEW_STYLE__
           gl.uniform4f(uniform("tint"),1,.55,.03,1);
           gl.depthFunc(gl.LEQUAL);gl.drawArrays(gl.LINES,0,meshSelectionVertices);gl.depthFunc(gl.LESS);
         }
-        hasCollisionDepth=!!depthPixels && collisionDepthKey===depthKey;
-        if(!hasCollisionDepth) {
+        hasCollisionDepth=showGeometry && !!depthPixels && collisionDepthKey===depthKey;
+        if(showGeometry && !hasCollisionDepth) {
           // A small solid depth pass also works when collision is displayed as wireframe.
           const dw=Math.max(1,Math.ceil(w/2)),dh=Math.max(1,Math.ceil(h/2));
           gl.bindFramebuffer(gl.FRAMEBUFFER,depthTarget);
@@ -1962,6 +2073,8 @@ __PREVIEW_STYLE__
     ctx.globalAlpha = 1;
     giProbes.disabled = gi.length === 0 && !hintEditor?.hasPreviewProbes();
     hintEditor?.draw(ctx, project, strokeWorldLine, p => (top ? 1 : p[2]) / scale, giProbes.checked);
+    structureEditor?.draw(ctx, project);
+    reflectionEditor?.draw(ctx, project);
     flushLines();
   }
   function showMetrics(panel, metrics, selection = "") {
@@ -2119,8 +2232,11 @@ __PREVIEW_STYLE__
     pickTarget.querySelector('option[value="probes"]').disabled=isSpatial();
     updateSpatial();
     root.querySelector("[data-reflection-controls]").hidden = !isReflection();
+    root.querySelector("[data-reflection-editor]").hidden = !isReflection();
     root.querySelector("[data-gi-controls]").hidden = !isGi();
     hintEditor.updateMode(isGi());
+    structureEditor.updateMode(isGi());
+    if (!isGi() && pickTarget.value === "structure") pickTarget.value = isSpatial() ? "spatial" : "mesh";
     detail.hidden = root.querySelector(".sample-legend").hidden = !isReflection();
     watershedDetail.hidden = watershed.length > 0 && !watershedToggle.checked;
     select();
@@ -2185,6 +2301,11 @@ __PREVIEW_STYLE__
     );
     draw();
   }
+  function frameScene() {
+    pivot = center.slice();
+    distance = initialDistance;
+    draw();
+  }
   canvas.addEventListener("pointerenter", () => { hovered = true; });
   canvas.addEventListener("pointerleave", () => { hovered = false; });
   canvas.addEventListener("contextmenu", e => e.preventDefault());
@@ -2208,16 +2329,15 @@ __PREVIEW_STYLE__
         ? (spatialPortal.crossings??[]).flatMap(pair=>pair.map(i=>spatialData.cells[i].slice(0,3)))
         : spatialBasin?[spatialBasin.minimum,spatialBasin.maximum]:[];
       const failureFrame=pickTarget.value==='failures'?failurePositions():[];
-      const positions = failureFrame.length ? failureFrame : fittedPositions.length ? fittedPositions : spatialPositions.length ? spatialPositions : medialPositions.length ? medialPositions : meshPositions.length ? meshPositions : pickTarget.value === "island" && islandPositions.length ? islandPositions : isSpatial() ? spatialData.basins.flatMap(b=>[b.minimum,b.maximum]) : isGi() ? (pickedGi>=0?[pickedGi]:eligibleGi()).flatMap(i => giCorners[i])
+      const positions = failureFrame.length ? failureFrame : fittedPositions.length ? fittedPositions : spatialPositions.length ? spatialPositions : medialPositions.length ? medialPositions : meshPositions.length ? meshPositions : pickTarget.value === "island" && islandPositions.length ? islandPositions : isSpatial() ? spatialData.basins.flatMap(b=>[b.minimum,b.maximum]) : isGi() ? (pickedGi>=0 ? giCorners[pickedGi] : [])
+        : selected >= 0 && selected === wholeLevelCapture ? []
         : selected >= 0 ? [captures[selected],...regionsForCapture(selected).flatMap(r=>corners[r])]
         : islandPositions.length ? islandPositions
         : region >= 0 ? corners.filter((_,i)=>regionOwner(i)===region).flat() : [];
       if (positions.length) {
         framePoints(positions, pickTarget.value === "island" ? 4 : undefined);
       } else {
-        pivot = center.slice();
-        distance = initialDistance;
-        draw();
+        frameScene();
       }
       e.preventDefault();
     }
@@ -2335,6 +2455,12 @@ __PREVIEW_STYLE__
         selectMedial(pickMedial(e.clientX-r.left,e.clientY-r.top));
         stopDrag();return;
       }
+      if (pickTarget.value === "structure") {
+        buildMeshPieces();
+        const hit = pickCollision(e.clientX-r.left, e.clientY-r.top);
+        if (hit) structureEditor.pick(trianglePieces[hit.triangle], hit.triangle, hit.position);
+        stopDrag();return;
+      }
       if(pickTarget.value === "mesh") {
         const hit=pickCollision(e.clientX-r.left,e.clientY-r.top);
         selectMesh(hit?trianglePieces[hit.triangle]:-1,hit?.triangle??-1,hit?.position??null);
@@ -2390,6 +2516,19 @@ __PREVIEW_STYLE__
   hintEditor = createGiHintEditor(root, bake_profile, bake_profile_target, gi_hint_report,
     {vertices, ignored: ignoredHintTriangles}, requestDraw, framePoints);
   root.querySelector("[data-gi-hint-editor]").addEventListener("toggle", requestDraw);
+  structureEditor = createStructureEditor(
+    root, structure_hints, structure_placement, bake_profile_target, vertices,
+    () => { buildMeshPieces(); return {pieces: meshPieces, trianglePieces}; },
+    () => top ? null : offset(pivot, axes().depth, -distance),
+    () => { pickTarget.value = "structure"; pickTarget.dispatchEvent(new Event("change")); },
+    requestDraw, framePoints
+  );
+  root.querySelector("[data-structure-editor]").addEventListener("toggle", requestDraw);
+  reflectionEditor = createReflectionEditor(
+    root, bake_profile, bake_profile_target,
+    () => top ? null : offset(pivot, axes().depth, -distance),
+    requestDraw, framePoints, frameScene
+  );
   new ResizeObserver(draw).observe(canvas);
   colorScheme.addEventListener("change",()=>{colors.clear();requestDraw();});
   let savedMode;
@@ -2401,7 +2540,8 @@ __PREVIEW_STYLE__
     && (!savedMode || savedMode.value === "reflection");
   const showRejectedFit = !showReflectionFailure && spatialData.gi_rejected
     && (!savedMode || savedMode.value === "spatial") && !modeInput("spatial").disabled;
-  const initialMode = savedMode ?? modeInput(showRejectedFit ? "spatial" : "reflection");
+  const initialMode = savedMode ?? modeInput(showRejectedFit ? "spatial" :
+    structure_hints.hints?.length ? "gi" : "reflection");
   initialMode.checked = true;
   if (showRejectedFit) fitToggles.gi.checked = true;
   updateMode();

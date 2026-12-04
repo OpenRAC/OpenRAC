@@ -233,7 +233,19 @@ fn bake_status_with_mods(
     let game = version.split_once('/').map(|(game, _)| game).unwrap_or(version);
     let version = version.replace('/', "-");
     bake_status_selected(levels, probes, baker, SHIPS_BAKER, mods, &|level, overrides, stamp| {
-        if lighting_profile_needs_refresh(profiles, &version, level)
+        if tracked_level_file_needs_refresh(
+            profiles,
+            &version,
+            level,
+            "lighting-environments.json",
+            ".lighting-environments.sha256",
+        ) || tracked_level_file_needs_refresh(
+            profiles,
+            &version,
+            level,
+            "structure-hints.json",
+            ".structure-hints.sha256",
+        ) || sha256(&level.join("structure-hints.json")).as_deref() != stamp["structure_hints_sha256"].as_str()
             || global_probe_default_needs_refresh(profiles, &version, level)
             || !prepared_emission(level, baker, profiles, game, &version, stamp)
             || !matches_modded_source(baker, level, overrides, stamp)
@@ -260,7 +272,7 @@ fn matches_modded_source(baker: &Path, level: &Path, overrides: Option<&Path>, s
 fn prepared_emission(level: &Path, baker: &Path, profiles: &Path, game: &str, version: &str, stamp: &Value) -> bool {
     let previous = stamp["emission_textures_sha256"].as_str();
     let Some(name) = level.file_name() else { return false };
-    let version = profiles.join(version);
+    let version = profiles.join(shared_lighting_version(version));
     let has_recipe = [profiles.join(game), version.join(name), version]
         .iter()
         .any(|path| path.join("emission-textures.json").is_file());
@@ -273,13 +285,19 @@ fn prepared_emission(level: &Path, baker: &Path, profiles: &Path, game: &str, ve
 }
 
 // Predict the baker's tracked profile refresh without touching the export.
-fn lighting_profile_needs_refresh(profiles: &Path, version: &str, level: &Path) -> bool {
+fn tracked_level_file_needs_refresh(
+    profiles: &Path,
+    version: &str,
+    level: &Path,
+    filename: &str,
+    ownership: &str,
+) -> bool {
     let Some(name) = level.file_name() else { return false };
-    let Some(shipped) = sha256(&profiles.join(version).join(name).join("lighting-environments.json")) else {
+    let Some(shipped) = sha256(&profiles.join(version).join(name).join(filename)) else {
         return false;
     };
-    let local = level.join("lighting-environments.json");
-    let ownership = level.join(".lighting-environments.sha256");
+    let local = level.join(filename);
+    let ownership = level.join(ownership);
     if !local.exists() {
         return !ownership.is_file();
     }
@@ -289,21 +307,28 @@ fn lighting_profile_needs_refresh(profiles: &Path, version: &str, level: &Path) 
 }
 
 fn same_global_probe(left: &Value, right: &Value) -> bool {
-    // Native JSON parses both integer and fractional coordinates as doubles.
-    let origin = |probe: &Value| {
-        let fields = probe.as_object().filter(|fields| fields.len() == 1)?;
-        let xyz = fields.get("origin")?.as_array().filter(|xyz| xyz.len() == 3)?;
-        Some([xyz[0].as_f64()?, xyz[1].as_f64()?, xyz[2].as_f64()?])
-    };
-    left == right || origin(left).is_some_and(|xyz| origin(right) == Some(xyz))
+    match (left, right) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_global_probe(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(key, a)| b.get(key).is_some_and(|b| same_global_probe(a, b)))
+        }
+        _ => left == right,
+    }
+}
+
+fn shared_lighting_version(version: &str) -> &str {
+    match version {
+        "rac2-pal" | "rac2-ntsc2" => "rac2-ntsc",
+        other => other,
+    }
 }
 
 // Match native source preparation so a changed shipped default invalidates the old bake.
 fn global_probe_default_needs_refresh(profiles: &Path, version: &str, level: &Path) -> bool {
-    let version = match version {
-        "rac2-pal" | "rac2-ntsc2" => "rac2-ntsc",
-        other => other,
-    };
+    let version = shared_lighting_version(version);
     let read =
         |path: &Path| std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
     let Some(id) = read(&level.join("manifest.json")).and_then(|m| m["level"].as_u64()) else {
@@ -314,8 +339,10 @@ fn global_probe_default_needs_refresh(profiles: &Path, version: &str, level: &Pa
         return false;
     };
     let environment = &shipped["environment_probes"];
-    let candidate = &environment["global_probe"];
-    let has_default = candidate.is_object() && environment["enabled"] != Value::Bool(false);
+    let volumes = environment["authored_volumes"].is_array();
+    let candidate = &environment[if volumes { "authored_volumes" } else { "global_probe" }];
+    let has_default = environment["enabled"] != Value::Bool(false)
+        && (candidate.is_object() || candidate.as_array().is_some_and(|list| !list.is_empty()));
     let path = level.join("probe-bake.json");
     let ownership = level.join(".global-reflection-probe");
     if !path.exists() {
@@ -325,17 +352,27 @@ fn global_probe_default_needs_refresh(profiles: &Path, version: &str, level: &Pa
     let current = match local.get("environment_probes") {
         None => None,
         Some(Value::Object(settings)) if settings.get("enabled") != Some(&Value::Bool(false)) => {
-            settings.get("global_probe")
+            settings.get("authored_volumes").or_else(|| settings.get("global_probe"))
         }
         _ => return false,
     };
     if ownership.exists() {
         return current.is_some_and(|probe| {
-            read(&ownership).filter(Value::is_object).is_some_and(|installed| same_global_probe(probe, &installed))
+            read(&ownership).is_some_and(|installed| same_global_probe(probe, &installed))
                 && (!has_default || !same_global_probe(probe, candidate))
         });
     }
-    has_default && current.is_none_or(|probe| same_global_probe(probe, candidate))
+    has_default
+        && current.is_none_or(|probe| {
+            same_global_probe(probe, candidate)
+                || (volumes
+                    && probe.is_object()
+                    && candidate.as_array().is_some_and(|list| {
+                        list.len() == 1
+                            && list[0]["bounds"] == "level"
+                            && same_global_probe(&probe["origin"], &list[0]["origin"])
+                    }))
+        })
 }
 
 /// [`bake_status`] on a computer that gets the baker or not (`ships_baker`, SHIPS_BAKER), with the
@@ -609,6 +646,23 @@ mod tests {
     }
 
     #[test]
+    fn pal_emission_uses_the_shared_recipe() {
+        let temp = tempfile::tempdir().unwrap();
+        let profiles = temp.path();
+        let shipped = profiles.join("rac2-ntsc/level_05");
+        std::fs::create_dir_all(&shipped).unwrap();
+        std::fs::write(shipped.join("emission-textures.json"), "{}").unwrap();
+        assert!(!prepared_emission(
+            &profiles.join("level_05"),
+            &profiles.join("unused-baker"),
+            profiles,
+            "rac2",
+            "rac2-pal",
+            &Value::Null,
+        ));
+    }
+
+    #[test]
     fn missing_or_empty_reflections_are_not_ready() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
@@ -841,7 +895,15 @@ mod tests {
         let name = "lighting-environments.json";
         let ownership = level.join(".lighting-environments.sha256");
         std::fs::write(shipped.join(name), "first profile").unwrap();
-        let pending = || lighting_profile_needs_refresh(&root, "rac1-ntsc", &level);
+        let pending = || {
+            tracked_level_file_needs_refresh(
+                &root,
+                "rac1-ntsc",
+                &level,
+                "lighting-environments.json",
+                ".lighting-environments.sha256",
+            )
+        };
         assert!(pending());
         std::fs::copy(shipped.join(name), level.join(name)).unwrap();
         std::fs::write(&ownership, sha256(&level.join(name)).unwrap()).unwrap();

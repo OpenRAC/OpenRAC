@@ -67,7 +67,8 @@ std::vector<std::filesystem::path> source_paths(
 
         if ((overlay && name.starts_with("bake-inputs/")) || name == "pvs.json"
             || name == "sunlight-calibration.json" || name == "foliage-materials.json"
-            || name == "directional-lighting.json" || name == "ocean-profile.json"
+            || name == "directional-lighting.json" || name == "atmosphere.json"
+            || name == "ocean-profile.json" || name == "structure-hints.json"
             || name == "ocean.wave" || name == "ocean-bake.json"
             || entry.path().filename() == "material-overrides.json"
             || name.starts_with(".water-native-")) {
@@ -335,6 +336,13 @@ std::uint64_t probe_input_hash(
     }
     if (!overrides.empty()) {
         source_files(hash, overrides, "override");
+        // Packed mods determine the runtime variant. Structure planning also reads the
+        // prepared collision, which can change independently of the packed files.
+        const auto prepared_collision = overrides / "bake-inputs/collision.glb";
+        if (std::filesystem::is_regular_file(directory / "structure-hints.json")
+            && std::filesystem::is_regular_file(prepared_collision)) {
+            source_file(hash, overrides, prepared_collision);
+        }
     }
     scene::LevelData source;
     source.dir = directory;
