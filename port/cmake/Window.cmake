@@ -297,7 +297,7 @@ add_library(openrac_renderer STATIC
 # that the renderer links neither decoder and the test needs no window.
 add_library(openrac_pack_pictures STATIC renderer/textures/pack_pictures.cpp)
 target_include_directories(openrac_pack_pictures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(openrac_pack_pictures PUBLIC openrac_common PRIVATE openrac_basisu openrac_nanosvg)
+target_link_libraries(openrac_pack_pictures PUBLIC openrac_common PRIVATE openrac_basisu openrac_thorvg)
 openrac_warnings(openrac_pack_pictures)
 openrac_embed_shaders(openrac_renderer renderer openrac::renderer
   "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/debug_lines.vert"
@@ -971,7 +971,8 @@ openrac_add_test(renderer_texture LIBS openrac_renderer)
 openrac_add_test(interface_run LIBS openrac_renderer)
 # Texture packs' KTX2 and SVG pictures, from small files made for the test (tests/data/pack_pictures).
 openrac_add_test(pack_pictures LIBS openrac_pack_pictures
-  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
+  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\""
+              "PACK_PICTURES_FONT=\"${CMAKE_CURRENT_SOURCE_DIR}/game/common/fonts/Inter-Regular.ttf\"")
 # And kept on the GPU in blocks (TexturePool::set_blocks): BC7, else ASTC 4x4 (BC7 hidden), else
 # RGBA8 (both hidden).
 openrac_add_test(texture_blocks_gl LIBS openrac_renderer openrac_platform openrac_pack_pictures
