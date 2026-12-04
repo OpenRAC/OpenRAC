@@ -75,20 +75,29 @@ bool drawer_possible() {
 }
 
 // A finger dragged up or down the window being drawn scrolls it, and lets go of what it came down
-// on, which is then not pressed; let go, the rows glide on (Scroll).
+// on, which is then not pressed; let go, the rows glide on (Scroll). Only a tap presses a row: a
+// finger that moved further than a tap's slop before it lifted (a quick flick, too fast to be
+// seen dragging), or that landed to stop the rows gliding, lets go of the row too.
 void drag_scroll(Scroll& scroll) {
     const ImGuiIO& io = ImGui::GetIO();
+    const float slop = dp(10.0f);
     if (ImGui::IsMouseClicked(0)) {
         scroll.dragged = false;
+        scroll.stopped = std::abs(scroll.velocity) > dp(60.0f);
         scroll.velocity = 0.0f;  // a finger that lands stops it
         s.slider_held = false;
     }
     if (s.slider_held) {
         return;  // the finger moves a slider (menu_percent_slider), not the rows
     }
+    if (ImGui::IsMouseReleased(0) && drawer_possible()
+        && (scroll.stopped || scroll.dragged || io.MouseDragMaxDistanceSqr[0] > slop * slop)) {
+        ImGui::ClearActiveID();  // the rows below see no press
+        scroll.stopped = false;
+    }
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
         && ImGui::IsMouseDown(0)
-        && (scroll.dragged || std::abs(ImGui::GetMouseDragDelta(0).y) > dp(10.0f))) {
+        && (scroll.dragged || std::abs(ImGui::GetMouseDragDelta(0).y) > slop)) {
         if (!scroll.dragged) {
             ImGui::ClearActiveID();
         }
