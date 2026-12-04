@@ -16,13 +16,24 @@
   import { fold } from "$lib/motion";
   import { headline, when } from "$lib/reports";
 
-  // PROGRAM: only that version's logs and reports (a developer's chosen disc, DiscSwitch); none: all.
+  // PROGRAM: only that version's logs and reports (the disc chosen with RegionChip); none: all.
+  // TITLE: the panel's name ("Logs" under the desktop's tiles). ONSUMMARY hears what the list
+  // holds, for the Logs tile (GameTiles.svelte).
   let {
     game,
     program = null,
     foldable = false,
     unfolded = $bindable(false),
-  }: { game: string; program?: string | null; foldable?: boolean; unfolded?: boolean } = $props();
+    title = "Help",
+    onsummary,
+  }: {
+    game: string;
+    program?: string | null;
+    foldable?: boolean;
+    unfolded?: boolean;
+    title?: string;
+    onsummary?: (summary: { read: boolean; logs: number; crashed: boolean }) => void;
+  } = $props();
 
   const developer = $derived(app.config?.developer ?? false);
   /** Rows shown before "Show all". */
@@ -55,6 +66,10 @@
   const count = $derived(
     `${logs} ${logs === 1 ? "log" : "logs"}${crashes > 0 ? `, ${crashes} ${crashes === 1 ? "crash" : "crashes"}` : ""}`,
   );
+  $effect(() => {
+    onsummary?.({ read: entries !== null, logs: entries?.length ?? 0, crashed: !!latest });
+  });
+
   /** The logs' fold; the game's menu opens it ("Logs and crash reports"). */
   let open = $state(false);
   const shown = $derived(entries ? (all ? entries : entries.slice(0, FIRST)) : []);
@@ -140,7 +155,7 @@
 <section class="panel reports" id="logs" tabindex="-1" aria-labelledby="logs-title">
   {#if foldable}
     <FoldHead
-      title="Help"
+      {title}
       id="logs-title"
       controls="logs-inside"
       line={entries?.length ? `Logs and crash reports: ${count}` : "Logs and crash reports"}
@@ -150,7 +165,7 @@
     </FoldHead>
   {:else}
     <div class="row top">
-      <h2 id="logs-title" class="grow">Help</h2>
+      <h2 id="logs-title" class="grow">{title}</h2>
       {#if latest}<span class="badge">Crashed recently</span>{/if}
     </div>
   {/if}

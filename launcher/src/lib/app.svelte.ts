@@ -721,8 +721,8 @@ export async function refresh() {
   let scan: { found: FoundDisc[]; choices: DiscChoice[] } = { found: [], choices: [] };
 
   try {
-    // A developer's disc switch also draws on the discs set up without a games folder.
-    if (app.config.discsDir || app.config.developer) scan = await api.scanDiscs();
+    // The region switch also draws on the discs set up without a games folder.
+    scan = await api.scanDiscs();
   } catch {
     // A folder that went away: the game pages ask for an image as before.
   }
@@ -1255,7 +1255,7 @@ export async function copyingDisc<T>(
 }
 
 /** Removes what setting GAME up made, after the player confirmed. */
-/** Developers only: plays VERSION's disc of its game from now on (the switch on the game's page). */
+/** Plays VERSION's disc of its game from now on (the region chip on the game's page). */
 export async function chooseDisc(version: string) {
   const saved = await guard(api.chooseDisc(version));
 

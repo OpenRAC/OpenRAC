@@ -158,8 +158,21 @@
     gap: 12px;
   }
 
+  /* One line: the title and the file's chip shorten with "…" rather than wrap. */
   .top {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+  }
+
+  .top h2 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .top .chip {
+    flex: 0 1 auto;
+    min-width: 6em;
   }
 
   .list {
