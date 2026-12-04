@@ -78,6 +78,16 @@
       "refs": ["port/game/rac2/host/render.c", "port/game/rac2/host/wide_view.c"]
     },
     {
+      "id": "wide-electrolyzer",
+      "kind": "fix",
+      "name": "Wide Electrolyzer",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "The Electrolyzer's board is framed for 4:3. Past its sides a wider picture shows black.",
+      "port": "While the board is up, the sides show the middle of the picture, enlarged, blurred and darkened, as the main menu's. Only the picture changes. Off, the sides show what the camera sees.",
+      "setting": {"key": "fix_wide_electrolyzer", "default": true},
+      "refs": ["port/game/rac2/host/wide_board.c"]
+    },
+    {
       "id": "wide-nanotech-orbs",
       "kind": "fix",
       "name": "Wide-screen crate orbs",

@@ -1238,6 +1238,11 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                 s.combine = TextureCombine::Decal;
                 s.tcc = false;
                 s.sharp_scale = true;
+                // Over the whole target at its own size, a snapshot goes back pixel for pixel.
+                if (c.wide && c.whole) {
+                    s.linear_mag = false;
+                    s.linear_min = false;
+                }
             }
             native_rect(c, s, 1.0f);
             break;
