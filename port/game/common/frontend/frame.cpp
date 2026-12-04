@@ -54,6 +54,7 @@
 #include "game/common/frontend/energy_effects.h"
 #include "game/common/frontend/hero_shadows.h"
 #include "game/common/frontend/input_latency.h"
+#include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/menu_layers.h"
 #include "game/common/frontend/scenery_capture.h"
 #include "game/common/frontend/state.h"
@@ -409,6 +410,9 @@ std::vector<std::uint8_t> direct_packets(
             std::fwrite(vif.data(), 1, vif.size(), f);
             std::fclose(f);
         }
+    }
+    if (strips != nullptr && list_stream::armed()) {
+        list_stream::write(g->index, g->loaded, vif);
     }
     std::vector<std::uint8_t> gif;
 

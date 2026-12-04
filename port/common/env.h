@@ -127,6 +127,7 @@ enum class Var : std::uint16_t {
     ItemsDebug,
     Keys,
     LauncherVersion,
+    ListStream,
     Log,
     MapWatch,
     MeatProxyReview,
