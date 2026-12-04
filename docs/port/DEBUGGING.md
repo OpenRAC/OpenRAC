@@ -262,6 +262,11 @@ unmapped accesses by routes and hits, each by function: the list for the backfil
 
 ## Real rendered frames on a Linux machine with a GPU, no screen
 
+The `display startup` log line reports headless, offscreen, hidden, windowed or borderless
+fullscreen mode. For an SDL window it also reports the display and drawable size, keyboard focus,
+and whether SDL reports it minimized or occluded at startup. The SDL Windows driver leaves
+occlusion unknown.
+
 A hidden run (`OPENRAC_HIDDEN=1`) draws real frames on a Linux box with an NVIDIA GPU, through the
 logged-in desktop session's SDL Wayland (or Xwayland) driver: the log says `graphics: hardware
 context through SDL's wayland driver` and `OpenGL 4.1.0 NVIDIA`. What makes the pictures show the
