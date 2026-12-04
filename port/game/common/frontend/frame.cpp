@@ -1827,7 +1827,8 @@ TickMobys pose_mobys(
             addresses,
             {state.camera_position[0], state.camera_position[1], state.camera_position[2]},
             g->render.profile->moby_anim_fields(),
-            world_ran && !under_menu
+            world_ran && !under_menu,
+            g->render.profile->moby_update()
         );
     }
 

@@ -109,6 +109,34 @@ int main() {
         CHECK(SleepingMobys::runs_itself(ram.data() + kAsleep, {95.0f, 0.0f, 0.0f}));
     }
 
+    // A moby with no update of its own keeps the port's clock when it wakes: the game's advance
+    // from the frame it slept on does not pull it back. One with an update goes back to the game's.
+    {
+        constexpr std::uint32_t kUpdate = 0x64;
+        auto ram = level();
+        SleepingMobys sleeping(fake_gap);
+        sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);
+        for (int i = 0; i < 3; ++i) {
+            run_awake(ram);
+            sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);
+        }
+        auto k = sleeping.keys(ram, kAsleep);
+        CHECK(k && k->a == kFrames[1]);
+        // It wakes (drawn) and the game moves its blend a little from frame 0.
+        ram[kAsleep + 0x31] = 1;
+        put<float>(ram, kAsleep + kFields + 4, 0.01f);
+        run_awake(ram);
+        sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);
+        k = sleeping.keys(ram, kAsleep);
+        CHECK(k && k->a == kFrames[2] && k->b == kFrames[3]);  // one more tick of its own
+        // With an update of its own, the game's pose is drawn.
+        put<std::uint32_t>(ram, kAsleep + kUpdate, 0x123456);
+        put<float>(ram, kAsleep + kFields + 4, 0.02f);
+        run_awake(ram);
+        sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);
+        CHECK(!sleeping.keys(ram, kAsleep));
+    }
+
     // A sleeping moby loops its sequence at its own speed; the game's memory is never written.
     {
         auto ram = level();

@@ -13,6 +13,7 @@
 // own speed, from the frame it holds, and writes nothing to the game's memory. The game never sees
 // it. A moby is taken as asleep only when the game's test says so and its animation fields did not
 // change since the last tick; any change means the game ran it, and its own pose is drawn again.
+// The exception is a moby with no update of its own: once posed here, it keeps this clock awake too.
 // The clocks step only on ticks where some awake moby animated (the world ran).
 //
 // Only a loop plays. The game's advance always wraps a sequence round to its first frame; a moby
@@ -67,7 +68,8 @@ public:
         const std::vector<std::uint32_t>& mobys,
         const std::array<float, 3>& eye,
         std::uint32_t fields,
-        bool world_ran
+        bool world_ran,
+        std::uint32_t update = 0
     ) {
         // The groups an active moby wakes.
         std::unordered_set<int> awake_groups;
@@ -99,16 +101,33 @@ public:
             // not advanced. Their poses are someone else's.
             const bool asleep = (mode & 0x42) == 0 && !runs_itself(b, eye)
                                 && !(group >= 0 && awake_groups.contains(group));
+            // A moby with no update of its own (a fan, a light) only plays its loop. Once the port
+            // poses it, it keeps the port's clock awake too: else each wake jumps to the frame the
+            // game held while it slept, and each sleep starts again from the game's.
+            const bool plain = update != 0 && (mode & 0x42) == 0
+                               && read<std::uint32_t>(ram, m + update) == 0;
             const auto last = clocks_.find(m);
-            if (last != clocks_.end() && last->second.cls == clock.cls
-                && last->second.seen == clock.seen) {
+            const bool same = last != clocks_.end() && last->second.cls == clock.cls;
+            const bool same_sequence = same && last->second.seen[2] == clock.seen[2]
+                                       && last->second.seen[3] == clock.seen[3];
+            if (same && last->second.seen == clock.seen) {
                 clock.frame = last->second.frame;
                 clock.t = last->second.t;
                 clock.rate = last->second.rate;
                 clock.playable = last->second.playable;
-                clock.asleep = asleep && clock.playable && loops(ram, clock);
-            } else if (last != clocks_.end() && !asleep) {
-                world_moved = true;
+                clock.asleep = (asleep || (plain && last->second.asleep)) && clock.playable
+                               && loops(ram, clock);
+            } else {
+                if (last != clocks_.end() && !asleep) {
+                    world_moved = true;
+                }
+                if (plain && same_sequence && last->second.asleep) {
+                    clock.frame = last->second.frame;
+                    clock.t = last->second.t;
+                    clock.rate = last->second.rate;
+                    clock.playable = last->second.playable;
+                    clock.asleep = clock.playable && loops(ram, clock);
+                }
             }
             next.emplace(m, clock);
         }
