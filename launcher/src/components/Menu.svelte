@@ -243,8 +243,8 @@
     font-weight: inherit;
     letter-spacing: inherit;
     color: inherit;
-    /* The coal of a control, a little see-through over the picture: black read too dark. */
-    background: color-mix(in srgb, var(--control-card-hi) 80%, transparent);
+    /* The lighter coal of a control: black read too dark over the picture. */
+    background: var(--control-card-hi);
   }
 
   :global(html[data-platform="android"]) .words.chip {
