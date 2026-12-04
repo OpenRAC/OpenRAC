@@ -147,6 +147,7 @@
 @media (max-width: 900px) {
   :root:root:not([data-platform="android"]) .hero {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "go";
   }
   :root:root:not([data-platform="android"]) .hero > .go {
     justify-self: start;

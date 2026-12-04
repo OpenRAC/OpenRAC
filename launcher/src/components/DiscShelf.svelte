@@ -942,9 +942,13 @@
     margin: 0;
   }
 
+  /* One line: a short screen ends it with "…". */
   .save {
+    overflow: hidden;
     font-size: clamp(0.9375rem, 2.5vh, 1.125rem);
     color: var(--soft);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .save b {
