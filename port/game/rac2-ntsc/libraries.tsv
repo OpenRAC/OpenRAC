@@ -267,6 +267,7 @@ func_0027E4A8	draw	DrawRotatedSprite	wrap	a turned textured quad about a pivot: 
 func_0027E920	draw	DrawRingSegment	wrap	a ring's segment, a colour a corner and the texture's wrap: drawn natively (host/ui2d.c)
 func_0027DE50	draw	DrawFlatBox	wrap	a box of flat colour (the pages' frames): drawn natively (host/ui2d.c)
 func_003136D0	moby	NanotechBallUpdate	wrap	the nanotech cluster's update: its sphere test runs against the picture's sides (host/wide_view.c)
+func_L04_003C3BA0	moby	ParticleEmitter760	wrap	the fire emitter of Barlow and Grelbin (class 760): its sphere test runs against the picture's sides with fix_wide_moby_effects (host/wide_view.c)
 func_002A6C58	moby	SetDeathBits	wrap	a moby's death recorded: for an enemy's copy (host/enemy_copies.c) the marks it leaves on its original's save id are put back
 func_L00_00300618	level	LoadLevelData	wrap	the level's gameplay file read for the mods' enemy copies as the game has laid the level out from it (host/enemy_copies.c)
 func_L00_003AB9C0	weapon	ProjectileSpawnTargeted	wrap	the Minirocket Tube's homing rocket made (class 1498): the hero's noted for the mods, and made again for them (host/weapon_shots.c)

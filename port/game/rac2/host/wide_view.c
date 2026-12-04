@@ -24,6 +24,7 @@
 
 static const unsigned char* g_fix_liquids;
 static const unsigned char* g_fix_orbs;
+static const unsigned char* g_fix_effects;
 
 /* How many updates whose sphere test stands for what the player sees are running (the nanotech
  * cluster's), and how much wider the picture is while they do. */
@@ -172,5 +173,18 @@ void func_003136D0(gaddr moby) {
         g_effect_wider = wide_wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs", &g_effect_taller);
     }
     func_003136D0__hooked(moby);
+    g_effects--;
+}
+
+/* Barlow's and Grelbin's particle emitter (class 760, particle_l04_emitter_update): it spawns its
+ * fire and sends its draw callback only while its sphere test finds it in view, so a fire near the
+ * side of a wide picture went out. Its test runs against the picture's sides, as the game fix
+ * fix_wide_moby_effects does for the mobys' own effects. */
+void func_L04_003C3BA0(gaddr moby) {
+    if (g_effects++ == 0) {
+        g_effect_wider =
+            wide_wider_for(&g_fix_effects, "fix_wide_moby_effects", &g_effect_taller);
+    }
+    func_L04_003C3BA0__game(moby);
     g_effects--;
 }
