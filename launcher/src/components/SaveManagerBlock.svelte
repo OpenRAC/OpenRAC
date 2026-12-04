@@ -387,7 +387,7 @@
     {#if status.coopSaves.length && view !== "backups"}
       <!-- A party's saves: never the player's own slots. They are hosted from the game's Multiplayer page. -->
       <h4 class="coop-title">Co-op saves</h4>
-      <p class="muted">From your parties. Your own saves above are left as they are.</p>
+      <p class="coop-note">From your parties. Your own saves above are left as they are.</p>
       <ul class="slots">
         {#each status.coopSaves as slot (slot.slotIndex)}
           <li>
@@ -527,45 +527,45 @@
     white-space: nowrap;
   }
 
-  /* A narrow panel: two lines a slot, the planet over its bolts, time and mods; Edit beside both. */
-  @container (max-width: 560px) {
-    /* .saves: over the wide row's columns, which come later in the file. */
-    .saves .slots li {
-      grid-template-columns: 52px auto minmax(0, 1fr) auto auto;
-      grid-template-areas:
-        "slot planet planet planet edit"
-        "slot bolts when mods edit";
-      gap: 2px 12px;
-      padding: 10px 2px;
-    }
+  /* Two lines a slot, at any width: the planet over its bolts, time and mods; Edit beside both.
+     One line spread over a wide panel left the numbers far from their planet. */
+  /* .saves: over the row's base columns, which come later in the file. The mods badge follows
+     the time. */
+  .saves .slots li {
+    grid-template-columns: 52px auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "slot planet planet planet edit"
+      "slot bolts when mods edit";
+    gap: 2px 12px;
+    padding: 10px 2px;
+  }
 
-    .slots li > :nth-child(1) {
-      grid-area: slot;
-      align-self: start;
-      padding-top: 2px;
-    }
+  .slots li > :nth-child(1) {
+    grid-area: slot;
+    align-self: start;
+    padding-top: 2px;
+  }
 
-    .slots li > :nth-child(2) {
-      grid-area: planet;
-    }
+  .slots li > :nth-child(2) {
+    grid-area: planet;
+  }
 
-    .slots li > :nth-child(3) {
-      grid-area: bolts;
-    }
+  .slots li > :nth-child(3) {
+    grid-area: bolts;
+  }
 
-    .slots li > :nth-child(4) {
-      grid-area: when;
-    }
+  .slots li > :nth-child(4) {
+    grid-area: when;
+  }
 
-    .slots li > :nth-child(5) {
-      grid-area: mods;
-      justify-self: end;
-    }
+  .slots li > :nth-child(5) {
+    grid-area: mods;
+    justify-self: start;
+  }
 
-    .slots li > :nth-child(6) {
-      grid-area: edit;
-      justify-self: end;
-    }
+  .slots li > :nth-child(6) {
+    grid-area: edit;
+    justify-self: end;
   }
 
   ul {
@@ -576,8 +576,14 @@
 
   /* One used slot per row, the columns aligned down the list. */
   .coop-title {
-    margin: 16px 0 2px;
+    margin: 8px 0 0;
     font-size: inherit;
+  }
+
+  .coop-note {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--dim);
   }
 
   .slots li {

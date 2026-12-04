@@ -38,6 +38,7 @@
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import ModsSwitch from "./ModsSwitch.svelte";
+  import RegionChip from "./RegionChip.svelte";
   import TexturesSwitch from "./TexturesSwitch.svelte";
 
   let { games }: { games: GameView[] } = $props();
@@ -638,7 +639,7 @@
           out:fly={leave()}
         >
           <p class="over" in:fly={enter(0)}>
-            {game.year ? `${game.year} · ` : ""}{regionLabel(v.name)}
+            <RegionChip {game} version={v} />
           </p>
           <h1 in:fly={enter(1)}>
             <span>{name.series}</span>{#if name.game}<span>{name.game}</span>{/if}

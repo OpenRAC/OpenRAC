@@ -22,6 +22,7 @@
   import Menu from "$components/Menu.svelte";
   import ModsSwitch from "$components/ModsSwitch.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
+  import RegionChip from "$components/RegionChip.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
   import TexturesSwitch from "$components/TexturesSwitch.svelte";
   import { type ActionView, api, onAndroid } from "$lib/api";
@@ -186,7 +187,7 @@
                  on the desktop it goes to a line of its own, whole, when both do not fit on one. -->
             <span class="part">{name.series}</span>
             {#if name.game}<span class="part">{name.game}</span>{/if}
-            {#if game.year}<small>{game.year}</small>{/if}
+            <small><RegionChip {game} version={v} /></small>
           </div>
 
           {#if onAndroid}
