@@ -247,12 +247,7 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::RenderScale:
             return row_choice(kRenderScale);
         case Id::Msaa:
-            it = row_choice(kMsaa);
-            // Enhanced Graphics keeps the saved choice for standard rendering.
-            if (set.msaa > 1 && gl::enhanced_rendering_available() && set.enhanced_graphics) {
-                it.value += " (standard graphics)";
-            }
-            return it;
+            return row_choice(kMsaa);
         case Id::Anisotropy:
             return row_choice(kAnisotropy);
         case Id::DrawDistance:
@@ -1362,6 +1357,17 @@ bool tab_shown(menu::Tab tab, std::uint8_t where) {
         }
     }
     return false;
+}
+
+std::vector<std::string_view> shown_sections(menu::Tab tab, std::uint8_t where) {
+    std::vector<std::string_view> sections;
+    for (const menu::Entry& e : menu::entries()) {
+        if (e.tab == tab && shown_now(e, where)
+            && (sections.empty() || sections.back() != std::string_view(e.section))) {
+            sections.emplace_back(e.section);
+        }
+    }
+    return sections;
 }
 
 bool controller_section(std::string_view section) {
