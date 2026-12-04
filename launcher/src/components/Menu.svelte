@@ -236,20 +236,20 @@
   /* The region chip: small words over a game's picture, a caret after them. */
   .words.chip {
     height: auto;
-    min-height: 30px;
-    padding: 4px 8px 4px 10px;
+    min-height: 26px;
+    padding: 2px 8px 2px 10px;
     gap: 6px;
     font-size: inherit;
     font-weight: inherit;
     letter-spacing: inherit;
-    color: inherit;
+    color: var(--text);
     /* The same fill as the buttons beside it (Mods, the menu, Game page). */
     background: var(--control-card);
   }
 
   :global(html[data-platform="android"]) .words.chip {
     height: auto;
-    min-height: 36px;
+    min-height: 30px;
   }
 
   .list .checked {
