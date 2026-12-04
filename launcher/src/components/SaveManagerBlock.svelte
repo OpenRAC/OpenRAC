@@ -29,7 +29,17 @@
   import { backupLabel, emptySlots, savedWithMods, stampSeconds } from "$lib/saves";
   import { copyButtonText } from "$lib/saveTransfer";
 
-  let { version }: { version: VersionView } = $props();
+  // VIEW: the whole block (Android), or one part of it (the desktop's tiles: GameTiles.svelte).
+  // ONSTATUS hears each read of the card, for the tiles' numbers.
+  let {
+    version,
+    view = "all",
+    onstatus,
+  }: {
+    version: VersionView;
+    view?: "all" | "saves" | "backups";
+    onstatus?: (status: GameSaveStatus | null) => void;
+  } = $props();
 
   const developer = $derived(app.config?.developer ?? false);
 
@@ -69,8 +79,9 @@
   let confirming = $state(false);
   /** The slot open in the save editor. */
   let editing = $state<number | null>(null);
-  /** The backups are folded until asked for. */
-  let showBackups = $state(false);
+  /** The backups are folded until asked for; their own view shows them open. */
+  let foldOpen = $state(false);
+  const showBackups = $derived(view === "backups" || foldOpen);
   /** "Back up now" asks for an optional name first, in the backups' own space. */
   let naming = $state(false);
   let noteInput = $state<HTMLInputElement | null>(null);
@@ -110,7 +121,7 @@
   }
 
   async function startBackup() {
-    showBackups = true;
+    foldOpen = true;
     naming = true;
     await tick();
     noteInput?.focus();
@@ -215,6 +226,10 @@
   ]);
 
   $effect(() => {
+    onstatus?.(status);
+  });
+
+  $effect(() => {
     // Again whenever the card changed elsewhere (app.savesChanged: an import, the game ending).
     // With nothing kept, the tab's slide waits a moment for the card, so the saves come in with the page.
     if (app.savesChanged >= 0) {
@@ -256,8 +271,25 @@
   {/await}
 {/if}
 
-<section class="panel saves" aria-label="Saves">
-  <div class="row top" class:icons={iconsOnly} use:fitRow>
+<section
+  class="panel saves"
+  class:only-backups={view === "backups"}
+  aria-label={view === "backups" ? "Backups" : "Saves"}
+>
+  {#if view === "backups"}
+    <div class="row top">
+      <h2>Backups</h2>
+      <button
+        class="small"
+        style="margin-left: auto"
+        disabled={!status?.exists || creatingBackup || naming}
+        onclick={() => void startBackup()}
+      >
+        <Icon name="save" size={14} />Back up now
+      </button>
+    </div>
+  {/if}
+  <div class="row top" class:icons={iconsOnly} use:fitRow hidden={view === "backups"}>
     <h2>Saves</h2>
     {#if developer && status?.exists}
       <span class="chip mono folder" title="The memory card's folder"
@@ -309,7 +341,9 @@
   {:else if status && !status.exists}
     <p class="muted">Your saves show here once you have played and saved.</p>
   {:else if status}
-    {#if used.length}
+    {#if view === "backups"}
+      <!-- The backups' own view: the saves are on the Saves tile. -->
+    {:else if used.length}
       <ul class="slots">
         {#each used as slot (slot.slotIndex)}
           <li>
@@ -350,7 +384,7 @@
       </p>
     {/if}
 
-    {#if status.coopSaves.length}
+    {#if status.coopSaves.length && view !== "backups"}
       <!-- A party's saves: never the player's own slots. They are hosted from the game's Multiplayer page. -->
       <h4 class="coop-title">Co-op saves</h4>
       <p class="muted">From your parties. Your own saves above are left as they are.</p>
@@ -368,14 +402,14 @@
       </ul>
     {/if}
 
-    <div class="backups">
-      <div class="row">
+    <div class="backups" hidden={view === "saves"}>
+      <div class="row" hidden={view === "backups"}>
         <button
           class="fold grow"
           class:open={showBackups}
           aria-expanded={showBackups}
           aria-controls="backups-list"
-          onclick={() => (showBackups = !showBackups)}
+          onclick={() => (foldOpen = !foldOpen)}
         >
           Backups ({status.backups.length})
         </button>
@@ -611,6 +645,22 @@
     border-radius: 7px;
     padding: 2px 8px;
     white-space: nowrap;
+  }
+
+  .backups[hidden],
+  .top[hidden],
+  .row[hidden] {
+    display: none;
+  }
+
+  /* The backups' own view: no line over them, the list from the panel's edge. */
+  .only-backups .backups {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .only-backups .open-list {
+    padding-left: 0;
   }
 
   .backups {

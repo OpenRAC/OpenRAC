@@ -338,6 +338,11 @@ there when it is added.
   anything that removes set apart at the end in `--err`.
 - A panel holds rows, not more boxes: lists are rows with a `--line` rule
   between them (`SaveManagerBlock.svelte`).
+- The desktop's game page, under the band: three tiles in a row (Saves,
+  Backups, Logs; `GameTiles.svelte`, user decision), each a card with its name,
+  a number in `--font-head` and one line. The picked tile is `--on-fill` with
+  its name in `--amber`; its panel opens under the row, full width. The game
+  page's Mods and Textures switches are 40 px, lower than Play (user decision).
 - A state is a dot and a few words, or a tick; a pill only where a list of
   states has to be scanned (the developer pages, Tasks).
 - What only a contributor reads (serials, percentages, file names, paths) is

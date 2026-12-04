@@ -16,6 +16,7 @@
   import FolderPrompt from "$components/FolderPrompt.svelte";
   import GamesFrame from "$components/GamesFrame.svelte";
   import GameShortcuts from "$components/GameShortcuts.svelte";
+  import GameTiles, { type Tile } from "$components/GameTiles.svelte";
   import Icon from "$components/Icon.svelte";
   import JobProgress from "$components/JobProgress.svelte";
   import Menu from "$components/Menu.svelte";
@@ -102,9 +103,13 @@
   /** Android's Help, folded at the page's foot until opened. */
   let helpOpen = $state(false);
 
-  /** The menu's way to the logs: Help, with its logs unfolded. */
+  /** The desktop's open tile under the band (GameTiles). */
+  let tile = $state<Tile>("saves");
+
+  /** The menu's way to the logs: Help (the Logs tile on the desktop), with its logs unfolded. */
   async function showLogs() {
     helpOpen = true;
+    tile = "logs";
     await tick();
     document.getElementById("logs-list")?.setAttribute("open", "");
     const logs = document.getElementById("logs");
@@ -313,14 +318,15 @@
             </p>
           </section>
         {/if}
-        {#if !!setUp || portReady}
+        {#if setUp && !onAndroid}
+          <!-- The desktop: Saves, Backups and Logs as three tiles, the picked one open under them. -->
+          <div class="below" in:fly|global={arrive(90)}>
+            <GameTiles version={v} program={choice ? programOf(v.key) : null} bind:tab={tile} />
+          </div>
+        {:else if !!setUp || portReady}
           <!-- Android: the saves alone here; Help folds at the page's foot, as a player seldom needs it. -->
-          <div class="below" class:pair={!!setUp && !onAndroid} in:fly|global={arrive(90)}>
+          <div class="below" in:fly|global={arrive(90)}>
             <SaveManagerBlock version={v} />
-            {#if setUp && !onAndroid}<ReportsBlock
-                game={v.game}
-                program={choice ? programOf(v.key) : null}
-              />{/if}
           </div>
         {/if}
         {#if portReady && !onAndroid}
@@ -733,20 +739,14 @@
     color: var(--amber);
   }
 
-  /* The saves and Help: side by side where the window is wide enough, else one under the other. */
+  /* The saves (and on the desktop the tiles over them), one under the other. */
   .below {
     position: relative;
     z-index: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 12px;
     align-items: start;
-  }
-
-  @media (min-width: 1000px) {
-    .below.pair {
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    }
   }
 
   .line {
