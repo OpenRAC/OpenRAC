@@ -33,6 +33,32 @@
 
   const developer = $derived(app.config?.developer ?? false);
 
+  // The head stays on one line: when its buttons do not fit beside the title, they show their
+  // icons only, until the panel is again as wide as they needed.
+  let iconsOnly = $state(false);
+  function fitRow(node: HTMLElement) {
+    let needed = 0;
+    const check = () => {
+      if (!iconsOnly && node.scrollWidth > node.clientWidth + 1) {
+        needed = node.scrollWidth;
+        iconsOnly = true;
+      } else if (iconsOnly && node.clientWidth >= needed) {
+        iconsOnly = false;
+      }
+    };
+    const watch = new ResizeObserver(check);
+
+    watch.observe(node);
+    for (const child of node.children) watch.observe(child);
+    check();
+
+    return {
+      destroy: () => {
+        watch.disconnect();
+      },
+    };
+  }
+
   let loading = $state(true);
   // The card as the page last read it (lastRead.ts), shown at once as the tab opens, then read again.
   const savesKey = () => `saves:${version.serial}`;
@@ -231,7 +257,7 @@
 {/if}
 
 <section class="panel saves" aria-label="Saves">
-  <div class="row top">
+  <div class="row top" class:icons={iconsOnly} use:fitRow>
     <h2>Saves</h2>
     {#if developer && status?.exists}
       <span class="chip mono folder" title="The memory card's folder"
@@ -249,7 +275,7 @@
           {#if loading}<span class="spinner"></span>{:else}<Icon
               name="refresh"
               size={14}
-            />{/if}Refresh
+            />{/if}<span class="label">Refresh</span>
         </button>
       {/if}
       {#if used.length}
@@ -257,7 +283,8 @@
           class="small"
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "export", source: null })}
-          ><Icon name="upload" size={14} />Export</button
+          title={iconsOnly ? "Export" : undefined}
+          ><Icon name="upload" size={14} /><span class="label">Export</span></button
         >
       {/if}
       {#if importItems.length}
@@ -269,7 +296,9 @@
           class="small"
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "copy", source: null })}
-          ><Icon name="copy" size={14} />{copyButtonText(copySources)}</button
+          title={iconsOnly ? copyButtonText(copySources) : undefined}
+          ><Icon name="copy" size={14} /><span class="label">{copyButtonText(copySources)}</span
+          ></button
         >
       {/if}
     </div>
@@ -428,11 +457,10 @@
     container-type: inline-size;
   }
 
-  /* The title keeps its width; the card's folder shortens; the buttons wrap under it when the
-     panel is narrow. */
+  /* One line: the title and the buttons keep their width, the card's folder shortens. */
   .top {
-    flex-wrap: wrap;
-    gap: 6px 8px;
+    flex-wrap: nowrap;
+    gap: 8px;
   }
 
   .top h2 {
@@ -442,7 +470,7 @@
 
   .folder {
     flex: 0 1 auto;
-    min-width: 0;
+    min-width: 6em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -450,10 +478,19 @@
 
   .actions {
     display: flex;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    flex: none;
+    margin-left: auto;
     gap: 6px;
+  }
+
+  /* Icons only: the words are still read out. */
+  .icons .actions :global(.label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* A narrow panel: two lines a slot, the planet over its bolts, time and mods; Edit beside both. */

@@ -96,8 +96,9 @@
 
 /* ---- Desktop: the band as on Android ----
    The name written on the picture, no box; under it one row of Play, its menu and the Mods
-   switch, all 48 px tall, then the steps, everything from the left. Nothing has a fixed width:
-   the row wraps (Play and the menu stay together, Mods drops under them) down to a narrow window. */
+   switch (Play and the menu 48 px tall, the switches 40 px), then the steps, everything from
+   the left. Nothing has a fixed width: the row wraps (Play and the menu stay together, Mods
+   drops under them) down to a narrow window. */
 :root:root:not([data-platform="android"]) .hero {
   display: flex;
   flex-direction: column;
@@ -172,7 +173,12 @@
   display: flex;
 }
 :root:root:not([data-platform="android"]) .hero > .go .band-switch {
-  height: 48px;
+  /* Lower than Play (user): the main action stays the biggest button. */
+  height: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  gap: 8px;
+  font-size: 0.875rem;
 }
 /* The menu and the switch are one fill, as Export and Import beside them on the page. */
 :root:root:not([data-platform="android"]) .hero > .go .menu .trigger,
