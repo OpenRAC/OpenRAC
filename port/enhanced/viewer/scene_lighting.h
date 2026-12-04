@@ -140,13 +140,14 @@ public:
     bool active() const override;
     int mode() const override;
     void set_mode(int mode) override;
+    void set_review_view(std::optional<int> view) override;
     void set_coverage_view(std::optional<bool> shown) override;
     void set_lighting(bool enabled, float multiplier) override;
     void set_material_overrides(bool enabled) override;
     void set_bias(float normal, float view) override;
     void set_sunlight_direction(std::optional<renderer::Vec3> direction) override;
     void set_sunlight_colour(std::optional<renderer::Vec3> colour) override;
-    void set_spheres(bool shown) override;
+    void set_spheres(bool shown, bool show_invalid) override;
     void set_area_lights(bool shown) override;
     void set_medial_axis_debug(bool shown) override;
     void set_environment_probe_debug(bool shown) override;

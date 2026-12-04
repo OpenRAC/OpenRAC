@@ -107,13 +107,17 @@ def level_stamp(level: Path, baker_hash: str, options, profile=None) -> dict:
     resolved = profile or {}
     environment = config.get('environment_probes', {})
     has_global_setting = isinstance(environment.get('global_probe'), dict)
-    explicit_reflections = environment.get('enabled', has_global_setting)
+    has_authored_volumes = bool(environment.get('authored_volumes'))
+    explicit_reflections = environment.get('enabled', has_global_setting or has_authored_volumes)
     reflections = resolved.get(
-        'reflections', explicit_reflections and (has_global_setting or resolved.get('strategy') != 'scene')
+        'reflections', explicit_reflections and (
+            has_global_setting or has_authored_volumes or resolved.get('strategy') != 'scene'
+        )
     )
     global_probe = reflections and isinstance(
         resolved.get('global_reflection_probe', environment.get('global_probe')), dict
     )
+    structure_hints = level/'structure-hints.json'
     return {'version': STAMP_VERSION, 'planner_sha256': planner_hash(),
             'region_settings_sha256': digest.sha256(level/'probe-regions.json') if (level/'probe-regions.json').exists() else None,
             'profile_sha256': digest.sha256(level/'probe-bake.json') if (level/'probe-bake.json').exists() else None,
@@ -123,7 +127,9 @@ def level_stamp(level: Path, baker_hash: str, options, profile=None) -> dict:
             'baker_profile_sha256': baker_hash, 'options': bake_options(options),
             'water_mask_sha256': digest.sha256(level/'water.bin') if (level/'water.bin').exists() else None,
             **({'environment_probes': 20} if reflections else {}),
-            **({'global_reflection_probe': True} if global_probe else {})}
+            **({'global_reflection_probe': True} if global_probe else {}),
+            **({'structure_hints_sha256': digest.sha256(structure_hints)} if structure_hints.is_file() else {}),
+            **({'authored_reflection_volumes': True} if reflections and has_authored_volumes else {})}
 
 
 def up_to_date(output: Path, stamp: dict, profile: dict | None = None) -> bool:
@@ -139,7 +145,7 @@ def up_to_date(output: Path, stamp: dict, profile: dict | None = None) -> bool:
         result = json.loads((output/'bake-result.json').read_text())
         if not isinstance(result, dict) or result.get('verified') is not True:
             return False
-        if stamp.get('global_reflection_probe'):
+        if stamp.get('global_reflection_probe') or stamp.get('authored_reflection_volumes'):
             environment = output/'environment.orpe'
             if (result.get('empty') or result.get('environment') != environment.name
                 or not environment.is_file() or environment.stat().st_size == 0):
@@ -163,7 +169,7 @@ def up_to_date(output: Path, stamp: dict, profile: dict | None = None) -> bool:
     if not isinstance(old, dict) or old.get('version') != 2 or profile is None:
         return False
     same = ('manifest_sha256', 'levels_format', 'region_settings_sha256', 'profile_sha256',
-            'water_mask_sha256', 'options')
+            'structure_hints_sha256', 'water_mask_sha256', 'options')
     if any(old.get(key) != stamp.get(key) for key in same):
         return False
     try:

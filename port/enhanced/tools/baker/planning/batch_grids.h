@@ -13,6 +13,7 @@
 #include "enhanced/lighting/room_layout.h"
 #include "enhanced/lighting/spatial_placement.h"
 #include "enhanced/tools/baker/planning/coverage_hints.h"
+#include "enhanced/tools/baker/planning/structure_hints.h"
 
 namespace openrac::lighting {
 struct ProbeBatchOptions;
@@ -30,6 +31,7 @@ struct BatchJob {
     ProbeGrid grid;
     std::vector<unsigned> islands{};
     BatchGridKind kind = BatchGridKind::Coarse;
+    std::optional<std::size_t> structure{};
 };
 
 struct BatchGridPlan {
@@ -39,6 +41,7 @@ struct BatchGridPlan {
     std::optional<bake_detail::SpatialPlacement> spatial;
     std::vector<GiHintFit> hints;
     bake_detail::ProbeDensitySettings density;
+    StructurePlan structures;
 };
 
 // Resolves grid shapes and checks output ownership before transport starts.

@@ -32,6 +32,10 @@
 #include "scene/pvs.h"
 #include "scene/tie_relight.h"
 
+namespace openrac::renderer {
+struct AtmosphereSettings;
+}
+
 namespace openrac::scene {
 
 using renderer::Mat4;
@@ -274,6 +278,7 @@ struct LevelData {
     Pvs pvs;
     bool fill_light = false;
     std::array<DirectionalLightDefaults, 2> directional_lights;
+    std::shared_ptr<const renderer::AtmosphereSettings> atmosphere;
     std::filesystem::path dir;
     // A mod's folder for this level (the --mods folder's level_NN, extractor/overrides.py): a mesh or
     // texture there is read in place of the level's own of the same path (an upscaled texture, a

@@ -20,6 +20,7 @@
 #include "renderer/frame/colour_graph.h"
 #include "renderer/gl/gl.h"
 #include "renderer/settings/render_opt.h"
+#include "renderer/textures/texture.h"
 #include "renderer/world/gl_world.h"
 #include "renderer_shaders.h"
 #include "scene/level_renderer.h"
@@ -30,24 +31,118 @@ using namespace gl;
 namespace {
 std::mutex settings_mutex;
 AtmosphereSettings settings;
+std::weak_ptr<const AtmosphereSettings> edited_profile;
+AtmosphereSettings profile_edits;
 constexpr unsigned kAtmosphereUnit = 24;
+constexpr unsigned kSkyPanoramaUnit = 25;  // Atmosphere compute only.
 
 float finite(float value, float low, float high, float fallback) {
     return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
 }
-}  // namespace
 
-AtmosphereSettings atmosphere_settings() {
-    std::lock_guard lock(settings_mutex);
-    return settings;
+std::vector<float> gaussian_weights(float sigma) {
+    const int radius = int(std::ceil(3 * sigma));
+    std::vector<float> weights(2 * radius + 1);
+    float sum = 0;
+    for (int i = -radius; i <= radius; ++i) {
+        const float offset = float(i) / sigma;
+        weights[i + radius] = std::exp(-.5f * offset * offset);
+        sum += weights[i + radius];
+    }
+    for (float& weight : weights) {
+        weight /= sum;
+    }
+    return weights;
 }
 
-void set_atmosphere_settings(AtmosphereSettings value) {
+renderer::Rgba8Image blur_fog_panorama(const renderer::Rgba8Image& sky) {
+    const int width = std::min(sky.width, 256), height = std::min(sky.height, 128);
+    const auto index = [width](int x, int y) {
+        return std::size_t(y) * width + x;
+    };
+    std::vector<renderer::Vec3> reduced(std::size_t(width) * height);
+    // Box-filter the source first so isolated bright texels survive downsampling without aliasing.
+    for (int y = 0; y < height; ++y) {
+        const int y0 = y * sky.height / height, y1 = (y + 1) * sky.height / height;
+        for (int x = 0; x < width; ++x) {
+            const int x0 = x * sky.width / width, x1 = (x + 1) * sky.width / width;
+            auto& average = reduced[index(x, y)];
+            for (int sy = y0; sy < y1; ++sy) {
+                for (int sx = x0; sx < x1; ++sx) {
+                    const auto source = (std::size_t(sy) * sky.width + sx) * 4;
+                    for (int channel = 0; channel < 3; ++channel) {
+                        average[channel] += sky.pixels[source + channel];
+                    }
+                }
+            }
+            for (float& channel : average) {
+                channel /= float(x1 - x0) * float(y1 - y0);
+            }
+        }
+    }
+    // About 5.6 degrees of Gaussian sigma in each panorama axis. Wrap longitude at the seam
+    // and clamp latitude at the poles, matching the runtime sampler.
+    const auto horizontal = gaussian_weights(float(width) / 64),
+               vertical = gaussian_weights(float(height) / 32);
+    const auto filter = [](const std::vector<float>& weights, const auto& sample) {
+        renderer::Vec3 result{};
+        const int radius = int(weights.size() / 2);
+        for (int i = -radius; i <= radius; ++i) {
+            const auto& texel = sample(i);
+            for (int channel = 0; channel < 3; ++channel) {
+                result[channel] += texel[channel] * weights[i + radius];
+            }
+        }
+        return result;
+    };
+    std::vector<renderer::Vec3> rows(reduced.size());
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            rows[index(x, y)] = filter(horizontal, [&](int i) -> const renderer::Vec3& {
+                return reduced[index((x + i + width) % width, y)];
+            });
+        }
+    }
+    renderer::Rgba8Image blurred(width, height);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const auto result = filter(vertical, [&](int i) -> const renderer::Vec3& {
+                return rows[index(x, std::clamp(y + i, 0, height - 1))];
+            });
+            const auto at = index(x, y) * 4;
+            for (int c = 0; c < 3; ++c) {
+                blurred.pixels[at + c] = std::uint8_t(std::clamp(std::lround(result[c]), 0L, 255L));
+            }
+            blurred.pixels[at + 3] = 255;
+        }
+    }
+    return blurred;
+}
+}  // namespace
+
+AtmosphereSettings atmosphere_settings(const std::shared_ptr<const AtmosphereSettings>& profile) {
+    std::lock_guard lock(settings_mutex);
+    if (!profile) {
+        return settings;
+    }
+    return edited_profile.lock() == profile ? profile_edits : *profile;
+}
+
+void reset_atmosphere_settings() {
+    std::lock_guard lock(settings_mutex);
+    settings = {};
+    edited_profile.reset();
+}
+
+void set_atmosphere_settings(
+    AtmosphereSettings value, const std::shared_ptr<const AtmosphereSettings>& profile
+) {
     const AtmosphereSettings defaults;
     value.haze = finite(value.haze, 0, 4, defaults.haze);
     value.height_density = finite(value.height_density, 0, 1, 0);
     value.base_height = finite(value.base_height, -100000, 100000, 0);
     value.height_falloff = finite(value.height_falloff, 0, 4, .1f);
+    value.depth_falloff = finite(value.depth_falloff, 0, 8, defaults.depth_falloff);
     value.distance = finite(value.distance, 10, 2000, 750);
     value.sun_strength = finite(value.sun_strength, 0, 1, .15f);
     value.jitter_size = finite(value.jitter_size, 0, 1, 1);
@@ -61,7 +156,12 @@ void set_atmosphere_settings(AtmosphereSettings value) {
         volume.colour_density[3] = finite(volume.colour_density[3], 0, 1, 0);
     }
     std::lock_guard lock(settings_mutex);
-    settings = value;
+    if (profile) {
+        edited_profile = profile;
+        profile_edits = value;
+    } else {
+        settings = value;
+    }
 }
 
 Atmosphere::~Atmosphere() {
@@ -78,8 +178,11 @@ std::string Atmosphere::fragment_source(std::string source) {
     );
 }
 
-void Atmosphere::load() {
+void Atmosphere::load(
+    const renderer::Rgba8Image& sky_panorama, std::shared_ptr<const AtmosphereSettings> profile
+) {
     release();
+    m_profile = std::move(profile);
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return;
     }
@@ -108,10 +211,34 @@ void Atmosphere::load() {
     );
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    if (sky_panorama.width > 0 && sky_panorama.height > 0
+        && sky_panorama.pixels.size()
+               == std::size_t(sky_panorama.width) * sky_panorama.height * 4) {
+        const auto blurred = blur_fog_panorama(sky_panorama);
+        glGenTextures(1, &m_sky_panorama);
+        glActiveTexture(GL_TEXTURE0 + kSkyPanoramaUnit);
+        glBindTexture(GL_TEXTURE_2D, m_sky_panorama);
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGBA8,
+            blurred.width,
+            blurred.height,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            blurred.pixels.data()
+        );
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
     glActiveTexture(GL_TEXTURE0);
 }
 
 void Atmosphere::release() {
+    m_profile.reset();
     for (auto& program : m_compute) {
         program.release();
     }
@@ -122,15 +249,24 @@ void Atmosphere::release() {
     if (m_dummy_depth) {
         glDeleteTextures(1, &m_dummy_depth);
     }
+    if (m_sky_panorama) {
+        glDeleteTextures(1, &m_sky_panorama);
+    }
     if (m_buffer) {
         glDeleteBuffers(1, &m_buffer);
     }
     if (m_vao) {
         glDeleteVertexArrays(1, &m_vao);
     }
-    m_texture = m_buffer = m_vao = m_dummy_depth = 0;
+    m_texture = m_buffer = m_vao = m_dummy_depth = m_sky_panorama = 0;
     m_width = m_height = m_slices = 0;
     m_active = m_failed = m_sky_active = false;
+}
+
+bool Atmosphere::wanted(renderer::VolumetricQuality fallback_quality) const {
+    const auto controls = atmosphere_settings(m_profile);
+    return controls.enabled
+           && controls.quality.value_or(fallback_quality) != renderer::VolumetricQuality::Off;
 }
 
 void Atmosphere::prepare(
@@ -142,9 +278,10 @@ void Atmosphere::prepare(
     bool enabled
 ) {
     m_active = m_sky_active = false;
-    const auto controls = atmosphere_settings();
-    const auto grid =
-        renderer::volumetric_grid(input.volumetric_quality, target.width, target.height);
+    const auto controls = atmosphere_settings(m_profile);
+    const auto grid = renderer::volumetric_grid(
+        controls.quality.value_or(input.volumetric_quality), target.width, target.height
+    );
     if (grid.slices == 0) {
         if (m_buffer && m_slices != 0) {
             const std::array<float, 16> empty{};
@@ -239,6 +376,12 @@ void Atmosphere::prepare(
     );
     glUniform4fv(compute.uniform("atmosphere_fog"), 1, fog.data());
     glUniform4fv(compute.uniform("atmosphere_colour"), 1, colour.data());
+    const bool use_sky_colour = controls.skybox_colour && m_sky_panorama != 0;
+    glUniform1i(compute.uniform("atmosphere_use_sky_colour"), use_sky_colour ? 1 : 0);
+    glUniform1i(compute.uniform("atmosphere_sky_panorama"), kSkyPanoramaUnit);
+    glActiveTexture(GL_TEXTURE0 + kSkyPanoramaUnit);
+    glBindTexture(GL_TEXTURE_2D, use_sky_colour ? m_sky_panorama : m_dummy_depth);
+    glActiveTexture(GL_TEXTURE0);
     glUniform4f(
         compute.uniform("atmosphere_height"),
         controls.height_density,
@@ -253,6 +396,7 @@ void Atmosphere::prepare(
         controls.anisotropy,
         controls.jitter_size
     );
+    glUniform1f(compute.uniform("atmosphere_depth_falloff"), controls.depth_falloff);
     glUniform1i(compute.uniform("atmosphere_volume_count"), volume_count);
     m_sky_active = controls.height_density > 0 || volume_count > 0;
     glUniform4fv(compute.uniform("atmosphere_centres[0]"), 8, centres.data());

@@ -54,6 +54,7 @@ struct CameraDebugPlacement {
     scene::Vec3 position;
     scene::Vec3 forward;
     std::uint64_t serial;
+    std::optional<int> lighting = std::nullopt;  // Probe view override for this review session.
 };
 
 // Window-thread input copied into each bounded scene snapshot, including paused frames.
@@ -68,6 +69,11 @@ struct CameraDebugFrame {
     float since_off = 1e9f;
     std::optional<scene::Vec3> pivot;  // The hero's chest: a glide back swings round it.
     std::shared_ptr<const scene::CameraWalls> walls;  // The level's walls: a glide keeps out.
+
+    std::optional<int> review_lighting_for(int level) const {
+        return settings.enabled && placement && placement->level == level ? placement->lighting
+                                                                          : std::nullopt;
+    }
 };
 
 // No SDL, ImGui or game RAM access; only the render owner updates these persistent poses.

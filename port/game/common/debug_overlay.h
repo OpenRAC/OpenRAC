@@ -28,6 +28,7 @@
 #include "game/common/debug_camera.h"
 #include "game/common/menu_catalog.h"
 #include "game/common/profile.h"
+#include "game/common/review_camera.h"
 #include "renderer/math.h"
 #include "renderer/renderer.h"
 #include "scene/object_picker.h"

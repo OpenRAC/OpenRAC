@@ -412,12 +412,17 @@ bool ProbeLighting::upload_regions(
                 m_regions.size()
             );
         }
-        const auto append_spheres = [&](const lighting::ProbeVolume& source, int region) {
+        const auto append_spheres = [&](const lighting::ProbeVolume& source,
+                                        int region,
+                                        bool usable) {
             const float radius =
                 0.025f * *std::min_element(source.grid.spacing.begin(), source.grid.spacing.end());
             for (std::size_t i = 0; i < source.probes.size(); ++i) {
-                const auto position = source.position(i);
                 const auto& probe = source.probes[i];
+                if (probe.valid != usable) {
+                    continue;
+                }
+                const auto position = source.position(i);
                 const bool relocated = probe.relocated;
                 m_spheres.push_back(
                     {{position[0], position[1], position[2], radius},
@@ -429,9 +434,15 @@ bool ProbeLighting::upload_regions(
                 );
             }
         };
-        append_spheres(volume, -1);
-        for (std::size_t i = 0; i < m_regions.size(); ++i) {
-            append_spheres(m_regions[i], static_cast<int>(i));
+        // Keep usable probes first so both drawing paths can skip unused grid slots.
+        for (bool usable : {true, false}) {
+            append_spheres(volume, -1, usable);
+            for (std::size_t i = 0; i < m_regions.size(); ++i) {
+                append_spheres(m_regions[i], static_cast<int>(i), usable);
+            }
+            if (usable) {
+                m_valid_spheres = m_spheres.size();
+            }
         }
         return true;
 #if defined(OPENRAC_VULKAN)
@@ -932,7 +943,7 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
     if (show_spheres) {
         log::info(
             "probe spheres: actual positions within {} grid spacings of camera; cyan "
-            "sparse, green dense, gold relocated, magenta invalid",
+            "sparse, green dense, gold relocated. Magenta with invalid slots enabled.",
             sphere_xray ? 10 : 5
         );
     }
@@ -1267,6 +1278,7 @@ void ProbeLighting::release() {
     }
     m_sphere_vao = m_sphere_buffer = m_sphere_indices = 0;
     m_spheres.clear();
+    m_valid_spheres = 0;
     m_visible_spheres.clear();
     show_spheres = false;
     environment_spheres = false;

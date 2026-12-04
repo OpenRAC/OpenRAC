@@ -115,6 +115,13 @@ kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; backg
 .hint-coordinates, .hint-spacing { display: grid; gap: 5px; margin-bottom: 6px; }
 .hint-coordinates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hint-spacing { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.reflection-coordinates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+[data-structure-members] {
+  max-height: min(15rem, 30vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+}
 .hint-editor label { font-size: 11px; color: var(--secondary); }
 .hint-editor label > input[type="number"] { display: block; width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--inset); color: var(--text); }
 [data-hint-frame] { margin-top: 8px; }

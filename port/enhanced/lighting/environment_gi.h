@@ -23,7 +23,11 @@ public:
 
     // Same three highest supported interior-boundary scores as the shader, without camera culling.
     std::optional<ProbeSample> sample_result(
-        Float3 p, Float3 n, Float3 view, const EnvironmentBakeSettings& options
+        Float3 p,
+        Float3 n,
+        Float3 view,
+        const EnvironmentBakeSettings& options,
+        ProbeRegionSupport* support = nullptr
     ) const {
         std::array<WeightedProbeRegion, kDenseProbeSlots> selected{};
         const auto view_offset = mul(view, options.view_bias);
@@ -62,7 +66,7 @@ public:
         }
 
         return sample_probe_regions(
-            m_volumes[0], selected, p, n, {options.normal_bias, view_offset}
+            m_volumes[0], selected, p, n, {options.normal_bias, view_offset}, support
         );
     }
 

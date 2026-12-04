@@ -7,6 +7,7 @@
 #include <iterator>
 #include <stdexcept>
 
+#include "common/env.h"
 #include "common/log.h"
 #include "common/stats.h"
 #include "renderer/gl/gl.h"
@@ -142,6 +143,23 @@ void LevelScene::draw_shadow_map(
     auto& shadow_draws = m_shadow_draws;
     const auto submit = [&](const ShadowDraw& draw,
                             std::span<const renderer::GpuIndexRange> ranges = {}) {
+#if defined(OPENRAC_VULKAN)
+        static const bool clamp_requested = env::flag(env::Var::SunDepthClamp);
+        // Atlas batches can mix directional and hero draws. Apply state at submission.
+        const bool directional =
+            draw.view < 0
+                ? !hero
+                : draw.view < static_cast<int>(m_space_shadows ? kSpaceShipFill : kSunCascades);
+        std::optional<vkgl::ScopedDepthClamp> depth_clamp;
+        if (clamp_requested && directional && gl::is_vulkan() && gl::depth_clamp_available()) {
+            depth_clamp.emplace();
+            static const bool logged = [] {
+                log::info("Directional shadow depth clamp enabled");
+                return true;
+            }();
+            (void)logged;
+        }
+#endif
         const bool dry =
             !draw.skinning && !draw.floats_on_water
             && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowDryShaders);

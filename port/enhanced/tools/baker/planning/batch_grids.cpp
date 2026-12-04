@@ -275,7 +275,7 @@ BatchGridPlan plan_batch_grids(
     std::ostream& output
 ) {
     BatchGridPlan result;
-    auto& [jobs, floors, layout, spatial, hints, density] = result;
+    auto& [jobs, floors, layout, spatial, hints, density, structures] = result;
     const profiling::Zone timing("Prepare batch grids");
 
     json::Value plan;
@@ -452,6 +452,24 @@ BatchGridPlan plan_batch_grids(
             hint.grid->settings_hash = probe_bake_settings_hash(*hint.grid, options.settings);
             hint.asset = append_dense_job(jobs, *hint.grid, BatchGridKind::Hint).path;
         }
+    }
+
+    structures = plan_structure_hints(
+        options.level_directory,
+        options.level_overrides,
+        sparse,
+        max_regions - std::min(max_regions, jobs.size() - 1),
+        output,
+        static_cast<unsigned>(maximum_probes),
+        execution,
+        options.settings
+    );
+    for (std::size_t index = 0; index < structures.grids.size(); ++index) {
+        auto& structure = structures.grids[index];
+        structure.grid.settings_hash = probe_bake_settings_hash(structure.grid, options.settings);
+        auto& job = append_dense_job(jobs, structure.grid, BatchGridKind::Hint);
+        job.structure = index;
+        structure.asset = job.path;
     }
 
     if (spatial) {

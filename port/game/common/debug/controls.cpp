@@ -418,7 +418,7 @@ void reset_enhanced() {
     enhanced::set_fur_debug_view(enhanced::FurDebug::Off);
     enhanced::set_fur_material_settings({});
     enhanced::set_water_debug_settings({});
-    enhanced::set_atmosphere_settings({});
+    enhanced::reset_atmosphere_settings();
     enhanced::reset_water_simulation();
 }
 
@@ -890,8 +890,12 @@ void enhanced_settings_window(const Shown& shown) {
             ImGui::TextDisabled("Hidden edges are faintly visible through geometry.");
         }
         if (graphics.probe_spheres) {
+            checkbox("Show invalid probe slots", &graphics.invalid_probe_slots);
             ImGui::TextDisabled("Cyan: sparse   Green: dense");
-            ImGui::TextDisabled("Gold: relocated   Magenta: invalid");
+            ImGui::TextDisabled("Gold: relocated");
+            if (graphics.invalid_probe_slots) {
+                ImGui::TextDisabled("Magenta: unused or rejected slots");
+            }
             ImGui::TextDisabled("Boxes at player: yellow dense, cyan sparse");
         }
         if (ImGui::TreeNode("Advanced##probe_bias")) {
@@ -917,6 +921,7 @@ void enhanced_settings_window(const Shown& shown) {
             const settings::Settings defaults;
             graphics.probe_coverage = false;
             graphics.probe_spheres = defaults.probe_spheres;
+            graphics.invalid_probe_slots = defaults.invalid_probe_slots;
             graphics.ceiling_area_lights = defaults.ceiling_area_lights;
             graphics.medial_axis_debug = defaults.medial_axis_debug;
             graphics.environment_probe_debug = defaults.environment_probe_debug;
@@ -936,22 +941,44 @@ void enhanced_settings_window(const Shown& shown) {
             "then draws transparent mesh backs before fronts."
         );
         if (ImGui::TreeNode("Atmosphere and fog")) {
-            ImGui::TextDisabled("Quality is saved; other controls are session only.");
-            auto atmosphere = enhanced::atmosphere_settings();
-            int quality = static_cast<int>(graphics.volumetric_quality);
-            if (combo("Volumetrics", &quality, "Off\0Low\0Medium\0High\0")) {
-                graphics.volumetric_quality = static_cast<renderer::VolumetricQuality>(quality);
-                changed = true;
+            const auto profile = shown.picker_level ? shown.picker_level->atmosphere : nullptr;
+            ImGui::TextDisabled(
+                "%s",
+                profile ? "This level defines the defaults. Edits are session only."
+                        : "Quality is saved; other controls are session only."
+            );
+            auto atmosphere = enhanced::atmosphere_settings(profile);
+            int quality =
+                static_cast<int>(atmosphere.quality.value_or(graphics.volumetric_quality));
+            bool edited = false;
+            if (combo("Volumetrics", &quality, "Off\0Medium\0High\0")) {
+                const auto selected = static_cast<renderer::VolumetricQuality>(quality);
+                if (profile) {
+                    atmosphere.quality = selected;
+                    edited = true;
+                } else {
+                    graphics.volumetric_quality = selected;
+                    changed = true;
+                }
             }
             control_tip(
                 "Higher quality uses a denser volume grid. Fog thickness stays the same. "
                 "Shared haze and fog affect surfaces, water and particles; authored skies stay "
                 "intact."
             );
-            ImGui::BeginDisabled(graphics.volumetric_quality == renderer::VolumetricQuality::Off);
-            bool edited = false;
+            ImGui::BeginDisabled(quality == static_cast<int>(renderer::VolumetricQuality::Off));
+            edited |= checkbox("Use skybox colour for fog", &atmosphere.skybox_colour);
+            control_tip(
+                "Samples a blurred sky panorama in each direction for haze and height fog. "
+                "Levels without a panorama use their authored fog colour."
+            );
             edited |= slider_float("Authored haze", &atmosphere.haze, 0, 4);
             edited |= slider_float("Fog range", &atmosphere.distance, 10, 2000, "%.0f units");
+            edited |= slider_float("Depth falloff", &atmosphere.depth_falloff, 0, 8, "%.2f");
+            control_tip(
+                "Thins distant haze and height fog along the view ray. "
+                "0 gives the original buildup. Scattered sunlight has its own strength."
+            );
             edited |=
                 slider_float("Height fog density", &atmosphere.height_density, 0, .1f, "%.4f");
             edited |=
@@ -979,13 +1006,15 @@ void enhanced_settings_window(const Shown& shown) {
             }
             ImGui::EndDisabled();
             if (ImGui::Button("Reset atmosphere")) {
-                atmosphere = enhanced::AtmosphereSettings{};
-                graphics.volumetric_quality = settings::Settings{}.volumetric_quality;
-                changed = true;
+                atmosphere = profile ? *profile : enhanced::AtmosphereSettings{};
+                if (!profile) {
+                    graphics.volumetric_quality = settings::Settings{}.volumetric_quality;
+                    changed = true;
+                }
                 edited = true;
             }
             if (edited) {
-                enhanced::set_atmosphere_settings(atmosphere);
+                enhanced::set_atmosphere_settings(atmosphere, profile);
             }
             ImGui::TreePop();
         }

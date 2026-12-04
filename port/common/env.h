@@ -218,6 +218,7 @@ enum class Var : std::uint16_t {
     StripFogOff,
     StripTrace,
     Stuck,
+    SunDepthClamp,
     SunInstanceCullOff,
     SunReceiverCullOff,
     SunShadows,

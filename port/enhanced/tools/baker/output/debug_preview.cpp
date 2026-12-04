@@ -201,6 +201,11 @@ std::filesystem::path write_debug_preview(
     page << ']';
     page << ",\"projection_bounds_are_regions\":"
          << (report["projection_bounds_are_regions"].boolean() ? "true" : "false");
+    page << ",\"global_capture\":"
+         << (report["global_capture"].is_number() ? bake_json::json_text(report["global_capture"])
+             : report["placement_source"].string() == "global_probe" ? "0"
+                                                                     : "null");
+    page << ",\"authored_reflection_count\":" << report["authored_volumes"].number();
     for (const auto& [key, source] :
          {std::pair{"captures", "capture_positions"},
           std::pair{"owners", "owners"},
@@ -241,7 +246,8 @@ std::filesystem::path write_debug_preview(
     if (std::filesystem::exists(bake / "interior-inference.json")
         && std::filesystem::exists(bake / "seed-plan.json")) {
         const auto profile = load_level_bake_profile(level);
-        const auto floors = read_environment_floors(bake, level, profile.activation.bake.traversal);
+        const auto floors =
+            read_environment_floors(bake, level, profile.activation.bake.traversal, false);
         std::vector<bool> gameplay_reached(floors.size());
         std::vector<unsigned> pending;
         for (unsigned i = 0; i < floors.size(); ++i) {
@@ -304,6 +310,15 @@ std::filesystem::path write_debug_preview(
         page << ",\"" << name << "\":" << json;
     };
     embed_profile_data("bake_profile", bake_json::optional_object(level / "probe-bake.json"));
+    embed_profile_data(
+        "structure_hints", bake_json::optional_object(level / "structure-hints.json")
+    );
+    const auto structure = bake_json::optional_object(bake / "structure-placement.json");
+    if (const auto hash = structure.find("source_sha256");
+        hash != structure.end() && std::filesystem::is_regular_file(level / "structure-hints.json")
+        && hash->second.string() == bake_json::file_hash(level / "structure-hints.json")) {
+        embed_profile_data("structure_placement", structure);
+    }
     const auto manifest = bake_json::optional_object(level / "manifest.json");
     if (manifest.contains("game") && manifest.contains("version") && manifest.contains("level")) {
         embed_profile_data(

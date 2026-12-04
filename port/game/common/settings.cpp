@@ -31,6 +31,7 @@ void Settings::reset_enhanced() {
     volumetric_quality = defaults.volumetric_quality;
     nanotech_light = defaults.nanotech_light;
     probe_spheres = defaults.probe_spheres;
+    invalid_probe_slots = defaults.invalid_probe_slots;
     probe_coverage.reset();
     ceiling_area_lights = defaults.ceiling_area_lights;
     probe_gi_multiplier = defaults.probe_gi_multiplier;
@@ -511,7 +512,11 @@ void load(const std::filesystem::path& file) {
         } else if (key == "enhanced_graphics") {
             known = parse_bool(value, s.enhanced_graphics);
         } else if (key == "volumetric_quality") {
-            known = parse(value, renderer::kVolumetricQualityKeys, s.volumetric_quality);
+            known = parse(
+                value == "low" ? "medium" : value,
+                renderer::kVolumetricQualityKeys,
+                s.volumetric_quality
+            );
         } else if (key == "shadow_quality") {
             known = parse(value, renderer::kShadowQualityKeys, s.shadow_quality);
         } else if (key == "shadow_filter") {

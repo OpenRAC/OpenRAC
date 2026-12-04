@@ -42,12 +42,19 @@ struct ProbeReceiverBias {
     Float3 view{};
 };
 
+// Actual field contributions after validity, boundary fading and sparse fallback.
+struct ProbeRegionSupport {
+    float dense = 0;
+    float sparse = 0;
+};
+
 // Order-independent overlap of up to three locals, with a sparse fallback.
 std::optional<ProbeSample> sample_probe_regions(
     const ProbeVolume& coarse,
     std::span<const WeightedProbeRegion> regions,
     Float3 position,
     Float3 normal,
-    ProbeReceiverBias bias = {}
+    ProbeReceiverBias bias = {},
+    ProbeRegionSupport* support = nullptr
 );
 }  // namespace openrac::lighting

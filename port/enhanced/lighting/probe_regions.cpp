@@ -135,8 +135,12 @@ std::optional<ProbeSample> sample_probe_regions(
     std::span<const WeightedProbeRegion> regions,
     Float3 p,
     Float3 n,
-    ProbeReceiverBias bias
+    ProbeReceiverBias bias,
+    ProbeRegionSupport* support
 ) {
+    if (support) {
+        *support = {};
+    }
     if (regions.size() > kDenseProbeSlots) {
         throw std::runtime_error("too many active probe regions");
     }
@@ -164,6 +168,9 @@ std::optional<ProbeSample> sample_probe_regions(
         total += w;
     }
     if (total <= 0) {
+        if (support) {
+            support->sparse = base ? 1.0f : 0.0f;
+        }
         return base;
     }
     for (auto& e : local.irradiance) {
@@ -173,9 +180,15 @@ std::optional<ProbeSample> sample_probe_regions(
     local.confidence /= total;
     local.coverage /= total;
     if (!base) {
+        if (support) {
+            support->dense = 1;
+        }
         return local;
     }
     const float blend = std::min(total, 1.0f);
+    if (support) {
+        *support = {blend, 1 - blend};
+    }
     for (unsigned a = 0; a < 3; ++a) {
         base->irradiance[a] = base->irradiance[a] * (1 - blend) + local.irradiance[a] * blend;
     }

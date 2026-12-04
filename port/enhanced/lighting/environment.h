@@ -20,6 +20,15 @@ struct GlobalEnvironmentProbe {
     std::optional<Float3> origin;
 };
 
+struct AuthoredEnvironmentVolume {
+    Float3 minimum{}, maximum{};
+    std::optional<Float3> origin;
+    bool level_bounds = false;
+
+    // Resolves and validates the origin of a bounded capture.
+    Float3 bounded_origin() const;
+};
+
 // Per-level capture safety limit, not a placement target.
 struct EnvironmentBakeSettings {
     bool enabled = false;
@@ -33,8 +42,11 @@ struct EnvironmentBakeSettings {
     unsigned merge_max_misses = 2;
     float merge_brightness_ratio = 2, merge_colour_distance = .06f;
     std::optional<GlobalEnvironmentProbe> global_probe;
+    std::vector<AuthoredEnvironmentVolume> authored_volumes;
 
-    bool uses_floor_placement() const { return enabled && !global_probe; }
+    bool has_authored_placement() const { return global_probe || !authored_volumes.empty(); }
+
+    bool uses_floor_placement() const { return enabled && !has_authored_placement(); }
 };
 
 // The capture point and the geometry proxy used for box-projected reflections.

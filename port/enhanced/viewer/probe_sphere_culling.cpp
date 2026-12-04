@@ -5,6 +5,7 @@
 
 #include "enhanced/viewer/probe_sphere_culling.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 
@@ -77,8 +78,10 @@ void ProbeSphereCulling::dispatch(
     const renderer::Camera& camera,
     float range,
     const std::array<ProbeRegionSlot, kDenseProbeSlots>& slots,
-    bool gpu_selection
+    bool gpu_selection,
+    std::optional<unsigned> prefix_count
 ) {
+    const auto source_count = std::min(prefix_count.value_or(m_count), m_count);
     const unsigned bindings[] = {kSourceBinding, kOutputBinding, kCommandBinding};
 
     for (unsigned n = 0; n < m_buffers.size(); ++n) {
@@ -95,7 +98,7 @@ void ProbeSphereCulling::dispatch(
         camera.position[2]
     );
     glUniform1f(m_shader.uniform("draw_range"), range);
-    glUniform1i(m_shader.uniform("source_count"), static_cast<int>(m_count));
+    glUniform1i(m_shader.uniform("source_count"), static_cast<int>(source_count));
     glUniform1i(m_shader.uniform("index_count"), static_cast<int>(kProbeSphereVertices));
 
     for (unsigned slot = 0; slot < slots.size(); ++slot) {
@@ -109,7 +112,9 @@ void ProbeSphereCulling::dispatch(
         glDispatchCompute(1, 1, 1);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         glUniform1i(m_shader.uniform("reset_command"), 0);
-        glDispatchCompute((m_count + kWorkgroupSize - 1) / kWorkgroupSize, 1, 1);
+        if (source_count != 0) {
+            glDispatchCompute((source_count + kWorkgroupSize - 1) / kWorkgroupSize, 1, 1);
+        }
     };
 #if defined(OPENRAC_VULKAN)
     if (is_vulkan()) {

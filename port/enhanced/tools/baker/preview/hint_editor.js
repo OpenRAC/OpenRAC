@@ -53,7 +53,7 @@ function createGiHintEditor(root, initialProfile, profileTarget, bakedReport, co
   let fitWorker = null;
   let activeEndpoint = "start", handles = [], markers = {}, moving = null;
   const current = () => hints[selected];
-  const draftChanged = () => coverageHintSignature(hints) !== coverageHintSignature(coverageHintList(profile));
+  const draftChanged = () => profileListSignature(hints) !== profileListSignature(coverageHintList(profile));
   const report = () => bakedReport.hints?.find(entry => {
     const hint = current(), source = entry.request;
     return entry.index === selected && hint && source
@@ -107,9 +107,9 @@ function createGiHintEditor(root, initialProfile, profileTarget, bakedReport, co
     showSelection(message);
   }
   async function loadProfile(read) {
-    const before = coverageHintSignature(hints);
+    const before = profileListSignature(hints);
     const value = await read();
-    if (before !== coverageHintSignature(hints)) {
+    if (before !== profileListSignature(hints)) {
       throw new Error("Hints were edited while loading. Your draft was kept.");
     }
     setProfile(value, "Profile loaded.");

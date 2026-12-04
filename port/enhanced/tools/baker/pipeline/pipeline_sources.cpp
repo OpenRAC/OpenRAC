@@ -175,11 +175,13 @@ void prepare_ocean(const std::filesystem::path& level, const json::Value& coast)
 }
 
 // Update only exported files still matching the last installed tracked profile.
-void refresh_lighting_environments(
-    const std::filesystem::path& level, const std::filesystem::path& shipped
+void refresh_tracked_level_file(
+    const std::filesystem::path& level,
+    const std::filesystem::path& shipped,
+    std::string_view ownership_name
 ) {
-    const auto local = level / "lighting-environments.json";
-    const auto ownership = level / ".lighting-environments.sha256";
+    const auto local = level / shipped.filename();
+    const auto ownership = level / ownership_name;
     const bool has_local = std::filesystem::is_regular_file(local);
     const bool has_shipped = std::filesystem::is_regular_file(shipped);
     const bool has_ownership = std::filesystem::is_regular_file(ownership);
@@ -224,8 +226,11 @@ void refresh_global_probe_default(
     }
     const auto shipped = bake_json::document(shipped_path);
     const auto& settings = shipped["environment_probes"];
-    const auto& candidate = settings["global_probe"];
-    const bool has_default = candidate.is_object() && settings["enabled"].boolean(true);
+    const bool unified = settings["authored_volumes"].is_array();
+    const char* key = unified ? "authored_volumes" : "global_probe";
+    const auto& candidate = settings[key];
+    const bool has_default = (unified ? !candidate.items().empty() : candidate.is_object())
+                             && settings["enabled"].boolean(true);
     const auto path = level / "probe-bake.json";
     const auto ownership = level / ".global-reflection-probe";
     const bool tracked = std::filesystem::exists(ownership);
@@ -249,28 +254,41 @@ void refresh_global_probe_default(
         }
         environment = current.members();
     }
-    const auto current = environment.find("global_probe");
+    const auto current = environment.find(
+        environment.contains("authored_volumes") ? "authored_volumes" : "global_probe"
+    );
+    const bool matches_default = has_default && current != environment.end()
+                                 && current->first == key
+                                 && bake_json::equivalent(current->second, candidate);
     if (tracked) {
         if (current == environment.end()
-            || !bake_json::equivalent(current->second, bake_json::document(ownership))) {
+            || !bake_json::equivalent(current->second, bake_json::document(ownership, true))) {
             return;
         }
-        if (has_default && bake_json::equivalent(current->second, candidate)) {
+        if (matches_default) {
             return;
         }
     } else if (current != environment.end()) {
         // Older exports with the current default can start tracking it without a rebake.
-        if (has_default && bake_json::equivalent(current->second, candidate)) {
+        if (matches_default) {
             record();
+            return;
         }
-        return;
+        // An identical untracked legacy global can move to the new list.
+        if (!(has_default && unified && current->first == "global_probe"
+              && current->second.is_object() && candidate.items().size() == 1
+              && candidate[0]["bounds"].string() == "level"
+              && bake_json::equivalent(current->second["origin"], candidate[0]["origin"]))) {
+            return;
+        }
     } else if (!has_default) {
         return;
     }
+    if (current != environment.end()) {
+        environment.erase(current);
+    }
     if (has_default) {
-        environment["global_probe"] = candidate;
-    } else {
-        environment.erase("global_probe");
+        environment[key] = candidate;
     }
     local["environment_probes"] = bake_json::object_value(environment);
     save(path, bake_json::object_value(local));
@@ -292,7 +310,8 @@ void prepare_sources(
     const auto name = std::format("level_{:02}", static_cast<int>(manifest["level"].number()));
     const auto tracked_level = directory / name;
     const auto shared = identity == "rac2-pal" || identity == "rac2-ntsc2" ? "rac2-ntsc" : identity;
-    refresh_global_probe_default(level, options.profiles / shared / name / "probe-bake.json");
+    const auto shared_directory = options.profiles / shared;
+    refresh_global_probe_default(level, shared_directory / name / "probe-bake.json");
 
     const auto profile = bake_json::optional_object(level / "probe-bake.json");
     const bool water = profile.contains("water_sources");
@@ -327,11 +346,16 @@ void prepare_sources(
         prepare_ocean(level, coast->second);
     }
 
-    refresh_lighting_environments(level, tracked_level / "lighting-environments.json");
+    refresh_tracked_level_file(
+        level, tracked_level / "lighting-environments.json", ".lighting-environments.sha256"
+    );
+    refresh_tracked_level_file(
+        level, tracked_level / "structure-hints.json", ".structure-hints.sha256"
+    );
     const auto result = prepare_level_emission(
         level,
-        directory / "emission-materials.json",
-        tracked_level / "probe-emission.json",
+        shared_directory / "emission-materials.json",
+        shared_directory / name / "probe-emission.json",
         {options.threads, &pool}
     );
 

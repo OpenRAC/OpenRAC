@@ -116,8 +116,7 @@ bool SceneLighting::deformation_active() const {
 }
 
 bool SceneLighting::atmosphere_wanted(const renderer::FrameInput& input) const {
-    return active() && input.volumetric_quality != renderer::VolumetricQuality::Off
-           && enhanced::atmosphere_settings().enabled;
+    return active() && m_atmosphere.wanted(input.volumetric_quality);
 }
 
 void SceneLighting::prepare_atmosphere(
@@ -400,7 +399,7 @@ void SceneLighting::load(const scene::LevelData& level) {
     m_wetness.load(level);
     m_fur.load(level, enhanced::fur_profile(level.game));
     m_water_float.load();
-    m_atmosphere.load();
+    m_atmosphere.load(level.sky_panorama, level.atmosphere);
 }
 
 void SceneLighting::release() {
@@ -439,6 +438,10 @@ void SceneLighting::set_mode(int mode) {
     m_probes.mode = mode;
 }
 
+void SceneLighting::set_review_view(std::optional<int> view) {
+    m_probes.review_view = view;
+}
+
 void SceneLighting::set_coverage_view(std::optional<bool> shown) {
     m_probes.coverage_override = shown;
 }
@@ -466,8 +469,9 @@ void SceneLighting::set_bias(float normal, float view) {
     m_probes.view_bias = view;
 }
 
-void SceneLighting::set_spheres(bool shown) {
+void SceneLighting::set_spheres(bool shown, bool show_invalid) {
     m_probes.show_spheres = shown || m_probes.environment_spheres;
+    m_probes.show_invalid_slots = show_invalid;
 }
 
 void SceneLighting::set_area_lights(bool shown) {

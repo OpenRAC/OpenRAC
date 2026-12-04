@@ -184,6 +184,19 @@ void capture_parallel(
     }
 }
 
+void append_authored_probe(
+    const EnvironmentProbe& probe, EnvironmentAsset& asset, EnvironmentPlacementReport& report
+) {
+    const auto index = static_cast<unsigned>(asset.probes.size());
+    asset.probes.push_back(probe);
+    asset.influences.push_back({index, probe.frame, probe.minimum, probe.maximum});
+    ++report.unpruned_probes;
+    report.capture_positions.push_back(probe.position);
+    report.capture_bounds.push_back(probe);
+    report.capture_projections.push_back(probe);
+    report.influence_captures.push_back(index);
+}
+
 // Gameplay can use the entire baked field, including open air beyond the render mesh.
 void place_global_probe(
     const BakeScene& source,
@@ -230,14 +243,8 @@ void place_global_probe(
         probe.projection_minimum[axis] = std::min(lo, origin - padding);
         probe.projection_maximum[axis] = std::max(hi, origin + padding);
     }
-    asset.probes.push_back(probe);
-    asset.influences.push_back({0, probe.frame, probe.minimum, probe.maximum});
-    report.global_probe = true;
-    report.unpruned_probes = 1;
-    report.capture_positions.push_back(probe.position);
-    report.capture_bounds.push_back(probe);
-    report.capture_projections.push_back(probe);
-    report.influence_captures.push_back(0);
+    report.global_capture = static_cast<unsigned>(asset.probes.size());
+    append_authored_probe(probe, asset, report);
 }
 }  // namespace
 
@@ -271,7 +278,10 @@ EnvironmentAsset bake_environment(
         || options.merge_colour_distance > 1) {
         throw std::runtime_error("invalid environment bake settings");
     }
-
+    if (options.authored_volumes.size() + options.global_probe.has_value()
+        > options.maximum_probes) {
+        throw std::runtime_error("authored reflection volumes exceed maximum_probes");
+    }
     const unsigned threads = worker_budget(execution);
     // Reflection capture reads visible emission at the hit, using the baked GI separately.
     Scene scene(
@@ -288,8 +298,25 @@ EnvironmentAsset bake_environment(
     asset.settings_hash = gi[0].grid.settings_hash;
     EnvironmentPlacementReport local_report;
     auto& report = placement ? *placement : local_report;
-    if (options.global_probe) {
-        place_global_probe(source, gi, *options.global_probe, asset, report);
+    if (options.has_authored_placement()) {
+        for (const auto& volume : options.authored_volumes) {
+            if (volume.level_bounds) {
+                if (volume.origin && !std::ranges::all_of(*volume.origin, [](float value) {
+                        return std::isfinite(value);
+                    })) {
+                    throw std::runtime_error("reflection capture origin must be finite");
+                }
+                place_global_probe(source, gi, {volume.origin}, asset, report);
+                continue;
+            }
+            append_authored_probe(
+                {volume.bounded_origin(), volume.minimum, volume.maximum}, asset, report
+            );
+        }
+        report.authored_volumes = static_cast<unsigned>(options.authored_volumes.size());
+        if (options.global_probe) {
+            place_global_probe(source, gi, *options.global_probe, asset, report);
+        }
     } else {
         const auto& collision = gameplay_collision ? *gameplay_collision : source;
         std::optional<SpatialPlacement> owned;

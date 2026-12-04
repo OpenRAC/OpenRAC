@@ -13,7 +13,7 @@ if(OPENRAC_PROBE_BAKER)
   string(REPLACE "__PREVIEW_STYLE__" "${preview_style}"
     OPENRAC_DEBUG_PREVIEW_HTML "${OPENRAC_DEBUG_PREVIEW_HTML}")
   set(debug_preview_scripts "")
-  foreach(name IN ITEMS hint_profile hint_fit hint_handles hint_editor)
+  foreach(name IN ITEMS hint_profile hint_fit hint_handles hint_editor structure_editor reflection_editor)
     set(preview_script "${baker_dir}/preview/${name}.js")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${preview_script}")
     file(READ "${preview_script}" preview_source)
@@ -57,6 +57,7 @@ if(OPENRAC_PROBE_BAKER)
     enhanced/tools/baker/planning/automatic_plan.cpp
     enhanced/tools/baker/planning/batch_grids.cpp
     enhanced/tools/baker/planning/coverage_hints.cpp
+    enhanced/tools/baker/planning/structure_hints.cpp
     enhanced/tools/baker/planning/coverage_stage.cpp
     enhanced/tools/baker/planning/final_plan.cpp
     enhanced/tools/baker/planning/floor_matching.cpp
@@ -72,6 +73,8 @@ if(OPENRAC_PROBE_BAKER)
     enhanced/tools/baker/planning/surface_apron.cpp
     # Output.
     enhanced/tools/baker/output/gi_hint_report.cpp
+    enhanced/tools/baker/output/gi_support_audit.cpp
+    enhanced/tools/baker/output/structure_placement_report.cpp
     enhanced/tools/baker/output/batch_output.cpp
     enhanced/tools/baker/output/batch_registration.cpp
     enhanced/tools/baker/output/debug_preview.cpp

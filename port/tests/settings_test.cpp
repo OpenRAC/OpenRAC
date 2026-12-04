@@ -334,6 +334,15 @@ void test_volumetric_quality(const std::filesystem::path& file) {
         settings::load(file);
         CHECK(settings::get().volumetric_quality == static_cast<renderer::VolumetricQuality>(n));
     }
+    std::ofstream(file) << "volumetric_quality = low\n";
+    settings::load(file);
+    CHECK(settings::get().volumetric_quality == renderer::VolumetricQuality::Medium);
+    settings::save();
+    {
+        std::ifstream saved(file);
+        const std::string text{std::istreambuf_iterator<char>(saved), {}};
+        CHECK(text.find("volumetric_quality = medium\n") != std::string::npos);
+    }
     std::ofstream(file) << "volumetric_quality = invalid\n";
     settings::load(file);
     CHECK(settings::get().volumetric_quality == renderer::VolumetricQuality::Off);
