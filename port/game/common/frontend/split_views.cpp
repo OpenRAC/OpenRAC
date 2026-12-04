@@ -84,6 +84,7 @@ void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::Fram
     input.prepares_world_depth = false;
     input.prepares_temporal_chain = false;
     input.keep_colour = false;
+    input.over_last_picture = false;
     input.gtao = false;
     input.direct_before_world = {};
     input.recording = nullptr;

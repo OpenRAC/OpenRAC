@@ -406,7 +406,22 @@ void generate_mipmaps(Image& image) {
 
 // ---- Samplers ----
 
+// The sampler for these parameters, made at its first use.
+static VkSampler sampler_made(const SamplerParams& p, bool integer);
+
 VkSampler sampler_for(const SamplerParams& p, bool integer) {
+    for (const auto& hit : g->sampler_hits) {
+        if (hit.sampler != VK_NULL_HANDLE && hit.integer == integer && hit.params == p) {
+            return hit.sampler;
+        }
+    }
+    const VkSampler sampler = sampler_made(p, integer);
+    g->sampler_hits[g->sampler_hit_next] = {p, integer, sampler};
+    g->sampler_hit_next = (g->sampler_hit_next + 1) % g->sampler_hits.size();
+    return sampler;
+}
+
+static VkSampler sampler_made(const SamplerParams& p, bool integer) {
     const std::uint64_t key =
         static_cast<std::uint64_t>(p.min - 0x2600) | static_cast<std::uint64_t>(p.mag - 0x2600) << 8
         | static_cast<std::uint64_t>(wrap_of(p.wrap_s)) << 16

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -75,7 +76,15 @@ private:
         int location = -1;
     };
 
-    mutable std::unordered_map<const char*, Location> m_locations;
+    // libc++ hashes a pointer's bytes with its general hash; the address itself is enough.
+    struct AddressHash {
+        std::size_t operator()(const char* name) const noexcept {
+            const auto at = reinterpret_cast<std::uintptr_t>(name);
+            return static_cast<std::size_t>(at ^ (at >> 4) ^ (at >> 17));
+        }
+    };
+
+    mutable std::unordered_map<const char*, Location, AddressHash> m_locations;
 };
 
 }  // namespace openrac::renderer

@@ -445,6 +445,9 @@ export const PCSX2 = {
   pickFolder: (serial: string) => `Choose a PCSX2 texture pack for ${serial}`,
   pickZip: "Choose a PCSX2 texture pack (.zip)",
   unpacking: "Unpacking the PCSX2 pack…",
+  /** How far the .zip's copy into the launcher (Android) or its unpacking is. */
+  copyingShare: (share: number) => `Copying the PCSX2 pack… ${Math.floor(share * 100)} %`,
+  unpackingShare: (share: number) => `Unpacking the PCSX2 pack… ${Math.floor(share * 100)} %`,
   added: (n: string, warning: string | null) =>
     `PCSX2 pack added: ${n}.${warning ? ` ${warning}` : ""}`,
   removeAsk: (name: string, copy: boolean) =>

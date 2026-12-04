@@ -374,11 +374,14 @@ void fill_to_the_edges() {
 // A full-screen black fill at full strength is the frame's clear before the world (left out: the
 // renderer clears) and a fade's last step after it (set_over_world: drawn over the world). Left
 // out there, Maktar's arena showed the world unfaded for a tick on each side of its scene's load.
+// Over the last picture shown (a tick with no world of its own) nothing clears the frame, so the
+// game's clear is drawn, blended or not: the loading slides between planets clear so each tick.
 void fill_over_the_world() {
     TexturePool textures;
-    auto vertices = [&](bool over_world, bool blended = true) {
+    auto vertices = [&](bool over_world, bool blended = true, bool over_last_picture = false) {
         GifInterpreter gif(textures);
         gif.set_over_world(over_world);
+        gif.set_over_last_picture(over_last_picture);
         GifBuilder b;
         b
             .ad({{gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
@@ -394,6 +397,8 @@ void fill_over_the_world() {
     CHECK(vertices(true) == 6);
     // Unblended, it is a clear wherever it comes (the weapon upgrade's black, three passes of 16).
     CHECK(vertices(true, false) == 0);
+    CHECK(vertices(false, true, true) == 6);
+    CHECK(vertices(false, false, true) == 6);
 }
 
 // The NTSC games draw into a 416-line buffer (XYOFFSET 2048 - 208), stretched onto the 448-line

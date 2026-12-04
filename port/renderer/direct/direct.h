@@ -304,6 +304,10 @@ public:
     // strength), not under it, so it is drawn rather than taken for the frame's clear.
     void set_over_world(bool on) { m_over_world = on; }
 
+    // Whether the frame starts from the last picture shown (FrameInput::over_last_picture): then
+    // the renderer clears nothing, and a full-screen fill that replaces the frame is drawn.
+    void set_over_last_picture(bool on) { m_over_last_picture = on; }
+
     static constexpr std::uint64_t kUiQuadMarker = 0x4E55;
     // The target the frame is drawn into (RenderTarget): the picture's width as a part of it, and
     // whether a scissor of the screen's whole width is cut at the target's sides instead
@@ -423,6 +427,7 @@ private:
     std::span<const UiQuad> m_ui_quads{};
     bool m_screen_mobys = false;  // set_screen_mobys
     bool m_over_world = false;    // set_over_world
+    bool m_over_last_picture = false;  // set_over_last_picture
     bool m_glyph = false;  // native_quad: drawing a glyph
     bool m_in_native = false;  // native_quad: its own vertices
     void emit_triangle(
@@ -688,6 +693,7 @@ public:
             m_direct.interpreter().set_ui_quads(input.ui_quads);
             m_direct.interpreter().set_screen_mobys(static_cast<bool>(input.screen_mobys));
             m_direct.interpreter().set_over_world(false);
+            m_direct.interpreter().set_over_last_picture(input.over_last_picture);
             m_direct.set_frame_input(&input);
             m_direct.interpreter().set_view_pictures(input.view_pictures);
             m_direct.interpreter()

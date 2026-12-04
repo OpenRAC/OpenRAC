@@ -189,17 +189,19 @@ constexpr Words kWords[] = {
       "Cambia schermo, immagine e fotogrammi"}},
 };
 // Texts with a number in them: the words around it.
-constexpr Words kCustom = {{"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}};
-constexpr Words kAnisotropic = {{"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}};
-constexpr Words kStandardGraphics = {
-    {" (standard graphics)",
-     " (graphismes standard)",
-     " (Standardgrafik)",
-     " (gráficos estándar)",
-     " (grafica standard)"}
+constexpr Words kCustom = {
+    {"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}
 };
-constexpr Words kNotConnected =
-    {{" (not connected)", " (non connecté)", " (nicht verbunden)", " (no conectado)", " (non collegato)"}};
+constexpr Words kAnisotropic = {
+    {"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}
+};
+constexpr Words kNotConnected = {
+    {" (not connected)",
+     " (non connecté)",
+     " (nicht verbunden)",
+     " (no conectado)",
+     " (non collegato)"}
+};
 
 }  // namespace
 
@@ -236,10 +238,9 @@ std::string translated(const std::string& text, int lang) {
             return w->text[lang] + text.substr(std::strlen(w->text[0]));
         }
     }
-    for (const Words* w : {&kNotConnected, &kStandardGraphics}) {
-        if (text.ends_with(w->text[0])) {
-            return text.substr(0, text.size() - std::strlen(w->text[0])) + w->text[lang];
-        }
+    if (text.ends_with(kNotConnected.text[0])) {
+        return text.substr(0, text.size() - std::strlen(kNotConnected.text[0]))
+               + kNotConnected.text[lang];
     }
     return text;
 }

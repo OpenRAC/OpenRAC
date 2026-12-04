@@ -291,6 +291,35 @@ export function toast(
   });
 }
 
+/** How long a progress toast stays without news: each update starts it again. */
+const PROGRESS_MS = 60000;
+
+/** A toast that says how far something is: the first call shows it, later ones with the same
+ *  `key` change its text in place (no new toast each time) and keep it up. */
+export function progressToast(text: string, key: string) {
+  const old = app.toasts.find((t) => t.key === key && t.kind === "info");
+
+  if (!old) {
+    toast(text, "info", undefined, undefined, { key });
+  } else {
+    old.text = text;
+  }
+
+  const id = old?.id ?? toastId;
+  const timer = toastTimers.get(id);
+
+  if (!timer) return;
+  timer.left = PROGRESS_MS;
+  timer.since = Date.now();
+
+  if (timer.handle) {
+    clearTimeout(timer.handle);
+    timer.handle = setTimeout(() => {
+      expire(id);
+    }, PROGRESS_MS);
+  }
+}
+
 /** A task that failed: its step ("Check the levels") as the message, the game small under it. One
  *  per step and game, so a step run again replaces its earlier failure (failedKey). */
 function failedToast(job: Job, version: string | null) {

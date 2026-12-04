@@ -192,6 +192,12 @@ void pcsx2_texture_pack() {
     CHECK(image.texel(65, 9) == rgba(255, 0, 0, 64));
     CHECK(image.texel(1, 1) == rgba(1, 2, 3, 128));
     CHECK(image.texel(61, 6) == 0);
+    // The same texture again is the atlas composed before, texel for texel.
+    const Rgba8Image composed = image;
+    image = Rgba8Image(32, 16);
+    image.set_texel(0, 0, rgba(1, 2, 3, 128));
+    CHECK(pcsx2_pack::replace_crops(image, tex0, extended, palette, extent));
+    CHECK(image.width == composed.width && image.pixels == composed.pixels);
 
     // The right column comes from a different GS upload. Changing it must
     // invalidate the cached crop, even though the atlas and CLUT are unchanged.

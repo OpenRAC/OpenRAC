@@ -100,6 +100,7 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
     input.on_resolve_world = {};
     input.after_world_depth = {};
     input.keep_colour = false;
+    input.over_last_picture = false;
     // Ambient occlusion keeps targets of the window's size: a view of another would make them anew.
     input.gtao = false;
 
