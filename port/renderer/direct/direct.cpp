@@ -2315,7 +2315,10 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
     // (Only in the frame: an off-screen panel's clear is drawn, however tall the panel. The
     // Load Game page's slot list is 512 lines: its clear left old highlight frames in place.)
     const bool fade_over_world = m_over_world && attributes().abe;
-    if (!attributes().tme && replaces && offscreen_target() == 0 && !fade_over_world) {
+    // Over the last picture shown nothing cleared the frame: the game's clear is drawn (the
+    // loading slides between planets clear each tick over the level's last frame).
+    if (!attributes().tme && replaces && offscreen_target() == 0 && !fade_over_world
+        && !m_over_last_picture) {
         const gs::Scissor& sc = context().scissor;
         const std::int64_t scissor_height = static_cast<std::int64_t>(sc.y1) - static_cast<std::int64_t>(sc.y0);
         const std::int64_t height = std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16;
@@ -2866,6 +2869,7 @@ void DirectRenderer::prepare(const FrameInput& input, RenderState& state) {
     m_interpreter->set_screen_mobys(static_cast<bool>(input.screen_mobys));
     m_interpreter->set_picture(state.target.picture_scale_x, state.target.wide_2d);
     m_interpreter->set_over_world(std::exchange(m_world_split, false) && input.level_drawn);
+    m_interpreter->set_over_last_picture(input.over_last_picture);
     m_frame = &input;
     const stats::Scope decode("2d decode");
     m_interpreter->set_view_pictures(input.view_pictures);

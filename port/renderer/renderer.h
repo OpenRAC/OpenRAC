@@ -296,6 +296,9 @@ struct FrameInput {
     // The target already holds the picture to start from (a tick that draws no world of its own):
     // only depth is cleared.
     bool keep_colour = false;
+    // The tick's 2D goes over the last picture shown (frontend/tick_picture.h, Overdraw): nothing
+    // clears the frame, so a full-screen fill that replaces it is the game's clear and is drawn.
+    bool over_last_picture = false;
     // Clamp world depth through the temporal resolve. Normal depth can then push the near
     // plane out for finer precision while closer geometry still draws at the nearest depth.
     bool depth_clamp = false;
