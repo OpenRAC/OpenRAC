@@ -726,7 +726,7 @@ async fn texture_packs_import_pcsx2(
         // How far the unpacking is (`pcsx2-unpack`), once a percent at most.
         let mut told = None;
         let mut progress = |copied: u64, total: u64| {
-            let percent = if total == 0 { 100 } else { copied.saturating_mul(100) / total };
+            let percent = copied.saturating_mul(100).checked_div(total).unwrap_or(100);
             if told != Some(percent) {
                 told = Some(percent);
                 let _ = app.emit("pcsx2-unpack", android::DiscCopy { name: name.clone(), copied, total });
