@@ -844,7 +844,12 @@ void present_frame(FramePresentation& output) {
                 if (settings::get().show_fps != settings::FrameCounter::Off) {
                     const ui_colors::Colors& colors = ui_colors::launcher();
                     renderer::ui::fps_counter::draw(
-                        shown, width, height, colors.amber, colors.ink_deep
+                        shown,
+                        width,
+                        height,
+                        colors.amber,
+                        colors.ink_deep,
+                        settings::get().fps_place
                     );
                 }
             },

@@ -40,6 +40,8 @@ namespace openrac::settings {
 
 // The F2 cycle: hidden, the existing frame counter, or separate CPU/GPU measurements.
 using FrameCounter = renderer::ui::fps_counter::Mode;
+// The picture's corner the frame counter sits in.
+using FrameCounterPlace = renderer::ui::fps_counter::Corner;
 
 // The window. Borderless covers the desktop at the desktop's mode (no exclusive full screen; an
 // old file's `fullscreen` reads as borderless).
@@ -293,6 +295,7 @@ struct Settings {
     FrameRate frame_rate = FrameRate::Display;
     int frame_cap = 60;                         // FrameRate::Capped's frames a second
     FrameCounter show_fps = FrameCounter::Off;  // Counter mode in the picture's corner.
+    FrameCounterPlace fps_place = FrameCounterPlace::TopLeft;
     bool gpu_breadcrumbs = true;
     // The key that opens and closes the menu, by its place on the keyboard: an SDL scancode name
     // ("`", the key under Escape; "F4", "M"), or "Alt" (either Alt pressed and let go by itself).
@@ -425,6 +428,7 @@ void step_frame_counter(int by);
 
 // What the options page shows for a value.
 const char* name(FrameCounter mode);
+const char* name(FrameCounterPlace place);
 const char* name(DisplayMode mode);
 const char* name(Aspect aspect);
 const char* name(Hud hud);

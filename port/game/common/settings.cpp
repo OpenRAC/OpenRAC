@@ -228,6 +228,7 @@ constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
 constexpr const char* kEffectsDetail[] = {"low", "medium", "high"};
 constexpr const char* kVSync[] = {"off", "on", "adaptive"};
+constexpr const char* kFpsPlaces[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
 
 std::string trimmed(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
@@ -676,6 +677,8 @@ void load(const std::filesystem::path& file) {
             } else {
                 known = false;
             }
+        } else if (key == "fps_place") {
+            known = parse(value, kFpsPlaces, s.fps_place);
         } else if (key == "menu_bar") {
             // An older port's switch for the menu bar, which is always there now: read and dropped.
         } else if (key == "menu_bar_key") {
@@ -930,6 +933,7 @@ void save() {
         << "vsync = " << kVSync[static_cast<int>(s.vsync)] << "\n"
         << "frame_rate = " << frame_rate_value(s) << "\n"
         << "show_fps = " << static_cast<int>(s.show_fps) << "\n"
+        << "fps_place = " << kFpsPlaces[static_cast<int>(s.fps_place)] << "\n"
         << "gpu_breadcrumbs = " << (s.gpu_breadcrumbs ? 1 : 0) << "\n"
         << "menu_bar_key = " << s.menu_bar_key << "\n"
         << "texture_pack_key = " << s.texture_pack_key << "\n"
@@ -1085,6 +1089,11 @@ void step_frame_counter(int by) {
 const char* name(FrameCounter mode) {
     constexpr const char* kNames[] = {"Off", "On", "CPU / GPU"};
     return kNames[std::clamp(static_cast<int>(mode), 0, static_cast<int>(FrameCounter::Count) - 1)];
+}
+
+const char* name(FrameCounterPlace place) {
+    constexpr const char* kNames[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+    return kNames[std::clamp(static_cast<int>(place), 0, static_cast<int>(FrameCounterPlace::Count) - 1)];
 }
 
 const char* name(DisplayMode mode) {
