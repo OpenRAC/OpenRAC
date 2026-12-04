@@ -127,7 +127,8 @@ bool EarlyLighting::render(
     const int s = normal ? 4 : 2;
     const std::size_t cells = std::size_t((width + s - 1) / s) * ((height + s - 1) / s);
     const bool cloud_guides = input.cloud_shadows.effective_strength() > 0.f;
-    const std::size_t guide_words = cells * (cloud_guides ? 3 : 2);
+    const bool extra_guides = cloud_guides || input.space_shadows;
+    const std::size_t guide_words = cells * (extra_guides ? 3 : 2);
     GLint limit = 0;
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
     if (guide_words > std::size_t(limit)) {
@@ -159,7 +160,7 @@ bool EarlyLighting::render(
     for (unsigned i = 0; i < 2; ++i) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[i]);
         if (width != m_width || height != m_height || s != m_scale
-            || (i == 1 && cloud_guides != m_cloud_guides)) {
+            || (i == 1 && extra_guides != m_extra_guides)) {
             glBufferData(
                 GL_SHADER_STORAGE_BUFFER, (i ? guide_words : cells) * 4, nullptr, GL_DYNAMIC_DRAW
             );
@@ -173,6 +174,7 @@ bool EarlyLighting::render(
     m_height = height;
     m_scale = s;
     m_cloud_guides = cloud_guides;
+    m_extra_guides = extra_guides;
     prepare_cloud_noise(input);
     compute.use();
     bind_lighting(compute);
@@ -228,11 +230,6 @@ void EarlyLighting::bind(
     bind_cloud_noise(shader, input.cloud_shadows.effective_strength() > 0.f);
     const bool active = matches(input, state);
     glUniform1i(shader.uniform("early_lighting_enabled"), active ? 1 : 0);
-    // Below effects detail High, early-lit leaves reuse their front shadow on the back.
-    glUniform1i(
-        shader.uniform("foliage_back_shadow"),
-        renderer::render_opt::effects_detail() == renderer::render_opt::EffectsDetail::High ? 1 : 0
-    );
     if (!active) {
         return;
     }

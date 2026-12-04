@@ -206,9 +206,13 @@ public:
     // from `image` the first time, the same handle from then on (for the pool's life). Its alpha
     // is the game's (0x80 opaque); bilinear, one level.
     // A texture pack's picture stands in for it (texture_pack.h, by its RGBA texels; or a
-    // PCSX2-format pack's, by `indexed`'s indices and palette when given).
+    // PCSX2-format pack's, by `indexed`'s indices and palette when given). `opaque`: it is drawn
+    // without blending, so its alpha does not show (texture_pack::Origin::opaque).
     TextureHandle ui_image(
-        std::uint64_t hash, const Rgba8Image& image, const UiIndexed* indexed = nullptr
+        std::uint64_t hash,
+        const Rgba8Image& image,
+        const UiIndexed* indexed = nullptr,
+        bool opaque = false
     );
 
     // A distance field of `source` for drawing text sharp at any size, four times its size: in
@@ -285,6 +289,8 @@ public:
     void end_frame();
 
     static constexpr std::uint32_t kKeepFrames = 120;
+    // Textures made again a frame once their PCSX2 picture is read (end_frame).
+    static constexpr int kPcsx2RemakesPerFrame = 4;
 
     // Live textures, the placeholder included.
     std::size_t size() const;
@@ -296,6 +302,7 @@ public:
 private:
     bool m_noting = true;
     std::unordered_map<std::uint64_t, TextureHandle> m_ui_images;  // ui_image(), by hash
+    std::unordered_map<std::uint64_t, TextureHandle> m_ui_game_images;  // the same, pack hidden
     struct Key {
         std::uint32_t tbp, tbw, tw, th, cbp;
         std::uint8_t psm, cpsm;
@@ -360,6 +367,10 @@ private:
         // A sharper picture of it the GPU draws instead (sharp_cells.h), or null.
         std::shared_ptr<const Rgba8Image> sharp;
         bool pcsx2_replacement = false;
+        // Its PCSX2 picture is still being read in the background (pcsx2_pack.h): converted again
+        // once ready. A 2D image (not from an upload) is found again by `ui_hash`.
+        bool pcsx2_pending = false;
+        std::uint64_t ui_hash = 0;
         std::array<float, 2> uv_scale{1.0f, 1.0f};
         AlphaScale scale = AlphaScale::Gs;
         std::string name;
@@ -445,6 +456,13 @@ private:
     std::uint64_t m_frame = 0;
     // texture_pack::kept_version() when the conversions were last checked against it.
     std::uint64_t m_pack_version = 0;
+    // pcsx2_pack::ready_version() when the conversions were last checked against it.
+    std::uint64_t m_pcsx2_version = 0;
+    // Where the check of the entries waiting for a PCSX2 picture stands (end_frame).
+    std::size_t m_pcsx2_cursor = 0;
+    bool m_pcsx2_checking = false;
+    // texture_pack::shown_version() when the conversions were last made.
+    std::uint64_t m_shown_version = 0;
     std::uint64_t m_tick = 0;  // set_tick
     // Textures drawn at each base pointer this frame, in order, and the cycles found among them:
     // only while textures are dumped (texture_pack::dumping).

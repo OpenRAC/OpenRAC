@@ -143,13 +143,39 @@ describe("Android launcher", () => {
 
   it("turns the Mods switch beside the disc, as Play's own", async () => {
     await open("built&version=rac1/pal&page=library");
-    const mods = page.locator(".with-mods").getByRole("switch");
+    const mods = page.locator(".with-mods[role=switch]");
 
     await mods.waitFor();
     const before = await mods.isChecked();
 
     await mods.click();
-    await expect(mods.isChecked()).resolves.toBe(!before);
+    // The button follows the saved setting, a moment after the press.
+    await expect.poll(() => mods.isChecked()).toBe(!before);
+  });
+
+  it("turns the Textures switch beside the Mods switch", async () => {
+    await open("built&version=rac1/pal&page=library");
+    const textures = page.locator(".with-textures[role=switch]");
+
+    await textures.waitFor();
+    const before = await textures.isChecked();
+
+    await textures.click();
+    await expect.poll(() => textures.isChecked()).toBe(!before);
+  });
+
+  it("lists a PCSX2 pack as a row with its own switch and remove button", async () => {
+    await open("page=mods&version=rac1/pal&pcsx2pack");
+    const row = page.locator(".pack", { hasText: "PCSX2 pack" });
+
+    await row.waitFor();
+    const toggle = row.getByRole("switch");
+
+    await toggle.click();
+    await expect.poll(() => toggle.isChecked()).toBe(false);
+    page.once("dialog", (d) => void d.accept());
+    await row.getByRole("button", { name: "Remove HD Ratchet" }).click();
+    await row.waitFor({ state: "detached" });
   });
 
   it("opens the game's logs from the menu beside the disc", async () => {
@@ -178,7 +204,7 @@ describe("Android launcher", () => {
     expect(await strip.evaluate((e) => getComputedStyle(e).zIndex)).toBe("1");
   });
 
-  it("shows no empty menu beside Set up", async () => {
+  it("shows no empty menu beside Setup", async () => {
     await open("fresh&version=rac1/pal&page=library");
     await page.locator(".acts .go").waitFor();
     expect(await page.locator(".acts").getByRole("button", { name: "More actions" }).count()).toBe(
@@ -370,17 +396,21 @@ describe("A controller", () => {
 
   it("turns the Mods switch by X and opens the game's page by Y", async () => {
     await open("built&version=rac1/pal&page=library");
-    const sw = page.locator(".extra [role=switch]");
+    const sw = page.locator(".extra .with-mods[role=switch]");
 
     await sw.waitFor();
     expect(await sw.isChecked()).toBe(false);
     await press("extra");
     await page.waitForFunction(
-      () => document.querySelector<HTMLInputElement>(".extra [role=switch]")?.checked,
+      () =>
+        document.querySelector(".extra .with-mods[role=switch]")?.getAttribute("aria-checked") ===
+        "true",
     );
     await press("extra");
     await page.waitForFunction(
-      () => !document.querySelector<HTMLInputElement>(".extra [role=switch]")?.checked,
+      () =>
+        document.querySelector(".extra .with-mods[role=switch]")?.getAttribute("aria-checked") ===
+        "false",
     );
     expect(await page.locator(".slot").count()).toBeGreaterThan(0);
     await press("more");
@@ -409,7 +439,7 @@ describe("A controller", () => {
     });
     await press("extra");
     await page.waitForTimeout(200);
-    expect(await page.locator(".extra [role=switch]").isChecked()).toBe(false);
+    expect(await page.locator(".extra .with-mods[role=switch]").isChecked()).toBe(false);
   });
 
   it("keeps the controller in the words beside the disc, and goes left to the disc, never the rail", async () => {
@@ -439,7 +469,7 @@ describe("A controller", () => {
   it("offers to set up a game not playable yet beside its disc", async () => {
     await open("built&version=rac3/ntsc&page=library");
     // Waits for the words of that game: the shelf may first show the game picked before.
-    await page.locator(".info .go", { hasText: "Set up from your disc" }).waitFor();
+    await page.locator(".info .go", { hasText: "Setup from your disc" }).waitFor();
   });
 
   it("keeps Y and X in the open menu beside the disc", async () => {

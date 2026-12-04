@@ -83,6 +83,10 @@
    "value": "5",
    "why": "v2.00's effect_spawn_owned_moby (func_US2_L00_003AB8F8, src/us2/levels/shared/L00_003AB8F8-effects-g.c) takes a fifth argument, the 5 v1.01 stores at pvars +0x78, which its caller passes"
   },
+  "MEGATURRET_PAL": {
+   "value": "0",
+   "why": "v2.00's Mega Turret steps 1.0 a tick and reaches the unfold's 6.5: no fix"
+  },
   "MAP_MARKERS": {
    "value": "0",
    "why": "v2.00's map (func_US2_00296810) draws the Mapper's markers itself (map_draw_class_markers_us2, func_US2_00298AA8): the port adds none"
@@ -102,6 +106,10 @@
   "PLANET_INFO_COUNT_TITLE": {
    "value": "0x578",
    "why": "func_US2_0033FDD8 draws the existing heading at self+0x578 after the collected/total row."
+  },
+  "PICTURE_TOP": {
+   "value": "0",
+   "why": "the lines the 416-line picture sits below the top of the 2D screen (NTSC: none)"
   }
  },
  "hand_names": {

@@ -1,6 +1,7 @@
 {
   "id": "rac6",
   "title": "Ratchet & Clank: Secret Agent Clank",
+  "short": "SAC",
   "year": 2009,
   "decomp": {
     "dir": "games/rac6/decomp",

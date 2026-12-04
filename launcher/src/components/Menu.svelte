@@ -22,12 +22,15 @@
     label = "More actions",
     text,
     icon,
+    compact = false,
   }: {
     items: MenuItem[];
     label?: string;
     /** A button with words (and an icon) in place of the three dots: Import, say. */
     text?: string;
     icon?: IconName;
+    /** The words button as tall as the small buttons beside it (the Saves panel's), not the dots. */
+    compact?: boolean;
   } = $props();
 
   let open = $state(false);
@@ -134,6 +137,7 @@
   {#if text}
     <button
       class="small words"
+      class:compact
       bind:this={trigger}
       aria-haspopup="menu"
       aria-expanded={open}
@@ -183,9 +187,10 @@
     display: inline-flex;
   }
 
+  /* As tall as every other button (40 px; 44 on Android, app.css). */
   .trigger {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     justify-content: center;
     background: var(--control);
@@ -193,8 +198,21 @@
 
   /* As tall as the three dots beside it, the words centred on the icon. */
   .words {
-    height: 44px;
+    height: 40px;
     line-height: 1;
+  }
+
+  :global(html[data-platform="android"]) .trigger {
+    width: 44px;
+    height: 44px;
+  }
+
+  :global(html[data-platform="android"]) .words {
+    height: 44px;
+  }
+
+  .words.compact {
+    height: auto;
   }
 
   .list {

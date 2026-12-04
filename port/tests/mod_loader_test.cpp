@@ -150,7 +150,9 @@ void install(
                                   {"value": "cutscene", "name": "Cutscene"},
                                   {"value": "callback_only", "name": "Callback only"},
                                   {"value": "keep", "name": "Keep"},
-                                  {"value": "journal", "name": "Journal"}]},
+                                  {"value": "journal", "name": "Journal"},
+                                  {"value": "service_provider", "name": "Service provider"},
+                                  {"value": "service_user", "name": "Service user"}]},
                      {"key": "jump", "name": "Jump", "type": "keybind", "default": "Space"}]})"
     );
 }
@@ -2735,6 +2737,69 @@ void a_mod_drives_the_motors(const fs::path& plugins) {
     mods::reset();
 }
 
+// Interface 1.42: what mods offer each other. A service is found by name and version once its
+// provider has loaded, whatever the list's order (on_mods_loaded), and goes with a provider whose
+// load fails; a mod whose load fails is not called once the mods have loaded; the reset forgets them.
+void mods_offer_each_other_services(const fs::path& plugins) {
+    const auto has = [](int v) {
+        return std::find(g_records.begin(), g_records.end(), v) != g_records.end();
+    };
+    const openrac_api& api = mods::api_for_tests();
+    openrac_service found{};
+    found.size = sizeof found;
+
+    // The provider first: the user finds the service in its own load already.
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "settings": {"behaviour": "service_provider", "tag": 5}},
+        {"id": "test-b", "settings": {"behaviour": "service_user"}}]})");
+    g_records.clear();
+    CHECK(mods::load(host(plugins)) == "test-a 1.0.0, test-b 1.0.0");
+    CHECK(has(15000) && has(15010 + 4) && !has(15020) && !has(15022));
+    CHECK(std::count(g_records.begin(), g_records.end(), 15021) == 6);
+    CHECK(has(15300) && has(15311));
+    // Once every mod has loaded: add(10) with test-a's tag 5, version 3 asked of a version 2 (the
+    // version told, no table), an unknown name, both mods listed, nothing more taken.
+    CHECK(has(15115) && has(15202) && has(15217) && has(15221) && has(15232));
+    CHECK(has(15243) && has(15253));
+    CHECK(api.service_find(nullptr, "test-a/adder", 2, &found) == OPENRAC_OK);
+    CHECK(found.version == 2 && found.table_size == 2 * sizeof(void*) && found.table != nullptr);
+    CHECK(found.provider != nullptr && std::string(found.provider) == "test-a");
+    CHECK(api.service_find(nullptr, nullptr, 1, &found) == OPENRAC_E_UNKNOWN);
+    CHECK(found.table == nullptr && found.provider == nullptr && found.size == sizeof found);
+    CHECK(api.service_find(nullptr, "test-a/adder", 1, nullptr) == OPENRAC_E_UNKNOWN);
+    CHECK(api.service_find(nullptr, "test-b/late", 1, &found) == OPENRAC_E_UNKNOWN);
+    mods::reset();
+    CHECK(api.service_find(nullptr, "test-a/adder", 1, &found) == OPENRAC_E_UNKNOWN);
+
+    // The user first: not there in its load, there once every mod has loaded.
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-b", "settings": {"behaviour": "service_user"}},
+        {"id": "test-a", "settings": {"behaviour": "service_provider", "tag": 5}}]})");
+    g_records.clear();
+    CHECK(mods::load(host(plugins)) == "test-b 1.0.0, test-a 1.0.0");
+    CHECK(has(15301) && !has(15300) && has(15115) && has(15232));
+    mods::reset();
+
+    // A provider whose load fails takes its service with it.
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "settings": {"behaviour": "service_provider", "tag": 99}},
+        {"id": "test-b", "settings": {"behaviour": "service_user"}}]})");
+    g_records.clear();
+    CHECK(mods::load(host(plugins)) == "test-b 1.0.0 (1 not loaded: plugins/status.json)");
+    CHECK(has(15000) && has(15301) && has(15199) && !has(15115) && has(15231));
+    CHECK(api.service_find(nullptr, "test-a/adder", 1, &found) == OPENRAC_E_UNKNOWN);
+    mods::reset();
+
+    // A user whose load fails is not called.
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "settings": {"behaviour": "service_provider", "tag": 5}},
+        {"id": "test-b", "settings": {"behaviour": "service_user", "tag": 99}}]})");
+    g_records.clear();
+    CHECK(mods::load(host(plugins)) == "test-a 1.0.0 (1 not loaded: plugins/status.json)");
+    CHECK(has(15300) && !has(15115) && !has(15199));
+    mods::reset();
+}
+
 // undo() drops these registrations before closing a refused mod's library.
 // Use resident callbacks here so a missed cleanup is reported instead of jumping
 // into unmapped DLL code when the next vendor camera event arrives.
@@ -2842,6 +2907,63 @@ void installed_games_and_their_folders(const fs::path& dir) {
     CHECK(!mods::parse_manifest(base + R"([3]})", m, error));
 }
 
+// A mod built into the program asks the game's calls into the world only on a level its pack holds
+// files for: on the game's own levels the game never calls it.
+void a_built_in_world_call_wakes_only_on_its_levels(const fs::path& plugins, const fs::path& dir) {
+    static fs::path pack;
+    static std::string pack_text;
+    pack = dir / "built-in-pack";
+    pack_text = pack.string();
+    fs::remove_all(pack);
+    fs::create_directories(pack);
+    write(plugins / "plugins.json", R"({"format": 1, "mods": []})");
+    mods::Host h = host(plugins);
+    static openrac_game_play play = kPlay;
+    h.play = &play;
+    h.cards = dir / "cards";
+    h.pack_folder = [] {
+        return pack_text.c_str();
+    };
+    static const char kManifest[] = R"({"format": 2, "id": "test-built-in", "name": "Built in",
+        "version": "1.0.0", "author": "t", "description": "t", "license": "MIT", "api": "1.35",
+        "multiplayer": "solo", "games": {"test": ["one"]}})";
+    h.built_ins = {mods::BuiltIn{
+        kManifest,
+        [](openrac_mod_info* info) {
+            info->api_major = OPENRAC_MOD_API_MAJOR;
+            info->api_minor = 35;
+            info->id = "test-built-in";
+            info->version = "1.0.0";
+        },
+        [](const openrac_api* api, openrac_mod* mod) {
+            CHECK(
+                api->on_moby_update(
+                    mod, [](void*, int, int) { return 0; }, nullptr
+                )
+                == OPENRAC_HOOK_OK
+            );
+            CHECK(api->on_frame(mod, [](void*) {}, nullptr) == OPENRAC_HOOK_OK);
+            return 0;
+        },
+    }};
+    g_phase = OPENRAC_GAME_PHASE_PLAYING;
+    g_loads = 1;
+    reset_world();
+    mods::load(h);
+    CHECK(openrac_game_moby_update == nullptr);
+    mods::frame();
+    CHECK(openrac_game_moby_update == nullptr);  // level 2 of the game: no folder in the pack
+    fs::create_directories(pack / "level_02");
+    g_loads = 2;
+    mods::frame();
+    CHECK(openrac_game_moby_update != nullptr);
+    fs::remove_all(pack / "level_02");
+    g_loads = 3;
+    mods::frame();
+    CHECK(openrac_game_moby_update == nullptr);
+    mods::unload();
+}
+
 int main() {
     const fs::path dir =
         fs::temp_directory_path() / ("openrac_mod_loader_test_" + std::to_string(std::rand()));
@@ -2890,8 +3012,10 @@ int main() {
     a_mod_gives_sharper_cells(plugins);
     a_mod_keeps_overlay_pictures(plugins);
     a_mod_drives_the_motors(plugins);
+    mods_offer_each_other_services(plugins);
     dropped_mod_watchers_are_not_called();
     refused_library_leaves_no_watchers(plugins);
+    a_built_in_world_call_wakes_only_on_its_levels(plugins, dir);
     installed_games_and_their_folders(dir);
     std::error_code e;
     fs::remove_all(dir, e);

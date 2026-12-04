@@ -272,6 +272,23 @@ class ExtractTests(unittest.TestCase):
         # Size Matters' project pins its boot by SHA-256 only.
         self.assertEqual(len(serials["SCUS_976.15"][0][2]["boot"]["sha256"]), 64)
 
+    def test_rejects_python_older_than_3_10(self):
+        import os
+        import subprocess
+        import sys
+        probe = (
+            "import sys; "
+            "sys.version_info = (3, 9, 0, 'final', 0); "
+            "import extractor"
+        )
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent)}
+        result = subprocess.run([sys.executable, "-c", probe], env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Python 3.10 or newer", result.stderr)
+        self.assertIn("3.9", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

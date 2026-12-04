@@ -11,29 +11,47 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace openrac::renderer::sharp_cells {
-
-// A cell of a texture: where it is (texels), its colours as the game's texels make them (RGB, w x h
-// x 3 bytes, to know the texture by), and its sharper picture (RGB, scale times as wide and tall).
-struct Cell {
-    int x = 0, y = 0, w = 0, h = 0;
-    std::vector<std::uint8_t> rgb;
-    std::vector<std::uint8_t> sharp;
-};
-
-// A texture of `width` x `height` texels with sharper cells.
-struct Page {
-    int width = 0, height = 0;
-    int scale = 1;
-    std::vector<Cell> cells;
-};
 
 // An RGBA picture, 4 bytes a texel, top row first.
 struct Picture {
     int width = 0, height = 0;
     std::vector<std::uint8_t> pixels;
+};
+
+// A part of a glyph atlas drawn into a cell: the part (atlas texels) and where it goes in the cell
+// (cell texels, may be fractions).
+struct Glyph {
+    int ax = 0, ay = 0, aw = 0, ah = 0;
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+};
+
+// A cell of a texture: where it is (texels), its colours as the game's texels make them (RGB, w x h
+// x 3 bytes, to know the texture by), its sharper picture (RGB, scale times as wide and tall), and
+// the texels the game had there before it was painted (RGBA, w x h x 4; empty when not known), so a
+// texture pack finds its picture of the game's own texture.
+// A cell drawn from a glyph atlas (Page::atlas) also has its sharper picture without the glyphs
+// (`blank`, the same size as `sharp`) and its glyphs, first drawn first. A texture pack's picture
+// of the atlas then draws them, so one picture gives every key its look.
+struct Cell {
+    int x = 0, y = 0, w = 0, h = 0;
+    std::vector<std::uint8_t> rgb;
+    std::vector<std::uint8_t> sharp;
+    std::vector<std::uint8_t> game;
+    std::vector<std::uint8_t> blank;
+    std::vector<Glyph> glyphs;
+};
+
+// A texture of `width` x `height` texels with sharper cells, and the atlas its cells' glyphs come
+// from (none: no cell has glyphs).
+struct Page {
+    int width = 0, height = 0;
+    int scale = 1;
+    std::vector<Cell> cells;
+    std::shared_ptr<const Picture> atlas;
 };
 
 // Who gave pages: the built-ins (kBuiltIn, the key prompts) or a mod (its handle). Each owner's
@@ -55,5 +73,40 @@ void set(std::vector<Page> pages);
 // and an earlier page's cells are drawn over a later one's. False when no page matches. Any
 // thread.
 bool picture(int width, int height, const std::uint8_t* rgba, Picture& out);
+
+// A painted cell found by unpainted(): where it is, its sharper picture (RGB, `scale` times as
+// wide and tall), and its blank picture, glyphs and atlas (Cell, Page).
+struct Found {
+    int x = 0, y = 0, w = 0, h = 0;
+    int scale = 1;
+    std::vector<std::uint8_t> sharp;
+    std::vector<std::uint8_t> blank;
+    std::vector<Glyph> glyphs;
+    std::shared_ptr<const Picture> atlas;
+};
+
+// The texture `rgba` (width x height) as the game made it: `game` gets its texels with the cells of
+// every matching page put back to the game's own (Cell::game), and `cells` those cells. False when
+// no page with the game's texels matches. Any thread.
+bool unpainted(
+    int width,
+    int height,
+    const std::uint8_t* rgba,
+    std::vector<std::uint8_t>& game,
+    std::vector<Found>& cells
+);
+
+// The glyphs of `c` drawn over its picture `rgba` (width x height, `c.scale` texels a cell texel)
+// from `atlas`, a picture of c.atlas at any size (atlas_width x atlas_height): each part scaled
+// smoothly and laid over what is under it (alpha 0x80 opaque, as the GS reads it).
+void draw_glyphs(
+    const Found& c,
+    int atlas_width,
+    int atlas_height,
+    const std::uint8_t* atlas,
+    int width,
+    int height,
+    std::uint8_t* rgba
+);
 
 }  // namespace openrac::renderer::sharp_cells

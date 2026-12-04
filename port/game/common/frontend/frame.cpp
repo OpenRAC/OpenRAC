@@ -1992,6 +1992,9 @@ TickMobys pose_mobys(
     const bool presenting_infobot =
         openrac_game_play_host && openrac_game_play_host->infobot_presentation
         && openrac_game_play_host->infobot_presentation(&infobot_presentation);
+    const auto ship_parts = g->render.level.fill_light
+                                ? g->render.profile->space_shadow_parts(ram, state)
+                                : std::array<std::uint32_t, 14>{};
     const auto hero_rig = read_hero_shadow_rig(
         openrac_game_front_end,
         g->loaded,
@@ -2008,7 +2011,8 @@ TickMobys pose_mobys(
         attached_catalog.reset();
     }
 #endif
-    const bool free_camera = debug_overlay::free_camera_enabled();
+    // Also while it glides back: a moby behind the game's camera stays until the view turns away.
+    const bool free_camera = debug_overlay::free_camera_drawn();
     // The view a draw distance exception is culled by: the game's own draw distance. Made once.
     std::optional<host::GameState> game_distance_view;
     // Every view of a split screen drawn in this capture: each moby tested from each view's camera
@@ -2719,10 +2723,16 @@ TickMobys pose_mobys(
         const bool owned_by_hero = hero_rig.owns(m.address);
         // Keep the body fallback for games without an attachment callback or during state transitions.
         instance.hero_shadow_anchor = hero_rig.anchors(m.address, m.class_id == 0 && !extra);
-        instance.hero_shadow_caster = (owned_by_hero || instance.hero_shadow_anchor)
-                                      && openrac_game_has_level(g->loaded)
-                                      && instance.moby_light[3] < 1.5f && instance.tint[3] > 0;
-        instance.gameplay_essential |= owned_by_hero || instance.hero_shadow_anchor;
+        instance.ship_shadow_anchor = ship_parts.front() != 0 && m.address == ship_parts.front();
+        instance.ship_shadow_part =
+            ship_parts.front() != 0 && m.address != 0
+            && std::find(ship_parts.begin(), ship_parts.end(), m.address) != ship_parts.end();
+        instance.hero_shadow_caster =
+            (owned_by_hero || instance.hero_shadow_anchor || instance.ship_shadow_part)
+            && openrac_game_has_level(g->loaded) && instance.moby_light[3] < 1.5f
+            && instance.tint[3] > 0;
+        instance.gameplay_essential |=
+            owned_by_hero || instance.hero_shadow_anchor || instance.ship_shadow_part;
         if (g->render.level.game == "rac1" && own_camera && replacement != replacements.rend()
             && replacement->height == 0) {
             namespace preview = scene::vendor_preview;
@@ -3145,6 +3155,19 @@ TickMobys pose_mobys(
     if (per_view) {
         live_views.resize(live.size(), kEveryView);
     }
+
+    // During flight the local maps belong to the visible hull. The challenge menu
+    // can leave the hull hidden and Ratchet's regular shadow rig visible.
+    const bool flying =
+        ship_parts.front() != 0 && std::any_of(live.begin(), live.end(), [](const auto& instance) {
+            return instance.ship_shadow_anchor && instance.hero_shadow_caster;
+        });
+    if (ship_parts.front() != 0) {
+        for (auto& instance : live) {
+            instance.hero_shadow_caster &= instance.ship_shadow_part == flying;
+        }
+    }
+
     return {
         std::move(live),
         std::move(live_addresses),
@@ -3729,6 +3752,8 @@ void choose_repeat_frame(int level, bool debug) {
     // A movie's tick starts from a cleared frame: the game's picture before it does not show
     // around the movie.
     k.movie = g->movie_playing;
+    k.full_width = g->full_width_view;
+    g->full_width_view = false;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block

@@ -263,7 +263,10 @@
             0.744860351,
             0.68293786
           ],
-          "bake_mode": "mesh"
+          "bake_mode": "texture",
+          "use_base_texture": true,
+          "runtime_intensity": 1,
+          "bake_intensity": 1.38
         }
       }
     }

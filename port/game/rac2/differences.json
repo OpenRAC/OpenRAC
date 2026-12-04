@@ -47,6 +47,27 @@
       ]
     },
     {
+      "id": "pal-megaturret",
+      "kind": "fix",
+      "name": "PAL Mega Turret",
+      "discs": [
+        "pal"
+      ],
+      "original": "On the PAL disc a thrown Mega Turret never fires: its unfold animation steps 1.2 frames a tick for 50 Hz and skips the frame (6.5) it waits for, so it keeps bobbing on its stalk. The PS2 does the same; PCSX2 patches it.",
+      "port": "The turret targets once its unfold passes 1.0, as PCSX2's patch for this disc does, and fires. Original keeps the disc's turret that never fires.",
+      "bypassed": {
+        "ntsc": "v1.01's turret steps 1.0 a tick and reaches its 6.5: host/megaturret_pal.c's wrap is built for PAL alone (RAC2_K(MEGATURRET_PAL))",
+        "ntsc2": "v2.00's turret steps 1.0 a tick and reaches its 6.5: host/megaturret_pal.c's wrap is built for PAL alone (RAC2_K(MEGATURRET_PAL))"
+      },
+      "setting": {
+        "key": "fix_pal_megaturret",
+        "default": true
+      },
+      "refs": [
+        "port/game/rac2/host/megaturret_pal.c"
+      ]
+    },
+    {
       "id": "wide-moby-effects",
       "kind": "fix",
       "name": "Wide-screen effects",

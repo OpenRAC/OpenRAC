@@ -4,6 +4,8 @@ python3 -m unittest discover -s tools"""
 import json
 import os
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -212,6 +214,23 @@ class ProgressTests(unittest.TestCase):
         self.assertIn("<td>Going Commando (NTSC v2.00)</td>", box)
         self.assertIn('href="https://bytematch.dev/OpenRAC/rac2-decomp/SCUS_972.68_v2"', box)
         self.assertIn("version=SCUS_972.68_v2", box)
+
+
+class PythonVersionTests(unittest.TestCase):
+    def test_rejects_python_older_than_3_10(self):
+        probe = (
+            "import sys; "
+            "sys.version_info = (3, 9, 0, 'final', 0); "
+            "import openrac"
+        )
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent)}
+        result = subprocess.run([sys.executable, "-c", probe], env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Python 3.10 or newer", result.stderr)
+        self.assertIn("3.9", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

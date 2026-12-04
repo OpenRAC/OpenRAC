@@ -25,6 +25,8 @@ constexpr Field kFields[] = {
     {"reflection.opacity", "Reflection opacity", Kind::Number, 0, 1, false},
     {"glass.transmission", "Transmission", Kind::Number, 0, 1, false},
     {"glass.tint", "Transmission tint", Kind::Colour, 0, 1, false},
+    {"glass.texture_colour", "Base texture colour", Kind::Number, 0, 1, false},
+    {"glass.texture_alpha", "Use base texture alpha", Kind::Boolean, 0, 1, false},
     {"ocean.roughness", "Ocean roughness", Kind::Number, 0.04, 1, false},
     {"ocean.reflectivity", "Ocean reflectivity (F0)", Kind::Number, 0, 1, false},
     {"emission.runtime_intensity",
@@ -261,6 +263,8 @@ Properties material_definition(Properties properties) {
         properties.try_emplace("reflection.opacity", 1.);
         properties.try_emplace("glass.transmission", .9);
         properties.try_emplace("glass.tint", std::array<double, 3>{.05, .15, .22});
+        properties.try_emplace("glass.texture_colour", 0.);
+        properties.try_emplace("glass.texture_alpha", false);
     }
     if (leaf) {
         properties.try_emplace("foliage.transmission", .35);

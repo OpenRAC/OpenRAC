@@ -417,6 +417,53 @@ void check_material_preview(const scene::LevelData& level) {
     CHECK(brightness(preview) > darker_metal);
 }
 
+void check_glass_preview() {
+    auto level = fixture();
+    for (std::size_t i = 3; i < level.images[0].pixels.size(); i += 4) {
+        level.images[0].pixels[i] = 96;
+    }
+    scene::ObjectPreview preview;
+    auto material = level.materials[0];
+    material.cutout = false;
+    CHECK(preview.select(scene::preview_uv_sphere(level, 0, material)));
+    scene::PreviewOptics optics;
+    auto& glass = optics.glass.emplace();
+    glass.tint = {1, 1, 1};
+    const auto draw = [&] {
+        CHECK(preview.update_material(0, material, optics));
+        CHECK(preview.draw(128, 128, {}));
+        return preview.target().read_rgba();
+    };
+    const auto plain = draw();
+    const auto plain_brightness = brightness(preview);
+    glass.texture_colour = 1;
+    const auto textured = draw();
+    CHECK(textured != plain && brightness(preview) < plain_brightness);
+    const auto textured_brightness = brightness(preview);
+    glass.texture_alpha = true;
+    const auto masked = draw();
+    CHECK(masked != textured && brightness(preview) < textured_brightness);
+    glass.tint = {.4f, .6f, 1};
+    const auto tinted = draw();
+    CHECK(tinted != masked);
+    glass.transmission = 1;
+    const auto clear = draw();
+    CHECK(clear != tinted);
+    optics.strength = 1;
+    const auto reflected = draw();
+    CHECK(reflected != clear);
+    optics.reflectivity = .6f;
+    const auto high_f0 = draw();
+    CHECK(high_f0 != reflected);
+    optics.roughness = .1f;
+    const auto rough = draw();
+    CHECK(rough != high_f0);
+    optics.tint = {1, 0, 0};
+    CHECK(draw() != rough);
+    glass.reflection_opacity = 0;
+    CHECK(draw() == clear);
+}
+
 // The context outlives every preview object, matching the frontend's explicit release ordering.
 int run() {
     auto level = fixture();
@@ -442,6 +489,7 @@ int run() {
     check_cutout(level, hit, instance, palette);
     check_many_lights(level, hit, instance, palette);
     check_material_preview(level);
+    check_glass_preview();
     CHECK(vkgl::submission_counters().validation_errors == 0);
     CHECK(gl::glGetError() == gl::GL_NO_ERROR);
     return test::result();

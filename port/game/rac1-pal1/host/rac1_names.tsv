@@ -112,6 +112,7 @@ func_00204FC0	func_00204260
 func_00204FC0__game	func_00204260__game
 func_00205270	func_00204510
 func_00205270__game	func_00204510__game
+func_00205660	func_00204900
 func_00209BB8	func_00208C38
 func_00209BB8__game	func_00208C38__game
 func_00209CE8	func_00208D68
@@ -121,6 +122,7 @@ func_00209DC0__hooked	func_00208E40__hooked
 func_0020BA00	func_0020A6A8
 func_0020BFC8	func_0020AC70
 func_0020C268	func_0020AF10
+func_0020C2F8	func_0020AFA0
 func_0020C468	func_0020B110
 func_0020CC88	func_0020B930
 func_0020D348	func_0020BFF0
@@ -169,6 +171,8 @@ func_0021A610	func_002191B0
 func_0021A610__game	func_002191B0__game
 func_0021BB90	func_0021A6F0
 func_0021BB90__game	func_0021A6F0__game
+func_002209A0	func_0021F490
+func_002209A0__game	func_0021F490__game
 func_00222848	func_00221300
 func_00222848__game	func_00221300__game
 func_00224C30	func_002234E0

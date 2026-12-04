@@ -16,6 +16,7 @@
 #include "common/profiler.h"
 #include "enhanced/lighting/bake_material.h"
 #include "enhanced/tools/baker/batch.h"
+#include "enhanced/tools/baker/output/batch_registration.h"
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/report.h"
 #include "enhanced/tools/baker/pipeline/pipeline_internal.h"
@@ -322,7 +323,7 @@ bool prepare_interiors(
     if (!explicit_input) {
         const auto environment =
             load_level_bake_profile(options.level_directory, options.level_overrides).environment;
-        if (!environment.enabled || environment.require_full_coverage) {
+        if (!environment.uses_floor_placement() || environment.require_full_coverage) {
             return false;
         }
     }
@@ -395,11 +396,11 @@ Result<std::string> resolve_plan(
 
 // Publishes registration and the verified source identity only after the batch content checks pass.
 void complete_batch(
-    const ProbeBatchOptions& options, ProbeSourceHashes* sources, bool environment_unavailable
+    const ProbeBatchOptions& options, ProbeSourceHashes* sources, const ProbeBatchResult& batch
 ) {
     // Reference batch requests omit automatic registration but share all transport verification.
     if (options.register_outputs) {
-        const auto result = register_batch_outputs(options, environment_unavailable);
+        const auto result = register_batch_outputs(options, batch);
 
         // Completion must follow successful registration, never merely successful transport.
         if (!result) {
@@ -476,10 +477,9 @@ void execute(
         std::filesystem::remove(options.output_directory / "probe-density-report.json");
     }
 
-    const bool environment_unavailable =
-        run_probe_batch(level, exported, grid, options, emission_cache, output);
+    const auto batch = run_probe_batch(level, exported, grid, options, emission_cache, output);
 
-    complete_batch(options, sources, environment_unavailable);
+    complete_batch(options, sources, batch);
     if (request.debug_preview) {
         output << "Bake preview: "
                << write_debug_preview(options.level_directory, options.output_directory).string()

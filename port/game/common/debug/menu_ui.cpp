@@ -874,7 +874,7 @@ int menu_sub_tabs(
             s.menu_focus_first = false;
             ImGui::FocusItem();
         }
-        note_hover_row(entry, "", names[i], helps[i]);
+        note_hover_row(entry, names[i], names[i], helps[i]);  // its own name in the help heading
         ImDrawList* list = ImGui::GetWindowDrawList();
         const float on = tween(item_part("on"), i == current ? 1.0f : 0.0f, kFast);
         const float hover = tween(

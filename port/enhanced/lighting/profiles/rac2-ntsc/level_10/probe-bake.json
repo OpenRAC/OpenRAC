@@ -1,5 +1,7 @@
 {
   "version": 1,
   "strategy": "scene",
-  "light_set": 1
+  "light_set": 1,
+  "sky_weight": 1.0,
+  "sky_intensity": 0.38
 }

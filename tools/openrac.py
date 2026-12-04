@@ -29,6 +29,12 @@ import zlib
 from pathlib import Path
 from urllib.parse import urlencode
 
+if sys.version_info < (3, 10):
+    sys.exit(
+        "OpenRAC's tools need Python 3.10 or newer "
+        "(this is Python %d.%d)." % sys.version_info[:2]
+    )
+
 from openrac_common import digest, files, games, iso9660, paths, proc
 
 ROOT = paths.repo_root()

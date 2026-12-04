@@ -419,6 +419,14 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L01_00303810 game_FUN_L01_00302438
 #define func_L01_00303810__game game_FUN_L01_00302438__game
 
+/* The ship list's planet picture (flight_pictures.c): PAL update_menu_stream_image func_002209A0
+ * is FUN_0021f990 here, register_8bit_texture func_00205660 FUN_00204e30 and
+ * flush_pending_texture_uploads func_0020C2F8 FUN_0020b4a8 (the NTSC decomp's same calls). */
+#define func_002209A0 game_FUN_0021f990
+#define func_002209A0__game game_FUN_0021f990__game
+#define func_00205660 game_FUN_00204e30
+#define func_0020C2F8 game_FUN_0020b4a8
+
 /* ---- generated below ---- */
 
 /* Functions: games/rac1's name, this version's. */
@@ -775,6 +783,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x001D9640u 0x001D92B0u
 #define RAC1_ADDR_0x001D9A70u 0x001D96E0u
 #define RAC1_ADDR_0x001DF3D0u 0x001DF050u
+/* The large font's texture for an added planet's flight caption (flight_pictures.c):
+ * level_texture_payload_address and effect_texture_definitions. */
+#define RAC1_ADDR_0x0015F560u 0x0015F460u
+#define RAC1_ADDR_0x0018D540u 0x0018D440u
 #define RAC1_ADDR_0x001DF770u 0x001DF3F0u
 #define RAC1_ADDR_0x001E8F80u 0x001E8C00u
 #define RAC1_ADDR_0x001E9E70u 0x001E9AB8u

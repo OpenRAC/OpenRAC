@@ -23,7 +23,7 @@
 
   /** What a finished job did, in the player's words. */
   function did(job: Job): string {
-    if (job.actionId.startsWith("install:")) return "Set up from your disc.";
+    if (job.actionId.startsWith("install:")) return "Setup from your disc done.";
 
     switch (job.actionId) {
       case "port-build":

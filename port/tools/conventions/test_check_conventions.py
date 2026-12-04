@@ -326,6 +326,50 @@ class RunTest(unittest.TestCase):
         self.assertEqual([(f.path, f.rule) for f in failed if f.rule != "format"], [("port/new.cpp", "static")])
         self.assertNotIn("port/old.cpp", {finding.path for finding in found})
 
+    def test_changed_line_ranges_collects_modified_and_added_hunks(self):
+        self.write("port/old.cpp", LICENCE + "static int old_count;\nint extra = 1;\nint more = 2;\n")
+        self.assertEqual(
+            cc.changed_line_ranges(self.root, "HEAD", ["port/old.cpp"]),
+            {"port/old.cpp": [(4, 5)]},
+        )
+
+    def test_changed_line_ranges_skips_pure_deletion_hunks(self):
+        self.write("port/old.cpp", LICENCE)
+        self.assertEqual(cc.changed_line_ranges(self.root, "HEAD", ["port/old.cpp"]), {})
+
+    def test_touched_line_findings_falls_back_to_clang_format_lines(self):
+        from unittest import mock
+
+        self.write("port/old.cpp", LICENCE + "static int old_count;\nint  bad=1;\n")
+        seen_commands = []
+        real_run = subprocess.run
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd and cmd[0] == "/fake/clang-format":
+                seen_commands.append(cmd)
+                return subprocess.CompletedProcess(
+                    cmd,
+                    1,
+                    stdout="",
+                    stderr="port/old.cpp:4:5: error: code should be clang-formatted [-Wclang-format-violations]\n",
+                )
+            return real_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(cc.shutil, "which", return_value=None):
+            with mock.patch.object(cc.subprocess, "run", side_effect=fake_run):
+                found = cc.touched_line_findings(
+                    self.root, ["/fake/clang-format"], "HEAD", ["port/old.cpp"], gating=True
+                )
+
+        self.assertEqual(
+            seen_commands,
+            [["/fake/clang-format", "--dry-run", "-Werror", "--lines=4:4", "port/old.cpp"]],
+        )
+        self.assertEqual(
+            [(f.path, f.line, f.rule, f.gating) for f in found],
+            [("port/old.cpp", 4, "format", True)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

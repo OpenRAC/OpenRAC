@@ -114,6 +114,10 @@ struct Origin {
     bool dump = true;
     // True only when the caller knows zero-alpha texels cannot contribute colour to this draw.
     bool skip_empty_alpha = false;
+    // True when the texture is drawn without its alpha (an opaque picture): its dump gets alpha
+    // 128 (opaque) everywhere, so a picture whose alpha is all 0 does not come out blank. The
+    // hash and the file name stay those of the original.
+    bool opaque = false;
 };
 
 // A level's name for its dump folder (the game's planet table); nullptr or an empty name gives
@@ -196,6 +200,13 @@ bool replace(Rgba8Image& image, const Origin& origin = {}, Replacement* found = 
 
 // Whether textures are being dumped (a dump folder was configured).
 bool dumping();
+
+// Shows or hides the pack's pictures (a key compares the pack with the game): while hidden,
+// replace() finds none and dumping goes on. shown_version() is one more each change, so the
+// texture pool converts its textures again. Any thread.
+void set_shown(bool shown);
+bool shown();
+std::uint64_t shown_version();
 
 // Writes the frames of a texture the game cycles in dump_folder({.cycle = first hash}): each as
 // <hash>.png, the name a pack uses, and order.txt listing one cycle in the order the game shows it

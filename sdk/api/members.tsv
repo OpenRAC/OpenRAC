@@ -1,5 +1,5 @@
 # The openrac_api members: each one's area, the minor that added it and its status (sdk/tools/gen_api_lock.py checks this file covers every member, in order).
-# status: stable (kept and kept working through 1.x), experimental (what it does may change in a minor, with a note in the header's history; its signature is locked), deprecated:<member> (kept and working; new mods use <member>).
+# status: stable (kept and kept working through 1.x), experimental (what it does may change in a minor, with a note in sdk/changes/; its signature is locked), deprecated:<member> (kept and working; new mods use <member>).
 # member	area	since	status
 size	core	1.0	stable
 api_major	core	1.0	stable
@@ -233,3 +233,6 @@ menu_option_set	menus	1.37	experimental
 on_play_query	hooks	1.40	experimental
 overlay_image_create	graphics	1.41	experimental
 overlay_image_destroy	graphics	1.41	experimental
+on_mods_loaded	core	1.42	experimental
+service_provide	core	1.42	experimental
+service_find	core	1.42	experimental

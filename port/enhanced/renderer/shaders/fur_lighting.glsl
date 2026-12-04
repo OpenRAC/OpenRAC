@@ -53,14 +53,12 @@ vec3 fur_direct_lighting(FurSurfaceData surface, vec3 p, vec4 selector, float vi
     vec3 eye = surface.eye;
     if (hero_fur_lighting_enabled == 0 || surface.coverage <= 0. || dot(eye, eye) < 1e-12) return vec3(0.);
     eye = normalize(eye);
-    int a = (int(selector.x + .5) & 15) * 4, b = (int(selector.y + .5) & 15) * 4;
-    float blend = clamp(selector.z, 0., 1.);
     vec3 result = vec3(0.);
     for (int light = 0; light < 2; ++light) {
-        int offset = light * 2;
-        vec3 colour = max(mix(light_sets[a + offset].rgb, light_sets[b + offset].rgb, blend), vec3(0.));
-        vec3 direction = probe_unit(mix(light_sets[a + offset + 1].xyz, light_sets[b + offset + 1].xyz, blend));
-        if (light == 0 && probe_sunlight_direction.w != 0.) direction = probe_sunlight_direction.xyz;
+        vec4 colour;
+        vec3 direction;
+        probe_directional_light(light, selector, colour, direction);
+        direction = probe_unit(direction);
         vec3 correction = light == 0 ? probe_sunlight_scale : vec3(1.);
 #ifdef OPENRAC_CLOUD_SHADOWS
         if (light == 0) {
@@ -68,7 +66,8 @@ vec3 fur_direct_lighting(FurSurfaceData surface, vec3 p, vec4 selector, float vi
         }
 #endif
         // Added sheen/scattering has no legacy 10% floor: occluded directional lights cannot glow.
-        result += colour * correction * clamp(visibility, 0., 1.) * fur_light_response(surface, eye, -direction, albedo);
+        result += max(colour.rgb, vec3(0.)) * correction * clamp(visibility, 0., 1.)
+            * fur_light_response(surface, eye, -direction, albedo);
     }
     LOCAL_LIGHT_LOOP(i) {
         vec3 delta = LOCAL_POSITION(i).xyz - p;

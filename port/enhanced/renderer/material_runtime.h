@@ -20,6 +20,8 @@ namespace openrac::enhanced {
 struct ThinGlassSettings {
     std::array<float, 3> tint{.05f, .15f, .22f};  // Linear colour of the veil.
     float transmission = .9f;                     // Fraction of clear background before Fresnel.
+    float texture_colour = 0.f;                   // Amount of base texture colour in the veil.
+    bool texture_alpha = false;                   // Apply the texture's alpha to non-cutout glass.
 };
 
 // Typed responses compiled at load/edit, never interpreted from JSON during drawing.

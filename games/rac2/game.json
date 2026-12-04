@@ -1,6 +1,7 @@
 {
   "id": "rac2",
   "title": "Ratchet & Clank: Going Commando",
+  "short": "GC",
   "year": 2003,
   "titles": {
     "pal": "Ratchet & Clank 2: Locked and Loaded"
@@ -11,9 +12,9 @@
     "repo": "https://github.com/OpenRAC/rac2-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "4ea93ceaf43aec055e19211d36512e847860bac2",
-    "date": "2026-11-17",
-    "imported": "2026-11-17"
+    "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",
+    "date": "2026-11-27",
+    "imported": "2026-11-27"
   },
   "versions": {
     "ntsc": {
@@ -47,9 +48,9 @@
         "repo": "https://github.com/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "4ea93ceaf43aec055e19211d36512e847860bac2",
-        "date": "2026-11-17",
-        "imported": "2026-11-17"
+        "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",
+        "date": "2026-11-27",
+        "imported": "2026-11-27"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (linux/386 image with Wine and the build tools); SN ProDG 2.0's assembler and linker you supply",
@@ -117,9 +118,9 @@
         "repo": "https://github.com/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "4ea93ceaf43aec055e19211d36512e847860bac2",
-        "date": "2026-11-17",
-        "imported": "2026-11-17"
+        "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",
+        "date": "2026-11-27",
+        "imported": "2026-11-27"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (linux/386 image with Wine and the build tools); SN ProDG 2.0's assembler and linker you supply",
@@ -188,9 +189,9 @@
         "repo": "https://github.com/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "4ea93ceaf43aec055e19211d36512e847860bac2",
-        "date": "2026-11-17",
-        "imported": "2026-11-17"
+        "commit": "c1fb081688751afe993a2d6053631d5cc4573e1b",
+        "date": "2026-11-27",
+        "imported": "2026-11-27"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (linux/386 image with Wine and the build tools); SN ProDG 2.0's assembler and linker you supply",

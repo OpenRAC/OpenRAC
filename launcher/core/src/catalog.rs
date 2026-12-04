@@ -23,6 +23,8 @@ pub struct Game {
     /// `rac1`, `rac2`, ...: the directory under `games/`.
     pub id: String,
     pub title: String,
+    /// The game's short name in texts ("GC"): `short` in game.json, else the id.
+    pub short: String,
     pub year: Option<u32>,
     /// Names other regions released the game under (`"pal": "Ratchet: Gladiator"`).
     pub titles: BTreeMap<String, String>,
@@ -144,6 +146,8 @@ struct RawGame {
     id: String,
     title: String,
     #[serde(default)]
+    short: Option<String>,
+    #[serde(default)]
     year: Option<u32>,
     #[serde(default)]
     titles: BTreeMap<String, String>,
@@ -226,6 +230,20 @@ pub fn load_with(root: &Path, cache: Option<&Path>) -> Result<Catalog, String> {
     Ok(Catalog { games })
 }
 
+/// Game `game`'s short name for texts ("GC" for rac2), read from its game.json alone; the id
+/// when the manifest has none or cannot be read.
+pub fn short_name(root: &Path, game: &str) -> String {
+    #[derive(Deserialize)]
+    struct Short {
+        short: Option<String>,
+    }
+    std::fs::read_to_string(root.join("games").join(game).join("game.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Short>(&text).ok())
+        .and_then(|m| m.short)
+        .unwrap_or_else(|| game.to_string())
+}
+
 /// The rows of a progress file: the ones that can be read. A row that is malformed (a figure
 /// of the wrong kind) is left out, not the whole file: one bad row must not take every game's
 /// figures away.
@@ -293,7 +311,8 @@ fn game(raw: RawGame, summary: &BTreeMap<String, RawSummaryRow>) -> Result<Game,
             }
         });
     }
-    Ok(Game { id: raw.id, title: raw.title, year: raw.year, titles: raw.titles, videos, versions })
+    let short = raw.short.unwrap_or_else(|| raw.id.clone());
+    Ok(Game { id: raw.id, title: raw.title, short, year: raw.year, titles: raw.titles, videos, versions })
 }
 
 /// One project of bytematch.dev's /api/v1/projects: where it is, the version its figures are for,
@@ -512,6 +531,10 @@ mod tests {
         let catalog = load(&checkout()).expect("the checkout's game.json files parse");
         let ids: Vec<_> = catalog.games.iter().map(|g| g.id.as_str()).collect();
         assert_eq!(ids, ["rac1", "rac2", "rac3", "rac4", "rac5", "rac6"]);
+        let shorts: Vec<_> = catalog.games.iter().map(|g| g.short.as_str()).collect();
+        assert_eq!(shorts, ["RAC", "GC", "UYA", "DL", "SM", "SAC"]);
+        assert_eq!(short_name(&checkout(), "rac2"), "GC");
+        assert_eq!(short_name(&checkout(), "rac9"), "rac9", "the id when there is no game.json");
         // In game.json's order: rac1's PAL first.
         assert_eq!(
             catalog.version_keys(),

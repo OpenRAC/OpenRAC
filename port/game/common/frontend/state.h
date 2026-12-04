@@ -171,6 +171,9 @@ struct Kept {
     bool world_under_menu = false;
     // A movie's tick (frontend::set_movie_playing).
     bool movie = false;
+    // A tick whose view the game framed for a wide picture itself (frontend::set_full_width_view):
+    // its horizontal tangent fills the width as it is, not widened as the picture.
+    bool full_width = false;
     // What the mods' overlays are drawn over (mods::overlay_phase, an OPENRAC_OVERLAY_* bit), read
     // on the game's thread when the tick was captured: not asked again when the frame is shown, as
     // a queued frame of play can be shown just after the game opened a menu.
@@ -236,6 +239,7 @@ struct FramePresentation {
     unsigned picker_layers = 0;
     bool freecam = false;    // Set by the renderer when it applies freecam to this frame.
     int camera_level = -1;   // Level that supplied the rendered camera.
+    std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
     std::uint64_t tick = 0;  // Submitted window-frame number, including interpolation metadata.
 
     int window_width = 0;   // Drawable window extent, read on the window thread.
@@ -406,6 +410,12 @@ struct State {
     // source in game memory: its index in `effects` and that hash (effect_quad).
     std::unordered_map<std::uint64_t, std::uint32_t> effect_textures;
     const void* effect_textures_for = nullptr;
+    // Effect textures whose PCSX2 picture is still being read in the background: their ids in
+    // effect_textures, and pcsx2_pack::ready_version() when last checked. They are converted
+    // again once the picture is ready.
+    std::vector<std::uint64_t> effect_textures_pending;
+    std::size_t effect_textures_to_check = 0;  // of those, still to make again (a few a frame)
+    std::uint64_t effect_textures_pcsx2_version = 0;
 
     struct EffectTextureId {
         std::size_t effect;
@@ -451,6 +461,7 @@ struct State {
     // (a level's tick without a world: the vendor's darkening), else a cleared frame.
     TickPictures tick_pictures;
     bool movie_playing = false;  // set_movie_playing
+    bool full_width_view = false;  // set_full_width_view, this tick only
     // What the window is in now of the player's settings (apply_settings): the display mode, the
     // display; the picture's shape; the swap's wait as asked and as the
     // driver took it; whether the sound is held silent (the window lost the keyboard).

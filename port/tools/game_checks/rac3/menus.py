@@ -17,7 +17,7 @@ page must:
 The picture of the window at the end of each step is kept as OUT/ROUTE/NN-step.png. OUT/report.md
 has a table of every step's result, OUT/report.json the same for a program.
 
-    python3 port/game/rac3-pal/menus.py --exe "<the built app's program>" --data <data folder>
+    python3 port/tools/game_checks/rac3/menus.py --exe "<the built app's program>" --data <data folder>
         [--version pal|ntsc] [--out build/rac3-menus] [--only ROUTE,...] [--jobs N]
 
 The data folder holds iso_data/rac3/SCES_524.56 (PAL) or SCUS_973.53 (NTSC-U, openrac-rac3-ntsc) and

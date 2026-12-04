@@ -2620,6 +2620,14 @@ class Unit:
             level = self._shared_level()
             low, high = getattr(self.program, "relocate", None) or LEVEL_RELOCATE
             placed = self.program.level_data.get(level, {}).get(symbol) if level is not None and symbol else None
+            if (placed is None and level is not None and symbol and not named
+                    and symbol not in self.program.level_names and symbol in self.program.symbols):
+                # The same datum by another name the build gave the executable's address (PAL's
+                # func_L00_00329930, v1.01's executable func_002B1C20, reads g_ground_check_inhibit
+                # as ref_L00_00327858_02, 0x001A8D50, which level 0's build put at 0x001A9070):
+                # read as level 0's 0x001A8D50 it was text, never 0, and every enemy's hit
+                # reaction took the planet gravity motion.
+                placed = self.program.level_data.get(level, {}).get(f"D_{address:08X}")
             if placed is not None and low <= placed < high and not code:
                 # A level function written with another program's address for the datum: v1.01's
                 # executable function that a release has only in its levels (USA v2.00's

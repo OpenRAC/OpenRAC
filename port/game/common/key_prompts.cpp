@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string_view>
 
 #include "key_labels.h"
@@ -159,11 +161,12 @@ std::uint8_t* row_of(std::uint8_t* font, std::uint32_t y) {
     return font + (kRow + y) * kFontWidth;
 }
 
-// A cell's picture: 0 the key's face, 1 white, 2 the letters' grey edge; and the face's left and
-// right end (x1 past it): a tab's, or a narrow key's.
+// A cell's picture: 0 the key's face, 1 white, 2 the letters' grey edge; the face's left and right
+// end (x1 past it): a tab's, or a narrow key's; and the glyph atlas's parts drawn in it, in order.
 struct Picture : std::array<std::array<std::uint8_t, kCellW>, kCellH> {
     int x0 = kFaceX0;
     int x1 = kFaceX1;
+    std::vector<renderer::sharp_cells::Glyph> glyphs;
 };
 
 // The mouse, 9 x 10: its outline, its two buttons and the wheel between them.
@@ -191,6 +194,51 @@ enum class Turn {
     Left
 };
 
+// The glyph atlas (key_prompts.h glyph_atlas()): squares of kAtlasCell texels, one glyph each, in
+// rows by kind, and under them the two keys' own pictures (a tab and a narrow key, 24 x 16 each).
+constexpr int kAtlasCell = 12;
+constexpr int kAtlasCols = 14;
+constexpr int kAtlasKeysY = 6 * kAtlasCell;
+constexpr int kAtlasWidth = kAtlasCols * kAtlasCell;
+constexpr int kAtlasHeight = kAtlasKeysY + kCellH;
+// The rows of characters; "\x01".."\x04" are the signs of return, shift, backspace and space.
+constexpr std::array<std::string_view, 5> kAtlasText =
+    {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789", "-=[]\\/#;'`,.*+", "\x01\x02\x03\x04"};
+// Row 4 goes on with the arrow keys' arrows (up, right, down, left); row 5 holds the mouse (alone,
+// then each button lit: left, right, middle, side) and the wheel's ways (up, right, down, left).
+constexpr int kAtlasArrowCol = 4, kAtlasArrowRow = 4, kAtlasMouseRow = 5, kAtlasWheelCol = 5;
+
+// Where a glyph's square is in the atlas (texels).
+struct AtlasCell {
+    int col = 0, row = 0;
+};
+
+std::optional<AtlasCell> atlas_char(char c) {
+    for (std::size_t row = 0; row < kAtlasText.size(); ++row) {
+        if (const std::size_t col = kAtlasText[row].find(c); col != std::string_view::npos) {
+            return AtlasCell{static_cast<int>(col), static_cast<int>(row)};
+        }
+    }
+    return std::nullopt;
+}
+
+// A glyph of `w` x `h` bits drawn with its top left at `left`, `top` (`scale` times its atlas
+// size): its atlas square, drawn so the glyph's box (with its grey edge) is where the cell's is.
+void place(Picture& p, AtlasCell at, int w, int h, float left, float top, float scale) {
+    const int ox = (kAtlasCell - (w + 1)) / 2, oy = (kAtlasCell - h) / 2;
+    constexpr int s = kGlyphAtlasScale;
+    p.glyphs.push_back(
+        {at.col * kAtlasCell * s,
+         at.row * kAtlasCell * s,
+         kAtlasCell * s,
+         kAtlasCell * s,
+         left - static_cast<float>(ox) * scale,
+         top - static_cast<float>(oy) * scale,
+         kAtlasCell * scale,
+         kAtlasCell * scale}
+    );
+}
+
 void put(Picture& p, int x, int y, std::uint8_t v) {
     if (x >= p.x0 && x < p.x1 && y >= kFaceY0 && y < kFaceY1) {
         p[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)] = v;
@@ -199,7 +247,8 @@ void put(Picture& p, int x, int y, std::uint8_t v) {
 
 // A picture of `w` x `h` (rows of bits, the leftmost pixel the highest), turned, its top left at
 // `left`, `top`.
-void draw_bits(Picture& p, int left, int top, const std::uint8_t* rows, int w, int h, Turn turn) {
+template <class Plot>
+void each_bit(const std::uint8_t* rows, int w, int h, Turn turn, Plot plot) {
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             if (((rows[y] >> (w - 1 - x)) & 1u) == 0) {
@@ -221,16 +270,27 @@ void draw_bits(Picture& p, int left, int top, const std::uint8_t* rows, int w, i
                     py = w - 1 - x;
                     break;
             }
-            put(p, left + px, top + py, 1);
+            plot(px, py);
         }
     }
 }
 
-void draw_mouse(Picture& p, int left, int top, MouseLit lit) {
+// The size of a picture of `w` x `h` bits once turned.
+int turned_w(int w, int h, Turn turn) {
+    return turn == Turn::Left || turn == Turn::Right ? h : w;
+}
+
+void draw_bits(Picture& p, int left, int top, const std::uint8_t* rows, int w, int h, Turn turn) {
+    each_bit(rows, w, h, turn, [&](int x, int y) { put(p, left + x, top + y, 1); });
+}
+
+// The mouse, 9 x 10, with a part lit.
+template <class Plot>
+void each_mouse_bit(MouseLit lit, Plot plot) {
     for (int y = 0; y < 10; ++y) {
         for (int x = 0; x < 9; ++x) {
             if ((kMouse[static_cast<std::size_t>(y)] >> (8 - x)) & 1u) {
-                put(p, left + x, top + y, 1);
+                plot(x, y);
             }
         }
     }
@@ -238,7 +298,7 @@ void draw_mouse(Picture& p, int left, int top, MouseLit lit) {
     if (lit == MouseLit::Side) {
         for (int y = 5; y <= 6; ++y) {
             for (int x = 1; x <= 2; ++x) {
-                put(p, left + x, top + y, 1);
+                plot(x, y);
             }
         }
         return;
@@ -247,10 +307,23 @@ void draw_mouse(Picture& p, int left, int top, MouseLit lit) {
     if (lit != MouseLit::None) {
         for (int y = 1; y <= 3; ++y) {
             for (int x = from; x < from + 3; ++x) {
-                put(p, left + x, top + y, 1);
+                plot(x, y);
             }
         }
     }
+}
+
+void draw_mouse(Picture& p, int left, int top, MouseLit lit) {
+    each_mouse_bit(lit, [&](int x, int y) { put(p, left + x, top + y, 1); });
+    place(
+        p,
+        {static_cast<int>(lit), kAtlasMouseRow},
+        9,
+        10,
+        static_cast<float>(left),
+        static_cast<float>(top),
+        1.0f
+    );
 }
 
 const std::uint8_t* glyph(char c, bool big) {
@@ -276,8 +349,24 @@ void draw_line(Picture& p, std::string_view text, bool big, int top) {
     const int n = std::min(static_cast<int>(text.size()), (p.x1 - p.x0 + 1) / advance);
     const int left = (p.x0 + p.x1 - (n * advance - 1)) / 2;
     for (int i = 0; i < n; ++i) {
-        if (const std::uint8_t* rows = glyph(text[static_cast<std::size_t>(i)], big)) {
+        const char c = text[static_cast<std::size_t>(i)];
+        if (const std::uint8_t* rows = glyph(c, big)) {
             draw_bits(p, left + i * advance, top, rows, w, h, Turn::Up);
+        }
+        // The atlas has the large letters: a small one is drawn from it as tall as the small font.
+        if (const auto at = atlas_char(c)) {
+            const float scale = big ? 1.0f : 5.0f / 7.0f;
+            // Centred on the small letter's box.
+            const float shift = big ? 0.0f : (5.0f * scale - 3.0f) / 2.0f;
+            place(
+                p,
+                *at,
+                5,
+                7,
+                static_cast<float>(left + i * advance) - shift,
+                static_cast<float>(top),
+                scale
+            );
         }
     }
 }
@@ -300,6 +389,17 @@ void draw_text(Picture& p, std::string_view text) {
 Picture key_picture(const std::string& label, bool narrow) {
     Picture p{};
     p.x1 = narrow ? kNarrowX1 : kFaceX1;
+    // The key's own picture first, then its glyphs.
+    p.glyphs.push_back(
+        {(narrow ? kCellW : 0) * kGlyphAtlasScale,
+         kAtlasKeysY * kGlyphAtlasScale,
+         kCellW * kGlyphAtlasScale,
+         kCellH * kGlyphAtlasScale,
+         0.0f,
+         0.0f,
+         static_cast<float>(kCellW),
+         static_cast<float>(kCellH)}
+    );
     const int top = (kFaceY0 + kFaceY1 - 10) / 2;
     // The mouse alone, or a button of it lit.
     const auto mouse_only = [&](MouseLit lit) {
@@ -310,7 +410,17 @@ Picture key_picture(const std::string& label, bool narrow) {
         const int left = narrow ? p.x0 : 6;
         draw_mouse(p, left, top, lit);
         const bool across = turn == Turn::Left || turn == Turn::Right;
-        draw_bits(p, left + (across ? 11 : 10), top + (across ? 2 : 3), kWheelArrow, 5, 3, turn);
+        const int ax = left + (across ? 11 : 10), ay = top + (across ? 2 : 3);
+        draw_bits(p, ax, ay, kWheelArrow, 5, 3, turn);
+        place(
+            p,
+            {kAtlasWheelCol + static_cast<int>(turn), kAtlasMouseRow},
+            turned_w(5, 3, turn),
+            turned_w(3, 5, turn),
+            static_cast<float>(ax),
+            static_cast<float>(ay),
+            1.0f
+        );
     };
     if (label == "Mouse") {
         mouse_only(MouseLit::None);
@@ -337,7 +447,17 @@ Picture key_picture(const std::string& label, bool narrow) {
                           : label == "ArrowDown" ? Turn::Down
                           : label == "ArrowLeft" ? Turn::Left
                                                  : Turn::Right;
-        draw_bits(p, (p.x0 + p.x1 - 7) / 2, (kFaceY0 + kFaceY1 - 7) / 2, kArrow, 7, 7, turn);
+        const int ax = (p.x0 + p.x1 - 7) / 2, ay = (kFaceY0 + kFaceY1 - 7) / 2;
+        draw_bits(p, ax, ay, kArrow, 7, 7, turn);
+        place(
+            p,
+            {kAtlasArrowCol + static_cast<int>(turn), kAtlasArrowRow},
+            7,
+            7,
+            static_cast<float>(ax),
+            static_cast<float>(ay),
+            1.0f
+        );
     } else {
         draw_text(
             p, narrow ? openrac::keys::narrow_icon_label(label) : openrac::keys::icon_label(label)
@@ -626,6 +746,73 @@ std::vector<std::uint8_t> sharp_picture(
 
 }  // namespace
 
+std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas() {
+    static const std::shared_ptr<const renderer::sharp_cells::Picture> atlas = [] {
+        // 0 clear, 1 white, 2 the grey edge, as on the keys.
+        std::array<std::array<std::uint8_t, kAtlasWidth>, kAtlasHeight> grid{};
+        const auto draw = [&](AtlasCell at, int w, int h, auto each) {
+            const int left = at.col * kAtlasCell + (kAtlasCell - (w + 1)) / 2;
+            const int top = at.row * kAtlasCell + (kAtlasCell - h) / 2;
+            each([&](int x, int y) {
+                grid[static_cast<std::size_t>(top + y)][static_cast<std::size_t>(left + x)] = 1;
+            });
+        };
+        for (std::size_t row = 0; row < kAtlasText.size(); ++row) {
+            for (std::size_t col = 0; col < kAtlasText[row].size(); ++col) {
+                const std::uint8_t* rows = glyph(kAtlasText[row][col], true);
+                draw({static_cast<int>(col), static_cast<int>(row)}, 5, 7, [&](auto plot) {
+                    each_bit(rows, 5, 7, Turn::Up, plot);
+                });
+            }
+        }
+        for (int t = 0; t < 4; ++t) {
+            const auto turn = static_cast<Turn>(t);
+            draw({kAtlasArrowCol + t, kAtlasArrowRow}, 7, 7, [&](auto plot) {
+                each_bit(kArrow, 7, 7, turn, plot);
+            });
+            draw(
+                {kAtlasWheelCol + t, kAtlasMouseRow},
+                turned_w(5, 3, turn),
+                turned_w(3, 5, turn),
+                [&](auto plot) { each_bit(kWheelArrow, 5, 3, turn, plot); }
+            );
+        }
+        for (int lit = 0; lit <= static_cast<int>(MouseLit::Side); ++lit) {
+            draw({lit, kAtlasMouseRow}, 9, 10, [&](auto plot) {
+                each_mouse_bit(static_cast<MouseLit>(lit), plot);
+            });
+        }
+        // The grey edge to the right of the strokes, as on the keys.
+        for (auto& row : grid) {
+            for (std::size_t x = row.size() - 1; x > 0; --x) {
+                if (row[x] == 0 && row[x - 1] == 1) {
+                    row[x] = 2;
+                }
+            }
+        }
+        // The keys' own pictures stay clear: a pack that leaves them so keeps the game's tab.
+        auto out = std::make_shared<renderer::sharp_cells::Picture>();
+        out->width = kAtlasWidth * kGlyphAtlasScale;
+        out->height = kAtlasHeight * kGlyphAtlasScale;
+        out->pixels.resize(static_cast<std::size_t>(out->width * out->height) * 4);
+        for (int y = 0; y < out->height; ++y) {
+            for (int x = 0; x < out->width; ++x) {
+                const std::uint8_t v = grid[static_cast<std::size_t>(y / kGlyphAtlasScale)]
+                                           [static_cast<std::size_t>(x / kGlyphAtlasScale)];
+                if (v != 0) {
+                    const std::uint8_t shade = v == 1 ? 255 : 128;
+                    std::uint8_t* o =
+                        out->pixels.data() + static_cast<std::size_t>(y * out->width + x) * 4;
+                    o[0] = o[1] = o[2] = shade;
+                    o[3] = 0x80;  // opaque, as the GS reads it (and as a dumped font is)
+                }
+            }
+        }
+        return std::shared_ptr<const renderer::sharp_cells::Picture>(std::move(out));
+    }();
+    return atlas;
+}
+
 bool find_fonts(
     std::uint8_t* memory,
     std::uint32_t ram,
@@ -695,7 +882,11 @@ bool paint(const Fonts& f, const Labels& labels) {
         const std::uint8_t* from = row_of(f.font[static_cast<std::size_t>(i)], 0);
         rows[static_cast<std::size_t>(i)].assign(from, from + kFontWidth * kCellH);
         pages[static_cast<std::size_t>(i)] =
-            {static_cast<int>(kFontWidth), static_cast<int>(kFontBytes / kFontWidth), kSharp, {}};
+            {static_cast<int>(kFontWidth),
+             static_cast<int>(kFontBytes / kFontWidth),
+             kSharp,
+             {},
+             glyph_atlas()};
     }
     for (int c = 0; c < kCells; ++c) {
         const std::string& label = labels[static_cast<std::size_t>(c)];
@@ -714,13 +905,17 @@ bool paint(const Fonts& f, const Labels& labels) {
                                      )
                                    : keys[static_cast<std::size_t>(i)];
             renderer::sharp_cells::Cell cell{
-                static_cast<int>(u), static_cast<int>(kRow), kCellW, kCellH, {}, {}
+                static_cast<int>(u), static_cast<int>(kRow), kCellW, kCellH, {}, {}, {}, {}, {}
             };
             cell.rgb.reserve(static_cast<std::size_t>(kCellW * kCellH * 3));
+            cell.game.reserve(static_cast<std::size_t>(kCellW * kCellH * 4));
             for (int y = 0; y < kCellH; ++y) {
                 std::uint8_t* row = rows[static_cast<std::size_t>(i)].data()
                                     + static_cast<std::size_t>(y) * kFontWidth + u;
                 for (int x = 0; x < kCellW; ++x) {
+                    // The game's own texel, as the GS shows it (a pack's font is found by these).
+                    const std::uint8_t* own = f.palette + csm1(row[x]) * 4u;
+                    cell.game.insert(cell.game.end(), own, own + 4);
                     const std::uint8_t v =
                         p[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
                     row[x] =
@@ -733,6 +928,11 @@ bool paint(const Fonts& f, const Labels& labels) {
                 }
             }
             cell.sharp = sharp_picture(p, key, f.palette);
+            // The key without its glyphs, for a texture pack's glyph atlas to draw them on.
+            Picture blank{};
+            blank.x1 = p.x1;
+            cell.blank = sharp_picture(blank, key, f.palette);
+            cell.glyphs = p.glyphs;
             pages[static_cast<std::size_t>(i)].cells.push_back(std::move(cell));
         }
     }

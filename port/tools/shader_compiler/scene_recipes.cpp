@@ -7,6 +7,7 @@
 #include "enhanced/viewer/object_preview_shader_source.h"
 #include "enhanced/viewer/shader_sources.h"
 #include "renderer/gl/shader_recipe.h"
+#include "scene/object_preview_shader_source.h"
 #include "scene/shader_recipes.h"
 
 namespace openrac::renderer {
@@ -29,6 +30,7 @@ scene::SceneShaderInputs mesh_inputs(
     input.lighting = lighting;
     input.early = enhanced && lighting;
     input.enhanced = enhanced;
+    input.bake_probe_modes = enhanced && lighting;
     // Include batch shaders even when the player's device uses individual materials.
     input.materials = true;
 
@@ -48,9 +50,11 @@ void preview_recipes(ShaderRecipes& recipes) {
               "preview_neutral(a,n);}"
           ),
           enhanced::object_preview_lighting_source()}) {
-        std::string fragment(scene::shaders::object_preview_frag);
-        fragment.insert(fragment.find("// PREVIEW_LIGHTING"), code);
-        recipes.graphics("object viewer", scene::shaders::object_preview_vert, fragment);
+        recipes.graphics(
+            "object viewer",
+            scene::shaders::object_preview_vert,
+            scene::object_preview_fragment(code)
+        );
     }
 }
 
@@ -160,8 +164,11 @@ void scene_shader_recipes(ShaderRecipes& recipes, bool enhanced) {
             options.enhanced = enhanced;
             options.water_local = water_local;
             mesh_recipes(recipes, mesh_inputs(options, lighting));
-            shadow_recipes(recipes, options, lighting);
-            rigid_recipes(recipes);
+            // Runtime creates modern shadows and rigid prepasses only with enhanced rendering.
+            if (enhanced) {
+                shadow_recipes(recipes, options, lighting);
+                rigid_recipes(recipes);
+            }
         }
     }
 }

@@ -126,7 +126,7 @@ std::string generate_png(
     const std::filesystem::path& profile,
     const json::Value& recipe
 ) {
-    check_fields(recipe, {"output", "mask", "mode", "source", "colour", "gain"});
+    check_fields(recipe, {"output", "mask", "cyan_range", "mode", "source", "colour", "gain"});
     const auto& mode = recipe["mode"].string();
     if (mode != "source" && mode != "tint" && mode != "solid") {
         throw std::runtime_error("unknown emission texture mode");
@@ -135,7 +135,21 @@ std::string generate_png(
         || (mode == "solid" && !recipe["source"].is_null())) {
         throw std::runtime_error("emission colour or source does not apply to this mode");
     }
-    const auto mask = read_image(profile / "emission-masks" / png_name(recipe["mask"].string()), 1);
+    const bool cyan = !recipe["cyan_range"].is_null();
+    std::array<double, 2> range{};
+    Image mask;
+    if (cyan) {
+        const auto& limits = recipe["cyan_range"];
+        range = {limits[0].number(-1), limits[1].number(-1)};
+        if (mode != "source" || !recipe["mask"].is_null() || limits.items().size() != 2
+            || !(0 <= range[0] && range[0] < range[1] && range[1] <= 255)) {
+            throw std::runtime_error(
+                "cyan_range requires source mode and two increasing thresholds from 0 to 255"
+            );
+        }
+    } else {
+        mask = read_image(profile / "emission-masks" / png_name(recipe["mask"].string()), 1);
+    }
     const auto colour =
         mode == "source" ? std::array<double, 3>{255, 255, 255} : recipe_colour(recipe["colour"]);
     const double gain = recipe["gain"].is_null() ? 1.0 : recipe["gain"].number(-1);
@@ -146,15 +160,25 @@ std::string generate_png(
     Image source;
     if (mode != "solid") {
         source = read_image(level / source_texture(recipe["source"].string()), 3);
-        if (source.width != mask.width || source.height != mask.height) {
+        if (!cyan && (source.width != mask.width || source.height != mask.height)) {
             throw std::runtime_error("emission source and mask dimensions differ");
         }
     }
 
-    const auto count = static_cast<std::size_t>(mask.width) * static_cast<std::size_t>(mask.height);
+    const int width = cyan ? source.width : mask.width;
+    const int height = cyan ? source.height : mask.height;
+    const auto count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     std::vector<std::uint8_t> rgb(count * 3);
     for (std::size_t pixel = 0; pixel < count; ++pixel) {
-        const double weight = mask.pixels.get()[pixel] / 255.0;
+        double weight;
+        if (cyan) {
+            const auto* rgb_source = source.pixels.get() + pixel * 3;
+            const int score = std::min(rgb_source[1], rgb_source[2]) - rgb_source[0];
+            const double t = std::clamp((score - range[0]) / (range[1] - range[0]), 0.0, 1.0);
+            weight = std::pow(t * t * (3 - 2 * t), 1.0 / 2.2);
+        } else {
+            weight = mask.pixels.get()[pixel] / 255.0;
+        }
         for (std::size_t channel = 0; channel < colour.size(); ++channel) {
             const std::size_t at = pixel * 3 + channel;
             const double base = source.pixels ? source.pixels.get()[at] * (colour[channel] / 255.0)
@@ -163,9 +187,7 @@ std::string generate_png(
         }
     }
     std::string png;
-    if (!stbi_write_png_to_func(
-            append_png, &png, mask.width, mask.height, 3, rgb.data(), mask.width * 3
-        )) {
+    if (!stbi_write_png_to_func(append_png, &png, width, height, 3, rgb.data(), width * 3)) {
         throw std::runtime_error("cannot encode emission texture");
     }
     return png;
@@ -258,7 +280,9 @@ std::string emission_texture_fingerprint(
     if (!valid(game) || !valid(version) || !(number >= 0 && number <= 999)) {
         return {};
     }
-    const auto version_root = profiles / (game + '-' + version);
+    const auto material_version =
+        game == "rac2" && (version == "pal" || version == "ntsc2") ? "ntsc" : version;
+    const auto version_root = profiles / (game + '-' + material_version);
     const std::pair<std::string_view, std::filesystem::path> layers[] = {
         {"shared", profiles / game},
         {"version", version_root},
@@ -279,9 +303,13 @@ std::string emission_texture_fingerprint(
         fingerprint.update(bake_json::file_hash(installed / "material-overrides.json"));
         const auto document = bake_json::document(path);
         for (const auto& recipe : recipe_list(document, path).items()) {
-            fingerprint.update(
-                bake_json::file_hash(profile / "emission-masks" / png_name(recipe["mask"].string()))
-            );
+            if (recipe["cyan_range"].is_null()) {
+                fingerprint.update(
+                    bake_json::file_hash(
+                        profile / "emission-masks" / png_name(recipe["mask"].string())
+                    )
+                );
+            }
             if (recipe["mode"].string() != "solid") {
                 fingerprint.update(
                     bake_json::file_hash(level / source_texture(recipe["source"].string()))

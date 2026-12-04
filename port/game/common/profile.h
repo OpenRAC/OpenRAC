@@ -104,7 +104,17 @@ struct GameState {
     }
 
     // Returns the camera's view matrix, in the renderer's convention (looking down -Z, Y up).
-    renderer::Mat4 view() const { return renderer::look_along(camera_position, forward, up); }
+    // The Mirrored Levels cheat turns the game's left row around (update_camera's cross product):
+    // the view then flips its side axis too, so the world is drawn mirrored as on the console.
+    renderer::Mat4 view() const {
+        auto v = renderer::look_along(camera_position, forward, up);
+        if (renderer::dot(left, renderer::cross(up, forward)) < 0.0f) {
+            for (int c = 0; c < 4; ++c) {
+                v[4 * c] = -v[4 * c];
+            }
+        }
+        return v;
+    }
 
     // Returns a reversed-depth projection with the game's vertical field of view; the horizontal
     // one follows `aspect`, the target's width over its height.
@@ -154,6 +164,18 @@ public:
 
     // Cloud shadows are opt-in per level.
     virtual renderer::CloudShadowSettings cloud_shadow_defaults(int /*level*/) const { return {}; }
+
+    // Hull first, followed by its attached meshes. Zero addresses denote absent parts.
+    virtual std::array<std::uint32_t, 14> space_shadow_parts(
+        std::span<const std::uint8_t>, const GameState&
+    ) const {
+        return {};
+    }
+
+    // Enhanced directional light travels along this vector when the level supplies one.
+    virtual std::optional<renderer::Vec3> sunlight_direction_default(int /*level*/) const {
+        return std::nullopt;
+    }
 
     // Reads the camera and the live mobys from the game's active main memory, `ram`. `level` is
     // the level program loaded now (-1 for the boot program, the title and the menus): each has its

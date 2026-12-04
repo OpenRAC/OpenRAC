@@ -437,6 +437,11 @@ void sharp_pictures() {
     }
     CHECK(white > 200);
     CHECK(between > 0);
+    // The page as the game made it (a texture pack finds its font by it), with both keys' cells.
+    std::vector<std::uint8_t> unpainted;
+    std::vector<sharp::Found> keys;
+    CHECK(sharp::unpainted(256, 128, painted.data(), unpainted, keys));
+    CHECK(unpainted == game && keys.size() == 2);
     // A texel of a cell not as painted (another mod's, a game reload): not ours.
     std::vector<std::uint8_t> other = painted;
     other[(100 * 256 + 10) * 4] ^= 1;
@@ -447,6 +452,100 @@ void sharp_pictures() {
     p.update(f, kp::Labels{});
     CHECK(!sharp::picture(256, 128, painted.data(), big));
     CHECK(!sharp::picture(256, 128, game.data(), big));
+}
+
+// The FNV-1a hash a texture pack knows a texture by (texture_pack::image_hash).
+std::uint64_t pack_hash(const openrac::renderer::sharp_cells::Picture& p) {
+    std::uint64_t h = 1469598103934665603ull;
+    const auto mix = [&](std::uint8_t byte) {
+        h ^= byte;
+        h *= 1099511628211ull;
+    };
+    for (const int side : {p.width, p.height}) {
+        for (int i = 0; i < 4; ++i) {
+            mix(static_cast<std::uint8_t>(static_cast<std::uint32_t>(side) >> (8 * i)));
+        }
+    }
+    for (const std::uint8_t byte : p.pixels) {
+        mix(byte);
+    }
+    return h;
+}
+
+// The glyph atlas: one picture for every key, the same in every game (its name in a pack is its
+// hash, docs/port/TEXTURE_PACKS.md), and each painted key names its parts of it.
+void glyph_atlas() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    const auto atlas = kp::glyph_atlas();
+    constexpr int s = kp::kGlyphAtlasScale;
+    CHECK(atlas != nullptr && atlas->width == 168 * s && atlas->height == 88 * s);
+    CHECK(pack_hash(*atlas) == 0x727338c69845d62eull);
+    const auto alpha = [&](int x, int y) {
+        return atlas->pixels[static_cast<std::size_t>((y * atlas->width + x) * 4 + 3)];
+    };
+    // Each square holds its glyph; the keys' own pictures are clear.
+    const auto ink = [&](int col, int row) {
+        int n = 0;
+        for (int y = row * 12 * s; y < (row + 1) * 12 * s; ++y) {
+            for (int x = col * 12 * s; x < (col + 1) * 12 * s; ++x) {
+                n += alpha(x, y) == 0x80 ? 1 : 0;
+            }
+        }
+        return n;
+    };
+    for (int col = 0; col < 13; ++col) {
+        CHECK(ink(col, 0) > 0 && ink(col, 1) > 0);
+    }
+    CHECK(ink(9, 2) > 0 && ink(13, 3) > 0 && ink(7, 4) > 0 && ink(8, 5) > 0);
+    CHECK(ink(10, 2) == 0 && ink(9, 5) == 0);
+    for (int y = 72 * s; y < 88 * s; ++y) {
+        for (int x = 0; x < 48 * s; ++x) {
+            CHECK(alpha(x, y) == 0);
+        }
+    }
+
+    std::vector<std::uint8_t> m = game_memory(3, 64);
+    kp::Fonts f;
+    CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
+    kp::Labels l{};
+    l[kp::Cross] = "KeyW";
+    l[kp::L1] = "Space";
+    l[kp::R2] = "MouseLeft";
+    l[kp::R1] = "WheelUp";
+    kp::Painter p;
+    p.update(f, l);
+    std::vector<std::uint8_t> painted = converted(m);
+    std::vector<std::uint8_t> unpainted;
+    std::vector<sharp::Found> keys;
+    CHECK(sharp::unpainted(256, 128, painted.data(), unpainted, keys));
+    CHECK(keys.size() == 4);
+    const auto key_at = [&](int x) -> const sharp::Found& {
+        for (const sharp::Found& k : keys) {
+            if (k.x == x) {
+                return k;
+            }
+        }
+        CHECK(false);
+        return keys[0];
+    };
+    // Cross, a narrow key: its picture, then the W from its square, its box where the key's is.
+    const sharp::Found& w = key_at(0);
+    CHECK(w.atlas == atlas && w.glyphs.size() == 2);
+    CHECK(w.blank.size() == w.sharp.size() && w.blank != w.sharp);
+    CHECK(w.glyphs[0].ax == 24 * s && w.glyphs[0].ay == 72 * s && w.glyphs[0].w == 24.0f);
+    CHECK(w.glyphs[1].ax == 9 * 12 * s && w.glyphs[1].ay == 12 * s);
+    CHECK(w.glyphs[1].x == 6.0f && w.glyphs[1].y == 3.0f && w.glyphs[1].w == 12.0f);
+    // L1, a tab: SPACE in small letters, drawn from the large ones.
+    const sharp::Found& space = key_at(96);
+    CHECK(space.glyphs.size() == 6 && space.glyphs[0].ax == 0);
+    CHECK(space.glyphs[1].ax == 5 * 12 * s && space.glyphs[1].ay == 12 * s);
+    CHECK(space.glyphs[1].h < 12.0f);
+    // R2: the mouse with its left button lit; R1: the mouse and the wheel's way up.
+    const sharp::Found& click = key_at(168);
+    CHECK(click.glyphs.size() == 2 && click.glyphs[1].ax == 12 * s && click.glyphs[1].ay == 60 * s);
+    const sharp::Found& wheel = key_at(144);
+    CHECK(wheel.glyphs.size() == 3 && wheel.glyphs[2].ax == 5 * 12 * s);
+    p.update(f, kp::Labels{});
 }
 
 void long_labels() {
@@ -473,6 +572,7 @@ int main() {
     every_key();
     narrow_keys();
     sharp_pictures();
+    glyph_atlas();
     std::puts("key_prompts: ok");
     return 0;
 }

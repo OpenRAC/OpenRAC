@@ -81,7 +81,7 @@ async function press(...buttons: string[]) {
 }
 
 it("shows Metal as the iOS renderer", async () => {
-  await page.goto(`${base}?built&latest&page=settings&vulkan`);
+  await page.goto(`${base}?built&latest&page=settings&vulkan&tab=games`);
   const renderer = page.locator(".setting").filter({ hasText: "Renderer" });
 
   await renderer.getByText("Metal", { exact: true }).waitFor();
@@ -167,6 +167,7 @@ it("exports a chosen slot through the native share command", async () => {
 
 it("opens Files and previews a save before an explicit import confirmation", async () => {
   await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByRole("menuitem", { name: "An OpenRAC saves file (.zip)…" }).click();
   const dialog = page.getByRole("dialog", { name: "Import saves" });
 
   await dialog.getByText(/Replaces Kerwan/).waitFor();
@@ -193,7 +194,7 @@ it("keeps future games visible without offering an unsupported iOS disc import",
   expect(await action.textContent()).toContain("Not available on iOS");
   expect(await action.isDisabled()).toBe(true);
   expect(
-    await page.getByRole("button", { name: "Set up from your disc", exact: true }).count(),
+    await page.getByRole("button", { name: "Setup from your disc", exact: true }).count(),
   ).toBe(0);
   expect(await page.locator(".list .entry").count()).toBe(6);
 });

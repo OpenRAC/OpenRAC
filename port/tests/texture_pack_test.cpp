@@ -577,6 +577,23 @@ void test_empty_alpha_dump(const fs::path& root) {
     CHECK(disk().size() == 2 && disk().contains("Interface/" + rgb));
 }
 
+// An opaque picture with alpha 0 (rac1's legal screen) is dumped with alpha 128, under its own hash.
+void test_opaque_dump(const fs::path& root) {
+    disk().clear();
+    texture_pack::configure({}, root / "opaque", {load, save});
+    Rgba8Image image(2, 2);
+    image.pixels[0] = 90;
+    const std::uint64_t original = texture_pack::image_hash(image);
+    CHECK(!texture_pack::replace(image, {.interface = true, .opaque = true}));
+    CHECK(texture_pack::image_hash(image) == original && image.pixels[3] == 0);
+    const auto dumped = disk().find("Interface/" + texture_pack::file_name(original));
+    CHECK(dumped != disk().end());
+    CHECK(dumped->second.pixels[0] == 90);
+    for (std::size_t a = 3; a < dumped->second.pixels.size(); a += 4) {
+        CHECK(dumped->second.pixels[a] == 0x80);
+    }
+}
+
 // Keeps existing replacements of transparent source images addressable by their original hashes.
 void test_transparent_pack_lookup(const fs::path& root) {
     disk().clear();
@@ -706,6 +723,7 @@ int main() {
     check_cycles(pack);
     check_live(pack);
     test_empty_alpha_dump(pack / "empty-alpha");
+    test_opaque_dump(pack / "opaque");
     test_transparent_pack_lookup(pack / "transparent-pack");
     test_blank_animation_frames(pack / "blank-animation");
     fs::remove_all(pack);
