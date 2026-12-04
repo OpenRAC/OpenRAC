@@ -540,7 +540,9 @@ void drawer(const Shown& shown) {
             for (int i = 0; i < jump_count; ++i) {
                 const std::string_view label = s_jumps[i];
                 sizes[i] =
-                    font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, label.data(), label.data() + label.size())
+                    font->CalcTextSizeA(
+                            font->FontSize, FLT_MAX, 0.0f, label.data(), label.data() + label.size()
+                    )
                         .x;
                 natural += sizes[i] + dp(kJumpPad);
             }
@@ -560,8 +562,8 @@ void drawer(const Shown& shown) {
             }
             const float most_scroll = std::max(0.0f, strip.total - room);
             const ImVec2 at = io.MouseClickedPos[0];
-            const bool strip_press = at.x >= left && at.x <= right && at.y >= top.y + head
-                                     && at.y <= top.y + header;
+            const bool strip_press =
+                at.x >= left && at.x <= right && at.y >= top.y + head && at.y <= top.y + header;
             if (ImGui::IsMouseClicked(0)) {
                 s_strip_drag = false;
             }
@@ -631,9 +633,9 @@ void drawer(const Shown& shown) {
                 );
                 // The tap area: the cell (within the row), the header's full height under Resume.
                 if (s.menu_open && ImGui::IsMouseReleased(0) && !s.menu_scroll.dragged
-                    && !s_strip_drag && at.x >= std::max(ca.x, left)
-                    && at.x < std::min(cb.x, right) && at.y >= top.y + head
-                    && at.y <= top.y + header && (i >= kMainJumps || s_jump_marks[i] > 0.0f)) {
+                    && !s_strip_drag && at.x >= std::max(ca.x, left) && at.x < std::min(cb.x, right)
+                    && at.y >= top.y + head && at.y <= top.y + header
+                    && (i >= kMainJumps || s_jump_marks[i] > 0.0f)) {
                     menu_sound(MenuSound::Page);
                     if (i >= kMainJumps) {
                         s.drawer_developer = true;  // its section is behind the fold

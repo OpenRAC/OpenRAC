@@ -189,10 +189,19 @@ constexpr Words kWords[] = {
       "Cambia schermo, immagine e fotogrammi"}},
 };
 // Texts with a number in them: the words around it.
-constexpr Words kCustom = {{"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}};
-constexpr Words kAnisotropic = {{"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}};
-constexpr Words kNotConnected =
-    {{" (not connected)", " (non connecté)", " (nicht verbunden)", " (no conectado)", " (non collegato)"}};
+constexpr Words kCustom = {
+    {"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}
+};
+constexpr Words kAnisotropic = {
+    {"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}
+};
+constexpr Words kNotConnected = {
+    {" (not connected)",
+     " (non connecté)",
+     " (nicht verbunden)",
+     " (no conectado)",
+     " (non collegato)"}
+};
 
 }  // namespace
 

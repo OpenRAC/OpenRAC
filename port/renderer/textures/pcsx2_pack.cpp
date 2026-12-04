@@ -435,13 +435,17 @@ std::shared_ptr<const Rgba8Image> composed_atlas(std::uint64_t key) {
     return nullptr;
 }
 
-void keep_atlas(std::uint64_t key, std::uint64_t generation, std::shared_ptr<const Rgba8Image> image) {
+void keep_atlas(
+    std::uint64_t key, std::uint64_t generation, std::shared_ptr<const Rgba8Image> image
+) {
     const std::lock_guard guard(atlas_lock);
     if (generation != atlas_generation) {
         return;
     }
     if (composed_atlases.size() >= kAtlasesKept) {
-        composed_atlases.erase(std::ranges::min_element(composed_atlases, {}, &ComposedAtlas::used));
+        composed_atlases.erase(
+            std::ranges::min_element(composed_atlases, {}, &ComposedAtlas::used)
+        );
     }
     composed_atlases.push_back({key, std::move(image), ++atlas_uses});
 }
@@ -454,18 +458,26 @@ void forget_atlases() {
 
 // Copies `picture` scaled (nearest) into `atlas`'s `width` x `height` texels at `x`, `y`. The
 // source column of each texel is worked out once for the whole rectangle.
-void blit_scaled(Rgba8Image& atlas, int x, int y, int width, int height, const Rgba8Image& picture) {
+void blit_scaled(
+    Rgba8Image& atlas, int x, int y, int width, int height, const Rgba8Image& picture
+) {
     std::vector<int> columns(static_cast<std::size_t>(width));
     for (int i = 0; i < width; ++i) {
         columns[i] = static_cast<int>(std::int64_t{i} * picture.width / width);
     }
     for (int row = 0; row < height; ++row) {
         const int from = static_cast<int>(std::int64_t{row} * picture.height / height);
-        const std::uint8_t* in = picture.pixels.data() + static_cast<std::size_t>(from) * picture.width * 4;
-        std::uint8_t* out = atlas.pixels.data()
-                            + (static_cast<std::size_t>(y + row) * atlas.width + static_cast<std::size_t>(x)) * 4;
+        const std::uint8_t* in =
+            picture.pixels.data() + static_cast<std::size_t>(from) * picture.width * 4;
+        std::uint8_t* out =
+            atlas.pixels.data()
+            + (static_cast<std::size_t>(y + row) * atlas.width + static_cast<std::size_t>(x)) * 4;
         for (int i = 0; i < width; ++i) {
-            std::memcpy(out + static_cast<std::size_t>(i) * 4, in + static_cast<std::size_t>(columns[i]) * 4, 4);
+            std::memcpy(
+                out + static_cast<std::size_t>(i) * 4,
+                in + static_cast<std::size_t>(columns[i]) * 4,
+                4
+            );
         }
     }
 }
@@ -655,6 +667,7 @@ bool replace_crops(
         const std::lock_guard guard(atlas_lock);
         generation = atlas_generation;
     }
+
     // The crops whose texels match, with their pictures. While any of them is still being read in
     // the background the original is drawn: the atlas is composed once, when all are ready, not
     // again for each picture as it arrives.
@@ -662,6 +675,7 @@ bool replace_crops(
         const Crop* crop;
         std::shared_ptr<const Rgba8Image> picture;
     };
+
     std::vector<Match> matches;
     bool waiting = false;
     for (const auto& crop : *entries) {
@@ -679,7 +693,8 @@ bool replace_crops(
             continue;
         }
         bool later = false;
-        auto picture = picture_for(crop.file, AlphaScale::Gs, pending != nullptr ? &later : nullptr);
+        auto picture =
+            picture_for(crop.file, AlphaScale::Gs, pending != nullptr ? &later : nullptr);
         waiting = waiting || later;
         if (picture) {
             matches.push_back({&crop, std::move(picture)});
@@ -714,7 +729,9 @@ bool replace_crops(
                 }
             }
         }
-        blit_scaled(atlas, crop->left * scale_x, crop->top * scale_y, w * scale_x, h * scale_y, *picture);
+        blit_scaled(
+            atlas, crop->left * scale_x, crop->top * scale_y, w * scale_x, h * scale_y, *picture
+        );
         log::verbose("PCSX2 cropped texture: {}", path_text(crop->file.filename()));
     }
     if (atlas.pixels.empty()) {
