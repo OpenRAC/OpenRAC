@@ -556,6 +556,15 @@ public:
 
     bool own_mobys_into_narrow_buffers() const override { return true; }
 
+    // GetEffectTex's frame copies, as Up Your Arsenal's: handles -1 and -2 give TEX0
+    // 0x6_2021_xxxx, -3 and -4 0x5_9820_4xxx. The hoverbike's shield (gfx_draw_flash_quad) draws
+    // the picture behind it from the first; read from the chip's blocks, it drew an old picture
+    // over the bike.
+    bool frame_copy_texture(std::uint64_t tex0) const override {
+        const std::uint64_t shape = tex0 & ~std::uint64_t{0x3FFF};  // all but TBP0
+        return shape == 0x620210000ull || shape == 0x598204000ull;
+    }
+
     bool images_outlast_list() const override { return true; }
 
     bool repeated_ticks_send_images() const override { return true; }
