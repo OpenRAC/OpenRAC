@@ -88,6 +88,16 @@
       "refs": ["port/game/rac2/host/wide_board.c"]
     },
     {
+      "id": "electrolyzer-text",
+      "kind": "fix",
+      "name": "Electrolyzer text",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "On the Electrolyzer's board the top line (Flip Connectors, Try Again) sits high in its banner. The bottom line is centred.",
+      "port": "The top line is drawn 4 lines lower, in the middle of its banner. Only the picture changes. PAL draws that line in a smaller font and is left as it is.",
+      "setting": {"key": "fix_electrolyzer_text", "default": true},
+      "refs": ["port/game/rac2/host/font.c"]
+    },
+    {
       "id": "wide-nanotech-orbs",
       "kind": "fix",
       "name": "Wide-screen crate orbs",
