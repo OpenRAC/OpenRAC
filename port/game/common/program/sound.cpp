@@ -250,6 +250,13 @@ void open_sound(bool report) {
     }
 }
 
+void reopen_sound() {
+    if (g_sound && !audio_ticked()) {
+        log::info("sound: opened again after the background");
+        g_sound->reopen_soon();
+    }
+}
+
 void watch_sound() {
     if (!g_window || audio_ticked()) {
         return;

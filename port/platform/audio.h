@@ -80,6 +80,10 @@ public:
     // time, up to kStallMaxMs. Returns false, with `error`, while the device could not be opened.
     bool watch(std::string& error);
 
+    // Opens the device again now, on a thread of its own, as watch() does for a stalled one: for an
+    // app back from the background, whose old stream may play silence or at the wrong pace.
+    void reopen_soon();
+
     static constexpr std::uint64_t kStallMs = 1500;
     static constexpr std::uint64_t kStallMaxMs = 30000;
 
@@ -117,6 +121,8 @@ private:
     void start_mixer(int device_frames);
     void stop_mixer();
     void mix();
+    // Keeps at least `frames` (one request of the device) and a chunk ready, up to the ring's room.
+    void fit_request(std::size_t frames);
     // Fills `out` from the frames ahead; silence where there are none.
     void take_ahead(std::span<std::int16_t> out);
 
@@ -145,8 +151,8 @@ private:
 
     // The frames ahead, and the count of frames whose render has begun: a chunk counts from before
     // its render, so that unheard_frames() never misses the frames the callback is rendering.
-    int m_ahead = 0;   // asked for
-    int m_target = 0;  // kept ready (start_mixer)
+    int m_ahead = 0;                // asked for
+    std::atomic<int> m_target{0};   // kept ready (start_mixer); grows with the device's requests
     int m_device_rate = kAudioRate;
     std::unique_ptr<AudioRing> m_ring;
     std::atomic<std::uint64_t> m_reserved{0};
