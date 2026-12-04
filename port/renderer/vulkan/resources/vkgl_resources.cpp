@@ -71,9 +71,6 @@ VkImageView make_view(
 
 // ---- Samplers ----
 
-// The sampler for these parameters, made at its first use.
-static VkSampler sampler_made(const SamplerParams& p, bool integer);
-
 VkFilter filter_of(GLenum f) {
     return f == GL_NEAREST || f == wgl::GL_NEAREST_MIPMAP_NEAREST || f == kGlNearestMipmapLinear
                ? VK_FILTER_NEAREST
@@ -408,6 +405,9 @@ void generate_mipmaps(Image& image) {
 }
 
 // ---- Samplers ----
+
+// The sampler for these parameters, made at its first use.
+static VkSampler sampler_made(const SamplerParams& p, bool integer);
 
 VkSampler sampler_for(const SamplerParams& p, bool integer) {
     for (const auto& hit : g->sampler_hits) {
