@@ -68,18 +68,25 @@ struct State {
     std::string drawn;            // the text the texture holds
     std::uint32_t drawn_ink = 0;  // and its colours
     std::uint32_t drawn_paper = 0;
-    int width = 0;
+    int width = 0;     // the text's width in the texture
+    int capacity = 0;  // the texture's width: it only grows, so a new text rarely makes a new image
     unsigned texture = 0;
     unsigned framebuffer = 0;
 };
+
 State s;
 
-// The text as a picture: `ink` glyphs on a `paper` box, top row first.
+// The text's width in pixels, its box included.
+int text_width(const std::string& text) {
+    return static_cast<int>(text.size()) * kCell - 1 + 2 * kMargin;
+}
+
+// The text as a picture `stride` pixels wide (at least the text's width): `ink` glyphs on a
+// `paper` box, top row first.
 std::vector<std::uint8_t> picture(
-    const std::string& text, std::uint32_t ink, std::uint32_t paper, int& width, int& height
+    const std::string& text, std::uint32_t ink, std::uint32_t paper, int stride, int height
 ) {
-    width = static_cast<int>(text.size()) * kCell - 1 + 2 * kMargin;
-    height = kRows + 2 * kMargin;
+    const int width = stride;
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height * 4);
     for (std::size_t i = 0; i < rgba.size(); i += 4) {
         std::memcpy(&rgba[i], &paper, 4);
@@ -191,7 +198,7 @@ void draw(
         return;
     }
     int w = s.width;
-    int h = kRows + 2 * kMargin;
+    const int h = kRows + 2 * kMargin;
     if (s.texture == 0) {
         glGenTextures(1, &s.texture);
         glGenFramebuffers(1, &s.framebuffer);
@@ -199,11 +206,19 @@ void draw(
     glBindFramebuffer(GL_READ_FRAMEBUFFER, s.framebuffer);
     // The texture is sent again only when the text or its colours changed.
     if (s.text != s.drawn || ink != s.drawn_ink || paper != s.drawn_paper) {
-        const std::vector<std::uint8_t> rgba = picture(s.text, ink, paper, w, h);
-        upload_rgba8(s.texture, w, h, rgba);
+        w = text_width(s.text);
+        // A texture of a new size is a new image (and framebuffer) on Vulkan: up to 2 ms on
+        // Adreno when the text's length changed. The width is kept and only grows.
+        if (w > s.capacity) {
+            s.capacity = (w + 63) / 64 * 64;
+        }
+        const std::vector<std::uint8_t> rgba = picture(s.text, ink, paper, s.capacity, h);
+        upload_rgba8(s.texture, s.capacity, h, rgba);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_NEAREST));
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_NEAREST));
-        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.texture, 0);
+        glFramebufferTexture2D(
+            GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.texture, 0
+        );
         glBindTexture(GL_TEXTURE_2D, 0);
         s.drawn = s.text;
         s.drawn_ink = ink;
