@@ -183,7 +183,10 @@ bool drawer_event(const SDL_Event& e) {
                 return true;
             }
             const bool on_bar = on_edit_bar(e.tfinger);
-            if (!s.pointer_down && (s.menu_open || s.visible || on_bar)) {
+            // The picker's and the object viewer's windows stay with the overlay hidden: they
+            // take taps as the overlay's do.
+            const bool windows = s.visible || picker_enabled() || s.object_viewer.open;
+            if (!s.pointer_down && (s.menu_open || windows || on_bar)) {
                 s.pointer = e.tfinger.fingerID;
                 s.pointer_down = true;
                 pointer_at(e.tfinger);
@@ -191,7 +194,7 @@ bool drawer_event(const SDL_Event& e) {
             }
             // The game's on-screen pad has the finger unless the menu, the editor's bar or one of
             // the overlay's windows is under it.
-            if (!s.menu_open && !on_bar && !(s.visible && on_overlay_window(at))) {
+            if (!s.menu_open && !on_bar && !(windows && on_overlay_window(at))) {
                 return false;
             }
             s.taken.push_back(e.tfinger.fingerID);
