@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+
+/**
+ * The PS2 picture of a port tick: the display lists the port walked (OPENRAC_LIST_STREAM) run
+ * through VIF1, VU1, the GIF and the software GS of this folder, tick by tick from the first one.
+ * For the renderer tests only (docs/port/RENDER_ORACLE.md): the port itself emulates nothing.
+ *
+ * The lists hold only what the game still sends to the GS in the port (liquids, effect strips,
+ * sprites, the 2D layer). The world the port draws from game data (terrain, ties, shrubs, mobys,
+ * sky, particles) is not in them.
+ */
+
+#pragma once
+
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "ps2/graphics.h"
+
+namespace oracle {
+
+using ps2::s32;
+using ps2::u32;
+using ps2::u64;
+using ps2::u8;
+
+/** One tick of a list stream. */
+struct Record {
+    /** The port's frame index (g->index). */
+    u32 tick = 0;
+
+    /** The level loaded then, -1 for the boot program, -2 none. */
+    s32 level = 0;
+
+    /** The VIF data of the tick's display list. */
+    std::vector<u8> vif;
+};
+
+/** Reads the file OPENRAC_LIST_STREAM wrote: "ORLSTRM1", then records "ORLT". */
+class StreamReader {
+public:
+    /** Opens a stream; `ok()` says whether it is one. */
+    explicit StreamReader(const std::string& path);
+    ~StreamReader();
+    StreamReader(const StreamReader&) = delete;
+    StreamReader& operator=(const StreamReader&) = delete;
+
+    /** True when the file opened and starts with the stream's magic. */
+    bool ok() const { return file_ != nullptr; }
+
+    /** Reads the next record; false at the end or at a broken record. */
+    bool next(Record& out);
+
+private:
+    std::FILE* file_ = nullptr;
+};
+
+/** A primitive the GS drew: its state line and its box in the target, in pixels. */
+struct Primitive {
+    std::string state;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+};
+
+/** What one tick drew. */
+struct Tick {
+    u32 tick = 0;
+    s32 level = 0;
+    std::size_t bytes = 0;
+    u64 primitives = 0;
+    double ms = 0;
+
+    /** Pixel area of the primitives' boxes by target ("frame P/W psm F"). */
+    std::map<std::string, u64> area;
+
+    /** Scissor (x1, y1) of the primitives covering most area on each target. */
+    std::map<std::string, std::pair<int, int>> scissor;
+
+    /** The primitives, when asked for. */
+    std::vector<Primitive> drawn;
+
+    /** The target most of the tick drew to, "" when nothing was drawn. */
+    std::string main_target() const;
+};
+
+/** The PS2 model fed tick by tick. */
+class Oracle {
+public:
+    /** @param threads GS drawing threads (0: on the caller's thread). */
+    explicit Oracle(unsigned threads = 0);
+
+    /**
+     * Runs one tick's list. Ticks must come in order, from the first one of the run: VU1
+     * programs, textures and colour tables sent on earlier ticks stay in the model.
+     *
+     * @param keep_primitives Keep each primitive's state and box in the result.
+     */
+    Tick feed(const Record& record, bool keep_primitives);
+
+    /**
+     * The picture in a target, as a tick left it: `target` as Tick::area names it, cut to
+     * `width` x `height` pixels from the buffer's corner. Empty when the name is not a target.
+     */
+    ps2::Image picture(const std::string& target, int width, int height);
+
+    /** Every primitive state seen so far (the line without its box), with how often. */
+    const std::map<std::string, u64>& states() const { return states_; }
+
+    /** The `gstodo` bits met so far: GS features the model does not draw yet. */
+    u32 todo() const { return graphics_->gs.todo; }
+
+private:
+    std::unique_ptr<ps2::Graphics> graphics_;
+    std::map<std::string, u64> states_;
+    Tick* current_ = nullptr;
+    bool keep_ = false;
+};
+
+/** Writes an image as binary PPM (RGB). False when the file cannot be written. */
+bool write_ppm(const std::string& path, const ps2::Image& image);
+
+}  // namespace oracle

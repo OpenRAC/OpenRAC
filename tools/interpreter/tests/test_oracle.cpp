@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+
+/**
+ * Tests of the renderer tests' PS2 model (src/oracle): a list stream as OPENRAC_LIST_STREAM writes
+ * it, made here from GIF packets sent with VIF DIRECT, read back and drawn tick by tick. No game
+ * data is used.
+ */
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "check.h"
+#include "oracle/oracle.h"
+
+using namespace ps2;
+
+namespace {
+
+constexpr u32 kOffset = 2048;
+
+/** A tick's VIF data: one DIRECT packet of A+D register writes. */
+struct List {
+    std::vector<std::pair<u8, u64>> writes;
+
+    void set(u8 reg, u64 value) { writes.emplace_back(reg, value); }
+
+    /** A vertex in pixels (XYZ2, 12.4 fixed point with the offset). */
+    void xyz(u32 x, u32 y) {
+        set(gsreg::XYZ2, u64{(x + kOffset) * 16} | (u64{(y + kOffset) * 16} << 16));
+    }
+
+    std::vector<u8> bytes() const {
+        std::vector<u8> out;
+        auto word = [&](u32 w) {
+            for (int i = 0; i < 4; i++) {
+                out.push_back(static_cast<u8>(w >> (8 * i)));
+            }
+        };
+        auto dword = [&](u64 d) {
+            word(static_cast<u32>(d));
+            word(static_cast<u32>(d >> 32));
+        };
+        // Three NOPs put the DIRECT code last in its quadword, so its data starts on a quadword.
+        const u32 qwc = static_cast<u32>(writes.size()) + 1;
+        word(0);
+        word(0);
+        word(0);
+        word(0x50000000u | qwc);
+        // GIF tag: NLOOP, EOP, PACKED, one register (A+D).
+        dword(u64{writes.size()} | (u64{1} << 15) | (u64{1} << 60));
+        dword(0xE);
+        for (const auto& [reg, value] : writes) {
+            dword(value);
+            dword(reg);
+        }
+        return out;
+    }
+};
+
+/** The set-up a frame starts with: a 512-wide target at page 0, scissor 512 x 416. */
+void target(List& l) {
+    l.set(gsreg::PRMODECONT, 1);
+    l.set(gsreg::FRAME_1, u64{8} << 16);
+    l.set(gsreg::ZBUF_1, 200 | (u64{1} << 32));
+    l.set(gsreg::XYOFFSET_1, u64{kOffset * 16} | (u64{kOffset * 16} << 32));
+    l.set(gsreg::SCISSOR_1, (u64{511} << 16) | (u64{415} << 48));
+    l.set(gsreg::TEST_1, (u64{1} << 16) | (u64{1} << 17));
+}
+
+void sprite(List& l, u32 rgba, u32 x0, u32 y0, u32 x1, u32 y1) {
+    l.set(gsreg::PRIM, 6);
+    l.set(gsreg::RGBAQ, rgba);
+    l.xyz(x0, y0);
+    l.xyz(x1, y1);
+}
+
+/** Writes a stream of the given ticks' lists; returns its path. */
+std::string stream(const std::vector<std::vector<u8>>& ticks) {
+    const std::string path = "oracle-test.stream";
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::fwrite("ORLSTRM1", 1, 8, f);
+    u32 tick = 100;
+    for (const std::vector<u8>& vif : ticks) {
+        const u32 head[4] = {0x544C524Fu, tick++, 7, static_cast<u32>(vif.size())};
+        std::fwrite(head, 4, 4, f);
+        std::fwrite(vif.data(), 1, vif.size(), f);
+    }
+    std::fclose(f);
+    return path;
+}
+
+u32 at(const Image& image, int x, int y) {
+    return image.pixels[static_cast<std::size_t>(y * image.width + x)] & 0xFFFFFFu;
+}
+
+void test_reads_and_draws_ticks() {
+    List first;
+    target(first);
+    sprite(first, 0x000000FF, 10, 20, 30, 40);
+    List second;
+    sprite(second, 0x0000FF00, 100, 100, 110, 110);
+    oracle::StreamReader reader(stream({first.bytes(), second.bytes()}));
+    CHECK(reader.ok());
+
+    oracle::Oracle model;
+    oracle::Record r;
+    CHECK(reader.next(r));
+    CHECK_EQ(r.tick, 100u);
+    CHECK_EQ(r.level, 7);
+    const oracle::Tick one = model.feed(r, true);
+    CHECK_EQ(one.primitives, u64{1});
+    CHECK(one.main_target() == "frame 0/8 psm 00");
+    CHECK_EQ(one.scissor.at(one.main_target()).first, 512);
+    CHECK_EQ(one.scissor.at(one.main_target()).second, 416);
+    CHECK_EQ(one.drawn.size(), std::size_t{1});
+    CHECK_EQ(one.drawn[0].x0, 10);
+    CHECK_EQ(one.drawn[0].y1, 40);
+
+    // The second tick keeps the first's registers and picture, as the GS does.
+    CHECK(reader.next(r));
+    const oracle::Tick two = model.feed(r, false);
+    CHECK_EQ(two.primitives, u64{1});
+    CHECK(two.drawn.empty());
+    const Image picture = model.picture(two.main_target(), 512, 416);
+    CHECK_EQ(picture.width, 512);
+    CHECK_EQ(at(picture, 15, 25), 0x0000FFu);
+    CHECK_EQ(at(picture, 105, 105), 0x00FF00u);
+    CHECK_EQ(at(picture, 200, 200), 0u);
+    CHECK(!reader.next(r));
+
+    // One state line, seen twice (the colour is not part of the state).
+    CHECK_EQ(model.states().size(), std::size_t{1});
+    CHECK_EQ(model.states().begin()->second, u64{2});
+    CHECK(model.picture("nothing", 4, 4).pixels.empty());
+}
+
+void test_rejects_other_files() {
+    std::FILE* f = std::fopen("oracle-test.other", "wb");
+    std::fwrite("ORVIF1\0\0", 1, 8, f);
+    std::fclose(f);
+    CHECK(!oracle::StreamReader("oracle-test.other").ok());
+    CHECK(!oracle::StreamReader("oracle-test.missing").ok());
+}
+
+void test_writes_ppm() {
+    Image image;
+    image.width = 2;
+    image.height = 1;
+    image.pixels = {0xFF0000FFu, 0xFF00FF00u};
+    CHECK(oracle::write_ppm("oracle-test.ppm", image));
+    std::FILE* f = std::fopen("oracle-test.ppm", "rb");
+    char text[64] = {};
+    const std::size_t n = std::fread(text, 1, sizeof(text), f);
+    std::fclose(f);
+    CHECK_EQ(n, std::size_t{11 + 6});
+    CHECK(std::string(text, 11) == "P6\n2 1\n255\n");
+    CHECK_EQ(static_cast<u8>(text[11]), u8{0xFF});
+    CHECK_EQ(static_cast<u8>(text[15]), u8{0xFF});
+}
+
+}  // namespace
+
+int main() {
+    const TestCase tests[] = {
+        {"reads and draws ticks", test_reads_and_draws_ticks},
+        {"rejects other files", test_rejects_other_files},
+        {"writes ppm", test_writes_ppm},
+    };
+    return run_tests(tests);
+}

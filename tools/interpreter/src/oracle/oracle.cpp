@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+
+#include "oracle/oracle.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+
+namespace oracle {
+
+namespace {
+
+u32 u32_at(const u8* p) {
+    return u32{p[0]} | (u32{p[1]} << 8) | (u32{p[2]} << 16) | (u32{p[3]} << 24);
+}
+
+}  // namespace
+
+StreamReader::StreamReader(const std::string& path) {
+    file_ = std::fopen(path.c_str(), "rb");
+    char magic[8] = {};
+    if (file_ != nullptr
+        && (std::fread(magic, 1, 8, file_) != 8 || std::memcmp(magic, "ORLSTRM1", 8) != 0)) {
+        std::fclose(file_);
+        file_ = nullptr;
+    }
+}
+
+StreamReader::~StreamReader() {
+    if (file_ != nullptr) {
+        std::fclose(file_);
+    }
+}
+
+bool StreamReader::next(Record& out) {
+    u8 head[16];
+    if (file_ == nullptr || std::fread(head, 1, 16, file_) != 16
+        || std::memcmp(head, "ORLT", 4) != 0) {
+        return false;
+    }
+    out.tick = u32_at(head + 4);
+    out.level = static_cast<s32>(u32_at(head + 8));
+    out.vif.resize(u32_at(head + 12));
+    return std::fread(out.vif.data(), 1, out.vif.size(), file_) == out.vif.size();
+}
+
+std::string Tick::main_target() const {
+    std::string best;
+    u64 most = 0;
+    for (const auto& [target, pixels] : area) {
+        if (pixels > most) {
+            most = pixels;
+            best = target;
+        }
+    }
+    return best;
+}
+
+Oracle::Oracle(unsigned threads) : graphics_(std::make_unique<ps2::Graphics>()) {
+    graphics_->gs.set_threads(threads);
+    // Scissor area by state, per tick, to pick the main target's scissor.
+    graphics_->gs.on_primitive =
+        [this](const std::string& state, int x0, int y0, int x1, int y1, float, float) {
+            states_[state]++;
+            if (current_ == nullptr) {
+                return;
+            }
+            Tick& t = *current_;
+            t.primitives++;
+            const auto at = state.find("frame ");
+            const auto end = state.find(" mask", at);
+            const std::string target =
+                at == std::string::npos ? std::string("?") : state.substr(at, end - at);
+            const u64 w = x1 >= x0 ? static_cast<u64>(x1 - x0 + 1) : 1;
+            const u64 h = y1 >= y0 ? static_cast<u64>(y1 - y0 + 1) : 1;
+            t.area[target] += w * h;
+            // "scissor X0-X1,Y0-Y1": the largest seen on the target.
+            int sx0 = 0, sx1 = 0, sy0 = 0, sy1 = 0;
+            const auto sc = state.find("scissor ");
+            if (sc != std::string::npos
+                && std::sscanf(state.c_str() + sc, "scissor %d-%d,%d-%d", &sx0, &sx1, &sy0, &sy1)
+                       == 4) {
+                auto& s = t.scissor[target];
+                s.first = std::max(s.first, sx1 + 1);
+                s.second = std::max(s.second, sy1 + 1);
+            }
+            if (keep_) {
+                t.drawn.push_back(Primitive{state, x0, y0, x1, y1});
+            }
+        };
+}
+
+Tick Oracle::feed(const Record& record, bool keep_primitives) {
+    Tick t;
+    t.tick = record.tick;
+    t.level = record.level;
+    t.bytes = record.vif.size();
+    current_ = &t;
+    keep_ = keep_primitives;
+    const auto started = std::chrono::steady_clock::now();
+    graphics_->vif.write(record.vif.data(), record.vif.size());
+    graphics_->gs.finish();
+    t.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+               .count();
+    current_ = nullptr;
+    return t;
+}
+
+ps2::Image Oracle::picture(const std::string& target, int width, int height) {
+    unsigned page = 0, fbw = 0, psm = 0;
+    if (std::sscanf(target.c_str(), "frame %u/%u psm %x", &page, &fbw, &psm) != 3 || fbw == 0) {
+        return {};
+    }
+    graphics_->gs.finish();
+    return graphics_->gs.snapshot(page * 32, fbw, psm, width, height);
+}
+
+bool write_ppm(const std::string& path, const ps2::Image& image) {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (f == nullptr) {
+        return false;
+    }
+    std::fprintf(f, "P6\n%d %d\n255\n", image.width, image.height);
+    std::vector<u8> row(static_cast<std::size_t>(image.width) * 3);
+    for (int y = 0; y < image.height; y++) {
+        for (int x = 0; x < image.width; x++) {
+            const u32 p = image.pixels[static_cast<std::size_t>(y * image.width + x)];
+            row[static_cast<std::size_t>(x) * 3 + 0] = static_cast<u8>(p);
+            row[static_cast<std::size_t>(x) * 3 + 1] = static_cast<u8>(p >> 8);
+            row[static_cast<std::size_t>(x) * 3 + 2] = static_cast<u8>(p >> 16);
+        }
+        std::fwrite(row.data(), 1, row.size(), f);
+    }
+    return std::fclose(f) == 0;
+}
+
+}  // namespace oracle

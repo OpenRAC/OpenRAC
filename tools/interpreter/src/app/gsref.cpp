@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+
+/**
+ * openrac-gsref: the PS2 picture of the ticks of a port run (docs/port/RENDER_ORACLE.md).
+ *
+ *     openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] [--threads N]
+ *
+ * STREAM is the file OPENRAC_LIST_STREAM wrote. Every tick is run, from the first; for the ticks
+ * asked for (--at, or every N from --from) it writes OUT/gs_<tick>.ppm (the main target, cut to its
+ * scissor) and OUT/prims_<tick>.tsv (each primitive's state and box). OUT/ticks.jsonl has a line
+ * for each of those ticks and OUT/states.tsv every GS state of the run with its count.
+ *
+ * Test-only: it reads a stream made from your own disc's game, on your machine. The port itself
+ * emulates nothing.
+ */
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+#include <string>
+
+#include "oracle/oracle.h"
+
+namespace {
+
+void usage() {
+    std::fprintf(
+        stderr,
+        "usage: openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] "
+        "[--threads N]\n"
+    );
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        usage();
+        return 2;
+    }
+    const std::string stream_path = argv[1], out = argv[2];
+    std::set<unsigned long> at;
+    unsigned long every = 0, from = 0, until = ~0ul;
+    unsigned threads = 0;
+    for (int i = 3; i + 1 < argc; i += 2) {
+        const std::string flag = argv[i];
+        char* value = argv[i + 1];
+        if (flag == "--at") {
+            for (char* s = value; *s != '\0';) {
+                at.insert(std::strtoul(s, &s, 10));
+                if (*s == ',') {
+                    s++;
+                }
+            }
+        } else if (flag == "--every") {
+            every = std::strtoul(value, nullptr, 10);
+        } else if (flag == "--from") {
+            from = std::strtoul(value, nullptr, 10);
+        } else if (flag == "--until") {
+            until = std::strtoul(value, nullptr, 10);
+        } else if (flag == "--threads") {
+            threads = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
+        } else {
+            usage();
+            return 2;
+        }
+    }
+    if (!at.empty()) {
+        until = std::min(until, *at.rbegin());
+    }
+
+    oracle::StreamReader reader(stream_path);
+    if (!reader.ok()) {
+        std::fprintf(
+            stderr, "%s is not a list stream (OPENRAC_LIST_STREAM)\n", stream_path.c_str()
+        );
+        return 1;
+    }
+    std::FILE* ticks = std::fopen((out + "/ticks.jsonl").c_str(), "w");
+    if (ticks == nullptr) {
+        std::fprintf(stderr, "cannot write in %s\n", out.c_str());
+        return 1;
+    }
+
+    oracle::Oracle model(threads);
+    oracle::Record record;
+    unsigned long fed = 0, pictures = 0;
+    double ms = 0;
+    while (reader.next(record) && record.tick <= until) {
+        const bool wanted =
+            at.count(record.tick) != 0
+            || (every != 0 && record.tick >= from && (record.tick - from) % every == 0);
+        const oracle::Tick tick = model.feed(record, wanted);
+        fed++;
+        ms += tick.ms;
+        if (!wanted) {
+            continue;
+        }
+        const std::string target = tick.main_target();
+        int width = 0, height = 0;
+        if (auto it = tick.scissor.find(target); it != tick.scissor.end()) {
+            width = it->second.first;
+            height = it->second.second;
+        }
+        std::string picture;
+        if (!target.empty() && width > 0 && height > 0) {
+            picture = "gs_" + std::to_string(record.tick) + ".ppm";
+            oracle::write_ppm(out + "/" + picture, model.picture(target, width, height));
+            pictures++;
+        }
+        if (std::FILE* prims =
+                std::fopen((out + "/prims_" + std::to_string(record.tick) + ".tsv").c_str(), "w")) {
+            for (const oracle::Primitive& p : tick.drawn) {
+                std::fprintf(
+                    prims, "%d\t%d\t%d\t%d\t%s\n", p.x0, p.y0, p.x1, p.y1, p.state.c_str()
+                );
+            }
+            std::fclose(prims);
+        }
+        std::fprintf(
+            ticks,
+            "{\"tick\": %u, \"level\": %d, \"bytes\": %zu, \"primitives\": %llu, \"ms\": %.2f, "
+            "\"target\": \"%s\", \"width\": %d, \"height\": %d, \"picture\": \"%s\"}\n",
+            record.tick,
+            record.level,
+            tick.bytes,
+            static_cast<unsigned long long>(tick.primitives),
+            tick.ms,
+            target.c_str(),
+            width,
+            height,
+            picture.c_str()
+        );
+    }
+    std::fclose(ticks);
+
+    if (std::FILE* states = std::fopen((out + "/states.tsv").c_str(), "w")) {
+        for (const auto& [state, count] : model.states()) {
+            std::fprintf(
+                states, "%llu\t%s\n", static_cast<unsigned long long>(count), state.c_str()
+            );
+        }
+        std::fclose(states);
+    }
+    std::printf(
+        "%lu ticks, %.2f ms a tick, %lu pictures, %zu GS states, todo %#x\n",
+        fed,
+        fed != 0 ? ms / static_cast<double>(fed) : 0.0,
+        pictures,
+        model.states().size(),
+        model.todo()
+    );
+    return 0;
+}
