@@ -151,8 +151,8 @@ private:
 
     // The frames ahead, and the count of frames whose render has begun: a chunk counts from before
     // its render, so that unheard_frames() never misses the frames the callback is rendering.
-    int m_ahead = 0;                // asked for
-    std::atomic<int> m_target{0};   // kept ready (start_mixer); grows with the device's requests
+    int m_ahead = 0;               // asked for
+    std::atomic<int> m_target{0};  // kept ready (start_mixer); grows with the device's requests
     int m_device_rate = kAudioRate;
     std::unique_ptr<AudioRing> m_ring;
     std::atomic<std::uint64_t> m_reserved{0};

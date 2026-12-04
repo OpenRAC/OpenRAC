@@ -154,7 +154,10 @@ void func_001FFFB8(void) {
     for (int i = 0; i < SLOTS; i++) {
         const gaddr slot = slots + (gaddr)i * SLOT_BYTES;
         const int flags = GREF(int, slot + SLOT_FLAGS);
-        moved[i] = side == 0 ? 0 : (flags & ANCHOR_LEFT) != 0 ? -side : (flags & ANCHOR_RIGHT) != 0 ? side : 0;
+        moved[i] = side == 0                     ? 0
+                   : (flags & ANCHOR_LEFT) != 0  ? -side
+                   : (flags & ANCHOR_RIGHT) != 0 ? side
+                                                 : 0;
         GREF(int, slot + SLOT_X) += moved[i];
     }
     aridia_counters_out(side);
@@ -293,7 +296,10 @@ void func_L11_00313218(gaddr moby) {
 }
 
 unsigned long long func_001F4868(int effect) {
-    enum { RETICLE = 0x11 };
+    enum {
+        RETICLE = 0x11
+    };
+
     if (effect == RETICLE) {
         ship_hud_end();
     }

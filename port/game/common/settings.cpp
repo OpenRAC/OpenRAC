@@ -1093,7 +1093,8 @@ const char* name(FrameCounter mode) {
 
 const char* name(FrameCounterPlace place) {
     constexpr const char* kNames[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
-    return kNames[std::clamp(static_cast<int>(place), 0, static_cast<int>(FrameCounterPlace::Count) - 1)];
+    return kNames
+        [std::clamp(static_cast<int>(place), 0, static_cast<int>(FrameCounterPlace::Count) - 1)];
 }
 
 const char* name(DisplayMode mode) {

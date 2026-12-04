@@ -9,10 +9,11 @@
  * game's marks would sit at the full-size steps, so it draws with a total of zero (no marks) and
  * the wrapper draws them at the same steps, scaled. Both are native text drawing.
  */
+#include "bolt_totals.h"
+
 #include <stdint.h>
 #include <string.h>
 
-#include "bolt_totals.h"
 #include "game_protos.h"
 #include "openrac/guest.h"
 #include "rac2.h"

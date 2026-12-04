@@ -803,6 +803,7 @@ void draw_overlay(const FramePresentation& output) {
 // Orders the window-thread UI and render-thread presentation for a completed world snapshot.
 void present_frame(FramePresentation& output) {
     const crash::BreadcrumbScope breadcrumbs(output.source_frame);
+
     // A between-tick job keeps draw logging suppressed through its later presentation too.
     struct RestoreDrawDump {
         bool previous = renderer::g_dump_draws;
@@ -1275,15 +1276,18 @@ bool hold() {
     if (debug_overlay::holding() && !finish_render()) {
         return false;
     }
+
     // The game's sound waits with it, so it stays in step (the menu's own sounds still play).
     struct SoundHeld {
         bool held = false;
+
         ~SoundHeld() {
             if (held) {
                 openrac_sound_hold(0);
             }
         }
     } sound_held;
+
     while (g && g->window && debug_overlay::holding()) {
         if (!sound_held.held) {
             sound_held.held = true;

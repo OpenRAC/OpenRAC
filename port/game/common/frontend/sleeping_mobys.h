@@ -104,8 +104,8 @@ public:
             // A moby with no update of its own (a fan, a light) only plays its loop. Once the port
             // poses it, it keeps the port's clock awake too: else each wake jumps to the frame the
             // game held while it slept, and each sleep starts again from the game's.
-            const bool plain = update != 0 && (mode & 0x42) == 0
-                               && read<std::uint32_t>(ram, m + update) == 0;
+            const bool plain =
+                update != 0 && (mode & 0x42) == 0 && read<std::uint32_t>(ram, m + update) == 0;
             const auto last = clocks_.find(m);
             const bool same = last != clocks_.end() && last->second.cls == clock.cls;
             const bool same_sequence = same && last->second.seen[2] == clock.seen[2]

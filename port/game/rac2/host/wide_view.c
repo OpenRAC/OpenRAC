@@ -182,8 +182,7 @@ void func_003136D0(gaddr moby) {
  * fix_wide_moby_effects does for the mobys' own effects. */
 void func_L04_003C3BA0(gaddr moby) {
     if (g_effects++ == 0) {
-        g_effect_wider =
-            wide_wider_for(&g_fix_effects, "fix_wide_moby_effects", &g_effect_taller);
+        g_effect_wider = wide_wider_for(&g_fix_effects, "fix_wide_moby_effects", &g_effect_taller);
     }
     func_L04_003C3BA0__game(moby);
     g_effects--;

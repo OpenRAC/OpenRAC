@@ -9,6 +9,8 @@
  * 4:3 middle, enlarged to the window, blurred and darkened. The middle is drawn back over it.
  * Only the picture changes.
  */
+#include "wide_board.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,7 +18,6 @@
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "rac2.h"
-#include "wide_board.h"
 
 /* The hero's camera in use (g_hero_state +0x1248) and the board's: the challenge controller
  * (class 2198) asks for camera 0x26 when Ratchet steps up and puts the old one back after. */
@@ -48,7 +49,8 @@ static int board_shown(void) {
     }
     for (gaddr m = base; m < end; m += 0x100u) {
         const uint8_t state = GREF(uint8_t, m + 0x20u);
-        if (GREF(int16_t, m + 0xAAu) == CONTROLLER_CLASS && state >= 6 && state <= 10 && state != 9) {
+        if (GREF(int16_t, m + 0xAAu) == CONTROLLER_CLASS && state >= 6 && state <= 10
+            && state != 9) {
             return 1;
         }
     }
@@ -90,6 +92,8 @@ void rac2_wide_board_sides(void) {
     const float side = 0.5f * SCREEN_WIDTH * (1.0f - 1.0f / wider);
     const float middle[4] = {side, 0.0f, SCREEN_WIDTH - side, SCREEN_HEIGHT};
     openrac_frame_scissor(middle);
-    openrac_frame_picture(BOARD_FRAME, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE);
+    openrac_frame_picture(
+        BOARD_FRAME, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE
+    );
     openrac_frame_scissor(NULL);
 }

@@ -14,11 +14,11 @@
 #include <string.h>
 
 #include "draw_owner.h"
-#include "game_protos.h"
-#include "rac2.h"
 #include "game/common/lib/effect_texture.h"
-#include "openrac/game_host.h"
+#include "game_protos.h"
 #include "openrac/frame.h"
+#include "openrac/game_host.h"
+#include "rac2.h"
 #include "wide_board.h"
 
 /* BuildViewMatrices's rotation rows; the camera block is 0x370 before them and the eye 0x230. */
