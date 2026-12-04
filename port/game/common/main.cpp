@@ -970,6 +970,10 @@ int main(int argc, char** argv) {
     }
 #endif
 
+    if (!g_window) {
+        log::info("display startup: headless (no SDL window)");
+    }
+
     // [debug tools] --debug-dump FILE (or OPENRAC_DEBUG_DUMP=FILE): each frame's measurements, with
     // or without a window.
     if (g_options.debug_dump.empty()) {
