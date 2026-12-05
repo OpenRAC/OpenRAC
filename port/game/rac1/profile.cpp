@@ -203,12 +203,14 @@ public:
         const GameAddresses& boot,
         const GameAddresses (&levels)[kLevels],
         const ExecutableAddresses& executable,
-        const host::GoldBoltReads& gold_bolt
+        const host::GoldBoltReads& gold_bolt,
+        bool strip_cut = false
     ) noexcept
         : m_boot(boot),
           m_levels(levels),
           m_executable(executable),
-          m_gold_bolt(gold_bolt) {}
+          m_gold_bolt(gold_bolt),
+          m_strip_cut(strip_cut) {}
 
     host::GameState read_state(std::span<const std::uint8_t> ram, int level) const override {
         return read_game_state(ram, addresses(level));
@@ -263,6 +265,15 @@ public:
 
     // Only quads with an id move (rac1_effect_quad_id: the ship's glass).
     bool interpolates_effect_quads() const override { return true; }
+
+    // The liquids' strip program (read from SCUS-97199's VU1 code): entry 0 loads the clip matrix,
+    // entry 0xE cuts each triangle at the clip planes before the GS draws it.
+    std::optional<StripCutProgram> strip_cut_program() const override {
+        if (!m_strip_cut) {
+            return std::nullopt;
+        }
+        return StripCutProgram{0x0, 0xE};
+    }
 
     bool gameplay_essential(int class_id) const override { return essential_moby(class_id); }
 
@@ -380,11 +391,12 @@ private:
     const GameAddresses (&m_levels)[kLevels];  // The level programs' tables, constants.
     const ExecutableAddresses& m_executable;   // The executable's addresses, a constant.
     const host::GoldBoltReads& m_gold_bolt;    // The gold bolt preview's reads, a constant.
+    bool m_strip_cut;  // The strip program's entries are known (checked on NTSC-U only).
 };
 
 // The four discs' profiles, constants for the program's life.
 const Profile kPalProfile{kRac1Pal, kRac1PalLevels, kPalExecutable, kPalGoldBolt};
-const Profile kNtscProfile{kRac1Ntsc, kRac1NtscLevels, kNtscExecutable, kNtscGoldBolt};
+const Profile kNtscProfile{kRac1Ntsc, kRac1NtscLevels, kNtscExecutable, kNtscGoldBolt, true};
 const Profile kPal1Profile{kRac1Pal1, kRac1Pal1Levels, kPal1Executable, kPal1GoldBolt};
 const Profile kJpProfile{kRac1Jp, kRac1JpLevels, kJpExecutable, kJpGoldBolt};
 

@@ -241,6 +241,9 @@ private:
     void reserve_quad_indices(std::size_t quads);
     // Resolves a panel drawn by the 2D renderer before this effect pass.
     static unsigned offscreen_texture(std::uint64_t tex0_bits, std::uint32_t tbp);
+    // Cuts a strip the game's program cuts (EffectStrip::vu_cut) into m_cut_vertices, as the
+    // program does; false (and nothing cut) for any other strip.
+    bool cut_strip(const EffectStrip& strip, const FrameInput& input);
     // Whether this pass draws a strip that samples the frame copy (EffectStrip::frame_copy).
     bool draws_frame_copy(const FrameInput& input) const;
     // Copies the target's colour as drawn so far into m_frame_copy (the game's frame copy, made
@@ -331,6 +334,7 @@ private:
     int m_textured = -1, m_tcc = -1, m_tfx = -1, m_tex_alpha_scale = -1;
     int m_fog_enable = -1, m_alpha_test = -1, m_alpha_ref = -1, m_alpha_keep_failing = -1;
     int m_view = -1, m_fog_colour = -1, m_fog_line = -1;
+    std::vector<EffectVertex> m_cut_vertices;  // a cut strip's triangles (strip_clip.h)
     int m_near_cut = -1;
     bool m_quads_near_cut = false;  // effect.vert's near_cut for the shader in use
     int m_source_scale = -1, m_source_fix = -1;

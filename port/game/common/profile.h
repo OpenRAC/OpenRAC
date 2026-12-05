@@ -51,14 +51,14 @@ struct LiveMoby {
 struct GameState {
     // The level's animation clock, also used by authored sky motion where available.
     std::optional<std::uint32_t> sky_tick;
-    renderer::Vec3 camera_position{};  // The eye, in game units.
+    renderer::Vec3 camera_position{};             // The eye, in game units.
     std::optional<renderer::Vec3> camera_target;  // Smoothed follow focus, when known.
     std::uint64_t camera_target_id = 0;           // Camera record and saved-state identity.
-    renderer::Vec3 forward{1, 0, 0};   // The unit axis the camera looks along.
-    renderer::Vec3 left{0, 1, 0};      // The unit axis to its left.
-    renderer::Vec3 up{0, 0, 1};        // The unit axis above it.
-    float tan_half_fov_x = 0.63f;      // The tangent of half the horizontal field of view.
-    float tan_half_fov_y = 0.48f;      // The tangent of half the vertical one.
+    renderer::Vec3 forward{1, 0, 0};              // The unit axis the camera looks along.
+    renderer::Vec3 left{0, 1, 0};                 // The unit axis to its left.
+    renderer::Vec3 up{0, 0, 1};                   // The unit axis above it.
+    float tan_half_fov_x = 0.63f;  // The tangent of half the horizontal field of view.
+    float tan_half_fov_y = 0.48f;  // The tangent of half the vertical one.
 
     // The focal lengths in the view context, in the chip's pixels (+0xC0 and +0xD4, a 32nd of
     // them): 256 / 0.63 and 208 / 0.488 for the frame. 0 when unreadable.
@@ -334,6 +334,16 @@ public:
     // an add per tile, and the console shows the add under the blend (measured in PCSX2, each
     // layer turned off in turn).
     virtual bool second_context_strip_first() const { return false; }
+
+    // The VU1 strip program's entries, in instructions: `load` reads the view (the clip matrix at
+    // VU addresses 0x3A8 to 0x3AB) into registers, `cut` draws a strip cutting its triangles at
+    // the clip planes with the matrix last loaded (EffectStrip::vu_cut). None for a game whose
+    // program the port does not know.
+    struct StripCutProgram {
+        std::uint32_t load = 0, cut = 0;
+    };
+
+    virtual std::optional<StripCutProgram> strip_cut_program() const { return std::nullopt; }
 
     // Returns the position anchor of an active particle record, or 0 for world-space particles.
     // Attached sprites can follow it from their first frame, before their slot has any history.

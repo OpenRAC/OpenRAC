@@ -18,6 +18,7 @@
 #include "renderer/direct/direct.h"
 #include "renderer/direct/gs.h"
 #include "renderer/effects/shader_sources.h"
+#include "renderer/effects/strip_clip.h"
 #include "renderer/frame/colour_graph.h"
 #include "renderer/frame/raster_pass.h"
 #include "renderer/frame/surface_chain.h"
@@ -620,7 +621,13 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
             // (frame_copy_st), never the chip's copy the 2D path may have drawn at its block.
             const bool target =
                 !strip.native && !strip.frame_copy && offscreen_texture(strip.tex0, 0) != 0;
-            for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
+            const bool cut = !target && cut_strip(strip, input);
+            if (cut) {
+                for (const EffectVertex& e : m_cut_vertices) {
+                    m_vertices.push_back(vertex(e));
+                }
+            }
+            for (std::uint32_t k = 0; !cut && k + 2 < strip.count; ++k) {
                 for (std::uint32_t c = 0; c < 3; ++c) {
                     Vertex v = vertex(input.strip_vertices[strip.first + k + c]);
                     if (strip.frame_copy) {
@@ -714,6 +721,18 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
     record_colour(input, state, prepared);
 }
 
+bool EffectRenderer::cut_strip(const EffectStrip& strip, const FrameInput& input) {
+    if (!strip.vu_cut || strip.frame_copy) {
+        return false;
+    }
+    m_cut_vertices.clear();
+    for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
+        const auto* at = &input.strip_vertices[strip.first + k];
+        clip_strip_triangle(strip.vu_clip, {at[0], at[1], at[2]}, m_cut_vertices);
+    }
+    return true;
+}
+
 void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     if (m_part != EffectPart::Opaque || !input.opaque_effects) {
         return;
@@ -721,6 +740,15 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     m_vertices.clear();
     for (const EffectStrip& strip : input.strips) {
         if (!draws(strip, input)) {
+            continue;
+        }
+        // The same triangles as the colour pass: a depth the game never draws hides the rest.
+        const bool target =
+            !strip.native && !strip.frame_copy && offscreen_texture(strip.tex0, 0) != 0;
+        if (!target && cut_strip(strip, input)) {
+            for (const EffectVertex& v : m_cut_vertices) {
+                m_vertices.push_back({v.x, v.y, v.z, 0, 0, 0, 0, 0, 0});
+            }
             continue;
         }
         for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
