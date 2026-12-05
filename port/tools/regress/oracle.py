@@ -116,6 +116,13 @@ def _count(mask) -> int:
     return mask.histogram()[-1]
 
 
+def _grow(mask):
+    """The mask grown by one pixel each way."""
+    from PIL import ImageFilter
+
+    return mask.convert("L").filter(ImageFilter.MaxFilter(3)).convert("1")
+
+
 def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[dict, object | None]:
     """How a port shot and the model's picture of the same tick differ. Returns the numbers and,
     with sheet_row, a picture of port, model and overlap side by side (grey both, red port only,
@@ -129,7 +136,8 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
         w = round(port.height * 4 / 3)
         x = (port.width - w) // 2
         port = port.crop((x, 0, x + w, port.height))
-    gs = Image.open(gs_picture).convert("RGB").resize(port.size, Image.BILINEAR)
+    model = Image.open(gs_picture).convert("RGB")
+    gs = model.resize(port.size, Image.BILINEAR)
     port_mask = _drawn(port, (0, 0, 0), DRAWN)
     # Both start from black: the port clears to it (OPENRAC_BLACK_CLEAR), the model each tick.
     gs_mask = _drawn(gs, (0, 0, 0), DRAWN)
@@ -142,12 +150,20 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
     either = ImageChops.logical_or(port_mask, gs_mask)
     n_both, n_either = _count(both), _count(either)
     n_port, n_gs = _count(port_mask), _count(gs_mask)
-    n_port_only = n_port - _count(ImageChops.logical_and(port_mask, gs_faint))
-    n_gs_only = n_gs - _count(ImageChops.logical_and(gs_mask, port_faint))
+    # Only drawn on one side: nothing on the other within a pixel. Scaling the model's
+    # picture moves its edges by up to one.
+    near_gs, near_port = _grow(gs_faint), _grow(port_faint)
+    n_port_only = n_port - _count(ImageChops.logical_and(port_mask, near_gs))
+    n_gs_only = n_gs - _count(ImageChops.logical_and(gs_mask, near_port))
     # Colours are compared inside the drawings only: a pixel on an edge mixes the two backgrounds
     # when the model's picture is scaled.
     inner = both.convert("L").filter(ImageFilter.MinFilter(3)).convert("1")
     low, high = gs.filter(ImageFilter.MinFilter(3)), gs.filter(ImageFilter.MaxFilter(3))
+    # Scaling blurs thin lines (HUD frames, text) below their colour: the nearest-pixel scale
+    # keeps it.
+    nearest = model.resize(port.size, Image.NEAREST)
+    low = ImageChops.darker(low, nearest.filter(ImageFilter.MinFilter(3)))
+    high = ImageChops.lighter(high, nearest.filter(ImageFilter.MaxFilter(3)))
     outside = ImageChops.lighter(ImageChops.subtract(low, port), ImageChops.subtract(port, high))
     colour_off = _count(ImageChops.logical_and(inner, _drawn(outside, (0, 0, 0), COLOUR)))
     # Where the model's colour is flat (its 3 x 3 pixels within 2), how far the port is from it on
@@ -164,7 +180,7 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
         flat_diff = round(total / (3 * n_flat), 2)
     result = {"width": port.width, "height": port.height, "port": n_port, "model": n_gs,
               "both": n_both, "port_only": n_port_only, "model_only": n_gs_only,
-              "overlap": round(n_both / n_either, 4) if n_either else 1.0,
+              "overlap": round(1 - (n_port_only + n_gs_only) / n_either, 4) if n_either else 1.0,
               "colour_off": colour_off, "flat": n_flat, "flat_diff": flat_diff}
     if not sheet_row:
         return result, None

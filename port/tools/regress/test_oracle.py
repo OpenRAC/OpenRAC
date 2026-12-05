@@ -30,9 +30,24 @@ class Compare(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             port, gs = self.pictures(Path(d), (8, 8, 39, 39), (4, 4, 19, 19))
             r, row = oracle.compare(port, gs, sheet_row=True)
-        self.assertGreater(r["overlap"], 0.85)  # a scaled edge differs by a pixel
+        self.assertEqual(r["overlap"], 1.0)  # a scaled edge moves by a pixel at most
         self.assertEqual(r["colour_off"], 0)
         self.assertEqual(row.size, (64 * 3, 48))
+
+    def test_a_thin_scaled_line_keeps_its_colour(self):
+        # A HUD frame: a one-pixel line over a box, scaled 1.2 times. Bilinear scaling dims it.
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            port = Image.new("RGB", (60, 48))
+            ImageDraw.Draw(port).rectangle((0, 10, 59, 38), fill=(30, 60, 75))
+            ImageDraw.Draw(port).line((0, 19, 59, 19), fill=(80, 140, 180))
+            gs = Image.new("RGB", (48, 40))
+            ImageDraw.Draw(gs).rectangle((0, 8, 47, 32), fill=(30, 60, 75))
+            ImageDraw.Draw(gs).line((0, 16, 47, 16), fill=(80, 140, 180))
+            port.save(folder / "port_10.png")
+            gs.save(folder / "gs_10.ppm")
+            r, _ = oracle.compare(folder / "port_10.png", folder / "gs_10.ppm")
+        self.assertEqual(r["colour_off"], 0)
 
     def test_a_missing_drawing_is_counted(self):
         with tempfile.TemporaryDirectory() as d:

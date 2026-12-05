@@ -63,10 +63,12 @@ shot every EVERY frames from FROM, at the PS2's shape (4:3, one sample). `oracle
 `openrac-gsref` on each route and prints one line a shot:
 
 - `overlap`: the share of drawn pixels both pictures drew.
-- `port only`, `model only`: pixels only one side drew. A pixel over the line on one side
-  and within 12 under it on the other (dark water, fog) counts as drawn by both.
+- `port only`, `model only`: pixels only one side drew, with nothing drawn on the other side
+  within one pixel (scaling moves edges). A pixel over the line on one side and within 12 under
+  it on the other (dark water, fog) counts as drawn by both.
 - `colour off`: pixels both drew where no model pixel in the 3 x 3 around is within 12 in each
-  channel (edges left out).
+  channel (edges left out). The model's picture is scaled two ways for this, smooth and
+  nearest, so thin lines (HUD frames, text) keep their colour.
 - `flat diff`: the mean error where the model's colour is flat. Small steady errors (rounding,
   a factor) show here first.
 - `parts missing`: on a wide shot (16:9, 21:9) the 4:3 middle is compared, and each part of the
