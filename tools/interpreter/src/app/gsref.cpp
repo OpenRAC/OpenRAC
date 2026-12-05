@@ -115,10 +115,14 @@ int main(int argc, char** argv) {
             width = it->second.first;
             height = it->second.second;
         }
+        // No picture for a target that is no buffer (FBW 0): the tick drew nothing to show.
         std::string picture;
-        if (!target.empty() && width > 0 && height > 0) {
+        const ps2::Image image = !target.empty() && width > 0 && height > 0
+                                     ? model.picture(target, width, height)
+                                     : ps2::Image{};
+        if (!image.pixels.empty()) {
             picture = "gs_" + std::to_string(record.tick) + ".ppm";
-            oracle::write_ppm(out + "/" + picture, model.picture(target, width, height));
+            oracle::write_ppm(out + "/" + picture, image);
             pictures++;
         }
         if (std::FILE* prims =
