@@ -69,6 +69,14 @@ void EffectRenderer::draw_prepared(
     glDepthFunc(GL_GEQUAL);  // reversed depth
     m_depth_function = GL_GEQUAL;
     glDepthMask(m_part == EffectPart::Liquids || m_part == EffectPart::Opaque ? GL_TRUE : GL_FALSE);
+    // Depth clamp (the frame's, or the quads' below) drops the near plane: effect.vert's clip
+    // distance puts it back. Without it a strip passing the camera, as a rocket pack's trail,
+    // stretched over the screen on desktop GL.
+    const bool near_plane = (input.depth_clamp || quads) && gl::depth_clamp_available()
+                            && gl::clip_distance_available();
+    if (near_plane) {
+        glEnable(GL_CLIP_DISTANCE0);
+    }
     glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
     glActiveTexture(GL_TEXTURE0);
@@ -530,11 +538,6 @@ void EffectRenderer::draw_prepared(
     if (clamp_quads) {
         glEnable(GL_DEPTH_CLAMP);
     }
-    // Depth clamp also drops the near plane: effect.vert's clip distance puts it back.
-    const bool near_plane = quads && gl::depth_clamp_available() && gl::clip_distance_available();
-    if (near_plane) {
-        glEnable(GL_CLIP_DISTANCE0);
-    }
 
     set.reset();
     quad_indices = quads && m_quad_indices != 0;
@@ -708,9 +711,6 @@ void EffectRenderer::draw_prepared(
     if (clamp_quads) {
         glDisable(GL_DEPTH_CLAMP);
     }
-    if (near_plane) {
-        glDisable(GL_CLIP_DISTANCE0);
-    }
     if (pair_bound) {
         unbind_pair();
     }
@@ -734,6 +734,9 @@ void EffectRenderer::draw_prepared(
     glBindVertexArray(0);
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
+    if (near_plane) {
+        glDisable(GL_CLIP_DISTANCE0);
+    }
 }
 
 }  // namespace openrac::renderer
