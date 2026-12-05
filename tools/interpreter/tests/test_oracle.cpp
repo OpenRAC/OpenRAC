@@ -182,6 +182,28 @@ void test_leaves_whole_frame_fills_out() {
     CHECK_EQ(at(drawn.picture(u.main_target(), 512, 416), 200, 200), 0x00FF00u);
 }
 
+void test_frame_copies_do_not_pick_the_target() {
+    // The game copies the last picture (page 0) to the other buffer (page 112) over the whole
+    // scissor, then draws a small sprite at page 0: the picture is at page 0.
+    List l;
+    target(l);
+    l.set(gsreg::FRAME_1, 112 | (u64{8} << 16));
+    l.set(gsreg::TEX0_1, (u64{8} << 14) | (u64{10} << 26) | (u64{10} << 30));
+    l.set(gsreg::PRIM, 0x16);
+    l.set(gsreg::RGBAQ, 0x80808080);
+    l.xyz(0, 0);
+    l.xyz(512, 416);
+    l.set(gsreg::FRAME_1, u64{8} << 16);
+    sprite(l, 0x000000FF, 10, 20, 30, 40);
+    oracle::StreamReader reader(stream({l.bytes()}));
+    oracle::Record r;
+    CHECK(reader.next(r));
+    oracle::Oracle model;
+    const oracle::Tick t = model.feed(r, false);
+    CHECK_EQ(t.primitives, u64{2});
+    CHECK(t.main_target() == "frame 0/8 psm 00");
+}
+
 void test_starts_each_tick_at_a_command() {
     // The second tick's list is cut off inside its DIRECT packet, as a list the port could not
     // walk to its end. The third tick still draws its own sprite.
@@ -378,6 +400,7 @@ int main() {
         {"reads and draws ticks", test_reads_and_draws_ticks},
         {"keeps the picture when asked", test_keeps_the_picture_when_asked},
         {"leaves whole-frame fills out", test_leaves_whole_frame_fills_out},
+        {"frame copies do not pick the target", test_frame_copies_do_not_pick_the_target},
         {"starts each tick at a command", test_starts_each_tick_at_a_command},
         {"applies uploads", test_applies_uploads},
         {"counts writes to no register", test_counts_writes_to_no_register},

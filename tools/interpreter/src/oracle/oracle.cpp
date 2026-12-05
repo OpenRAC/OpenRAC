@@ -42,6 +42,29 @@ bool is_frame_fill(const std::string& state, int y0, int y1) {
            && a == 0 && b == 1 && c == 2 && d == 1 && fix >= 0x80;
 }
 
+// A strip of a whole-frame copy: a textured sprite as tall as a scissor of at least 400 lines that
+// reads the pages of another frame (its texture block a page start, not its own frame's). The game
+// copies the last picture to the shown buffer this way before it draws the next one, so with the
+// world left out such copies can cover more area than the picture itself.
+bool is_frame_copy(const std::string& state, int y0, int y1) {
+    constexpr unsigned kBlocksPerPage = 32;  // (documented) GS page = 32 blocks of 256 bytes
+    unsigned page = 0, width = 0, block = 0;
+    int sx0 = 0, sx1 = 0, sy0 = 0, sy1 = 0;
+    const auto frame = state.find("frame ");
+    const auto tex = state.find("| tex ");
+    const auto sc = state.find("scissor ");
+    if (state.rfind("prim 6", 0) != 0 || frame == std::string::npos || tex == std::string::npos
+        || sc == std::string::npos
+        || std::sscanf(state.c_str() + frame, "frame %u/%u", &page, &width) != 2
+        || std::sscanf(state.c_str() + tex, "| tex %u/", &block) != 1
+        || std::sscanf(state.c_str() + sc, "scissor %d-%d,%d-%d", &sx0, &sx1, &sy0, &sy1) != 4) {
+        return false;
+    }
+    const int lines = sy1 - sy0;
+    return lines >= 400 && y1 - y0 + 2 >= lines && block % kBlocksPerPage == 0
+           && block / kBlocksPerPage != page;
+}
+
 }  // namespace
 
 StreamReader::StreamReader(const std::string& path) {
@@ -116,7 +139,10 @@ Oracle::Oracle(unsigned threads) : graphics_(std::make_unique<ps2::Graphics>()) 
                 at == std::string::npos ? std::string("?") : state.substr(at, end - at);
             const u64 w = x1 >= x0 ? static_cast<u64>(x1 - x0 + 1) : 1;
             const u64 h = y1 >= y0 ? static_cast<u64>(y1 - y0 + 1) : 1;
-            t.area[target] += w * h;
+            // A frame copy is drawn but does not count: it is not where the picture is drawn.
+            if (!is_frame_copy(state, y0, y1)) {
+                t.area[target] += w * h;
+            }
             // "scissor X0-X1,Y0-Y1": the largest seen on the target.
             int sx0 = 0, sx1 = 0, sy0 = 0, sy1 = 0;
             const auto sc = state.find("scissor ");
