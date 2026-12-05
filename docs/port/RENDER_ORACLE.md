@@ -79,7 +79,8 @@ list the port cut short): the table says so, and the model writes it to `gs/brok
 
 The list walked at tick N + 1 was built during tick N, with tick N's camera. The port draws
 tick N with that camera, so shot N is compared with the model's ticks N and N + 1, and the
-closer one counts (`lag` in the table).
+closer one counts (`lag` in the table). A tick whose list drew nothing (a camera cut) counts as a black
+model picture.
 
 Each route folder gets `oracle.json` and `oracle.png` (port, model, overlap: grey both, red
 port only, green model only).
