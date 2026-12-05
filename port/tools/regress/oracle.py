@@ -33,6 +33,8 @@ DRAWN = 24
 # Colours further apart than this, in any channel, count as different where both drew. A port
 # pixel is compared with the model's 3 x 3 pixels around it (its picture is scaled to the port's).
 COLOUR = 12
+# Blur radius (pixels) of both pictures when a HUD Edges part is looked for (compare_edges).
+EDGE_BLUR = 1
 # The list walked at tick N + 1 was built during tick N, with tick N's camera. The port draws
 # the list's 3D strips with tick N's camera, and the 2D layer of the list walked at N. So the
 # port's shot N is compared with the model's ticks N and N + 1, and the closer one counts.
@@ -209,19 +211,23 @@ def compare_edges(port_png: Path, gs_picture: Path, most_error: float = 16.0) ->
     middle = round(port.height * 4 / 3)
     left = (port.width - middle) // 2
     gs = Image.open(gs_picture).convert("RGB").resize((middle, port.height), Image.BILINEAR)
+    # Both blurred a little: the model's picture is scaled to the port's, and thin strokes (text)
+    # land on other pixels, which alone is no finding.
+    port_soft = port.filter(ImageFilter.GaussianBlur(EDGE_BLUR))
+    gs_soft = gs.filter(ImageFilter.GaussianBlur(EDGE_BLUR))
     out = []
     for x0, y0, x1, y1 in _blobs(_drawn(gs, (0, 0, 0), DRAWN)):
         if (x1 - x0) * (y1 - y0) < 256:
             continue
-        patch = gs.crop((x0, y0, x1, y1))
+        patch = gs_soft.crop((x0, y0, x1, y1))
         # Its inside only: a scaled edge mixes with what is around it.
-        weight = _drawn(patch, (0, 0, 0), DRAWN).convert("L").filter(ImageFilter.MinFilter(3))
+        weight = _drawn(gs.crop((x0, y0, x1, y1)), (0, 0, 0), DRAWN).convert("L").filter(ImageFilter.MinFilter(3))
         if not weight.getbbox():
             continue
         # HUD Edges moves a part by the side band's width or leaves it: those places first (a
         # pixel either way), then every fourth place across the shot.
         def error_at(px: int, top=y0, bottom=y1, wide=x1 - x0, patch=patch, weight=weight) -> float:
-            diff = ImageChops.difference(port.crop((px, top, px + wide, bottom)), patch)
+            diff = ImageChops.difference(port_soft.crop((px, top, px + wide, bottom)), patch)
             return sum(ImageStat.Stat(diff, weight).mean) / 3
 
         last = port.width - (x1 - x0)
@@ -229,6 +235,9 @@ def compare_edges(port_png: Path, gs_picture: Path, most_error: float = 16.0) ->
         best = min((error_at(px), px) for px in near if 0 <= px <= last)
         if best[0] > most_error:
             best = min([best] + [(error_at(px), px) for px in range(0, last + 1, 4)])
+        # Then each place close to the best one (the blur makes a near miss look close).
+        best = min([best] + [(error_at(px), px) for px in range(best[1] - 3, best[1] + 4)
+                             if 0 <= px <= last])
         out.append({"box": [x0, y0, x1, y1], "moved": best[1] - (left + x0),
                     "error": round(best[0], 1), "found": best[0] <= most_error})
     return out

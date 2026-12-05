@@ -204,6 +204,22 @@ void test_frame_copies_do_not_pick_the_target() {
     CHECK(t.main_target() == "frame 0/8 psm 00");
 }
 
+void test_off_screen_targets_do_not_pick_the_target() {
+    // A wide strip drawn off screen (page 300, 128 lines) covers more area than the picture.
+    List l;
+    target(l);
+    sprite(l, 0x000000FF, 10, 20, 30, 40);
+    l.set(gsreg::FRAME_1, 300 | (u64{8} << 16));
+    l.set(gsreg::SCISSOR_1, (u64{511} << 16) | (u64{127} << 48));
+    sprite(l, 0x0000FF00, 0, 0, 512, 128);
+    oracle::StreamReader reader(stream({l.bytes()}));
+    oracle::Record r;
+    CHECK(reader.next(r));
+    oracle::Oracle model;
+    const oracle::Tick t = model.feed(r, false);
+    CHECK(t.main_target() == "frame 0/8 psm 00");
+}
+
 void test_starts_each_tick_at_a_command() {
     // The second tick's list is cut off inside its DIRECT packet, as a list the port could not
     // walk to its end. The third tick still draws its own sprite.
@@ -401,6 +417,8 @@ int main() {
         {"keeps the picture when asked", test_keeps_the_picture_when_asked},
         {"leaves whole-frame fills out", test_leaves_whole_frame_fills_out},
         {"frame copies do not pick the target", test_frame_copies_do_not_pick_the_target},
+        {"off-screen targets do not pick the target",
+         test_off_screen_targets_do_not_pick_the_target},
         {"starts each tick at a command", test_starts_each_tick_at_a_command},
         {"applies uploads", test_applies_uploads},
         {"counts writes to no register", test_counts_writes_to_no_register},

@@ -102,15 +102,27 @@ bool StreamReader::next(Record& out) {
 }
 
 std::string Tick::main_target() const {
-    std::string best;
-    u64 most = 0;
-    for (const auto& [target, pixels] : area) {
-        if (pixels > most) {
-            most = pixels;
-            best = target;
+    // A target as tall as a picture first: a smaller one is drawn off screen (the vendor's icon
+    // strip). Then any target, when no such one was drawn to.
+    constexpr int kPictureLines = 400;  // (measured) rac1 and rac2 pictures are 416 to 448 lines
+    for (const bool tall_only : {true, false}) {
+        std::string best;
+        u64 most = 0;
+        for (const auto& [target, pixels] : area) {
+            const auto it = scissor.find(target);
+            const bool tall = it != scissor.end() && it->second.second >= kPictureLines;
+
+            // The target with the most area among those allowed in this pass.
+            if (pixels > most && (tall || !tall_only)) {
+                most = pixels;
+                best = target;
+            }
+        }
+        if (!best.empty()) {
+            return best;
         }
     }
-    return best;
+    return {};
 }
 
 Oracle::Oracle(unsigned threads) : graphics_(std::make_unique<ps2::Graphics>()) {
