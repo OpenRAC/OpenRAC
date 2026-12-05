@@ -58,8 +58,9 @@ inline constexpr int kManifestFormat = 4;
 // the probe baker reads (bake-inputs/gameplay.bin); 19 with the emission catalog's textures
 // (probe-emission.json) and the levels' sky and sun profiles (probe-bake.json); 20 with the liquid
 // surfaces the baker lights from (bake-inputs/liquids.json); 21 with the flight's flagged ship parts
-// bound to the selected paint even when their texture slots are occupied.
-inline constexpr int kManifestFormatNewest = 21;
+// bound to the selected paint even when their texture slots are occupied; 22 with his other looks
+// in the flights too.
+inline constexpr int kManifestFormatNewest = 22;
 
 struct Vertex {
     float position[3];
