@@ -217,6 +217,11 @@ bool Calls::call(
     u32 entry, u32 a0, u32 a1, u32 a2, u32 gp, u32 list_pointer, std::vector<u8>& vif
 ) {
     auto& ee = m_->ee;
+
+    // A routine that ran out of memory before would only do it again.
+    if (lost_.contains(entry)) {
+        return false;
+    }
     // The list goes where the game's pointer says (the memory the port sent), or to a free
     // stretch when the model holds no pointer there yet.
     const u32 kept = m_->memory.read<u32>(list_pointer);
@@ -241,7 +246,12 @@ bool Calls::call(
     ee.lost = false;
     const ps2::Ee::Call frame = ee.begin_call(entry);
     const bool returned = ee.run_call(kMostInstructions) && !ee.lost;
-    ee.lost = false;
+
+    // Lost: remember the routine, and let the next call start on its own.
+    if (ee.lost) {
+        lost_.insert(entry);
+        ee.lost = false;
+    }
     ee.end_call(frame);
     const u32 end = m_->memory.read<u32>(list_pointer) & 0x1FFFFFFFu;
     // The pointer and the memory under the list and stack go back: the next call starts at the

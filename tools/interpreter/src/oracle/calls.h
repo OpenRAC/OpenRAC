@@ -8,6 +8,7 @@
  */
 #pragma once
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,9 @@ private:
     struct Machine;
     std::unique_ptr<Machine> m_;
     bool ok_ = false;
+
+    /** Routines that once left memory: their code is not what the game runs, so not run again. */
+    std::set<ps2::u32> lost_;
 };
 
 }  // namespace oracle
