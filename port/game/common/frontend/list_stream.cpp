@@ -161,14 +161,19 @@ namespace {
 
 constexpr std::uint32_t kEnd = 0xFFFFFFFFu;
 
-// Whether what the game builds now lands in a list the model pictures: shot N compares the lists
-// of N and N + 1, and a list is walked one or two ticks after it is built.
+// Whether what the game builds now lands in a list the model pictures: shots fall on ticks that
+// are a multiple of EVERY (from FROM on, like the shot code), shot N compares the lists of N and
+// N + 1, and a list is walked one or two ticks after it is built.
 bool pictured(const Stream* s) {
     const std::uint32_t later = s->tick + 2;
     const std::optional<std::string_view> shot = env::value(env::Var::Shot);
     const long every = shot ? std::strtol(std::string(*shot).c_str(), nullptr, 10) : 0;
     const std::int64_t from = env::integer(env::Var::ShotFrom, 0);
-    return every > 0 && later >= from && (later - from) % every <= 2;
+    if (every <= 0) {
+        return false;
+    }
+    const std::uint32_t past = later % static_cast<std::uint32_t>(every);
+    return past <= 2 && static_cast<std::int64_t>(later - past) >= from;
 }
 
 }  // namespace
