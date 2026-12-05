@@ -50,6 +50,17 @@ class Inventory(unittest.TestCase):
         self.assertEqual([v["at"] for v in r["views"]], [60, 60 + inventory.SLOT, 60 + 2 * inventory.SLOT])
         self.assertEqual(r["length"], 60 + 4 * inventory.SLOT)
 
+    def test_without_a_camera_the_hero_stands_turned_to_it(self):
+        level = {"name": "Endako", "mobys": [{"class": 9, "name": "class 9", "model": True, "places": [[10, 20, 30]]}]}
+        r = inventory.route_of("8", level, camera=False)
+        self.assertFalse(any("camera" in s for s in r["steps"]))
+        near = r["steps"][0]["teleport"]
+        self.assertAlmostEqual(math.dist(near[:2], [10, 20]), inventory.DISTANCES["near"], places=1)
+        # Facing the moby: one step along the yaw from where he stands goes toward it.
+        ahead = [near[0] + math.cos(near[3]), near[1] + math.sin(near[3])]
+        self.assertLess(math.dist(ahead, [10, 20]), math.dist(near[:2], [10, 20]))
+        self.assertEqual(r["steps"][0]["hold_place"], inventory.SLOT)
+
     def test_report_pairs_shots_with_views(self):
         level = {"name": "Rilgar", "mobys": [{"class": 500, "name": "bolt_crate", "model": True, "places": [[1, 2, 3]]},
                                              {"class": 501, "name": "nanotech_crate", "model": True, "places": [[4, 5, 6]]}]}

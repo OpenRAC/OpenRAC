@@ -121,6 +121,9 @@ python3 port/tools/regress/inventory.py report inv.json build/regress/runs/RUN -
 - A level's route visits one place of each moby class with a model: the hero stands beside it
   and the camera looks at it from 4, 15 and 45 units, 30 ticks each (`OPENRAC_CAMERA` with a
   list of views).
+- Going Commando (`build --game rac2 --levels-dir build/rac2-levels`, run with
+  `--game rac2-ntsc`) has no outside camera yet: the hero stands 4, 15 and 45 units from the
+  moby, turned to it, and the game's camera looks past him. Its classes go by number.
 - Edge cases come from rules. Each liquid in a level's collision (water, the sinking liquids)
   gets four views at up to three places: from above, skimming the surface, just under it and
   deep under it. A death floor (lava, a drop) is looked at from above (route `LL-surfaces`).

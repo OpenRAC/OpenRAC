@@ -2,7 +2,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """What a game has to show, from its own data, and routes that show each of it (docs/port/RENDER_ORACLE.md).
 
-    inventory.py build --levels-dir build/ntsc-levels [--out inventory.json]
+    inventory.py build --levels-dir build/ntsc-levels [--game rac2] [--out inventory.json]
     inventory.py routes INVENTORY [--levels 5,11] [--out routes-inventory.json]
     inventory.py report INVENTORY RUN [RUN ...] [--json]
 
@@ -13,6 +13,9 @@ each moby class from three distances in turn (a "camera" step a view) with the h
 and LL-surfaces, where it goes into each liquid. report reads runs made with that set and
 --oracle and lists each item with its shots and whether they passed; an item with no shot is a
 hole, to be given a route.
+
+Going Commando has no outside camera yet: there the hero stands at each distance from the moby,
+turned to it, and the game's camera looks past him.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 CLASS_NAMES = ROOT / "extractor" / "moby_classes.tsv"
 ROUTES = HERE / "routes.json"
+# Each game's routes file and the set whose defaults (boot, presses, env) an inventory run takes.
+GAMES = {"rac1": (ROUTES, "wide"), "rac2": (HERE / "routes_rac2.json", "rac2-tour")}
 
 # The camera's distances from what it looks at, in game units: close, middle, near the far end of
 # what the game draws.
@@ -156,16 +161,27 @@ def level_inventory(level_dir: Path, names: dict[int, str]) -> dict:
     return {"mobys": classes, "tie_classes": count["ties"], "shrub_classes": count["shrubs"], "surfaces": grounds}
 
 
-def build(levels_dir: Path, routes: Path = ROUTES) -> dict:
-    names = class_names()
-    data = json.loads(routes.read_text(encoding="utf-8"))
+def level_names(game: str) -> dict[str, str]:
+    """The levels a route can start in, by number, with their names."""
+    path, route_set = GAMES[game]
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if "levels" in data:
+        return {n: v.get("name", f"level {n}") for n, v in data["levels"].items()}
+    return {str(r["level"]): r.get("name", f"level {r['level']}")
+            for r in data["sets"][route_set]["routes"].values()}
+
+
+def build(levels_dir: Path, game: str = "rac1") -> dict:
+    # The class names are Ratchet & Clank's; other games' classes go by number.
+    names = class_names() if game == "rac1" else {}
+    data = json.loads(GAMES[game][0].read_text(encoding="utf-8"))
+    known = level_names(game)
     levels = {}
     for d in sorted(levels_dir.glob("level_*")):
         if (d / "placements.json").exists():
             n = int(d.name.removeprefix("level_"))
-            levels[str(n)] = {"name": data.get("levels", {}).get(str(n), {}).get("name", f"level {n}"),
-                              **level_inventory(d, names)}
-    return {"format": 1, "levels": levels, "items": data.get("items", {}).get("all", [])}
+            levels[str(n)] = {"name": known.get(str(n), f"level {n}"), **level_inventory(d, names)}
+    return {"format": 1, "game": game, "levels": levels, "items": data.get("items", {}).get("all", [])}
 
 
 def look_at(target: list[float], distance: float, heading: float = math.radians(35)) -> list[float]:
@@ -212,14 +228,25 @@ def surface_route(number: str, level: dict) -> dict | None:
             "length": at + SLOT, "steps": steps, "views": views}
 
 
-def route_of(number: str, level: dict) -> dict:
+def stand_at(target: list[float], distance: float, heading: float = math.radians(35)) -> list[float]:
+    """Where the hero stands `distance` from the target, turned to it: x y z yaw."""
+    x = target[0] - math.cos(heading) * distance
+    y = target[1] - math.sin(heading) * distance
+    return [round(x, 2), round(y, 2), round(target[2] + 1.0, 2), round(heading, 4)]
+
+
+def route_of(number: str, level: dict, camera: bool = True) -> dict:
     steps, views = [], []
     at = 60
     for m in items_of(level):
         place = m["places"][0]
-        steps.append({"at": at, "teleport": [place[0] + 2.0, place[1] + 2.0, place[2] + 1.0], "hold_place": 5})
+        if camera:
+            steps.append({"at": at, "teleport": [place[0] + 2.0, place[1] + 2.0, place[2] + 1.0], "hold_place": 5})
         for name, distance in DISTANCES.items():
-            steps.append({"at": at, "camera": look_at(place, distance)})
+            if camera:
+                steps.append({"at": at, "camera": look_at(place, distance)})
+            else:
+                steps.append({"at": at, "teleport": stand_at(place, distance), "hold_place": SLOT})
             views.append({"at": at, "item": f"moby {m['class']} {m['name']}", "view": name})
             at += SLOT
     return {"level": int(number), "name": f"{level['name']}: every moby class, three distances",
@@ -227,19 +254,28 @@ def route_of(number: str, level: dict) -> dict:
 
 
 def routes(inventory: dict, levels: list[int] | None) -> dict:
+    game = inventory.get("game", "rac1")
+    path, route_set = GAMES[game]
+    camera = game == "rac1"
     out = {}
+    # routes.json (the sequences, rac1's addresses) with the game's own addresses beside them, as
+    # routes.py load() puts them together.
     base = json.loads(ROUTES.read_text(encoding="utf-8"))
+    own = json.loads(path.read_text(encoding="utf-8"))
+    base["addresses"].update({k: v for k, v in own.get("addresses", {}).items() if k != "comment"})
+    known = level_names(game)
     for number, level in inventory["levels"].items():
         # Only the levels a route can start in (not the boot program's own views).
-        if number in base.get("levels", {}) and (levels is None or int(number) in levels):
-            out[f"{int(number):02d}-mobys"] = route_of(number, level)
-            if (surface := surface_route(number, level)) is not None:
+        if number in known and (levels is None or int(number) in levels):
+            out[f"{int(number):02d}-mobys"] = route_of(number, level, camera)
+            if camera and (surface := surface_route(number, level)) is not None:
                 out[f"{int(number):02d}-surfaces"] = surface
-    # routes.json with this one set: regress.py run --routes FILE --set inventory.
-    skip = base["sets"]["wide"]["defaults"]["skip"]
-    base["sets"] = {"inventory": {"comment": "Made by inventory.py routes: the camera at each moby class of a level.",
-                                  "defaults": {"skip": skip, "length": 2400, "max_frames": 40000, "timeout": 1800},
-                                  "routes": out}}
+    # The game's routes file with this one set: regress.py run --routes FILE --set inventory.
+    given = own["sets"][route_set]["defaults"]
+    defaults = {k: v for k, v in given.items() if k in ("skip", "boot", "env")}
+    defaults.update({"length": 2400, "max_frames": 40000, "timeout": 1800})
+    base["sets"] = {"inventory": {"comment": "Made by inventory.py routes: each moby class of a level from three distances.",
+                                  "defaults": defaults, "routes": out}}
     return base
 
 
@@ -274,8 +310,10 @@ def report(inventory: dict, runs: list[Path], route_file: dict) -> list[dict]:
                     end = views[i + 1]["at"] if i + 1 < len(views) else route["length"]
                     if v["at"] + SETTLE <= since < end:
                         row = rows.setdefault(f"{route['level']}:{v['item']}", {"level": route["level"], "item": v["item"], "shots": []})
+                        colour = shot.get("colour_off", 0) / max(1, shot.get("both", 0))
                         row["shots"].append({"route": f"{run.name}/{key}", "tick": shot["tick"], "view": v["view"],
-                                             "overlap": shot.get("overlap"), "passed": verdict(shot)})
+                                             "overlap": shot.get("overlap"), "colour_off": round(colour, 4),
+                                             "passed": verdict(shot)})
     out = []
     for row in rows.values():
         shots = row["shots"]
@@ -289,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("--levels-dir", type=Path, required=True)
+    b.add_argument("--game", choices=sorted(GAMES), default="rac1")
     b.add_argument("--out", type=Path, default=Path("inventory.json"))
     r = sub.add_parser("routes")
     r.add_argument("inventory", type=Path)
@@ -301,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     if a.cmd == "build":
-        inv = build(a.levels_dir)
+        inv = build(a.levels_dir, a.game)
         a.out.write_text(json.dumps(inv, indent=1) + "\n", encoding="utf-8", newline="\n")
         total = sum(len(lv["mobys"]) for lv in inv["levels"].values())
         print(f"{len(inv['levels'])} levels, {total} moby classes placed, {len(inv['items'])} items: {a.out}")
@@ -321,7 +360,8 @@ def main(argv: list[str] | None = None) -> int:
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in ("pass", "differs", "hole")}
     for r in rows:
         worst = min((s["overlap"] or 0.0 for s in r["shots"]), default=None)
-        worst_text = "" if worst is None else f"  worst overlap {worst:.3f}"
+        colour = max((s.get("colour_off", 0.0) for s in r["shots"]), default=0.0)
+        worst_text = "" if worst is None else f"  worst overlap {worst:.3f}, colour off {colour:.1%}"
         print(f"{r['level']:>3} {r['status']:<8} {len(r['shots']):>3} shots  {r['item']}{worst_text}")
     print(f"{counts['pass']} pass, {counts['differs']} differ, {counts['hole']} holes")
     return 0
