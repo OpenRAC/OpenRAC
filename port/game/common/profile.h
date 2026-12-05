@@ -329,6 +329,12 @@ public:
     // were until its render equivalence is run with the change.
     virtual bool interpolates_effect_quads() const { return false; }
 
+    // Whether a second-context strip is drawn before the first-context strip just before it on
+    // the same vertices. Going Commando's liquid grid (Barlow's frozen pools) sends a blend then
+    // an add per tile, and the console shows the add under the blend (measured in PCSX2, each
+    // layer turned off in turn).
+    virtual bool second_context_strip_first() const { return false; }
+
     // Returns the position anchor of an active particle record, or 0 for world-space particles.
     // Attached sprites can follow it from their first frame, before their slot has any history.
     [[nodiscard]] virtual std::uint32_t particle_attachment(std::span<const std::uint8_t>) const {

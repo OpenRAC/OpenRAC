@@ -142,6 +142,7 @@ struct Card {
 struct Scroll {
     bool dragged = false;
     float velocity = 0.0f;
+    bool stopped = false;  // the finger now down stopped the rows gliding: it presses nothing
 };
 
 // How the desktop's menu window moves (debug/menu_window.cpp): its rows' scroll easing to where

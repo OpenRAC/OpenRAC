@@ -19,6 +19,10 @@ describe("discPrint", () => {
     expect(discPrint("rac3", "kr")).toBe("/img/discs/rac3-jp.webp");
   });
 
+  it("picks the game list's small copy", () => {
+    expect(discPrint("rac2", "pal1", true)).toBe("/img/discs/rac2-pal-list.webp");
+  });
+
   it("has no print for another game", () => {
     expect(discPrint("jak1", "ntsc")).toBeNull();
   });

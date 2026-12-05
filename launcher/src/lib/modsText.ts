@@ -157,8 +157,6 @@ export const PAGE = {
   noneTitle: "No mods for this game yet",
   noneLine: "Mods arrive once the level editor can read its levels.",
   noneLink: "Follow the progress on openrac.dev",
-  makeOwn: "Want to make your own?",
-  makeOwnButton: "Edit a level in OpenRAC Editor",
   developerTitle: "For developers",
 } as const;
 

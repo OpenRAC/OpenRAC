@@ -267,6 +267,10 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::FrameCounter:
             it.value = settings::name(set.show_fps);
             return it;
+        case Id::FrameCounterPlace:
+            it.value = settings::name(set.fps_place);
+            it.shown = set.show_fps != settings::FrameCounter::Off;
+            return it;
         case Id::Hdr:
             it.value = hdr::kModeNames[static_cast<int>(set.hdr)];
             return it;
@@ -744,6 +748,14 @@ bool act(Id id, int by) {
         case Id::FrameCounter:
             change_setting(kShowFps, by);
             return false;
+        case Id::FrameCounterPlace: {
+            constexpr int count = static_cast<int>(settings::FrameCounterPlace::Count);
+            set.fps_place = static_cast<settings::FrameCounterPlace>(
+                (static_cast<int>(set.fps_place) + by % count + count) % count
+            );
+            changed();
+            return false;
+        }
         case Id::Hdr: {
             // From Off, it counts from the next start (frontend's apply_hdr says so).
             const int count = static_cast<int>(hdr::Mode::Count);

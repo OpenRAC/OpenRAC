@@ -98,9 +98,10 @@ void resize_target(SceneFrame& frame) {
     auto& target = frame.owner.frame;
     const auto& output = frame.output;
     const bool float_colour = hdr_frame();
-    // Enhanced passes require single-sample depth, including while probe data loads.
+    // Enhanced passes need single-sample depth, but only run with probe data. Without it (no bake,
+    // or one stopped) the frame keeps the player's anti-aliasing, as the base game does.
     const bool sampleable_depth =
-        gl::enhanced_rendering_available() && frame.graphics.enhanced_graphics;
+        frame.owner.enhanced_graphics_available() && frame.graphics.enhanced_graphics;
 
     // Minimized pictures keep their last target until a drawable size returns.
     if (output.box.width <= 0 || output.box.height <= 0) {

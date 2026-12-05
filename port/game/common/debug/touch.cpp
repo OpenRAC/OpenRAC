@@ -75,20 +75,30 @@ bool drawer_possible() {
 }
 
 // A finger dragged up or down the window being drawn scrolls it, and lets go of what it came down
-// on, which is then not pressed; let go, the rows glide on (Scroll).
+// on, which is then not pressed; let go, the rows glide on (Scroll). Only a tap presses a row: a
+// finger that moved further than a tap's slop before it lifted (a quick flick, too fast to be
+// seen dragging), or that landed to stop the rows gliding, lets go of the row too.
 void drag_scroll(Scroll& scroll) {
     const ImGuiIO& io = ImGui::GetIO();
+    const float slop = dp(10.0f);
     if (ImGui::IsMouseClicked(0)) {
         scroll.dragged = false;
+        scroll.stopped = std::abs(scroll.velocity) > dp(60.0f);
         scroll.velocity = 0.0f;  // a finger that lands stops it
         s.slider_held = false;
     }
     if (s.slider_held) {
         return;  // the finger moves a slider (menu_percent_slider), not the rows
     }
+    // A finger lifted after a drag, or after stopping a glide, scrolled: it presses nothing.
+    if (ImGui::IsMouseReleased(0) && drawer_possible()
+        && (scroll.stopped || scroll.dragged || io.MouseDragMaxDistanceSqr[0] > slop * slop)) {
+        ImGui::ClearActiveID();  // the rows below see no press
+        scroll.stopped = false;
+    }
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
         && ImGui::IsMouseDown(0)
-        && (scroll.dragged || std::abs(ImGui::GetMouseDragDelta(0).y) > dp(10.0f))) {
+        && (scroll.dragged || std::abs(ImGui::GetMouseDragDelta(0).y) > slop)) {
         if (!scroll.dragged) {
             ImGui::ClearActiveID();
         }
@@ -174,7 +184,11 @@ bool drawer_event(const SDL_Event& e) {
                 return true;
             }
             const bool on_bar = on_edit_bar(e.tfinger);
-            if (!s.pointer_down && (s.menu_open || s.visible || on_bar)) {
+            // The picker's and the object viewer's windows stay with the overlay hidden: they
+            // take taps as the overlay's do.
+            const bool windows = s.visible || picker_enabled() || s.object_viewer.open;
+            // The first finger on one of them acts as the mouse.
+            if (!s.pointer_down && (s.menu_open || windows || on_bar)) {
                 s.pointer = e.tfinger.fingerID;
                 s.pointer_down = true;
                 pointer_at(e.tfinger);
@@ -182,7 +196,7 @@ bool drawer_event(const SDL_Event& e) {
             }
             // The game's on-screen pad has the finger unless the menu, the editor's bar or one of
             // the overlay's windows is under it.
-            if (!s.menu_open && !on_bar && !(s.visible && on_overlay_window(at))) {
+            if (!s.menu_open && !on_bar && !(windows && on_overlay_window(at))) {
                 return false;
             }
             s.taken.push_back(e.tfinger.fingerID);

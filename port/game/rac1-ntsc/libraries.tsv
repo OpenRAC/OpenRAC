@@ -1167,3 +1167,7 @@ FUN_001ffc30	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, int
 FUN_L00_00298f90	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
 FUN_L00_00298840	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
 FUN_L01_002aea70	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
+FUN_001f44b8	draw	GetEffectTex	wrap	an effect texture's GS register: asked for the ship reticle's (0x11), it ends the ship HUD's side for HUD: Edges (rac1/host/hud.c); PAL func_001F4868	unsigned long long (int)
+FUN_L11_00311d50	hud	draw_ship_hud	wrap	Pokitaru's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c); PAL func_L11_00313218	void (unsigned int)
+FUN_L17_002eb9a8	hud	draw_fighter_jet_hud	wrap	Drek's Fleet's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c); PAL func_L17_002ED498	void (unsigned int)
+FUN_L17_002ea418	hud	draw_fighter_jet_lock_marker	wrap	Drek's Fleet's lock marker: it follows the world, so the ship HUD's side pauses while it is drawn (rac1/host/hud.c); PAL func_L17_002EBF08	void (float, float, float, float, unsigned char, unsigned char, unsigned char, unsigned char)
