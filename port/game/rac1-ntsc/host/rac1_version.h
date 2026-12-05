@@ -391,6 +391,9 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
     } while (0)
 /* print_moby_class_sizes, wrapped for the imported moby classes (foreign_class.c). */
 #define RAC1_FOREIGN_CLASSES 1
+/* Drek's Fleet's lock marker takes its four floats first here; the other discs' programs list its
+ * four colour bytes first (rac1/host/hud.c). */
+#define RAC1_LOCK_MARKER_FLOATS_FIRST 1
 #define func_L00_00242120 game_FUN_L00_00241788
 #define func_L00_00242120__game game_FUN_L00_00241788__game
 
@@ -646,6 +649,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L11_0030F4F8__hooked game_FUN_L11_0030e088__hooked
 #define func_L11_00313218 game_FUN_L11_00311d50
 #define func_L11_00313218__game game_FUN_L11_00311d50__game
+#define func_L17_002EBF08 game_FUN_L17_002ea418
+#define func_L17_002EBF08__game game_FUN_L17_002ea418__game
+#define func_L17_002ED498 game_FUN_L17_002eb9a8
+#define func_L17_002ED498__game game_FUN_L17_002eb9a8__game
 #define func_L12_002407C0 game_FUN_L12_002400d0
 #define func_L12_002407C0__hooked game_FUN_L12_002400d0__hooked
 #define func_L12_002C0310 game_FUN_L12_002bf140
