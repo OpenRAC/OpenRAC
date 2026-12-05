@@ -142,9 +142,12 @@ python3 port/tools/regress/inventory.py report inv.json build/regress/runs/RUN -
   in rac1 NTSC only.
 - Things the port draws itself and the model cannot: the 3D models in menus (the pause menu's
   Ratchet, a vendor's weapon), the copy of the world behind the pause menu and the vendor.
-- The model's picture is the buffer most of the tick drew to. In a menu that draws a big 3D
-  picture off screen first (Going Commando's map), that buffer is not the screen, and the shot
-  does not compare.
+- The model's picture is the buffer as tall as a picture that most of the tick drew to.
+  Whole-frame copies do not count, and smaller buffers (the vendor's icon strip) are off
+  screen. Off-screen buffers keep what earlier ticks drew, but the stream holds only the
+  ticks near shots, so what the game drew there long before can be missing.
+- The vendor's panel frames blend by destination alpha: with the world hidden and a black
+  clear, the port draws none, so the vendor does not compare there.
 - The model does not do dithering or edge antialiasing yet (`gs: not modelled yet`).
 
 ## Speed
