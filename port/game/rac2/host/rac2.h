@@ -58,6 +58,9 @@ int rac2_mod_pages_tick(void);
  * when the player asked for it, -1 when not; end puts back what begin returned. */
 int rac2_cutscene_widescreen_begin(void);
 void rac2_cutscene_widescreen_end(int outer);
+/* Each frame (tools.c's on_frame): keeps a wide cutscene view framed wide, and builds the game's own
+ * view again once the cutscene ends. */
+void rac2_cutscene_widescreen_frame(void);
 int rac2_mod_pages_draw(char* title, unsigned title_bytes);
 /* The two hint lines (0: Cross's, 1: Triangle's) a mod's page shows in the panel's hint box. */
 uint32_t rac2_mod_pages_hint(int which);
