@@ -432,7 +432,9 @@ void set_camera(SceneFrame& frame) {
             background[i] += (air->background[i] - background[i]) * air->weight;
         }
     }
-    input.clear_colour = has_camera && (scene.draws & kLevelLayers) != 0
+    // OPENRAC_BLACK_CLEAR: black under the world, as the PS2 model starts (regress.py oracle).
+    static const bool black_clear = env::flag(env::Var::BlackClear);
+    input.clear_colour = !black_clear && has_camera && (scene.draws & kLevelLayers) != 0
                              ? std::array<float, 4>{background[0], background[1], background[2], 1}
                              : std::array<float, 4>{0, 0, 0, 1};
     set_buckets(frame);

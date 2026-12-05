@@ -1169,6 +1169,10 @@ void Gs::submit(unsigned kind, unsigned count) {
     // Only a tool that asked to see primitives pays for describing them.
     if (on_primitive) {
         report(*env_, count);
+        if (drop_primitive) {
+            drop_primitive = false;
+            return;
+        }
     }
 
     // The pixels it can reach, generously, inside the scissor rectangle.

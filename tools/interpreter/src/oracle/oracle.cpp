@@ -15,6 +15,33 @@ u32 u32_at(const u8* p) {
     return u32{p[0]} | (u32{p[1]} << 8) | (u32{p[2]} << 16) | (u32{p[3]} << 24);
 }
 
+// A whole-frame fill as the port's direct renderer leaves it out (its frame clear stands in): an
+// untextured sprite to the frame, as tall as a scissor of at least 400 lines, that replaces what
+// is there (no blending, or (Cs - Cd) * FIX + Cd with FIX at full strength).
+bool is_frame_fill(const std::string& state, int y0, int y1) {
+    int sx0 = 0, sx1 = 0, sy0 = 0, sy1 = 0;
+    unsigned a = 0, b = 0, c = 0, d = 0, fix = 0;
+    const auto sc = state.find("scissor ");
+    if (state.rfind("prim 6", 0) != 0 || state.find("no texture") == std::string::npos
+        || sc == std::string::npos
+        || std::sscanf(state.c_str() + sc, "scissor %d-%d,%d-%d", &sx0, &sx1, &sy0, &sy1) != 4) {
+        return false;
+    }
+    const int lines = sy1 - sy0;
+    if (lines < 400 || y1 - y0 + 2 < lines) {
+        return false;
+    }
+    const auto blend = state.find(" blend");
+    if (blend == std::string::npos || blend > state.find('|')) {
+        return true;
+    }
+    const auto al = state.find("alpha ");
+    return al != std::string::npos
+           && std::sscanf(state.c_str() + al, "alpha %1u%1u%1u%1u fix %x", &a, &b, &c, &d, &fix)
+                  == 5
+           && a == 0 && b == 1 && c == 2 && d == 1 && fix >= 0x80;
+}
+
 }  // namespace
 
 StreamReader::StreamReader(const std::string& path) {
@@ -63,6 +90,11 @@ Oracle::Oracle(unsigned threads) : graphics_(std::make_unique<ps2::Graphics>()) 
     graphics_->gs.on_primitive =
         [this](const std::string& state, int x0, int y0, int x1, int y1, float, float) {
             states_[state]++;
+            if (fills_as_clear_ && is_frame_fill(state, y0, y1)) {
+                graphics_->gs.drop_primitive = true;
+                fills_left_out_++;
+                return;
+            }
             if (current_ == nullptr) {
                 return;
             }
@@ -88,7 +120,48 @@ Oracle::Oracle(unsigned threads) : graphics_(std::make_unique<ps2::Graphics>()) 
             if (keep_) {
                 t.drawn.push_back(Primitive{state, x0, y0, x1, y1});
             }
+            note_buffers(state);
         };
+}
+
+// "frame P/W psm F", "z P psm F" (without "nowrite") and "scissor X0-X1,Y0-Y1" of a state line.
+void Oracle::note_buffers(const std::string& state) {
+    unsigned page = 0, fbw = 0, psm = 0, zpage = 0, zpsm = 0;
+    int sx0 = 0, sx1 = 0, sy0 = 0, sy1 = 0;
+    const auto f = state.find("frame ");
+    const auto sc = state.find("scissor ");
+    if (f == std::string::npos || sc == std::string::npos
+        || std::sscanf(state.c_str() + f, "frame %u/%u psm %x", &page, &fbw, &psm) != 3
+        || std::sscanf(state.c_str() + sc, "scissor %d-%d,%d-%d", &sx0, &sx1, &sy0, &sy1) != 4
+        || fbw == 0 || sx1 < 0 || sy1 < 0) {
+        return;
+    }
+    const auto grow = [&](const std::string& key, u32 bp, u32 fmt) {
+        Buffer& b = buffers_[key];
+        b.bp = bp;
+        b.bw = fbw;
+        b.psm = fmt;
+        b.width = std::max(b.width, static_cast<u32>(sx1 + 1));
+        b.height = std::max(b.height, static_cast<u32>(sy1 + 1));
+    };
+    grow(state.substr(f, state.find(" mask", f) - f), page * 32, psm);
+    const auto z = state.find("| z ");
+    if (z != std::string::npos
+        && std::sscanf(state.c_str() + z, "| z %u psm %x", &zpage, &zpsm) == 2
+        && state.find("nowrite", z) > state.find('|', z + 2)) {
+        grow("z " + std::to_string(zpage) + "/" + std::to_string(fbw), zpage * 32, zpsm);
+    }
+}
+
+void Oracle::clear_buffers() {
+    graphics_->gs.finish();
+    for (const auto& [key, b] : buffers_) {
+        for (u32 y = 0; y < b.height; y++) {
+            for (u32 x = 0; x < b.width; x++) {
+                graphics_->gs.memory.write(b.psm, b.bp, b.bw, x, y, 0);
+            }
+        }
+    }
 }
 
 Tick Oracle::feed(const Record& record, bool keep_primitives) {
@@ -99,6 +172,9 @@ Tick Oracle::feed(const Record& record, bool keep_primitives) {
     current_ = &t;
     keep_ = keep_primitives;
     const auto started = std::chrono::steady_clock::now();
+    if (clear_) {
+        clear_buffers();
+    }
     graphics_->vif.write(record.vif.data(), record.vif.size());
     graphics_->gs.finish();
     t.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)

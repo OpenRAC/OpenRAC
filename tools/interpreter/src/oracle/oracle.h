@@ -109,6 +109,23 @@ public:
     /** Every primitive state seen so far (the line without its box), with how often. */
     const std::map<std::string, u64>& states() const { return states_; }
 
+    /**
+     * Whether each tick starts from black frame and Z buffers (the ones earlier ticks drew to), as
+     * the port's world under the list does. On by default: without it, what earlier ticks drew
+     * stays where the port's world would have covered it.
+     */
+    void set_clear_each_tick(bool clear) { clear_ = clear; }
+
+    /**
+     * Whether whole-frame untextured fills that replace the frame (the game's clear) are left
+     * undrawn, as the port's renderer clears the frame itself and leaves them out
+     * (port/renderer/direct/direct.cpp). On by default.
+     */
+    void set_fills_as_clear(bool on) { fills_as_clear_ = on; }
+
+    /** Fills left out so far (set_fills_as_clear). */
+    u64 fills_left_out() const { return fills_left_out_; }
+
     /** The `gstodo` bits met so far: GS features the model does not draw yet. */
     u32 todo() const { return graphics_->gs.todo; }
 
@@ -117,6 +134,20 @@ private:
     std::map<std::string, u64> states_;
     Tick* current_ = nullptr;
     bool keep_ = false;
+    bool clear_ = true;
+    bool fills_as_clear_ = true;
+    u64 fills_left_out_ = 0;
+
+    /** A frame or Z buffer drawn to, and the largest scissor it was drawn with. */
+    struct Buffer {
+        u32 bp = 0, bw = 0, psm = 0;
+        u32 width = 0, height = 0;
+    };
+
+    std::map<std::string, Buffer> buffers_;
+
+    void note_buffers(const std::string& state);
+    void clear_buffers();
 };
 
 /** Writes an image as binary PPM (RGB). False when the file cannot be written. */

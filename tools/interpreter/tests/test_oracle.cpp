@@ -118,14 +118,15 @@ void test_reads_and_draws_ticks() {
     CHECK_EQ(one.drawn[0].x0, 10);
     CHECK_EQ(one.drawn[0].y1, 40);
 
-    // The second tick keeps the first's registers and picture, as the GS does.
+    // The second tick keeps the first's registers, as the GS does, but starts from a black
+    // buffer, as the port's world under the list does.
     CHECK(reader.next(r));
     const oracle::Tick two = model.feed(r, false);
     CHECK_EQ(two.primitives, u64{1});
     CHECK(two.drawn.empty());
     const Image picture = model.picture(two.main_target(), 512, 416);
     CHECK_EQ(picture.width, 512);
-    CHECK_EQ(at(picture, 15, 25), 0x0000FFu);
+    CHECK_EQ(at(picture, 15, 25), 0u);
     CHECK_EQ(at(picture, 105, 105), 0x00FF00u);
     CHECK_EQ(at(picture, 200, 200), 0u);
     CHECK(!reader.next(r));
@@ -134,6 +135,50 @@ void test_reads_and_draws_ticks() {
     CHECK_EQ(model.states().size(), std::size_t{1});
     CHECK_EQ(model.states().begin()->second, u64{2});
     CHECK(model.picture("nothing", 4, 4).pixels.empty());
+}
+
+void test_keeps_the_picture_when_asked() {
+    List first;
+    target(first);
+    sprite(first, 0x000000FF, 10, 20, 30, 40);
+    List second;
+    sprite(second, 0x0000FF00, 100, 100, 110, 110);
+    oracle::StreamReader reader(stream({first.bytes(), second.bytes()}));
+    oracle::Oracle model;
+    model.set_clear_each_tick(false);
+    oracle::Record r;
+    CHECK(reader.next(r));
+    model.feed(r, false);
+    CHECK(reader.next(r));
+    const oracle::Tick two = model.feed(r, false);
+    const Image picture = model.picture(two.main_target(), 512, 416);
+    CHECK_EQ(at(picture, 15, 25), 0x0000FFu);
+    CHECK_EQ(at(picture, 105, 105), 0x00FF00u);
+}
+
+void test_leaves_whole_frame_fills_out() {
+    // A clear over the whole 416-line scissor, then a small sprite: the clear is the port's own.
+    List l;
+    target(l);
+    sprite(l, 0x0000FF00, 0, 0, 512, 416);
+    sprite(l, 0x000000FF, 10, 20, 30, 40);
+    oracle::StreamReader reader(stream({l.bytes()}));
+    oracle::Record r;
+    CHECK(reader.next(r));
+    oracle::Oracle model;
+    const oracle::Tick t = model.feed(r, false);
+    CHECK_EQ(model.fills_left_out(), u64{1});
+    const Image left_out = model.picture(t.main_target(), 512, 416);
+    CHECK_EQ(at(left_out, 200, 200), 0u);
+    CHECK_EQ(at(left_out, 15, 25), 0x0000FFu);
+
+    oracle::StreamReader again(stream({l.bytes()}));
+    CHECK(again.next(r));
+    oracle::Oracle drawn;
+    drawn.set_fills_as_clear(false);
+    const oracle::Tick u = drawn.feed(r, false);
+    CHECK_EQ(drawn.fills_left_out(), u64{0});
+    CHECK_EQ(at(drawn.picture(u.main_target(), 512, 416), 200, 200), 0x00FF00u);
 }
 
 void test_rejects_other_files() {
@@ -165,6 +210,8 @@ void test_writes_ppm() {
 int main() {
     const TestCase tests[] = {
         {"reads and draws ticks", test_reads_and_draws_ticks},
+        {"keeps the picture when asked", test_keeps_the_picture_when_asked},
+        {"leaves whole-frame fills out", test_leaves_whole_frame_fills_out},
         {"rejects other files", test_rejects_other_files},
         {"writes ppm", test_writes_ppm},
     };

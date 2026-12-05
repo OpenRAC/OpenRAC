@@ -25,7 +25,7 @@ NATIVE_PASSES = "sky,terrain,ties,shrubs,mobys"
 SETTINGS = {"aspect": "4:3", "msaa": "1", "render_scale": "100", "window_size": "640x448"}
 STREAM = "lists.orls"
 SHOT_PREFIX = "port_"
-# A pixel is drawn when a channel differs from the background by more than this.
+# A pixel is drawn when a channel is above this (both pictures start black).
 DRAWN = 24
 # Colours further apart than this, in any channel, count as different where both drew.
 COLOUR = 16
@@ -40,7 +40,8 @@ def parse_every(text: str) -> tuple[int, int]:
 def run_env(every: int, start: int) -> dict[str, str]:
     """The switches of a route's run in an oracle run."""
     return {"OPENRAC_LIST_STREAM": STREAM, "OPENRAC_SHOT": f"{every}:{SHOT_PREFIX}",
-            "OPENRAC_SHOT_FROM": str(start), "OPENRAC_HIDE_PASSES": NATIVE_PASSES}
+            "OPENRAC_SHOT_FROM": str(start), "OPENRAC_HIDE_PASSES": NATIVE_PASSES,
+            "OPENRAC_BLACK_CLEAR": "1", "OPENRAC_EFFECT_QUADS_OFF": "1"}
 
 
 def shots(route_dir: Path) -> dict[int, Path]:
@@ -76,12 +77,6 @@ def _count(mask) -> int:
     return mask.histogram()[-1]
 
 
-def background(image) -> tuple[int, int, int]:
-    """The colour most of the picture is: what nothing was drawn over."""
-    small = image.resize((64, 48))
-    return max(small.getcolors(64 * 48), key=lambda c: c[0])[1]
-
-
 def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[dict, object | None]:
     """How a port shot and the model's picture of the same tick differ. Returns the numbers and,
     with sheet_row, a picture of port, model and overlap side by side (grey both, red port only,
@@ -90,7 +85,8 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
 
     port = Image.open(port_png).convert("RGB")
     gs = Image.open(gs_picture).convert("RGB").resize(port.size, Image.BILINEAR)
-    port_mask = _drawn(port, background(port), DRAWN)
+    port_mask = _drawn(port, (0, 0, 0), DRAWN)
+    # Both start from black: the port clears to it (OPENRAC_BLACK_CLEAR), the model each tick.
     gs_mask = _drawn(gs, (0, 0, 0), DRAWN)
     both = ImageChops.logical_and(port_mask, gs_mask)
     either = ImageChops.logical_or(port_mask, gs_mask)

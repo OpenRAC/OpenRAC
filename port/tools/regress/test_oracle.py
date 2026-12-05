@@ -18,7 +18,7 @@ except ImportError:  # pragma: no cover
 @unittest.skipIf(Image is None, "needs Pillow")
 class Compare(unittest.TestCase):
     def pictures(self, folder: Path, port_box, gs_box, gs_colour=(40, 80, 200)):
-        port = Image.new("RGB", (64, 48), (99, 255, 255))
+        port = Image.new("RGB", (64, 48))  # an oracle run clears to black (OPENRAC_BLACK_CLEAR)
         ImageDraw.Draw(port).rectangle(port_box, fill=(40, 80, 200))
         gs = Image.new("RGB", (32, 24))
         ImageDraw.Draw(gs).rectangle(gs_box, fill=gs_colour)

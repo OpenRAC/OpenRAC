@@ -295,6 +295,9 @@ public:
         void(const std::string& state, int x0, int y0, int x1, int y1, float lod0, float lod1)>
         on_primitive;
 
+    /** Set by on_primitive to leave that primitive undrawn (a tool's choice, not the GS's). */
+    bool drop_primitive = false;
+
     /** GS local memory. */
     GsMemory memory;
 

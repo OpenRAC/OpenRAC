@@ -5,11 +5,15 @@
  * openrac-gsref: the PS2 picture of the ticks of a port run (docs/port/RENDER_ORACLE.md).
  *
  *     openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] [--threads N]
+ *                  [--clear 0|1] [--fills 0|1]
  *
  * STREAM is the file OPENRAC_LIST_STREAM wrote. Every tick is run, from the first; for the ticks
  * asked for (--at, or every N from --from) it writes OUT/gs_<tick>.ppm (the main target, cut to its
  * scissor) and OUT/prims_<tick>.tsv (each primitive's state and box). OUT/ticks.jsonl has a line
- * for each of those ticks and OUT/states.tsv every GS state of the run with its count.
+ * for each of those ticks and OUT/states.tsv every GS state of the run with its count. Each tick
+ * starts from black buffers, as the port's world under the list does (--clear 0 keeps what earlier
+ * ticks drew). Whole-frame fills (the game's clear) are left out, as the port's renderer leaves
+ * them out and clears itself (--fills 1 draws them).
  *
  * Test-only: it reads a stream made from your own disc's game, on your machine. The port itself
  * emulates nothing.
@@ -29,7 +33,7 @@ void usage() {
     std::fprintf(
         stderr,
         "usage: openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] "
-        "[--threads N]\n"
+        "[--threads N] [--clear 0|1] [--fills 0|1]\n"
     );
 }
 
@@ -44,6 +48,7 @@ int main(int argc, char** argv) {
     std::set<unsigned long> at;
     unsigned long every = 0, from = 0, until = ~0ul;
     unsigned threads = 0;
+    bool clear = true, fills = false;
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::string flag = argv[i];
         char* value = argv[i + 1];
@@ -62,6 +67,10 @@ int main(int argc, char** argv) {
             until = std::strtoul(value, nullptr, 10);
         } else if (flag == "--threads") {
             threads = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
+        } else if (flag == "--clear") {
+            clear = std::strtoul(value, nullptr, 10) != 0;
+        } else if (flag == "--fills") {
+            fills = std::strtoul(value, nullptr, 10) != 0;
         } else {
             usage();
             return 2;
@@ -85,6 +94,8 @@ int main(int argc, char** argv) {
     }
 
     oracle::Oracle model(threads);
+    model.set_clear_each_tick(clear);
+    model.set_fills_as_clear(!fills);
     oracle::Record record;
     unsigned long fed = 0, pictures = 0;
     double ms = 0;
@@ -145,11 +156,12 @@ int main(int argc, char** argv) {
         std::fclose(states);
     }
     std::printf(
-        "%lu ticks, %.2f ms a tick, %lu pictures, %zu GS states, todo %#x\n",
+        "%lu ticks, %.2f ms a tick, %lu pictures, %zu GS states, %llu fills left out, todo %#x\n",
         fed,
         fed != 0 ? ms / static_cast<double>(fed) : 0.0,
         pictures,
         model.states().size(),
+        static_cast<unsigned long long>(model.fills_left_out()),
         model.todo()
     );
     return 0;
