@@ -74,6 +74,7 @@
 #define RAC2_ADDR_0x001AE128u 0x001AE100u /* the same instruction of the paired function */
 #define RAC2_ADDR_0x001AE138u 0x001AE110u /* the release's build */
 #define RAC2_ADDR_0x001AE900u 0x001AE8B8u /* the release's build */
+#define RAC2_ADDR_0x001B1598u 0x001B1518u /* the release's build */
 #define RAC2_ADDR_0x001B15A0u 0x001B1520u /* the release's build */
 #define RAC2_ADDR_0x001B15A8u 0x001B1528u /* the release's build */
 #define RAC2_ADDR_0x001B15ACu 0x001B152Cu /* the release's build */
