@@ -14,10 +14,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "moby_checks.h"
+#include "game_protos.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "rac2.h"
+/* hostgen renames a release's functions in the .c files only (moby_checks.h). */
+#define RAC2_MOBY_TARGET_RECORD func_002AB1F0
+#include "moby_checks.h"
 
 /* The hero's camera in use (g_hero_state +0x1248) and the board's: the challenge controller
  * (class 2198) asks for camera 0x26 when Ratchet steps up and puts the old one back after. */
