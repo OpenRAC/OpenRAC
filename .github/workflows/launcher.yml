@@ -114,6 +114,9 @@ jobs:
       # Every compile through ccache (CMake reads these on its first configure).
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      # The compiler is unpacked or installed afresh each run (Clang on Windows, LLVM from apt):
+      # identical compiler bytes must not miss every cached object, as in checks.yml.
+      CCACHE_COMPILERCHECK: content
       # Every thread of the runner compiles (tools/build_port.py build_jobs): on a desktop the
       # build leaves a few free: two of a runner's 4, and two of macOS's 3.
       OPENRAC_BUILD_JOBS: all
