@@ -482,8 +482,7 @@ words, flat sentences, contractions are fine.
 1. Lead with the thing. "The cache keeps one texture per palette." Not "It should be noted that".
 2. One idea per sentence.
 3. No reassurance and no consequence essays. A comment states a fact.
-4. Describe the behaviour, not the bug. Comments explain the general reason for the code, not the
-   specific issue or fix that led to it.
+4. Describe the behaviour, not the bug. Comments explain the general reason for the code, not the specific issue or fix that led to it.
 
 Never write these in a comment, a doc comment, a string, a log message or a commit message:
 
