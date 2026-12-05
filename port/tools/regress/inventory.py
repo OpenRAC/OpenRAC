@@ -49,7 +49,7 @@ LEAST_PIXELS = 400
 # Spots where the hero standing opens a menu that holds the game (Maktar's arena list, at the arena), by game
 # and level: an item whose views stand this near one goes last, so the rest of the route runs.
 MENU_SPOTS = {"rac2": {2: [(443.14, 570.73, 499.0)]}}
-MENU_REACH = 20.0
+MENU_REACH = 60.0
 
 
 # Collision surfaces worth a look (the ground kind, type & 0x1F): liquids the camera can go into,
