@@ -512,6 +512,8 @@ void EffectRenderer::use_shader(Shader& shader, const Mat4& view_projection, con
     m_alpha_test = shader.uniform("alpha_test");
     m_alpha_ref = shader.uniform("alpha_ref");
     m_alpha_keep_failing = shader.uniform("alpha_keep_failing");
+    m_near_cut = shader.uniform("near_cut");
+    glUniform1i(m_near_cut, m_quads_near_cut ? 1 : 0);
     glUniformMatrix4fv(m_view_projection, 1, GL_FALSE, view_projection.data());
     glUniformMatrix4fv(m_view, 1, GL_FALSE, view.data());
     glUniform1i(m_fog_enable, 0);
@@ -779,25 +781,32 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     if (!reads) {
         throw std::runtime_error(reads.error().message);
     }
+    // Depth clamp keeps quads past the far plane (the GS has none) and strips nearer than the
+    // near plane; effect.vert's clip distance cuts each where it should (near_cut).
+    // Vulkan cuts at the distances the shader writes without being asked.
+    const bool cut = gl::clip_distance_available();
+    if (cut) {
+        glEnable(GL_CLIP_DISTANCE0);
+    }
+    const bool clamp =
+        !input.depth_clamp && gl::depth_clamp_available() && (cut || gl::is_vulkan());
+    if (clamp) {
+        glEnable(GL_DEPTH_CLAMP);
+    }
+    const GLint near_cut = m_depth_shader.uniform("near_cut");
     if (quad_start != 0) {
+        glUniform1i(near_cut, 0);
         draw(0, quad_start);
     }
     if (quad_start < static_cast<GLint>(m_vertices.size())) {
-        const bool clamp = !input.depth_clamp && gl::depth_clamp_available();
-        if (clamp) {
-            glEnable(GL_DEPTH_CLAMP);
-        }
-        const bool near_plane = gl::clip_distance_available();
-        if (near_plane) {
-            glEnable(GL_CLIP_DISTANCE0);  // the near plane (effect.vert)
-        }
+        glUniform1i(near_cut, 1);
         draw(quad_start, static_cast<GLsizei>(m_vertices.size()) - quad_start);
-        if (near_plane) {
-            glDisable(GL_CLIP_DISTANCE0);
-        }
-        if (clamp) {
-            glDisable(GL_DEPTH_CLAMP);
-        }
+    }
+    if (cut) {
+        glDisable(GL_CLIP_DISTANCE0);
+    }
+    if (clamp) {
+        glDisable(GL_DEPTH_CLAMP);
     }
     glBindVertexArray(0);
 }
