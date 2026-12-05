@@ -46,9 +46,9 @@ PASS_OVERLAP = 0.95
 PASS_COLOUR = 0.02
 # Fewer pixels than this drawn on both sides together: too little to judge (a far speck).
 LEAST_PIXELS = 400
-# Spots where the hero standing opens a menu that holds the game (Maktar's arena list), by game
+# Spots where the hero standing opens a menu that holds the game (Maktar's arena list, at the arena), by game
 # and level: an item whose views stand this near one goes last, so the rest of the route runs.
-MENU_SPOTS = {"rac2": {2: [(596.56, 742.74, 118.76)]}}
+MENU_SPOTS = {"rac2": {2: [(443.14, 570.73, 499.0)]}}
 MENU_REACH = 20.0
 
 
