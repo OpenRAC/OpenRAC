@@ -30,8 +30,9 @@ STREAM = "lists.orls"
 SHOT_PREFIX = "port_"
 # A pixel is drawn when a channel is above this (both pictures start black).
 DRAWN = 24
-# Colours further apart than this, in any channel, count as different where both drew.
-COLOUR = 16
+# Colours further apart than this, in any channel, count as different where both drew. A port
+# pixel is compared with the model's 3 x 3 pixels around it (its picture is scaled to the port's).
+COLOUR = 12
 # The list walked at tick N + 1 was built during tick N, with tick N's camera. The port draws
 # the list's 3D strips with tick N's camera, and the 2D layer of the list walked at N. So the
 # port's shot N is compared with the model's ticks N and N + 1, and the closer one counts.
@@ -102,11 +103,25 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
     # Colours are compared inside the drawings only: a pixel on an edge mixes the two backgrounds
     # when the model's picture is scaled.
     inner = both.convert("L").filter(ImageFilter.MinFilter(3)).convert("1")
-    colour_off = _count(ImageChops.logical_and(inner, _drawn(ImageChops.difference(port, gs), (0, 0, 0), COLOUR)))
+    low, high = gs.filter(ImageFilter.MinFilter(3)), gs.filter(ImageFilter.MaxFilter(3))
+    outside = ImageChops.lighter(ImageChops.subtract(low, port), ImageChops.subtract(port, high))
+    colour_off = _count(ImageChops.logical_and(inner, _drawn(outside, (0, 0, 0), COLOUR)))
+    # Where the model's colour is flat (its 3 x 3 pixels within 2), how far the port is from it on
+    # average: small steady errors (rounding, a factor) show here first.
+    flat = ImageChops.logical_and(inner, _drawn(ImageChops.difference(high, low), (0, 0, 0), 2).point(lambda v: 0 if v else 255).convert("1"))
+    n_flat = _count(flat)
+    diff = ImageChops.difference(port, gs)
+    flat_diff = 0.0
+    if n_flat:
+        total = 0
+        for band in diff.split():
+            hist = Image.composite(band, Image.new("L", band.size), flat.convert("L")).histogram()
+            total += sum(v * n for v, n in enumerate(hist))
+        flat_diff = round(total / (3 * n_flat), 2)
     result = {"width": port.width, "height": port.height, "port": n_port, "model": n_gs,
               "both": n_both, "port_only": n_port - n_both, "model_only": n_gs - n_both,
               "overlap": round(n_both / n_either, 4) if n_either else 1.0,
-              "colour_off": colour_off}
+              "colour_off": colour_off, "flat": n_flat, "flat_diff": flat_diff}
     if not sheet_row:
         return result, None
     overlay = Image.new("RGB", port.size)
@@ -148,6 +163,10 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
                 continue
             r, row = compare(png, gs_dir / t["picture"], sheet_row=True)
             r.update(tick=tick, lag=lag, level=t["level"], primitives=t["primitives"], model_ms=t["ms"])
+            # The model ran something that is not the game's list there: the picture is not one.
+            broken = t.get("unknown_codes", 0) + t.get("unloaded_starts", 0)
+            if broken:
+                r["list_broken"] = broken
             if best is None or _worse(best[0], r):
                 best = (r, row)
         if best is None:
@@ -169,11 +188,14 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
 def table(name: str, results: list[dict]) -> str:
     """One line a tick."""
     lines = [f"{name}: {len(results)} ticks against the PS2 model",
-             "    tick  lag  overlap  port only  model only  colour off  primitives"]
+             "    tick  lag  overlap  port only  model only  colour off  flat diff  primitives"]
     for r in results:
         if r.get("model") is None:
             lines.append(f"  {r['tick']:6d}  (no model picture)")
             continue
+        if r.get("list_broken"):
+            lines.append(f"  {r['tick']:6d}  (the list there is not the game's: {r['list_broken']} bad VIF codes)")
+            continue
         lines.append(f"  {r['tick']:6d}  {r.get('lag', 0):3d}  {r['overlap']:7.3f}  {r['port_only']:9d}  {r['model_only']:10d}"
-                     f"  {r['colour_off']:10d}  {r['primitives']:10d}")
+                     f"  {r['colour_off']:10d}  {r.get('flat_diff', 0):9.2f}  {r['primitives']:10d}")
     return "\n".join(lines)
