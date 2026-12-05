@@ -161,9 +161,9 @@ constexpr Entry kEntries[] = {
      "Silences the game while another window has the focus."},
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
-    {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes filled in",
-     "Going Commando, in a wide picture: cutscenes fill the whole picture, with no bars, as in the "
-     "console's own 16:9 mode. Off keeps the 4:3 bars."},
+    {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
+     "Going Commando, in a wide picture: cutscenes framed as the console's own 16:9 mode frames "
+     "them, with no bars. Off keeps the 4:3 bars."},
     {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
      "What the port changes from the console. On is the port's fix; off gives the console's "
      "behaviour back, bugs included. The launcher's page for the game says more about each."},
