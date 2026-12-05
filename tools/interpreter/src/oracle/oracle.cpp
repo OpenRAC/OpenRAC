@@ -175,8 +175,15 @@ Tick Oracle::feed(const Record& record, bool keep_primitives) {
     if (clear_) {
         clear_buffers();
     }
+    // A list the port cut short (a tag it could not reach) leaves a command or a GIF packet
+    // half read: each tick starts at a command and a GIF tag, as the game's whole lists do.
+    graphics_->gs.finish();
+    graphics_->vif.drop_partial();
+    graphics_->gif.reset();
+    const u64 unloaded = graphics_->vif.unloaded_starts;
     graphics_->vif.write(record.vif.data(), record.vif.size());
     graphics_->gs.finish();
+    t.unloaded_starts = graphics_->vif.unloaded_starts - unloaded;
     t.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
                .count();
     current_ = nullptr;

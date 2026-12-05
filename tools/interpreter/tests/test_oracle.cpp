@@ -181,6 +181,30 @@ void test_leaves_whole_frame_fills_out() {
     CHECK_EQ(at(drawn.picture(u.main_target(), 512, 416), 200, 200), 0x00FF00u);
 }
 
+void test_starts_each_tick_at_a_command() {
+    // The second tick's list is cut off inside its DIRECT packet, as a list the port could not
+    // walk to its end. The third tick still draws its own sprite.
+    List setup;
+    target(setup);
+    List cut_list;
+    sprite(cut_list, 0x000000FF, 10, 20, 30, 40);
+    std::vector<u8> cut = cut_list.bytes();
+    cut.resize(cut.size() - 32);
+    List third;
+    sprite(third, 0x0000FF00, 100, 100, 110, 110);
+    oracle::StreamReader reader(stream({setup.bytes(), cut, third.bytes()}));
+    oracle::Oracle model;
+    oracle::Record r;
+    for (int i = 0; i < 2; i++) {
+        CHECK(reader.next(r));
+        model.feed(r, false);
+    }
+    CHECK(reader.next(r));
+    const oracle::Tick last = model.feed(r, false);
+    CHECK_EQ(last.primitives, u64{1});
+    CHECK_EQ(at(model.picture("frame 0/8 psm 00", 512, 416), 105, 105), 0x00FF00u);
+}
+
 void test_rejects_other_files() {
     std::FILE* f = std::fopen("oracle-test.other", "wb");
     std::fwrite("ORVIF1\0\0", 1, 8, f);
@@ -212,6 +236,7 @@ int main() {
         {"reads and draws ticks", test_reads_and_draws_ticks},
         {"keeps the picture when asked", test_keeps_the_picture_when_asked},
         {"leaves whole-frame fills out", test_leaves_whole_frame_fills_out},
+        {"starts each tick at a command", test_starts_each_tick_at_a_command},
         {"rejects other files", test_rejects_other_files},
         {"writes ppm", test_writes_ppm},
     };

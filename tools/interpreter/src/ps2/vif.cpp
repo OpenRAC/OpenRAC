@@ -253,6 +253,9 @@ void Vif1::execute(u32 code, const u32* operands, std::size_t words) {
         // The immediate is the start address in instructions; MSCALF is the same here.
         case kMscal:
         case kMscalf:
+            if (!loaded[imm & (loaded.size() - 1)]) {
+                unloaded_starts++;
+            }
             start(imm, false);
             break;
 
@@ -285,6 +288,9 @@ void Vif1::execute(u32 code, const u32* operands, std::size_t words) {
             const u8* src = reinterpret_cast<const u8*>(operands);
             for (std::size_t i = 0; i < words * 4; i++) {
                 micro[(at + i) & (kMemoryBytes - 1)] = src[i];
+            }
+            for (std::size_t i = 0; i < words / 2; i++) {
+                loaded[(at / 8 + i) & (loaded.size() - 1)] = true;
             }
 
             // The microprogram changed: whoever runs it has to forget what it decoded.

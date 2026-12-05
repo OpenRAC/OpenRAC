@@ -82,6 +82,13 @@ struct Tick {
     /** The primitives, when asked for. */
     std::vector<Primitive> drawn;
 
+    /**
+     * Microprogram starts at addresses no MPG of the stream wrote: the list ran a program the
+     * stream does not hold (loaded before the stream began, or outside the list), so what VU1
+     * drew then is not the game's.
+     */
+    u64 unloaded_starts = 0;
+
     /** The target most of the tick drew to, "" when nothing was drawn. */
     std::string main_target() const;
 };

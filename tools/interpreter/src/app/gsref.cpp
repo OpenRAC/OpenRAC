@@ -137,7 +137,8 @@ int main(int argc, char** argv) {
         std::fprintf(
             ticks,
             "{\"tick\": %u, \"level\": %d, \"bytes\": %zu, \"primitives\": %llu, \"ms\": %.2f, "
-            "\"target\": \"%s\", \"width\": %d, \"height\": %d, \"picture\": \"%s\"}\n",
+            "\"target\": \"%s\", \"width\": %d, \"height\": %d, \"picture\": \"%s\", "
+            "\"unloaded_starts\": %llu}\n",
             record.tick,
             record.level,
             tick.bytes,
@@ -146,7 +147,8 @@ int main(int argc, char** argv) {
             target.c_str(),
             width,
             height,
-            picture.c_str()
+            picture.c_str(),
+            static_cast<unsigned long long>(tick.unloaded_starts)
         );
     }
     std::fclose(ticks);
