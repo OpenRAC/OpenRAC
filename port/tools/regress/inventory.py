@@ -279,8 +279,13 @@ def routes(inventory: dict, levels: list[int] | None) -> dict:
     return base
 
 
+def judged(shot: dict) -> bool:
+    """Whether a shot drew enough to judge (not a far speck)."""
+    return shot.get("port", 0) + shot.get("model", 0) >= LEAST_PIXELS
+
+
 def verdict(shot: dict) -> bool:
-    if shot.get("port", 0) + shot.get("model", 0) < LEAST_PIXELS:
+    if not judged(shot):
         return True
     both = max(1, shot.get("both", 0))
     return shot.get("overlap", 0.0) >= PASS_OVERLAP and shot.get("colour_off", 0) / both <= PASS_COLOUR
@@ -313,11 +318,17 @@ def report(inventory: dict, runs: list[Path], route_file: dict) -> list[dict]:
                         colour = shot.get("colour_off", 0) / max(1, shot.get("both", 0))
                         row["shots"].append({"route": f"{run.name}/{key}", "tick": shot["tick"], "view": v["view"],
                                              "overlap": shot.get("overlap"), "colour_off": round(colour, 4),
-                                             "passed": verdict(shot)})
+                                             "passed": verdict(shot), "judged": judged(shot)})
     out = []
     for row in rows.values():
         shots = row["shots"]
-        row["status"] = "hole" if not shots else ("pass" if all(s["passed"] for s in shots) else "differs")
+        # "speck": every shot of it drew too little to judge, so it needs a closer view.
+        if not shots:
+            row["status"] = "hole"
+        elif not any(s.get("judged", True) for s in shots):
+            row["status"] = "speck"
+        else:
+            row["status"] = "pass" if all(s["passed"] for s in shots) else "differs"
         out.append(row)
     return sorted(out, key=lambda r: (r["level"], r["item"]))
 
@@ -357,13 +368,16 @@ def main(argv: list[str] | None = None) -> int:
     if a.json:
         print(json.dumps(rows, indent=1))
         return 0
-    counts = {s: sum(1 for r in rows if r["status"] == s) for s in ("pass", "differs", "hole")}
+    counts = {s: sum(1 for r in rows if r["status"] == s) for s in ("pass", "differs", "speck", "hole")}
     for r in rows:
-        worst = min((s["overlap"] or 0.0 for s in r["shots"]), default=None)
-        colour = max((s.get("colour_off", 0.0) for s in r["shots"]), default=0.0)
+        # The worst of the shots that drew enough to judge.
+        shown = [s for s in r["shots"] if s.get("judged", True)]
+        worst = min((s["overlap"] or 0.0 for s in shown), default=None)
+        colour = max((s.get("colour_off", 0.0) for s in shown), default=0.0)
         worst_text = "" if worst is None else f"  worst overlap {worst:.3f}, colour off {colour:.1%}"
         print(f"{r['level']:>3} {r['status']:<8} {len(r['shots']):>3} shots  {r['item']}{worst_text}")
-    print(f"{counts['pass']} pass, {counts['differs']} differ, {counts['hole']} holes")
+    print(f"{counts['pass']} pass, {counts['differs']} differ, {counts['speck']} specks, "
+          f"{counts['hole']} holes")
     return 0
 
 
