@@ -7,9 +7,10 @@
     inventory.py report INVENTORY RUN [RUN ...] [--json]
 
 build lists, for each level, every moby class placed there (its name, how many, a few places),
-the tie and shrub classes, and the game's items. routes writes a route set ("inventory") with one
-route a level: the camera looks at one instance of each moby class from three distances in turn
-(a "camera" step a view), with the hero beside it. report reads runs made with that set and
+the tie and shrub classes, the liquid and death-floor surfaces, and the game's items. routes
+writes a route set ("inventory"): per level, LL-mobys, where the camera looks at one instance of
+each moby class from three distances in turn (a "camera" step a view) with the hero beside it,
+and LL-surfaces, where it goes into each liquid. report reads runs made with that set and
 --oracle and lists each item with its shots and whether they passed; an item with no shot is a
 hole, to be given a route.
 """
@@ -17,8 +18,10 @@ hole, to be given a route.
 from __future__ import annotations
 
 import argparse
+import colorsys
 import json
 import math
+import struct
 import sys
 from pathlib import Path
 
@@ -38,6 +41,68 @@ PASS_OVERLAP = 0.95
 PASS_COLOUR = 0.02
 # Fewer pixels than this drawn on both sides together: too little to judge (a far speck).
 LEAST_PIXELS = 400
+
+
+# Collision surfaces worth a look (the ground kind, type & 0x1F): liquids the camera can go into,
+# and death floors (src/rac1/world/ground.cpp in RAC-Board names the same ids).
+SURFACES = {0: "water", 1: "death floor", 3: "sinking liquid 3", 11: "sinking liquid 11", 13: "sinking liquid 13",
+            14: "shallow water"}
+LIQUIDS = (0, 3, 11, 13, 14)
+# Death floors (lava, a drop) are looked at from above only.
+LOOKED_AT = (*LIQUIDS, 1)
+# A liquid's views: the camera's height over the surface and its pitch (forward z): above it looking
+# down, skimming it, just under it, and deep under it looking up.
+LIQUID_VIEWS = {"above": (3.0, -0.6), "skim": (0.05, 0.0), "just under": (-0.3, 0.1), "under": (-2.5, 0.3)}
+
+
+def surface_colour(kind: int) -> tuple[float, ...]:
+    """collision.glb's linear vertex colour of a surface (extractor/collision.py colour())."""
+    if kind == 0x1F:
+        rgb = (0.55, 0.55, 0.55)
+    elif kind == 0:
+        rgb = (0.2, 0.45, 1.0)
+    else:
+        rgb = colorsys.hsv_to_rgb((kind * 0.381966) % 1, 0.8, 0.95)
+    return tuple(c ** 2.2 for c in rgb)
+
+
+def surfaces(glb: Path) -> dict[int, list[list[float]]]:
+    """The centres of each wanted surface's upward triangles, from collision.glb's colours."""
+    data = glb.read_bytes()
+    size = struct.unpack_from("<I", data, 12)[0]
+    doc = json.loads(data[20:20 + size])
+    blob = data[20 + size + 8:]
+
+    def read(i: int) -> list:
+        a = doc["accessors"][i]
+        view = doc["bufferViews"][a["bufferView"]]
+        width = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[a["type"]]
+        code = {5126: "f", 5125: "I", 5123: "H"}[a["componentType"]]
+        start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+        flat = struct.unpack_from(f"<{a['count'] * width}{code}", blob, start)
+        return [flat[k:k + width] for k in range(0, len(flat), width)] if width > 1 else list(flat)
+
+    colours = {k: surface_colour(k) for k in SURFACES}
+    out: dict[int, list] = {}
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            if "COLOR_0" not in prim["attributes"]:
+                continue
+            pos = read(prim["attributes"]["POSITION"])
+            col = read(prim["attributes"]["COLOR_0"])
+            for k in range(0, len(pos) - 2, 3):
+                kind = next((n for n, c in colours.items()
+                             if all(abs(col[k][i] - c[i]) < 0.01 for i in range(3))), None)
+                if kind is None:
+                    continue
+                a, b, c = pos[k], pos[k + 1], pos[k + 2]
+                u = [b[i] - a[i] for i in range(3)]
+                v = [c[i] - a[i] for i in range(3)]
+                n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+                length = math.sqrt(sum(x * x for x in n))
+                if length > 0 and abs(n[2]) / length > 0.9:
+                    out.setdefault(kind, []).append([round((a[i] + b[i] + c[i]) / 3, 2) for i in range(3)])
+    return out
 
 
 def class_names(path: Path = CLASS_NAMES) -> dict[int, str]:
@@ -86,7 +151,9 @@ def level_inventory(level_dir: Path, names: dict[int, str]) -> dict:
     count = {}
     for kind in ("ties", "shrubs"):
         count[kind] = len({int(t["class"]) for t in data.get(kind, [])})
-    return {"mobys": classes, "tie_classes": count["ties"], "shrub_classes": count["shrubs"]}
+    found = surfaces(level_dir / "collision.glb") if (level_dir / "collision.glb").exists() else {}
+    grounds = [{"kind": k, "name": SURFACES[k], "triangles": len(v), "places": spread(v)} for k, v in sorted(found.items())]
+    return {"mobys": classes, "tie_classes": count["ties"], "shrub_classes": count["shrubs"], "surfaces": grounds}
 
 
 def build(levels_dir: Path, routes: Path = ROUTES) -> dict:
@@ -116,6 +183,35 @@ def items_of(level: dict) -> list[dict]:
     return [m for m in level["mobys"] if m["model"] and m["places"]]
 
 
+def skim(place: list[float], height: float, pitch: float, heading: float = math.radians(35)) -> list[float]:
+    """An eye `height` over a surface point, 6 units back, looking along it with forward z `pitch`."""
+    fwd = [math.cos(heading), math.sin(heading), pitch]
+    n = math.sqrt(sum(v * v for v in fwd))
+    fwd = [v / n for v in fwd]
+    eye = [place[0] - fwd[0] * 6.0, place[1] - fwd[1] * 6.0, place[2] + height]
+    return [round(v, 3) for v in eye + fwd]
+
+
+def surface_route(number: str, level: dict) -> dict | None:
+    """Edge cases: the camera going into each liquid at each of its places, over each death floor."""
+    steps, views = [], []
+    at = 60
+    for ground in level.get("surfaces", []):
+        if ground["kind"] not in LOOKED_AT:
+            continue
+        for p, place in enumerate(ground["places"]):
+            for name, (height, pitch) in LIQUID_VIEWS.items():
+                if height < 0 and ground["kind"] not in LIQUIDS:
+                    continue
+                steps.append({"at": at, "camera": skim(place, height, pitch)})
+                views.append({"at": at, "item": f"surface {ground['name']}", "view": f"{name} {p}"})
+                at += SLOT
+    if not views:
+        return None
+    return {"level": int(number), "name": f"{level['name']}: the camera into each liquid",
+            "length": at + SLOT, "steps": steps, "views": views}
+
+
 def route_of(number: str, level: dict) -> dict:
     steps, views = [], []
     at = 60
@@ -137,6 +233,8 @@ def routes(inventory: dict, levels: list[int] | None) -> dict:
         # Only the levels a route can start in (not the boot program's own views).
         if number in base.get("levels", {}) and (levels is None or int(number) in levels):
             out[f"{int(number):02d}-mobys"] = route_of(number, level)
+            if (surface := surface_route(number, level)) is not None:
+                out[f"{int(number):02d}-surfaces"] = surface
     # routes.json with this one set: regress.py run --routes FILE --set inventory.
     skip = base["sets"]["wide"]["defaults"]["skip"]
     base["sets"] = {"inventory": {"comment": "Made by inventory.py routes: the camera at each moby class of a level.",
@@ -156,8 +254,10 @@ def report(inventory: dict, runs: list[Path], route_file: dict) -> list[dict]:
     """Each item with the shots that showed it: (route, tick, view, passed)."""
     rows: dict[str, dict] = {}
     for number, level in inventory["levels"].items():
-        for m in items_of(level):
-            rows[f"{number}:moby {m['class']} {m['name']}"] = {"level": int(number), "item": f"moby {m['class']} {m['name']}", "shots": []}
+        names = [f"moby {m['class']} {m['name']}" for m in items_of(level)]
+        names += [f"surface {g['name']}" for g in level.get("surfaces", []) if g["kind"] in LOOKED_AT]
+        for item in names:
+            rows[f"{number}:{item}"] = {"level": int(number), "item": item, "shots": []}
     defined = route_file.get("sets", {}).get("inventory", {}).get("routes", {})
     for run in runs:
         info = json.loads((run / "run.json").read_text(encoding="utf-8"))

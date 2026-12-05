@@ -112,10 +112,13 @@ python3 port/tools/regress/inventory.py report inv.json build/regress/runs/RUN -
 ```
 
 - The inventory holds each level's moby classes (name, count, a few places), tie and shrub
-  classes, and the items.
+  classes, its liquid and death-floor surfaces, and the items.
 - A level's route visits one place of each moby class with a model: the hero stands beside it
   and the camera looks at it from 4, 15 and 45 units, 30 ticks each (`OPENRAC_CAMERA` with a
   list of views).
+- Edge cases come from rules. Each liquid in a level's collision (water, the sinking liquids)
+  gets four views at up to three places: from above, skimming the surface, just under it and
+  deep under it. A death floor (lava, a drop) is looked at from above (route `LL-surfaces`).
 - The report pairs each shot with the view on screen. An item is `pass`, `differs` or `hole`
   (no shot yet: it needs a route).
 - While the model has no mobys, ties or terrain, a moby's view checks what is drawn around it:

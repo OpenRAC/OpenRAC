@@ -67,6 +67,23 @@ class Inventory(unittest.TestCase):
         self.assertEqual([s["view"] for s in rows["moby 500 bolt_crate"]["shots"]], ["near", "middle"])
         self.assertEqual(rows["moby 501 nanotech_crate"]["status"], "hole")
 
+    def test_liquids_get_views_into_them_and_death_floors_from_above(self):
+        level = {"name": "Gaspar", "mobys": [], "surfaces": [
+            {"kind": 0, "name": "water", "triangles": 4, "places": [[0, 0, 10]]},
+            {"kind": 1, "name": "death floor", "triangles": 4, "places": [[5, 5, 0]]},
+            {"kind": 31, "name": "ground", "triangles": 4, "places": [[9, 9, 9]]}]}
+        r = inventory.surface_route("9", level)
+        water = [v["view"] for v in r["views"] if v["item"] == "surface water"]
+        floor = [v["view"] for v in r["views"] if v["item"] == "surface death floor"]
+        self.assertEqual(water, [f"{n} 0" for n in inventory.LIQUID_VIEWS])
+        self.assertEqual(floor, ["above 0", "skim 0"])
+        under = next(s for s in r["steps"] if s["at"] == r["views"][3]["at"])
+        self.assertLess(under["camera"][2], 10)
+        self.assertIsNone(inventory.surface_route("9", {"name": "x", "mobys": [], "surfaces": []}))
+
+    def test_water_has_the_extractors_colour(self):
+        self.assertTrue(all(math.isclose(a, b ** 2.2) for a, b in zip(inventory.surface_colour(0), (0.2, 0.45, 1.0))))
+
     def test_a_tiny_drawing_passes(self):
         self.assertTrue(inventory.verdict({"port": 30, "model": 0, "both": 0, "overlap": 0.0, "colour_off": 0}))
 

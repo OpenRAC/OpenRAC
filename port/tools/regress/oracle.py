@@ -20,7 +20,7 @@ import subprocess
 from pathlib import Path
 
 # The passes the port draws from game data, not from the lists: hidden in an oracle run.
-NATIVE_PASSES = "sky,terrain,ties,shrubs,mobys"
+NATIVE_PASSES = "sky,terrain,ties,shrubs,mobys,animated props"
 # The picture an oracle run draws: the PS2's shape, one sample, no scaling, the game's own
 # textures and filtering, the game's draw distance.
 SETTINGS = {"aspect": "4:3", "msaa": "1", "render_scale": "100", "window_size": "640x448",
