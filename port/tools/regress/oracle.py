@@ -260,9 +260,11 @@ def compare_edges(port_png: Path, gs_picture: Path, most_error: float = 16.0) ->
 
 
 def _worse(a: dict, b: dict) -> bool:
-    """Whether result a is a worse match than b: fewer pixels drawn by both and agreeing."""
-    return a["both"] - a["colour_off"] - a["port_only"] - a["model_only"] < \
-        b["both"] - b["colour_off"] - b["port_only"] - b["model_only"]
+    """Whether result a is a worse match than b: more pixels that disagree, then fewer drawn by
+    both. A fading picture draws fewer pixels on the tick that matches."""
+    def bad(r: dict) -> int:
+        return r["colour_off"] + r["port_only"] + r["model_only"]
+    return (bad(a), -a["both"]) > (bad(b), -b["both"])
 
 
 def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list[dict]:

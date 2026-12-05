@@ -142,6 +142,13 @@ class Native(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_the_tick_that_agrees_wins_over_the_brighter_one(self):
+        # A fading HUD: the next tick draws more pixels, but in the wrong colour.
+        same = {"both": 3600, "colour_off": 0, "port_only": 0, "model_only": 0}
+        brighter = {"both": 6000, "colour_off": 600, "port_only": 0, "model_only": 0}
+        self.assertTrue(oracle._worse(brighter, same))
+        self.assertFalse(oracle._worse(same, brighter))
+
     def test_every_and_from(self):
         self.assertEqual(oracle.parse_every("50"), (50, 0))
         self.assertEqual(oracle.parse_every("25:1800"), (25, 1800))
