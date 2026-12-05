@@ -11,6 +11,10 @@
  * either way, and with the byte set draws none, as the console's own 16:9 mode does;
  * UpdateViewContext (func_0027AB40, below) frames the view as that mode does. Only around those
  * calls, and only while a cutscene runs or its bars are moving, the byte is 1.
+ *
+ * The game calls UpdateViewContext only when the view changes, not each frame, and keeps what it
+ * built. So a wide view stays after the call: each frame marks it wide until the game builds it
+ * again, and after the cutscene the view is built again with the byte off.
  */
 #include <stdint.h>
 
@@ -21,6 +25,9 @@
 #define WIDESCREEN RAC2_ADDR(0x001A7BB1u)
 #define CUTSCENE_ACTIVE RAC2_ADDR(0x001B15A8u)
 #define CUTSCENE_BARS RAC2_ADDR(0x001B15ACu)
+
+/* The game's view was last built with the byte set. */
+static int view_wide;
 
 int rac2_cutscene_widescreen_begin(void) {
     if ((GREF(int, CUTSCENE_ACTIVE) == 0 && GREF(int, CUTSCENE_BARS) == 0)
@@ -45,8 +52,25 @@ void rac2_cutscene_widescreen_end(int outer) {
 void func_0027AB40(void) {
     const int outer = rac2_cutscene_widescreen_begin();
     func_0027AB40__game();
-    if (outer >= 0) {
+    view_wide = outer >= 0;
+    if (view_wide) {
         openrac_game_full_width_view();
     }
     rac2_cutscene_widescreen_end(outer);
+}
+
+void rac2_cutscene_widescreen_frame(void) {
+    if (!view_wide) {
+        return;
+    }
+    /* Still in the cutscene: the next frame shows the wide view too. */
+    const int outer = rac2_cutscene_widescreen_begin();
+    if (outer >= 0) {
+        rac2_cutscene_widescreen_end(outer);
+        openrac_game_full_width_view();
+        return;
+    }
+    /* The cutscene ended, or the setting went off: build the game's own view again. */
+    view_wide = 0;
+    func_0027AB40__game();
 }
