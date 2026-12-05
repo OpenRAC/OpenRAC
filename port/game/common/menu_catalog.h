@@ -73,6 +73,7 @@ enum class Id : std::uint8_t {
     FrameCap,
     VSync,
     FrameCounter,
+    FrameCounterPlace,
     Hdr,
     HdrPaperWhite,
     HdrPeak,

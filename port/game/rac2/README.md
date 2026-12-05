@@ -40,11 +40,12 @@ file but calls its own functions before reading a key, so `differences.json` mar
 ## Bolt totals past 9,999,999
 
 The HUD's counter panel has room for seven digits and the Load page clamps a slot's total to
-9,999,999. From 10,000,000 both show the total in millions to a tenth, `12.3M`; below that
-nothing changes. `host/bolt_totals.c` wraps the HUD update and panel draw, `host/save_marks.c`
-the Load page's slots (the font's printer swaps the clamped text), and `host/bolt_totals.h`
-holds the formatting, covered by `rac2_bolt_totals_test`. No setting: it only differs where the
-stock display was wrong.
+9,999,999. From 10,000,000 the HUD shows the full total in a smaller font (80% at eight digits,
+64% from nine), with the thousands marks moved to fit; the Load page shows it in millions to a
+tenth, `12.3M`. Below that nothing changes. `host/bolt_totals.c` wraps the panel draw,
+`host/save_marks.c` the Load page's slots (the font's printer swaps the clamped text), and
+`host/bolt_totals.h` holds the formatting, covered by `rac2_bolt_totals_test`. No setting: it
+only differs where the stock display was wrong.
 
 ## Writing shared C
 

@@ -621,7 +621,8 @@ int menu_choice(
     const char* stable_id,
     const RowExtra* extra
 ) {
-    float back_until = 0.0f;  // a press left of this moves the value back
+    float back_until = 0.0f;   // a press left of this moves the value back
+    float column_left = 0.0f;  // a press that came down left of this (on the label) moves nothing
     // The values of every row in one column, centred between its arrows; a label too long for
     // what is left of the row ends in "..." (the drawer's "Anisotropic filtering").
     const float column = std::min(s.card.width * 0.48f, dp(190.0f));
@@ -637,6 +638,7 @@ int menu_choice(
             value.c_str()
         );
         back_until = left + column * 0.35f;
+        column_left = left - dp(12.0f);
     };
     g_quiet_row = true;  // the row's sound is the value's (below)
     ImGui::BeginDisabled(!enabled);
@@ -648,8 +650,15 @@ int menu_choice(
         return 0;
     }
     int by = 0;
-    if (pressed) {
-        by = ImGui::IsMouseReleased(0) && ImGui::GetIO().MousePos.x < back_until ? -1 : 1;
+    // A tap or click on the value's arrows moves it; one on the row's name only picks the row.
+    if (pressed && ImGui::IsMouseReleased(0)) {
+        const ImGuiIO& io = ImGui::GetIO();
+        // The press began on the value's column, so its left or right half picks the way.
+        if (io.MouseClickedPos[0].x >= column_left) {
+            by = io.MousePos.x < back_until ? -1 : 1;
+        }
+    } else if (pressed) {
+        by = 1;  // a controller's or a keyboard's press
     }
     if (ImGui::IsItemFocused()) {
         // The arrow keys, which the d-pad also presses (feed_gamepads); not the sticks.

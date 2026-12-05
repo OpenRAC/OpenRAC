@@ -71,6 +71,8 @@ constexpr Entry kEntries[] = {
      "soon as they are drawn."},
     {Id::FrameCounter, Tab::Graphics, "Frames", kChoice, AG, "Frame counter",
      "Shows the frames a second in a corner of the picture. Its key is in Controls, Hotkeys."},
+    {Id::FrameCounterPlace, Tab::Graphics, "Frames", kChoice, A, "Frame counter place",
+     "The corner of the picture the frame counter sits in."},
     {Id::Hdr, Tab::Graphics, "HDR", kChoice, AG, "HDR",
      "High dynamic range output, whenever the screen offers it, with Vulkan or with Metal on "
      "macOS. Turned on from Off, it starts with the game's next start (at once with Metal)."},
@@ -367,6 +369,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "frame_cap",
     "vsync",
     "frame_counter",
+    "frame_counter_place",
     "hdr",
     "hdr_paper_white",
     "hdr_peak",
