@@ -229,3 +229,22 @@ void func_0027DDC0(int r, int g, int b, int a) {
         }
     }
 }
+
+void func_0027D330__game(int frames);
+
+/* FadeToBlack (func_0027D330) syncs `frames` times and ends with a list that draws nothing: on
+ * the console the screen stays black for the frame that sends it. The port draws the world of
+ * that frame itself, so without a cover the first frame of the next mode flashed bright before
+ * its fade in (after the Aranos thieves' cutscene). That list gets an opaque black fill. */
+void func_0027D330(int frames) {
+    func_0027D330__game(frames);
+    if (!openrac_frame_native() || skipped(RAC2_NAME(func_0027D330))) {
+        return;
+    }
+    const gaddr anchor = openrac_frame_ram_cursor(GREF(gaddr, RAC2_LIST_CURSOR));
+    if (anchor == UINT32_MAX) {
+        return;
+    }
+    openrac_frame_anchor(anchor);
+    openrac_frame_fill(NULL, 0x80000000u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE);
+}
