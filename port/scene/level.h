@@ -304,6 +304,9 @@ struct LevelData {
     std::vector<std::shared_ptr<const renderer::texture_pack::Animation>> image_animations;
     // Parallel to images (or shorter): a texture pack KTX2's picture of each in GPU blocks, or null.
     std::vector<std::shared_ptr<const renderer::CompressedImage>> image_blocks;
+    // Parallel to images (or shorter): a PCSX2 pack's picture of each, drawn by the GPU in place of
+    // the image (the image keeps the original texels), or null. Shared with the pack's cache.
+    std::vector<std::shared_ptr<const renderer::Rgba8Image>> image_pictures;
     // Parallel to images (or shorter): for one a texture pack replaced, the original's material
     // identity (materials::texture_identity), so that material rules still find it; else empty.
     std::vector<std::string> image_identities;

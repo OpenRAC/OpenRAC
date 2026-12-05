@@ -142,13 +142,16 @@ fs::path override_of(const fs::path& path, const LevelData& level, int* overridd
     return (level.dir / rel).lexically_normal();
 }
 
-// Editor exports retain the texture's indexed raster and its palette in the PNG.
-void replace_pcsx2(const fs::path& path, renderer::Rgba8Image& image) {
+// Editor exports retain the texture's indexed raster and its palette in the PNG. The picture is
+// the pack's cached one, not a copy: a level holds hundreds of them, each many times the original.
+std::shared_ptr<const renderer::Rgba8Image> pcsx2_picture(
+    const fs::path& path, const renderer::Rgba8Image& image
+) {
     if (!renderer::pcsx2_pack::enabled() || image.width > renderer::kMaxTextureSide
         || image.height > renderer::kMaxTextureSide
         || !std::has_single_bit(static_cast<unsigned>(image.width))
         || !std::has_single_bit(static_cast<unsigned>(image.height))) {
-        return;
+        return nullptr;
     }
     const auto stride = static_cast<std::size_t>(image.width) + 1;
     const auto row_bytes = stride * static_cast<std::size_t>(image.height);
@@ -156,7 +159,7 @@ void replace_pcsx2(const fs::path& path, renderer::Rgba8Image& image) {
     std::array<char, 8> header{};
     if (!file.read(header.data(), header.size())
         || std::string_view(header.data(), header.size()) != "\x89PNG\r\n\x1a\n") {
-        return;
+        return nullptr;
     }
     std::array<std::uint8_t, 768> rgb{};
     std::array<std::uint8_t, 256> alpha{}, raw_alpha{};
@@ -172,7 +175,7 @@ void replace_pcsx2(const fs::path& path, renderer::Rgba8Image& image) {
             std::array<char, 13> info{};
             if (size != info.size() || !file.read(info.data(), info.size()) || info[8] != 8
                 || info[9] != 3 || info[12] != 0) {
-                return;
+                return nullptr;
             }
         } else if (type == "PLTE" && size == rgb.size()) {
             has_palette = static_cast<bool>(file.read(reinterpret_cast<char*>(rgb.data()), size));
@@ -184,7 +187,7 @@ void replace_pcsx2(const fs::path& path, renderer::Rgba8Image& image) {
         } else if (type == "IDAT") {
             const auto offset = compressed.size();
             if (offset + size > row_bytes + 65536) {
-                return;
+                return nullptr;
             }
             compressed.resize(offset + size);
             file.read(compressed.data() + offset, size);
@@ -196,7 +199,7 @@ void replace_pcsx2(const fs::path& path, renderer::Rgba8Image& image) {
         file.seekg(4, std::ios::cur);  // CRC
     }
     if (!has_palette || !has_alpha || compressed.empty()) {
-        return;
+        return nullptr;
     }
     std::vector<char> rows(row_bytes);
     if (stbi_zlib_decode_buffer(
@@ -206,13 +209,13 @@ void replace_pcsx2(const fs::path& path, renderer::Rgba8Image& image) {
             static_cast<int>(compressed.size())
         )
         != static_cast<int>(rows.size())) {
-        return;
+        return nullptr;
     }
     std::vector<std::uint8_t> raster;
     raster.reserve(row_bytes);
     for (std::size_t y = 0; y < rows.size(); y += stride) {
         if (rows[y] != 0) {
-            return;  // The editor writes unfiltered rows.
+            return nullptr;  // The editor writes unfiltered rows.
         }
         raster.insert(raster.end(), rows.data() + y + 1, rows.data() + y + stride);
     }
@@ -221,7 +224,7 @@ void replace_pcsx2(const fs::path& path, renderer::Rgba8Image& image) {
         const auto a = has_raw_alpha ? raw_alpha[i] : (alpha[i] + 1u) / 2;
         palette[i] = renderer::rgba(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], a);
     }
-    renderer::pcsx2_pack::replace_indexed8(image, raster, palette);
+    return renderer::pcsx2_pack::find_indexed8(image.width, image.height, raster, palette);
 }
 
 // With a texture pack: the level's textures looked up in it all at once, on several threads, so
@@ -306,10 +309,12 @@ int image_index(const fs::path& requested, LevelData& level) {
         original = image;
     }
     std::string identity;
+    // A PCSX2 pack's picture: the level keeps the original texels, the GPU draws the picture.
+    std::shared_ptr<const renderer::Rgba8Image> picture;
     if (renderer::texture_pack::replace(image, {.level = level.level}, &replaced)) {
         identity = materials::texture_identity(original.width, original.height, original.pixels);
     } else {
-        replace_pcsx2(key, image);
+        picture = pcsx2_picture(key, image);
     }
     level.image_identities.resize(level.images.size());
     level.image_identities.push_back(std::move(identity));
@@ -317,9 +322,13 @@ int image_index(const fs::path& requested, LevelData& level) {
     level.image_animations.push_back(std::move(replaced.animation));
     level.image_blocks.resize(level.images.size());
     level.image_blocks.push_back(std::move(replaced.blocks));
+    // Translucency is the drawn picture's, as when the picture replaced the texels.
+    const renderer::Rgba8Image& drawn = picture != nullptr ? *picture : image;
+    level.image_pictures.resize(level.images.size());
+    level.image_pictures.push_back(std::move(picture));
     bool translucent = false;
-    for (std::size_t i = 3; i < image.pixels.size(); i += 4) {
-        if (image.pixels[i] < 250) {
+    for (std::size_t i = 3; i < drawn.pixels.size(); i += 4) {
+        if (drawn.pixels[i] < 250) {
             translucent = true;
             break;
         }

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string_view>
 
@@ -47,6 +48,17 @@ bool replace_indexed8(
     AlphaScale alpha = AlphaScale::Full,
     bool high = false,
     bool* pending = nullptr
+);
+
+// The pack's picture of an indexed `width` x `height` texture, read now and shared with the
+// pack's cache instead of copied: a caller that keeps many big pictures holds each once. Null:
+// the pack has none.
+std::shared_ptr<const Rgba8Image> find_indexed8(
+    int width,
+    int height,
+    std::span<const std::uint8_t> indices,
+    std::span<const std::uint32_t> palette,
+    AlphaScale alpha = AlphaScale::Full
 );
 
 // Old PCSX2 names carry a rectangle in the source texture. The pool reads any

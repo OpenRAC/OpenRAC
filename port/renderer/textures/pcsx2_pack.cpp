@@ -583,6 +583,58 @@ bool enabled() {
     return !files.empty() || !crops.empty();
 }
 
+namespace {
+
+// The pack's picture of an indexed texture, shared with the cache; null when the pack has none,
+// its file is unreadable, or (with `pending`) it is still being read.
+std::shared_ptr<const Rgba8Image> find(
+    const gs::Tex0& tex0,
+    std::span<const std::uint8_t> raster,
+    std::span<const std::uint32_t> palette,
+    AlphaScale alpha,
+    bool* pending
+) {
+    // PCSX2 names only 8-bit indexed textures up to 1024 texels a side (2^10), whole.
+    if (files.empty() || tex0.tw > 10 || tex0.th > 10
+        || (tex0.psm != gs::kPsmt8 && tex0.psm != gs::kPsmt8h) || palette.size() != 256
+        || raster.size() != static_cast<std::size_t>(tex0.width() * tex0.height())) {
+        return nullptr;
+    }
+    const auto bits = texture_bits(tex0);
+    const auto found = files.find(
+        key(texture_hash(raster, tex0), XXH3_64bits(palette.data(), palette.size_bytes()), bits)
+    );
+    // A texture the pack has no picture of stays the game's.
+    if (found == files.end()) {
+        return nullptr;
+    }
+    // Get the replacement picture from the cache or load it from disk and cache it.
+    auto replacement = picture_for(found->second, alpha, pending);
+    // Missing or invalid files leave the original texture intact.
+    if (replacement) {
+        note_use();
+    }
+    return replacement;
+}
+
+// The Tex0 PCSX2 names an indexed `width` x `height` texture by, or nothing for a size it never
+// names (past the GS's 1024 texels a side, or not a power of two).
+std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high) {
+    const auto across = static_cast<unsigned>(width);
+    const auto down = static_cast<unsigned>(height);
+    if (!enabled() || across > kMaxTextureSide || down > kMaxTextureSide
+        || !std::has_single_bit(across) || !std::has_single_bit(down)) {
+        return std::nullopt;
+    }
+    gs::Tex0 tex0{};
+    tex0.psm = high ? gs::kPsmt8h : gs::kPsmt8;
+    tex0.tw = static_cast<std::uint32_t>(std::countr_zero(across));
+    tex0.th = static_cast<std::uint32_t>(std::countr_zero(down));
+    return tex0;
+}
+
+}  // namespace
+
 bool replace(
     Rgba8Image& image,
     const gs::Tex0& tex0,
@@ -591,26 +643,12 @@ bool replace(
     AlphaScale alpha,
     bool* pending
 ) {
-    if (files.empty() || tex0.tw > 10 || tex0.th > 10
-        || (tex0.psm != gs::kPsmt8 && tex0.psm != gs::kPsmt8h) || palette.size() != 256
-        || raster.size() != static_cast<std::size_t>(tex0.width() * tex0.height())) {
-        return false;
-    }
-    const auto bits = texture_bits(tex0);
-    const auto found = files.find(
-        key(texture_hash(raster, tex0), XXH3_64bits(palette.data(), palette.size_bytes()), bits)
-    );
-    if (found == files.end()) {
-        return false;
-    }
-    // Get the replacement picture from the cache or load it from disk and cache it.
-    const auto replacement = picture_for(found->second, alpha, pending);
-    // Missing or invalid files leave the original texture intact.
+    const auto replacement = find(tex0, raster, palette, alpha, pending);
+    // Without a picture the image stays as it is.
     if (!replacement) {
         return false;
     }
     image = *replacement;
-    note_use();
     return true;
 }
 
@@ -752,17 +790,19 @@ bool replace_indexed8(
     bool high,
     bool* pending
 ) {
-    const auto width = static_cast<unsigned>(image.width);
-    const auto height = static_cast<unsigned>(image.height);
-    if (!enabled() || width > kMaxTextureSide || height > kMaxTextureSide
-        || !std::has_single_bit(width) || !std::has_single_bit(height)) {
-        return false;
-    }
-    gs::Tex0 tex0{};
-    tex0.psm = high ? gs::kPsmt8h : gs::kPsmt8;
-    tex0.tw = static_cast<std::uint32_t>(std::countr_zero(width));
-    tex0.th = static_cast<std::uint32_t>(std::countr_zero(height));
-    return replace(image, tex0, indices, palette, alpha, pending);
+    const auto tex0 = indexed8_tex0(image.width, image.height, high);
+    return tex0 && replace(image, *tex0, indices, palette, alpha, pending);
+}
+
+std::shared_ptr<const Rgba8Image> find_indexed8(
+    int width,
+    int height,
+    std::span<const std::uint8_t> indices,
+    std::span<const std::uint32_t> palette,
+    AlphaScale alpha
+) {
+    const auto tex0 = indexed8_tex0(width, height, false);
+    return tex0 ? find(*tex0, indices, palette, alpha, nullptr) : nullptr;
 }
 
 }  // namespace openrac::renderer::pcsx2_pack

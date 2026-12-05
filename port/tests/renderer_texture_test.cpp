@@ -112,6 +112,21 @@ void pcsx2_texture_pack() {
     image = Rgba8Image(32, 16);
     CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
     CHECK(image.texel(3, 3) == rgba(255, 0, 0, 128));
+    // A level's picture is the cache's own, found again without a copy.
+    {
+        const auto picture = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(
+            picture != nullptr && picture->width == 4 && picture->texel(3, 3) == image.texel(3, 3)
+        );
+        CHECK(pcsx2_pack::find_indexed8(32, 16, indices, palette) == picture);
+        CHECK(pcsx2_pack::find_indexed8(16, 16, indices, palette) == nullptr);
+
+        // The pool draws the picture and keeps the original texels for the CPU.
+        TexturePool images;
+        const TextureHandle level = images.add(Rgba8Image(32, 16), AlphaScale::Full, "level");
+        images.set_drawn_picture(level, picture);
+        CHECK(images.image(level).width == 32);
+    }
     // Loading in the background: a picture the cache lacks shows as the original until it is read,
     // and ready_version() changes when it is there.
     {
