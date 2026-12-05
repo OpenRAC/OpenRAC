@@ -419,13 +419,11 @@
    "func_PAL_L39_00518A18",
    "func_PAL_L46_004A6FC0",
    "func_PAL_L39_005A6020",
-   "func_L39_006AE8F8_006AE3D8",
    "func_PAL_L39_006CCD08",
    "func_PAL_L39_005189A0",
    "func_PAL_00391210",
    "func_1488A8",
    "func_00193590",
-   "func_L01_003B6B68_003B7290",
    "func_L39_005187A0"
   ],
   "from_assembly": [
@@ -434,9 +432,7 @@
    "func_PAL_L39_005A6020",
    "func_PAL_L39_006CCD08",
    "func_PAL_00391210",
-   "func_L01_0047C728_0047C4F8",
    "func_PAL_L39_0067A7E0",
-   "func_L01_003B6B68_003B7290",
    "func_00193590",
    "func_1488A8"
   ]
