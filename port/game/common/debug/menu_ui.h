@@ -45,6 +45,10 @@ ImGuiID item_part(const char* part);
 constexpr float kFast = 0.15f;    // the launcher's --fast
 constexpr float kMedium = 0.28f;  // --medium
 
+// The tab a press of LB or RB (Page Up or Page Down on a keyboard) steps to: -1 back, 1 on, 0 none.
+// Held, it steps again after a short wait and then at a steady pace, so a far tab is one hold away.
+int tab_step();
+
 // The launcher's --ease, near enough: fast at first, then settling. `t` from 0 to 1.
 float ease_out(float t);
 
