@@ -116,6 +116,7 @@ int main() {
         auto ram = level();
         SleepingMobys sleeping(fake_gap);
         sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);
+        // The game runs three ticks with the moby awake.
         for (int i = 0; i < 3; ++i) {
             run_awake(ram);
             sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);

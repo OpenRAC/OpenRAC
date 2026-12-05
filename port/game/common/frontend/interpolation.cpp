@@ -1282,6 +1282,7 @@ bool hold() {
         bool held = false;
 
         ~SoundHeld() {
+            // Only the hold this loop took is let go.
             if (held) {
                 openrac_sound_hold(0);
             }
@@ -1289,6 +1290,7 @@ bool hold() {
     } sound_held;
 
     while (g && g->window && debug_overlay::holding()) {
+        // The game's sound is held once, on the first held picture.
         if (!sound_held.held) {
             sound_held.held = true;
             openrac_sound_hold(1);

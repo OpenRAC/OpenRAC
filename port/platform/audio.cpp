@@ -109,6 +109,7 @@ void AudioOutput::fit_request(std::size_t frames) {
         (wanted + kChunkFrames - 1) / kChunkFrames * kChunkFrames,
         static_cast<int>(m_ring->capacity()) - kChunkFrames
     );
+    // The target only grows: a smaller request keeps the room a bigger one asked for.
     if (target > m_target.load(std::memory_order_relaxed)) {
         m_target.store(target, std::memory_order_relaxed);
     }
@@ -225,6 +226,7 @@ void AudioOutput::reopen() {
 }
 
 void AudioOutput::reopen_soon() {
+    // One reopen runs at a time.
     if (m_reopening.exchange(true, std::memory_order_acq_rel)) {
         return;  // being opened again already
     }

@@ -90,6 +90,7 @@ void drag_scroll(Scroll& scroll) {
     if (s.slider_held) {
         return;  // the finger moves a slider (menu_percent_slider), not the rows
     }
+    // A finger lifted after a drag, or after stopping a glide, scrolled: it presses nothing.
     if (ImGui::IsMouseReleased(0) && drawer_possible()
         && (scroll.stopped || scroll.dragged || io.MouseDragMaxDistanceSqr[0] > slop * slop)) {
         ImGui::ClearActiveID();  // the rows below see no press
@@ -186,6 +187,7 @@ bool drawer_event(const SDL_Event& e) {
             // The picker's and the object viewer's windows stay with the overlay hidden: they
             // take taps as the overlay's do.
             const bool windows = s.visible || picker_enabled() || s.object_viewer.open;
+            // The first finger on one of them acts as the mouse.
             if (!s.pointer_down && (s.menu_open || windows || on_bar)) {
                 s.pointer = e.tfinger.fingerID;
                 s.pointer_down = true;

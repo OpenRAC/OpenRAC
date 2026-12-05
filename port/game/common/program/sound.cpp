@@ -251,6 +251,7 @@ void open_sound(bool report) {
 }
 
 void reopen_sound() {
+    // A run whose sound follows the game's ticks has no device to open again.
     if (g_sound && !audio_ticked()) {
         log::info("sound: opened again after the background");
         g_sound->reopen_soon();

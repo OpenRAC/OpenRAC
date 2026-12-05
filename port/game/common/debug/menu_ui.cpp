@@ -650,9 +650,10 @@ int menu_choice(
         return 0;
     }
     int by = 0;
+    // A tap or click on the value's arrows moves it; one on the row's name only picks the row.
     if (pressed && ImGui::IsMouseReleased(0)) {
-        // A tap or click on the value's arrows moves it; one on the row's name only picks the row.
         const ImGuiIO& io = ImGui::GetIO();
+        // The press began on the value's column, so its left or right half picks the way.
         if (io.MouseClickedPos[0].x >= column_left) {
             by = io.MousePos.x < back_until ? -1 : 1;
         }

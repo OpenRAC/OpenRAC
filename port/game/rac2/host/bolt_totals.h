@@ -30,6 +30,7 @@ static inline int rac2_bolts_compact(char* out, size_t size, int32_t bolts) {
 /* The HUD counter's text scale for a total of `digits` digits: full up to seven, 80% at eight,
  * 64% (80% again) from nine. */
 static inline float rac2_bolts_scale(int digits) {
+    /* Nine digits or more take the 80% step twice. */
     if (digits >= 9) {
         return 0.64f;
     }

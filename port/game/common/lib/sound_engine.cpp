@@ -1286,6 +1286,7 @@ void openrac_sound_hold(int held) {
 void openrac_sound_render_float(float* interleaved, size_t frames) {
     std::lock_guard lock(g_lock);
     const std::span out(interleaved, frames * 2);
+    // While the port's menu holds the game, the device plays silence.
     if (g_sound_held) {
         std::fill(out.begin(), out.end(), 0.0f);
         return;

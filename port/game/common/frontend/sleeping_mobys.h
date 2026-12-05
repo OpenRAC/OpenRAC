@@ -110,6 +110,7 @@ public:
             const bool same = last != clocks_.end() && last->second.cls == clock.cls;
             const bool same_sequence = same && last->second.seen[2] == clock.seen[2]
                                        && last->second.seen[3] == clock.seen[3];
+            // The game held this moby's keys since the last tick, so the port's clock goes on.
             if (same && last->second.seen == clock.seen) {
                 clock.frame = last->second.frame;
                 clock.t = last->second.t;
@@ -118,9 +119,11 @@ public:
                 clock.asleep = (asleep || (plain && last->second.asleep)) && clock.playable
                                && loops(ram, clock);
             } else {
+                // A known moby the game moved while awake means the world ran this tick.
                 if (last != clocks_.end() && !asleep) {
                     world_moved = true;
                 }
+                // A plain loop that slept keeps the port's clock, so its wake does not jump.
                 if (plain && same_sequence && last->second.asleep) {
                     clock.frame = last->second.frame;
                     clock.t = last->second.t;
