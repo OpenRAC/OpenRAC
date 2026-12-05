@@ -1007,6 +1007,20 @@ void openrac_game_list_call(
     const unsigned* ranges,
     int count
 );
+/* The same for a routine that also picks VRAM for its textures and queues their uploads (rac1's
+ * PartProc), with the whole game memory: uploads the routine that writes the queue to the list,
+ * queue the queue's count and cursor the VRAM cursor (both in the model), lead how far past the
+ * cursor the model puts them, clear of the port's later uploads of the frame. */
+void openrac_game_list_call_uploads(
+    unsigned entry,
+    unsigned gp,
+    unsigned list_pointer,
+    unsigned place,
+    unsigned uploads,
+    unsigned queue,
+    unsigned cursor,
+    unsigned lead
+);
 
 /* The game reading a rectangle of the GS's memory back (sceGsExecStoreImage):
  * the source, and the game address the pixels go to. The renderer answers

@@ -51,11 +51,14 @@ void write_memory(std::span<const std::uint8_t> ram);
 
 // Appends a call of a game routine the port draws natively. memory: the ranges' bytes, in order.
 // place: the game's list write pointer now; the output goes where a later list's tag there is.
+// uploads: none, or the routine that writes queued texture uploads, the queue's count, the VRAM
+// cursor and how far past it the call allocates (the model writes them before the call's list).
 void write_call(
     std::span<const std::uint32_t> head,
     std::span<const std::uint32_t> ranges,
     std::span<const std::uint8_t> memory,
-    std::uint32_t place
+    std::uint32_t place,
+    std::span<const std::uint32_t> uploads = {}
 );
 
 // While a list is walked: the tag at `address` starts at `offset` in its VIF data.

@@ -208,16 +208,15 @@ void func_00218B10(void) {
 #ifdef RAC1_PARTPROC_ENTRY
     /* Renderer tests: the call for the PS2 model, which runs the level's copy (list_stream). */
     if (openrac_game_list_armed()) {
-        openrac_game_list_call(
+        openrac_game_list_call_uploads(
             OPENRAC_CODE(RAC1_PARTPROC_ENTRY),
-            0,
-            0,
-            0,
             RAC1_QUAD_GP,
             OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
             OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
-            NULL,
-            0
+            OPENRAC_CODE(RAC1_PARTPROC_UPLOADS),
+            RAC1_PARTPROC_QUEUE,
+            RAC1_PARTPROC_CURSOR,
+            RAC1_PARTPROC_LEAD
         );
     }
 #endif

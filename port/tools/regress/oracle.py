@@ -131,10 +131,17 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
     port_mask = _drawn(port, (0, 0, 0), DRAWN)
     # Both start from black: the port clears to it (OPENRAC_BLACK_CLEAR), the model each tick.
     gs_mask = _drawn(gs, (0, 0, 0), DRAWN)
-    both = ImageChops.logical_and(port_mask, gs_mask)
+    # A pixel just over DRAWN on one side and just under it on the other (dark water, fog) is
+    # drawn by both: the other side only has to be within COLOUR of the line.
+    port_faint = _drawn(port, (0, 0, 0), DRAWN - COLOUR)
+    gs_faint = _drawn(gs, (0, 0, 0), DRAWN - COLOUR)
+    both = ImageChops.logical_or(ImageChops.logical_and(port_mask, gs_faint),
+                                 ImageChops.logical_and(gs_mask, port_faint))
     either = ImageChops.logical_or(port_mask, gs_mask)
     n_both, n_either = _count(both), _count(either)
     n_port, n_gs = _count(port_mask), _count(gs_mask)
+    n_port_only = n_port - _count(ImageChops.logical_and(port_mask, gs_faint))
+    n_gs_only = n_gs - _count(ImageChops.logical_and(gs_mask, port_faint))
     # Colours are compared inside the drawings only: a pixel on an edge mixes the two backgrounds
     # when the model's picture is scaled.
     inner = both.convert("L").filter(ImageFilter.MinFilter(3)).convert("1")
@@ -154,7 +161,7 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
             total += sum(v * n for v, n in enumerate(hist))
         flat_diff = round(total / (3 * n_flat), 2)
     result = {"width": port.width, "height": port.height, "port": n_port, "model": n_gs,
-              "both": n_both, "port_only": n_port - n_both, "model_only": n_gs - n_both,
+              "both": n_both, "port_only": n_port_only, "model_only": n_gs_only,
               "overlap": round(n_both / n_either, 4) if n_either else 1.0,
               "colour_off": colour_off, "flat": n_flat, "flat_diff": flat_diff}
     if not sheet_row:

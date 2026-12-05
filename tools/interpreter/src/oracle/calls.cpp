@@ -168,7 +168,9 @@ void Calls::walk(u32 begin, u32 end, std::vector<u8>& vif) {
 }
 
 bool Calls::run(const std::vector<u8>& record, std::vector<u8>& vif) {
-    // entry, a0, a1, a2, gp, the list pointer's address, the count of ranges, then the ranges.
+    // entry, a0, a1, a2, gp, the list pointer's address, the count of ranges, then the ranges,
+    // then maybe the uploads part: "UPLD", the routine that writes queued texture uploads to the
+    // list, the queue's count, the VRAM cursor, and how far past the cursor the call allocates.
     if (!ok_ || record.size() < 28) {
         return false;
     }
@@ -188,6 +190,30 @@ bool Calls::run(const std::vector<u8>& record, std::vector<u8>& vif) {
         std::memcpy(m_->memory.ram(address), p + at, size);
         at += (size + 3) & ~3u;
     }
+    if (at + 20 > record.size() || std::memcmp(p + at, "UPLD", 4) != 0) {
+        return call(entry, a0, a1, a2, gp, list_pointer, vif);
+    }
+    // The routine picks VRAM for its textures and queues their uploads, which the game writes to
+    // the list later (before the effects). The port draws it natively and queues none, so the
+    // model writes them in front of the routine's own list. Its VRAM starts past the port's
+    // cursor, where the port's later uploads of the same frame do not reach.
+    const u32 uploads = word_at(p + at + 4), queue = word_at(p + at + 8);
+    const u32 cursor = word_at(p + at + 12), lead = word_at(p + at + 16);
+    const u32 queued = m_->memory.read<u32>(queue), cursor_kept = m_->memory.read<u32>(cursor);
+    m_->memory.write<u32>(queue, 0);
+    m_->memory.write<u32>(cursor, cursor_kept + lead);
+    std::vector<u8> own;
+    const bool drawn = call(entry, a0, a1, a2, gp, list_pointer, own);
+    if (drawn && m_->memory.read<u32>(queue) != 0) {
+        call(uploads, 0, 0, 0, gp, list_pointer, vif);
+    }
+    m_->memory.write<u32>(queue, queued);
+    m_->memory.write<u32>(cursor, cursor_kept);
+    vif.insert(vif.end(), own.begin(), own.end());
+    return drawn;
+}
+
+bool Calls::call(u32 entry, u32 a0, u32 a1, u32 a2, u32 gp, u32 list_pointer, std::vector<u8>& vif) {
     auto& ee = m_->ee;
     // The list goes where the game's pointer says (the memory the port sent), or to a free
     // stretch when the model holds no pointer there yet.
@@ -209,9 +235,9 @@ bool Calls::run(const std::vector<u8>& record, std::vector<u8>& vif) {
     ee.gpr[5].lo = a1;
     ee.gpr[6].lo = a2;
     const ps2::u64 unknown = ee.unknown;
-    const ps2::Ee::Call call = ee.begin_call(entry);
+    const ps2::Ee::Call frame = ee.begin_call(entry);
     const bool returned = ee.run_call(kMostInstructions);
-    ee.end_call(call);
+    ee.end_call(frame);
     const u32 end = m_->memory.read<u32>(list_pointer) & 0x1FFFFFFFu;
     // The pointer and the memory under the list and stack go back: the next call starts at the
     // same place, and game data the port sent there stays as it was.

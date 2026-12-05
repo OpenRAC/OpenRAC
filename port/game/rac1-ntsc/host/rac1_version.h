@@ -432,8 +432,15 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_QUAD_GP 0x00166C00u
 #define RAC1_QUAD_LIST_POINTER 0x00160F00u
 #define RAC1_QUAD_GLOBALS 0x00186F40u, 0x180u, 0x0018CE80u, 0x40u, 0x00160B20u, 0x20u
-/* PartProc, the particle renderer (render_native.c), run the same way on the whole game memory. */
+/* PartProc, the particle renderer (render_native.c), run the same way on the whole game memory.
+ * It picks VRAM for its textures and queues their uploads (count and cursor: the words it reads at
+ * gp - 0x77E8 and gp - 0x7D8C), which flush_pending_texture_uploads writes to the list. The model
+ * puts them 0x60000 bytes (1536 blocks) past the cursor, clear of the port's later uploads. */
 #define RAC1_PARTPROC_ENTRY 0x00217C18u
+#define RAC1_PARTPROC_UPLOADS 0x0020B4A8u
+#define RAC1_PARTPROC_QUEUE 0x0015F418u
+#define RAC1_PARTPROC_CURSOR 0x0015EE74u
+#define RAC1_PARTPROC_LEAD 0x00060000u
 
 /* ---- generated below ---- */
 

@@ -211,7 +211,8 @@ void write_call(
     std::span<const std::uint32_t> head,
     std::span<const std::uint32_t> ranges,
     std::span<const std::uint8_t> memory,
-    std::uint32_t place
+    std::uint32_t place,
+    std::span<const std::uint32_t> uploads
 ) {
     Stream* s = stream();
     if (s == nullptr || !pictured(s)) {
@@ -234,6 +235,12 @@ void write_call(
         );
         out.resize((out.size() + 3) & ~std::size_t{3}, 0);
         at += size;
+    }
+    if (!uploads.empty()) {
+        out.insert(out.end(), {'U', 'P', 'L', 'D'});
+        for (const std::uint32_t v : uploads) {
+            put_word(out, v);
+        }
     }
     put(s, "ORLQ", out);
     s->pending.push_back({s->calls++, place & 0x01FFFFF0u, kEnd, 0});

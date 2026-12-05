@@ -37,6 +37,17 @@ public:
     void memory(const std::vector<ps2::u8>& pages);
 
 private:
+    /** Runs one routine and appends the VIF data of what it wrote to the list. */
+    bool call(
+        ps2::u32 entry,
+        ps2::u32 a0,
+        ps2::u32 a1,
+        ps2::u32 a2,
+        ps2::u32 gp,
+        ps2::u32 list_pointer,
+        std::vector<ps2::u8>& vif
+    );
+
     /** Appends the VIF data of the DMA chain from `begin` to `end`. */
     void walk(ps2::u32 begin, ps2::u32 end, std::vector<ps2::u8>& vif);
 

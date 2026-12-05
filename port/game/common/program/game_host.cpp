@@ -410,6 +410,39 @@ void openrac_game_list_call(
 #endif
 }
 
+void openrac_game_list_call_uploads(
+    unsigned entry,
+    unsigned gp,
+    unsigned list_pointer,
+    unsigned place,
+    unsigned uploads,
+    unsigned queue,
+    unsigned cursor,
+    unsigned lead
+) {
+#ifdef OPENRAC_FRONTEND
+    if (!frontend::list_stream::armed()) {
+        return;
+    }
+    frontend::list_stream::write_memory(
+        std::span<const std::uint8_t>(
+            static_cast<const std::uint8_t*>(G(0)),
+            std::min<std::size_t>(openrac_guest_ram_size, 32u << 20)
+        )
+    );
+    const std::array<std::uint32_t, 6> head{entry, 0, 0, 0, gp, list_pointer};
+    const std::array<std::uint32_t, 4> paging{uploads, queue, cursor, lead};
+    const std::uint32_t at = openrac_guest_ram_address_for_size(
+        *static_cast<const std::uint32_t*>(G(place)),
+        static_cast<std::uint32_t>(openrac_guest_ram_size)
+    );
+    frontend::list_stream::write_call(head, {}, {}, at, paging);
+#else
+    (void)entry, (void)gp, (void)list_pointer, (void)place, (void)uploads, (void)queue,
+        (void)cursor, (void)lead;
+#endif
+}
+
 void openrac_game_load_image(const openrac_game_image* image) {
     c_boundary::call("openrac_game_load_image", [&] {
         log::debug(

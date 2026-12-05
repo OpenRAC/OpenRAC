@@ -23,6 +23,10 @@ NTSC these are the effect quads (glows, beams) and the particle renderer (`PartP
   (the particle renderer) gets the whole game memory: the changed 4 KB pages (`ORLM`).
 - The model draws a call's output where the game put it in its list. The port notes the list
   pointer at the call and finds that tag when it walks the list (`ORLP`).
+- The particle renderer also picks VRAM for its textures and queues their uploads, which the
+  game writes to the list later. The port's own particles queue none, so the call carries the
+  queue's routine (`UPLD`): the model writes the uploads just before the particles, in VRAM past
+  the port's cursor, where the frame's later uploads do not reach.
 - These records are written only near the shots (`OPENRAC_SHOT`), to keep the file small.
 
 An oracle run makes both pictures hold the same things:
@@ -59,7 +63,8 @@ shot every EVERY frames from FROM, at the PS2's shape (4:3, one sample). `oracle
 `openrac-gsref` on each route and prints one line a shot:
 
 - `overlap`: the share of drawn pixels both pictures drew.
-- `port only`, `model only`: pixels only one side drew.
+- `port only`, `model only`: pixels only one side drew. A pixel just over the line on one side
+  and within 12 under it on the other (dark water, fog) counts as drawn by both.
 - `colour off`: pixels both drew where no model pixel in the 3 x 3 around is within 12 in each
   channel (edges left out).
 - `flat diff`: the mean error where the model's colour is flat. Small steady errors (rounding,
@@ -132,9 +137,6 @@ python3 port/tools/regress/inventory.py report inv.json build/regress/runs/RUN -
   the world is not checked.
 - The world, the sky and the frame's clear colour are not checked. Effect quads are checked
   in rac1 NTSC only.
-- rac1 particles: the model draws them in the right place and shape, but with the wrong
-  textures. The particle textures seem to reach VRAM through a step the port does not run, so the
-  model's colours there do not count.
 - Things the port draws itself and the model cannot: the 3D models in menus (the pause menu's
   Ratchet, a vendor's weapon), the copy of the world behind the pause menu and the vendor.
 - The model's picture is the buffer most of the tick drew to. In a menu that draws a big 3D
