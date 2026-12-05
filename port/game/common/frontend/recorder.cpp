@@ -193,7 +193,10 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     const bool untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
     const bool fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
     // The untextured shader has no fog line.
-    if ((d.flags & ~(OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH)) != 0
+    if ((d.flags
+         & ~(OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH
+             | OPENRAC_STRIP_GAME_CUT))
+            != 0
         || (untextured && fogged)) {
         return false;
     }
@@ -207,6 +210,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     out.liquid = (d.flags & OPENRAC_STRIP_LIQUID) != 0;
     out.fogged = fogged;
     out.chain_depth = (d.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0;
+    out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
     std::copy(d.fog, d.fog + 4, out.fog.begin());
     out.fog_colour = d.fog_colour & 0xFFFFFFu;
     if (!untextured) {

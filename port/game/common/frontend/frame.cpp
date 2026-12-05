@@ -760,6 +760,10 @@ std::vector<std::uint8_t> direct_packets(
                     strip.previous_parent = previous_effect_parent;
                     strip.previous_parent_position_only = previous_effect_parent_position_only;
                     strip.before_mobys = r.liquid;
+                    if (r.game_cut && vu_clip_loaded) {
+                        strip.vu_cut = true;
+                        strip.vu_clip = *vu_clip_loaded;
+                    }
                     if (r.fogged) {
                         strip.fogged = true;
                         strip.fog = {

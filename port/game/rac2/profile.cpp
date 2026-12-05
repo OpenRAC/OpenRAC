@@ -582,6 +582,15 @@ public:
 
     bool second_context_strip_first() const override { return true; }
 
+    // The strip program is rac1's (the same VU1 code in SCUS-97268): entry 0 loads the clip matrix
+    // (font_queue_vu_state's packet), entry 0xE cuts; part_draw_glint_effect's flag picks it.
+    std::optional<StripCutProgram> strip_cut_program() const override {
+        if (&release_ != &kNtsc) {
+            return std::nullopt;
+        }
+        return StripCutProgram{0x0, 0xE};
+    }
+
     std::uint32_t particle_attachment(std::span<const std::uint8_t> record) const override {
         // Type 62, subtype 2 uses owner +0x24 and world offset +0x30; +0x23 applies an optional warp
         // (seen in game code: func_002C37E0 and func_002C36D0).
