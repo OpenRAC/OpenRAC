@@ -8,6 +8,7 @@
 
 in vec3 v_stq;
 in vec4 v_colour;
+in float v_colour_w;
 in float v_fog;
 #ifdef OPENRAC_EFFECT_MATERIAL
 #define OPENRAC_EFFECT_WORLD 1
@@ -88,7 +89,7 @@ vec4 sample_scaled_picture(vec2 uv) {
 }
 
 void main() {
-    vec4 c = v_colour;
+    vec4 c = v_colour / v_colour_w;
     // Active volumetric transport replaces the strip's authored fog.
     bool apply_fog = fog_enable != 0;
 #ifdef OPENRAC_EFFECT_ATMOSPHERE
