@@ -1,6 +1,6 @@
-# The end of a job that used ./.github/actions/port-build-cache. On a push, schedule or manual
-# run (develop's merge queue hands them on through .github/actions/cache-out), writes each cache
-# whose content is new: the sources and the preparation when their key missed, the hostgen output when its games' input digests (gen/inputs.sha256) differ from the
+# The end of a job that used ./.github/actions/port-build-cache. On a branch push, schedule or
+# manual run (a merge queue hands them on to develop through .github/actions/cache-out), writes
+# each cache whose content is new: the sources and the preparation when their key missed, the hostgen output when its games' input digests (gen/inputs.sha256) differ from the
 # copy it started from. An unchanged game never adds another copy of the same output.
 name: Save the port build preparation cache
 description: Save the port's dependency sources, CMake preparation and hostgen output when new
@@ -11,11 +11,10 @@ runs:
       shell: bash
       env:
         EVENT: ${{ github.event_name }}
-        BASE: ${{ github.event.merge_group.base_ref }}
+        REF_TYPE: ${{ github.ref_type }}
       run: |
-        # A pull request and master's queue save nothing; develop's queue hands its caches on
-        # (.github/actions/cache-out).
-        if [ "$EVENT" = pull_request ] || { [ "$EVENT" = merge_group ] && [ "$BASE" != refs/heads/develop ]; } || [ -z "$OPENRAC_PBC_PRESET" ]; then
+        # A pull request and a tag save nothing; a queue hands its caches on (cache-out).
+        if [ "$EVENT" = pull_request ] || [ "$REF_TYPE" = tag ] || [ -z "$OPENRAC_PBC_PRESET" ]; then
           exit 0
         fi
         writes() { [ -n "$1" ] && [ "$2" != true ] && echo true || echo false; }
