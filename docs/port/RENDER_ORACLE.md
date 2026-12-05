@@ -19,6 +19,10 @@ An oracle run makes both pictures hold the same things:
 
 - The port hides the sky, terrain, ties, shrubs and mobys (`OPENRAC_HIDE_PASSES`), leaves out
   the effect quads (`OPENRAC_EFFECT_QUADS_OFF`) and clears to black (`OPENRAC_BLACK_CLEAR`).
+- The game sends its own 2D packets (`OPENRAC_UI_REPLAY`), and the port draws those, so the
+  model has the HUD and menus too. The port's own 2D layer is checked apart (below).
+- The game's image uploads (`sceGsExecLoadImage`) go around the list, so the port also writes
+  them into the stream (`ORLI` records). The model loads them as the GS would.
 - The model clears the buffers it draws to at the start of each tick (`--clear 0` keeps them).
 - The model leaves out whole-frame fills, the game's clear, as the port's renderer does: the
   port clears the frame itself (`--fills 1` draws them).
@@ -45,7 +49,15 @@ shot every EVERY frames from FROM, at the PS2's shape (4:3, one sample). `oracle
 
 - `overlap`: the share of drawn pixels both pictures drew.
 - `port only`, `model only`: pixels only one side drew.
-- `colour off`: pixels both drew whose colours differ by more than 16 (edges left out).
+- `colour off`: pixels both drew where no model pixel in the 3 x 3 around is within 12 in each
+  channel (edges left out).
+- `flat diff`: the mean error where the model's colour is flat. Small steady errors (rounding,
+  a factor) show here first.
+- `parts missing`: on a wide shot (16:9, 21:9) the 4:3 middle is compared, and each part of the
+  model's picture is also looked for across the whole shot, as HUD Edges moves it.
+
+A tick whose list has unknown VIF codes or writes to no GS register is not the game's list (a
+list the port cut short): the table says so, and the model writes it to `gs/broken.tsv`.
 
 The list walked at tick N + 1 was built during tick N, with tick N's camera. The port draws
 tick N with that camera, so shot N is compared with the model's ticks N and N + 1, and the
@@ -53,6 +65,23 @@ closer one counts (`lag` in the table).
 
 Each route folder gets `oracle.json` and `oracle.png` (port, model, overlap: grey both, red
 port only, green model only).
+
+Going Commando runs repeat only with a fixed clock (`--env OPENRAC_CLOCK=...`): its menu seeds
+random numbers from it.
+
+## The port's own 2D layer
+
+The port draws text, icons and panels itself (sharp at any size). To check them against the
+game's packets, run the same routes twice and compare the shots:
+
+```sh
+python3 port/tools/regress/regress.py run --game rac1-ntsc --set wide --only 01-pause-0 --oracle 30 --out build/regress/runs/r
+python3 port/tools/regress/regress.py run --game rac1-ntsc --set wide --only 01-pause-0 --oracle 30 --native-2d --out build/regress/runs/n
+python3 port/tools/regress/regress.py native build/regress/runs/n build/regress/runs/r
+```
+
+Both shots are blurred a little first, as the port's text is sharper than the game's font.
+`native` prints the boxes where they still differ.
 
 `openrac-gsref STREAM OUT --at T,T` also works alone. It writes the model's picture of those
 ticks, each primitive's state and box, and every GS state of the run.
@@ -64,9 +93,8 @@ ticks, each primitive's state and box, and every GS state of the run.
 - Neither side has the world under the list, so blends land on black in both. A blend over
   the world is not checked.
 - The effect quads, the world, the sky and the frame's clear colour are not checked.
-- The 2D layer drawn natively (text, HUD icons: `openrac_ui_draw_quad`) leaves only a marker
-  in the list, so it shows as `port only`. Going Commando draws most of its 2D and effects so:
-  its lists hold little the model can check yet.
+- Things the port draws itself and the model cannot: the 3D models in menus (the pause menu's
+  Ratchet, a vendor's weapon), the copy of the world behind the pause menu and the vendor.
 - The model's picture is the buffer most of the tick drew to. In a menu that draws a big 3D
   picture off screen first (Going Commando's map), that buffer is not the screen, and the shot
   does not compare.
@@ -77,3 +105,5 @@ ticks, each primitive's state and box, and every GS state of the run.
 - `OPENRAC_NO_RENDER` still walks the list (draw coverage and the list stream work), but it
   poses no mobys for a picture that is never drawn.
 - The model takes about 13 to 22 ms a tick for a rac1 level's list on one core.
+- A list stream takes about 1 MB a tick: a long route is over 1.5 GB. Compare a run and delete
+  its `lists.orls` before the next one on a small disk.
