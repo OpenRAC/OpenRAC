@@ -132,6 +132,7 @@ void GifInterpreter::clear() {
     m_place_first.clear();
     m_whole = false;
     m_picture = false;
+    m_unclipped = false;
     m_recorded_target = 0;
     m_recorded_scissor_set = false;
     m_error.clear();
@@ -395,6 +396,10 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
                 m_state_dirty = true;
             } else if ((value >> 48) == kPictureMarker) {
                 m_picture = (value & 1u) != 0;
+                m_state_dirty = true;
+            } else if ((value >> 48) == kUnclippedMarker) {
+                // Draws from here keep the picture's place but not its sides' cut (low bit 1).
+                m_unclipped = (value & 1u) != 0;
                 m_state_dirty = true;
             } else if ((value >> 48) == kMobyMarker) {
                 moby_draw(value);
@@ -1403,6 +1408,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     s.target = target;
     s.whole = m_whole;
     s.picture = m_picture;
+    s.unclipped = m_unclipped;
     s.blend = Blend::of(BlendMode::Mix);
     s.depth_write = false;
     s.textured = !flat;
@@ -2006,6 +2012,7 @@ void GifInterpreter::ensure_draw() {
         s.textured = p.tme;
         s.whole = m_whole;
         s.picture = m_picture;
+        s.unclipped = m_unclipped;
         int frame_x = 0;
         int frame_y = 0;
         s.target = offscreen_target();
@@ -3143,10 +3150,21 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         const float middle = 0.5f * static_cast<float>(target_width);
         x0 = static_cast<GLint>(std::floor(middle + (static_cast<float>(s.scissor.x0) * sx - middle) * k));
         x1 = static_cast<GLint>(std::ceil(middle + (static_cast<float>(s.scissor.x1 + 1) * sx - middle) * k));
+
+        // The draw is cut at the screen's own sides, not at a panel's narrower scissor.
+        const bool screen_wide =
+            s.scissor.x0 <= 0 && s.scissor.x1 + 1 >= static_cast<int>(m_config.screen_width);
+
         // The HUD at the target's sides (RenderTarget::wide_2d): the television's whole width is
         // the target's whole width.
-        if (render_state.target.wide_2d && !s.picture && s.scissor.x0 <= 0
-            && s.scissor.x1 + 1 >= static_cast<int>(m_config.screen_width)) {
+        if (render_state.target.wide_2d && !s.picture && screen_wide) {
+            x0 = 0;
+            x1 = target_width;
+        }
+
+        // Unclipped (kUnclippedMarker): in its place in the middle, but out to the target's sides,
+        // where the television's edge would have cut it (a glow larger than the screen).
+        if (s.unclipped && screen_wide) {
             x0 = 0;
             x1 = target_width;
         }
