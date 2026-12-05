@@ -550,6 +550,8 @@ int main(int argc, char** argv) {
         CHECK(test::shadow_probe_fixture(scene, error));
         scene.set_probe_lighting(true, 1);
         scene.set_probe_view(1);
+        lighting::scene_lighting(scene)->set_sunlight_colour(renderer::Vec3{.3f, .4f, .2f});
+        lighting::scene_lighting(scene)->set_sunlight_direction(renderer::Vec3{.2f, .1f, -1});
 
         test::WaterTestBake water;
         renderer::EffectRenderer effects(
@@ -669,14 +671,6 @@ int main(int argc, char** argv) {
                 lights[15] = .1f;
             }
             scene.set_point_lights(lights);
-            std::vector<float> sunlight(256, 0);
-            sunlight[0] = .3f;
-            sunlight[1] = .4f;
-            sunlight[2] = .2f;
-            sunlight[4] = .2f;
-            sunlight[5] = .1f;
-            sunlight[6] = -1;
-            scene.set_light_sets(sunlight);
             input.texture_filter =
                 frame % 2 ? renderer::TextureFilter::Normal : renderer::TextureFilter::EdgeAware;
             input.volumetric_quality =

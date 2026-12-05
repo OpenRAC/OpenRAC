@@ -15,7 +15,7 @@ P2-06), which keeps no GL call of these overlays.
 | [`imgui_gl.h`](imgui_gl.h) | `imgui_gl::init`, `render`, `shutdown`: ImGui draw data recorded by OpenRAC on every graphics backend |
 | [`touch_overlay.h`](touch_overlay.h) | `touch_overlay::draw`, `release`: the on-screen pad of `platform/touch_pad.h` drawn over the window, one glass per control |
 | [`logo.h`](logo.h) | `logo::draw`, `Mask`: the OpenRAC logo (the launcher's paths) as a coverage mask made on the CPU, the mark alone or with the name, for the pad's options button and the drawer's header |
-| [`fps_counter.h`](fps_counter.h) | `fps_counter::frame_drawn`, `draw`, `release`: the player's `show_fps` counter, counted over the frames shown, drawn in the picture's top left corner |
+| [`fps_counter.h`](fps_counter.h) | `fps_counter::frame_drawn`, `draw`, `release`: the player's `show_fps` counter, counted over the frames shown, drawn in the corner the player's `fps_place` picks |
 | [`canvas.h`](canvas.h) | `Canvas`, `rgba`: an RGBA8 picture drawn on the CPU, filled rectangles blended by alpha and text in a 5 by 7 font, for the debug menu's level list and the mods' menu pages (`game/common/mod_menu.cpp`, interface 1.5); plain memory, no GL |
 | [`overlay_list.h`](overlay_list.h) | `OverlayList`, `overlay_project`, `overlay_fade`: what mods draw over the game (`openrac_overlay`), a frame's rectangles and text as triangles in the 512 x 448 picture, and a point of the level found on it; no GL |
 | [`overlay_draw.h`](overlay_draw.h) | `OverlayDraw`: those triangles blended over a framebuffer with the renderer's GL, so on OpenGL and on the Vulkan renderer's alike; `OverlayTextures`: the mods' pictures' textures, one set its draws share |

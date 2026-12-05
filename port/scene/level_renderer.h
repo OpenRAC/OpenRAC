@@ -114,6 +114,7 @@ public:
     bool add_loaded_models(
         const LevelData& level, renderer::TexturePool& textures, std::string& error
     );
+    void prepare_transparent_winding(const LevelData& level);
 
     void draw_layer(
         Layer layer,
@@ -305,10 +306,10 @@ public:
         }
     }
 
-    void set_probe_spheres(bool shown) {
+    void set_probe_spheres(bool shown, bool show_invalid = false) {
         // Without registered lighting there are no probes to show.
         if (m_lighting) {
-            m_lighting->set_spheres(shown);
+            m_lighting->set_spheres(shown, show_invalid);
         }
     }
 
@@ -412,6 +413,20 @@ public:
         if (sets.size() == 16 * 16) {
             m_light_sets = sets;
         }
+    }
+
+    std::optional<renderer::Vec3> authored_light_direction(bool fill) const;
+
+    void set_directional_light_controls(
+        bool fill_enabled,
+        std::optional<renderer::Vec3> fill_direction,
+        std::optional<renderer::Vec3> fill_colour,
+        std::array<float, 2> intensity
+    ) {
+        m_fill_light_enabled = fill_enabled;
+        m_fill_direction_override = fill_direction;
+        m_fill_colour_override = fill_colour;
+        m_directional_intensity = intensity;
     }
 
 private:
@@ -634,6 +649,7 @@ private:
         unsigned vertices = 0;
         unsigned positions = 0;  // the vertices' positions alone (vertex-position-stream)
         unsigned indices = 0;
+        std::size_t first_vertex = 0;
     };
 
     MeshBuffers buffers_of(std::uint32_t model) const;
@@ -799,10 +815,20 @@ private:
 
     // Prepares the original or material-sorted index stream for this frame's terrain mask.
     const PvsModel& prepare_terrain_indices(std::uint32_t model, const Pvs::Mask& mask);
+    bool terrain_primitive_visible(const Primitive& primitive, const Pvs::Mask& mask) const;
 
     // Terrain filtering must preserve material runs instead of leaving holes
     // in the sorted index buffer and turning each fragment into another draw.
     std::vector<std::uint32_t> m_cpu_indices;
+
+    struct RepairedWinding {
+        unsigned buffer = 0;
+        std::uint32_t first_index = 0;
+        std::size_t bytes = 0;
+        bool checked = false;
+    };
+
+    std::vector<RepairedWinding> m_repaired_winding;
     std::vector<PvsModel> m_pvs_models;
     // The terrain fragments past the game's far cull this tick (GameScenery::terrain_far).
     std::vector<std::uint8_t> m_terrain_far;
@@ -883,6 +909,11 @@ private:
     unsigned m_palette = 0;           // RGBA32F texture, four texels per matrix
     unsigned m_lights = 0;            // RGBA8 texture, the ties' lit colours
     std::vector<float> m_light_sets;  // the level's 16 directional light sets (LevelData)
+    std::array<float, 16>
+        m_level_directional_lights{};  // Level defaults for Enhanced direct light.
+    bool m_fill_light_enabled = false;
+    std::optional<renderer::Vec3> m_fill_direction_override, m_fill_colour_override;
+    std::array<float, 2> m_directional_intensity{1.f, 1.f};
     std::array<float, 64> m_point_lights{};
     std::vector<renderer::PointEmitter> m_point_emitters;
     std::vector<std::array<float, 8>> m_moby_point_lights;
@@ -897,6 +928,7 @@ private:
     std::unique_ptr<LevelLighting> m_lighting;  // The probe and early lighting; null: none.
     bool m_early_capable = false;
     void bind_hero_shadow(const renderer::Shader& shader) const;
+    void bind_light_sets(const renderer::Shader& shader) const;
     void bind_shadow_atlas(const renderer::Shader& shader) const;
     void bind_sun_shadow(
         const renderer::Shader& shader,
@@ -970,6 +1002,7 @@ private:
     std::vector<renderer::GpuIndexRange> m_shadow_ranges;
     renderer::Mat4 m_hero_matrix = renderer::identity();
     std::optional<renderer::Vec3> m_hero_centre;
+    std::optional<std::array<float, 4>> m_ship_shadow_sphere;
     std::optional<Instance> m_wetness_hero;
     bool m_hero_enabled = false, m_hero_ready = false, m_hero_airborne = false;
     ShadowTransition m_hero_transition;  // Shared ease-out for projection and overlap darkening.
@@ -997,6 +1030,10 @@ private:
     std::unique_ptr<renderer::DebugLines>
         m_culling_lines;  // Allocated only for inspection; the scene retains move ownership.
     bool m_sun_enabled = false, m_sun_ready = false;
+    bool m_space_shadows = false;
+    bool m_ship_fill_ready = false;
+    float m_fill_shadow_end = 0;
+    renderer::Vec3 m_fill_direction{};
 };
 
 // One layer of a LevelScene, as a bucket of the renderer.

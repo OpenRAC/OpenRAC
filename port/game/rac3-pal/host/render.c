@@ -415,6 +415,15 @@ void func_L01_004C5B90(int reg, unsigned long long value) {
     rac3_effect_state_set(&s_effects, list, before, GREF(gaddr, list), reg, value);
 }
 
+/* The blend ALPHA_1 gives a flat box the levels' 2D layer draws now (ui2d.c): the capture's
+ * rac3_effect_fill_blend at the list's place. -1 outside DrawFrame or when it is not known. */
+int rac3_flat_box_blend(void) {
+    if (s_effects.list == 0) {
+        return -1;
+    }
+    return rac3_effect_fill_blend(&s_effects, s_effects.list, GREF(gaddr, s_effects.list));
+}
+
 /* DrawFrame, the levels' copy (frontbin's func_00388AF8, Veldin's 0x00403440): the capture is open
  * while it runs, from nothing known; the draw callbacks run inside it. */
 void func_L01_00403440__game(int view);

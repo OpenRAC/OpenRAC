@@ -282,10 +282,7 @@
       return found.ok ? { ...found, message: says(path) } : found;
     };
   /** The install folder only has to be a place to write; the extractor makes what it needs inside. */
-  const installFolder = folderCheck(
-    true,
-    (path) => `Games are set up in ${path}/active/<game>/data`,
-  );
+  const installFolder = folderCheck(true, (path) => `Setups go in ${path}/active/<game>/data`);
   /** The games folder is looked through when it is saved; what it holds shows on the Games page. */
   const gamesFolder = folderCheck(false, (path) => `Disc images (.iso) are looked for in ${path}`);
   /** The save folder only has to be a place to write; the games make a folder per disc in it. */
@@ -423,7 +420,7 @@
         {#if !onAndroid}
           <PathField
             label="Install folder"
-            hint="Where your games are set up from your discs. A few GB per game."
+            hint="Where game setups go. A few GB per game."
             folder
             bind:value={draft.installDir}
             check={installFolder}
@@ -514,7 +511,7 @@
             />
             <PathField
               label="Install folder"
-              hint="Where your games are set up from your discs. A few GB per game."
+              hint="Where game setups go. A few GB per game."
               folder
               bind:value={draft.installDir}
               detail={draft.developer}

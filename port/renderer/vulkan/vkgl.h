@@ -110,6 +110,18 @@ struct Native {
 
 Native native();
 
+// Temporarily changes the depth clamp state for draws recorded by the current context owner.
+class ScopedDepthClamp {
+public:
+    ScopedDepthClamp();
+    ~ScopedDepthClamp();
+    ScopedDepthClamp(const ScopedDepthClamp&) = delete;
+    ScopedDepthClamp& operator=(const ScopedDepthClamp&) = delete;
+
+private:
+    bool m_previous;
+};
+
 // Copies the colour of GL texture `texture` (RGBA8, width by height) into `image`, a VkImage of
 // the device made outside the backend (VK_FORMAT_R8G8B8A8_UNORM or _SRGB, the same size, a
 // transfer destination), which is in `layout` (a VkImageLayout) and is left in it. Recorded in the

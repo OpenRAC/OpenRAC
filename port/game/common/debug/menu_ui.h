@@ -235,6 +235,9 @@ void menu_key_rows(const std::vector<KeyRow>& rows);
 using SectionFilter = std::function<bool(std::string_view section)>;
 bool draw_tab(menu::Tab tab, std::uint8_t where, const SectionFilter& only = {});
 
+// The headings of `tab`'s sections with anything shown on `where`, in the menu's order.
+std::vector<std::string_view> shown_sections(menu::Tab tab, std::uint8_t where);
+
 // True for the Controls tab's controller sections (bindings, sticks, players); a touch screen
 // shows them in their own panel next to the drawer.
 bool controller_section(std::string_view section);

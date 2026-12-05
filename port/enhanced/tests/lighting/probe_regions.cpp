@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 
+#include "enhanced/lighting/environment_gi.h"
 #include "renderer/math.h"
 #include "tests/check.h"
 using namespace openrac::lighting;
@@ -57,10 +58,45 @@ void test_three_region_blend() {
     CHECK(sample && sample->irradiance[2] == 0);
     CHECK(sample && std::abs(sample->irradiance[0] - 1.0f / 3.0f) < 0.0001f);
 }
+
+// Provenance follows actual blending, including dark valid locals and invalid-grid fallback.
+void test_support_provenance() {
+    ProbeGrid grid;
+    grid.spacing = {4, 4, 4};
+    grid.dimensions = {5, 5, 5};
+    auto coarse = constant_region(grid, {1, 1, 1});
+    auto local = constant_region(grid, {0, 0, 0});
+    std::array<WeightedProbeRegion, 1> regions{{{&local, 1}}};
+    ProbeRegionSupport support;
+    auto sample = sample_probe_regions(coarse, regions, {8, 8, 8}, {0, 0, 1}, {}, &support);
+    CHECK(sample && sample->irradiance == Float3{});
+    CHECK(support.dense == 1 && support.sparse == 0);
+    regions[0].weight = .25f;
+    sample = sample_probe_regions(coarse, regions, {8, 8, 8}, {0, 0, 1}, {}, &support);
+    CHECK(sample && sample->irradiance == (Float3{.75f, .75f, .75f}));
+    CHECK(support.dense == .25f && support.sparse == .75f);
+    for (auto& probe : local.probes) {
+        probe.valid = false;
+    }
+    sample = sample_probe_regions(coarse, regions, {8, 8, 8}, {0, 0, 1}, {}, &support);
+    CHECK(sample && support.dense == 0 && support.sparse == 1);
+    for (auto& probe : coarse.probes) {
+        probe.valid = false;
+    }
+    sample = sample_probe_regions(coarse, regions, {8, 8, 8}, {0, 0, 1}, {}, &support);
+    CHECK(!sample && support.dense == 0 && support.sparse == 0);
+    // Four overlapping locals trigger support ranking; the fourth valid black field must win.
+    std::vector<ProbeVolume> volumes{coarse, local, local, local, constant_region(grid, {})};
+    const bake_detail::CaptureGi field(volumes);
+    EnvironmentBakeSettings options;
+    sample = field.sample_result({8, 8, 8}, {0, 0, 1}, {0, 0, 1}, options, &support);
+    CHECK(sample && sample->irradiance == Float3{} && support.dense == 1 && support.sparse == 0);
+}
 }  // namespace
 
 int main() {
     test_three_region_blend();
+    test_support_provenance();
     ProbeGrid grid;
     grid.spacing = {4, 4, 4};
     grid.dimensions = {5, 5, 5};

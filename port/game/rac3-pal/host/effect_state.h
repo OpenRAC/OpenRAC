@@ -119,6 +119,18 @@ int rac3_effect_strip_material(
     const rac3_effect_state* s, uint32_t list, uint32_t at, openrac_material* out, uint64_t* texture
 );
 
+/*
+ * The blend of a flat box the 2D layer draws now through `list` (the word at `list` reads `at`),
+ * from the ALPHA_1 its caller set just before with nothing appended since: OPENRAC_BLEND_ADD
+ * ((Cs - 0) As + Cd: the Nitro blast's flash), OPENRAC_BLEND_SUBTRACT or OPENRAC_BLEND_MULTIPLY.
+ * -1 when ALPHA_1 is not known there, mixes by the source's alpha (the 2D layer's own blend) or has
+ * no such form, or a known FRAME_1 or FBA_1 changes what is written.
+ */
+int rac3_effect_fill_blend(const rac3_effect_state* s, uint32_t list, uint32_t at);
+
+/* rac3_effect_fill_blend for the levels' DrawFrame open now, at its list's place (render.c). */
+int rac3_flat_box_blend(void);
+
 #ifdef __cplusplus
 }
 #endif

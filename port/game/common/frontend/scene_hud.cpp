@@ -281,6 +281,7 @@ void retain_background(SceneFrame& frame) {
     if (owner.overdraw) {
         owner.hold_last_world = false;
         input.keep_colour = true;
+        input.over_last_picture = true;
         return;
     }
 

@@ -2,7 +2,11 @@
 import type { InstallState } from "./InstallState";
 import type { VersionView } from "./VersionView";
 
-export type GameView = { id: string, title: string, year: number | null, 
+export type GameView = { id: string, title: string, 
+/**
+ * The short name texts use ("GC"), from game.json.
+ */
+short: string, year: number | null, 
 /**
  * How far the game is set up from the player's disc; None while no
  * install directory is known.

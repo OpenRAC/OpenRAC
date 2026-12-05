@@ -3,6 +3,11 @@
 #pragma once
 
 namespace openrac::renderer {
+inline constexpr float kSunShadowDistance = 256.f;
+inline constexpr float kFillShadowDistance = 128.f;
+inline constexpr float kMinDirectionalShadowDistance = 16.f;
+inline constexpr float kMaxDirectionalShadowDistance = 1024.f;
+
 // Medium halves sun map dimensions; Low quarters them. Ratchet keeps a separate resolution.
 enum class ShadowQuality {
     Low,

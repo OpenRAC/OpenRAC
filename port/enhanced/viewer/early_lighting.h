@@ -56,5 +56,6 @@ private:
     bool m_ready = false;
     bool m_failed = false;
     bool m_cloud_guides = false;
+    bool m_extra_guides = false;
 };
 }  // namespace openrac::lighting

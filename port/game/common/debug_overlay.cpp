@@ -1114,7 +1114,7 @@ void draw(const Shown& shown) {
     feed_gamepads();
     refresh_scripted_pointer();
     ImGui::NewFrame();
-    enhanced_settings_window();
+    enhanced_settings_window(shown);
     meat_proxy_review_window(shown);
     material_settings_window(shown);
     controls_frame();

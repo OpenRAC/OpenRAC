@@ -131,7 +131,7 @@
   {/if}
 
   {#each sections as section (section)}
-    <h3>{section === "Game" ? "Shortcuts" : "Developer shortcuts"}</h3>
+    <h3>{section === "Game" ? "Hotkeys" : "Developer hotkeys"}</h3>
     {#each rows.filter((r) => r.section === section) as row (row.id)}
       {@const keys = shortcutKeys(row.keys)}
       <div class="setting shortcut">
@@ -194,7 +194,7 @@
 
   {#if rows.some((r) => r.keys !== r.defaults)}
     <div class="end">
-      <button class="small" onclick={() => void resetAll()}>Shortcuts back to the defaults</button>
+      <button class="small" onclick={() => void resetAll()}>Hotkeys back to the defaults</button>
     </div>
   {/if}
 </section>

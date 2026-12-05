@@ -9,6 +9,7 @@ import struct
 
 from formats import FormatError, gs_alpha_opaque, gs_clamp, span, unpack
 import games
+from gc_tie_colours import vertex_normals
 from mesh import Mesh, texture_key, unit_normal
 
 
@@ -44,11 +45,18 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
     normal_offset, = unpack("<I", header, layout.normals)
     normal_table = None
     if normal_offset:
-        # Up to 64 entries: a small class of Going Commando's ends its block with fewer.
-        size = min(64 * 8, (len(data) - normal_offset) // 8 * 8)
-        normal_table = [unit_normal(values[:3])
-                        for values in struct.iter_unpack("<4h", span(data, normal_offset, size))]
         mesh.normals = []
+        if layout.vertex_colours:
+            try:
+                normal_table = vertex_normals(data)
+            except (struct.error, IndexError):
+                # A missing or damaged lighting remap can still have drawable geometry.
+                normal_table = []
+        else:
+            # Up to 64 entries in the original slot-normal table.
+            size = min(64 * 8, (len(data) - normal_offset) // 8 * 8)
+            normal_table = [unit_normal(values[:3])
+                            for values in struct.iter_unpack("<4h", span(data, normal_offset, size))]
     colour_base = 0  # the packet's first place in the class's colour run (layout.vertex_colours)
     for packet_id in range(packet_count):
         entry = table[packet_id * 16:(packet_id + 1) * 16]
@@ -75,8 +83,7 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
         # next 4-byte boundary four per extended vertex, the first its own (the other two are
         # what it blends towards as it morphs away, which LOD 0 never does).
         # From Going Commando on, those two packet bytes mean something else (Wrench's
-        # TiePacketHeader: rgba_count, multipass_ofs) and the slots are not read: every vertex
-        # gets slot 0.
+        # TiePacketHeader: rgba_count, multipass_ofs) and per-vertex lighting uses the remap.
         regular_count = (dinky - 4) // 2
         if layout.light_slots:
             slot_bytes = span(data, start + entry[10] * 16, entry[11] * 4)
@@ -138,7 +145,8 @@ def tie_mesh(data: bytes, remap: bytes, name: str, fmt: games.Format = games.RAC
                 mesh.uvs.append((s / 4096, t / 4096))
                 mesh.light_slots.append(colour)
                 if normal_table is not None:
-                    mesh.normals.append(normal_table[slot & 0x3F])
+                    mesh.normals.append(normal_table[colour] if colour < len(normal_table)
+                                        else (0.0, 0.0, 0.0))
                 address += 3
             elif shader < 4 and destinations[shader - 1] == address:
                 if expected:

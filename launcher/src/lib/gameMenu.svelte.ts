@@ -5,6 +5,7 @@ import type { MenuItem } from "$components/Menu.svelte";
 
 import { api, ask, type GameView, onAndroid, type VersionView } from "./api";
 import { app, gameWindow, openVersion, run, saveConfig, uninstallGame } from "./app.svelte";
+import { shortName } from "./labels";
 import { isBuilt, type PlayerState, rebuild, rebuildSteps } from "./player.svelte";
 
 /** Asked of the game's page as it opens: unfold Help with its logs (the menu's way from Games). */
@@ -12,7 +13,7 @@ export const pageAsks = $state({ logs: false });
 
 async function removeSetUp(v: VersionView) {
   const sure = await ask(
-    `Remove what was set up from your ${v.title} disc? Your disc image and your saves are kept; set it up again any time.`,
+    `Remove the ${shortName(app.library, v.game)} setup? Your disc image and saves stay. You can run Setup again any time.`,
     "Remove",
   );
 

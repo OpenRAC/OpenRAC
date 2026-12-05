@@ -33,6 +33,8 @@
 namespace openrac::game::rac2 {
 namespace {
 
+constexpr int kOozlaLevel = 1;
+
 // Each program's copy of the engine's globals. Every value was read from the instructions of that
 // program's copy of the same function, as levels' copies differ only in addresses:
 // - camera_rows: BuildViewMatrices (func_00279D18) keeps it in $s2: the camera's rotation rows
@@ -441,6 +443,85 @@ class Profile final : public host::GameProfile {
 public:
     explicit constexpr Profile(const Release& release) : release_(release) {}
 
+    std::array<std::uint32_t, 14> space_shadow_parts(
+        std::span<const std::uint8_t> ram, const host::GameState& state
+    ) const override {
+        std::array<std::uint32_t, 14> parts{};
+
+        constexpr int kShipEquipmentHolder = 0xFBF;
+        constexpr std::uint32_t kPrivateVars = 0x68;
+        // The flight controller keeps the hull in its first part slot. Paired
+        // slots hold the mirrored wings and equipment selected for this ship.
+        constexpr std::array<std::uint32_t, 14> kPartOffsets{
+            0x40,
+            0x44,
+            0x48,
+            0x4c,
+            0xac,
+            0x1f0,
+            0x1f4,
+            0x1f8,
+            0x1fc,
+            0x200,
+            0x204,
+            0x208,
+            0x274,
+            0x278
+        };
+        for (const auto& moby : state.mobys) {
+            if (moby.class_id != kShipEquipmentHolder) {
+                continue;
+            }
+
+            const auto vars = at<std::uint32_t>(ram, moby.address + kPrivateVars);
+            if (vars == 0 || vars > ram.size() || ram.size() - vars < kPartOffsets.back() + 4) {
+                continue;
+            }
+
+            for (std::size_t i = 0; i < parts.size(); ++i) {
+                const auto part = at<std::uint32_t>(ram, vars + kPartOffsets[i]);
+                if (part == 0 || part > ram.size() || ram.size() - part < kPrivateVars + 4) {
+                    continue;
+                }
+
+                const auto part_vars = at<std::uint32_t>(ram, part + kPrivateVars);
+                if (part_vars != 0 && at<std::uint32_t>(ram, part_vars) == moby.address) {
+                    parts[i] = part;
+                }
+            }
+
+            if (parts.front() != 0) {
+                return parts;
+            }
+            parts = {};
+        }
+        return parts;
+    }
+
+    renderer::CloudShadowSettings cloud_shadow_defaults(int level) const override {
+        if (level != kOozlaLevel) {
+            return {};
+        }
+        return {
+            .enabled = true,
+            .speed = .134f,
+            .direction = 214.f,
+            .undulation = .248f,
+            .scale = .091f,
+            .minimum = 0.f,
+            .maximum = 1.f,
+            .strength = .91f,
+        };
+    }
+
+    std::optional<renderer::Vec3> sunlight_direction_default(int level) const override {
+        if (level != kOozlaLevel) {
+            return std::nullopt;
+        }
+        // Ray travel for a source at azimuth -77.6° and elevation 75.6°.
+        return renderer::Vec3{-.0534025f, .2428885f, -.9685832f};
+    }
+
     host::GameState read_state(std::span<const std::uint8_t> ram, int level) const override {
         return read_game_state(ram, addresses(level), release_);
     }
@@ -475,6 +556,15 @@ public:
 
     bool own_mobys_into_narrow_buffers() const override { return true; }
 
+    // GetEffectTex's frame copies, as Up Your Arsenal's: handles -1 and -2 give TEX0
+    // 0x6_2021_xxxx, -3 and -4 0x5_9820_4xxx. The hoverbike's shield (gfx_draw_flash_quad) draws
+    // the picture behind it from the first; read from the chip's blocks, it drew an old picture
+    // over the bike.
+    bool frame_copy_texture(std::uint64_t tex0) const override {
+        const std::uint64_t shape = tex0 & ~std::uint64_t{0x3FFF};  // all but TBP0
+        return shape == 0x620210000ull || shape == 0x598204000ull;
+    }
+
     bool images_outlast_list() const override { return true; }
 
     bool repeated_ticks_send_images() const override { return true; }
@@ -489,6 +579,8 @@ public:
     }
 
     bool interpolates_effect_quads() const override { return true; }
+
+    bool second_context_strip_first() const override { return true; }
 
     std::uint32_t particle_attachment(std::span<const std::uint8_t> record) const override {
         // Type 62, subtype 2 uses owner +0x24 and world offset +0x30; +0x23 applies an optional warp

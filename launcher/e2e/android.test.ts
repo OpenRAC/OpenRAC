@@ -204,7 +204,7 @@ describe("Android launcher", () => {
     expect(await strip.evaluate((e) => getComputedStyle(e).zIndex)).toBe("1");
   });
 
-  it("shows no empty menu beside Set up", async () => {
+  it("shows no empty menu beside Setup", async () => {
     await open("fresh&version=rac1/pal&page=library");
     await page.locator(".acts .go").waitFor();
     expect(await page.locator(".acts").getByRole("button", { name: "More actions" }).count()).toBe(
@@ -469,7 +469,7 @@ describe("A controller", () => {
   it("offers to set up a game not playable yet beside its disc", async () => {
     await open("built&version=rac3/ntsc&page=library");
     // Waits for the words of that game: the shelf may first show the game picked before.
-    await page.locator(".info .go", { hasText: "Set up from your disc" }).waitFor();
+    await page.locator(".info .go", { hasText: "Setup from your disc" }).waitFor();
   });
 
   it("keeps Y and X in the open menu beside the disc", async () => {

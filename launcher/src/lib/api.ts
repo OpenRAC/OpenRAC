@@ -626,9 +626,27 @@ export const api = {
       pcsx2: change.pcsx2 ?? null,
       removeOwn: change.removeOwn ?? null,
     }),
-  /** Android: unpacks a PCSX2 pack's .zip (picked with pickZip) and uses it. */
-  texturePacksImportPcsx2: (game: string, version: string, source: string) =>
-    call<TexturePackView>("texture_packs_import_pcsx2", { game, version, source }),
+  /** Android: unpacks a PCSX2 pack's .zip (picked with pickZip) and uses it. `unpacking` hears
+   *  how far it is (`pcsx2-unpack` events). */
+  texturePacksImportPcsx2: async (
+    game: string,
+    version: string,
+    source: string,
+    unpacking?: (progress: DiscCopy) => void,
+  ) => {
+    const off =
+      inTauri && unpacking
+        ? await listen<DiscCopy>("pcsx2-unpack", (e) => {
+            unpacking(e.payload);
+          })
+        : null;
+
+    try {
+      return await call<TexturePackView>("texture_packs_import_pcsx2", { game, version, source });
+    } finally {
+      off?.();
+    }
+  },
   /** Why the PCSX2 pack changed nothing in the last Play (the game's log), or null. */
   texturePacksPcsx2Problem: (game: string, version: string) =>
     call<string | null>("texture_packs_pcsx2_problem", { game, version }),

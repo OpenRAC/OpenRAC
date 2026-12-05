@@ -286,7 +286,8 @@ void main() {
     vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
     gl_Position=vec4(p*2.-1.,0,1); v_uv=vec2(.5); v_colour=vec4(1); v_normal=vec3(0,0,1);
     v_world_position=vec3(p*.5,-2); v_probe_multiplier=vec4(1); v_probe_selector=vec4(0);
-    v_lit=1; v_glow=0; v_script_emission=vec3(0); v_probe_ambient=vec3(0); v_emission_colour=vec3(1); v_fog_w=vec2(1.);
+    v_lit=1; v_glow=0; v_mod_material=0; v_mod_rgb=vec3(1);
+    v_script_emission=vec3(0); v_probe_ambient=vec3(0); v_emission_colour=vec3(1); v_fog_w=vec2(1.);
 })";
     renderer::Shader chrome;
     CHECK(chrome.build(
@@ -315,6 +316,11 @@ void main() {
     glUniform4f(chrome.uniform("object_reflection_tint"), 1, 1, 1, 1);
     glUniform1i(chrome.uniform("probe_receiver"), 2);
     glUniform1i(chrome.uniform("probe_mode"), 1);
+    // The Enhanced shader uses direct light even when diffuse probes do not cover a receiver.
+    std::array<float, 16> green_light{};
+    green_light[1] = 1;
+    green_light[6] = -1;
+    glUniform4fv(chrome.uniform("level_directional_lights"), 4, green_light.data());
     glUniform1i(chrome.uniform("environment_count"), 2);
     glUniform1i(chrome.uniform("environment_map"), 20);
     glUniform1i(chrome.uniform("environment_resolution"), 8);
@@ -347,7 +353,8 @@ void main() {
     CHECK(legacy[0] == 0 && legacy[1] == 255 && legacy[2] == 0);
     const auto no_capture = draw_chrome(true, 1, 0);
     CHECK(no_capture[0] == 0 && no_capture[1] > 100 && no_capture[2] == 0);
-    CHECK(draw_chrome(true, 0, 2) == no_capture);
+    const auto no_reflections = draw_chrome(true, 0, 2);
+    CHECK(no_reflections[0] == 0 && no_reflections[1] > 100 && no_reflections[2] == 0);
 
     auto solid_source = std::string(scene::shaders::mesh_frag);
     solid_source.insert(
@@ -383,21 +390,22 @@ void main() {
     for (const auto* program : {&chrome, &solid}) {
         program->use();
         glUniform4f(program->uniform("material_colour"), 1, 1, 1, 1);
+        glUniform1f(program->uniform("material_diffuse_scale"), 1);
         glUniform3f(program->uniform("material_dielectric"), .25f, .04f, 1);
         glUniform3f(program->uniform("material_dielectric_tint"), 1, 1, 1);
         // These are the regular draw programs. Develop builds the coverage view separately.
         glUniform1i(program->uniform("probe_mode"), 1);
+        glUniform4fv(program->uniform("level_directional_lights"), 4, green_light.data());
         const auto capture = draw(*program, 2);
         const auto no_specular = draw(*program, 0);
         CHECK(capture[0] > no_specular[0] && capture[2] > no_specular[2]);
         CHECK(no_specular[0] == 0 && no_specular[1] > 240 && no_specular[2] == 0);
-        std::array<float, 256> dielectric_lights{};
+        auto dielectric_lights = green_light;
         dielectric_lights[0] = .5f;
         dielectric_lights[6] = -1;
-        glUniform4fv(program->uniform("light_sets[0]"), 64, dielectric_lights.data());
+        glUniform4fv(program->uniform("level_directional_lights"), 4, dielectric_lights.data());
         CHECK(draw(*program, 0)[0] > no_specular[0]);
-        dielectric_lights[0] = 0;
-        glUniform4fv(program->uniform("light_sets[0]"), 64, dielectric_lights.data());
+        glUniform4fv(program->uniform("level_directional_lights"), 4, green_light.data());
     }
     chrome.use();
     glUniform1i(chrome.uniform("metal_pass"), 1);
@@ -440,6 +448,8 @@ void main() {
     glUniform1f(chrome.uniform("probe_gi_multiplier"), 1);
     glUniform4f(chrome.uniform("object_reflection_tint"), 1, 1, 1, 1);
     glUniform1f(chrome.uniform("material_diffuse_scale"), 0);
+    const std::array<float, 16> unlit{};
+    glUniform4fv(chrome.uniform("level_directional_lights"), 4, unlit.data());
     const auto gi_fallback = draw_chrome(true, 1, 0);
     CHECK(gi_fallback[0] == 0 && gi_fallback[1] == 0 && gi_fallback[2] > 80);
     glUniform1f(chrome.uniform("probe_gi_multiplier"), 2);
@@ -476,14 +486,15 @@ void main() {
         GL_UNSIGNED_INT_10F_11F_11F_REV,
         asset.pixels.data()
     );
-    std::array<float, 256> lights{};
+    std::array<float, 16> lights{};
     lights[0] = lights[1] = lights[2] = .5f;
     lights[6] = -1;
-    glUniform4fv(chrome.uniform("light_sets[0]"), 64, lights.data());
+    glUniform4fv(chrome.uniform("level_directional_lights"), 4, lights.data());
     glUniform1i(chrome.uniform("metal_pass"), 0);
     glUniform3f(chrome.uniform("material_dielectric"), .5f, .04f, 1);
     glUniform3f(chrome.uniform("material_dielectric_tint"), 1, 1, 1);
     glUniform1f(chrome.uniform("material_diffuse_scale"), 1);
+    glUniform1f(chrome.uniform("probe_gi_multiplier"), 0);
     glUniform1f(chrome.uniform("material_metallic"), 2);
     glUniform4f(chrome.uniform("object_reflection_tint"), 1, 1, 1, .3f);
     const auto green_metal = draw(chrome, 2);

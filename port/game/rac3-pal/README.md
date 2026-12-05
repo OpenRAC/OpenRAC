@@ -62,7 +62,7 @@ printed its strings (none empty or "(null)"), changed after the press and still 
 picture of each step is kept. Re-run it after every change to the front end:
 
 ```sh
-python3 port/game/rac3-pal/menus.py --data <data> --out build/rac3-menus \
+python3 port/tools/game_checks/rac3/menus.py --data <data> --out build/rac3-menus \
     --exe "port/build/release/apps/openrac-rac3-pal/Ratchet & Clank 3 (PAL).app/Contents/MacOS/Ratchet & Clank 3 (PAL)"
 ```
 
@@ -70,6 +70,17 @@ python3 port/game/rac3-pal/menus.py --data <data> --out build/rac3-menus \
 `menu.log`, `pages.txt` (the frames where the page changed) and `run.log`. A failure another branch
 owns (the level load, saving) is marked known and does not fail the
 run. `--list` prints the routes, `--only` picks some, `--jobs` runs several at once.
+
+## Testing the weapon flashes
+
+`flashes.py` fires the Nitro Launcher on Veldin (NTSC-U) and keeps a picture of every
+frame around the blasts. It fails when a picture is one flat colour, or when a blast's flash does
+not make the picture brighter (the game adds a grey box to the frame):
+
+```sh
+python3 port/tools/game_checks/rac3/flashes.py --exe port/build/release/openrac-rac3-ntsc \
+    --data <data> --levels <levels>
+```
 
 ## How it starts
 

@@ -100,6 +100,8 @@ void show_visor_defaults(materials::Properties& properties, const scene::Materia
     properties.try_emplace("reflection.tint", colour(reflection.tint));
     properties.try_emplace("glass.transmission", double(response.glass.transmission));
     properties.try_emplace("glass.tint", colour(response.glass.tint));
+    properties.try_emplace("glass.texture_colour", double(response.glass.texture_colour));
+    properties.try_emplace("glass.texture_alpha", response.glass.texture_alpha);
 }
 
 void material_slot_list(
@@ -238,7 +240,7 @@ materials::Properties slot_properties(
         properties.try_emplace("foliage.normal_bend", .2);
     }
     const auto response = enhanced::material_response(source, properties);
-    if (!visor) {
+    if (!visor && !response.glass_surface) {
         properties.erase("reflection.opacity");
     }
     if (!water && !sky && !visor) {

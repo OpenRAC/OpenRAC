@@ -94,10 +94,11 @@ vec3 water_direct_specular(vec3 p,vec3 n,vec3 eye,float roughness,float shadow,o
     vec3 result=vec3(0);
     irradiance=vec3(0);
     for(int light=0;light<2;++light) {
-        vec3 direction=light_sets[light*2+1].xyz;
-        if(light==0 && probe_sunlight_direction.w!=0.) direction=probe_sunlight_direction.xyz;
+        vec4 colour;
+        vec3 direction;
+        probe_directional_light(light, vec4(0.0), colour, direction);
         if(dot(direction,direction)<1e-8) continue;
-        vec3 radiance=max(light_sets[light*2].rgb,vec3(0));
+        vec3 radiance=max(colour.rgb,vec3(0));
         if(light==0) radiance*=probe_sunlight_scale*shadow;
         vec3 light_direction=-normalize(direction);
         irradiance+=radiance*float(max(dot(mp_vec3(n),mp_vec3(light_direction)),mp_float(0)));

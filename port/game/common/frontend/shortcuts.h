@@ -2,9 +2,9 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The port's keyboard shortcuts (F12 for a screenshot, F11 for full screen...): one list, changed
-// in the menu's Controls tab (Keyboard and mouse, Shortcuts) or the launcher's Settings >
-// Controls. Each is kept in the global controls file as shortcut_<id> (platform/shortcut_keys.h);
-// one the file does not name has its default.
+// in the menu's Controls tab (Hotkeys) or the launcher's Settings > Controls. Each is kept in the
+// global controls file as shortcut_<id> (platform/shortcut_keys.h); one the file does not name
+// has its default.
 
 #pragma once
 

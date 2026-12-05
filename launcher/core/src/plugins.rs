@@ -555,7 +555,7 @@ impl Manifest {
 
     /// Whether it runs on `game`'s disc `version`, and a library for this system: why not.
     pub fn runs_on(&self, game: &str, version: &str, platform: Option<&str>) -> Result<(), String> {
-        let discs = self.games.get(game).ok_or_else(|| format!("It is not for {game}."))?;
+        let discs = self.games.get(game).ok_or_else(|| "Not for this game.".to_string())?;
         if !discs.iter().any(|d| d == version) {
             return Err(format!("Not for this disc ({version}): it runs on {}.", discs.join(", ")));
         }
@@ -1926,7 +1926,7 @@ mod tests {
         let m: Manifest = serde_json::from_value(manifest("a", json!({"games": {"rac1": ["pal"]}}))).unwrap();
         assert!(m.runs_on("rac1", "pal", Some(here())).is_ok());
         assert!(m.runs_on("rac1", "ntsc", Some(here())).unwrap_err().contains("Not for this disc"));
-        assert!(m.runs_on("rac2", "ntsc", Some(here())).unwrap_err().contains("not for rac2"));
+        assert_eq!(m.runs_on("rac2", "ntsc", Some(here())).unwrap_err(), "Not for this game.");
         assert!(m.runs_on("rac1", "pal", Some("windows-arm64")).unwrap_err().contains("Not built"));
         assert!(m.runs_on("rac1", "pal", None).unwrap_err().contains("do not run"));
         let newer: Manifest = serde_json::from_value(manifest("a", json!({"api": "1.99"}))).unwrap();

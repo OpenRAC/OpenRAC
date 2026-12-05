@@ -728,7 +728,7 @@ void shortcuts_panel() {
                   || platform::shortcut_text(shortcuts::keys(sc.id))
                          != platform::shortcut_text(platform::parse_shortcut(sc.defaults));
     }
-    if (changed && sub_row("Shortcuts back to the defaults", ui().soft)) {
+    if (changed && sub_row("Hotkeys back to the defaults", ui().soft)) {
         for (const shortcuts::Shortcut& sc : shortcuts::all()) {
             shortcuts::reset(sc.id);
         }

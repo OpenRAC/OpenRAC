@@ -628,6 +628,9 @@ openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
 # The card filter against the game's calls on a real folder: a party never writes a player's saves.
 openrac_add_c_test(mc_filter SOURCES tests/mc_filter_test.c game/common/lib/mc.c
                    INCLUDES game/common/include runtime/include)
+# The card kept before the game writes a player's game blank or deletes it.
+openrac_add_c_test(mc_backup SOURCES tests/mc_backup_test.c game/common/lib/mc.c
+                   INCLUDES game/common/include runtime/include)
 
 if(OPENRAC_PORT_WINDOW)
   include(Window)

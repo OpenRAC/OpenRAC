@@ -12,9 +12,10 @@ uniform vec3 material_emission,eye;
 uniform float material_diffuse_scale,material_emission_contrast;
 uniform int preview_depth_only;
 uniform int material_cutout,material_emission_vertex_colour,material_transparent;
-uniform int studio_material;
+uniform int studio_material,studio_glass;
 uniform vec3 studio_optics;
-uniform vec4 studio_reflection;
+uniform vec4 studio_reflection,studio_transmission;
+uniform vec3 studio_glass_parameters; // Reflection opacity, texture colour and texture alpha.
 out vec4 out_colour;
 // The studio decodes the original artwork, shades in linear space, then displays SDR sRGB.
 vec3 linear_colour(vec3 c) {return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
@@ -34,14 +35,35 @@ vec3 studio_illumination(vec3 albedo,vec3 n,vec3 v) {
     return specular+albedo*(1.-metallic)*(vec3(1.)-reflection)*diffuse;
 }
 void main() {
-    vec4 texel=texture(tex_T0,v_uv)*material_colour;
+    vec4 sample_colour=texture(tex_T0,v_uv);
+    vec3 n=normalize(v_normal),view_direction=normalize(eye-v_position);
+    if(studio_glass!=0) {
+        float coverage=v_colour.a*material_colour.a;
+        if(material_cutout!=0 || studio_glass_parameters.z>0.) coverage*=sample_colour.a;
+        if(material_cutout!=0 && coverage<.02) discard;
+        if(dot(n,view_direction)<0.) n=-n;
+        float fresnel=mix(studio_optics.y,1.,pow(1.-clamp(dot(n,view_direction),0.,1.),5.));
+        float strength=studio_reflection.a,reflection_opacity=studio_glass_parameters.x;
+        vec2 weights=glass_weights(fresnel,studio_transmission.a,strength,reflection_opacity);
+        // A studio light card shows the change in highlight width as roughness is adjusted.
+        vec3 card=normalize(vec3(.4,-.5,.8));
+        float alignment=max(dot(reflect(-view_direction,n),card),0.);
+        float roughness=studio_optics.x;
+        float highlight=pow(alignment,2./(roughness*roughness));
+        vec3 reflection=studio_reflection.rgb*(.18+1.8*highlight)*fresnel*strength*reflection_opacity;
+        vec3 tint=studio_transmission.rgb*mix(vec3(1.),linear_colour(sample_colour.rgb),
+                                             studio_glass_parameters.y);
+        vec4 glass=glass_composite(reflection,tint,weights,coverage);
+        out_colour=vec4(display_colour(glass.rgb),glass.a);
+        return;
+    }
+    vec4 texel=sample_colour*material_colour;
     float alpha=texel.a*v_colour.a;
     // Match the world shader's opaque/partial-alpha split without changing texture alpha.
     if(material_cutout!=0 && material_transparent==0 && alpha<.99) discard;
     if(material_cutout!=0 && material_transparent!=0 && (alpha>=.99 || alpha<.02)) discard;
     if(preview_depth_only!=0) {out_colour=vec4(0);return;}
     vec3 albedo=linear_colour(clamp(texel.rgb*v_colour.rgb,vec3(0),vec3(1)));
-    vec3 n=normalize(v_normal),view_direction=normalize(eye-v_position);
     if(!gl_FrontFacing) n=-n;
     vec3 lit=studio_material!=0 ? studio_illumination(albedo,n,view_direction)
         : preview_illumination(albedo,n,v_position,view_direction,material_diffuse_scale);

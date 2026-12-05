@@ -61,6 +61,7 @@ asks for ticks.
 | `travel` | `level` | asked |
 | `scene` | `number` | asked: it starts once the player has control |
 | `camera` | `eye` and `look_at`, or `release` | |
+| `review_view` | `eye`, `look_at`, optional `hero_anchor`, optional `lighting`, or `release: true` | Queue the renderer's saved-review freecam in a playable level. Works in a windowed build without the game's camera hook. The explicit anchor uses the developer teleport tool without ground snapping. `lighting` selects `combined`, `coverage` or `original` for the session. Use `release: true` to restore gameplay input, the game camera and the usual lighting mode before advancing the game. |
 | `line` | `from`, `to` | `blocked` |
 | `ground` | `position`, `above`, `depth` | `found`, `position`, `normal`, `surface`, `moby` |
 | `quit` | | the program ends |

@@ -159,6 +159,19 @@ coverage. It preserves the existing sky/background and reuses depth for world co
 Original rendering and OpenGL retain the minimal depth-only path. Probe formats and bake transport
 are unchanged.
 
+## Probe coverage
+
+In **Enhanced Developer Settings > Diagnostics**, toggle **Probe coverage** to view sparse coverage
+in cyan, dense coverage in green and uncovered surfaces in magenta. The toggle applies for the
+current session.
+
+## Main directional light
+
+Open **Enhanced Developer Settings > Lighting & shadows > Main directional light** to override
+the primary light's direction or linear RGB colour. Both controls update live. The colour applies
+to direct lighting, including water highlights and atmospheric scattering. Baked indirect light,
+reflection captures and the original vertex colours still contribute to the level's appearance.
+
 ## Gameplay rim lighting
 
 Gameplay rim lighting uses cached GI colour and smooth normals, fading toward front-facing

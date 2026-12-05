@@ -154,13 +154,28 @@ void check_svg() {
     CHECK((pack_pictures::svg_size(2048, 512) == std::pair{4096, 1024}));
     CHECK((pack_pictures::svg_size(8192, 8) == std::pair{8192, 8}));
 
-    // Stretched to the size asked: the left half red, the right half see-through.
+    // Stretched to the size asked: the left half red, the right half see-through. Full opacity is
+    // the game's opaque alpha, 128.
     const std::string half =
         R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="10" fill="#ff0000"/></svg>)";
     std::string why;
     const auto image = pack_pictures::rasterize_svg(half, 40, 20, why);
     CHECK(image && image->width == 40 && image->height == 20);
-    CHECK(image && near(at(*image, 5, 10), {255, 0, 0, 255}, 0) && at(*image, 30, 10)[3] == 0);
+    CHECK(image && near(at(*image, 5, 10), {255, 0, 0, 128}, 0) && at(*image, 30, 10)[3] == 0);
+
+    // The <svg> tag may ask for another top alpha, up to 255.
+    CHECK(pack_pictures::svg_max_alpha(half) == 128);
+    CHECK(pack_pictures::svg_max_alpha(R"(<svg data-max-alpha="255">)") == 255);
+    CHECK(pack_pictures::svg_max_alpha(R"(<svg data-max-alpha='64'>)") == 64);
+    CHECK(pack_pictures::svg_max_alpha(R"(<svg data-max-alpha="999">)") == 255);
+    CHECK(pack_pictures::svg_max_alpha(R"(<svg><g data-max-alpha="255"/>)") == 128);
+    const auto full = pack_pictures::rasterize_svg(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" data-max-alpha="255" viewBox="0 0 10 10"><rect width="10" height="10" fill="#ff0000"/></svg>)",
+        8,
+        8,
+        why
+    );
+    CHECK(full && near(at(*full, 4, 4), {255, 0, 0, 255}, 0));
 
     // A group's opacity multiplies its children's own, as Inkscape's layers do.
     const auto faded = pack_pictures::rasterize_svg(
@@ -169,18 +184,85 @@ void check_svg() {
         8,
         why
     );
-    CHECK(faded && near(at(*faded, 4, 4), {255, 0, 0, 51}, 2));
+    CHECK(faded && near(at(*faded, 4, 4), {255, 0, 0, 26}, 2));
 
-    // Not an SVG, no size, nothing drawn, too large: nothing.
+    // A blur spreads a square's edge: half way between inside and outside it is half see-through.
+    const auto blurred = pack_pictures::rasterize_svg(
+        R"svg(<svg xmlns="http://www.w3.org/2000/svg" data-max-alpha="255" viewBox="0 0 40 40"><defs><filter id="b" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="10" y="10" width="20" height="20" fill="#000" filter="url(#b)"/></svg>)svg",
+        40,
+        40,
+        why
+    );
+    CHECK(blurred && at(*blurred, 20, 20)[3] > 240);
+    CHECK(blurred && at(*blurred, 10, 20)[3] > 64 && at(*blurred, 10, 20)[3] < 192);
+    CHECK(blurred && at(*blurred, 6, 20)[3] > 0);
+
+    // A picture embedded in the file is drawn, one hidden (display:none) is not.
+    const std::string blue_png =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNgYPj/"
+        "H4KhDAA/0gf5tBJPzQAAAABJRU5ErkJggg==";
+    const auto pictured = pack_pictures::rasterize_svg(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><image style="display:none" x="5" width="5" height="10" xlink:href=")"
+            + blue_png + R"("/><image width="5" height="10" xlink:href=")" + blue_png
+            + R"("/></svg>)",
+        8,
+        8,
+        why
+    );
+    CHECK(
+        pictured && near(at(*pictured, 1, 4), {0, 0, 255, 128}, 0) && at(*pictured, 6, 4)[3] == 0
+    );
+
+    // Text is drawn with the fonts added (the game adds its own); an unknown family uses the first.
+    std::ifstream font_file(PACK_PICTURES_FONT, std::ios::binary);
+    static const std::vector<std::uint8_t> font{
+        std::istreambuf_iterator<char>(font_file), std::istreambuf_iterator<char>()
+    };
+    CHECK(!font.empty());
+    pack_pictures::add_svg_font("Inter", font);
+    const auto text = pack_pictures::rasterize_svg(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><text x="2" y="16" font-family="Some Font" font-size="16" fill="#000">HI</text></svg>)",
+        80,
+        40,
+        why
+    );
+    int inked = 0;
+    for (std::size_t a = 3; text && a < text->pixels.size(); a += 4) {
+        inked += text->pixels[a] != 0 ? 1 : 0;
+    }
+    CHECK(text && inked > 100);
+
+    // A pack's own font, named by its file: Orbitron, given as fonts/Wide.ttf, draws other texels.
+    const fs::path fonts = fs::temp_directory_path() / "openrac_pack_pictures_fonts";
+    fs::create_directories(fonts);
+    fs::copy_file(
+        fs::path(PACK_PICTURES_FONT).parent_path() / "Orbitron.ttf",
+        fonts / "Wide.ttf",
+        fs::copy_options::overwrite_existing
+    );
+    std::ofstream(fonts / "readme.txt") << "not a font";
+    pack_pictures::add_svg_fonts(fonts);
+    const auto wide = pack_pictures::rasterize_svg(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><text x="2" y="16" font-family="Wide" font-size="16" fill="#000">HI</text></svg>)",
+        80,
+        40,
+        why
+    );
+    CHECK(wide && text && wide->pixels != text->pixels);
+    fs::remove_all(fonts);
+
+    // Not an SVG, no size, too large: nothing.
     CHECK(!pack_pictures::rasterize_svg("not an svg", 8, 8, why));
     CHECK(!pack_pictures::rasterize_svg(
         R"(<svg xmlns="http://www.w3.org/2000/svg"></svg>)", 8, 8, why
     ));
     CHECK(!pack_pictures::rasterize_svg(half, 9000, 8, why));
-    // A link to another file draws nothing from it: nanosvg reads no images.
+    // A link to another file draws nothing from it: no file is read.
     const std::string linked =
-        R"(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"><image xlink:href="/etc/passwd" width="8" height="8"/></svg>)";
-    CHECK(!pack_pictures::rasterize_svg(linked, 8, 8, why));
+        R"(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"><image xlink:href=")"
+        + (kData / "quadrants.png").generic_string() + R"(" width="8" height="8"/></svg>)";
+    const auto linked_image = pack_pictures::rasterize_svg(linked, 8, 8, why);
+    CHECK(!linked_image || at(*linked_image, 4, 4)[3] == 0);
 
     // From a file, at svg_size() of the texture; a file past the cap is not read.
     const fs::path folder = fs::temp_directory_path() / "openrac_pack_pictures_test";
@@ -195,7 +277,7 @@ void check_svg() {
       << std::string(std::size_t{5} << 20, 'A')
       << R"("/><rect width="5" height="10" fill="#ff0000"/></svg>)";
     const auto editor = pack_pictures::load_svg(folder / "editor.svg", 8, 4);
-    CHECK(editor && near(at(*editor, 4, 8), {255, 0, 0, 255}, 0));
+    CHECK(editor && near(at(*editor, 4, 8), {255, 0, 0, 128}, 0));
     std::ofstream(folder / "big.svg") << half << std::string(pack_pictures::kMaxSvgBytes, ' ');
     CHECK(!pack_pictures::load_svg(folder / "big.svg", 8, 4));
     CHECK(!pack_pictures::load_ktx2(folder / "missing.ktx2", BlockFormat::None));

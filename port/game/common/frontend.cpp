@@ -162,9 +162,6 @@ float picture_aspect(int window_width, int window_height) {
     // A movie fills the window whatever the picture setting (set_movie_playing): the game sizes its
     // picture to the window's shape (rac2/host/movie.c), as a television would.
     if (g != nullptr && g->movie_playing && window_width > 0 && window_height > 0) {
-        if (settings::get().movie_standard_aspect) {
-            return kTvAspect;  // the console's 4:3 frame, bars at the sides
-        }
         return static_cast<float>(window_width) / static_cast<float>(window_height);
     }
     return settings::aspect_ratio(settings::get(), window_width, window_height);
@@ -431,17 +428,15 @@ bool open(
     // display's, the frames between ticks moving the scene on (between), each shown at a refresh
     // when the player's vsync is on (wanted_swap).
     config.vsync = false;  // set below, as asked
+    const char* video_driver = SDL_GetCurrentVideoDriver();
+    const std::string_view driver = video_driver ? video_driver : "unknown";
+    const bool offscreen = driver == "offscreen" || driver == "dummy";
+    config.hidden = env::flag(env::Var::Hidden);
 #if !defined(__ANDROID__)
     // A first start covers the screen; checks and tools (a hidden window, no real display) keep
     // their window.
-    {
-        const char* driver = SDL_GetCurrentVideoDriver();
-        const bool no_display =
-            driver != nullptr
-            && (std::strcmp(driver, "offscreen") == 0 || std::strcmp(driver, "dummy") == 0);
-        if (settings::first_start_display(env::flag(env::Var::Hidden) || no_display)) {
-            log::info("first start: the game covers the screen (display_mode = borderless)");
-        }
+    if (settings::first_start_display(config.hidden || offscreen)) {
+        log::info("first start: the game covers the screen (display_mode = borderless)");
     }
 #endif
     const settings::Settings& chosen = settings::get();
@@ -459,9 +454,6 @@ bool open(
     // few frames a second, which looks like a broken port (OPENRAC_SOFTWARE_GL=1: run it anyway).
     config.software = env::flag(env::Var::SoftwareGl) ? platform::SoftwareRenderer::Allow
                                                       : platform::SoftwareRenderer::Refuse;
-    // OPENRAC_HIDDEN=1: the window is made and drawn as always but never shown, for scripted runs
-    // that should not open windows on the player's screen (several can run at once).
-    config.hidden = env::flag(env::Var::Hidden);
     // HDR output may be turned on later only when it was not off at start (common/hdr.h).
     config.hdr = chosen.hdr != hdr::Mode::Off;
 #if defined(OPENRAC_VULKAN)
@@ -493,6 +485,34 @@ bool open(
     g->swap = g->window->set_swap_interval(g->swap_asked);
     g->window->set_low_latency(settings::get().low_latency_frames);
     apply_hdr();
+
+    // Read SDL's window state after applying startup settings. The preferences can differ from it.
+    SDL_Window* const window = g->window->sdl();
+    const auto flags = SDL_GetWindowFlags(window);
+    const bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+    const char* mode = offscreen                     ? "offscreen"
+                       : (flags & SDL_WINDOW_HIDDEN) ? "hidden"
+                       : fullscreen                  ? "borderless fullscreen"
+                                                     : "windowed";
+    const auto display = SDL_GetDisplayForWindow(window);
+    const char* const name = display ? SDL_GetDisplayName(display) : nullptr;
+    // SDL's Windows video driver never sets SDL_WINDOW_OCCLUDED.
+    const bool occluded = (flags & SDL_WINDOW_OCCLUDED) != 0;
+    const char* occlusion = driver == "windows" ? "unknown" : (occluded ? "yes" : "no");
+    int width = 0, height = 0;
+    g->window->drawable_size(width, height);
+    log::info(
+        "display startup: {} (SDL driver {}, display {}, {}x{} drawable, keyboard focus {}, "
+        "minimized {}, occlusion {})",
+        mode,
+        driver,
+        name ? name : "none",
+        width,
+        height,
+        g->window->focused() ? "yes" : "no",
+        (flags & SDL_WINDOW_MINIMIZED) ? "yes" : "no",
+        occlusion
+    );
     g->display_mode = chosen.display_mode;
     g->monitor = chosen.monitor;
     g->aspect = chosen.aspect;
