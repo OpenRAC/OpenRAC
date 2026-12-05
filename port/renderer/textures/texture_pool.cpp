@@ -319,6 +319,41 @@ TextureHandle TexturePool::add(
     return h;
 }
 
+void TexturePool::remove(TextureHandle texture) {
+    // A handle freed already may belong to a newer texture by now; only a live one is freed.
+    if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
+        return;
+    }
+    Entry& e = m_entries[texture - 1];
+    // Without a context (the app in the background) there is no GL texture to delete.
+    if (e.gl != 0 && gl::loaded()) {
+        delete_gl(e);
+    }
+    // Nothing finds the handle again: a placement, conversion or 2D image of it goes with it.
+    std::erase_if(m_placed, [&](const auto& placed) { return placed.second == texture; });
+    std::erase_if(m_converted, [&](const auto& converted) { return converted.second == texture; });
+    std::erase_if(m_ui_images, [&](const auto& image) { return image.second == texture; });
+    std::erase_if(m_ui_game_images, [&](const auto& image) { return image.second == texture; });
+    m_field_of_handle.erase(texture);
+    e = Entry{};
+    m_free.push_back(texture);
+}
+
+void TexturePool::set_drawn_picture(
+    TextureHandle texture, std::shared_ptr<const Rgba8Image> picture
+) {
+    // Only a live texture takes a picture; an unknown handle is ignored.
+    if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
+        return;
+    }
+    Entry& e = m_entries[texture - 1];
+    e.sharp = std::move(picture);
+    // A GL texture made from the image is made again from the picture at its next use.
+    if (e.gl != 0 && gl::loaded()) {
+        delete_gl(e);
+    }
+}
+
 bool TexturePool::has_mipmaps(TextureHandle texture) const {
     return texture != 0 && texture <= m_entries.size() && m_entries[texture - 1].live
            && m_entries[texture - 1].mipmaps;

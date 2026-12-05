@@ -113,6 +113,11 @@ public:
     TextureHandle add(Rgba8Image image, AlphaScale scale, std::string name, bool mipmaps = false,
                       bool linear = false);
 
+    // Frees a texture made with add(): its texels, its GL textures and any placement of it. The
+    // pool keeps added textures until this is called, so a level's own textures go with the level.
+    // An unknown or freed handle is ignored.
+    void remove(TextureHandle texture);
+
     // Gives `texture` the frames of a texture pack's animated replacement (texture_pack.h): its
     // image stays the first frame, and gl_texture() gives the frame of the game's tick. Null:
     // none. Each frame's GL texture is made at its first use and freed with the texture.
@@ -125,6 +130,11 @@ public:
     bool has_mipmaps(TextureHandle texture) const;
 
     void animate(TextureHandle texture, std::shared_ptr<const texture_pack::Animation> animation);
+
+    // Gives `texture` a picture its GL texture is made from in place of its image, at any size (a
+    // PCSX2 pack's picture of a level texture): shared, not copied, and its image keeps the texels
+    // the CPU reads. Null: the image again. Made again at the next use when it has a GL texture.
+    void set_drawn_picture(TextureHandle texture, std::shared_ptr<const Rgba8Image> picture);
 
     // Gives `texture` a texture pack KTX2's picture in GPU blocks (texture_pack.h): its GL texture
     // holds those, and its mip levels, instead of RGBA8 (a quarter of the memory); its image stays
@@ -364,7 +374,7 @@ private:
         Rgba8Image image;
         bool cropped_replacement = false;
         bool pack_replacement = false;
-        // A sharper picture of it the GPU draws instead (sharp_cells.h), or null.
+        // A sharper picture of it the GPU draws instead (sharp_cells.h, set_drawn_picture), or null.
         std::shared_ptr<const Rgba8Image> sharp;
         bool pcsx2_replacement = false;
         // Its PCSX2 picture is still being read in the background (pcsx2_pack.h): converted again

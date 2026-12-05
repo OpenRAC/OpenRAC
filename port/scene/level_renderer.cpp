@@ -180,6 +180,11 @@ void LevelScene::add_textures(
             && level.images[i].width > 0) {
             textures.animate(m_textures.back(), level.image_animations[i]);
         }
+        // A PCSX2 pack's picture is drawn by the GPU; the pool keeps the original texels.
+        if (i < level.image_pictures.size() && level.image_pictures[i] != nullptr
+            && level.images[i].width > 0) {
+            textures.set_drawn_picture(m_textures.back(), level.image_pictures[i]);
+        }
         // A texture pack KTX2's picture is kept on the GPU in blocks.
         if (i < level.image_blocks.size() && level.image_blocks[i] != nullptr
             && level.images[i].width > 0) {
@@ -881,6 +886,17 @@ void LevelScene::draw_mobys(
         idle.end(), std::make_move_iterator(groups.begin()), std::make_move_iterator(groups.end())
     );
     groups.swap(own);
+}
+
+void LevelScene::release_textures(renderer::TexturePool& textures) {
+    // An image that failed to load shares m_white, and remove() ignores a handle freed already.
+    for (const renderer::TextureHandle texture : m_textures) {
+        textures.remove(texture);
+    }
+    textures.remove(m_white);
+    m_textures.clear();
+    m_variants.clear();
+    m_white = 0;
 }
 
 void LevelScene::release() {
