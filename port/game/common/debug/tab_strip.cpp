@@ -52,4 +52,13 @@ TabStrip lay_out_tabs(
     return strip;
 }
 
+float centred_scroll(const TabStrip& strip, std::size_t tab, float room) {
+    // No such tab (the row changed under it): the row stays at its start.
+    if (tab >= strip.x.size()) {
+        return 0.0f;
+    }
+    const float middle = strip.x[tab] + strip.w[tab] * 0.5f;
+    return std::clamp(middle - room * 0.5f, 0.0f, std::max(0.0f, strip.total - room));
+}
+
 }  // namespace openrac::frontend::debug_overlay
