@@ -326,10 +326,12 @@ jobs:
           key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('launcher/src-tauri/gen/android/**/*.gradle*', 'launcher/src-tauri/gen/android/**/gradle-wrapper.properties') }}
           restore-keys: gradle-v1-${{ runner.os }}-${{ runner.arch }}-
 
+      # hand-on: a dev release builds in master's queue, which hands this cache on to develop.
       - uses: ./.github/actions/launcher-toolchain
         with:
           cache-key: ${{ matrix.name }}
           targets: ${{ matrix.targets }}
+          hand-on: "true"
 
       # A configuration the cache brought that CMake cannot use (a compiler the runner's image
       # changed) is made afresh, once.
@@ -636,6 +638,8 @@ jobs:
       # What compiled before a failure still saves the next run the time.
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/compiler-cache/save
+      # Cargo's cache, only after a whole build (a failed one could leave an empty target/).
+      - uses: ./.github/actions/launcher-toolchain/save
       # The caches restored above, when this run made new ones: saved on a branch, handed on to
       # develop in a merge queue (cache-out), never on a pull request or a tag (no later run reads
       # them). Only after a whole build: a half-made translation would be restored as complete.

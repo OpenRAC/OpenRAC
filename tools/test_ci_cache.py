@@ -227,6 +227,26 @@ class CachePolicy(unittest.TestCase):
         self.assertEqual([1], handoff.older(caches, "ccache-a-success-2-1"))
         self.assertEqual([], handoff.older(caches, "ccache-a-success-9-1"))
 
+    def test_installer_cargo_cache_is_handed_on(self):
+        """The installers' Cargo cache uses a key of our own (rust-cache's cannot be handed on):
+        restored by launcher-toolchain, saved or handed on by launcher-toolchain/save, same paths."""
+        restore = next(step for step in action_steps("launcher-toolchain") if "id: cargo-handed-on" in step)
+        rust_cache = next(step for step in action_steps("launcher-toolchain") if "Swatinem/rust-cache@" in step)
+        self.assertIn("if: inputs.hand-on != 'true'", rust_cache)
+        paths = restore.split("path: |\n")[1].split("        key:")[0].split()
+        save = action_steps("launcher-toolchain/save")
+        writes = [step for step in save if "actions/cache/save@" in step or "./.github/actions/cache-out" in step]
+        self.assertEqual(2, len(writes))
+        for step in writes:
+            self.assertEqual(paths, step.split("path: |\n")[1].split("        key:")[0].split())
+            self.assertIn("key: ${{ env.OPENRAC_CARGO_SAVE_KEY }}", step)
+        self.assertIn('[ "$REF_TYPE" = tag ]', "".join(save))
+        launcher = (ROOT / ".github/workflows/launcher.yml").read_text()
+        self.assertIn('hand-on: "true"', launcher)
+        self.assertIn("uses: ./.github/actions/launcher-toolchain/save", launcher)
+        self.assertEqual("cargo-v1-linux-Linux-X64-rustc_1.92.0_-",
+                         load_handoff().family("cargo-v1-linux-Linux-X64-rustc_1.92.0_-" + "ab" * 32))
+
     def test_cargo_hand_off_builds_with_the_launcher_jobs_key(self):
         """rust-cache keys hash the toolchain inputs and some variables: cache_handoff's launcher
         job must match checks.yml's Linux launcher job in both."""

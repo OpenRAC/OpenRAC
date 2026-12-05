@@ -3,8 +3,9 @@
 """Hand a cache from a merge queue run to develop (.github/actions/cache-out).
 
 pack OUT: put the files that KEY's PATHS name (as actions/cache would find them) in OUT/<name>/,
-as cache.tar with names relative to their drive's root and manifest.json, and print name= and
-dir= for $GITHUB_OUTPUT. The name starts with the runner's system and CPU (cache-Linux-X64-...).
+as one tar per root ("/", or each Windows drive) with names relative to it and manifest.json,
+and print name= and dir= for $GITHUB_OUTPUT. The name starts with the runner's system and CPU
+(cache-Linux-X64-...).
 unpack DIR SLOTS: extract each artifact under DIR to where it came from and print key_N and path_N
 (N from 1 to SLOTS) for $GITHUB_OUTPUT, for cache-handoff.yml's save steps.
 plan NAME...: print the save matrix for cache-handoff.yml: each artifact with the runner that
@@ -38,6 +39,7 @@ FAMILIES = (
     re.compile(r"^(ccache-.+-success-)\d+-\d+$"),
     re.compile(r"^(hostgen-v2-.+-)[0-9a-f]+$"),
     re.compile(r"^(port-[a-z0-9]+(?:-[a-z0-9]+)*-h)[0-9a-f]+$"),
+    re.compile(r"^(cargo-v1-.+-)[0-9a-f]+$"),
 )
 
 
@@ -84,20 +86,20 @@ def pack(out):
     if not files:
         print(f"cache {key}: no files")
         return
-    # One root for the archive: "/" on Linux and macOS, the drive ("D:\") on Windows.
-    anchors = {path.anchor for path in files}
-    if len(anchors) != 1:
-        sys.exit(f"cache {key}: files on more than one drive: {sorted(anchors)}")
-    anchor = anchors.pop()
+    # One archive per root: "/" on Linux and macOS, each drive on Windows (Cargo's home is on C:,
+    # the workspace on D:).
+    roots = sorted({path.anchor for path in files})
     # Readable, and unique per key even when two long keys share their start.
     readable = re.sub(r"[^A-Za-z0-9._-]", "_", key)[:150]
     name = f"cache-{system()}-{readable}-{hashlib.sha1(key.encode()).hexdigest()[:10]}"
     folder = Path(out) / name
     folder.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(folder / "cache.tar", "w") as archive:
-        for path in files:
-            archive.add(path, arcname=path.relative_to(anchor).as_posix(), recursive=False)
-    manifest = {"key": key, "path": paths, "anchor": anchor}
+    for number, root in enumerate(roots):
+        with tarfile.open(folder / f"cache-{number}.tar", "w") as archive:
+            for path in files:
+                if path.anchor == root:
+                    archive.add(path, arcname=path.relative_to(root).as_posix(), recursive=False)
+    manifest = {"key": key, "path": paths, "roots": roots}
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     print(f"cache {key}: {len(files)} files")
     output([f"name={name}\n", f"dir={folder}\n"])
@@ -111,10 +113,15 @@ def unpack(root, slots):
     lines = []
     for number, manifest in enumerate(manifests[:slots], 1):
         data = json.loads(manifest.read_text(encoding="utf-8"))
-        # Artifacts packed before the anchor was recorded hold names relative to "/".
-        with tarfile.open(manifest.parent / "cache.tar") as archive:
-            archive.extractall(data.get("anchor", "/"), filter="tar")
-        (manifest.parent / "cache.tar").unlink()
+        # Artifacts packed before the roots were recorded hold one cache.tar relative to "/".
+        archives = [(manifest.parent / f"cache-{index}.tar", base)
+                    for index, base in enumerate(data.get("roots", []))]
+        if not archives:
+            archives = [(manifest.parent / "cache.tar", "/")]
+        for archive_path, base in archives:
+            with tarfile.open(archive_path) as archive:
+                archive.extractall(base, filter="tar")
+            archive_path.unlink()
         print(f"cache {data['key']}")
         lines += [multiline(f"key_{number}", data["key"]), multiline(f"path_{number}", data["path"])]
     output(lines)
