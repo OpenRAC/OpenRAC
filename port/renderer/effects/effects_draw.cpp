@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "common/env.h"
 #include "common/stats.h"
 #include "renderer/direct/direct.h"
 #include "renderer/direct/gs.h"
@@ -388,6 +389,28 @@ void EffectRenderer::draw_prepared(
 
         const auto mesh = material_meshes[strip_index];
         const auto count = strip_counts[strip_index++];
+
+        // OPENRAC_STRIP_ONLY=TBP,...: one layer alone, by its texture's block (PS2 model checks).
+        static const std::set<std::uint32_t> only = [] {
+            std::set<std::uint32_t> blocks;
+            const std::string text{env::value(env::Var::StripOnly).value_or("")};
+
+            // A comma-separated list of texture blocks; each pass reads one number.
+            for (std::size_t at_ = 0; at_ < text.size();) {
+                blocks.insert(static_cast<std::uint32_t>(std::stoul(text.substr(at_))));
+                const std::size_t comma = text.find(',', at_);
+                at_ = comma == std::string::npos ? text.size() : comma + 1;
+            }
+
+            return blocks;
+        }();
+
+        // A debugging filter: a strip of another texture is skipped (its vertices still count).
+        if (!only.empty() && !only.contains(static_cast<std::uint32_t>(strip.tex0 & 0x3FFF))) {
+            at += mesh ? 0 : count;
+            continue;
+        }
+
         const bool plain_strip = !mesh && strip.surface == 0 && !strip.uv_motion.enabled
                                  && m_quad_shader.id() && m_material->plain_strips_supported()
                                  && render_opt::enabled(render_opt::Opt::EffectStripShader);

@@ -14,7 +14,8 @@ each a table of named routes ("routes": {"11-drown": {"level": 11, ...}}) with d
 own. A set's steps can do more than press: teleport the hero, give items, equip one, set his
 health, write any word, and repeat a block for each entry of a list ("each"). A step's
 "camera": [x, y, z, fx, fy, fz] (an eye and forward, as the debug drawer shows them) holds the
-whole run's view there (OPENRAC_CAMERA, in a level, whatever the step's "at").
+whole run's view there (OPENRAC_CAMERA, in a level, whatever the step's "at"); with several, each
+holds from its "at" till the next.
 """
 
 from __future__ import annotations
@@ -130,11 +131,19 @@ class Route:
             env["OPENRAC_CONTROL_FRAMES"] = str(int(self.length))
         if self.writes:
             env["OPENRAC_WRITE"] = self.write()
-        cameras = [s["camera"] for s in self.steps if "camera" in s]
-        if cameras:
-            env["OPENRAC_CAMERA"] = ",".join(f"{float(v):g}" for v in cameras[-1])
+        cameras = [s for s in self.steps if "camera" in s]
+        if len(cameras) == 1:
+            env["OPENRAC_CAMERA"] = view(cameras[0]["camera"])
+        elif cameras:
+            # Several: each held from its frame (from control) till the next.
+            env["OPENRAC_CAMERA"] = ";".join(f"c{max(1, int(s['at']))}@{view(s['camera'])}" for s in cameras)
         env.update({k: str(v) for k, v in self.switches.items()})
         return env
+
+
+def view(camera) -> str:
+    """An eye and forward as OPENRAC_CAMERA takes them."""
+    return ",".join(f"{float(v):g}" for v in camera)
 
 
 def levels_of(game: str) -> tuple | range:

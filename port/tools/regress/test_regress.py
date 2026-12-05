@@ -246,6 +246,14 @@ class Coverage(unittest.TestCase):
         files = [("g", 14, {"levels": {"14": {"programs": [setup]}}})]
         self.assertNotIn("g", coverage.merge(files))
 
+    def test_states_count_each_level_once(self):
+        def st(alpha, drawn):
+            return {"entry": "0x10", "code": "c", "alpha": alpha, "test": "0x0", "tex": "0x0",
+                    "calls": 3, "drawn": drawn}
+        files = [("g", 14, {"levels": {"14": {"states": [st("0x44", 3), st("0x48", 0)]}}}),
+                 ("g", 15, {"levels": {"14": {"states": [st("0x44", 1)]}, "15": {"states": [st("0x44", 0)]}}})]
+        self.assertEqual(coverage.states(files)["g"], {"states": 3, "never_drawn": 2, "levels": 2})
+
     def test_a_set_route_names_its_level(self):
         files = [("g", "14-fire", {"levels": {"14": {"programs": [self.program("0x10", 1, 0)]}}})]
         self.assertEqual(coverage.merge(files)["g"][0][0].routes, {"14-fire@14"})
