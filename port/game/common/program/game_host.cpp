@@ -347,6 +347,39 @@ void openrac_game_set_video_mode(int interlace, int mode, int field_mode) {
     });
 }
 
+#ifdef OPENRAC_FRONTEND
+// C++ helpers inside the file's C contract: they keep C++ linkage.
+extern "C++" {
+namespace {
+
+// The console's 32 MB of game memory: what the PS2 model holds of an expanded-memory level.
+constexpr std::size_t kModelRamBytes = std::size_t{32} << 20;
+
+// The game memory the model gets for a routine that reads more than can be named.
+std::span<const std::uint8_t> list_ram() {
+    return {
+        static_cast<const std::uint8_t*>(G(0)),
+        std::min<std::size_t>(openrac_guest_ram_size, kModelRamBytes)
+    };
+}
+
+// A call's head as the stream writes it: entry, arguments, gp and the list pointer's address.
+std::array<std::uint32_t, 6> list_head(const openrac_game_list_routine& call) {
+    return {call.entry, call.a0, call.a1, call.a2, call.gp, call.list_pointer};
+}
+
+// The list pointer's value as the list walk sees its tags (the same memory by another address).
+std::uint32_t list_place(const openrac_game_list_routine& call) {
+    return openrac_guest_ram_address_for_size(
+        *static_cast<const std::uint32_t*>(G(call.place)),
+        static_cast<std::uint32_t>(openrac_guest_ram_size)
+    );
+}
+
+}  // namespace
+}  // extern "C++"
+#endif
+
 int openrac_game_list_armed(void) {
 #ifdef OPENRAC_FRONTEND
     return frontend::list_stream::armed() ? 1 : 0;
@@ -364,32 +397,23 @@ long openrac_game_since_control(void) {
 }
 
 void openrac_game_list_call(
-    unsigned entry,
-    unsigned a0,
-    unsigned a1,
-    unsigned a2,
-    unsigned gp,
-    unsigned list_pointer,
-    unsigned place,
-    const unsigned* ranges,
-    int count
+    const openrac_game_list_routine* call, const unsigned* ranges, int count
 ) {
 #ifdef OPENRAC_FRONTEND
-    if (!frontend::list_stream::armed() || count < 0) {
+    // Only the renderer tests record calls; a negative count is a caller's mistake.
+    if (call == nullptr || !frontend::list_stream::armed() || count < 0) {
         return;
     }
+
     // No ranges: the routine reads more than can be named, so the model gets the whole memory.
     if (count == 0) {
-        frontend::list_stream::write_memory(
-            std::span<const std::uint8_t>(
-                static_cast<const std::uint8_t*>(G(0)),
-                std::min<std::size_t>(openrac_guest_ram_size, 32u << 20)
-            )
-        );
+        frontend::list_stream::write_memory(list_ram());
     }
-    const std::array<std::uint32_t, 6> head{entry, a0, a1, a2, gp, list_pointer};
+
     std::vector<std::uint32_t> pairs;
     std::vector<std::uint8_t> memory;
+
+    // Each range is a triple: the address in the model, the address here, the size.
     for (int i = 0; i < count; ++i) {
         const std::uint32_t address = ranges[3 * i], from = ranges[3 * i + 1],
                             size = ranges[3 * i + 2];
@@ -398,48 +422,29 @@ void openrac_game_list_call(
         const auto* bytes = static_cast<const std::uint8_t*>(G(from));
         memory.insert(memory.end(), bytes, bytes + size);
     }
-    // The list pointer's value as the list walk sees its tags (the same memory by another address).
-    const std::uint32_t at = openrac_guest_ram_address_for_size(
-        *static_cast<const std::uint32_t*>(G(place)),
-        static_cast<std::uint32_t>(openrac_guest_ram_size)
-    );
-    frontend::list_stream::write_call(head, pairs, memory, at);
+
+    frontend::list_stream::write_call(list_head(*call), pairs, memory, list_place(*call));
 #else
-    (void)entry, (void)a0, (void)a1, (void)a2, (void)gp, (void)list_pointer, (void)place,
-        (void)ranges, (void)count;
+    (void)call, (void)ranges, (void)count;
 #endif
 }
 
 void openrac_game_list_call_uploads(
-    unsigned entry,
-    unsigned gp,
-    unsigned list_pointer,
-    unsigned place,
-    unsigned uploads,
-    unsigned queue,
-    unsigned cursor,
-    unsigned lead
+    const openrac_game_list_routine* call, const openrac_game_list_uploads* uploads
 ) {
 #ifdef OPENRAC_FRONTEND
-    if (!frontend::list_stream::armed()) {
+    // Only the renderer tests record calls.
+    if (call == nullptr || uploads == nullptr || !frontend::list_stream::armed()) {
         return;
     }
-    frontend::list_stream::write_memory(
-        std::span<const std::uint8_t>(
-            static_cast<const std::uint8_t*>(G(0)),
-            std::min<std::size_t>(openrac_guest_ram_size, 32u << 20)
-        )
-    );
-    const std::array<std::uint32_t, 6> head{entry, 0, 0, 0, gp, list_pointer};
-    const std::array<std::uint32_t, 4> paging{uploads, queue, cursor, lead};
-    const std::uint32_t at = openrac_guest_ram_address_for_size(
-        *static_cast<const std::uint32_t*>(G(place)),
-        static_cast<std::uint32_t>(openrac_guest_ram_size)
-    );
-    frontend::list_stream::write_call(head, {}, {}, at, paging);
+
+    frontend::list_stream::write_memory(list_ram());
+    const std::array<std::uint32_t, 4> paging{
+        uploads->routine, uploads->queue, uploads->cursor, uploads->lead
+    };
+    frontend::list_stream::write_call(list_head(*call), {}, {}, list_place(*call), paging);
 #else
-    (void)entry, (void)gp, (void)list_pointer, (void)place, (void)uploads, (void)queue,
-        (void)cursor, (void)lead;
+    (void)call, (void)uploads;
 #endif
 }
 
@@ -453,6 +458,7 @@ void openrac_game_load_image(const openrac_game_image* image) {
             image->base
         );
 #ifdef OPENRAC_FRONTEND
+        // The model needs the upload too: it goes around the list, so it is a record of its own.
         if (frontend::list_stream::armed() && image->width > 0 && image->height > 0) {
             const std::size_t bytes = renderer::image_bytes(
                 static_cast<std::uint8_t>(image->psm), image->width, image->height
@@ -470,6 +476,7 @@ void openrac_game_load_image(const openrac_game_image* image) {
                 )
             );
         }
+
         if (g_window && image->width > 0 && image->height > 0) {
             const std::size_t bytes = renderer::image_bytes(
                 static_cast<std::uint8_t>(image->psm), image->width, image->height

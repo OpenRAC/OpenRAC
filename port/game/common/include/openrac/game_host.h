@@ -985,41 +985,38 @@ typedef struct openrac_game_image {
 
 void openrac_game_load_image(const openrac_game_image* image);
 
-/* For the renderer tests (OPENRAC_LIST_STREAM, docs/port/RENDER_ORACLE.md): a game routine the
- * port draws natively, as a call the PS2 model can run from the retail program. entry and a0-a2
- * the call, gp the program's gp, list_pointer the word holding the display list's write pointer
- * in the model, place the same word here (its value now: where in the list the model draws the
- * output), ranges count triples (address in the model, address read here, bytes) of game memory the
- * routine reads: a level's copy of the routine reads its own copy of the globals, which the model
- * puts at the executable's addresses. count 0: the routine reads more than can be named, and the
- * model gets the whole game memory on the ticks it pictures. Nothing when not armed. */
+/* For the renderer tests (OPENRAC_LIST_STREAM, docs/port/RENDER_ORACLE.md): whether calls are
+ * recorded now. The calls below do nothing otherwise. */
 int openrac_game_list_armed(void);
 /* Window frames since the player got control (as OPENRAC_PRESS's c entries count), -1 before. */
 long openrac_game_since_control(void);
+
+/* A game routine the port draws natively, as a call the PS2 model can run from the retail
+ * program. */
+typedef struct openrac_game_list_routine {
+    unsigned entry, a0, a1, a2; /* The routine and its arguments. */
+    unsigned gp;                /* The program's gp. */
+    unsigned list_pointer;      /* The word holding the list's write pointer, in the model. */
+    unsigned place;             /* The same word here: its value is where the output goes. */
+} openrac_game_list_routine;
+
+/* How the model writes the texture uploads a routine queues (rac1's PartProc): the routine that
+ * writes the queue to the list, the queue's count and the VRAM cursor (both in the model), and
+ * how far past the cursor the model puts the textures, clear of the port's later uploads. */
+typedef struct openrac_game_list_uploads {
+    unsigned routine, queue, cursor, lead;
+} openrac_game_list_uploads;
+
+/* Records a call. ranges holds count triples (address in the model, address read here, bytes)
+ * of game memory the routine reads: a level's copy of the routine reads its own copy of the
+ * globals, which the model puts at the executable's addresses. count 0: the routine reads more
+ * than can be named, and the model gets the whole game memory on the ticks it pictures. */
 void openrac_game_list_call(
-    unsigned entry,
-    unsigned a0,
-    unsigned a1,
-    unsigned a2,
-    unsigned gp,
-    unsigned list_pointer,
-    unsigned place,
-    const unsigned* ranges,
-    int count
+    const openrac_game_list_routine* call, const unsigned* ranges, int count
 );
-/* The same for a routine that also picks VRAM for its textures and queues their uploads (rac1's
- * PartProc), with the whole game memory: uploads the routine that writes the queue to the list,
- * queue the queue's count and cursor the VRAM cursor (both in the model), lead how far past the
- * cursor the model puts them, clear of the port's later uploads of the frame. */
+/* Records a call that reads the whole game memory and queues texture uploads. */
 void openrac_game_list_call_uploads(
-    unsigned entry,
-    unsigned gp,
-    unsigned list_pointer,
-    unsigned place,
-    unsigned uploads,
-    unsigned queue,
-    unsigned cursor,
-    unsigned lead
+    const openrac_game_list_routine* call, const openrac_game_list_uploads* uploads
 );
 
 /* The game reading a rectangle of the GS's memory back (sceGsExecStoreImage):
