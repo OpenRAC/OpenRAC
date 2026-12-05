@@ -235,8 +235,11 @@ bool Calls::call(u32 entry, u32 a0, u32 a1, u32 a2, u32 gp, u32 list_pointer, st
     ee.gpr[5].lo = a1;
     ee.gpr[6].lo = a2;
     const ps2::u64 unknown = ee.unknown;
+    // A call that ran out of memory before left the flag set: each call starts on its own.
+    ee.lost = false;
     const ps2::Ee::Call frame = ee.begin_call(entry);
-    const bool returned = ee.run_call(kMostInstructions);
+    const bool returned = ee.run_call(kMostInstructions) && !ee.lost;
+    ee.lost = false;
     ee.end_call(frame);
     const u32 end = m_->memory.read<u32>(list_pointer) & 0x1FFFFFFFu;
     // The pointer and the memory under the list and stack go back: the next call starts at the

@@ -281,7 +281,10 @@ def routes(inventory: dict, levels: list[int] | None) -> dict:
 
 def judged(shot: dict) -> bool:
     """Whether a shot drew enough to judge (not a far speck)."""
-    return shot.get("port", 0) + shot.get("model", 0) >= LEAST_PIXELS
+    # No model picture: the tick's list was empty (a load), nothing to judge.
+    if shot.get("model") is None:
+        return False
+    return (shot.get("port") or 0) + shot["model"] >= LEAST_PIXELS
 
 
 def verdict(shot: dict) -> bool:
