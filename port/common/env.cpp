@@ -57,7 +57,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "the world's picture is cleared to black, not the level's background, as the PS2 model's empty memory (regress.py oracle)"},
     {Var::Camera, "OPENRAC_CAMERA",
      Kind::Text, Truth::NotAFlag, "the game's",
-     "X,Y,Z,FX,FY,FZ: the camera's eye and forward written over the game's before each view build"},
+     "X,Y,Z,FX,FY,FZ: the camera's eye and forward written over the game's before each view build; "
+     "or cN@X,...;cN@X,...: each view held from N window frames after control (rac1)"},
     {Var::CameraInstanceCullOff, "OPENRAC_CAMERA_INSTANCE_CULL_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: aggregate-group camera culling"},

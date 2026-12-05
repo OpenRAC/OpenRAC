@@ -994,6 +994,8 @@ void openrac_game_load_image(const openrac_game_image* image);
  * puts at the executable's addresses. count 0: the routine reads more than can be named, and the
  * model gets the whole game memory on the ticks it pictures. Nothing when not armed. */
 int openrac_game_list_armed(void);
+/* Window frames since the player got control (as OPENRAC_PRESS's c entries count), -1 before. */
+long openrac_game_since_control(void);
 void openrac_game_list_call(
     unsigned entry,
     unsigned a0,

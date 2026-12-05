@@ -355,6 +355,14 @@ int openrac_game_list_armed(void) {
 #endif
 }
 
+long openrac_game_since_control(void) {
+#ifdef OPENRAC_FRONTEND
+    return static_cast<long>(frontend::since_control());
+#else
+    return -1;
+#endif
+}
+
 void openrac_game_list_call(
     unsigned entry,
     unsigned a0,

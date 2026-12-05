@@ -97,6 +97,30 @@ Both shots are blurred a little first, as the port's text is sharper than the ga
 `openrac-gsref STREAM OUT --at T,T` also works alone. It writes the model's picture of those
 ticks, each primitive's state and box, and every GS state of the run.
 
+## Covering everything
+
+`inventory.py` lists what each level has to show, from the extracted level data, and makes
+routes that show each item. Then a report says which items were seen and passed.
+
+```
+python3 port/tools/regress/inventory.py build --levels-dir build/ntsc-levels --out inv.json
+python3 port/tools/regress/inventory.py routes inv.json --out routes-inv.json
+python3 port/tools/regress/regress.py run --game rac1-ntsc --routes routes-inv.json \
+    --set inventory --only 05-mobys --oracle 15:1000
+python3 port/tools/regress/regress.py oracle build/regress/runs/RUN
+python3 port/tools/regress/inventory.py report inv.json build/regress/runs/RUN --routes routes-inv.json
+```
+
+- The inventory holds each level's moby classes (name, count, a few places), tie and shrub
+  classes, and the items.
+- A level's route visits one place of each moby class with a model: the hero stands beside it
+  and the camera looks at it from 4, 15 and 45 units, 30 ticks each (`OPENRAC_CAMERA` with a
+  list of views).
+- The report pairs each shot with the view on screen. An item is `pass`, `differs` or `hole`
+  (no shot yet: it needs a route).
+- While the model has no mobys, ties or terrain, a moby's view checks what is drawn around it:
+  its effects, particles, liquids and the HUD.
+
 ## Known differences
 
 - The model's picture is on the PS2 grid (NTSC rac1: 512 x 416) and is scaled to the port's
