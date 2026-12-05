@@ -11,6 +11,10 @@ namespace oracle {
 
 namespace {
 
+// Lines a buffer's scissor reaches when it holds a picture (or its Z): rac1 and rac2 pictures
+// are 416 to 448 lines (measured). Smaller ones are drawn off screen (the vendor's icon strip).
+constexpr u32 kPictureLines = 400;
+
 u32 u32_at(const u8* p) {
     return u32{p[0]} | (u32{p[1]} << 8) | (u32{p[2]} << 16) | (u32{p[3]} << 24);
 }
@@ -104,13 +108,12 @@ bool StreamReader::next(Record& out) {
 std::string Tick::main_target() const {
     // A target as tall as a picture first: a smaller one is drawn off screen (the vendor's icon
     // strip). Then any target, when no such one was drawn to.
-    constexpr int kPictureLines = 400;  // (measured) rac1 and rac2 pictures are 416 to 448 lines
     for (const bool tall_only : {true, false}) {
         std::string best;
         u64 most = 0;
         for (const auto& [target, pixels] : area) {
             const auto it = scissor.find(target);
-            const bool tall = it != scissor.end() && it->second.second >= kPictureLines;
+            const bool tall = it != scissor.end() && it->second.second >= static_cast<int>(kPictureLines);
 
             // The target with the most area among those allowed in this pass.
             if (pixels > most && (tall || !tall_only)) {
@@ -204,6 +207,11 @@ void Oracle::note_buffers(const std::string& state) {
 void Oracle::clear_buffers() {
     graphics_->gs.finish();
     for (const auto& [key, b] : buffers_) {
+        // An off-screen buffer keeps what earlier ticks drew there, as the GS does: the game
+        // draws some of them only when they change.
+        if (b.height < kPictureLines) {
+            continue;
+        }
         for (u32 y = 0; y < b.height; y++) {
             for (u32 x = 0; x < b.width; x++) {
                 graphics_->gs.memory.write(b.psm, b.bp, b.bw, x, y, 0);
