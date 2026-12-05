@@ -92,6 +92,12 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
     from PIL import Image, ImageChops, ImageFilter
 
     port = Image.open(port_png).convert("RGB")
+    # A wider picture (16:9, 21:9) holds the game's 4:3 one in its middle, where the 2D layer
+    # with HUD Original stays: that part is compared.
+    if port.width * 3 > port.height * 4 + 6:
+        w = round(port.height * 4 / 3)
+        x = (port.width - w) // 2
+        port = port.crop((x, 0, x + w, port.height))
     gs = Image.open(gs_picture).convert("RGB").resize(port.size, Image.BILINEAR)
     port_mask = _drawn(port, (0, 0, 0), DRAWN)
     # Both start from black: the port clears to it (OPENRAC_BLACK_CLEAR), the model each tick.
@@ -134,6 +140,59 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
     return result, row
 
 
+def _blobs(mask, step: int = 4) -> list[tuple[int, int, int, int]]:
+    """Boxes (x0, y0, x1, y1) of the drawn parts of a '1' mask, found on a grid of `step` pixels."""
+    w, h = (mask.width + step - 1) // step, (mask.height + step - 1) // step
+    small = mask.convert("L").resize((w, h), resample=0).load()
+    seen, boxes = set(), []
+    for y in range(h):
+        for x in range(w):
+            if not small[x, y] or (x, y) in seen:
+                continue
+            stack, box = [(x, y)], [x, y, x, y]
+            seen.add((x, y))
+            while stack:
+                cx, cy = stack.pop()
+                box = [min(box[0], cx), min(box[1], cy), max(box[2], cx), max(box[3], cy)]
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and small[nx, ny] and (nx, ny) not in seen:
+                        seen.add((nx, ny))
+                        stack.append((nx, ny))
+            boxes.append((box[0] * step, box[1] * step, min(mask.width, (box[2] + 1) * step),
+                          min(mask.height, (box[3] + 1) * step)))
+    return boxes
+
+
+def compare_edges(port_png: Path, gs_picture: Path, most_error: float = 12.0) -> list[dict]:
+    """A wide shot with HUD Edges against the model's 4:3 picture: each part the model drew is
+    looked for in the port's picture on the same rows, anywhere across it (the HUD moves out to
+    the sides). A part found nowhere close (mean channel error above most_error) is a finding."""
+    from PIL import Image, ImageChops, ImageFilter, ImageStat
+
+    port = Image.open(port_png).convert("RGB")
+    middle = round(port.height * 4 / 3)
+    left = (port.width - middle) // 2
+    gs = Image.open(gs_picture).convert("RGB").resize((middle, port.height), Image.BILINEAR)
+    out = []
+    for x0, y0, x1, y1 in _blobs(_drawn(gs, (0, 0, 0), DRAWN)):
+        if (x1 - x0) * (y1 - y0) < 64:
+            continue
+        patch = gs.crop((x0, y0, x1, y1))
+        # Its inside only: a scaled edge mixes with what is around it.
+        weight = _drawn(patch, (0, 0, 0), DRAWN).convert("L").filter(ImageFilter.MinFilter(3))
+        if not weight.getbbox():
+            continue
+        best = None
+        for px in range(0, port.width - (x1 - x0) + 1):
+            diff = ImageChops.difference(port.crop((px, y0, px + x1 - x0, y1)), patch)
+            err = sum(ImageStat.Stat(diff, weight).mean) / 3
+            if best is None or err < best[0]:
+                best = (err, px)
+        out.append({"box": [x0, y0, x1, y1], "moved": best[1] - (left + x0),
+                    "error": round(best[0], 1), "found": best[0] <= most_error})
+    return out
+
+
 def _worse(a: dict, b: dict) -> bool:
     """Whether result a is a worse match than b: fewer pixels drawn by both and agreeing."""
     return a["both"] - a["colour_off"] - a["port_only"] - a["model_only"] < \
@@ -164,7 +223,7 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
             r, row = compare(png, gs_dir / t["picture"], sheet_row=True)
             r.update(tick=tick, lag=lag, level=t["level"], primitives=t["primitives"], model_ms=t["ms"])
             # The model ran something that is not the game's list there: the picture is not one.
-            broken = t.get("unknown_codes", 0) + t.get("unloaded_starts", 0)
+            broken = t.get("unknown_codes", 0) + t.get("unloaded_starts", 0) + t.get("bad_registers", 0)
             if broken:
                 r["list_broken"] = broken
             if best is None or _worse(best[0], r):
@@ -172,6 +231,11 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
         if best is None:
             results.append({"tick": tick, "model": None})
             continue
+        # A wide shot: also each part of the model's picture looked for across it (HUD Edges).
+        if best[0]["width"] < Image.open(png).width and not best[0].get("list_broken"):
+            parts = compare_edges(png, gs_dir / ticks[tick + best[0]["lag"]]["picture"])
+            best[0]["parts"] = len(parts)
+            best[0]["parts_missing"] = [p for p in parts if not p["found"]]
         results.append(best[0])
         rows.append(best[1])
     (route_dir / "oracle.json").write_text(json.dumps(results, indent=1) + "\n")
@@ -194,8 +258,9 @@ def table(name: str, results: list[dict]) -> str:
             lines.append(f"  {r['tick']:6d}  (no model picture)")
             continue
         if r.get("list_broken"):
-            lines.append(f"  {r['tick']:6d}  (the list there is not the game's: {r['list_broken']} bad VIF codes)")
+            lines.append(f"  {r['tick']:6d}  (the list there is not the game's: {r['list_broken']} bad VIF codes or GS writes)")
             continue
         lines.append(f"  {r['tick']:6d}  {r.get('lag', 0):3d}  {r['overlap']:7.3f}  {r['port_only']:9d}  {r['model_only']:10d}"
-                     f"  {r['colour_off']:10d}  {r.get('flat_diff', 0):9.2f}  {r['primitives']:10d}")
+                     f"  {r['colour_off']:10d}  {r.get('flat_diff', 0):9.2f}  {r['primitives']:10d}"
+                     + (f"  parts missing {len(r['parts_missing'])}/{r['parts']}" if "parts" in r else ""))
     return "\n".join(lines)

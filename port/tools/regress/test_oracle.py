@@ -48,6 +48,41 @@ class Compare(unittest.TestCase):
             r, _ = oracle.compare(port, gs)
         self.assertGreater(r["colour_off"], 500)
 
+    def test_a_small_steady_error_shows_in_flat_diff(self):
+        with tempfile.TemporaryDirectory() as d:
+            port, gs = self.pictures(Path(d), (8, 8, 39, 39), (4, 4, 19, 19), gs_colour=(37, 77, 197))
+            r, _ = oracle.compare(port, gs)
+        self.assertEqual(r["colour_off"], 0)
+        self.assertAlmostEqual(r["flat_diff"], 3.0, delta=0.2)
+
+    def test_a_wide_picture_is_compared_in_its_middle(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            port = Image.new("RGB", (84, 48))  # 16:9 around the 4:3 middle 64 wide
+            ImageDraw.Draw(port).rectangle((18, 8, 49, 39), fill=(40, 80, 200))
+            port.save(folder / "port_10.png")
+            gs = Image.new("RGB", (32, 24))
+            ImageDraw.Draw(gs).rectangle((4, 4, 19, 19), fill=(40, 80, 200))
+            gs.save(folder / "gs_10.ppm")
+            r, _ = oracle.compare(folder / "port_10.png", folder / "gs_10.ppm")
+        self.assertEqual(r["width"], 64)
+        self.assertGreater(r["overlap"], 0.85)
+
+    def test_hud_parts_are_found_where_they_moved(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            port = Image.new("RGB", (112, 48))
+            ImageDraw.Draw(port).rectangle((2, 4, 13, 15), fill=(200, 100, 50))  # moved left
+            ImageDraw.Draw(port).rectangle((40, 30, 60, 40), fill=(50, 100, 200))  # wrong colour
+            port.save(folder / "port_10.png")
+            gs = Image.new("RGB", (32, 24))
+            ImageDraw.Draw(gs).rectangle((2, 2, 7, 7), fill=(200, 100, 50))
+            ImageDraw.Draw(gs).rectangle((14, 15, 24, 20), fill=(50, 200, 50))
+            gs.save(folder / "gs_10.ppm")
+            parts = oracle.compare_edges(folder / "port_10.png", folder / "gs_10.ppm")
+        self.assertEqual([p["found"] for p in parts], [True, False])
+        self.assertEqual(parts[0]["moved"], -26)
+
     def test_a_route_without_a_model_picture_says_so(self):
         with tempfile.TemporaryDirectory() as d:
             route = Path(d)
