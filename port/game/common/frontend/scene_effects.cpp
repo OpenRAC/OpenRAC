@@ -281,6 +281,8 @@ void set_effects(SceneFrame& frame) {
     // OPENRAC_EFFECT_QUADS_OFF: the quads are not in the display list, so the PS2 model check
     // (regress.py oracle) leaves them out of the port's picture too.
     static const bool quads_off = env::flag(env::Var::EffectQuadsOff);
+
+    // The model cannot draw them here, so neither picture has them.
     if (quads_off) {
         frame.input.effects = {};
     }

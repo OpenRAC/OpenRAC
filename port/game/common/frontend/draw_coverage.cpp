@@ -149,8 +149,11 @@ struct Coverage {
                 );
                 first = false;
             }
+
             out += "], \"states\": [";
             first = true;
+
+            // One entry per GS state the level drew with, and how often.
             for (const auto& [st, c] : l.states) {
                 out += std::format(
                     "{}\n  {{\"entry\": \"{:#x}\", \"code\": \"{:016x}\", \"alpha\": \"{:#x}\", "
@@ -166,6 +169,7 @@ struct Coverage {
                 );
                 first = false;
             }
+
             out += "], \"particles\": [";
             first = true;
             for (const auto& [type, c] : l.particles) {
@@ -304,6 +308,7 @@ void start(
             [State{command, command == 0x17 ? 0 : entry, code, alpha, test, tex0 & kTexFormat}];
     state.calls++;
     state.drawn += drawn ? 1 : 0;
+
     if (n.last_tick != c->tick) {
         n.last_tick = c->tick;
         n.ticks++;

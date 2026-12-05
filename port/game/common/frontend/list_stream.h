@@ -3,7 +3,8 @@
 //
 // Developer tools: every tick's display list, as the port walked it, appended to one file
 // (OPENRAC_LIST_STREAM). The test-only PS2 model (tools/interpreter, openrac-gsref) draws the
-// same lists, so its picture of a tick can be compared with the port's (docs/port/RENDER_ORACLE.md).
+// same lists, so its picture of a tick can be compared with the port's
+// (docs/port/RENDER_ORACLE.md).
 //
 // File: the 8 bytes "ORLSTRM1", then one record a tick: the 4 bytes "ORLT", the tick (u32), the
 // level (s32), the size (u32) and that many bytes of VIF data. Little endian. An image the game
@@ -15,9 +16,11 @@
 // memory that changed since the last one, in 4 KB pages (u32 index, then the page), for routines
 // that read more than their arguments. Before a tick's "ORLT", a record "ORLP" names the calls
 // whose output goes in it: the call's number (u32, counting the file's "ORLQ" records from 0)
-// and the byte offset into its VIF data where the game's list held it (0xFFFFFFFF: the end). "ORLQ", "ORLM" and "ORLP" are written only for the lists the
-// shots compare (OPENRAC_SHOT, OPENRAC_SHOT_FROM). Reading the game memory only, it cannot
-// change the game.
+// and the byte offset into its VIF data where the game's list held it (0xFFFFFFFF: the end). An
+// "ORLQ" may end with "UPLD" and four u32: the routine that writes queued texture uploads, the
+// queue's count, the VRAM cursor and how far past it the call's textures go. "ORLQ", "ORLM" and
+// "ORLP" are written only for the lists the shots compare (OPENRAC_SHOT, OPENRAC_SHOT_FROM).
+// Reading the game memory only, it cannot change the game.
 #pragma once
 
 #include <cstddef>

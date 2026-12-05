@@ -432,6 +432,7 @@ void set_camera(SceneFrame& frame) {
             background[i] += (air->background[i] - background[i]) * air->weight;
         }
     }
+
     // OPENRAC_BLACK_CLEAR: black under the world, as the PS2 model starts (regress.py oracle).
     static const bool black_clear = env::flag(env::Var::BlackClear);
     input.clear_colour = !black_clear && has_camera && (scene.draws & kLevelLayers) != 0

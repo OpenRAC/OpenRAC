@@ -131,7 +131,7 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
     port_mask = _drawn(port, (0, 0, 0), DRAWN)
     # Both start from black: the port clears to it (OPENRAC_BLACK_CLEAR), the model each tick.
     gs_mask = _drawn(gs, (0, 0, 0), DRAWN)
-    # A pixel just over DRAWN on one side and just under it on the other (dark water, fog) is
+    # A pixel over DRAWN on one side and under it on the other (dark water, fog) is
     # drawn by both: the other side only has to be within COLOUR of the line.
     port_faint = _drawn(port, (0, 0, 0), DRAWN - COLOUR)
     gs_faint = _drawn(gs, (0, 0, 0), DRAWN - COLOUR)

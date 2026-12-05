@@ -341,6 +341,8 @@ std::vector<std::uint8_t> direct_packets(
                 }
                 break;
             }
+
+            // A native call's output goes where the game's list held this tag (list_stream.h).
             if (list_stream::armed()) {
                 list_stream::place_tag(
                     openrac_guest_ram_address_for_size(
@@ -349,6 +351,7 @@ std::vector<std::uint8_t> direct_packets(
                     vif.size()
                 );
             }
+
             const std::uint32_t lo = word_at(ram, tag_at);
             const std::uint32_t raw_addr = word_at(ram, tag_at + 4);
             const bool from_spr = (raw_addr & 0x80000000u) != 0;
@@ -419,9 +422,12 @@ std::vector<std::uint8_t> direct_packets(
             std::fclose(f);
         }
     }
+
+    // The renderer tests get the tick's whole list, as walked (OPENRAC_LIST_STREAM).
     if (strips != nullptr && list_stream::armed()) {
         list_stream::write(g->index, g->loaded, vif);
     }
+
     std::vector<std::uint8_t> gif;
 
     // The recording this list was built with, and where each of its commands goes in `vif`.
@@ -4211,6 +4217,8 @@ bool frame(
     const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
                           && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
                           && g->hud->retain_uploads(packets.packets);
+
+    // Either way no picture is drawn this tick, so the poses wait.
     if (no_render || catch_up) {
         g->skipped += catch_up ? 1 : 0;
         ++g->index;

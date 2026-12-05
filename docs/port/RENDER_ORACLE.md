@@ -25,7 +25,7 @@ NTSC these are the effect quads (glows, beams) and the particle renderer (`PartP
   pointer at the call and finds that tag when it walks the list (`ORLP`).
 - The particle renderer also picks VRAM for its textures and queues their uploads, which the
   game writes to the list later. The port's own particles queue none, so the call carries the
-  queue's routine (`UPLD`): the model writes the uploads just before the particles, in VRAM past
+  queue's routine (`UPLD`): the model writes the uploads right before the particles, in VRAM past
   the port's cursor, where the frame's later uploads do not reach.
 - These records are written only near the shots (`OPENRAC_SHOT`), to keep the file small.
 
@@ -63,7 +63,7 @@ shot every EVERY frames from FROM, at the PS2's shape (4:3, one sample). `oracle
 `openrac-gsref` on each route and prints one line a shot:
 
 - `overlap`: the share of drawn pixels both pictures drew.
-- `port only`, `model only`: pixels only one side drew. A pixel just over the line on one side
+- `port only`, `model only`: pixels only one side drew. A pixel over the line on one side
   and within 12 under it on the other (dark water, fog) counts as drawn by both.
 - `colour off`: pixels both drew where no model pixel in the 3 x 3 around is within 12 in each
   channel (edges left out).
@@ -125,7 +125,7 @@ python3 port/tools/regress/inventory.py report inv.json build/regress/runs/RUN -
   `--game rac2-ntsc`) has no outside camera yet: the hero stands 4, 15 and 45 units from the
   moby, turned to it, and the game's camera looks past him. Its classes go by number.
 - Edge cases come from rules. Each liquid in a level's collision (water, the sinking liquids)
-  gets four views at up to three places: from above, skimming the surface, just under it and
+  gets four views at up to three places: from above, skimming the surface, right under it and
   deep under it. A death floor (lava, a drop) is looked at from above (route `LL-surfaces`).
 - The report pairs each shot with the view on screen. An item is `pass`, `differs` or `hole`
   (no shot yet: it needs a route).

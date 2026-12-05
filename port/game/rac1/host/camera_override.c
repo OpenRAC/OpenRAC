@@ -128,14 +128,18 @@ static struct {
 
 static int camera_view_count = 0;
 
+/* Adds the view "X,Y,Z,FX,FY,FZ" in `text`, held from `from` frames after control (0: always).
+ * Returns 0 when the list is full or the text is not a view with a level forward. */
 static int read_view(const char* text, long from) {
     float eye[3], f[3];
+    /* Six numbers: the eye and the forward. */
     if (camera_view_count >= CAMERA_VIEWS
         || sscanf(text, "%f,%f,%f,%f,%f,%f", &eye[0], &eye[1], &eye[2], &f[0], &f[1], &f[2]) != 6) {
         return 0;
     }
     const float n = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
     const float h = sqrtf(f[0] * f[0] + f[1] * f[1]);
+    /* A forward straight up or down leaves left undefined, as it does for the game's camera. */
     if (!(n > 0.0f && h > 0.0f)) {
         return 0;
     }
@@ -145,6 +149,7 @@ static int read_view(const char* text, long from) {
         {fw[1] * l[2] - fw[2] * l[1], fw[2] * l[0] - fw[0] * l[2], fw[0] * l[1] - fw[1] * l[0]};
     float* rows = camera_views[camera_view_count].rows;
     memset(rows, 0, sizeof(camera_views[0].rows));
+    /* Three rows of four floats: forward, left, up (the fourth of each 0). */
     memcpy(rows + 0, fw, sizeof(fw));
     memcpy(rows + 4, l, sizeof(l));
     memcpy(rows + 8, u, sizeof(u));
@@ -159,9 +164,11 @@ void func_001F2608(void) {
     if (!read) {
         read = 1;
         const char* v = openrac_env_string("OPENRAC_CAMERA");
+        /* One view per ';'-separated entry; the loop ends after the last. */
         for (const char* at = v; at && *at;) {
             long from = 0;
             const char* view = at;
+            /* "cN@": the frame after control from which the view holds. */
             if (*at == 'c') {
                 char* end = NULL;
                 from = strtol(at + 1, &end, 10);
@@ -177,6 +184,7 @@ void func_001F2608(void) {
     int on = 0;
     float eye[3], rows[12];
     for (int i = 0; i < camera_view_count; ++i) {
+        /* Views are in frame order, so the last one that has started wins. */
         if (camera_views[i].from == 0 || (since >= 0 && since >= camera_views[i].from)) {
             memcpy(eye, camera_views[i].eye, sizeof(eye));
             memcpy(rows, camera_views[i].rows, sizeof(rows));

@@ -56,8 +56,8 @@ LIQUIDS = (0, 3, 11, 13, 14)
 # Death floors (lava, a drop) are looked at from above only.
 LOOKED_AT = (*LIQUIDS, 1)
 # A liquid's views: the camera's height over the surface and its pitch (forward z): above it looking
-# down, skimming it, just under it, and deep under it looking up.
-LIQUID_VIEWS = {"above": (3.0, -0.6), "skim": (0.05, 0.0), "just under": (-0.3, 0.1), "under": (-2.5, 0.3)}
+# down, skimming it, right under it, and deep under it looking up.
+LIQUID_VIEWS = {"above": (3.0, -0.6), "skim": (0.05, 0.0), "right under": (-0.3, 0.1), "under": (-2.5, 0.3)}
 
 
 def surface_colour(kind: int) -> tuple[float, ...]:
