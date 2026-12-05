@@ -20,6 +20,8 @@ from __future__ import annotations
 import math
 import struct
 
+from mesh import Vec3, spherical_normal, unit_normal
+
 SLOT_511 = 511
 
 
@@ -253,6 +255,20 @@ def slot_normal_codes(cls: bytes) -> list[int]:
     count, = struct.unpack_from("<H", cls, 0x38)
     records, = struct.unpack_from("<I", cls, 0x34)
     return [struct.unpack_from("<H", cls, records + 8 * i + 6)[0] for i in range(count)]
+
+
+def vertex_normals(cls: bytes) -> list[Vec3]:
+    """Apply the LOD-0 colour remap's slot weights to the authored normals."""
+    weights = ((), (1,), (1, 1), (3, 1), (2, 1, 1), (1, 1, 1, 1))
+    slots = [spherical_normal(code & 0xff, code >> 8) for code in slot_normal_codes(cls)]
+    normals = []
+    for kind, *refs in vertex_slot_refs(cls):
+        # Unmapped slots and the flat colour slot have no authored direction.
+        terms = [(slots[slot], weight) for slot, weight in zip(refs, weights[kind])
+                 if slot < len(slots) and slot != SLOT_511]
+        normals.append(unit_normal(tuple(sum(n[i] * weight for n, weight in terms)
+                                         for i in range(3))))
+    return normals
 
 
 def slot_positions(cls: bytes) -> list[int]:

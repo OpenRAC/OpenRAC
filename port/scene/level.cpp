@@ -26,6 +26,8 @@
 #include "common/log.h"
 #include "common/profiler.h"
 #include "materials/catalog.h"
+#include "renderer/settings/atmosphere_settings.h"
+#include "renderer/settings/shadow_settings.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture_pack.h"
 #include "scene/joint_name.h"
@@ -906,6 +908,128 @@ Vec3 bounds_centre(const Model& model, const Mat4& matrix) {
     );
 }
 
+static std::optional<DirectionalLightDefaults> read_directional_light(const json::Value& light) {
+    DirectionalLightDefaults result;
+    if (light.is_null()) {
+        return result;
+    }
+    if (!light.is_object()) {
+        return std::nullopt;
+    }
+    const auto read_vector = [](const json::Value& value, std::optional<Vec3>& output, double min) {
+        if (value.is_null()) {
+            return true;
+        }
+        if (!value.is_array() || value.items().size() != 3) {
+            return false;
+        }
+        Vec3 vector{};
+        for (unsigned i = 0; i < vector.size(); ++i) {
+            const auto component = value[i].number(-2);
+            if (!(component >= min && component <= 1)) {
+                return false;
+            }
+            vector[i] = static_cast<float>(component);
+        }
+        output = vector;
+        return true;
+    };
+    const auto& intensity = light["intensity"];
+    const double gain = intensity.is_null() ? 1. : intensity.number(-1);
+    if (!(gain >= 0 && gain <= DirectionalLightDefaults::kMaxIntensity)
+        || !read_vector(light["colour"], result.colour, 0)
+        || !read_vector(light["direction"], result.direction, -1)) {
+        return std::nullopt;
+    }
+    if (result.direction) {
+        const float norm = std::sqrt(renderer::dot(*result.direction, *result.direction));
+        if (norm < 1e-4f) {
+            return std::nullopt;
+        }
+        for (float& component : *result.direction) {
+            component /= norm;
+        }
+    }
+    result.intensity = static_cast<float>(gain);
+    if (const auto& shadow = light["shadow_distance"]; !shadow.is_null()) {
+        const auto distance = shadow.number();
+        if (!(distance >= renderer::kMinDirectionalShadowDistance
+              && distance <= renderer::kMaxDirectionalShadowDistance)) {
+            return std::nullopt;
+        }
+        result.shadow_distance = static_cast<float>(distance);
+    }
+    return result;
+}
+
+static std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::path& path) {
+    std::error_code ignored;
+    if (!fs::is_regular_file(path, ignored)) {
+        return {};
+    }
+    json::Value doc;
+    std::string error;
+    if (!json::parse_file(path.string(), doc, error)) {
+        log::warn("{}: {}", path.string(), error);
+        return {};
+    }
+    if (doc["version"].number() != 1) {
+        log::warn("{}: expected atmosphere profile version 1", path.string());
+        return {};
+    }
+
+    renderer::AtmosphereSettings result;
+    if (const auto& quality = doc["quality"]; !quality.is_null()) {
+        const auto& keys = renderer::kVolumetricQualityKeys;
+        const auto match = std::ranges::find_if(keys, [&](std::string_view key) {
+            return key == quality.string();
+        });
+        if (match == std::end(keys)) {
+            log::warn("{}: invalid atmosphere quality", path.string());
+            return {};
+        }
+        result.quality = static_cast<renderer::VolumetricQuality>(match - std::begin(keys));
+    }
+    if (const auto& colour = doc["skybox_colour"]; !colour.is_null()) {
+        if (colour.type() != json::Value::Type::Bool) {
+            log::warn("{}: skybox_colour must be a boolean", path.string());
+            return {};
+        }
+        result.skybox_colour = colour.boolean();
+    }
+
+    const struct {
+        const char* key;
+        float& output;
+        float min, max;
+    } fields[] = {
+        {"haze", result.haze, 0, 4},
+        {"distance", result.distance, 10, 2000},
+        {"depth_falloff", result.depth_falloff, 0, 8},
+        {"height_density", result.height_density, 0, 1},
+        {"base_height", result.base_height, -100000, 100000},
+        {"height_falloff", result.height_falloff, 0, 4},
+        {"sun_strength", result.sun_strength, 0, 1},
+        {"jitter_size", result.jitter_size, 0, 1},
+        {"anisotropy", result.anisotropy, -.8f, .8f},
+    };
+
+    for (const auto& field : fields) {
+        const auto& entry = doc[field.key];
+        if (entry.is_null()) {
+            continue;
+        }
+        const double number = entry.number(std::numeric_limits<double>::quiet_NaN());
+        if (!(number >= field.min && number <= field.max)) {
+            log::warn("{}: invalid atmosphere {}", path.string(), field.key);
+            return {};
+        }
+        field.output = static_cast<float>(number);
+    }
+    log::info("Loaded atmosphere profile {}", path.string());
+    return std::make_shared<const renderer::AtmosphereSettings>(result);
+}
+
 bool load_level(
     const fs::path& dir,
     LevelData& out,
@@ -942,6 +1066,29 @@ bool load_level(
         return false;
     }
     out.game = manifest["game"].string();
+    out.atmosphere = read_atmosphere(override_of(dir / "atmosphere.json", out, nullptr));
+    const auto lighting_path = override_of(dir / "directional-lighting.json", out, nullptr);
+    std::error_code lighting_error;
+    if (fs::is_regular_file(lighting_path, lighting_error)) {
+        json::Value lighting;
+        std::string parse_error;
+        if (!json::parse_file(lighting_path.string(), lighting, parse_error)) {
+            log::warn("{}: {}", lighting_path.string(), parse_error);
+        } else if (lighting["version"].number() != 1
+                   || lighting["fill_light"].type() != json::Value::Type::Bool) {
+            log::warn("{}: expected version 1 and a boolean fill_light", lighting_path.string());
+        } else {
+            out.fill_light = lighting["fill_light"].boolean();
+            constexpr std::array names{"main", "fill"};
+            for (unsigned i = 0; i < names.size(); ++i) {
+                if (auto light = read_directional_light(lighting[names[i]])) {
+                    out.directional_lights[i] = *light;
+                } else {
+                    log::warn("{}: invalid {} light defaults", lighting_path.string(), names[i]);
+                }
+            }
+        }
+    }
     const int format = static_cast<int>(manifest["format"].number(-1));
     if (format < kManifestFormat || format > kManifestFormatNewest) {
         // Newer levels than the game: the game is the old part, and reading the levels again

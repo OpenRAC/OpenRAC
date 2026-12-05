@@ -2,7 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * OPENRAC_RAC3_MENU_LOG=PATH: one line a frame of what the front end showed, for the scripted menu
- * walk (port/game/rac3-pal/menus.py): the window frame, the front end's state words (mode, boot
+ * walk (port/tools/game_checks/rac3/menus.py): the window frame, the front end's state words (mode, boot
  * state, boot screen, the pad's held and pressed buttons) and every string the font printed that
  * frame (func_0038EBC8, ui2d.c), with its place. Development only: nothing reads it otherwise. */
 #include <stddef.h>

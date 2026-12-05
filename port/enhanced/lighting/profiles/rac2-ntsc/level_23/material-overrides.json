@@ -95,6 +95,42 @@
           "bake_mode": "mesh"
         }
       }
+    },
+    {
+      "id": "damosel-orbit-window-3935",
+      "match": {
+        "model": "tie_3935.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0006.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "vertex_colour": true,
+          "runtime_intensity": 0.18,
+          "bake_intensity": 0.72,
+          "bake_mode": "texture"
+        }
+      }
+    },
+    {
+      "id": "damosel-orbit-window-3937",
+      "match": {
+        "model": "tie_3937.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0006.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "vertex_colour": true,
+          "runtime_intensity": 0.18,
+          "bake_intensity": 0.72,
+          "bake_mode": "texture"
+        }
+      }
     }
   ]
 }

@@ -268,6 +268,10 @@ pub fn apply(
             result.done.push(p.id.clone());
         }
         remote::write_sources(ctx.dir, &sources).map_err(|e| ModError::new(ModErrorKind::Bug, e))?;
+        // Reading the pack's own file counts its download. It is only a count: a failure is ignored.
+        for url in plan.packs.iter().filter_map(|p| p.counter.as_ref()) {
+            let _ = ctx.fetch.get(url, false);
+        }
     }
     Ok(result)
 }
@@ -552,9 +556,12 @@ mod tests {
         let inner = release(&mut hub, "inner-mod", "1.0.0", &[], false);
         let mut pack = inner.clone();
         (pack.id, pack.kind, pack.asset, pack.tag) = ("the-pack".into(), "pack".into(), None, String::new());
+        pack.counter = Some("https://index.test/pack-the-pack-1.0.0.json".into());
         let plan = InstallPlan { install: vec![inner], packs: vec![pack], ..Default::default() };
         let result = apply(&ctx(dir.path(), &hub), &plan, &opts(dir.path(), None), |_| {}).unwrap();
         assert_eq!(result.done, ["inner-mod", "the-pack"]);
+        // Its own file is read once, for the count; it is not there here, and that is no failure.
+        assert!(hub.asked.borrow().iter().any(|u| u == "https://index.test/pack-the-pack-1.0.0.json"));
         let s = remote::read_sources(dir.path());
         assert_eq!((s.mods["the-pack"].kind.as_str(), s.mods["the-pack"].version.as_str()), ("modpack", "1.0.0"));
         let installed = crate::resolver::installed_mods(dir.path(), "rac1", "pal");

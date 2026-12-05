@@ -64,10 +64,11 @@ constexpr std::array<const char*, kSectionCount> kSectionNames =
 
 // Developer menu and renderer-panel controls share the same opt-in camera settings.
 void camera_tools_controls();
-void place_review_camera(int level, scene::Vec3 position, scene::Vec3 forward);
 // Puts the freecam in front of the hero, looking at him (Developer > Freecam > Face the hero).
 // False with no hero now.
 bool face_the_hero();
+// Toggles freecam while preserving its controls and ending any review on disable.
+void set_freecam_enabled(bool enabled);
 // Turns the freecam off and puts its fly settings back as they came (Exit Freecam).
 void exit_freecam();
 void meat_proxy_review_window(const Shown& shown);
@@ -141,6 +142,7 @@ struct Card {
 struct Scroll {
     bool dragged = false;
     float velocity = 0.0f;
+    bool stopped = false;  // the finger now down stopped the rows gliding: it presses nothing
 };
 
 // How the desktop's menu window moves (debug/menu_window.cpp): its rows' scroll easing to where
@@ -190,7 +192,9 @@ struct ControlsMenu {
 // tick gave it, and what its panels, windows, menus and drawer were set to. One exists (s).
 struct State {
     CameraDebugSettings
-        camera_tools;           // Window-thread developer settings, never shared with worker.
+        camera_tools;  // Window-thread developer settings, never shared with worker.
+    std::optional<CameraDebugPlacement> review_placement;
+    std::uint64_t review_placement_serial = 0;
     bool camera_reset = false;  // Pending reseed from the game camera.
     unsigned camera_alt = 0;    // Left/right Alt bits; releasing one must not release the other.
     bool camera_right_mouse = false;  // Right-click is an alternative mouse-look hold.
@@ -308,7 +312,7 @@ struct State {
     bool quit_asked = false;          // Quit pressed in the drawer: its confirmation is shown
     bool quit_focus = false;          // the confirmation's first row takes the focus once
     int menu_tab = 0;                 // the desktop's open tab, by its place on the bar
-    int controls_sub_tab = -1;        // Controls: 0 Gamepad, 1 Keyboard and mouse, -1 unpicked
+    int controls_sub_tab = -1;        // Controls: 0 Gamepad, 1 Keyboard+mouse, 2 Hotkeys, -1 none
     long long menu_open_at = -1;      // OPENRAC_MENU: the tick to open the menu at; -1 none
     int menu_hover = -1;              // the entry under the pointer or the focus (menu::Id), or -1
     // A row of an entry's panel with help of its own (a mod setting): its heading, name and line,
@@ -542,7 +546,7 @@ void reset_enhanced();
 // Draws the independent Enhanced Settings window with launcher-ordered main choices and advanced
 // tuning, diagnostics and water sections; disabled where the level has no compatible probe data. A
 // change is saved and marked for the window to apply. Defined in debug/controls.cpp.
-void enhanced_settings_window();
+void enhanced_settings_window(const Shown& shown);
 
 // ---- The performance capture (common/perf_capture.h) ----
 

@@ -88,9 +88,19 @@ static void reload_boot_program(void) {
  * port has no kernel memory, so the scan would never end; there is nothing for it to find. */
 void func_00124A80(void) {}
 
-void rac3_menu_log_install(void); /* menu_log.c */
-void rac3_hero_log_install(void); /* hero_log.c */
-void rac3_install_play(void);     /* play.c */
+void rac3_menu_log_install(void);  /* menu_log.c */
+void rac3_hero_log_install(void);  /* hero_log.c */
+void rac3_install_play(void);      /* play.c */
+void rac3_install_play_host(void); /* play.c */
+
+/* The mods' play table is the port's before the game runs: the mods load before crt0 (main.cpp,
+ * load_mods) and keep the table they find then, so one installed only from crt0 left Up Your
+ * Arsenal's mods with none (no overlay phase: on_overlay never ran). A constructor in this file,
+ * which the link keeps (the entry point is named), as Going Commando's entry.c installs its own;
+ * crt0 installs it again, the same, and chains the frame hook. */
+__attribute__((constructor)) static void install_play_early(void) {
+    rac3_install_play_host();
+}
 
 /* LoadExecPS2's wrapper (0x00124ED8: the argument block 0x00124DB8 builds, then syscall 6): the
  * multiplayer executable, or the boot program again (exec.c). */

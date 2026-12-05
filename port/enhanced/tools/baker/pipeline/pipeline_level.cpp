@@ -137,7 +137,7 @@ int bake(
     }
     const auto settings = region_settings(level, overrides);
     const bool analyse = settings["interior_lighting"].boolean() || settings["enabled"].boolean()
-                         || profile(level, options).environment.enabled;
+                         || profile(level, options).environment.uses_floor_placement();
 
     const auto manifest = bake_json::document(level / "manifest.json");
 

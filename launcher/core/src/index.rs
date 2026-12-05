@@ -182,6 +182,11 @@ pub struct Version {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub built: Option<String>,
+    /// Packs only: the version's own small file beside the index. Reading it on install counts the
+    /// pack's downloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file: Option<String>,
 }
 
 /// The scan of a native version (openrac-mods tools/binary_scan.py): what it can reach, and what

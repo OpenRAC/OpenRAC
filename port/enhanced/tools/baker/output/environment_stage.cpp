@@ -350,8 +350,13 @@ void placement_report(
     std::ofstream out(output / "environment-placement-report.json");
     out << "{\n  \"version\": 2,\n  \"projection_bounds_are_regions\": true,\n  \"input_floors\": "
         << report.input_floors << ",\n  \"placement_source\": \""
-        << (report.layered_regions ? "layered_watershed" : "legacy_floor_watershed")
-        << "\",\n  \"playable_floors\": " << report.playable_floors
+        << (report.authored_volumes  ? "authored_volumes"
+            : report.global_capture  ? "global_probe"
+            : report.layered_regions ? "layered_watershed"
+                                     : "legacy_floor_watershed")
+        << "\",\n  \"authored_volumes\": " << report.authored_volumes << ",\n  \"global_capture\": "
+        << (report.global_capture ? std::to_string(*report.global_capture) : "null")
+        << ",\n  \"playable_floors\": " << report.playable_floors
         << ",\n  \"rejected_floors\": " << report.rejected_floors
         << ",\n  \"unsupported_floors\": " << report.unsupported_floors
         << ",\n  \"receiver_only_floors\": " << report.receiver_only_floors
@@ -562,6 +567,11 @@ void placement_report(
 void refresh_level_environment_coverage(
     const std::filesystem::path& level, const std::filesystem::path& output
 ) {
+    const auto previous = bake_json::document(output / "environment-placement-report.json");
+    const auto& placement = previous["placement_source"].string();
+    if (placement == "global_probe" || placement == "authored_volumes") {
+        return;  // Authored influences do not depend on the playable-floor graph.
+    }
     const auto settings = load_level_bake_profile(level).activation.bake;
     const auto floors = read_environment_floors(output, level, settings.traversal);
     const auto triangles = load_coverage_collision(level);
@@ -580,7 +590,6 @@ void refresh_level_environment_coverage(
     if (asset.influences.empty()) {
         throw std::runtime_error("coverage refresh requires explicit reflection influence regions");
     }
-    const auto previous = bake_json::document(output / "environment-placement-report.json");
     scene::LevelData render_level;
     std::string error;
     if (!scene::load_level(level, render_level, error)) {
@@ -654,7 +663,7 @@ bool bake_level_environment(
         auto floors = input.floors;
 
         // Normal batches reuse the immutable GI floor graph; standalone callers still load their own.
-        if (floors.empty()) {
+        if (config.uses_floor_placement() && floors.empty()) {
             if (!config.require_full_coverage
                 && !std::filesystem::is_regular_file(output / "interior-inference.json")) {
                 log << "No playable floors available for reflection probes\n";
@@ -667,7 +676,7 @@ bool bake_level_environment(
         }
 
         std::optional<BakeScene> collision;
-        if (std::filesystem::exists(level / "collision.glb")) {
+        if (config.uses_floor_placement() && std::filesystem::exists(level / "collision.glb")) {
             const auto triangles = load_coverage_collision(level);
             if (!triangles) {
                 throw std::runtime_error(triangles.error().message);

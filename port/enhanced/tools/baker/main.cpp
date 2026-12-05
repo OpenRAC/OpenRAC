@@ -32,10 +32,12 @@
 #include "enhanced/tools/baker/batch_command.h"
 #include "enhanced/tools/baker/output/debug_preview.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
+#include "enhanced/tools/baker/output/gi_support_audit.h"
 #include "enhanced/tools/baker/output/report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator.h"
 #include "enhanced/tools/baker/pipeline/pipeline.h"
+#include "enhanced/tools/baker/planning/structure_hints.h"
 #include "enhanced/tools/baker/probe_device.h"
 #include "enhanced/tools/baker/sources/activation.h"
 #include "enhanced/tools/baker/sources/emission_migration.h"
@@ -97,6 +99,7 @@ void usage() {
         << "  --compression auto|none|bc6h|astc (colour: default auto; ASTC colour requires HDR "
            "support)\n"
         << "openrac-enhanced-baker --level-dir DIR [--inspect | --output FILE | --verify FILE]\n"
+        << "openrac-enhanced-baker --audit-gi BAKE_DIR --receivers RECEIVERS.json\n"
         << "openrac-enhanced-baker --probe-header-bytes FILE (hex prefix, unwraps LZ4)\n"
         << "openrac-enhanced-baker --infer-interiors INPUT.json OUTPUT.json [SPACING]\n"
         << "openrac-enhanced-baker --prepare-level-interiors LEVEL_DIR GAMEPLAY.bin OUTPUT_DIR\n"
@@ -112,6 +115,8 @@ void usage() {
         << "  --print-profile (resolved grid/quality defaults as JSON, no scene load)\n"
         << "  --batch-output DIR (prepare once, then read one JSON region plan on stdin)\n"
         << "  --debug-preview (with --batch-output: write bake-preview.html)\n"
+        << "  --structure-preview DIR --level-dir LEVEL_DIR (preview structure placement without "
+           "baking)\n"
         << "  --debug-preview-from BAKE_DIR --level-dir LEVEL_DIR [--no-prototypes] (preview an "
            "existing bake)\n"
         << "  --refresh-reflection-coverage BAKE_DIR --level-dir LEVEL_DIR (read-only surface "
@@ -455,6 +460,14 @@ int main(int argc, char** argv) {
             return 0;
         }
 
+        if (argc > 1 && std::string_view(argv[1]) == "--audit-gi") {
+            if (argc != 5 || std::string_view(argv[3]) != "--receivers") {
+                throw std::runtime_error("--audit-gi requires BAKE_DIR --receivers RECEIVERS.json");
+            }
+            std::cout << audit_gi_support(argv[2], argv[4]);
+            return 0;
+        }
+
         if (argc > 1 && std::string_view(argv[1]) == "--refresh-reflection-coverage") {
             if (argc != 5 || std::string_view(argv[3]) != "--level-dir") {
                 throw std::runtime_error(
@@ -471,6 +484,17 @@ int main(int argc, char** argv) {
             return 0;
         }
 
+        if (argc > 1 && std::string_view(argv[1]) == "--structure-preview") {
+            if (argc != 5 || std::string_view(argv[3]) != "--level-dir") {
+                throw std::runtime_error(
+                    "--structure-preview requires OUTPUT_DIR --level-dir LEVEL_DIR"
+                );
+            }
+            fs::create_directories(argv[2]);
+            const auto report = preview_structure_hints(argv[4], argv[2], std::cout);
+            std::cout << "Structure placement: " << report.string() << '\n';
+            return 0;
+        }
         if (argc > 1 && std::string_view(argv[1]) == "--debug-preview-from") {
             const bool no_prototypes = argc == 6 && std::string_view(argv[5]) == "--no-prototypes";
             if ((argc != 5 && !no_prototypes) || std::string_view(argv[3]) != "--level-dir") {

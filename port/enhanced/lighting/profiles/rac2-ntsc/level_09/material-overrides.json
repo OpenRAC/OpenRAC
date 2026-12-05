@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "overrides": [
+    {
+      "id": "dobbo-cyan-lens",
+      "match": {
+        "model": "tie_3081.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0089.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 0.14,
+          "bake_intensity": 0.7,
+          "bake_mode": "texture"
+        }
+      }
+    },
+    {
+      "id": "dobbo-amber-lens",
+      "match": {
+        "model": "tie_3081.glb",
+        "material_slot": 10,
+        "texture_path": "textures/tie_0090.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 0.1,
+          "bake_intensity": 0.44,
+          "bake_mode": "texture"
+        }
+      }
+    }
+  ]
+}

@@ -86,9 +86,40 @@ bool read_vector(const json::Value& value, renderer::Vec3& out) {
     return true;
 }
 
+bool read_camera(const json::Value& value, std::optional<ReviewPose>& camera) {
+    if (value.is_null()) {
+        camera.reset();
+        return true;
+    }
+    ReviewPose pose;
+    if (!read_vector(value["position"], pose.position)
+        || !read_vector(value["forward"], pose.forward) || pose.forward == renderer::Vec3{}) {
+        return false;
+    }
+    camera = pose;
+    return true;
+}
+
+bool read_anchor(const json::Value& value, std::optional<renderer::Vec3>& anchor) {
+    if (value.is_null()) {
+        anchor.reset();
+        return true;
+    }
+    renderer::Vec3 position{};
+    if (!read_vector(value, position) || std::ranges::any_of(position, [](float coordinate) {
+            return std::abs(coordinate) > 1e7f;
+        })) {
+        return false;
+    }
+    anchor = position;
+    return true;
+}
+
 }  // namespace
 
-bool load_review_tasks(int level_count, std::vector<ReviewTask>& result, std::string& message) {
+bool load_review_tasks(
+    int level_count, std::vector<ReviewTask>& result, bool& open_first, std::string& message
+) {
     json::Value doc;
     if (!read_document(doc, message)) {
         return false;
@@ -103,9 +134,8 @@ bool load_review_tasks(int level_count, std::vector<ReviewTask>& result, std::st
         const double level = item["level"].number(-1);
         if (task.id.empty() || task.title.empty() || !ids.insert(task.id).second
             || !std::isfinite(level) || level < 0 || level >= level_count
-            || level != std::floor(level) || !read_vector(item["camera"]["position"], task.position)
-            || !read_vector(item["camera"]["forward"], task.forward)
-            || task.forward == renderer::Vec3{}) {
+            || level != std::floor(level) || !read_camera(item["camera"], task.camera)
+            || !read_anchor(item["hero_anchor"], task.hero_anchor)) {
             message = "Invalid or duplicate task at row " + std::to_string(tasks.size() + 1);
             return false;
         }
@@ -116,6 +146,7 @@ bool load_review_tasks(int level_count, std::vector<ReviewTask>& result, std::st
         tasks.push_back(std::move(task));
     }
     result = std::move(tasks);
+    open_first = doc["open_first"].boolean(false);
     return true;
 }
 
@@ -237,12 +268,12 @@ bool same_review(const ReviewTask& task, const json::Value& doc, std::string& me
 }
 
 bool same_camera(const ReviewTask& task, const json::Value& selected, std::string& message) {
-    const auto& saved = selected["camera"];
-    renderer::Vec3 position{}, forward{};
-    if (selected["level"].number(-1) != task.level || !read_vector(saved["position"], position)
-        || position != task.position || !read_vector(saved["forward"], forward)
-        || forward != task.forward) {
-        message = "This task's camera or level changed on disk. Reload the queue.";
+    std::optional<ReviewPose> camera;
+    std::optional<renderer::Vec3> anchor;
+    if (selected["level"].number(-1) != task.level || !read_camera(selected["camera"], camera)
+        || camera != task.camera || !read_anchor(selected["hero_anchor"], anchor)
+        || anchor != task.hero_anchor) {
+        message = "This task's view or level changed on disk. Reload the queue.";
         return false;
     }
     return true;
@@ -356,8 +387,7 @@ bool save_review_camera(
     if (!publish(out.str(), message)) {
         return false;
     }
-    task.position = position;
-    task.forward = forward;
+    task.camera = ReviewPose{position, forward};
     message = "Camera saved.";
     return true;
 }

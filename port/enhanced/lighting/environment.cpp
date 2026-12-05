@@ -9,12 +9,25 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 #include "common/float_encoding.h"
 #include "enhanced/lighting/bake_lz4.h"
 
 namespace openrac::lighting {
+Float3 AuthoredEnvironmentVolume::bounded_origin() const {
+    Float3 point;
+    for (unsigned axis = 0; axis < point.size(); ++axis) {
+        const auto lo = minimum[axis], hi = maximum[axis];
+        point[axis] = origin ? (*origin)[axis] : std::midpoint(lo, hi);
+        if (!std::isfinite(lo) || !std::isfinite(hi) || !(lo < point[axis] && point[axis] < hi)) {
+            throw std::runtime_error("reflection capture origin must be inside its volume");
+        }
+    }
+    return point;
+}
+
 namespace {
 // Read/write little-endian words without native structure padding.
 void word(std::vector<std::uint8_t>& out, std::uint32_t value) {

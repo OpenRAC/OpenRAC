@@ -160,7 +160,7 @@ Re-export and rebake after tracked settings change. Profiles contain no extracte
 `sunlight_scale` multiplies primary sun RGB in runtime lighting and baked
 bounces; each channel accepts 0 to 4. Equal channels change strength without
 changing colour. `terrain_vertex_albedo` keeps authored terrain lighting as a
-material tint. Both settings require a rebake.
+material tint for the bake and for terrain paths that use the tint. Both settings require a rebake.
 
 `"strategy": "scene"` selects one coarse GI volume around all baked geometry and initial moby
 receivers, padded by one cell. It uses `sparse_spacing` and the normal lighting, emission,
@@ -229,6 +229,23 @@ level's dense spacing independently of authored volumes.
 The optional top-level `look_regions` list scales Enhanced diffuse lighting within world-space
 boxes. Each box takes `bounds`, a `feather` in world units and a `diffuse_gain`. A gain of
 zero can fade a shaft into darkness. Material emission is evaluated separately.
+
+Enhanced direct lighting uses one main light across the level. A level's
+`directional-lighting.json` enables its shared fill with `{"version": 1, "fill_light": true}`.
+With shadows enabled, the fill gets its own shadow map. A missing file or `false` disables
+the fill. This is a runtime setting and can be changed in an existing export without rebaking.
+The renderer initializes both lights from the level's first authored set.
+Optional `main` and `fill` objects set level defaults for `colour` (linear RGB, 0 through 1),
+`intensity` (0 through 64) and `direction` (world-space ray travel). Use **Copy directional lights
+JSON** in Enhanced Developer Settings to export the current values.
+The developer intensity sliders multiply the level defaults. With a colour override active, the
+slider scales the override colour directly.
+Each light also accepts `shadow_distance` in world units from 16 through 1024. Without a level
+value, the main light uses 256 units and the fill uses 128. Both distances can be overridden in
+Enhanced Developer Settings and are included in the copied JSON when set.
+The optional `directional_light_gains` object sets their `primary` and `fill` gains and enables
+the authored backlight response. Its static receivers use directional lights and probe GI.
+In-game colour overrides replace the corresponding profiled colour.
 
 Use Classic captures as visual references only. Fix Enhanced lighting through probe placement,
 baked light sources and, where appropriate, emissive materials. Do not blend Classic diffuse
@@ -363,6 +380,10 @@ The native baker reads `source` from the local export. It must match the mask si
 0â€“255, and `solid` uses that colour without a source texture. The mask scales the
 encoded RGB channels from black to full colour. Optional `gain` scales those channels
 before they are clamped. The output is opaque.
+
+In `source` mode, `cyan_range` can replace `mask`. Give two increasing thresholds
+in the range 0–255. The score is the lesser of the green and blue channels minus
+the red channel. The weight rises smoothly between the thresholds.
 
 Use `materials/<layer>/textures/<output>` as the level-relative `emission.texture`.
 The baker installs the generated image and its material layer before checking the
@@ -525,6 +546,18 @@ reference, shadowed sun, visible emission and the skybox. Bake-only emission gai
 transport, not visible surfaces.
 Water and authored chrome/glass packets use these captures in enhanced mode.
 
+The Bake Debugger's **Author reflection volumes** section writes
+`environment_probes.authored_volumes` in `probe-bake.json`. For a local volume, enter
+world-axis-aligned `minimum` and `maximum` coordinates. The box defines the influence and the
+parallax proxy. A level can also include one entry with `"bounds": "level"` to enclose the render
+geometry and baked GI grids. Both volume types accept an optional `origin` and default their
+capture to the centre. A local capture must be inside its box.
+
+An authored list replaces floor-based placement. Set it to an empty list to use automatic
+placement. Older `global_probe` settings remain readable and appear as a whole-level entry in
+the editor. Preparing lighting refreshes shipped volumes while they match their installed
+defaults. Save or download the profile, then rebake to create the new captures.
+
 Captures sit near floor-space centres, normally 3 units above their actual supporting floor.
 Low ceilings can lower them to 2.55 units. The shared playable-floor analysis keeps walls,
 separate storeys, authored lighting boundaries and above/below swimming-water domains separate.
@@ -537,8 +570,9 @@ storeys and water media exempt pairs. Other merges require 85% shared receiver a
 GI signatures: Rec.709 luminance within 2:1 plus 0.02, and Oklab distance at most 0.06 at a common
 18% luminance. These are placement heuristics, not comparisons of finished cubemaps.
 Every accepted merge preserves coverage within the placement tolerances. Automatic placement drops
-unsafe captures and leaves uncovered areas to local GI. Setting `environment_probes.enabled` to
-`true` explicitly requires complete coverage and fails the bake if conflicts remain.
+unsafe captures and leaves uncovered areas to local GI. For automatic placement, explicitly
+setting `environment_probes.enabled` to `true` requires complete coverage and fails the bake
+if conflicts remain.
 
 `maximum_probes` defaults to 512 as a safety limit. Captures use 128x128 source faces and 128 GGX
 samples. `environment.orpe` version 6 stores a GPU-ready compressed HDR atlas, oriented influence and
@@ -595,20 +629,18 @@ Stylised exceptions are explicit, never inferred from texture colour. Controls d
 
 ## Retail anchoring
 
-Going Commando's probe lighting is anchored on the game's own lighting (`probe_retail_anchor`, set
-when the verified bake is a `rac2-*` one; Ratchet & Clank keeps its tuned look). Its skies are two
-to three times dimmer than Ratchet & Clank's and its terrain vertex colours carry the original
-lighting, sunlight included, so the unanchored path left Endako's shade far darker than the
-original and sunlit Barlow sand brighter, from taking the sun twice.
+Going Commando and Up Your Arsenal share the original moby ambient floor. Going Commando's
+enhanced terrain uses directional lights and probes. Its original vertex lighting and dynamic
+point lights are used in the original rendering mode.
 
 - A live moby's original ambient colour (+0x3C, 0x80 = 1.0) is the floor of its diffuse GI: the
   ambient multiplies gamma-encoded texels, so its linear equivalent (its 2.2 power) is compared with
   `indirect / pi` and only the missing luminance is added, in the ambient's hue. Brighter GI (sky,
   bounces, emitters, lava) stays as baked.
-- Terrain with `terrain_vertex_albedo` takes the enhanced lighting as a ratio to the same point in
-  unshadowed sunlight with unoccluded GI: sunlit ground keeps its original brightness, and shade,
-  GI and occlusion work from there. Cast shade keeps about a third of the sun (`0.1 + 0.9 x 0.28`)
-  instead of a tenth, as the original lighting had no cast shadows.
+- Up Your Arsenal terrain with `terrain_vertex_albedo` uses the ratio of shaded lighting to
+  unshadowed sunlight and unoccluded GI at the same point. Sunlit ground keeps its original
+  brightness. Cast shade keeps about a third of the sun (`0.1 + 0.9 x 0.28`) instead of a tenth,
+  as the original lighting had no cast shadows.
 
 Both apply to the combined view only; the diagnostic views (`OPENRAC_PROBE_VIEW`) are unchanged.
 

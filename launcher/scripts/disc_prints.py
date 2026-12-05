@@ -4,7 +4,8 @@
     python3 scripts/disc_prints.py
 
 For each game it writes <game>-<region>.webp, one per region with a scan: ntsc (North America),
-pal (Europe) and jp (Japan): the scan cut to the disc, at most 768 px square. The NTSC and PAL scans
+pal (Europe) and jp (Japan): the scan cut to the disc, at most 768 px square. Each also gets a small
+copy, <game>-<region>-list.webp (LIST_SIZE px), for the desktop's game list. The NTSC and PAL scans
 are the ones Cartouche uses (github.com/Hakimba/cartouche, app/data/art/ps2.tsv); the Japanese ones
 come from archive.org, as no game database has them. Needs Pillow, NumPy and curl.
 
@@ -20,10 +21,15 @@ North American one (src/lib/discArt.ts).
 Secret Agent Clank's PAL disc is not a scan: its only scan with a print is 226 px, so it is a
 photo of the disc, straightened, white-balanced on its white and black and given the hub of Up
 Your Arsenal's PAL disc. The script leaves that file as it is (KEEP).
+
+    python3 scripts/disc_prints.py --list
+
+makes only the small copies again, from the prints already there.
 """
 
 import io
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +38,10 @@ from PIL import Image
 LAUNCHBOX = "https://images.launchbox-app.com/"
 OUT = Path(__file__).resolve().parent.parent / "public" / "img" / "discs"
 SIZE = 768
+# The game list's disc is at most 64 px: this is that at 2x (a Retina screen). Shrunk here once, it
+# looks the same in every webview. Shrunk by the webview, macOS drew it sharp while a page slid in
+# and softer once it stopped.
+LIST_SIZE = 128
 
 # The scan of each game's disc, by region: a LaunchBox image id, or a link. Going Commando uses the
 # Australian PAL disc: the European scan is a Platinum disc. Deadlocked's Japanese disc is the Asian
@@ -162,7 +172,22 @@ def main() -> None:
                 im = with_hub(im, Image.open(OUT / "{}-{}.webp".format(*HUB_FROM[game, region])))
             im.save(path, "WEBP", quality=85, method=6)
             print(path.name, path.stat().st_size // 1024, "KB")
+    list_prints()
+
+
+def list_prints() -> None:
+    """Writes the small copy of every print (LIST_SIZE px) for the desktop's game list."""
+    for path in sorted(OUT.glob("*.webp")):
+        if path.stem.endswith("-list"):
+            continue
+        small = OUT / f"{path.stem}-list.webp"
+        im = Image.open(path).resize((LIST_SIZE, LIST_SIZE), Image.LANCZOS)
+        im.save(small, "WEBP", quality=90, method=6)
+        print(small.name, small.stat().st_size // 1024, "KB")
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--list"]:
+        list_prints()
+    else:
+        main()

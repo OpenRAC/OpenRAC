@@ -44,6 +44,11 @@ vec3 material_dielectric=vec3(0.),material_dielectric_tint=vec3(1.);
 float sun_shadow_visibility(vec3 p,vec3 n,vec3 g){return test_shadow;}
 float hero_shadow_visibility(vec3 p,vec3 n){return 1.;}
 vec3 probe_unit(vec3 v){return v*inversesqrt(max(dot(v,v),1e-12));}
+void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3 travel) {
+    colour = light_sets[light * 2];
+    travel = light_sets[light * 2 + 1].xyz;
+    if (light == 0 && probe_sunlight_direction.w != 0.) travel = probe_sunlight_direction.xyz;
+}
 #define LOCAL_LIGHT_LOOP(i) for(int i=0;i<8;++i)
 #define LOCAL_POSITION(i) probe_point_position[i]
 #define LOCAL_COLOUR(i) probe_point_colour[i]
@@ -84,10 +89,10 @@ void main() {
         if(test==19) light_sets[0]=vec4(vec3(0),0);
         if(test==20 || test==21) light_sets[0]=vec4(vec3(1e6),0);
         if(test==22) {light_sets[0]=vec4(vec3(0),0);light_sets[2]=vec4(1,1,1,0);light_sets[3]=vec4(n,0);test_shadow=0.;}
-        value=foliage_direct(vec3(0),n,vec4(0),test==12?0.:1.,prepare_foliage(n,eye,albedo,material)).r;
+        value=foliage_direct(vec3(0),n,vec4(0),test==12?0.:1.,prepare_foliage(n,eye,albedo,material),false).r;
     } else if(test==15 || test==16) {
         light_sets[0]=vec4(vec3(1),0);light_sets[1]=vec4(n,0);
-        value=foliage_surface(vec3(0),n,eye,albedo,vec3(test==15?0.:1.),vec4(0),1.,material,vec2(.5)).r;
+        value=foliage_surface(vec3(0),n,eye,albedo,vec3(test==15?0.:1.),vec4(0),1.,material,vec2(.5),false).r;
     } else if(test==17 || test==18) {
         vec3 l=normalize(vec3(-1,0,.00001));
         eye=test==17?normalize(vec3(1,0,.00001)):-l;
@@ -106,14 +111,14 @@ void main() {
         if(test==31 || test==39) material_dielectric_tint=vec3(.5,1.,1.);
         FoliageSurfaceData surface=prepare_foliage(n,eye,albedo,material);
         vec3 response=foliage_response(surface,test==29?-n:n);
-        if(test==32 || test>=37) response=foliage_surface(vec3(0),n,eye,albedo,vec3(1),vec4(0),1.,material,vec2(.5));
+        if(test==32 || test>=37) response=foliage_surface(vec3(0),n,eye,albedo,vec3(1),vec4(0),1.,material,vec2(.5),false);
         value=test==35?response.g:(test==36?response.b:response.r);
     } else if(test==40 || test==41) {
         // The front lookup is fully occluded, while the alternate backface lookup sees sunlight.
         effect_pass=test==40?0:1;
         light_sets[0]=vec4(vec3(1),0);
         light_sets[1]=vec4(n,0);
-        value=foliage_direct(vec3(0),n,vec4(0),0.,prepare_foliage(n,eye,albedo,material)).r;
+        value=foliage_direct(vec3(0),n,vec4(0),0.,prepare_foliage(n,eye,albedo,material),false).r;
     }
     uint bits=floatBitsToUint(value*material_colour.r);
     result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;

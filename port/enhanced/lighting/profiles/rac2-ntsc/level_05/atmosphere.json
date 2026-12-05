@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "quality": "medium",
+  "skybox_colour": true,
+  "haze": 1.020,
+  "distance": 455,
+  "depth_falloff": 0,
+  "height_density": 0.0025,
+  "base_height": -11.3,
+  "height_falloff": 0,
+  "sun_strength": 0.577,
+  "jitter_size": 1,
+  "anisotropy": 0.576
+}

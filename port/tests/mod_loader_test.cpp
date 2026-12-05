@@ -2911,7 +2911,9 @@ void installed_games_and_their_folders(const fs::path& dir) {
 // files for: on the game's own levels the game never calls it.
 void a_built_in_world_call_wakes_only_on_its_levels(const fs::path& plugins, const fs::path& dir) {
     static fs::path pack;
+    static std::string pack_text;
     pack = dir / "built-in-pack";
+    pack_text = pack.string();
     fs::remove_all(pack);
     fs::create_directories(pack);
     write(plugins / "plugins.json", R"({"format": 1, "mods": []})");
@@ -2920,7 +2922,7 @@ void a_built_in_world_call_wakes_only_on_its_levels(const fs::path& plugins, con
     h.play = &play;
     h.cards = dir / "cards";
     h.pack_folder = [] {
-        return pack.c_str();
+        return pack_text.c_str();
     };
     static const char kManifest[] = R"({"format": 2, "id": "test-built-in", "name": "Built in",
         "version": "1.0.0", "author": "t", "description": "t", "license": "MIT", "api": "1.35",

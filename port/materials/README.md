@@ -104,6 +104,9 @@ response. Water is a Lit option for the level's water binding. Fur and wet fur r
 and the existing wetness simulation. Glass Lit moves assigned geometry into the transparent pass;
 switching between opaque and glass materials invalidates static GI, while reflection and transmission
 tuning stays runtime-only. The original texture cutout mask remains in effect for Glass Lit.
+`glass.texture_colour` blends the transmission tint from solid colour to a tint multiplied by
+the base texture. `glass.texture_alpha` also applies the base texture's opacity on surfaces
+without a cutout mask. Both controls default off.
 Original participates in preparation fingerprints because it can suppress inherited tint and emission edits.
 Original retains the original appearance without enhanced material lighting. On chrome surfaces it
 restores the retail reflective geometry and texture; Lit uses the colour/replacement geometry instead.

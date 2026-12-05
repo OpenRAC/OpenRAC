@@ -39,5 +39,10 @@ int main(void) {
     /* A buffer too small for the longest text is refused rather than overrun. */
     char small[4];
     CHECK(!rac2_bolts_compact(small, sizeof small, 12345678));
+    /* The HUD's text shrinks from eight digits on. */
+    CHECK(rac2_bolts_scale(7) == 1.0f);
+    CHECK(rac2_bolts_scale(8) == 0.8f);
+    CHECK(rac2_bolts_scale(9) == 0.64f);
+    CHECK(rac2_bolts_scale(10) == 0.64f);
     return 0;
 }

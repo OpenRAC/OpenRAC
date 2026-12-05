@@ -132,6 +132,7 @@ interface RawGame {
   id: string;
   title: string;
   year?: number;
+  short?: string;
   titles?: Record<string, string>;
   versions: Record<string, RawVersion>;
 }
@@ -734,6 +735,7 @@ function library(): Library {
       return {
         id: g.id,
         title: g.title,
+        short: g.short ?? g.id,
         year: g.year ?? null,
         install: installState(g.id),
         versions,
@@ -1187,7 +1189,7 @@ function mockPreview(url: string): RemotePreview {
         games: { rac2: ["ntsc"] },
         api: "1.0",
         compatible: false,
-        why: "It is not for rac1.",
+        why: "Not for this game.",
         asset: null,
         tag: null,
         installed: null,
@@ -2805,7 +2807,7 @@ function install(game: string, image: string): Started {
     "extracted (browser preview: nothing really runs)",
   ];
 
-  return fakeJob(`Set up ${game} from your disc`, command, lines, () => {
+  return fakeJob(`Setup ${g.short ?? game} from your disc`, command, lines, () => {
     installs[game] = {
       serial,
       version: `${game}/${name}`,

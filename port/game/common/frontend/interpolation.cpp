@@ -53,6 +53,7 @@
 #include "mod_overlay.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "openrac/sound_engine.h"
 #include "platform/performance_hint.h"
 #include "platform/pump.h"
 #include "platform/window.h"
@@ -794,13 +795,15 @@ void draw_overlay(const FramePresentation& output) {
          output.picker_layers,
          output.freecam,
          output.camera_level,
-         output.enhanced_graphics}
+         output.enhanced_graphics,
+         output.default_light_directions}
     );
 }
 
 // Orders the window-thread UI and render-thread presentation for a completed world snapshot.
 void present_frame(FramePresentation& output) {
     const crash::BreadcrumbScope breadcrumbs(output.source_frame);
+
     // A between-tick job keeps draw logging suppressed through its later presentation too.
     struct RestoreDrawDump {
         bool previous = renderer::g_dump_draws;
@@ -843,7 +846,12 @@ void present_frame(FramePresentation& output) {
                 if (settings::get().show_fps != settings::FrameCounter::Off) {
                     const ui_colors::Colors& colors = ui_colors::launcher();
                     renderer::ui::fps_counter::draw(
-                        shown, width, height, colors.amber, colors.ink_deep
+                        shown,
+                        width,
+                        height,
+                        colors.amber,
+                        colors.ink_deep,
+                        settings::get().fps_place
                     );
                 }
             },
@@ -1268,7 +1276,25 @@ bool hold() {
     if (debug_overlay::holding() && !finish_render()) {
         return false;
     }
+
+    // The game's sound waits with it, so it stays in step (the menu's own sounds still play).
+    struct SoundHeld {
+        bool held = false;
+
+        ~SoundHeld() {
+            // Only the hold this loop took is let go.
+            if (held) {
+                openrac_sound_hold(0);
+            }
+        }
+    } sound_held;
+
     while (g && g->window && debug_overlay::holding()) {
+        // The game's sound is held once, on the first held picture.
+        if (!sound_held.held) {
+            sound_held.held = true;
+            openrac_sound_hold(1);
+        }
         SDL_Event event;
         while (platform::poll_event(event)) {
             if (event.type == SDL_EVENT_QUIT) {

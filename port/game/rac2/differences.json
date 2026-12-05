@@ -75,7 +75,27 @@
       "original": "A moby near the side of a picture wider than 4:3 counts as out of view for its effects.",
       "port": "MobyProc's drawn test runs against the wider picture. The game then runs differently with the picture's shape (a moby drawn makes its effects, which take random numbers and spawn), as it would on a wider console picture; it is the only thing that does: off, the game's memory at 16:9 and 21:9 is the same for 4,000 ticks of level 3, as at 4:3. Off, it runs against the 4:3 view, and mobys near the sides lose their effects.",
       "setting": {"key": "fix_wide_moby_effects", "default": true},
-      "refs": ["port/game/rac2/host/render.c"]
+      "refs": ["port/game/rac2/host/render.c", "port/game/rac2/host/wide_view.c"]
+    },
+    {
+      "id": "wide-electrolyzer",
+      "kind": "fix",
+      "name": "Wide Electrolyzer",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "The Electrolyzer's board is framed for 4:3. Past its sides a wider picture shows black.",
+      "port": "While the board is up, the sides show the middle of the picture, enlarged, blurred and darkened, as the main menu's. Only the picture changes. Off, the sides show what the camera sees.",
+      "setting": {"key": "fix_wide_electrolyzer", "default": true},
+      "refs": ["port/game/rac2/host/wide_board.c"]
+    },
+    {
+      "id": "electrolyzer-text",
+      "kind": "fix",
+      "name": "Electrolyzer text",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "On the Electrolyzer's board the top line (Flip Connectors, Try Again) sits high in its banner. The bottom line is centred.",
+      "port": "The top line is drawn 4 lines lower, in the middle of its banner. Only the picture changes. PAL draws that line in a smaller font and is left as it is.",
+      "setting": {"key": "fix_electrolyzer_text", "default": true},
+      "refs": ["port/game/rac2/host/font.c"]
     },
     {
       "id": "wide-nanotech-orbs",

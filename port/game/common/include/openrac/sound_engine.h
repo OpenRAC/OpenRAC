@@ -92,6 +92,9 @@ void openrac_stream_set_volume(uint32_t stream, int32_t volume);
  * audio/limiter.h); the 16-bit form mixes, limits and converts (OPENRAC_AUDIO_TICKED, tests). */
 void openrac_sound_render_float(float* interleaved, size_t frames);
 void openrac_sound_render(int16_t* interleaved, size_t frames);
+/* While held (the port's menu holds the game), the sounds and the streams stop where they are and
+ * the mix is silence: no voice, envelope or stream moves on, so they stay in step with the game. */
+void openrac_sound_hold(int held);
 /* The output's limiter turned `limited` frames down since its last word, to `lowest` at most: for
  * OPENRAC_AUDIO_STATS's report of the mix. */
 void openrac_sound_limited(size_t limited, float lowest);

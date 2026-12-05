@@ -86,8 +86,7 @@
           <span class={`pill ${DISC[v.status.disc.state].tone}`}
             ><span class="dot"></span>{DISC[v.status.disc.state].text}</span
           >
-          {#if plays}<span class="pill ok"><span class="dot"></span>Set up from this disc</span
-            >{/if}
+          {#if plays}<span class="pill ok"><span class="dot"></span>Setup from this disc</span>{/if}
         </div>
       </div>
       {#if v.progress}<span class="percent"

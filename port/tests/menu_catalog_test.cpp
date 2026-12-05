@@ -59,7 +59,7 @@ constexpr Old kOld[] = {
     {kDesktop, "Moby picker", Id::MobyPicker},
     {kDesktop, "Object Viewer", Id::ObjectViewer},
     {kDesktop, "Texture pack", Id::TexturePack},
-    // The texture pack's key is a shortcut now (Controls, Shortcuts), with every other key.
+    // The texture pack's key is a hotkey now (Controls, Hotkeys), with every other key.
     {kDesktop, "Texture pack key", Id::Shortcuts},
     // "Pause" (F5, which still works): the menu pauses the game; Keep paused keeps it so.
     {kDesktop, "Pause", Id::KeepPaused},

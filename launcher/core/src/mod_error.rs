@@ -87,7 +87,7 @@ impl ModError {
         } else if lower.contains("could not be fetched") || lower.contains("curl") || lower.contains("timed out") {
             ModError::new(ModErrorKind::Transient, text).with(ModAction::Retry)
         } else if lower.contains("not for this disc")
-            || lower.starts_with("it is not for ")
+            || lower.contains("not for this game")
             || lower.contains("not built for this computer")
             || lower.contains("native mods do not run")
         {
@@ -140,7 +140,7 @@ mod tests {
     fn a_mod_for_another_disc_or_computer_says_why() {
         for text in [
             "Not for this disc (pal): it runs on ntsc.",
-            "It is not for rac2.",
+            "Not for this game.",
             "Not built for this computer (windows-x86_64).",
             "Native mods do not run on this system.",
         ] {

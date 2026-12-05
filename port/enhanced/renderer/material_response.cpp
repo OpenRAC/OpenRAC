@@ -39,7 +39,7 @@ ReflectionMaterialSettings reflection_response(
     const auto family = materials::text_value(properties, "shading");
     if (family == "water" || source.identity.material_name == "@water") {
         result = default_reflection_material(ReflectionSurface::Water);
-    } else if (family == "glass") {
+    } else if (family == "glass" || materials::text_value(properties, "type") == "glass-lit") {
         result = default_reflection_material(ReflectionSurface::Glass);
     } else if (family == "stylised") {
         result = default_reflection_material(ReflectionSurface::Stylised);
@@ -93,6 +93,10 @@ MaterialResponse material_response(
     result.reflection = reflection_response(source, properties);
     result.glass.transmission = number(properties, "glass.transmission", result.glass.transmission);
     result.glass.tint = materials::colour_value(properties, "glass.tint", result.glass.tint);
+    result.glass.texture_colour =
+        number(properties, "glass.texture_colour", result.glass.texture_colour);
+    result.glass.texture_alpha =
+        materials::bool_value(properties, "glass.texture_alpha", result.glass.texture_alpha);
     const auto reflection = properties.lower_bound("reflection.");
     result.metallic = number(properties, "surface.metallic", -1.f);
     const bool optical_override =

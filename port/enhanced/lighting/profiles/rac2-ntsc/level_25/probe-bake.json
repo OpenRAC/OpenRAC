@@ -1,4 +1,18 @@
 {
   "version": 1,
-  "strategy": "scene"
+  "strategy": "scene",
+  "environment_probes": {
+    "authored_volumes": [{"bounds": "level"}]
+  },
+  "directional_light_gains": {
+    "primary": 0.08,
+    "fill": 6
+  },
+  "look_regions": [
+    {
+      "bounds": [-2048, -2048, -2048, 2048, 2048, 2048],
+      "feather": 32,
+      "diffuse_gain": 0.19
+    }
+  ]
 }
