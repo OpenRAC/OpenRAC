@@ -113,7 +113,8 @@ std::string Tick::main_target() const {
         u64 most = 0;
         for (const auto& [target, pixels] : area) {
             const auto it = scissor.find(target);
-            const bool tall = it != scissor.end() && it->second.second >= static_cast<int>(kPictureLines);
+            const bool tall =
+                it != scissor.end() && it->second.second >= static_cast<int>(kPictureLines);
 
             // The target with the most area among those allowed in this pass.
             if (pixels > most && (tall || !tall_only)) {
