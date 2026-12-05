@@ -253,6 +253,17 @@ void test_applies_uploads() {
     CHECK(!reader.next(r));
 }
 
+void test_counts_writes_to_no_register() {
+    List l;
+    target(l);
+    l.set(0x70, 1);  // no GS register lives at 0x70
+    oracle::StreamReader reader(stream({l.bytes()}));
+    oracle::Record r;
+    CHECK(reader.next(r));
+    oracle::Oracle model;
+    CHECK_EQ(model.feed(r, false).bad_registers, u64{1});
+}
+
 void test_rejects_other_files() {
     std::FILE* f = std::fopen("oracle-test.other", "wb");
     std::fwrite("ORVIF1\0\0", 1, 8, f);
@@ -286,6 +297,7 @@ int main() {
         {"leaves whole-frame fills out", test_leaves_whole_frame_fills_out},
         {"starts each tick at a command", test_starts_each_tick_at_a_command},
         {"applies uploads", test_applies_uploads},
+        {"counts writes to no register", test_counts_writes_to_no_register},
         {"rejects other files", test_rejects_other_files},
         {"writes ppm", test_writes_ppm},
     };

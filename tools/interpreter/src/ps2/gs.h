@@ -324,6 +324,12 @@ public:
 
         /** Batches handed over to be drawn. */
         u64 flushes = 0;
+
+        /**
+         * Writes to addresses that hold no register: the GIF is reading something that is no
+         * packet there (image data, a buffer reused before it was read).
+         */
+        u64 bad_registers = 0;
     } stats;
 
     /** The `gstodo` bits met so far. */

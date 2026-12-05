@@ -104,6 +104,9 @@ struct Tick {
      */
     u64 unknown_codes = 0;
 
+    /** GIF writes to addresses that hold no GS register: the same, one step further. */
+    u64 bad_registers = 0;
+
     /** The target most of the tick drew to, "" when nothing was drawn. */
     std::string main_target() const;
 };

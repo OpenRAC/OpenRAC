@@ -574,6 +574,14 @@ void Gs::note(u32 what, const char* text) {
 // --- Registers ---
 
 void Gs::write(u8 reg, u64 data) {
+    // The addresses that hold a register (0x7F is the GIF's no-operation).
+    // Bit n of the pair: PRIM-XYZ3, TEX1-TEXCLUT, SCANMSK, MIPTBP*, TEXA, FOGCOL, TEXFLUSH,
+    // SCISSOR-HWREG, SIGNAL-LABEL.
+    static constexpr u64 kRegisters[2] = {0xA8F0'0004'1FF0'37FFull, 0x8000'0007'001F'FFFFull};
+    if (reg >= 128 || ((kRegisters[reg >> 6] >> (reg & 63)) & 1) == 0) {
+        stats.bad_registers++;
+    }
+
     // Past the end of the register file: nothing lives there.
     if (reg >= reg_.size()) {
         return;

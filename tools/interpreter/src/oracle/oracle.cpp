@@ -188,10 +188,12 @@ Tick Oracle::feed(const Record& record, bool keep_primitives) {
     graphics_->gif.reset();
     const u64 unloaded = graphics_->vif.unloaded_starts;
     const u64 unknown = graphics_->vif.unknown_codes;
+    const u64 bad = graphics_->gs.stats.bad_registers;
     graphics_->vif.write(record.vif.data(), record.vif.size());
     graphics_->gs.finish();
     t.unloaded_starts = graphics_->vif.unloaded_starts - unloaded;
     t.unknown_codes = graphics_->vif.unknown_codes - unknown;
+    t.bad_registers = graphics_->gs.stats.bad_registers - bad;
     t.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
                .count();
     current_ = nullptr;

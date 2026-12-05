@@ -10,7 +10,8 @@
  * STREAM is the file OPENRAC_LIST_STREAM wrote. Every tick is run, from the first; for the ticks
  * asked for (--at, or every N from --from) it writes OUT/gs_<tick>.ppm (the main target, cut to its
  * scissor) and OUT/prims_<tick>.tsv (each primitive's box, state and vertices). OUT/ticks.jsonl has a line
- * for each of those ticks and OUT/states.tsv every GS state of the run with its count. Each tick
+ * for each of those ticks, OUT/broken.tsv every tick whose list was not all the game's, and
+ * OUT/states.tsv every GS state of the run with its count. Each tick
  * starts from black buffers, as the port's world under the list does (--clear 0 keeps what earlier
  * ticks drew). Whole-frame fills (the game's clear) are left out, as the port's renderer leaves
  * them out and clears itself (--fills 1 draws them). --only TEXT draws only the primitives whose
@@ -97,6 +98,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // broken.tsv: tick, unknown VIF codes, writes to no GS register, unloaded program starts.
+    std::FILE* broken = std::fopen((out + "/broken.tsv").c_str(), "w");
+    if (broken == nullptr) {
+        std::fclose(ticks);
+    std::fclose(broken);
+        std::fprintf(stderr, "cannot write in %s\n", out.c_str());
+        return 1;
+    }
+    unsigned long broken_ticks = 0;
+
     oracle::Oracle model(threads);
     model.set_clear_each_tick(clear);
     model.set_fills_as_clear(!fills);
@@ -116,6 +127,18 @@ int main(int argc, char** argv) {
         const oracle::Tick tick = model.feed(record, wanted);
         fed++;
         ms += tick.ms;
+        // Every tick whose list was not all the game's, picture or not.
+        if (tick.unknown_codes + tick.bad_registers + tick.unloaded_starts != 0) {
+            broken_ticks++;
+            std::fprintf(
+                broken,
+                "%u\t%llu\t%llu\t%llu\n",
+                record.tick,
+                static_cast<unsigned long long>(tick.unknown_codes),
+                static_cast<unsigned long long>(tick.bad_registers),
+                static_cast<unsigned long long>(tick.unloaded_starts)
+            );
+        }
         if (!wanted) {
             continue;
         }
@@ -155,7 +178,7 @@ int main(int argc, char** argv) {
             ticks,
             "{\"tick\": %u, \"level\": %d, \"bytes\": %zu, \"primitives\": %llu, \"ms\": %.2f, "
             "\"target\": \"%s\", \"width\": %d, \"height\": %d, \"picture\": \"%s\", "
-            "\"unloaded_starts\": %llu, \"unknown_codes\": %llu}\n",
+            "\"unloaded_starts\": %llu, \"unknown_codes\": %llu, \"bad_registers\": %llu}\n",
             record.tick,
             record.level,
             tick.bytes,
@@ -166,7 +189,8 @@ int main(int argc, char** argv) {
             height,
             picture.c_str(),
             static_cast<unsigned long long>(tick.unloaded_starts),
-            static_cast<unsigned long long>(tick.unknown_codes)
+            static_cast<unsigned long long>(tick.unknown_codes),
+            static_cast<unsigned long long>(tick.bad_registers)
         );
     }
     std::fclose(ticks);
@@ -180,9 +204,10 @@ int main(int argc, char** argv) {
         std::fclose(states);
     }
     std::printf(
-        "%lu ticks, %lu uploads, %.2f ms a tick, %lu pictures, %zu GS states, %llu fills left out, "
-        "todo %#x\n",
+        "%lu ticks (%lu with a broken list), %lu uploads, %.2f ms a tick, %lu pictures, %zu GS "
+        "states, %llu fills left out, todo %#x\n",
         fed,
+        broken_ticks,
         uploads,
         fed != 0 ? ms / static_cast<double>(fed) : 0.0,
         pictures,
