@@ -1192,8 +1192,8 @@ func_001FF700	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, in
 func_L00_00298938	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
 func_L00_002981E8	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
 func_L01_002AE3A0	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
-func_001240C0	mc	sceMcChdir	host	PAL v1.00's own: its memory card code enters the save folder with it (PAL v2.00 uses sceMcGetDir); without this row the game waits forever on Reading Memory Card
 func_001F43B8	draw	GetEffectTex	wrap	an effect texture's GS register: asked for the ship reticle's (0x11), it ends the ship HUD's side for HUD: Edges (rac1/host/hud.c)	unsigned long long (int)
 func_L11_00311680	hud	draw_ship_hud	wrap	Pokitaru's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c)	void (unsigned int)
 func_L17_002EB2D0	hud	draw_fighter_jet_hud	wrap	Drek's Fleet's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c)	void (unsigned int)
 func_L17_002E9D40	hud	draw_fighter_jet_lock_marker	wrap	Drek's Fleet's lock marker: it follows the world, so the ship HUD's side pauses while it is drawn (rac1/host/hud.c)	void (unsigned char, unsigned char, unsigned char, unsigned char, float, float, float, float)
+func_001240C0	mc	sceMcChdir	host	PAL v1.00's own: its memory card code enters the save folder with it (PAL v2.00 uses sceMcGetDir); without this row the game waits forever on Reading Memory Card
