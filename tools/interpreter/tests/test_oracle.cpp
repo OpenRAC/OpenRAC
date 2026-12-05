@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "check.h"
+#include "oracle/calls.h"
 #include "oracle/oracle.h"
 
 using namespace ps2;
@@ -253,6 +254,67 @@ void test_applies_uploads() {
     CHECK(!reader.next(r));
 }
 
+void put32(std::vector<u8>& out, std::size_t at, u32 v) {
+    for (int i = 0; i < 4; i++) {
+        out[at + i] = static_cast<u8>(v >> (8 * i));
+    }
+}
+
+void test_runs_game_calls() {
+    // A program of one routine at 0x100000: it takes the list pointer at 0x200000, writes a CNT tag
+    // with a DIRECT of one quadword holding a0, moves the pointer on and returns.
+    const u32 code[] = {
+        0x3C090020u,  // lui   t1, 0x20
+        0x8D280000u,  // lw    t0, 0(t1)
+        0x3C0A1000u,  // lui   t2, 0x1000
+        0x354A0001u,  // ori   t2, t2, 1        CNT, 1 quadword
+        0xAD0A0000u,  // sw    t2, 0(t0)
+        0x3C0B5000u,  // lui   t3, 0x5000
+        0x356B0001u,  // ori   t3, t3, 1        DIRECT 1
+        0xAD0B000Cu,  // sw    t3, 12(t0)
+        0xAD040010u,  // sw    a0, 16(t0)
+        0x25080020u,  // addiu t0, t0, 32
+        0x03E00008u,  // jr    ra
+        0xAD280000u,  // sw    t0, 0(t1)
+    };
+    std::vector<u8> elf(0x100 + sizeof(code));
+    std::memcpy(
+        elf.data(),
+        "\x7F"
+        "ELF",
+        4
+    );
+    put32(elf, 28, 52);  // program headers
+    elf[42] = 32;        // their size
+    elf[44] = 1;         // and count
+    put32(elf, 52, 1);   // PT_LOAD
+    put32(elf, 56, 0x100);
+    put32(elf, 60, 0x100000);
+    put32(elf, 68, sizeof(code));
+    std::memcpy(&elf[0x100], code, sizeof(code));
+    std::FILE* f = std::fopen("oracle-test.elf", "wb");
+    std::fwrite(elf.data(), 1, elf.size(), f);
+    std::fclose(f);
+
+    // entry, a0, a1, a2, gp, list pointer, one range (4 bytes at 0x300000).
+    std::vector<u8> record(28 + 12);
+    const u32 words[] = {0x100000u, 0x1234u, 0, 0, 0, 0x200000u, 1, 0x300000u, 4, 0xAABBCCDDu};
+    for (std::size_t i = 0; i < 10; i++) {
+        put32(record, i * 4, words[i]);
+    }
+    oracle::Calls calls("oracle-test.elf");
+    CHECK(calls.ok());
+    std::vector<u8> vif;
+    CHECK(calls.run(record, vif));
+    CHECK_EQ(vif.size(), std::size_t{8 + 16});
+    CHECK_EQ(vif[7], u8{0x50});
+    CHECK_EQ(vif[8], u8{0x34});
+    CHECK_EQ(vif[9], u8{0x12});
+    CHECK(!oracle::Calls("oracle-test.missing").ok());
+    record.resize(20);
+    CHECK(!calls.run(record, vif));
+}
+
 void test_counts_writes_to_no_register() {
     List l;
     target(l);
@@ -298,6 +360,7 @@ int main() {
         {"starts each tick at a command", test_starts_each_tick_at_a_command},
         {"applies uploads", test_applies_uploads},
         {"counts writes to no register", test_counts_writes_to_no_register},
+        {"runs game calls", test_runs_game_calls},
         {"rejects other files", test_rejects_other_files},
         {"writes ppm", test_writes_ppm},
     };

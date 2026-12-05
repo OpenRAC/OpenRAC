@@ -141,6 +141,36 @@ void write_image(
     put(s, "ORLI", vif);
 }
 
+void write_call(
+    std::span<const std::uint32_t> head,
+    std::span<const std::uint32_t> ranges,
+    std::span<const std::uint8_t> memory
+) {
+    Stream* s = stream();
+    if (s == nullptr) {
+        return;
+    }
+    std::vector<std::uint8_t> out;
+    for (const std::uint32_t v : head) {
+        put_word(out, v);
+    }
+    put_word(out, static_cast<std::uint32_t>(ranges.size() / 2));
+    std::size_t at = 0;
+    for (std::size_t i = 0; i + 1 < ranges.size(); i += 2) {
+        const std::uint32_t size = ranges[i + 1];
+        put_word(out, ranges[i]);
+        put_word(out, size);
+        out.insert(
+            out.end(),
+            memory.begin() + static_cast<std::ptrdiff_t>(at),
+            memory.begin() + static_cast<std::ptrdiff_t>(at + size)
+        );
+        out.resize((out.size() + 3) & ~std::size_t{3}, 0);
+        at += size;
+    }
+    put(s, "ORLQ", out);
+}
+
 void write(std::uint64_t tick, int level, std::span<const std::uint8_t> vif) {
     Stream* s = stream();
     if (s == nullptr) {

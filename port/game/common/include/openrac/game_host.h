@@ -985,6 +985,24 @@ typedef struct openrac_game_image {
 
 void openrac_game_load_image(const openrac_game_image* image);
 
+/* For the renderer tests (OPENRAC_LIST_STREAM, docs/port/RENDER_ORACLE.md): a game routine the
+ * port draws natively, as a call the PS2 model can run from the retail program. entry and a0-a2
+ * the call, gp the program's gp, list_pointer the word holding the display list's write pointer,
+ * ranges count triples (address in the model, address read here, bytes) of game memory the
+ * routine reads: a level's copy of the routine reads its own copy of the globals, which the model
+ * puts at the executable's addresses. Nothing when not armed. */
+int openrac_game_list_armed(void);
+void openrac_game_list_call(
+    unsigned entry,
+    unsigned a0,
+    unsigned a1,
+    unsigned a2,
+    unsigned gp,
+    unsigned list_pointer,
+    const unsigned* ranges,
+    int count
+);
+
 /* The game reading a rectangle of the GS's memory back (sceGsExecStoreImage):
  * the source, and the game address the pixels go to. The renderer answers
  * reads of the frame buffer with the frame it drew. */

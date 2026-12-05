@@ -63,10 +63,12 @@ StreamReader::~StreamReader() {
 bool StreamReader::next(Record& out) {
     u8 head[16];
     if (file_ == nullptr || std::fread(head, 1, 16, file_) != 16
-        || (std::memcmp(head, "ORLT", 4) != 0 && std::memcmp(head, "ORLI", 4) != 0)) {
+        || (std::memcmp(head, "ORLT", 4) != 0 && std::memcmp(head, "ORLI", 4) != 0
+            && std::memcmp(head, "ORLQ", 4) != 0)) {
         return false;
     }
     out.upload = head[3] == 'I';
+    out.call = head[3] == 'Q';
     out.tick = u32_at(head + 4);
     out.level = static_cast<s32>(u32_at(head + 8));
     out.vif.resize(u32_at(head + 12));
@@ -169,7 +171,7 @@ void Oracle::clear_buffers() {
     }
 }
 
-Tick Oracle::feed(const Record& record, bool keep_primitives) {
+Tick Oracle::feed(const Record& record, bool keep_primitives, const std::vector<u8>& after) {
     Tick t;
     t.tick = record.tick;
     t.level = record.level;
@@ -190,6 +192,12 @@ Tick Oracle::feed(const Record& record, bool keep_primitives) {
     const u64 unknown = graphics_->vif.unknown_codes;
     const u64 bad = graphics_->gs.stats.bad_registers;
     graphics_->vif.write(record.vif.data(), record.vif.size());
+    if (!after.empty()) {
+        graphics_->gs.finish();
+        graphics_->vif.drop_partial();
+        graphics_->gif.reset();
+        graphics_->vif.write(after.data(), after.size());
+    }
     graphics_->gs.finish();
     t.unloaded_starts = graphics_->vif.unloaded_starts - unloaded;
     t.unknown_codes = graphics_->vif.unknown_codes - unknown;

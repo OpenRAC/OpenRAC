@@ -8,7 +8,10 @@
 // File: the 8 bytes "ORLSTRM1", then one record a tick: the 4 bytes "ORLT", the tick (u32), the
 // level (s32), the size (u32) and that many bytes of VIF data. Little endian. An image the game
 // uploads outside its lists (sceGsExecLoadImage) is a record "ORLI" of the same layout, between
-// the ticks, its VIF data a DIRECT transfer of the image. Reading the game memory only, it cannot
+// the ticks, its VIF data a DIRECT transfer of the image. A routine the port draws natively is a
+// record "ORLQ": entry, a0, a1, a2, gp, the list pointer's address, a count of memory ranges
+// (u32 each), then each range: address, size, bytes (padded to 4). The model runs the retail
+// routine with that memory and draws what it writes to the list. Reading the game memory only, it cannot
 // change the game.
 #pragma once
 
@@ -34,6 +37,13 @@ void write_image(
     std::uint32_t width,
     std::uint32_t height,
     std::span<const std::uint8_t> pixels
+);
+
+// Appends a call of a game routine the port draws natively. memory: the ranges' bytes, in order.
+void write_call(
+    std::span<const std::uint32_t> head,
+    std::span<const std::uint32_t> ranges,
+    std::span<const std::uint8_t> memory
 );
 
 }  // namespace openrac::frontend::list_stream

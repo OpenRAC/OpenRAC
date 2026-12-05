@@ -44,9 +44,14 @@ struct Record {
      * `vif` is a DIRECT transfer of it, `tick` the last tick before it.
      */
     bool upload = false;
+    /**
+     * A call of a game routine the port draws natively ("ORLQ"), not a tick: `vif` holds the
+     * call (oracle/calls.h), which belongs to the next tick's list.
+     */
+    bool call = false;
 };
 
-/** Reads the file OPENRAC_LIST_STREAM wrote: "ORLSTRM1", then records "ORLT" and "ORLI". */
+/** Reads the file OPENRAC_LIST_STREAM wrote: "ORLSTRM1", then records "ORLT", "ORLI", "ORLQ". */
 class StreamReader {
 public:
     /** Opens a stream; `ok()` says whether it is one. */
@@ -122,8 +127,10 @@ public:
      * programs, textures and colour tables sent on earlier ticks stay in the model.
      *
      * @param keep_primitives Keep each primitive's state and box in the result.
+     * @param after VIF data drawn after the list, from a command and a GIF tag: the game
+     *     routines' output the port drew natively (Calls), which the game put inside the list.
      */
-    Tick feed(const Record& record, bool keep_primitives);
+    Tick feed(const Record& record, bool keep_primitives, const std::vector<u8>& after = {});
 
     /** Writes an upload record's image into the GS memory (no tick, nothing cleared). */
     void upload(const Record& record);

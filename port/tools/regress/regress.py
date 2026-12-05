@@ -85,7 +85,8 @@ def cmd_run(args) -> int:
     env, settings = dict(args.env or []), dict(args.setting or [])
     if args.oracle:
         # The lists and the shots `regress.py oracle` compares (oracle.py): the PS2's picture shape.
-        env = {**oracle_mod.run_env(*oracle_mod.parse_every(args.oracle), native_2d=args.native_2d), **env}
+        env = {**oracle_mod.run_env(*oracle_mod.parse_every(args.oracle), native_2d=args.native_2d,
+                                     game=args.game), **env}
         settings = {**oracle_mod.SETTINGS, **settings}
     out = runner.run(args.game, levels, build, Path(args.out) if args.out else None, args.jobs,
                      Path(args.data) if args.data else None, Path(args.level_data) if args.level_data else None,

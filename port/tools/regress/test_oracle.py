@@ -139,6 +139,22 @@ class Run(unittest.TestCase):
         self.assertNotIn("effects", env["OPENRAC_HIDE_PASSES"])
         self.assertEqual(env["OPENRAC_UI_REPLAY"], "1")  # the model needs the game's 2D packets
 
+    def test_quads_are_left_out_only_where_the_model_cannot_draw_them(self):
+        self.assertEqual(oracle.run_env(50, 0, game="rac2-ntsc")["OPENRAC_EFFECT_QUADS_OFF"], "1")
+        self.assertNotIn("OPENRAC_EFFECT_QUADS_OFF", oracle.run_env(50, 0, game="rac1-ntsc"))
+
+    def test_the_program_comes_from_the_runs_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Path(d)
+            disc = run / "data" / "iso_data" / "game"
+            disc.mkdir(parents=True)
+            (disc / "SYSTEM.CNF").write_text("BOOT2 = cdrom0:\\SCUS_123.45;1\nVER = 1.00\n")
+            (disc / "SCUS_123.45").write_bytes(b"\x7fELF")
+            (run / "run.json").write_text(json.dumps({"data": str(run / "data")}))
+            (run / "route").mkdir()
+            self.assertEqual(oracle.program(run / "route"), disc / "SCUS_123.45")
+            self.assertIsNone(oracle.program(Path(d) / "nowhere" / "route"))
+
     def test_a_native_run_takes_shots_only(self):
         env = oracle.run_env(50, 1800, native_2d=True)
         self.assertNotIn("OPENRAC_UI_REPLAY", env)

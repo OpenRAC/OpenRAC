@@ -34,7 +34,7 @@ target_include_directories(openrac_ps2 PUBLIC src/ps2 src)
 
 # The renderer tests' PS2 model: the port's display lists (OPENRAC_LIST_STREAM) drawn tick by tick
 # (docs/port/RENDER_ORACLE.md).
-add_library(openrac_oracle STATIC src/oracle/oracle.cpp)
+add_library(openrac_oracle STATIC src/oracle/oracle.cpp src/oracle/calls.cpp)
 target_include_directories(openrac_oracle PUBLIC src)
 target_link_libraries(openrac_oracle PUBLIC openrac_ps2)
 add_executable(openrac-gsref src/app/gsref.cpp)

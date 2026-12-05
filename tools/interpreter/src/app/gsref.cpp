@@ -5,7 +5,7 @@
  * openrac-gsref: the PS2 picture of the ticks of a port run (docs/port/RENDER_ORACLE.md).
  *
  *     openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] [--threads N]
- *                  [--clear 0|1] [--fills 0|1] [--only TEXT]
+ *                  [--clear 0|1] [--fills 0|1] [--only TEXT] [--elf PROGRAM]
  *
  * STREAM is the file OPENRAC_LIST_STREAM wrote. Every tick is run, from the first; for the ticks
  * asked for (--at, or every N from --from) it writes OUT/gs_<tick>.ppm (the main target, cut to its
@@ -16,6 +16,8 @@
  * ticks drew). Whole-frame fills (the game's clear) are left out, as the port's renderer leaves
  * them out and clears itself (--fills 1 draws them). --only TEXT draws only the primitives whose
  * state line holds TEXT (one layer, by its texture or blend), the rest still set registers.
+ * --elf PROGRAM (the game's retail program): the calls of routines the port draws natively
+ * (rac1's effect quads, "ORLQ") run from it, and what they wrote is drawn after the next list.
  *
  * Test-only: it reads a stream made from your own disc's game, on your machine. The port itself
  * emulates nothing.
@@ -24,9 +26,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
+#include "oracle/calls.h"
 #include "oracle/oracle.h"
 
 namespace {
@@ -35,7 +40,7 @@ void usage() {
     std::fprintf(
         stderr,
         "usage: openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] "
-        "[--threads N] [--clear 0|1] [--fills 0|1] [--only TEXT]\n"
+        "[--threads N] [--clear 0|1] [--fills 0|1] [--only TEXT] [--elf PROGRAM]\n"
     );
 }
 
@@ -51,7 +56,7 @@ int main(int argc, char** argv) {
     unsigned long every = 0, from = 0, until = ~0ul;
     unsigned threads = 0;
     bool clear = true, fills = false;
-    std::string only;
+    std::string only, elf;
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::string flag = argv[i];
         char* value = argv[i + 1];
@@ -74,6 +79,8 @@ int main(int argc, char** argv) {
             clear = std::strtoul(value, nullptr, 10) != 0;
         } else if (flag == "--only") {
             only = value;
+        } else if (flag == "--elf") {
+            elf = value;
         } else if (flag == "--fills") {
             fills = std::strtoul(value, nullptr, 10) != 0;
         } else {
@@ -112,8 +119,17 @@ int main(int argc, char** argv) {
     model.set_clear_each_tick(clear);
     model.set_fills_as_clear(!fills);
     model.set_only(only);
+    std::unique_ptr<oracle::Calls> calls;
+    if (!elf.empty()) {
+        calls = std::make_unique<oracle::Calls>(elf);
+        if (!calls->ok()) {
+            std::fprintf(stderr, "%s is not an ELF program\n", elf.c_str());
+            return 1;
+        }
+    }
+    std::vector<ps2::u8> called;
     oracle::Record record;
-    unsigned long fed = 0, pictures = 0, uploads = 0;
+    unsigned long fed = 0, pictures = 0, uploads = 0, ran = 0, failed = 0, skipped = 0;
     double ms = 0;
     while (reader.next(record) && record.tick <= until) {
         if (record.upload) {
@@ -121,10 +137,21 @@ int main(int argc, char** argv) {
             uploads++;
             continue;
         }
+        if (record.call) {
+            if (!calls) {
+                skipped++;
+            } else if (calls->run(record.vif, called)) {
+                ran++;
+            } else {
+                failed++;
+            }
+            continue;
+        }
         const bool wanted =
             at.count(record.tick) != 0
             || (every != 0 && record.tick >= from && (record.tick - from) % every == 0);
-        const oracle::Tick tick = model.feed(record, wanted);
+        const oracle::Tick tick = model.feed(record, wanted, called);
+        called.clear();
         fed++;
         ms += tick.ms;
         // Every tick whose list was not all the game's, picture or not.
@@ -205,7 +232,8 @@ int main(int argc, char** argv) {
     }
     std::printf(
         "%lu ticks (%lu with a broken list), %lu uploads, %.2f ms a tick, %lu pictures, %zu GS "
-        "states, %llu fills left out, todo %#x\n",
+        "states, %llu fills left out, todo %#x, %lu game calls run (%lu failed, %lu without "
+        "--elf)\n",
         fed,
         broken_ticks,
         uploads,
@@ -213,7 +241,10 @@ int main(int argc, char** argv) {
         pictures,
         model.states().size(),
         static_cast<unsigned long long>(model.fills_left_out()),
-        model.todo()
+        model.todo(),
+        ran,
+        failed,
+        skipped
     );
     return 0;
 }

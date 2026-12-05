@@ -45,13 +45,20 @@ def parse_every(text: str) -> tuple[int, int]:
     return int(every), int(start or 0)
 
 
-def run_env(every: int, start: int, native_2d: bool = False) -> dict[str, str]:
+# The versions whose effect quads the model draws: the port records each call of the game's quad
+# routine and the model runs it from the retail program (gsref --elf).
+QUAD_CALLS = {"rac1-ntsc"}
+
+
+def run_env(every: int, start: int, native_2d: bool = False, game: str = "") -> dict[str, str]:
     """The switches of a route's run in an oracle run. The game sends its own 2D packets
     (OPENRAC_UI_REPLAY), so the model has the HUD and menus too. native_2d: shots only, with the
-    port's own 2D layer, for `compare_native` against an oracle run of the same routes."""
+    port's own 2D layer, for `compare_native` against an oracle run of the same routes. The
+    effect quads are left out of the port's picture where the model cannot draw them."""
     env = {"OPENRAC_SHOT": f"{every}:{SHOT_PREFIX}", "OPENRAC_SHOT_FROM": str(start),
-           "OPENRAC_HIDE_PASSES": NATIVE_PASSES, "OPENRAC_BLACK_CLEAR": "1",
-           "OPENRAC_EFFECT_QUADS_OFF": "1"}
+           "OPENRAC_HIDE_PASSES": NATIVE_PASSES, "OPENRAC_BLACK_CLEAR": "1"}
+    if game not in QUAD_CALLS:
+        env["OPENRAC_EFFECT_QUADS_OFF"] = "1"
     if not native_2d:
         env.update(OPENRAC_LIST_STREAM=STREAM, OPENRAC_UI_REPLAY="1")
     return env
@@ -67,12 +74,29 @@ def shots(route_dir: Path) -> dict[int, Path]:
     return out
 
 
+def program(route_dir: Path) -> Path | None:
+    """The game's retail program of a run (its data folder, run.json), for gsref --elf."""
+    meta = route_dir.parent / "run.json"
+    if not meta.exists():
+        return None
+    data = Path(json.loads(meta.read_text()).get("data", ""))
+    for cnf in sorted(data.glob("iso_data/*/SYSTEM.CNF")):
+        for line in cnf.read_text(errors="replace").splitlines():
+            if line.replace(" ", "").startswith("BOOT2="):
+                name = line.split("\\")[-1].split(";")[0].strip()
+                if (cnf.parent / name).exists():
+                    return cnf.parent / name
+    return None
+
+
 def run_gsref(gsref: Path, route_dir: Path, ticks: list[int], threads: int = 4) -> Path:
     """The model's pictures of those ticks, in ROUTE/gs."""
     out = route_dir / "gs"
     out.mkdir(exist_ok=True)
+    elf = program(route_dir)
     subprocess.run([str(gsref), str(route_dir / STREAM), str(out), "--at", ",".join(map(str, ticks)),
-                    "--threads", str(threads)], check=True, capture_output=True, text=True)
+                    "--threads", str(threads)] + (["--elf", str(elf)] if elf else []),
+                   check=True, capture_output=True, text=True)
     return out
 
 

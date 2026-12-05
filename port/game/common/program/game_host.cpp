@@ -26,6 +26,7 @@
 #include "openrac/game_host.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -344,6 +345,46 @@ void openrac_game_set_video_mode(int interlace, int mode, int field_mode) {
                                 : " (PAL 50 Hz: the port keeps 60)"
         );
     });
+}
+
+int openrac_game_list_armed(void) {
+#ifdef OPENRAC_FRONTEND
+    return frontend::list_stream::armed() ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+void openrac_game_list_call(
+    unsigned entry,
+    unsigned a0,
+    unsigned a1,
+    unsigned a2,
+    unsigned gp,
+    unsigned list_pointer,
+    const unsigned* ranges,
+    int count
+) {
+#ifdef OPENRAC_FRONTEND
+    if (!frontend::list_stream::armed() || count <= 0) {
+        return;
+    }
+    const std::array<std::uint32_t, 6> head{entry, a0, a1, a2, gp, list_pointer};
+    std::vector<std::uint32_t> pairs;
+    std::vector<std::uint8_t> memory;
+    for (int i = 0; i < count; ++i) {
+        const std::uint32_t address = ranges[3 * i], from = ranges[3 * i + 1],
+                            size = ranges[3 * i + 2];
+        pairs.push_back(address);
+        pairs.push_back(size);
+        const auto* bytes = static_cast<const std::uint8_t*>(G(from));
+        memory.insert(memory.end(), bytes, bytes + size);
+    }
+    frontend::list_stream::write_call(head, pairs, memory);
+#else
+    (void)entry, (void)a0, (void)a1, (void)a2, (void)gp, (void)list_pointer, (void)ranges,
+        (void)count;
+#endif
 }
 
 void openrac_game_load_image(const openrac_game_image* image) {

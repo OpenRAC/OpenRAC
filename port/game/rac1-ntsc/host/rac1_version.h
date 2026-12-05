@@ -425,6 +425,14 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_00205660 game_FUN_00204e30
 #define func_0020C2F8 game_FUN_0020b4a8
 
+/* The quad routine (effect_quad.c) as the PS2 model runs it from the retail program (renderer
+ * tests): its address, gp, the display list's write pointer, and the game memory it reads (the
+ * camera's view matrix and position, the screen scale and offset, two constants). */
+#define RAC1_QUAD_ENTRY 0x001F7D30u
+#define RAC1_QUAD_GP 0x00166C00u
+#define RAC1_QUAD_LIST_POINTER 0x00160F00u
+#define RAC1_QUAD_GLOBALS 0x00186F40u, 0x180u, 0x0018CE80u, 0x40u, 0x00160B20u, 0x20u
+
 /* ---- generated below ---- */
 
 /* Functions: games/rac1's name, this version's. */
