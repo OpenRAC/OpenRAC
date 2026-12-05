@@ -71,17 +71,17 @@ class Compare(unittest.TestCase):
     def test_hud_parts_are_found_where_they_moved(self):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)
-            port = Image.new("RGB", (112, 48))
-            ImageDraw.Draw(port).rectangle((2, 4, 13, 15), fill=(200, 100, 50))  # moved left
-            ImageDraw.Draw(port).rectangle((40, 30, 60, 40), fill=(50, 100, 200))  # wrong colour
+            port = Image.new("RGB", (224, 96))  # 4:3 middle 128 wide, from x 48
+            ImageDraw.Draw(port).rectangle((4, 8, 27, 31), fill=(200, 100, 50))  # moved left
+            ImageDraw.Draw(port).rectangle((104, 60, 144, 80), fill=(50, 100, 200))  # wrong colour
             port.save(folder / "port_10.png")
-            gs = Image.new("RGB", (32, 24))
-            ImageDraw.Draw(gs).rectangle((2, 2, 7, 7), fill=(200, 100, 50))
-            ImageDraw.Draw(gs).rectangle((14, 15, 24, 20), fill=(50, 200, 50))
+            gs = Image.new("RGB", (64, 48))
+            ImageDraw.Draw(gs).rectangle((4, 4, 15, 15), fill=(200, 100, 50))
+            ImageDraw.Draw(gs).rectangle((28, 30, 48, 40), fill=(50, 200, 50))
             gs.save(folder / "gs_10.ppm")
             parts = oracle.compare_edges(folder / "port_10.png", folder / "gs_10.ppm")
         self.assertEqual([p["found"] for p in parts], [True, False])
-        self.assertEqual(parts[0]["moved"], -26)
+        self.assertEqual(parts[0]["moved"], -52)
 
     def test_a_route_without_a_model_picture_says_so(self):
         with tempfile.TemporaryDirectory() as d:
@@ -103,6 +103,29 @@ class Compare(unittest.TestCase):
             self.assertIn("no model picture", oracle.table("r", oracle.compare_route(route, None)))
 
 
+@unittest.skipIf(Image is None, "needs Pillow")
+class Native(unittest.TestCase):
+    def test_a_moved_panel_is_found_and_sharper_text_is_not(self):
+        with tempfile.TemporaryDirectory() as d:
+            native, replay = Path(d) / "n", Path(d) / "r"
+            native.mkdir(), replay.mkdir()
+            for folder, x, text in ((native, 60, (255, 255, 255)), (replay, 40, (230, 230, 230))):
+                for tick in (10, 20):
+                    im = Image.new("RGB", (160, 96))
+                    ImageDraw.Draw(im).rectangle((10, 10, 30, 14), fill=text)  # the same text
+                    ImageDraw.Draw(im).rectangle((x if tick == 20 else 40, 50, (x if tick == 20 else 40) + 30, 80),
+                                                 fill=(40, 80, 200))
+                    im.save(folder / f"port_{tick}.png")
+            results = oracle.compare_native(native, replay)
+        self.assertEqual([r["tick"] for r in results], [10, 20])
+        self.assertEqual(results[0]["parts"], [])
+        self.assertTrue(results[1]["parts"])
+        boxes = [p["box"] for p in results[1]["parts"]]  # where it was and where it is
+        self.assertLess(min(b[0] for b in boxes), 45)
+        self.assertGreater(max(b[2] for b in boxes), 85)
+        self.assertIn("1 of 2 shots", oracle.native_table("r", results))
+
+
 class Run(unittest.TestCase):
     def test_every_and_from(self):
         self.assertEqual(oracle.parse_every("50"), (50, 0))
@@ -114,6 +137,13 @@ class Run(unittest.TestCase):
         self.assertEqual(env["OPENRAC_SHOT_FROM"], "1800")
         self.assertIn("terrain", env["OPENRAC_HIDE_PASSES"])
         self.assertNotIn("effects", env["OPENRAC_HIDE_PASSES"])
+        self.assertEqual(env["OPENRAC_UI_REPLAY"], "1")  # the model needs the game's 2D packets
+
+    def test_a_native_run_takes_shots_only(self):
+        env = oracle.run_env(50, 1800, native_2d=True)
+        self.assertNotIn("OPENRAC_UI_REPLAY", env)
+        self.assertNotIn("OPENRAC_LIST_STREAM", env)
+        self.assertEqual(env["OPENRAC_SHOT"], "50:port_")
 
     def test_shots_by_tick(self):
         with tempfile.TemporaryDirectory() as d:

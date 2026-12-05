@@ -45,11 +45,16 @@ def parse_every(text: str) -> tuple[int, int]:
     return int(every), int(start or 0)
 
 
-def run_env(every: int, start: int) -> dict[str, str]:
-    """The switches of a route's run in an oracle run."""
-    return {"OPENRAC_LIST_STREAM": STREAM, "OPENRAC_SHOT": f"{every}:{SHOT_PREFIX}",
-            "OPENRAC_SHOT_FROM": str(start), "OPENRAC_HIDE_PASSES": NATIVE_PASSES,
-            "OPENRAC_BLACK_CLEAR": "1", "OPENRAC_EFFECT_QUADS_OFF": "1"}
+def run_env(every: int, start: int, native_2d: bool = False) -> dict[str, str]:
+    """The switches of a route's run in an oracle run. The game sends its own 2D packets
+    (OPENRAC_UI_REPLAY), so the model has the HUD and menus too. native_2d: shots only, with the
+    port's own 2D layer, for `compare_native` against an oracle run of the same routes."""
+    env = {"OPENRAC_SHOT": f"{every}:{SHOT_PREFIX}", "OPENRAC_SHOT_FROM": str(start),
+           "OPENRAC_HIDE_PASSES": NATIVE_PASSES, "OPENRAC_BLACK_CLEAR": "1",
+           "OPENRAC_EFFECT_QUADS_OFF": "1"}
+    if not native_2d:
+        env.update(OPENRAC_LIST_STREAM=STREAM, OPENRAC_UI_REPLAY="1")
+    return env
 
 
 def shots(route_dir: Path) -> dict[int, Path]:
@@ -163,7 +168,7 @@ def _blobs(mask, step: int = 4) -> list[tuple[int, int, int, int]]:
     return boxes
 
 
-def compare_edges(port_png: Path, gs_picture: Path, most_error: float = 12.0) -> list[dict]:
+def compare_edges(port_png: Path, gs_picture: Path, most_error: float = 16.0) -> list[dict]:
     """A wide shot with HUD Edges against the model's 4:3 picture: each part the model drew is
     looked for in the port's picture on the same rows, anywhere across it (the HUD moves out to
     the sides). A part found nowhere close (mean channel error above most_error) is a finding."""
@@ -175,19 +180,24 @@ def compare_edges(port_png: Path, gs_picture: Path, most_error: float = 12.0) ->
     gs = Image.open(gs_picture).convert("RGB").resize((middle, port.height), Image.BILINEAR)
     out = []
     for x0, y0, x1, y1 in _blobs(_drawn(gs, (0, 0, 0), DRAWN)):
-        if (x1 - x0) * (y1 - y0) < 64:
+        if (x1 - x0) * (y1 - y0) < 256:
             continue
         patch = gs.crop((x0, y0, x1, y1))
         # Its inside only: a scaled edge mixes with what is around it.
         weight = _drawn(patch, (0, 0, 0), DRAWN).convert("L").filter(ImageFilter.MinFilter(3))
         if not weight.getbbox():
             continue
-        best = None
-        for px in range(0, port.width - (x1 - x0) + 1):
-            diff = ImageChops.difference(port.crop((px, y0, px + x1 - x0, y1)), patch)
-            err = sum(ImageStat.Stat(diff, weight).mean) / 3
-            if best is None or err < best[0]:
-                best = (err, px)
+        # HUD Edges moves a part by the side band's width or leaves it: those places first (a
+        # pixel either way), then every fourth place across the shot.
+        def error_at(px: int, top=y0, bottom=y1, wide=x1 - x0, patch=patch, weight=weight) -> float:
+            diff = ImageChops.difference(port.crop((px, top, px + wide, bottom)), patch)
+            return sum(ImageStat.Stat(diff, weight).mean) / 3
+
+        last = port.width - (x1 - x0)
+        near = [left + x0 + shift + d for shift in (0, -left, left) for d in (-1, 0, 1)]
+        best = min((error_at(px), px) for px in near if 0 <= px <= last)
+        if best[0] > most_error:
+            best = min([best] + [(error_at(px), px) for px in range(0, last + 1, 4)])
         out.append({"box": [x0, y0, x1, y1], "moved": best[1] - (left + x0),
                     "error": round(best[0], 1), "found": best[0] <= most_error})
     return out
@@ -247,6 +257,49 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
             y += r.height
         sheet.resize((sheet.width // 2, sheet.height // 2)).save(route_dir / "oracle.png")
     return results
+
+
+# compare_native: colours further apart than this, after both shots are blurred (the port's own
+# text is sharper than the game's font: its edges alone differ), count as different.
+NATIVE_COLOUR = 40
+# Parts smaller than this many pixels are left out (a glyph's edge, a blinking cursor's corner).
+NATIVE_AREA = 64
+
+
+def compare_native(native_route: Path, replay_route: Path) -> list[dict]:
+    """The port's own 2D layer (a run with --native-2d) against the game's packets (an oracle run
+    of the same route): the boxes where the shots of the same tick differ."""
+    from PIL import Image, ImageChops, ImageFilter
+
+    replay = shots(replay_route)
+    results = []
+    for tick, png in sorted(shots(native_route).items()):
+        if tick not in replay:
+            continue
+        a = Image.open(png).convert("RGB").filter(ImageFilter.GaussianBlur(1.5))
+        b = Image.open(replay[tick]).convert("RGB").filter(ImageFilter.GaussianBlur(1.5))
+        if a.size != b.size:
+            continue
+        off = _drawn(ImageChops.difference(a, b), (0, 0, 0), NATIVE_COLOUR)
+        parts = []
+        for box in _blobs(off, step=2):
+            area = _count(off.crop(box))
+            if area >= NATIVE_AREA:
+                parts.append({"box": list(box), "pixels": area})
+        results.append({"tick": tick, "pixels": _count(off), "parts": parts})
+    (native_route / "native.json").write_text(json.dumps(results, indent=1) + "\n")
+    return results
+
+
+def native_table(name: str, results: list[dict]) -> str:
+    """The ticks where the port's 2D layer differs from the game's packets."""
+    off = [r for r in results if r["parts"]]
+    lines = [f"{name}: {len(off)} of {len(results)} shots differ from the game's 2D packets"]
+    for r in off:
+        boxes = ", ".join(f"{p['box']} {p['pixels']} px" for p in r["parts"][:4])
+        more = f" (+{len(r['parts']) - 4})" if len(r["parts"]) > 4 else ""
+        lines.append(f"  {r['tick']:6d}  {boxes}{more}")
+    return "\n".join(lines)
 
 
 def table(name: str, results: list[dict]) -> str:

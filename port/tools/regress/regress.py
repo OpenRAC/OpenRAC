@@ -11,6 +11,7 @@
     regress.py reach RUN [RUN ...] [--top N] [--json FILE]
     regress.py coverage RUN [RUN ...] [--top N] [--json FILE]  (what the game drew and the port did not)
     regress.py oracle RUN [RUN ...] [--gsref BIN]            (shots of a run --oracle against the PS2 model)
+    regress.py native NATIVE_RUN REPLAY_RUN                  (the port's own 2D layer against the game's packets)
     regress.py card --game rac1-pal|rac1-ntsc [--from DIR]  (the prepared memory card, a copy)
     regress.py sets                                          (the route sets and their routes)
 
@@ -84,7 +85,7 @@ def cmd_run(args) -> int:
     env, settings = dict(args.env or []), dict(args.setting or [])
     if args.oracle:
         # The lists and the shots `regress.py oracle` compares (oracle.py): the PS2's picture shape.
-        env = {**oracle_mod.run_env(*oracle_mod.parse_every(args.oracle)), **env}
+        env = {**oracle_mod.run_env(*oracle_mod.parse_every(args.oracle), native_2d=args.native_2d), **env}
         settings = {**oracle_mod.SETTINGS, **settings}
     out = runner.run(args.game, levels, build, Path(args.out) if args.out else None, args.jobs,
                      Path(args.data) if args.data else None, Path(args.level_data) if args.level_data else None,
@@ -331,6 +332,19 @@ def cmd_oracle(args) -> int:
     return 0
 
 
+def cmd_native(args) -> int:
+    native, replay = resolve(args.native), resolve(args.replay)
+    every = {}
+    for route_dir in sorted(p for p in native.iterdir() if (replay / p.name).is_dir()):
+        results = oracle_mod.compare_native(route_dir, replay / route_dir.name)
+        if results:
+            print(oracle_mod.native_table(route_dir.name, results))
+            every[route_dir.name] = results
+    if args.json:
+        Path(args.json).write_text(json.dumps(every, indent=1))
+    return 0
+
+
 def key_value(text: str) -> tuple[str, str]:
     """KEY=VALUE as --env and --setting take it."""
     key, eq, value = text.partition("=")
@@ -361,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--oracle", metavar="EVERY[:FROM]",
                    help="write each tick's display list and a shot every EVERY frames from FROM, "
                         "for `regress.py oracle` (docs/port/RENDER_ORACLE.md)")
+    r.add_argument("--native-2d", action="store_true",
+                   help="with --oracle: shots only, with the port's own 2D layer, for `regress.py native`")
     r.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("compare", help="two runs, aligned on control")
@@ -415,6 +431,11 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--threads", type=int, default=4, help="the model's drawing threads (default 4)")
     q.add_argument("--json", help="every tick's numbers, to this file")
     q.set_defaults(fn=cmd_oracle)
+    n = sub.add_parser("native", help="the port's own 2D layer (run --oracle --native-2d) against the game's packets (run --oracle)")
+    n.add_argument("native")
+    n.add_argument("replay")
+    n.add_argument("--json", help="every tick's boxes, to this file")
+    n.set_defaults(fn=cmd_native)
 
     t = sub.add_parser("sets", help="the route sets and their routes")
     t.add_argument("--routes", help="another routes file")
