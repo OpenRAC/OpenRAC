@@ -582,12 +582,10 @@ public:
 
     bool second_context_strip_first() const override { return true; }
 
-    // The strip program is rac1's (the same VU1 code in SCUS-97268): entry 0 loads the clip matrix
-    // (font_queue_vu_state's packet), entry 0xE cuts; part_draw_glint_effect's flag picks it.
+    // The strip program is rac1's (the same VU1 code in SCUS-97268 and SCES-51607): entry 0 loads
+    // the clip matrix (font_queue_vu_state's packet), entry 0xE cuts; part_draw_glint_effect's flag
+    // picks it.
     std::optional<StripCutProgram> strip_cut_program() const override {
-        if (&release_ != &kNtsc) {
-            return std::nullopt;
-        }
         return StripCutProgram{0x0, 0xE};
     }
 
