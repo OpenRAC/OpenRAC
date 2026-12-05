@@ -54,11 +54,14 @@ class Compare(unittest.TestCase):
             self.pictures(route, (8, 8, 39, 39), (4, 4, 19, 19))
             (route / oracle.STREAM).write_bytes(b"ORLSTRM1")
             (route / "gs").mkdir()
-            (route / "gs" / "gs_10.ppm").write_bytes((route / "gs_10.ppm").read_bytes())
-            (route / "gs" / "ticks.jsonl").write_text(
-                json.dumps({"tick": 10, "level": 1, "primitives": 3, "ms": 1.0, "picture": "gs_10.ppm"}) + "\n")
+            # The port's shot 10 goes with the model's tick 10 or 11.
+            model_tick = 11
+            (route / "gs" / "gs_11.ppm").write_bytes((route / "gs_10.ppm").read_bytes())
+            (route / "gs" / "ticks.jsonl").write_text(json.dumps(
+                {"tick": model_tick, "level": 1, "primitives": 3, "ms": 1.0, "picture": "gs_11.ppm"}) + "\n")
             results = oracle.compare_route(route, None)
             self.assertEqual(results[0]["tick"], 10)
+            self.assertIsNotNone(results[0]["model"])
             self.assertTrue((route / "oracle.png").exists())
             (route / "gs" / "ticks.jsonl").write_text("")
             self.assertIsNone(oracle.compare_route(route, None)[0]["model"])

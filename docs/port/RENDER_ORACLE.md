@@ -12,8 +12,16 @@ The model is test-only. It is never built into the port, and the port emulates n
 
 The lists hold what the game still sends to the GS in the port: liquids, effect strips,
 sprites and the 2D layer. The port draws terrain, ties, shrubs, mobys, the sky and particles
-from game data, so they are not in the lists. An oracle run hides those passes in the port,
-so both pictures hold the same things.
+from game data, so they are not in the lists. The effect quads (glows, beams, particles) are
+captured from the game's quad routine, so they are not in the lists either.
+
+An oracle run makes both pictures hold the same things:
+
+- The port hides the sky, terrain, ties, shrubs and mobys (`OPENRAC_HIDE_PASSES`), leaves out
+  the effect quads (`OPENRAC_EFFECT_QUADS_OFF`) and clears to black (`OPENRAC_BLACK_CLEAR`).
+- The model clears the buffers it draws to at the start of each tick (`--clear 0` keeps them).
+- The model leaves out whole-frame fills, the game's clear, as the port's renderer does: the
+  port clears the frame itself (`--fills 1` draws them).
 
 ## Running it
 
@@ -39,6 +47,10 @@ shot every EVERY frames from FROM, at the PS2's shape (4:3, one sample). `oracle
 - `port only`, `model only`: pixels only one side drew.
 - `colour off`: pixels both drew whose colours differ by more than 16 (edges left out).
 
+The list walked at tick N + 1 was built during tick N, with tick N's camera. The port draws
+tick N with that camera, so shot N is compared with the model's ticks N and N + 1, and the
+closer one counts (`lag` in the table).
+
 Each route folder gets `oracle.json` and `oracle.png` (port, model, overlap: grey both, red
 port only, green model only).
 
@@ -49,9 +61,12 @@ ticks, each primitive's state and box, and every GS state of the run.
 
 - The model's picture is on the PS2 grid (NTSC rac1: 512 x 416) and is scaled to the port's
   shot, so a one-pixel edge can differ.
-- The model has no world under the list: it blends over black and has no fog colour from the
-  world. Far water then looks dark in the model and not in the port. Not a port bug.
-- Particles and sprites the port draws from game data show as `port only`.
+- Neither side has the world under the list, so blends land on black in both. A blend over
+  the world is not checked.
+- The effect quads, the world, the sky and the frame's clear colour are not checked.
+- The 2D layer drawn natively (text, HUD icons: `openrac_ui_draw_quad`) leaves only a marker
+  in the list, so it shows as `port only`. Going Commando draws most of its 2D and effects so:
+  its lists hold little the model can check yet.
 - The model does not do dithering or edge antialiasing yet (`gs: not modelled yet`).
 
 ## Speed

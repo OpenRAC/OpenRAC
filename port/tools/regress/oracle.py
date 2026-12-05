@@ -21,14 +21,21 @@ from pathlib import Path
 
 # The passes the port draws from game data, not from the lists: hidden in an oracle run.
 NATIVE_PASSES = "sky,terrain,ties,shrubs,mobys"
-# The picture an oracle run draws: the PS2's shape, one sample, no scaling.
-SETTINGS = {"aspect": "4:3", "msaa": "1", "render_scale": "100", "window_size": "640x448"}
+# The picture an oracle run draws: the PS2's shape, one sample, no scaling, the game's own
+# textures and filtering, the game's draw distance.
+SETTINGS = {"aspect": "4:3", "msaa": "1", "render_scale": "100", "window_size": "640x448",
+            "texture_pack": "0", "own_texture_pack": "0", "enhanced_graphics": "0",
+            "texture_filter": "normal", "anisotropy": "1", "draw_distance": "100"}
 STREAM = "lists.orls"
 SHOT_PREFIX = "port_"
 # A pixel is drawn when a channel is above this (both pictures start black).
 DRAWN = 24
 # Colours further apart than this, in any channel, count as different where both drew.
 COLOUR = 16
+# The list walked at tick N + 1 was built during tick N, with tick N's camera. The port draws
+# the list's 3D strips with tick N's camera, and the 2D layer of the list walked at N. So the
+# port's shot N is compared with the model's ticks N and N + 1, and the closer one counts.
+LAGS = (0, 1)
 
 
 def parse_every(text: str) -> tuple[int, int]:
@@ -112,6 +119,12 @@ def compare(port_png: Path, gs_picture: Path, sheet_row: bool = False) -> tuple[
     return result, row
 
 
+def _worse(a: dict, b: dict) -> bool:
+    """Whether result a is a worse match than b: fewer pixels drawn by both and agreeing."""
+    return a["both"] - a["colour_off"] - a["port_only"] - a["model_only"] < \
+        b["both"] - b["colour_off"] - b["port_only"] - b["model_only"]
+
+
 def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list[dict]:
     """Every shot of a route against the model: ROUTE/oracle.json and ROUTE/oracle.png."""
     from PIL import Image
@@ -121,21 +134,27 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
         return []
     gs_dir = route_dir / "gs"
     if gsref is not None:
-        gs_dir = run_gsref(gsref, route_dir, sorted(taken), threads)
+        gs_dir = run_gsref(gsref, route_dir, sorted({t + lag for t in taken for lag in LAGS}), threads)
     ticks = {}
     for line in (gs_dir / "ticks.jsonl").read_text().splitlines():
         t = json.loads(line)
         ticks[int(t["tick"])] = t
     rows, results = [], []
     for tick, png in sorted(taken.items()):
-        t = ticks.get(tick)
-        if not t or not t.get("picture"):
+        best = None
+        for lag in LAGS:
+            t = ticks.get(tick + lag)
+            if not t or not t.get("picture"):
+                continue
+            r, row = compare(png, gs_dir / t["picture"], sheet_row=True)
+            r.update(tick=tick, lag=lag, level=t["level"], primitives=t["primitives"], model_ms=t["ms"])
+            if best is None or _worse(best[0], r):
+                best = (r, row)
+        if best is None:
             results.append({"tick": tick, "model": None})
             continue
-        r, row = compare(png, gs_dir / t["picture"], sheet_row=True)
-        r.update(tick=tick, level=t["level"], primitives=t["primitives"], model_ms=t["ms"])
-        results.append(r)
-        rows.append(row)
+        results.append(best[0])
+        rows.append(best[1])
     (route_dir / "oracle.json").write_text(json.dumps(results, indent=1) + "\n")
     if rows:
         sheet = Image.new("RGB", (rows[0].width, sum(r.height for r in rows)))
@@ -150,11 +169,11 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
 def table(name: str, results: list[dict]) -> str:
     """One line a tick."""
     lines = [f"{name}: {len(results)} ticks against the PS2 model",
-             "    tick  overlap  port only  model only  colour off  primitives"]
+             "    tick  lag  overlap  port only  model only  colour off  primitives"]
     for r in results:
         if r.get("model") is None:
             lines.append(f"  {r['tick']:6d}  (no model picture)")
             continue
-        lines.append(f"  {r['tick']:6d}  {r['overlap']:7.3f}  {r['port_only']:9d}  {r['model_only']:10d}"
+        lines.append(f"  {r['tick']:6d}  {r.get('lag', 0):3d}  {r['overlap']:7.3f}  {r['port_only']:9d}  {r['model_only']:10d}"
                      f"  {r['colour_off']:10d}  {r['primitives']:10d}")
     return "\n".join(lines)
