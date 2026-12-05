@@ -925,6 +925,7 @@ std::vector<std::uint8_t> direct_packets(
                 strip.z_masked = gs.zbuf_seen && ((gs.zbuf >> 32) & 1) != 0;
                 strip.z_written = gs.zbuf_seen && ((gs.zbuf >> 32) & 1) == 0;
                 strip.blend_disabled = strip_blend_disabled;
+                strip.second_context = strip_tag && strip_context;
                 strip.surface = surface;
                 strip.previous_parent = previous_effect_parent;
                 strip.previous_parent_position_only = previous_effect_parent_position_only;
@@ -994,6 +995,46 @@ std::vector<std::uint8_t> direct_packets(
         }
     }
     return gif;
+}
+
+// Whether two strips draw the same vertices in the same order.
+bool same_strip_place(
+    const renderer::EffectStrip& a,
+    const renderer::EffectStrip& b,
+    const std::vector<renderer::EffectVertex>& vertices
+) {
+    // Strips of different lengths, or past the vertex list, are never one tile drawn twice.
+    if (a.count != b.count || a.first + a.count > vertices.size()
+        || b.first + b.count > vertices.size()) {
+        return false;
+    }
+
+    // One moved vertex means the second strip is another shape, not a second layer.
+    for (std::uint32_t k = 0; k < a.count; ++k) {
+        const renderer::EffectVertex& u = vertices[a.first + k];
+        const renderer::EffectVertex& v = vertices[b.first + k];
+        // A second layer of one tile repeats each position exactly.
+        if (u.x != v.x || u.y != v.y || u.z != v.z) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Draws each second-context strip before the first-context strip just before it on the same
+// vertices (GameProfile::second_context_strip_first).
+void second_context_strips_first(
+    std::vector<renderer::EffectStrip>& strips, const std::vector<renderer::EffectVertex>& vertices
+) {
+    // Each strip is checked against the one before it, in the game's order.
+    for (std::size_t i = 1; i < strips.size(); ++i) {
+        // Only a first-context then second-context pair on one tile swaps, and it swaps once.
+        if (strips[i].second_context && !strips[i - 1].second_context
+            && same_strip_place(strips[i - 1], strips[i], vertices)) {
+            std::swap(strips[i - 1], strips[i]);
+            ++i;
+        }
+    }
 }
 
 // The inverse of a view matrix (a rotation and a translation, column-major).
@@ -3484,6 +3525,10 @@ TickPackets capture_2d_path(
         sent_chain ? earlier : std::span<const std::uint32_t>{},
         &g->effect_images
     );
+    // Some games' second-context layer shows under the first-context one on the console.
+    if (g->render.profile->second_context_strip_first()) {
+        second_context_strips_first(strips, strip_vertices);
+    }
     // The strips that sample the game's frame copy are drawn from the window's own picture.
     for (renderer::EffectStrip& strip : strips) {
         strip.frame_copy =

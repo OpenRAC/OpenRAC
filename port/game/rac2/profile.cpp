@@ -580,6 +580,8 @@ public:
 
     bool interpolates_effect_quads() const override { return true; }
 
+    bool second_context_strip_first() const override { return true; }
+
     std::uint32_t particle_attachment(std::span<const std::uint8_t> record) const override {
         // Type 62, subtype 2 uses owner +0x24 and world offset +0x30; +0x23 applies an optional warp
         // (seen in game code: func_002C37E0 and func_002C36D0).
