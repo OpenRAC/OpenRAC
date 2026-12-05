@@ -172,7 +172,7 @@ public:
 
     /**
      * Draws only the primitives whose state line holds `text` (empty: all), to see one layer
-     * alone. The others still set registers; they are just not drawn.
+     * alone. The others still set registers; they are not drawn.
      */
     void set_only(std::string text) { only_ = std::move(text); }
 
