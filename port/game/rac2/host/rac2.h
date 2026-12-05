@@ -54,7 +54,7 @@ void rac2_install_mod_pages(void);
 uint32_t rac2_mod_pages_text(int id);
 int rac2_mod_pages_tick(void);
 
-/* Cutscenes in 16:9 (cutscene_wide.c): sets the game's 16:9 byte for one call during a cutscene
+/* Cutscenes filled in (cutscene_wide.c): sets the game's 16:9 byte for one call during a cutscene
  * when the player asked for it, -1 when not; end puts back what begin returned. */
 int rac2_cutscene_widescreen_begin(void);
 void rac2_cutscene_widescreen_end(int outer);
