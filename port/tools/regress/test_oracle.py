@@ -117,6 +117,19 @@ class Compare(unittest.TestCase):
             self.assertIsNone(oracle.compare_route(route, None)[0]["model"])
             self.assertIn("no model picture", oracle.table("r", oracle.compare_route(route, None)))
 
+    def test_a_tick_that_drew_nothing_is_black(self):
+        with tempfile.TemporaryDirectory() as d:
+            route = Path(d)
+            Image.new("RGB", (64, 48)).save(route / "port_10.png")
+            (route / oracle.STREAM).write_bytes(b"ORLSTRM1")
+            (route / "gs").mkdir()
+            Image.new("RGB", (64, 48), (90, 90, 90)).save(route / "gs" / "gs_11.ppm")
+            (route / "gs" / "ticks.jsonl").write_text(
+                json.dumps({"tick": 10, "level": 1, "primitives": 0, "ms": 1.0, "picture": ""}) + "\n"
+                + json.dumps({"tick": 11, "level": 1, "primitives": 3, "ms": 1.0, "picture": "gs_11.ppm"}) + "\n")
+            result = oracle.compare_route(route, None)[0]
+            self.assertEqual((result["lag"], result["overlap"]), (0, 1.0))
+
 
 @unittest.skipIf(Image is None, "needs Pillow")
 class Native(unittest.TestCase):

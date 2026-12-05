@@ -286,9 +286,17 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
         best = None
         for lag in LAGS:
             t = ticks.get(tick + lag)
-            if not t or not t.get("picture"):
+            if not t:
                 continue
-            r, row = compare(png, gs_dir / t["picture"], sheet_row=True)
+            picture = gs_dir / t["picture"] if t.get("picture") else None
+            # A tick whose list drew nothing (a camera cut) leaves the model's picture black.
+            if picture is None and t.get("primitives") == 0:
+                picture = gs_dir / "black.png"
+                if not picture.exists():
+                    Image.new("RGB", (512, 416)).save(picture)
+            if picture is None:
+                continue
+            r, row = compare(png, picture, sheet_row=True)
             r.update(tick=tick, lag=lag, level=t["level"], primitives=t["primitives"], model_ms=t["ms"])
             # The model ran something that is not the game's list there: the picture is not one.
             broken = t.get("unknown_codes", 0) + t.get("unloaded_starts", 0) + t.get("bad_registers", 0)
@@ -301,7 +309,8 @@ def compare_route(route_dir: Path, gsref: Path | None, threads: int = 4) -> list
             continue
         # A wide shot: also each part of the model's picture looked for across it (HUD Edges).
         if best[0]["width"] < Image.open(png).width and not best[0].get("list_broken"):
-            parts = compare_edges(png, gs_dir / ticks[tick + best[0]["lag"]]["picture"])
+            picture = ticks[tick + best[0]["lag"]]["picture"] or "black.png"
+            parts = compare_edges(png, gs_dir / picture)
             best[0]["parts"] = len(parts)
             best[0]["parts_missing"] = [p for p in parts if not p["found"]]
         results.append(best[0])
