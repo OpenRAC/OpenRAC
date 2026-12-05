@@ -100,7 +100,7 @@ jobs:
     # installer_windows, installer_linux, installer_linux_arm64, installer_macos, installer_android
     name: "${{ format('installer_{0}', matrix.name == 'linux-arm64' && 'linux_arm64' || matrix.name) }}"
     needs: version
-    runs-on: ${{ matrix.os }}
+    # Three hours for every row: a cold compiler cache can take a build past two hours.
     # Two hours for every row: a cold compiler cache takes Windows and Android past an hour.
     timeout-minutes: 120
     env:
