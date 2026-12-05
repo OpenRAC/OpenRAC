@@ -219,6 +219,7 @@ enum class Var : std::uint16_t {
     StateDump,
     Strict,
     StripFogOff,
+    StripOnly,
     StripTrace,
     Stuck,
     SunDepthClamp,

@@ -63,6 +63,9 @@ private:
 struct Primitive {
     std::string state;
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+
+    /** Its vertices, "RGBA S T Q F" each (Gs::vertices). */
+    std::string vertices;
 };
 
 /** What one tick drew. */
@@ -130,6 +133,12 @@ public:
      */
     void set_fills_as_clear(bool on) { fills_as_clear_ = on; }
 
+    /**
+     * Draws only the primitives whose state line holds `text` (empty: all), to see one layer
+     * alone. The others still set registers; they are just not drawn.
+     */
+    void set_only(std::string text) { only_ = std::move(text); }
+
     /** Fills left out so far (set_fills_as_clear). */
     u64 fills_left_out() const { return fills_left_out_; }
 
@@ -143,6 +152,7 @@ private:
     bool keep_ = false;
     bool clear_ = true;
     bool fills_as_clear_ = true;
+    std::string only_;
     u64 fills_left_out_ = 0;
 
     /** A frame or Z buffer drawn to, and the largest scissor it was drawn with. */

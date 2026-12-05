@@ -5,15 +5,16 @@
  * openrac-gsref: the PS2 picture of the ticks of a port run (docs/port/RENDER_ORACLE.md).
  *
  *     openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] [--threads N]
- *                  [--clear 0|1] [--fills 0|1]
+ *                  [--clear 0|1] [--fills 0|1] [--only TEXT]
  *
  * STREAM is the file OPENRAC_LIST_STREAM wrote. Every tick is run, from the first; for the ticks
  * asked for (--at, or every N from --from) it writes OUT/gs_<tick>.ppm (the main target, cut to its
- * scissor) and OUT/prims_<tick>.tsv (each primitive's state and box). OUT/ticks.jsonl has a line
+ * scissor) and OUT/prims_<tick>.tsv (each primitive's box, state and vertices). OUT/ticks.jsonl has a line
  * for each of those ticks and OUT/states.tsv every GS state of the run with its count. Each tick
  * starts from black buffers, as the port's world under the list does (--clear 0 keeps what earlier
  * ticks drew). Whole-frame fills (the game's clear) are left out, as the port's renderer leaves
- * them out and clears itself (--fills 1 draws them).
+ * them out and clears itself (--fills 1 draws them). --only TEXT draws only the primitives whose
+ * state line holds TEXT (one layer, by its texture or blend), the rest still set registers.
  *
  * Test-only: it reads a stream made from your own disc's game, on your machine. The port itself
  * emulates nothing.
@@ -33,7 +34,7 @@ void usage() {
     std::fprintf(
         stderr,
         "usage: openrac-gsref STREAM OUT [--at T,T,...] [--every N] [--from T] [--until T] "
-        "[--threads N] [--clear 0|1] [--fills 0|1]\n"
+        "[--threads N] [--clear 0|1] [--fills 0|1] [--only TEXT]\n"
     );
 }
 
@@ -49,6 +50,7 @@ int main(int argc, char** argv) {
     unsigned long every = 0, from = 0, until = ~0ul;
     unsigned threads = 0;
     bool clear = true, fills = false;
+    std::string only;
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::string flag = argv[i];
         char* value = argv[i + 1];
@@ -69,6 +71,8 @@ int main(int argc, char** argv) {
             threads = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
         } else if (flag == "--clear") {
             clear = std::strtoul(value, nullptr, 10) != 0;
+        } else if (flag == "--only") {
+            only = value;
         } else if (flag == "--fills") {
             fills = std::strtoul(value, nullptr, 10) != 0;
         } else {
@@ -96,6 +100,7 @@ int main(int argc, char** argv) {
     oracle::Oracle model(threads);
     model.set_clear_each_tick(clear);
     model.set_fills_as_clear(!fills);
+    model.set_only(only);
     oracle::Record record;
     unsigned long fed = 0, pictures = 0;
     double ms = 0;
@@ -129,7 +134,14 @@ int main(int argc, char** argv) {
                 std::fopen((out + "/prims_" + std::to_string(record.tick) + ".tsv").c_str(), "w")) {
             for (const oracle::Primitive& p : tick.drawn) {
                 std::fprintf(
-                    prims, "%d\t%d\t%d\t%d\t%s\n", p.x0, p.y0, p.x1, p.y1, p.state.c_str()
+                    prims,
+                    "%d\t%d\t%d\t%d\t%s\t%s\n",
+                    p.x0,
+                    p.y0,
+                    p.x1,
+                    p.y1,
+                    p.state.c_str(),
+                    p.vertices.c_str()
                 );
             }
             std::fclose(prims);

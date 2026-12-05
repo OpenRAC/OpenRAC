@@ -298,6 +298,13 @@ public:
     /** Set by on_primitive to leave that primitive undrawn (a tool's choice, not the GS's). */
     bool drop_primitive = false;
 
+    /**
+     * When set, `vertices` holds the primitive's vertices while on_primitive runs, one
+     * "RGBA S T Q F" group each (colour in hex, R low; fog 0-255), for tools.
+     */
+    bool report_vertices = false;
+    mutable std::string vertices;
+
     /** GS local memory. */
     GsMemory memory;
 

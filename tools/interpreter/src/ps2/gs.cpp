@@ -1614,6 +1614,50 @@ void Gs::report(const Env& e, unsigned count) const {
         }
     }
 
+    if (report_vertices) {
+        vertices.clear();
+        char one[96];
+        // An indexed texture's colour table: the range of its alphas and colours, and TEXA.
+        if (e.tme && e.tex.clut != nullptr) {
+            const bool eight = e.tex.psm == 0x13 || e.tex.psm == 0x1B;
+            const unsigned entries = eight ? 256 : 16;
+            u32 lo = 0xFF, hi = 0, clo = 0xFF, chi = 0;
+            for (unsigned i = 0; i < entries; i++) {
+                const u32 c = e.tex.clut[i];
+                lo = std::min(lo, c >> 24);
+                hi = std::max(hi, c >> 24);
+                const u32 luma = ((c & 0xFF) + ((c >> 8) & 0xFF) + ((c >> 16) & 0xFF)) / 3;
+                clo = std::min(clo, luma);
+                chi = std::max(chi, luma);
+            }
+            std::snprintf(
+                one,
+                sizeof(one),
+                "clut alpha %02x-%02x grey %02x-%02x texa %02x/%02x; ",
+                lo,
+                hi,
+                clo,
+                chi,
+                e.tex.ta0,
+                e.tex.ta1
+            );
+            vertices += one;
+        }
+        for (unsigned v = 0; v < count; v++) {
+            std::snprintf(
+                one,
+                sizeof(one),
+                "%s%08x %g %g %g %u",
+                v == 0 ? "" : "; ",
+                queue_[v].rgba,
+                static_cast<double>(queue_[v].s),
+                static_cast<double>(queue_[v].t),
+                static_cast<double>(queue_[v].q),
+                static_cast<unsigned>(queue_[v].fog)
+            );
+            vertices += one;
+        }
+    }
     on_primitive(text, x0, y0, x1, y1, lod0, lod1);
 }
 

@@ -90,6 +90,10 @@ Oracle::Oracle(unsigned threads) : graphics_(std::make_unique<ps2::Graphics>()) 
     graphics_->gs.on_primitive =
         [this](const std::string& state, int x0, int y0, int x1, int y1, float, float) {
             states_[state]++;
+            if (!only_.empty() && state.find(only_) == std::string::npos) {
+                graphics_->gs.drop_primitive = true;
+                return;
+            }
             if (fills_as_clear_ && is_frame_fill(state, y0, y1)) {
                 graphics_->gs.drop_primitive = true;
                 fills_left_out_++;
@@ -118,7 +122,7 @@ Oracle::Oracle(unsigned threads) : graphics_(std::make_unique<ps2::Graphics>()) 
                 s.second = std::max(s.second, sy1 + 1);
             }
             if (keep_) {
-                t.drawn.push_back(Primitive{state, x0, y0, x1, y1});
+                t.drawn.push_back(Primitive{state, x0, y0, x1, y1, graphics_->gs.vertices});
             }
             note_buffers(state);
         };
@@ -171,6 +175,7 @@ Tick Oracle::feed(const Record& record, bool keep_primitives) {
     t.bytes = record.vif.size();
     current_ = &t;
     keep_ = keep_primitives;
+    graphics_->gs.report_vertices = keep_primitives;
     const auto started = std::chrono::steady_clock::now();
     if (clear_) {
         clear_buffers();
