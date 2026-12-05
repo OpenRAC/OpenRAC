@@ -63,9 +63,10 @@ StreamReader::~StreamReader() {
 bool StreamReader::next(Record& out) {
     u8 head[16];
     if (file_ == nullptr || std::fread(head, 1, 16, file_) != 16
-        || std::memcmp(head, "ORLT", 4) != 0) {
+        || (std::memcmp(head, "ORLT", 4) != 0 && std::memcmp(head, "ORLI", 4) != 0)) {
         return false;
     }
+    out.upload = head[3] == 'I';
     out.tick = u32_at(head + 4);
     out.level = static_cast<s32>(u32_at(head + 8));
     out.vif.resize(u32_at(head + 12));
@@ -186,13 +187,23 @@ Tick Oracle::feed(const Record& record, bool keep_primitives) {
     graphics_->vif.drop_partial();
     graphics_->gif.reset();
     const u64 unloaded = graphics_->vif.unloaded_starts;
+    const u64 unknown = graphics_->vif.unknown_codes;
     graphics_->vif.write(record.vif.data(), record.vif.size());
     graphics_->gs.finish();
     t.unloaded_starts = graphics_->vif.unloaded_starts - unloaded;
+    t.unknown_codes = graphics_->vif.unknown_codes - unknown;
     t.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
                .count();
     current_ = nullptr;
     return t;
+}
+
+void Oracle::upload(const Record& record) {
+    graphics_->gs.finish();
+    graphics_->vif.drop_partial();
+    graphics_->gif.reset();
+    graphics_->vif.write(record.vif.data(), record.vif.size());
+    graphics_->gs.finish();
 }
 
 ps2::Image Oracle::picture(const std::string& target, int width, int height) {

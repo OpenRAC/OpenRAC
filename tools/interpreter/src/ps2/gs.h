@@ -300,7 +300,7 @@ public:
 
     /**
      * When set, `vertices` holds the primitive's vertices while on_primitive runs, one
-     * "RGBA S T Q F" group each (colour in hex, R low; fog 0-255), for tools.
+     * "RGBA S T Q F zZ" group each (colour in hex, R low; fog 0-255; depth), for tools.
      */
     bool report_vertices = false;
     mutable std::string vertices;

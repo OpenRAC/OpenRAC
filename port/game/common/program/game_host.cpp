@@ -48,6 +48,7 @@
 #include "debug/overlay.h"
 #include "frontend.h"
 #include "game/common/frontend/game_image_sources.h"
+#include "game/common/frontend/list_stream.h"
 #include "options_menu.h"
 #include "renderer/direct/direct.h"
 #include "renderer/textures/texture.h"
@@ -355,6 +356,23 @@ void openrac_game_load_image(const openrac_game_image* image) {
             image->base
         );
 #ifdef OPENRAC_FRONTEND
+        if (frontend::list_stream::armed() && image->width > 0 && image->height > 0) {
+            const std::size_t bytes = renderer::image_bytes(
+                static_cast<std::uint8_t>(image->psm), image->width, image->height
+            );
+            frontend::list_stream::write_image(
+                static_cast<std::uint32_t>(image->base),
+                static_cast<std::uint32_t>(image->width_units),
+                static_cast<std::uint8_t>(image->psm),
+                static_cast<std::uint32_t>(image->x),
+                static_cast<std::uint32_t>(image->y),
+                static_cast<std::uint32_t>(image->width),
+                static_cast<std::uint32_t>(image->height),
+                std::span<const std::uint8_t>(
+                    static_cast<const std::uint8_t*>(G(image->pixels)), bytes
+                )
+            );
+        }
         if (g_window && image->width > 0 && image->height > 0) {
             const std::size_t bytes = renderer::image_bytes(
                 static_cast<std::uint8_t>(image->psm), image->width, image->height

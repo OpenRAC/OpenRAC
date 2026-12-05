@@ -205,6 +205,54 @@ void test_starts_each_tick_at_a_command() {
     CHECK_EQ(at(model.picture("frame 0/8 psm 00", 512, 416), 105, 105), 0x00FF00u);
 }
 
+void push64(std::vector<u8>& out, u64 v) {
+    for (int i = 0; i < 8; i++) {
+        out.push_back(static_cast<u8>(v >> (8 * i)));
+    }
+}
+
+void test_applies_uploads() {
+    // An "ORLI" record as the port writes it: DIRECT, the transfer registers, IMAGE, 4 x 4 red
+    // pixels in 32 bits to page 20.
+    std::vector<u8> vif;
+    push64(vif, 0);
+    push64(vif, u64{0x50000000u | (6 + 4)} << 32);
+    push64(vif, 4 | (u64{1} << 60));
+    push64(vif, 0xE);
+    push64(vif, (u64{640} << 32) | (u64{1} << 48));
+    push64(vif, 0x50);
+    push64(vif, 0);
+    push64(vif, 0x51);
+    push64(vif, 4 | (u64{4} << 32));
+    push64(vif, 0x52);
+    push64(vif, 0);
+    push64(vif, 0x53);
+    push64(vif, 4 | (u64{1} << 15) | (u64{2} << 58));
+    push64(vif, 0);
+    for (int i = 0; i < 16; i++) {
+        vif.insert(vif.end(), {0xFF, 0, 0, 0x80});
+    }
+    const std::string path = "oracle-upload.stream";
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::fwrite("ORLSTRM1", 1, 8, f);
+    const u32 head[4] = {0x494C524Fu, 5, 7, static_cast<u32>(vif.size())};
+    std::fwrite(head, 4, 4, f);
+    std::fwrite(vif.data(), 1, vif.size(), f);
+    std::fclose(f);
+
+    oracle::StreamReader reader(path);
+    oracle::Record r;
+    CHECK(reader.next(r));
+    CHECK(r.upload);
+    CHECK_EQ(r.tick, 5u);
+    oracle::Oracle model;
+    model.upload(r);
+    const Image picture = model.picture("frame 20/1 psm 00", 4, 4);
+    CHECK_EQ(at(picture, 0, 0), 0x0000FFu);
+    CHECK_EQ(at(picture, 3, 3), 0x0000FFu);
+    CHECK(!reader.next(r));
+}
+
 void test_rejects_other_files() {
     std::FILE* f = std::fopen("oracle-test.other", "wb");
     std::fwrite("ORVIF1\0\0", 1, 8, f);
@@ -237,6 +285,7 @@ int main() {
         {"keeps the picture when asked", test_keeps_the_picture_when_asked},
         {"leaves whole-frame fills out", test_leaves_whole_frame_fills_out},
         {"starts each tick at a command", test_starts_each_tick_at_a_command},
+        {"applies uploads", test_applies_uploads},
         {"rejects other files", test_rejects_other_files},
         {"writes ppm", test_writes_ppm},
     };

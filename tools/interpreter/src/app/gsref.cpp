@@ -102,9 +102,14 @@ int main(int argc, char** argv) {
     model.set_fills_as_clear(!fills);
     model.set_only(only);
     oracle::Record record;
-    unsigned long fed = 0, pictures = 0;
+    unsigned long fed = 0, pictures = 0, uploads = 0;
     double ms = 0;
     while (reader.next(record) && record.tick <= until) {
+        if (record.upload) {
+            model.upload(record);
+            uploads++;
+            continue;
+        }
         const bool wanted =
             at.count(record.tick) != 0
             || (every != 0 && record.tick >= from && (record.tick - from) % every == 0);
@@ -150,7 +155,7 @@ int main(int argc, char** argv) {
             ticks,
             "{\"tick\": %u, \"level\": %d, \"bytes\": %zu, \"primitives\": %llu, \"ms\": %.2f, "
             "\"target\": \"%s\", \"width\": %d, \"height\": %d, \"picture\": \"%s\", "
-            "\"unloaded_starts\": %llu}\n",
+            "\"unloaded_starts\": %llu, \"unknown_codes\": %llu}\n",
             record.tick,
             record.level,
             tick.bytes,
@@ -160,7 +165,8 @@ int main(int argc, char** argv) {
             width,
             height,
             picture.c_str(),
-            static_cast<unsigned long long>(tick.unloaded_starts)
+            static_cast<unsigned long long>(tick.unloaded_starts),
+            static_cast<unsigned long long>(tick.unknown_codes)
         );
     }
     std::fclose(ticks);
@@ -174,8 +180,10 @@ int main(int argc, char** argv) {
         std::fclose(states);
     }
     std::printf(
-        "%lu ticks, %.2f ms a tick, %lu pictures, %zu GS states, %llu fills left out, todo %#x\n",
+        "%lu ticks, %lu uploads, %.2f ms a tick, %lu pictures, %zu GS states, %llu fills left out, "
+        "todo %#x\n",
         fed,
+        uploads,
         fed != 0 ? ms / static_cast<double>(fed) : 0.0,
         pictures,
         model.states().size(),

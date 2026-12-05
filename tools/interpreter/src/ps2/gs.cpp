@@ -1647,13 +1647,14 @@ void Gs::report(const Env& e, unsigned count) const {
             std::snprintf(
                 one,
                 sizeof(one),
-                "%s%08x %g %g %g %u",
+                "%s%08x %g %g %g %u z%u",
                 v == 0 ? "" : "; ",
                 queue_[v].rgba,
                 static_cast<double>(queue_[v].s),
                 static_cast<double>(queue_[v].t),
                 static_cast<double>(queue_[v].q),
-                static_cast<unsigned>(queue_[v].fog)
+                static_cast<unsigned>(queue_[v].fog),
+                static_cast<unsigned>(queue_[v].z)
             );
             vertices += one;
         }

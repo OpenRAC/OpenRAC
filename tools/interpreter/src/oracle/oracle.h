@@ -38,9 +38,15 @@ struct Record {
 
     /** The VIF data of the tick's display list. */
     std::vector<u8> vif;
+
+    /**
+     * An image the game uploaded outside its lists ("ORLI", sceGsExecLoadImage), not a tick:
+     * `vif` is a DIRECT transfer of it, `tick` the last tick before it.
+     */
+    bool upload = false;
 };
 
-/** Reads the file OPENRAC_LIST_STREAM wrote: "ORLSTRM1", then records "ORLT". */
+/** Reads the file OPENRAC_LIST_STREAM wrote: "ORLSTRM1", then records "ORLT" and "ORLI". */
 class StreamReader {
 public:
     /** Opens a stream; `ok()` says whether it is one. */
@@ -64,7 +70,7 @@ struct Primitive {
     std::string state;
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 
-    /** Its vertices, "RGBA S T Q F" each (Gs::vertices). */
+    /** Its vertices, "RGBA S T Q F zZ" each (Gs::vertices). */
     std::string vertices;
 };
 
@@ -92,6 +98,12 @@ struct Tick {
      */
     u64 unloaded_starts = 0;
 
+    /**
+     * VIF codes that are no command: the list holds something else there (a buffer the game had
+     * already reused when the port walked it), so what the model drew then is not the game's.
+     */
+    u64 unknown_codes = 0;
+
     /** The target most of the tick drew to, "" when nothing was drawn. */
     std::string main_target() const;
 };
@@ -109,6 +121,9 @@ public:
      * @param keep_primitives Keep each primitive's state and box in the result.
      */
     Tick feed(const Record& record, bool keep_primitives);
+
+    /** Writes an upload record's image into the GS memory (no tick, nothing cleared). */
+    void upload(const Record& record);
 
     /**
      * The picture in a target, as a tick left it: `target` as Tick::area names it, cut to
