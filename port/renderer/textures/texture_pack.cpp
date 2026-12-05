@@ -281,7 +281,14 @@ void dump(State& s, std::uint64_t hash, const Rgba8Image& image, const Origin& o
 
         fs::create_directories(s.dump / folder, e);
         const fs::path file = s.dump / folder / file_name(hash);
-        if (!s.io.save(file, image)) {
+        Rgba8Image opaque;
+        if (origin.opaque) {
+            opaque = image;
+            for (std::size_t a = 3; a < opaque.pixels.size(); a += 4) {
+                opaque.pixels[a] = 0x80;
+            }
+        }
+        if (!s.io.save(file, origin.opaque ? opaque : image)) {
             log::warn("texture {} could not be dumped", file_name(hash));
         }
         s.dumped.emplace(hash, file);

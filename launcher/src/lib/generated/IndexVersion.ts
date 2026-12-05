@@ -20,4 +20,9 @@ scan?: IndexScan,
 /**
  * The newest native version only: "ci" when the mod's own CI built it from its tag, else "hand".
  */
-built?: string, };
+built?: string, 
+/**
+ * Packs only: the version's own small file beside the index. Reading it on install counts the
+ * pack's downloads.
+ */
+file?: string, };

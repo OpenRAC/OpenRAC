@@ -412,12 +412,17 @@ bool ProbeLighting::upload_regions(
                 m_regions.size()
             );
         }
-        const auto append_spheres = [&](const lighting::ProbeVolume& source, int region) {
+        const auto append_spheres = [&](const lighting::ProbeVolume& source,
+                                        int region,
+                                        bool usable) {
             const float radius =
                 0.025f * *std::min_element(source.grid.spacing.begin(), source.grid.spacing.end());
             for (std::size_t i = 0; i < source.probes.size(); ++i) {
-                const auto position = source.position(i);
                 const auto& probe = source.probes[i];
+                if (probe.valid != usable) {
+                    continue;
+                }
+                const auto position = source.position(i);
                 const bool relocated = probe.relocated;
                 m_spheres.push_back(
                     {{position[0], position[1], position[2], radius},
@@ -429,9 +434,15 @@ bool ProbeLighting::upload_regions(
                 );
             }
         };
-        append_spheres(volume, -1);
-        for (std::size_t i = 0; i < m_regions.size(); ++i) {
-            append_spheres(m_regions[i], static_cast<int>(i));
+        // Keep usable probes first so both drawing paths can skip unused grid slots.
+        for (bool usable : {true, false}) {
+            append_spheres(volume, -1, usable);
+            for (std::size_t i = 0; i < m_regions.size(); ++i) {
+                append_spheres(m_regions[i], static_cast<int>(i), usable);
+            }
+            if (usable) {
+                m_valid_spheres = m_spheres.size();
+            }
         }
         return true;
 #if defined(OPENRAC_VULKAN)
@@ -631,6 +642,7 @@ ProbeBakeRead read_bake(
     auto profile = lighting::load_level_bake_profile(level.dir, level.overrides);
     expected = profile.activation;
     read.look_regions = std::move(profile.look_regions);
+    read.directional_light_gains = profile.directional_light_gains;
     if (!environment(env::Var::ProbeRays).empty()) {
         expected.bake.rays_per_probe = rays_from_environment();
         expected.bake.adaptive_rays = false;
@@ -858,6 +870,7 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
         m_regions.size()
     );
     m_sunlight_scale = expected.bake.sunlight_scale;
+    m_directional_light_gains = read.directional_light_gains;
     // Optional markers are loaded only after the corresponding probe bake passed validation.
     const auto medial =
         m_medial_axis.load(std::filesystem::path(path).parent_path() / "medial-axis.json");
@@ -930,7 +943,7 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
     if (show_spheres) {
         log::info(
             "probe spheres: actual positions within {} grid spacings of camera; cyan "
-            "sparse, green dense, gold relocated, magenta invalid",
+            "sparse, green dense, gold relocated. Magenta with invalid slots enabled.",
             sphere_xray ? 10 : 5
         );
     }
@@ -939,7 +952,7 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
         volume.probes.size(),
         m_grid.game_version,
         m_grid.level,
-        mode
+        view_mode()
     );
     log::info(
         "probe GI: read in {:.0f} ms, uploaded in {:.0f} ms",
@@ -955,13 +968,13 @@ void ProbeLighting::finish_load(ProbeBakeRead read) {
 int ProbeLighting::receiver_for_layer(scene::Layer layer, bool all_static_receivers) const {
     const bool static_receiver =
         layer == scene::Layer::Terrain
-        || ((mode == 2 || all_static_receivers)
+        || ((active() || all_static_receivers)
             && (layer == scene::Layer::Ties || layer == scene::Layer::Shrubs));
     return static_receiver ? 1 : (layer == scene::Layer::Mobys ? 2 : 0);
 }
 
 int ProbeLighting::mode_for_layer(scene::Layer layer, bool all_static_receivers) const {
-    return active() && receiver_for_layer(layer, all_static_receivers) ? mode : 0;
+    return active() && receiver_for_layer(layer, all_static_receivers) ? view_mode() : 0;
 }
 
 void ProbeLighting::bind(
@@ -977,34 +990,41 @@ void ProbeLighting::bind(
     m_selection.bind(shader, camera, depth_matched);
     m_environment.bind(shader, active(), camera);
     const int receiver = receiver_for_layer(layer, all_static_receivers);
+    const bool classic_directional_response = directional_light_gains().has_value();
     glUniform1i(shader.uniform("probe_receiver"), receiver);
     glUniform1i(shader.uniform("probe_mode"), mode_for_layer(layer, all_static_receivers));
     const int look_count =
-        active() && receiver && mode == 1 ? static_cast<int>(m_look_uniforms.size() / 8) : 0;
+        active() && receiver && view_mode() == 1 ? static_cast<int>(m_look_uniforms.size() / 8) : 0;
     glUniform1i(shader.uniform("probe_look_count"), look_count);
     if (look_count) {
         glUniform4fv(shader.uniform("probe_look[0]"), look_count * 2, m_look_uniforms.data());
     }
     glUniform1f(shader.uniform("probe_gi_multiplier"), gi_multiplier);
+    const bool terrain = layer == scene::Layer::Terrain;
+    const bool relight_terrain = terrain && active() && m_grid.game_version.starts_with("rac2-");
+    glUniform1i(
+        shader.uniform("probe_terrain_directional_only"),
+        relight_terrain || (classic_directional_response && receiver == 1) ? 1 : 0
+    );
     glUniform1f(
         shader.uniform("probe_terrain_albedo"),
-        layer == scene::Layer::Terrain ? m_terrain_vertex_albedo : 0
+        terrain && !relight_terrain ? m_terrain_vertex_albedo : 0
     );
-    // Going Commando's original lighting is the anchor (README, Retail anchoring): its moby ambient
-    // and terrain vertex lighting carry more of each level's look than its dimmer skies give the
-    // bake. Up Your Arsenal lights its levels with the same routines. Ratchet & Clank keeps the
-    // tuned look it has.
+    // Going Commando and Up Your Arsenal retain the authored moby ambient floor.
     glUniform1i(
         shader.uniform("probe_retail_anchor"),
         active()
             && (m_grid.game_version.starts_with("rac2-")
                 || m_grid.game_version.starts_with("rac3-"))
     );
+    // The light bank already contains the chosen RGB when the live override is active.
+    const auto sunlight_scale =
+        runtime_sunlight_colour ? lighting::Float3{1, 1, 1} : m_sunlight_scale;
     glUniform3f(
         shader.uniform("probe_sunlight_scale"),
-        m_sunlight_scale[0],
-        m_sunlight_scale[1],
-        m_sunlight_scale[2]
+        sunlight_scale[0],
+        sunlight_scale[1],
+        sunlight_scale[2]
     );
     glUniform1f(shader.uniform("probe_normal_bias"), normal_bias);
     const auto direction_override =
@@ -1019,7 +1039,9 @@ void ProbeLighting::bind(
     );
     glUniform1f(shader.uniform("probe_view_bias"), view_bias);
     glUniform1i(shader.uniform("probe_effect"), 0);
-    glUniform1i(shader.uniform("probe_backlight"), backlight ? 1 : 0);
+    glUniform1i(
+        shader.uniform("probe_backlight"), backlight || classic_directional_response ? 1 : 0
+    );
     glUniform1i(shader.uniform("probe_irradiance"), kFirstUnit);
     glUniform1i(shader.uniform("probe_moments"), kFirstUnit + 1);
     glUniform1i(shader.uniform("probe_metadata"), kFirstUnit + 2);
@@ -1233,6 +1255,7 @@ void ProbeLighting::release() {
     show_area_lights = false;
     show_environment_probes = false;
     m_sunlight_scale = {1, 1, 1};
+    m_directional_light_gains.reset();
     m_sunlight_direction.reset();
     runtime_sunlight_direction.reset();
     m_terrain_vertex_albedo = 0;
@@ -1255,6 +1278,7 @@ void ProbeLighting::release() {
     }
     m_sphere_vao = m_sphere_buffer = m_sphere_indices = 0;
     m_spheres.clear();
+    m_valid_spheres = 0;
     m_visible_spheres.clear();
     show_spheres = false;
     environment_spheres = false;

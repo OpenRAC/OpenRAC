@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "regions": {
+    "authored": [
+      {
+        "bounds": [400, 580, 112, 420, 604, 136],
+        "spacing": 4
+      }
+    ]
+  }
+}

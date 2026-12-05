@@ -8,9 +8,11 @@ and host C are written for PAL first.
 
 **Runs as far as PAL does**: the boot screens (the legal notice, the credit screen), the main
 menu with its labels, frames and background picture, and a level: Veldin loads and is drawn
-natively from the disc's level data, Ratchet in his armour, as on PAL. Every level function is
-translated from the disc's level programs (NTSC-U's own catalogue, `config/us/levels/functions.tsv`):
-rac3-decomp's level C is PAL's, named by PAL's level addresses.
+natively from the disc's level data, Ratchet in his armour, as on PAL. The levels' functions are
+rac3-decomp's C: src/levels through the release view (release_rac3.py names them as
+`config/us/map.tsv` does and gives each level's globals their NTSC-U values from
+`config/us/levels/names.tsv`) and NTSC-U's own src/us/levels; the rest of NTSC-U's catalogue
+(`config/us/levels/functions.tsv`) is translated from the disc's level programs.
 
 ```sh
 python3 tools/build_port.py rac3-ntsc --disc <your NTSC-U disc image>
@@ -46,11 +48,13 @@ Nothing of PAL's port is copied here. The NTSC-U program is built from:
 | `host/rac3_names.tsv`, `host/rac3_addresses.h` | the shared host C's function names and addresses, NTSC-U's |
 | `host/rac3_version.h` | the shared host C's switch to NTSC-U (by hand) |
 | `checks/result_allow.tsv` | rac3-pal's, in NTSC-U's names |
+| `tables/call_copies.tsv` | calls that go to the running level's own copy of a function (call_copies_rac3.py), from NTSC-U's level programs |
 | `release/release.json` `level_addresses` | a level's own globals the shared C writes as `RAC3_LADDR(level, 0x...u)`, from the same instruction of the same code ([`rac3_level_pairs.py`](../../tools/hostgen/rac3_level_pairs.py), which reads both discs' level dumps) |
 
 After a change to rac3-pal's hostgen.json, libraries.tsv or the addresses its host C wraps, or a
 sync of `games/rac3/decomp`, write them again (the second needs both discs' level dumps in the
-decompilation's `baserom/`, for a new `RAC3_LADDR`):
+decompilation's `baserom/`, for a new `RAC3_LADDR`; the third writes `tables/call_copies.tsv` from
+NTSC-U's level dumps, `baserom/us/levels`, and leaves it as it is without them):
 
 ```sh
 python3 port/tools/hostgen/release_rac3.py --game port/game/rac3-ntsc/hostgen.json --source games/rac3/decomp
@@ -98,8 +102,5 @@ exceptions).
   NTSC-U: `--version ntsc`, the boot screens, card notices, Load Game, New Game with and without a
   save, Options with its PROGRESSIVE SCAN row, Adjust Screen and its three languages; New Game
   reaches Veldin through the loading screen).
-- rac3-decomp's level C on NTSC-U (src/levels in the release view): its level names and its
-  levels' data names would need NTSC-U's values per level (rac3-decomp's NTSC-U build reads them
-  from the disc; they are not in its tables yet).
 - `asm.signature_check` is off for NTSC-U (release.json says why): its levels are translated from
   the disc, and rac3-pal's signatures cover PAL's names only (1,994 findings in 706 functions).

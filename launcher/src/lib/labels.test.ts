@@ -4,6 +4,7 @@ import {
   levelName,
   levelsOf,
   regionLabel,
+  shortName,
   shortTitle,
   titleLines,
   withShownTitles,
@@ -67,5 +68,13 @@ describe("withShownTitles", () => {
     expect(sac?.title).toBe("Secret Agent Clank");
     expect(sac?.versions[0]?.title).toBe("Secret Agent Clank");
     expect(rac2?.title).toBe("Ratchet & Clank: Going Commando");
+  });
+
+  it("names a game by its short name, or its id when the library lacks it", () => {
+    const library = { games: [{ id: "rac2", short: "GC" }] } as never;
+
+    expect(shortName(library, "rac2")).toBe("GC");
+    expect(shortName(library, "rac9")).toBe("rac9");
+    expect(shortName(null, "rac2")).toBe("rac2");
   });
 });

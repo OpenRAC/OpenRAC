@@ -28,6 +28,7 @@
 #include "game/common/debug_camera.h"
 #include "game/common/menu_catalog.h"
 #include "game/common/profile.h"
+#include "game/common/review_camera.h"
 #include "renderer/math.h"
 #include "renderer/renderer.h"
 #include "scene/object_picker.h"
@@ -122,6 +123,7 @@ struct Shown {
     bool freecam = false;   // The picture's camera came from freecam.
     int camera_level = -1;  // Level that supplied the rendered camera.
     bool enhanced_graphics = false;
+    std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
 };
 
 void draw(const Shown& shown);

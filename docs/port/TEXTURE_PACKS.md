@@ -154,12 +154,33 @@ texels a side and 4096 x 4096 in all. BC1-BC7, ASTC and ETC2 files are refused
 because only some GPUs read them.
 
 **SVG.** The game draws it at four times the texture's size (at most 4096 a
-side). Give it the texture's shape (the same `viewBox` ratio). Only shapes,
-fills, strokes and gradients are drawn, so turn text into paths. Images,
-fonts, links and scripts are not drawn. The launcher refuses an SVG with a
-script or a link to another file; PNG and JPEG pictures kept inside the file
-(Inkscape does this) are fine. A group's or layer's opacity applies to all of
-it. Up to 16 MB. Not for photos or painted textures.
+side). Give it the texture's shape (the same `viewBox` ratio). Shapes, fills,
+strokes, gradients, blur, masks, text and pictures kept inside the file (PNG
+or JPEG, as Inkscape embeds them) are drawn. Hidden objects are not. Mesh
+gradients are not drawn: turn that
+object into a picture (Inkscape: Edit > Make a Bitmap Copy) and delete the
+mesh. Links to other files and scripts are not read, and the launcher refuses
+an SVG that has them. A group's or layer's opacity applies to all of it. Up to
+16 MB. Not for photos or painted textures.
+
+**SVG text.** Put the fonts your SVGs use in the pack's `fonts/` folder, as
+`.ttf` or `.otf` files. Name each file after the `font-family` the SVG uses:
+`font-family:SimianDisplay` needs `fonts/SimianDisplay.ttf`. Text whose font
+is not there uses Inter. Only share fonts whose license allows it. Up to 64
+fonts, 16 MB each.
+
+**SVG transparency.** The game's textures use alpha 0 to 128, and 128 is
+opaque. So an SVG's full opacity becomes 128, and 50% becomes 64. Draw the SVG
+as it should look. A few textures want alpha above 128 (brighter blends). For
+those, add `data-max-alpha` to the `<svg>` tag, with the alpha that full
+opacity should give, from 0 to 255:
+
+```xml
+<svg data-max-alpha="255" viewBox="0 0 64 64" ...>
+```
+
+In Inkscape: Edit > XML Editor, select the top `svg` node, and add the
+attribute.
 
 **Size and speed.** The game reads each picture from disk once. A level's
 pictures are read while it loads, several at a time. HUD, menu and effect
@@ -192,8 +213,8 @@ another game, a file outside the `.zip`'s folder, a link, a picture not named
 by a texture (except an animation's frames, in a folder named by a texture),
 two pictures of one format for one texture, an animation and a still picture
 for one texture, a file that is not the picture its name says, a KTX2 that only
-some GPUs read, and an SVG with a script or a link. Other files (a readme) are
-left out. Adding a texture replaces all of its pictures in your pack.
+some GPUs read, and an SVG with a script or a link. Fonts in `fonts/` are
+kept. Other files (a readme) are left out. Adding a texture replaces all of its pictures in your pack.
 
 ## PCSX2 packs
 

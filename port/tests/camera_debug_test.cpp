@@ -100,6 +100,23 @@ void test_review_placement() {
     CHECK(input.camera.position == frame.placement->position);
 }
 
+void test_review_lighting_requires_active_freecam() {
+    frontend::CameraDebugFrame frame;
+    frame.settings.enabled = true;
+    frame.placement = frontend::CameraDebugPlacement{2, {20, 30, 40}, {0, 1, 0}, 1};
+    CHECK(!frame.review_lighting_for(2));
+    for (int mode : {0, 4}) {
+        frame.placement->lighting = mode;
+        CHECK(frame.review_lighting_for(2) == mode);
+        CHECK(!frame.review_lighting_for(1));
+
+        auto returning = frame;
+        returning.settings.enabled = false;
+        returning.since_off = 0.1f;
+        CHECK(!returning.review_lighting_for(2));
+    }
+}
+
 // Inspection tracks a changing game or cutscene pose independently of the freecam.
 void test_live_game_culling() {
     frontend::DebugCamera tools;
@@ -627,6 +644,7 @@ void test_face_hero() {
 int main() {
     test_camera_lifecycle();
     test_review_placement();
+    test_review_lighting_requires_active_freecam();
     test_live_game_culling();
     test_culling_targets();
     test_default_free_look();

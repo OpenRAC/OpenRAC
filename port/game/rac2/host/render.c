@@ -14,10 +14,12 @@
 #include <string.h>
 
 #include "draw_owner.h"
-#include "game_protos.h"
-#include "rac2.h"
 #include "game/common/lib/effect_texture.h"
+#include "game_protos.h"
+#include "openrac/frame.h"
 #include "openrac/game_host.h"
+#include "rac2.h"
+#include "wide_board.h"
 
 /* BuildViewMatrices's rotation rows; the camera block is 0x370 before them and the eye 0x230. */
 #define CAMERA_ROWS RAC2_ADDR(0x001B5570u)
@@ -211,6 +213,11 @@ static uint32_t particle_id(const uint8_t* r, gaddr at) {
 void func_002B9420(void) {
     if (openrac_guest_overlay() < 0) {
         return;
+    }
+    /* The world and its mobys are drawn: the Electrolyzer board's sides (wide_board.c). */
+    if (openrac_frame_native()) {
+        rac2_anchor();
+        rac2_wide_board_sides();
     }
     const gaddr pool = GREF(gaddr, OPENRAC_DATA(PARTICLE_POOL));
     const int highest = GREF(int, OPENRAC_DATA(PARTICLE_HIGHEST));

@@ -1227,7 +1227,10 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                     break;
                 }
                 s.texture = m_textures.ui_image(
-                    r.images[i].hash, *r.images[i].image, r.images[i].indexed.get()
+                    r.images[i].hash,
+                    *r.images[i].image,
+                    r.images[i].indexed.get(),
+                    !s.blend.enabled
                 );
                 s.sharp_scale = true;
             } else {
@@ -1235,6 +1238,11 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                 s.combine = TextureCombine::Decal;
                 s.tcc = false;
                 s.sharp_scale = true;
+                // Over the whole target at its own size, a snapshot goes back pixel for pixel.
+                if (c.wide && c.whole) {
+                    s.linear_mag = false;
+                    s.linear_min = false;
+                }
             }
             native_rect(c, s, 1.0f);
             break;
@@ -1384,7 +1392,11 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
         }
         image = &images[item.image];
     }
-    const std::uint32_t target = m_recorded_target != 0 ? m_recorded_target : offscreen_target();
+    // An item has no PRIM of its own: it goes where context 1 draws, not where the last packet's
+    // PRIM pointed (Up Your Arsenal's frame copy ends in context 2, on its 256 x 256 copy).
+    const gs::Frame& frame = m_context[0].frame;
+    const std::uint32_t target =
+        m_recorded_target != 0 ? m_recorded_target : (is_offscreen(frame) ? frame.fbp * 32 : 0);
     const float sw = static_cast<float>(m_config.screen_width);
     const float sh = static_cast<float>(m_config.screen_height);
     DirectState s;
@@ -2308,7 +2320,10 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
     // (Only in the frame: an off-screen panel's clear is drawn, however tall the panel. The
     // Load Game page's slot list is 512 lines: its clear left old highlight frames in place.)
     const bool fade_over_world = m_over_world && attributes().abe;
-    if (!attributes().tme && replaces && offscreen_target() == 0 && !fade_over_world) {
+    // Over the last picture shown nothing cleared the frame: the game's clear is drawn (the
+    // loading slides between planets clear each tick over the level's last frame).
+    if (!attributes().tme && replaces && offscreen_target() == 0 && !fade_over_world
+        && !m_over_last_picture) {
         const gs::Scissor& sc = context().scissor;
         const std::int64_t scissor_height = static_cast<std::int64_t>(sc.y1) - static_cast<std::int64_t>(sc.y0);
         const std::int64_t height = std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16;
@@ -2859,6 +2874,7 @@ void DirectRenderer::prepare(const FrameInput& input, RenderState& state) {
     m_interpreter->set_screen_mobys(static_cast<bool>(input.screen_mobys));
     m_interpreter->set_picture(state.target.picture_scale_x, state.target.wide_2d);
     m_interpreter->set_over_world(std::exchange(m_world_split, false) && input.level_drawn);
+    m_interpreter->set_over_last_picture(input.over_last_picture);
     m_frame = &input;
     const stats::Scope decode("2d decode");
     m_interpreter->set_view_pictures(input.view_pictures);

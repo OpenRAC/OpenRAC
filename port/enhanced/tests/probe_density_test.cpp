@@ -164,6 +164,38 @@ void oriented_field_bins() {
     CHECK(expected.has_value());
     CHECK(field.sample(p, {0, 0, 1}, {0, 0, 1}, bias) == expected->irradiance);
 }
+
+void weakly_supported_region_does_not_displace_valid_overlap() {
+    auto coarse = field(true);
+    auto local = field();
+    auto empty = field();
+    const Float3 normal{0, 0, 1};
+    for (auto& probe : empty.probes) {
+        probe.valid = false;
+    }
+    // At this exact knot a valid neighbour with zero interpolation weight must not win a slot.
+    empty.probes[5 + 9 * (4 + 9 * 4)].valid = true;
+    for (auto& texel : coarse.irradiance) {
+        texel = {1, 0, 0};
+    }
+    for (auto& moments : local.distance_moments) {
+        moments = {1024, 1024 * 1024};
+    }
+    const std::array volumes{coarse, empty, empty, empty, local};
+    const CaptureGi capture(volumes);
+    EnvironmentBakeSettings bias;
+    bias.normal_bias = bias.view_bias = 0;
+    for (float x : {4.f, 4.1f}) {
+        const Float3 point{x, 4, 4};
+        const float support = probe_grid_support(empty, point, normal, 0, {});
+        CHECK(std::abs(support - (x - 4)) < .0001f);
+        const auto expected = sample_local_probes(local, point, normal, 0);
+        CHECK(expected.has_value());
+        if (expected) {
+            CHECK(capture.sample(point, normal, normal, bias) == expected->irradiance);
+        }
+    }
+}
 }  // namespace
 
 int main() {
@@ -172,5 +204,6 @@ int main() {
     retain_missing_evidence_and_odd_endpoints();
     compressed_density_workers();
     oriented_field_bins();
+    weakly_supported_region_does_not_displace_valid_overlap();
     return openrac::test::result();
 }

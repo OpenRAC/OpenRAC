@@ -7,33 +7,25 @@
 
 #include "renderer/effects/effects.h"
 #include "renderer/gl/shader.h"
+#include "renderer/settings/atmosphere_settings.h"
+
+namespace openrac::renderer {
+struct Rgba8Image;
+}
 
 namespace openrac::scene {
 class LevelScene;
 }
 
 namespace openrac::enhanced {
-// Session controls are captured once per rendered frame, like water diagnostics.
-struct AtmosphereVolume {
-    std::array<float, 4> centre_radius{0, 0, 0, 8};
-    std::array<float, 4> colour_density{.65f, .7f, .75f, 0};
-};
-
-struct AtmosphereSettings {
-    bool enabled = true;
-    float haze = 1;
-    float height_density = 0;
-    float base_height = 0;
-    float height_falloff = .1f;
-    float distance = 750;
-    float sun_strength = .15f;
-    float anisotropy = .3f;
-    float jitter_size = 1.0f;  // Fraction of the froxel used for sun-shadow jitter.
-    std::array<AtmosphereVolume, 8> volumes{};
-};
-
-AtmosphereSettings atmosphere_settings();
-void set_atmosphere_settings(AtmosphereSettings value);
+using renderer::AtmosphereSettings;
+AtmosphereSettings atmosphere_settings(
+    const std::shared_ptr<const AtmosphereSettings>& profile = {}
+);
+void set_atmosphere_settings(
+    AtmosphereSettings value, const std::shared_ptr<const AtmosphereSettings>& profile = {}
+);
+void reset_atmosphere_settings();
 
 class Atmosphere {
 public:
@@ -43,7 +35,11 @@ public:
     Atmosphere& operator=(const Atmosphere&) = delete;
     static std::string fragment_source(std::string source);
     static std::string sampling_source();
-    void load();
+    void load(
+        const renderer::Rgba8Image& sky_panorama,
+        std::shared_ptr<const AtmosphereSettings> profile = {}
+    );
+    bool wanted(renderer::VolumetricQuality fallback_quality) const;
     void prepare(
         const scene::LevelScene&,
         const renderer::FrameInput&,
@@ -57,9 +53,11 @@ public:
     void release();
 
 private:
+    std::shared_ptr<const AtmosphereSettings> m_profile;
     std::array<renderer::Shader, 2> m_compute;
     renderer::Shader m_sky;
     unsigned m_buffer = 0, m_texture = 0, m_vao = 0, m_dummy_depth = 0;
+    unsigned m_sky_panorama = 0;
     int m_width = 0, m_height = 0, m_slices = 0;
     bool m_active = false, m_failed = false, m_sky_active = false;
     renderer::Mat4 m_view = renderer::identity();

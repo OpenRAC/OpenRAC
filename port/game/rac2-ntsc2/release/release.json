@@ -149,6 +149,9 @@
   "more_places": {
    "func_0029E308": "01:00305170,04:003300A0,06:0034ED98,08:0031BD50,18:00329D50,20:00323CB0",
    "#": "the WAD decompressor's level copies, which this release's catalogue names apart (func_PAL_/func_US2_L01_...): the same 720 bytes as func_0029D4D0's, and a tail"
-  }
+  },
+  "libraries": [
+   "func_L00_00376D40\tvendor\tVendor_DrawList\thook\tThe levels' copy of the vendor's list draw (func_002FAB0C): v2.00 names it apart, and the level's vendor screen calls it. One hook point with func_002FAB0C."
+  ]
  }
 }

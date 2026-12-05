@@ -29,8 +29,6 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 }
 
 /* What this version leaves out of the shared C (rac1.h, RAC1_OMIT), and why. */
-/* List ownership: the NTSC decomp's wrapper ABI/carry has not been validated here; retain its path. */
-#define RAC1_OMIT_frame_list_ownership 1
 /* Native letterbox bars (letterbox.c): the caller state is proved on PAL v2.00 level 6 only. */
 #define RAC1_OMIT_func_001F5148 1
 /* Hoven's and Oltanis' effect lists on the native strip record (strips.c): carried to PAL v2.00 first. */
@@ -393,6 +391,9 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
     } while (0)
 /* print_moby_class_sizes, wrapped for the imported moby classes (foreign_class.c). */
 #define RAC1_FOREIGN_CLASSES 1
+/* Drek's Fleet's lock marker takes its four floats first here; the other discs' programs list its
+ * four colour bytes first (rac1/host/hud.c). */
+#define RAC1_LOCK_MARKER_FLOATS_FIRST 1
 #define func_L00_00242120 game_FUN_L00_00241788
 #define func_L00_00242120__game game_FUN_L00_00241788__game
 
@@ -444,6 +445,7 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_001F4630 game_FUN_001f4280
 #define func_001F4630__game game_FUN_001f4280__game
 #define func_001F4868 game_FUN_001f44b8
+#define func_001F4868__game game_FUN_001f44b8__game
 #define func_001F4A00 game_FUN_001f4650
 #define func_001F4A78 game_FUN_001f46c8
 #define func_001F4AF0 game_FUN_001f4740
@@ -549,6 +551,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_00230A90__game game_FUN_0022f778__game
 #define func_00234620 game_FUN_00233308
 #define func_002347F0 game_FUN_002334d8
+#define func_002348E8 game_FUN_002335d0
+#define func_002348E8__game game_FUN_002335d0__game
+#define func_00234948 game_FUN_00233630
+#define func_00234948__game game_FUN_00233630__game
 #define func_00235118 func_00233E00
 #define func_002352C8 game_FUN_00233fb0
 #define func_00235EF0 game_FUN_00234bd8
@@ -641,6 +647,12 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L11_0024E240__hooked game_FUN_L11_0024db50__hooked
 #define func_L11_0030F4F8 game_FUN_L11_0030e088
 #define func_L11_0030F4F8__hooked game_FUN_L11_0030e088__hooked
+#define func_L11_00313218 game_FUN_L11_00311d50
+#define func_L11_00313218__game game_FUN_L11_00311d50__game
+#define func_L17_002EBF08 game_FUN_L17_002ea418
+#define func_L17_002EBF08__game game_FUN_L17_002ea418__game
+#define func_L17_002ED498 game_FUN_L17_002eb9a8
+#define func_L17_002ED498__game game_FUN_L17_002eb9a8__game
 #define func_L12_002407C0 game_FUN_L12_002400d0
 #define func_L12_002407C0__hooked game_FUN_L12_002400d0__hooked
 #define func_L12_002C0310 game_FUN_L12_002bf140

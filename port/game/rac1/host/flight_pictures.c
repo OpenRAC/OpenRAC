@@ -132,6 +132,26 @@ static unsigned char font_texels[FONT_MAX * FONT_MAX]; /* each texel's alpha, 0 
 static unsigned char font_glyphs[256 * 4];
 static int font_width, font_height;
 
+/* Each glyph fades from its own top down, and glyphs that share texture rows start at different
+ * rows (a "p" sits higher in its cell than an "o"), so the fade is evened out per glyph: each row of
+ * the cell at (U, V) by its strongest texel. A row's strongest texel is at least 0.8 of the row
+ * above's, so a partly covered tail (the foot of a "p") keeps its soft edge. */
+static void even_out_glyph(const unsigned char* faded, int u, int v) {
+    unsigned fade = 0;
+    for (int y = v; y < v + FONT_CELL && y < font_height; ++y) {
+        unsigned strongest = 0;
+        for (int x = u; x < u + FONT_CELL && x < font_width; ++x) {
+            strongest =
+                faded[y * font_width + x] > strongest ? faded[y * font_width + x] : strongest;
+        }
+        fade = strongest > fade * 4 / 5 ? strongest : fade * 4 / 5;
+        for (int x = u; x < u + FONT_CELL && x < font_width && fade > 0; ++x) {
+            const unsigned even = (faded[y * font_width + x] * 0x80u + fade / 2) / fade;
+            font_texels[y * font_width + x] = (unsigned char)(even > 0x80 ? 0x80 : even);
+        }
+    }
+}
+
 void rac1_flight_font_capture(void) {
     if (openrac_game_destination_count == 0) {
         return; /* only the flights to added planets need it */
@@ -151,24 +171,19 @@ void rac1_flight_font_capture(void) {
         || clut > openrac_guest_ram_size - PALETTE_BYTES) {
         return;
     }
-    /* The glyphs fade from top to bottom; the captions are one flat blue. Each row is evened out
-     * by its strongest texel, which leaves only the glyphs' soft edges. */
-    for (int y = 0; y < height; ++y) {
-        unsigned strongest = 0;
-        for (int x = 0; x < width; ++x) {
-            const unsigned index = GREF(uint8_t, texels + y * width + x);
-            const unsigned alpha = GREF(uint32_t, clut + clut_place((int)index) * 4u) >> 24;
-            font_texels[y * width + x] = (unsigned char)(alpha > 0x80 ? 0x80 : alpha);
-            strongest = alpha > strongest ? alpha : strongest;
-        }
-        for (int x = 0; x < width && strongest > 0; ++x) {
-            font_texels[y * width + x] =
-                (unsigned char)((font_texels[y * width + x] * 0x80u + strongest / 2) / strongest);
-        }
+    static unsigned char faded[FONT_MAX * FONT_MAX];
+    for (int i = 0; i < width * height; ++i) {
+        const unsigned index = GREF(uint8_t, texels + i);
+        const unsigned alpha = GREF(uint32_t, clut + clut_place((int)index) * 4u) >> 24;
+        faded[i] = (unsigned char)(alpha > 0x80 ? 0x80 : alpha);
     }
     memcpy(font_glyphs, G(OPENRAC_DATA(LARGE_FONT)), sizeof(font_glyphs));
+    memset(font_texels, 0, sizeof(font_texels));
     font_width = width;
     font_height = height;
+    for (int c = 33; c < 127; ++c) {
+        even_out_glyph(faded, font_glyphs[c * 4], font_glyphs[c * 4 + 1]);
+    }
 }
 
 /* A glyph's cover at (x, y) in font texels, between texel centres. */

@@ -2,6 +2,42 @@
   "version": 1,
   "overrides": [
     {
+      "id": "feltzin-blue-tunnel-trim",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 6,
+        "texture_path": "textures/terrain_0001.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "materials/level/textures/terrain-0001-blue-emission.png",
+          "runtime_intensity": 1,
+          "bake_intensity": 20,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "feltzin-blue-floor-trim",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 9,
+        "texture_path": "textures/terrain_0016.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "materials/level/textures/terrain-0016-blue-emission.png",
+          "runtime_intensity": 1,
+          "bake_intensity": 10,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
       "id": "mesh-emission-shrub_1247.glb-0",
       "match": {
         "model": "shrub_1247.glb",
@@ -12,9 +48,9 @@
       "set": {
         "emission": {
           "bake_mesh_rgb": [
-            0.359852165,
-            0.0102025233,
-            0.00244561443
+            3.59852165,
+            0.102025233,
+            0.0244561443
           ],
           "bake_mode": "mesh"
         }
@@ -31,11 +67,13 @@
       "set": {
         "emission": {
           "bake_mesh_rgb": [
-            0.0423774458,
-            1.67881775,
-            1.7389307
+            0.1645708988,
+            34.1993544,
+            30.6183914
           ],
-          "bake_mode": "mesh"
+          "bake_mode": "mesh",
+          "runtime_intensity": 0.2,
+          "vertex_colour": true
         }
       }
     },
@@ -50,9 +88,9 @@
       "set": {
         "emission": {
           "bake_mesh_rgb": [
-            0.606716454,
-            0.0637267902,
-            0.00178593514
+            6.06716454,
+            0.637267902,
+            0.0178593514
           ],
           "bake_mode": "mesh"
         }
@@ -69,9 +107,9 @@
       "set": {
         "emission": {
           "bake_mesh_rgb": [
-            0.617817938,
-            0.0780773312,
-            0.0107566845
+            6.17817938,
+            0.780773312,
+            0.107566845
           ],
           "bake_mode": "mesh"
         }
@@ -88,9 +126,9 @@
       "set": {
         "emission": {
           "bake_mesh_rgb": [
-            0.00010796819,
-            1.51415157,
-            1.23706651
+            0.0010796819,
+            15.1415157,
+            12.3706651
           ],
           "bake_mode": "mesh"
         }
@@ -131,6 +169,238 @@
             1.04127574
           ],
           "bake_mode": "mesh"
+        }
+      }
+    },
+    {
+      "id": "mesh-emission-shrub_1248.glb-1",
+      "match": {
+        "model": "shrub_1248.glb",
+        "material_slot": 1,
+        "texture_path": "textures/shrub_0009.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.5,
+          "bake_mesh_rgb": [
+            0.00885161701,
+            21.4551711,
+            14.4103105
+          ],
+          "bake_mode": "mesh"
+        }
+      }
+    },
+    {
+      "id": "mesh-emission-tie_3945.glb-1",
+      "match": {
+        "model": "tie_3945.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0017.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.5,
+          "bake_mesh_rgb": [
+            0.00100157027,
+            36.0265815,
+            22.9043307
+          ],
+          "bake_mode": "mesh"
+        }
+      }
+    },
+    {
+      "id": "mesh-emission-tie_3560.glb-2",
+      "match": {
+        "model": "tie_3560.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0006.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.25,
+          "contrast": 2,
+          "vertex_colour": true,
+          "bake_mode": "mesh",
+          "bake_mesh_rgb": [
+            12.1283131,
+            0.135087047,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "id": "mesh-emission-tie_3544.glb-1",
+      "match": {
+        "model": "tie_3544.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0006.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.25,
+          "contrast": 2,
+          "vertex_colour": true,
+          "bake_mode": "mesh",
+          "bake_mesh_rgb": [
+            12.1712332,
+            0.139966115,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "id": "mesh-emission-tie_3545.glb-1",
+      "match": {
+        "model": "tie_3545.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0006.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.25,
+          "contrast": 2,
+          "vertex_colour": true,
+          "bake_mode": "mesh",
+          "bake_mesh_rgb": [
+            8.19740584,
+            0.0896658848,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "id": "mesh-emission-shrub_1241.glb-0",
+      "match": {
+        "model": "shrub_1241.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0000.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.25,
+          "contrast": 2,
+          "vertex_colour": true,
+          "bake_mode": "mesh",
+          "bake_mesh_rgb": [
+            12.5623257,
+            0.243835564,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "id": "tunnel-glow-3662-0",
+      "match": {
+        "model": "tie_3662.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0049.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.35,
+          "bake_intensity": 0,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "tunnel-glow-3662-1",
+      "match": {
+        "model": "tie_3662.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0048.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.35,
+          "bake_intensity": 0,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "tunnel-glow-3663-4",
+      "match": {
+        "model": "tie_3663.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0049.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.35,
+          "bake_intensity": 0,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "tunnel-glow-3663-1",
+      "match": {
+        "model": "tie_3663.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0048.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.35,
+          "bake_intensity": 0,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "tunnel-glow-3665-0",
+      "match": {
+        "model": "tie_3665.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0049.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.35,
+          "bake_intensity": 0,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "tunnel-glow-3665-1",
+      "match": {
+        "model": "tie_3665.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0048.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "contrast": 2,
+          "runtime_intensity": 0.35,
+          "bake_intensity": 0,
+          "vertex_colour": true
         }
       }
     }

@@ -1417,6 +1417,16 @@ struct Context {
     bool byte_indices_logged = false;  // The 8-bit index emulation has been reported once.
     std::vector<std::pair<std::uint64_t, VkSampler>> vk_samplers;  // by a packed key
 
+    // The samplers asked for last, by their parameters: most draws ask for one of a few.
+    struct SamplerHit {
+        SamplerParams params;
+        bool integer = false;
+        VkSampler sampler = VK_NULL_HANDLE;
+    };
+
+    std::array<SamplerHit, 4> sampler_hits{};
+    std::size_t sampler_hit_next = 0;
+
     ImagePtr dummy_image;
     VkBuffer dummy_buffer = VK_NULL_HANDLE;  // zeros, and the default attributes' (0, 0, 0, 1)
     VmaAllocation dummy_allocation = nullptr;

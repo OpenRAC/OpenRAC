@@ -17,8 +17,10 @@ class ProfileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             profiles.write_bake_profile(SimpleNamespace(game="rac2", version="ntsc2", id=5), directory)
-            shared = profiles.PROFILE_ROOT / "rac2-ntsc/level_05/probe-bake.json"
-            self.assertEqual((directory / "probe-bake.json").read_bytes(), shared.read_bytes())
+            shared = profiles.PROFILE_ROOT / "rac2-ntsc/level_05"
+            for filename in ("probe-bake.json", "directional-lighting.json", "atmosphere.json"):
+                self.assertEqual((directory / filename).read_bytes(), (shared / filename).read_bytes())
+            self.assertFalse((directory / "structure-hints.json").exists())
 
     def test_object_lights_shared_by_pal_and_ntsc(self):
         """Model-attached lights share definitions across revisions and reach standalone exports."""
@@ -123,6 +125,14 @@ class ProfileTests(unittest.TestCase):
             with mock.patch.object(profiles, 'PROFILE_ROOT', root / 'profiles'):
                 profiles.write_bake_profile(SimpleNamespace(game='rac1', version='ntsc', id=1), directory)
             self.assertEqual((directory / 'probe-bake.json').read_text(), text)
+
+    def test_wupash_authored_volume_default_records_ownership(self):
+        with tempfile.TemporaryDirectory() as temp:
+            export = Path(temp)
+            profiles.write_bake_profile(SimpleNamespace(game="rac2", version="pal", id=25), export)
+            profile = json.loads((export / "probe-bake.json").read_text())
+            ownership = json.loads((export / ".global-reflection-probe").read_text())
+            self.assertEqual(ownership, profile["environment_probes"]["authored_volumes"])
 
     def test_blarg_lighting_environments_are_exported_for_ntsc_only(self):
         with tempfile.TemporaryDirectory() as temp:

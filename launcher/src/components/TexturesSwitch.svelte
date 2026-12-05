@@ -15,7 +15,7 @@
 
   import BandSwitch from "./BandSwitch.svelte";
 
-  let { version }: { version: VersionView } = $props();
+  let { version, compact = false }: { version: VersionView; compact?: boolean } = $props();
 
   let view = $state<TexturePackView | null>(null);
 
@@ -56,6 +56,7 @@
 <!-- Only for a game whose texture packs can be read (its port plays and its disc is set up). -->
 {#if view}
   <BandSwitch
+    {compact}
     kind="with-textures"
     icon="image"
     on={view.enabled}

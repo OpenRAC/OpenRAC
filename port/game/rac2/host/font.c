@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "gui_texts.h"
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac2.h"
 #include "ui_quads.h"
@@ -126,7 +127,31 @@ void rac2_print_fit(int x, int y, uint32_t colour, gaddr text, int max_width) {
     );
 }
 
+/* The Electrolyzer board's top line (menu_draw_challenge, func_L02_003C43F0): "Flip Connectors." or
+ * "Try Again.", drawn at y 23 in this font, sits high in its banner; the bottom line is centred.
+ * BOARD_DROP lines lower centres it too (fix_electrolyzer_text). PAL draws it in another font: no ids. */
+#define BOARD_HINT RAC2_K(BOARD_HINT_TEXT, 0x2F5B, func_0027FBD8)
+#define BOARD_MISS RAC2_K(BOARD_MISS_TEXT, 0x2F5C, func_0027FBD8)
+#define BOARD_TOP 40
+#define BOARD_DROP 4
+
+gaddr func_00288FB8(int id);
+
+static int board_top_line(int y, gaddr text) {
+    static const unsigned char* fix;
+    if (!fix) {
+        fix = openrac_game_fix("fix_electrolyzer_text");
+    }
+    if (!*fix || y >= BOARD_TOP || BOARD_HINT < 0) {
+        return 0;
+    }
+    return text == func_00288FB8(BOARD_HINT) || text == func_00288FB8(BOARD_MISS);
+}
+
 int func_0027FBD8(int x, int y, int style, gaddr text, int length) {
+    if (board_top_line(y, text)) {
+        y += BOARD_DROP;
+    }
     x -= func_0027F1B8(text, length) >> 1;
     record_print(
         x, y, (uint32_t)style, text, length, func_0027F1B8(text, length), OPENRAC_DATA(FONT_THIRD)

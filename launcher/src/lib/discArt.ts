@@ -26,13 +26,14 @@ function region(version: string): string {
 }
 
 /** The print of `game`'s disc in `version` (a version of its game.json), or null. A region without a
- *  print shows the North American disc. */
-export function discPrint(game: string, version: string): string | null {
+ *  print shows the North American disc. `small` picks the game list's copy (128 px), shrunk ahead:
+ *  macOS shrank the full print sharp while a page slid in and softer once it stopped. */
+export function discPrint(game: string, version: string, small = false): string | null {
   const regions = PRINTS[game];
 
   // A store build shows its own drawings, never the games' art: the label then.
   if (!regions || storeArtwork()) return null;
   const want = region(version);
 
-  return `/img/discs/${game}-${regions.includes(want) ? want : "ntsc"}.webp`;
+  return `/img/discs/${game}-${regions.includes(want) ? want : "ntsc"}${small ? "-list" : ""}.webp`;
 }

@@ -84,8 +84,7 @@ struct Disc {
 impl Disc {
     fn open(folder: &Path) -> Result<Disc, String> {
         let path = folder.join(crate::install::SECTOR_MAP);
-        let text = std::fs::read_to_string(&path)
-            .map_err(|_| "the disc is not set up: set it up first (Setup)".to_string())?;
+        let text = std::fs::read_to_string(&path).map_err(|_| "no setup yet: run Setup first".to_string())?;
         let mut rows = Vec::new();
         for line in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
             let cols: Vec<&str> = line.split('\t').collect();

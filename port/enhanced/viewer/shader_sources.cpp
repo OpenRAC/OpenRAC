@@ -49,8 +49,10 @@ std::string probe_mesh_fragment(std::string source, const Options& options) {
     }
 
     source.insert(source.find('\n') + 1, shaders::environment_glsl);
-    source += std::string("\n#if !defined(OPENRAC_SOLID)\n") + std::string(shaders::thin_glass_glsl)
-              + "\n#endif\n";
+    source += "\n#if !defined(OPENRAC_SOLID)\n";
+    source += shaders::glass_composite_glsl;
+    source += shaders::thin_glass_glsl;
+    source += "\n#endif\n";
     source = probe_shader_source(std::move(source), options);
     // Shared sunlight code reads the cloud attenuation declared by this prelude.
     source.insert(source.find('\n') + 1, shaders::cloud_shadows_glsl);

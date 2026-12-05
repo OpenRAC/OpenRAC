@@ -32,6 +32,10 @@
 #include "scene/pvs.h"
 #include "scene/tie_relight.h"
 
+namespace openrac::renderer {
+struct AtmosphereSettings;
+}
+
 namespace openrac::scene {
 
 using renderer::Mat4;
@@ -54,8 +58,9 @@ inline constexpr int kManifestFormat = 4;
 // the probe baker reads (bake-inputs/gameplay.bin); 19 with the emission catalog's textures
 // (probe-emission.json) and the levels' sky and sun profiles (probe-bake.json); 20 with the liquid
 // surfaces the baker lights from (bake-inputs/liquids.json); 21 with the flight's flagged ship parts
-// bound to the selected paint even when their texture slots are occupied.
-inline constexpr int kManifestFormatNewest = 21;
+// bound to the selected paint even when their texture slots are occupied; 22 with his other looks
+// in the flights too.
+inline constexpr int kManifestFormatNewest = 22;
 
 struct Vertex {
     float position[3];
@@ -186,6 +191,8 @@ struct Instance {
     std::uint16_t occlusion = Pvs::always;
     std::uint64_t temporal_id = 0;    // Stable live-object identity; zero has no temporal history.
     bool hero_shadow_anchor = false;  // Body transform centres the shared map, never an attachment.
+    bool ship_shadow_anchor = false;  // The player hull centres both local directional maps.
+    bool ship_shadow_part = false;    // Hull or attached equipment casts into both local maps.
     bool floats_on_water = false;     // Visual rigid attachment to the local water height.
     bool lighting_only = false;       // An offscreen emitter captured for lighting, never geometry.
     bool gameplay_essential = false;  // Eligible for enhanced lighting's subtle GI-coloured rim.
@@ -254,6 +261,14 @@ const char* layer_name(Layer layer);
 struct MaterialAssets;
 struct MaterialBindings;
 
+struct DirectionalLightDefaults {
+    static constexpr float kMaxIntensity = 64.f;
+    std::optional<renderer::Vec3> colour;
+    std::optional<renderer::Vec3> direction;  // Ray travel in world space.
+    std::optional<float> shadow_distance;
+    float intensity = 1.f;
+};
+
 struct LevelData {
     std::shared_ptr<const MaterialAssets>
         material_assets;  // Immutable identities, hashed once at load.
@@ -262,6 +277,9 @@ struct LevelData {
     std::string material_error;  // Optional override failure; original surfaces remain available.
 
     Pvs pvs;
+    bool fill_light = false;
+    std::array<DirectionalLightDefaults, 2> directional_lights;
+    std::shared_ptr<const renderer::AtmosphereSettings> atmosphere;
     std::filesystem::path dir;
     // A mod's folder for this level (the --mods folder's level_NN, extractor/overrides.py): a mesh or
     // texture there is read in place of the level's own of the same path (an upscaled texture, a

@@ -70,6 +70,8 @@ struct EnvironmentCaptureMove {
 
 struct EnvironmentPlacementReport {
     bool layered_regions = false;
+    std::optional<unsigned> global_capture;
+    unsigned authored_volumes = 0;
 
     struct SurfaceSample {
         Float3 position{}, normal{};

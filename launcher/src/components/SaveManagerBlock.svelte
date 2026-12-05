@@ -29,9 +29,45 @@
   import { backupLabel, emptySlots, savedWithMods, stampSeconds } from "$lib/saves";
   import { copyButtonText } from "$lib/saveTransfer";
 
-  let { version }: { version: VersionView } = $props();
+  // VIEW: the whole block (Android), or one part of it (the desktop's tiles: GameTiles.svelte).
+  // ONSTATUS hears each read of the card, for the tiles' numbers.
+  let {
+    version,
+    view = "all",
+    onstatus,
+  }: {
+    version: VersionView;
+    view?: "all" | "saves" | "backups";
+    onstatus?: (status: GameSaveStatus | null) => void;
+  } = $props();
 
   const developer = $derived(app.config?.developer ?? false);
+
+  // The head stays on one line: when its buttons do not fit beside the title, they show their
+  // icons only, until the panel is again as wide as they needed.
+  let iconsOnly = $state(false);
+  function fitRow(node: HTMLElement) {
+    let needed = 0;
+    const check = () => {
+      if (!iconsOnly && node.scrollWidth > node.clientWidth + 1) {
+        needed = node.scrollWidth;
+        iconsOnly = true;
+      } else if (iconsOnly && node.clientWidth >= needed) {
+        iconsOnly = false;
+      }
+    };
+    const watch = new ResizeObserver(check);
+
+    watch.observe(node);
+    for (const child of node.children) watch.observe(child);
+    check();
+
+    return {
+      destroy: () => {
+        watch.disconnect();
+      },
+    };
+  }
 
   let loading = $state(true);
   // The card as the page last read it (lastRead.ts), shown at once as the tab opens, then read again.
@@ -43,8 +79,9 @@
   let confirming = $state(false);
   /** The slot open in the save editor. */
   let editing = $state<number | null>(null);
-  /** The backups are folded until asked for. */
-  let showBackups = $state(false);
+  /** The backups are folded until asked for; their own view shows them open. */
+  let foldOpen = $state(false);
+  const showBackups = $derived(view === "backups" || foldOpen);
   /** "Back up now" asks for an optional name first, in the backups' own space. */
   let naming = $state(false);
   let noteInput = $state<HTMLInputElement | null>(null);
@@ -84,7 +121,7 @@
   }
 
   async function startBackup() {
-    showBackups = true;
+    foldOpen = true;
     naming = true;
     await tick();
     noteInput?.focus();
@@ -189,6 +226,10 @@
   ]);
 
   $effect(() => {
+    onstatus?.(status);
+  });
+
+  $effect(() => {
     // Again whenever the card changed elsewhere (app.savesChanged: an import, the game ending).
     // With nothing kept, the tab's slide waits a moment for the card, so the saves come in with the page.
     if (app.savesChanged >= 0) {
@@ -230,8 +271,25 @@
   {/await}
 {/if}
 
-<section class="panel saves" aria-label="Saves">
-  <div class="row top">
+<section
+  class="panel saves"
+  class:only-backups={view === "backups"}
+  aria-label={view === "backups" ? "Backups" : "Saves"}
+>
+  {#if view === "backups"}
+    <div class="row top">
+      <h2>Backups</h2>
+      <button
+        class="small"
+        style="margin-left: auto"
+        disabled={!status?.exists || creatingBackup || naming}
+        onclick={() => void startBackup()}
+      >
+        <Icon name="save" size={14} />Back up now
+      </button>
+    </div>
+  {/if}
+  <div class="row top" class:icons={iconsOnly} use:fitRow hidden={view === "backups"}>
     <h2>Saves</h2>
     {#if developer && status?.exists}
       <span class="chip mono folder" title="The memory card's folder"
@@ -249,7 +307,7 @@
           {#if loading}<span class="spinner"></span>{:else}<Icon
               name="refresh"
               size={14}
-            />{/if}Refresh
+            />{/if}<span class="label">Refresh</span>
         </button>
       {/if}
       {#if used.length}
@@ -257,7 +315,8 @@
           class="small"
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "export", source: null })}
-          ><Icon name="upload" size={14} />Export</button
+          title={iconsOnly ? "Export" : undefined}
+          ><Icon name="upload" size={14} /><span class="label">Export</span></button
         >
       {/if}
       {#if importItems.length}
@@ -269,7 +328,9 @@
           class="small"
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "copy", source: null })}
-          ><Icon name="copy" size={14} />{copyButtonText(copySources)}</button
+          title={iconsOnly ? copyButtonText(copySources) : undefined}
+          ><Icon name="copy" size={14} /><span class="label">{copyButtonText(copySources)}</span
+          ></button
         >
       {/if}
     </div>
@@ -280,7 +341,9 @@
   {:else if status && !status.exists}
     <p class="muted">Your saves show here once you have played and saved.</p>
   {:else if status}
-    {#if used.length}
+    {#if view === "backups"}
+      <!-- The backups' own view: the saves are on the Saves tile. -->
+    {:else if used.length}
       <ul class="slots">
         {#each used as slot (slot.slotIndex)}
           <li>
@@ -321,10 +384,10 @@
       </p>
     {/if}
 
-    {#if status.coopSaves.length}
+    {#if status.coopSaves.length && view !== "backups"}
       <!-- A party's saves: never the player's own slots. They are hosted from the game's Multiplayer page. -->
       <h4 class="coop-title">Co-op saves</h4>
-      <p class="muted">From your parties. Your own saves above are left as they are.</p>
+      <p class="coop-note">From your parties. Your own saves above are left as they are.</p>
       <ul class="slots">
         {#each status.coopSaves as slot (slot.slotIndex)}
           <li>
@@ -339,14 +402,14 @@
       </ul>
     {/if}
 
-    <div class="backups">
-      <div class="row">
+    <div class="backups" hidden={view === "saves"}>
+      <div class="row" hidden={view === "backups"}>
         <button
           class="fold grow"
           class:open={showBackups}
           aria-expanded={showBackups}
           aria-controls="backups-list"
-          onclick={() => (showBackups = !showBackups)}
+          onclick={() => (foldOpen = !foldOpen)}
         >
           Backups ({status.backups.length})
         </button>
@@ -428,11 +491,10 @@
     container-type: inline-size;
   }
 
-  /* The title keeps its width; the card's folder shortens; the buttons wrap under it when the
-     panel is narrow. */
+  /* One line: the title and the buttons keep their width, the card's folder shortens. */
   .top {
-    flex-wrap: wrap;
-    gap: 6px 8px;
+    flex-wrap: nowrap;
+    gap: 8px;
   }
 
   .top h2 {
@@ -442,7 +504,7 @@
 
   .folder {
     flex: 0 1 auto;
-    min-width: 0;
+    min-width: 6em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -450,51 +512,60 @@
 
   .actions {
     display: flex;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    flex: none;
+    margin-left: auto;
     gap: 6px;
   }
 
-  /* A narrow panel: two lines a slot, the planet over its bolts, time and mods; Edit beside both. */
-  @container (max-width: 560px) {
-    /* .saves: over the wide row's columns, which come later in the file. */
-    .saves .slots li {
-      grid-template-columns: 52px auto minmax(0, 1fr) auto auto;
-      grid-template-areas:
-        "slot planet planet planet edit"
-        "slot bolts when mods edit";
-      gap: 2px 12px;
-      padding: 10px 2px;
-    }
+  /* Icons only: the words are still read out. */
+  .icons .actions :global(.label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 
-    .slots li > :nth-child(1) {
-      grid-area: slot;
-      align-self: start;
-      padding-top: 2px;
-    }
+  /* Two lines a slot, at any width: the planet over its bolts, time and mods; Edit beside both.
+     One line spread over a wide panel left the numbers far from their planet. */
+  /* .saves: over the row's base columns, which come later in the file. The mods badge follows
+     the time. */
+  .saves .slots li {
+    grid-template-columns: 52px auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "slot planet planet planet edit"
+      "slot bolts when mods edit";
+    gap: 2px 12px;
+    padding: 10px 2px;
+  }
 
-    .slots li > :nth-child(2) {
-      grid-area: planet;
-    }
+  .slots li > :nth-child(1) {
+    grid-area: slot;
+    align-self: start;
+    padding-top: 2px;
+  }
 
-    .slots li > :nth-child(3) {
-      grid-area: bolts;
-    }
+  .slots li > :nth-child(2) {
+    grid-area: planet;
+  }
 
-    .slots li > :nth-child(4) {
-      grid-area: when;
-    }
+  .slots li > :nth-child(3) {
+    grid-area: bolts;
+  }
 
-    .slots li > :nth-child(5) {
-      grid-area: mods;
-      justify-self: end;
-    }
+  .slots li > :nth-child(4) {
+    grid-area: when;
+  }
 
-    .slots li > :nth-child(6) {
-      grid-area: edit;
-      justify-self: end;
-    }
+  .slots li > :nth-child(5) {
+    grid-area: mods;
+    justify-self: start;
+  }
+
+  .slots li > :nth-child(6) {
+    grid-area: edit;
+    justify-self: end;
   }
 
   ul {
@@ -505,8 +576,14 @@
 
   /* One used slot per row, the columns aligned down the list. */
   .coop-title {
-    margin: 16px 0 2px;
+    margin: 8px 0 0;
     font-size: inherit;
+  }
+
+  .coop-note {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--dim);
   }
 
   .slots li {
@@ -574,6 +651,22 @@
     border-radius: 7px;
     padding: 2px 8px;
     white-space: nowrap;
+  }
+
+  .backups[hidden],
+  .top[hidden],
+  .row[hidden] {
+    display: none;
+  }
+
+  /* The backups' own view: no line over them, the list from the panel's edge. */
+  .only-backups .backups {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .only-backups .open-list {
+    padding-left: 0;
   }
 
   .backups {

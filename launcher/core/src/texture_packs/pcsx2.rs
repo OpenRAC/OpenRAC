@@ -432,24 +432,46 @@ fn write_error(target: &Path, e: std::io::Error) -> String {
 
 /// Unpacks a PCSX2 pack's .zip (Android, where the picker gives no folder) and selects it. Only
 /// the pictures of this disc's `replacements` folder are kept; the rest of the .zip is left out.
-pub fn import_zip(home: &Path, game: &str, version: &str, serial: &str, zip: &Path) -> Result<Check, String> {
+/// `progress` hears the bytes unpacked so far and the bytes to unpack, after each picture.
+pub fn import_zip(
+    home: &Path,
+    game: &str,
+    version: &str,
+    serial: &str,
+    zip: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Check, String> {
     let serial = folder_serial(serial);
     let file = std::fs::File::open(zip).map_err(|e| format!("{}: {e}", zip.display()))?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|_| "Not a .zip. Repack .7z or .rar packs as .zip.".to_string())?;
     let mut names = Vec::with_capacity(archive.len());
+    let mut sizes = Vec::with_capacity(archive.len());
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i).map_err(|e| e.to_string())?;
         names.push(entry.name().map_err(|e| e.to_string())?.replace('\\', "/"));
+        sizes.push(entry.size());
     }
     let prefix = zip_prefix(&names, &serial)?;
+    // What will be unpacked, for the progress: the pictures under the prefix, mipmaps left out.
+    let to_unpack: u64 = names
+        .iter()
+        .zip(&sizes)
+        .filter_map(|(name, size)| {
+            let rel = name.strip_prefix(&prefix)?;
+            let kind = classify(rel.rsplit('/').next().unwrap_or_default());
+            (kind != Kind::NotPicture && kind != Kind::Mipmap).then_some(*size)
+        })
+        .fold(0u64, u64::saturating_add);
+    let mut unpacked: u64 = 0;
+    progress(0, to_unpack);
 
     let dest = imported_dir(home, game, version)?;
     let staging = packs_dir(home).join(format!(".{}.importing", super::id(game, version)?));
     let _ = std::fs::remove_dir_all(&staging);
     let mut counts = Counts::default();
     let mut total: u64 = 0;
-    let unpack = |archive: &mut zip::ZipArchive<std::fs::File>, counts: &mut Counts, total: &mut u64| {
+    let mut unpack = |archive: &mut zip::ZipArchive<std::fs::File>, counts: &mut Counts, total: &mut u64| {
         for (i, name) in names.iter().enumerate() {
             let Some(rel) = name.strip_prefix(&prefix) else { continue };
             let file_name = rel.rsplit('/').next().unwrap_or_default();
@@ -481,6 +503,8 @@ pub fn import_zip(home: &Path, game: &str, version: &str, serial: &str, zip: &Pa
             if written > MAX_PICTURE {
                 return Err("The .zip is too large for a texture pack.".to_string());
             }
+            unpacked = unpacked.saturating_add(written);
+            progress(unpacked.min(to_unpack), to_unpack);
         }
         Ok::<(), String>(())
     };
@@ -638,7 +662,14 @@ mod tests {
                 "HD Pack/readme.txt",
             ],
         );
-        let check = import_zip(&home, "rac1", "ntsc", "SCUS_971.99", &pack).unwrap();
+        let mut heard = Vec::new();
+        let check =
+            import_zip(&home, "rac1", "ntsc", "SCUS_971.99", &pack, &mut |done, total| heard.push((done, total)))
+                .unwrap();
+        // The progress starts at nothing and ends with every byte to unpack.
+        let total = heard.first().unwrap().1;
+        assert_eq!(heard.first(), Some(&(0, total)));
+        assert_eq!(heard.last(), Some(&(total, total)));
         assert_eq!(check.usable, 1);
         assert!(check.warning.is_some());
         let folder = selected(&home, "rac1", "ntsc").unwrap().unwrap();
@@ -647,7 +678,7 @@ mod tests {
         assert!(!home.join("pcsx2_texture_packs/rac1-ntsc/readme.txt").exists());
         assert_eq!(check_folder(&folder).unwrap().usable, 1);
 
-        let error = import_zip(&home, "rac1", "pal", "SCES_509.16", &pack).unwrap_err();
+        let error = import_zip(&home, "rac1", "pal", "SCES_509.16", &pack, &mut |_, _| {}).unwrap_err();
         assert!(error.contains("SCUS-97199") && error.contains("SCES-50916"), "{error}");
 
         select(&home, "rac1", "ntsc", "SCUS_971.99", "").unwrap();
@@ -661,10 +692,10 @@ mod tests {
         let home = temp.path().join("home");
         let pack = temp.path().join("pack.zip");
         zip_of(&pack, &["abc-def-00005153.png", "Shared/abd-def-00005153.dds"]);
-        assert_eq!(import_zip(&home, "rac1", "pal", "SCES_509.16", &pack).unwrap().usable, 2);
+        assert_eq!(import_zip(&home, "rac1", "pal", "SCES_509.16", &pack, &mut |_, _| {}).unwrap().usable, 2);
         let only_four_bit = temp.path().join("four.zip");
         zip_of(&only_four_bit, &["replacements/abc-def-00005154.png"]);
-        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &only_four_bit).is_err());
+        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &only_four_bit, &mut |_, _| {}).is_err());
         // A refused .zip leaves the pack before it.
         assert!(selected(&home, "rac1", "pal").unwrap().unwrap().join("abc-def-00005153.png").is_file());
     }
@@ -767,14 +798,14 @@ mod tests {
 
         // Not a .zip at all, an empty one, one with no pictures.
         std::fs::write(zip("text.zip"), b"hello").unwrap();
-        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("text.zip"))
+        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("text.zip"), &mut |_, _| {})
             .unwrap_err()
             .starts_with("Not a .zip"));
         raw_zip(&zip("empty.zip"), &[], None);
-        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("empty.zip")).is_err());
+        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("empty.zip"), &mut |_, _| {}).is_err());
         raw_zip(&zip("readme.zip"), &[("readme.txt", b"hi")], None);
-        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("readme.zip")).is_err());
-        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("missing.zip")).is_err());
+        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("readme.zip"), &mut |_, _| {}).is_err());
+        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("missing.zip"), &mut |_, _| {}).is_err());
 
         // Names that climb out, absolute names, links: left out, never written.
         let escape = format!("../../{usable}");
@@ -785,7 +816,7 @@ mod tests {
             &[(&escape, b"x"), (&absolute, b"x"), (&windows, b"x"), (usable, b"ok")],
             Some("abd-def-00005153.png"),
         );
-        let check = import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("hostile.zip")).unwrap();
+        let check = import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("hostile.zip"), &mut |_, _| {}).unwrap();
         assert_eq!(check.usable, 1);
         let folder = selected(&home, "rac1", "pal").unwrap().unwrap();
         assert!(!temp.path().join(usable).exists() && !home.join(usable).exists());
@@ -802,11 +833,11 @@ mod tests {
             ],
             None,
         );
-        import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("both.zip")).unwrap();
+        import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("both.zip"), &mut |_, _| {}).unwrap();
         let folder = selected(&home, "rac1", "pal").unwrap().unwrap();
         assert!(folder.join("bbb-def-00005153.png").is_file() && !folder.join("aaa-def-00005153.png").exists());
         raw_zip(&zip("ntsc.zip"), &[("SCUS-97199/replacements/ccc-def-00005153.png", b"x")], None);
-        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("ntsc.zip")).is_err());
+        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &zip("ntsc.zip"), &mut |_, _| {}).is_err());
         assert!(folder.join("bbb-def-00005153.png").is_file());
         assert!(!packs_dir(&home).join(".rac1-pal.importing").exists());
     }

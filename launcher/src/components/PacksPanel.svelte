@@ -9,6 +9,7 @@
   import {
     api,
     ask,
+    type DiscCopy,
     errorText,
     onAndroid,
     type PackView,
@@ -17,7 +18,7 @@
     type TexturePackView,
     type VersionView,
   } from "$lib/api";
-  import { app, guardShown, toast } from "$lib/app.svelte";
+  import { app, guardShown, progressToast, toast } from "$lib/app.svelte";
   import { dragSort } from "$lib/dragSort";
   import { grouped } from "$lib/format";
   import { keepRead, lastRead } from "$lib/lastRead";
@@ -221,16 +222,22 @@
     choosingPcsx2 = true;
 
     try {
+      // Android copies the .zip into the launcher, then unpacks it: one toast says how far.
+      const share = (p: DiscCopy) => (p.total > 0 ? Math.min(1, p.copied / p.total) : 0);
       const source = onAndroid
-        ? await pickZip(PCSX2.pickZip)
+        ? await pickZip(PCSX2.pickZip, (p) => {
+            progressToast(PCSX2.copyingShare(share(p)), "pcsx2-pack");
+          })
         : await pickFolder(PCSX2.pickFolder(v.serial));
 
       if (source === null) return;
-      if (onAndroid) toast(PCSX2.unpacking, "info", undefined, undefined, { key: "pcsx2-pack" });
+      if (onAndroid) progressToast(PCSX2.unpacking, "pcsx2-pack");
 
       try {
         const next = await (onAndroid
-          ? api.texturePacksImportPcsx2(v.game, v.name, source)
+          ? api.texturePacksImportPcsx2(v.game, v.name, source, (p) => {
+              progressToast(PCSX2.unpackingShare(share(p)), "pcsx2-pack");
+            })
           : api.texturePacksSet(v.game, v.name, { pcsx2: source }));
 
         pack = next;

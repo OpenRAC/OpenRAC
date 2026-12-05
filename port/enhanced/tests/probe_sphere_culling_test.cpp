@@ -110,6 +110,10 @@ void test_resident_compaction_and_uploads() {
     camera.position = {};
     culling.dispatch(camera, 10, slots);
     CHECK(readback.count(culling.arguments()) == 2);
+    culling.dispatch(camera, 10, slots, false, 1);
+    CHECK(readback.count(culling.arguments()) == 1);
+    culling.dispatch(camera, 10, slots, false, 0);
+    CHECK(readback.count(culling.arguments()) == 0);
     const auto after = openrac::vkgl::submission_counters();
     // Later dispatches upload uniforms only, rather than another multi-megabyte sphere list.
     CHECK(after.ring_bytes - before.ring_bytes < 64ull * 1024);

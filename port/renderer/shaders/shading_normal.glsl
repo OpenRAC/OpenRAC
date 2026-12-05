@@ -8,7 +8,11 @@ vec3 orient_shading_normal(vec3 normal, vec3 geometric, vec3 toward_eye) {
     // Winding and authored normal signs may both be reversed.
     geometric *= dot(geometric, eye) < 0.0 ? -1.0 : 1.0;
     normal = normalize(normal);
-    normal *= dot(normal, geometric) < 0.0 ? -1.0 : 1.0;
+    float alignment = dot(normal, geometric);
+    normal *= alignment < 0.0 ? -1.0 : 1.0;
+    // A nearly tangent authored normal has no reliable hemisphere. Small derivative
+    // errors can flip it between adjacent pixels, so blend toward the visible face normal.
+    normal = mix(geometric, normal, smoothstep(0.0, 0.1, abs(alignment)));
     // A smooth normal can lean behind the eye on a visible triangle. Clip that lean instead
     // of flipping it through the surface. The margin covers RGBA8 rounding at partial MSAA coverage.
     const float minimum_facing = 0.08;

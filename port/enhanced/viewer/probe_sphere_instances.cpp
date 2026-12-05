@@ -26,16 +26,22 @@ const void* attribute_offset(std::size_t offset) {
 }
 }  // namespace
 
+std::span<const ProbeLighting::Sphere> ProbeLighting::sphere_sources() const {
+    return std::span(m_spheres).first(
+        show_invalid_slots || all_volume_bounds ? m_spheres.size() : m_valid_spheres
+    );
+}
+
 bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float range) {
+    const auto sources = sphere_sources();
     // The reference remains usable for comparisons and failed compute preparation.
-    if (!gpu_spheres || all_volume_bounds) {
+    if (!gpu_spheres || all_volume_bounds || sources.empty()) {
         return false;
     }
 
     if (!m_sphere_gpu_attempted) {
         m_sphere_gpu_attempted = true;
         std::string error;
-
         if (!m_sphere_culling.prepare(m_spheres, error)) {
             log::warn("probe spheres use CPU filtering: {}", error);
             m_sphere_culling.release();
@@ -48,7 +54,13 @@ bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float
 
     m_sphere_culling.shader().use();
     m_selection.bind(m_sphere_culling.shader(), &input.camera);
-    m_sphere_culling.dispatch(input.camera, range, m_selector.slots, m_selection.active());
+    m_sphere_culling.dispatch(
+        input.camera,
+        range,
+        m_selector.slots,
+        m_selection.active(),
+        static_cast<unsigned>(sources.size())
+    );
     return true;
 }
 
@@ -115,7 +127,7 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
 void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float range) {
     m_visible_spheres.clear();
 
-    for (auto sphere : m_spheres) {
+    for (auto sphere : sphere_sources()) {
         // CPU-selected dense regions retain their temporal fade.
         if (!all_volume_bounds && sphere.region >= 0 && !m_selection.active()) {
             const auto selected = std::find_if(

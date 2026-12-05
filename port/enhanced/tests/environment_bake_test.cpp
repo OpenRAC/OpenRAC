@@ -986,6 +986,23 @@ int main() {
     options.maximum_probes = 2;
     options.spacing = 2;
     options.filter_samples = 16;
+    auto global_options = options;
+    global_options.global_probe.emplace();
+    EnvironmentPlacementReport global_report;
+    const auto global =
+        bake_environment(scene, {}, std::span(&volume, 1), {}, global_options, {1}, &global_report);
+    CHECK(global.probes.size() == 1 && global.influences.size() == 1);
+    CHECK(global_report.global_capture == 0);
+    CHECK((global.probes.at(0).position == Float3{0, 0, 8}));
+    CHECK((global.influences.at(0).minimum == Float3{-22, -22, -2}));
+    CHECK((global.influences.at(0).maximum == Float3{22, 22, 18}));
+    global_options.global_probe->origin = Float3{-30, 0, 10};
+    const auto moved_global =
+        bake_environment(scene, {}, std::span(&volume, 1), {}, global_options, {1});
+    CHECK(moved_global.probes.at(0).position == *global_options.global_probe->origin);
+    CHECK(moved_global.influences.at(0).minimum == global.influences.at(0).minimum);
+    CHECK(moved_global.influences.at(0).maximum == global.influences.at(0).maximum);
+    CHECK(moved_global.probes.at(0).projection_minimum[0] < -30);
     const auto first = bake_environment(scene, {}, std::span(&volume, 1), seeds, options, {1});
     const auto parallel = bake_environment(scene, {}, std::span(&volume, 1), seeds, options, {2});
     // Disconnected watershed islands retain their captures even within the spacing radius.

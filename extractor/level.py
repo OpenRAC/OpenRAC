@@ -470,9 +470,9 @@ def load_flight(disc: Disc, survey: dict) -> Level:
     return flight_level(lump, FLIGHT_ID, disc.version.key)
 
 
-def hero_files(level: Level, source) -> None:
-    """What a later game loads over Ratchet's class and his hand at run time: his packs, the wrench's
-    (the next packs, func_00292408) and the banks of what he holds."""
+def hero_looks(level: Level, source) -> None:
+    """Ratchet's packs: his first look over class 0 and each other look (his armours) as a class of
+    its own, for the port to draw the one the game loaded."""
     level.hero_mesh, pack = source.hero_pack()
     for i, texture in enumerate(hero_textures(pack)):
         level.textures[("moby", HERO_TEXTURES + i)] = texture
@@ -481,6 +481,12 @@ def hero_files(level: Level, source) -> None:
         level.hero_looks.append((number, mesh))
         for i, texture in enumerate(hero_textures(pack)):
             level.textures[("moby", hero_look_texture(number, i))] = texture
+
+
+def hero_files(level: Level, source) -> None:
+    """What a later game loads over Ratchet's class and his hand at run time: his packs, the wrench's
+    (the next packs, func_00292408) and the banks of what he holds."""
+    hero_looks(level, source)
     place = 0
     armours = source.version.hero_armours
     for pack_number in source.version.wrench_packs or range(armours, armours + WRENCHES):
@@ -557,9 +563,8 @@ def load_wad_flight(source, number: int) -> Level:
     level = flight_level(decoded(source.flight(number)), FLIGHT_ID - number, source.version.key)
     level.game = source.version.game
     level.flight_ship_textures = True
-    level.hero_mesh, pack = source.hero_pack()
-    for i, texture in enumerate(hero_textures(pack)):
-        level.textures[("moby", HERO_TEXTURES + i)] = texture
+    # He sits in the cockpit in his armour (the Behind the Hero scenes play here).
+    hero_looks(level, source)
     level.ship_paints = [record_texture(raw, 0) for raw in source.ship_textures()]
     level.textures[("moby", SHIP_TEXTURE)] = level.ship_paints[0]
     level.ship_bodies = source.ship_bodies()

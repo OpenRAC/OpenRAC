@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 
 #include <algorithm>
+#include <iterator>
 
 #include "common/log.h"
 #include "debug/overlay.h"
@@ -19,14 +20,35 @@ struct Review {
     std::uint64_t deadline = 0;
     bool travel_started = false;
     bool loaded = false;
+    bool open_when_playable = false;
 };
 
 Review review;
 
 void finish_view(const ReviewTask& task) {
-    place_review_camera(task.level, task.position, task.forward);
-    log::info("meat proxy review: placed freecam for {} in level {}", task.id, task.level);
-    review.message = "Freecam placed.";
+    const auto* tools = openrac_game_tools_host;
+    if (task.hero_anchor
+        && (!tools || !tools->teleport || !tools->teleport(task.hero_anchor->data()))) {
+        review.message = "Could not place the hero at this stop.";
+        return;
+    }
+    if (task.camera) {
+        place_review_camera(task.level, task.camera->position, task.camera->forward);
+    } else {
+        release_review_camera();
+    }
+    log::info("meat proxy review: opened {} in level {}", task.id, task.level);
+    review.message = task.camera ? "Freecam placed." : "Gameplay camera active.";
+}
+
+void open_view(const ReviewTask& task) {
+    review.open_when_playable = false;
+    review.destination = task;
+    review.deadline = SDL_GetTicks() + 60000;
+    review.travel_started = false;
+    review.message = "Opening level " + std::to_string(task.level) + "...";
+    release_review_camera();
+    s.paused = false;
 }
 
 int resize_feedback(ImGuiInputTextCallbackData* data) {
@@ -48,13 +70,20 @@ bool meat_proxy_review_skips_flight() {
 }
 
 void meat_proxy_review_update() {
+    const bool pending_first_view = review.open_when_playable && !review.tasks.empty();
+    if (!pending_first_view && !review.destination) {
+        return;
+    }
+    const auto* play = openrac_game_play_host;
+    std::int32_t level = -1;
+    const int phase = play->phase(&level);
+    if (pending_first_view && phase == OPENRAC_GAME_PHASE_PLAYING) {
+        open_view(review.tasks.front());
+    }
     if (!review.destination) {
         return;
     }
     const auto& task = *review.destination;
-    const auto* play = openrac_game_play_host;
-    std::int32_t level = -1;
-    const int phase = play->phase(&level);
     if (level == task.level && phase == OPENRAC_GAME_PHASE_PLAYING) {
         finish_view(task);
         review.destination.reset();
@@ -67,7 +96,7 @@ void meat_proxy_review_update() {
     }
     // Freecam suppresses the game's pad input, including the landing skip. Re-enable it
     // at the saved pose once the destination is playable.
-    s.camera_tools.enabled = false;
+    set_freecam_enabled(false);
     if (review.travel_started || phase == OPENRAC_GAME_PHASE_LOADING
         || phase == OPENRAC_GAME_PHASE_NONE
         || (level == task.level && phase == OPENRAC_GAME_PHASE_SCENE)) {
@@ -86,10 +115,15 @@ void meat_proxy_review_update() {
 
 namespace {
 auto draw_task_list(int level_count) {
+    const bool first_load = !review.loaded;
     if (!review.loaded || ImGui::Button("Reload JSON")) {
         review.loaded = true;
-        if (load_review_tasks(level_count, review.tasks, review.message)) {
+        bool open_first = false;
+        if (load_review_tasks(level_count, review.tasks, open_first, review.message)) {
             review.message.clear();
+            if (first_load || review.open_when_playable) {
+                review.open_when_playable = open_first && !review.tasks.empty();
+            }
         }
     }
     const auto path = review_queue_path().u8string();
@@ -136,14 +170,13 @@ auto draw_task_list(int level_count) {
 void draw_camera_controls(const Shown& shown, const openrac_game_play& play, ReviewTask& task) {
     ImGui::BeginDisabled(review.destination.has_value());
     if (ImGui::Button("Open view")) {
-        review.destination = task;
-        review.deadline = SDL_GetTicks() + 60000;
-        review.travel_started = false;
-        review.message = "Opening level " + std::to_string(task.level) + "...";
-        s.paused = false;
+        open_view(task);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Return to gameplay")) {
+        release_review_camera();
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
     std::int32_t playing_level = -1;
     const bool can_save_camera =
         !review.destination && shown.camera != nullptr && shown.camera_level == task.level
@@ -214,10 +247,33 @@ void draw_review(const Shown& shown) {
         ImGui::TextUnformatted("Level travel is unavailable in this game.");
         return;
     }
-    const auto selected = draw_task_list(play->levels);
+    auto selected = draw_task_list(play->levels);
     if (selected == review.tasks.end()) {
         return;
     }
+    ImGui::BeginDisabled(review.destination.has_value() || selected == review.tasks.begin());
+    if (ImGui::Button("Previous view")) {
+        --selected;
+        review.selected = selected->id;
+        open_view(*selected);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(
+        review.destination.has_value() || std::next(selected) == review.tasks.end()
+    );
+    if (ImGui::Button("Next view")) {
+        ++selected;
+        review.selected = selected->id;
+        open_view(*selected);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::Text(
+        "%zu / %zu",
+        static_cast<std::size_t>(selected - review.tasks.begin()) + 1,
+        review.tasks.size()
+    );
     auto& task = *selected;
     ImGui::PushID(task.id.c_str());
     ImGui::Text(

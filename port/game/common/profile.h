@@ -165,6 +165,18 @@ public:
     // Cloud shadows are opt-in per level.
     virtual renderer::CloudShadowSettings cloud_shadow_defaults(int /*level*/) const { return {}; }
 
+    // Hull first, followed by its attached meshes. Zero addresses denote absent parts.
+    virtual std::array<std::uint32_t, 14> space_shadow_parts(
+        std::span<const std::uint8_t>, const GameState&
+    ) const {
+        return {};
+    }
+
+    // Enhanced directional light travels along this vector when the level supplies one.
+    virtual std::optional<renderer::Vec3> sunlight_direction_default(int /*level*/) const {
+        return std::nullopt;
+    }
+
     // Reads the camera and the live mobys from the game's active main memory, `ram`. `level` is
     // the level program loaded now (-1 for the boot program, the title and the menus): each has its
     // globals at other addresses. A table pointer outside memory leaves the moby list empty.
@@ -316,6 +328,12 @@ public:
     // Ratchet & Clank draws its particles the same way, but its frames between ticks stay as they
     // were until its render equivalence is run with the change.
     virtual bool interpolates_effect_quads() const { return false; }
+
+    // Whether a second-context strip is drawn before the first-context strip just before it on
+    // the same vertices. Going Commando's liquid grid (Barlow's frozen pools) sends a blend then
+    // an add per tile, and the console shows the add under the blend (measured in PCSX2, each
+    // layer turned off in turn).
+    virtual bool second_context_strip_first() const { return false; }
 
     // Returns the position anchor of an active particle record, or 0 for world-space particles.
     // Attached sprites can follow it from their first frame, before their slot has any history.

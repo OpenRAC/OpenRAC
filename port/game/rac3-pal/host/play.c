@@ -452,15 +452,24 @@ static openrac_game_play play = {
     .hero_moby = hero_moby,
 };
 
-/* From crt0 (entry.c), as tools.c's: a constructor in a file nothing else names is dropped with it
- * at the link. */
-void rac3_install_play(void);
+/* The mods' play table, from entry.c's constructor and again from crt0: the mods load before crt0
+ * (main.cpp, load_mods) and keep the table they find then. Installed only from crt0, the mods had
+ * none: no play phase, so no on_overlay callback ever ran, and every play call failed. */
+void rac3_install_play_host(void);
 
-void rac3_install_play(void) {
+void rac3_install_play_host(void) {
     /* SCES_524.56 -> BESCES-52456RATCHET (the folder the card trace shows the game make). */
     snprintf(save_folder, sizeof save_folder, "%s", "BESCES-52456RATCHET");
     snprintf(world_family, sizeof world_family, "%s", "rac3-pal-1");
     openrac_game_play_host = &play;
+}
+
+/* From crt0 (entry.c), as tools.c's: a constructor in a file nothing else names is dropped with it
+ * at the link. The frame hook is chained here only, once. */
+void rac3_install_play(void);
+
+void rac3_install_play(void) {
+    rac3_install_play_host();
     g_previous_frame = openrac_game_on_frame;
     openrac_game_on_frame = play_frame;
 }

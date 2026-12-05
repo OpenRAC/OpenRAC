@@ -625,7 +625,7 @@ fn describe(
             (
                 false,
                 Some(if pack_game != game {
-                    format!("It is a pack for {pack_game}, not this game.")
+                    "Not for this game.".to_string()
                 } else {
                     format!("This audio recipe is not for this disc ({version}).")
                 }),
@@ -655,7 +655,7 @@ fn describe(
             m.games
                 .get(game)
                 .filter(|d| d.iter().any(|d| d == version))
-                .ok_or_else(|| format!("Not for this game's disc ({game}, {version})."))?;
+                .ok_or_else(|| format!("Not for this disc ({version})."))?;
             if m.api.is_some() {
                 m.check_api_compatibility()
             } else {

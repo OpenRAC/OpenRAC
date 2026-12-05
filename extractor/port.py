@@ -98,8 +98,8 @@ FORMAT = 4
 # materials the game blends opaque whatever their texels' alpha (ALPHA_1 0x20; glTF extras "opaque",
 # ties.tie_mesh): the dropship's hull, see-through before.
 # Going Commando 21: the flight's flagged ship parts follow the selected paint, including occupied
-# texture slots.
-GAME_FORMATS = {"rac2": 21, "rac3": 18}
+# texture slots. 22: his other looks in the flights too, so he wears his armour there.
+GAME_FORMATS = {"rac2": 22, "rac3": 18}
 
 
 def levels_format(game: str) -> int:

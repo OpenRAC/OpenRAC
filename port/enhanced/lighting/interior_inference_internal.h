@@ -8,6 +8,7 @@
 #include <span>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 #include "enhanced/lighting/interiors.h"
 
@@ -41,7 +42,10 @@ inline float length(Point a) {
 }
 
 // Owns collision acceleration; partially constructed scenes release every successful Embree allocation.
-struct Scene {
+class Scene {
+    std::vector<std::uint8_t> m_ignored_faces;
+
+public:
     std::unique_ptr<std::remove_pointer_t<RTCDevice>, decltype(&rtcReleaseDevice)> device{
         rtcNewDevice(nullptr), rtcReleaseDevice
     };
@@ -50,7 +54,11 @@ struct Scene {
     };
 
     // Builds one immutable collision scene while local geometry remains independently owned.
-    explicit Scene(const std::vector<Triangle>& triangles) {
+    explicit Scene(const std::vector<Triangle>& triangles, std::vector<std::uint8_t> ignored = {})
+        : m_ignored_faces(std::move(ignored)) {
+        if (!m_ignored_faces.empty() && m_ignored_faces.size() != triangles.size()) {
+            throw std::invalid_argument("collision face mask size does not match the mesh");
+        }
         // Failed allocation leaves the remaining owners empty.
         if (!device) {
             throw std::runtime_error("Embree device unavailable");
@@ -89,6 +97,20 @@ struct Scene {
             }
             indices[i] = {i * 3, i * 3 + 1, i * 3 + 2};
         }
+        if (!m_ignored_faces.empty()) {
+            rtcSetGeometryUserData(geometry.get(), m_ignored_faces.data());
+            rtcSetGeometryIntersectFilterFunction(
+                geometry.get(), [](const RTCFilterFunctionNArguments* args) {
+                    const auto* ignored = static_cast<const std::uint8_t*>(args->geometryUserPtr);
+                    for (unsigned lane = 0; lane < args->N; ++lane) {
+                        if (args->valid[lane]
+                            && ignored[RTCHitN_primID(args->hit, args->N, lane)]) {
+                            args->valid[lane] = 0;
+                        }
+                    }
+                }
+            );
+        }
         rtcCommitGeometry(geometry.get());
         rtcAttachGeometry(scene.get(), geometry.get());
         rtcCommitScene(scene.get());
@@ -96,6 +118,10 @@ struct Scene {
         if (rtcGetDeviceError(device.get()) != RTC_ERROR_NONE) {
             throw std::runtime_error("Embree collision build failed");
         }
+    }
+
+    bool ignores_face(unsigned index) const {
+        return !m_ignored_faces.empty() && m_ignored_faces[index];
     }
 
     // Finds the nearest two-sided collision hit along a finite or unbounded ray.

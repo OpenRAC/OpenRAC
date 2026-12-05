@@ -5,6 +5,7 @@ lay them out (games.py says where); no disc data.
 """
 
 import json
+import math
 from pathlib import Path
 import struct
 import unittest
@@ -141,6 +142,33 @@ def gc_tie(winding: int = 0, game=RAC2) -> bytearray:
 
 
 class ReaderTests(unittest.TestCase):
+    def test_tie_normals_follow_the_colour_remap_in_packet_order(self):
+        data = gc_tie()
+        records = len(data)
+        struct.pack_into("<I", data, 0x34, records)
+        struct.pack_into("<H", data, 0x38, 3)
+        struct.pack_into("<H", data, 0x2a, 24)
+        for normal_code in (0, 64, 64 << 8):
+            data += struct.pack("<3hH", 0, 0, 0, normal_code)
+        data += bytes([3]) + bytes(31)  # One 48-byte remap chunk.
+        data += struct.pack("<8H", 4, 4, 4, 0, 0, 0, 2, 0)
+        data += struct.pack("<HH", 2 << 2, 2 << 2)  # Slot 2 (+Z) at vertex 2.
+        data += struct.pack("<I", 1 << 14)  # Equal +X and +Y at vertex 0.
+        data += struct.pack("<I", (1 << 14) | (1 << 2))  # Three +Y, one +X at vertex 1.
+        data += bytes(20)
+
+        for fmt in (RAC2, RAC3):
+            with self.subTest(game=fmt.game):
+                mesh = tie_mesh(data, test_ties.REMAP, "tie", fmt)
+                self.assertEqual(mesh.light_slots, [1, 2, 0, 1, 3, 4])
+                expected = [(1 / math.sqrt(10), 3 / math.sqrt(10), 0), (0, 0, 1),
+                            (1 / math.sqrt(2), 1 / math.sqrt(2), 0)]
+                for index, normal in enumerate(expected):
+                    for value, component in zip(mesh.normals[index], normal):
+                        self.assertAlmostEqual(value, component)
+                self.assertEqual(mesh.normals[3], mesh.normals[0])
+                self.assertEqual(mesh.normals[4:], [(0, 0, 0)] * 2)
+
     def test_tie_class_header_and_winding_flag(self):
         rac1 = tie_mesh(test_ties.fixture(), test_ties.REMAP, "tie")
         rac2 = tie_mesh(gc_tie(), test_ties.REMAP, "tie", RAC2)

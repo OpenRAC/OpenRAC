@@ -98,9 +98,10 @@ void resize_target(SceneFrame& frame) {
     auto& target = frame.owner.frame;
     const auto& output = frame.output;
     const bool float_colour = hdr_frame();
-    // Enhanced passes require single-sample depth, including while probe data loads.
+    // Enhanced passes need single-sample depth, but only run with probe data. Without it (no bake,
+    // or one stopped) the frame keeps the player's anti-aliasing, as the base game does.
     const bool sampleable_depth =
-        gl::enhanced_rendering_available() && frame.graphics.enhanced_graphics;
+        frame.owner.enhanced_graphics_available() && frame.graphics.enhanced_graphics;
 
     // Minimized pictures keep their last target until a drawable size returns.
     if (output.box.width <= 0 || output.box.height <= 0) {
@@ -215,6 +216,7 @@ void set_lighting(SceneFrame& frame) {
     }
     owner.scene.set_point_emitters(std::move(emitters));
     input.texture_filter = enhanced ? graphics.texture_filter : renderer::TextureFilter::Normal;
+    input.transparent_back_faces_first = enhanced && graphics.transparent_back_faces_first;
     // The lossy render shortcuts follow the setting; High (and the base game) draws in full.
     renderer::render_opt::set_effects_detail(
         enhanced ? graphics.effects_detail : renderer::render_opt::EffectsDetail::High
@@ -235,20 +237,56 @@ void set_lighting(SceneFrame& frame) {
     owner.scene.set_gameplay_rim(enhanced && !graphics.sweep_rim_light_off, 0.30f, 6.46f);
     owner.scene.set_gameplay_rim_lift(enhanced, 0.09f, 7.1f);
     owner.scene.set_probe_bias(graphics.probe_normal_bias, graphics.probe_view_bias);
+    const auto& level_lights = owner.level.directional_lights;
+    const auto main = graphics.sun_light.resolve(level_lights[0]);
+    const auto fill = graphics.fill_light.resolve(level_lights[1]);
     if (auto* lighting = owner.scene.level_lighting()) {
-        lighting->set_sunlight_direction(enhanced ? graphics.sunlight_direction() : std::nullopt);
+        auto level_sun = level_lights[0].direction;
+        if (!level_sun) {
+            level_sun = owner.profile->sunlight_direction_default(scene.level);
+        }
+        const auto authored_sun = owner.scene.authored_light_direction(false);
+        frame.output.default_light_directions[0] = level_sun;
+        if (!level_sun && authored_sun) {
+            frame.output.default_light_directions[0] =
+                lighting->default_sunlight_direction(*authored_sun);
+        }
+        auto sunlight_direction = enhanced ? main.direction : std::nullopt;
+        if (enhanced && !sunlight_direction) {
+            sunlight_direction = level_sun;
+        }
+        lighting->set_sunlight_direction(sunlight_direction);
+        lighting->set_sunlight_colour(enhanced ? main.colour : std::nullopt);
+        lighting->set_coverage_view(enhanced ? graphics.probe_coverage : std::nullopt);
+        lighting->set_review_view(frame.output.camera_debug.review_lighting_for(scene.level));
     }
-    owner.scene.set_probe_spheres(graphics.probe_spheres);
+    const bool level_fill = owner.level.fill_light;
+    if (level_fill) {
+        frame.output.default_light_directions[1] = level_lights[1].direction;
+        if (!frame.output.default_light_directions[1]) {
+            frame.output.default_light_directions[1] = owner.scene.authored_light_direction(true);
+        }
+    }
+    owner.scene.set_directional_light_controls(
+        enhanced && level_fill,
+        enhanced ? fill.direction : std::nullopt,
+        enhanced ? fill.colour : std::nullopt,
+        enhanced ? std::array{main.intensity, fill.intensity} : std::array{1.f, 1.f}
+    );
+    owner.scene.set_probe_spheres(graphics.probe_spheres, graphics.invalid_probe_slots);
     owner.scene.set_area_lights(graphics.ceiling_area_lights);
     owner.scene.set_medial_axis_debug(graphics.medial_axis_debug);
     owner.scene.set_environment_probe_debug(graphics.environment_probe_debug);
     input.shadow_quality = graphics.shadow_quality;
+    input.sun_shadow_distance = main.shadow_distance.value_or(renderer::kSunShadowDistance);
+    input.fill_shadow_distance = fill.shadow_distance.value_or(renderer::kFillShadowDistance);
     input.shadow_filter = graphics.shadow_filter;
     input.early_lighting_quality = graphics.early_lighting_quality;
     input.volumetric_quality = graphics.volumetric_quality;
     input.sun_pixel_shadow = enhanced && graphics.enhanced_shadows
                              && owner.scene.sun_shadow_enabled() && scene.has_camera
                              && openrac_game_has_level(scene.level);
+    input.space_shadows = input.sun_pixel_shadow && level_fill;
     input.cloud_shadows =
         graphics.cloud_shadow_override.value_or(owner.profile->cloud_shadow_defaults(scene.level));
     static const bool& clouds_off =
@@ -260,8 +298,8 @@ void set_lighting(SceneFrame& frame) {
     input.cloud_seconds = static_cast<double>(cloud_tick) / program::tick_rate();
     input.hero_pixel_shadow = enhanced && graphics.enhanced_shadows
                               && owner.scene.hero_shadow_enabled()
-                              && scene.hero_airborne.has_value() && scene.has_camera
-                              && openrac_game_has_level(scene.level);
+                              && (input.space_shadows || scene.hero_airborne.has_value())
+                              && scene.has_camera && openrac_game_has_level(scene.level);
     input.hero_airborne = scene.hero_airborne.value_or(false);
     input.shadow_extrusion = scene.shadow_state.extrusion;
 
@@ -685,6 +723,9 @@ void render_scene(
     set_camera(frame);
     set_packets(frame);
     set_target_mobys(frame);
+    if (frame.input.transparent_back_faces_first) {
+        owner.scene.prepare_transparent_winding(owner.level);
+    }
     retain_background(frame);
     const bool world = draw_world(frame);
 

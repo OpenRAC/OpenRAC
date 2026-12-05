@@ -11,6 +11,8 @@
 
 #include <string.h>
 
+#include "openrac/frame.h"
+
 enum {
     kTex0 = 0x06,
     kClamp1 = 0x08,
@@ -295,4 +297,31 @@ int rac3_effect_strip_material(
     *out = m;
     *texture = s->tex0;
     return 1;
+}
+
+int rac3_effect_fill_blend(const rac3_effect_state* s, uint32_t list, uint32_t at) {
+    /* The caller's ALPHA_1 set, with nothing appended to the open frame's list since. */
+    if (s->list == 0 || list != s->list || at != s->end || (s->known & RAC3_EFFECT_ALPHA) == 0
+        || !s->blend_valid || s->weight != OPENRAC_MATERIAL_WEIGHT_SOURCE_ALPHA || s->source_m != 0
+        || s->dest_m != 1) {
+        return -1;
+    }
+    /* A known FRAME_1 that keeps a colour channel, or FBA_1 that forces the alpha's top bit. */
+    const uint8_t rgb =
+        OPENRAC_MATERIAL_WRITE_RED | OPENRAC_MATERIAL_WRITE_GREEN | OPENRAC_MATERIAL_WRITE_BLUE;
+    if (((s->known & RAC3_EFFECT_FRAME) != 0
+         && (s->writes == RAC3_EFFECT_WRITES_PARTIAL || (s->writes & rgb) != rgb))
+        || ((s->known & RAC3_EFFECT_FBA) != 0 && s->alpha_top != 0)) {
+        return -1;
+    }
+    if (s->source_k == 1 && s->dest_k == 0) {
+        return OPENRAC_BLEND_ADD;
+    }
+    if (s->source_k == -1 && s->dest_k == 0) {
+        return OPENRAC_BLEND_SUBTRACT;
+    }
+    if (s->source_k == 0 && s->dest_k == -1) {
+        return OPENRAC_BLEND_MULTIPLY;
+    }
+    return -1;
 }

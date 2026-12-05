@@ -51,9 +51,11 @@ SunCascades sun_cascades(
     renderer::Vec3 direction,
     renderer::Vec3 caster_low,
     renderer::Vec3 caster_high,
-    float distance = 256,
+    float distance = renderer::kSunShadowDistance,
     renderer::ShadowQuality quality = renderer::ShadowQuality::High,
-    float far_slack = 0
+    float far_slack = 0,
+    unsigned count = kSunCascades,
+    unsigned first_resolution = 0
 );
 
 // Returns whether every point of `corners` has the casters it needs in a cascade drawn with

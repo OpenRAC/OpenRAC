@@ -131,15 +131,17 @@ void camera_debug_event(const SDL_Event& event) {
     }
 }
 
-namespace {
-std::optional<CameraDebugPlacement> review_placement;
-std::uint64_t placement_serial = 0;
-}  // namespace
-
-void place_review_camera(int level, scene::Vec3 position, scene::Vec3 forward) {
-    s.camera_tools.enabled = true;
+void place_review_camera(
+    int level, scene::Vec3 position, scene::Vec3 forward, std::optional<int> lighting
+) {
+    if (!lighting && s.camera_tools.enabled && s.review_placement
+        && s.review_placement->level == level) {
+        lighting = s.review_placement->lighting;
+    }
+    set_freecam_enabled(true);
     s.camera_tools.mode = CameraDebugMode::FreeLook;
-    review_placement = CameraDebugPlacement{level, position, forward, ++placement_serial};
+    s.review_placement =
+        CameraDebugPlacement{level, position, forward, ++s.review_placement_serial, lighting};
 }
 
 // The same framing on any planet of either game: the hero's position and yaw (the game's own
@@ -165,7 +167,15 @@ bool face_the_hero() {
     return true;
 }
 
+void set_freecam_enabled(bool enabled) {
+    s.camera_tools.enabled = enabled;
+    if (!enabled) {
+        s.review_placement.reset();
+    }
+}
+
 void exit_freecam() {
+    set_freecam_enabled(false);
     auto& tools = s.camera_tools;
     const CameraDebugSettings kept = tools;
     tools = {};
@@ -175,6 +185,10 @@ void exit_freecam() {
     tools.face_height = kept.face_height;
     s.camera_alt = 0;
     s.camera_right_mouse = false;
+}
+
+void release_review_camera() {
+    exit_freecam();
 }
 
 // L3+R3 on a gamepad turns freecam on (developer mode only, so a player's stray press does
@@ -198,7 +212,7 @@ void camera_pad_chord() {
         if (s.menu_open) {
             set_menu(false);  // holds back what is held, as below
         }
-        s.camera_tools.enabled = !s.camera_tools.enabled;
+        set_freecam_enabled(!s.camera_tools.enabled);
         if (platform::Input* input = frontend::input()) {
             input->hold_back_held();
             input->refresh_pads();  // the pads already read this frame held the chord
@@ -221,10 +235,10 @@ CameraDebugFrame camera_debug_frame() {
     camera_pad_chord();
     const auto& tools = s.camera_tools;
     result.settings = tools;
-    if (!result.settings.enabled) {
-        review_placement.reset();
+    if (s.review_placement && s.review_placement->level != s.level) {
+        s.review_placement.reset();
     }
-    result.placement = review_placement;
+    result.placement = s.review_placement;
     result.reset = std::exchange(s.camera_reset, false);
     const auto now = SDL_GetTicksNS();
     // The glide back to the game's camera runs on this clock (CameraDebugFrame::since_off).
@@ -287,11 +301,7 @@ void camera_tools_controls() {
     auto& tools = s.camera_tools;
     bool on = tools.enabled;
     if (ImGui::Checkbox("Enable Freecam", &on)) {
-        if (on) {
-            tools.enabled = true;
-        } else {
-            tools.enabled = false;
-        }
+        set_freecam_enabled(on);
     }
     int mode = static_cast<int>(tools.mode);
     if (ImGui::Combo("Mode", &mode, "Free look\0Culling inspection\0")) {
