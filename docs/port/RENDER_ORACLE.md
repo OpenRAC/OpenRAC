@@ -67,6 +67,9 @@ ticks, each primitive's state and box, and every GS state of the run.
 - The 2D layer drawn natively (text, HUD icons: `openrac_ui_draw_quad`) leaves only a marker
   in the list, so it shows as `port only`. Going Commando draws most of its 2D and effects so:
   its lists hold little the model can check yet.
+- The model's picture is the buffer most of the tick drew to. In a menu that draws a big 3D
+  picture off screen first (Going Commando's map), that buffer is not the screen, and the shot
+  does not compare.
 - The model does not do dithering or edge antialiasing yet (`gs: not modelled yet`).
 
 ## Speed
