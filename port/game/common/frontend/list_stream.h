@@ -11,10 +11,16 @@
 // the ticks, its VIF data a DIRECT transfer of the image. A routine the port draws natively is a
 // record "ORLQ": entry, a0, a1, a2, gp, the list pointer's address, a count of memory ranges
 // (u32 each), then each range: address, size, bytes (padded to 4). The model runs the retail
-// routine with that memory and draws what it writes to the list. Reading the game memory only, it cannot
+// routine with that memory and draws what it writes to the list. A record "ORLM" holds the game
+// memory that changed since the last one, in 4 KB pages (u32 index, then the page), for routines
+// that read more than their arguments. Before a tick's "ORLT", a record "ORLP" names the calls
+// whose output goes in it: the call's number (u32, counting the file's "ORLQ" records from 0)
+// and the byte offset into its VIF data where the game's list held it (0xFFFFFFFF: the end). "ORLQ", "ORLM" and "ORLP" are written only for the lists the
+// shots compare (OPENRAC_SHOT, OPENRAC_SHOT_FROM). Reading the game memory only, it cannot
 // change the game.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -39,11 +45,20 @@ void write_image(
     std::span<const std::uint8_t> pixels
 );
 
+// For a call that needs the whole game memory: appends the pages that changed since the last
+// time, once a tick, on the ticks whose lists the model pictures (the shots' and the next).
+void write_memory(std::span<const std::uint8_t> ram);
+
 // Appends a call of a game routine the port draws natively. memory: the ranges' bytes, in order.
+// place: the game's list write pointer now; the output goes where a later list's tag there is.
 void write_call(
     std::span<const std::uint32_t> head,
     std::span<const std::uint32_t> ranges,
-    std::span<const std::uint8_t> memory
+    std::span<const std::uint8_t> memory,
+    std::uint32_t place
 );
+
+// While a list is walked: the tag at `address` starts at `offset` in its VIF data.
+void place_tag(std::uint32_t address, std::size_t offset);
 
 }  // namespace openrac::frontend::list_stream

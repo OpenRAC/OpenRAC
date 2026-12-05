@@ -315,6 +315,27 @@ void test_runs_game_calls() {
     CHECK(!calls.run(record, vif));
 }
 
+void test_draws_calls_in_place() {
+    // A call's output goes where the game's list held it: drawn before what follows there, or
+    // after the whole list when its place is past the end.
+    List head, rest, call;
+    target(head);
+    sprite(rest, 0x000000FF, 10, 10, 20, 20);
+    sprite(call, 0x0000FF00, 10, 10, 20, 20);
+    std::vector<u8> list = head.bytes();
+    const std::vector<u8> tail = rest.bytes();
+    list.insert(list.end(), tail.begin(), tail.end());
+    oracle::Record r;
+    oracle::Oracle inside, after;
+    oracle::StreamReader one(stream({list}));
+    CHECK(one.next(r));
+    const oracle::Tick t = inside.feed(r, false, {{head.bytes().size(), call.bytes()}});
+    CHECK_EQ(t.primitives, u64{2});
+    CHECK_EQ(at(inside.picture(t.main_target(), 512, 416), 15, 15), 0x0000FFu);
+    const oracle::Tick u = after.feed(r, false, {{SIZE_MAX, call.bytes()}});
+    CHECK_EQ(at(after.picture(u.main_target(), 512, 416), 15, 15), 0x00FF00u);
+}
+
 void test_counts_writes_to_no_register() {
     List l;
     target(l);
@@ -361,6 +382,7 @@ int main() {
         {"applies uploads", test_applies_uploads},
         {"counts writes to no register", test_counts_writes_to_no_register},
         {"runs game calls", test_runs_game_calls},
+        {"draws calls in place", test_draws_calls_in_place},
         {"rejects other files", test_rejects_other_files},
         {"writes ppm", test_writes_ppm},
     };

@@ -2,11 +2,13 @@
 // Copyright (c) 2026 the OpenRAC contributors
 #include "oracle/calls.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 #include "ps2/ee.h"
 #include "ps2/memory.h"
@@ -23,11 +25,14 @@ u32 word_at(const u8* p) {
     return u32{p[0]} | u32{p[1]} << 8 | u32{p[2]} << 16 | u32{p[3]} << 24;
 }
 
-// Where the routine's list goes: a free stretch of main memory under the stack.
+// Where the routine's list goes when the game's pointer holds none, and the routine's stack.
+// Both may hold game memory the port sent: they are put back after each call.
 constexpr u32 kListBuffer = 0x01E00000;
 constexpr u32 kListBytes = 0x100000;
-// The routine's stack.
 constexpr u32 kStack = 0x01FFF000;
+constexpr u32 kStackBytes = 0x10000;
+// A routine that runs longer than this is taken as stuck (waiting on hardware the model lacks).
+constexpr ps2::u64 kMostInstructions = 50'000'000;
 
 }  // namespace
 
@@ -37,6 +42,35 @@ struct Calls::Machine {
     std::array<u8, 4096> data{};
     ps2::Vu vu0{ps2::Vu::Memory{micro.data(), 4096, data.data(), 4096}};
     ps2::Ee ee{memory, vu0};
+    // Main memory as the port last sent it: the calls' own writes go away at each "ORLM".
+    std::vector<u8> sent;
+    // The program's code sections (address, bytes): the port's memory holds none of its code.
+    std::vector<std::pair<u32, std::vector<u8>>> code;
+    // The scratchpad DMA channels (8 from it, 9 to it): MADR, QWC, SADR. A transfer in normal mode
+    // runs whole when CHCR starts it (the particle renderer moves its work through them).
+    std::array<std::array<u32, 3>, 2> spr{};
+
+    void spr_write(u32 address, u32 value) {
+        const u32 channel = address >> 10 & 1, reg = address & 0x3FF;
+        auto& [madr, qwc, sadr] = spr[channel];
+        if (reg == 0x10) {
+            madr = value;
+        } else if (reg == 0x20) {
+            qwc = value & 0xFFFF;
+        } else if (reg == 0x80) {
+            sadr = value & 0x3FF0;
+        } else if (reg == 0 && (value & 0x100) != 0 && (value & 0xC) == 0) {
+            for (u32 q = 0; q < qwc; q++, madr += 16, sadr = (sadr + 16) & 0x3FF0) {
+                u8* main = memory.ram(madr & 0x1FFFFFF0u);
+                u8* pad = memory.scratchpad(sadr);
+                if ((madr & 0x1FFFFFFFu) + 16 > ps2::GuestMemory::kRamBytes) {
+                    break;
+                }
+                std::memcpy(channel == 0 ? main : pad, channel == 0 ? pad : main, 16);
+            }
+            qwc = 0;
+        }
+    }
 };
 
 Calls::Calls(const std::string& elf_path) : m_(std::make_unique<Machine>()) {
@@ -66,12 +100,72 @@ Calls::Calls(const std::string& elf_path) : m_(std::make_unique<Machine>()) {
         }
         std::memcpy(m_->memory.ram(address), &elf[offset], size);
     }
+    // Section headers at byte 32, entry size 46, count 48; code sections have SHF_EXECINSTR (4).
+    const u32 shoff = word_at(&elf[32]);
+    const unsigned shentsize = elf[46] | elf[47] << 8, shnum = elf[48] | elf[49] << 8;
+    for (unsigned n = 0; n < shnum && shoff + (n + 1) * shentsize <= elf.size(); n++) {
+        const u8* sh = &elf[shoff + n * shentsize];
+        const u32 flags = word_at(sh + 8), address = word_at(sh + 12), size = word_at(sh + 20);
+        if ((flags & 4) != 0 && address != 0
+            && (address & 0x1FFFFFFF) + size <= ps2::GuestMemory::kRamBytes) {
+            const u8* at = m_->memory.ram(address);
+            m_->code.emplace_back(address & 0x1FFFFFFF, std::vector<u8>(at, at + size));
+        }
+    }
     m_->ee.reset();
     m_->vu0.reset();
+    Machine* m = m_.get();
+    m_->ee.on_write = [m](u32 address, ps2::u64 value, unsigned) {
+        if ((address & ~0x7FFu) == 0x1000D000u) {
+            m->spr_write(address, static_cast<u32>(value));
+        }
+    };
+    m_->sent.assign(m_->memory.ram(0), m_->memory.ram(0) + ps2::GuestMemory::kRamBytes);
     ok_ = true;
 }
 
 Calls::~Calls() = default;
+
+void Calls::memory(const std::vector<u8>& pages) {
+    // u32 page index, then the 4 KB page, as often as it comes.
+    constexpr std::size_t kPage = 4096;
+    for (std::size_t at = 0; at + 4 + kPage <= pages.size(); at += 4 + kPage) {
+        const u32 page = word_at(&pages[at]);
+        if (ok_ && (page + 1) * kPage <= ps2::GuestMemory::kRamBytes) {
+            std::memcpy(&m_->sent[page * kPage], &pages[at + 4], kPage);
+        }
+    }
+    if (ok_) {
+        for (const auto& [address, bytes] : m_->code) {
+            std::memcpy(&m_->sent[address], bytes.data(), bytes.size());
+        }
+        std::memcpy(m_->memory.ram(0), m_->sent.data(), m_->sent.size());
+    }
+}
+
+void Calls::walk(u32 begin, u32 end, std::vector<u8>& vif) {
+    // The chain the routine wrote: each tag's VIF codes (its upper half), then its quadwords, from
+    // after the tag (CNT, NEXT, END) or from its address (REF, REFS, REFE).
+    u32 tag = begin;
+    for (int guard = 0; guard < 1 << 20 && tag + 16 <= end; guard++) {
+        const u8* t = m_->memory.ram(tag);
+        const u32 qwc = word_at(t) & 0xFFFF, id = (word_at(t) >> 28) & 7;
+        const u32 raw = word_at(t + 4), address = raw & 0x7FFFFFF0u;
+        vif.insert(vif.end(), t + 8, t + 16);
+        const bool here = id == 1 || id == 2 || id == 7;
+        const u32 from = here ? tag + 16 : address;
+        const bool scratchpad = !here && (raw & 0x80000000u) != 0;
+        if (!scratchpad && (from & 0x1FFFFFFF) + qwc * 16 > ps2::GuestMemory::kRamBytes) {
+            return;
+        }
+        const u8* data = scratchpad ? m_->memory.dma(raw) : m_->memory.ram(from);
+        vif.insert(vif.end(), data, data + qwc * 16);
+        if (id == 0 || id == 7) {
+            return;  // REFE, END
+        }
+        tag = id == 2 ? address : (here ? tag + 16 + qwc * 16 : tag + 16);
+    }
+}
 
 bool Calls::run(const std::vector<u8>& record, std::vector<u8>& vif) {
     // entry, a0, a1, a2, gp, the list pointer's address, the count of ranges, then the ranges.
@@ -95,28 +189,41 @@ bool Calls::run(const std::vector<u8>& record, std::vector<u8>& vif) {
         at += (size + 3) & ~3u;
     }
     auto& ee = m_->ee;
-    m_->memory.write<u32>(list_pointer, kListBuffer);
+    // The list goes where the game's pointer says (the memory the port sent), or to a free
+    // stretch when the model holds no pointer there yet.
+    const u32 kept = m_->memory.read<u32>(list_pointer);
+    u32 begin = kept & 0x1FFFFFF0u;
+    if (begin == 0) {
+        begin = kListBuffer;
+        m_->memory.write<u32>(list_pointer, begin);
+    }
+    const u8* list_area = m_->memory.ram(begin);
+    const u8* stack_area = m_->memory.ram(kStack + 0x400 - kStackBytes);
+    const std::vector<u8> list_kept(
+        list_area, list_area + std::min(kListBytes, ps2::GuestMemory::kRamBytes - begin)
+    );
+    const std::vector<u8> stack_kept(stack_area, stack_area + kStackBytes);
     ee.gpr[28].lo = static_cast<ps2::u64>(static_cast<ps2::s32>(gp));
     ee.gpr[29].lo = kStack + 0x400;
-    const u32 unknown = static_cast<u32>(ee.unknown);
-    ee.call(entry, a0, a1, a2);
-    if (ee.unknown != unknown) {
-        return false;
+    ee.gpr[4].lo = a0;
+    ee.gpr[5].lo = a1;
+    ee.gpr[6].lo = a2;
+    const ps2::u64 unknown = ee.unknown;
+    const ps2::Ee::Call call = ee.begin_call(entry);
+    const bool returned = ee.run_call(kMostInstructions);
+    ee.end_call(call);
+    const u32 end = m_->memory.read<u32>(list_pointer) & 0x1FFFFFFFu;
+    // The pointer and the memory under the list and stack go back: the next call starts at the
+    // same place, and game data the port sent there stays as it was.
+    m_->memory.write<u32>(list_pointer, kept);
+    const bool drawn =
+        returned && ee.unknown == unknown && end >= begin && end - begin <= list_kept.size();
+    if (drawn) {
+        walk(begin, end, vif);
     }
-    // The routine wrote DMA tags (CNT, its VIF codes in the tag's upper half) and quadwords.
-    const u32 end = m_->memory.read<u32>(list_pointer);
-    if (end < kListBuffer || end > kListBuffer + kListBytes) {
-        return false;
-    }
-    for (u32 tag = kListBuffer; tag + 16 <= end;) {
-        const u8* t = m_->memory.ram(tag);
-        const u32 qwc = word_at(t) & 0xFFFF;
-        vif.insert(vif.end(), t + 8, t + 16);
-        const u8* data = t + 16;
-        vif.insert(vif.end(), data, data + qwc * 16);
-        tag += 16 + qwc * 16;
-    }
-    return true;
+    std::memcpy(m_->memory.ram(begin), list_kept.data(), list_kept.size());
+    std::memcpy(m_->memory.ram(kStack + 0x400 - kStackBytes), stack_kept.data(), kStackBytes);
+    return drawn;
 }
 
 }  // namespace oracle

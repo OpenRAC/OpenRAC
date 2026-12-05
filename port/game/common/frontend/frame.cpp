@@ -341,6 +341,14 @@ std::vector<std::uint8_t> direct_packets(
                 }
                 break;
             }
+            if (list_stream::armed()) {
+                list_stream::place_tag(
+                    openrac_guest_ram_address_for_size(
+                        tag_at, static_cast<std::uint32_t>(ram.size())
+                    ),
+                    vif.size()
+                );
+            }
             const std::uint32_t lo = word_at(ram, tag_at);
             const std::uint32_t raw_addr = word_at(ram, tag_at + 4);
             const bool from_spr = (raw_addr & 0x80000000u) != 0;

@@ -362,12 +362,22 @@ void openrac_game_list_call(
     unsigned a2,
     unsigned gp,
     unsigned list_pointer,
+    unsigned place,
     const unsigned* ranges,
     int count
 ) {
 #ifdef OPENRAC_FRONTEND
-    if (!frontend::list_stream::armed() || count <= 0) {
+    if (!frontend::list_stream::armed() || count < 0) {
         return;
+    }
+    // No ranges: the routine reads more than can be named, so the model gets the whole memory.
+    if (count == 0) {
+        frontend::list_stream::write_memory(
+            std::span<const std::uint8_t>(
+                static_cast<const std::uint8_t*>(G(0)),
+                std::min<std::size_t>(openrac_guest_ram_size, 32u << 20)
+            )
+        );
     }
     const std::array<std::uint32_t, 6> head{entry, a0, a1, a2, gp, list_pointer};
     std::vector<std::uint32_t> pairs;
@@ -380,10 +390,15 @@ void openrac_game_list_call(
         const auto* bytes = static_cast<const std::uint8_t*>(G(from));
         memory.insert(memory.end(), bytes, bytes + size);
     }
-    frontend::list_stream::write_call(head, pairs, memory);
+    // The list pointer's value as the list walk sees its tags (the same memory by another address).
+    const std::uint32_t at = openrac_guest_ram_address_for_size(
+        *static_cast<const std::uint32_t*>(G(place)),
+        static_cast<std::uint32_t>(openrac_guest_ram_size)
+    );
+    frontend::list_stream::write_call(head, pairs, memory, at);
 #else
-    (void)entry, (void)a0, (void)a1, (void)a2, (void)gp, (void)list_pointer, (void)ranges,
-        (void)count;
+    (void)entry, (void)a0, (void)a1, (void)a2, (void)gp, (void)list_pointer, (void)place,
+        (void)ranges, (void)count;
 #endif
 }
 

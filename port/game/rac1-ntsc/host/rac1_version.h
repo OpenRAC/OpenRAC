@@ -432,6 +432,8 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_QUAD_GP 0x00166C00u
 #define RAC1_QUAD_LIST_POINTER 0x00160F00u
 #define RAC1_QUAD_GLOBALS 0x00186F40u, 0x180u, 0x0018CE80u, 0x40u, 0x00160B20u, 0x20u
+/* PartProc, the particle renderer (render_native.c), run the same way on the whole game memory. */
+#define RAC1_PARTPROC_ENTRY 0x00217C18u
 
 /* ---- generated below ---- */
 

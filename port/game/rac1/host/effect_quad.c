@@ -57,6 +57,7 @@ void func_001F7EF8(gaddr a0, int a1, int a2) {
             (unsigned)a2,
             RAC1_QUAD_GP,
             RAC1_QUAD_LIST_POINTER,
+            OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
             ranges,
             n / 3
         );

@@ -23,9 +23,12 @@
  * emulates nothing.
  */
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -127,7 +130,11 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
-    std::vector<ps2::u8> called;
+    // Each call's output by its number, till the list that holds it comes ("ORLP"), and the
+    // outputs that list holds, where they go in it.
+    std::map<ps2::u32, std::vector<ps2::u8>> called;
+    ps2::u32 calls_seen = 0;
+    std::vector<oracle::Insert> inserts;
     oracle::Record record;
     unsigned long fed = 0, pictures = 0, uploads = 0, ran = 0, failed = 0, skipped = 0;
     double ms = 0;
@@ -137,21 +144,51 @@ int main(int argc, char** argv) {
             uploads++;
             continue;
         }
+        if (record.memory) {
+            if (calls) {
+                calls->memory(record.vif);
+            }
+            continue;
+        }
+        if (record.places) {
+            // Pairs: the call's number, its offset in the next list (0xFFFFFFFF: after it).
+            auto word = [&](std::size_t i) {
+                const ps2::u8* p = &record.vif[i];
+                return ps2::u32{p[0]} | ps2::u32{p[1]} << 8 | ps2::u32{p[2]} << 16
+                       | ps2::u32{p[3]} << 24;
+            };
+            for (std::size_t i = 0; i + 8 <= record.vif.size(); i += 8) {
+                const auto it = called.find(word(i));
+                if (it == called.end()) {
+                    continue;
+                }
+                const ps2::u32 offset = word(i + 4);
+                inserts.push_back(
+                    {offset == 0xFFFFFFFFu ? SIZE_MAX : offset, std::move(it->second)}
+                );
+                called.erase(it);
+            }
+            continue;
+        }
         if (record.call) {
+            std::vector<ps2::u8>& output = called[calls_seen++];
             if (!calls) {
                 skipped++;
-            } else if (calls->run(record.vif, called)) {
+            } else if (calls->run(record.vif, output)) {
                 ran++;
             } else {
                 failed++;
             }
             continue;
         }
+        std::stable_sort(inserts.begin(), inserts.end(), [](const auto& a, const auto& b) {
+            return a.at < b.at;
+        });
         const bool wanted =
             at.count(record.tick) != 0
             || (every != 0 && record.tick >= from && (record.tick - from) % every == 0);
-        const oracle::Tick tick = model.feed(record, wanted, called);
-        called.clear();
+        const oracle::Tick tick = model.feed(record, wanted, inserts);
+        inserts.clear();
         fed++;
         ms += tick.ms;
         // Every tick whose list was not all the game's, picture or not.

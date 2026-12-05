@@ -987,10 +987,12 @@ void openrac_game_load_image(const openrac_game_image* image);
 
 /* For the renderer tests (OPENRAC_LIST_STREAM, docs/port/RENDER_ORACLE.md): a game routine the
  * port draws natively, as a call the PS2 model can run from the retail program. entry and a0-a2
- * the call, gp the program's gp, list_pointer the word holding the display list's write pointer,
- * ranges count triples (address in the model, address read here, bytes) of game memory the
+ * the call, gp the program's gp, list_pointer the word holding the display list's write pointer
+ * in the model, place the same word here (its value now: where in the list the model draws the
+ * output), ranges count triples (address in the model, address read here, bytes) of game memory the
  * routine reads: a level's copy of the routine reads its own copy of the globals, which the model
- * puts at the executable's addresses. Nothing when not armed. */
+ * puts at the executable's addresses. count 0: the routine reads more than can be named, and the
+ * model gets the whole game memory on the ticks it pictures. Nothing when not armed. */
 int openrac_game_list_armed(void);
 void openrac_game_list_call(
     unsigned entry,
@@ -999,6 +1001,7 @@ void openrac_game_list_call(
     unsigned a2,
     unsigned gp,
     unsigned list_pointer,
+    unsigned place,
     const unsigned* ranges,
     int count
 );

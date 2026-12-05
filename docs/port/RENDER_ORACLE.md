@@ -12,13 +12,24 @@ The model is test-only. It is never built into the port, and the port emulates n
 
 The lists hold what the game still sends to the GS in the port: liquids, effect strips,
 sprites and the 2D layer. The port draws terrain, ties, shrubs, mobys, the sky and particles
-from game data, so they are not in the lists. The effect quads (glows, beams, particles) are
-captured from the game's quad routine, so they are not in the lists either.
+from game data, so they are not in the lists.
+
+Some of the game's renderers the port replaces with its own can still be checked. The port
+records each call of them (`ORLQ`), and the model runs the retail routine on its own EE and
+VU0 (`openrac-gsref --elf PROGRAM`, the disc's program, found from the run's data). In rac1
+NTSC these are the effect quads (glows, beams) and the particle renderer (`PartProc`).
+
+- A call names its routine, arguments and the memory it reads. A routine that reads more
+  (the particle renderer) gets the whole game memory: the changed 4 KB pages (`ORLM`).
+- The model draws a call's output where the game put it in its list. The port notes the list
+  pointer at the call and finds that tag when it walks the list (`ORLP`).
+- These records are written only near the shots (`OPENRAC_SHOT`), to keep the file small.
 
 An oracle run makes both pictures hold the same things:
 
-- The port hides the sky, terrain, ties, shrubs and mobys (`OPENRAC_HIDE_PASSES`), leaves out
-  the effect quads (`OPENRAC_EFFECT_QUADS_OFF`) and clears to black (`OPENRAC_BLACK_CLEAR`).
+- The port hides the sky, terrain, ties, shrubs and mobys (`OPENRAC_HIDE_PASSES`) and clears
+  to black (`OPENRAC_BLACK_CLEAR`). In a game without call records it also leaves out the
+  effect quads (`OPENRAC_EFFECT_QUADS_OFF`).
 - The game sends its own 2D packets (`OPENRAC_UI_REPLAY`), and the port draws those, so the
   model has the HUD and menus too. The port's own 2D layer is checked apart (below).
 - The game's image uploads (`sceGsExecLoadImage`) go around the list, so the port also writes
@@ -92,7 +103,11 @@ ticks, each primitive's state and box, and every GS state of the run.
   shot, so a one-pixel edge can differ.
 - Neither side has the world under the list, so blends land on black in both. A blend over
   the world is not checked.
-- The effect quads, the world, the sky and the frame's clear colour are not checked.
+- The world, the sky and the frame's clear colour are not checked. Effect quads are checked
+  in rac1 NTSC only.
+- rac1 particles: the model draws them in the right place and shape, but with the wrong
+  textures. The particle textures seem to reach VRAM through a step the port does not run, so the
+  model's colours there do not count.
 - Things the port draws itself and the model cannot: the 3D models in menus (the pause menu's
   Ratchet, a vendor's weapon), the copy of the world behind the pause menu and the vendor.
 - The model's picture is the buffer most of the tick drew to. In a menu that draws a big 3D

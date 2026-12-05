@@ -33,7 +33,13 @@ public:
      */
     bool run(const std::vector<ps2::u8>& record, std::vector<ps2::u8>& vif);
 
+    /** Applies an "ORLM" record: the game memory's pages that changed. */
+    void memory(const std::vector<ps2::u8>& pages);
+
 private:
+    /** Appends the VIF data of the DMA chain from `begin` to `end`. */
+    void walk(ps2::u32 begin, ps2::u32 end, std::vector<ps2::u8>& vif);
+
     struct Machine;
     std::unique_ptr<Machine> m_;
     bool ok_ = false;

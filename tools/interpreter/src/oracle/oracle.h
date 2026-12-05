@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -49,9 +50,13 @@ struct Record {
      * call (oracle/calls.h), which belongs to the next tick's list.
      */
     bool call = false;
+    /** The game memory's changed pages ("ORLM"), for the calls that follow. */
+    bool memory = false;
+    /** Where the calls before the next tick go in its list ("ORLP": a u32 offset a call). */
+    bool places = false;
 };
 
-/** Reads the file OPENRAC_LIST_STREAM wrote: "ORLSTRM1", then records "ORLT", "ORLI", "ORLQ". */
+/** Reads the file OPENRAC_LIST_STREAM wrote: "ORLSTRM1", then records "ORLT", "ORLI", "ORLQ", "ORLM". */
 class StreamReader {
 public:
     /** Opens a stream; `ok()` says whether it is one. */
@@ -116,6 +121,12 @@ struct Tick {
     std::string main_target() const;
 };
 
+/** VIF data to draw inside a tick's list, at a byte offset into its VIF data. */
+struct Insert {
+    std::size_t at = 0;
+    std::vector<u8> vif;
+};
+
 /** The PS2 model fed tick by tick. */
 class Oracle {
 public:
@@ -127,10 +138,11 @@ public:
      * programs, textures and colour tables sent on earlier ticks stay in the model.
      *
      * @param keep_primitives Keep each primitive's state and box in the result.
-     * @param after VIF data drawn after the list, from a command and a GIF tag: the game
-     *     routines' output the port drew natively (Calls), which the game put inside the list.
+     * @param inserts The game routines' output the port drew natively (Calls), which the game
+     *     put inside the list: each drawn where its offset in the list's VIF data is (a tag's
+     *     start), or after the list, from a command and a GIF tag, when that is past its end.
      */
-    Tick feed(const Record& record, bool keep_primitives, const std::vector<u8>& after = {});
+    Tick feed(const Record& record, bool keep_primitives, const std::vector<Insert>& inserts = {});
 
     /** Writes an upload record's image into the GS memory (no tick, nothing cleared). */
     void upload(const Record& record);

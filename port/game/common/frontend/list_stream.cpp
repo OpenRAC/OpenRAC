@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -22,6 +23,21 @@ struct Stream {
     std::FILE* file = nullptr;
     std::uint32_t tick = 0;
     std::int32_t level = -2;
+    // The game memory as the last "ORLM" left it, and the tick it was written for (+ 1: 0 none).
+    std::vector<std::uint8_t> memory;
+    std::uint32_t memory_tick = 0;
+
+    // The calls written whose list is not written yet: the call's number in the file, the list
+    // pointer then, where the walk found the tag there (kEnd: not yet) and lists written since.
+    struct Pending {
+        std::uint32_t index = 0;
+        std::uint32_t place = 0;
+        std::uint32_t offset = 0;
+        int lists = 0;
+    };
+
+    std::vector<Pending> pending;
+    std::uint32_t calls = 0;
 
     ~Stream() {
         if (file != nullptr) {
@@ -141,14 +157,60 @@ void write_image(
     put(s, "ORLI", vif);
 }
 
-void write_call(
-    std::span<const std::uint32_t> head,
-    std::span<const std::uint32_t> ranges,
-    std::span<const std::uint8_t> memory
-) {
+namespace {
+
+constexpr std::uint32_t kEnd = 0xFFFFFFFFu;
+
+// Whether what the game builds now lands in a list the model pictures: shot N compares the lists
+// of N and N + 1, and a list is walked one or two ticks after it is built.
+bool pictured(const Stream* s) {
+    const std::uint32_t later = s->tick + 2;
+    const std::optional<std::string_view> shot = env::value(env::Var::Shot);
+    const long every = shot ? std::strtol(std::string(*shot).c_str(), nullptr, 10) : 0;
+    const std::int64_t from = env::integer(env::Var::ShotFrom, 0);
+    return every > 0 && later >= from && (later - from) % every <= 2;
+}
+
+}  // namespace
+
+void write_memory(std::span<const std::uint8_t> ram) {
     Stream* s = stream();
     if (s == nullptr) {
         return;
+    }
+    if (s->memory_tick == s->tick + 1 || !pictured(s)) {
+        return;
+    }
+    s->memory_tick = s->tick + 1;
+    constexpr std::size_t kPage = 4096;
+    if (s->memory.size() != ram.size()) {
+        s->memory.assign(ram.size(), 0);
+    }
+    std::vector<std::uint8_t> out;
+    for (std::size_t at = 0; at + kPage <= ram.size(); at += kPage) {
+        if (std::memcmp(&s->memory[at], &ram[at], kPage) == 0) {
+            continue;
+        }
+        std::memcpy(&s->memory[at], &ram[at], kPage);
+        put_word(out, static_cast<std::uint32_t>(at / kPage));
+        out.insert(
+            out.end(),
+            ram.begin() + static_cast<std::ptrdiff_t>(at),
+            ram.begin() + static_cast<std::ptrdiff_t>(at + kPage)
+        );
+    }
+    put(s, "ORLM", out);
+}
+
+void write_call(
+    std::span<const std::uint32_t> head,
+    std::span<const std::uint32_t> ranges,
+    std::span<const std::uint8_t> memory,
+    std::uint32_t place
+) {
+    Stream* s = stream();
+    if (s == nullptr || !pictured(s)) {
+        return;  // the model draws only the lists it pictures
     }
     std::vector<std::uint8_t> out;
     for (const std::uint32_t v : head) {
@@ -169,6 +231,19 @@ void write_call(
         at += size;
     }
     put(s, "ORLQ", out);
+    s->pending.push_back({s->calls++, place & 0x01FFFFF0u, kEnd, 0});
+}
+
+void place_tag(std::uint32_t address, std::size_t offset) {
+    Stream* s = stream();
+    if (s == nullptr || s->pending.empty()) {
+        return;
+    }
+    for (Stream::Pending& call : s->pending) {
+        if (call.place == (address & 0x01FFFFF0u)) {
+            call.offset = static_cast<std::uint32_t>(offset);
+        }
+    }
 }
 
 void write(std::uint64_t tick, int level, std::span<const std::uint8_t> vif) {
@@ -178,6 +253,20 @@ void write(std::uint64_t tick, int level, std::span<const std::uint8_t> vif) {
     }
     s->tick = static_cast<std::uint32_t>(tick);
     s->level = level;
+    // The calls this list holds (its walk reached their place); a call no list reached within
+    // two goes after the second.
+    std::vector<std::uint8_t> out;
+    std::erase_if(s->pending, [&](Stream::Pending& call) {
+        if (call.offset == kEnd && ++call.lists < 2) {
+            return false;
+        }
+        put_word(out, call.index);
+        put_word(out, call.offset);
+        return true;
+    });
+    if (!out.empty()) {
+        put(s, "ORLP", out);
+    }
     put(s, "ORLT", vif);
 }
 
