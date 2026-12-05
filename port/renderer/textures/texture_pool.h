@@ -143,6 +143,13 @@ public:
     // RGBA8 as before.
     void set_blocks(TextureHandle texture, std::shared_ptr<const CompressedImage> blocks);
 
+    // Gives `texture` a PCSX2 pack's picture in GPU blocks (BC1 to BC3, with its file's mip levels)
+    // that its GL texture is made from at any size, as set_drawn_picture does with texels; its
+    // image keeps the texels the CPU reads. Where the GPU cannot take them, or a texture with a
+    // mip chain gets one level only, they are decoded to a drawn picture when the GL texture is
+    // made. Null: the image again.
+    void set_drawn_blocks(TextureHandle texture, std::shared_ptr<const CompressedImage> blocks);
+
     // Whether `texture`'s GL texture holds blocks (set_blocks): its levels are its own, so the
     // game's mip levels are not put over them.
     bool has_blocks(TextureHandle texture) const { return m_entries[texture - 1].gl_blocks; }
@@ -150,6 +157,10 @@ public:
     // The block format a pack's KTX2 is transcoded to on this GPU: BC7, else ASTC 4x4, else None
     // (RGBA8). OPENRAC_GL_HIDE_EXTENSIONS hides one to try the next. The context must be current.
     static BlockFormat gpu_block_format();
+
+    // Whether this GPU takes textures in `format`'s blocks (None: never). The context must be
+    // current.
+    static bool takes_blocks(BlockFormat format);
 
     // What texture_pack::replace() found for `texture`, a texture added by its owner (an effect's,
     // a particle's): its pack hash, for watch(), and its frames when animated (animate()); with
@@ -398,6 +409,7 @@ private:
         // A pack KTX2's blocks (set_blocks), and whether the GL texture was made from them.
         std::shared_ptr<const CompressedImage> blocks;
         bool gl_blocks = false;
+        bool drawn_blocks = false;  // the blocks are a drawn picture's (set_drawn_blocks)
         bool stale = false;  // a picture whose texels changed since its GL texture was filled
         std::vector<unsigned> frame_gl;
         std::uint64_t animation_start = 0;

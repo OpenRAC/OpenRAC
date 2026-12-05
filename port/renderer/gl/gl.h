@@ -118,6 +118,10 @@ inline constexpr GLenum GL_COMPRESSED_RGBA_ASTC_8x8_KHR = 0x93B7;
 inline constexpr GLenum GL_COMPRESSED_RGBA_ASTC_4x4_KHR = 0x93B0;
 // BC7, the block format a texture pack's KTX2 is transcoded to on desktop GPUs.
 inline constexpr GLenum GL_COMPRESSED_RGBA_BPTC_UNORM = 0x8E8C;
+// BC1 to BC3 (S3TC), the block formats a PCSX2 texture pack's DDS files are in.
+inline constexpr GLenum GL_COMPRESSED_RGBA_S3TC_DXT1_EXT = 0x83F1;
+inline constexpr GLenum GL_COMPRESSED_RGBA_S3TC_DXT3_EXT = 0x83F2;
+inline constexpr GLenum GL_COMPRESSED_RGBA_S3TC_DXT5_EXT = 0x83F3;
 inline constexpr GLenum GL_RGBA32F = 0x8814;
 inline constexpr GLenum GL_HALF_FLOAT = 0x140B;
 inline constexpr GLenum GL_UNSIGNED_INT_10F_11F_11F_REV = 0x8C3B;

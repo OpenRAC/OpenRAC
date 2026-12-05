@@ -543,6 +543,11 @@ bool open(
         : blocks == renderer::BlockFormat::Astc4x4 ? "ASTC 4x4"
                                                    : "RGBA8"
     );
+    // A PCSX2 pack's DDS pictures with mip levels stay in their own BC1 to BC3 blocks where the GPU
+    // reads them, as PCSX2 keeps them; else they are decoded to RGBA8.
+    const bool s3tc = renderer::TexturePool::takes_blocks(renderer::BlockFormat::Bc1);
+    renderer::pcsx2_pack::take_blocks(s3tc);
+    log::info("graphics: PCSX2 pack DDS pictures kept as {}", s3tc ? "BC1-BC3" : "RGBA8");
     log::info("graphics: up to {} samples a pixel, anisotropy up to {:.0f}; the swap {}", 
               renderer::FrameBuffer::max_samples(), renderer::TexturePool::max_anisotropy(),
               g->swap == platform::SwapInterval::Immediate ? "does not wait"

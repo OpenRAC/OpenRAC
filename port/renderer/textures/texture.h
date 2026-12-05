@@ -192,23 +192,38 @@ int raster_bits(std::uint8_t psm);
 // Bytes of a width x height rectangle in a format (rounded up for 4-bit).
 std::size_t image_bytes(std::uint8_t psm, int width, int height);
 
-// ---- Block-compressed pictures (a texture pack's KTX2, docs/port/TEXTURE_PACKS.md) ----
+// ---- Block-compressed pictures (a texture pack's KTX2 or DDS, docs/port/TEXTURE_PACKS.md) ----
 
-// The GPU block formats a pack's Basis Universal KTX2 is transcoded to: 16 bytes a 4x4 block,
-// UNORM (the bytes as they are), alpha included. None: the texture is uploaded as RGBA8.
+// The GPU block formats a pack's picture is kept in: 4x4 blocks, UNORM (the bytes as they are),
+// alpha included. A Basis Universal KTX2 is transcoded to BC7 or ASTC 4x4; a PCSX2 pack's DDS
+// keeps its own BC1 to BC3 blocks. None: the texture is uploaded as RGBA8.
 enum class BlockFormat : std::uint8_t {
     None,
     Bc7,      // GL_COMPRESSED_RGBA_BPTC_UNORM: desktop GPUs, some phones
     Astc4x4,  // GL_COMPRESSED_RGBA_ASTC_4x4_KHR: phones, Apple
+    Bc1,      // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT: a DDS's DXT1, 8 bytes a block
+    Bc2,      // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT: a DDS's DXT3
+    Bc3,      // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT: a DDS's DXT5
 };
 
-// The bytes of one level of `width` x `height` texels in a 4x4 block format.
-inline std::size_t block_bytes(int width, int height) {
-    constexpr std::size_t kBlockBytes = 16;
+// The bytes of one 4x4 block of `format`: 8 for BC1, 16 for the others.
+inline std::size_t bytes_per_block(BlockFormat format) {
+    constexpr std::size_t kHalfBlock = 8;
+    constexpr std::size_t kFullBlock = 16;
+    return format == BlockFormat::Bc1 ? kHalfBlock : kFullBlock;
+}
+
+// The bytes of one level of `width` x `height` texels in 4x4 blocks of `format`.
+inline std::size_t block_bytes(BlockFormat format, int width, int height) {
     const auto blocks = [](int side) {
         return (static_cast<std::size_t>(std::max(side, 1)) + 3) / 4;
     };
-    return blocks(width) * blocks(height) * kBlockBytes;
+    return blocks(width) * blocks(height) * bytes_per_block(format);
+}
+
+// The same for a 16-byte block format (BC7, ASTC 4x4).
+inline std::size_t block_bytes(int width, int height) {
+    return block_bytes(BlockFormat::Bc7, width, height);
 }
 
 // A picture in a block format: its mip levels, the first at width x height, each next one half
