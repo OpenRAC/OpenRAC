@@ -1,1 +1,3 @@
-glslang-operand-pool.patch text eol=lf
+# thorvg's own .gitattributes checks its sources out with LF on every system,
+# so this patch must stay LF too, or git apply fails on Windows (autocrlf).
+thorvg-display-none.patch text eol=lf
