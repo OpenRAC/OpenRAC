@@ -883,6 +883,17 @@ void LevelScene::draw_mobys(
     groups.swap(own);
 }
 
+void LevelScene::release_textures(renderer::TexturePool& textures) {
+    // An image that failed to load shares m_white, and remove() ignores a handle freed already.
+    for (const renderer::TextureHandle texture : m_textures) {
+        textures.remove(texture);
+    }
+    textures.remove(m_white);
+    m_textures.clear();
+    m_variants.clear();
+    m_white = 0;
+}
+
 void LevelScene::release() {
     m_point_emitters.clear();
     m_culling_lines.reset();

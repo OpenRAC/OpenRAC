@@ -91,6 +91,9 @@ public:
     // Upload a level; the GL context must be current.
     bool upload(const LevelData& level, renderer::TexturePool& textures, std::string& error);
     void release();
+    // Frees the level's textures in `textures`, the pool upload() made them in. The pool outlives
+    // the level, so without this each level load would keep every texture of the last one.
+    void release_textures(renderer::TexturePool& textures);
 
     // Models loaded into `level` (load_model) after upload, drawn without uploading the level
     // again. Call from the thread that owns the graphics, with no frame in flight: it extends

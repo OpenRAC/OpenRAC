@@ -1095,6 +1095,29 @@ void pictures() {
     CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 2, 2), texa) == textures.placeholder());
 }
 
+// A level's textures (add) are freed with remove(): the pool outlives the level.
+void removed_textures() {
+    TexturePool textures;
+    const std::size_t before = textures.size();
+    const TextureHandle level = textures.add(Rgba8Image(64, 64), AlphaScale::Full, "level", true);
+    textures.place(0x20000, level);
+    CHECK(textures.size() == before + 1);
+
+    // Its texels and its placement go; a second remove of the same handle does nothing.
+    textures.remove(level);
+    CHECK(textures.size() == before);
+    CHECK(!textures.placed(0x20000));
+    textures.remove(level);
+    CHECK(textures.size() == before);
+
+    // The next level's texture takes the freed handle, and its texels are its own.
+    const TextureHandle next = textures.add(Rgba8Image(2, 2), AlphaScale::Full, "next level");
+    CHECK(next == level);
+    CHECK(textures.image(next).width == 2);
+    textures.remove(0);
+    CHECK(textures.size() == before + 1);
+}
+
 // Runs texture conversion, cache and dump regressions without a graphics context.
 int main() {
     pcsx2_texture_pack();
@@ -1114,5 +1137,6 @@ int main() {
     test_settled_empty_alpha_upload();
     particle_pass_cache();
     pictures();
+    removed_textures();
     return openrac::test::result();
 }

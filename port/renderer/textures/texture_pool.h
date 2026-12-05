@@ -113,6 +113,11 @@ public:
     TextureHandle add(Rgba8Image image, AlphaScale scale, std::string name, bool mipmaps = false,
                       bool linear = false);
 
+    // Frees a texture made with add(): its texels, its GL textures and any placement of it. The
+    // pool keeps added textures until this is called, so a level's own textures go with the level.
+    // An unknown or freed handle is ignored.
+    void remove(TextureHandle texture);
+
     // Gives `texture` the frames of a texture pack's animated replacement (texture_pack.h): its
     // image stays the first frame, and gl_texture() gives the frame of the game's tick. Null:
     // none. Each frame's GL texture is made at its first use and freed with the texture.
