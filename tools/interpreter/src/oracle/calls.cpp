@@ -213,7 +213,9 @@ bool Calls::run(const std::vector<u8>& record, std::vector<u8>& vif) {
     return drawn;
 }
 
-bool Calls::call(u32 entry, u32 a0, u32 a1, u32 a2, u32 gp, u32 list_pointer, std::vector<u8>& vif) {
+bool Calls::call(
+    u32 entry, u32 a0, u32 a1, u32 a2, u32 gp, u32 list_pointer, std::vector<u8>& vif
+) {
     auto& ee = m_->ee;
     // The list goes where the game's pointer says (the memory the port sent), or to a free
     // stretch when the model holds no pointer there yet.
