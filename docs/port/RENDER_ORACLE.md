@@ -125,7 +125,9 @@ python3 port/tools/regress/inventory.py report inv.json build/regress/runs/RUN -
   list of views).
 - Going Commando (`build --game rac2 --levels-dir build/rac2-levels`, run with
   `--game rac2-ntsc`) has no outside camera yet: the hero stands 4, 15 and 45 units from the
-  moby, turned to it, and the game's camera looks past him. Its classes go by number.
+  moby, turned to it, and the game's camera looks past him. Its classes go by number. A spot
+  where standing opens a menu that holds the game (Maktar's arena list, `MENU_SPOTS`) sends
+  the items near it to the end of the route.
 - Edge cases come from rules. Each liquid in a level's collision (water, the sinking liquids)
   gets four views at up to three places: from above, skimming the surface, right under it and
   deep under it. A death floor (lava, a drop) is looked at from above (route `LL-surfaces`).

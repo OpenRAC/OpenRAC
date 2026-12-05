@@ -61,6 +61,13 @@ class Inventory(unittest.TestCase):
         self.assertLess(math.dist(ahead, [10, 20]), math.dist(near[:2], [10, 20]))
         self.assertEqual(r["steps"][0]["hold_place"], inventory.SLOT)
 
+    def test_an_item_by_a_menu_spot_goes_last(self):
+        level = {"name": "Maktar", "mobys": [{"class": 1, "name": "class 1", "model": True, "places": [[100, 100, 10]]},
+                                             {"class": 2, "name": "class 2", "model": True, "places": [[500, 500, 10]]}]}
+        stand = inventory.stand_at([100, 100, 10], inventory.DISTANCES["near"])[:3]
+        r = inventory.route_of("2", level, camera=False, menus=[tuple(stand)])
+        self.assertEqual([v["item"] for v in r["views"]][::3], ["moby 2 class 2", "moby 1 class 1"])
+
     def test_report_pairs_shots_with_views(self):
         level = {"name": "Rilgar", "mobys": [{"class": 500, "name": "bolt_crate", "model": True, "places": [[1, 2, 3]]},
                                              {"class": 501, "name": "nanotech_crate", "model": True, "places": [[4, 5, 6]]}]}

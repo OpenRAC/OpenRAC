@@ -46,6 +46,10 @@ PASS_OVERLAP = 0.95
 PASS_COLOUR = 0.02
 # Fewer pixels than this drawn on both sides together: too little to judge (a far speck).
 LEAST_PIXELS = 400
+# Spots where the hero standing opens a menu that holds the game (Maktar's arena list), by game
+# and level: an item whose views stand this near one goes last, so the rest of the route runs.
+MENU_SPOTS = {"rac2": {2: [(596.56, 742.74, 118.76)]}}
+MENU_REACH = 20.0
 
 
 # Collision surfaces worth a look (the ground kind, type & 0x1F): liquids the camera can go into,
@@ -235,10 +239,17 @@ def stand_at(target: list[float], distance: float, heading: float = math.radians
     return [round(x, 2), round(y, 2), round(target[2] + 1.0, 2), round(heading, 4)]
 
 
-def route_of(number: str, level: dict, camera: bool = True) -> dict:
+def opens_menu(place: list[float], menus: list[tuple[float, float, float]]) -> bool:
+    """Whether a view of the item at `place` stands the hero near a menu spot."""
+    stands = [stand_at(place, d)[:3] for d in DISTANCES.values()]
+    return any(math.dist(s, spot) < MENU_REACH for s in stands for spot in menus)
+
+
+def route_of(number: str, level: dict, camera: bool = True, menus: list | None = None) -> dict:
     steps, views = [], []
     at = 60
-    for m in items_of(level):
+    # sorted() keeps the order of the rest.
+    for m in sorted(items_of(level), key=lambda m: opens_menu(m["places"][0], menus or [])):
         place = m["places"][0]
         if camera:
             steps.append({"at": at, "teleport": [place[0] + 2.0, place[1] + 2.0, place[2] + 1.0], "hold_place": 5})
@@ -267,7 +278,8 @@ def routes(inventory: dict, levels: list[int] | None) -> dict:
     for number, level in inventory["levels"].items():
         # Only the levels a route can start in (not the boot program's own views).
         if number in known and (levels is None or int(number) in levels):
-            out[f"{int(number):02d}-mobys"] = route_of(number, level, camera)
+            menus = MENU_SPOTS.get(game, {}).get(int(number), [])
+            out[f"{int(number):02d}-mobys"] = route_of(number, level, camera, menus)
             if camera and (surface := surface_route(number, level)) is not None:
                 out[f"{int(number):02d}-surfaces"] = surface
     # The game's routes file with this one set: regress.py run --routes FILE --set inventory.
