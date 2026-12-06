@@ -66,6 +66,7 @@ struct PhotoView {
     float zoom = 1;            // The game lens's focal length times this: above 1 narrows the view.
     float roll = 0;            // Radians the picture turns about the view axis, clockwise positive.
     float nearer = 0;          // Game units the eye comes nearer this frame (a two-finger pinch).
+    bool hide_hero = false;    // Ratchet and his shadow are left out of the picture.
     std::uint64_t serial = 0;  // Changes on each new start, which aims the camera at the pivot.
 };
 

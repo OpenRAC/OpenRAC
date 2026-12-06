@@ -2817,6 +2817,7 @@ TickMobys pose_mobys(
             && instance.tint[3] > 0;
         instance.gameplay_essential |=
             owned_by_hero || instance.hero_shadow_anchor || instance.ship_shadow_part;
+        instance.hero = owned_by_hero || instance.hero_shadow_anchor;
         if (g->render.level.game == "rac1" && own_camera && replacement != replacements.rend()
             && replacement->height == 0) {
             namespace preview = scene::vendor_preview;

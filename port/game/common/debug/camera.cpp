@@ -71,8 +71,11 @@ void pad_controls(scene::FlyControls& c, float seconds) {
         look_y += ly * pushed;
         c.vertical += trigger(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
                       - trigger(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
-        c.fast = c.fast || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-        c.slow = c.slow || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        // In photo mode the shoulders change the bar's tab; its Speed chip sets the speed.
+        if (!s.photo.on) {
+            c.fast = c.fast || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+            c.slow = c.slow || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        }
     }
     SDL_free(ids);
     // A long frame (the window held, resumed) must not spin the view.

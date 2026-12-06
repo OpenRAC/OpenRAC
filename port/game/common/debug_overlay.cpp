@@ -48,6 +48,7 @@
 #include "renderer/ui/imgui_gl.h"
 #include "renderer/ui/logo.h"
 #include "renderer/ui/menu_icons.h"
+#include "renderer/ui/photo_look.h"
 #include "scene/screenshot.h"
 #include "settings.h"
 
@@ -662,12 +663,35 @@ std::vector<std::uint8_t> read_window(int width, int height) {
     return flipped;
 }
 
-// The window to a PNG. False when it could not be written.
-bool write_window(const std::string& path, int width, int height) {
+// The window to a PNG, or only `crop` of it (left, top, width, height in pixels, top row first).
+// False when it could not be written.
+bool write_window(
+    const std::string& path, int width, int height, std::optional<std::array<int, 4>> crop = {}
+) {
     if (width <= 0 || height <= 0) {
         return false;
     }
-    if (scene::write_png(path, width, height, read_window(width, height))) {
+    std::vector<std::uint8_t> pixels = read_window(width, height);
+    // A crop inside the window: only its rows and columns are kept.
+    if (crop && (*crop)[2] > 0 && (*crop)[3] > 0) {
+        const int left = std::clamp((*crop)[0], 0, width - 1);
+        const int top = std::clamp((*crop)[1], 0, height - 1);
+        const int w = std::min((*crop)[2], width - left);
+        const int h = std::min((*crop)[3], height - top);
+        std::vector<std::uint8_t> cut(static_cast<std::size_t>(w) * h * 4);
+        // Each kept row, from its first kept column.
+        for (int y = 0; y < h; ++y) {
+            std::memcpy(
+                cut.data() + static_cast<std::size_t>(y) * w * 4,
+                pixels.data() + (static_cast<std::size_t>(top + y) * width + left) * 4,
+                static_cast<std::size_t>(w) * 4
+            );
+        }
+        pixels = std::move(cut);
+        width = w;
+        height = h;
+    }
+    if (scene::write_png(path, width, height, pixels)) {
         s.message = "window written to " + path;
         log::info("{}", s.message);
         return true;
@@ -1139,6 +1163,8 @@ void draw(const Shown& shown) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, shown.window_width, shown.window_height);
     });
+    // Photo mode's look goes on the game's picture, under everything the port draws.
+    photo_mode_look(shown);
     {
         // A gamepad and the keyboard move through the menu's rows while it is open (and on a
         // touch screen through the panel while the game stands still under it); they are the
@@ -1251,7 +1277,9 @@ void draw(const Shown& shown) {
     }
     if (s.shot_tick) {
         const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
-        const bool saved = write_window(path, shown.window_width, shown.window_height);
+        const bool saved = write_window(
+            path, shown.window_width, shown.window_height, std::exchange(s.shot_crop, {})
+        );
         notify({
             .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
             .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
@@ -1300,6 +1328,7 @@ bool take_settings_changed() {
 void release() {
     release_object_viewer();
     renderer::ui::backdrop_blur::release();
+    renderer::ui::photo_look::release();
     release_material_preview();
     renderer::ui::menu_icons::release();
     if (s.initialised) {

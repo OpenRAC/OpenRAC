@@ -83,6 +83,9 @@ void leave_photo_mode();
 bool photo_mode_event(const SDL_Event& e);
 // Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
 void photo_mode_frame(const Shown& shown);
+// Draws photo mode's look over the picture in the window (renderer/ui/photo_look.h), before the
+// overlay. Nothing while photo mode is off.
+void photo_mode_look(const Shown& shown);
 // A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
 // photo mode's.
 bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
@@ -212,29 +215,32 @@ struct PhotoFinger {
     bool moved = false;   // it went further than a tap does
 };
 
+// The number of photo mode's settings its bar can hold (debug/photo_mode.cpp, Setting).
+constexpr std::size_t kPhotoSettings = 48;
+
 // Photo mode (debug/photo_mode.cpp): its settings and its bar's, kept while it is on and between
 // its starts in one run.
 struct PhotoMode {
-    bool on = false;             // photo mode is on
-    bool paused_before = false;  // the pause it gives back when it ends
-    bool orbit = true;           // the camera turns round the hero; otherwise it flies freely
-    int chip = 1;                // the picked chip of the bar: Field of view first
-    bool hud = false;            // the game's HUD is drawn
-    bool hud_off = false;        // the HUD's renderer was turned off for it (before_render)
-    bool hidden = false;         // the bar is hidden (H)
-    double hidden_at = 0.0;      // ImGui's time when it was hidden: the hint fades after it
-    int limit = 1;               // 0 Near, 1 Far, 2 Off
-    bool walls = true;           // the camera stays out of the level's walls
-    bool grid = true;            // the rule-of-thirds lines are drawn
-    float zoom = 1.0f;           // the game lens's focal length times this
-    float roll = 0.0f;           // degrees the picture turns, clockwise positive
-    int speed = 1;               // 0 Slow, 1 Normal, 2 Fast
-    scene::Vec3 pivot{};         // the hero's chest when it began
-    int level = -1;              // the level it began in
-    std::uint64_t serial = 0;    // counts its starts and resets: each aims the camera anew
-    bool shoot = false;          // the next frame is the photo
-    float nearer = 0.0f;         // game units a pinch moved the camera nearer since the last frame
+    bool on = false;                         // photo mode is on
+    bool paused_before = false;              // the pause it gives back when it ends
+    int tab = 0;                             // the bar's open tab: Camera, Lens, Look, Light, Scene
+    std::array<int, 5> chip{1, 0, 0, 0, 0};  // each tab's picked chip
+    bool hud = false;                        // the game's HUD is drawn
+    bool hud_off = false;     // the HUD's renderer was turned off for it (before_render)
+    bool hidden = false;      // the bar is hidden (H)
+    double hidden_at = 0.0;   // ImGui's time when it was hidden: the hint fades after it
+    bool values_set = false;  // `values` hold their defaults or the player's
+    std::array<float, kPhotoSettings> values{};  // each setting's value, by photo_mode.cpp's order
+    float zoom = 1.0f;                           // the game lens's focal length times this
+    std::array<float, 2> focus{0.5f, 0.5f};      // the lens blur's sharp point, picture units
+    scene::Vec3 pivot{};                         // the hero's chest when it began
+    int level = -1;                              // the level it began in
+    std::uint64_t serial = 0;  // counts its starts and resets: each aims the camera anew
+    bool shoot = false;        // the next frame is the photo
+    float nearer = 0.0f;       // game units a pinch moved the camera nearer since the last frame
     std::vector<PhotoFinger> fingers;  // the fingers on the picture
+    ImVec2 box_at{}, box_size{};       // the picture in the window, in ImGui's units
+    std::optional<ImVec2> press;       // where the left button went down on the picture
 };
 
 // Everything the overlay keeps between frames: what the environment asked for, what the last
@@ -329,6 +335,8 @@ struct State {
 
     // Screenshots of the window, with the overlay.
     std::optional<std::uint64_t> shot_tick;  // write the next frame under this tick's name
+    // Only this part of it: left, top, width, height in pixels from the top left (a photo's crop).
+    std::optional<std::array<int, 4>> shot_crop;
     std::uint64_t shot_every = 0;            // OPENRAC_OVERLAY_SHOT=N:PREFIX
     std::string shot_prefix;                 // the start of their file names
     std::uint64_t shot_from = 0;             // OPENRAC_SHOT_FROM: the first tick written

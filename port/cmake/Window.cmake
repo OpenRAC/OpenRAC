@@ -350,6 +350,7 @@ add_library(openrac_renderer_ui STATIC
   renderer/ui/menu_icons.cpp
   renderer/ui/overlay_draw.cpp
   renderer/ui/overlay_list.cpp
+  renderer/ui/photo_look.cpp
   renderer/ui/picture_blit.cpp
   renderer/ui/touch_icons.cpp
   renderer/ui/touch_overlay.cpp
