@@ -118,6 +118,9 @@ struct Origin {
     // 128 (opaque) everywhere, so a picture whose alpha is all 0 does not come out blank. The
     // hash and the file name stay those of the original.
     bool opaque = false;
+    // A picture of the same size written to the dump in its place (a glyph atlas with the game's
+    // own keys drawn in, so pack makers see them); the file name stays the original's.
+    const Rgba8Image* dumped = nullptr;
 };
 
 // A level's name for its dump folder (the game's planet table); nullptr or an empty name gives

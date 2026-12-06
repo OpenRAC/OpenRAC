@@ -545,7 +545,52 @@ void glyph_atlas() {
     CHECK(click.glyphs.size() == 2 && click.glyphs[1].ax == 12 * s && click.glyphs[1].ay == 60 * s);
     const sharp::Found& wheel = key_at(144);
     CHECK(wheel.glyphs.size() == 3 && wheel.glyphs[2].ax == 5 * 12 * s);
+    // The key's own picture replaces the game's key when a pack draws one; the glyphs do not.
+    CHECK(w.glyphs[0].replaces && !w.glyphs[1].replaces);
+    // The dump shows the atlas with the keys drawn in: the same size and glyphs, opaque keys.
+    CHECK(w.shown != nullptr && w.shown != atlas);
+    CHECK(w.shown->width == atlas->width && w.shown->height == atlas->height);
+    const auto shown_alpha = [&](int x, int y) {
+        return w.shown->pixels[static_cast<std::size_t>((y * atlas->width + x) * 4 + 3)];
+    };
+    CHECK(shown_alpha(12 * s, 80 * s) == 0x80 && shown_alpha(36 * s, 80 * s) == 0x80);
+    for (int y = 0; y < 72 * s; ++y) {
+        for (int x = 0; x < atlas->width; ++x) {
+            CHECK(shown_alpha(x, y) == alpha(x, y));
+        }
+    }
     p.update(f, kp::Labels{});
+}
+
+// The letters' white and grey edge are opaque entries of the tab: a clear grey around the tab (as
+// the game's fonts have) never leaves a hole in a key.
+void edge_is_opaque() {
+    std::vector<std::uint8_t> m = game_memory(3, 64);
+    std::uint8_t* palette = m.data() + kBank + 3 * kp::kFontBytes;
+    // Entry 128 is the middle grey: clear, and in the L1 tab's top row, outside the face.
+    palette[128 * 4 + 3] = 0;
+    std::uint8_t* font = m.data() + kBank;
+    const std::uint32_t l1 = 96 * 256 + 96;
+    font[l1 + 4] = 128;
+    std::vector<std::uint8_t> before(font + 96 * 256, font + 112 * 256);
+    kp::Fonts f;
+    CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
+    kp::Labels l{};
+    l[kp::L1] = "W";
+    CHECK(kp::paint(f, l));
+    const auto opaque = [&](std::uint8_t i) {
+        // The palette's CSM1 order leaves entry 128 where it is.
+        return palette[i * 4 + 3] == 0x80;
+    };
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 24; ++x) {
+            const std::size_t at = static_cast<std::size_t>(y * 256 + 96 + x);
+            // Only where the game's tab was opaque: its clear texels may stay clear.
+            if (opaque(before[at])) {
+                CHECK(opaque(font[96 * 256 + at]));
+            }
+        }
+    }
 }
 
 void long_labels() {
@@ -573,6 +618,7 @@ int main() {
     narrow_keys();
     sharp_pictures();
     glyph_atlas();
+    edge_is_opaque();
     std::puts("key_prompts: ok");
     return 0;
 }

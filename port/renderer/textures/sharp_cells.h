@@ -23,10 +23,12 @@ struct Picture {
 };
 
 // A part of a glyph atlas drawn into a cell: the part (atlas texels) and where it goes in the cell
-// (cell texels, may be fractions).
+// (cell texels, may be fractions). A part that `replaces` (a key's own picture) clears its place
+// first when a pack's picture of it has any texel, so the pack's shape is the only one there.
 struct Glyph {
     int ax = 0, ay = 0, aw = 0, ah = 0;
     float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    bool replaces = false;
 };
 
 // A cell of a texture: where it is (texels), its colours as the game's texels make them (RGB, w x h
@@ -46,12 +48,15 @@ struct Cell {
 };
 
 // A texture of `width` x `height` texels with sharper cells, and the atlas its cells' glyphs come
-// from (none: no cell has glyphs).
+// from (none: no cell has glyphs). `shown` is the atlas as a dump shows it to pack makers, the
+// same size, with this texture's own parts drawn in (none: the atlas itself); a pack still finds
+// its picture by the atlas's name.
 struct Page {
     int width = 0, height = 0;
     int scale = 1;
     std::vector<Cell> cells;
     std::shared_ptr<const Picture> atlas;
+    std::shared_ptr<const Picture> shown;
 };
 
 // Who gave pages: the built-ins (kBuiltIn, the key prompts) or a mod (its handle). Each owner's
@@ -75,7 +80,7 @@ void set(std::vector<Page> pages);
 bool picture(int width, int height, const std::uint8_t* rgba, Picture& out);
 
 // A painted cell found by unpainted(): where it is, its sharper picture (RGB, `scale` times as
-// wide and tall), and its blank picture, glyphs and atlas (Cell, Page).
+// wide and tall), and its blank picture, glyphs, atlas and the atlas as dumped (Cell, Page).
 struct Found {
     int x = 0, y = 0, w = 0, h = 0;
     int scale = 1;
@@ -83,6 +88,7 @@ struct Found {
     std::vector<std::uint8_t> blank;
     std::vector<Glyph> glyphs;
     std::shared_ptr<const Picture> atlas;
+    std::shared_ptr<const Picture> shown;
 };
 
 // The texture `rgba` (width x height) as the game made it: `game` gets its texels with the cells of

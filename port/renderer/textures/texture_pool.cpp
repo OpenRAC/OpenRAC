@@ -102,7 +102,17 @@ std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& ce
     }
     Rgba8Image atlas(with->atlas->width, with->atlas->height);
     atlas.pixels = with->atlas->pixels;
-    if (!texture_pack::replace(atlas, {.interface = true, .dump = dump})) {
+    // The dump shows the atlas with the game's own parts drawn in (the keys), under its own name.
+    std::optional<Rgba8Image> shown;
+    // A page with no such picture dumps the atlas itself.
+    if (with->shown != nullptr) {
+        shown.emplace(with->shown->width, with->shown->height);
+        shown->pixels = with->shown->pixels;
+    }
+    if (!texture_pack::replace(
+            atlas,
+            {.interface = true, .dump = dump, .dumped = shown.has_value() ? &*shown : nullptr}
+        )) {
         return std::nullopt;
     }
     return atlas;
