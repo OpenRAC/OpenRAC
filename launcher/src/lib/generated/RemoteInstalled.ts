@@ -3,4 +3,4 @@
 /**
  * What installing from an address came to.
  */
-export type RemoteInstalled = { "kind": "plugin", id: string, name: string, version: string, replaced: boolean, enabled: boolean, } | { "kind": "pack", id: string, version: string, path: string, };
+export type RemoteInstalled = { "kind": "plugin", id: string, name: string, version: string, replaced: boolean, enabled: boolean, } | { "kind": "pack", id: string, version: string, path: string, } | { "kind": "map", id: string, name: string, version: string, pack: string, replaced: boolean, };

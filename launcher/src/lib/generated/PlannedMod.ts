@@ -8,7 +8,7 @@ export type PlannedMod = { id: string, name: string, version: string,
 /**
  * The version installed now, if any (different: an update).
  */
-installed: string | null, kind: "script" | "native" | "data" | "pack", 
+installed: string | null, kind: "script" | "native" | "data" | "pack" | "map", 
 /**
  * A dependency the player did not ask for (sources.json `auto`).
  */
