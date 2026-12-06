@@ -68,8 +68,10 @@ enum class SourceScale : int {
     Alpha = 1,
     Fix = 2,
     WeightAlpha = 3,  // the colour written is As itself, for DST_COLOR
-    WeightFix = 4     // the colour written is FIX itself, for DST_COLOR
+    WeightFix = 4,    // the colour written is FIX itself, for DST_COLOR
+    Over = 5,         // (Cs - Cd) As + Cd: Cs As a hair low, so GL's rounding cuts as the chip
 };
+
 struct GlBlend {
     unsigned src = 0x0001;       // GL_ONE
     unsigned dst = 0;            // GL_ZERO
@@ -153,6 +155,9 @@ struct DirectState {
     bool whole = false;
     // Cut at the picture's sides even with the HUD at the target's sides (kPictureMarker).
     bool picture = false;
+    // Placed as the picture's (its shape, in the target's middle) but not cut at the picture's sides
+    // on a wider target (kUnclippedMarker): what the television's edge cut off is drawn there.
+    bool unclipped = false;
     // Textured from the frame recorder's snapshot `id` (openrac_frame_snapshot), 0 for none.
     std::uint32_t snapshot_picture = 0;
     // Textured from a split-screen view's picture (FrameInput::view_pictures, a GL texture), 0 for
@@ -352,6 +357,11 @@ public:
     // (RenderTarget::wide_2d). A menu parks its hidden panels past the screen's sides; this keeps
     // them out of sight, as on the television.
     static constexpr std::uint64_t kPictureMarker = 0x5043;
+    // From a marker of the same form, kUnclippedMarker in the top 16 bits and 1 in the low bit, to
+    // one with 0 there, the draws keep their place and shape in the middle of a target wider than
+    // the picture but are not cut at the picture's sides (DirectState::unclipped): what the game
+    // drew past the screen's edge (a glow larger than the screen) shows at the target's sides.
+    static constexpr std::uint64_t kUnclippedMarker = 0x5543;
 
     // A VIF1 stream carrying GIF data in DIRECT and DIRECTHL commands, with
     // the bookkeeping codes around them (NOP, FLUSH, STCYCL...). A command
@@ -479,8 +489,9 @@ private:
     std::uint32_t m_place = 0;
     float m_place_move = 0.0f;
     std::vector<std::uint32_t> m_place_first;
-    bool m_whole = false;    // between kWholeMarker's two markers
-    bool m_picture = false;  // between kPictureMarker's two markers
+    bool m_whole = false;      // between kWholeMarker's two markers
+    bool m_picture = false;    // between kPictureMarker's two markers
+    bool m_unclipped = false;  // between kUnclippedMarker's two markers
     DirectVertex convert(const GsVertex& v) const;
     void screen_position(const GsVertex& v, float& x, float& y) const;
     // Resolves the current sampling and draw state before grouping this primitive with earlier draws.

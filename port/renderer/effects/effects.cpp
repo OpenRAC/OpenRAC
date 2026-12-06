@@ -18,6 +18,7 @@
 #include "renderer/direct/direct.h"
 #include "renderer/direct/gs.h"
 #include "renderer/effects/shader_sources.h"
+#include "renderer/effects/strip_clip.h"
 #include "renderer/frame/colour_graph.h"
 #include "renderer/frame/raster_pass.h"
 #include "renderer/frame/surface_chain.h"
@@ -512,6 +513,8 @@ void EffectRenderer::use_shader(Shader& shader, const Mat4& view_projection, con
     m_alpha_test = shader.uniform("alpha_test");
     m_alpha_ref = shader.uniform("alpha_ref");
     m_alpha_keep_failing = shader.uniform("alpha_keep_failing");
+    m_near_cut = shader.uniform("near_cut");
+    glUniform1i(m_near_cut, m_quads_near_cut ? 1 : 0);
     glUniformMatrix4fv(m_view_projection, 1, GL_FALSE, view_projection.data());
     glUniformMatrix4fv(m_view, 1, GL_FALSE, view.data());
     glUniform1i(m_fog_enable, 0);
@@ -618,7 +621,13 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
             // (frame_copy_st), never the chip's copy the 2D path may have drawn at its block.
             const bool target =
                 !strip.native && !strip.frame_copy && offscreen_texture(strip.tex0, 0) != 0;
-            for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
+            const bool cut = !target && cut_strip(strip, input);
+            if (cut) {
+                for (const EffectVertex& e : m_cut_vertices) {
+                    m_vertices.push_back(vertex(e));
+                }
+            }
+            for (std::uint32_t k = 0; !cut && k + 2 < strip.count; ++k) {
                 for (std::uint32_t c = 0; c < 3; ++c) {
                     Vertex v = vertex(input.strip_vertices[strip.first + k + c]);
                     if (strip.frame_copy) {
@@ -712,6 +721,18 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
     record_colour(input, state, prepared);
 }
 
+bool EffectRenderer::cut_strip(const EffectStrip& strip, const FrameInput& input) {
+    if (!strip.vu_cut || strip.frame_copy) {
+        return false;
+    }
+    m_cut_vertices.clear();
+    for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
+        const auto* at = &input.strip_vertices[strip.first + k];
+        clip_strip_triangle(strip.vu_clip, {at[0], at[1], at[2]}, m_cut_vertices);
+    }
+    return true;
+}
+
 void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     if (m_part != EffectPart::Opaque || !input.opaque_effects) {
         return;
@@ -719,6 +740,15 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     m_vertices.clear();
     for (const EffectStrip& strip : input.strips) {
         if (!draws(strip, input)) {
+            continue;
+        }
+        // The same triangles as the colour pass: a depth the game never draws hides the rest.
+        const bool target =
+            !strip.native && !strip.frame_copy && offscreen_texture(strip.tex0, 0) != 0;
+        if (!target && cut_strip(strip, input)) {
+            for (const EffectVertex& v : m_cut_vertices) {
+                m_vertices.push_back({v.x, v.y, v.z, 0, 0, 0, 0, 0, 0});
+            }
             continue;
         }
         for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
@@ -779,25 +809,32 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     if (!reads) {
         throw std::runtime_error(reads.error().message);
     }
+    // Depth clamp keeps quads past the far plane (the GS has none) and strips nearer than the
+    // near plane; effect.vert's clip distance cuts each where it should (near_cut).
+    // Vulkan cuts at the distances the shader writes without being asked.
+    const bool cut = gl::clip_distance_available();
+    if (cut) {
+        glEnable(GL_CLIP_DISTANCE0);
+    }
+    const bool clamp =
+        !input.depth_clamp && gl::depth_clamp_available() && (cut || gl::is_vulkan());
+    if (clamp) {
+        glEnable(GL_DEPTH_CLAMP);
+    }
+    const GLint near_cut = m_depth_shader.uniform("near_cut");
     if (quad_start != 0) {
+        glUniform1i(near_cut, 0);
         draw(0, quad_start);
     }
     if (quad_start < static_cast<GLint>(m_vertices.size())) {
-        const bool clamp = !input.depth_clamp && gl::depth_clamp_available();
-        if (clamp) {
-            glEnable(GL_DEPTH_CLAMP);
-        }
-        const bool near_plane = gl::clip_distance_available();
-        if (near_plane) {
-            glEnable(GL_CLIP_DISTANCE0);  // the near plane (effect.vert)
-        }
+        glUniform1i(near_cut, 1);
         draw(quad_start, static_cast<GLsizei>(m_vertices.size()) - quad_start);
-        if (near_plane) {
-            glDisable(GL_CLIP_DISTANCE0);
-        }
-        if (clamp) {
-            glDisable(GL_DEPTH_CLAMP);
-        }
+    }
+    if (cut) {
+        glDisable(GL_CLIP_DISTANCE0);
+    }
+    if (clamp) {
+        glDisable(GL_DEPTH_CLAMP);
     }
     glBindVertexArray(0);
 }

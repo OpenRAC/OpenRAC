@@ -245,6 +245,11 @@ std::chrono::microseconds tick_period() {
 
 // ---- The clock and the end ----
 
+namespace {
+// When the program started (static initialisation), for the frame rate finish() logs.
+const std::chrono::steady_clock::time_point g_started = std::chrono::steady_clock::now();
+}  // namespace
+
 int tick_rate() {
     // The game's own rate where its code has one built in (Going Commando's PAL counts in fiftieths:
     // its 1.2x steps and 1/50 s constants); otherwise 60, a PAL game being kept in its own 60 Hz mode.
@@ -255,7 +260,11 @@ void finish() {
     write_reach();
     write_state_dump();
     openrac_guest_report_missing();
-    log::info("{} frames", g_frame);
+    // Frames a second since the program started, load times included: how fast a scripted run
+    // (OPENRAC_UNCAPPED, OPENRAC_NO_RENDER) plays.
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - g_started).count();
+    log::info("{} frames, {:.0f} a second", g_frame, seconds > 0.0 ? g_frame / seconds : 0.0);
 }
 
 #ifdef OPENRAC_FRONTEND

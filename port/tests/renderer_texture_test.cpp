@@ -112,6 +112,21 @@ void pcsx2_texture_pack() {
     image = Rgba8Image(32, 16);
     CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
     CHECK(image.texel(3, 3) == rgba(255, 0, 0, 128));
+    // A level's picture is the cache's own, found again without a copy.
+    {
+        const auto picture = pcsx2_pack::find_indexed8(32, 16, indices, palette).image;
+        CHECK(
+            picture != nullptr && picture->width == 4 && picture->texel(3, 3) == image.texel(3, 3)
+        );
+        CHECK(pcsx2_pack::find_indexed8(32, 16, indices, palette).image == picture);
+        CHECK(!pcsx2_pack::find_indexed8(16, 16, indices, palette));
+
+        // The pool draws the picture and keeps the original texels for the CPU.
+        TexturePool images;
+        const TextureHandle level = images.add(Rgba8Image(32, 16), AlphaScale::Full, "level");
+        images.set_drawn_picture(level, picture);
+        CHECK(images.image(level).width == 32);
+    }
     // Loading in the background: a picture the cache lacks shows as the original until it is read,
     // and ready_version() changes when it is there.
     {
@@ -240,6 +255,154 @@ void pcsx2_texture_pack() {
     fs::remove(folder);
     fs::remove(folder.parent_path());
     fs::remove(root);
+}
+
+// A DDS header for a `width` x `height` picture in `fourcc` with `levels` mip levels.
+std::vector<std::uint8_t> dds_header(int width, int height, const char* fourcc, int levels) {
+    std::vector<std::uint8_t> dds(128);
+    const auto put = [&](std::size_t at, std::uint32_t value) {
+        for (int b = 0; b < 4; ++b) {
+            dds[at + b] = static_cast<std::uint8_t>(value >> (8 * b));
+        }
+    };
+    std::copy_n("DDS ", 4, dds.begin());
+    put(4, 124);
+    put(8, 0x20000);  // DDSD_MIPMAPCOUNT
+    put(12, static_cast<std::uint32_t>(height));
+    put(16, static_cast<std::uint32_t>(width));
+    put(28, static_cast<std::uint32_t>(levels));
+    put(76, 32);
+    put(80, 4);  // DDPF_FOURCC
+    std::copy_n(fourcc, 4, dds.begin() + 84);
+    return dds;
+}
+
+// A solid red DXT5 block whose alpha is `alpha` everywhere (both end values, index 0).
+std::array<std::uint8_t, 16> red_dxt5(std::uint8_t alpha) {
+    return {alpha, alpha, 0, 0, 0, 0, 0, 0, 0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0};
+}
+
+// A PCSX2 pack's DDS with mip levels is kept as its blocks when the GPU takes them, with the
+// alpha doubled inside the blocks; else, or when the blocks cannot hold the doubled alpha, it is
+// decoded as before.
+void pcsx2_dds_blocks() {
+    namespace fs = std::filesystem;
+    const auto folder = fs::temp_directory_path() / "openrac_pcsx2_dds_blocks_test";
+    fs::create_directories(folder);
+    const auto file = folder / "afe99bfcb9620477-5d0d9d5be530f11a-00005153.dds";
+    const auto write = [&](const char* fourcc, int levels, const std::vector<std::uint8_t>& data) {
+        auto dds = dds_header(8, 8, fourcc, levels);
+        dds.insert(dds.end(), data.begin(), data.end());
+        std::ofstream(file, std::ios::binary)
+            .write(
+                reinterpret_cast<const char*>(dds.data()), static_cast<std::streamsize>(dds.size())
+            );
+    };
+    // The same indices and palette as pcsx2_texture_pack(), whose hashes the file name holds.
+    std::array<std::uint8_t, 512> indices{};
+    std::array<std::uint32_t, 256> palette{};
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        indices[i] = static_cast<std::uint8_t>(i * 13 + (i / 32) * 29);
+    }
+    for (std::size_t i = 0; i < palette.size(); ++i) {
+        palette[i] = 0x80200000 + static_cast<std::uint32_t>(i);
+    }
+    // 8x8 down to 1x1: four blocks, then one block for each of the three smaller levels.
+    const auto chain = [](std::uint8_t alpha) {
+        std::vector<std::uint8_t> data;
+        for (int n = 0; n < 7; ++n) {
+            const auto block = red_dxt5(alpha);
+            data.insert(data.end(), block.begin(), block.end());
+        }
+        return data;
+    };
+
+    // Blocks, all four levels, alpha 64 doubled to 128 in the blocks; the GS scale keeps 64.
+    write("DXT5", 4, chain(64));
+    pcsx2_pack::take_blocks(true);
+    pcsx2_pack::configure(folder, nullptr);
+    {
+        const auto picture = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(picture.image == nullptr && picture.blocks != nullptr);
+        CHECK(picture.blocks->format == BlockFormat::Bc3 && picture.blocks->levels.size() == 4);
+        CHECK(picture.blocks->levels[0].size() == 64 && picture.blocks->levels[3].size() == 16);
+        CHECK(pcsx2_pack::decode_blocks(*picture.blocks).texel(7, 7) == rgba(255, 0, 0, 128));
+        CHECK(pcsx2_pack::has_alpha_below(*picture.blocks, 250));
+        const auto gs = pcsx2_pack::find_indexed8(32, 16, indices, palette, AlphaScale::Gs);
+        CHECK(gs.blocks != nullptr && gs.blocks->levels[0][0] == 64);
+        // A caller that changes texels gets them decoded from the blocks.
+        Rgba8Image image(32, 16);
+        CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
+        CHECK(image.width == 8 && image.texel(0, 0) == rgba(255, 0, 0, 128));
+    }
+
+    // An end value above 128 cannot be doubled in the block: decoded, and clamped at 255.
+    write("DXT5", 4, chain(200));
+    pcsx2_pack::configure(folder, nullptr);
+    {
+        const auto picture = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(picture.blocks == nullptr && picture.image != nullptr);
+        CHECK(picture.image->texel(0, 0) == rgba(255, 0, 0, 255));
+    }
+
+    // One level alone is decoded: a world texture's chain cannot be made from blocks.
+    write("DXT5", 1, chain(64));
+    pcsx2_pack::configure(folder, nullptr);
+    CHECK(pcsx2_pack::find_indexed8(32, 16, indices, palette).blocks == nullptr);
+
+    // DXT3: four-bit alpha 8 doubles to 15 (255), the same as the decoded texels' doubling.
+    std::vector<std::uint8_t> dxt3;
+    for (int n = 0; n < 7; ++n) {
+        const std::array<std::uint8_t, 16> block{
+            0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0
+        };
+        dxt3.insert(dxt3.end(), block.begin(), block.end());
+    }
+    write("DXT3", 4, dxt3);
+    pcsx2_pack::configure(folder, nullptr);
+    {
+        const auto picture = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(picture.blocks != nullptr && picture.blocks->format == BlockFormat::Bc2);
+        CHECK(pcsx2_pack::decode_blocks(*picture.blocks).texel(1, 1) == rgba(255, 0, 0, 255));
+        CHECK(!pcsx2_pack::has_alpha_below(*picture.blocks, 250));
+    }
+
+    // A GPU without BC1 to BC3: the same file is decoded to texels.
+    pcsx2_pack::take_blocks(false);
+    {
+        const auto picture = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(picture.blocks == nullptr && picture.image != nullptr);
+        CHECK(picture.image->texel(1, 1) == rgba(255, 0, 0, 255));
+    }
+
+    // DXT1: 8 bytes a block; a three-colour block's index 3 is see-through.
+    pcsx2_pack::take_blocks(true);
+    std::vector<std::uint8_t> dxt1;
+    for (int n = 0; n < 7; ++n) {
+        const std::array<std::uint8_t, 8> block{0x00, 0x00, 0x00, 0xf8, 0xff, 0, 0, 0};
+        dxt1.insert(dxt1.end(), block.begin(), block.end());
+    }
+    write("DXT1", 4, dxt1);
+    pcsx2_pack::configure(folder, nullptr);
+    {
+        const auto picture = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(picture.blocks != nullptr && picture.blocks->format == BlockFormat::Bc1);
+        CHECK(picture.blocks->levels[0].size() == 32);
+        CHECK(pcsx2_pack::has_alpha_below(*picture.blocks, 250));
+        const auto decoded = pcsx2_pack::decode_blocks(*picture.blocks);
+        CHECK(decoded.texel(0, 0) == 0 && decoded.texel(0, 1) == rgba(0, 0, 0, 255));
+
+        // The pool draws the blocks and keeps the original texels for the CPU.
+        TexturePool images;
+        const TextureHandle level = images.add(Rgba8Image(32, 16), AlphaScale::Full, "level", true);
+        images.set_drawn_blocks(level, picture.blocks);
+        CHECK(images.image(level).width == 32);
+    }
+
+    pcsx2_pack::take_blocks(false);
+    pcsx2_pack::configure({}, nullptr);
+    fs::remove(file);
+    fs::remove(folder);
 }
 
 void direct_colour() {
@@ -1095,9 +1258,33 @@ void pictures() {
     CHECK(textures.resolve(tex0(0x700, gs::kPsmct32, 2, 2), texa) == textures.placeholder());
 }
 
+// A level's textures (add) are freed with remove(): the pool outlives the level.
+void removed_textures() {
+    TexturePool textures;
+    const std::size_t before = textures.size();
+    const TextureHandle level = textures.add(Rgba8Image(64, 64), AlphaScale::Full, "level", true);
+    textures.place(0x20000, level);
+    CHECK(textures.size() == before + 1);
+
+    // Its texels and its placement go; a second remove of the same handle does nothing.
+    textures.remove(level);
+    CHECK(textures.size() == before);
+    CHECK(!textures.placed(0x20000));
+    textures.remove(level);
+    CHECK(textures.size() == before);
+
+    // The next level's texture takes the freed handle, and its texels are its own.
+    const TextureHandle next = textures.add(Rgba8Image(2, 2), AlphaScale::Full, "next level");
+    CHECK(next == level);
+    CHECK(textures.image(next).width == 2);
+    textures.remove(0);
+    CHECK(textures.size() == before + 1);
+}
+
 // Runs texture conversion, cache and dump regressions without a graphics context.
 int main() {
     pcsx2_texture_pack();
+    pcsx2_dds_blocks();
     direct_colour();
     palettes();
     indexed();
@@ -1114,5 +1301,6 @@ int main() {
     test_settled_empty_alpha_upload();
     particle_pass_cache();
     pictures();
+    removed_textures();
     return openrac::test::result();
 }

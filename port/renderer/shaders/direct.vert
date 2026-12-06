@@ -12,6 +12,7 @@ layout(location = 3) in float fog;
 
 out vec3 v_stq;
 out vec4 v_colour;  // the chip's units: 0..255, 0x80 = 1.0 when modulating
+out float v_colour_w;  // v_colour's divisor (effect.vert); 1 here, where w is 1
 out float v_fog;
 
 // A quarter of a pixel of the target, in device units (x on, y down): the chip samples a pixel at
@@ -22,5 +23,6 @@ void main() {
     gl_Position = vec4(position.xy + pixel_offset, position.z, 1.0);
     v_stq = stq;
     v_colour = colour * 255.0;
+    v_colour_w = 1.0;
     v_fog = fog;
 }

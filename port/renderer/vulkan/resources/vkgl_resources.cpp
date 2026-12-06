@@ -121,6 +121,19 @@ Format format_of(GLenum internal) {
             return g->features.textureCompressionBC
                        ? Format{VK_FORMAT_BC7_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
                        : Format{};
+        // A PCSX2 texture pack's DDS blocks (texture_pool.cpp), as the file has them.
+        case gl::GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
+            return g->features.textureCompressionBC
+                       ? Format{VK_FORMAT_BC1_RGBA_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 8}
+                       : Format{};
+        case gl::GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
+            return g->features.textureCompressionBC
+                       ? Format{VK_FORMAT_BC2_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
+                       : Format{};
+        case gl::GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+            return g->features.textureCompressionBC
+                       ? Format{VK_FORMAT_BC3_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
+                       : Format{};
         case gl::GL_COMPRESSED_RGBA_ASTC_4x4_KHR:
             return g->features.textureCompressionASTC_LDR
                        ? Format{VK_FORMAT_ASTC_4x4_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}

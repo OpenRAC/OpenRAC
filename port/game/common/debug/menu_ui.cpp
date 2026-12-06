@@ -323,6 +323,32 @@ float ease_out(float t) {
     return 1.0f - std::pow(1.0f - std::clamp(t, 0.0f, 1.0f), 4.0f);
 }
 
+namespace {
+
+// A held LB or RB: the first repeat after this wait (s), then one tab every kTabRepeatRate (s).
+// Slower than ImGui's key repeat, so each tab can be read as it passes.
+constexpr float kTabRepeatDelay = 0.35f;
+constexpr float kTabRepeatRate = 0.12f;
+
+// Whether `key` stepped a tab this frame: its press, or a repeat while held.
+bool tab_key(ImGuiKey key) {
+    return ImGui::GetKeyPressedAmount(key, kTabRepeatDelay, kTabRepeatRate) > 0;
+}
+
+}  // namespace
+
+int tab_step() {
+    // LB and Page Up go back; checked first, so both held at once step back.
+    if (tab_key(ImGuiKey_GamepadL1) || tab_key(ImGuiKey_PageUp)) {
+        return -1;
+    }
+    // RB and Page Down go on.
+    if (tab_key(ImGuiKey_GamepadR1) || tab_key(ImGuiKey_PageDown)) {
+        return 1;
+    }
+    return 0;
+}
+
 float slide(float at, bool open) {
     const float dt = ImGui::GetIO().DeltaTime;
     return std::clamp(at + (open ? dt / kMedium : -dt / 0.2f), 0.0f, 1.0f);

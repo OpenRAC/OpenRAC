@@ -8,6 +8,7 @@
 
 in vec3 v_stq;
 in vec4 v_colour;
+in float v_colour_w;
 in float v_fog;
 #ifdef OPENRAC_EFFECT_MATERIAL
 #define OPENRAC_EFFECT_WORLD 1
@@ -34,7 +35,7 @@ uniform float alpha_ref;      // TEST.AREF
 uniform int alpha_keep_failing;  // the second pass of the double draw
 uniform int distance_field;   // the texture's alpha is a distance field (text drawn sharp)
 uniform int sharp_scale;      // a picture scaled up: cubic (Catmull-Rom) instead of bilinear
-uniform int source_scale;     // the blend's weight of Cs, applied here (GlBlend): 1 As, 2 FIX; 3, 4 the weight itself
+uniform int source_scale;     // the blend's weight of Cs, applied here (GlBlend): 1 As, 2 FIX; 3, 4 the weight itself; 5 As, cut
 uniform float source_fix;     // FIX / 128, unclamped
 
 layout(location = 0) out vec4 out_colour;
@@ -88,7 +89,7 @@ vec4 sample_scaled_picture(vec2 uv) {
 }
 
 void main() {
-    vec4 c = v_colour;
+    vec4 c = v_colour / v_colour_w;
     // Active volumetric transport replaces the strip's authored fog.
     bool apply_fog = fog_enable != 0;
 #ifdef OPENRAC_EFFECT_ATMOSPHERE
@@ -138,7 +139,9 @@ void main() {
             {
                 c.rgb = vec3(mp_vec3(c.rgb) * mp_vec3(t.rgb) / mp_float(128));
             }
-            c.a = tcc != 0 ? c.a * t.a / 128.0 : c.a;
+            // The chip's alpha is whole: (Av * At) >> 7. Faint smoke and glows came out about 1.8x
+            // too bright without the cut.
+            c.a = tcc != 0 ? floor(floor(c.a + 0.01) * floor(t.a + 0.05) / 128.0) : c.a;
         } else if (tfx == 1) {
             c.rgb = t.rgb;
             c.a = tcc != 0 ? t.a : c.a;
@@ -197,14 +200,19 @@ void main() {
     c.rgb = atmosphere_apply(c.rgb / 255.0, v_world, atmosphere_inscatter != 0) * 255.0;
 #endif
     // Weights above 1 (As or FIX up to 0xFF) that GL's blend factors would clamp.
+    // The chip cuts the weighted colour to a whole number too: (Cs * As) >> 7.
     if (source_scale == 1) {
-        c.rgb = min(c.rgb * c.a / 128.0, 255.0);
+        c.rgb = min(floor(c.rgb * floor(c.a + 0.01) / 128.0 + 0.001), 255.0);
     } else if (source_scale == 2) {
-        c.rgb = min(c.rgb * source_fix, 255.0);
+        c.rgb = min(floor(c.rgb * source_fix + 0.001), 255.0);
     } else if (source_scale == 3) {
         c.rgb = vec3(min(c.a / 128.0, 1.0) * 255.0);  // Cd (As + 1): As as the colour, DST_COLOR
     } else if (source_scale == 4) {
         c.rgb = vec3(min(source_fix, 1.0) * 255.0);  // Cd (FIX + 1)
+    } else if (source_scale == 5) {
+        // (Cs - Cd) As + Cd, GL adding Cd (1 - As): the chip cuts (Cs - Cd) As down to a whole
+        // number, so Cs As goes in a hair under half a step low and GL's rounding cuts too.
+        c.rgb = max(c.rgb * min(c.a, 128.0) / 128.0 - 0.498, 0.0);
     }
     out_colour = vec4(c.rgb / 255.0, c.a / 128.0);
 }

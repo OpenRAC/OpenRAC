@@ -26,6 +26,7 @@
 #include "openrac/game_host.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -48,6 +49,7 @@
 #include "debug/overlay.h"
 #include "frontend.h"
 #include "game/common/frontend/game_image_sources.h"
+#include "game/common/frontend/list_stream.h"
 #include "options_menu.h"
 #include "renderer/direct/direct.h"
 #include "renderer/textures/texture.h"
@@ -345,6 +347,107 @@ void openrac_game_set_video_mode(int interlace, int mode, int field_mode) {
     });
 }
 
+#ifdef OPENRAC_FRONTEND
+// C++ helpers inside the file's C contract: they keep C++ linkage.
+extern "C++" {
+namespace {
+
+// The console's 32 MB of game memory: what the PS2 model holds of an expanded-memory level.
+constexpr std::size_t kModelRamBytes = std::size_t{32} << 20;
+
+// The game memory the model gets for a routine that reads more than can be named.
+std::span<const std::uint8_t> list_ram() {
+    return {
+        static_cast<const std::uint8_t*>(G(0)),
+        std::min<std::size_t>(openrac_guest_ram_size, kModelRamBytes)
+    };
+}
+
+// A call's head as the stream writes it: entry, arguments, gp and the list pointer's address.
+std::array<std::uint32_t, 6> list_head(const openrac_game_list_routine& call) {
+    return {call.entry, call.a0, call.a1, call.a2, call.gp, call.list_pointer};
+}
+
+// The list pointer's value as the list walk sees its tags (the same memory by another address).
+std::uint32_t list_place(const openrac_game_list_routine& call) {
+    return openrac_guest_ram_address_for_size(
+        *static_cast<const std::uint32_t*>(G(call.place)),
+        static_cast<std::uint32_t>(openrac_guest_ram_size)
+    );
+}
+
+}  // namespace
+}  // extern "C++"
+#endif
+
+int openrac_game_list_armed(void) {
+#ifdef OPENRAC_FRONTEND
+    return frontend::list_stream::armed() ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+long openrac_game_since_control(void) {
+#ifdef OPENRAC_FRONTEND
+    return static_cast<long>(frontend::since_control());
+#else
+    return -1;
+#endif
+}
+
+void openrac_game_list_call(
+    const openrac_game_list_routine* call, const unsigned* ranges, int count
+) {
+#ifdef OPENRAC_FRONTEND
+    // Only the renderer tests record calls; a negative count is a caller's mistake.
+    if (call == nullptr || !frontend::list_stream::armed() || count < 0) {
+        return;
+    }
+
+    // No ranges: the routine reads more than can be named, so the model gets the whole memory.
+    if (count == 0) {
+        frontend::list_stream::write_memory(list_ram());
+    }
+
+    std::vector<std::uint32_t> pairs;
+    std::vector<std::uint8_t> memory;
+
+    // Each range is a triple: the address in the model, the address here, the size.
+    for (int i = 0; i < count; ++i) {
+        const std::uint32_t address = ranges[3 * i], from = ranges[3 * i + 1],
+                            size = ranges[3 * i + 2];
+        pairs.push_back(address);
+        pairs.push_back(size);
+        const auto* bytes = static_cast<const std::uint8_t*>(G(from));
+        memory.insert(memory.end(), bytes, bytes + size);
+    }
+
+    frontend::list_stream::write_call(list_head(*call), pairs, memory, list_place(*call));
+#else
+    (void)call, (void)ranges, (void)count;
+#endif
+}
+
+void openrac_game_list_call_uploads(
+    const openrac_game_list_routine* call, const openrac_game_list_uploads* uploads
+) {
+#ifdef OPENRAC_FRONTEND
+    // Only the renderer tests record calls.
+    if (call == nullptr || uploads == nullptr || !frontend::list_stream::armed()) {
+        return;
+    }
+
+    frontend::list_stream::write_memory(list_ram());
+    const std::array<std::uint32_t, 4> paging{
+        uploads->routine, uploads->queue, uploads->cursor, uploads->lead
+    };
+    frontend::list_stream::write_call(list_head(*call), {}, {}, list_place(*call), paging);
+#else
+    (void)call, (void)uploads;
+#endif
+}
+
 void openrac_game_load_image(const openrac_game_image* image) {
     c_boundary::call("openrac_game_load_image", [&] {
         log::debug(
@@ -355,6 +458,25 @@ void openrac_game_load_image(const openrac_game_image* image) {
             image->base
         );
 #ifdef OPENRAC_FRONTEND
+        // The model needs the upload too: it goes around the list, so it is a record of its own.
+        if (frontend::list_stream::armed() && image->width > 0 && image->height > 0) {
+            const std::size_t bytes = renderer::image_bytes(
+                static_cast<std::uint8_t>(image->psm), image->width, image->height
+            );
+            frontend::list_stream::write_image(
+                static_cast<std::uint32_t>(image->base),
+                static_cast<std::uint32_t>(image->width_units),
+                static_cast<std::uint8_t>(image->psm),
+                static_cast<std::uint32_t>(image->x),
+                static_cast<std::uint32_t>(image->y),
+                static_cast<std::uint32_t>(image->width),
+                static_cast<std::uint32_t>(image->height),
+                std::span<const std::uint8_t>(
+                    static_cast<const std::uint8_t*>(G(image->pixels)), bytes
+                )
+            );
+        }
+
         if (g_window && image->width > 0 && image->height > 0) {
             const std::size_t bytes = renderer::image_bytes(
                 static_cast<std::uint8_t>(image->psm), image->width, image->height

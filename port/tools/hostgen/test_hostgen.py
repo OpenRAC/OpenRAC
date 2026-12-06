@@ -2695,6 +2695,39 @@ class Places(unittest.TestCase):
             self.assertIn("{0x0031FC60u, (openrac_host_fn)func_0031FC28,", (out / "functions.c").read_text())
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_level_function_takes_a_twins_level_copy(self):
+        # Going Commando v2.00's thruster beam: a level function hands the beam's draw (an
+        # executable function whose copies have level names) to the game. The executable's address
+        # drew it with the wrong level's data: a pink band across the screen.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "levels" / "shared").mkdir(parents=True)
+            (src / "src" / "game").mkdir(parents=True)
+            (src / "src" / "game" / "b.c").write_text("void func_00309560(char *m) { }\n")
+            (src / "src" / "levels" / "shared" / "L00_00391DB0.c").write_text(
+                "extern void func_00309560(char *);\n"
+                "void func_L00_00391DB0(char *p) { *(void (**)(char *))(p + 0x64) = func_00309560; }\n")
+            (src / "functions.tsv").write_text(
+                "func_L00_00391DB0\tshared\t8\tfingerprint\t2\t00:00391DB0,01:00387BE8\n"
+                "func_L00_00391228\tshared\t8\tfingerprint\t2\t00:00391228,01:00387060\n")
+            (src / "boot.tsv").write_text("func_00309560\t00309570\t8\n")
+            (root / "twins.tsv").write_text("func_00309560\t00309570\t8\t00:00391228,01:00387060\n")
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv",
+                "executable_functions": "boot.tsv", "relocate": [0x1A7C80, 0x500000],
+                "level_twins": "twins.tsv",
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            text = (out / "levels" / "shared" / "L00_00391DB0.c").read_text()
+            self.assertIn("openrac_code_formed(0, 0x00391DB0u, 8u, openrac_self_, 0x00391228u, "
+                          "OPENRAC_LCODE(0, 0x00391228u))", text)
+            self.assertNotIn("0x00309570u", text)
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_six_digits_in_a_level_are_the_levels_even_on_an_executable_function(self):
         # func_31C970 in level 7's file is the level's function there; func_0031C970 is the
         # executable's, at the same number.

@@ -47,6 +47,9 @@ public:
     /** Clears VU1's memories, the registers and any command waiting for more data. */
     void reset();
 
+    /** Drops a command cut off at the end of the data written so far (a tool's list ended). */
+    void drop_partial() { pending_.clear(); }
+
     /**
      * Takes display list data, in any chunking; a command split across calls is finished when the
      * rest arrives.
@@ -73,6 +76,12 @@ public:
 
     /** VU1 program memory, 2,048 instructions. */
     std::array<u8, kMemoryBytes> micro{};
+
+    /** Which instructions of program memory an MPG has written (a tool's view, not the VIF's). */
+    std::array<bool, kMemoryBytes / 8> loaded{};
+
+    /** MSCAL and MSCALF calls to an address no MPG has written: a list run without its programs. */
+    u64 unloaded_starts = 0;
 
     /**
      * Registers, named as on the machine: CL and WL from STCYCL, the mode from STMOD and the mask

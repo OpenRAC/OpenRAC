@@ -54,6 +54,7 @@
 #include "game/common/frontend/energy_effects.h"
 #include "game/common/frontend/hero_shadows.h"
 #include "game/common/frontend/input_latency.h"
+#include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/menu_layers.h"
 #include "game/common/frontend/scenery_capture.h"
 #include "game/common/frontend/state.h"
@@ -340,6 +341,17 @@ std::vector<std::uint8_t> direct_packets(
                 }
                 break;
             }
+
+            // A native call's output goes where the game's list held this tag (list_stream.h).
+            if (list_stream::armed()) {
+                list_stream::place_tag(
+                    openrac_guest_ram_address_for_size(
+                        tag_at, static_cast<std::uint32_t>(ram.size())
+                    ),
+                    vif.size()
+                );
+            }
+
             const std::uint32_t lo = word_at(ram, tag_at);
             const std::uint32_t raw_addr = word_at(ram, tag_at + 4);
             const bool from_spr = (raw_addr & 0x80000000u) != 0;
@@ -410,6 +422,12 @@ std::vector<std::uint8_t> direct_packets(
             std::fclose(f);
         }
     }
+
+    // The renderer tests get the tick's whole list, as walked (OPENRAC_LIST_STREAM).
+    if (strips != nullptr && list_stream::armed()) {
+        list_stream::write(g->index, g->loaded, vif);
+    }
+
     std::vector<std::uint8_t> gif;
 
     // The recording this list was built with, and where each of its commands goes in `vif`.
@@ -456,6 +474,12 @@ std::vector<std::uint8_t> direct_packets(
     // compute theirs (renderer/world/fog.h). Bit i of vu_fog_set: VU address 0x3AC + i unpacked.
     std::array<std::uint32_t, 16> vu_fog{};
     unsigned vu_fog_set = 0;
+    // The strip program's clip matrix (GameProfile::strip_cut_program): VU addresses 0x3A8 to
+    // 0x3AB as unpacked (bit i: 0x3A8 + i), and the copy its load entry last read into registers.
+    const auto cut_program = g->render.profile->strip_cut_program();
+    std::array<float, 16> vu_clip{};
+    unsigned vu_clip_set = 0;
+    std::optional<std::array<float, 16>> vu_clip_loaded;
     bool strip_fog = false;
     bool strip_blend_disabled = false;
     const std::uint8_t* strip_st = nullptr;
@@ -754,6 +778,10 @@ std::vector<std::uint8_t> direct_packets(
                     strip.previous_parent = previous_effect_parent;
                     strip.previous_parent_position_only = previous_effect_parent_position_only;
                     strip.before_mobys = r.liquid;
+                    if (r.game_cut && vu_clip_loaded) {
+                        strip.vu_cut = true;
+                        strip.vu_clip = *vu_clip_loaded;
+                    }
                     if (r.fogged) {
                         strip.fogged = true;
                         strip.fog = {
@@ -901,6 +929,11 @@ std::vector<std::uint8_t> direct_packets(
                             std::memcpy(&vu_fog[i * 4], data + q * 16, 16);
                             vu_fog_set |= 1u << i;
                         }
+                        if (cut_program && at_vu >= 0x3A8 && at_vu <= 0x3AB) {
+                            const std::uint32_t i = at_vu - 0x3A8;
+                            std::memcpy(&vu_clip[i * 4], data + q * 16, 16);
+                            vu_clip_set |= 1u << i;
+                        }
                     }
                 }
             }
@@ -909,6 +942,10 @@ std::vector<std::uint8_t> direct_packets(
                    && before_world != nullptr && *before_world == SIZE_MAX) {
             // The first VU1 program the frame starts: the 2D data so far comes before the world.
             *before_world = gif.size();
+        }
+        if ((command == 0x14 || command == 0x15) && cut_program
+            && (imm & 0x3FF) == cut_program->load && vu_clip_set == 0xF) {
+            vu_clip_loaded = vu_clip;
         }
         if ((command == 0x14 || command == 0x15 || command == 0x17) && strips != nullptr) {
             const std::size_t strips_before = strips->size();
@@ -926,6 +963,11 @@ std::vector<std::uint8_t> direct_packets(
                 strip.z_written = gs.zbuf_seen && ((gs.zbuf >> 32) & 1) == 0;
                 strip.blend_disabled = strip_blend_disabled;
                 strip.second_context = strip_tag && strip_context;
+                if ((command == 0x14 || command == 0x15) && cut_program
+                    && (imm & 0x3FF) == cut_program->cut && vu_clip_loaded) {
+                    strip.vu_cut = true;
+                    strip.vu_clip = *vu_clip_loaded;
+                }
                 strip.surface = surface;
                 strip.previous_parent = previous_effect_parent;
                 strip.previous_parent_position_only = previous_effect_parent_position_only;
@@ -4237,11 +4279,18 @@ bool frame(
     }
     log_mobys_near_hero(ram, state);
     auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
+    // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends here as a skipped one does,
+    // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
+    // the mobys it needs itself (openrac_game_moby_chain), so its memory stays the same.
+    static const bool no_render = env::flag(env::Var::NoRender);
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
-    if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1 && world_ran
-        && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
-        && g->hud->retain_uploads(packets.packets)) {
-        ++g->skipped;
+    const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
+                          && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
+                          && g->hud->retain_uploads(packets.packets);
+
+    // Either way no picture is drawn this tick, so the poses wait.
+    if (no_render || catch_up) {
+        g->skipped += catch_up ? 1 : 0;
         ++g->index;
         g->ui_quads.clear();
         g->moby_cameras.clear();

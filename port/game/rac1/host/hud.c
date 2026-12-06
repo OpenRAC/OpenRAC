@@ -28,6 +28,8 @@
  * `anchor`, and crates/rc-engine/src/display.rs, `side_extra`; ISC License, Copyright (c) 2026 ReRAC
  * contributors); no code of it is used.
  */
+#include "../../common/lib/ui_quad.h"
+#include "openrac/frame.h"
 #include "rac1.h"
 
 enum {
@@ -343,4 +345,41 @@ unsigned long long func_001F4868(int effect) {
         ship_hud_end();
     }
     return func_001F4868__game(effect);
+}
+
+/* The direct renderer's unclipped marker (GifInterpreter::kUnclippedMarker), its value in the
+ * top 16 bits of the NOP write. */
+#define UNCLIPPED_MARKER 0x5543ull
+
+/* Writes the unclipped marker, `on` or off, at the 2D list's cursor (0x161000, seen in game code:
+ * draw_projected_fading_quad's packets go there). 0 when the cursor is not in game memory with room
+ * for it: then nothing is written and the sprite is drawn as before. */
+static int unclipped_marker(int on) {
+    const gaddr cursor = OPENRAC_DATA(RAC1_ADDR(0x00161000u));
+    const gaddr list = GREF(gaddr, cursor);
+    const gaddr at = openrac_frame_ram_cursor(list);
+    /* A marker is 48 bytes; a cursor outside game memory is the game's to keep. */
+    if (at == UINT32_MAX || openrac_guest_ram_size - at < 48u) {
+        return 0;
+    }
+
+    /* The cursor keeps the game's own address form (it may name RAM through an alias). */
+    const gaddr after = openrac_list_marker(at, (UNCLIPPED_MARKER << 48) | (on != 0 ? 1u : 0u));
+    GREF(gaddr, cursor) = list + (after - at);
+    return 1;
+}
+
+/* The timed sprite effect's draw (class 1898, draw_projected_fading_quad, Blarg Station's and
+ * Veldin's levels): a 2D sprite at its moby's place on the screen that grows and fades (seen in game
+ * code). Veldin's Deplanetizer blast is one larger than the screen, which the television's edge cut;
+ * in the middle of a wider target it showed as a 4:3 block. Between unclipped markers in the 2D
+ * list, it keeps its place and shape (stretched across the whole target, it would move off its
+ * moby) and goes out to the target's sides. */
+void func_L06_0030D3E8(gaddr moby) {
+    const int marked = unclipped_marker(1);
+    func_L06_0030D3E8__game(moby);
+    /* The closing marker only when the opening one was written. */
+    if (marked) {
+        unclipped_marker(0);
+    }
 }

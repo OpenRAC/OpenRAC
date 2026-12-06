@@ -419,6 +419,9 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
  * PAL's DrawTiledScreenOverlay (func_L01_00303810), including the retail call under the wrap. */
 #define func_L01_00303810 game_FUN_L01_00302438
 #define func_L01_00303810__game game_FUN_L01_00302438__game
+/* PAL's draw_projected_fading_quad (func_L06_0030D3E8), with the retail call under the wrap. */
+#define func_L06_0030D3E8 game_FUN_L06_0030bfa8
+#define func_L06_0030D3E8__game game_FUN_L06_0030bfa8__game
 
 /* The ship list's planet picture (flight_pictures.c): PAL update_menu_stream_image func_002209A0
  * is FUN_0021f990 here, register_8bit_texture func_00205660 FUN_00204e30 and
@@ -427,6 +430,23 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_002209A0__game game_FUN_0021f990__game
 #define func_00205660 game_FUN_00204e30
 #define func_0020C2F8 game_FUN_0020b4a8
+
+/* The quad routine (effect_quad.c) as the PS2 model runs it from the retail program (renderer
+ * tests): its address, gp, the display list's write pointer, and the game memory it reads (the
+ * camera's view matrix and position, the screen scale and offset, two constants). */
+#define RAC1_QUAD_ENTRY 0x001F7D30u
+#define RAC1_QUAD_GP 0x00166C00u
+#define RAC1_QUAD_LIST_POINTER 0x00160F00u
+#define RAC1_QUAD_GLOBALS 0x00186F40u, 0x180u, 0x0018CE80u, 0x40u, 0x00160B20u, 0x20u
+/* PartProc, the particle renderer (render_native.c), run the same way on the whole game memory.
+ * It picks VRAM for its textures and queues their uploads (count and cursor: the words it reads at
+ * gp - 0x77E8 and gp - 0x7D8C), which flush_pending_texture_uploads writes to the list. The model
+ * puts them 0x60000 bytes (1536 blocks) past the cursor, clear of the port's later uploads. */
+#define RAC1_PARTPROC_ENTRY 0x00217C18u
+#define RAC1_PARTPROC_UPLOADS 0x0020B4A8u
+#define RAC1_PARTPROC_QUEUE 0x0015F418u
+#define RAC1_PARTPROC_CURSOR 0x0015EE74u
+#define RAC1_PARTPROC_LEAD 0x00060000u
 
 /* ---- generated below ---- */
 

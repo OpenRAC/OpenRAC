@@ -781,6 +781,37 @@ class IsoTests(TempDir):
                 read(cut)
             self.assertEqual(caught.exception.detail, "a directory record is cut short")
 
+    def test_a_record_running_past_the_directory_is_refused(self):
+        # End the root after the third record's fixed fields (34 bytes) but before its full length.
+        image = bytearray(self.image.read_bytes())
+        root_lba = struct.unpack_from("<I", image, 16 * SECTOR + 156 + 2)[0]
+        third = root_lba * SECTOR + 2 * 34
+        self.assertGreater(image[third], iso9660.RECORD_NAME + 1)
+        struct.pack_into("<I", image, 16 * SECTOR + 156 + 10, 2 * 34 + iso9660.RECORD_NAME + 1)
+        cut = self.write("past_dir.iso", bytes(image))
+        with self.assertRaises(iso9660.IsoError) as caught:
+            iso9660.files(cut)
+        self.assertEqual(caught.exception.detail, "a directory record is cut short")
+
+    def test_a_record_shorter_than_its_header_is_refused(self):
+        image = bytearray(self.image.read_bytes())
+        root_lba = struct.unpack_from("<I", image, 16 * SECTOR + 156 + 2)[0]
+        image[root_lba * SECTOR + 2 * 34] = 10
+        short = self.write("short_rec.iso", bytes(image))
+        with self.assertRaises(iso9660.IsoError) as caught:
+            iso9660.files(short)
+        self.assertEqual(caught.exception.detail, "a directory record is cut short")
+
+    def test_a_record_whose_name_runs_past_its_length_is_refused(self):
+        image = bytearray(self.image.read_bytes())
+        root_lba = struct.unpack_from("<I", image, 16 * SECTOR + 156 + 2)[0]
+        third = root_lba * SECTOR + 2 * 34
+        image[third + iso9660.RECORD_NAME_LENGTH] = image[third]
+        bad_name = self.write("bad_name.iso", bytes(image))
+        with self.assertRaises(iso9660.IsoError) as caught:
+            iso9660.files(bad_name)
+        self.assertEqual(caught.exception.detail, "a directory record is cut short")
+
 
 class BackgroundTests(unittest.TestCase):
     """lower_priority never touches the test runner's own priority: both system calls are mocked

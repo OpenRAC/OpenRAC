@@ -445,6 +445,7 @@ void use_level(int number) {
             g->render.renderer->textures().clear_upscaled_texture_colours();
         }
         crash::level_breadcrumb("level scene reset", wanted);
+        g->render.scene.release_textures(g->render.renderer->textures());
         g->render.scene.release();
         g->render.scene = scene::LevelScene();
         lighting::use_scene_lighting(g->render.scene);
@@ -755,12 +756,16 @@ void use_level(int number) {
         crash::level_breadcrumb("level sky upload", wanted);
         const auto sky = scene::load_sky_textures(dir, g->render.level.overrides);
         for (std::size_t i = 0; i < sky.size(); ++i) {
+            const auto key = kSkyTextureKey + static_cast<std::uint32_t>(i);
+            // The last level's sky picture at this key is not drawn again: freed, not kept.
+            if (const auto old = g->render.renderer->textures().placed(key)) {
+                g->render.renderer->textures().remove(*old);
+            }
             if (sky[i].width > 0) {
                 const renderer::TextureHandle h = g->render.renderer->textures().add(
                     sky[i], renderer::AlphaScale::Full, std::format("sky {} of level {}", i, wanted)
                 );
-                g->render.renderer->textures()
-                    .place(kSkyTextureKey + static_cast<std::uint32_t>(i), h);
+                g->render.renderer->textures().place(key, h);
             }
         }
         // Build shader work from earlier runs now, behind the loading screen (docs/port/RENDER_PERF.md).

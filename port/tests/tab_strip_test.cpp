@@ -60,6 +60,20 @@ void labels_shrink_when_nothing_fits() {
     CHECK(near(lay_out_tabs(text, 400.0f, 0.0f, 10.0f, 1e9f, true).text_scale, 1.0f));
 }
 
+void centred_scroll_keeps_the_tab_in_view() {
+    const std::array<float, 5> text{50.0f, 50.0f, 50.0f, 50.0f, 50.0f};
+    // Five 100-wide tabs, 500 in all, in a room of 200.
+    const TabStrip s = lay_out_tabs(text, 500.0f, 0.0f, 50.0f, 50.0f, false);
+    // The middle tab (200 to 300) centred: the row scrolled by 150.
+    CHECK(near(centred_scroll(s, 2, 200.0f), 150.0f));
+    // The first and last tabs rest at the row's ends, not past them.
+    CHECK(near(centred_scroll(s, 0, 200.0f), 0.0f));
+    CHECK(near(centred_scroll(s, 4, 200.0f), 300.0f));
+    // A row that fits never scrolls; a tab that is gone leaves the row at its start.
+    CHECK(near(centred_scroll(s, 3, 600.0f), 0.0f));
+    CHECK(near(centred_scroll(s, 9, 200.0f), 0.0f));
+}
+
 }  // namespace
 
 int main() {
@@ -67,6 +81,7 @@ int main() {
     padding_shrinks_before_overflow();
     fill_prefers_equal_cells();
     labels_shrink_when_nothing_fits();
+    centred_scroll_keeps_the_tab_in_view();
     lay_out_tabs({}, 100.0f, 0.0f, 1.0f, 1.0f, true);
     return openrac::test::result();
 }

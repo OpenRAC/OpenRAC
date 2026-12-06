@@ -1,14 +1,25 @@
-# develop's caches, which every pull request and queue run reads. Only a run on develop can write
-# them, and develop's merge queue already built the commit a merge pushes: its jobs left each new
+# develop's caches, which every pull request, queue run, tag build and manual run reads. Only a
+# run on develop can write them, and a merge queue already built the commit: its jobs left each new
 # cache as an artifact (.github/actions/cache-out). This saves those artifacts as develop's caches,
 # under the same keys and paths, with no build. A queue run with no artifacts saves nothing.
+# develop's queue: started by the push its merge makes. master's queue (a dev release, which
+# builds every game, Windows and the installers): started on develop by that run's hand_off job,
+# with the run's number. After a save, older copies of the same cache are deleted, so each cache
+# keeps one copy in the repository's 10 GB.
 name: cache_handoff
 run-name: >-
-  ${{ format('cache_handoff #{0} · push develop', github.run_number) }}
+  ${{ github.event_name == 'push'
+      && format('cache_handoff #{0} · push develop', github.run_number)
+  || format('cache_handoff #{0} · run {1}', github.run_number, inputs.run) }}
 
 on:
   push:
     branches: [develop]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The queue run whose cache artifacts to save
+        required: true
 
 permissions:
   contents: read
@@ -17,48 +28,65 @@ permissions:
 # No concurrency group: a pending run would replace the one before it and lose its caches. Two
 # runs that save the same key just leave the first copy.
 jobs:
-  # The queue run that built this commit (develop takes the queue's commit as it is) and its caches.
+  # The queue run that built this commit (develop takes the queue's commit as it is), or the run
+  # named by hand_off, and its caches, each with the runner that saves it.
   find:
     name: find
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       run: ${{ steps.find.outputs.run }}
-      names: ${{ steps.find.outputs.names }}
+      matrix: ${{ steps.find.outputs.matrix }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RUN: ${{ inputs.run }}
         run: |
-          run=$(gh run list --workflow checks.yml --event merge_group --commit "$GITHUB_SHA" --limit 1 \
-                --json databaseId -q '.[0].databaseId // ""')
+          run=$RUN
+          if [ -z "$run" ]; then
+            run=$(gh run list --workflow checks.yml --event merge_group --commit "$GITHUB_SHA" --limit 1 \
+                  --json databaseId -q '.[0].databaseId // ""')
+          fi
           echo "queue run: ${run:-none}"
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          if [ -z "$run" ]; then echo "names=[]" >> "$GITHUB_OUTPUT"; exit 0; fi
-          # The merge waits only for the required checks: let the rest of the run finish its uploads.
+          if [ -z "$run" ]; then echo "matrix=[]" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # The merge waits only for the required checks, and hand_off starts this before its own
+          # run ends: let the rest of the run finish its uploads.
           for _ in $(seq 120); do
             [ "$(gh run view "$run" --json status -q .status)" = completed ] && break
             sleep 10
           done
-          gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --paginate \
-             -q '.artifacts[] | select(.expired | not) | .name | select(startswith("cache-"))' |
-            python3 -c 'import json, sys; print("names=" + json.dumps(sorted(set(sys.stdin.read().split()))))' \
-            >> "$GITHUB_OUTPUT"
-          grep '^names=' "$GITHUB_OUTPUT"
+          names=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --paginate \
+                  -q '.artifacts[] | select(.expired | not) | .name | select(startswith("cache-"))')
+          # One argument per artifact name: $names is left unquoted on purpose.
+          echo "matrix=$(python3 .github/actions/cache-out/handoff.py plan $names)" >> "$GITHUB_OUTPUT"
+          grep '^matrix=' "$GITHUB_OUTPUT"
 
-  # Each cache on a runner of its own: no limit on their number or size, and one failing alone.
+  # Each cache on a runner of its own, of the system that packed it: no limit on their number or
+  # size, and one failing alone.
   save:
     name: save
     needs: find
-    if: needs.find.outputs.names != '[]' && needs.find.outputs.names != ''
-    runs-on: ubuntu-26.04
+    if: needs.find.outputs.matrix != '[]' && needs.find.outputs.matrix != ''
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       max-parallel: 8
       matrix:
-        artifact: ${{ fromJSON(needs.find.outputs.names) }}
+        include: ${{ fromJSON(needs.find.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,17 +98,32 @@ jobs:
           path: ${{ runner.temp }}/handoff
           run-id: ${{ needs.find.outputs.run }}
           github-token: ${{ github.token }}
-      # The cache back where its job had it, then saved from there.
+      # The cache back where its job had it, then saved from there. Windows names its Python
+      # python, not python3.
       - name: Unpack the cache
         id: unpack
-        run: python3 .github/actions/cache-out/handoff.py unpack "$RUNNER_TEMP/handoff" 1
+        run: |
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          "$python" .github/actions/cache-out/handoff.py unpack "$RUNNER_TEMP/handoff" 1
       # A key another run saved first stays as it is.
-      - if: steps.unpack.outputs.key_1 != ''
+      - id: save
+        if: steps.unpack.outputs.key_1 != ''
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.unpack.outputs.key_1 }}
           path: ${{ steps.unpack.outputs.path_1 }}
+      # One copy of each cache: the older copies of a cache that changes every run go.
+      - name: Delete older copies
+        if: steps.save.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEY: ${{ steps.unpack.outputs.key_1 }}
+        run: |
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          "$python" .github/actions/cache-out/handoff.py prune "$KEY"
 
   # Cargo's cache cannot be handed on: rust-cache makes its key itself, from the Rust version too.
   # So when develop has none for this commit's key, this builds what checks.yml's launcher job
@@ -89,6 +132,7 @@ jobs:
   # CMAKE* and CXX* variables, so they must stay as in checks.yml (tools/test_ci_cache.py).
   launcher_cache:
     name: launcher_cache
+    if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:

@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Checks clip_strip_triangle (renderer/effects/strip_clip.h) against the rules of rac1's strip
+// program: drawn whole, dropped, or cut at the planes, with the colour cut to whole numbers.
+
+#include <array>
+#include <vector>
+
+#include "check.h"
+#include "renderer/effects/strip_clip.h"
+
+namespace {
+
+using openrac::renderer::clip_strip_triangle;
+using openrac::renderer::EffectVertex;
+
+// x, y and z as they are, w always 1: the planes sit at +-1.
+constexpr std::array<float, 16> kClip = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+EffectVertex at(float x, float y, float z, std::uint32_t rgba = 0x80808080) {
+    return {x, y, z, 0, 0, rgba};
+}
+
+std::vector<EffectVertex> cut(const std::array<EffectVertex, 3>& triangle) {
+    std::vector<EffectVertex> out;
+    clip_strip_triangle(kClip, triangle, out);
+    return out;
+}
+
+}  // namespace
+
+int main() {
+    // Inside every plane: the triangle as it came.
+    {
+        const auto out = cut({at(0, 0, 0), at(0.5f, 0, 0), at(0, 0.5f, 0)});
+        CHECK(out.size() == 3);
+        CHECK(out.size() == 3 && out[1].x == 0.5f && out[2].y == 0.5f);
+    }
+    // All three past x = w: dropped.
+    CHECK(cut({at(2, 0, 0), at(3, 0, 0), at(2, 1, 0)}).empty());
+    // All three past y = -w once taken 3 times, though inside the plane itself: dropped.
+    CHECK(cut({at(0, -0.5f, 0), at(0.2f, -0.6f, 0), at(5, -0.5f, 0)}).empty());
+    // Past the far plane only: not cut.
+    CHECK(cut({at(0, 0, 2), at(0.5f, 0, 2), at(0, 0.5f, 2)}).size() == 3);
+    // One vertex past x = w: cut into a fan of two triangles, every vertex on or inside the plane.
+    {
+        const auto out = cut({at(0, 0, 0), at(2, 0, 0, 0x80FF0000), at(0, 0.5f, 0)});
+        CHECK(out.size() == 6);
+        bool inside = true;
+        for (const EffectVertex& v : out) {
+            inside = inside && v.x <= 1.0001f;
+        }
+        CHECK(inside);
+        // The cut on the edge from (0,0) to (2,0) is halfway: 0x80 mixed with 0xFF is 191.5,
+        // cut to 191 (0xBF).
+        bool half = false;
+        for (const EffectVertex& v : out) {
+            half = half
+                   || (v.x > 0.999f && v.y == 0.0f && (v.rgba & 0xFF) == 0x40
+                       && ((v.rgba >> 16) & 0xFF) == 0xBF);
+        }
+        CHECK(half);
+    }
+    // One vertex past the near plane z = -w: cut there.
+    {
+        const auto out = cut({at(0, 0, -3), at(0.5f, 0, 0), at(0, 0.5f, 0)});
+        CHECK(out.size() == 6);
+        bool near = true;
+        for (const EffectVertex& v : out) {
+            near = near && v.z >= -1.0001f;
+        }
+        CHECK(near);
+    }
+    return openrac::test::result();
+}

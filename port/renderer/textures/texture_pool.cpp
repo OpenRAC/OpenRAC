@@ -205,6 +205,26 @@ bool replace_painted(
     return true;
 }
 
+// The GL format of a texture in `format`'s blocks.
+GLenum gl_block_format(BlockFormat format) {
+    switch (format) {
+        case BlockFormat::Bc7:
+            return GL_COMPRESSED_RGBA_BPTC_UNORM;
+        case BlockFormat::Astc4x4:
+            return GL_COMPRESSED_RGBA_ASTC_4x4_KHR;
+        case BlockFormat::Bc1:
+            return GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
+        case BlockFormat::Bc2:
+            return GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
+        case BlockFormat::Bc3:
+            return GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+        // Never uploaded: create_gl checks takes_blocks() first. 0 is GL_NONE.
+        case BlockFormat::None:
+            return 0;
+    }
+    return 0;
+}
+
 // The levels of `blocks` a texture uploads: its chain when it has one, else the first.
 std::size_t block_levels(const CompressedImage& blocks, bool mipmaps) {
     return mipmaps ? blocks.levels.size() : std::min<std::size_t>(blocks.levels.size(), 1);
@@ -317,6 +337,63 @@ TextureHandle TexturePool::add(
     e.linear = linear;
     e.last_used = m_frame;
     return h;
+}
+
+void TexturePool::remove(TextureHandle texture) {
+    // A handle freed already may belong to a newer texture by now; only a live one is freed.
+    if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
+        return;
+    }
+    Entry& e = m_entries[texture - 1];
+    // Without a context (the app in the background) there is no GL texture to delete.
+    if (e.gl != 0 && gl::loaded()) {
+        delete_gl(e);
+    }
+    // Nothing finds the handle again: a placement, conversion or 2D image of it goes with it.
+    std::erase_if(m_placed, [&](const auto& placed) { return placed.second == texture; });
+    std::erase_if(m_converted, [&](const auto& converted) { return converted.second == texture; });
+    std::erase_if(m_ui_images, [&](const auto& image) { return image.second == texture; });
+    std::erase_if(m_ui_game_images, [&](const auto& image) { return image.second == texture; });
+    m_field_of_handle.erase(texture);
+    e = Entry{};
+    m_free.push_back(texture);
+}
+
+void TexturePool::set_drawn_picture(
+    TextureHandle texture, std::shared_ptr<const Rgba8Image> picture
+) {
+    // Only a live texture takes a picture; an unknown handle is ignored.
+    if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
+        return;
+    }
+    Entry& e = m_entries[texture - 1];
+    e.sharp = std::move(picture);
+    // A drawn picture's blocks give way to the picture.
+    if (e.drawn_blocks) {
+        e.blocks = nullptr;
+        e.drawn_blocks = false;
+    }
+    // A GL texture made from the image is made again from the picture at its next use.
+    if (e.gl != 0 && gl::loaded()) {
+        delete_gl(e);
+    }
+}
+
+void TexturePool::set_drawn_blocks(
+    TextureHandle texture, std::shared_ptr<const CompressedImage> blocks
+) {
+    // Only a live texture takes blocks; an unknown handle is ignored.
+    if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
+        return;
+    }
+    Entry& e = m_entries[texture - 1];
+    e.drawn_blocks = blocks != nullptr;
+    e.blocks = std::move(blocks);
+    e.sharp = nullptr;
+    // A GL texture made from the image is made again from the blocks at its next use.
+    if (e.gl != 0 && gl::loaded()) {
+        delete_gl(e);
+    }
 }
 
 bool TexturePool::has_mipmaps(TextureHandle texture) const {
@@ -1144,17 +1221,36 @@ void TexturePool::set_blocks(TextureHandle texture, std::shared_ptr<const Compre
 }
 
 BlockFormat TexturePool::gpu_block_format() {
-    if (!gl::loaded()) {
-        return BlockFormat::None;
-    }
-    if (gl::has_extension("GL_ARB_texture_compression_bptc")
-        || gl::has_extension("GL_EXT_texture_compression_bptc")) {
+    // BC7 first: it is what desktop GPUs read; phones without it mostly read ASTC.
+    if (takes_blocks(BlockFormat::Bc7)) {
         return BlockFormat::Bc7;
     }
-    if (gl::has_extension("GL_KHR_texture_compression_astc_ldr")) {
+    if (takes_blocks(BlockFormat::Astc4x4)) {
         return BlockFormat::Astc4x4;
     }
     return BlockFormat::None;
+}
+
+bool TexturePool::takes_blocks(BlockFormat format) {
+    // No context: nothing can be asked, and nothing is uploaded.
+    if (!gl::loaded()) {
+        return false;
+    }
+    switch (format) {
+        case BlockFormat::None:
+            return false;
+        case BlockFormat::Bc7:
+            return gl::has_extension("GL_ARB_texture_compression_bptc")
+                   || gl::has_extension("GL_EXT_texture_compression_bptc");
+        case BlockFormat::Astc4x4:
+            return gl::has_extension("GL_KHR_texture_compression_astc_ldr");
+        // The three S3TC formats come together in one extension.
+        case BlockFormat::Bc1:
+        case BlockFormat::Bc2:
+        case BlockFormat::Bc3:
+            return gl::has_extension("GL_EXT_texture_compression_s3tc");
+    }
+    return false;
 }
 
 void TexturePool::watch(std::uint64_t slot, TextureHandle texture) {
@@ -1356,10 +1452,13 @@ PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
 void TexturePool::create_gl(Entry& e) {
     e.gl = 0;
     e.gl_blocks = false;
-    // A pack KTX2's blocks, when this GPU takes their format (the context may not be the one the
+    // A pack's blocks, when this GPU takes their format (the context may not be the one the
     // file was transcoded for); else, or when the upload fails, RGBA8 as any other texture.
     if (e.blocks != nullptr) {
-        if (e.blocks->format == gpu_block_format()) {
+        // A drawn picture's blocks of one level cannot give a world texture its chain.
+        const bool chain_missing = e.drawn_blocks && e.mipmaps && e.blocks->levels.size() == 1
+                                   && (e.blocks->width > 1 || e.blocks->height > 1);
+        if (!chain_missing && takes_blocks(e.blocks->format)) {
             e.gl = upload_blocks(e);
         }
         e.gl_blocks = e.gl != 0;
@@ -1367,7 +1466,12 @@ void TexturePool::create_gl(Entry& e) {
             static bool told = false;
             if (!told) {
                 told = true;
-                log::warn("texture pack: the GPU did not take a KTX2's blocks; RGBA8 is used");
+                log::warn("texture pack: the GPU did not take a picture's blocks; RGBA8 is used");
+            }
+            // A drawn picture's texels come from its blocks: the image is the game's own.
+            if (e.drawn_blocks) {
+                e.sharp = std::make_shared<const Rgba8Image>(pcsx2_pack::decode_blocks(*e.blocks));
+                e.drawn_blocks = false;
             }
             e.blocks = nullptr;
         }
@@ -1406,8 +1510,7 @@ unsigned TexturePool::upload_gl(const Entry& e, const Rgba8Image& image) {
 
 unsigned TexturePool::upload_blocks(const Entry& e) {
     const CompressedImage& blocks = *e.blocks;
-    const GLenum internal = blocks.format == BlockFormat::Bc7 ? GL_COMPRESSED_RGBA_BPTC_UNORM
-                                                              : GL_COMPRESSED_RGBA_ASTC_4x4_KHR;
+    const GLenum internal = gl_block_format(blocks.format);
     const std::size_t levels = block_levels(blocks, e.mipmaps);
     // Errors left by other code are not this upload's.
     while (glGetError() != GL_NO_ERROR) {
@@ -1536,7 +1639,7 @@ void TexturePool::bind_upscaled_texture_colours(
     const auto& image = m_entries[texture - 1].image;
     const unsigned cached =
         filter != TextureFilter::Normal && !m_entries[texture - 1].field
-                && m_entries[texture - 1].sharp == nullptr
+                && m_entries[texture - 1].sharp == nullptr && !m_entries[texture - 1].drawn_blocks
             ? m_upscaled_texture_colours->prepare(source, image.width, image.height, wrap, m_frame)
             : 0;
     // Cache creation uses its compute program. Restore the material before its uniforms.

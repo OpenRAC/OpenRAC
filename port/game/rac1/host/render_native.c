@@ -205,6 +205,24 @@ void func_00218B10(void) {
     if (openrac_guest_overlay() < 0) {
         return;  // the boot program (title, menus, the flight) keeps no particle pool there
     }
+#ifdef RAC1_PARTPROC_ENTRY
+    /* Renderer tests: the call for the PS2 model, which runs the level's copy (list_stream). */
+    if (openrac_game_list_armed()) {
+        const openrac_game_list_routine call = {
+            .entry = OPENRAC_CODE(RAC1_PARTPROC_ENTRY),
+            .gp = RAC1_QUAD_GP,
+            .list_pointer = OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
+            .place = OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
+        };
+        const openrac_game_list_uploads uploads = {
+            OPENRAC_CODE(RAC1_PARTPROC_UPLOADS),
+            RAC1_PARTPROC_QUEUE,
+            RAC1_PARTPROC_CURSOR,
+            RAC1_PARTPROC_LEAD,
+        };
+        openrac_game_list_call_uploads(&call, &uploads);
+    }
+#endif
     // The pool's globals are the level programs' own (level 0's addresses, relocated to the level
     // loaded); the boot program keeps other things there.
     const gaddr pool = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0016022Cu)));
