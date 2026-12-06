@@ -970,6 +970,22 @@ bool event(const SDL_Event& e) {
             return true;
         }
     }
+    // Photo mode keeps presses, the wheel and the mouse's motion from the game, which would act
+    // on them once it runs again; releases go on, so nothing stays held.
+    if (s.photo.on && !s.menu_open) {
+        switch (e.type) {
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_TEXT_INPUT:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_WHEEL:
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                return true;
+            default:
+                return false;
+        }
+    }
     switch (e.type) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:

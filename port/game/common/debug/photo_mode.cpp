@@ -13,11 +13,22 @@
 
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
+#include "frontend.h"
 #include "openrac/game_host.h"
+#include "platform/input.h"
 
 namespace openrac::frontend::debug_overlay {
 
 namespace {
+
+// What the controllers and the keyboard hold now reaches the game only once let go: the key that
+// started or ended photo mode, and a stick or key still held then, do not play.
+void hold_back_input() {
+    // No input yet (a test, the first frame): nothing is held.
+    if (platform::Input* input = frontend::input()) {
+        input->hold_back_held();
+    }
+}
 
 constexpr float kChest = 1.0f;         // game units above the hero's feet the orbit turns round
 constexpr float kNearLimit = 6.0f;     // game units: Limit "Near"
@@ -571,6 +582,7 @@ void enter_photo_mode() {
     ++s.photo.serial;
     set_freecam_enabled(true);
     s.camera_tools.mode = CameraDebugMode::FreeLook;
+    hold_back_input();
     dismiss("status.speed");
 }
 
@@ -585,6 +597,7 @@ void leave_photo_mode() {
     s.photo.shoot = false;
     s.photo.fingers.clear();
     exit_freecam();
+    hold_back_input();
     s.paused = s.photo.paused_before;
     s.keep_paused = s.photo.paused_before;
 }
