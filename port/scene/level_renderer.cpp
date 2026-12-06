@@ -180,10 +180,15 @@ void LevelScene::add_textures(
             && level.images[i].width > 0) {
             textures.animate(m_textures.back(), level.image_animations[i]);
         }
-        // A PCSX2 pack's picture is drawn by the GPU; the pool keeps the original texels.
-        if (i < level.image_pictures.size() && level.image_pictures[i] != nullptr
-            && level.images[i].width > 0) {
-            textures.set_drawn_picture(m_textures.back(), level.image_pictures[i]);
+        // A PCSX2 pack's picture is drawn by the GPU, from its blocks when it has them; the pool
+        // keeps the original texels.
+        if (i < level.image_pictures.size() && level.images[i].width > 0) {
+            const auto& picture = level.image_pictures[i];
+            if (picture.blocks != nullptr) {
+                textures.set_drawn_blocks(m_textures.back(), picture.blocks);
+            } else if (picture.image != nullptr) {
+                textures.set_drawn_picture(m_textures.back(), picture.image);
+            }
         }
         // A texture pack KTX2's picture is kept on the GPU in blocks.
         if (i < level.image_blocks.size() && level.image_blocks[i] != nullptr

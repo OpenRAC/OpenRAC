@@ -2,10 +2,12 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // A texture pack KTX2 kept on the GPU in blocks (TexturePool::set_blocks): BC7 or ASTC 4x4 where
-// the context reads them, RGBA8 where it does not, each mip level of the file drawn as it is.
+// the context reads them, RGBA8 where it does not, each mip level of the file drawn as it is. And a
+// PCSX2 pack's DDS blocks (set_drawn_blocks), BC1 to BC3 where the context reads S3TC.
 // Run on OpenGL, ES (texture_blocks_gl_es), the Vulkan renderer (texture_blocks_gl_vulkan) and a
 // context whose block formats are hidden (texture_blocks_gl_rgba8). Skipped (exit 77) where no
 // context can be made.
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -119,6 +122,106 @@ bool draws_quadrants(const Shader& shader, unsigned texture, float lod) {
     }
 
     return ok;
+}
+
+// `texture` drawn over the 8x8 target at mip level `lod`: every pixel `colour`.
+bool draws_colour(const Shader& shader, unsigned texture, float lod, const Rgba& colour) {
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    shader.use();
+    glUniform1i(shader.uniform("image"), 0);
+    glUniform1f(shader.uniform("lod"), lod);
+    glClearColor(0.5f, 0.5f, 0.5f, 0.5f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+    std::array<std::uint8_t, kSide * kSide * 4> pixels{};
+    glReadPixels(0, 0, kSide, kSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    constexpr int kTolerance = 8;
+    const Rgba seen{pixels[0], pixels[1], pixels[2], pixels[3]};
+    if (!near(seen, colour, kTolerance)) {
+        std::printf(
+            "level %.0f: %d,%d,%d,%d\n",
+            static_cast<double>(lod),
+            seen[0],
+            seen[1],
+            seen[2],
+            seen[3]
+        );
+        return false;
+    }
+    return true;
+}
+
+// A PCSX2 pack's picture in BC1 or BC3 blocks, 8x8 down to 1x1, each level one solid colour of
+// `colours` (RGB565), alpha `alpha` in BC3.
+CompressedImage solid_chain(
+    BlockFormat format, const std::array<std::uint16_t, 4>& colours, int alpha
+) {
+    CompressedImage blocks;
+    blocks.format = format;
+    blocks.width = kSide;
+    blocks.height = kSide;
+    for (std::size_t level = 0; level < colours.size(); ++level) {
+        const int side = std::max(kSide >> level, 1);
+        const std::size_t count = static_cast<std::size_t>((side + 3) / 4) * ((side + 3) / 4);
+        std::vector<std::uint8_t> bytes;
+        for (std::size_t n = 0; n < count; ++n) {
+            // BC3's alpha half: both end values `alpha`, every index 0.
+            if (format == BlockFormat::Bc3) {
+                const std::array<std::uint8_t, 8> alphas{
+                    static_cast<std::uint8_t>(alpha), static_cast<std::uint8_t>(alpha)
+                };
+                bytes.insert(bytes.end(), alphas.begin(), alphas.end());
+            }
+            // The colour half: both end colours the level's, every index 0.
+            const auto low = static_cast<std::uint8_t>(colours[level] & 0xff);
+            const auto high = static_cast<std::uint8_t>(colours[level] >> 8);
+            const std::array<std::uint8_t, 8> colour{low, high, low, high, 0, 0, 0, 0};
+            bytes.insert(bytes.end(), colour.begin(), colour.end());
+        }
+        blocks.levels.push_back(std::move(bytes));
+    }
+    return blocks;
+}
+
+// A PCSX2 pack's DDS blocks drawn in place of a small original (set_drawn_blocks): BC1 and BC3
+// where the GPU takes S3TC, each level the file's own; else decoded, with the chain made from the
+// first level.
+void drawn_blocks(const Shader& shader) {
+    const bool s3tc = TexturePool::takes_blocks(BlockFormat::Bc1);
+    std::printf("S3TC blocks: %s\n", s3tc ? "yes" : "no (RGBA8)");
+    constexpr std::uint16_t kRed = 0xf800;
+    constexpr std::uint16_t kGreen = 0x07e0;
+    constexpr std::uint16_t kBlue = 0x001f;
+    constexpr std::uint16_t kWhite = 0xffff;
+    const std::array<std::uint16_t, 4> colours{kRed, kGreen, kBlue, kWhite};
+    const std::array<Rgba, 4> drawn{
+        Rgba{255, 0, 0, 255}, Rgba{0, 255, 0, 255}, Rgba{0, 0, 255, 255}, Rgba{255, 255, 255, 255}
+    };
+    TexturePool pool;
+    const TextureHandle bc1 = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "bc1", true);
+    pool.set_drawn_blocks(
+        bc1, std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc1, colours, 255))
+    );
+    const unsigned bc1_gl = pool.gl_texture(bc1);
+    CHECK(bc1_gl != 0 && pool.has_blocks(bc1) == s3tc);
+    // Each level is the file's own with blocks; decoded, every level is the first's colour.
+    for (std::size_t level = 0; level < drawn.size(); ++level) {
+        CHECK(
+            draws_colour(shader, bc1_gl, static_cast<float>(level), s3tc ? drawn[level] : drawn[0])
+        );
+    }
+    const TextureHandle bc3 = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "bc3", true);
+    constexpr int kHalf = 128;
+    pool.set_drawn_blocks(
+        bc3, std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc3, colours, kHalf))
+    );
+    CHECK(draws_colour(
+        shader, pool.gl_texture(bc3), 1.0f, s3tc ? Rgba{0, 255, 0, kHalf} : Rgba{255, 0, 0, kHalf}
+    ));
+    // The original stays for what the CPU reads.
+    CHECK(pool.image(bc3).width == 2);
+    pool.release_gl();
 }
 
 }  // namespace
@@ -252,6 +355,8 @@ int main(int argc, char** argv) {
     CHECK(pool.gl_texture(movie) == movie_gl);
     CHECK(draws_quadrants(shader, movie_gl, 0.0f));
     pool.forget_picture(0x700);
+
+    drawn_blocks(shader);
 
     // After the context's textures are let go, the blocks are uploaded again.
     pool.release_gl();
