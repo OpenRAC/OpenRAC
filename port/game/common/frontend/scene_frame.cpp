@@ -25,6 +25,7 @@
 #include "frontend.h"
 #include "game/common/frontend/camera_latch.h"
 #include "game/common/frontend/pacing.h"
+#include "game/common/frontend/photo_capture.h"
 #include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/mod_play.h"
 #include "mod_overlay.h"
@@ -100,8 +101,11 @@ void resize_target(SceneFrame& frame) {
     const bool float_colour = hdr_frame();
     // Enhanced passes need single-sample depth, but only run with probe data. Without it (no bake,
     // or one stopped) the frame keeps the player's anti-aliasing, as the base game does.
+    // Photo mode's depth blur reads the depth too.
+    const auto& photo = frame.output.camera_debug.photo;
     const bool sampleable_depth =
-        frame.owner.enhanced_graphics_available() && frame.graphics.enhanced_graphics;
+        (frame.owner.enhanced_graphics_available() && frame.graphics.enhanced_graphics)
+        || (photo && photo->depth_blur > 0.0f);
 
     // Minimized pictures keep their last target until a drawable size returns.
     if (output.box.width <= 0 || output.box.height <= 0) {
@@ -169,6 +173,10 @@ float prepare_target(SceneFrame& frame) {
     // Cap the enhanced render target while preserving the player's scale setting.
     if (graphics.enhanced_graphics && frame.owner.enhanced_graphics_available()) {
         render_scale = std::min(render_scale, kNativeRenderScale);
+    }
+    // Photo mode's large photo: the world drawn larger for its frames.
+    if (const auto& photo = frame.output.camera_debug.photo; photo && photo->shot_scale > 1) {
+        render_scale *= photo->shot_scale;
     }
     frame_size(output.box.width, output.box.height, render_scale, output.width, output.height);
     resize_target(frame);
@@ -657,8 +665,30 @@ bool draw_world(SceneFrame& frame) {
                 }
             };
         }
+        const auto& photo = frame.output.camera_debug.photo;
+        // Photo mode's depth blur: over all of the world above, under the HUD.
+        if (photo && photo->depth_blur > 0.0f && scene.has_camera && !input.keep_colour
+            && !scene.world_under_menu && !split) {
+            auto before_hud = std::move(input.before_hud);
+            input.before_hud = [&owner,
+                                view = *photo,
+                                projection = input.camera.projection,
+                                seconds = frame.output.camera_debug.seconds,
+                                before_hud = std::move(before_hud)] {
+                if (before_hud) {
+                    before_hud();
+                }
+                owner.photo_dof.apply(
+                    owner.frame, projection, view.depth_blur, view.depth_range, view.focus, seconds
+                );
+            };
+        }
         if (!split) {
             owner.renderer->render(input, target);
+            // Photo mode's large photo, from the frame as drawn.
+            if (photo && photo->shot) {
+                capture_photo(owner.frame, *photo->shot);
+            }
             return true;
         }
         // Split screen: the views' pictures are the frame's world. Each view whose World the 2D

@@ -200,6 +200,19 @@ bool neutral(const Look& look) {
 void apply(
     int window_width, int window_height, int x, int y, int width, int height, const Look& look
 ) {
+    apply_to(0, window_width, window_height, x, y, width, height, look);
+}
+
+void apply_to(
+    unsigned framebuffer,
+    int target_width,
+    int target_height,
+    int x,
+    int y,
+    int width,
+    int height,
+    const Look& look
+) {
     // Nothing to change, nothing to draw on, or no shader.
     if (neutral(look) || width <= 0 || height <= 0 || !ready()) {
         return;
@@ -213,7 +226,7 @@ void apply(
     }
     blit_colour(
         "photo look copy",
-        0,
+        framebuffer,
         s->copy.framebuffer,
         {{x, y}, {x + width, y + height}, {0, 0}, {width, height}, false},
         true
@@ -229,12 +242,12 @@ void apply(
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, s->copy.texture);
     set_uniforms(look, width, height);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(x, y, width, height);
     const RasterTexture input{s->copy.texture};
     raster_pass(
         "photo look",
-        {0, window_width, window_height},
+        {framebuffer, target_width, target_height},
         {{}, {&input, 1}, ColourAttachments::Colour},
         [&] {
             glViewport(x, y, width, height);
@@ -243,7 +256,7 @@ void apply(
     );
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindVertexArray(0);
-    glViewport(0, 0, window_width, window_height);
+    glViewport(0, 0, target_width, target_height);
 }
 
 void release() {

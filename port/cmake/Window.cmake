@@ -267,6 +267,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/gl.cpp
   renderer/gl/gl_stats.cpp
   renderer/effects/haze.cpp
+  renderer/effects/photo_dof.cpp
   renderer/effects/strip_clip.cpp
   renderer/effects/screen_effect.cpp
   renderer/renderer.cpp
@@ -351,6 +352,7 @@ add_library(openrac_renderer_ui STATIC
   renderer/ui/overlay_draw.cpp
   renderer/ui/overlay_list.cpp
   renderer/ui/photo_look.cpp
+  renderer/ui/photo_prints.cpp
   renderer/ui/picture_blit.cpp
   renderer/ui/touch_icons.cpp
   renderer/ui/touch_overlay.cpp

@@ -743,6 +743,8 @@ void close() {
             g->render.bloom.release();
             g->render.agx.release();
             g->render.haze.release();
+            g->render.photo_dof.release();
+            release_photo_capture();
             g->render.frame.release();
             g->picture.release();
             g->render.last_world.release();

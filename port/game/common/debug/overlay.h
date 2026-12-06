@@ -86,6 +86,25 @@ void photo_mode_frame(const Shown& shown);
 // Draws photo mode's look over the picture in the window (renderer/ui/photo_look.h), before the
 // overlay. Once photo mode is off it fades out, then draws nothing.
 void photo_mode_look(const Shown& shown);
+
+// Photo mode's last photo and gallery (debug/photo_gallery.cpp). taken: a photo was written to
+// `path`, its pixels `rgba` (top row first). event: true when the event was the gallery's (G
+// opens it; while open it takes every key). frame: draws the last photo's print and the gallery.
+// busy: something of them is on the screen. release: their textures, with the context current.
+void photo_gallery_taken(
+    const std::string& path, int width, int height, std::span<const std::uint8_t> rgba
+);
+bool photo_gallery_event(const SDL_Event& e);
+void photo_gallery_frame(const Shown& shown);
+bool photo_gallery_open();
+void photo_gallery_toggle();
+bool photo_gallery_busy();
+void photo_gallery_release();
+// Photo mode's slow motion: the seconds each tick is shown over, while it runs; none while the
+// game stands still (Time: Still) or photo mode is off.
+std::optional<double> photo_slow_seconds();
+// A long exposure lets one more tick through: true (and counted) while it has ticks left.
+bool photo_exposure_tick();
 // Photo mode is on, or still easing out of view (its bar, its look): the overlay keeps drawing.
 bool photo_mode_busy();
 // A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
@@ -220,6 +239,13 @@ struct PhotoFinger {
 // The number of photo mode's settings its bar can hold (debug/photo_mode.cpp, Setting).
 constexpr std::size_t kPhotoSettings = 48;
 
+// A camera view kept in photo mode: the camera, its lens and its tilt.
+struct SavedPhotoView {
+    PhotoPose pose;
+    float zoom = 1.0f;
+    float roll = 0.0f;  // degrees
+};
+
 // Photo mode (debug/photo_mode.cpp): its settings and its bar's, kept while it is on and between
 // its starts in one run.
 struct PhotoMode {
@@ -243,6 +269,21 @@ struct PhotoMode {
     std::vector<PhotoFinger> fingers;  // the fingers on the picture
     ImVec2 box_at{}, box_size{};       // the picture in the window, in ImGui's units
     std::optional<ImVec2> press;       // where the left button went down on the picture
+    // The kept views (Shift+1 to 4), by level.
+    std::unordered_map<int, std::array<std::optional<SavedPhotoView>, 4>> views;
+    std::optional<PhotoPose> go_to;  // the view the camera glides to
+    std::uint64_t go_serial = 0;     // counts the glides asked for
+    using Values = std::array<float, kPhotoSettings>;
+    std::array<std::optional<Values>, 3> looks;  // the player's own looks (Keep look)
+    bool kept_read = false;                      // views and looks were read from their file
+    int shot_scale = 1;  // the world is drawn this many times larger, for a large photo
+    std::optional<PhotoShot> pending_shot;  // a large photo for the next frame to take
+    std::uint64_t shot_serial = 0;          // counts the large photos
+    bool exposing = false;                  // a long exposure is being gathered
+    int exposure_ticks = 0;                 // the ticks it still runs the game for
+    int exposure_frames = 0;                // the frames gathered so far
+    std::vector<float> exposure_sum;        // their pixels added up, RGB, top row first
+    std::array<int, 4> exposure_crop{};     // the picture's part gathered: left, top, w, h
 };
 
 // Everything the overlay keeps between frames: what the environment asked for, what the last

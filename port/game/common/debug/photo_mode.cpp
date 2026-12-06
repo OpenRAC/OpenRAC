@@ -10,7 +10,9 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <fstream>
 #include <numbers>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,8 +20,10 @@
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
 #include "frontend.h"
+#include "game/common/frontend/photo_pose.h"
 #include "openrac/game_host.h"
 #include "platform/input.h"
+#include "program/file_places.h"
 #include "renderer/ui/photo_look.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -37,6 +41,8 @@ void hold_back_input() {
 
 constexpr float kChest = 1.0f;         // game units above the hero's feet the orbit turns round
 constexpr float kNearLimit = 6.0f;     // game units: Limit "Near"
+constexpr float kMostPoses = 255.0f;   // Pose's slider end: no class has more sequences
+constexpr int kDepthBlur = 3;          // Focus blur "Depth": the world blurred by distance
 constexpr float kFarLimit = 20.0f;     // game units: Limit "Far"
 constexpr float kMinFov = 10.0f;       // degrees across, the narrowest lens
 constexpr float kMaxFov = 120.0f;      // degrees across, the widest lens
@@ -94,7 +100,20 @@ enum Setting : int {
     // Scene
     kHideHero,
     kCrop,
+    kTime,
+    kNextTick,
     kResetLook,
+    // Camera, after Reset
+    kView,
+    kKeepView,
+    // Look, after Isolate
+    kMyLook,
+    kKeepLook,
+    // Scene, after Reset look
+    kSize,
+    kLongExposure,
+    kPose,
+    kPoseFrame,
     kSettingCount
 };
 
@@ -210,14 +229,14 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     {0, "Reset", "Puts the camera back where the game's was", Kind::Action},
     {1,
      "Focus blur",
-     "Blurs what is out of focus. Click or tap the picture to focus",
+     "Blurs what is out of focus; Depth blurs by distance, as a real lens. Click or tap to focus",
      Kind::Choice,
      0,
      0,
      0,
      0,
-     {"Off", "Tilt-shift", "Round"},
-     3},
+     {"Off", "Tilt-shift", "Round", "Depth"},
+     4},
     {1, "Blur", "How strong the blur is", Kind::Slider, 0, 1, 0.05f, 0.5f},
     {1, "Focus size", "How large the sharp part is", Kind::Slider, 0.05f, 0.5f, 0.025f, 0.15f},
     {1,
@@ -295,7 +314,72 @@ const std::array<Spec, kSettingCount> kSpecs = {{
      0,
      {"Picture", "16:9", "21:9", "4:5", "1:1", "9:16"},
      6},
+    {4,
+     "Time",
+     "Still holds the moment; slow lets the game run on, smoothly (T)",
+     Kind::Choice,
+     0,
+     0,
+     0,
+     0,
+     {"Still", "Slow 1/4", "Slow 1/8", "Slow 1/16"},
+     4},
+    {4, "Next tick", "Runs the game one tick on, gliding there (N)", Kind::Action},
     {4, "Reset look", "Puts the lens, look and light back as the game draws them", Kind::Action},
+    {0,
+     "View",
+     "Glides back to a kept view (1 to 4)",
+     Kind::Choice,
+     0,
+     0,
+     0,
+     0,
+     {"1", "2", "3", "4"},
+     4},
+    {0, "Keep view", "Keeps the camera as this view (Shift+1 to 4)", Kind::Action},
+    {2,
+     "My look",
+     "Puts back a look you kept: filter, colour and light",
+     Kind::Choice,
+     0,
+     0,
+     0,
+     0,
+     {"1", "2", "3"},
+     3},
+    {2, "Keep look", "Keeps the look and light as yours, for every game", Kind::Action},
+    {4,
+     "Size",
+     "Draws the photo larger than the window: sharper, a moment slower to take",
+     Kind::Choice,
+     0,
+     0,
+     0,
+     0,
+     {"Window", "2x", "3x", "4x"},
+     4},
+    {4,
+     "Long exposure",
+     "The photo gathers the game running on for a moment: trails of light and movement",
+     Kind::Choice,
+     0,
+     0,
+     0,
+     0,
+     {"Off", "Short", "Long", "Longer"},
+     4},
+    {4,
+     "Pose",
+     "Ratchet in one of his own animations from the disc; Game keeps his pose",
+     Kind::Slider,
+     0,
+     kMostPoses,
+     1,
+     0,
+     {},
+     0,
+     " "},
+    {4, "Pose frame", "How far through the pose's animation", Kind::Slider, 0, 1, 0.02f, 0},
 }};
 
 float degrees(float radians) {
@@ -354,6 +438,193 @@ void set_slider(int setting, float v) {
     }
 }
 
+// The file the kept views and looks live in: photo_mode.ini beside the settings.
+std::filesystem::path kept_file() {
+    // The settings' place, from the one list of places.
+    for (const program::FilePlace& place : program::file_places()) {
+        // Only the settings'.
+        if (place.id == "settings") {
+            return place.folder / "photo_mode.ini";
+        }
+    }
+    return {};
+}
+
+// A setting's name in the file: its chip's name, lower case, spaces as underscores.
+std::string file_name(int setting) {
+    std::string name = kSpecs[setting].name;
+    // Each letter.
+    for (char& c : name) {
+        c = c == ' ' ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return name;
+}
+
+// The settings a kept look holds: the Look and Light tabs', but not the look slots themselves.
+bool in_look(int setting) {
+    return (kSpecs[setting].tab == 2 || kSpecs[setting].tab == 3) && setting != kMyLook
+           && setting != kKeepLook;
+}
+
+// Reads the kept views and looks once. Lines: "view LEVEL SLOT x y z yaw pitch distance height
+// orbit zoom roll" and "look SLOT NAME VALUE".
+void read_kept() {
+    // Read already.
+    if (s.photo.kept_read) {
+        return;
+    }
+    s.photo.kept_read = true;
+    std::ifstream in(kept_file());
+    std::string line;
+    // Each line, by its first word.
+    while (std::getline(in, line)) {
+        std::istringstream words(line);
+        std::string kind;
+        words >> kind;
+        // A view: its level, its slot and its camera.
+        if (kind == "view") {
+            int level = -1;
+            int slot = -1;
+            SavedPhotoView v;
+            int orbit = 1;
+            words >> level >> slot >> v.pose.position[0] >> v.pose.position[1] >> v.pose.position[2]
+                >> v.pose.yaw >> v.pose.pitch >> v.pose.orbit_distance >> v.pose.orbit_height
+                >> orbit >> v.zoom >> v.roll;
+            v.pose.orbit = orbit != 0;
+            // Whole and in range only.
+            if (words && slot >= 0 && slot < 4) {
+                s.photo.views[level][static_cast<std::size_t>(slot)] = v;
+            }
+        } else if (kind == "look") {
+            // A look's setting: its slot, the setting's name and its value.
+            int slot = -1;
+            std::string name;
+            float v = 0.0f;
+            words >> slot >> name >> v;
+            // A setting this version knows, in range.
+            if (!words || slot < 0 || slot >= 3) {
+                continue;
+            }
+            auto& look = s.photo.looks[static_cast<std::size_t>(slot)];
+            // A slot's first line starts it from the defaults.
+            if (!look) {
+                look.emplace();
+                // Each setting's default.
+                for (int i = 0; i < kSettingCount; ++i) {
+                    (*look)[static_cast<std::size_t>(i)] = kSpecs[i].start;
+                }
+            }
+            // The setting by its name.
+            for (int i = 0; i < kSettingCount; ++i) {
+                // Its name and a look's own.
+                if (in_look(i) && file_name(i) == name) {
+                    (*look)[static_cast<std::size_t>(i)] = v;
+                }
+            }
+        }
+    }
+}
+
+// Writes the kept views and looks; a failure only costs them after a restart.
+void write_kept() {
+    std::ofstream out(kept_file());
+    // Each level's views.
+    for (const auto& [level, views] : s.photo.views) {
+        // Each kept one.
+        for (std::size_t slot = 0; slot < views.size(); ++slot) {
+            // An empty slot is left out.
+            if (!views[slot]) {
+                continue;
+            }
+            const SavedPhotoView& v = *views[slot];
+            out << std::format(
+                "view {} {} {} {} {} {} {} {} {} {} {} {}\n",
+                level,
+                slot,
+                v.pose.position[0],
+                v.pose.position[1],
+                v.pose.position[2],
+                v.pose.yaw,
+                v.pose.pitch,
+                v.pose.orbit_distance,
+                v.pose.orbit_height,
+                v.pose.orbit ? 1 : 0,
+                v.zoom,
+                v.roll
+            );
+        }
+    }
+    // Each kept look, setting by setting.
+    for (std::size_t slot = 0; slot < s.photo.looks.size(); ++slot) {
+        // An empty slot is left out.
+        if (!s.photo.looks[slot]) {
+            continue;
+        }
+        // Each of its settings.
+        for (int i = 0; i < kSettingCount; ++i) {
+            // A look's own only.
+            if (in_look(i)) {
+                out << std::format(
+                    "look {} {} {}\n",
+                    slot,
+                    file_name(i),
+                    (*s.photo.looks[slot])[static_cast<std::size_t>(i)]
+                );
+            }
+        }
+    }
+}
+
+// Keeps the camera, its lens and its tilt as view `slot` of this level.
+void keep_view(int slot) {
+    read_kept();
+    value(kView) = static_cast<float>(slot);
+    s.photo.views[s.level][static_cast<std::size_t>(slot)] =
+        SavedPhotoView{DebugCamera::drawn_photo_pose(), s.photo.zoom, value(kRoll)};
+    write_kept();
+}
+
+// Glides back to view `slot` of this level, if one was kept.
+void go_view(int slot) {
+    read_kept();
+    value(kView) = static_cast<float>(slot);
+    const auto level = s.photo.views.find(s.level);
+    // Nothing kept there.
+    if (level == s.photo.views.end() || !level->second[static_cast<std::size_t>(slot)]) {
+        return;
+    }
+    const SavedPhotoView& v = *level->second[static_cast<std::size_t>(slot)];
+    s.photo.go_to = v.pose;
+    ++s.photo.go_serial;
+    value(kMode) = v.pose.orbit ? 0.0f : 1.0f;
+    s.photo.zoom = v.zoom;
+    value(kRoll) = v.roll;
+}
+
+// Keeps the look and light as look `slot`.
+void keep_look(int slot) {
+    read_kept();
+    s.photo.looks[static_cast<std::size_t>(slot)] = s.photo.values;
+    write_kept();
+}
+
+// Puts back look `slot`, if one was kept; the look eases there.
+void use_look(int slot) {
+    read_kept();
+    const auto& look = s.photo.looks[static_cast<std::size_t>(slot)];
+    // Nothing kept there.
+    if (!look) {
+        return;
+    }
+    // Each setting a look holds.
+    for (int i = 0; i < kSettingCount; ++i) {
+        // A look's own only.
+        if (in_look(i)) {
+            value(i) = (*look)[static_cast<std::size_t>(i)];
+        }
+    }
+}
+
 // Does what an action setting does.
 void act(int setting) {
     // Reset: the camera back at the game's and aimed at Ratchet again.
@@ -362,6 +633,21 @@ void act(int setting) {
         s.photo.zoom = 1.0f;
         value(kRoll) = 0.0f;
         ++s.photo.serial;
+        return;
+    }
+    // Next tick: one tick of the game, shown as a glide.
+    if (setting == kNextTick) {
+        s.step = true;
+        return;
+    }
+    // Keep view: the camera as the picked view.
+    if (setting == kKeepView) {
+        keep_view(choice(kView));
+        return;
+    }
+    // Keep look: the look as the picked look.
+    if (setting == kKeepLook) {
+        keep_look(choice(kMyLook));
         return;
     }
     reset_settings(1, 3);
@@ -375,6 +661,12 @@ void step_setting(int setting, int by) {
     switch (spec.kind) {
         case Kind::Choice:
             value(setting) = static_cast<float>((choice(setting) + spec.count + by) % spec.count);
+            // A view or a look slot: picking it puts it back.
+            if (setting == kView) {
+                go_view(choice(kView));
+            } else if (setting == kMyLook) {
+                use_look(choice(kMyLook));
+            }
             break;
         case Kind::Slider:
             // The field of view narrows as up is pressed, as a zoom ring does.
@@ -394,11 +686,23 @@ std::string chip_value(int setting) {
     const Spec& spec = kSpecs[setting];
     // Each kind shows its own value.
     switch (spec.kind) {
-        case Kind::Choice:
-            return spec
-                .names[static_cast<std::size_t>(std::clamp(choice(setting), 0, spec.count - 1))];
+        case Kind::Choice: {
+            const int at = std::clamp(choice(setting), 0, spec.count - 1);
+            const std::string name = spec.names[static_cast<std::size_t>(at)];
+            const auto views = s.photo.views.find(s.level);
+            const bool empty =
+                setting == kView
+                    ? views == s.photo.views.end() || !views->second[static_cast<std::size_t>(at)]
+                    : setting == kMyLook && !s.photo.looks[static_cast<std::size_t>(at)];
+            return empty ? name + " (empty)" : name;
+        }
         case Kind::Slider: {
             const float v = slider_value(setting);
+            // A pose by its number, or the game's own.
+            if (setting == kPose) {
+                const int n = std::min(static_cast<int>(std::lround(v)), hero_pose_count());
+                return n == 0 ? std::string("Game") : std::format("{}", n);
+            }
             // A unit of its own (degrees, stops); otherwise a percentage, signed when it can be
             // below zero.
             if (*spec.unit != '\0') {
@@ -662,7 +966,8 @@ std::array<float, 4> crop_bars(float aspect) {
 // The look the settings make, for a picture `aspect` wide.
 renderer::ui::photo_look::Look look_now(float aspect) {
     renderer::ui::photo_look::Look look;
-    look.blur = choice(kBlur) == 0 ? 0.0f : value(kBlurStrength);
+    // Depth is the world's own pass (photo_view), not the picture's.
+    look.blur = choice(kBlur) == 0 || choice(kBlur) == kDepthBlur ? 0.0f : value(kBlurStrength);
     look.blur_round = choice(kBlur) == 2 ? 1.0f : 0.0f;
     look.focus_size = value(kFocusSize);
     look.focus = s.photo.focus;
@@ -704,6 +1009,7 @@ struct Motion {
     float flash = 0.0f;                   // the shutter's flash after a photo, from 1 down to 0
     float zoom = 1.0f;                    // the lens's zoom as drawn
     float roll = 0.0f;                    // degrees: the roll as drawn
+    float depth = 0.0f;                   // the depth blur's strength as drawn
     int tab = 0;                          // the tab drawn
     int tab_from = 0;                     // the tab before the last change, fading out
     float tab_t = 1.0f;                   // 0 to 1: the change of tab, done at 1
@@ -1503,6 +1809,16 @@ void enter_photo_mode() {
     s.photo.on = true;
     s.photo.level = s.level;
     s.photo.pivot = scene::Vec3{position[0], position[1], position[2] + kChest};
+    float eye[3]{};
+    // The game's camera far from Ratchet (a cutscene's, a wide shot): free flight with no limit,
+    // from that camera, so the scene's own framing is where the photo starts.
+    if (openrac_game_camera_position != nullptr && openrac_game_camera_position(eye) != 0
+        && std::hypot(
+               eye[0] - s.photo.pivot[0], eye[1] - s.photo.pivot[1], eye[2] - s.photo.pivot[2]
+           ) > kFarLimit) {
+        value(kMode) = 1.0f;
+        value(kLimit) = 2.0f;
+    }
     s.photo.hidden = false;
     s.photo.zoom = 1.0f;
     value(kRoll) = 0.0f;
@@ -1531,6 +1847,13 @@ void leave_photo_mode() {
     }
     s.photo.on = false;
     s.photo.shoot = false;
+    s.photo.exposing = false;
+    s.photo.exposure_ticks = 0;
+    s.photo.shot_scale = 1;
+    // The gallery goes with it.
+    if (photo_gallery_open()) {
+        photo_gallery_toggle();
+    }
     motion.shoot_armed = false;
     s.photo.press.reset();
     s.photo.fingers.clear();
@@ -1554,6 +1877,18 @@ std::optional<PhotoView> photo_view() {
     view.roll = radians(motion.roll);
     view.nearer = std::exchange(s.photo.nearer, 0.0f);
     view.hide_hero = choice(kHideHero) == 1;
+    view.depth_blur = motion.depth;
+    view.depth_range = value(kFocusSize);
+    view.focus = s.photo.focus;
+    view.go_to = s.photo.go_to;
+    view.go_serial = s.photo.go_serial;
+    view.shot_scale = s.photo.shot_scale;
+    const int pose = std::min(static_cast<int>(std::lround(value(kPose))), hero_pose_count());
+    // A pose of his own (1 on), or the game's (0).
+    if (pose > 0) {
+        view.pose = PoseChoice{pose - 1, value(kPoseFrame)};
+    }
+    view.shot = std::exchange(s.photo.pending_shot, std::nullopt);
     view.serial = s.photo.serial;
     s.camera_tools.speed = kSpeeds[std::clamp(choice(kSpeed), 0, 2)];
     return view;
@@ -1588,6 +1923,27 @@ bool photo_mode_event(const SDL_Event& e) {
         // The game's HUD: U or the north button.
         if (key == SDLK_U || b == SDL_GAMEPAD_BUTTON_NORTH) {
             s.photo.hud = !s.photo.hud;
+            return true;
+        }
+        // The next tick: N or the right stick's press.
+        if (key == SDLK_N || b == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+            act(kNextTick);
+            return true;
+        }
+        // Views: 1 to 4 glide back to one, with Shift keep the camera as one.
+        if (key >= SDLK_1 && key <= SDLK_4) {
+            const int slot = static_cast<int>(key - SDLK_1);
+            // Shift keeps; alone it goes.
+            if (shift) {
+                keep_view(slot);
+            } else {
+                go_view(slot);
+            }
+            return true;
+        }
+        // Time, still or slow: T.
+        if (key == SDLK_T) {
+            step_setting(kTime, 1);
             return true;
         }
         // The mode between orbit and free flight: F.
@@ -1666,6 +2022,13 @@ void photo_mode_frame(const Shown& shown) {
     const bool on = s.photo.on && !s.menu_open;
     ease(motion.zoom, s.photo.zoom, kLensRate);
     ease(motion.roll, value(kRoll), kLensRate);
+    const float depth = on && choice(kBlur) == kDepthBlur ? value(kBlurStrength) : 0.0f;
+    // The photo is taken the frame after: the world's blur is as set by then.
+    if (motion.shoot_armed) {
+        motion.depth = depth;
+    } else {
+        ease(motion.depth, depth, kLookRate);
+    }
     // On and in view: the picture's box for a click's focus, and Z and C roll it.
     if (on) {
         const auto [bx, by, bw, bh] = picture_box(shown);
@@ -1690,11 +2053,11 @@ void photo_mode_frame(const Shown& shown) {
             motion.zoom = s.photo.zoom;
             motion.roll = value(kRoll);
             motion.shoot_armed = true;
+            s.photo.shot_scale = choice(kSize) + 1;
             return;
         }
         motion.shoot_armed = false;
         s.photo.shoot = false;
-        s.shot_tick = s.tick;
         motion.flash = 1.0f;
         const float aspect =
             static_cast<float>(shown.box_width) / static_cast<float>(std::max(shown.box_height, 1));
@@ -1704,19 +2067,43 @@ void photo_mode_frame(const Shown& shown) {
         const int left = shown.box_x + static_cast<int>(std::lround(w * bars[0]));
         const int top = shown.window_height - shown.box_y - shown.box_height
                         + static_cast<int>(std::lround(h * bars[3]));
-        s.shot_crop = std::array<int, 4>{
+        const std::array<int, 4> crop{
             left,
             top,
             static_cast<int>(std::lround(w * (1.0f - bars[0] - bars[1]))),
             static_cast<int>(std::lround(h * (1.0f - bars[2] - bars[3]))),
         };
+        // A long exposure: the game runs on, each frame gathered (draw()), the photo at its end.
+        if (choice(kLongExposure) > 0) {
+            constexpr std::array<int, 4> kTicks = {0, 10, 30, 60};
+            s.photo.exposing = true;
+            s.photo.exposure_ticks = kTicks[static_cast<std::size_t>(choice(kLongExposure))];
+            s.photo.exposure_frames = 0;
+            s.photo.exposure_sum.clear();
+            s.photo.exposure_crop = crop;
+            s.photo.shot_scale = 1;
+            motion.flash = 0.0f;
+            return;
+        }
+        // Larger than the window: the render worker takes it from the next frame, drawn as large
+        // (photo_capture.h); draw() writes it once it comes.
+        if (s.photo.shot_scale > 1) {
+            s.photo.pending_shot = PhotoShot{look_now(aspect), bars, ++s.photo.shot_serial};
+            return;
+        }
+        s.shot_tick = s.tick;
+        s.shot_crop = crop;
+        return;
+    }
+    // A long exposure under way: nothing of the port's over the picture.
+    if (s.photo.exposing) {
         return;
     }
     // Everything eases toward what it should be now: the bar in or out, the hint for a few
     // seconds after the bar hides, the grid, the flash.
     const bool hint_wanted =
         on && s.photo.hidden && ImGui::GetTime() - s.photo.hidden_at < kHintSeconds;
-    ease(motion.appear, on && !s.photo.hidden ? 1.0f : 0.0f, kAppearRate);
+    ease(motion.appear, on && !s.photo.hidden && !photo_gallery_open() ? 1.0f : 0.0f, kAppearRate);
     ease(motion.hint, hint_wanted ? 1.0f : 0.0f, kAppearRate);
     ease(motion.grid, on && choice(kGrid) == 1 ? 1.0f : 0.0f, kUiRate);
     ease(motion.flash, 0.0f, kFlashRate);
@@ -1738,9 +2125,27 @@ void photo_mode_frame(const Shown& shown) {
     }
 }
 
+bool photo_exposure_tick() {
+    // Not exposing, or its ticks are all run.
+    if (!s.photo.exposing || s.photo.exposure_ticks <= 0) {
+        return false;
+    }
+    --s.photo.exposure_ticks;
+    return true;
+}
+
+std::optional<double> photo_slow_seconds() {
+    // Still, off or under the menu: the game stays held.
+    if (!s.photo.on || s.menu_open || choice(kTime) == 0) {
+        return std::nullopt;
+    }
+    constexpr double kTick = 1.0 / 60.0;
+    return kTick * static_cast<double>(4 << (choice(kTime) - 1));
+}
+
 bool photo_mode_busy() {
-    return s.photo.on || motion.appear > 0.0f || motion.hint > 0.0f || motion.flash > 0.0f
-           || !renderer::ui::photo_look::neutral(motion.look);
+    return s.photo.on || photo_gallery_busy() || motion.appear > 0.0f || motion.hint > 0.0f
+           || motion.flash > 0.0f || !renderer::ui::photo_look::neutral(motion.look);
 }
 
 void photo_mode_look(const Shown& shown) {

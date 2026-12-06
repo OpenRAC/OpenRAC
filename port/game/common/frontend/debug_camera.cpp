@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 namespace openrac::frontend {
 namespace {
@@ -18,6 +19,21 @@ constexpr float kNearestOrbit = 0.8f;   // game units: the closest the eye comes
 constexpr float kWallMargin = 0.3f;     // game units kept between the eye and a wall
 constexpr float kFastFactor = 4.0f;     // Shift or R1, as in free flight
 constexpr float kSlowFactor = 0.25f;    // Ctrl or L1, as in free flight
+constexpr float kGoSeconds = 0.9f;      // the glide to a saved view
+
+// Photo mode's camera as last drawn (DebugCamera::drawn_photo_pose).
+std::mutex g_pose_mutex;
+PhotoPose g_pose;
+
+// The turn from `a` to `b` the short way round, in radians.
+float turn_between(float a, float b) {
+    return std::remainder(b - a, 6.2831853f);
+}
+
+// Soft at both ends (smootherstep).
+float smoother(float t) {
+    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+}
 
 scene::Vec3 minus(const scene::Vec3& a, const scene::Vec3& b) {
     return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
@@ -165,6 +181,17 @@ void DebugCamera::apply_photo(
         m_orbit_height = 0;
     }
     scene::Vec3 centre{photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
+    // A saved view asked for: the glide there begins where the camera is, and a switch to orbit
+    // that comes with it does not re-aim.
+    if (photo.go_to && photo.go_serial != m_go_serial) {
+        m_go_serial = photo.go_serial;
+        m_go_from = {
+            m_fly.position, m_fly.yaw, m_fly.pitch, m_orbit_distance, m_orbit_height, m_photo_orbit
+        };
+        m_go_to = *photo.go_to;
+        m_go_t = 0;
+        m_photo_orbit = photo.orbit;
+    }
     // A new start, or a switch to orbit, aims the camera at the centre from where it is.
     if (photo.serial != m_photo_serial || (photo.orbit && !m_photo_orbit)) {
         const scene::Vec3 to = minus(centre, m_fly.position);
@@ -174,9 +201,32 @@ void DebugCamera::apply_photo(
         m_photo_serial = photo.serial;
     }
     m_photo_orbit = photo.orbit;
-    // Orbit: the look and a sideways push turn the eye round the centre, ahead brings it nearer,
-    // up and down raise the centre.
-    if (photo.orbit) {
+    // Gliding to a saved view: the controls wait. Orbiting, the eye swings round the centre;
+    // flying, it goes straight.
+    if (m_go_t < 1) {
+        m_go_t = std::min(1.0f, m_go_t + seconds / kGoSeconds);
+        const float t = smoother(m_go_t);
+        m_fly.yaw = m_go_from.yaw + turn_between(m_go_from.yaw, m_go_to.yaw) * t;
+        m_fly.pitch = m_go_from.pitch + (m_go_to.pitch - m_go_from.pitch) * t;
+        m_orbit_distance =
+            m_go_from.orbit_distance + (m_go_to.orbit_distance - m_go_from.orbit_distance) * t;
+        m_orbit_height =
+            m_go_from.orbit_height + (m_go_to.orbit_height - m_go_from.orbit_height) * t;
+        // Orbit: the eye from the swing's angles; flight: on the line between the places.
+        if (photo.orbit) {
+            centre = {photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
+            const scene::Vec3 forward = m_fly.forward();
+            m_fly.position = {
+                centre[0] - forward[0] * m_orbit_distance,
+                centre[1] - forward[1] * m_orbit_distance,
+                centre[2] - forward[2] * m_orbit_distance,
+            };
+        } else {
+            m_fly.position = along(m_go_from.position, m_go_to.position, t);
+        }
+    } else if (photo.orbit) {
+        // Orbit: the look and a sideways push turn the eye round the centre, ahead brings it
+        // nearer, up and down raise the centre.
         float factor = c.fast ? kFastFactor : 1.0f;
         // Precision wins when both speed modifiers are held, as in free flight.
         if (c.slow) {
@@ -224,8 +274,18 @@ void DebugCamera::apply_photo(
     }
     input.camera.view = rolled(m_fly.view(), photo.roll);
     input.camera.position = m_fly.position;
+    {
+        const std::scoped_lock lock(g_pose_mutex);
+        g_pose =
+            {m_fly.position, m_fly.yaw, m_fly.pitch, m_orbit_distance, m_orbit_height, photo.orbit};
+    }
     // The lens is the game's, its focal length scaled (math.h: a diagonal projection).
     input.camera.projection[0] *= photo.zoom;
     input.camera.projection[5] *= photo.zoom;
+}
+
+PhotoPose DebugCamera::drawn_photo_pose() {
+    const std::scoped_lock lock(g_pose_mutex);
+    return g_pose;
 }
 }  // namespace openrac::frontend

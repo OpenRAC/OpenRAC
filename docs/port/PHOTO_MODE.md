@@ -8,13 +8,18 @@ It is the developer freecam made safe for players.
 - Menu: Game tab, **Photo mode**.
 - Key: `Ctrl+F12` (change it in Controls, Hotkeys: `shortcut_photo_mode`).
 
-It works only in a level. In a menu or a loading screen it says so and does nothing.
+It works only in a level, cutscenes too. In a menu, a movie or a loading screen it says so and
+does nothing. When the game's camera is far from Ratchet (a cutscene, a wide shot), photo mode
+starts in Free fly with no limit, at that camera.
 
 ## What the game does
 
 Nothing. The game is held the same way as Developer, Time, **Keep paused**: no tick runs, so the
 game's memory does not change. Photo mode only changes what is drawn: the camera, the lens, the
 look, the HUD and Ratchet. When it ends, the pause is put back as it was.
+
+Next tick, slow motion and long exposure let ticks run. Each is a normal tick of the game, the same
+as without photo mode; only the frames between them are drawn as a glide.
 
 A held frame only holds what the game prepared for its own camera. Objects the game did not draw
 stay hidden, and nothing moves.
@@ -38,14 +43,23 @@ above the bar says what the picked chip does.
 | Walls | Keeps the camera out of the level's walls. |
 | Grid | Lines that split the picture in thirds. They are not in the photo. |
 | Reset | Puts the camera back where the game's was. |
+| View | Glides back to a kept view, 1 to 4 (`1` to `4`). |
+| Keep view | Keeps the camera, zoom and roll as the picked view (`Shift+1` to `Shift+4`). |
+
+Views are kept per level, also after the game closes.
 
 ### Lens
 
 | Chip | What it does |
 |---|---|
-| Focus blur | Off, **Tilt-shift** (a sharp band) or **Round** (a sharp circle). Click or tap the picture to move the sharp part. |
+| Focus blur | Off, **Tilt-shift** (a sharp band), **Round** (a sharp circle) or **Depth** (a real lens: blur by distance). Click or tap the picture to focus there. |
 | Blur | How strong the blur is. |
-| Focus size | How large the sharp part is. |
+| Focus size | How large the sharp part is. With Depth: how deep it is. |
+
+Depth reads the world's depth, so it blurs what is behind and in front of the focus, and not the
+HUD. Near blur spreads over sharp things behind it, bright points turn into round bokeh, and a new
+focus pulls over a moment, like a camera's. While it is on the world is drawn without
+anti-aliasing (the depth must be one sample a pixel).
 | Aberration | Splits the colours at the edges. |
 
 ### Look
@@ -59,6 +73,8 @@ above the bar says what the picked chip does.
 | Saturation, Temperature, Tint | The colours. |
 | Vignette, Grain, Sharpen | Darker corners, film grain, crisper edges. |
 | Colour pop | Keeps one colour and makes the rest grey. |
+| My look | Puts back a look you kept, 1 to 3: the Look and Light tabs. |
+| Keep look | Keeps the Look and Light tabs as the picked look, for every game. |
 
 The filters:
 
@@ -101,9 +117,19 @@ shadows to move.
 |---|---|
 | Ratchet | Hides Ratchet, what he holds and his shadow. |
 | Crop | The photo's shape: the picture's own, 16:9, 21:9, 4:5, 1:1, 9:16. The saved file is cut to it. |
+| Time | **Still** holds the moment. **Slow 1/4, 1/8, 1/16** let the game run on slowly and smoothly (`T`). |
+| Next tick | Runs the game one tick on, gliding there (`N`, right stick press). |
 | Reset look | Puts the lens, look and light back. |
+| Size | The photo's size: the window's, or 2x, 3x, 4x larger. The world is drawn that large for the photo. |
+| Long exposure | Short, Long, Longer: the game runs on for 10, 30 or 60 ticks, slowly, and the photo is every frame of it together: trails of light and movement. |
+| Pose | Ratchet in one of his own animations from the disc, by number; Game keeps his own pose. |
+| Pose frame | How far through that animation. |
 
-The settings stay as they are until the game closes.
+The settings stay as they are until the game closes. Kept views and looks are saved in
+`photo_mode.ini` in the settings folder (Files tab).
+
+Lamps you place yourself are left out on purpose: the game has no dynamic shadows, so they look
+fake. A time of day is not possible either: the levels' light is baked into their colours.
 
 ## Motion
 
@@ -112,6 +138,12 @@ tab slides its chips in from the side it is on. The highlight glides to the pick
 a slider's track grows in, the tip line fades to the next one. Every change to the picture (a
 filter, a slider, the crop, the zoom, the roll) eases in over a third of a second, and the look
 fades out when photo mode ends. Take photo waits one frame for the lens to land, then flashes.
+A view glides back round Ratchet (in Orbit) or in a line (in Free fly). A new pose blends in.
+
+Next tick and slow motion glide: the frames between two ticks move from one to the next, as at a
+high frame rate. One step takes about half a second with a soft start and end; slow motion keeps
+one pace, so the steps join. Developer, Time, **Step one tick** glides the same way (the same code,
+`frontend/step_glide.h`).
 
 ## Keys
 
@@ -123,6 +155,10 @@ fades out when photo mode ends. Take photo waits one frame for the lens to land,
 | Take photo | `Enter` | South (A / Cross) | Take photo chip |
 | Hide the bar | `H` | West (X / Square) | Hide; tap to show again |
 | Game HUD on or off | `U` | North (Y / Triangle) | Game HUD chip |
+| Gallery | `G` | Back / Select | Tap the last photo |
+| Next tick | `N` | Right stick press | Next tick chip |
+| Time | `T` | | Time chip |
+| Views | `1` to `4`, `Shift` keeps | | View chips |
 | Leave | `Esc` | East (B / Circle) | Leave |
 
 `Shift` moves faster, `Ctrl` slower. On a controller the Speed chip sets the speed.
@@ -130,13 +166,22 @@ fades out when photo mode ends. Take photo waits one frame for the lens to land,
 ## The photo
 
 Take photo saves the picture like the Screenshot key does, into the screenshots folder (Files
-tab). The bar, the grid and the hint are not in it. The lens, look, light and crop are. The game's HUD is in it only when Game HUD is
-on.
+tab). The bar, the grid and the hint are not in it. The lens, look, light and crop are. The game's
+HUD is in it only when Game HUD is on.
+
+After a photo a small print of it rises in the corner for a moment. Click it, or press `G`, for the
+gallery: the screenshots folder's pictures, newest first, over the blurred game. Left and Right
+(or the wheel) browse, `G` or `Esc` closes. It only shows them; it never deletes one.
 
 ## Code
 
 - `port/game/common/debug/photo_mode.cpp`: the state, the bar, keys and fingers.
 - `port/renderer/ui/photo_look.cpp`: the lens, look and light, one pass over the window's picture.
+- `port/renderer/effects/photo_dof.cpp`: the Depth blur and its focus pull, over the world.
+- `port/game/common/debug/photo_gallery.cpp`: the last photo's print and the gallery.
+- `port/game/common/frontend/photo_capture.cpp`: large photos, read from the frame.
+- `port/game/common/frontend/photo_pose.cpp`: Ratchet's poses.
+- `port/game/common/frontend/step_glide.h`: the glide of a step (shared with Step one tick).
 - `port/game/common/frontend/debug_camera.cpp` (`apply_photo`): orbit, free fly, limit, walls,
   zoom and roll.
 - `port/tests/camera_debug_test.cpp`: the camera's checks.

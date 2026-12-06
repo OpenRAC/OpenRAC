@@ -19,6 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <optional>
@@ -36,6 +37,7 @@
 #include "debug/ui_scale.h"
 #include "frontend.h"
 #include "frontend/shortcuts.h"
+#include "game/common/frontend/step_glide.h"
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "platform/shortcut_keys.h"
@@ -665,8 +667,61 @@ std::vector<std::uint8_t> read_window(int width, int height) {
 
 // The window to a PNG, or only `crop` of it (left, top, width, height in pixels, top row first).
 // False when it could not be written.
+// Adds the window's frame to the long exposure, and ends it once the game has run its ticks:
+// the frames' average is written as the photo.
+void gather_exposure(const Shown& shown) {
+    const auto [left, top, w, h] = s.photo.exposure_crop;
+    // A crop outside the window: nothing to gather.
+    if (w <= 0 || h <= 0 || left < 0 || top < 0 || left + w > shown.window_width
+        || top + h > shown.window_height) {
+        s.photo.exposing = false;
+        return;
+    }
+    const std::vector<std::uint8_t> pixels = read_window(shown.window_width, shown.window_height);
+    std::vector<float>& sum = s.photo.exposure_sum;
+    sum.resize(static_cast<std::size_t>(w) * h * 3, 0.0f);
+    // Each pixel of the crop, in linear light, so bright lights leave bright trails.
+    for (int y = 0; y < h; ++y) {
+        const std::uint8_t* row =
+            pixels.data() + (static_cast<std::size_t>(top + y) * shown.window_width + left) * 4;
+        float* into = sum.data() + static_cast<std::size_t>(y) * w * 3;
+        // Each pixel's three channels.
+        for (int x = 0; x < w * 3; ++x) {
+            const float v = static_cast<float>(row[x / 3 * 4 + x % 3]) / 255.0f;
+            into[x] += v * v;
+        }
+    }
+    ++s.photo.exposure_frames;
+    // Still running: more frames to come.
+    if (s.photo.exposure_ticks > 0 || step_gliding()) {
+        return;
+    }
+    s.photo.exposing = false;
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * h * 4, 0xFF);
+    const float share = 1.0f / static_cast<float>(s.photo.exposure_frames);
+    // The average, back to display values.
+    for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i) {
+        // Each channel.
+        for (std::size_t c = 0; c < 3; ++c) {
+            const float v = std::sqrt(sum[i * 3 + c] * share);
+            out[i * 4 + c] =
+                static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+        }
+    }
+    sum.clear();
+    sum.shrink_to_fit();
+    const std::string path = shot_name(s.tick, shown.enhanced_graphics);
+    photo_gallery_taken(path, w, h, out);
+    s.message = "photo written to " + path;
+    scene::write_png_later(path, w, h, std::move(out), s.message);
+}
+
 bool write_window(
-    const std::string& path, int width, int height, std::optional<std::array<int, 4>> crop = {}
+    const std::string& path,
+    int width,
+    int height,
+    std::optional<std::array<int, 4>> crop = {},
+    const std::function<void(int, int, std::span<const std::uint8_t>)>& written = {}
 ) {
     if (width <= 0 || height <= 0) {
         return false;
@@ -692,6 +747,10 @@ bool write_window(
         height = h;
     }
     if (scene::write_png(path, width, height, pixels)) {
+        // Its pixels for whoever asked (photo mode's last photo).
+        if (written) {
+            written(width, height, pixels);
+        }
         s.message = "window written to " + path;
         log::info("{}", s.message);
         return true;
@@ -901,7 +960,7 @@ bool event(const SDL_Event& e) {
         return true;
     }
     // Photo mode's keys, buttons and mouse while the menu is shut (debug/photo_mode.cpp).
-    if (s.photo.on && !s.menu_open && photo_mode_event(e)) {
+    if (s.photo.on && !s.menu_open && (photo_gallery_event(e) || photo_mode_event(e))) {
         return true;
     }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
@@ -1212,6 +1271,7 @@ void draw(const Shown& shown) {
     picker_overlay(shown);
     object_viewer_window(shown);
     photo_mode_frame(shown);
+    photo_gallery_frame(shown);
     status_notifications();
 
     std::string scripted_shot;
@@ -1275,18 +1335,46 @@ void draw(const Shown& shown) {
             program::control::shot_taken(shown.window_width > 0 && shown.window_height > 0);
         }
     }
+    // A long exposure: each frame added up; once its ticks are run and the last has glided in,
+    // the average is the photo.
+    if (s.photo.exposing) {
+        gather_exposure(shown);
+    }
+    // Photo mode's large photo, back from the render worker: written on a thread of its own.
+    if (std::optional<PhotoCapture> capture = take_photo_capture()) {
+        const std::string path = shot_name(s.tick, shown.enhanced_graphics);
+        photo_gallery_taken(path, capture->width, capture->height, capture->rgba);
+        s.message = "photo written to " + path;
+        scene::write_png_later(
+            path, capture->width, capture->height, std::move(capture->rgba), s.message
+        );
+        s.photo.shot_scale = 1;
+    }
     if (s.shot_tick) {
         const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
+        const bool photo = s.photo.on;
         const bool saved = write_window(
-            path, shown.window_width, shown.window_height, std::exchange(s.shot_crop, {})
+            path,
+            shown.window_width,
+            shown.window_height,
+            std::exchange(s.shot_crop, {}),
+            [&](int w, int h, std::span<const std::uint8_t> rgba) {
+                // Photo mode shows it as its last photo.
+                if (photo) {
+                    photo_gallery_taken(path, w, h, rgba);
+                }
+            }
         );
-        notify({
-            .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
-            .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
-            .where = saved ? program::kFilesHint : std::string(),
-            .tone = saved ? Tone::Done : Tone::Error,
-            .seconds = saved ? 3.0 : 8.0,
-        });
+        // Photo mode's own print says a photo was saved; a failure is still told.
+        if (!photo || !saved) {
+            notify({
+                .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
+                .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
+                .where = saved ? program::kFilesHint : std::string(),
+                .tone = saved ? Tone::Done : Tone::Error,
+                .seconds = saved ? 3.0 : 8.0,
+            });
+        }
         s.shot_tick.reset();
     }
 }
@@ -1297,15 +1385,42 @@ void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {
 }
 
 bool holding() {
-    // Photo mode holds the game for as long as it is on: no step, no scripted resume.
+    // Photo mode holds the game for as long as it is on, no scripted resume; only its Next tick
+    // and its slow motion let ticks through, each shown as a glide, each after the last glide.
     if (s.photo.on) {
+        // The last tick still gliding: the next waits.
+        if (step_gliding()) {
+            return true;
+        }
+        // A long exposure: its ticks one after another, each a quarter of the game's pace.
+        if (photo_exposure_tick()) {
+            start_step_glide(4.0 / 60.0, true);
+            return false;
+        }
+        // Next tick: one smooth step.
+        if (s.step) {
+            s.step = false;
+            start_step_glide(step_glide::kStepSeconds, false);
+            return false;
+        }
+        // Slow motion: tick after tick, each glide joining the next.
+        if (const std::optional<double> seconds = photo_slow_seconds()) {
+            start_step_glide(*seconds, true);
+            return false;
+        }
         return true;
     }
     if (!s.paused) {
         return false;
     }
+    // Step one tick, shown as a glide (shared with photo mode); a step waits for the last glide.
     if (s.step) {
+        // The last step still gliding.
+        if (step_gliding()) {
+            return true;
+        }
         s.step = false;
+        start_step_glide(step_glide::kStepSeconds, false);
         return false;
     }
     if (s.held_frames > 0 && --s.held_frames == 0) {
@@ -1329,6 +1444,7 @@ void release() {
     release_object_viewer();
     renderer::ui::backdrop_blur::release();
     renderer::ui::photo_look::release();
+    photo_gallery_release();
     release_material_preview();
     renderer::ui::menu_icons::release();
     if (s.initialised) {

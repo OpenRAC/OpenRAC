@@ -4,10 +4,12 @@
 // Owned camera-tool inputs cross the render handoff; controller state belongs to its render owner.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
 
+#include "game/common/frontend/photo_capture.h"
 #include "renderer/renderer.h"
 #include "scene/camera_glide.h"
 #include "scene/fly_camera.h"
@@ -58,6 +60,24 @@ struct CameraDebugPlacement {
 };
 
 // Photo mode's camera (debug/photo_mode.cpp): the freecam held near the hero, with its own lens.
+// A photo camera's place, kept as a saved view: the eye, where it looks, and the orbit's distance
+// and rise (orbit = it was orbiting then).
+struct PhotoPose {
+    scene::Vec3 position{};
+    float yaw = 0;
+    float pitch = 0;
+    float orbit_distance = 0;
+    float orbit_height = 0;
+    bool orbit = true;
+};
+
+// A pose for Ratchet from his own animations (frontend/photo_pose.h): a sequence of his class and
+// a share of the way through it (0 to 1).
+struct PoseChoice {
+    int sequence = 0;
+    float frame = 0.0f;
+};
+
 struct PhotoView {
     bool orbit = true;         // Turns round `pivot`; otherwise it flies freely.
     scene::Vec3 pivot{};       // The hero's chest when photo mode began, in game units.
@@ -67,6 +87,14 @@ struct PhotoView {
     float roll = 0;            // Radians the picture turns about the view axis, clockwise positive.
     float nearer = 0;          // Game units the eye comes nearer this frame (a two-finger pinch).
     bool hide_hero = false;    // Ratchet and his shadow are left out of the picture.
+    float depth_blur = 0;      // The depth blur's strength, 0 (off) to 1; eased.
+    float depth_range = 0;     // The sharp part's depth, a share of the focus distance.
+    std::array<float, 2> focus{0.5f, 0.5f};  // The focus point, 0 to 1 across the picture.
+    std::optional<PhotoPose> go_to;  // A saved view the camera glides back to, new each go_serial.
+    std::uint64_t go_serial = 0;
+    int shot_scale = 1;              // The world is drawn this many times the window's size.
+    std::optional<PhotoShot> shot;   // A large photo to take from this frame.
+    std::optional<PoseChoice> pose;  // Ratchet's pose; none: the game's own.
     std::uint64_t serial = 0;  // Changes on each new start, which aims the camera at the pivot.
 };
 
@@ -101,6 +129,9 @@ public:
     // The last applied view was the freecam's or part of a glide, not the game's own.
     bool drawn() const { return m_active || m_glide.active(); }
 
+    // Photo mode's camera as last drawn, for a saved view (any thread).
+    static PhotoPose drawn_photo_pose();
+
 private:
     // Moves the fly pose for photo mode (orbit or flight, then the limit and the walls) and puts
     // its lens and tilt on `input`'s camera.
@@ -115,5 +146,10 @@ private:
     float m_orbit_height = 0;    // How far the orbit's centre is raised above the pivot.
     bool m_photo_orbit = false;  // The last photo frame orbited (a switch re-aims the camera).
     std::uint64_t m_photo_serial = 0;  // The photo start the pose was aimed for.
+    // The glide to a saved view: from where, to which, and how far along (1: done).
+    PhotoPose m_go_from;
+    PhotoPose m_go_to;
+    float m_go_t = 1;
+    std::uint64_t m_go_serial = 0;
 };
 }  // namespace openrac::frontend

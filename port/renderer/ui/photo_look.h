@@ -93,6 +93,19 @@ void apply(
     int window_width, int window_height, int x, int y, int width, int height, const Look& look
 );
 
+// The same over `framebuffer`, `target_width` x `target_height` (a photo drawn larger than the
+// window).
+void apply_to(
+    unsigned framebuffer,
+    int target_width,
+    int target_height,
+    int x,
+    int y,
+    int width,
+    int height,
+    const Look& look
+);
+
 void release();
 
 }  // namespace openrac::renderer::ui::photo_look
