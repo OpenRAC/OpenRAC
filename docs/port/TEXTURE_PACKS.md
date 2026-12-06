@@ -116,8 +116,15 @@ keys. They are drawn into the font, but the font is still found by its file as
 the game made it, with the keys drawn over your picture.
 
 All key icons come from one picture: `Interface/727338c69845d62e.png`. It
-holds the letters, digits, signs, arrows and mouse icons, one per square. Each
-key is built from it, so it fits any bound key. The two boxes at the bottom
+holds the letters, digits, signs, arrows and mouse icons, one per square. The
+dump shows them as the game draws them: the game's own letters and digits, and
+the port's signs in the same style. Each square holds a whole 16 x 16 cell of
+the game's font. Each key is built from it, so it fits any bound key. Leave a
+square fully clear to keep what the dump shows there. If your pack replaces
+the flat font (`ec5ea9d925c138f8.png` in rac1), clear letter and digit squares
+take their letters from your font, so you do not draw them twice. The same
+goes for the signs the font has: `- = + / \ ; , . '` and the backquote (`\` is
+`/` mirrored, `=` two `-`). The two boxes at the bottom
 are the dark key plates (wide and narrow). The dump shows the game's own
 plates there. Draw your own plate there and it takes the place of the game's
 plate. Make a box fully clear to keep the game's plate. A dump made before

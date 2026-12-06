@@ -91,8 +91,9 @@ void put_scaled(Rgba8Image& to, int x, int y, int w, int h, const Rgba8Image& fr
     }
 }
 
-// The pack's picture of the glyph atlas the cells' glyphs come from (the key prompts), dumped
-// for pack makers like any texture; none when the pack has no picture of it.
+// The glyph atlas the cells' glyphs come from (the key prompts) as the pack draws it: its picture
+// of the atlas, dumped for pack makers like any texture, and its picture of the game font the
+// letters come from (sharp_cells::packed_atlas). None when the pack has neither.
 std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& cells, bool dump) {
     const auto with = std::find_if(cells.begin(), cells.end(), [](const sharp_cells::Found& c) {
         return c.atlas != nullptr && !c.glyphs.empty();
@@ -109,13 +110,31 @@ std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& ce
         shown.emplace(with->shown->width, with->shown->height);
         shown->pixels = with->shown->pixels;
     }
-    if (!texture_pack::replace(
+    std::optional<sharp_cells::Picture> packed;
+    if (texture_pack::replace(
             atlas,
             {.interface = true, .dump = dump, .dumped = shown.has_value() ? &*shown : nullptr}
         )) {
+        packed = sharp_cells::Picture{atlas.width, atlas.height, std::move(atlas.pixels)};
+    }
+    // The pack's picture of the game font, found by the font as the game made it.
+    std::optional<sharp_cells::Picture> font;
+    if (with->font != nullptr) {
+        Rgba8Image game(with->font->width, with->font->height);
+        game.pixels = with->font->rgba;
+        if (texture_pack::replace(game, {.interface = true, .dump = false})) {
+            font = sharp_cells::Picture{game.width, game.height, std::move(game.pixels)};
+        }
+    }
+    sharp_cells::Picture out;
+    if (!sharp_cells::packed_atlas(
+            cells, packed ? &*packed : nullptr, font ? &*font : nullptr, out
+        )) {
         return std::nullopt;
     }
-    return atlas;
+    Rgba8Image drawn(out.width, out.height);
+    drawn.pixels = std::move(out.pixels);
+    return drawn;
 }
 
 // The painted cells of `painted` (sharp_cells::unpainted) drawn over `picture`, a picture of the
