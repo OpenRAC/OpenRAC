@@ -171,26 +171,32 @@ std::string cpu() {
     return std::format("{}, {} threads", name, std::thread::hardware_concurrency());
 }
 
-std::string memory() {
+std::uint64_t memory_bytes() {
 #if defined(_WIN32)
     MEMORYSTATUSEX m{};
     m.dwLength = sizeof(m);
     if (GlobalMemoryStatusEx(&m)) {
-        return gigabytes(m.ullTotalPhys);
+        return m.ullTotalPhys;
     }
 #elif defined(__APPLE__)
     unsigned long long bytes = 0;
     std::size_t size = sizeof(bytes);
     if (sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0) {
-        return gigabytes(bytes);
+        return bytes;
     }
 #else
     struct sysinfo s{};
     if (sysinfo(&s) == 0) {
-        return gigabytes(static_cast<unsigned long long>(s.totalram) * s.mem_unit);
+        return static_cast<std::uint64_t>(s.totalram) * s.mem_unit;
     }
 #endif
-    return "unknown";
+    return 0;
+}
+
+std::string memory() {
+    const std::uint64_t bytes = memory_bytes();
+    // 0: the system did not say.
+    return bytes != 0 ? gigabytes(bytes) : "unknown";
 }
 
 std::string cpu_clocks() {

@@ -234,25 +234,6 @@ bool replace_painted(
     return true;
 }
 
-// A PCSX2 pack's `picture` of a texture, taken: its blocks go to `drawn`, drawn in place of the
-// image, which keeps the game's texels (no decode, no copy); its texels replace the image. False:
-// the pack has none (yet).
-bool take_pcsx2(
-    Rgba8Image& image,
-    const pcsx2_pack::Picture& picture,
-    std::shared_ptr<const CompressedImage>& drawn
-) {
-    if (picture.blocks != nullptr) {
-        drawn = picture.blocks;
-        return true;
-    }
-    if (picture.image != nullptr) {
-        image = *picture.image;
-        return true;
-    }
-    return false;
-}
-
 // The GL format of a texture in `format`'s blocks.
 GLenum gl_block_format(BlockFormat format) {
     switch (format) {
@@ -500,7 +481,7 @@ TextureHandle TexturePool::ui_image(
         if (packed || pcsx2 || indexed == nullptr || !texture_pack::shown() || !tex0) {
             continue;
         }
-        pcsx2 = take_pcsx2(
+        pcsx2 = pcsx2_pack::take(
             picture,
             pcsx2_pack::find_drawn(
                 *tex0, indexed->indices, indexed->palette, AlphaScale::Gs, &pending
@@ -1035,7 +1016,7 @@ TextureHandle TexturePool::convert_upload(
     // A PCSX2 picture in blocks is drawn as it is, unless crops are put over its texels.
     std::shared_ptr<const CompressedImage> drawn;
     if (!packed && clut != nullptr && texture_pack::shown() && extent[0] == 0) {
-        pcsx2 = take_pcsx2(
+        pcsx2 = pcsx2_pack::take(
             image, pcsx2_pack::find_drawn(tex0, raster, colours, AlphaScale::Gs, &pending), drawn
         );
     } else if (!packed && clut != nullptr && texture_pack::shown()) {
@@ -1773,6 +1754,28 @@ void TexturePool::release_gl() {
 
 // ---- Texture retirement ----
 
+void TexturePool::note_pcsx2_cache() const {
+    // Only in a capture, and only with a pack.
+    if (!stats::enabled() || !pcsx2_pack::enabled()) {
+        return;
+    }
+    constexpr double kMegabyte = 1024.0 * 1024.0;
+    const pcsx2_pack::CacheStats cache = pcsx2_pack::cache_stats();
+    stats::gauge("pcsx2 pack cache MB", static_cast<double>(cache.bytes) / kMegabyte);
+    stats::gauge("pcsx2 pack cache limit MB", static_cast<double>(cache.limit) / kMegabyte);
+    stats::gauge("pcsx2 pack pictures cached", static_cast<double>(cache.pictures));
+    stats::gauge("pcsx2 pack pictures queued", static_cast<double>(cache.queued));
+    stats::gauge("pcsx2 pack pictures read", static_cast<double>(cache.read));
+    std::size_t drawn_blocks = 0;
+    std::size_t replaced = 0;
+    for (const Entry& e : m_entries) {
+        drawn_blocks += e.live && e.drawn_blocks ? 1 : 0;
+        replaced += e.live && e.pcsx2_replacement ? 1 : 0;
+    }
+    stats::gauge("pcsx2 pack textures in blocks", static_cast<double>(drawn_blocks));
+    stats::gauge("pcsx2 pack textures replaced", static_cast<double>(replaced));
+}
+
 void TexturePool::end_frame() {
     ++m_frame;
     m_slot_turns.clear();
@@ -1829,9 +1832,13 @@ void TexturePool::end_frame() {
         }
         m_pcsx2_checking = m_pcsx2_cursor < m_entries.size();
     }
+    note_pcsx2_cache();
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
         Entry& e = m_entries[i];
-        if (!e.live || !(e.from_upload || e.field) || m_frame - e.last_used < kKeepFrames) {
+        // A PCSX2 picture stays longer: making it again is a big upload, where the game's own
+        // texture is a small one.
+        const std::uint64_t keep = e.pcsx2_replacement ? kKeepPcsx2Frames : kKeepFrames;
+        if (!e.live || !(e.from_upload || e.field) || m_frame - e.last_used < keep) {
             continue;
         }
         if (e.gl != 0 && gl::loaded()) {

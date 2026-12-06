@@ -27,6 +27,7 @@
 
 #include "common/joining_thread.h"
 #include "common/log.h"
+#include "common/system_info.h"
 
 namespace openrac::renderer::pcsx2_pack {
 namespace {
@@ -167,14 +168,24 @@ void double_alpha(Rgba8Image& picture) {
     }
 }
 
-// A DDS kept as its blocks: one with a mip chain, whose alpha fits the blocks at `alpha`. One
-// level alone is decoded, as a world texture's chain cannot be made from blocks on the GPU.
+// Whether a DDS without mip levels was seen since configure(), for one log line.
+std::atomic<bool> told_one_level{false};
+
+// A DDS kept as its blocks, when its alpha fits them at `alpha`, with or without mip levels: a
+// texture the game uploads or a 2D image draws one level anyway. A level texture that needs a
+// chain gets texels instead (find_indexed8).
 std::optional<Picture> dds_blocks(const fs::path& path, AlphaScale alpha) {
     auto blocks = read_dds_blocks(path);
     if (!blocks) {
         return std::nullopt;
     }
-    if (blocks->levels.size() > 1 && (alpha != AlphaScale::Full || double_block_alpha(*blocks))) {
+    // Packs made without mip levels cost a decode for every level texture: the log says so once.
+    if (blocks->levels.size() == 1 && !told_one_level.exchange(true, std::memory_order_relaxed)) {
+        log::info(
+            "PCSX2 texture pack: DDS files without mip levels; level textures are decoded to RGBA8"
+        );
+    }
+    if (alpha != AlphaScale::Full || double_block_alpha(*blocks)) {
         return Picture{nullptr, std::make_shared<const CompressedImage>(std::move(*blocks))};
     }
     auto image = decode_blocks(*blocks);
@@ -185,8 +196,12 @@ std::optional<Picture> dds_blocks(const fs::path& path, AlphaScale alpha) {
     return Picture{std::make_shared<const Rgba8Image>(std::move(image)), nullptr};
 }
 
+// Pictures read from storage since configure(), for a capture (cache_stats).
+std::atomic<std::uint64_t> pictures_read{0};
+
 // The picture in `path` at `alpha`: blocks (dds_blocks) when the GPU takes them, else RGBA8.
 Picture load(const fs::path& path, AlphaScale alpha) {
+    pictures_read.fetch_add(1, std::memory_order_relaxed);
     const bool dds = lowercase(path_text(path.extension())) == ".dds";
     if (dds && blocks_taken.load(std::memory_order_relaxed)) {
         if (auto picture = dds_blocks(path, alpha)) {
@@ -209,16 +224,29 @@ std::size_t picture_bytes(const Picture& picture) {
            + (picture.blocks != nullptr ? picture.blocks->bytes() : 0);
 }
 
-// Pictures already read, so that one is not read twice. The limit is a few hundred MB; precaching
-// raises it (set_loading). Blocks take a quarter to an eighth of the texels' bytes, so many more
-// pictures fit when the GPU takes them.
+// Pictures already read, so that one is not read twice. Blocks take a quarter to an eighth of the
+// texels' bytes, so many more pictures fit when the GPU takes them. The limit follows the
+// device's memory (cache_limit_for): the floor, and what is kept for the system and the game.
 #if defined(__ANDROID__)
-constexpr std::size_t kCacheBytes = std::size_t{256} << 20;
-constexpr std::size_t kPrecacheBytes = std::size_t{512} << 20;
+constexpr std::uint64_t kCacheBytes = std::uint64_t{256} << 20;
+constexpr std::uint64_t kKeptForTheRest = std::uint64_t{3} << 30;
 #else
-constexpr std::size_t kCacheBytes = std::size_t{512} << 20;
-constexpr std::size_t kPrecacheBytes = std::size_t{2048} << 20;
+constexpr std::uint64_t kCacheBytes = std::uint64_t{512} << 20;
+constexpr std::uint64_t kKeptForTheRest = std::uint64_t{4} << 30;
 #endif
+
+// The cache's limit, as ARMSX2 sets it on Android: the device's memory less what the system and
+// the rest of the game need, at most half of it, at least the floor. A small share (a sixteenth)
+// let big packs be read from storage again and again. Precaching fills the same limit.
+std::size_t cache_limit_for() {
+    const std::uint64_t memory = system_info::memory_bytes();
+    const std::uint64_t left = memory > kKeptForTheRest ? memory - kKeptForTheRest : 0;
+    return static_cast<std::size_t>(std::max(std::min(left, memory / 2), kCacheBytes));
+}
+
+// Whether the cache dropped a picture for room since configure(), for one log line. Under
+// cache_lock.
+bool told_full = false;
 
 struct CachedPicture {
     Picture picture;
@@ -231,7 +259,7 @@ std::mutex cache_lock;
 std::unordered_map<std::string, CachedPicture> cached_pictures;
 std::size_t cached_bytes = 0;
 std::uint64_t cached_uses = 0;
-std::size_t cache_limit = kCacheBytes;
+std::size_t cache_limit = static_cast<std::size_t>(kCacheBytes);
 // Bumped by configure(): a picture read for an older pack is not kept.
 std::uint64_t pack_generation = 0;
 std::atomic<bool> async_loading{true};
@@ -256,6 +284,14 @@ void make_room(std::size_t bytes) {
         // until release_held(), as the level keeps them all anyway.
         if (oldest == cached_pictures.end()) {
             return;
+        }
+        if (!told_full) {
+            told_full = true;
+            log::warn(
+                "PCSX2 texture pack: the cache is full at {} MB and reads pictures again; a DDS "
+                "(BC) pack takes 4 to 8 times less memory",
+                cache_limit >> 20
+            );
         }
         cached_bytes -= oldest->second.bytes;
         cached_pictures.erase(oldest);
@@ -375,17 +411,25 @@ public:
         m_next = 0;
     }
 
-    // Ends the thread, which finishes the picture it reads first.
+    // Ends the threads, each of which finishes the picture it reads first.
     void stop() {
         {
             const std::lock_guard guard(m_lock);
             m_stop = true;
         }
         m_wake.notify_all();
-        m_thread.join();
+        for (JoiningThread& thread : m_threads) {
+            thread.join();
+        }
     }
 
     std::uint64_t version() const { return m_version.load(std::memory_order_relaxed); }
+
+    // The pictures waiting to be read for a texture.
+    std::size_t queued() {
+        const std::lock_guard guard(m_lock);
+        return m_urgent.size();
+    }
 
 private:
     struct Job {
@@ -395,9 +439,12 @@ private:
     };
 
     void start() {
+        // Several readers: a picture waits less behind a big one, and storage reads overlap.
         if (!m_started) {
             m_started = true;
-            m_thread = JoiningThread([this] { run(); });
+            for (unsigned n = 0; n < kReaders; ++n) {
+                m_threads.emplace_back([this] { run(); });
+            }
         }
     }
 
@@ -462,9 +509,11 @@ private:
     std::atomic<std::uint64_t> m_version{0};
     bool m_dirty = false;
     std::chrono::steady_clock::time_point m_last_bump{};
+    // Threads reading pictures: storage and decoding overlap, without crowding the game's cores.
+    static constexpr unsigned kReaders = 3;
     bool m_started = false;
     bool m_stop = false;
-    JoiningThread m_thread;
+    std::vector<JoiningThread> m_threads;
 };
 
 Loader loader;
@@ -581,9 +630,12 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         cached_pictures.clear();
         cached_bytes = 0;
         ++pack_generation;
-        cache_limit = precaching ? kPrecacheBytes : kCacheBytes;
+        cache_limit = cache_limit_for();
+        told_full = false;
     }
     forget_atlases();
+    told_one_level = false;
+    pictures_read = 0;
     files.clear();
     crops.clear();
     crop_formats.clear();
@@ -671,6 +723,17 @@ std::uint64_t ready_version() {
     return loader.version();
 }
 
+CacheStats cache_stats() {
+    CacheStats stats;
+    stats.queued = loader.queued();
+    stats.read = pictures_read.load(std::memory_order_relaxed);
+    const std::lock_guard guard(cache_lock);
+    stats.bytes = cached_bytes;
+    stats.limit = cache_limit;
+    stats.pictures = cached_pictures.size();
+    return stats;
+}
+
 bool enabled() {
     return !files.empty() || !crops.empty();
 }
@@ -737,6 +800,21 @@ Picture find_drawn(
 ) {
     const fs::path* file = file_for(tex0, raster, palette);
     return file != nullptr ? find(*file, alpha, pending) : Picture{};
+}
+
+bool take(
+    Rgba8Image& image, const Picture& picture, std::shared_ptr<const CompressedImage>& drawn
+) {
+    // Blocks are drawn as they are; the image keeps the game's texels.
+    if (picture.blocks != nullptr) {
+        drawn = picture.blocks;
+        return true;
+    }
+    if (picture.image != nullptr) {
+        image = *picture.image;
+        return true;
+    }
+    return false;
 }
 
 bool replace(
@@ -913,7 +991,17 @@ Picture find_indexed8(
 ) {
     const auto tex0 = indexed8_tex0(width, height, false);
     const fs::path* file = tex0 ? file_for(*tex0, indices, palette) : nullptr;
-    return file != nullptr ? find(*file, alpha, nullptr, hold) : Picture{};
+    if (file == nullptr) {
+        return {};
+    }
+    auto picture = find(*file, alpha, nullptr, hold);
+    // A level texture has a mip chain, which the GPU cannot make from blocks: one level alone is
+    // decoded here, on the load's reading threads, not on the render thread.
+    if (picture.blocks != nullptr && picture.blocks->levels.size() == 1
+        && (picture.blocks->width > 1 || picture.blocks->height > 1)) {
+        return {texels(*file, alpha, picture), nullptr};
+    }
+    return picture;
 }
 
 void release_held() {

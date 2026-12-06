@@ -327,6 +327,10 @@ void pcsx2_dds_blocks() {
         CHECK(picture.blocks->format == BlockFormat::Bc3 && picture.blocks->levels.size() == 4);
         CHECK(picture.blocks->levels[0].size() == 64 && picture.blocks->levels[3].size() == 16);
         CHECK(pcsx2_pack::decode_blocks(*picture.blocks).texel(7, 7) == rgba(255, 0, 0, 128));
+        // The cache counts the blocks it holds, under a limit of at least the phone floor.
+        const auto cache = pcsx2_pack::cache_stats();
+        CHECK(cache.pictures == 1 && cache.bytes == picture.blocks->bytes() && cache.read == 1);
+        CHECK(cache.limit >= std::size_t{256} << 20);
         CHECK(pcsx2_pack::has_alpha_below(*picture.blocks, 250));
         const auto gs = pcsx2_pack::find_indexed8(32, 16, indices, palette, AlphaScale::Gs);
         CHECK(gs.blocks != nullptr && gs.blocks->levels[0][0] == 64);
@@ -354,10 +358,21 @@ void pcsx2_dds_blocks() {
         CHECK(picture.image->texel(0, 0) == rgba(255, 0, 0, 255));
     }
 
-    // One level alone is decoded: a world texture's chain cannot be made from blocks.
+    // One level alone: drawn as blocks by an upload, which has one level anyway; decoded for a
+    // level texture, whose chain cannot be made from blocks.
     write("DXT5", 1, chain(64));
     pcsx2_pack::configure(folder, nullptr);
-    CHECK(pcsx2_pack::find_indexed8(32, 16, indices, palette).blocks == nullptr);
+    {
+        gs::Tex0 tex0{};
+        tex0.psm = gs::kPsmt8;
+        tex0.tw = 5;
+        tex0.th = 4;
+        const auto drawn = pcsx2_pack::find_drawn(tex0, indices, palette, AlphaScale::Gs);
+        CHECK(drawn.blocks != nullptr && drawn.blocks->levels.size() == 1);
+        const auto level = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(level.blocks == nullptr && level.image != nullptr);
+        CHECK(level.image->texel(0, 0) == rgba(255, 0, 0, 128));
+    }
 
     // DXT3: four-bit alpha 8 doubles to 15 (255), the same as the decoded texels' doubling.
     std::vector<std::uint8_t> dxt3;
