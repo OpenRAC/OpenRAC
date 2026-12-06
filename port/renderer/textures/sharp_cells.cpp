@@ -416,9 +416,25 @@ void draw_font_glyph(const FontGlyph& g, int font_width, const Picture& font, Pi
         const double v = g.fy + (y + 0.5 - b.y0) * g.fh / (b.y1 - b.y0);
         for (int x = b.x0; x < b.x1; ++x) {
             const double u = g.fx + (x + 0.5 - b.x0) * g.fw / (b.x1 - b.x0);
+            // The cell's point under (at, v): mirrored, and each copy moved down.
             const auto cover = [&](double at) {
-                const double a =
-                    box_read(font, at * kf - 0.5, v * kf - 0.5, 3, left, top, right, bottom);
+                const double from = g.mirror ? 2.0 * g.fx + g.fw - at : at;
+                double a = 0.0;
+                for (const int down : {g.first, g.second}) {
+                    a = std::max(
+                        a,
+                        box_read(
+                            font,
+                            from * kf - 0.5,
+                            (v - down) * kf - 0.5,
+                            3,
+                            left,
+                            top,
+                            right,
+                            bottom
+                        )
+                    );
+                }
                 return std::min(a, 128.0) / 128.0;
             };
             const double white = cover(u);

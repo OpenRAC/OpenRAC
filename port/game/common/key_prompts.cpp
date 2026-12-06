@@ -240,14 +240,56 @@ constexpr float kNameStep = 2.0f;
 // Glyph texels between two glyphs: as the game's own text has them, or one for a long name.
 constexpr std::array<float, 2> kGlyphGaps = {2.0f, 1.0f};
 
+// Where a sign taken from the game's font goes on a key: where the font has it, centred on the
+// capitals' middle, or its top on theirs (the font keeps marks low or high for its text).
+enum class Place : std::uint8_t {
+    Keep,
+    Middle,
+    Top
+};
+
+// The signs the game's font has (cell column and row), in place of the port's own: a backslash is
+// '/' mirrored and '=' two '-' one above the other.
+struct FontSign {
+    char c;
+    int col, row;
+    Place place;
+    bool mirror;
+    bool twice;
+};
+
+constexpr std::array<FontSign, 10> kFontSigns = {{
+    {'-', 5, 5, Place::Middle, false, false},
+    {'=', 5, 5, Place::Middle, false, true},
+    {'+', 10, 5, Place::Middle, false, false},
+    {'/', 10, 4, Place::Keep, false, false},
+    {'\\', 10, 4, Place::Keep, true, false},
+    {';', 9, 5, Place::Keep, false, false},
+    {',', 1, 5, Place::Keep, false, false},
+    {'.', 0, 5, Place::Keep, false, false},
+    {'\'', 4, 5, Place::Top, false, false},
+    {'`', 1, 7, Place::Top, false, false},
+}};
+// Rows between the tops of the two '-' of '='.
+constexpr int kTwiceApart = 4;
+
+// A font sign as a key draws it: the rows its copies move down by (the second the same as the
+// first when there is one), and whether it is mirrored; not `found` when its cell has no ink.
+struct SignShift {
+    bool found = false;
+    bool mirror = false;
+    int first = 0, second = 0;
+};
+
 // The glyphs keys are drawn from: the game's capitals and digits from one of its fonts, then the
-// port's own (kOwnGlyphs). Each glyph's opacity (0 to 1) in its cell, where its ink starts and
-// ends across (glyph texels, ink_edges), and the rows of the game's capitals' top and the one past
-// their foot.
+// port's own (kOwnGlyphs), some of them then taken from the font (kFontSigns, `signs`). Each
+// glyph's opacity (0 to 1) in its cell, where its ink starts and ends across (glyph texels,
+// ink_edges), and the rows of the game's capitals' top and the one past their foot.
 struct GlyphSet {
     std::array<std::array<float, kGlyphArea>, kGlyphs> alpha{};
     std::array<float, kGlyphs> left{}, right{};
     int cap_top = 0, cap_bottom = 0;
+    std::array<SignShift, kFontSigns.size()> signs{};
 };
 
 // A glyph drawn in a cell: its opacity, and where its cell's top left goes (cell texels), at
@@ -894,6 +936,63 @@ void add_own_glyphs(GlyphSet& set) {
     }
 }
 
+// The signs the game's font has (kFontSigns) put in `set` in place of the port's own, placed on
+// the capitals as a key needs them.
+void add_font_signs(GlyphSet& set, const std::uint8_t* font, const std::uint8_t* palette) {
+    for (std::size_t i = 0; i < kFontSigns.size(); ++i) {
+        const FontSign& sign = kFontSigns[i];
+        std::array<float, kGlyphArea> cell{};
+        int top = kGlyphCell, bottom = -1;
+        for (int y = 0; y < kGlyphCell; ++y) {
+            for (int x = 0; x < kGlyphCell; ++x) {
+                const auto texel = static_cast<std::size_t>(
+                    (sign.row * kGlyphCell + y) * static_cast<int>(kFontWidth)
+                    + sign.col * kGlyphCell + x
+                );
+                const std::uint8_t a = palette[csm1(font[texel]) * 4u + 3u];
+                const float alpha = static_cast<float>(std::min(a, kOpaque)) / kOpaque;
+                const int to = sign.mirror ? kGlyphCell - 1 - x : x;
+                cell[static_cast<std::size_t>(y * kGlyphCell + to)] = alpha;
+                // The sign's body, not its soft rim.
+                if (alpha >= 0.5f) {
+                    top = std::min(top, y);
+                    bottom = std::max(bottom, y);
+                }
+            }
+        }
+        // A font without this sign keeps the port's.
+        if (bottom < 0) {
+            continue;
+        }
+        // Twice the rows from the sign's middle down to the capitals'.
+        const int down = set.cap_top + set.cap_bottom - (top + bottom + 1);
+        int first = sign.place == Place::Middle ? down / 2
+                    : sign.place == Place::Top  ? set.cap_top - top
+                                                : 0;
+        int second = first;
+        if (sign.twice) {
+            first = (down - kTwiceApart) / 2;
+            second = first + kTwiceApart;
+        }
+        set.signs[i] = {true, sign.mirror, first, second};
+        const auto g = static_cast<std::size_t>(glyph_index(sign.c));
+        set.alpha[g].fill(0.0f);
+        for (int y = 0; y < kGlyphCell; ++y) {
+            for (int x = 0; x < kGlyphCell; ++x) {
+                const float a = cell[static_cast<std::size_t>(y * kGlyphCell + x)];
+                for (const int to : {y + first, y + second}) {
+                    // Inside the cell.
+                    if (to >= 0 && to < kGlyphCell) {
+                        float& out = set.alpha[g][static_cast<std::size_t>(to * kGlyphCell + x)];
+                        out = std::max(out, a);
+                    }
+                }
+            }
+        }
+        ink_edges(set.alpha[g], set.left[g], set.right[g]);
+    }
+}
+
 // The capitals and digits of `font` with the port's own glyphs, and how flat its letters are
 // (`flat`: the share of their texels at full opacity); none when a cell holds no letter (a font
 // laid out otherwise).
@@ -944,6 +1043,7 @@ std::unique_ptr<GlyphSet> read_font(
         return nullptr;
     }
     add_own_glyphs(out);
+    add_font_signs(out, font, palette);
     return set;
 }
 
@@ -969,8 +1069,10 @@ std::unique_ptr<GlyphSet> game_font(const Fonts& f, int& index) {
 
 // The game font the glyph atlas's letters and digits come from, as the game made it, so a texture
 // pack's picture of that font draws them too; none without one.
-std::shared_ptr<const renderer::sharp_cells::GlyphFont> glyph_font(const Fonts& f, int index) {
-    if (index < 0) {
+std::shared_ptr<const renderer::sharp_cells::GlyphFont> glyph_font(
+    const Fonts& f, int index, const GlyphSet* set
+) {
+    if (index < 0 || set == nullptr) {
         return nullptr;
     }
     auto out = std::make_shared<renderer::sharp_cells::GlyphFont>();
@@ -996,7 +1098,31 @@ std::shared_ptr<const renderer::sharp_cells::GlyphFont> glyph_font(const Fonts& 
              at.col * kAtlasCell * s,
              at.row * kAtlasCell * s,
              kAtlasCell * s,
-             kAtlasCell * s}
+             kAtlasCell * s,
+             false,
+             0,
+             0}
+        );
+    }
+    // The signs from the font, moved and mirrored as on the keys.
+    for (std::size_t i = 0; i < kFontSigns.size(); ++i) {
+        const SignShift& shift = set->signs[i];
+        if (!shift.found) {
+            continue;
+        }
+        const AtlasCell at = atlas_square(kFontSigns[i].c);
+        out->glyphs.push_back(
+            {kFontSigns[i].col * kGlyphCell,
+             kFontSigns[i].row * kGlyphCell,
+             kGlyphCell,
+             kGlyphCell,
+             at.col * kAtlasCell * s,
+             at.row * kAtlasCell * s,
+             kAtlasCell * s,
+             kAtlasCell * s,
+             shift.mirror,
+             shift.first,
+             shift.second}
         );
     }
     return out;
@@ -1480,7 +1606,7 @@ bool paint(const Fonts& f, const Labels& labels) {
     // The keys' letters, from the game's flattest font when it has the game's layout.
     int set_font = -1;
     const std::unique_ptr<GlyphSet> set = game_font(f, set_font);
-    const auto font = glyph_font(f, set_font);
+    const auto font = glyph_font(f, set_font, set.get());
     // The first font's keys, drawn in the atlas a dump shows (the narrow one as Cross has it).
     const auto shown = shown_atlas(
         keys[0], narrow_key(keys[0], row_of(f.font[0], 0) + kCellU[Cross]), f.palette, set.get()

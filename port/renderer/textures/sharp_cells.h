@@ -47,11 +47,14 @@ struct Cell {
     std::vector<Glyph> glyphs;
 };
 
-// A glyph of a game font that has a square of the glyph atlas: its cell in the font (texels) and
-// its square (atlas pixels, as Glyph's ax..ah).
+// A glyph of a game font that has a square of the glyph atlas: its cell in the font (texels), its
+// square (atlas pixels, as Glyph's ax..ah), and how the square shows the cell: mirrored left to
+// right, and moved down by `first` font texels (and drawn again `second` down, when different).
 struct FontGlyph {
     int fx = 0, fy = 0, fw = 0, fh = 0;
     int ax = 0, ay = 0, aw = 0, ah = 0;
+    bool mirror = false;
+    int first = 0, second = 0;
 };
 
 // The game font a glyph atlas takes glyphs from: the font as the game made it (RGBA, alpha 0x80
