@@ -23,7 +23,7 @@
 namespace openrac::log {
 
 enum class Level {
-    Debug,    // everything: each frame's DMA chains, texture uploads (OPENRAC_LOG=debug)
+    Debug,  // everything: each frame's DMA chains, texture uploads (OPENRAC_LOG=debug)
     Verbose,  // more about what the game does: level loads, pad changes, callers (OPENRAC_LOG=verbose)
     Info,
     Warn,
@@ -34,6 +34,7 @@ enum class Level {
 // environment lowers it.
 void set_level(Level level);
 Level level();
+
 inline bool verbose_on() {
     return level() <= Level::Verbose;
 }
@@ -50,7 +51,9 @@ bool open_session(const std::filesystem::path& dir, const std::string& name, int
 void rotate(const std::filesystem::path& dir, const std::string& name, int keep);
 
 // The file of session `n` (0: this one): `<dir>/<name>.log`, `<dir>/<name>.<n>.log`.
-std::filesystem::path session_file(const std::filesystem::path& dir, const std::string& name, int n);
+std::filesystem::path session_file(
+    const std::filesystem::path& dir, const std::string& name, int n
+);
 
 // A line of the session's header: written to the log as it is (unless `to_file` is false: a fact
 // learnt later and logged in its own words, the graphics card), and kept for crash reports.
@@ -73,11 +76,14 @@ const std::string& home();
 class Capped {
 public:
     explicit constexpr Capped(int times) : m_left(times) {}
+
     bool operator()() {
         if (m_left <= 0) {
             return false;
         }
+
         --m_left;
+
         return true;
     }
 

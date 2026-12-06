@@ -43,10 +43,10 @@ namespace openrac::stats {
 enum class Counter : std::uint8_t {
     DrawCalls,
     Triangles,
-    TextureUploads,      // images given to the GPU (glTexImage2D with pixels)
+    TextureUploads,  // images given to the GPU (glTexImage2D with pixels)
     TextureUploadBytes,
-    BufferUploadBytes,   // vertex, index and uniform data given to the GPU
-    ProgramBinds,        // changes of shader program
+    BufferUploadBytes,  // vertex, index and uniform data given to the GPU
+    ProgramBinds,       // changes of shader program
     FramebufferBinds,
     Count,
 };
@@ -183,7 +183,7 @@ struct Frame {
     double interval_ms = 0.0;  // to the next frame's start: the frame time
     double game_ms = 0.0;      // the game's own code since the last tick (a tick's frame only)
     bool closed = false;
-    int pending_gpu = 0;       // GPU times asked for and not back yet
+    int pending_gpu = 0;  // GPU times asked for and not back yet
     // The GPU's time for the whole frame, where the backend measures it around all its work
     // (gpu_frame_begin); -1 when it does not.
     double gpu_frame_ms = -1.0;

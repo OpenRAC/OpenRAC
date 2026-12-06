@@ -30,6 +30,7 @@ StagedFile& StagedFile::operator=(StagedFile&& other) noexcept {
         other.m_directory.clear();
         other.m_file.clear();
     }
+
     return *this;
 }
 
@@ -42,7 +43,9 @@ void StagedFile::clear() noexcept {
     if (m_directory.empty()) {
         return;
     }
+
     std::error_code ignored;
+
     std::filesystem::remove(m_file, ignored);
     std::filesystem::remove(m_directory, ignored);
     m_directory.clear();
@@ -54,38 +57,50 @@ Result<StagedFile> StagedFile::create(const std::filesystem::path& target) {
     if (target.empty() || target.filename().empty()) {
         return unexpected(Error{"atomic file save requires a destination filename"});
     }
+
     const auto parent =
         target.parent_path().empty() ? std::filesystem::path(".") : target.parent_path();
     std::error_code error;
+
     std::filesystem::create_directories(parent, error);
+
     if (error) {
         return unexpected(Error{"cannot create save folder: " + error.message()});
     }
+
     // Exclusive directory creation gives concurrent editors independent publication files.
     constexpr unsigned kMaximumAttempts = 1000;
+
     for (unsigned attempt = 0; attempt < kMaximumAttempts; ++attempt) {
         auto name = target.filename();
+
         name += ".save-" + std::to_string(attempt);
         const auto directory = parent / name;
+
         if (std::filesystem::create_directory(directory, error)) {
             return StagedFile(target, directory);
         }
+
         if (error && error != std::errc::file_exists) {
             return unexpected(Error{"cannot reserve save staging: " + error.message()});
         }
     }
+
     return unexpected(Error{"cannot reserve private save staging: all candidates are in use"});
 }
 
 Result<void> StagedFile::publish() {
     std::error_code error;
+
     std::filesystem::rename(m_file, m_target, error);
+
     // Standard filesystem rename publishes a complete file or retains the old destination.
     if (error) {
         return unexpected(
             Error{"cannot replace file; previous contents retained: " + error.message()}
         );
     }
+
     return {};
 }
 }  // namespace openrac

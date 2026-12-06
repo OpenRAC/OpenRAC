@@ -37,7 +37,9 @@ std::to_chars_result put(char* first, char* last, const std::string& text) {
     if (static_cast<size_t>(last - first) < text.size()) {
         return {last, std::errc::value_too_large};
     }
+
     std::memcpy(first, text.data(), text.size());
+
     return {first + text.size(), std::errc{}};
 }
 
@@ -50,12 +52,14 @@ bool non_finite(double value, std::string& out) {
     } else {
         return false;
     }
+
     return true;
 }
 
 // printf's %a without the "0x" that to_chars leaves out.
 std::string hex_text(const char* printed) {
     const bool negative = printed[0] == '-';
+
     return std::string(negative ? "-" : "") + (printed + (negative ? 3 : 2));
 }
 
@@ -64,41 +68,54 @@ template <class T>
 void shortest(T value, std::string& digits, int& exponent) {
     const int max_digits = sizeof(T) == sizeof(float) ? 9 : 17;
     char text[40];
+
     for (int count = 1; count <= max_digits; ++count) {
         std::snprintf(text, sizeof text, "%.*e", count - 1, static_cast<double>(std::fabs(value)));
+
         if (read_back<T>(text) == std::fabs(value)) {
             break;
         }
     }
+
     digits.clear();
     const char* p = text;
+
     for (; *p && *p != 'e'; ++p) {
         if (*p != '.') {
             digits += *p;
         }
     }
+
     exponent = std::atoi(p + 1);
 }
 
 std::string scientific(const std::string& digits, int exponent) {
     std::string out = digits.substr(0, 1);
+
     if (digits.size() > 1) {
         out += "." + digits.substr(1);
     }
+
     char tail[16];
+
     std::snprintf(tail, sizeof tail, "e%c%02d", exponent < 0 ? '-' : '+', std::abs(exponent));
+
     return out + tail;
 }
 
 std::string fixed(const std::string& digits, int exponent) {
     const size_t count = digits.size();
+
     if (exponent < 0) {
         return "0." + std::string(static_cast<size_t>(-exponent - 1), '0') + digits;
     }
+
     const size_t whole = static_cast<size_t>(exponent) + 1;
+
     if (whole >= count) {
         return digits + std::string(whole - count, '0');
     }
+
     return digits.substr(0, whole) + "." + digits.substr(whole);
 }
 
@@ -108,21 +125,28 @@ std::to_chars_result shortest_to_chars(
     char* first, char* last, T value, const std::chars_format* format
 ) {
     std::string out;
+
     if (non_finite(value, out)) {
         return put(first, last, out);
     }
+
     if (format && *format == std::chars_format::hex) {
         char text[64];
+
         std::snprintf(text, sizeof text, "%a", static_cast<double>(value));
         return put(first, last, hex_text(text));
     }
+
     std::string digits = "0";
     int exponent = 0;
+
     if (value != 0) {
         shortest(value, digits, exponent);
     }
+
     const std::string sci = scientific(digits, exponent);
     const std::string fix = fixed(digits, exponent);
+
     if (!format) {
         out = fix.size() <= sci.size() ? fix : sci;
     } else if (*format == std::chars_format::scientific) {
@@ -132,6 +156,7 @@ std::to_chars_result shortest_to_chars(
     } else {  // general: %g's rule, with as many digits as the shortest form has
         out = exponent < -4 || exponent >= static_cast<int>(digits.size()) ? sci : fix;
     }
+
     return put(first, last, std::string(std::signbit(value) ? "-" : "") + out);
 }
 
@@ -140,10 +165,13 @@ std::to_chars_result precise_to_chars(
     char* first, char* last, T value, std::chars_format format, int precision
 ) {
     std::string out;
+
     if (non_finite(value, out)) {
         return put(first, last, out);
     }
+
     const char* spec = "%.*g";
+
     if (format == std::chars_format::fixed) {
         spec = "%.*f";
     } else if (format == std::chars_format::scientific) {
@@ -151,14 +179,18 @@ std::to_chars_result precise_to_chars(
     } else if (format == std::chars_format::hex) {
         spec = "%.*a";
     }
+
     // A double's %f is up to about 310 digits before the point; a longer result is reported as a
     // buffer too short is.
     char text[800];
+
     const int length =
         std::snprintf(text, sizeof text, spec, precision, static_cast<double>(value));
+
     if (length < 0 || length >= static_cast<int>(sizeof text)) {
         return {last, std::errc::value_too_large};
     }
+
     return put(
         first,
         last,
@@ -228,6 +260,7 @@ void std::__libcpp_verbose_abort(const char* format, ...) noexcept(
     noexcept(std::__libcpp_verbose_abort("%s", ""))
 ) {
     va_list args;
+
     va_start(args, format);
     std::vfprintf(stderr, format, args);
     va_end(args);

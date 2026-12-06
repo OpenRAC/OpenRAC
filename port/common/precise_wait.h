@@ -41,11 +41,13 @@ public:
     // A sleep asked to end at a time ended `late` seconds after it (an early end counts as 0).
     void woke(double late) {
         late = std::max(late, 0.0);
+
         if (m_mean < 0.0) {
             m_mean = late;
             m_spread = late * 0.5;
             return;
         }
+
         m_mean += kWeight * (late - m_mean);
         m_spread += kWeight * (std::abs(late - m_mean) - m_spread);
     }
@@ -55,6 +57,7 @@ public:
         if (m_mean < 0.0) {
             return kStart;
         }
+
         return std::clamp(m_mean + kSpread * m_spread, kMin, kMax);
     }
 
@@ -68,18 +71,22 @@ private:
 template <class Now, class Sleep, class Relax>
 void hybrid_wait(Clock::time_point deadline, Margin& margin, Now now, Sleep sleep, Relax relax) {
     Clock::time_point t = now();
+
     if (t >= deadline) {
         return;
     }
+
     const auto wake = deadline
                       - std::chrono::duration_cast<Clock::duration>(
                           std::chrono::duration<double>(margin.seconds())
                       );
+
     if (wake > t) {
         sleep(wake);
         t = now();
         margin.woke(std::chrono::duration<double>(t - wake).count());
     }
+
     while (t < deadline) {
         relax();
         t = now();

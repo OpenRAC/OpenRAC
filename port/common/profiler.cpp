@@ -27,7 +27,9 @@ Zone::Zone(std::string_view name, bool gpu, std::source_location location)
     if (!connected()) {
         return;
     }
+
     const auto* hooks = gpu_hooks.load();
+
     if (gpu && hooks && hooks->begin && hooks->end) {
         m_gpu = hooks->begin(name, location);
         m_gpu_end = hooks->end;
@@ -51,9 +53,11 @@ bool connected() {
 
 bool wait_for_connection(std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
+
     while (!connected() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+
     return connected();
 }
 

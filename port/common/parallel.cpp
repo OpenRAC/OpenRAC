@@ -35,6 +35,7 @@ public:
     Pool() {
         const unsigned threads = std::thread::hardware_concurrency();
         const std::size_t count = threads > 2 ? std::min<std::size_t>(threads - 2, 3) : 0;
+
         for (std::size_t i = 0; i < count; ++i) {
             m_threads.emplace_back([this] { work(); });
         }
@@ -56,12 +57,14 @@ public:
 
     void run(std::size_t count, const std::function<void(std::size_t)>& body) {
         auto job = std::make_shared<Job>();
+
         job->body = &body;
         job->count = count;
         // Another thread's call (the render thread's beside the game's) or one from inside a body
         // has the threads: this one runs on its caller alone.
         std::unique_lock call(m_call, std::try_to_lock);
         const bool share = call.owns_lock() && !m_threads.empty() && count > 1;
+
         if (share) {
             {
                 const std::lock_guard lock(m_mutex);
@@ -70,12 +73,16 @@ public:
             }
             m_wake.notify_all();
         }
+
         drain(*job);
+
         if (share) {
             std::unique_lock lock(m_mutex);
+
             m_finished.wait(lock, [&] { return job->done.load() == count; });
             m_job.reset();
         }
+
         if (job->error) {
             std::rethrow_exception(job->error);
         }
@@ -85,19 +92,24 @@ private:
     void drain(Job& job) {
         for (;;) {
             const std::size_t i = job.next.fetch_add(1);
+
             if (i >= job.count) {
                 return;
             }
+
             try {
                 (*job.body)(i);
             } catch (...) {
                 const std::lock_guard lock(job.error_mutex);
+
                 if (!job.error) {
                     job.error = std::current_exception();
                 }
             }
+
             if (job.done.fetch_add(1) + 1 == job.count) {
                 const std::lock_guard lock(m_mutex);
+
                 m_finished.notify_all();
             }
         }
@@ -105,17 +117,22 @@ private:
 
     void work() {
         std::uint64_t seen = 0;
+
         for (;;) {
             std::shared_ptr<Job> job;
+
             {
                 std::unique_lock lock(m_mutex);
                 m_wake.wait(lock, [&] { return m_stopping || m_generation != seen; });
+
                 if (m_stopping) {
                     return;
                 }
+
                 seen = m_generation;
                 job = m_job;
             }
+
             if (job) {
                 drain(*job);
             }
@@ -134,6 +151,7 @@ private:
 
 Pool& pool() {
     static Pool instance;
+
     return instance;
 }
 

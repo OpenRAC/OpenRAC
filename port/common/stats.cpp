@@ -50,6 +50,7 @@ constexpr std::uint64_t kDumpWait = 16;
 struct State {
     State() {
         frames.reserve(kHistory);
+
         for (std::size_t index = 0; index < kHistory; ++index) {
             frames.emplace_back(&frame_storage);
         }
@@ -85,15 +86,19 @@ struct State {
 
 State& state() {
     static State s;
+
     return s;
 }
 
 Frame* frame_of(std::uint64_t serial) {
     State& s = state();
+
     if (serial >= s.next_serial || s.next_serial - serial > kHistory) {
         return nullptr;
     }
+
     Frame& f = s.frames[serial % kHistory];
+
     return f.serial == serial ? &f : nullptr;
 }
 
@@ -104,10 +109,13 @@ std::size_t section_count(const Frame& frame) {
 
 Section& append_section(State& s, std::string_view name) {
     auto& sections = s.open->sections;
+
     if (s.section_count == sections.size()) {
         sections.push_back({std::pmr::string{sections.get_allocator().resource()}});
     }
+
     Section& section = sections[s.section_count];
+
     section.name.assign(name);
     section.depth = 0;
     section.cpu_ms = 0.0;
@@ -115,11 +123,13 @@ Section& append_section(State& s, std::string_view name) {
     section.draw_calls = 0;
     section.triangles = 0;
     ++s.section_count;
+
     return section;
 }
 
 void write_json_string(std::string& out, std::string_view text) {
     out += '"';
+
     for (const char c : text) {
         if (c == '"' || c == '\\') {
             out += '\\';
@@ -130,6 +140,7 @@ void write_json_string(std::string& out, std::string_view text) {
             out += c;
         }
     }
+
     out += '"';
 }
 
@@ -139,6 +150,7 @@ void write_frame(std::FILE* out, const Frame& f) {
     // Not thread_local: close_dump runs at exit, after the main thread's thread_locals are gone.
     std::string line;
     const auto add = std::back_inserter(line);
+
     std::format_to(
         add,
         "{{\"frame\":{},\"tick\":{},\"kind\":\"{}\",\"alpha\":{:.3f},\"t\":{:.6f},\"frame_ms\":{:."
@@ -150,40 +162,54 @@ void write_frame(std::FILE* out, const Frame& f) {
         f.start_s,
         f.interval_ms
     );
+
     if (f.kind == FrameKind::Tick) {
         std::format_to(add, ",\"game_ms\":{:.3f}", f.game_ms);
     }
+
     const double gpu = f.gpu_ms();
+
     if (f.passes_split) {
         std::format_to(add, ",\"passes_split\":true");  // its GPU time is the slower, split one
     }
+
     if (gpu >= 0.0) {
         std::format_to(add, ",\"gpu_ms\":{:.3f}", gpu);
     } else {
         line += ",\"gpu_ms\":null";
     }
+
     for (std::size_t i = 0; i < kCounterCount; ++i) {
         std::format_to(add, ",\"{}\":{}", counter_name(static_cast<Counter>(i)), f.counters[i]);
     }
+
     line += ",\"sections\":[";
+
     for (std::size_t i = 0; i < f.sections.size(); ++i) {
         const Section& s = f.sections[i];
+
         line += i == 0 ? "{\"name\":" : ",{\"name\":";
         write_json_string(line, s.name);
         std::format_to(add, ",\"depth\":{},\"cpu_ms\":{:.3f}", s.depth, s.cpu_ms);
+
         if (s.gpu_ms >= 0.0) {
             std::format_to(add, ",\"gpu_ms\":{:.3f}", s.gpu_ms);
         }
+
         std::format_to(add, ",\"draw_calls\":{},\"triangles\":{}}}", s.draw_calls, s.triangles);
     }
+
     line += "],\"gauges\":{";
+
     for (std::size_t i = 0; i < f.gauges.size(); ++i) {
         if (i != 0) {
             line += ',';
         }
+
         write_json_string(line, f.gauges[i].first);
         std::format_to(add, ":{:.6g}", f.gauges[i].second);
     }
+
     line += "}}\n";
     std::fwrite(line.data(), 1, line.size(), out);
 }
@@ -193,17 +219,22 @@ void write_frame(std::FILE* out, const Frame& f) {
 template <typename Take>
 void flush_frames(std::uint64_t& next, bool all, Take&& take) {
     State& s = state();
+
     while (next < s.next_serial) {
         if (s.next_serial - next > kHistory) {
             next = s.next_serial - kHistory;  // fell out of the ring unread
         }
+
         const Frame* f = frame_of(next);
+
         if (f == nullptr || !f->closed) {
             break;
         }
+
         if (!all && f->pending_gpu > 0 && s.next_serial - next < kDumpWait) {
             break;
         }
+
         take(*f);
         ++next;
     }
@@ -212,9 +243,11 @@ void flush_frames(std::uint64_t& next, bool all, Take&& take) {
 // Writes the frames due to the dump and hands the reader its own.
 void flush_dump(bool all) {
     State& s = state();
+
     if (s.dump != nullptr) {
         flush_frames(s.dump_next, all, [&s](const Frame& f) { write_frame(s.dump, f); });
     }
+
     // Read once: the reader may be taken away between two frames, never in the middle of one.
     if (const FrameReader reader = s.reader; reader != nullptr) {
         flush_frames(s.reader_next, all, [&s, reader](const Frame& f) {
@@ -225,15 +258,19 @@ void flush_dump(bool all) {
 
 void close_open(Clock::time_point now) {
     State& s = state();
+
     if (s.open == nullptr) {
         return;
     }
+
     // Sections left open (a frame begun inside one): closed with the frame.
     while (!s.stack.empty()) {
         const OpenSection& o = s.stack.back();
+
         s.open->sections[static_cast<std::size_t>(o.index)].cpu_ms = ms_between(o.started, now);
         s.stack.pop_back();
     }
+
     s.open->interval_ms = ms_between(s.open_started, now);
     s.open->counters = g_counters;
     s.open->sections.resize(s.section_count);
@@ -263,6 +300,7 @@ const char* counter_name(Counter counter) {
         case Counter::Count:
             break;
     }
+
     return "?";
 }
 
@@ -277,40 +315,54 @@ const char* frame_kind_name(FrameKind kind) {
         case FrameKind::Held:
             return "held";
     }
+
     return "?";
 }
 
 void set_enabled(Client client, bool on) {
     State& s = state();
+
     s.clients[static_cast<std::size_t>(client)] = on;
     const bool enabled =
         std::any_of(s.clients.begin(), s.clients.end(), [](bool active) { return active; });
+
     if (!enabled && g_enabled) {
         close_open(Clock::now());
         s.stack.clear();
     }
+
     g_enabled = enabled;
 }
 
 std::string_view open_section() {
     const State& s = state();
+
     if (!g_enabled || s.open == nullptr || s.stack.empty()) {
         return {};
     }
+
     return s.open->sections[static_cast<std::size_t>(s.stack.back().index)].name;
 }
 
 void Scope::begin(std::string_view name, unsigned flags) {
     State& s = state();
+
     if (s.open == nullptr) {
         return;
     }
+
     m_index = static_cast<int>(s.section_count);
     m_serial = s.open->serial;
     Section& section = append_section(s, name);
+
     section.depth = static_cast<int>(s.stack.size());
-    s.stack.push_back({m_index, Clock::now(), g_counters[static_cast<std::size_t>(Counter::DrawCalls)],
-                       g_counters[static_cast<std::size_t>(Counter::Triangles)]});
+    s.stack.push_back(
+        {m_index,
+         Clock::now(),
+         g_counters[static_cast<std::size_t>(Counter::DrawCalls)],
+         g_counters[static_cast<std::size_t>(Counter::Triangles)]}
+    );
+
     if ((flags & kGpu) != 0 && s.gpu.begin != nullptr && s.gpu.begin(m_serial, m_index)) {
         m_gpu = true;
         s.open->pending_gpu++;
@@ -319,52 +371,69 @@ void Scope::begin(std::string_view name, unsigned flags) {
 
 void Scope::end() {
     State& s = state();
+
     if (m_gpu && s.gpu.end != nullptr) {
         s.gpu.end();
     }
+
     // The frame it was opened in may be closed by now (a frame begun inside the section).
-    if (s.open == nullptr || s.open->serial != m_serial || s.stack.empty() || s.stack.back().index != m_index) {
+    if (s.open == nullptr || s.open->serial != m_serial || s.stack.empty()
+        || s.stack.back().index != m_index) {
         return;
     }
+
     const OpenSection o = s.stack.back();
+
     s.stack.pop_back();
     Section& section = s.open->sections[static_cast<std::size_t>(m_index)];
     const auto now = Clock::now();
+
     section.cpu_ms = ms_between(o.started, now);
+
     if (s.stack.empty()) {
         s.top_ended = now;
     }
+
     section.draw_calls = g_counters[static_cast<std::size_t>(Counter::DrawCalls)] - o.draw_calls;
     section.triangles = g_counters[static_cast<std::size_t>(Counter::Triangles)] - o.triangles;
 }
 
 void lap(std::string_view name) {
     State& s = state();
+
     if (!g_enabled || s.open == nullptr || !s.stack.empty()) {
         return;
     }
+
     const auto now = Clock::now();
     Section& section = append_section(s, name);
+
     section.cpu_ms = ms_between(s.top_ended, now);
     s.top_ended = now;
 }
 
 void gauge(std::string_view name, double value) {
     State& s = state();
+
     if (!g_enabled || s.open == nullptr) {
         return;
     }
+
     auto& gauges = s.open->gauges;
+
     for (std::size_t index = 0; index < s.gauge_count; ++index) {
         auto& [key, held] = gauges[index];
+
         if (key == name) {
             held = value;
             return;
         }
     }
+
     if (s.gauge_count == gauges.size()) {
         gauges.emplace_back();
     }
+
     auto& [key, held] = gauges[s.gauge_count];
     key.assign(name);
     held = value;
@@ -373,11 +442,13 @@ void gauge(std::string_view name, double value) {
 
 double Frame::cpu_ms(std::string_view section) const {
     double total = 0.0;
+
     for (const Section& s : sections) {
         if (s.depth == 0 && s.name == section) {
             total += s.cpu_ms;
         }
     }
+
     return total;
 }
 
@@ -385,37 +456,49 @@ double Frame::gpu_ms() const {
     if (gpu_frame_ms >= 0.0) {
         return gpu_frame_ms;
     }
+
     double total = 0.0;
     bool any = false;
+
     for (const Section& s : sections) {
         if (s.gpu_ms >= 0.0) {
             total += s.gpu_ms;
             any = true;
         }
     }
+
     return any ? total : -1.0;
 }
 
 void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
     State& s = state();
+
     if (!g_enabled) {
         g_counters.fill(0);
+
         if (kind == FrameKind::Tick) {
             s.game_ms = 0.0;
         }
+
         return;
     }
+
     const auto now = Clock::now();
+
     if (s.origin.time_since_epoch().count() == 0) {
         s.origin = now;
     }
+
     close_open(now);
+
     if (s.gpu.poll != nullptr) {
         s.gpu.poll();
     }
+
     flush_dump(false);
     g_counters.fill(0);
     Frame& f = s.frames[s.next_serial % kHistory];
+
     f.serial = s.next_serial++;
     f.tick = tick;
     f.kind = kind;
@@ -431,10 +514,12 @@ void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
     f.counters.fill(0);
     s.section_count = 0;
     s.gauge_count = 0;
+
     if (kind == FrameKind::Tick) {
         f.game_ms = s.game_ms;
         s.game_ms = 0.0;
     }
+
     s.open = &f;
     s.open_started = now;
     s.top_ended = now;
@@ -453,6 +538,7 @@ void game_yielded() {
     profiling::frame("Simulation ticks");
 #endif
     State& s = state();
+
     if (s.game_running) {
         s.game_ms += ms_between(s.game_since, Clock::now());
         s.game_running = false;
@@ -464,6 +550,7 @@ void game_resumed() {
     simulation_zone.emplace("Game simulation", false, std::source_location::current());
 #endif
     State& s = state();
+
     s.game_since = Clock::now();
     s.game_running = true;
 }
@@ -472,16 +559,21 @@ const Frame* history(std::size_t back) {
     State& s = state();
     // The open frame is not history: the newest closed one is the one before it.
     const std::uint64_t newest = s.open != nullptr ? s.next_serial - 1 : s.next_serial;
+
     if (back >= newest || back >= kHistory - 1) {
         return nullptr;
     }
+
     const Frame* f = frame_of(newest - 1 - back);
+
     return f != nullptr && f->closed ? f : nullptr;
 }
 
 std::size_t history_size() {
     State& s = state();
-    const std::uint64_t closed = s.open != nullptr && s.next_serial > 0 ? s.next_serial - 1 : s.next_serial;
+
+    const std::uint64_t closed =
+        s.open != nullptr && s.next_serial > 0 ? s.next_serial - 1 : s.next_serial;
     return static_cast<std::size_t>(closed < kHistory - 1 ? closed : kHistory - 1);
 }
 
@@ -496,6 +588,7 @@ bool gpu_timers() {
 #if defined(OPENRAC_GPU_MARKERS)
 std::string gpu_section_name(std::uint64_t serial, int section) {
     const auto* f = frame_of(serial);
+
     return f && section >= 0 && std::size_t(section) < section_count(*f)
                ? std::string(f->sections[std::size_t(section)].name)
                : std::string{};
@@ -518,10 +611,13 @@ void gpu_passes_split(std::uint64_t serial) {
 
 void gpu_result(std::uint64_t serial, int section, double ms) {
     Frame* f = frame_of(serial);
+
     if (f == nullptr || section < 0 || static_cast<std::size_t>(section) >= section_count(*f)) {
         return;
     }
+
     f->sections[static_cast<std::size_t>(section)].gpu_ms = ms;
+
     if (f->pending_gpu > 0) {
         f->pending_gpu--;
     }
@@ -529,19 +625,25 @@ void gpu_result(std::uint64_t serial, int section, double ms) {
 
 std::uint64_t gpu_frame_begin() {
     State& s = state();
+
     if (!g_enabled || s.open == nullptr) {
         return kNoFrame;
     }
+
     s.open->pending_gpu++;
+
     return s.open->serial;
 }
 
 void gpu_frame_result(std::uint64_t serial, double ms) {
     Frame* f = frame_of(serial);
+
     if (f == nullptr) {
         return;
     }
+
     f->gpu_frame_ms = ms;
+
     if (f->pending_gpu > 0) {
         f->pending_gpu--;
     }
@@ -549,27 +651,34 @@ void gpu_frame_result(std::uint64_t serial, double ms) {
 
 bool open_dump(const std::string& path, std::string& error) {
     State& s = state();
+
     close_dump();
     s.dump = std::fopen(path.c_str(), "w");
+
     if (s.dump == nullptr) {
         error = "cannot write " + path;
         return false;
     }
+
     s.dump_next = s.next_serial;
     set_enabled(Client::Dump, true);
     static bool registered = false;
+
     if (!registered) {
         registered = true;
         std::atexit(close_dump);
     }
+
     return true;
 }
 
 void close_dump() {
     State& s = state();
+
     if (s.dump == nullptr) {
         return;
     }
+
     close_open(Clock::now());
     flush_frames(s.dump_next, true, [&s](const Frame& f) { write_frame(s.dump, f); });
     std::fclose(s.dump);
@@ -583,6 +692,7 @@ bool dumping() {
 
 void set_reader(FrameReader reader, void* user) {
     State& s = state();
+
     s.reader = reader;
     s.reader_user = user;
     s.reader_next = s.next_serial;
@@ -611,11 +721,13 @@ bool starts_on(const char* variable) {
 
 std::vector<Probe*>& probes() {
     static std::vector<Probe*> list;
+
     return list;
 }
 
 const bool& probe(const char* variable, const char* what) {
     const std::lock_guard lock(state().probes_mutex);
+
     // A variable has one probe: a second declaration is handed the first one's switch.
     for (Probe* p : probes()) {
         // The probe of that variable, by name.
@@ -623,9 +735,12 @@ const bool& probe(const char* variable, const char* what) {
             return p->on;
         }
     }
+
     // Kept for the life of the program: the callers hold references to `on`.
     Probe* p = new Probe{variable, what, starts_on(variable)};
+
     probes().push_back(p);
+
     return p->on;
 }
 
@@ -633,11 +748,13 @@ namespace {
 
 std::vector<ShaderFile>& shader_files() {
     static std::vector<ShaderFile> files;
+
     return files;
 }
 
 const char*& shader_root_text() {
     static const char* root = "";
+
     return root;
 }
 

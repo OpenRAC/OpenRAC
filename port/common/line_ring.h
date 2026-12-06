@@ -21,24 +21,29 @@ public:
     // Keeps `line` (its first Width - 1 bytes), forgetting the oldest once full.
     void push(std::string_view line) {
         const std::size_t n = line.size() < Width - 1 ? line.size() : Width - 1;
+
         std::memcpy(m_text[m_next], line.data(), n);
         m_text[m_next][n] = '\0';
         m_length[m_next] = n;
         m_next = (m_next + 1) % Lines;
+
         if (m_count < Lines) {
             ++m_count;
         }
     }
 
     std::size_t size() const { return m_count; }
+
     static constexpr std::size_t capacity() { return Lines; }
 
     // Calls f(text, length) for each line kept, the oldest first.
     template <typename F>
     void each(F&& f) const {
         const std::size_t first = (m_next + Lines - m_count) % Lines;
+
         for (std::size_t i = 0; i < m_count; ++i) {
             const std::size_t at = (first + i) % Lines;
+
             f(static_cast<const char*>(m_text[at]), m_length[at]);
         }
     }

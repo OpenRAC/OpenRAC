@@ -85,9 +85,11 @@ inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
     const int k = 63 - std::countl_zero(mag);
     const int e = lsb_exp + (k - 23);
     const u64 m = k >= 23 ? mag >> (k - 23) : mag << (23 - k);
+
     if (e > 255) {
         return sign | kMax;
     }
+
     if (e < 1) {
         return sign;
     }
@@ -100,6 +102,7 @@ inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
 inline u32 mul(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const u32 sign = (a ^ b) & kSign;
+
     if (exponent(a) == 0 || exponent(b) == 0) {
         return sign;
     }
@@ -114,10 +117,12 @@ inline u32 add(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const int ea = exponent(a);
     const int eb = exponent(b);
+
     if (ea == 0 || eb == 0) {
         if (ea != 0) {
             return a;
         }
+
         if (eb != 0) {
             return b;
         }
@@ -126,9 +131,11 @@ inline u32 add(u32 a, u32 b) {
     const u32 hi = ea >= eb ? a : b;
     u32 lo = ea >= eb ? b : a;
     const int d = exponent(hi) - exponent(lo);
+
     if (d >= 25) {
         return hi;
     }
+
     if (d >= 1) {
         lo &= ~u32{0} << (d - 1);
     }
@@ -136,6 +143,7 @@ inline u32 add(u32 a, u32 b) {
         return (x & kSign) != 0 ? -static_cast<s64>(m) : static_cast<s64>(m);
     };
     const s64 sum = signed_value(hi, mantissa(hi) << d) + signed_value(lo, mantissa(lo));
+
     if (sum == 0) {
         return 0;
     }

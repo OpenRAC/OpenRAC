@@ -119,20 +119,25 @@ inline float headroom(const Levels& levels) {
 // settings (Windows' "SDR content brightness"), so the game looks like the desktop around it.
 inline Levels resolve_levels(int paper_white, int peak, const Display& display) {
     Levels levels;
+
     if (display.relative && display.sdr_white_nits > 0.0f) {
         // White is the system's; the player's peak may only ask for less headroom.
         levels.paper_white = display.sdr_white_nits;
         levels.peak = display.peak_nits > 0.0f ? display.peak_nits : levels.paper_white;
+
         if (peak > 0) {
             levels.peak =
                 std::min(levels.peak, static_cast<float>(std::clamp(peak, kPeakMin, kPeakMax)));
         }
+
         levels.peak = std::max(levels.peak, levels.paper_white);
         return levels;
     }
+
     // A display that says it shows no HDR has no HDR white or peak to give (Mode::On may still
     // send HDR): the defaults then.
     const bool says_hdr = display.known && display.hdr_enabled;
+
     if (paper_white > 0) {
         levels.paper_white =
             static_cast<float>(std::clamp(paper_white, kPaperWhiteMin, kPaperWhiteMax));
@@ -143,13 +148,16 @@ inline Levels resolve_levels(int paper_white, int peak, const Display& display) 
             static_cast<float>(kPaperWhiteMax)
         );
     }
+
     if (peak > 0) {
         levels.peak = static_cast<float>(std::clamp(peak, kPeakMin, kPeakMax));
     } else if (says_hdr && display.peak_nits > 0.0f) {
         levels.peak = std::min(display.peak_nits, kPqMaxNits);
     }
+
     // A peak below paper white would tell the screen the picture is dimmer than it is.
     levels.peak = std::max(levels.peak, levels.paper_white);
+
     return levels;
 }
 
@@ -158,9 +166,11 @@ inline Levels resolve_levels(int paper_white, int peak, const Display& display) 
 // to find out (renderer/vulkan/presentation/surface_format.h), which falls back to the other kind or to SDR.
 inline Output wanted_output(Mode mode, const Display& display, bool prefer_scrgb) {
     const bool hdr = mode == Mode::On && (!display.system_decides || display.hdr_enabled);
+
     if (!hdr) {
         return Output::Sdr;
     }
+
     return prefer_scrgb || display.relative ? Output::ScRgb : Output::Hdr10;
 }
 
@@ -174,6 +184,7 @@ inline float pq_encode(float nits) {
     constexpr float c2 = 2413.0f / 4096.0f * 32.0f;
     constexpr float c3 = 2392.0f / 4096.0f * 32.0f;
     const float y = std::pow(std::clamp(nits / kPqMaxNits, 0.0f, 1.0f), m1);
+
     return std::pow((c1 + c2 * y) / (1.0f + c3 * y), m2);
 }
 
@@ -185,6 +196,7 @@ inline float pq_decode(float signal) {
     constexpr float c2 = 2413.0f / 4096.0f * 32.0f;
     constexpr float c3 = 2392.0f / 4096.0f * 32.0f;
     const float e = std::pow(std::clamp(signal, 0.0f, 1.0f), 1.0f / m2);
+
     return kPqMaxNits * std::pow(std::max(e - c1, 0.0f) / (c2 - c3 * e), 1.0f / m1);
 }
 
@@ -211,12 +223,15 @@ inline float sdr_to_linear(float value) {
 // scaled alike, so the colour's hue stays.
 inline Rgb roll_off_above_white(const Rgb& linear, const Levels& levels) {
     const float m = std::max({linear[0], linear[1], linear[2]});
+
     if (m <= 1.0f) {
         return linear;
     }
+
     const float h = headroom(levels);
     const float to = h > 0.0f ? 1.0f + h * (1.0f - std::exp(-(m - 1.0f) / h)) : 1.0f;
     const float scale = to / m;
+
     return {linear[0] * scale, linear[1] * scale, linear[2] * scale};
 }
 
@@ -226,6 +241,7 @@ inline Rgb linear_to_oklab(const Rgb& c) {
     const float l = std::cbrt(0.4122214708f * c[0] + 0.5363325363f * c[1] + 0.0514459929f * c[2]);
     const float m = std::cbrt(0.2119034982f * c[0] + 0.6806995451f * c[1] + 0.1073969566f * c[2]);
     const float s = std::cbrt(0.0883024619f * c[0] + 0.2817188376f * c[1] + 0.6299787005f * c[2]);
+
     return {
         0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s,
         1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s,
@@ -240,6 +256,7 @@ inline Rgb oklab_to_linear(const Rgb& lab) {
     const float l3 = l * l * l;
     const float m3 = m * m * m;
     const float s3 = s * s * s;
+
     return {
         4.0767416621f * l3 - 3.3077115913f * m3 + 0.2309699292f * s3,
         -1.2684380046f * l3 + 2.6097574011f * m3 - 0.3413193965f * s3,
@@ -261,6 +278,7 @@ inline constexpr float kHueFloor = 0.4f;
 // its lowest channel is at kHueFloor. So SDR hue has no cut-off where SDR turns white.
 inline Rgb sdr_hue_of(const Rgb& linear) {
     const float scale = std::max(std::min({linear[0], linear[1], linear[2]}) / kHueFloor, 1.0f);
+
     return {
         std::min(linear[0] / scale, 1.0f),
         std::min(linear[1] / scale, 1.0f),
@@ -281,13 +299,16 @@ inline Rgb apply_look(const Rgb& hdr, const Rgb& sdr, const Rgb& sdr_hue, const 
     // The hue: HDR's, turned towards SDR's.
     float da = 0.0f;
     float db = 0.0f;
+
     if (chroma > kGreyChroma) {
         da = lab[1] / chroma;
         db = lab[2] / chroma;
     }
+
     if (ref_chroma > kGreyChroma) {
         const float ra = ref[1] / ref_chroma;
         const float rb = ref[2] / ref_chroma;
+
         if (chroma <= kGreyChroma) {
             da = ra;
             db = rb;
@@ -299,6 +320,7 @@ inline Rgb apply_look(const Rgb& hdr, const Rgb& sdr, const Rgb& sdr_hue, const 
             const float ta = da + (ra - da) * amount;
             const float tb = db + (rb - db) * amount;
             const float length = std::hypot(ta, tb);
+
             // Opposite hues at 50% cancel out: keep HDR's.
             if (length > kGreyChroma) {
                 da = ta / length;
@@ -306,35 +328,43 @@ inline Rgb apply_look(const Rgb& hdr, const Rgb& sdr, const Rgb& sdr_hue, const 
             }
         }
     }
+
     const float sdr_chroma = std::hypot(sdr_lab[1], sdr_lab[2]);
     float c = chroma + (sdr_chroma - chroma) * look.sdr_chroma;
     // Blowout: less chroma the brighter above white (BT.709 luminance, 1 = paper white).
     const float y = 0.2126f * hdr[0] + 0.7152f * hdr[1] + 0.0722f * hdr[2];
+
     if (y > 1.0f) {
         c *= 1.0f + (1.0f / y - 1.0f) * look.blowout;
     }
+
     Rgb out = oklab_to_linear({lab[0], da * c, db * c});
     // A turned hue can leave BT.709 (a channel below 0): move towards grey of the same lightness
     // until it fits. The game's colours are all BT.709, so this keeps both outputs alike.
     const float grey = lab[0] * lab[0] * lab[0];
     float keep = 1.0f;
+
     for (const float v : out) {
         if (v < 0.0f) {
             keep = std::min(keep, grey / (grey - v));
         }
     }
+
     for (float& v : out) {
         v = std::max(grey + (v - grey) * keep, 0.0f);  // max: float rounding only
     }
+
     // Never past the peak.
     const float h = headroom(levels);
     const float top = h > 0.0f ? 1.0f + h : 1.0f;
     const float m = std::max({out[0], out[1], out[2]});
+
     if (m > top) {
         for (float& v : out) {
             v *= top / m;
         }
     }
+
     return out;
 }
 
@@ -343,23 +373,28 @@ inline Rgb apply_look(const Rgb& hdr, const Rgb& sdr, const Rgb& sdr_hue, const 
 // look.
 inline Rgb to_light(const Rgb& rgb, const Levels& levels) {
     Rgb linear{sdr_to_linear(rgb[0]), sdr_to_linear(rgb[1]), sdr_to_linear(rgb[2])};
+
     if (std::max({linear[0], linear[1], linear[2]}) <= 1.0f) {
         return linear;
     }
+
     if (levels.look.plain()) {
         return roll_off_above_white(linear, levels);
     }
+
     // The pixel as SDR shows it: each channel clipped at white.
     const Rgb sdr{
         sdr_to_linear(std::min(rgb[0], 1.0f)),
         sdr_to_linear(std::min(rgb[1], 1.0f)),
         sdr_to_linear(std::min(rgb[2], 1.0f)),
     };
+
     if (levels.look.highlights < 1.0f) {
         for (int c = 0; c < 3; ++c) {
             linear[c] = sdr[c] + (linear[c] - sdr[c]) * levels.look.highlights;
         }
     }
+
     // After highlights: at 0 the pixel is SDR's, and so is its hue.
     return apply_look(roll_off_above_white(linear, levels), sdr, sdr_hue_of(linear), levels);
 }
@@ -370,20 +405,27 @@ inline Rgb encode(const Rgb& rgb, Output output, const Levels& levels) {
     if (output == Output::Sdr) {
         return rgb;
     }
+
     const Rgb linear = to_light(rgb, levels);
     Rgb out{};
+
     if (output == Output::ScRgb) {
         const float scale = levels.paper_white / kScRgbUnitNits;
+
         for (int c = 0; c < 3; ++c) {
             out[c] = linear[c] * scale;
         }
+
         return out;
     }
+
     for (int c = 0; c < 3; ++c) {
         const Rgb& row = kBt709ToBt2020[c];
         const float wide = row[0] * linear[0] + row[1] * linear[1] + row[2] * linear[2];
+
         out[c] = pq_encode(wide * levels.paper_white);
     }
+
     return out;
 }
 

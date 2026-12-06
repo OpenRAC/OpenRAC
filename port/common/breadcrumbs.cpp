@@ -26,6 +26,7 @@ Context& context() noexcept {
 // Returns a monotonic timestamp for normal recording; the crash snapshot never reads a clock.
 std::uint64_t tick() noexcept {
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
+
     return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(now).count()
     );
@@ -44,53 +45,66 @@ void Breadcrumbs::record(
     const std::size_t owner = thread == BreadcrumbThread::Render ? 1 : 0;
     const auto index = m_next[owner].fetch_add(1, std::memory_order_relaxed) % kPerThread;
     auto& slot = m_slots[owner][index];
+
     // An interrupted writer or simultaneous snapshot must never make recording wait.
     if (slot.busy.test_and_set(std::memory_order_acquire)) {
         return;
     }
+
     auto& entry = slot.entry;
+
     entry.tick = tick;
     entry.sequence = m_sequence.fetch_add(1, std::memory_order_relaxed) + 1;
     entry.value = value;
     entry.thread = thread;
     entry.kind = kind;
     const auto length = std::min(message.size(), kMessageSize - 1);
+
     // Copy a bounded view rather than retaining pointers into temporary or damaged storage.
     for (std::size_t i = 0; i < length; ++i) {
         const auto c = static_cast<unsigned char>(message[i]);
+
         entry.message[i] = c < 0x20 || c == 0x7f ? ' ' : static_cast<char>(c);
     }
+
     entry.message[length] = '\0';
     slot.busy.clear(std::memory_order_release);
 }
 
 std::size_t Breadcrumbs::snapshot(Snapshot& out) noexcept {
     std::size_t count = 0;
+
     // Try each slot once: a writer stopped by the fault cannot block its own report.
     for (auto& trail : m_slots) {
         for (auto& slot : trail) {
             if (slot.busy.test_and_set(std::memory_order_acquire)) {
                 continue;
             }
+
             // Empty slots contain no event; copying while claimed cannot observe a torn message.
             if (slot.entry.sequence != 0) {
                 out[count++] = slot.entry;
             }
+
             slot.busy.clear(std::memory_order_release);
         }
     }
+
     // Bounded insertion sort uses no library scratch allocation. Sequence resolves clock ties.
     for (std::size_t i = 1; i < count; ++i) {
         const Entry entry = out[i];
         std::size_t at = i;
+
         while (at > 0
                && (out[at - 1].tick > entry.tick
                    || (out[at - 1].tick == entry.tick && out[at - 1].sequence > entry.sequence))) {
             out[at] = out[at - 1];
             --at;
         }
+
         out[at] = entry;
     }
+
     return count;
 }
 
@@ -112,6 +126,7 @@ void level_breadcrumb(std::string_view message, int level) noexcept {
 
 void breadcrumb(std::string_view message) noexcept {
     const auto& current = context();
+
     // Standalone renderers outside a captured game/view frame need no implicit trail traffic.
     if (current.active) {
         breadcrumb(current.thread, message, current.frame);
@@ -120,6 +135,7 @@ void breadcrumb(std::string_view message) noexcept {
 
 void failure_breadcrumb(std::string_view message) noexcept {
     const auto& current = context();
+
     breadcrumb(current.thread, message, current.active ? current.frame : -1);
 }
 

@@ -58,6 +58,7 @@ inline void report(std::string_view where, std::string_view what, Reporter repor
     if (reporter == nullptr) {
         reporter = report_to_log;
     }
+
     reporter(message.data());
 }
 
@@ -92,6 +93,7 @@ std::invoke_result_t<Body> call(
     } catch (...) {
         report_current_exception(where, reporter);
     }
+
     return failure;
 }
 

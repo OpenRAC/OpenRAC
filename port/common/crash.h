@@ -60,7 +60,9 @@ void set_moby_source(MobySource source);
 
 // Where reports go (`folder` is made when the first is written), the program's name and the
 // session's id (the time it started, as the log's header has it). Prepares what report() needs.
-void configure(const std::filesystem::path& folder, const std::string& program, const std::string& session);
+void configure(
+    const std::filesystem::path& folder, const std::string& program, const std::string& session
+);
 
 // An alternate stack for this thread's signal handler, so a stack that overflowed can still be
 // reported (POSIX; nothing on Windows). Each thread that runs game code calls it once.
@@ -75,6 +77,7 @@ struct ModImage {
     const char* file;  // the library's file name
     const void* base;  // where the system loaded it
 };
+
 void set_mods(const ModImage* mods, int count);
 // The script mod running when the report is written (game/common/mod_scripts.cpp): *current is its
 // id, or null when no script runs. The pointer must last as long as the program.
@@ -108,7 +111,9 @@ public:
     Text& str(const char* s);
     Text& dec(long long v);
     Text& hex(std::uint64_t v, int digits = 0);
+
     const char* c_str() const { return m_buf; }
+
     std::size_t size() const { return m_len; }
 
 private:

@@ -677,6 +677,7 @@ constexpr bool rows_in_order() {
             return false;
         }
     }
+
     return true;
 }
 
@@ -693,6 +694,7 @@ using Snapshot = std::array<StoredValue, kVariableCount>;
 // Reads every variable of the table from the environment.
 Snapshot read_environment() {
     Snapshot values;
+
     for (const Variable& row : kVariables) {
         // std::getenv wants the name ending in a NUL, which a view need not have.
         const std::string name(row.name);
@@ -703,9 +705,11 @@ Snapshot read_environment() {
         if (found != nullptr) {
             stored.text = std::string(found);
         }
+
         if (row.kind == Kind::Path) {
 #if defined(_WIN32)
             const std::wstring wide_name(name.begin(), name.end());
+
             if (const wchar_t* wide = _wgetenv(wide_name.c_str())) {
                 stored.path = std::filesystem::path(wide);
             }
@@ -716,6 +720,7 @@ Snapshot read_environment() {
 #endif
         }
     }
+
     return values;
 }
 
@@ -746,6 +751,7 @@ std::optional<Var> find(std::string_view name) {
             return row.var;
         }
     }
+
     return std::nullopt;
 }
 
@@ -769,12 +775,14 @@ std::optional<std::filesystem::path> path(Var var) {
 
 bool flag(Var var) {
     const Variable& row = variable(var);
+
     assert(row.kind == Kind::Flag);
     return reads_as_on(row.truth, value(var));
 }
 
 std::int64_t integer(Var var, std::int64_t fallback) {
     const Variable& row = variable(var);
+
     assert(row.kind == Kind::Integer || row.kind == Kind::Hex);
 
     // A Kind::Hex is the one integer written in hexadecimal.
@@ -816,6 +824,7 @@ bool reads_as_on(Truth truth, std::optional<std::string_view> value) {
         case Truth::UnlessZero:  // OPENRAC_ANIM, OPENRAC_SUN_SHADOWS
             return !value.has_value() || *value != "0";
     }
+
     return false;
 }
 
