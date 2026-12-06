@@ -28,10 +28,13 @@ float value(std::uint32_t x) {
 // The order of the EE's comparisons: sign and magnitude, every zero (exponent 0) equal.
 std::int64_t key(float x) {
     const std::uint32_t u = bits(x);
+
     if ((u & 0x7F800000u) == 0) {
         return 0;
     }
+
     const auto magnitude = static_cast<std::int64_t>(u & ps2::kMax);
+
     return (u & ps2::kSign) != 0 ? -magnitude : magnitude;
 }
 

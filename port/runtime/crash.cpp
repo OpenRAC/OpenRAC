@@ -21,17 +21,16 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <csignal>
 #include <windows.h>
+#include <csignal>
 #else
 #include <csignal>
 #include <cstring>
 #include <dlfcn.h>
 #include <execinfo.h>
-#include <unistd.h>
-
 #include <sys/mman.h>
 #include <sys/ucontext.h>
+#include <unistd.h>
 #if defined(__linux__)
 #include <ucontext.h>
 #endif
@@ -60,6 +59,7 @@ namespace {
 // std::terminate: a C++ exception nobody caught (or a noexcept one broken).
 [[noreturn]] void on_terminate() {
     crash::Text reason;
+
     reason.str("a C++ exception nobody caught");
 
     if (const std::exception_ptr e = std::current_exception()) {
@@ -91,18 +91,22 @@ void image_range(const void* module, std::uintptr_t& low, std::uintptr_t& high) 
     const auto* base = static_cast<const std::uint8_t*>(module);
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+
     low = reinterpret_cast<std::uintptr_t>(base);
     high = low + nt->OptionalHeader.SizeOfImage;
 }
 
 bool in_own_code(const void* address) {
     const auto at = reinterpret_cast<std::uintptr_t>(address);
+
     for (const CodeRange& range : g_own) {
         const std::uintptr_t low = range.low.load(std::memory_order_acquire);
+
         if (low != 0 && at >= low && at < range.high.load(std::memory_order_acquire)) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -114,6 +118,7 @@ bool in_own_code(const void* address) {
         && record.NumberParameters >= 2) {
         const auto kind = record.ExceptionInformation[0];
         const auto* host = reinterpret_cast<const void*>(record.ExceptionInformation[1]);
+
         report(
             host,
             kind == 1   ? "write"
@@ -206,6 +211,7 @@ std::uint32_t g_guard_skip = 0;
 void on_step(int, siginfo_t*, void* context) {
 #if defined(__linux__) && defined(__x86_64__)
     auto* uc = static_cast<ucontext_t*>(context);
+
     uc->uc_mcontext.gregs[REG_EFL] &= ~0x100LL;
 
     if (g_guard_page != nullptr) {
@@ -249,6 +255,7 @@ const char* faulting_function() {
 
         if (dladdr(frames[i], &info) != 0 && info.dli_sname != nullptr) {
             const char* name = info.dli_sname;
+
             name += name[0] == '_' ? 1 : 0;  // macOS's names
 
             if (std::strncmp(name, "func_", 5) == 0 || std::strncmp(name, "FUN_", 4) == 0) {
@@ -271,6 +278,7 @@ bool soft_fault(std::uint8_t* at, void* context) {
     }
 
     const auto size = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
+
     auto* page =
         reinterpret_cast<std::uint8_t*>(reinterpret_cast<std::uintptr_t>(at) & ~(size - 1));
 
@@ -312,6 +320,7 @@ void on_signal(int sig, siginfo_t* info, void* context) {
         if (Memory::get().contains(at, &address) && address >= g_guard_low && address < g_guard_high
             && g_guard_skip-- == 0) {
             crash::Text reason;
+
             reason.str("OPENRAC_GUARD: a write into the guarded range, at game address ")
                 .hex(address, 8);
             crash::report(reason.c_str(), crash::Kind::Signal);
@@ -388,6 +397,7 @@ void guard_writes(gaddr address, std::uint32_t bytes, std::uint32_t skip) {
 #if !defined(_WIN32)
     const auto page = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
     const auto first = reinterpret_cast<std::uintptr_t>(openrac_guest_base + address) & ~(page - 1);
+
     const auto last =
         reinterpret_cast<std::uintptr_t>(openrac_guest_base + address + bytes - 1) & ~(page - 1);
 
@@ -423,18 +433,24 @@ void add_own_library(const void* module) {
     if (module == nullptr) {
         return;
     }
+
     std::uintptr_t low = 0, high = 0;
+
     image_range(module, low, high);
+
     for (CodeRange& range : g_own) {
         std::uintptr_t free = 0;
+
         if (range.low.load(std::memory_order_relaxed) == low) {
             return;  // already in
         }
+
         if (range.low.compare_exchange_strong(free, low, std::memory_order_acq_rel)) {
             range.high.store(high, std::memory_order_release);
             return;
         }
     }
+
     // All taken: its faults are still reported by on_unhandled.
 #else
     (void)module;
@@ -444,6 +460,7 @@ void add_own_library(const void* module) {
 void remove_own_library(const void* module) {
 #if defined(_WIN32)
     const auto low = reinterpret_cast<std::uintptr_t>(module);
+
     for (CodeRange& range : g_own) {
         if (low != 0 && range.low.load(std::memory_order_relaxed) == low) {
             range.high.store(0, std::memory_order_release);

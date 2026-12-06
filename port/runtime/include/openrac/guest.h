@@ -46,7 +46,7 @@ __extension__ typedef unsigned __int128 openrac_u128;
  * (locals whose address is taken, string literals). Everything else in the
  * reservation is inaccessible, so a stray access stops with its address. */
 #define GUEST_RAM 0x00000000u
-#define GUEST_RAM_SIZE 0x02000000u /* 32 MB */
+#define GUEST_RAM_SIZE 0x02000000u          /* 32 MB */
 #define GUEST_RAM_EXPANDED_SIZE 0x10000000u /* modded arena for virtual streams */
 #define GUEST_RAM_UNCACHED 0x20000000u
 #define GUEST_RAM_UNCACHED_ACCEL 0x30000000u
@@ -134,6 +134,7 @@ static inline gaddr openrac_guest_target_table(gaddr original) {
     if (openrac_guest_ram_size <= GUEST_RAM_SIZE) {
         return original;
     }
+
     return GUEST_RAM + openrac_guest_ram_size - OPENRAC_EXPANDED_TARGET_TABLE_RESERVE;
 }
 
@@ -146,6 +147,7 @@ static inline gaddr openrac_guest_ram_top(gaddr original) {
     if (openrac_guest_ram_size <= GUEST_RAM_SIZE) {
         return original;
     }
+
     return original + (openrac_guest_ram_size - OPENRAC_EXPANDED_RAC1_RESERVE - GUEST_RAM_SIZE);
 }
 
@@ -157,12 +159,15 @@ static inline gaddr openrac_guest_ram_address_for_size(gaddr address, uint32_t r
     if (address < ram_size) {
         return address;
     }
+
     if (address >= GUEST_RAM_UNCACHED && address - GUEST_RAM_UNCACHED < ram_size) {
         return address - GUEST_RAM_UNCACHED;
     }
+
     if (address >= GUEST_RAM_UNCACHED_ACCEL && address - GUEST_RAM_UNCACHED_ACCEL < ram_size) {
         return address - GUEST_RAM_UNCACHED_ACCEL;
     }
+
     return address & 0x01FFFFFFu;
 }
 
@@ -210,8 +215,8 @@ static inline void openrac_guest_frame_end(gaddr* saved) {
  * (a copy of a 16-byte point into it), whose fourth word lands in the slot's
  * padding on the console, not in the next local. T is a type name. */
 #define OPENRAC_FRAME_BLK(T)                                                                       \
-    (!((sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8 || sizeof(T) == 16) && \
-       _Alignof(T) >= sizeof(T)))
+    (!((sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8 || sizeof(T) == 16)   \
+       && _Alignof(T) >= sizeof(T)))
 #define OPENRAC_FRAME_ALIGN(T) (OPENRAC_FRAME_BLK(T) ? 16 : _Alignof(T))
 #define OPENRAC_FRAME_SIZE(T) (OPENRAC_FRAME_BLK(T) ? (sizeof(T) + 15) & ~(size_t)15 : sizeof(T))
 
@@ -317,13 +322,16 @@ openrac_host_fn openrac_guest_function_named(const char* name);
 #endif
 #endif
 typedef uint64_t (*openrac_regs_thunk)(const uint64_t* ints, const float* floats, float* result);
+
 typedef struct openrac_thunk_entry {
     openrac_host_fn fn;
     openrac_regs_thunk thunk;
 } openrac_thunk_entry;
+
 void openrac_guest_register_thunks(const openrac_thunk_entry* entries, size_t count);
-uint64_t openrac_guest_call_regs(gaddr address, const uint64_t* ints, const float* floats, float* result,
-                                 int float_result);
+uint64_t openrac_guest_call_regs(
+    gaddr address, const uint64_t* ints, const float* floats, float* result, int float_result
+);
 
 /* A call through a code address with a0 set, which matched C writes as inline assembly
  * (`move $4, %A; jal $31, %F`: rac2-decomp's call_hook, each object's update hook; hostgen's
@@ -332,6 +340,7 @@ static inline void openrac_guest_call_a0(gaddr address, gaddr a0) {
     const uint64_t ints[8] = {a0, 0, 0, 0, 0, 0, 0, 0};
     const float floats[8] = {0};
     float result;
+
     (void)openrac_guest_call_regs(address, ints, floats, &result, 0);
 }
 
@@ -350,8 +359,9 @@ void openrac_guest_set_overlay_source(int (*current)(void));
  * tables are built when a level's code is first used, by pairing the address
  * operands of each function's executable code with its copy in the level's
  * code (the two differ only in addresses), so nothing of the game is stored. */
-void openrac_guest_set_relocation(gaddr low, gaddr high, gaddr gp, const uint8_t* exe_code,
-                                  gaddr exe_base, uint32_t exe_size);
+void openrac_guest_set_relocation(
+    gaddr low, gaddr high, gaddr gp, const uint8_t* exe_code, gaddr exe_base, uint32_t exe_size
+);
 extern OPENRAC_GUEST_GLOBAL gaddr openrac_relocate_low, openrac_relocate_high;
 /* The executable as its loader placed it before the game ran (load_elf keeps a copy, openrac/elf.h):
  * its bytes in [low, high) copied back into memory; returns how many. For a game that loads its boot
@@ -361,11 +371,13 @@ extern OPENRAC_GUEST_GLOBAL gaddr openrac_relocate_low, openrac_relocate_high;
 uint32_t openrac_guest_restore_executable(gaddr low, gaddr high);
 gaddr openrac_relocate_data(gaddr address);
 gaddr openrac_relocate_code(gaddr address);
+
 static inline gaddr OPENRAC_DATA(gaddr a) {
     return a - openrac_relocate_low < openrac_relocate_high - openrac_relocate_low
                ? openrac_relocate_data(a)
                : a;
 }
+
 static inline gaddr OPENRAC_CODE(gaddr a) {
     return openrac_relocate_high != 0 ? openrac_relocate_code(a) : a;
 }
@@ -384,8 +396,9 @@ gaddr openrac_folded_call(const uint32_t* places, int count, gaddr caller, uint3
  * in the program loaded); `fallback` when it forms none (or its size is not known). The places of a
  * folded wrapper call other functions (rac1's Umbris sea: each class registers its own wrapper of
  * the liquid grid's draw), so the address of the first in the level is not the one retail takes. */
-gaddr openrac_folded_address(const uint32_t* places, int count, gaddr caller, uint32_t size, int k,
-                             gaddr fallback);
+gaddr openrac_folded_address(
+    const uint32_t* places, int count, gaddr caller, uint32_t size, int k, gaddr fallback
+);
 
 /* Level to level: a function several levels' programs carry is written with the addresses of the
  * level its name gives (rac1: func_L05_... has level 5's). OPENRAC_LDATA and OPENRAC_LCODE give
@@ -440,9 +453,11 @@ extern OPENRAC_GUEST_GLOBAL gaddr openrac_guest_last_entry;
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_hi_args[4];
 extern OPENRAC_GUEST_GLOBAL int openrac_guest_hi_pending;
 extern OPENRAC_GUEST_GLOBAL openrac_host_fn openrac_guest_last_fn;
+
 static inline gaddr openrac_guest_entry(openrac_host_fn self) {
     return openrac_guest_last_fn == self ? openrac_guest_last_entry : 0;
 }
+
 gaddr openrac_code_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target);
 /* Where the loaded level's copy of the executable's function `caller` calls, at the call the
  * executable's makes to `callee`: the level's own routine when the copy calls one of its own there
@@ -456,7 +471,9 @@ gaddr openrac_level_call(gaddr caller, uint32_t size, gaddr callee);
  * the same instructions of the copy at `self` (0: the copy of canon in the program loaded; in level
  * `from`'s own program, canon itself). Retail's Suck Cannon (func_L00_002DB810) skips the mobys whose
  * class function is the leaf next to it, a place of that name. `fallback` where no copy forms one. */
-gaddr openrac_code_formed(int from, gaddr canon, uint32_t size, gaddr self, gaddr target, gaddr fallback);
+gaddr openrac_code_formed(
+    int from, gaddr canon, uint32_t size, gaddr self, gaddr target, gaddr fallback
+);
 /* The same for a global: where the copy at `self` reads or writes what the copy at `canon` does at
  * `target` (folded copies of one function in one program, each on its own globals: a lui and the
  * addiu, ori, load or store that completes it, or such an instruction on $gp for a small global,
@@ -476,7 +493,9 @@ gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
  * program) calls that level's function at the same instruction; a k past the code's calls (the
  * compiler merged two of the C's into one jal) is its first. In the executable's own program, or
  * where the copy does not call at that place, it is the stub (OPENRAC_CODE's). */
-gaddr openrac_hook_in_copy(gaddr exe_fn, uint32_t size, int home, gaddr home_fn, gaddr stub, uint32_t k);
+gaddr openrac_hook_in_copy(
+    gaddr exe_fn, uint32_t size, int home, gaddr home_fn, gaddr stub, uint32_t k
+);
 
 /* The EE FPU's divide, for the game's float `/`: no infinities or NaNs. A divisor of zero (or a
  * denormal, which the EE reads as zero) gives +-FLT_MAX with the operands' signs XORed, and a
@@ -507,13 +526,17 @@ static inline float openrac_fdiv(float a, float b) {
     uint32_t ua, ub;
     memcpy(&ua, &a, 4);
     memcpy(&ub, &b, 4);
+
     if ((ub & 0x7F800000u) == 0) {
         return ((ua ^ ub) & 0x80000000u) != 0 ? -3.40282347e38f : 3.40282347e38f;
     }
+
     const float q = a / b;
+
     if (__builtin_isinf(q)) {
         return q < 0.0f ? -3.40282347e38f : 3.40282347e38f;
     }
+
     return q;
 }
 
@@ -526,10 +549,12 @@ static inline int32_t openrac_f2i(double x) {
     if (x >= 2147483647.0) {
         return 2147483647;
     }
+
     if (x > -2147483648.0) {
         return (int32_t)x;
     }
-    return (int32_t)-2147483647 - 1;  /* and a NaN, which the EE never makes */
+
+    return (int32_t)-2147483647 - 1; /* and a NaN, which the EE never makes */
 }
 
 /* To a 32-bit unsigned int, as the console's compiler wrote it: below 2^31 the signed conversion
@@ -539,6 +564,7 @@ static inline uint32_t openrac_f2u(double x) {
     if (x >= 2147483648.0) {
         return (uint32_t)openrac_f2i(x - 2147483648.0) ^ 0x80000000u;
     }
+
     return (uint32_t)openrac_f2i(x);
 }
 

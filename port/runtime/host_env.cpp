@@ -27,9 +27,11 @@ void report_unknown(std::string_view name) {
     static std::set<std::string, std::less<>> reported;
 
     const std::scoped_lock held(lock);
+
     if (reported.contains(name)) {
         return;
     }
+
     reported.emplace(name);
     log::error("host_env: {} is not in common/env.h's table; it reads as unset", name);
 }
@@ -45,6 +47,7 @@ extern "C" const char* openrac_env_string(const char* name) {
     }
 
     const std::optional<openrac::env::Var> var = openrac::env::find(name);
+
     if (!var) {
         openrac::runtime::report_unknown(name);
         return nullptr;
@@ -52,5 +55,6 @@ extern "C" const char* openrac_env_string(const char* name) {
 
     // The kept value ends in a NUL and lives as long as the program (env.h), so C can hold it.
     const std::optional<std::string_view> value = openrac::env::value(*var);
+
     return value ? value->data() : nullptr;
 }

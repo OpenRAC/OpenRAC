@@ -71,16 +71,22 @@ public:
     template <typename Find>
     gaddr remember(const Key& key, Find&& find) {
         const unsigned generation = g_answer_generation.load(std::memory_order_relaxed);
+
         if (generation != m_generation) {
             m_entries.fill(Entry{});
             m_generation = generation;
         }
+
         Entry& e = m_entries[slot(key)];
+
         if (e.used && e.key == key) {
             return e.result;
         }
+
         const gaddr result = find();
+
         e = Entry{key, result, true};
+
         return result;
     }
 
@@ -95,12 +101,14 @@ private:
 
     static std::size_t slot(const Key& key) {
         std::uint64_t h = 0;
+
         std::apply(
             [&h](const auto&... part) {
                 ((h = (h ^ static_cast<std::uint64_t>(part)) * 0x9E3779B97F4A7C15ull), ...);
             },
             key
         );
+
         return static_cast<std::size_t>(h >> (64 - kSlotBits));
     }
 
@@ -187,16 +195,21 @@ const Entry* find(gaddr address) {
     if (g_overlay_source != nullptr) {
         g_overlay = g_overlay_source();
     }
+
     if (g_overlay != OPENRAC_OVERLAY_EXE) {
         auto level = g_overlays.find(g_overlay);
+
         if (level != g_overlays.end()) {
             auto it = level->second.find(address);
+
             if (it != level->second.end()) {
                 return &it->second;
             }
         }
     }
+
     auto it = g_exe.find(address);
+
     return it == g_exe.end() ? nullptr : &it->second;
 }
 
@@ -222,26 +235,36 @@ std::map<gaddr, int> g_unknown_calls;
 void unknown_function() {
     std::scoped_lock hold(g_unknown_lock);
     const int calls = ++g_unknown_calls[g_unknown_target];
+
     // [verbose log] It goes on being called: said again at 10, 100, 1000... calls.
     if (calls >= 10 && openrac::log::verbose_on()) {
         int n = calls;
+
         while (n % 10 == 0) {
             n /= 10;
         }
+
         if (n == 1) {
-            openrac::log::verbose("call to code address {:#010x} again: {} calls (overlay {})", g_unknown_target,
-                                  calls, g_overlay);
+            openrac::log::verbose(
+                "call to code address {:#010x} again: {} calls (overlay {})",
+                g_unknown_target,
+                calls,
+                g_overlay
+            );
         }
     }
+
     if (calls == 1) {
         error(
             "call to code address {:#010x}, which no function of the port has (overlay {})",
             g_unknown_target,
             g_overlay
         );
+
         // Who made the call: the translated functions above this one.
         for (int depth = 0; depth < 4; ++depth) {
             char who[256];
+
             openrac_host_caller(depth, who, sizeof(who));
             error("  from {}", who);
         }
@@ -262,17 +285,21 @@ std::map<std::string, const openrac_reach_site*> g_stub_sites;
 // first (which openrac_guest_missing counted).
 unsigned long missing_count(const std::string& name, unsigned long direct) {
     const auto it = g_stub_sites.find(name);
+
     return it == g_stub_sites.end() ? direct : direct - 1 + it->second->calls;
 }
 
 void json_string(std::FILE* f, const char* s) {
     std::fputc('"', f);
+
     for (; s != nullptr && *s != 0; ++s) {
         if (*s == '"' || *s == '\\') {
             std::fputc('\\', f);
         }
+
         std::fputc(static_cast<unsigned char>(*s) < 0x20 ? ' ' : *s, f);
     }
+
     std::fputc('"', f);
 }
 
@@ -282,21 +309,27 @@ extern "C" {
 
 gaddr openrac_guest_frame(uint32_t size) {
     const gaddr sp = (openrac_guest_sp - size) & ~0xFu;
+
     if (sp < GUEST_STACK_BOTTOM || sp > openrac_guest_sp) {
         fatalf("the game stack is full ({} bytes asked)", size);
     }
+
     openrac_guest_sp = sp;
+
     return sp;
 }
 
 gaddr openrac_guest_static(uint32_t size) {
     std::scoped_lock hold(g_allocations_lock);
     const gaddr at = g_statics_next;
+
     if (at + size > g_static_sites_begin) {
         fatalf("the statics region is full");
     }
+
     g_statics_next = (at + size + 15) & ~15u;
     g_allocation_generation.fetch_add(1, std::memory_order_relaxed);
+
     return at;
 }
 
@@ -304,7 +337,9 @@ void openrac_guest_get_allocation_state(openrac_guest_allocation_state* state) {
     if (state == nullptr) {
         return;
     }
+
     std::scoped_lock hold(g_allocations_lock);
+
     state->strings_end = g_strings_next;
     state->statics_end = g_statics_next;
     state->static_sites_begin = g_static_sites_begin;
@@ -314,28 +349,37 @@ gaddr openrac_guest_static_site(uint32_t size, uint64_t site, int* fresh) {
     if (site == 0 || size == 0 || fresh == nullptr) {
         fatalf("a translated static has an invalid call-site id or size");
     }
+
     std::scoped_lock hold(g_allocations_lock);
     const auto found = g_static_sites.find(site);
+
     if (found != g_static_sites.end()) {
         if (found->second.size != size) {
             fatalf("a translated static call-site changed size");
         }
+
         *fresh = 0;
         return found->second.address;
     }
+
     const gaddr aligned = (size + 15u) & ~15u;
+
     if (g_static_sites_begin > kStaticSitesEnd
         || aligned > g_static_sites_begin - kStaticSitesBegin) {
         fatalf("the translated statics region is full");
     }
+
     const gaddr at = (g_static_sites_begin - aligned) & ~15u;
+
     if (at < kStaticSitesBegin || at < g_statics_next) {
         fatalf("the translated statics region overlaps host statics");
     }
+
     g_static_sites_begin = at;
     g_static_sites.emplace(site, StaticSite{at, size});
     g_allocation_generation.fetch_add(1, std::memory_order_relaxed);
     *fresh = 1;
+
     return at;
 }
 
@@ -351,17 +395,22 @@ gaddr openrac_guest_string(const char* s, size_t size) {
     std::scoped_lock hold(g_allocations_lock);
     std::string key(s, size);
     auto it = g_strings.find(key);
+
     if (it != g_strings.end()) {
         return it->second;
     }
+
     const gaddr at = g_strings_next;
+
     if (at + size > GUEST_STRINGS + GUEST_STRINGS_SIZE) {
         fatalf("the string region is full");
     }
+
     std::memcpy(G(at), s, size);
     g_strings_next = (at + static_cast<gaddr>(size) + 3) & ~3u;
     g_strings.emplace(std::move(key), at);
     g_allocation_generation.fetch_add(1, std::memory_order_relaxed);
+
     return at;
 }
 
@@ -371,12 +420,15 @@ size_t openrac_guest_snapshot_metadata_capacity(void) {
 
 size_t openrac_guest_snapshot_metadata_size(void) {
     std::scoped_lock hold(g_allocations_lock);
+
     std::size_t size =
         sizeof(AllocationMetadataHeader) + g_static_sites.size() * sizeof(SiteMetadata);
+
     for (const auto& [text, address] : g_strings) {
         (void)address;
         size += sizeof(StringMetadata) + text.size();
     }
+
     return size;
 }
 
@@ -384,22 +436,30 @@ int openrac_guest_snapshot_metadata_save(void* output, size_t capacity, size_t* 
     if (output == nullptr || used == nullptr || capacity < sizeof(AllocationMetadataHeader)) {
         return -1;
     }
+
     std::scoped_lock hold(g_allocations_lock);
+
     std::size_t required =
         sizeof(AllocationMetadataHeader) + g_static_sites.size() * sizeof(SiteMetadata);
+
     for (const auto& [text, address] : g_strings) {
         (void)address;
+
         if (text.size() > UINT32_MAX) {
             return -1;
         }
+
         required += sizeof(StringMetadata) + text.size();
     }
+
     if (required > capacity || required > kAllocationMetadataCapacity
         || g_strings.size() > UINT32_MAX || g_static_sites.size() > UINT32_MAX) {
         return -1;
     }
+
     auto* bytes = static_cast<std::uint8_t*>(output);
     AllocationMetadataHeader header{};
+
     std::memcpy(header.magic, kAllocationMetadataMagic, sizeof(kAllocationMetadataMagic));
     header.version = kAllocationMetadataVersion;
     header.strings_count = static_cast<std::uint32_t>(g_strings.size());
@@ -407,27 +467,35 @@ int openrac_guest_snapshot_metadata_save(void* output, size_t capacity, size_t* 
     header.used = static_cast<std::uint32_t>(required);
     header.allocations = {g_strings_next, g_statics_next, g_static_sites_begin};
     std::size_t at = sizeof(header);
+
     for (const auto& [text, address] : g_strings) {
         const StringMetadata item{address, static_cast<std::uint32_t>(text.size())};
+
         if (at + sizeof(item) + text.size() > capacity) {
             return -1;
         }
+
         std::memcpy(bytes + at, &item, sizeof(item));
         at += sizeof(item);
         std::memcpy(bytes + at, text.data(), text.size());
         at += text.size();
     }
+
     for (const auto& [id, site] : g_static_sites) {
         const SiteMetadata item{id, site.address, site.size};
+
         if (at + sizeof(item) > capacity) {
             return -1;
         }
+
         std::memcpy(bytes + at, &item, sizeof(item));
         at += sizeof(item);
     }
+
     header.used = static_cast<std::uint32_t>(at);
     std::memcpy(bytes, &header, sizeof(header));
     *used = at;
+
     return 0;
 }
 
@@ -438,8 +506,11 @@ int openrac_guest_snapshot_metadata_load(
         || size > kAllocationMetadataCapacity) {
         return -1;
     }
+
     AllocationMetadataHeader header{};
+
     std::memcpy(&header, input, sizeof(header));
+
     if (std::memcmp(header.magic, kAllocationMetadataMagic, sizeof(kAllocationMetadataMagic)) != 0
         || header.version != kAllocationMetadataVersion || header.used != size
         || header.allocations.strings_end < GUEST_STRINGS
@@ -452,35 +523,47 @@ int openrac_guest_snapshot_metadata_load(
         || std::memcmp(&header.allocations, expected, sizeof(*expected)) != 0) {
         return -1;
     }
+
     std::unordered_map<std::string, gaddr> strings;
     std::map<std::uint64_t, StaticSite> sites;
     const auto* bytes = static_cast<const std::uint8_t*>(input);
     std::size_t at = sizeof(header);
+
     for (std::uint32_t i = 0; i < header.strings_count; ++i) {
         if (at + sizeof(StringMetadata) > size) {
             return -1;
         }
+
         StringMetadata item{};
+
         std::memcpy(&item, bytes + at, sizeof(item));
         at += sizeof(item);
+
         if (item.size == 0 || item.address < GUEST_STRINGS
             || item.size > GUEST_STRINGS + GUEST_STRINGS_SIZE - item.address
             || item.address + item.size > header.allocations.strings_end || at + item.size > size) {
             return -1;
         }
+
         std::string text(reinterpret_cast<const char*>(bytes + at), item.size);
+
         at += item.size;
+
         if (!strings.emplace(std::move(text), item.address).second) {
             return -1;
         }
     }
+
     for (std::uint32_t i = 0; i < header.sites_count; ++i) {
         if (at + sizeof(SiteMetadata) > size) {
             return -1;
         }
+
         SiteMetadata item{};
+
         std::memcpy(&item, bytes + at, sizeof(item));
         at += sizeof(item);
+
         if (item.id == 0 || item.size == 0 || item.address < header.allocations.static_sites_begin
             || item.address > kStaticSitesEnd || item.size > kStaticSitesEnd - item.address
             || item.address + item.size > kStaticSitesEnd
@@ -488,43 +571,58 @@ int openrac_guest_snapshot_metadata_load(
             return -1;
         }
     }
+
     if (at != size) {
         return -1;
     }
+
     if (sites.size() != header.sites_count || strings.size() != header.strings_count) {
         return -1;
     }
+
     std::vector<std::pair<gaddr, gaddr>> site_ranges;
+
     site_ranges.reserve(sites.size());
+
     for (const auto& [id, site] : sites) {
         (void)id;
         site_ranges.emplace_back(site.address, site.address + site.size);
     }
+
     std::sort(site_ranges.begin(), site_ranges.end());
+
     for (std::size_t i = 1; i < site_ranges.size(); ++i) {
         if (site_ranges[i - 1].second > site_ranges[i].first) {
             return -1;
         }
     }
+
     std::vector<std::pair<gaddr, gaddr>> string_ranges;
+
     string_ranges.reserve(strings.size());
+
     for (const auto& [text, address] : strings) {
         string_ranges.emplace_back(address, address + static_cast<gaddr>(text.size()));
     }
+
     std::sort(string_ranges.begin(), string_ranges.end());
+
     if (!string_ranges.empty() && string_ranges.back().second > header.allocations.strings_end) {
         return -1;
     }
+
     for (std::size_t i = 1; i < string_ranges.size(); ++i) {
         if (string_ranges[i - 1].second > string_ranges[i].first) {
             return -1;
         }
     }
+
     // A cold restore may replace a process that has already allocated more
     // guest statics than the saved process had. The saved address map and
     // allocator boundary are authoritative; cache generations below make
     // translated call sites refresh their host-side cached addresses.
     std::scoped_lock hold(g_allocations_lock);
+
     g_strings = std::move(strings);
     g_static_sites = std::move(sites);
     g_strings_next = header.allocations.strings_end;
@@ -532,6 +630,7 @@ int openrac_guest_snapshot_metadata_load(
     g_static_sites_begin = header.allocations.static_sites_begin;
     g_allocation_generation.fetch_add(1, std::memory_order_relaxed);
     g_cache_generation.fetch_add(1, std::memory_order_relaxed);
+
     return 0;
 }
 
@@ -539,16 +638,21 @@ void openrac_guest_register(int overlay, const openrac_fn_entry* entries, size_t
     forget_answers();
     Table& table = overlay == OPENRAC_OVERLAY_EXE ? g_exe : g_overlays[overlay];
     std::unordered_map<openrac_host_fn, int> places;
+
     for (size_t i = 0; i < count; i++) {
         if (++places[entries[i].fn] == 2) {
             g_ambiguous[entries[i].fn] = 1;
         }
-        if (auto [it, added] = g_folded.emplace(entries[i].fn, overlay); !added && it->second != overlay) {
+
+        if (auto [it, added] = g_folded.emplace(entries[i].fn, overlay);
+            !added && it->second != overlay) {
             it->second = kSeveral;
         }
     }
+
     for (size_t i = 0; i < count; i++) {
         auto [it, added] = table.emplace(entries[i].address, Entry{entries[i].fn, entries[i].name});
+
         if (!added && it->second.fn != entries[i].fn) {
             warn(
                 "two functions at {:#010x} in overlay {}: {} and {}; keeping the first",
@@ -578,26 +682,62 @@ void openrac_guest_register_thunks(const openrac_thunk_entry* entries, size_t co
     }
 }
 
-uint64_t openrac_guest_call_regs(gaddr address, const uint64_t* ints, const float* floats, float* result,
-                                 int float_result) {
+uint64_t openrac_guest_call_regs(
+    gaddr address, const uint64_t* ints, const float* floats, float* result, int float_result
+) {
     const openrac_host_fn fn = openrac_guest_function(address);
+
     *result = 0.0f;
+
     if (auto it = g_thunks.find(fn); it != g_thunks.end()) {
         return it->second(ints, floats, result);
     }
+
     // The port's own function (a library replacement, a stub): by the cast, as on System V.
     using F8 = float;
     using U8 = uint64_t;
+
     if (float_result) {
-        *result = reinterpret_cast<float (*)(U8, U8, U8, U8, U8, U8, U8, U8, F8, F8, F8, F8, F8, F8, F8, F8)>(fn)(
-            ints[0], ints[1], ints[2], ints[3], ints[4], ints[5], ints[6], ints[7], floats[0], floats[1], floats[2],
-            floats[3], floats[4], floats[5], floats[6], floats[7]
+        *result = reinterpret_cast<
+            float (*)(U8, U8, U8, U8, U8, U8, U8, U8, F8, F8, F8, F8, F8, F8, F8, F8)>(fn)(
+            ints[0],
+            ints[1],
+            ints[2],
+            ints[3],
+            ints[4],
+            ints[5],
+            ints[6],
+            ints[7],
+            floats[0],
+            floats[1],
+            floats[2],
+            floats[3],
+            floats[4],
+            floats[5],
+            floats[6],
+            floats[7]
         );
         return 0;
     }
-    return reinterpret_cast<U8 (*)(U8, U8, U8, U8, U8, U8, U8, U8, F8, F8, F8, F8, F8, F8, F8, F8)>(fn)(
-        ints[0], ints[1], ints[2], ints[3], ints[4], ints[5], ints[6], ints[7], floats[0], floats[1], floats[2],
-        floats[3], floats[4], floats[5], floats[6], floats[7]
+
+    return reinterpret_cast<
+        U8 (*)(U8, U8, U8, U8, U8, U8, U8, U8, F8, F8, F8, F8, F8, F8, F8, F8)>(fn)(
+        ints[0],
+        ints[1],
+        ints[2],
+        ints[3],
+        ints[4],
+        ints[5],
+        ints[6],
+        ints[7],
+        floats[0],
+        floats[1],
+        floats[2],
+        floats[3],
+        floats[4],
+        floats[5],
+        floats[6],
+        floats[7]
     );
 }
 
@@ -622,31 +762,41 @@ openrac_host_fn openrac_guest_function(gaddr address) {
         for (int depth = 0; depth < 4; ++depth) {
             const bool ambiguous = g_ambiguous.count(e->fn) != 0;
             const auto folded = g_folded.find(e->fn);
+
             if (!ambiguous && (folded == g_folded.end() || folded->second != kSeveral)) {
                 break;
             }
+
             std::uint32_t w[7];
+
             for (int i = 0; i < 7; ++i) {
                 w[i] = code_word(address + static_cast<gaddr>(i) * 4u);
             }
+
             const bool quad = ambiguous && w[1] == 0x7FBF0000u && w[4] == 0x7BBF0000u;  // sq/lq ra
-            const bool dword = w[1] == 0xFFBF0000u && w[4] == 0xDFBF0000u;               // sd/ld ra
+            const bool dword = w[1] == 0xFFBF0000u && w[4] == 0xDFBF0000u;              // sd/ld ra
+
             if (w[0] != 0x27BDFFF0u || !(quad || dword) || (w[2] >> 26) != 3 || w[3] != 0
                 || w[5] != 0x03E00008u || w[6] != 0x27BD0010u) {
                 break;
             }
+
             const gaddr target = (address & 0xF0000000u) | ((w[2] & 0x03FFFFFFu) << 2);
             const Entry* t = find(target);
+
             if (t == nullptr) {
                 break;
             }
+
             address = target;
             e = t;
         }
+
         openrac_guest_last_entry = address;
         openrac_guest_last_fn = e->fn;
         return e->fn;
     }
+
     // In another level's update (openrac_guest_foreign_enter), a callback the loaded program set
     // (its sound stream's, its interrupt's) still names the loaded program's place: that
     // function's copy in the program swapped in runs instead.
@@ -654,25 +804,32 @@ openrac_host_fn openrac_guest_function(gaddr address) {
         there != 0 && there != address && find(there) != nullptr) {
         return openrac_guest_function(there);
     }
+
     // A leaf that only returns (jr ra; and in its delay slot nothing, or v0 = 0): the tail of
     // another function, which the game points at as a callback that does nothing.
     if (address + 8 <= 0x02000000u && (address & 3) == 0) {
         std::uint32_t w[2];
+
         std::memcpy(w, G(address), sizeof(w));
-        const bool returns_zero = w[1] == 0 || w[1] == 0x0000102Du || w[1] == 0x00001025u || w[1] == 0x00001021u;
+        const bool returns_zero =
+            w[1] == 0 || w[1] == 0x0000102Du || w[1] == 0x00001025u || w[1] == 0x00001021u;
+
         if (w[0] == 0x03E00008u && returns_zero) {
             return reinterpret_cast<openrac_host_fn>(&returns_nothing);
         }
+
         // Or one that returns a constant (jr ra; addiu or ori v0, zero, k): Up Your Arsenal's
         // Veldin points at func_L01_0051F7F0's tail, `return 2`, as a callback.
         if (w[0] == 0x03E00008u && ((w[1] >> 16) == 0x2402u || (w[1] >> 16) == 0x3402u)) {
             const std::uint32_t k = w[1] & 0xFFFFu;
+
             g_leaf_value = (w[1] >> 16) == 0x2402u
                                ? static_cast<std::uint64_t>(static_cast<std::int16_t>(k))
                                : k;
             return reinterpret_cast<openrac_host_fn>(&returns_leaf_value);
         }
     }
+
     if (strict()) {
         fatalf(
             "call to code address {:#010x}, which no function of the port has (overlay {})",
@@ -680,7 +837,9 @@ openrac_host_fn openrac_guest_function(gaddr address) {
             g_overlay
         );
     }
+
     g_unknown_target = address;
+
     return unknown_function;
 }
 
@@ -690,19 +849,26 @@ gaddr openrac_guest_nearest(const uint32_t* places, int count, gaddr caller) {
     const int overlay = g_overlay_source != nullptr ? g_overlay_source() : g_overlay;
     gaddr best = 0;
     gaddr fallback = 0;
+
     for (int i = 0; i < count; ++i) {
         const int o = static_cast<int>(places[i] >> 24) - 1;
         const gaddr a = places[i] & 0x00FFFFFFu;
+
         if (fallback == 0 || o == OPENRAC_OVERLAY_EXE) {
             fallback = a;
         }
+
         if (o == overlay) {
-            const auto distance = [caller](gaddr x) { return x > caller ? x - caller : caller - x; };
+            const auto distance = [caller](gaddr x) {
+                return x > caller ? x - caller : caller - x;
+            };
+
             if (best == 0 || distance(a) < distance(best)) {
                 best = a;
             }
         }
     }
+
     return best != 0 ? best : fallback;
 }
 
@@ -713,59 +879,75 @@ const std::uint8_t* g_foreign_code = nullptr;
 
 std::uint32_t code_word(gaddr at) {
     std::uint32_t w;
+
     if (at >= g_foreign_code_low && at + 4 <= g_foreign_code_high) {
         std::memcpy(&w, g_foreign_code + (at - g_foreign_code_low), 4);
     } else {
         std::memcpy(&w, G(at), 4);
     }
+
     return w;
 }
 
 static gaddr folded_call(const uint32_t* places, int count, gaddr caller, uint32_t size, int k) {
     const int overlay = g_overlay_source != nullptr ? g_overlay_source() : g_overlay;
+
     if (size == 0 || caller == 0 || caller + size > 0x02000000u) {
         return openrac_guest_nearest(places, count, caller);
     }
+
     static std::mutex lock;
     // The places come in a compound literal (automatic storage): keyed by content, not address.
     static std::map<std::tuple<int, gaddr, std::uint32_t, int, int>, gaddr> found;
     std::scoped_lock hold(lock);
     const auto key = std::make_tuple(overlay, caller, places[0], count, k);
+
     if (auto it = found.find(key); it != found.end()) {
         return it->second;
     }
+
     gaddr result = 0;
     int seen = 0;
     gaddr only = 0;  // the one place every call in the caller's code goes to, if they agree
     bool several = false;
+
     for (std::uint32_t i = 0; i * 4 < size && result == 0; ++i) {
         const std::uint32_t w = code_word(caller + i * 4);
+
         if ((w >> 26) != 3) {
             continue;
         }
+
         const gaddr target = (caller & 0xF0000000u) | ((w & 0x03FFFFFFu) << 2);
+
         for (int p = 0; p < count; ++p) {
             const int o = static_cast<int>(places[p] >> 24) - 1;
+
             if ((places[p] & 0x00FFFFFFu) == target && (o == overlay || o == OPENRAC_OVERLAY_EXE)) {
                 if (seen++ == k) {
                     result = target;
                 }
+
                 several = several || (only != 0 && only != target);
                 only = target;
                 break;
             }
         }
     }
+
     // The compiler merges the same code at the ends of several branches (cross-jumping), so the
     // caller's code can have fewer calls than its C: a call past the last one goes where they all
     // go when they agree (rac1: level 10's swoop flyer bobs with the place its other calls use).
     if (result == 0 && only != 0 && !several) {
         result = only;
     }
+
     if (result == 0) {
         result = openrac_guest_nearest(places, count, caller);
     }
+
     found.emplace(key, result);
+
     return result;
 }
 
@@ -773,16 +955,20 @@ static gaddr folded_address(
     const uint32_t* places, int count, gaddr caller, uint32_t size, int k, gaddr fallback
 ) {
     const int overlay = g_overlay_source != nullptr ? g_overlay_source() : g_overlay;
+
     if (size == 0 || caller == 0 || caller + size > 0x02000000u) {
         return fallback;
     }
+
     static std::mutex lock;
     static std::map<std::tuple<int, gaddr, std::uint32_t, int, int>, gaddr> found;
     std::scoped_lock hold(lock);
     const auto key = std::make_tuple(overlay, caller, places[0], count, k);
+
     if (auto it = found.find(key); it != found.end()) {
         return it->second;
     }
+
     // The upper halves the code's lui instructions put in each register, as it reads in order.
     std::uint32_t high[32] = {};
     bool known[32] = {};
@@ -790,43 +976,57 @@ static gaddr folded_address(
     gaddr other = 0;      // a function's address the code forms that is none of the places
     bool called = false;  // the code calls one of the places
     int seen = 0;
+
     for (std::uint32_t i = 0; i * 4 < size && result == 0; ++i) {
         const std::uint32_t w = code_word(caller + i * 4);
         const std::uint32_t op = w >> 26;
         const std::uint32_t rs = (w >> 21) & 31;
         const std::uint32_t rt = (w >> 16) & 31;
+
         if (op == 0x03 && !called) {  // jal: a C calling through the address calls one of them
             const gaddr target = (caller & 0xF0000000u) | ((w & 0x03FFFFFFu) << 2);
+
             for (int p = 0; p < count && !called; ++p) {
                 called = (places[p] & 0x00FFFFFFu) == target;
             }
+
             continue;
         }
+
         if (op == 0x0F) {  // lui
             high[rt] = (w & 0xFFFFu) << 16;
             known[rt] = true;
             continue;
         }
+
         if ((op != 0x09 && op != 0x0D) || !known[rs]) {  // addiu, ori
             continue;
         }
-        const gaddr formed = op == 0x09 ? high[rs] + static_cast<std::uint32_t>(static_cast<std::int16_t>(w & 0xFFFFu))
-                                        : high[rs] | (w & 0xFFFFu);
+
+        const gaddr formed =
+            op == 0x09
+                ? high[rs] + static_cast<std::uint32_t>(static_cast<std::int16_t>(w & 0xFFFFu))
+                : high[rs] | (w & 0xFFFFu);
         bool family = false;
+
         for (int p = 0; p < count; ++p) {
             const int o = static_cast<int>(places[p] >> 24) - 1;
+
             if ((places[p] & 0x00FFFFFFu) == formed && (o == overlay || o == OPENRAC_OVERLAY_EXE)) {
                 if (seen++ == k) {
                     result = formed;
                 }
+
                 family = true;
                 break;
             }
         }
+
         if (!family && other == 0 && find(formed) != nullptr) {
             other = formed;
         }
     }
+
     if (result == 0) {
         // The copy forms no address of the family but another function's: it takes a function
         // of its own (Gaspar's lava draw was one), which the fallback is not. A place for
@@ -842,9 +1042,12 @@ static gaddr folded_address(
                 fallback
             );
         }
+
         result = fallback;
     }
+
     found.emplace(key, result);
+
     return result;
 }
 
@@ -854,8 +1057,10 @@ gaddr openrac_folded_call(const uint32_t* places, int count, gaddr caller, uint3
     if (size == 0 || caller == 0 || caller + size > 0x02000000u) {
         return folded_call(places, count, caller, size, k);
     }
+
     const int overlay = g_overlay_source != nullptr ? g_overlay_source() : g_overlay;
     thread_local AnswerCache<int, gaddr, std::uint32_t, int, int> answers;
+
     return answers.remember({overlay, caller, places[0], count, k}, [&] {
         return folded_call(places, count, caller, size, k);
     });
@@ -867,8 +1072,10 @@ gaddr openrac_folded_address(
     if (size == 0 || caller == 0 || caller + size > 0x02000000u) {
         return fallback;
     }
+
     const int overlay = g_overlay_source != nullptr ? g_overlay_source() : g_overlay;
     thread_local AnswerCache<int, gaddr, std::uint32_t, int, int, gaddr> answers;
+
     return answers.remember({overlay, caller, places[0], count, k, fallback}, [&] {
         return folded_address(places, count, caller, size, k, fallback);
     });
@@ -876,6 +1083,7 @@ gaddr openrac_folded_address(
 
 const char* openrac_guest_function_name(gaddr address) {
     const Entry* e = find(address);
+
     return e == nullptr ? nullptr : e->name;
 }
 
@@ -883,59 +1091,75 @@ openrac_host_fn openrac_guest_function_named(const char* name) {
     if (name == nullptr) {
         return nullptr;
     }
+
     std::string_view want(name);
+
     if (want.starts_with("game_")) {
         want.remove_prefix(5);
     }
+
     auto search = [&](const Table& table) -> openrac_host_fn {
         for (const auto& [address, e] : table) {
             if (e.name != nullptr && want == e.name) {
                 return e.fn;
             }
         }
+
         return nullptr;
     };
+
     if (openrac_host_fn fn = search(g_exe)) {
         return fn;
     }
+
     for (const auto& [overlay, table] : g_overlays) {
         if (openrac_host_fn fn = search(table)) {
             return fn;
         }
     }
+
     return nullptr;
 }
 
 void openrac_guest_missing(const char* name) {
     {
         std::scoped_lock hold(g_missing_lock);
+
         if (g_missing[name]++ != 0) {
             return;
         }
     }
+
     // OPENRAC_TRACE_MISSING: the host stack of the first call to each function without C.
     if (openrac::env::flag(openrac::env::Var::TraceMissing)) {
         void* frames[16];
+
         warn("first call to {}:", name);
 #if defined(_WIN32)
         const auto count = CaptureStackBackTrace(0, 16, frames, nullptr);
+
         for (unsigned i = 0; i < count; ++i) {
             std::fprintf(stderr, "%p\n", frames[i]);
         }
 #else
         const int count = backtrace(frames, 16);
+
         backtrace_symbols_fd(frames, count, 2);
 #endif
     }
+
     if (g_stop_on_missing) {
         error("the game called {}, which has no C in the port yet; stopping here", name);
         std::exit(2);
     }
+
     warn("{} has no C in the port yet; it does nothing", name);
+
     // [verbose log] Who called it first.
     if (openrac::log::verbose_on()) {
         for (int depth = 0; depth < 4; ++depth) {
             char who[256];
+
             openrac_host_caller(depth, who, sizeof(who));
             openrac::log::verbose("  from {}", who);
         }
@@ -945,38 +1169,49 @@ void openrac_guest_missing(const char* name) {
 unsigned long openrac_guest_missing_calls(unsigned* functions) {
     std::scoped_lock hold(g_missing_lock);
     unsigned long calls = 0;
+
     for (const auto& [name, count] : g_missing) {
         calls += missing_count(name, count);
     }
+
     if (functions != nullptr) {
         *functions = static_cast<unsigned>(g_missing.size());
     }
+
     return calls;
 }
 
 const char* openrac_guest_missing_at(unsigned index, unsigned long* calls) {
     std::scoped_lock hold(g_missing_lock);
+
     if (index >= g_missing.size()) {
         return nullptr;
     }
+
     auto it = g_missing.begin();
+
     std::advance(it, index);
+
     if (calls != nullptr) {
         *calls = missing_count(it->first, it->second);
     }
+
     return it->first.c_str();  // a map's keys do not move
 }
 
 void openrac_guest_reach_first(openrac_reach_site* site) {
     const bool stub = site->kind != nullptr && std::strcmp(site->kind, "zero-args") != 0;
+
     {
         std::scoped_lock hold(g_missing_lock);
         site->next = g_reached;
         g_reached = site;
+
         if (stub) {
             g_stub_sites.emplace(site->name, site);
         }
     }
+
     if (stub) {
         openrac_guest_missing(site->name);  // logged, counted once, the stop on missing
     }
@@ -986,38 +1221,48 @@ int openrac_guest_write_reach(const char* path, const char* game, long frames) {
     // Written beside and moved in place: a run stopped half way through leaves the last whole one.
     const std::string part = std::string(path) + ".part";
     std::FILE* f = std::fopen(part.c_str(), "w");
+
     if (f == nullptr) {
         return 0;
     }
+
     std::scoped_lock hold(g_missing_lock);
+
     std::fputs("{\"game\": ", f);
     json_string(f, game);
     std::fprintf(f, ", \"frames\": %ld, \"sites\": [", frames);
     bool first = true;
+
     for (const openrac_reach_site* s = g_reached; s != nullptr; s = s->next) {
         std::fputs(first ? "\n  {\"name\": " : ",\n  {\"name\": ", f);
         first = false;
         json_string(f, s->name);
         std::fputs(", \"kind\": ", f);
         json_string(f, s->kind);
+
         if (s->detail != nullptr) {
             std::fputs(", \"detail\": ", f);
             json_string(f, s->detail);
         }
+
         std::fprintf(f, ", \"calls\": %lu}", s->calls);
     }
+
     // Hand C's own calls to openrac_guest_missing, with no site of hostgen's.
     for (const auto& [name, count] : g_missing) {
         if (g_stub_sites.count(name) != 0) {
             continue;
         }
+
         std::fputs(first ? "\n  {\"name\": " : ",\n  {\"name\": ", f);
         first = false;
         json_string(f, name.c_str());
         std::fprintf(f, ", \"kind\": \"missing\", \"calls\": %lu}", count);
     }
+
     {
         std::scoped_lock unknown(g_unknown_lock);
+
         for (const auto& [address, calls] : g_unknown_calls) {
             std::fputs(first ? "\n  {\"name\": " : ",\n  {\"name\": ", f);
             first = false;
@@ -1029,11 +1274,14 @@ int openrac_guest_write_reach(const char* path, const char* game, long frames) {
     // Accesses to memory that is not there (OPENRAC_SOFT_FAULTS).
     std::fputs("\n], \"faults\": [", f);
     first = true;
+
     for (unsigned i = 0;; ++i) {
         const openrac::runtime::SoftFault* fault = openrac::runtime::soft_fault_at(i);
+
         if (fault == nullptr) {
             break;
         }
+
         std::fprintf(
             f,
             "%s\n  {\"page\": \"0x%08X\", \"write\": %s, \"name\": ",
@@ -1045,8 +1293,10 @@ int openrac_guest_write_reach(const char* path, const char* game, long frames) {
         json_string(f, fault->function != nullptr ? fault->function : "(unnamed)");
         std::fprintf(f, ", \"hits\": %lu}", fault->hits);
     }
+
     std::fputs("\n]}\n", f);
     const bool ok = std::fclose(f) == 0;
+
     if (!ok) {
         return 0;
     }
@@ -1068,27 +1318,34 @@ void openrac_host_caller(int depth, char* text, size_t size) {
     if (size == 0) {
         return;
     }
+
     std::snprintf(text, size, "?");
     void* frames[16];
+
     if (depth < 0 || depth > 13) {
         return;
     }
+
     // Frame 0 is this function, 1 its caller, 2 who called that (depth 0).
     const int want = depth + 2;
 #if defined(_WIN32)
     if (CaptureStackBackTrace(static_cast<DWORD>(want), 1, frames, nullptr) != 1) {
         return;
     }
+
     // Symbols need the debugger's library; the module and the offset in it are the same from
     // run to run, and a symbolizer names them with the program's PDB.
     HMODULE module = nullptr;
     char path[MAX_PATH];
+
     if (GetModuleHandleExA(
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            static_cast<LPCSTR>(frames[0]), &module
+            static_cast<LPCSTR>(frames[0]),
+            &module
         ) != 0
         && GetModuleFileNameA(module, path, static_cast<DWORD>(sizeof(path))) != 0) {
         const char* file = std::strrchr(path, '\\');
+
         const auto offset = static_cast<std::size_t>(
             static_cast<const char*>(frames[0]) - reinterpret_cast<const char*>(module)
         );
@@ -1100,7 +1357,9 @@ void openrac_host_caller(int depth, char* text, size_t size) {
     if (backtrace(frames, want + 1) <= want) {
         return;
     }
+
     char** names = backtrace_symbols(frames + want, 1);
+
     if (names != nullptr) {
         std::snprintf(text, size, "%s", names[0]);
         std::free(names);
@@ -1114,17 +1373,22 @@ void openrac_guest_set_overlay_source(int (*current)(void)) {
 
 void openrac_guest_report_missing(void) {
     std::scoped_lock hold(g_missing_lock);
+
     if (g_missing.empty()) {
         return;
     }
+
     std::vector<std::pair<std::string, unsigned long>> calls;
+
     for (const auto& [name, count] : g_missing) {
         calls.emplace_back(name, missing_count(name, count));
     }
+
     std::sort(calls.begin(), calls.end(), [](const auto& a, const auto& b) {
         return a.second > b.second;
     });
     warn("{} functions without C were called:", calls.size());
+
     for (const auto& [name, count] : calls) {
         warn("  {:>8}  {}", count, name);
     }
@@ -1138,8 +1402,8 @@ namespace {
 
 struct LevelMap {
     std::vector<std::pair<gaddr, std::int32_t>> data;  // executable address, delta; sorted
-    std::unordered_map<gaddr, gaddr> code;              // executable function -> level copy
-    std::unordered_map<gaddr, gaddr> searched;          // found by search_pair (0: none)
+    std::unordered_map<gaddr, gaddr> code;             // executable function -> level copy
+    std::unordered_map<gaddr, gaddr> searched;         // found by search_pair (0: none)
 };
 
 gaddr g_relocate_gp = 0;
@@ -1157,14 +1421,17 @@ int current_overlay() {
     if (g_overlay_source != nullptr) {
         g_overlay = g_overlay_source();
     }
+
     return g_overlay;
 }
 
 std::uint32_t exe_word(gaddr at) {
     std::uint32_t w = 0;
+
     if (at >= g_exe_base && at + 4 <= g_exe_base + g_exe_code.size()) {
         std::memcpy(&w, g_exe_code.data() + (at - g_exe_base), 4);
     }
+
     return w;
 }
 
@@ -1212,19 +1479,24 @@ using WordReader = std::uint32_t (*)(int program, gaddr at);
 // The general register an EE instruction writes, or 0 (none, or $zero).
 std::uint32_t writes_gpr(std::uint32_t w) {
     const std::uint32_t op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31, rd = (w >> 11) & 31;
+
     if (op == 0x00 || op == 0x1C) {
         return rd;  // special and mmi (jr and the like have rd 0)
     }
+
     if (op == 0x03 || (op == 0x01 && (rt & 0x10) != 0)) {
         return 31;  // jal, bltzal and the like
     }
+
     if ((op >= 0x08 && op <= 0x0F) || (op >= 0x18 && op <= 0x1B) || op == 0x1E
         || (op >= 0x20 && op <= 0x27) || op == 0x37) {
         return rt;  // immediates, lui, the loads
     }
+
     if (op >= 0x10 && op <= 0x12 && rs <= 2) {
         return rt;  // mfc0, mfc1, cfc1, qmfc2, cfc2
     }
+
     return 0;
 }
 
@@ -1260,15 +1532,18 @@ void pair_code(
     bool known[32] = {};
     bool whole[32] = {};            // a known value is a whole address (an add completed it)
     std::uint32_t origin[32] = {};  // where a known value's high half was formed
+
     // A branch's target gets the registers as the branch leaves them (after its delay slot), so a
     // value formed in a delay slot (lui in a branch-likely's slot, the addiu at the target) pairs.
     struct Registers {
         std::uint32_t ve[32], vl[32], origin[32];
         bool known[32], whole[32];
     };
+
     std::map<std::uint32_t, Registers> at_target;
     std::uint32_t pending_from = 0, pending_target = 0;
     bool pending = false;
+
     // A call leaves only the callee-saved registers, but its delay slot runs before it: the
     // compiler often forms an argument's address there (jal f; addiu $a1, $a1, %lo(x)), so the
     // registers are forgotten after the slot, not at the jal.
@@ -1294,13 +1569,16 @@ void pair_code(
     // $gp is the global pointer until the code writes it: Going Commando's collision code
     // (func_00274D90) uses it as a work register (sq $zero, -0x10($gp)), which is no global.
     bool gp_global = true;
+
     for (std::uint32_t i = 0; i + 4 <= size; i += 4) {
         if (call && i == call_slot + 4) {
             forget_call();
             call = false;
         }
+
         if (pending && i == pending_from + 8) {
             Registers& r = at_target[pending_target];
+
             std::memcpy(r.ve, ve, sizeof(ve));
             std::memcpy(r.vl, vl, sizeof(vl));
             std::memcpy(r.origin, origin, sizeof(origin));
@@ -1308,6 +1586,7 @@ void pair_code(
             std::memcpy(r.whole, whole, sizeof(whole));
             pending = false;
         }
+
         if (likely && i == likely_from + 8) {
             std::memcpy(ve, annulled.ve, sizeof(ve));
             std::memcpy(vl, annulled.vl, sizeof(vl));
@@ -1316,6 +1595,7 @@ void pair_code(
             std::memcpy(whole, annulled.whole, sizeof(whole));
             likely = false;
         }
+
         if (auto t = at_target.find(i); t != at_target.end()) {
             for (int r = 0; r < 32; ++r) {
                 if (t->second.known[r]) {
@@ -1327,22 +1607,32 @@ void pair_code(
                 }
             }
         }
+
         const std::uint32_t we = reference(program, exe + i), wl = game_word(level + i);
         const std::uint32_t op = we >> 26;
+
         if (op != (wl >> 26)) {
             break;  // not the same code any more (the copy ends, or another function)
         }
+
         const bool branch = (op >= 0x04 && op <= 0x07) || (op >= 0x14 && op <= 0x17) || op == 0x01
                             || (op == 0x11 && ((we >> 21) & 31) == 8);
+
         if (branch) {
             const std::int32_t offset = static_cast<std::int16_t>(we & 0xFFFF);
-            const std::int64_t target = static_cast<std::int64_t>(i) + 4 + static_cast<std::int64_t>(offset) * 4;
-            if (target > static_cast<std::int64_t>(i) + 4 && target < static_cast<std::int64_t>(size)) {
+
+            const std::int64_t target =
+                static_cast<std::int64_t>(i) + 4 + static_cast<std::int64_t>(offset) * 4;
+
+            if (target > static_cast<std::int64_t>(i) + 4
+                && target < static_cast<std::int64_t>(size)) {
                 pending = true;
                 pending_from = i;
                 pending_target = static_cast<std::uint32_t>(target);
             }
+
             const std::uint32_t bt = (we >> 16) & 31;
+
             if ((op >= 0x14 && op <= 0x17) || (op == 0x01 && (bt & 0x0E) == 0x02)
                 || (op == 0x11 && (bt & 2) != 0)) {
                 std::memcpy(annulled.ve, ve, sizeof(ve));
@@ -1354,9 +1644,11 @@ void pair_code(
                 likely = true;
             }
         }
+
         const std::uint32_t rs = (we >> 21) & 31, rt = (we >> 16) & 31;
         const std::int32_t se = static_cast<std::int16_t>(we & 0xFFFF);
         const std::int32_t sl = static_cast<std::int16_t>(wl & 0xFFFF);
+
         if (op == 0x0F) {  // lui
             ve[rt] = (we & 0xFFFF) << 16;
             vl[rt] = (wl & 0xFFFF) << 16;
@@ -1365,12 +1657,14 @@ void pair_code(
             whole[rt] = false;
             continue;
         }
+
         const bool load = (op >= 0x20 && op <= 0x27) || op == 0x37 || op == 0x1E;
         const bool store = (op >= 0x28 && op <= 0x2F) || op == 0x3F || op == 0x1F;
         const bool fpu = op == 0x31 || op == 0x39;  // lwc1, swc1: an address, no GPR written
         const bool add = op == 0x09 || op == 0x19 || op == 0x0D;  // addiu, daddiu, ori
         std::uint32_t ae = 0, al = 0, formed = i;
         bool have = false, offset = false;
+
         if ((load || store || fpu || add) && rs == 28 && gp_global && g_relocate_gp != 0) {
             ae = g_relocate_gp + se;
             al = g_relocate_gp + sl;
@@ -1382,12 +1676,15 @@ void pair_code(
             have = true;
             offset = whole[rs];
         }
+
         // What the instruction writes is no longer a known value (unless it is the address just
         // formed by addiu/ori); a call leaves only the callee-saved registers.
         const std::uint32_t funct = we & 0x3F, rd = (we >> 11) & 31;
+
         if (writes_gpr(we) == 28) {
             gp_global = false;
         }
+
         if (op == 0x00 && (funct == 0x21 || funct == 0x25 || funct == 0x2D) && rt == 0 && rd != 0) {
             // A move (addu, or, daddu with $zero): the value goes along.
             ve[rd] = ve[rs];
@@ -1397,6 +1694,7 @@ void pair_code(
             whole[rd] = whole[rs];
         } else if (op == 0x00 || op == 0x1C) {
             known[rd] = false;
+
             if (op == 0x00 && funct == 0x09) {  // jalr: as jal
                 call = true;
                 call_slot = i + 4;
@@ -1407,6 +1705,7 @@ void pair_code(
         } else if (add) {
             known[rt] = have;
             whole[rt] = have;
+
             if (have) {
                 ve[rt] = ae;
                 vl[rt] = al;
@@ -1415,12 +1714,16 @@ void pair_code(
         } else if (load || (op >= 0x08 && op <= 0x0E) || op == 0x18) {
             known[rt] = false;
         }
+
         if (!have || (i >= own && formed >= own)) {
             continue;
         }
+
         if (ae - low < high - low) {
             const auto delta = static_cast<std::int32_t>(al - ae);
+
             const auto [pair, added] = out.emplace(ae, delta);
+
             if (derived != nullptr) {
                 if (added && offset) {
                     derived->insert(ae);
@@ -1429,6 +1732,7 @@ void pair_code(
                     continue;
                 }
             }
+
             // OPENRAC_TRACE_RELOCATION: two functions the catalogue calls copies disagree on a global.
             if (!added && pair->second != delta
                 && openrac::env::flag(openrac::env::Var::TraceRelocation)) {
@@ -1448,14 +1752,17 @@ void pair_code(
 using Functions = std::vector<std::pair<gaddr, openrac_host_fn>>;
 
 std::uint32_t piece_size(const Functions& fns, std::size_t k) {
-    return k + 1 < fns.size() ? std::min<std::uint32_t>(fns[k + 1].first - fns[k].first, 0x8000) : 0x400;
+    return k + 1 < fns.size() ? std::min<std::uint32_t>(fns[k + 1].first - fns[k].first, 0x8000)
+                              : 0x400;
 }
 
 // jr, j, b (beq or bgez on $zero), eret: the code after it (and its delay slot) is not reached
 // from it.
 bool jumps_away(std::uint32_t w) {
     const std::uint32_t op = w >> 26;
-    return (op == 0x00 && (w & 0x3F) == 0x08) || op == 0x02 || (op == 0x04 && ((w >> 16) & 0x3FF) == 0)
+
+    return (op == 0x00 && (w & 0x3F) == 0x08) || op == 0x02
+           || (op == 0x04 && ((w >> 16) & 0x3FF) == 0)
            || (op == 0x01 && ((w >> 16) & 0x3FF) == 0x01) || w == 0x42000018u;
 }
 
@@ -1466,22 +1773,28 @@ bool jumps_away(std::uint32_t w) {
 // channels' update (func_L00_001EAD88) forms the high half of its table D_L00_00166100 in its first
 // piece and adds the low half in the third; paired piece by piece, the table had no pair and moved
 // with the one below it, 0x20-0x40 bytes off in levels 4, 11 and 16.
-std::pair<std::uint32_t, std::uint32_t> piece_bytes(WordReader reader, int program, const Functions& fns,
-                                                    std::size_t k) {
+std::pair<std::uint32_t, std::uint32_t> piece_bytes(
+    WordReader reader, int program, const Functions& fns, std::size_t k
+) {
     const std::uint32_t own = piece_size(fns, k);
     std::uint32_t size = own;
+
     for (std::size_t j = k; j + 1 < fns.size() && size < 0x8000; ++j) {
         const std::uint32_t piece = piece_size(fns, j);
         std::uint32_t last = piece / 4;
+
         while (last > 0 && reader(program, fns[j].first + 4 * (last - 1)) == 0) {
             --last;  // nops after the end
         }
+
         if (last == 0 || jumps_away(reader(program, fns[j].first + 4 * (last - 1)))
             || (last >= 2 && jumps_away(reader(program, fns[j].first + 4 * (last - 2))))) {
             break;
         }
+
         size = std::min<std::uint32_t>(size + piece_size(fns, j + 1), 0x8000);
     }
+
     return {size, own};
 }
 
@@ -1489,13 +1802,16 @@ std::pair<std::uint32_t, std::uint32_t> piece_bytes(WordReader reader, int progr
 // stores; the targets of j and jal), for comparing the same code in two programs.
 std::uint32_t without_addresses(std::uint32_t w) {
     const std::uint32_t op = w >> 26;
+
     if (op == 0x0F || op == 0x09 || op == 0x0D || op == 0x19 || (op >= 0x20 && op <= 0x2F)
         || op == 0x31 || op == 0x39 || op == 0x37 || op == 0x3F || op == 0x1E || op == 0x1F) {
         return w & 0xFFFF0000u;
     }
+
     if (op == 0x02 || op == 0x03) {
         return w & 0xFC000000u;
     }
+
     return w;
 }
 
@@ -1517,34 +1833,45 @@ void pair_neighbours(
     Derived* derived
 ) {
     gaddr from = 0, to = 0;
+
     for (std::size_t k = 0; k < own.size(); ++k) {
         const gaddr at = own[k].first;
+
         if (auto copy = copies.find(own[k].second); copy != copies.end()) {
             if (copy->second.size() == 1) {
                 from = at;
                 to = copy->second[0];
             }
+
             continue;
         }
+
         if (from == 0) {
             continue;
         }
+
         const std::uint32_t size = piece_size(own, k);
         const gaddr place = to + (at - from);
+
         if (size < 16 || size >= 0x8000 || !openrac::runtime::Memory::get().mapped(place, size)) {
             continue;
         }
+
         bool same = true;
+
         for (std::uint32_t i = 0; i < size && same; i += 4) {
             same = without_addresses(reference(program, at + i))
                    == without_addresses(game_word(place + i));
         }
+
         if (!same) {
             continue;
         }
+
         if (!(skip_same_place && place == at)) {
             code.emplace(at, place);
         }
+
         pair_code(reference, program, at, place, size, low, high, out, UINT32_MAX, derived);
         from = at;
         to = place;
@@ -1564,62 +1891,92 @@ void pair_neighbours(
 //   openrac_data_in_copy give; the code address goes to the lowest copy.
 // Each function's code is what piece_bytes gives (its registers run on into the catalogue pieces
 // after it).
-void pair_programs(WordReader reference, int program, const Functions& own,
-                   std::unordered_map<openrac_host_fn, std::vector<gaddr>> copies, gaddr low, gaddr high,
-                   bool skip_same_place, std::unordered_map<gaddr, gaddr>& code,
-                   std::map<gaddr, std::int32_t>& out) {
+void pair_programs(
+    WordReader reference,
+    int program,
+    const Functions& own,
+    std::unordered_map<openrac_host_fn, std::vector<gaddr>> copies,
+    gaddr low,
+    gaddr high,
+    bool skip_same_place,
+    std::unordered_map<gaddr, gaddr>& code,
+    std::map<gaddr, std::int32_t>& out
+) {
     Derived derived_pairs;
     Derived* derived = g_direct_pairs_win ? &derived_pairs : nullptr;
+
     std::unordered_map<openrac_host_fn, std::size_t> own_count, own_rank;
+
     for (const auto& [address, fn] : own) {
         ++own_count[fn];
     }
+
     for (auto& [fn, places] : copies) {
         std::sort(places.begin(), places.end());
     }
+
     for (std::size_t k = 0; k < own.size(); ++k) {
         auto copy = copies.find(own[k].second);
         const std::size_t rank = own_rank[own[k].second]++;
+
         if (copy == copies.end() || copy->second.empty()) {
             continue;
         }
+
         const std::vector<gaddr>& places = copy->second;
+
         auto [size, first] = piece_bytes(reference, program, own, k);
+
         // A piece with no copy here pairs nothing, so its bytes are the function's before it (rac2:
         // a level's function its C names by address, listed in the middle of an executable one).
         for (std::size_t j = k + 1; j < own.size() && first < size; ++j) {
             const auto next = copies.find(own[j].second);
+
             if (next != copies.end() && !next->second.empty()) {
                 break;
             }
+
             first = j + 1 < own.size() ? own[j + 1].first - own[k].first : size;
         }
+
         const gaddr at = own[k].first;
+
         if (places.size() == 1 || places.size() == own_count[own[k].second]) {
             const gaddr place = places.size() == 1 ? places[0] : places[rank];
+
             if (!(skip_same_place && place == at)) {
                 code.emplace(at, place);
             }
+
             pair_code(reference, program, at, place, size, low, high, out, first, derived);
             continue;
         }
+
         if (!(skip_same_place && places[0] == at)) {
             code.emplace(at, places[0]);
         }
+
         std::map<gaddr, std::int32_t> agreed;
+
         pair_code(reference, program, at, places[0], size, low, high, agreed, first);
+
         for (std::size_t c = 1; c < places.size() && !agreed.empty(); ++c) {
             std::map<gaddr, std::int32_t> other;
+
             pair_code(reference, program, at, places[c], size, low, high, other, first);
+
             for (auto it = agreed.begin(); it != agreed.end();) {
                 auto o = other.find(it->first);
+
                 it = o != other.end() && o->second == it->second ? std::next(it) : agreed.erase(it);
             }
         }
+
         for (const auto& pair : agreed) {
             out.emplace(pair);
         }
     }
+
     if (g_pair_neighbours) {
         pair_neighbours(
             reference, program, own, copies, low, high, skip_same_place, code, out, derived
@@ -1629,32 +1986,56 @@ void pair_programs(WordReader reference, int program, const Functions& own,
 
 LevelMap& level_map(int overlay) {
     auto found = g_level_maps.find(overlay);
+
     if (found != g_level_maps.end()) {
         return found->second;
     }
+
     LevelMap& map = g_level_maps[overlay];
     auto level = g_overlays.find(overlay);
+
     if (level == g_overlays.end()) {
         return map;
     }
+
     // The executable's functions in address order, for their sizes.
     Functions exe;
+
     exe.reserve(g_exe.size());
+
     for (const auto& [address, entry] : g_exe) {
         exe.emplace_back(address, entry.fn);
     }
+
     std::sort(exe.begin(), exe.end());
     std::unordered_map<openrac_host_fn, std::vector<gaddr>> copies;
+
     for (const auto& [address, entry] : level->second) {
         copies[entry.fn].push_back(address);
     }
+
     std::map<gaddr, std::int32_t> pairs;
     const CopiesFrom reading(overlay);
-    pair_programs(exe_reader, 0, exe, std::move(copies), openrac_relocate_low, openrac_relocate_high, true,
-                  map.code, pairs);
+
+    pair_programs(
+        exe_reader,
+        0,
+        exe,
+        std::move(copies),
+        openrac_relocate_low,
+        openrac_relocate_high,
+        true,
+        map.code,
+        pairs
+    );
     map.data.assign(pairs.begin(), pairs.end());
-    info("level program {}: {} functions and {} global addresses relocated", overlay, map.code.size(),
-         map.data.size());
+    info(
+        "level program {}: {} functions and {} global addresses relocated",
+        overlay,
+        map.code.size(),
+        map.data.size()
+    );
+
     return map;
 }
 
@@ -1680,13 +2061,17 @@ gaddr g_level_low = 0x0015F000u, g_level_high = 0x00400000u;
 
 const std::vector<Chunk>& level_program(int level) {
     auto found = g_level_programs.find(level);
+
     if (found == g_level_programs.end()) {
         g_level_programs[level];
+
         if (g_level_program_source != nullptr) {
             g_level_program_source(level);  // fills g_level_programs[level]
         }
+
         found = g_level_programs.find(level);
     }
+
     return found->second;
 }
 
@@ -1694,10 +2079,12 @@ std::uint32_t level_reader(int level, gaddr at) {
     for (const Chunk& c : level_program(level)) {
         if (at >= c.base && at + 4 <= c.base + c.bytes.size()) {
             std::uint32_t w;
+
             std::memcpy(&w, c.bytes.data() + (at - c.base), 4);
             return w;
         }
     }
+
     return 0;
 }
 
@@ -1705,52 +2092,68 @@ std::uint32_t level_copy_word(gaddr at) {
     for (const Chunk& c : level_program(g_pair_copies_level)) {
         if (at >= c.base && at + 4 <= c.base + c.bytes.size()) {
             std::uint32_t w;
+
             std::memcpy(&w, c.bytes.data() + (at - c.base), 4);
             return w;
         }
     }
+
     return code_word(at);
 }
 
 LevelMap& level_pair_map(int from, int loaded) {
     const auto key = std::make_pair(from, loaded);
     auto found = g_level_pair_maps.find(key);
+
     if (found != g_level_pair_maps.end()) {
         return found->second;
     }
+
     LevelMap& map = g_level_pair_maps[key];
     auto source = g_overlays.find(from);
     // With no level loaded, the copies are the executable's: a level function the executable also
     // carries (rac1 PAL v1 and NTSC-J: the title's card menu), paired at its boot place.
     auto level = g_overlays.find(loaded);
+
     const Table* loaded_table = loaded == OPENRAC_OVERLAY_EXE ? &g_exe
                                 : level != g_overlays.end()   ? &level->second
                                                               : nullptr;
+
     if (source == g_overlays.end() || loaded_table == nullptr || level_program(from).empty()) {
         return map;
     }
+
     Functions own;
+
     own.reserve(source->second.size());
+
     for (const auto& [address, entry] : source->second) {
         own.emplace_back(address, entry.fn);
     }
+
     std::sort(own.begin(), own.end());
     std::unordered_map<openrac_host_fn, std::vector<gaddr>> copies;
+
     for (const auto& [address, entry] : *loaded_table) {
         copies[entry.fn].push_back(address);
     }
+
     // The copies the port translated apart, by the source level's function at their source place.
     for (const openrac_level_copy& c : g_level_copies) {
         if (c.level != loaded || c.from != from) {
             continue;
         }
+
         auto own_entry = source->second.find(c.from_address);
+
         if (own_entry != source->second.end()) {
             copies[own_entry->second.fn].push_back(c.address);
         }
     }
+
     std::map<gaddr, std::int32_t> pairs;
     const CopiesFrom reading(loaded);
+
     pair_programs(
         level_reader,
         from,
@@ -1763,35 +2166,52 @@ LevelMap& level_pair_map(int from, int loaded) {
         pairs
     );
     map.data.assign(pairs.begin(), pairs.end());
-    info("level program {} for level {}'s functions: {} functions and {} global addresses relocated",
-         loaded, from, map.code.size(), map.data.size());
+    info(
+        "level program {} for level {}'s functions: {} functions and {} global addresses relocated",
+        loaded,
+        from,
+        map.code.size(),
+        map.data.size()
+    );
+
     // Which function asked first (the place a level's copy of another level's code starts running).
     for (int depth = 1; depth < 4; ++depth) {
         // Formatted as a C string: libc++ formats a whole char array, past its NUL, and
         // openrac_host_caller leaves it as it was when it finds no frame.
         char who[256] = "";
+
         openrac_host_caller(depth, who, sizeof(who));
+
         if (who[0] != '\0') {
             info("  for {}", static_cast<const char*>(who));
         }
     }
+
     return map;
 }
 
 gaddr relocate_by(const LevelMap& map, gaddr address) {
-    auto it = std::upper_bound(map.data.begin(), map.data.end(), std::make_pair(address, INT32_MAX));
+    auto it =
+        std::upper_bound(map.data.begin(), map.data.end(), std::make_pair(address, INT32_MAX));
+
     if (it == map.data.begin() || address - std::prev(it)->first > 0x100) {
         // OPENRAC_TRACE_RELOCATION: each level address no paired one is near, once.
         if (openrac::env::flag(openrac::env::Var::TraceRelocation)) {
             static std::map<gaddr, bool> told;
+
             if (!told[address]) {
                 told[address] = true;
-                warn("level address {:#x} has no paired address within 0x100 below it; kept", address);
+                warn(
+                    "level address {:#x} has no paired address within 0x100 below it; kept", address
+                );
             }
         }
+
         return address;
     }
+
     --it;
+
     return address + static_cast<gaddr>(it->second);
 }
 
@@ -1802,75 +2222,114 @@ gaddr relocate_by(const LevelMap& map, gaddr address) {
 gaddr search_pair(gaddr address, int overlay) {
     const auto& chunks = level_program(overlay);
     const std::size_t words = g_exe_code.size() / 4;
+
     if (chunks.empty() || words == 0) {
         return 0;
     }
+
     const auto exe_at = [](std::size_t i) {
         std::uint32_t w;
         std::memcpy(&w, g_exe_code.data() + i * 4, 4);
         return w;
     };
     constexpr std::size_t kBefore = 6, kLength = 24;
+
     for (std::size_t i = 0; i < words; ++i) {
         const std::uint32_t w = exe_at(i);
+
         if ((w >> 26) != 0x0F) {
             continue;
         }
+
         const std::uint32_t rt = (w >> 16) & 31;
         const std::uint32_t hi = (w & 0xFFFF) << 16;
         bool forms = false;
+
         for (std::size_t j = i + 1; j < std::min(words, i + 12) && !forms; ++j) {
             const std::uint32_t u = exe_at(j);
             const std::uint32_t op = u >> 26;
-            const bool use = op == 0x09 || op == 0x0D || (op >= 0x20 && op <= 0x2F) || op == 0x31 || op == 0x39
-                             || op == 0x37 || op == 0x3F || op == 0x1E || op == 0x1F;
+
+            const bool use = op == 0x09 || op == 0x0D || (op >= 0x20 && op <= 0x2F) || op == 0x31
+                             || op == 0x39 || op == 0x37 || op == 0x3F || op == 0x1E || op == 0x1F;
+
             if (use && ((u >> 21) & 31) == rt) {
-                const gaddr a = op == 0x0D ? (hi | (u & 0xFFFF)) : hi + static_cast<std::uint32_t>(static_cast<std::int16_t>(u & 0xFFFF));
+                const gaddr a =
+                    op == 0x0D
+                        ? (hi | (u & 0xFFFF))
+                        : hi + static_cast<std::uint32_t>(static_cast<std::int16_t>(u & 0xFFFF));
                 forms = a == address;
             }
         }
+
         if (!forms) {
             continue;
         }
+
         const std::size_t start = i >= kBefore ? i - kBefore : 0;
         const std::size_t length = std::min(kLength, words - start);
         std::uint32_t pattern[kLength];
+
         for (std::size_t k = 0; k < length; ++k) {
             pattern[k] = without_addresses(exe_at(start + k));
         }
+
         gaddr found = 0;
         int matches = 0;
+
         for (const Chunk& c : chunks) {
             const std::size_t n = c.bytes.size() / 4;
+
             for (std::size_t p = 0; p + length <= n && matches < 2; ++p) {
                 std::size_t k = 0;
+
                 for (; k < length; ++k) {
                     std::uint32_t lw;
+
                     std::memcpy(&lw, c.bytes.data() + (p + k) * 4, 4);
+
                     if (without_addresses(lw) != pattern[k]) {
                         break;
                     }
                 }
+
                 if (k == length) {
                     found = c.base + static_cast<gaddr>(p * 4);
                     ++matches;
                 }
             }
         }
+
         if (openrac::env::flag(openrac::env::Var::TraceRelocation)) {
-            info("  {:#x}: formed at {:#x} in the executable, {} matches in the level", address,
-                 g_exe_base + static_cast<gaddr>(i * 4), matches);
+            info(
+                "  {:#x}: formed at {:#x} in the executable, {} matches in the level",
+                address,
+                g_exe_base + static_cast<gaddr>(i * 4),
+                matches
+            );
         }
+
         if (matches != 1) {
             continue;
         }
+
         std::map<gaddr, std::int32_t> pairs;
-        pair_code(exe_reader, 0, g_exe_base + static_cast<gaddr>(start * 4), found, static_cast<std::uint32_t>(length * 4),
-                  openrac_relocate_low, openrac_relocate_high, pairs);
+
+        pair_code(
+            exe_reader,
+            0,
+            g_exe_base + static_cast<gaddr>(start * 4),
+            found,
+            static_cast<std::uint32_t>(length * 4),
+            openrac_relocate_low,
+            openrac_relocate_high,
+            pairs
+        );
+
         if (auto it = pairs.find(address); it != pairs.end()) {
             return address + static_cast<gaddr>(it->second);
         }
     }
+
     return 0;
 }
 
@@ -1880,10 +2339,13 @@ gaddr search_pair(gaddr address, int overlay) {
 gaddr between_pairs(const LevelMap& map, gaddr address) {
     auto above =
         std::upper_bound(map.data.begin(), map.data.end(), std::make_pair(address, INT32_MAX));
+
     if (above == map.data.begin() || above == map.data.end()) {
         return 0;
     }
+
     const auto below = std::prev(above);
+
     if (openrac::env::flag(openrac::env::Var::TraceRelocation)) {
         info(
             "  {:#x}: pairs around it {:#x} ({:+#x}) and {:#x} ({:+#x})",
@@ -1894,6 +2356,7 @@ gaddr between_pairs(const LevelMap& map, gaddr address) {
             above->second
         );
     }
+
     return below->second == above->second ? address + static_cast<gaddr>(below->second) : 0;
 }
 
@@ -1902,21 +2365,27 @@ gaddr between_pairs(const LevelMap& map, gaddr address) {
 gaddr relocate_data_slow(gaddr address, int overlay) {
     std::scoped_lock hold(g_relocate_lock);
     const LevelMap& map = level_map(overlay);
+
     // A global's own address is what the code names (offsets are added after): exact pairs first;
     // otherwise the nearest pair below it, if close (inside the same object).
     auto it =
         std::upper_bound(map.data.begin(), map.data.end(), std::make_pair(address, INT32_MAX));
+
     if (it == map.data.begin() || address - std::prev(it)->first > 0x100) {
         LevelMap& found = level_map(overlay);
         auto s = found.searched.find(address);
+
         if (s == found.searched.end()) {
             gaddr at = search_pair(address, overlay);
             const char* how = "found by its code";
+
             if (at == 0) {
                 at = between_pairs(found, address);
                 how = "moved as the pairs around it";
             }
+
             s = found.searched.emplace(address, at).first;
+
             if (openrac::env::flag(openrac::env::Var::TraceRelocation)) {
                 warn(
                     "executable address {:#x} has no paired address within 0x100 below it in level "
@@ -1927,9 +2396,12 @@ gaddr relocate_data_slow(gaddr address, int overlay) {
                 );
             }
         }
+
         return s->second != 0 ? s->second : address;
     }
+
     --it;
+
     return address + static_cast<gaddr>(it->second);
 }
 
@@ -1939,8 +2411,9 @@ extern "C" {
 
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
 
-void openrac_guest_set_relocation(gaddr low, gaddr high, gaddr gp, const uint8_t* exe_code,
-                                  gaddr exe_base, uint32_t exe_size) {
+void openrac_guest_set_relocation(
+    gaddr low, gaddr high, gaddr gp, const uint8_t* exe_code, gaddr exe_base, uint32_t exe_size
+) {
     forget_answers();
     openrac_relocate_low = low;
     openrac_relocate_high = high;
@@ -1951,9 +2424,11 @@ void openrac_guest_set_relocation(gaddr low, gaddr high, gaddr gp, const uint8_t
 
 gaddr openrac_relocate_data(gaddr address) {
     const int overlay = current_overlay();
+
     if (overlay == OPENRAC_OVERLAY_EXE) {
         return address;
     }
+
     // $gp's value is the same in every program: C that names it means the register (rac1: D_00166D00
     // as a thread's gpReg, initAll's movie decoder thread), not the executable's datum that starts
     // there (gp+0, which a level's program keeps elsewhere: func_00218A78's `sw $24, 0($gp)` is
@@ -1961,7 +2436,9 @@ gaddr openrac_relocate_data(gaddr address) {
     if (address == g_relocate_gp && address != 0) {
         return address;
     }
+
     thread_local AnswerCache<int, gaddr> answers;
+
     return answers.remember({overlay, address}, [&] {
         return relocate_data_slow(address, overlay);
     });
@@ -1969,27 +2446,34 @@ gaddr openrac_relocate_data(gaddr address) {
 
 static gaddr relocate_code(gaddr address) {
     const int overlay = current_overlay();
+
     if (overlay == OPENRAC_OVERLAY_EXE) {
         return address;
     }
+
     std::scoped_lock hold(g_relocate_lock);
     const LevelMap& map = level_map(overlay);
     auto it = map.code.find(address);
+
     if (it != map.code.end()) {
         return it->second;
     }
+
     // A function whose copy in the level's program the catalogue has as one of the level's own (its
     // code differs: rac1's music callbacks, func_00217970 that music_StartTrackBody hands the sound
     // library is func_L00_00267130 in level 0's program): what the level's copy of the code forms where
     // the executable's forms this address (an exact pair of their operands), when a function is there.
     auto d = std::lower_bound(map.data.begin(), map.data.end(), std::make_pair(address, INT32_MIN));
+
     if (d != map.data.end() && d->first == address) {
         const gaddr there = address + static_cast<gaddr>(d->second);
         auto level = g_overlays.find(overlay);
+
         if (level != g_overlays.end() && level->second.count(there) != 0) {
             return there;
         }
     }
+
     return address;
 }
 
@@ -2014,23 +2498,31 @@ int openrac_guest_restore_level_program(int level) {
     if (level < 0) {
         return -1;
     }
+
     const auto& chunks = level_program(level);
+
     if (chunks.empty()) {
         return -1;
     }
+
     std::scoped_lock hold(g_relocate_lock);
+
     for (const Chunk& chunk : chunks) {
         if (!openrac::runtime::Memory::get().mapped(chunk.base, chunk.bytes.size())) {
             return -1;
         }
+
         std::memcpy(G(chunk.base), chunk.bytes.data(), chunk.bytes.size());
     }
+
     g_overlay = level;
+
     return 0;
 }
 
 void openrac_guest_clear_level_programs(void) {
     std::scoped_lock hold(g_relocate_lock);
+
     g_level_programs.clear();
     g_level_pair_maps.clear();
     g_level_copies.clear();
@@ -2039,6 +2531,7 @@ void openrac_guest_clear_level_programs(void) {
 
 void openrac_guest_add_level_copies(const openrac_level_copy* copies, size_t count) {
     std::scoped_lock hold(g_relocate_lock);
+
     g_level_copies.assign(copies, copies + count);
     g_level_pair_maps.clear();
     forget_answers();
@@ -2051,10 +2544,13 @@ void openrac_guest_add_level_program(int level, gaddr base, const uint8_t* bytes
 
 gaddr openrac_relocate_level_data(int from, gaddr address) {
     const int overlay = current_overlay();
+
     if (overlay == from || address - g_level_low >= g_level_high - g_level_low) {
         return address;
     }
+
     thread_local AnswerCache<int, int, gaddr> answers;
+
     return answers.remember({from, overlay, address}, [&] {
         std::scoped_lock hold(g_relocate_lock);
         return relocate_by(level_pair_map(from, overlay), address);
@@ -2073,23 +2569,27 @@ struct UpperHalves {
     bool set[32] = {};
 
     void step(std::uint32_t w, std::uint32_t i) {
-        const std::uint32_t op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31, rd = (w >> 11) & 31;
+        const std::uint32_t op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31,
+                            rd = (w >> 11) & 31;
+
         if (op == 0x0F) {
             at[rt] = i;
             set[rt] = true;
         } else if (op == 0x00) {
             const std::uint32_t funct = w & 0x3F;
+
             if ((funct == 0x21 || funct == 0x25 || funct == 0x2D) && rt == 0) {
                 at[rd] = at[rs];
                 set[rd] = set[rs];
-            } else if (funct != 0x08 && funct != 0x0C && funct != 0x0D && funct != 0x11 && funct != 0x13
-                       && (funct < 0x18 || funct > 0x1F)) {
+            } else if (funct != 0x08 && funct != 0x0C && funct != 0x0D && funct != 0x11
+                       && funct != 0x13 && (funct < 0x18 || funct > 0x1F)) {
                 set[rd] = false;
             }
-        } else if ((op >= 0x08 && op <= 0x0E) || (op >= 0x20 && op <= 0x27) || op == 0x1A || op == 0x1B
-                   || op == 0x1E || op == 0x37) {
+        } else if ((op >= 0x08 && op <= 0x0E) || (op >= 0x20 && op <= 0x27) || op == 0x1A
+                   || op == 0x1B || op == 0x1E || op == 0x37) {
             set[rt] = false;
         }
+
         set[0] = false;
     }
 };
@@ -2100,55 +2600,73 @@ struct UpperHalves {
 gaddr own_place(int from, gaddr canon, int overlay) {
     static std::map<std::tuple<int, gaddr, int>, gaddr> found;
     const auto key = std::make_tuple(from, canon, overlay);
+
     if (auto it = found.find(key); it != found.end()) {
         return it->second;
     }
+
     gaddr place = 0;
     auto source = g_overlays.find(from);
     auto loaded = g_overlays.find(overlay);
+
     if (source != g_overlays.end() && loaded != g_overlays.end()) {
         auto entry = source->second.find(canon);
+
         if (entry != source->second.end()) {
             int count = 0;
+
             for (const auto& [address, e] : loaded->second) {
                 if (e.fn == entry->second.fn) {
                     place = address;
                     ++count;
                 }
             }
+
             if (count != 1) {
                 place = 0;
             }
         }
     }
+
     found.emplace(key, place);
+
     return place;
 }
 
 static gaddr data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
     const int overlay = current_overlay();
+
     // from -1: an executable function's global, the executable's own address relocated.
-    const gaddr fallback = from < 0 ? OPENRAC_DATA(target) : openrac_relocate_level_data(from, target);
+    const gaddr fallback =
+        from < 0 ? OPENRAC_DATA(target) : openrac_relocate_level_data(from, target);
+
     if (self == 0 && from >= 0 && overlay != from) {
         std::scoped_lock hold(g_relocate_lock);
+
         self = own_place(from, canon, overlay);
     }
+
     if (self == 0 || (self == canon && overlay == from)) {
         return fallback;
     }
+
     static std::map<std::tuple<int, int, gaddr, gaddr, gaddr>, gaddr> found;
     std::scoped_lock hold(g_relocate_lock);
     const auto key = std::make_tuple(from, overlay, canon, self, target);
+
     if (auto it = found.find(key); it != found.end()) {
         return it->second;
     }
+
     const auto canon_word = [&](gaddr at) -> std::uint32_t {
         if (from < 0) {
             return exe_word(at);
         }
+
         if (overlay == from) {
             return code_word(at);
         }
+
         return level_reader(from, at);
     };
     const auto self_word = [&](gaddr at) {
@@ -2162,21 +2680,29 @@ static gaddr data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gadd
     const auto formed = [](std::uint32_t hi, std::uint32_t lo) -> gaddr {
         const std::uint32_t upper = (hi & 0xFFFFu) << 16;
         const std::uint32_t imm = lo & 0xFFFFu;
-        return (lo >> 26) == 0x0D ? (upper | imm) : upper + static_cast<std::uint32_t>(static_cast<std::int16_t>(imm));
+        return (lo >> 26) == 0x0D
+                   ? (upper | imm)
+                   : upper + static_cast<std::uint32_t>(static_cast<std::int16_t>(imm));
     };
     gaddr result = fallback;
     std::uint32_t best = 0x101;
     UpperHalves upper;
+
     for (std::uint32_t i = 0; i * 4 < size; ++i) {
         const std::uint32_t w = canon_word(canon + i * 4);
         const std::uint32_t op = w >> 26, rs = (w >> 21) & 31;
+
         if (completes(op) && upper.set[rs]) {
             const gaddr at = formed(canon_word(canon + upper.at[rs] * 4), w);
             const std::uint32_t distance = at > target ? at - target : target - at;
-            const std::uint32_t hi = self_word(self + upper.at[rs] * 4), lo = self_word(self + i * 4);
+
+            const std::uint32_t hi = self_word(self + upper.at[rs] * 4),
+                                lo = self_word(self + i * 4);
+
             if (distance <= 0x100 && distance < best && (hi >> 26) == 0x0F && (lo >> 26) == op) {
                 best = distance;
                 result = formed(hi, lo) + (target - at);
+
                 if (distance == 0) {
                     break;
                 }
@@ -2185,40 +2711,52 @@ static gaddr data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gadd
             // A small global, reached from $gp (the same in every program): the copy at `self` has
             // its own offset in the same instruction (rac1: Drek's Fleet's three window-glass
             // callbacks, one function folded, each drawing its own panes from its own tables).
-            const gaddr at = g_relocate_gp + static_cast<std::uint32_t>(static_cast<std::int16_t>(w & 0xFFFFu));
+            const gaddr at =
+                g_relocate_gp + static_cast<std::uint32_t>(static_cast<std::int16_t>(w & 0xFFFFu));
             const std::uint32_t distance = at > target ? at - target : target - at;
             const std::uint32_t lo = self_word(self + i * 4);
-            if (distance <= 0x100 && distance < best && (lo >> 26) == op && ((lo >> 21) & 31) == 28) {
+
+            if (distance <= 0x100 && distance < best && (lo >> 26) == op
+                && ((lo >> 21) & 31) == 28) {
                 best = distance;
-                result = g_relocate_gp + static_cast<std::uint32_t>(static_cast<std::int16_t>(lo & 0xFFFFu))
+                result = g_relocate_gp
+                         + static_cast<std::uint32_t>(static_cast<std::int16_t>(lo & 0xFFFFu))
                          + (target - at);
+
                 if (distance == 0) {
                     break;
                 }
             }
         }
+
         upper.step(w, i);
     }
+
     found.emplace(key, result);
+
     return result;
 }
 
 // openrac_code_in_copy's and openrac_code_formed's search: where the copy at canon (level from's
 // program, `size` bytes) forms target, or another place of target's function, read at the same
 // instructions of the copy at self; fallback when it forms neither.
-static gaddr code_in_copy_at(int from, int overlay, gaddr canon, uint32_t size, gaddr self, gaddr target,
-                             gaddr fallback) {
+static gaddr code_in_copy_at(
+    int from, int overlay, gaddr canon, uint32_t size, gaddr self, gaddr target, gaddr fallback
+) {
     static std::map<std::tuple<int, int, gaddr, gaddr, gaddr>, gaddr> found;
     std::scoped_lock hold(g_relocate_lock);
     const auto key = std::make_tuple(from, overlay, canon, self, target);
+
     if (auto it = found.find(key); it != found.end()) {
         return it->second;
     }
+
     // Where the copy at canon forms target: a lui and the addiu or ori that completes it.
     const auto canon_word = [&](gaddr at) -> std::uint32_t {
         if (overlay == from) {
             return code_word(at);
         }
+
         return level_reader(from, at);
     };
     const auto self_word = [&](gaddr at) {
@@ -2227,7 +2765,9 @@ static gaddr code_in_copy_at(int from, int overlay, gaddr canon, uint32_t size, 
     const auto formed = [](std::uint32_t hi, std::uint32_t lo) -> gaddr {
         const std::uint32_t upper = (hi & 0xFFFFu) << 16;
         const std::uint32_t imm = lo & 0xFFFFu;
-        return (lo >> 26) == 0x0D ? (upper | imm) : upper + static_cast<std::uint32_t>(static_cast<std::int16_t>(imm));
+        return (lo >> 26) == 0x0D
+                   ? (upper | imm)
+                   : upper + static_cast<std::uint32_t>(static_cast<std::int16_t>(imm));
     };
     gaddr result = fallback;
     bool formed_here = false;
@@ -2242,62 +2782,85 @@ static gaddr code_in_copy_at(int from, int overlay, gaddr canon, uint32_t size, 
     // and forms only that address). Searched for when the code forms target itself nowhere.
     openrac_host_fn target_fn = nullptr;
     const Table* from_table = nullptr;
+
     if (auto t = g_overlays.find(from); t != g_overlays.end()) {
         from_table = &t->second;
+
         if (auto e = from_table->find(target); e != from_table->end()) {
             target_fn = e->second.fn;
         }
     }
+
     for (int folded = 0; folded < 2 && !formed_here; ++folded) {
         if (folded && target_fn == nullptr) {
             break;
         }
+
         UpperHalves upper;
+
         for (std::uint32_t i = 0; i * 4 < size; upper.step(canon_word(canon + i * 4), i), ++i) {
             const std::uint32_t w = canon_word(canon + i * 4);
             const std::uint32_t op = w >> 26, rs = (w >> 21) & 31;
-            if (!folded && op == 3 && jal_at == size && ((w & 0x03FFFFFFu) << 2) == (target & 0x0FFFFFFFu)) {
+
+            if (!folded && op == 3 && jal_at == size
+                && ((w & 0x03FFFFFFu) << 2) == (target & 0x0FFFFFFFu)) {
                 jal_at = i;
             }
+
             if ((op != 0x09 && op != 0x0D) || !upper.set[rs]) {
                 continue;
             }
+
             const gaddr at = formed(canon_word(canon + upper.at[rs] * 4), w);
             bool match = at == target;
+
             if (!match && folded) {
                 auto e = from_table->find(at);
+
                 match = e != from_table->end() && e->second.fn == target_fn;
             }
+
             if (match) {
-                const std::uint32_t hi = self_word(self + upper.at[rs] * 4), lo = self_word(self + i * 4);
+                const std::uint32_t hi = self_word(self + upper.at[rs] * 4),
+                                    lo = self_word(self + i * 4);
+
                 if ((hi >> 26) == 0x0F && (lo >> 26) == op) {
                     result = formed(hi, lo);
                 }
+
                 formed_here = true;
                 break;
             }
         }
     }
+
     if (!formed_here && jal_at != size) {
         const std::uint32_t mine = self_word(self + jal_at * 4);
+
         if ((mine >> 26) == 3) {
             result = (self & 0xF0000000u) | ((mine & 0x03FFFFFFu) << 2);
         }
     }
+
     found.emplace(key, result);
+
     return result;
 }
 
 static gaddr code_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
     const int overlay = current_overlay();
     const gaddr fallback = openrac_relocate_level_code(from, target);
+
     if (self == 0 && from >= 0 && overlay != from) {
         std::scoped_lock hold(g_relocate_lock);
+
         self = own_place(from, canon, overlay);
     }
+
     if (self == 0 || (self == canon && overlay == from)) {
         return fallback;
     }
+
     return code_in_copy_at(from, overlay, canon, size, self, target, fallback);
 }
 
@@ -2305,58 +2868,79 @@ static gaddr code_formed(
     int from, gaddr canon, uint32_t size, gaddr self, gaddr target, gaddr fallback
 ) {
     const int overlay = current_overlay();
+
     if (self == 0 && overlay == from) {
         self = canon;  // the code its name is written for: which of the places it forms itself
     } else if (self == 0 && from >= 0) {
         std::scoped_lock hold(g_relocate_lock);
+
         self = own_place(from, canon, overlay);
     }
+
     if (self == 0) {
         return fallback;
     }
+
     return code_in_copy_at(from, overlay, canon, size, self, target, fallback);
 }
 
 static gaddr call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
     const int overlay = current_overlay();
-    const gaddr fallback = from < 0 ? OPENRAC_CODE(target) : openrac_relocate_level_code(from, target);
+
+    const gaddr fallback =
+        from < 0 ? OPENRAC_CODE(target) : openrac_relocate_level_code(from, target);
+
     if (self == 0 && from >= 0 && overlay != from) {
         std::scoped_lock hold(g_relocate_lock);
+
         self = own_place(from, canon, overlay);
     }
+
     if (self == 0 || self == canon) {
         return fallback;
     }
+
     static std::map<std::tuple<int, int, gaddr, gaddr, gaddr>, gaddr> found;
     std::scoped_lock hold(g_relocate_lock);
     const auto key = std::make_tuple(from, overlay, canon, self, target);
+
     if (auto it = found.find(key); it != found.end()) {
         return it->second;
     }
+
     const auto canon_word = [&](gaddr at) -> std::uint32_t {
         if (from < 0) {
             return exe_word(at);
         }
+
         if (overlay == from) {
             return code_word(at);
         }
+
         return level_reader(from, at);
     };
     gaddr result = fallback;
+
     for (std::uint32_t i = 0; i * 4 < size; ++i) {
         const std::uint32_t w = canon_word(canon + i * 4);
+
         if ((w >> 26) == 3 && ((w & 0x03FFFFFFu) << 2) == (target & 0x0FFFFFFFu)) {
             const std::uint32_t mine = code_word(self + i * 4);
+
             if ((mine >> 26) == 3) {
                 result = (self & 0xF0000000u) | ((mine & 0x03FFFFFFu) << 2);
             }
+
             break;
         }
     }
+
     found.emplace(key, result);
+
     if (openrac::env::flag(openrac::env::Var::TraceRelocation)) {
         std::fprintf(stderr, "call in copy %08X+%08X: %08X -> %08X\n", canon, self, target, result);
     }
+
     return result;
 }
 
@@ -2365,19 +2949,25 @@ static gaddr hook_in_copy(
 ) {
     const int overlay = current_overlay();
     const gaddr fallback = OPENRAC_CODE(stub);
+
     if (overlay == OPENRAC_OVERLAY_EXE || overlay < 0) {
         return fallback;
     }
+
     const gaddr self = overlay == home ? home_fn : openrac_relocate_level_code(home, home_fn);
+
     if (self == 0 || (self == home_fn && overlay != home)) {
         return fallback;  // no place of this function in the loaded program
     }
+
     static std::map<std::tuple<int, gaddr, gaddr, std::uint32_t>, gaddr> found;
     std::scoped_lock hold(g_relocate_lock);
     const auto key = std::make_tuple(overlay, exe_fn, stub, k);
+
     if (auto it = found.find(key); it != found.end()) {
         return it->second;
     }
+
     // The K-th call of the stub in the C is the K-th jal to it in the executable's code, unless the
     // compiler merged calls the C makes on two paths into one jal (rac1: GameStateUpdate,
     // func_00230A90, ends both ship states in the same func_0022DD68 .. func_001E97A8 run): a K past
@@ -2385,76 +2975,115 @@ static gaddr hook_in_copy(
     gaddr result = fallback;
     gaddr first = 0;
     std::uint32_t seen = 0;
+
     for (std::uint32_t i = 0; i * 4 < size; ++i) {
         const std::uint32_t w = exe_word(exe_fn + i * 4);
+
         if ((w >> 26) != 3 || ((w & 0x03FFFFFFu) << 2) != (stub & 0x0FFFFFFFu)) {
             continue;
         }
+
         const std::uint32_t mine = code_word(self + i * 4);
-        const gaddr target = (mine >> 26) == 3 ? (self & 0xF0000000u) | ((mine & 0x03FFFFFFu) << 2) : fallback;
+
+        const gaddr target =
+            (mine >> 26) == 3 ? (self & 0xF0000000u) | ((mine & 0x03FFFFFFu) << 2) : fallback;
+
         if (seen == 0) {
             first = target;
         }
+
         if (seen++ == k) {
             result = target;
             break;
         }
     }
+
     if (seen <= k && first != 0) {
         result = first;
     }
+
     found.emplace(key, result);
+
     if (openrac::env::flag(openrac::env::Var::TraceRelocation)) {
-        std::fprintf(stderr, "hook in copy %08X #%u: %08X -> %08X (level %d)\n", exe_fn, k, stub, result, overlay);
+        std::fprintf(
+            stderr,
+            "hook in copy %08X #%u: %08X -> %08X (level %d)\n",
+            exe_fn,
+            k,
+            stub,
+            result,
+            overlay
+        );
     }
+
     return result;
 }
 
 static gaddr relocate_level_code(int from, gaddr address) {
     const int overlay = current_overlay();
+
     if (overlay == from) {
         return address;
     }
+
     std::scoped_lock hold(g_relocate_lock);
     LevelMap& map = level_pair_map(from, overlay);
     auto it = map.code.find(address);
+
     if (it != map.code.end()) {
         return it->second;
     }
+
     // A function the catalogue lists in `from` only, whose copy in the loaded level it names
     // otherwise (two fingerprints of the same code): the loaded level's function whose instructions,
     // without their address fields, are the same. Searched once, kept either way.
     auto known = map.searched.find(address);
+
     if (known != map.searched.end()) {
         return known->second != 0 ? known->second : address;
     }
+
     gaddr twin = 0;
     auto source = g_overlays.find(from);
     auto level = g_overlays.find(overlay);
-    if (source != g_overlays.end() && level != g_overlays.end() && source->second.count(address) != 0) {
+
+    if (source != g_overlays.end() && level != g_overlays.end()
+        && source->second.count(address) != 0) {
         gaddr next = 0;
+
         for (const auto& [other, entry] : source->second) {
             if (other > address && (next == 0 || other < next)) {
                 next = other;
             }
         }
-        const std::uint32_t size = next != 0 ? std::min<std::uint32_t>(next - address, 0x2000) : 0x100;
+
+        const std::uint32_t size =
+            next != 0 ? std::min<std::uint32_t>(next - address, 0x2000) : 0x100;
+
         for (const auto& [place, entry] : level->second) {
             bool same = size >= 8;
+
             for (std::uint32_t off = 0; same && off < size; off += 4) {
                 const std::uint32_t w = code_word(place + off);
+
                 same = without_addresses(w) == without_addresses(level_reader(from, address + off));
             }
+
             if (same) {
                 twin = place;
                 break;
             }
         }
+
         if (openrac::env::flag(openrac::env::Var::TraceRelocation)) {
-            std::fprintf(stderr, "level %d's %08X in level %d: %08X\n", from, address, overlay, twin);
+            std::fprintf(
+                stderr, "level %d's %08X in level %d: %08X\n", from, address, overlay, twin
+            );
         }
     }
+
     map.searched.emplace(address, twin);
+
     return twin != 0 ? twin : address;
 }
 
@@ -2463,11 +3092,13 @@ static gaddr relocate_level_code(int from, gaddr address) {
 
 gaddr openrac_relocate_code(gaddr address) {
     thread_local AnswerCache<int, gaddr> answers;
+
     return answers.remember({current_overlay(), address}, [&] { return relocate_code(address); });
 }
 
 gaddr openrac_relocate_level_code(int from, gaddr address) {
     thread_local AnswerCache<int, int, gaddr> answers;
+
     return answers.remember({current_overlay(), from, address}, [&] {
         return relocate_level_code(from, address);
     });
@@ -2475,6 +3106,7 @@ gaddr openrac_relocate_level_code(int from, gaddr address) {
 
 gaddr openrac_data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
     thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
+
     return answers.remember({current_overlay(), from, canon, size, self, target}, [&] {
         return data_in_copy(from, canon, size, self, target);
     });
@@ -2482,12 +3114,15 @@ gaddr openrac_data_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
 
 gaddr openrac_level_call(gaddr caller, uint32_t size, gaddr callee) {
     thread_local AnswerCache<int, gaddr, std::uint32_t, gaddr> answers;
+
     return answers.remember({current_overlay(), caller, size, callee}, [&] {
         const gaddr copy = relocate_code(caller);
+
         if (copy == caller) {
             return callee;
         }
         const std::uint32_t call = 0x0C000000u | ((callee >> 2) & 0x03FFFFFFu);  // jal callee
+
         for (std::uint32_t at = 0; at + 4 <= size; at += 4) {
             if (exe_word(caller + at) != call) {
                 continue;
@@ -2501,6 +3136,7 @@ gaddr openrac_level_call(gaddr caller, uint32_t size, gaddr callee) {
 
 gaddr openrac_code_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
     thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
+
     return answers.remember({current_overlay(), from, canon, size, self, target}, [&] {
         return code_in_copy(from, canon, size, self, target);
     });
@@ -2510,6 +3146,7 @@ gaddr openrac_code_formed(
     int from, gaddr canon, uint32_t size, gaddr self, gaddr target, gaddr fallback
 ) {
     thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr, gaddr> answers;
+
     return answers.remember({current_overlay(), from, canon, size, self, target, fallback}, [&] {
         return code_formed(from, canon, size, self, target, fallback);
     });
@@ -2517,6 +3154,7 @@ gaddr openrac_code_formed(
 
 gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gaddr target) {
     thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, gaddr> answers;
+
     return answers.remember({current_overlay(), from, canon, size, self, target}, [&] {
         return call_in_copy(from, canon, size, self, target);
     });
@@ -2526,6 +3164,7 @@ gaddr openrac_hook_in_copy(
     gaddr exe_fn, uint32_t size, int home, gaddr home_fn, gaddr stub, uint32_t k
 ) {
     thread_local AnswerCache<int, gaddr, std::uint32_t, int, gaddr, gaddr, std::uint32_t> answers;
+
     return answers.remember({current_overlay(), exe_fn, size, home, home_fn, stub, k}, [&] {
         return hook_in_copy(exe_fn, size, home, home_fn, stub, k);
     });
@@ -2591,34 +3230,44 @@ std::vector<WholeTable> g_foreign_whole;
 
 ForeignProgram* foreign_program(int from) {
     auto found = g_foreign.find(from);
+
     if (found != g_foreign.end()) {
         return found->second.image.empty() ? nullptr : &found->second;
     }
+
     ForeignProgram& p = g_foreign[from];
     const auto& chunks = level_program(from);
+
     if (chunks.empty()) {
         return nullptr;
     }
+
     p.low = UINT32_MAX;
+
     for (const Chunk& c : chunks) {
         p.low = std::min(p.low, c.base);
         p.high = std::max(p.high, static_cast<gaddr>(c.base + c.bytes.size()));
     }
+
     p.low &= ~3u;
     p.high = (p.high + 3u) & ~3u;
     p.image.assign(p.high - p.low, 0);
     gaddr code = p.low;
+
     for (const Chunk& c : chunks) {
         std::memcpy(p.image.data() + (c.base - p.low), c.bytes.data(), c.bytes.size());
         code = std::max(code, c.base);
     }
+
     // The last chunk is its code; the rest must end before it (else the whole program swaps).
     p.data_high = code & ~3u;
+
     for (const Chunk& c : chunks) {
         if (c.base != code && c.base + c.bytes.size() > p.data_high) {
             p.data_high = p.high;
         }
     }
+
     return &p;
 }
 
@@ -2627,10 +3276,13 @@ std::uint32_t foreign_moved(const LevelMap& map, std::uint32_t value) {
     if (value < g_level_low || value >= g_level_high) {
         return value;
     }
+
     auto code = map.code.find(value);
+
     if (code != map.code.end()) {
         return code->second;
     }
+
     return relocate_by(map, value);
 }
 
@@ -2638,13 +3290,16 @@ std::uint32_t foreign_moved(const LevelMap& map, std::uint32_t value) {
 // address and up to 0x100 bytes after it (as relocate_by moves them), until the next pair.
 const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int loaded) {
     auto found = p.blocks.find(loaded);
+
     if (found != p.blocks.end()) {
         return found->second;
     }
+
     std::vector<ForeignBlock>& out = p.blocks[loaded];
     const auto& pairs = level_pair_map(from, loaded).data;
     const LevelMap& back = level_pair_map(loaded, from);
     std::vector<ForeignBlock>& whole = p.whole[loaded];
+
     for (const WholeTable& t : g_foreign_whole) {
         // An executable's address goes where each level's program puts it, as its code is moved.
         const auto in = [&t](int level) {
@@ -2654,31 +3309,41 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
                        : relocate_by(level_pair_map(t.level, level), t.address);
         };
         const gaddr mine = in(from), theirs = in(loaded);
+
         if (mine >= p.low && mine + t.size <= p.data_high) {
             whole.push_back({mine, theirs, t.size});
         }
     }
+
     const auto in_whole = [&whole](gaddr at) {
         for (const ForeignBlock& b : whole) {
             if (at >= b.from && at < b.from + b.size) {
                 return true;
             }
         }
+
         return false;
     };
+
     for (std::size_t i = 0; i < pairs.size(); ++i) {
         const gaddr at = pairs[i].first & ~3u;
+
         if (at < p.low || at >= p.data_high) {
             continue;
         }
+
         gaddr end = std::min<gaddr>(at + 0x100u, p.data_high);
+
         if (i + 1 < pairs.size()) {
             end = std::min<gaddr>(end, pairs[i + 1].first & ~3u);
         }
+
         if (end <= at) {
             continue;
         }
+
         const gaddr there = at + static_cast<gaddr>(pairs[i].second);
+
         for (gaddr word = at; word < end; word += 4) {
             // A word after the paired one whose value on the disc is not the loaded program's
             // there (moved to this one's places) is a datum of this level's own that only lies
@@ -2686,14 +3351,18 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
             if (in_whole(word)) {
                 continue;
             }
+
             if (word != at) {
                 const std::uint32_t mine = level_reader(from, word);
                 const std::uint32_t theirs = level_reader(loaded, word - at + there);
+
                 if (mine != theirs && mine != foreign_moved(back, theirs)) {
                     continue;
                 }
             }
+
             const gaddr place = word - at + there;
+
             if (!out.empty() && out.back().from + out.back().size == word
                 && out.back().loaded + out.back().size == place) {
                 out.back().size += 4;
@@ -2702,12 +3371,15 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
             }
         }
     }
+
     std::uint64_t bytes = 0;
     std::vector<std::size_t>& first = p.first_words[loaded];
+
     for (const ForeignBlock& b : out) {
         first.push_back(static_cast<std::size_t>(bytes / 4));
         bytes += b.size;
     }
+
     info(
         "foreign level {} in level {}: {} runs of the engine's globals, {} bytes",
         from,
@@ -2715,6 +3387,7 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
         out.size(),
         bytes
     );
+
     return out;
 }
 
@@ -2726,24 +3399,32 @@ int openrac_guest_foreign_enter(int from, int loaded) {
     if (from == loaded || from < 0 || loaded < 0) {
         return -1;
     }
+
     std::unique_lock first(g_relocate_lock);
     ForeignProgram* p = foreign_program(from);
+
     if (p == nullptr || !openrac::runtime::Memory::get().mapped(p->low, p->data_high - p->low)) {
         return -1;
     }
+
     // Its data goes where the loaded program is: data that reached past it would write over what
     // the loaded level keeps after its program (its heap).
     gaddr loaded_high = 0;
+
     for (const Chunk& c : level_program(loaded)) {
         loaded_high = std::max(loaded_high, static_cast<gaddr>(c.base + c.bytes.size()));
     }
+
     if (p->data_high > ((loaded_high + 3u) & ~3u)) {
         return -1;
     }
+
     // Built while the loaded program is in memory: they read its code there.
     const std::vector<ForeignBlock>& blocks = foreign_blocks(*p, from, loaded);
+
     first.unlock();
     ForeignFrame& f = g_foreign_frames.emplace_back();
+
     f.from = from;
     f.loaded = loaded;
     f.saved.swap(p->spare_saved);
@@ -2761,21 +3442,26 @@ int openrac_guest_foreign_enter(int from, int loaded) {
     // Built with the foreign data in memory and its code read from its image (code_word()).
     std::scoped_lock hold(g_relocate_lock);
     const LevelMap& back = level_pair_map(loaded, from);
+
     const auto loaded_word = [&](gaddr at) {
         std::uint32_t w;
+
         if (at >= p->low && at + 4 <= p->data_high) {
             std::memcpy(&w, f.saved.data() + (at - p->low), 4);
         } else {
             std::memcpy(&w, G(at), 4);
         }
+
         return w;
     };
     // Most globals are what they were at the last call: their translation is kept.
     auto& [seen, became] = p->carried[loaded];
     std::size_t n = 0;
+
     for (const ForeignBlock& b : blocks) {
         for (std::uint32_t k = 0; k < b.size; k += 4, ++n) {
             const std::uint32_t was = loaded_word(b.loaded + k);
+
             if (n >= seen.size()) {
                 seen.push_back(was);
                 became.push_back(foreign_moved(back, was));
@@ -2783,11 +3469,14 @@ int openrac_guest_foreign_enter(int from, int loaded) {
                 seen[n] = was;
                 became[n] = foreign_moved(back, was);
             }
+
             const std::uint32_t w = became[n];
+
             std::memcpy(G(b.from + k), &w, 4);
             f.entered.push_back(w);
         }
     }
+
     for (const ForeignBlock& b : p->whole[loaded]) {
         if (b.loaded >= p->low && b.loaded + b.size <= p->data_high) {
             std::memcpy(G(b.from), f.saved.data() + (b.loaded - p->low), b.size);
@@ -2795,7 +3484,9 @@ int openrac_guest_foreign_enter(int from, int loaded) {
             std::memmove(G(b.from), G(b.loaded), b.size);
         }
     }
+
     g_overlay = from;
+
     return 0;
 }
 
@@ -2803,23 +3494,30 @@ void openrac_guest_foreign_leave(void) {
     if (g_foreign_frames.empty()) {
         return;
     }
+
     ForeignFrame f = std::move(g_foreign_frames.back());
+
     g_foreign_frames.pop_back();
     ForeignProgram& p = g_foreign[f.from];
     std::scoped_lock hold(g_relocate_lock);
     const LevelMap& there = level_pair_map(f.from, f.loaded);
     std::size_t n = 0;
+
     // Only what the foreign code changed goes back: the rest of the loaded program's globals stay
     // exactly as they were.
     for (const ForeignBlock& b : p.blocks[f.loaded]) {
         for (std::uint32_t k = 0; k < b.size; k += 4, ++n) {
             std::uint32_t w;
+
             std::memcpy(&w, G(b.from + k), 4);
+
             if (n < f.entered.size() && w == f.entered[n]) {
                 continue;
             }
+
             const std::uint32_t moved = foreign_moved(there, w);
             const gaddr at = b.loaded + k;
+
             if (at >= p.low && at + 4 <= p.data_high) {
                 std::memcpy(f.saved.data() + (at - p.low), &moved, 4);
             } else {
@@ -2827,18 +3525,22 @@ void openrac_guest_foreign_leave(void) {
             }
         }
     }
+
     for (const ForeignBlock& b : p.whole[f.loaded]) {
         if (b.loaded >= p.low && b.loaded + b.size <= p.data_high) {
             std::memcpy(f.saved.data() + (b.loaded - p.low), G(b.from), b.size);
         }
     }
+
     std::memcpy(p.image.data(), G(p.low), f.saved.size());
     std::memcpy(G(p.low), f.saved.data(), f.saved.size());
+
     for (const ForeignBlock& b : p.whole[f.loaded]) {
         if (!(b.loaded >= p.low && b.loaded + b.size <= p.data_high)) {
             std::memmove(G(b.loaded), p.image.data() + (b.from - p.low), b.size);
         }
     }
+
     g_foreign_code_low = f.code_low;
     g_foreign_code_high = f.code_high;
     g_foreign_code = f.code;
@@ -2853,7 +3555,9 @@ void openrac_guest_foreign_carry_whole(int level, gaddr address, uint32_t size) 
             return;
         }
     }
+
     g_foreign_whole.push_back({level, address, size});
+
     for (auto& [from, p] : g_foreign) {
         p.blocks.clear();  // built again with it
         p.first_words.clear();
@@ -2866,27 +3570,36 @@ void openrac_guest_foreign_set(gaddr address, uint32_t value) {
     if (g_foreign_frames.empty() || (address & 3u) != 0) {
         return;
     }
+
     ForeignFrame& f = g_foreign_frames.back();
     ForeignProgram& p = g_foreign[f.from];
+
     if (address < p.low || address + 4 > p.data_high) {
         return;
     }
+
     std::memcpy(G(address), &value, 4);
     // A carried word: what it was carried in as becomes this, so leave carries none of it back.
     const std::vector<ForeignBlock>& blocks = p.blocks[f.loaded];
     const std::vector<std::size_t>& first = p.first_words[f.loaded];
+
     auto after =
         std::upper_bound(blocks.begin(), blocks.end(), address, [](gaddr a, const ForeignBlock& b) {
             return a < b.from;
         });
+
     if (after == blocks.begin()) {
         return;
     }
+
     const std::size_t i = static_cast<std::size_t>(after - blocks.begin()) - 1;
+
     if (address >= blocks[i].from + blocks[i].size) {
         return;
     }
+
     const std::size_t n = first[i] + (address - blocks[i].from) / 4;
+
     if (n < f.entered.size()) {
         f.entered[n] = value;
     }
@@ -2896,15 +3609,18 @@ gaddr foreign_code_of(gaddr address) {
     if (g_foreign_frames.empty()) {
         return 0;
     }
+
     const ForeignFrame& f = g_foreign_frames.back();
     std::scoped_lock hold(g_relocate_lock);
     const LevelMap& map = level_pair_map(f.loaded, f.from);
     const auto found = map.code.find(address);
+
     return found != map.code.end() ? found->second : 0;
 }
 
 uint32_t openrac_guest_level_word(int level, gaddr address) {
     std::scoped_lock hold(g_relocate_lock);
+
     return level_reader(level, address);
 }
 

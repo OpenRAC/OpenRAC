@@ -41,27 +41,34 @@ typedef float openrac_f32;
 /* div.s: no infinities (guest.h). sqrt.s takes the root of the magnitude (the EE gives no NaN);
  * rsqrt.s is a over the root of |b|, saturating like the divide. */
 #define openrac_ee_fdiv(a, b) openrac_fdiv((a), (b))
+
 static inline float openrac_ee_sqrt(float x) {
     return sqrtf(fabsf(x));
 }
+
 static inline float openrac_ee_rsqrt(float a, float b) {
     return openrac_fdiv(a, sqrtf(fabsf(b)));
 }
+
 /* cvt.w.s: truncated toward zero, saturated at the ends of the range (no exception). The EE has
  * no NaN: a float with exponent 255 is a large number, so one the host reads as a NaN saturates
  * by its sign like any other value out of range. */
 static inline uint32_t openrac_ee_cvtws(float f) {
     if (f != f) {
         uint32_t bits;
+
         memcpy(&bits, &f, 4);
         return (bits >> 31) != 0 ? 0x80000000u : 0x7FFFFFFFu;
     }
+
     if (f >= 2147483647.0f) {
         return 0x7FFFFFFFu;
     }
+
     if (f <= -2147483648.0f) {
         return 0x80000000u;
     }
+
     return (uint32_t)(int32_t)f;
 }
 

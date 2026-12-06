@@ -23,9 +23,8 @@
 #else
 #include <csignal>
 #include <fcntl.h>
-#include <unistd.h>
-
 #include <sys/mman.h>
+#include <unistd.h>
 #if defined(OPENRAC_IOS)
 #include <mach/mach.h>
 #include <mach/vm_map.h>
@@ -69,6 +68,7 @@ Memory* g_memory = nullptr;
 std::uint32_t page_size() {
 #if defined(_WIN32)
     SYSTEM_INFO info;
+
     GetSystemInfo(&info);
     return info.dwAllocationGranularity;  // views and placeholders split at 64 KB
 #else
@@ -96,16 +96,20 @@ using MapViewOfFile3Fn = PVOID(WINAPI*)(
 
 bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
     HMODULE kernelbase = GetModuleHandleW(L"kernelbase.dll");
+
     if (kernelbase == nullptr) {
         return false;
     }
+
     auto virtual_alloc2 =
         reinterpret_cast<VirtualAlloc2Fn>(GetProcAddress(kernelbase, "VirtualAlloc2"));
     auto map_view3 =
         reinterpret_cast<MapViewOfFile3Fn>(GetProcAddress(kernelbase, "MapViewOfFile3"));
+
     if (virtual_alloc2 == nullptr || map_view3 == nullptr) {
         return false;
     }
+
     auto* base = static_cast<std::uint8_t*>(virtual_alloc2(
         nullptr,
         nullptr,
@@ -115,19 +119,24 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
         nullptr,
         0
     ));
+
     if (base == nullptr) {
         return false;
     }
+
     const std::uint32_t page = page_size();
+
     // Split the placeholder so that each region is a placeholder of its own.
     auto carve = [&](gaddr address, std::uint32_t size) {
         return VirtualFree(base + address, size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0;
     };
     HANDLE ram =
         CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, ram_size, nullptr);
+
     if (ram == nullptr) {
         return false;
     }
+
     for (gaddr view : kRamViews) {
         if (!carve(view, ram_size)
             || map_view3(
@@ -144,8 +153,10 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
             return false;
         }
     }
+
     for (const Region& r : kPlainRegions) {
         const std::uint32_t size = round_up(r.size, page);
+
         if (!carve(r.address, size)
             || virtual_alloc2(
                    GetCurrentProcess(),
@@ -159,7 +170,9 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
             return false;
         }
     }
+
     *base_out = base;
+
     return true;
 }
 
@@ -170,25 +183,33 @@ void Memory::map_all() {
         aliases_ = true;
         return;
     }
+
     // Without placeholders: no aliases, every region committed on its own.
     base_ =
         static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kReservation, MEM_RESERVE, PAGE_NOACCESS));
+
     if (base_ == nullptr) {
         log::fatal("could not reserve 4 GB of address space for game memory");
     }
+
     const std::uint32_t page = page_size();
+
     if (VirtualAlloc(base_ + GUEST_RAM, ram_size_, MEM_COMMIT, PAGE_READWRITE) == nullptr) {
         log::fatal("could not commit game RAM");
     }
+
     for (const Region& r : kPlainRegions) {
         if (VirtualAlloc(base_ + r.address, round_up(r.size, page), MEM_COMMIT, PAGE_READWRITE)
             == nullptr) {
             log::fatalf("could not commit game memory at {:#x}", r.address);
         }
     }
+
     aliases_ = false;
-    log::warn("this Windows has no memory placeholders (before 10 1803): uncached RAM addresses "
-              "are not mapped");
+    log::warn(
+        "this Windows has no memory placeholders (before 10 1803): uncached RAM addresses "
+        "are not mapped"
+    );
 }
 
 #else  // POSIX
@@ -204,11 +225,14 @@ int ram_object() {
     return memfd_create("openrac-ram", 0);
 #else
     char name[64];
+
     std::snprintf(name, sizeof name, "/openrac-ram-%d", static_cast<int>(getpid()));
     int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+
     if (fd >= 0) {
         shm_unlink(name);
     }
+
     return fd;
 #endif
 }
@@ -219,6 +243,7 @@ bool map_fixed(std::uint8_t* at, std::size_t size, int fd) {
     const int flags =
         fd >= 0 ? (MAP_SHARED | MAP_FIXED) : (MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED);
     void* p = mmap(at, size, PROT_READ | PROT_WRITE, flags, fd, 0);
+
     return p == at;
 }
 
@@ -227,9 +252,11 @@ bool map_fixed(std::uint8_t* at, std::size_t size, int fd) {
 void Memory::map_all() {
     void* reserved =
         mmap(nullptr, kReservation, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+
     if (reserved == MAP_FAILED) {
         log::fatal("could not reserve 4 GB of address space for game memory");
     }
+
     base_ = static_cast<std::uint8_t*>(reserved);
 
     aliases_ = false;
@@ -250,6 +277,7 @@ void Memory::map_all() {
         vm_address_t destination = reinterpret_cast<vm_address_t>(base_ + view);
         vm_prot_t current = VM_PROT_NONE;
         vm_prot_t maximum = VM_PROT_NONE;
+
         const kern_return_t result = vm_remap(
             mach_task_self(),
             &destination,
@@ -270,8 +298,10 @@ void Memory::map_all() {
     }
 #else
     int fd = ram_object();
+
     if (fd >= 0 && ftruncate(fd, ram_size_) == 0) {
         aliases_ = true;
+
         for (gaddr view : kRamViews) {
             if (!map_fixed(base_ + view, ram_size_, fd)) {
                 aliases_ = false;
@@ -279,17 +309,21 @@ void Memory::map_all() {
             }
         }
     }
+
     if (fd >= 0) {
         close(fd);
     }
+
     if (!aliases_) {
         if (!map_fixed(base_ + GUEST_RAM, ram_size_, -1)) {
             log::fatal("could not map game RAM");
         }
+
         log::warn("main RAM could not be aliased: uncached RAM addresses are not mapped");
     }
 #endif
     const std::uint32_t page = page_size();
+
     for (const Region& r : kPlainRegions) {
         if (!map_fixed(base_ + r.address, round_up(r.size, page), -1)) {
             log::fatalf("could not map game memory at {:#x}", r.address);
@@ -303,18 +337,22 @@ Memory& Memory::create(std::uint32_t ram_size) {
     if (ram_size != GUEST_RAM_SIZE && ram_size != GUEST_RAM_EXPANDED_SIZE) {
         log::fatalf("game RAM size {:#x} is outside the supported range", ram_size);
     }
+
     if (g_memory != nullptr) {
         if (g_memory->ram_size_ != ram_size) {
             log::fatal("game memory was already created with a different RAM size");
         }
+
         return *g_memory;
     }
+
     g_memory = new Memory();
     g_memory->ram_size_ = ram_size;
     g_memory->map_all();
     openrac_guest_base = g_memory->base_;
     openrac_guest_ram_size = ram_size;
     g_memory->clear();
+
     return *g_memory;
 }
 
@@ -322,27 +360,33 @@ Memory& Memory::get() {
     if (g_memory == nullptr) {
         log::fatal("game memory used before Memory::create");
     }
+
     return *g_memory;
 }
 
 bool Memory::mapped(gaddr address, std::size_t size) const {
     const std::uint64_t begin = address;
     const std::uint64_t end = begin + size;
+
     auto inside = [&](gaddr at, std::uint32_t length) {
         return begin >= at && end <= static_cast<std::uint64_t>(at) + length;
     };
+
     if (inside(GUEST_RAM, ram_size_)) {
         return true;
     }
+
     if (aliases_
         && (inside(GUEST_RAM_UNCACHED, ram_size_) || inside(GUEST_RAM_UNCACHED_ACCEL, ram_size_))) {
         return true;
     }
+
     for (const Region& r : kPlainRegions) {
         if (inside(r.address, r.size)) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -350,24 +394,29 @@ std::span<std::uint8_t> Memory::bytes(gaddr address, std::size_t size) {
     if (!mapped(address, size)) {
         log::fatalf("game memory {:#010x}+{:#x} is not mapped", address, size);
     }
+
     return {base_ + address, size};
 }
 
 void Memory::clear() {
     std::memset(base_ + GUEST_RAM, 0, ram_size_);
+
     for (const Region& r : kPlainRegions) {
         if (r.saved) {
             std::memset(base_ + r.address, 0, r.size);
         }
     }
+
     openrac_guest_sp = GUEST_STACK_TOP;
 }
 
 std::size_t Memory::snapshot_size() {
     std::size_t size = openrac_guest_ram_size;
+
     for (const Region& r : kPlainRegions) {
         size += r.saved ? r.size : 0;
     }
+
     return size;
 }
 
@@ -375,15 +424,19 @@ bool Memory::save_snapshot(std::span<std::uint8_t> out) const {
     if (out.size() != snapshot_size()) {
         return false;
     }
+
     std::size_t at = 0;
+
     std::memcpy(out.data() + at, base_ + GUEST_RAM, ram_size_);
     at += ram_size_;
+
     for (const Region& r : kPlainRegions) {
         if (r.saved) {
             std::memcpy(out.data() + at, base_ + r.address, r.size);
             at += r.size;
         }
     }
+
     return true;
 }
 
@@ -394,8 +447,11 @@ bool Memory::restore_snapshot(
         if (in.size() != snapshot_size()) {
             return false;
         }
+
         openrac_guest_allocation_state current{};
+
         openrac_guest_get_allocation_state(&current);
+
         if (allocations.strings_end < GUEST_STRINGS
             || allocations.strings_end > GUEST_STRINGS + GUEST_STRINGS_SIZE
             || current.strings_end > GUEST_STRINGS + GUEST_STRINGS_SIZE
@@ -408,6 +464,7 @@ bool Memory::restore_snapshot(
             || allocations.static_sites_begin > GUEST_STATICS + GUEST_STATICS_SIZE) {
             return false;
         }
+
         const std::size_t strings_tail_size = allocations.strings_end <= current.strings_end
                                                   ? current.strings_end - allocations.strings_end
                                                   : 0;
@@ -421,12 +478,15 @@ bool Memory::restore_snapshot(
         std::vector<std::uint8_t> strings_tail(strings_tail_size);
         std::vector<std::uint8_t> statics_tail(statics_tail_size);
         std::vector<std::uint8_t> static_sites_tail(static_sites_tail_size);
+
         if (!strings_tail.empty()) {
             std::memcpy(strings_tail.data(), base_ + allocations.strings_end, strings_tail.size());
         }
+
         if (!statics_tail.empty()) {
             std::memcpy(statics_tail.data(), base_ + allocations.statics_end, statics_tail.size());
         }
+
         if (!static_sites_tail.empty()) {
             std::memcpy(
                 static_sites_tail.data(),
@@ -434,16 +494,19 @@ bool Memory::restore_snapshot(
                 static_sites_tail.size()
             );
         }
+
         if (allocations.strings_end > current.strings_end) {
             std::memset(
                 base_ + current.strings_end, 0, allocations.strings_end - current.strings_end
             );
         }
+
         if (allocations.statics_end > current.statics_end) {
             std::memset(
                 base_ + current.statics_end, 0, allocations.statics_end - current.statics_end
             );
         }
+
         if (allocations.static_sites_begin < current.static_sites_begin) {
             std::memset(
                 base_ + allocations.static_sites_begin,
@@ -451,21 +514,27 @@ bool Memory::restore_snapshot(
                 current.static_sites_begin - allocations.static_sites_begin
             );
         }
+
         std::size_t at = 0;
+
         std::memcpy(base_ + GUEST_RAM, in.data() + at, ram_size_);
         at += ram_size_;
+
         for (const Region& r : kPlainRegions) {
             if (r.saved) {
                 std::memcpy(base_ + r.address, in.data() + at, r.size);
                 at += r.size;
             }
         }
+
         if (!strings_tail.empty()) {
             std::memcpy(base_ + allocations.strings_end, strings_tail.data(), strings_tail.size());
         }
+
         if (!statics_tail.empty()) {
             std::memcpy(base_ + allocations.statics_end, statics_tail.data(), statics_tail.size());
         }
+
         if (!static_sites_tail.empty()) {
             std::memcpy(
                 base_ + current.static_sites_begin,
@@ -473,6 +542,7 @@ bool Memory::restore_snapshot(
                 static_sites_tail.size()
             );
         }
+
         if (allocations.static_sites_begin > current.static_sites_begin) {
             std::memset(
                 base_ + current.static_sites_begin,
@@ -480,6 +550,7 @@ bool Memory::restore_snapshot(
                 allocations.static_sites_begin - current.static_sites_begin
             );
         }
+
         return true;
     } catch (const std::bad_alloc&) {
         return false;
@@ -488,10 +559,13 @@ bool Memory::restore_snapshot(
 
 bool Memory::contains(const void* host, gaddr* address) const {
     auto* p = static_cast<const std::uint8_t*>(host);
+
     if (p < base_ || p >= base_ + kReservation) {
         return false;
     }
+
     *address = static_cast<gaddr>(p - base_);
+
     return true;
 }
 
