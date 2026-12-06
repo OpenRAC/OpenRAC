@@ -61,7 +61,6 @@ void EffectRenderer::draw_prepared(
     const std::size_t quads_from = prepared.quads_from;
     m_texture_filter = input.texture_filter;
     const Mat4 view_projection = multiply(input.camera.projection, input.camera.view);
-    use_shader(m_shader, view_projection, input.camera.view);
     glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
     glViewport(0, 0, state.target.width, state.target.height);
     glDisable(GL_SCISSOR_TEST);
@@ -70,6 +69,23 @@ void EffectRenderer::draw_prepared(
     glDepthFunc(GL_GEQUAL);  // reversed depth
     m_depth_function = GL_GEQUAL;
     glDepthMask(m_part == EffectPart::Liquids || m_part == EffectPart::Opaque ? GL_TRUE : GL_FALSE);
+    // Depth clamp keeps quads past the far plane (the GS has none: Drek's Fleet's backdrop lies
+    // ~7000 units away) and strips nearer than the near plane (the game's strip programs keep a
+    // liquid's surface up to the camera). Clamp drops the near plane, so effect.vert's clip distance
+    // cuts each where it should (near_cut): without it a strip passing the camera, as a rocket
+    // pack's trail, stretched over the screen on desktop GL.
+    // Vulkan cuts at the distances the shader writes without being asked.
+    const bool cut = gl::clip_distance_available();
+    if (cut) {
+        glEnable(GL_CLIP_DISTANCE0);
+    }
+    const bool clamp =
+        !input.depth_clamp && gl::depth_clamp_available() && (cut || gl::is_vulkan());
+    if (clamp) {
+        glEnable(GL_DEPTH_CLAMP);
+    }
+    m_quads_near_cut = false;
+    use_shader(m_shader, view_projection, input.camera.view);
     glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
     glActiveTexture(GL_TEXTURE0);
@@ -547,17 +563,9 @@ void EffectRenderer::draw_prepared(
         }
     }
 
-    // Quads are not cut at the far plane (the GS has none): Drek's Fleet's backdrop lies ~7000
-    // units away, past it.
-    const bool clamp_quads = quads && !input.depth_clamp && gl::depth_clamp_available();
-    if (clamp_quads) {
-        glEnable(GL_DEPTH_CLAMP);
-    }
-    // Depth clamp also drops the near plane: effect.vert's clip distance puts it back.
-    const bool near_plane = quads && gl::depth_clamp_available() && gl::clip_distance_available();
-    if (near_plane) {
-        glEnable(GL_CLIP_DISTANCE0);
-    }
+    // Quads are cut at the near plane, as the game's quad clipper cuts.
+    m_quads_near_cut = true;
+    glUniform1i(m_near_cut, 1);
 
     set.reset();
     quad_indices = quads && m_quad_indices != 0;
@@ -728,12 +736,7 @@ void EffectRenderer::draw_prepared(
     } else {
         draw_quads();
     }
-    if (clamp_quads) {
-        glDisable(GL_DEPTH_CLAMP);
-    }
-    if (near_plane) {
-        glDisable(GL_CLIP_DISTANCE0);
-    }
+    m_quads_near_cut = false;
     if (pair_bound) {
         unbind_pair();
     }
@@ -757,6 +760,12 @@ void EffectRenderer::draw_prepared(
     glBindVertexArray(0);
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
+    if (cut) {
+        glDisable(GL_CLIP_DISTANCE0);
+    }
+    if (clamp) {
+        glDisable(GL_DEPTH_CLAMP);
+    }
 }
 
 }  // namespace openrac::renderer

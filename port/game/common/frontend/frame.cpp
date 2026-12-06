@@ -474,6 +474,12 @@ std::vector<std::uint8_t> direct_packets(
     // compute theirs (renderer/world/fog.h). Bit i of vu_fog_set: VU address 0x3AC + i unpacked.
     std::array<std::uint32_t, 16> vu_fog{};
     unsigned vu_fog_set = 0;
+    // The strip program's clip matrix (GameProfile::strip_cut_program): VU addresses 0x3A8 to
+    // 0x3AB as unpacked (bit i: 0x3A8 + i), and the copy its load entry last read into registers.
+    const auto cut_program = g->render.profile->strip_cut_program();
+    std::array<float, 16> vu_clip{};
+    unsigned vu_clip_set = 0;
+    std::optional<std::array<float, 16>> vu_clip_loaded;
     bool strip_fog = false;
     bool strip_blend_disabled = false;
     const std::uint8_t* strip_st = nullptr;
@@ -772,6 +778,10 @@ std::vector<std::uint8_t> direct_packets(
                     strip.previous_parent = previous_effect_parent;
                     strip.previous_parent_position_only = previous_effect_parent_position_only;
                     strip.before_mobys = r.liquid;
+                    if (r.game_cut && vu_clip_loaded) {
+                        strip.vu_cut = true;
+                        strip.vu_clip = *vu_clip_loaded;
+                    }
                     if (r.fogged) {
                         strip.fogged = true;
                         strip.fog = {
@@ -919,6 +929,11 @@ std::vector<std::uint8_t> direct_packets(
                             std::memcpy(&vu_fog[i * 4], data + q * 16, 16);
                             vu_fog_set |= 1u << i;
                         }
+                        if (cut_program && at_vu >= 0x3A8 && at_vu <= 0x3AB) {
+                            const std::uint32_t i = at_vu - 0x3A8;
+                            std::memcpy(&vu_clip[i * 4], data + q * 16, 16);
+                            vu_clip_set |= 1u << i;
+                        }
                     }
                 }
             }
@@ -927,6 +942,10 @@ std::vector<std::uint8_t> direct_packets(
                    && before_world != nullptr && *before_world == SIZE_MAX) {
             // The first VU1 program the frame starts: the 2D data so far comes before the world.
             *before_world = gif.size();
+        }
+        if ((command == 0x14 || command == 0x15) && cut_program
+            && (imm & 0x3FF) == cut_program->load && vu_clip_set == 0xF) {
+            vu_clip_loaded = vu_clip;
         }
         if ((command == 0x14 || command == 0x15 || command == 0x17) && strips != nullptr) {
             const std::size_t strips_before = strips->size();
@@ -944,6 +963,11 @@ std::vector<std::uint8_t> direct_packets(
                 strip.z_written = gs.zbuf_seen && ((gs.zbuf >> 32) & 1) == 0;
                 strip.blend_disabled = strip_blend_disabled;
                 strip.second_context = strip_tag && strip_context;
+                if ((command == 0x14 || command == 0x15) && cut_program
+                    && (imm & 0x3FF) == cut_program->cut && vu_clip_loaded) {
+                    strip.vu_cut = true;
+                    strip.vu_clip = *vu_clip_loaded;
+                }
                 strip.surface = surface;
                 strip.previous_parent = previous_effect_parent;
                 strip.previous_parent_position_only = previous_effect_parent_position_only;

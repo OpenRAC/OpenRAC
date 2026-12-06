@@ -267,6 +267,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/gl.cpp
   renderer/gl/gl_stats.cpp
   renderer/effects/haze.cpp
+  renderer/effects/strip_clip.cpp
   renderer/effects/screen_effect.cpp
   renderer/renderer.cpp
   renderer/frame/colour_graph.cpp
@@ -1002,6 +1003,9 @@ openrac_add_test(rac1_letterbox SOURCES tests/rac1_letterbox_test.cpp
                  renderer/frame/frame_record.cpp
                  INCLUDES . tests/rac1_letterbox game/rac1-pal/host game/common/include runtime/include)
 
+# The rac1 strip program's cut, done on the CPU (renderer/effects/strip_clip.h).
+openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp renderer/effects/strip_clip.cpp
+  INCLUDES .)
 # Screen pass scheduling with fake GL resources, without a GPU context.
 openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp renderer/effects/screen_effect.cpp
   INCLUDES . "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_common)

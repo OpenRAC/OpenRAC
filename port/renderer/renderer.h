@@ -175,6 +175,11 @@ struct EffectStrip {
     bool z_written = false;
     bool blend_disabled = false;  // The strip's GIF tag explicitly clears PRIM.ABE.
     bool second_context = false;  // PRIM.CTXT: drawn with the GS's second register set.
+    // Drawn by the strip program's entry that cuts its triangles (GameProfile::
+    // strip_cut_program): `vu_clip` is the clip matrix it cuts with (columns), and the effect
+    // renderer makes the same cut (strip_clip.h).
+    bool vu_cut = false;
+    std::array<float, 16> vu_clip{};
     // The strip samples the game's copy of the frame drawn so far (GameProfile::
     // frame_copy_texture: Up Your Arsenal's heat haze), its ST the place in the game's picture.
     // Drawn from a native snapshot of the target taken before the pass's first such strip, never

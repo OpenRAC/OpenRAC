@@ -2697,6 +2697,12 @@ GlBlend translate_blend(const Blend& blend) {
         out.fix = blend.constant;
     } else if (over_one && (ks != 0 || kd != 0)) {
         out.exact = false;  // a constant above 1 that weighs Cd too: GL's constant stops at 1
+    } else if (ks == 1 && ms == 0 && kd == -1 && md == 1
+               && blend.weight == BlendWeight::SourceAlpha) {
+        // (Cs - Cd) As + Cd: the chip cuts the weighted part down to a whole number, GL rounds the
+        // sum. The shader writes Cs As a hair under it (SourceScale::Over), so GL's rounding cuts.
+        out.src = GL_ONE;
+        out.source_scale = SourceScale::Over;
     }
     if (src_sign > 0 && dst_sign > 0) {
         out.equation = GL_FUNC_ADD;

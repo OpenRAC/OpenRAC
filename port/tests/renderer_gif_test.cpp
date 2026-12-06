@@ -909,9 +909,11 @@ void blend_weights() {
     CHECK(add_fix.source_scale == SourceScale::Fix && add_fix.fix == 1.5f && add_fix.exact);
     const GlBlend sub_fix = blend(alpha_reg(2, 0, 2, 1, 0xA0));  // Cd - Cs * FIX
     CHECK(sub_fix.source_scale == SourceScale::Fix && sub_fix.equation == 0x800Bu);
-    // FIX at or below 1 keeps GL's constant; (Cs - Cd) As + Cd keeps SRC_ALPHA.
+    // FIX at or below 1 keeps GL's constant. (Cs - Cd) As + Cd: Cs As from the shader, cut as the
+    // chip cuts it (a menu panel's 45 at As 0x60 over black is 33, not 34).
     CHECK(blend(alpha_reg(0, 2, 2, 1, 0x80)).source_scale == SourceScale::None);
-    CHECK(blend(alpha_reg(0, 1, 0, 1)).source_scale == SourceScale::None);
+    const GlBlend over = blend(alpha_reg(0, 1, 0, 1));
+    CHECK(over.source_scale == SourceScale::Over && over.src == 1u && over.dst == 0x0303u);
     CHECK(!blend(alpha_reg(0, 1, 2, 1, 0xC0)).exact);  // (Cs - Cd) FIX + Cd beyond 1
     // Cd (As + 1), Maktar's arena curtain (0x49): As written as the colour, DST_COLOR + ONE.
     const GlBlend brighten = blend(alpha_reg(1, 2, 0, 1));
