@@ -87,6 +87,10 @@ class CommentsTests(unittest.TestCase):
         text = lines("void f() {", "    h();", "", "    // The reason.", "    if (a) {", "        g();", "    }", "}")
         self.assertEqual(cpp_style.uncommented(text), [])
 
+    def test_a_block_with_a_c_comment_is_not(self):
+        text = lines("void f() {", "    /* The reason,", "     * on two lines. */", "    if (a) {", "        g();", "    }", "}")
+        self.assertEqual(cpp_style.uncommented(text), [])
+
     def test_a_null_check_of_what_the_line_before_fetched_is_not(self):
         text = lines("void f() {", "    Thing* t = find();", "    if (!t) {", "        return;", "    }", "}")
         self.assertEqual(cpp_style.uncommented(text), [])
