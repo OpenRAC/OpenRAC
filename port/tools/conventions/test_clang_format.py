@@ -27,10 +27,16 @@ class IncludeGroups(unittest.TestCase):
         source = ('#include "common/log.h"\n#include <vulkan/vulkan.h>\n#include <sys/mman.h>\n'
                   '#include <SDL3/SDL.h>\n#include <cstdint>\n#include <windows.h>\n#include <mach/mach.h>\n')
         self.assertEqual(formatted(source),
-                         "#include <cstdint>\n#include <mach/mach.h>\n#include <sys/mman.h>\n#include <windows.h>\n\n"
+                         "#include <windows.h>\n#include <cstdint>\n#include <mach/mach.h>\n#include <sys/mman.h>\n\n"
                          "#include <SDL3/SDL.h>\n\n"
                          '#include "common/log.h"\n\n'
                          "#include <vulkan/vulkan.h>\n")
+
+
+    def test_windows_h_leads_its_group(self):
+        source = "#include <psapi.h>\n#include <dbghelp.h>\n#include <cstdint>\n#include <windows.h>\n"
+        self.assertEqual(formatted(source),
+                         "#include <windows.h>\n#include <cstdint>\n#include <dbghelp.h>\n#include <psapi.h>\n")
 
 
 if __name__ == "__main__":
