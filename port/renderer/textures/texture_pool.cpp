@@ -205,6 +205,25 @@ bool replace_painted(
     return true;
 }
 
+// A PCSX2 pack's `picture` of a texture, taken: its blocks go to `drawn`, drawn in place of the
+// image, which keeps the game's texels (no decode, no copy); its texels replace the image. False:
+// the pack has none (yet).
+bool take_pcsx2(
+    Rgba8Image& image,
+    const pcsx2_pack::Picture& picture,
+    std::shared_ptr<const CompressedImage>& drawn
+) {
+    if (picture.blocks != nullptr) {
+        drawn = picture.blocks;
+        return true;
+    }
+    if (picture.image != nullptr) {
+        image = *picture.image;
+        return true;
+    }
+    return false;
+}
+
 // The GL format of a texture in `format`'s blocks.
 GLenum gl_block_format(BlockFormat format) {
     switch (format) {
@@ -443,13 +462,22 @@ TextureHandle TexturePool::ui_image(
     // A PCSX2 picture still being read: the original is drawn, and this is converted again once
     // it is ready (end_frame).
     bool pending = false;
-    if (!packed && indexed != nullptr && texture_pack::shown()) {
-        pcsx2 = pcsx2_pack::replace_indexed8(
-                    picture, indexed->indices, indexed->palette, AlphaScale::Gs, false, &pending
-                )
-                || pcsx2_pack::replace_indexed8(
-                    picture, indexed->indices, indexed->palette, AlphaScale::Gs, true, &pending
-                );
+    // A PCSX2 picture in blocks is drawn as it is; the image keeps the game's texels.
+    std::shared_ptr<const CompressedImage> drawn;
+    // The indices as 8-bit texels first, then as the top byte of 32-bit words.
+    for (const bool high : {false, true}) {
+        const auto tex0 = pcsx2_pack::indexed8_tex0(picture.width, picture.height, high);
+        // No pack, another one already found it, or a size PCSX2 never names.
+        if (packed || pcsx2 || indexed == nullptr || !texture_pack::shown() || !tex0) {
+            continue;
+        }
+        pcsx2 = take_pcsx2(
+            picture,
+            pcsx2_pack::find_drawn(
+                *tex0, indexed->indices, indexed->palette, AlphaScale::Gs, &pending
+            ),
+            drawn
+        );
     }
     const TextureHandle handle = add(std::move(picture), AlphaScale::Gs, "2D image", false, true);
     Entry& entry = m_entries[handle - 1];
@@ -460,6 +488,10 @@ TextureHandle TexturePool::ui_image(
     entry.pack_hash = replaced.hash;
     animate(handle, std::move(replaced.animation));
     set_blocks(handle, std::move(replaced.blocks));
+    // After set_blocks, which would clear them.
+    if (drawn != nullptr) {
+        set_drawn_blocks(handle, std::move(drawn));
+    }
     images.emplace(hash, handle);
     return handle;
 }
@@ -971,7 +1003,13 @@ TextureHandle TexturePool::convert_upload(
     if (held != nullptr && !painted.empty()) {
         held = std::make_shared<const Rgba8Image>(game);
     }
-    if (!packed && clut != nullptr && texture_pack::shown()) {
+    // A PCSX2 picture in blocks is drawn as it is, unless crops are put over its texels.
+    std::shared_ptr<const CompressedImage> drawn;
+    if (!packed && clut != nullptr && texture_pack::shown() && extent[0] == 0) {
+        pcsx2 = take_pcsx2(
+            image, pcsx2_pack::find_drawn(tex0, raster, colours, AlphaScale::Gs, &pending), drawn
+        );
+    } else if (!packed && clut != nullptr && texture_pack::shown()) {
         pcsx2 = pcsx2_pack::replace(image, tex0, raster, colours, AlphaScale::Gs, &pending);
         if (extent[0] != 0) {
             auto extended = border.empty() ? std::vector<std::uint8_t>{}
@@ -1015,7 +1053,7 @@ TextureHandle TexturePool::convert_upload(
     }
     // A built-in's sharper picture of a texture it painted (the key prompts): only on the GPU.
     std::shared_ptr<const Rgba8Image> sharp;
-    if (!packed && !cropped) {
+    if (!packed && !cropped && drawn == nullptr) {
         sharp_cells::Picture picture;
         if (sharp_cells::picture(image.width, image.height, image.pixels.data(), picture)) {
             auto big = std::make_shared<Rgba8Image>();
@@ -1062,6 +1100,10 @@ TextureHandle TexturePool::convert_upload(
     }
     animate(h, std::move(replaced.animation));
     set_blocks(h, std::move(replaced.blocks));
+    // After set_blocks, which would clear them.
+    if (drawn != nullptr) {
+        set_drawn_blocks(h, std::move(drawn));
+    }
     m_converted.emplace(key, h);
     return h;
 }
