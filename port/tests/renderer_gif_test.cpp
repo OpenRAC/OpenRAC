@@ -58,6 +58,60 @@ void sprite() {
     CHECK(near(first.z, static_cast<float>(100.0 / 16777215.0 * 2.0 - 1.0)));
 }
 
+// The GS register the direct renderer's markers write: NOP, which draws nothing.
+constexpr std::uint8_t kNopRegister = 0x7F;
+
+// Adds to `to` a 64-pixel square sprite whose red is `red`, so each square is a draw of its own;
+// `eop` ends the packet there.
+void add_square(GifBuilder& to, std::uint8_t red, bool eop) {
+    to
+        .ad({{gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
+             {gs::kRgbaq, rgbaq(red, 0, 0, 0x80)},
+             {gs::kXyz2, xyz2(0, 0, 0)},
+             {gs::kXyz2, xyz2(64, 64, 0)}},
+            eop);
+}
+
+// Draws between kUnclippedMarker's two markers keep the picture's place but are not cut at its
+// sides, and are not the whole target's; the markers draw nothing.
+void test_unclipped_markers_keep_the_place_but_not_the_cut() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder b;
+    add_square(b, 1, false);
+    b.ad({{kNopRegister, GifInterpreter::kUnclippedMarker << 48 | 1}});
+    add_square(b, 2, false);
+    b.ad({{kNopRegister, GifInterpreter::kUnclippedMarker << 48}});
+    add_square(b, 3, true);
+    CHECK(gif.gif(b.bytes));
+
+    // Three squares of two triangles (six vertices) each, one draw each.
+    CHECK(gif.vertices().size() == 3 * 6);
+    CHECK(gif.draws().size() == 3);
+
+    // The draws are read only when all three are there.
+    if (gif.draws().size() == 3) {
+        CHECK(!gif.draws()[0].state.unclipped);
+        CHECK(gif.draws()[1].state.unclipped && !gif.draws()[1].state.whole);
+        CHECK(!gif.draws()[2].state.unclipped);
+    }
+}
+
+// A frame that ends inside a pair of unclipped markers does not carry it into the next frame.
+void test_a_new_frame_starts_outside_the_unclipped_markers() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder opened;
+    opened.ad({{kNopRegister, GifInterpreter::kUnclippedMarker << 48 | 1}}, true);
+    CHECK(gif.gif(opened.bytes));
+    gif.clear();
+
+    GifBuilder next;
+    add_square(next, 4, true);
+    CHECK(gif.gif(next.bytes));
+    CHECK(gif.draws().size() == 1 && !gif.draws()[0].state.unclipped);
+}
+
 // Between kWholeMarker's two markers the draws are the whole target's (a picture's backdrop); the
 // draw after the closing one is the picture's again, and the marker draws nothing itself.
 void whole_target_marker() {
@@ -1631,6 +1685,8 @@ int main() {
     opaque_effects();
     sprite();
     whole_target_marker();
+    test_unclipped_markers_keep_the_place_but_not_the_cut();
+    test_a_new_frame_starts_outside_the_unclipped_markers();
     strips_and_kicks();
     packed_and_reglist();
     draw_groups();

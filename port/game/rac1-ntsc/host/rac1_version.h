@@ -419,6 +419,9 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
  * PAL's DrawTiledScreenOverlay (func_L01_00303810), including the retail call under the wrap. */
 #define func_L01_00303810 game_FUN_L01_00302438
 #define func_L01_00303810__game game_FUN_L01_00302438__game
+/* PAL's draw_projected_fading_quad (func_L06_0030D3E8), with the retail call under the wrap. */
+#define func_L06_0030D3E8 game_FUN_L06_0030bfa8
+#define func_L06_0030D3E8__game game_FUN_L06_0030bfa8__game
 
 /* The ship list's planet picture (flight_pictures.c): PAL update_menu_stream_image func_002209A0
  * is FUN_0021f990 here, register_8bit_texture func_00205660 FUN_00204e30 and

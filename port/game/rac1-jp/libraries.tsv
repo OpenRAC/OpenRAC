@@ -1184,6 +1184,7 @@ func_L00_002430B8	world	print_moby_class_sizes	wrap	after a level registers its 
 func_0020E328	game	InitMobyInstance	wrap	sets a new moby's defaults; in an imported class's call, a class this level lacks becomes an inert moby, as the game does for a class with no data (rac1/host/foreign_class.c)	void (gaddr, int)
 
 func_L01_003043C0	draw	DrawVisibombStatic	wrap	The out-of-range static tiles cover the whole widescreen target; retain the retail draw and scope the whole-target marker to it.
+func_L06_0030DEF0	draw	DrawTimedProjectedSprite	wrap	The timed sprite effect's glow (class 1898; Veldin's Deplanetizer blast, larger than the screen) keeps its place and shape in the picture's middle but goes out to a wider target's sides, where the television's edge cut it; retain the retail draw and scope the unclipped marker to it.
 func_0023A5F8	mods	Vendor_DrawIconStrip	hook	Draws the vendor carousel icons; mods may change reward icons without changing purchase rows.	void (void)
 func_0023A8F0	mods	Vendor_DrawDetails	hook	Draws the vendor selected-item name and price panel.	void (void)
 func_00201318	mods	UI_IconFrame	hook	Resolves an icon and animation frame to its HUD sprite frame.	int (int, int)
