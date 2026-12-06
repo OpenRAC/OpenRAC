@@ -69,8 +69,9 @@ enum class SourceScale : int {
     Fix = 2,
     WeightAlpha = 3,  // the colour written is As itself, for DST_COLOR
     WeightFix = 4,    // the colour written is FIX itself, for DST_COLOR
-    Over = 5          // (Cs - Cd) As + Cd: Cs As written a hair low, so GL's rounding cuts as the chip
+    Over = 5,         // (Cs - Cd) As + Cd: Cs As a hair low, so GL's rounding cuts as the chip
 };
+
 struct GlBlend {
     unsigned src = 0x0001;       // GL_ONE
     unsigned dst = 0;            // GL_ZERO
