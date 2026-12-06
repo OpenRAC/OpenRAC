@@ -449,6 +449,86 @@ void update_probe_gutters(ProbeVolume& v) {
     }
 }
 
+namespace {
+struct ProbeCell {
+    std::array<std::size_t, 3> lower{};
+    Float3 fraction{};
+};
+
+Float3 biased_receiver(Float3 p, Float3 normal, float bias, Float3 view_offset) {
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        p[axis] += normal[axis] * bias + view_offset[axis];
+    }
+    return p;
+}
+
+ProbeCell probe_cell(const ProbeGrid& grid, Float3 receiver) {
+    const auto local = grid.frame.to_local(subtract(receiver, grid.origin));
+    ProbeCell cell;
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        const float coordinate =
+            std::clamp(local[axis] / grid.spacing[axis], 0.f, float(grid.dimensions[axis] - 1));
+        cell.lower[axis] =
+            std::min(static_cast<std::size_t>(coordinate), std::size_t{grid.dimensions[axis] - 2});
+        cell.fraction[axis] = coordinate - float(cell.lower[axis]);
+    }
+    return cell;
+}
+
+struct ProbeTap {
+    std::size_t index;
+    float weight;
+};
+
+ProbeTap probe_tap(const ProbeGrid& grid, const ProbeCell& cell, unsigned corner) {
+    auto at = cell.lower;
+    float weight = 1;
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        const bool high = (corner & (1u << axis)) != 0;
+        at[axis] += high ? 1 : 0;
+        weight *= high ? cell.fraction[axis] : 1 - cell.fraction[axis];
+    }
+    return {at[0] + grid.dimensions[0] * (at[1] + grid.dimensions[1] * at[2]), weight};
+}
+
+float probe_wrap_weight(Float3 delta, float distance, Float3 normal) {
+    if (distance <= 1e-6f) {
+        return 1;
+    }
+    for (auto& axis : delta) {
+        axis /= distance;
+    }
+    const float wrap = std::max(.05f, (1 - dot(delta, normal)) * .5f);
+    return wrap * wrap;
+}
+}  // namespace
+
+float probe_grid_support(
+    const ProbeVolume& volume, Float3 p, Float3 n, float bias, Float3 view_offset
+) {
+    if (!finite(p) || !finite(n) || !finite(view_offset) || !std::isfinite(bias) || bias < 0
+        || !(dot(n, n) > 0)) {
+        return 0;
+    }
+    n = unit(n);
+    const auto receiver = biased_receiver(p, n, bias, view_offset);
+    const auto cell = probe_cell(volume.grid, receiver);
+    float support = 0, valid_support = 0;
+    for (unsigned corner = 0; corner < 8; ++corner) {
+        const auto tap = probe_tap(volume.grid, cell, corner);
+        if (tap.weight <= 0) {
+            continue;
+        }
+        const auto delta = subtract(receiver, volume.position(tap.index));
+        const auto weight = tap.weight * probe_wrap_weight(delta, std::sqrt(dot(delta, delta)), n);
+        support += weight;
+        if (volume.probes[tap.index].valid) {
+            valid_support += weight;
+        }
+    }
+    return support > 0 ? std::clamp(valid_support / support, 0.f, 1.f) : 0;
+}
+
 static std::optional<ProbeSample> sample_probe_grid(
     const ProbeVolume& v,
     Float3 p,
@@ -467,15 +547,8 @@ static std::optional<ProbeSample> sample_probe_grid(
     }
 
     n = unit(n);
-    std::array<std::size_t, 3> cell{};
-    Float3 fraction{}, receiver = p;
-
-    for (unsigned a = 0; a < 3; ++a) {
-        receiver[a] += n[a] * bias + view_offset[a];
-    }
-
+    const auto receiver = biased_receiver(p, n, bias, view_offset);
     const auto local = v.grid.frame.to_local(subtract(p, v.grid.origin));
-    const auto local_receiver = v.grid.frame.to_local(subtract(receiver, v.grid.origin));
 
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const float coordinate = local[axis] / v.grid.spacing[axis];
@@ -483,17 +556,8 @@ static std::optional<ProbeSample> sample_probe_grid(
         if (coordinate < 0 || coordinate > static_cast<float>(v.grid.dimensions[axis] - 1)) {
             return {};
         }
-
-        const float biased_coordinate = std::clamp(
-            local_receiver[axis] / v.grid.spacing[axis],
-            0.0f,
-            static_cast<float>(v.grid.dimensions[axis] - 1)
-        );
-        cell[axis] = std::min(
-            static_cast<std::size_t>(biased_coordinate), std::size_t{v.grid.dimensions[axis] - 2}
-        );
-        fraction[axis] = biased_coordinate - static_cast<float>(cell[axis]);
     }
+    const auto cell = probe_cell(v.grid, receiver);
 
     ProbeSample out;
     float support = 0;
@@ -501,16 +565,7 @@ static std::optional<ProbeSample> sample_probe_grid(
     float facing_support = 0;
 
     for (unsigned corner = 0; corner < 8; ++corner) {
-        std::array<std::size_t, 3> at = cell;
-        float weight = 1;
-
-        for (unsigned axis = 0; axis < 3; ++axis) {
-            const bool high = (corner & (1u << axis)) != 0;
-            at[axis] += high ? 1 : 0;
-            weight *= high ? fraction[axis] : 1 - fraction[axis];
-        }
-
-        const auto index = at[0] + v.grid.dimensions[0] * (at[1] + v.grid.dimensions[1] * at[2]);
+        auto [index, weight] = probe_tap(v.grid, cell, corner);
 
         if (weight <= 0) {
             continue;
@@ -520,11 +575,7 @@ static std::optional<ProbeSample> sample_probe_grid(
         const auto delta = subtract(receiver, position);
         const float distance = std::sqrt(dot(delta, delta));
 
-        if (distance > 1e-6f) {
-            const auto direction = unit(delta);
-            const float wrap = std::max(0.05f, (1 - dot(direction, n)) * 0.5f);
-            weight *= wrap * wrap;
-        }
+        weight *= probe_wrap_weight(delta, distance, n);
 
         support += weight;
 
@@ -677,9 +728,8 @@ std::optional<ProbeSample> sample_probe_volumes(
         dense ? sample_probe_grid(*dense, p, n, normal_bias, false, view_offset) : std::nullopt;
     // Missing local probes fade to coarse; blocked local visibility does not.
     const float confidence = local ? local->coverage : 0;
-    const float blend = local ? probe_boundary_weight(dense->grid, p) * confidence * confidence
-                                    * (3 - 2 * confidence)
-                              : 0;
+    const float blend =
+        local ? probe_boundary_weight(dense->grid, p) * probe_support_weight(confidence) : 0;
 
     if (local && blend >= 1) {
         return local;

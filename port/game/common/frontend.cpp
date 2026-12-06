@@ -428,17 +428,15 @@ bool open(
     // display's, the frames between ticks moving the scene on (between), each shown at a refresh
     // when the player's vsync is on (wanted_swap).
     config.vsync = false;  // set below, as asked
+    const char* video_driver = SDL_GetCurrentVideoDriver();
+    const std::string_view driver = video_driver ? video_driver : "unknown";
+    const bool offscreen = driver == "offscreen" || driver == "dummy";
+    config.hidden = env::flag(env::Var::Hidden);
 #if !defined(__ANDROID__)
     // A first start covers the screen; checks and tools (a hidden window, no real display) keep
     // their window.
-    {
-        const char* driver = SDL_GetCurrentVideoDriver();
-        const bool no_display =
-            driver != nullptr
-            && (std::strcmp(driver, "offscreen") == 0 || std::strcmp(driver, "dummy") == 0);
-        if (settings::first_start_display(env::flag(env::Var::Hidden) || no_display)) {
-            log::info("first start: the game covers the screen (display_mode = borderless)");
-        }
+    if (settings::first_start_display(config.hidden || offscreen)) {
+        log::info("first start: the game covers the screen (display_mode = borderless)");
     }
 #endif
     const settings::Settings& chosen = settings::get();
@@ -456,9 +454,6 @@ bool open(
     // few frames a second, which looks like a broken port (OPENRAC_SOFTWARE_GL=1: run it anyway).
     config.software = env::flag(env::Var::SoftwareGl) ? platform::SoftwareRenderer::Allow
                                                       : platform::SoftwareRenderer::Refuse;
-    // OPENRAC_HIDDEN=1: the window is made and drawn as always but never shown, for scripted runs
-    // that should not open windows on the player's screen (several can run at once).
-    config.hidden = env::flag(env::Var::Hidden);
     // HDR output may be turned on later only when it was not off at start (common/hdr.h).
     config.hdr = chosen.hdr != hdr::Mode::Off;
 #if defined(OPENRAC_VULKAN)
@@ -490,6 +485,34 @@ bool open(
     g->swap = g->window->set_swap_interval(g->swap_asked);
     g->window->set_low_latency(settings::get().low_latency_frames);
     apply_hdr();
+
+    // Read SDL's window state after applying startup settings. The preferences can differ from it.
+    SDL_Window* const window = g->window->sdl();
+    const auto flags = SDL_GetWindowFlags(window);
+    const bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+    const char* mode = offscreen                     ? "offscreen"
+                       : (flags & SDL_WINDOW_HIDDEN) ? "hidden"
+                       : fullscreen                  ? "borderless fullscreen"
+                                                     : "windowed";
+    const auto display = SDL_GetDisplayForWindow(window);
+    const char* const name = display ? SDL_GetDisplayName(display) : nullptr;
+    // SDL's Windows video driver never sets SDL_WINDOW_OCCLUDED.
+    const bool occluded = (flags & SDL_WINDOW_OCCLUDED) != 0;
+    const char* occlusion = driver == "windows" ? "unknown" : (occluded ? "yes" : "no");
+    int width = 0, height = 0;
+    g->window->drawable_size(width, height);
+    log::info(
+        "display startup: {} (SDL driver {}, display {}, {}x{} drawable, keyboard focus {}, "
+        "minimized {}, occlusion {})",
+        mode,
+        driver,
+        name ? name : "none",
+        width,
+        height,
+        g->window->focused() ? "yes" : "no",
+        (flags & SDL_WINDOW_MINIMIZED) ? "yes" : "no",
+        occlusion
+    );
     g->display_mode = chosen.display_mode;
     g->monitor = chosen.monitor;
     g->aspect = chosen.aspect;
@@ -520,6 +543,11 @@ bool open(
         : blocks == renderer::BlockFormat::Astc4x4 ? "ASTC 4x4"
                                                    : "RGBA8"
     );
+    // A PCSX2 pack's DDS pictures with mip levels stay in their own BC1 to BC3 blocks where the GPU
+    // reads them, as PCSX2 keeps them; else they are decoded to RGBA8.
+    const bool s3tc = renderer::TexturePool::takes_blocks(renderer::BlockFormat::Bc1);
+    renderer::pcsx2_pack::take_blocks(s3tc);
+    log::info("graphics: PCSX2 pack DDS pictures kept as {}", s3tc ? "BC1-BC3" : "RGBA8");
     log::info("graphics: up to {} samples a pixel, anisotropy up to {:.0f}; the swap {}", 
               renderer::FrameBuffer::max_samples(), renderer::TexturePool::max_anisotropy(),
               g->swap == platform::SwapInterval::Immediate ? "does not wait"
@@ -571,6 +599,12 @@ void world_drawn(std::span<const std::uint8_t> ram) {
 void set_movie_playing(bool on) {
     if (g) {
         g->movie_playing = on;
+    }
+}
+
+void set_full_width_view() {
+    if (g) {
+        g->full_width_view = true;
     }
 }
 

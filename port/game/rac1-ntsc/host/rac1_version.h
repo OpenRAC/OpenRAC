@@ -29,8 +29,6 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 }
 
 /* What this version leaves out of the shared C (rac1.h, RAC1_OMIT), and why. */
-/* List ownership: the NTSC decomp's wrapper ABI/carry has not been validated here; retain its path. */
-#define RAC1_OMIT_frame_list_ownership 1
 /* Native letterbox bars (letterbox.c): the caller state is proved on PAL v2.00 level 6 only. */
 #define RAC1_OMIT_func_001F5148 1
 /* Hoven's and Oltanis' effect lists on the native strip record (strips.c): carried to PAL v2.00 first. */
@@ -393,6 +391,9 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
     } while (0)
 /* print_moby_class_sizes, wrapped for the imported moby classes (foreign_class.c). */
 #define RAC1_FOREIGN_CLASSES 1
+/* Drek's Fleet's lock marker takes its four floats first here; the other discs' programs list its
+ * four colour bytes first (rac1/host/hud.c). */
+#define RAC1_LOCK_MARKER_FLOATS_FIRST 1
 #define func_L00_00242120 game_FUN_L00_00241788
 #define func_L00_00242120__game game_FUN_L00_00241788__game
 
@@ -418,6 +419,34 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
  * PAL's DrawTiledScreenOverlay (func_L01_00303810), including the retail call under the wrap. */
 #define func_L01_00303810 game_FUN_L01_00302438
 #define func_L01_00303810__game game_FUN_L01_00302438__game
+/* PAL's draw_projected_fading_quad (func_L06_0030D3E8), with the retail call under the wrap. */
+#define func_L06_0030D3E8 game_FUN_L06_0030bfa8
+#define func_L06_0030D3E8__game game_FUN_L06_0030bfa8__game
+
+/* The ship list's planet picture (flight_pictures.c): PAL update_menu_stream_image func_002209A0
+ * is FUN_0021f990 here, register_8bit_texture func_00205660 FUN_00204e30 and
+ * flush_pending_texture_uploads func_0020C2F8 FUN_0020b4a8 (the NTSC decomp's same calls). */
+#define func_002209A0 game_FUN_0021f990
+#define func_002209A0__game game_FUN_0021f990__game
+#define func_00205660 game_FUN_00204e30
+#define func_0020C2F8 game_FUN_0020b4a8
+
+/* The quad routine (effect_quad.c) as the PS2 model runs it from the retail program (renderer
+ * tests): its address, gp, the display list's write pointer, and the game memory it reads (the
+ * camera's view matrix and position, the screen scale and offset, two constants). */
+#define RAC1_QUAD_ENTRY 0x001F7D30u
+#define RAC1_QUAD_GP 0x00166C00u
+#define RAC1_QUAD_LIST_POINTER 0x00160F00u
+#define RAC1_QUAD_GLOBALS 0x00186F40u, 0x180u, 0x0018CE80u, 0x40u, 0x00160B20u, 0x20u
+/* PartProc, the particle renderer (render_native.c), run the same way on the whole game memory.
+ * It picks VRAM for its textures and queues their uploads (count and cursor: the words it reads at
+ * gp - 0x77E8 and gp - 0x7D8C), which flush_pending_texture_uploads writes to the list. The model
+ * puts them 0x60000 bytes (1536 blocks) past the cursor, clear of the port's later uploads. */
+#define RAC1_PARTPROC_ENTRY 0x00217C18u
+#define RAC1_PARTPROC_UPLOADS 0x0020B4A8u
+#define RAC1_PARTPROC_QUEUE 0x0015F418u
+#define RAC1_PARTPROC_CURSOR 0x0015EE74u
+#define RAC1_PARTPROC_LEAD 0x00060000u
 
 /* ---- generated below ---- */
 
@@ -436,6 +465,7 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_001F4630 game_FUN_001f4280
 #define func_001F4630__game game_FUN_001f4280__game
 #define func_001F4868 game_FUN_001f44b8
+#define func_001F4868__game game_FUN_001f44b8__game
 #define func_001F4A00 game_FUN_001f4650
 #define func_001F4A78 game_FUN_001f46c8
 #define func_001F4AF0 game_FUN_001f4740
@@ -541,6 +571,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_00230A90__game game_FUN_0022f778__game
 #define func_00234620 game_FUN_00233308
 #define func_002347F0 game_FUN_002334d8
+#define func_002348E8 game_FUN_002335d0
+#define func_002348E8__game game_FUN_002335d0__game
+#define func_00234948 game_FUN_00233630
+#define func_00234948__game game_FUN_00233630__game
 #define func_00235118 func_00233E00
 #define func_002352C8 game_FUN_00233fb0
 #define func_00235EF0 game_FUN_00234bd8
@@ -633,6 +667,12 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L11_0024E240__hooked game_FUN_L11_0024db50__hooked
 #define func_L11_0030F4F8 game_FUN_L11_0030e088
 #define func_L11_0030F4F8__hooked game_FUN_L11_0030e088__hooked
+#define func_L11_00313218 game_FUN_L11_00311d50
+#define func_L11_00313218__game game_FUN_L11_00311d50__game
+#define func_L17_002EBF08 game_FUN_L17_002ea418
+#define func_L17_002EBF08__game game_FUN_L17_002ea418__game
+#define func_L17_002ED498 game_FUN_L17_002eb9a8
+#define func_L17_002ED498__game game_FUN_L17_002eb9a8__game
 #define func_L12_002407C0 game_FUN_L12_002400d0
 #define func_L12_002407C0__hooked game_FUN_L12_002400d0__hooked
 #define func_L12_002C0310 game_FUN_L12_002bf140
@@ -775,6 +815,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x001D9640u 0x001D92B0u
 #define RAC1_ADDR_0x001D9A70u 0x001D96E0u
 #define RAC1_ADDR_0x001DF3D0u 0x001DF050u
+/* The large font's texture for an added planet's flight caption (flight_pictures.c):
+ * level_texture_payload_address and effect_texture_definitions. */
+#define RAC1_ADDR_0x0015F560u 0x0015F460u
+#define RAC1_ADDR_0x0018D540u 0x0018D440u
 #define RAC1_ADDR_0x001DF770u 0x001DF3F0u
 #define RAC1_ADDR_0x001E8F80u 0x001E8C00u
 #define RAC1_ADDR_0x001E9E70u 0x001E9AB8u

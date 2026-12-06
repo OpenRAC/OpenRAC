@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "effect_state.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -259,9 +260,27 @@ static void draw_strip(void) {
     func_L01_00408AAC(4, STRIP_POS, STRIP_COL, STRIP_ST, 1);
 }
 
+/* A full-screen flash's draw callback (the Nitro blast's func_L01_00360A00): its ALPHA_1 set, then
+ * the blend a flat box drawn now gets (rac3_flat_box_blend); with `gap`, something the capture did
+ * not see appended between. */
+static uint64_t s_flash_alpha;
+static int s_flash_gap, s_flash_blend;
+
+static void draw_flash(void) {
+    func_L01_004C5B90(0x42, s_flash_alpha);
+    if (s_flash_gap) {
+        GREF(gaddr, LIST_POINTER) += 16;
+    }
+    s_flash_blend = rac3_flat_box_blend();
+}
+
 void func_L01_00403440__game(int view) {
     (void)view;
     GREF(gaddr, LIST_POINTER) += 0x130;
+    if (s_flash_alpha != 0) {
+        draw_flash();
+        return;
+    }
     if (s_strip_scene) {
         draw_strip();
         return;
@@ -484,6 +503,35 @@ int main(void) {
     s_strips = s_game_strips = 0;
     frame(MASK_TEST, 1, NULL, NULL);
     CHECK(s_strips == 0 && s_game_strips == 1);
+
+    /* A flat box after ALPHA_1 (Cs - 0) As + Cd (the Nitro blast's flash, 0x48) is added; after
+     * (0 - Cs) As + Cd taken away, after (0 - Cd) As + Cd darkening. The 2D layer's own mix (0x44),
+     * nothing added (0x4A), a FIX weight, a gap in the list, or no DrawFrame open leave the box to the 2D layer. */
+    s_strip_scene = 0;
+    s_strip_refused = 0;
+
+    const struct {
+        uint64_t alpha;
+        int gap, blend;
+    } flashes[] = {
+        {0x48, 0, OPENRAC_BLEND_ADD},
+        {0x42, 0, OPENRAC_BLEND_SUBTRACT},
+        {0x46, 0, OPENRAC_BLEND_MULTIPLY},
+        {0x44, 0, -1},
+        {0x4A, 0, -1},
+        {0x68 | 0x8000000000ull, 0, -1},
+        {0x48, 1, -1},
+    };
+
+    for (size_t i = 0; i < sizeof flashes / sizeof flashes[0]; ++i) {
+        s_flash_alpha = flashes[i].alpha;
+        s_flash_gap = flashes[i].gap;
+        s_flash_blend = 99;
+        frame(MASK_TEST, 0, NULL, NULL);
+        CHECK(s_flash_blend == flashes[i].blend);
+    }
+    s_flash_alpha = 0;
+    CHECK(rac3_flat_box_blend() == -1);
 
     free(openrac_guest_base);
     puts("rac3_effect_masks: ok");

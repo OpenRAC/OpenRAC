@@ -28,6 +28,8 @@
  * `anchor`, and crates/rc-engine/src/display.rs, `side_extra`; ISC License, Copyright (c) 2026 ReRAC
  * contributors); no code of it is used.
  */
+#include "../../common/lib/ui_quad.h"
+#include "openrac/frame.h"
 #include "rac1.h"
 
 enum {
@@ -154,7 +156,10 @@ void func_001FFFB8(void) {
     for (int i = 0; i < SLOTS; i++) {
         const gaddr slot = slots + (gaddr)i * SLOT_BYTES;
         const int flags = GREF(int, slot + SLOT_FLAGS);
-        moved[i] = side == 0 ? 0 : (flags & ANCHOR_LEFT) != 0 ? -side : (flags & ANCHOR_RIGHT) != 0 ? side : 0;
+        moved[i] = side == 0                     ? 0
+                   : (flags & ANCHOR_LEFT) != 0  ? -side
+                   : (flags & ANCHOR_RIGHT) != 0 ? side
+                                                 : 0;
         GREF(int, slot + SLOT_X) += moved[i];
     }
     aridia_counters_out(side);
@@ -264,4 +269,117 @@ void func_L01_00303810(gaddr moby) {
     func_L01_00303810__game(moby);
     anchor();
     openrac_frame_wide(0);
+}
+
+/*
+ * Pokitaru's ship HUD (draw_ship_hud): the radar at the bottom right and the missile pips at the left
+ * are screen elements; the reticle and the lock-on boxes after them follow the world. With
+ * "HUD: Edges" the radar and the pips go out to the picture's sides; the side ends at the reticle,
+ * the first draw to ask for the reticle's texture (0x11).
+ */
+static int ship_hud_side;
+
+static void ship_hud_end(void) {
+    if (ship_hud_side != 0) {
+        anchor();
+        openrac_frame_hud_side(0, 0);
+        ship_hud_side = 0;
+    }
+}
+
+static void ship_hud_begin(void) {
+    ship_hud_side = openrac_game_hud_side();
+    if (ship_hud_side != 0) {
+        anchor();
+        openrac_frame_hud_side(ship_hud_side, 0);
+    }
+}
+
+void func_L11_00313218(gaddr moby) {
+    ship_hud_begin();
+    func_L11_00313218__game(moby);
+    ship_hud_end();
+}
+
+/*
+ * Drek's Fleet's ship HUD (draw_fighter_jet_hud): the radar at the top right and the missile pips at
+ * the left go out to the picture's sides, as Pokitaru's. The lock marker drawn between them and the
+ * reticle after them follow the world: the side pauses for the marker and ends at the reticle.
+ */
+void func_L17_002ED498(gaddr moby) {
+    ship_hud_begin();
+    func_L17_002ED498__game(moby);
+    ship_hud_end();
+}
+
+/* The lock marker's arguments in the order this version's program takes them (rac1_version.h). */
+#ifdef RAC1_LOCK_MARKER_FLOATS_FIRST
+#define LOCK_MARKER_PARAMS                                                                         \
+    float x, float y, float scale, float turn, unsigned char r, unsigned char g, unsigned char b,  \
+        unsigned char a
+#define LOCK_MARKER_ARGS x, y, scale, turn, r, g, b, a
+#else
+#define LOCK_MARKER_PARAMS                                                                         \
+    unsigned char r, unsigned char g, unsigned char b, unsigned char a, float x, float y,          \
+        float scale, float turn
+#define LOCK_MARKER_ARGS r, g, b, a, x, y, scale, turn
+#endif
+
+void func_L17_002EBF08(LOCK_MARKER_PARAMS) {
+    const int side = ship_hud_side;
+    ship_hud_end();
+    func_L17_002EBF08__game(LOCK_MARKER_ARGS);
+    if (side != 0) {
+        anchor();
+        openrac_frame_hud_side(side, 0);
+        ship_hud_side = side;
+    }
+}
+
+unsigned long long func_001F4868(int effect) {
+    enum {
+        RETICLE = 0x11
+    };
+
+    if (effect == RETICLE) {
+        ship_hud_end();
+    }
+    return func_001F4868__game(effect);
+}
+
+/* The direct renderer's unclipped marker (GifInterpreter::kUnclippedMarker), its value in the
+ * top 16 bits of the NOP write. */
+#define UNCLIPPED_MARKER 0x5543ull
+
+/* Writes the unclipped marker, `on` or off, at the 2D list's cursor (0x161000, seen in game code:
+ * draw_projected_fading_quad's packets go there). 0 when the cursor is not in game memory with room
+ * for it: then nothing is written and the sprite is drawn as before. */
+static int unclipped_marker(int on) {
+    const gaddr cursor = OPENRAC_DATA(RAC1_ADDR(0x00161000u));
+    const gaddr list = GREF(gaddr, cursor);
+    const gaddr at = openrac_frame_ram_cursor(list);
+    /* A marker is 48 bytes; a cursor outside game memory is the game's to keep. */
+    if (at == UINT32_MAX || openrac_guest_ram_size - at < 48u) {
+        return 0;
+    }
+
+    /* The cursor keeps the game's own address form (it may name RAM through an alias). */
+    const gaddr after = openrac_list_marker(at, (UNCLIPPED_MARKER << 48) | (on != 0 ? 1u : 0u));
+    GREF(gaddr, cursor) = list + (after - at);
+    return 1;
+}
+
+/* The timed sprite effect's draw (class 1898, draw_projected_fading_quad, Blarg Station's and
+ * Veldin's levels): a 2D sprite at its moby's place on the screen that grows and fades (seen in game
+ * code). Veldin's Deplanetizer blast is one larger than the screen, which the television's edge cut;
+ * in the middle of a wider target it showed as a 4:3 block. Between unclipped markers in the 2D
+ * list, it keeps its place and shape (stretched across the whole target, it would move off its
+ * moby) and goes out to the target's sides. */
+void func_L06_0030D3E8(gaddr moby) {
+    const int marked = unclipped_marker(1);
+    func_L06_0030D3E8__game(moby);
+    /* The closing marker only when the opening one was written. */
+    if (marked) {
+        unclipped_marker(0);
+    }
 }

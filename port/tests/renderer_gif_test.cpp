@@ -58,6 +58,60 @@ void sprite() {
     CHECK(near(first.z, static_cast<float>(100.0 / 16777215.0 * 2.0 - 1.0)));
 }
 
+// The GS register the direct renderer's markers write: NOP, which draws nothing.
+constexpr std::uint8_t kNopRegister = 0x7F;
+
+// Adds to `to` a 64-pixel square sprite whose red is `red`, so each square is a draw of its own;
+// `eop` ends the packet there.
+void add_square(GifBuilder& to, std::uint8_t red, bool eop) {
+    to
+        .ad({{gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
+             {gs::kRgbaq, rgbaq(red, 0, 0, 0x80)},
+             {gs::kXyz2, xyz2(0, 0, 0)},
+             {gs::kXyz2, xyz2(64, 64, 0)}},
+            eop);
+}
+
+// Draws between kUnclippedMarker's two markers keep the picture's place but are not cut at its
+// sides, and are not the whole target's; the markers draw nothing.
+void test_unclipped_markers_keep_the_place_but_not_the_cut() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder b;
+    add_square(b, 1, false);
+    b.ad({{kNopRegister, GifInterpreter::kUnclippedMarker << 48 | 1}});
+    add_square(b, 2, false);
+    b.ad({{kNopRegister, GifInterpreter::kUnclippedMarker << 48}});
+    add_square(b, 3, true);
+    CHECK(gif.gif(b.bytes));
+
+    // Three squares of two triangles (six vertices) each, one draw each.
+    CHECK(gif.vertices().size() == 3 * 6);
+    CHECK(gif.draws().size() == 3);
+
+    // The draws are read only when all three are there.
+    if (gif.draws().size() == 3) {
+        CHECK(!gif.draws()[0].state.unclipped);
+        CHECK(gif.draws()[1].state.unclipped && !gif.draws()[1].state.whole);
+        CHECK(!gif.draws()[2].state.unclipped);
+    }
+}
+
+// A frame that ends inside a pair of unclipped markers does not carry it into the next frame.
+void test_a_new_frame_starts_outside_the_unclipped_markers() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder opened;
+    opened.ad({{kNopRegister, GifInterpreter::kUnclippedMarker << 48 | 1}}, true);
+    CHECK(gif.gif(opened.bytes));
+    gif.clear();
+
+    GifBuilder next;
+    add_square(next, 4, true);
+    CHECK(gif.gif(next.bytes));
+    CHECK(gif.draws().size() == 1 && !gif.draws()[0].state.unclipped);
+}
+
 // Between kWholeMarker's two markers the draws are the whole target's (a picture's backdrop); the
 // draw after the closing one is the picture's again, and the marker draws nothing itself.
 void whole_target_marker() {
@@ -374,11 +428,14 @@ void fill_to_the_edges() {
 // A full-screen black fill at full strength is the frame's clear before the world (left out: the
 // renderer clears) and a fade's last step after it (set_over_world: drawn over the world). Left
 // out there, Maktar's arena showed the world unfaded for a tick on each side of its scene's load.
+// Over the last picture shown (a tick with no world of its own) nothing clears the frame, so the
+// game's clear is drawn, blended or not: the loading slides between planets clear so each tick.
 void fill_over_the_world() {
     TexturePool textures;
-    auto vertices = [&](bool over_world, bool blended = true) {
+    auto vertices = [&](bool over_world, bool blended = true, bool over_last_picture = false) {
         GifInterpreter gif(textures);
         gif.set_over_world(over_world);
+        gif.set_over_last_picture(over_last_picture);
         GifBuilder b;
         b
             .ad({{gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
@@ -394,6 +451,8 @@ void fill_over_the_world() {
     CHECK(vertices(true) == 6);
     // Unblended, it is a clear wherever it comes (the weapon upgrade's black, three passes of 16).
     CHECK(vertices(true, false) == 0);
+    CHECK(vertices(false, true, true) == 6);
+    CHECK(vertices(false, false, true) == 6);
 }
 
 // The NTSC games draw into a 416-line buffer (XYOFFSET 2048 - 208), stretched onto the 448-line
@@ -552,6 +611,35 @@ void textures_and_vif() {
     // A VU program's command is not the direct path.
     std::vector<std::uint8_t> mscal = {0, 0, 0, 0x14};
     CHECK(!gif.vif(mscal));
+}
+
+// A repeating texture (CLAMP's default, REPEAT both ways) that a primitive shows once, its texels
+// from one edge to the other, is sampled clamped: drawn bigger than the console's picture, the
+// pixels along its edges would blend in the texture's other side (the multiplayer loading screen's
+// frame, four quarters meeting at the middle, had a line down each seam). One that repeats it
+// keeps the repeat, each way on its own.
+void repeat_shown_once_is_clamped() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder b;
+    std::vector<std::uint8_t> pixels(4 * 4 * 4, 0x40);
+    b.image(0x800, 1, gs::kPsmct32, 4, 4, pixels);
+    b.ad(
+        {{gs::kTex0_1, openrac::test::tex0(0x800, 1, gs::kPsmct32, 2, 2, true)},
+         {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
+         {gs::kUv, openrac::test::uv(0, 0)},
+         {gs::kXyz2, xyz2(0, 0, 0)},
+         {gs::kUv, openrac::test::uv(4, 4)},
+         {gs::kXyz2, xyz2(8, 8, 0)},
+         {gs::kUv, openrac::test::uv(0, 0)},
+         {gs::kXyz2, xyz2(8, 0, 0)},
+         {gs::kUv, openrac::test::uv(8, 4)},
+         {gs::kXyz2, xyz2(16, 8, 0)}}
+    );
+    CHECK(gif.gif(b.bytes));
+    CHECK(gif.draws().size() == 2);
+    CHECK(gif.draws()[0].state.clamp_s && gif.draws()[0].state.clamp_t);
+    CHECK(!gif.draws()[1].state.clamp_s && gif.draws()[1].state.clamp_t);
 }
 
 // A movie's picture (TexturePool::set_picture) under Going Commando's strips: their TEX0 is
@@ -875,9 +963,11 @@ void blend_weights() {
     CHECK(add_fix.source_scale == SourceScale::Fix && add_fix.fix == 1.5f && add_fix.exact);
     const GlBlend sub_fix = blend(alpha_reg(2, 0, 2, 1, 0xA0));  // Cd - Cs * FIX
     CHECK(sub_fix.source_scale == SourceScale::Fix && sub_fix.equation == 0x800Bu);
-    // FIX at or below 1 keeps GL's constant; (Cs - Cd) As + Cd keeps SRC_ALPHA.
+    // FIX at or below 1 keeps GL's constant. (Cs - Cd) As + Cd: Cs As from the shader, cut as the
+    // chip cuts it (a menu panel's 45 at As 0x60 over black is 33, not 34).
     CHECK(blend(alpha_reg(0, 2, 2, 1, 0x80)).source_scale == SourceScale::None);
-    CHECK(blend(alpha_reg(0, 1, 0, 1)).source_scale == SourceScale::None);
+    const GlBlend over = blend(alpha_reg(0, 1, 0, 1));
+    CHECK(over.source_scale == SourceScale::Over && over.src == 1u && over.dst == 0x0303u);
     CHECK(!blend(alpha_reg(0, 1, 2, 1, 0xC0)).exact);  // (Cs - Cd) FIX + Cd beyond 1
     // Cd (As + 1), Maktar's arena curtain (0x49): As written as the colour, DST_COLOR + ONE.
     const GlBlend brighten = blend(alpha_reg(1, 2, 0, 1));
@@ -1135,6 +1225,50 @@ void flat_item_to_the_edges() {
     CHECK(near(inner_last.x, 300.5f / 256.0f - 1.0f) && near(inner_last.y, 1.0f - 200.5f / 224.0f));
     const auto [past_first, past_last] = corners(520.5f, 99.5f, 530.5f, 200.5f, kUiItemFlat);
     CHECK(near(past_first.x, 520.5f / 256.0f - 1.0f) && near(past_last.x, 530.5f / 256.0f - 1.0f));
+}
+
+// A 2D item after a packet that drew in context 2 into an off-screen buffer (Up Your Arsenal's
+// frame copy) goes where context 1 draws: the frame, not that buffer.
+void item_after_context_two() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    GifBuilder b;
+    b.ad(
+        {{gs::kFrame1, std::uint64_t{8} << 16},
+         {gs::kFrame2, std::uint64_t{0x2000 / 32} | (std::uint64_t{4} << 16)},
+         {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false, false, true)},
+         {gs::kRgbaq, rgbaq(0xFF, 0, 0, 0x80)},
+         {gs::kXyz2, xyz2(0, 0, 0)},
+         {gs::kXyz2, xyz2(16, 16, 0)}}
+    );
+    std::vector<std::uint8_t> stream(12, 0);
+    const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
+    for (int i = 0; i < 4; ++i) {
+        stream.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
+    }
+    stream.insert(stream.end(), b.bytes.begin(), b.bytes.end());
+    FrameRecording r;
+    UiItem flat;
+    flat.flags = kUiItemFlat;
+    const float xs[4] = {0, 512, 0, 512}, ys[4] = {0, 0, 448, 448};
+    for (int i = 0; i < 4; ++i) {
+        flat.x[i] = xs[i];
+        flat.y[i] = ys[i];
+        flat.rgba[i] = 0x80FFFFFFu;
+    }
+    r.ui_items.push_back(flat);
+    FrameCommand item;
+    item.op = FrameOp::UiItem;
+    r.commands.push_back(item);
+    const std::vector<FrameSplice> splices{{stream.size(), 0}};
+    gif.set_commands(&r, splices, 0);
+    CHECK(gif.vif(stream));
+    gif.finish_commands();
+    CHECK(gif.draws().size() == 2);
+    if (gif.draws().size() == 2) {
+        CHECK(gif.draws()[0].state.target == 0x2000);
+        CHECK(gif.draws()[1].state.target == 0);
+    }
 }
 
 // Recorded commands spliced into a stream: before the DIRECT at their offset, after what came
@@ -1546,10 +1680,13 @@ void test_prepared_view_effect_is_not_replayed_on_composite() {
 
 int main() {
     blend_weights();
+    item_after_context_two();
     recorded_screen_effect();
     opaque_effects();
     sprite();
     whole_target_marker();
+    test_unclipped_markers_keep_the_place_but_not_the_cut();
+    test_a_new_frame_starts_outside_the_unclipped_markers();
     strips_and_kicks();
     packed_and_reglist();
     draw_groups();
@@ -1558,6 +1695,7 @@ int main() {
     fill_over_the_world();
     scissor_of_a_shorter_buffer();
     textures_and_vif();
+    repeat_shown_once_is_clamped();
     movie_picture_strips();
     test_empty_alpha_draw_export();
     test_generated_texture_export();

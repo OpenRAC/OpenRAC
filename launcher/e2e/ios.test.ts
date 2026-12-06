@@ -194,7 +194,7 @@ it("keeps future games visible without offering an unsupported iOS disc import",
   expect(await action.textContent()).toContain("Not available on iOS");
   expect(await action.isDisabled()).toBe(true);
   expect(
-    await page.getByRole("button", { name: "Set up from your disc", exact: true }).count(),
+    await page.getByRole("button", { name: "Setup from your disc", exact: true }).count(),
   ).toBe(0);
   expect(await page.locator(".list .entry").count()).toBe(6);
 });

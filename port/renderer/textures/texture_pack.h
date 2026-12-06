@@ -114,6 +114,10 @@ struct Origin {
     bool dump = true;
     // True only when the caller knows zero-alpha texels cannot contribute colour to this draw.
     bool skip_empty_alpha = false;
+    // True when the texture is drawn without its alpha (an opaque picture): its dump gets alpha
+    // 128 (opaque) everywhere, so a picture whose alpha is all 0 does not come out blank. The
+    // hash and the file name stay those of the original.
+    bool opaque = false;
 };
 
 // A level's name for its dump folder (the game's planet table); nullptr or an empty name gives

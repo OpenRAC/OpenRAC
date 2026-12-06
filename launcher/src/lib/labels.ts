@@ -49,6 +49,11 @@ export function withShownTitles(library: Library): Library {
   };
 }
 
+/** Game `id`'s short name for texts ("GC"), from its game.json; the id when the library lacks it. */
+export function shortName(library: Library | null | undefined, id: string): string {
+  return library?.games.find((g) => g.id === id)?.short ?? id;
+}
+
 /** A game's name without the series in front, for a narrow list: "Ratchet & Clank: Going Commando"
  *  -> "Going Commando", "Ratchet: Deadlocked" -> "Deadlocked"; the first game keeps its name. */
 export function shortTitle(title: string): string {

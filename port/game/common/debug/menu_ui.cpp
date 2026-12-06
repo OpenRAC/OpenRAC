@@ -323,6 +323,32 @@ float ease_out(float t) {
     return 1.0f - std::pow(1.0f - std::clamp(t, 0.0f, 1.0f), 4.0f);
 }
 
+namespace {
+
+// A held LB or RB: the first repeat after this wait (s), then one tab every kTabRepeatRate (s).
+// Slower than ImGui's key repeat, so each tab can be read as it passes.
+constexpr float kTabRepeatDelay = 0.35f;
+constexpr float kTabRepeatRate = 0.12f;
+
+// Whether `key` stepped a tab this frame: its press, or a repeat while held.
+bool tab_key(ImGuiKey key) {
+    return ImGui::GetKeyPressedAmount(key, kTabRepeatDelay, kTabRepeatRate) > 0;
+}
+
+}  // namespace
+
+int tab_step() {
+    // LB and Page Up go back; checked first, so both held at once step back.
+    if (tab_key(ImGuiKey_GamepadL1) || tab_key(ImGuiKey_PageUp)) {
+        return -1;
+    }
+    // RB and Page Down go on.
+    if (tab_key(ImGuiKey_GamepadR1) || tab_key(ImGuiKey_PageDown)) {
+        return 1;
+    }
+    return 0;
+}
+
 float slide(float at, bool open) {
     const float dt = ImGui::GetIO().DeltaTime;
     return std::clamp(at + (open ? dt / kMedium : -dt / 0.2f), 0.0f, 1.0f);
@@ -621,7 +647,8 @@ int menu_choice(
     const char* stable_id,
     const RowExtra* extra
 ) {
-    float back_until = 0.0f;  // a press left of this moves the value back
+    float back_until = 0.0f;   // a press left of this moves the value back
+    float column_left = 0.0f;  // a press that came down left of this (on the label) moves nothing
     // The values of every row in one column, centred between its arrows; a label too long for
     // what is left of the row ends in "..." (the drawer's "Anisotropic filtering").
     const float column = std::min(s.card.width * 0.48f, dp(190.0f));
@@ -637,6 +664,7 @@ int menu_choice(
             value.c_str()
         );
         back_until = left + column * 0.35f;
+        column_left = left - dp(12.0f);
     };
     g_quiet_row = true;  // the row's sound is the value's (below)
     ImGui::BeginDisabled(!enabled);
@@ -648,8 +676,15 @@ int menu_choice(
         return 0;
     }
     int by = 0;
-    if (pressed) {
-        by = ImGui::IsMouseReleased(0) && ImGui::GetIO().MousePos.x < back_until ? -1 : 1;
+    // A tap or click on the value's arrows moves it; one on the row's name only picks the row.
+    if (pressed && ImGui::IsMouseReleased(0)) {
+        const ImGuiIO& io = ImGui::GetIO();
+        // The press began on the value's column, so its left or right half picks the way.
+        if (io.MouseClickedPos[0].x >= column_left) {
+            by = io.MousePos.x < back_until ? -1 : 1;
+        }
+    } else if (pressed) {
+        by = 1;  // a controller's or a keyboard's press
     }
     if (ImGui::IsItemFocused()) {
         // The arrow keys, which the d-pad also presses (feed_gamepads); not the sticks.
@@ -874,7 +909,7 @@ int menu_sub_tabs(
             s.menu_focus_first = false;
             ImGui::FocusItem();
         }
-        note_hover_row(entry, "", names[i], helps[i]);
+        note_hover_row(entry, names[i], names[i], helps[i]);  // its own name in the help heading
         ImDrawList* list = ImGui::GetWindowDrawList();
         const float on = tween(item_part("on"), i == current ? 1.0f : 0.0f, kFast);
         const float hover = tween(

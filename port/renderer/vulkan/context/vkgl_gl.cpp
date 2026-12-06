@@ -61,9 +61,10 @@ const GLubyte* VKGL get_string(GLenum name) {
 }
 
 // A null entry is an unsupported extension. Enumeration and the count use the same list.
-std::array<const char*, 4> gl_extensions() {
+std::array<const char*, 5> gl_extensions() {
     return {
         g->features.textureCompressionBC ? "GL_ARB_texture_compression_bptc" : nullptr,
+        g->features.textureCompressionBC ? "GL_EXT_texture_compression_s3tc" : nullptr,
         g->features.textureCompressionASTC_LDR ? "GL_KHR_texture_compression_astc_ldr" : nullptr,
         g->astc_hdr ? "GL_KHR_texture_compression_astc_hdr" : nullptr,
         g->features.depthClamp ? "GL_EXT_depth_clamp" : nullptr,
@@ -576,7 +577,26 @@ void VKGL tex_image_2d(
 // Validates block dimensions before allocating staging memory or copying compressed bytes.
 std::size_t compressed_bytes(GLenum format, int width, int height) {
     const int side = format == GL_COMPRESSED_RGBA_ASTC_8x8_KHR ? 8 : 4;
-    return std::size_t((width + side - 1) / side) * ((height + side - 1) / side) * 16;
+    // BC1 (DXT1) packs a 4x4 block in 8 bytes; every other block format here in 16.
+    const std::size_t block = format == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 8 : 16;
+    return std::size_t((width + side - 1) / side) * ((height + side - 1) / side) * block;
+}
+
+// The block formats compressed_tex_image_2d takes: probe atlases and texture pack pictures.
+bool takes_compressed(GLenum internal) {
+    switch (internal) {
+        case GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT:
+        case GL_COMPRESSED_RGBA_ASTC_8x8_KHR:
+        case GL_COMPRESSED_RGBA_ASTC_4x4_KHR:
+        case GL_COMPRESSED_RGBA_BPTC_UNORM:
+        case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
+        case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
+        case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+            return true;
+        // Any other format is not a block format this renderer reads.
+        default:
+            return false;
+    }
 }
 
 // Allocates compressed colour textures: probe atlases (one level) and texture pack pictures
@@ -599,11 +619,7 @@ void VKGL compressed_tex_image_2d(
         return;
     }
     if (!texture || level < 0 || level >= std::numeric_limits<unsigned>::digits || border != 0
-        || width <= 0 || height <= 0
-        || (internal != GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT
-            && internal != GL_COMPRESSED_RGBA_ASTC_8x8_KHR
-            && internal != GL_COMPRESSED_RGBA_ASTC_4x4_KHR
-            && internal != GL_COMPRESSED_RGBA_BPTC_UNORM)
+        || width <= 0 || height <= 0 || !takes_compressed(internal)
         || format.vk == VK_FORMAT_UNDEFINED || size < 0
         || static_cast<std::size_t>(size) != compressed_bytes(internal, width, height)) {
         fail(kGlInvalidEnum);
@@ -1633,6 +1649,12 @@ void destroy_buffer(Buffer& b) {
 namespace openrac::vkgl {
 
 using namespace detail;
+
+ScopedDepthClamp::ScopedDepthClamp() : m_previous(std::exchange(g->state.depth_clamp, true)) {}
+
+ScopedDepthClamp::~ScopedDepthClamp() {
+    g->state.depth_clamp = m_previous;
+}
 
 // ---- The frame's samples ----
 

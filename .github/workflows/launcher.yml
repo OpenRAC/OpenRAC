@@ -101,8 +101,8 @@ jobs:
     name: "${{ format('installer_{0}', matrix.name == 'linux-arm64' && 'linux_arm64' || matrix.name) }}"
     needs: version
     runs-on: ${{ matrix.os }}
-    # Two hours for every row: a cold compiler cache takes Windows and Android past an hour.
-    timeout-minutes: 120
+    # Three hours for every row: a cold compiler cache can take a build past two hours.
+    timeout-minutes: 180
     env:
       NAME: ${{ matrix.name }}
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
@@ -217,9 +217,12 @@ jobs:
       # translation is made again, a changed CMakeLists.txt configured again. And the ThinLTO
       # link's cache (port/cmake/Optimize.cmake): the link of each game was minutes of the build.
       # Embree as built for Android (tools/build_android.py build_embree): two minutes a run.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Only restored here: the end of the job saves it, or in a merge queue hands it on to
+      # develop (cache-out), whose caches the next dev release and a tag's build read.
+      - id: port-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
+          path: &port-cache-paths |
             port/build/*/games/*/gen
             !port/build/*/games/*/gen/prep
             port/build/*/CMakeCache.txt
@@ -244,8 +247,10 @@ jobs:
       # in are a few hundred MB, and the runners' Ubuntu mirror has served them at 40 kB/s,
       # holding this step for 24 minutes. apt fetches only what has changed since (a stale
       # package is just downloaded again).
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Saved at the end of the job, as the cache above.
+      - id: apt-cache
         if: matrix.name == 'linux' || matrix.name == 'linux-arm64'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-archives/*.deb
           key: apt-${{ matrix.name }}-${{ matrix.os }}-llvm19
@@ -309,17 +314,32 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
+      # Gradle's downloads. Not setup-java's own cache: it saves in a merge queue too, where
+      # nothing reads it. Saved at the end of the job, as the caches above.
+      - id: gradle-cache
+        if: matrix.name == 'android'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('launcher/src-tauri/gen/android/**/*.gradle*', 'launcher/src-tauri/gen/android/**/gradle-wrapper.properties') }}
+          restore-keys: gradle-v1-${{ runner.os }}-${{ runner.arch }}-
 
+      # hand-on: a dev release builds in master's queue, which hands this cache on to develop.
       - uses: ./.github/actions/launcher-toolchain
         with:
           cache-key: ${{ matrix.name }}
           targets: ${{ matrix.targets }}
+          hand-on: "true"
 
       # A configuration the cache brought that CMake cannot use (a compiler the runner's image
       # changed) is made afresh, once.
+      # Its own limit, under the job's: a build that runs too long fails here, and the steps
+      # that save what it compiled still run.
       - name: Build the game
         if: matrix.name != 'android'
+        timeout-minutes: 150
         run: |
           # Going Commando's three discs are built here too, whole: their code is all C, so the copy
           # carries them as it carries Ratchet & Clank's and the player needs only the disc.
@@ -421,6 +441,7 @@ jobs:
       # The libraries, SDL's Java and the carried copy, in the launcher's Android project.
       - name: Build the game, the libraries and the copy (Android)
         if: matrix.name == 'android'
+        timeout-minutes: 150
         run: |
           python tools/build_android.py --no-apk || {
             echo "::warning::building again with a fresh configuration"
@@ -614,7 +635,48 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
 
-      - uses: ./.github/actions/compiler-cache/save
+      # What compiled before a failure still saves the next run the time.
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/compiler-cache/save
+      # Cargo's cache, only after a whole build (a failed one could leave an empty target/).
+      - uses: ./.github/actions/launcher-toolchain/save
+      # The caches restored above, when this run made new ones: saved on a branch, handed on to
+      # develop in a merge queue (cache-out), never on a pull request or a tag (no later run reads
+      # them). Only after a whole build: a half-made translation would be restored as complete.
+      - if: steps.port-cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group' && github.event_name != 'pull_request' && github.ref_type != 'tag'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *port-cache-paths
+          key: ${{ steps.port-cache.outputs.cache-primary-key }}
+      - if: steps.port-cache.outputs.cache-hit != 'true' && github.event_name == 'merge_group'
+        uses: ./.github/actions/cache-out
+        with:
+          path: *port-cache-paths
+          key: ${{ steps.port-cache.outputs.cache-primary-key }}
+      - if: steps.apt-cache.outcome == 'success' && steps.apt-cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group' && github.event_name != 'pull_request' && github.ref_type != 'tag'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+      - if: steps.apt-cache.outcome == 'success' && steps.apt-cache.outputs.cache-hit != 'true' && github.event_name == 'merge_group'
+        uses: ./.github/actions/cache-out
+        with:
+          path: ~/apt-archives/*.deb
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+      - if: steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group' && github.event_name != 'pull_request' && github.ref_type != 'tag'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - if: steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' && github.event_name == 'merge_group'
+        uses: ./.github/actions/cache-out
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # A build of a branch here or in a fork: its launchers on the branch's rolling pre-release
   # `launcher-dev-<branch>`, made again each time, where the launchers built from that branch look
@@ -784,3 +846,21 @@ jobs:
           echo "Installers built by the launcher workflow from $GITHUB_SHA." >> "$notes"
           gh release create "$TAG" --draft --title "v${TAG#launcher-v}" \
             --notes-file "$notes" "${files[@]}"
+
+  # Each system's caches, handed on to develop (cache-handoff.yml, started on develop), where the
+  # next dev release and a tag's build read them. Also after a failure or a cancel: what compiled
+  # before it still saves the next run the time.
+  hand_off:
+    name: hand_off
+    needs: installer
+    if: always() && github.event_name == 'merge_group'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the cache hand-off on develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run cache-handoff.yml --ref develop -f run="$GITHUB_RUN_ID"

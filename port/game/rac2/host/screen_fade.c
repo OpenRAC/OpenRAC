@@ -229,3 +229,56 @@ void func_0027DDC0(int r, int g, int b, int a) {
         }
     }
 }
+
+void func_0027D330__game(int frames);
+
+/* The game's vertical-sync count, which FadeToBlack steps once a sync. */
+#define FADE_SYNC_COUNT OPENRAC_DATA(RAC2_ADDR(0x001B1598u))
+
+/* One sync of FadeToBlack: wait for the chip, sync, count it. */
+static void fade_sync(void) {
+    func_002FC3C0(1);
+    func_001261F0(0);
+    GREF(int, FADE_SYNC_COUNT) += 1;
+}
+
+/* A whole-picture black fill with this alpha (0x80 opaque) at the list's cursor. */
+static void fade_fill(int alpha) {
+    const gaddr anchor = openrac_frame_ram_cursor(GREF(gaddr, RAC2_LIST_CURSOR));
+    if (anchor == UINT32_MAX) {
+        return;
+    }
+    openrac_frame_anchor(anchor);
+    openrac_frame_fill(NULL, (uint32_t)alpha << 24, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
+}
+
+/* FadeToBlack (func_0027D330), the `frames`-step fade of the picture the console shows. Each step
+ * sends a list that only darkens the shown buffer by the blend 128 - (n << 7) / (n + 1), n counting
+ * down from frames - 1: the steps multiply, so after the step with n left the picture is n / frames
+ * of the one that was showing. Here the same syncs and lists run, each list holding one black fill
+ * of total alpha (frames - n) / frames over the picture the window shows (as rac1's port does),
+ * without the packets that only move the console's two buffers (drawn, they cleared the picture).
+ * The list it ends with draws nothing, and the console's screen stays black for the frame that
+ * sends it; the port draws that frame's world itself, so it gets an opaque black fill (else the
+ * first frame of the next mode flashed bright, after the Aranos thieves' cutscene). */
+void func_0027D330(int frames) {
+    if (!openrac_frame_native() || skipped(RAC2_NAME(func_0027D330))) {
+        func_0027D330__game(frames);
+        return;
+    }
+    fade_sync();
+    func_002FC1D8();
+    for (int n = frames - 1; n >= 0; --n) {
+        fade_fill((frames - n) * 0x80 / frames);
+        fade_sync();
+        func_002FC280();
+        func_002FC220();
+    }
+    fade_sync();
+    func_002FC1D8();
+    func_00284EA8();
+    func_00284F40(1);
+    fade_fill(0x80);
+}
+
+#undef FADE_SYNC_COUNT

@@ -14,7 +14,8 @@ from unittest import mock
 
 from disc import SECTOR, Disc
 from formats import FormatError
-from level import hero_textures, load_wad_level
+import level
+from level import Level, hero_look_texture, hero_textures, load_wad_flight, load_wad_level
 import wads
 from test_disc import cnf, record
 
@@ -106,6 +107,31 @@ class HeroPackTests(unittest.TestCase):
         pack[record_at + 0x420:record_at + 0x428] = bytes(range(8))
         texture, = hero_textures(bytes(pack))
         self.assertEqual((texture.width, texture.height, texture.pixels, texture.palette[0]), (4, 2, bytes(range(8)), 0x7f))
+
+
+class FlightTests(unittest.TestCase):
+    def test_a_flight_has_his_other_looks(self):
+        """He wears his armour in the cockpit too (the Behind the Hero scenes)."""
+        class Source:
+            version = wads.Version("rac2", "ntsc", "", "", "", 0, "", 0x60, hero_armours=3)
+
+            @staticmethod
+            def hero_pack(number=0):
+                return b"mesh%d" % number, b"pack"
+
+            flight = staticmethod(lambda number: b"")
+            ship_textures = staticmethod(lambda: [b"paint"])
+            ship_bodies = staticmethod(lambda: [])
+
+        flight = Level(98, b"", {}, b"", b"", b"", {"entry_point": 0, "sections": []})
+        with (mock.patch.object(level, "flight_level", return_value=flight),
+              mock.patch.object(level, "decoded", side_effect=lambda data: data),
+              mock.patch.object(level, "hero_textures", return_value=["t"]),
+              mock.patch.object(level, "record_texture", return_value="paint")):
+            result = load_wad_flight(Source, 0)
+        self.assertEqual(result.hero_mesh, b"mesh0")
+        self.assertEqual(result.hero_looks, [(1, b"mesh1"), (2, b"mesh2")])
+        self.assertIn(("moby", hero_look_texture(2, 0)), result.textures)
 
 
 class ItemBankTests(unittest.TestCase):

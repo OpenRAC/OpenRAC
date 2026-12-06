@@ -157,11 +157,22 @@ class LevelBake(unittest.TestCase):
         self.assertEqual(self.sent_plan['type'], 'bake_level')
         self.assertEqual(self.sent_plan['scene_hash'], '42')
         self.assertEqual(self.sent_plan['profile'], self.profile)
-        self.assertEqual(self.sent_plan['region_settings'], batch.asdict(batch.RegionSettings()))
+        expected_settings = batch.asdict(batch.RegionSettings())
+        del expected_settings['coverage_hints']
+        self.assertEqual(self.sent_plan['region_settings'], expected_settings)
         self.assertEqual(Path(self.sent_plan['gameplay']), self.level/'bake-inputs/gameplay.bin')
         self.assertNotIn('regions', self.sent_plan)
         self.assertTrue(all('--rays' in call for call in self.calls))
         self.assertTrue(self.native.stdin.closed and self.native.stdout.closed)
+
+    def test_authored_coverage_hints_are_forwarded_to_native_planning(self):
+        hints = [dict(start=[0, 0, 1], end=[0, 0, 5],
+                      horizontal_spacing=2, vertical_spacing=3)]
+        (self.level/'probe-bake.json').write_text(json.dumps({
+            'version': 1, 'regions': {'coverage_hints': hints},
+        }))
+        self.bake()
+        self.assertEqual(self.sent_plan['region_settings']['coverage_hints'], hints)
 
     def test_failed_dense_verification_never_registers_partial_batch(self):
         self.failure = True

@@ -121,6 +121,19 @@ Format format_of(GLenum internal) {
             return g->features.textureCompressionBC
                        ? Format{VK_FORMAT_BC7_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
                        : Format{};
+        // A PCSX2 texture pack's DDS blocks (texture_pool.cpp), as the file has them.
+        case gl::GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
+            return g->features.textureCompressionBC
+                       ? Format{VK_FORMAT_BC1_RGBA_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 8}
+                       : Format{};
+        case gl::GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
+            return g->features.textureCompressionBC
+                       ? Format{VK_FORMAT_BC2_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
+                       : Format{};
+        case gl::GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+            return g->features.textureCompressionBC
+                       ? Format{VK_FORMAT_BC3_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
+                       : Format{};
         case gl::GL_COMPRESSED_RGBA_ASTC_4x4_KHR:
             return g->features.textureCompressionASTC_LDR
                        ? Format{VK_FORMAT_ASTC_4x4_UNORM_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
@@ -406,7 +419,22 @@ void generate_mipmaps(Image& image) {
 
 // ---- Samplers ----
 
+// The sampler for these parameters, made at its first use.
+static VkSampler sampler_made(const SamplerParams& p, bool integer);
+
 VkSampler sampler_for(const SamplerParams& p, bool integer) {
+    for (const auto& hit : g->sampler_hits) {
+        if (hit.sampler != VK_NULL_HANDLE && hit.integer == integer && hit.params == p) {
+            return hit.sampler;
+        }
+    }
+    const VkSampler sampler = sampler_made(p, integer);
+    g->sampler_hits[g->sampler_hit_next] = {p, integer, sampler};
+    g->sampler_hit_next = (g->sampler_hit_next + 1) % g->sampler_hits.size();
+    return sampler;
+}
+
+static VkSampler sampler_made(const SamplerParams& p, bool integer) {
     const std::uint64_t key =
         static_cast<std::uint64_t>(p.min - 0x2600) | static_cast<std::uint64_t>(p.mag - 0x2600) << 8
         | static_cast<std::uint64_t>(wrap_of(p.wrap_s)) << 16

@@ -132,6 +132,7 @@ void GifInterpreter::clear() {
     m_place_first.clear();
     m_whole = false;
     m_picture = false;
+    m_unclipped = false;
     m_recorded_target = 0;
     m_recorded_scissor_set = false;
     m_error.clear();
@@ -395,6 +396,10 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
                 m_state_dirty = true;
             } else if ((value >> 48) == kPictureMarker) {
                 m_picture = (value & 1u) != 0;
+                m_state_dirty = true;
+            } else if ((value >> 48) == kUnclippedMarker) {
+                // Draws from here keep the picture's place but not its sides' cut (low bit 1).
+                m_unclipped = (value & 1u) != 0;
                 m_state_dirty = true;
             } else if ((value >> 48) == kMobyMarker) {
                 moby_draw(value);
@@ -1227,7 +1232,10 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                     break;
                 }
                 s.texture = m_textures.ui_image(
-                    r.images[i].hash, *r.images[i].image, r.images[i].indexed.get()
+                    r.images[i].hash,
+                    *r.images[i].image,
+                    r.images[i].indexed.get(),
+                    !s.blend.enabled
                 );
                 s.sharp_scale = true;
             } else {
@@ -1235,6 +1243,11 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                 s.combine = TextureCombine::Decal;
                 s.tcc = false;
                 s.sharp_scale = true;
+                // Over the whole target at its own size, a snapshot goes back pixel for pixel.
+                if (c.wide && c.whole) {
+                    s.linear_mag = false;
+                    s.linear_min = false;
+                }
             }
             native_rect(c, s, 1.0f);
             break;
@@ -1384,13 +1397,18 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
         }
         image = &images[item.image];
     }
-    const std::uint32_t target = m_recorded_target != 0 ? m_recorded_target : offscreen_target();
+    // An item has no PRIM of its own: it goes where context 1 draws, not where the last packet's
+    // PRIM pointed (Up Your Arsenal's frame copy ends in context 2, on its 256 x 256 copy).
+    const gs::Frame& frame = m_context[0].frame;
+    const std::uint32_t target =
+        m_recorded_target != 0 ? m_recorded_target : (is_offscreen(frame) ? frame.fbp * 32 : 0);
     const float sw = static_cast<float>(m_config.screen_width);
     const float sh = static_cast<float>(m_config.screen_height);
     DirectState s;
     s.target = target;
     s.whole = m_whole;
     s.picture = m_picture;
+    s.unclipped = m_unclipped;
     s.blend = Blend::of(BlendMode::Mix);
     s.depth_write = false;
     s.textured = !flat;
@@ -1400,8 +1418,16 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
         s.combine = TextureCombine::Modulate;
         s.linear_mag = (item.flags & kUiItemNearest) == 0;
         s.linear_min = s.linear_mag;
-        s.clamp_s = (item.flags & kUiItemRepeat) == 0;
-        s.clamp_t = s.clamp_s;
+        // A repeating image the item does not repeat is clamped, as a packet's primitive is
+        // (note_texel_span): drawn bigger than the console's picture, the pixels along its
+        // edges would blend in the image's other side.
+        const float iw = static_cast<float>(std::max(image->image->width, 1));
+        const float ih = static_cast<float>(std::max(image->image->height, 1));
+        const auto [u_lo, u_hi] = std::minmax({item.u[0], item.u[1], item.u[2], item.u[3]});
+        const auto [v_lo, v_hi] = std::minmax({item.v[0], item.v[1], item.v[2], item.v[3]});
+        const bool repeat = (item.flags & kUiItemRepeat) != 0;
+        s.clamp_s = !repeat || (u_lo >= 0.0f && u_hi <= iw);
+        s.clamp_t = !repeat || (v_lo >= 0.0f && v_hi <= ih);
         if (glyph) {
             s.field = m_textures.distance_field(s.texture);
             s.distance_field = s.field != s.texture;
@@ -1986,6 +2012,7 @@ void GifInterpreter::ensure_draw() {
         s.textured = p.tme;
         s.whole = m_whole;
         s.picture = m_picture;
+        s.unclipped = m_unclipped;
         int frame_x = 0;
         int frame_y = 0;
         s.target = offscreen_target();
@@ -2041,9 +2068,10 @@ void GifInterpreter::ensure_draw() {
                 s.linear_min = true;
             }
             // Region clamp and repeat have no GL equivalent; clamp is the
-            // closer of the two for the 2D path.
-            s.clamp_s = c.clamp.wms != gs::Wrap::Repeat;
-            s.clamp_t = c.clamp.wmt != gs::Wrap::Repeat;
+            // closer of the two for the 2D path. A repeating texture the primitive does not
+            // repeat is clamped too (note_texel_span).
+            s.clamp_s = c.clamp.wms != gs::Wrap::Repeat || m_within_s;
+            s.clamp_t = c.clamp.wmt != gs::Wrap::Repeat || m_within_t;
         }
         if (p.abe) {
             s.blend = blend_from_gs(c.alpha);
@@ -2176,12 +2204,59 @@ bool GifInterpreter::covers_no_pixel(std::initializer_list<const GsVertex*> corn
     return first_x > last_x || first_y > last_y;
 }
 
+// A primitive drawn with a repeating texture whose texels all lie within one copy of it (a
+// picture cut into quads that each show one whole texture: the multiplayer loading screen's frame
+// is four 256 x 256 quarters meeting at the screen's middle) never repeats it on the console: at
+// the console's size every pixel samples a texel's centre, from half a texel inside its first
+// edge to half a texel inside its last. Drawn bigger, the pixels along an edge sample between the
+// last texel and the first of the next copy, the texture's other side, and blend them: a line of
+// the far edge's colour down each seam. Such a primitive is sampled clamped, which at the
+// console's size is the same picture.
+void GifInterpreter::note_texel_span(std::initializer_list<const GsVertex*> corners) {
+    bool within_s = false;
+    bool within_t = false;
+    if (attributes().tme) {
+        const Context& c = context();
+        const float w = static_cast<float>(c.tex0.width());
+        const float h = static_cast<float>(c.tex0.height());
+        float s_lo = INFINITY, s_hi = -INFINITY, t_lo = INFINITY, t_hi = -INFINITY;
+        for (const GsVertex* v : corners) {
+            float s = 0.0f;
+            float t = 0.0f;
+            if (attributes().fst) {
+                s = static_cast<float>(v->u) / 16.0f / w;
+                t = static_cast<float>(v->v) / 16.0f / h;
+            } else if (v->q != 0.0f) {
+                s = v->s / v->q;
+                t = v->t / v->q;
+            } else {
+                s_lo = t_lo = -1.0f;  // no texel known: left as the game set it
+                break;
+            }
+            s_lo = std::min(s_lo, s);
+            s_hi = std::max(s_hi, s);
+            t_lo = std::min(t_lo, t);
+            t_hi = std::max(t_hi, t);
+        }
+        within_s = s_lo >= 0.0f && s_hi <= 1.0f;
+        within_t = t_lo >= 0.0f && t_hi <= 1.0f;
+    }
+    if (within_s != m_within_s || within_t != m_within_t) {
+        m_within_s = within_s;
+        m_within_t = within_t;
+        if (context().clamp.wms == gs::Wrap::Repeat || context().clamp.wmt == gs::Wrap::Repeat) {
+            m_state_dirty = true;
+        }
+    }
+}
+
 void GifInterpreter::emit_triangle(
     const GsVertex& a, const GsVertex& b, const GsVertex& c, const GsVertex& colour_from
 ) {
     if (covers_no_pixel({&a, &b, &c})) {
         return;
     }
+    note_texel_span({&a, &b, &c});
     ensure_draw();
     DirectVertex v[3] = {convert(a), convert(b), convert(c)};
     if (!attributes().iip) {
@@ -2252,7 +2327,10 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
     // (Only in the frame: an off-screen panel's clear is drawn, however tall the panel. The
     // Load Game page's slot list is 512 lines: its clear left old highlight frames in place.)
     const bool fade_over_world = m_over_world && attributes().abe;
-    if (!attributes().tme && replaces && offscreen_target() == 0 && !fade_over_world) {
+    // Over the last picture shown nothing cleared the frame: the game's clear is drawn (the
+    // loading slides between planets clear each tick over the level's last frame).
+    if (!attributes().tme && replaces && offscreen_target() == 0 && !fade_over_world
+        && !m_over_last_picture) {
         const gs::Scissor& sc = context().scissor;
         const std::int64_t scissor_height = static_cast<std::int64_t>(sc.y1) - static_cast<std::int64_t>(sc.y0);
         const std::int64_t height = std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16;
@@ -2278,6 +2356,7 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
     // A sprite is a rectangle from two corners; depth, colour and fog come
     // from the second vertex. Texture coordinates go to S/Q, T/Q per corner
     // (a sprite has no perspective).
+    note_texel_span({&a, &b});
     DirectVertex p = convert(a);
     DirectVertex q = convert(b);
     if (!attributes().tme && offscreen_target() == 0) {
@@ -2463,6 +2542,7 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
 }
 
 void GifInterpreter::emit_line(const GsVertex& a, const GsVertex& b) {
+    note_texel_span({&a, &b});
     // A line is a quad one pixel wide (GL core profile draws no wide lines,
     // and one draw call takes triangles only).
     float ax = 0.0f;
@@ -2501,6 +2581,7 @@ void GifInterpreter::emit_line(const GsVertex& a, const GsVertex& b) {
 }
 
 void GifInterpreter::emit_point(const GsVertex& a) {
+    note_texel_span({&a});
     DirectVertex p = convert(a);
     const float w = 2.0f / static_cast<float>(m_config.screen_width);
     const float h = 2.0f / static_cast<float>(m_config.screen_height);
@@ -2623,6 +2704,12 @@ GlBlend translate_blend(const Blend& blend) {
         out.fix = blend.constant;
     } else if (over_one && (ks != 0 || kd != 0)) {
         out.exact = false;  // a constant above 1 that weighs Cd too: GL's constant stops at 1
+    } else if (ks == 1 && ms == 0 && kd == -1 && md == 1
+               && blend.weight == BlendWeight::SourceAlpha) {
+        // (Cs - Cd) As + Cd: the chip cuts the weighted part down to a whole number, GL rounds the
+        // sum. The shader writes Cs As a hair under it (SourceScale::Over), so GL's rounding cuts.
+        out.src = GL_ONE;
+        out.source_scale = SourceScale::Over;
     }
     if (src_sign > 0 && dst_sign > 0) {
         out.equation = GL_FUNC_ADD;
@@ -2752,14 +2839,7 @@ void DirectRenderer::release() {
         glDeleteTextures(1, &m_frame_copy);
         m_frame_copy = 0;
     }
-    for (auto& [block, o] : m_offscreen_targets) {
-        (void)block;
-        glDeleteFramebuffers(1, &o.framebuffer);
-        glDeleteRenderbuffers(1, &o.depth);
-        glDeleteTextures(1, &o.texture);
-    }
-    m_offscreen_targets.clear();
-    g_offscreen_textures.clear();
+    release_offscreen();
     for (auto& [id, p] : m_pictures) {
         (void)id;
         glDeleteTextures(1, &p.texture);
@@ -2802,10 +2882,12 @@ void DirectRenderer::prepare(const FrameInput& input, RenderState& state) {
     if (m_nothing) {
         return;
     }
+    fit_offscreen(state.target.height);
     m_interpreter->set_ui_quads(input.ui_quads);
     m_interpreter->set_screen_mobys(static_cast<bool>(input.screen_mobys));
     m_interpreter->set_picture(state.target.picture_scale_x, state.target.wide_2d);
     m_interpreter->set_over_world(std::exchange(m_world_split, false) && input.level_drawn);
+    m_interpreter->set_over_last_picture(input.over_last_picture);
     m_frame = &input;
     const stats::Scope decode("2d decode");
     m_interpreter->set_view_pictures(input.view_pictures);
@@ -2854,13 +2936,36 @@ void DirectRenderer::render(const FrameInput& input, RenderState& state) {
     publish_offscreen();
 }
 
+void DirectRenderer::release_offscreen() {
+    for (auto& [block, o] : m_offscreen_targets) {
+        (void)block;
+        glDeleteFramebuffers(1, &o.framebuffer);
+        glDeleteRenderbuffers(1, &o.depth);
+        glDeleteTextures(1, &o.texture);
+    }
+    m_offscreen_targets.clear();
+    g_offscreen_textures.clear();
+}
+
+void DirectRenderer::fit_offscreen(int frame_height) {
+    // The chip's frame is 448 rows high (PAL; NTSC's 416 rounds the same way at these sizes).
+    constexpr int kChipRows = 448;
+    const int scale =
+        std::clamp((frame_height + kChipRows - 1) / kChipRows, kOffscreenScale, kOffscreenMaxScale);
+    const int side = kOffscreenPixels * scale;
+    if (side != m_offscreen_side) {
+        release_offscreen();
+        m_offscreen_side = side;
+    }
+}
+
 const DirectRenderer::Offscreen& DirectRenderer::offscreen(std::uint32_t block) {
     for (const auto& [b, o] : m_offscreen_targets) {
         if (b == block) {
             return o;
         }
     }
-    const int size = kOffscreenPixels * kOffscreenScale;
+    const int size = m_offscreen_side;
     Offscreen o;
     glGenTextures(1, &o.texture);
     glBindTexture(GL_TEXTURE_2D, o.texture);
@@ -2909,8 +3014,8 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         s.target != 0 ? offscreen(s.target).framebuffer : render_state.target.framebuffer;
     // Where the draw goes: an off-screen target's square, or the frame.
     if (s.target != 0) {
-        glViewport(0, 0, kOffscreenPixels * kOffscreenScale, kOffscreenPixels * kOffscreenScale);
-        const float side = static_cast<float>(kOffscreenPixels * kOffscreenScale);
+        glViewport(0, 0, m_offscreen_side, m_offscreen_side);
+        const float side = static_cast<float>(m_offscreen_side);
         glUniform2f(m_uniforms.pixel_offset, 0.5f / side, -0.5f / side);
     } else {
         glViewport(0, 0, render_state.target.width, render_state.target.height);
@@ -3036,8 +3141,8 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 
     // The scissor, from the chip's pixels to the target's: the picture's 512 x 448 onto the frame,
     // or an off-screen target's square onto its texture.
-    const int target_width = s.target != 0 ? kOffscreenPixels * kOffscreenScale : render_state.target.width;
-    const int target_height = s.target != 0 ? kOffscreenPixels * kOffscreenScale : render_state.target.height;
+    const int target_width = s.target != 0 ? m_offscreen_side : render_state.target.width;
+    const int target_height = s.target != 0 ? m_offscreen_side : render_state.target.height;
     const float sx = static_cast<float>(target_width)
                      / static_cast<float>(s.target != 0 ? kOffscreenPixels : m_config.screen_width);
     const float sy = static_cast<float>(target_height)
@@ -3051,10 +3156,21 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         const float middle = 0.5f * static_cast<float>(target_width);
         x0 = static_cast<GLint>(std::floor(middle + (static_cast<float>(s.scissor.x0) * sx - middle) * k));
         x1 = static_cast<GLint>(std::ceil(middle + (static_cast<float>(s.scissor.x1 + 1) * sx - middle) * k));
+
+        // The draw is cut at the screen's own sides, not at a panel's narrower scissor.
+        const bool screen_wide =
+            s.scissor.x0 <= 0 && s.scissor.x1 + 1 >= static_cast<int>(m_config.screen_width);
+
         // The HUD at the target's sides (RenderTarget::wide_2d): the television's whole width is
         // the target's whole width.
-        if (render_state.target.wide_2d && !s.picture && s.scissor.x0 <= 0
-            && s.scissor.x1 + 1 >= static_cast<int>(m_config.screen_width)) {
+        if (render_state.target.wide_2d && !s.picture && screen_wide) {
+            x0 = 0;
+            x1 = target_width;
+        }
+
+        // Unclipped (kUnclippedMarker): in its place in the middle, but out to the target's sides,
+        // where the television's edge would have cut it (a glow larger than the screen).
+        if (s.unclipped && screen_wide) {
             x0 = 0;
             x1 = target_width;
         }
@@ -3102,10 +3218,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         // An effect inside a panel works on the panel.
         if (s.target != 0) {
             const Offscreen& o = offscreen(s.target);
-            target =
-                {o.framebuffer,
-                 kOffscreenPixels * kOffscreenScale,
-                 kOffscreenPixels * kOffscreenScale};
+            target = {o.framebuffer, m_offscreen_side, m_offscreen_side};
         }
         m_screen_effects.apply(d.screen, target, readable(target));
         m_bound_sampler = 0xFFFFFFFF;
@@ -3121,10 +3234,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         RenderTarget target = render_state.target;
         if (s.target != 0) {
             const Offscreen& o = offscreen(s.target);
-            target =
-                {o.framebuffer,
-                 kOffscreenPixels * kOffscreenScale,
-                 kOffscreenPixels * kOffscreenScale};
+            target = {o.framebuffer, m_offscreen_side, m_offscreen_side};
         }
         keep_snapshot(d.snapshot, target);
         glBindFramebuffer(GL_FRAMEBUFFER, render_state.target.framebuffer);
@@ -3140,8 +3250,9 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         if (m_frame != nullptr && m_frame->target_mobys && s.target != 0) {
             const Offscreen& o = offscreen(s.target);
             glBindFramebuffer(GL_FRAMEBUFFER, o.framebuffer);
-            m_frame->target_mobys(d.mobys, o.framebuffer, kOffscreenPixels * kOffscreenScale, d.centre_x, d.centre_y,
-                                  d.clear_depth);
+            m_frame->target_mobys(
+                d.mobys, o.framebuffer, m_offscreen_side, d.centre_x, d.centre_y, d.clear_depth
+            );
             glDisable(GL_CULL_FACE);
             glDisable(GL_SCISSOR_TEST);
             use_program(m_masked);
@@ -3176,10 +3287,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     // A vendor or cockpit panel writes to its own colour and depth attachments.
     if (s.target != 0) {
         const auto& panel = offscreen(s.target);
-        target =
-            {panel.framebuffer,
-             kOffscreenPixels * kOffscreenScale,
-             kOffscreenPixels * kOffscreenScale};
+        target = {panel.framebuffer, m_offscreen_side, m_offscreen_side};
     }
 
     // The channels written.

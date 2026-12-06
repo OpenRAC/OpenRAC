@@ -38,6 +38,8 @@
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import ModsSwitch from "./ModsSwitch.svelte";
+  import RegionChip from "./RegionChip.svelte";
+  import TexturesSwitch from "./TexturesSwitch.svelte";
 
   let { games }: { games: GameView[] } = $props();
 
@@ -496,12 +498,6 @@
   /** A dialog or the "..." menu is open over the shelf: X and Y wait for it. */
   const covered = () => !!document.querySelector('[role="dialog"], [role="menu"]');
 
-  function openMods() {
-    if (!v || !playable || launching) return;
-    pickVersion(v.key);
-    app.page = "mods";
-  }
-
   /** X: the Mods switch, while it shows and nothing covers the shelf. */
   function toggleMods() {
     if (
@@ -643,7 +639,7 @@
           out:fly={leave()}
         >
           <p class="over" in:fly={enter(0)}>
-            {game.year ? `${game.year} · ` : ""}{regionLabel(v.name)}
+            <RegionChip {game} version={v} />
           </p>
           <h1 in:fly={enter(1)}>
             <span>{name.series}</span>{#if name.game}<span>{name.game}</span>{/if}
@@ -670,31 +666,37 @@
               </p>{/if}
             {#if matched}<p class="note mono">{matched} matched</p>{/if}
           </div>
-          <div class="acts" in:fly={enter(3)}>
-            {#if offers}
-              <button class="go" class:primary={next.primary} onclick={primary}>
-                <span class="glyph a" aria-hidden="true">A</span><span class="label"
-                  >{continues ? "Continue" : next.label}</span
-                >
-              </button>
-            {/if}
-            <button onclick={openPage}
-              ><span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span
-              ></button
-            >
-            {#if menu.length}<Menu items={menu} />{/if}
-          </div>
-          {#if (startsGame && playable) || choice}
-            <!-- |global: a local intro in an {#if} plays only when the {#if} changes, not with the
+          <!-- The buttons and the switches under them share one width: the switches split it. -->
+          <div class="buttons">
+            <div class="acts" in:fly={enter(3)}>
+              {#if offers}
+                <button class="go" class:primary={next.primary} onclick={primary}>
+                  <span class="glyph a" aria-hidden="true">A</span><span class="label"
+                    >{continues ? "Continue" : next.label}</span
+                  >
+                </button>
+              {/if}
+              <button onclick={openPage}
+                ><span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span
+                ></button
+              >
+              {#if menu.length}<Menu items={menu} />{/if}
+            </div>
+            {#if (startsGame && playable) || choice}
+              <!-- |global: a local intro in an {#if} plays only when the {#if} changes, not with the
                  words around it on a new disc. Not as the page opens, where the words above it
                  show at once: alone it came in late and blinked. -->
-            <div class="extra" in:fly|global={opened ? enter(4) : { duration: 0 }}>
-              {#if startsGame && playable}
-                <ModsSwitch version={v} setUp={!!game.install?.extracted} onopen={openMods} />
-              {/if}
-              {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
-            </div>
-          {/if}
+              <div class="extra" in:fly|global={opened ? enter(4) : { duration: 0 }}>
+                {#if startsGame && playable}
+                  <!-- Short names: with their counts, "Enable mods" and "Enable textures" took a
+                     second row beside the disc. -->
+                  <ModsSwitch compact version={v} setUp={!!game.install?.extracted} />
+                  <TexturesSwitch compact version={v} />
+                {/if}
+                {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
+              </div>
+            {/if}
+          </div>
         </div>
       {/key}
 
@@ -940,9 +942,13 @@
     margin: 0;
   }
 
+  /* One line: a short screen ends it with "…". */
   .save {
+    overflow: hidden;
     font-size: clamp(0.9375rem, 2.5vh, 1.125rem);
     color: var(--soft);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .save b {
@@ -1050,39 +1056,38 @@
     box-shadow: none;
   }
 
+  /* As wide as the row of buttons, no wider: the switches under it fill that width. */
+  .buttons {
+    display: inline-flex;
+    flex-direction: column;
+    max-width: 100%;
+  }
+
+  /* Two equal columns, each at least as wide as its words; anything else takes a row of its own. */
   .extra {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(max-content, 1fr));
     align-items: center;
     gap: 10px;
     margin-top: clamp(8px, 1.8vh, 12px);
   }
 
-  /* The Mods pill as on the desktop's game page, at the scale of the buttons above: as tall,
-     as round and filled as they are, its link a button inside it. */
-  .extra :global(.with-mods) {
-    height: var(--ctl);
-    margin-top: 0;
-    padding: 0 6px 0 16px;
-    gap: 12px;
+  .extra > :global(:not(.band-switch)) {
+    grid-column: 1 / -1;
+  }
+
+  /* The Mods and Textures switches: half the row each, as round and filled as the buttons above. */
+  .extra :global(.band-switch) {
+    justify-content: center;
+    padding: 0 12px;
+    height: max(44px, calc(var(--ctl) - 8px));
     border-radius: var(--radius);
     background: var(--control-card);
     font-size: var(--ctl-font);
   }
 
-  .extra :global(.with-mods > .dim) {
-    padding-right: 10px;
-  }
-
-  .extra :global(.with-mods .link) {
-    height: calc(var(--ctl) - 12px);
-    min-height: 0;
-    padding: 0 12px 0 14px;
-    border-radius: calc(var(--radius) - 3px);
-    margin: 0;
-    background: var(--control-card-hi);
-    font-size: var(--ctl-font);
-    transition: none;
+  .extra :global(.band-switch.on) {
+    background: var(--on-fill);
   }
 
   .go.primary {

@@ -117,7 +117,9 @@ follows the same rules.
 
 The site has no status colours; the launcher adds `--ok` (`#8fd694`), `--warn`
 (amber) and `--err` (`#ff8a7a`), used only in pills and messages. The theme is
-dark only, as the site is.
+dark only, as the site is. A mod's check label (`TrustLabel.svelte`) is an amber
+icon and plain text; only "Not checked" is in `--err`, on a faint `--err`
+fill, so it stands out in a list (the site does the same).
 
 These are the "OpenRAC" theme. The other themes (Settings → General: OLED
 black, Nord, Catppuccin Mocha) live in `src/lib/palettes.json`, read by
@@ -336,6 +338,16 @@ there when it is added.
   anything that removes set apart at the end in `--err`.
 - A panel holds rows, not more boxes: lists are rows with a `--line` rule
   between them (`SaveManagerBlock.svelte`).
+- A game's page, under the band (desktop and Android): three tiles in a row
+  (Saves, Backups, Logs; `GameTiles.svelte`, user decision), each a card with
+  its name, a number in `--font-head` and one line. The picked tile is
+  `--on-fill` with its name in `--amber`; its panel opens under the row, full
+  width.
+- The desktop's band (user decision): the name on the left, the actions in a
+  column on the right: Play and its menu (48 px), under them Mods and Textures,
+  half the column each (40 px, short names). No "Last played" line. On
+  Android's Games tab the two switches also split the width of the buttons
+  above them.
 - A state is a dot and a few words, or a tick; a pill only where a list of
   states has to be scanned (the developer pages, Tasks).
 - What only a contributor reads (serials, percentages, file names, paths) is

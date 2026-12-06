@@ -1,7 +1,8 @@
-# The end of a job that used ./.github/actions/compiler-cache. Writes a snapshot only on a push,
-# schedule or manual run (develop's merge queue hands it on through .github/actions/cache-out),
-# and only when ccache stored a new object: a run that hit the cache for
-# everything would add a copy of the same objects and push other caches out of the 10 GB.
+# The end of a job that used ./.github/actions/compiler-cache. Writes a snapshot on a branch push,
+# schedule or manual run; a merge queue (develop's or master's) hands it on to develop through
+# .github/actions/cache-out. Only when ccache stored enough new objects: each snapshot is a whole
+# copy (up to max-size), and a copy for a handful of new objects pushes other caches out of the
+# 10 GB. A tag build saves nothing: no later run reads a tag's caches.
 name: Save the compiler cache
 description: Save the compiler cache when this run added objects to it
 runs:
@@ -19,17 +20,19 @@ runs:
         stats=$(ccache --print-stats 2>/dev/null) || exit 0
         get() { echo "$stats" | awk -v k="$1" '$1 == k { n = $2 } END { print n + 0 }'; }
         hits=$(( $(get direct_cache_hit) + $(get preprocessed_cache_hit) ))
-        echo "::notice title=ccache::$hits hits, $(get cache_miss) misses; restored ${OPENRAC_CCACHE_RESTORED:-none}"
+        # The size shows whether max-size holds a whole build (a full cache drops its own objects).
+        size=$(( $(get cache_size_kibibyte) / 1024 ))
+        echo "::notice title=ccache::$hits hits, $(get cache_miss) misses, ${size} MB of ${CCACHE_MAXSIZE:-?}; restored ${OPENRAC_CCACHE_RESTORED:-none}"
         echo "OPENRAC_CCACHE_MISSES=$(get cache_miss)" >> "$GITHUB_ENV"
+        echo "OPENRAC_CCACHE_HITS=$hits" >> "$GITHUB_ENV"
     - id: new
       shell: bash
       env:
         EVENT: ${{ github.event_name }}
-        BASE: ${{ github.event.merge_group.base_ref }}
+        REF_TYPE: ${{ github.ref_type }}
       run: |
-        # A pull request and master's queue save nothing; develop's queue hands its cache on
-        # (.github/actions/cache-out).
-        if [ "$EVENT" = pull_request ] || { [ "$EVENT" = merge_group ] && [ "$BASE" != refs/heads/develop ]; } || [ -z "$OPENRAC_CCACHE_SAVE_DIR" ]; then
+        # A pull request and a tag save nothing; a queue hands its cache on (cache-out).
+        if [ "$EVENT" = pull_request ] || [ "$REF_TYPE" = tag ] || [ -z "$OPENRAC_CCACHE_SAVE_DIR" ]; then
           echo "save=false" >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -51,8 +54,16 @@ runs:
         PY
           )
         fi
-        echo "ccache: $added new objects"
-        if [ "${added:-0}" -gt 0 ]; then echo "save=true"; else echo "save=false"; fi >> "$GITHUB_OUTPUT"
+        # Enough to be worth a new copy: 200 objects, or one compile in twenty (a small job).
+        hits=${OPENRAC_CCACHE_HITS:-0}
+        added=${added:-0}
+        echo "ccache: $added new objects, $hits hits"
+        if [ "$added" -gt 0 ] &&
+           { [ "$added" -ge 200 ] || [ $(( added * 20 )) -ge $(( added + hits )) ]; }; then
+          echo "save=true"
+        else
+          echo "save=false"
+        fi >> "$GITHUB_OUTPUT"
     - if: steps.new.outputs.save == 'true' && github.event_name != 'merge_group'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

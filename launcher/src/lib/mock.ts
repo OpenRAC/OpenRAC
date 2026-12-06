@@ -33,6 +33,8 @@ import type { ModLoadSummary } from "./generated/ModLoadSummary";
 import type { ModProfile } from "./generated/ModProfile";
 import type { ModSources } from "./generated/ModSources";
 import type { PackView } from "./generated/PackView";
+import type { Pcsx2PackCheck } from "./generated/Pcsx2PackCheck";
+import type { Pcsx2PackView } from "./generated/Pcsx2PackView";
 import type { Platform } from "./generated/Platform";
 import type { PluginInstalled } from "./generated/PluginInstalled";
 import type { PluginStatus } from "./generated/PluginStatus";
@@ -82,6 +84,7 @@ import { mockFilePlaces, mockResetShortcuts, mockSetShortcut, mockShortcuts } fr
 import {
   mockApply,
   mockAutoUpdate,
+  mockIndex,
   mockIndexView,
   mockLastUpdate,
   mockParse,
@@ -129,6 +132,7 @@ interface RawGame {
   id: string;
   title: string;
   year?: number;
+  short?: string;
   titles?: Record<string, string>;
   versions: Record<string, RawVersion>;
 }
@@ -403,6 +407,9 @@ let config: Config = {
   pendingDeepLink: null,
   autoUpdateMods: true,
   cleanupUnusedDeps: true,
+  trustedAuthors: [],
+  modsIntroSeen: typeof location === "undefined" || !location.search.includes("modsintro"),
+  checkedOnly: false,
 };
 
 /** A used slot as an exported file names it (Export and Import saves). */
@@ -728,6 +735,7 @@ function library(): Library {
       return {
         id: g.id,
         title: g.title,
+        short: g.short ?? g.id,
         year: g.year ?? null,
         install: installState(g.id),
         versions,
@@ -1181,7 +1189,7 @@ function mockPreview(url: string): RemotePreview {
         games: { rac2: ["ntsc"] },
         api: "1.0",
         compatible: false,
-        why: "It is not for rac1.",
+        why: "Not for this game.",
         asset: null,
         tag: null,
         installed: null,
@@ -2510,6 +2518,25 @@ function samplePack(name: string): PackView {
   };
 }
 
+/** What a picked PCSX2 pack holds, as the preview pretends. */
+const mockPcsx2Check: Pcsx2PackCheck = {
+  usable: 1840,
+  skipped: 212,
+  warning: "212 of 2052 pictures can't be used yet (212 4-bit).",
+};
+
+/** A PCSX2 pack's row, as the preview pretends. */
+function mockPcsx2Pack(name: string): Pcsx2PackView {
+  return {
+    name,
+    path: `/home/you/Downloads/${name}/textures/SCUS-97199/replacements`,
+    enabled: true,
+    textures: mockPcsx2Check.usable,
+    warning: mockPcsx2Check.warning,
+    broken: false,
+  };
+}
+
 /** A game's texture pack and saved textures, as the preview pretends (`?notextures`: none yet). */
 /** The player's own interface runs, by version id, once "Make an interface run" ran. */
 const mockInterfaceRun: Record<string, InterfaceRun> = {};
@@ -2517,7 +2544,9 @@ const mockTextures: TexturePackView = query.has("notextures")
   ? {
       id: "",
       enabled: true,
-      pcsx2Path: null,
+      ownEnabled: true,
+      pcsx2: null,
+      pcsx2Check: null,
       dumping: false,
       packCount: 0,
       packAnimated: 0,
@@ -2530,7 +2559,9 @@ const mockTextures: TexturePackView = query.has("notextures")
       enabled: true,
       dumping: false,
       packCount: 38,
-      pcsx2Path: null,
+      ownEnabled: true,
+      pcsx2: query.has("pcsx2pack") ? mockPcsx2Pack("HD Ratchet") : null,
+      pcsx2Check: null,
       packAnimated: 2,
       pack: [
         { path: "Interface", label: "Interface", count: 12 },
@@ -2776,7 +2807,7 @@ function install(game: string, image: string): Started {
     "extracted (browser preview: nothing really runs)",
   ];
 
-  return fakeJob(`Set up ${game} from your disc`, command, lines, () => {
+  return fakeJob(`Setup ${g.short ?? game} from your disc`, command, lines, () => {
     installs[game] = {
       serial,
       version: `${game}/${name}`,
@@ -3590,6 +3621,29 @@ export async function mockCall(
 
       return delay<PackView[]>([...mockPacks]);
     }
+    case "map_add": {
+      const path = String(args.path);
+      const id = (path.split(/[\\/]/).at(-1) ?? "map")
+        .replace(/\.openrac-map(\.zip)?$/i, "")
+        .toLowerCase();
+
+      mockPacks.push({
+        id,
+        name: "OpenRAC Museum",
+        author: "OpenRAC",
+        description: "A new planet in the ship's menu.",
+        enabled: true,
+        levels: 1,
+        textures: 0,
+        models: 0,
+        levelFiles: 4,
+        sounds: 0,
+        isMap: false,
+        isDestination: true,
+      });
+
+      return delay({ id, name: "OpenRAC Museum", author: "OpenRAC", credits: [], replaced: false });
+    }
     case "interface_runs_view": {
       // The preview: no run until "Make a run" ran (the player makes their own).
       const id = `${String(args.game)}-${String(args.version)}`;
@@ -3613,14 +3667,43 @@ export async function mockCall(
         id: `${String(args.game)}-${String(args.version)}`,
       });
     case "texture_packs_set":
-      if (typeof args.pcsx2 === "string") mockTextures.pcsx2Path = args.pcsx2 || null;
+      if (typeof args.pcsx2 === "string")
+        mockTextures.pcsx2 = args.pcsx2
+          ? mockPcsx2Pack(args.pcsx2.split(/[\\/]/).filter(Boolean).pop() ?? "PCSX2 pack")
+          : null;
       if (typeof args.enabled === "boolean") mockTextures.enabled = args.enabled;
+      if (typeof args.ownEnabled === "boolean") mockTextures.ownEnabled = args.ownEnabled;
+      if (typeof args.pcsx2Enabled === "boolean" && mockTextures.pcsx2)
+        mockTextures.pcsx2.enabled = args.pcsx2Enabled;
+
+      if (args.removeOwn === true) {
+        mockTextures.packCount = 0;
+        mockTextures.packAnimated = 0;
+        mockTextures.pack = [];
+      }
+
       if (typeof args.dumping === "boolean") mockTextures.dumping = args.dumping;
 
       return delay<TexturePackView>({
         ...mockTextures,
         id: `${String(args.game)}-${String(args.version)}`,
+        pcsx2Check: args.pcsx2 ? mockPcsx2Check : null,
       });
+    case "texture_packs_import_pcsx2":
+      mockTextures.pcsx2 = mockPcsx2Pack(
+        String(args.source)
+          .split("/")
+          .pop()
+          ?.replace(/\.zip$/i, "") ?? "PCSX2 pack",
+      );
+
+      return delay<TexturePackView>({
+        ...mockTextures,
+        id: `${String(args.game)}-${String(args.version)}`,
+        pcsx2Check: mockPcsx2Check,
+      });
+    case "texture_packs_pcsx2_problem":
+      return delay<string | null>(null);
     case "texture_packs_preview":
       // Only a file named like a texture pack is one; any other .zip is a mod or an overrides pack.
       if (!/texture/i.test(String(args.source)))
@@ -3950,6 +4033,15 @@ export async function mockCall(
       );
 
       return delay<PluginView[]>(structuredClone(mockPlugins));
+    case "index_details": {
+      const m = mockIndex().mods.find((x) => x.id === args.id);
+
+      return delay({
+        id: String(args.id),
+        readme: m?.readme ?? "",
+        versions: (m?.versions ?? []).map((v) => ({ version: v.version, changelog: v.changelog })),
+      });
+    }
     case "index_apply":
       return mockApply(args.wanted as WantedMod[], (args.turnOff as string[] | undefined) ?? []);
     case "plugins_sources":

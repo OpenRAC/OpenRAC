@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <optional>
 #include <span>
 
 #include "enhanced/lighting/probe_regions.h"
@@ -39,7 +40,8 @@ public:
         const renderer::Camera& camera,
         float range,
         const std::array<ProbeRegionSlot, kDenseProbeSlots>& slots,
-        bool gpu_selection = false
+        bool gpu_selection = false,
+        std::optional<unsigned> prefix_count = std::nullopt
     );
 
     // Returns the program whose selection uniforms must be bound before dispatch.

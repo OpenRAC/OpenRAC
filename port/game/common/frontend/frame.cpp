@@ -54,6 +54,7 @@
 #include "game/common/frontend/energy_effects.h"
 #include "game/common/frontend/hero_shadows.h"
 #include "game/common/frontend/input_latency.h"
+#include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/menu_layers.h"
 #include "game/common/frontend/scenery_capture.h"
 #include "game/common/frontend/state.h"
@@ -340,6 +341,17 @@ std::vector<std::uint8_t> direct_packets(
                 }
                 break;
             }
+
+            // A native call's output goes where the game's list held this tag (list_stream.h).
+            if (list_stream::armed()) {
+                list_stream::place_tag(
+                    openrac_guest_ram_address_for_size(
+                        tag_at, static_cast<std::uint32_t>(ram.size())
+                    ),
+                    vif.size()
+                );
+            }
+
             const std::uint32_t lo = word_at(ram, tag_at);
             const std::uint32_t raw_addr = word_at(ram, tag_at + 4);
             const bool from_spr = (raw_addr & 0x80000000u) != 0;
@@ -410,6 +422,12 @@ std::vector<std::uint8_t> direct_packets(
             std::fclose(f);
         }
     }
+
+    // The renderer tests get the tick's whole list, as walked (OPENRAC_LIST_STREAM).
+    if (strips != nullptr && list_stream::armed()) {
+        list_stream::write(g->index, g->loaded, vif);
+    }
+
     std::vector<std::uint8_t> gif;
 
     // The recording this list was built with, and where each of its commands goes in `vif`.
@@ -456,6 +474,12 @@ std::vector<std::uint8_t> direct_packets(
     // compute theirs (renderer/world/fog.h). Bit i of vu_fog_set: VU address 0x3AC + i unpacked.
     std::array<std::uint32_t, 16> vu_fog{};
     unsigned vu_fog_set = 0;
+    // The strip program's clip matrix (GameProfile::strip_cut_program): VU addresses 0x3A8 to
+    // 0x3AB as unpacked (bit i: 0x3A8 + i), and the copy its load entry last read into registers.
+    const auto cut_program = g->render.profile->strip_cut_program();
+    std::array<float, 16> vu_clip{};
+    unsigned vu_clip_set = 0;
+    std::optional<std::array<float, 16>> vu_clip_loaded;
     bool strip_fog = false;
     bool strip_blend_disabled = false;
     const std::uint8_t* strip_st = nullptr;
@@ -754,6 +778,10 @@ std::vector<std::uint8_t> direct_packets(
                     strip.previous_parent = previous_effect_parent;
                     strip.previous_parent_position_only = previous_effect_parent_position_only;
                     strip.before_mobys = r.liquid;
+                    if (r.game_cut && vu_clip_loaded) {
+                        strip.vu_cut = true;
+                        strip.vu_clip = *vu_clip_loaded;
+                    }
                     if (r.fogged) {
                         strip.fogged = true;
                         strip.fog = {
@@ -901,6 +929,11 @@ std::vector<std::uint8_t> direct_packets(
                             std::memcpy(&vu_fog[i * 4], data + q * 16, 16);
                             vu_fog_set |= 1u << i;
                         }
+                        if (cut_program && at_vu >= 0x3A8 && at_vu <= 0x3AB) {
+                            const std::uint32_t i = at_vu - 0x3A8;
+                            std::memcpy(&vu_clip[i * 4], data + q * 16, 16);
+                            vu_clip_set |= 1u << i;
+                        }
                     }
                 }
             }
@@ -909,6 +942,10 @@ std::vector<std::uint8_t> direct_packets(
                    && before_world != nullptr && *before_world == SIZE_MAX) {
             // The first VU1 program the frame starts: the 2D data so far comes before the world.
             *before_world = gif.size();
+        }
+        if ((command == 0x14 || command == 0x15) && cut_program
+            && (imm & 0x3FF) == cut_program->load && vu_clip_set == 0xF) {
+            vu_clip_loaded = vu_clip;
         }
         if ((command == 0x14 || command == 0x15 || command == 0x17) && strips != nullptr) {
             const std::size_t strips_before = strips->size();
@@ -925,6 +962,12 @@ std::vector<std::uint8_t> direct_packets(
                 strip.z_masked = gs.zbuf_seen && ((gs.zbuf >> 32) & 1) != 0;
                 strip.z_written = gs.zbuf_seen && ((gs.zbuf >> 32) & 1) == 0;
                 strip.blend_disabled = strip_blend_disabled;
+                strip.second_context = strip_tag && strip_context;
+                if ((command == 0x14 || command == 0x15) && cut_program
+                    && (imm & 0x3FF) == cut_program->cut && vu_clip_loaded) {
+                    strip.vu_cut = true;
+                    strip.vu_clip = *vu_clip_loaded;
+                }
                 strip.surface = surface;
                 strip.previous_parent = previous_effect_parent;
                 strip.previous_parent_position_only = previous_effect_parent_position_only;
@@ -994,6 +1037,46 @@ std::vector<std::uint8_t> direct_packets(
         }
     }
     return gif;
+}
+
+// Whether two strips draw the same vertices in the same order.
+bool same_strip_place(
+    const renderer::EffectStrip& a,
+    const renderer::EffectStrip& b,
+    const std::vector<renderer::EffectVertex>& vertices
+) {
+    // Strips of different lengths, or past the vertex list, are never one tile drawn twice.
+    if (a.count != b.count || a.first + a.count > vertices.size()
+        || b.first + b.count > vertices.size()) {
+        return false;
+    }
+
+    // One moved vertex means the second strip is another shape, not a second layer.
+    for (std::uint32_t k = 0; k < a.count; ++k) {
+        const renderer::EffectVertex& u = vertices[a.first + k];
+        const renderer::EffectVertex& v = vertices[b.first + k];
+        // A second layer of one tile repeats each position exactly.
+        if (u.x != v.x || u.y != v.y || u.z != v.z) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Draws each second-context strip before the first-context strip just before it on the same
+// vertices (GameProfile::second_context_strip_first).
+void second_context_strips_first(
+    std::vector<renderer::EffectStrip>& strips, const std::vector<renderer::EffectVertex>& vertices
+) {
+    // Each strip is checked against the one before it, in the game's order.
+    for (std::size_t i = 1; i < strips.size(); ++i) {
+        // Only a first-context then second-context pair on one tile swaps, and it swaps once.
+        if (strips[i].second_context && !strips[i - 1].second_context
+            && same_strip_place(strips[i - 1], strips[i], vertices)) {
+            std::swap(strips[i - 1], strips[i]);
+            ++i;
+        }
+    }
 }
 
 // The inverse of a view matrix (a rotation and a translation, column-major).
@@ -1827,7 +1910,8 @@ TickMobys pose_mobys(
             addresses,
             {state.camera_position[0], state.camera_position[1], state.camera_position[2]},
             g->render.profile->moby_anim_fields(),
-            world_ran && !under_menu
+            world_ran && !under_menu,
+            g->render.profile->moby_update()
         );
     }
 
@@ -1992,6 +2076,9 @@ TickMobys pose_mobys(
     const bool presenting_infobot =
         openrac_game_play_host && openrac_game_play_host->infobot_presentation
         && openrac_game_play_host->infobot_presentation(&infobot_presentation);
+    const auto ship_parts = g->render.level.fill_light
+                                ? g->render.profile->space_shadow_parts(ram, state)
+                                : std::array<std::uint32_t, 14>{};
     const auto hero_rig = read_hero_shadow_rig(
         openrac_game_front_end,
         g->loaded,
@@ -2008,7 +2095,8 @@ TickMobys pose_mobys(
         attached_catalog.reset();
     }
 #endif
-    const bool free_camera = debug_overlay::free_camera_enabled();
+    // Also while it glides back: a moby behind the game's camera stays until the view turns away.
+    const bool free_camera = debug_overlay::free_camera_drawn();
     // The view a draw distance exception is culled by: the game's own draw distance. Made once.
     std::optional<host::GameState> game_distance_view;
     // Every view of a split screen drawn in this capture: each moby tested from each view's camera
@@ -2719,10 +2807,16 @@ TickMobys pose_mobys(
         const bool owned_by_hero = hero_rig.owns(m.address);
         // Keep the body fallback for games without an attachment callback or during state transitions.
         instance.hero_shadow_anchor = hero_rig.anchors(m.address, m.class_id == 0 && !extra);
-        instance.hero_shadow_caster = (owned_by_hero || instance.hero_shadow_anchor)
-                                      && openrac_game_has_level(g->loaded)
-                                      && instance.moby_light[3] < 1.5f && instance.tint[3] > 0;
-        instance.gameplay_essential |= owned_by_hero || instance.hero_shadow_anchor;
+        instance.ship_shadow_anchor = ship_parts.front() != 0 && m.address == ship_parts.front();
+        instance.ship_shadow_part =
+            ship_parts.front() != 0 && m.address != 0
+            && std::find(ship_parts.begin(), ship_parts.end(), m.address) != ship_parts.end();
+        instance.hero_shadow_caster =
+            (owned_by_hero || instance.hero_shadow_anchor || instance.ship_shadow_part)
+            && openrac_game_has_level(g->loaded) && instance.moby_light[3] < 1.5f
+            && instance.tint[3] > 0;
+        instance.gameplay_essential |=
+            owned_by_hero || instance.hero_shadow_anchor || instance.ship_shadow_part;
         if (g->render.level.game == "rac1" && own_camera && replacement != replacements.rend()
             && replacement->height == 0) {
             namespace preview = scene::vendor_preview;
@@ -3145,6 +3239,19 @@ TickMobys pose_mobys(
     if (per_view) {
         live_views.resize(live.size(), kEveryView);
     }
+
+    // During flight the local maps belong to the visible hull. The challenge menu
+    // can leave the hull hidden and Ratchet's regular shadow rig visible.
+    const bool flying =
+        ship_parts.front() != 0 && std::any_of(live.begin(), live.end(), [](const auto& instance) {
+            return instance.ship_shadow_anchor && instance.hero_shadow_caster;
+        });
+    if (ship_parts.front() != 0) {
+        for (auto& instance : live) {
+            instance.hero_shadow_caster &= instance.ship_shadow_part == flying;
+        }
+    }
+
     return {
         std::move(live),
         std::move(live_addresses),
@@ -3460,6 +3567,10 @@ TickPackets capture_2d_path(
         sent_chain ? earlier : std::span<const std::uint32_t>{},
         &g->effect_images
     );
+    // Some games' second-context layer shows under the first-context one on the console.
+    if (g->render.profile->second_context_strip_first()) {
+        second_context_strips_first(strips, strip_vertices);
+    }
     // The strips that sample the game's frame copy are drawn from the window's own picture.
     for (renderer::EffectStrip& strip : strips) {
         strip.frame_copy =
@@ -3729,6 +3840,8 @@ void choose_repeat_frame(int level, bool debug) {
     // A movie's tick starts from a cleared frame: the game's picture before it does not show
     // around the movie.
     k.movie = g->movie_playing;
+    k.full_width = g->full_width_view;
+    g->full_width_view = false;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block
@@ -4166,11 +4279,18 @@ bool frame(
     }
     log_mobys_near_hero(ram, state);
     auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
+    // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends here as a skipped one does,
+    // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
+    // the mobys it needs itself (openrac_game_moby_chain), so its memory stays the same.
+    static const bool no_render = env::flag(env::Var::NoRender);
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
-    if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1 && world_ran
-        && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
-        && g->hud->retain_uploads(packets.packets)) {
-        ++g->skipped;
+    const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
+                          && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
+                          && g->hud->retain_uploads(packets.packets);
+
+    // Either way no picture is drawn this tick, so the poses wait.
+    if (no_render || catch_up) {
+        g->skipped += catch_up ? 1 : 0;
         ++g->index;
         g->ui_quads.clear();
         g->moby_cameras.clear();

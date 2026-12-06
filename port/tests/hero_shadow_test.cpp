@@ -96,6 +96,14 @@ void cpu() {
     CHECK(caster[2] > projected[2]);
     const auto vertical = renderer::transform_point(air.matrix, {0, 0, 0});
     CHECK(std::abs(vertical[0]) < 1e-5f && std::abs(vertical[1]) < 1e-5f);
+
+    const renderer::Vec3 ship{100, 200, 300};
+    const auto ship_fill = scene::ship_shadow_projection(ship, 12, {0, 0, 1});
+    const auto hull = renderer::transform_point(ship_fill, {112, 200, 300});
+    const auto front = renderer::transform_point(ship_fill, {100, 200, 288});
+    const auto behind = renderer::transform_point(ship_fill, {100, 200, 312});
+    CHECK(std::abs(hull[0]) < 1.f && std::abs(hull[1]) < 1.f);
+    CHECK(front[2] < 1.f && behind[2] > -1.f && front[2] > behind[2]);
 }
 
 void gpu(bool perspective = false) {

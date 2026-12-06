@@ -72,6 +72,12 @@ class AllLevelBake(unittest.TestCase):
             self.assertFalse(batch.up_to_date(output, stamp))
             (output/'environment.orpe').write_bytes(b'reflections')
             self.assertTrue(batch.up_to_date(output, stamp))
+            stamp['global_reflection_probe'] = True
+            (output/batch.STAMP).write_text(json.dumps(stamp))
+            self.assertFalse(batch.up_to_date(output, stamp))
+            (output/'bake-result.json').write_text(
+                '{"verified":true,"regions":[],"environment":"environment.orpe"}')
+            self.assertTrue(batch.up_to_date(output, stamp))
 
     def setUp(self):
         emission = patch.object(batch.bake_level, 'prepare_emission')
@@ -331,6 +337,18 @@ class AllLevelBake(unittest.TestCase):
         self.assertNotEqual(before, first)
         (level/'water.bin').write_bytes(b'changed coastline')
         self.assertNotEqual(first, batch.level_stamp(level, 'native', []))
+
+    def test_update_rebakes_when_structure_hints_change(self):
+        hints = self.levels/'level_02/structure-hints.json'
+        hints.write_text('{"version":1,"hints":[{"interior_spacing":2}]}')
+        with patch.object(batch.bake_level, 'bake_level', side_effect=self.fake_bake()) as run:
+            self.assertTrue(batch.bake_all(self.levels, self.output, self.baker, update=True))
+            run.reset_mock()
+            self.assertTrue(batch.bake_all(self.levels, self.output, self.baker, update=True))
+            run.assert_not_called()
+            hints.write_text('{"version":1,"hints":[{"interior_spacing":4}]}')
+            self.assertTrue(batch.bake_all(self.levels, self.output, self.baker, update=True))
+            self.assertEqual([call.args[0].name for call in run.call_args_list], ['level_02'])
 
     def test_update_tracks_explicit_and_generated_interior_sources(self):
         bake = self.fake_bake()

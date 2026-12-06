@@ -91,6 +91,7 @@ struct StripRecord {
     bool untextured = false;
     bool liquid = false;       // drawn with the world's liquids, before the shrubs and the mobys
     bool chain_depth = false;  // state.depth_write holds only where the place in the list is early
+    bool game_cut = false;     // OPENRAC_STRIP_GAME_CUT: cut as the game's strip program cuts
     bool fogged = false;
     std::array<float, 4> fog{};  // slope per unit of view depth, offset, lower and upper bound
     std::uint32_t fog_colour = 0;

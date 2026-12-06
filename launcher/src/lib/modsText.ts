@@ -44,6 +44,84 @@ export const KIND_HINT = {
   alwaysOn: "Part of the game and always on: it is used the moment you play with it.",
 } as const satisfies Record<KindKey, string>;
 
+/** How much OpenRAC checked a mod (the index's `trust`), with its icon. */
+export const TRUST_LABEL = {
+  openrac: { icon: "◆", text: "OpenRAC" },
+  verified: { icon: "✔", text: "Verified" },
+  trusted: { icon: "★", text: "Trusted author" },
+  unchecked: { icon: "!", text: "Not checked" },
+} as const;
+
+export type TrustKey = keyof typeof TRUST_LABEL;
+
+/** What each label means: the first-visit window and the labels' tooltips. */
+export const TRUST_HINT: Record<TrustKey, string> = {
+  openrac: "Made in OpenRAC's own repository. Its code is reviewed.",
+  verified: "We looked at this mod when it was added. Updates are checked by a machine only.",
+  trusted: "From someone on our trusted list. Not checked by a person.",
+  unchecked: "Anyone can add one. Nobody from OpenRAC looked at it.",
+};
+
+/** The index's `trust` as a label key; none for an older index or a mod not in it. */
+export const trustKey = (trust: string | null | undefined): TrustKey | null =>
+  trust && trust in TRUST_LABEL ? (trust as TrustKey) : null;
+
+/** The Mods tab's "Before you install mods" window (ModsIntro.svelte). */
+export const MODS_INTRO = {
+  title: "Before you install mods",
+  lead: "Mods are made by people in the community, not by OpenRAC. Each one shows how much we checked it.",
+  riskLead: "The risk:",
+  risk: "a mod marked Runs code is a program. A bad one could harm your computer, your files or your accounts. Sandboxed scripts can only change the game.",
+  noResponsibility: "OpenRAC takes no responsibility",
+  responsibility: "for what any mod does, checked or not. You install mods at your own risk.",
+  readMore: "Read more",
+  checkedOnly: "Show only checked mods",
+  understand: "I understand",
+} as const;
+
+export const READ_MORE_URL = "https://github.com/OpenRAC/openrac-mods#labels";
+
+/** The filter on the Mods tab's list. */
+export const CHECKED_ONLY = "Checked by OpenRAC only";
+
+/** The change set's box for a Not checked mod that runs code (DeepLinkInstall.svelte). */
+export const NOT_CHECKED = {
+  title: "! Not checked by OpenRAC",
+  reachLead: "The scan of its files says it can reach:",
+  noReach: "The scan of its files found nothing it reaches outside the game.",
+} as const;
+
+export function notCheckedText(names: string[]): string {
+  const verb = names.length === 1 ? "runs" : "run";
+
+  return `Nobody from OpenRAC looked at ${list(names)}. ${names.length === 1 ? "It" : "They"} ${verb} code on this computer, outside the game's sandbox.`;
+}
+
+export const trustAuthor = (authors: string[]) =>
+  `I trust ${list(authors)} (asked once for each author)`;
+
+/** The mod page's Safety part (ModPage.svelte). */
+export const SAFETY = {
+  title: "Safety",
+  label: "Label",
+  built: "Built",
+  builtCi: "Built by the mod's own CI from its tag",
+  builtHand: "Uploaded by its author (not built by CI)",
+  reach: "Can reach",
+  reachNone: "Nothing outside the game",
+  problem: "Problem?",
+  report: "Report this mod",
+} as const;
+
+/** The openrac-mods form for reporting a mod. */
+export const reportUrl = (id: string) =>
+  `https://github.com/OpenRAC/openrac-mods/issues/new?template=report-mod.yml&mod=${encodeURIComponent(id)}&title=${encodeURIComponent(`Report: ${id}`)}`;
+
+/** An update's reach: what it adds, and what the installed version could already do. */
+export const reachNew = (label: string) => `New: ${label}`;
+
+export const reachHad = (label: string) => `${label} (had it before)`;
+
 type KindKey = keyof typeof KIND_LABEL;
 
 /** Whether a mod from a link can be installed here, in its preview row. */
@@ -58,7 +136,7 @@ export const GAME_LIST = {
   notModdable: "Not moddable yet",
   early: "Early access",
   working: "Working…",
-  setUp: "Set it up first",
+  setUp: "Needs setup",
   ready: "Ready to mod",
 } as const;
 
@@ -79,8 +157,6 @@ export const PAGE = {
   noneTitle: "No mods for this game yet",
   noneLine: "Mods arrive once the level editor can read its levels.",
   noneLink: "Follow the progress on openrac.dev",
-  makeOwn: "Want to make your own?",
-  makeOwnButton: "Edit a level in OpenRAC Editor",
   developerTitle: "For developers",
 } as const;
 
@@ -323,12 +399,11 @@ export const TEXTURES = {
   make: "Make your own",
   import: "Import",
   importZip: "A texture pack (.zip)…",
-  importPcsx2: "A PCSX2 texture pack (folder)…",
-  clearPcsx2: "Stop using the PCSX2 pack",
   share: "Share my pack…",
   replace: "Replace with a pack…",
   replaceYes: "Replace my pack",
   openFolder: "Open its folder",
+  removeAsk: (n: string) => `Delete your texture pack (${n})? This cannot be undone.`,
   pickTitle: "Choose a texture pack (.zip)",
   replaced: (n: string, kept: string | null) =>
     kept
@@ -347,17 +422,44 @@ export const TEXTURES = {
   goToFiles: "Settings, Files",
 } as const;
 
-/** Mods, the switch under Play on the game's page (GamePlayer.svelte): off,
+/** Mods, the switch beside Play on the game's page (GamePlayer.svelte): off,
  *  the default, the game starts with no mods at all; the Mods tab says so above its list. */
 export const WITH_MODS = {
   label: "Mods",
+  /** On the switch button: what a press does. */
+  enable: "Enable mods",
+  disable: "Disable mods",
   hint: "Play with your gameplay mods, packs, packed levels and Enhanced graphics from the Mods tab.",
-  /** Beside the switch when it is on: how many are switched on, a way to the Mods tab. */
-  count: (n: number | null) => (n === null || n === 0 ? "enabled" : `enabled: ${n}`),
-  /** Beside the switch when it is off. */
-  original: "disabled",
   offNotice: "Play starts the game without mods. Turn on Mods under Play to use them.",
   turnOn: "Turn on",
+} as const;
+
+/** A PCSX2 texture pack's row (PacksPanel.svelte; core/src/texture_packs/pcsx2.rs). */
+export const PCSX2 = {
+  badge: "PCSX2 pack",
+  badgeHint: "A texture pack made for the PCSX2 emulator, used as it is.",
+  importFolder: "A PCSX2 texture pack (folder)…",
+  importZip: "A PCSX2 texture pack (.zip)…",
+  pickFolder: (serial: string) => `Choose a PCSX2 texture pack for ${serial}`,
+  pickZip: "Choose a PCSX2 texture pack (.zip)",
+  unpacking: "Unpacking the PCSX2 pack…",
+  /** How far the .zip's copy into the launcher (Android) or its unpacking is. */
+  copyingShare: (share: number) => `Copying the PCSX2 pack… ${Math.floor(share * 100)} %`,
+  unpackingShare: (share: number) => `Unpacking the PCSX2 pack… ${Math.floor(share * 100)} %`,
+  added: (n: string, warning: string | null) =>
+    `PCSX2 pack added: ${n}.${warning ? ` ${warning}` : ""}`,
+  removeAsk: (name: string, copy: boolean) =>
+    copy
+      ? `Remove "${name}"? Its unpacked copy is deleted; your .zip is kept.`
+      : `Remove "${name}"? The launcher forgets it; its folder is kept.`,
+} as const;
+
+/** The game band's Textures switch (TexturesSwitch.svelte): every texture pack of the game on or off. */
+export const WITH_TEXTURES = {
+  label: "Textures",
+  enable: "Enable textures",
+  disable: "Disable textures",
+  hint: "Play with your texture packs from the Mods tab: your own pack and a PCSX2 pack.",
 } as const;
 
 /** The level editor's tab (Mods.svelte). */
@@ -367,8 +469,8 @@ export const EDITOR = {
   openTitle: "Open a level in OpenRAC Editor",
   packTitle: "Pack your changes",
   levelLabel: "Level to edit",
-  noDisc: "Set the game up from your disc first.",
-  setUp: "Set up the disc",
+  noDisc: "Run Setup from your disc first.",
+  setUp: "Setup",
   noEditor: "Levels open in OpenRAC Editor, OpenRAC's own level editor: download it once.",
   getEditor: "Download OpenRAC Editor",
   ready: "Move, turn or scale objects, then save in OpenRAC Editor.",
@@ -498,9 +600,8 @@ export const added = {
   on: (name: string) => `Added ${name}. It is on from the game's next start.`,
   off: (name: string) => `Added ${name}. It is off: its row says why.`,
   pack: (name: string) => `Added ${name}.`,
-  map: (name: string) => `Added the map ${name} as a new planet: board the ship and pick it.`,
-  mapNeedsEditor: (name: string) =>
-    `${name} is a map: download OpenRAC Editor (Mods, Level editor) to add it.`,
+  map: (name: string, by: string) =>
+    `Added the map ${name}${by ? ` by ${by}` : ""} as a new planet: board the ship and pick it.`,
   several: (count: number) => `Added or updated ${count} mods; their settings are kept.`,
   packHereNot: (name: string) =>
     `${name} is a texture and model pack, which cannot be added here yet.`,
@@ -583,7 +684,7 @@ export const INTERFACE = {
   exported: (written: number, skipped: number) =>
     `Exported ${written}${skipped ? `; ${skipped} not on your disc` : ""}. They are in Exports, in Settings, Files.`,
   exportStopped: "The export stopped. The activity log says why.",
-  notReady: "Build the game and set up your disc first.",
+  notReady: "Run Setup and build the game first.",
   nothingYet: "Not available for this version yet.",
   nothingYetRun: "Make one first: the game plays a few routes hidden.",
   runAsk:
@@ -658,7 +759,7 @@ export const MOD_CODES = {
   trust: (label: string) => `I trust ${label}`,
   fresh: "Published in the last two days",
   otherGame: "This code is for another game.",
-  noGame: "Set up a game first, then enter the code again.",
+  noGame: "Run Setup for a game first, then enter the code again.",
   queued: "Another code came in: it opens when this one is closed.",
   otherOpenrac: (version: string) =>
     `It was made with OpenRAC ${version}. A party needs the same OpenRAC on every side.`,
@@ -748,6 +849,7 @@ const list = (names: string[]) =>
 
 export const CHANGE_SET = {
   title: "Install mods",
+  by: "by",
   loading: "Reading the mod list…",
   picked: "You picked",
   alsoInstalls: "Also installs",
@@ -839,6 +941,8 @@ export function whyText(name: string, why: Why): string {
       return `${name} was withdrawn: ${why.reason}`;
     case "onlyPrerelease":
       return `${name} has only test versions. Turn on Pre-release mods in Settings to get it.`;
+    case "held":
+      return `${name} ${why.version} is waiting for OpenRAC to look at it, so it can't be installed now.`;
   }
 }
 
@@ -916,6 +1020,8 @@ export function holdText(hold: Hold | null): string {
       return `Needs a newer launcher (mod API ${hold.api}). It updates once the launcher does.`;
     case "needsLauncherHooks":
       return `Needs a newer launcher (${missingHooks(hold.hooks)}). It updates once the launcher does.`;
+    case "newReach":
+      return `This version can do more than the one you have: ${list(hold.new)}.`;
     case "blocked":
       return "Held back: it doesn't fit with your other mods yet.";
   }

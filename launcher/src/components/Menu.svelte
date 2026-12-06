@@ -142,7 +142,7 @@
       aria-haspopup="menu"
       aria-expanded={open}
       onclick={() => (open = !open)}
-      >{#if icon}<Icon name={icon} size={14} />{/if}{text}</button
+      >{#if icon}<Icon name={icon} size={14} />{/if}<span class="label">{text}</span></button
     >
   {:else}
     <button

@@ -28,6 +28,7 @@
 #include "game/common/debug_camera.h"
 #include "game/common/menu_catalog.h"
 #include "game/common/profile.h"
+#include "game/common/review_camera.h"
 #include "renderer/math.h"
 #include "renderer/renderer.h"
 #include "scene/object_picker.h"
@@ -46,6 +47,8 @@ bool meat_proxy_review_skips_flight();
 void camera_debug_event(const SDL_Event& event);
 // Freecam takes gameplay input but leaves developer shortcuts available.
 bool free_camera_enabled();
+// The picture comes from freecam: it is on, or the view is still gliding back from it.
+bool free_camera_drawn();
 // A gamepad's L3+R3 toggles freecam, held back from the game's pad (no map on its R3).
 void camera_pad_chord();
 // Start+Select opens the menu, taken from the game's pad (no pause, no map). Before the game's read.
@@ -120,6 +123,7 @@ struct Shown {
     bool freecam = false;   // The picture's camera came from freecam.
     int camera_level = -1;  // Level that supplied the rendered camera.
     bool enhanced_graphics = false;
+    std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
 };
 
 void draw(const Shown& shown);

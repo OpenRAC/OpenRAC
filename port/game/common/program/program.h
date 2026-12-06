@@ -128,6 +128,10 @@ void open_sound(bool report = true);
 // Once a frame: a device that stalled is opened again, and one that could not be opened is tried
 // again every few seconds (a phone's audio can be busy with a call or another app at the start).
 void watch_sound();
+
+// The app is back from the background (Android, iOS): the device is opened again at once, as a
+// stalled one would be, so the sound comes back with the picture.
+void reopen_sound();
 #endif
 
 // A level's program: the pieces the game's ParseBin copies in, each a header (load address, size,

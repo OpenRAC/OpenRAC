@@ -51,6 +51,7 @@ import type { GameView } from "./generated/GameView";
 import type { Hold } from "./generated/Hold";
 import type { ImportedSaves } from "./generated/ImportedSaves";
 import type { ImportedTexturePack } from "./generated/ImportedTexturePack";
+import type { IndexDetails } from "./generated/IndexDetails";
 import type { IndexImage } from "./generated/IndexImage";
 import type { IndexMod } from "./generated/IndexMod";
 import type { IndexVersion } from "./generated/IndexVersion";
@@ -61,6 +62,7 @@ import type { InterfaceRunsView } from "./generated/InterfaceRunsView";
 import type { JobEvent } from "./generated/JobEvent";
 import type { LastUpdate } from "./generated/LastUpdate";
 import type { Library } from "./generated/Library";
+import type { MapAdded } from "./generated/MapAdded";
 import type { ModAction } from "./generated/ModAction";
 import type { ModError } from "./generated/ModError";
 import type { ModIndex } from "./generated/ModIndex";
@@ -223,7 +225,7 @@ export type { ModUpdate };
 
 export type { Nanotech };
 
-export type { PackView };
+export type { MapAdded, PackView };
 
 export type { ResetDone, ResetKind, ResetPart, ResetPartView, ResetPreview };
 
@@ -286,6 +288,7 @@ export type {
   ApplyProgress,
   ApplyResult,
   DeepLinkInstall,
+  IndexDetails,
   IndexImage,
   IndexMod,
   IndexVersion,
@@ -567,6 +570,8 @@ export const api = {
   overridesMove: (game: string, id: string, up: boolean) =>
     call<PackView[]>("overrides_move", { game, id, up }),
   overridesRemove: (game: string, id: string) => call<PackView[]>("overrides_remove", { game, id }),
+  /** A shared map added as a new planet (core/src/maps.rs); `version` is "rac1/pal" and so on. */
+  mapAdd: (version: string, path: string) => call<MapAdded>("map_add", { version, path }),
   /** What starting the level editor over would delete for `version` ("rac1/pal"), with sizes (core reset.rs). */
   resetPreview: (version: string, reset: ResetKind) =>
     call<ResetPreview>("reset_preview", { version, reset }),
@@ -602,15 +607,49 @@ export const api = {
   texturePacksSet: (
     game: string,
     version: string,
-    change: { enabled?: boolean; dumping?: boolean; pcsx2?: string },
+    change: {
+      enabled?: boolean;
+      ownEnabled?: boolean;
+      pcsx2Enabled?: boolean;
+      dumping?: boolean;
+      pcsx2?: string;
+      removeOwn?: boolean;
+    },
   ) =>
     call<TexturePackView>("texture_packs_set", {
       game,
       version,
       enabled: change.enabled ?? null,
+      ownEnabled: change.ownEnabled ?? null,
+      pcsx2Enabled: change.pcsx2Enabled ?? null,
       dumping: change.dumping ?? null,
       pcsx2: change.pcsx2 ?? null,
+      removeOwn: change.removeOwn ?? null,
     }),
+  /** Android: unpacks a PCSX2 pack's .zip (picked with pickZip) and uses it. `unpacking` hears
+   *  how far it is (`pcsx2-unpack` events). */
+  texturePacksImportPcsx2: async (
+    game: string,
+    version: string,
+    source: string,
+    unpacking?: (progress: DiscCopy) => void,
+  ) => {
+    const off =
+      inTauri && unpacking
+        ? await listen<DiscCopy>("pcsx2-unpack", (e) => {
+            unpacking(e.payload);
+          })
+        : null;
+
+    try {
+      return await call<TexturePackView>("texture_packs_import_pcsx2", { game, version, source });
+    } finally {
+      off?.();
+    }
+  },
+  /** Why the PCSX2 pack changed nothing in the last Play (the game's log), or null. */
+  texturePacksPcsx2Problem: (game: string, version: string) =>
+    call<string | null>("texture_packs_pcsx2_problem", { game, version }),
   texturePacksPreview: (game: string, version: string, source: string) =>
     call<TexturePackPreview>("texture_packs_preview", { game, version, source }),
   texturePacksImport: (
@@ -729,6 +768,8 @@ export const api = {
   /** Every mod index, checked (or its cached copy); with a game, its revoked mods are turned off. */
   indexFetch: (game: string | null = null, version: string | null = null) =>
     call<IndexView>("index_fetch", { game, version }),
+  /** A mod's readme and changelogs, from its details file (checked against the signed index). */
+  indexDetails: (id: string) => call<IndexDetails>("index_details", { id }),
   /** The change set for `wanted` on that disc, with `turnOff` counted as off. */
   indexResolve: (game: string, version: string, wanted: WantedMod[], turnOff: string[] = []) =>
     call<InstallPlan>("index_resolve", { game, version, wanted, turnOff }),

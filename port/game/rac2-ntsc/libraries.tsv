@@ -11,8 +11,7 @@
 func_L08_0041EBF8	vehicle	MiningVehicleUpdate	wrap	Optional GH reverse correction scoped to this vehicle's thrust calculation; original when disabled (host/gh_fixes.c).
 func_00282F20	math	MiningThrustScale	wrap	Keep other vector scales unchanged; the mining update's second thrust scale uses the acceleration magnitude with the fix on.
 func_0033ED88	menu	PlanetPlatinumCount	wrap	Optional GH per-planet platinum counter in the ship's planet page; original global statistics when disabled.
-func_0034CEA0	menu	UpdateItemStatusHud	wrap	Bolt totals past 9,999,999 as 12.3M in the counter's text (host/bolt_totals.c).
-func_0034DB98	menu	DrawBoltCounterPanel	wrap	No thousands marks while the compact total is up (host/bolt_totals.c).
+func_0034DB98	menu	DrawBoltCounterPanel	wrap	Bolt totals past 9,999,999 in full, smaller, with the thousands marks placed to fit (host/bolt_totals.c).
 func_00131AE8	boot	rac2NativeEntry	host	crt0 at the ELF entry: _InitSys, FlushCache(0), main(argc, argv) without the PS2 thread and heap syscalls	int (void)
 func_00115340	libc	memcmp	host	symbol_addrs.txt name
 func_001153D4	libc	memcpy	host	symbol_addrs.txt name
@@ -198,6 +197,7 @@ func_001336D0	989snd	snd_StreamSafeCdCallback	host	same opening as rac4's; insta
 func_0027B858	graphics	StartFrameList	wrap	the frame's first packets: a picture written straight to the frame buffer is drawn after them (host/picture.c)
 func_002761F8	collision	CollLine	wrap	CollLine (hand-written): its gather of the cells a line crosses bounded to the scratchpad's 16 KB (host/coll_line.c)	int (int, int, int, int, int)
 func_002ECB70	graphics	ShipGlassDraw	wrap	the ship's cockpit glass, drawn as world quads: gives them ids so that a frame between ticks moves them with the hull (host/ship_glass.c)
+func_L15_00438518	graphics	GornMistDraw	wrap	Gorn's mist, four grey world quads 0.5 units in front of the camera: gives them ids so that a frame between ticks moves them with the camera (host/gorn_mist.c)
 func_00131CB8	boot	ParseBin	wrap	copies a level's program in: from then on, level code addresses mean that level's (host/level.c)
 func_0029D4D0	game	WadDecompress	host	the WAD decompressor (hand-written assembly): its result, the bytes written, is what the level loader sizes the moby area from	int (int, int)
 # The sound library's wrappers each send one command, the same number as in Ratchet & Clank's.
@@ -266,6 +266,7 @@ func_0027E4A8	draw	DrawRotatedSprite	wrap	a turned textured quad about a pivot: 
 func_0027E920	draw	DrawRingSegment	wrap	a ring's segment, a colour a corner and the texture's wrap: drawn natively (host/ui2d.c)
 func_0027DE50	draw	DrawFlatBox	wrap	a box of flat colour (the pages' frames): drawn natively (host/ui2d.c)
 func_003136D0	moby	NanotechBallUpdate	wrap	the nanotech cluster's update: its sphere test runs against the picture's sides (host/wide_view.c)
+func_L04_003C3BA0	moby	ParticleEmitter760	wrap	the fire emitter of Barlow and Grelbin (class 760): its sphere test runs against the picture's sides with fix_wide_moby_effects (host/wide_view.c)
 func_002A6C58	moby	SetDeathBits	wrap	a moby's death recorded: for an enemy's copy (host/enemy_copies.c) the marks it leaves on its original's save id are put back
 func_L00_00300618	level	LoadLevelData	wrap	the level's gameplay file read for the mods' enemy copies as the game has laid the level out from it (host/enemy_copies.c)
 func_L00_003AB9C0	weapon	ProjectileSpawnTargeted	wrap	the Minirocket Tube's homing rocket made (class 1498): the hero's noted for the mods, and made again for them (host/weapon_shots.c)
@@ -412,11 +413,15 @@ func_L14_00425CB0	moby	Moby_PrisonPlumber_Update	hook	Updates the Aranos plumber
 func_L14_004265B8	moby	Moby_PrisonController_Update	hook	Updates the Aranos prison controller, including inventory restoration.
 func_L07_003F7048	moby	Moby_SiberiusThief_Update	hook	Updates the Siberius thief sequence and its progression state.
 func_L13_0041CD18	moby	Moby_BoldanCutscene_Update	hook	Updates the Boldan cutscene trigger and its temporary inventory state.
+func_L13_004067F8	moby	Moby_BoldanClock_Update	hook	Updates Boldan's clock tower: sets its hands from the console's clock and, once a second of its time, shows the Nanotech Upgrade (the moby at its pvars +0x28, class 0x11C4) on an even hour of the twelve-hour dial and hides it on an odd one.
 func_L18_0043FC70	moby	Moby_HypnomaticPart_Update	hook	Updates the Hypnomatic part pickup on Damosel.
+func_003334B0	moby	Moby_ItemRewardTrigger_Update	hook	Updates a reward trigger (item_reward_trigger_update): the scene of a story or reward spot on any level. It waits for the hero in its region, plays its scenes, then puts its planet on the ship's map (Planet_Unlock) and marks its moby group done. At its first update it deletes itself, unplayed, when its planet is on the map already (the byte at 0x1A7BC8 + planet, NTSC-U v1.01) or its group is done, so a replacement can show it another state of the map around the original.
 func_002A6AE0	combat	Moby_CountKill	hook	Records a kill or event and grants its rewards. A replacement can adjust reward state around the original call.
 func_002CF340	menu	Menu_Extras	hook	Processes the extras menu and returns its menu result.
 func_00285030	graphics	gfx_build_screen_sprite_packet	wrap	the off-screen panel a pause-menu panel drawn through the panel path (page panels without flag bit 1) or a cutscene's object preview renders into (neither reached in the Ship Shack, the pause pages, or flight: see docs/port/FRAME_RECORDER.md 3.3): its own C runs, and the recorder is told a panel opens at the list cursor the packets begin at (host/render_panel.c, docs/port/FRAME_RECORDER.md section 3.3)	void (int, int, int, int)
 func_00284EA8	graphics	gfx_append_draw_list_header	wrap	puts the screen back after an off-screen panel (the pause panels, the object preview): the recorder is told the panel closes at the list cursor here (host/render_panel.c)	void (void)
+func_0027D330	graphics	FadeToBlack	wrap	the fade to black between modes (after a cutscene, a movie, a load): its own C runs, then the list it leaves (no draws, sent on the next frame) gets a black fill, as the console's screen stays black for that frame while the port draws the world itself (rac2/host/screen_fade.c)	void (int)
 func_0027DDC0	graphics	gfx_set_clear_color_packet	wrap	the screen-wide fade and tint RenderFrame draws last (the clear colour, the black fade, the white flash): its own C runs, and when the list ends in the tail's ALPHA 0x44 write, the colour write and the DMA call, they are taken back and recorded as a whole-picture source-over fill (rac2/host/screen_fade.c, docs/port/SCREEN_EFFECTS.md section 5.2); every other caller and the game's own with no window or OPENRAC_UI_REPLAY	void (int, int, int, int)
 func_0027C660	graphics	DoGifPaging	wrap	remembers where the list ended after the frame's last paging, which the fade's proof reads (rac2/host/screen_fade.c)	void (void)
 func_0027D900	graphics	DrawLetterboxBars	wrap	the cutscenes' letterbox bars: its own C runs, and the bars' packet, after RenderFrame's TEST 0x33001 (colour only, depth ALWAYS), is taken back and recorded as two opaque black fills (rac2/host/letterbox.c, docs/port/SCREEN_EFFECTS.md section 5.2); the game's own with no window or OPENRAC_UI_REPLAY	void (void)
+func_0027AB40	graphics	UpdateViewContext	wrap	the view's tangents: with Cutscenes in 16:9 (cutscene_widescreen) and a wide picture, a cutscene's view is framed as the game's own 16:9 mode frames it (host/cutscene_wide.c)

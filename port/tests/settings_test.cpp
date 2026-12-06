@@ -6,7 +6,9 @@
 #include <iterator>
 #include <string>
 
+#include "common/json.h"
 #include "game/common/settings.h"
+#include "scene/level.h"
 #include "tests/check.h"
 
 namespace {
@@ -151,8 +153,15 @@ void test_reset_enhanced() {
     s.agx_preview = false;
     s.agx_exposure = 2;
     s.agx_brightness = 1;
-    s.sun_direction_override = true;
+    s.sun_light.direction_override = true;
+    s.sun_light.colour_override = true;
+    s.sun_light.colour = {.25f, .5f, .75f};
+    s.sun_light.intensity = 2.f;
+    s.fill_light.direction_override = true;
+    s.fill_light.colour_override = true;
+    s.fill_light.intensity = 3.f;
     s.probe_spheres = true;
+    s.transparent_back_faces_first = true;
     s.motion_blur = false;
     s.motion_blur_settings.samples = 64;
     s.lily_momentum = .8f;
@@ -163,7 +172,13 @@ void test_reset_enhanced() {
     CHECK(s.shadow_quality == settings::Settings{}.shadow_quality);
     CHECK(s.volumetric_quality == renderer::VolumetricQuality::Off);
     CHECK(s.agx_preview && s.agx_exposure == .25f && s.agx_brightness == .5f);
-    CHECK(!s.sun_direction_override && !s.probe_spheres);
+    CHECK(!s.sun_light.direction_override && !s.probe_spheres);
+    CHECK(!s.transparent_back_faces_first);
+    CHECK(!s.sun_light.direct_colour());
+    CHECK(s.sun_light.colour == settings::Settings{}.sun_light.colour);
+    CHECK(s.sun_light.intensity == 1.f);
+    CHECK(!s.fill_light.travel_direction() && !s.fill_light.direct_colour());
+    CHECK(s.fill_light.intensity == 1.f);
     CHECK(s.motion_blur && s.motion_blur_settings.samples == 16);
     CHECK(s.lily_momentum == .25f);
 }
@@ -319,6 +334,15 @@ void test_volumetric_quality(const std::filesystem::path& file) {
         settings::load(file);
         CHECK(settings::get().volumetric_quality == static_cast<renderer::VolumetricQuality>(n));
     }
+    std::ofstream(file) << "volumetric_quality = low\n";
+    settings::load(file);
+    CHECK(settings::get().volumetric_quality == renderer::VolumetricQuality::Medium);
+    settings::save();
+    {
+        std::ifstream saved(file);
+        const std::string text{std::istreambuf_iterator<char>(saved), {}};
+        CHECK(text.find("volumetric_quality = medium\n") != std::string::npos);
+    }
     std::ofstream(file) << "volumetric_quality = invalid\n";
     settings::load(file);
     CHECK(settings::get().volumetric_quality == renderer::VolumetricQuality::Off);
@@ -360,28 +384,81 @@ void test_shadow_quality(const std::filesystem::path& file) {
 
 void test_sunlight_settings(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
-    CHECK(!settings::Settings{}.sunlight_direction());
-    std::ofstream(file) << "sun_direction_override = 1\nsun_azimuth = 90\nsun_elevation = 0\n";
+    CHECK(!settings::Settings{}.sun_light.travel_direction());
+    CHECK(!settings::Settings{}.sun_light.direct_colour());
+    std::ofstream(file) << "sun_direction_override = 1\nsun_azimuth = 90\nsun_elevation = 0\n"
+                           "sun_colour_override = 1\nsun_colour_r = 0\nsun_colour_g = 0.5\n"
+                           "sun_colour_b = 0.75\nsun_intensity = 2.25\nsun_shadow_distance = 420\n"
+                           "fill_direction_override = 1\nfill_azimuth = 0\nfill_elevation = -90\n"
+                           "fill_colour_override = 1\nfill_colour_r = 0.125\nfill_colour_g = 0.25\n"
+                           "fill_colour_b = 1\nfill_intensity = 0.5\nfill_shadow_distance = 320\n";
     settings::load(file);
-    auto direction = settings::get().sunlight_direction();
+    auto direction = settings::get().sun_light.travel_direction();
     CHECK(direction.has_value());
     CHECK(std::abs((*direction)[0]) < 1e-6f);
     CHECK(std::abs((*direction)[1] + 1.f) < 1e-6f);
     CHECK(std::abs((*direction)[2]) < 1e-6f);
-    settings::get().sun_elevation = 90;
+    settings::get().sun_light.elevation = 90;
     settings::save();
     settings::load(file);
-    CHECK(settings::get().sun_direction_override);
-    CHECK(settings::get().sun_azimuth == 90);
-    direction = settings::get().sunlight_direction();
+    CHECK(settings::get().sun_light.direction_override);
+    CHECK(settings::get().sun_light.azimuth == 90);
+    CHECK((settings::get().sun_light.direct_colour() == std::array{0.f, .5f, .75f}));
+    CHECK(settings::get().sun_light.intensity == 2.25f);
+    CHECK(settings::get().sun_light.shadow_distance == 420.f);
+    const auto& fill = settings::get().fill_light;
+    CHECK(fill.intensity == .5f);
+    CHECK(fill.shadow_distance == 320.f);
+    CHECK((fill.direct_colour() == std::array{.125f, .25f, 1.f}));
+    const auto fill_direction = fill.travel_direction();
+    CHECK(fill_direction.has_value());
+    CHECK(std::abs((*fill_direction)[2] - 1.f) < 1e-6f);
+    direction = settings::get().sun_light.travel_direction();
     CHECK(std::abs((*direction)[2] + 1.f) < 1e-6f);
-    settings::get().sun_direction_override = false;
-    CHECK(!settings::get().sunlight_direction());
-    std::ofstream(file) << "sun_direction_override = bad\nsun_azimuth = nan\nsun_elevation = 91\n";
+    settings::get().sun_light.direction_override = false;
+    CHECK(!settings::get().sun_light.travel_direction());
+    std::ofstream(file) << "sun_direction_override = bad\nsun_azimuth = nan\nsun_elevation = 91\n"
+                           "sun_colour_override = 1\nsun_colour_r = nan\nsun_colour_g = -1\n"
+                           "sun_colour_b = 2\nsun_intensity = nan\nfill_intensity = 9\n"
+                           "sun_shadow_distance = -1\nfill_shadow_distance = level\n";
     settings::load(file);
-    CHECK(!settings::get().sun_direction_override);
-    CHECK(settings::get().sun_azimuth == 0);
-    CHECK(settings::get().sun_elevation == 45);
+    CHECK(!settings::get().sun_light.direction_override);
+    CHECK(settings::get().sun_light.azimuth == 0);
+    CHECK(settings::get().sun_light.elevation == 45);
+    CHECK((settings::get().sun_light.direct_colour() == std::array{1.f, 1.f, 1.f}));
+    CHECK(settings::get().sun_light.intensity == 1.f);
+    CHECK(settings::get().fill_light.intensity == 1.f);
+    CHECK(!settings::get().sun_light.shadow_distance);
+    CHECK(!settings::get().fill_light.shadow_distance);
+}
+
+void test_directional_light_profile_copy() {
+    using namespace openrac;
+    scene::LevelData level;
+    level.fill_light = true;
+    level.directional_lights[0].colour = renderer::Vec3{.5f, 0.f, 1.f};
+    level.directional_lights[0].intensity = 8.f;
+    level.directional_lights[0].shadow_distance = 384.f;
+    level.directional_lights[1].shadow_distance = 256.f;
+    settings::DirectionalLightSettings main, fill;
+    fill.intensity = 4.5f;
+    fill.colour_override = true;
+    fill.colour = {.25f, 0.f, 1.f};
+    fill.direction_override = true;
+    fill.elevation = 90;
+    fill.shadow_distance = 320.f;
+    json::Value profile;
+    std::string error;
+    CHECK(json::parse(settings::directional_lights_json(level, main, fill), profile, error));
+    CHECK(profile["fill_light"].boolean());
+    CHECK(profile["main"]["intensity"].number() == 8);
+    CHECK(profile["main"]["colour"][0].number() == .5);
+    CHECK(profile["main"]["direction"].is_null());
+    CHECK(profile["main"]["shadow_distance"].number() == 384);
+    CHECK(profile["fill"]["intensity"].number() == 4.5);
+    CHECK(profile["fill"]["colour"][0].number() == .25);
+    CHECK(profile["fill"]["direction"][2].number() == -1);
+    CHECK(profile["fill"]["shadow_distance"].number() == 320);
 }
 
 // Persists all counter modes, wraps both directions and accepts existing boolean settings.
@@ -598,6 +675,7 @@ int main() {
     test_shadow_quality(file);
     test_volumetric_quality(file);
     test_sunlight_settings(file);
+    test_directional_light_profile_copy();
     test_frame_counter_modes(file);
     test_gpu_breadcrumbs_setting(file);
     test_game_options_load_from_the_file(file);

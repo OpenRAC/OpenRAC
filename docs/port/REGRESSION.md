@@ -12,6 +12,9 @@ console.
 Everything it writes stays under `build/regress/` (ignored by git): runs in
 `runs/`, baselines in `baselines/`. Never commit them.
 
+Checks of one game's own pages or pictures (a menu walk, a weapon flash) live in
+[`port/tools/game_checks`](../../port/tools/game_checks/README.md), a folder for each game.
+
 ## Running
 
 From the repository root, with the port built
@@ -145,6 +148,18 @@ each level. It counts the VU1 programs that no port renderer reads and the
 particles that `particle_quads` skips. `coverage` merges a run's levels into
 one list, ranked by how many routes saw each row
 ([draw_coverage.h](../../port/game/common/frontend/draw_coverage.h)).
+It also counts the GS states the game drew with (program, ALPHA, TEST and texture format) and
+how many of them the port never drew.
+
+## Against the PS2 model
+
+```sh
+python3 port/tools/regress/regress.py run --game rac1-ntsc --levels 1 --oracle 50:2000
+python3 port/tools/regress/regress.py oracle latest:rac1-ntsc
+```
+
+Compares the port's picture with the PS2's, drawn by a software model from the same display
+lists. See [RENDER_ORACLE.md](RENDER_ORACLE.md).
 
 ## Where a pass shows
 

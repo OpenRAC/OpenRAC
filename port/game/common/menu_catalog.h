@@ -73,6 +73,7 @@ enum class Id : std::uint8_t {
     FrameCap,
     VSync,
     FrameCounter,
+    FrameCounterPlace,
     Hdr,
     HdrPaperWhite,
     HdrPeak,
@@ -110,6 +111,7 @@ enum class Id : std::uint8_t {
     Volume,
     MuteInBackground,
     SkipCutscenes,
+    CutsceneWidescreen,
     GameFixes,
     // Controls
     ControlsFile,
@@ -160,6 +162,11 @@ enum class Id : std::uint8_t {
     FreecamMode,
     FreecamInspect,
     FreecamSpeed,
+    FreecamReturn,
+    FreecamReturnTime,
+    FreecamFace,
+    FreecamFaceDistance,
+    FreecamFaceHeight,
     FreecamReset,
     FreecamExit,
     // Files

@@ -33,6 +33,8 @@ pub mod pcsx2;
 pub const MANIFEST: &str = "openrac-texture-pack.json";
 /// The port's setting that reads the pack (port/game/common/settings.h); on unless it says 0.
 pub const SWITCH: &str = "texture_pack";
+/// The port's setting for the player's own pack alone (the PCSX2 pack has its own switch).
+pub const OWN_SWITCH: &str = "own_texture_pack";
 /// The environment variable that makes the game save its textures (port/common/env.cpp).
 pub const DUMP_ENV: &str = "OPENRAC_DUMP_TEXTURES";
 
@@ -46,6 +48,10 @@ const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 const STILL_KINDS: &[&str] = &["png", "ktx2", "svg"];
 /// The largest SVG (port/renderer/textures/pack_pictures.h, kMaxSvgBytes).
 const MAX_SVG: usize = 16 * 1024 * 1024;
+/// A pack's fonts for SVG text: `fonts/<family>.ttf` or `.otf` (pack_pictures.h, add_svg_fonts).
+const FONTS: &str = "fonts";
+const MAX_FONT: usize = 16 * 1024 * 1024;
+const MAX_FONTS: usize = 64;
 const KTX2_MAGIC: &[u8] = &[0xAB, b'K', b'T', b'X', b' ', b'2', b'0', 0xBB, b'\r', b'\n', 0x1A, b'\n'];
 /// The largest picture side and texel count the game reads (pack_pictures.h).
 const MAX_SIDE: u64 = 8192;
@@ -71,9 +77,14 @@ pub struct Folder {
 pub struct View {
     /// The port's id of the version: `rac2-ntsc`.
     pub id: String,
-    /// The `texture_pack` setting.
+    /// The `texture_pack` setting: every texture pack on or off (the game band's Textures switch).
     pub enabled: bool,
-    pub pcsx2_path: Option<String>,
+    /// The `own_texture_pack` setting: the player's own pack on or off.
+    pub own_enabled: bool,
+    /// The PCSX2 pack's row, when one is added.
+    pub pcsx2: Option<pcsx2::View>,
+    /// What the PCSX2 pack just added holds; only in the answer to adding it.
+    pub pcsx2_check: Option<pcsx2::Check>,
     /// Whether the next Play saves the textures.
     pub dumping: bool,
     pub pack_count: u32,
@@ -314,14 +325,17 @@ fn count_folders(items: &[Item]) -> Vec<Folder> {
 }
 
 /// The section's state for a version.
-pub fn view(data_home: &Path, data: &Path, game: &str, version: &str) -> Result<View, String> {
+/// `serial` is the version's disc (`SCUS_971.99`), which a PCSX2 pack must be made for.
+pub fn view(data_home: &Path, data: &Path, game: &str, version: &str, serial: &str) -> Result<View, String> {
     let id = id(game, version)?;
     let settings = std::fs::read_to_string(settings_file(data_home, game, version)).unwrap_or_default();
     let pack = items_under(&pack_dir(data, &id));
     let dump = items_under(&dump_dir(data_home, &id));
     Ok(View {
         enabled: read_switch(&settings, SWITCH).unwrap_or(true),
-        pcsx2_path: pcsx2::selected(data_home, game, version)?.map(|path| path.display().to_string()),
+        own_enabled: read_switch(&settings, OWN_SWITCH).unwrap_or(true),
+        pcsx2: pcsx2::view(data_home, game, version, serial)?,
+        pcsx2_check: None,
         dumping: dump_flag(data_home, &id).is_file(),
         pack_count: texture_count(&pack),
         pack_animated: pack.iter().filter(|i| i.animated).count() as u32,
@@ -338,6 +352,23 @@ pub fn set_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Res
     let file = settings_file(data_home, game, version);
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     write_settings(&file, &with_value(&text, SWITCH, if on { "1" } else { "0" }))
+}
+
+/// Switches the player's own pack on or off, leaving the other packs as they are.
+pub fn set_own_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Result<(), String> {
+    id(game, version)?;
+    let file = settings_file(data_home, game, version);
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    write_settings(&file, &with_value(&text, OWN_SWITCH, if on { "1" } else { "0" }))
+}
+
+/// Deletes the player's own pack (its pictures). The saved textures stay.
+pub fn remove_own(data: &Path, game: &str, version: &str) -> Result<(), String> {
+    let pack = pack_dir(data, &id(game, version)?);
+    match std::fs::remove_dir_all(&pack) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", pack.display())),
+        _ => Ok(()),
+    }
 }
 
 /// Switches saving the textures on or off for the next Play.
@@ -384,11 +415,34 @@ pub fn folder(
 /// A file of a pack's .zip that is imported: its index in the archive and its path in the pack.
 type ZipFile = (usize, PathBuf);
 
-/// A pack's .zip, checked: its textures with their files, its manifest.
+/// A pack's .zip, checked: its textures with their files, its fonts, its manifest.
 struct Scanned {
     items: Vec<(Item, Vec<ZipFile>)>,
+    fonts: Vec<ZipFile>,
     manifest: Manifest,
     skipped: u32,
+}
+
+/// Whether a pack's file is one of its fonts: a .ttf or .otf right in its `fonts` folder.
+fn font_file(folder: &str, file_name: &str) -> bool {
+    folder.eq_ignore_ascii_case(FONTS) && (has_ext(file_name, "ttf") || has_ext(file_name, "otf"))
+}
+
+/// A pack's fonts on disk, relative to the pack.
+fn fonts_under(pack: &Path) -> Vec<PathBuf> {
+    let mut fonts: Vec<PathBuf> = std::fs::read_dir(pack.join(FONTS))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| font_file(FONTS, n))
+                .map(|n| Path::new(FONTS).join(n))
+                .collect()
+        })
+        .unwrap_or_default();
+    fonts.sort();
+    fonts
 }
 
 /// What a mod's .zip is told when it is read as a texture pack.
@@ -445,6 +499,7 @@ fn scan(archive: &mut zip::ZipArchive<std::fs::File>, id: &str) -> Result<Scanne
     let mut manifest = None;
     let mut skipped = 0;
     let mut bad: Vec<String> = Vec::new();
+    let mut fonts: Vec<ZipFile> = Vec::new();
     for (i, name) in names {
         let rel = strip.as_deref().and_then(|s| name.strip_prefix(s)).unwrap_or(&name).to_string();
         let (folder, file_name) = rel.rsplit_once('/').unwrap_or(("", &rel));
@@ -469,6 +524,13 @@ fn scan(archive: &mut zip::ZipArchive<std::fs::File>, id: &str) -> Result<Scanne
                 serde_json::from_str::<Manifest>(&text)
                     .map_err(|_| "The pack's manifest cannot be read.".to_string())?,
             );
+            continue;
+        }
+        if font_file(folder, file_name) {
+            if fonts.len() == MAX_FONTS {
+                return Err(format!("The pack has more than {MAX_FONTS} fonts."));
+            }
+            fonts.push((i, Path::new(FONTS).join(file_name)));
             continue;
         }
         let parent = folder.rsplit('/').next().unwrap_or_default();
@@ -552,7 +614,7 @@ fn scan(archive: &mut zip::ZipArchive<std::fs::File>, id: &str) -> Result<Scanne
     if items.is_empty() {
         return Err("This .zip holds no texture pictures.".into());
     }
-    Ok(Scanned { items: items.into_values().collect(), manifest, skipped })
+    Ok(Scanned { items: items.into_values().collect(), fonts, manifest, skipped })
 }
 
 /// What a pack's .zip holds, refused when it is another game's or not a pack.
@@ -627,8 +689,8 @@ fn without_embedded_pictures(lower: &str) -> String {
 }
 
 /// Why an SVG is not a plain drawing, if it is not: a pack's SVG reaches nothing outside its file
-/// and runs nothing. The game draws only shapes from it (nanosvg), not its pictures; this keeps the
-/// file safe for other programs a player opens it in, too.
+/// and runs nothing. The game draws its shapes, text and embedded pictures (ThorVG); this keeps
+/// the file safe for other programs a player opens it in, too.
 fn svg_problem(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() > MAX_SVG {
         return Some("is larger than 16 MB");
@@ -637,6 +699,12 @@ fn svg_problem(bytes: &[u8]) -> Option<&'static str> {
     let lower = without_embedded_pictures(&text.to_ascii_lowercase());
     if !lower.contains("<svg") {
         return Some("is not an SVG");
+    }
+    // Inkscape adds a script to a file with a mesh gradient, so web browsers can draw it.
+    if lower.contains("<script") && lower.contains("<meshgradient") {
+        return Some(
+            "has a mesh gradient, which the game cannot draw (Inkscape adds a script for it). Turn that object into a picture (Edit > Make a Bitmap Copy) and delete the mesh",
+        );
     }
     // An <image> may only show a picture embedded in the file (the link checks below).
     for banned in ["<script", "<!entity", "<foreignobject", "<iframe", "@import", "javascript:"] {
@@ -661,6 +729,15 @@ fn svg_problem(bytes: &[u8]) -> Option<&'static str> {
     event.then_some("holds a script")
 }
 
+/// Why a pack's font is not one the game reads, if it is not: a TrueType or OpenType file.
+fn font_problem(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() > MAX_FONT {
+        return Some("is larger than 16 MB");
+    }
+    let known = [&[0u8, 1, 0, 0][..], b"true", b"OTTO", b"ttcf"];
+    (!known.iter().any(|magic| bytes.starts_with(magic))).then_some("is not a TrueType or OpenType font")
+}
+
 /// Checks a file's bytes are what its name says: a PNG, a KTX2 or SVG the game reads everywhere, a
 /// GIF, or JSON.
 fn check_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -673,6 +750,8 @@ fn check_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
         svg_problem(bytes)
     } else if has_ext(&name, "gif") {
         (!bytes.starts_with(b"GIF8")).then_some("is not a GIF picture")
+    } else if has_ext(&name, "ttf") || has_ext(&name, "otf") {
+        font_problem(bytes)
     } else {
         serde_json::from_slice::<serde_json::Value>(bytes).is_err().then_some("cannot be read")
     };
@@ -700,7 +779,7 @@ pub fn import(
     let staging = root.join(format!(".{id}.importing"));
     let _ = std::fs::remove_dir_all(&staging);
     let unpack = |archive: &mut zip::ZipArchive<std::fs::File>| -> Result<(), String> {
-        for (i, rel) in scanned.items.iter().flat_map(|(_, files)| files) {
+        for (i, rel) in scanned.items.iter().flat_map(|(_, files)| files).chain(&scanned.fonts) {
             let mut entry = archive.by_index(*i).map_err(|e| e.to_string())?;
             let mut bytes = Vec::new();
             (&mut entry)
@@ -723,7 +802,7 @@ pub fn import(
     let count = texture_count(scanned.items.iter().map(|(item, _)| item));
     let result = match mode {
         ImportMode::Replace => replace_with(&pack, &staging, &id),
-        ImportMode::Merge => merge_into(&pack, &staging, &scanned.items).map(|()| None),
+        ImportMode::Merge => merge_into(&pack, &staging, &scanned.items, &scanned.fonts).map(|()| None),
     };
     let _ = std::fs::remove_dir_all(&staging);
     result.map(|kept| (count, kept))
@@ -751,7 +830,7 @@ fn remove_item(pack: &Path, item: &Item) {
     }
 }
 
-fn merge_into(pack: &Path, staging: &Path, items: &[(Item, Vec<ZipFile>)]) -> Result<(), String> {
+fn merge_into(pack: &Path, staging: &Path, items: &[(Item, Vec<ZipFile>)], fonts: &[ZipFile]) -> Result<(), String> {
     let mut current: HashMap<String, Vec<Item>> = HashMap::new();
     for item in items_under(pack) {
         current.entry(item.hash.clone()).or_default().push(item);
@@ -770,6 +849,13 @@ fn merge_into(pack: &Path, staging: &Path, items: &[(Item, Vec<ZipFile>)]) -> Re
             }
             std::fs::rename(staging.join(rel), &target).map_err(|e| format!("{}: {e}", target.display()))?;
         }
+    }
+    // A font of the same name is replaced.
+    for (_, rel) in fonts {
+        let target = pack.join(rel);
+        std::fs::create_dir_all(pack.join(FONTS)).map_err(|e| format!("{}: {e}", pack.display()))?;
+        let _ = std::fs::remove_file(&target);
+        std::fs::rename(staging.join(rel), &target).map_err(|e| format!("{}: {e}", target.display()))?;
     }
     Ok(())
 }
@@ -836,6 +922,10 @@ pub fn export(
         }
     }
     let textures = shared.len() as u32;
+    // The pack's fonts go with its pictures.
+    for rel in fonts_under(&pack) {
+        mine.push((rel.clone(), std::fs::read(pack.join(&rel)).map_err(|e| format!("{}: {e}", rel.display()))?));
+    }
     if textures == 0 {
         return Err(if left_out > 0 {
             "Every picture in your pack is still the game's own: edit some before sharing it.".into()
@@ -861,7 +951,8 @@ pub fn export(
         zip.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
         for (rel, bytes) in &mine {
             let name = rel.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("/");
-            let squeeze = has_ext(&name, "svg") || has_ext(&name, "ktx2");
+            let squeeze =
+                has_ext(&name, "svg") || has_ext(&name, "ktx2") || has_ext(&name, "ttf") || has_ext(&name, "otf");
             zip.start_file(name, if squeeze { deflated } else { stored }).map_err(|e| e.to_string())?;
             zip.write_all(bytes).map_err(|e| e.to_string())?;
         }
@@ -1080,7 +1171,7 @@ mod tests {
             fs::create_dir_all(dump.join(dir)).unwrap();
             fs::write(dump.join(dir).join(format!("{hash}.png")), png(1)).unwrap();
         }
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert!(v.enabled && !v.dumping);
         assert_eq!((v.dump_count, v.pack_count), (4, 0));
         let order: Vec<_> = v.dump.iter().map(|f| f.path.as_str()).collect();
@@ -1091,7 +1182,7 @@ mod tests {
         set_enabled(&home, "rac2", "ntsc", false).unwrap();
         let settings = fs::read_to_string(settings_file(&home, "rac2", "ntsc")).unwrap();
         assert!(settings.contains("texture_pack = 0"), "{settings}");
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert!(!v.enabled && v.dumping);
         set_dumping(&home, "rac2", "ntsc", false).unwrap();
         set_dumping(&home, "rac2", "ntsc", false).unwrap();
@@ -1127,7 +1218,7 @@ mod tests {
         assert!(pack.join(format!("Interface/{HASH_A}/0002.png")).is_file());
         assert!(pack.join(format!("Interface/{HASH_A}/animation.json")).is_file());
         assert!(pack.join(format!("Shared/{HASH_B}.gif")).is_file());
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert_eq!((v.pack_count, v.pack_animated), (4, 2));
         // A merge replaces an animation whole: the old frames go.
         let again = t.path().join("again.zip");
@@ -1190,7 +1281,7 @@ mod tests {
         let pack = pack_dir(&data, "rac2-ntsc");
         assert!(pack.join(format!("Interface/{HASH_A}.svg")).is_file());
         assert!(pack.join(format!("Shared/{HASH_A}.ktx2")).is_file());
-        let v = view(&home, &data, "rac2", "ntsc").unwrap();
+        let v = view(&home, &data, "rac2", "ntsc", "SCUS_972.68").unwrap();
         assert_eq!(v.pack_count, 2);
         assert_eq!(v.pack.iter().find(|f| f.path == "Interface").map(|f| f.count), Some(1));
         // A merged SVG takes the texture's place: its other pictures go.
@@ -1214,6 +1305,40 @@ mod tests {
         let named = t.path().join("named.zip");
         make_zip(&named, &[("logo.svg", SVG.into())]);
         assert!(preview_import(&data, "rac2", "ntsc", &named).unwrap_err().contains("logo.svg"));
+    }
+
+    #[test]
+    fn a_packs_fonts_for_svg_text_import_and_export() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, home) = (t.path().join("data"), t.path().join("home"));
+        let font = |tag: u8| [&[0u8, 1, 0, 0][..], &[tag; 8]].concat();
+        let zip = t.path().join("pack.zip");
+        make_zip(
+            &zip,
+            &[
+                ("My Pack/Interface/0123456789abcdef.svg", SVG.as_bytes().to_vec()),
+                ("My Pack/Fonts/SimianDisplay.ttf", font(1)),
+                ("My Pack/Fonts/readme.txt", b"left out".to_vec()),
+            ],
+        );
+        assert_eq!(import(&data, "rac2", "ntsc", &zip, ImportMode::Replace).unwrap().0, 1);
+        let pack = pack_dir(&data, "rac2-ntsc");
+        assert_eq!(std::fs::read(pack.join("fonts/SimianDisplay.ttf")).unwrap(), font(1));
+        assert!(!pack.join("fonts/readme.txt").exists());
+        // Merged: a font of the same name is replaced.
+        let more = t.path().join("more.zip");
+        make_zip(&more, &[(&format!("{HASH_B}.svg"), SVG.into()), ("fonts/SimianDisplay.ttf", font(2))]);
+        import(&data, "rac2", "ntsc", &more, ImportMode::Merge).unwrap();
+        assert_eq!(std::fs::read(pack.join("fonts/SimianDisplay.ttf")).unwrap(), font(2));
+        // Exported with the pictures.
+        let out = t.path().join("out.zip");
+        export(&home, &data, "rac2", "ntsc", "1", &out).unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        assert!(archive.by_name("fonts/SimianDisplay.ttf").is_ok());
+        // A file that is not a font is refused.
+        let bad = t.path().join("bad.zip");
+        make_zip(&bad, &[(&format!("{HASH_A}.svg"), SVG.into()), ("fonts/Fake.otf", b"<html>".to_vec())]);
+        assert!(import(&data, "rac2", "ntsc", &bad, ImportMode::Merge).unwrap_err().contains("not a TrueType"));
     }
 
     #[test]
@@ -1257,6 +1382,11 @@ mod tests {
         // Checked on import, by the file's kind.
         assert!(check_bytes(Path::new("a/0123456789abcdef.ktx2"), &ktx2(145, 0, 1)).unwrap_err().contains("some GPUs"));
         assert!(check_bytes(Path::new("0123456789abcdef.svg"), b"<svg><script/></svg>").is_err());
+        let mesh = b"<svg><defs><meshgradient id=\"m\"/></defs><script>polyfill</script></svg>";
+        assert!(check_bytes(Path::new("0123456789abcdef.svg"), mesh).unwrap_err().contains("Make a Bitmap Copy"));
+        // Inkscape's embedded pictures and the alpha setting are fine.
+        let inkscape = b"<svg data-max-alpha=\"255\"><image style=\"display:none\" xlink:href=\"data:image/png;base64,iVBORw0K\nGgo=\"/></svg>";
+        assert!(check_bytes(Path::new("0123456789abcdef.svg"), inkscape).is_ok());
         assert!(check_bytes(Path::new("0123456789abcdef.png"), b"nope").unwrap_err().contains("not a PNG"));
     }
 }

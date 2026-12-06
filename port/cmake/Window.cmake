@@ -267,6 +267,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/gl.cpp
   renderer/gl/gl_stats.cpp
   renderer/effects/haze.cpp
+  renderer/effects/strip_clip.cpp
   renderer/effects/screen_effect.cpp
   renderer/renderer.cpp
   renderer/frame/colour_graph.cpp
@@ -297,7 +298,7 @@ add_library(openrac_renderer STATIC
 # that the renderer links neither decoder and the test needs no window.
 add_library(openrac_pack_pictures STATIC renderer/textures/pack_pictures.cpp)
 target_include_directories(openrac_pack_pictures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(openrac_pack_pictures PUBLIC openrac_common PRIVATE openrac_basisu openrac_nanosvg)
+target_link_libraries(openrac_pack_pictures PUBLIC openrac_common PRIVATE openrac_basisu openrac_thorvg)
 openrac_warnings(openrac_pack_pictures)
 openrac_embed_shaders(openrac_renderer renderer openrac::renderer
   "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/debug_lines.vert"
@@ -417,6 +418,7 @@ add_library(openrac_scene STATIC
   scene/hero_shadow.cpp
   scene/level.cpp
   scene/chrome_geometry.cpp
+  scene/mesh_winding.cpp
   scene/tie_relight.cpp
   scene/material_overrides.cpp
   scene/material_resolve.cpp
@@ -430,6 +432,9 @@ add_library(openrac_scene STATIC
   scene/screenshot.cpp
   scene/sun_shadow.cpp
   scene/fly_camera.cpp
+  scene/camera_glide.cpp
+  scene/camera_walls.cpp
+  scene/camera_walls_load.cpp
   scene/shadow_draws.cpp
   scene/shadow_scroll.cpp
 )
@@ -462,6 +467,7 @@ openrac_add_test(material_transport SOURCES enhanced/tests/material_transport_te
 add_library(openrac_scene_renderer STATIC
   scene/culling_debug.cpp
   scene/level_renderer.cpp
+  scene/level_transparency.cpp
   scene/object_preview.cpp
   scene/depth_prepass.cpp
   scene/level_instances.cpp
@@ -478,6 +484,7 @@ add_library(openrac_scene_renderer STATIC
 openrac_embed_shaders(openrac_scene_renderer scene openrac::scene
   "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/object_preview.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/object_preview.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/glass_composite.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh_depth.vert"
@@ -547,6 +554,7 @@ openrac_embed_shaders(openrac_enhanced_viewer enhanced_viewer openrac::lighting
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/environment_preview.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/environment_selection.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/thin_glass.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/glass_composite.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/wetness.comp"
   "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/foliage.glsl"
@@ -922,13 +930,17 @@ set_tests_properties(platform PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 openrac_add_test(touch_pad LIBS openrac_platform)
 
 openrac_add_test(camera_debug SOURCES tests/camera_debug_test.cpp
-                 game/common/frontend/debug_camera.cpp scene/fly_camera.cpp
+                 game/common/frontend/debug_camera.cpp scene/fly_camera.cpp scene/camera_glide.cpp
+                 scene/camera_walls.cpp
                  renderer/debug/debug_geometry.cpp scene/sun_shadow.cpp INCLUDES .)
 
 # The frontend's pure helpers (game/common/frontend/), built from their own sources: the game
 # programs compile them through cmake/Games.cmake's glob.
 openrac_add_test(frontend_geometry SOURCES tests/frontend_geometry_test.cpp
                  game/common/frontend/geometry.cpp INCLUDES .)
+# The menu's tab rows (debug/tab_strip.cpp), pure arithmetic.
+openrac_add_test(tab_strip SOURCES tests/tab_strip_test.cpp game/common/debug/tab_strip.cpp
+                 INCLUDES .)
   openrac_add_test(effect_attachment SOURCES tests/effect_attachment_test.cpp
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)
@@ -960,9 +972,10 @@ openrac_add_test(renderer_texture LIBS openrac_renderer)
 openrac_add_test(interface_run LIBS openrac_renderer)
 # Texture packs' KTX2 and SVG pictures, from small files made for the test (tests/data/pack_pictures).
 openrac_add_test(pack_pictures LIBS openrac_pack_pictures
-  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
+  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\""
+              "PACK_PICTURES_FONT=\"${CMAKE_CURRENT_SOURCE_DIR}/game/common/fonts/Inter-Regular.ttf\"")
 # And kept on the GPU in blocks (TexturePool::set_blocks): BC7, else ASTC 4x4 (BC7 hidden), else
-# RGBA8 (both hidden).
+# RGBA8 (all hidden, S3TC too).
 openrac_add_test(texture_blocks_gl LIBS openrac_renderer openrac_platform openrac_pack_pictures
   DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
 add_test(NAME texture_blocks_gl_astc COMMAND texture_blocks_gl_test)
@@ -971,7 +984,7 @@ set_tests_properties(texture_blocks_gl PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(texture_blocks_gl_astc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc")
 set_tests_properties(texture_blocks_gl_rgba8 PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-  "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc,GL_KHR_texture_compression_astc_ldr")
+  "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc,GL_KHR_texture_compression_astc_ldr,GL_EXT_texture_compression_s3tc")
 # The view math of a mod's views (renderer/math.h): header only.
 openrac_add_test(renderer_math INCLUDES .)
 
@@ -990,6 +1003,9 @@ openrac_add_test(rac1_letterbox SOURCES tests/rac1_letterbox_test.cpp
                  renderer/frame/frame_record.cpp
                  INCLUDES . tests/rac1_letterbox game/rac1-pal/host game/common/include runtime/include)
 
+# The rac1 strip program's cut, done on the CPU (renderer/effects/strip_clip.h).
+openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp renderer/effects/strip_clip.cpp
+  INCLUDES .)
 # Screen pass scheduling with fake GL resources, without a GPU context.
 openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp renderer/effects/screen_effect.cpp
   INCLUDES . "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_common)

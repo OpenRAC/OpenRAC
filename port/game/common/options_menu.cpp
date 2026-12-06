@@ -180,6 +180,7 @@ constexpr Words kWords[] = {
     {{"Unlimited", "Illimitée", "Unbegrenzt", "Ilimitada", "Illimitata"}},
     {{"Display", "Écran", "Bildschirm", "Pantalla", "Schermo"}},
     {{"Video", "Vidéo", "Video", "Vídeo", "Video"}},
+    {{"Controller", "Manette", "Controller", "Mando", "Controller"}},
     {{"Video Options", "Options vidéo", "Videooptionen", "Opciones de vídeo", "Opzioni video"}},
     {{"Change the display, picture and frame rate",
       "Changer l'affichage, l'image et la fréquence",
@@ -188,17 +189,19 @@ constexpr Words kWords[] = {
       "Cambia schermo, immagine e fotogrammi"}},
 };
 // Texts with a number in them: the words around it.
-constexpr Words kCustom = {{"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}};
-constexpr Words kAnisotropic = {{"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}};
-constexpr Words kStandardGraphics = {
-    {" (standard graphics)",
-     " (graphismes standard)",
-     " (Standardgrafik)",
-     " (gráficos estándar)",
-     " (grafica standard)"}
+constexpr Words kCustom = {
+    {"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}
 };
-constexpr Words kNotConnected =
-    {{" (not connected)", " (non connecté)", " (nicht verbunden)", " (no conectado)", " (non collegato)"}};
+constexpr Words kAnisotropic = {
+    {"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}
+};
+constexpr Words kNotConnected = {
+    {" (not connected)",
+     " (non connecté)",
+     " (nicht verbunden)",
+     " (no conectado)",
+     " (non collegato)"}
+};
 
 }  // namespace
 
@@ -235,10 +238,9 @@ std::string translated(const std::string& text, int lang) {
             return w->text[lang] + text.substr(std::strlen(w->text[0]));
         }
     }
-    for (const Words* w : {&kNotConnected, &kStandardGraphics}) {
-        if (text.ends_with(w->text[0])) {
-            return text.substr(0, text.size() - std::strlen(w->text[0])) + w->text[lang];
-        }
+    if (text.ends_with(kNotConnected.text[0])) {
+        return text.substr(0, text.size() - std::strlen(kNotConnected.text[0]))
+               + kNotConnected.text[lang];
     }
     return text;
 }
@@ -378,6 +380,8 @@ std::string value_of(int row) {
             return s.mute_unfocused ? "On" : "Off";
         case kSkipCutscenes:
             return s.skip_cutscenes ? "Start" : "Off";
+        case kCutsceneWidescreen:
+            return s.cutscene_widescreen ? "On" : "Off";
         case kResponsiveControls:
             return s.responsive_controls ? "On" : "Off";
         default:
@@ -497,6 +501,9 @@ void step_value(int row, int by) {
             break;
         case kSkipCutscenes:
             s.skip_cutscenes = !s.skip_cutscenes;
+            break;
+        case kCutsceneWidescreen:
+            s.cutscene_widescreen = !s.cutscene_widescreen;
             break;
         case kResponsiveControls:
             s.responsive_controls = !s.responsive_controls;

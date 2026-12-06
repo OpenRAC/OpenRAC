@@ -89,6 +89,25 @@ def merge(files: list[tuple[str, int | str, dict]]) -> dict[str, tuple[list[Prog
     return out
 
 
+def states(files: list[tuple[str, int | str, dict]]) -> dict[str, dict[str, int]]:
+    """Each game's GS states (a program start with its ALPHA, TEST and texture format): how many
+    were seen, how many the port never drew, and how many routes saw each on average. The PS2 side
+    of the renderer tests' coverage (docs/port/RENDER_ORACLE.md)."""
+    seen: dict[str, dict[tuple, list]] = {}
+    for game, route, coverage in files:
+        for level, entry in coverage.get("levels", {}).items():
+            for st in entry.get("states", []):
+                key = (level, st["entry"], st["code"], st["alpha"], st["test"], st["tex"])
+                row = seen.setdefault(game, {}).setdefault(key, [0, 0])
+                row[0] += int(st["calls"])
+                row[1] += int(st["drawn"])
+    out = {}
+    for game, rows in sorted(seen.items()):
+        out[game] = {"states": len(rows), "never_drawn": sum(1 for c, d in rows.values() if d == 0),
+                     "levels": len({k[0] for k in rows})}
+    return out
+
+
 def load_run(run: Path) -> list[tuple[str, int | str, dict]]:
     """A run's coverage files: (game, the level or the route's name, the file's JSON)."""
     from runner import run_files  # noqa: PLC0415 (runner imports nothing of this)

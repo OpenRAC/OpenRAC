@@ -22,14 +22,9 @@
 
 namespace openrac::lighting {
 namespace {
-// Converts the editor's collision-surface colour convention to walkable support.
-bool water_vertex(const scene::Vertex& vertex) {
-    // The collision exporter encodes water as linear RGB from (0.2, 0.45, 1).
-    const std::array<float, 3> water{std::pow(.2f, 2.2f), std::pow(.45f, 2.2f), 1};
-
-    for (std::size_t channel = 0; channel < water.size(); ++channel) {
-        // Match the established exported-colour tolerance, independent of authored normals.
-        if (std::abs(vertex.colour[channel] - water[channel]) >= 1e-5f) {
+bool surface_colour(const scene::Vertex& vertex, const std::array<float, 3>& colour) {
+    for (std::size_t channel = 0; channel < colour.size(); ++channel) {
+        if (std::abs(vertex.colour[channel] - colour[channel]) >= 1e-5f) {
             return false;
         }
     }
@@ -39,8 +34,12 @@ bool water_vertex(const scene::Vertex& vertex) {
 
 // Copies one world-space collision triangle with its existing water/support classification.
 interiors::Triangle collision_triangle(const scene::LevelData& mesh, std::size_t first) {
+    // Linear vertex colours emitted by extractor/collision.py for surface IDs 0 and 6.
+    static const std::array<float, 3> water{std::pow(.2f, 2.2f), std::pow(.45f, 2.2f), 1};
+    constexpr std::array<float, 3> ship_pass_through{.11858777f, .89328889f, .02589750f};
     interiors::Triangle triangle;
-    bool water = true;
+    bool is_water = true;
+    bool is_ship_pass_through = true;
 
     // Collision primitives contain three indexed corners per triangle.
     for (std::size_t corner = 0; corner < triangle.vertices.size(); ++corner) {
@@ -58,10 +57,12 @@ interiors::Triangle collision_triangle(const scene::LevelData& mesh, std::size_t
         std::copy_n(
             vertex.position, triangle.vertices[corner].size(), triangle.vertices[corner].begin()
         );
-        water = water && water_vertex(vertex);
+        is_water = is_water && surface_colour(vertex, water);
+        is_ship_pass_through = is_ship_pass_through && surface_colour(vertex, ship_pass_through);
     }
 
-    triangle.support = !water;
+    triangle.support = !is_water;
+    triangle.ship_pass_through = is_ship_pass_through;
     return triangle;
 }
 

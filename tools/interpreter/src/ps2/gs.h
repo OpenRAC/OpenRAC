@@ -295,6 +295,16 @@ public:
         void(const std::string& state, int x0, int y0, int x1, int y1, float lod0, float lod1)>
         on_primitive;
 
+    /** Set by on_primitive to leave that primitive undrawn (a tool's choice, not the GS's). */
+    bool drop_primitive = false;
+
+    /**
+     * When set, `vertices` holds the primitive's vertices while on_primitive runs, one
+     * "RGBA S T Q F zZ" group each (colour in hex, R low; fog 0-255; depth), for tools.
+     */
+    bool report_vertices = false;
+    mutable std::string vertices;
+
     /** GS local memory. */
     GsMemory memory;
 
@@ -314,6 +324,12 @@ public:
 
         /** Batches handed over to be drawn. */
         u64 flushes = 0;
+
+        /**
+         * Writes to addresses that hold no register: the GIF is reading something that is no
+         * packet there (image data, a buffer reused before it was read).
+         */
+        u64 bad_registers = 0;
     } stats;
 
     /** The `gstodo` bits met so far. */

@@ -19,6 +19,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -63,7 +64,13 @@ constexpr std::array<const char*, kSectionCount> kSectionNames =
 
 // Developer menu and renderer-panel controls share the same opt-in camera settings.
 void camera_tools_controls();
-void place_review_camera(int level, scene::Vec3 position, scene::Vec3 forward);
+// Puts the freecam in front of the hero, looking at him (Developer > Freecam > Face the hero).
+// False with no hero now.
+bool face_the_hero();
+// Toggles freecam while preserving its controls and ending any review on disable.
+void set_freecam_enabled(bool enabled);
+// Turns the freecam off and puts its fly settings back as they came (Exit Freecam).
+void exit_freecam();
 void meat_proxy_review_window(const Shown& shown);
 
 inline renderer::Vec3 camera_forward(const renderer::Camera& camera) {
@@ -135,6 +142,7 @@ struct Card {
 struct Scroll {
     bool dragged = false;
     float velocity = 0.0f;
+    bool stopped = false;  // the finger now down stopped the rows gliding: it presses nothing
 };
 
 // How the desktop's menu window moves (debug/menu_window.cpp): its rows' scroll easing to where
@@ -184,7 +192,9 @@ struct ControlsMenu {
 // tick gave it, and what its panels, windows, menus and drawer were set to. One exists (s).
 struct State {
     CameraDebugSettings
-        camera_tools;           // Window-thread developer settings, never shared with worker.
+        camera_tools;  // Window-thread developer settings, never shared with worker.
+    std::optional<CameraDebugPlacement> review_placement;
+    std::uint64_t review_placement_serial = 0;
     bool camera_reset = false;  // Pending reseed from the game camera.
     unsigned camera_alt = 0;    // Left/right Alt bits; releasing one must not release the other.
     bool camera_right_mouse = false;  // Right-click is an alternative mouse-look hold.
@@ -192,6 +202,11 @@ struct State {
           camera_look_y = 0;        // Mouse deltas consumed once per displayed snapshot.
     std::uint64_t camera_time = 0;  // SDL nanoseconds of the last input snapshot.
     bool camera_pad_chord = false;  // L3+R3 held on a gamepad: toggles freecam once per press.
+    bool camera_was_on = false;     // The freecam was on at the last input snapshot.
+    // SDL nanoseconds when the freecam last turned off.
+    std::uint64_t camera_off_time = 0;
+    // The view is gliding back to the game's camera.
+    std::atomic<bool> camera_gliding{false};
     std::vector<ScriptedInput> script;
     std::optional<ImVec2> script_pointer;  // App-local pointer held by explicit input scripts.
     SDL_Keymod script_modifiers = SDL_KMOD_NONE;
@@ -297,14 +312,13 @@ struct State {
     bool quit_asked = false;          // Quit pressed in the drawer: its confirmation is shown
     bool quit_focus = false;          // the confirmation's first row takes the focus once
     int menu_tab = 0;                 // the desktop's open tab, by its place on the bar
-    int controls_sub_tab = -1;        // Controls: 0 Gamepad, 1 Keyboard and mouse, -1 unpicked
+    int controls_sub_tab = -1;        // Controls: 0 Gamepad, 1 Keyboard+mouse, 2 Hotkeys, -1 none
     long long menu_open_at = -1;      // OPENRAC_MENU: the tick to open the menu at; -1 none
     int menu_hover = -1;              // the entry under the pointer or the focus (menu::Id), or -1
     // A row of an entry's panel with help of its own (a mod setting): its heading, name and line,
     // shown in place of the entry's. Empty: the entry's.
     std::string menu_hover_section, menu_hover_title, menu_hover_help;
     float menu_row_height = 48.0f;         // a row's height in dp: a thumb's on a touch screen
-    bool drawer_developer = false;         // the drawer's developer tools unfolded
     bool drawer_fixes = false;             // the drawer's game fixes unfolded
     bool drawer_controller = false;        // the controller's settings out beside the drawer
     float drawer_controller_at = 0.0f;     // how far out they are: 0 in, 1 out
@@ -531,7 +545,7 @@ void reset_enhanced();
 // Draws the independent Enhanced Settings window with launcher-ordered main choices and advanced
 // tuning, diagnostics and water sections; disabled where the level has no compatible probe data. A
 // change is saved and marked for the window to apply. Defined in debug/controls.cpp.
-void enhanced_settings_window();
+void enhanced_settings_window(const Shown& shown);
 
 // ---- The performance capture (common/perf_capture.h) ----
 

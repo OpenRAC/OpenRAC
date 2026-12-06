@@ -35,6 +35,35 @@ static uint32_t effect_texture_source(uint64_t tex0, uint32_t* pixels, uint32_t*
  * window draws it in the world (openrac_game_effect_quad).
  */
 void func_001F7EF8(gaddr a0, int a1, int a2) {
+#ifdef RAC1_QUAD_ENTRY
+    /* Renderer tests: the call as the game made it, for the PS2 model to run (list_stream). */
+    if (openrac_game_list_armed()) {
+        /* Its matrix is at a1, or at a0 when a1 is 0 (seen in game code: FUN_001f7d30). */
+        const unsigned matrix = (unsigned)(a1 != 0 ? a1 : a0);
+        const unsigned globals[] = {RAC1_QUAD_GLOBALS};
+        unsigned ranges[6 + sizeof(globals) / sizeof(globals[0]) / 2 * 3];
+        int n = 0;
+        /* The quad's record (0x90 bytes) and its matrix (4 x 4 floats) (seen in game code). */
+        ranges[n++] = (unsigned)a0, ranges[n++] = (unsigned)a0, ranges[n++] = 0x90u;
+        ranges[n++] = matrix, ranges[n++] = matrix, ranges[n++] = 0x40u;
+        /* A level's copy of the routine reads its own copy of the globals. */
+        for (unsigned i = 0; i + 1 < sizeof(globals) / sizeof(globals[0]); i += 2) {
+            ranges[n++] = globals[i];
+            ranges[n++] = OPENRAC_DATA(globals[i]);
+            ranges[n++] = globals[i + 1];
+        }
+        const openrac_game_list_routine call = {
+            RAC1_QUAD_ENTRY,
+            (unsigned)a0,
+            (unsigned)a1,
+            (unsigned)a2,
+            RAC1_QUAD_GP,
+            RAC1_QUAD_LIST_POINTER,
+            OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
+        };
+        openrac_game_list_call(&call, ranges, n / 3);
+    }
+#endif
     if (skip_ocean_quad) {
         return;
     }

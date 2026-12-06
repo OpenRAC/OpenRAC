@@ -74,7 +74,10 @@
 #define RAC2_ADDR_0x001AE128u 0x001AE100u /* the same instruction of the paired function */
 #define RAC2_ADDR_0x001AE138u 0x001AE110u /* the release's build */
 #define RAC2_ADDR_0x001AE900u 0x001AE8B8u /* the release's build */
+#define RAC2_ADDR_0x001B1598u 0x001B1518u /* the release's build */
 #define RAC2_ADDR_0x001B15A0u 0x001B1520u /* the release's build */
+#define RAC2_ADDR_0x001B15A8u 0x001B1528u /* the release's build */
+#define RAC2_ADDR_0x001B15ACu 0x001B152Cu /* the release's build */
 #define RAC2_ADDR_0x001B15FCu 0x001B157Cu /* the release's build */
 #define RAC2_ADDR_0x001B1608u 0x001B1588u /* the release's build */
 #define RAC2_ADDR_0x001B160Cu 0x001B158Cu /* the release's build */
@@ -156,7 +159,9 @@
 #define RAC2_K_HELP_6 0x2C42 /* v1.01 0x2DAC; word 6 of the table at 0x00265270 (v1.01's 0x002652B0) */
 #define RAC2_K_HELP_7 0x2C44 /* v1.01 0x2DAE; word 7 of the table at 0x00265270 (v1.01's 0x002652B0) */
 #define RAC2_K_HELP_8 0x2CB2 /* v1.01 0x2E1C; word 8 of the table at 0x00265270 (v1.01's 0x002652B0) */
-#define RAC2_K_HUD_BOLT_TEXT 0x22C /* v1.01 0x21C; func_0034CEA0 as func_0034DBE0: 1 instructions */
+#define RAC2_K_BOLT_PANEL_TEXT 0x248 /* v1.01 0x238; func_0034DB98 as func_0034E8D8: the panel's HudText */
+#define RAC2_K_BOARD_HINT_TEXT 0x2DF1 /* v1.01 0x2F5B; the Electrolyzer board's top line (func_L02_003C43F0 as func_US2_L02_003C58E0) */
+#define RAC2_K_BOARD_MISS_TEXT 0x2DF2 /* v1.01 0x2F5C; the same, after a miss */
 #define RAC2_K_LIST_CURSOR 0x130 /* v1.01 0x130; func_00342118 as func_00343028: 1 instructions */
 #define RAC2_K_LIST_ICON 0x17C /* v1.01 0x17C; func_00341A88 as func_00342998: 1 instructions */
 #define RAC2_K_LIST_ICON_SHEET 0x1C4 /* v1.01 0x1C4; func_00341A88 as func_00342998: 2 instructions */
@@ -167,6 +172,7 @@
 #define RAC2_K_LIST_TITLE_BAR 0x98 /* v1.01 0x98; func_00341C20 as func_00342B30: 1 instructions */
 #define RAC2_K_LIST_TITLE_TEXT 0x1D0 /* v1.01 0x1D0; func_00341C20 as func_00342B30: 1 instructions */
 #define RAC2_K_MAIN_LIST_OFFSET 0x3E9C8 /* v1.01 0x3E430; func_002D5748 as func_002D63B0: 1 instructions */
+#define RAC2_K_MEGATURRET_PAL 0x0 /* v1.01 0x0; by hand: v2.00's turret reaches its 6.5 */
 #define RAC2_K_MAP_MARKERS 0x0 /* v1.01 0x1; by hand: v2.00's map (func_US2_00296810) draws the Mapper's markers itself (map_draw_class_markers_us2, func_US2_00298AA8): the port adds none */
 #define RAC2_K_OPTIONS_LIST_OFFSET 0x3E760 /* v1.01 0x3E1D8; func_002D58A0 as func_002D6508: 1 instructions */
 #define RAC2_K_PAUSE_LIST_COUNT 0x1CC /* v1.01 0x1CC; func_00341610 as func_00342520: 1 instructions */

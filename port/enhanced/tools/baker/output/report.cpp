@@ -93,6 +93,34 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     }
     if (profile.environment.enabled) {
         output << ",\"reflections\":true";
+        if (const auto& probe = profile.environment.global_probe) {
+            output << ",\"global_reflection_probe\":{";
+            if (const auto& origin = probe->origin) {
+                output << "\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
+                       << (*origin)[2] << ']';
+            }
+            output << '}';
+        }
+        if (const auto& volumes = profile.environment.authored_volumes; !volumes.empty()) {
+            output << ",\"authored_reflection_volumes\":[";
+            for (unsigned i = 0; i < volumes.size(); ++i) {
+                const auto& volume = volumes[i];
+                output << (i ? ",{" : "{");
+                if (volume.level_bounds) {
+                    output << "\"bounds\":\"level\"";
+                } else {
+                    output << "\"minimum\":[" << volume.minimum[0] << ',' << volume.minimum[1]
+                           << ',' << volume.minimum[2] << "],\"maximum\":[" << volume.maximum[0]
+                           << ',' << volume.maximum[1] << ',' << volume.maximum[2] << ']';
+                }
+                if (const auto& origin = volume.origin) {
+                    output << ",\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
+                           << (*origin)[2] << ']';
+                }
+                output << '}';
+            }
+            output << ']';
+        }
     }
     output << ",\"bounces\":" << settings.bounces << ",\"sky\":\""
            << (settings.use_level_sky ? "level" : "uniform") << "\""

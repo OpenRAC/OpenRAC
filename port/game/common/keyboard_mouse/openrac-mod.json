@@ -12,7 +12,9 @@
   "games": {
     "rac1": [
       "pal",
-      "ntsc"
+      "ntsc",
+      "pal1",
+      "jp"
     ],
     "rac2": [
       "ntsc",
@@ -21,7 +23,10 @@
     ]
   },
   "hooks": [
-    "rac1.camera.follow.apply_overrides"
+    "rac1.camera.follow.apply_overrides",
+    "rac1.moby.cannon.update",
+    "rac1.moby.mountable_turret.update",
+    "rac1.moby.moby1267.update"
   ],
   "settings": [
     {

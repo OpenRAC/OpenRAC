@@ -108,7 +108,11 @@ MODELS_SINCE = 2
 FILES = re.compile(r"^(?:patches\.tsv|virtual\.tsv|audio/[0-9a-f]{16}\.wav|level_\d{2}/(?:textures/[A-Za-z0-9_.-]+\.png|(?:mobys|ties|shrubs)/"
                    r"[A-Za-z0-9_.-]+\.glb|terrain\.glb|placements\.json|gameplay_(?:" + "|".join(VERSIONS) + r")\.wad"
                    r"|(?:core|index|data)_(?:" + "|".join(VERSIONS) + r")\.bin"
-                   r"|header_(?:" + "|".join(VERSIONS) + r")\.bin))$")
+                   r"|header_(?:" + "|".join(VERSIONS) + r")\.bin"
+                   # The editor's own models beside the placements: spinning props and moby skins
+                   # (port/scene/level.cpp, moby_skin.cpp), each in a folder named by its hash.
+                   r"|(?:animated|skins)\.json|(?:animated|skins)/[0-9a-f]{24}/(?:model\.glb|textures/[A-Za-z0-9_.-]+\.(?:png|jpg))"
+                   r"))$")
 TEXTURE = re.compile(r"^level_(\d{2})/textures/([A-Za-z0-9_.-]+)\.png$")
 MODEL = re.compile(r"^level_(\d{2})/(moby|tie|shrub)s/\2_(\d+)\.glb$")
 TERRAIN = re.compile(r"^level_(\d{2})/terrain\.glb$")
@@ -331,7 +335,9 @@ def check(path: Path) -> tuple[dict, list[str], list[str], list[str]]:
                             if not any(p.get("mode", 4) == 4 for node in document.list("nodes") if "mesh" in node
                                        for p in document.list("meshes")[node["mesh"]]["primitives"]):
                                 raise ValueError("no triangles")
-                        for skin in document.list("skins"):
+                        # A moby skin (skins/) plays its own skeleton, so its joints keep their names.
+                        own_rig = rel.split("/")[1] == "skins"
+                        for skin in [] if own_rig else document.list("skins"):
                             for j in skin["joints"]:
                                 name = document.list("nodes")[j].get("name", "")
                                 if not re.match(r"^joint_\d{3}(?:_post)?$", name):

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The offline tool's prepared-level batch and shared diagnostics.
+// The offline tool's prepared-level batch and verification result.
 #pragma once
+#include <cstddef>
 #include <filesystem>
 #include <ostream>
-#include <span>
 #include <string>
 
 #include "enhanced/tools/baker/sources/level_scene.h"
@@ -32,11 +32,17 @@ struct ProbeBatchOptions {
     bool resume = false;
 };
 
+// Completed output counts for registration, after transport and read-back verification.
+struct ProbeBatchResult {
+    std::size_t dense_regions;
+    bool environment_unavailable;
+};
+
 // Bake and read back all planned grids, rejecting changed inputs before successful completion.
 // Throws on malformed plans, tracing/verification errors, or existing output files (unless
 // resuming). Prints "Probe batch probes N" first, then "Probes DONE/N" as the probes are baked
 // (each half per cent at most), for the planner's progress.
-bool run_probe_batch(
+ProbeBatchResult run_probe_batch(
     const scene::LevelData& level,
     const BakeSceneExport& exported,
     const ProbeGrid& sparse_grid,

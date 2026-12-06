@@ -16,6 +16,7 @@
 
 #include "common/log.h"
 #include "fixes.h"
+#include "scene/level.h"
 
 namespace openrac::settings {
 
@@ -30,13 +31,14 @@ void Settings::reset_enhanced() {
     volumetric_quality = defaults.volumetric_quality;
     nanotech_light = defaults.nanotech_light;
     probe_spheres = defaults.probe_spheres;
+    invalid_probe_slots = defaults.invalid_probe_slots;
+    probe_coverage.reset();
     ceiling_area_lights = defaults.ceiling_area_lights;
     probe_gi_multiplier = defaults.probe_gi_multiplier;
     probe_normal_bias = defaults.probe_normal_bias;
     probe_view_bias = defaults.probe_view_bias;
-    sun_direction_override = defaults.sun_direction_override;
-    sun_azimuth = defaults.sun_azimuth;
-    sun_elevation = defaults.sun_elevation;
+    sun_light = defaults.sun_light;
+    fill_light = defaults.fill_light;
     gtao = defaults.gtao;
     gtao_settings = defaults.gtao_settings;
     temporal_quality = defaults.temporal_quality;
@@ -51,6 +53,7 @@ void Settings::reset_enhanced() {
     temporal_sharpness = defaults.temporal_sharpness;
     texture_filter = defaults.texture_filter;
     effects_detail = defaults.effects_detail;
+    transparent_back_faces_first = defaults.transparent_back_faces_first;
 }
 
 namespace {
@@ -133,18 +136,66 @@ EnhancedPreset Settings::enhanced_preset() const {
     return EnhancedPreset::Custom;
 }
 
-std::optional<std::array<float, 3>> Settings::sunlight_direction() const {
-    if (!sun_direction_override) {
+std::optional<std::array<float, 3>> DirectionalLightSettings::travel_direction() const {
+    if (!direction_override) {
         return std::nullopt;
     }
     constexpr float radians = 3.14159265358979323846f / 180.f;
-    const float azimuth = sun_azimuth * radians, elevation = sun_elevation * radians;
+    const float az = azimuth * radians, el = elevation * radians;
     // The shader and shadow renderer use ray travel, opposite the source direction.
     return std::array<float, 3>{
-        -std::cos(elevation) * std::cos(azimuth),
-        -std::cos(elevation) * std::sin(azimuth),
-        -std::sin(elevation)
+        -std::cos(el) * std::cos(az), -std::cos(el) * std::sin(az), -std::sin(el)
     };
+}
+
+scene::DirectionalLightDefaults DirectionalLightSettings::resolve(
+    const scene::DirectionalLightDefaults& defaults
+) const {
+    auto result = defaults;
+    if (auto direction = travel_direction()) {
+        result.direction = direction;
+    }
+    if (shadow_distance) {
+        result.shadow_distance = shadow_distance;
+    }
+    if (colour_override) {
+        result.colour = colour;
+        result.intensity = intensity;
+    } else {
+        result.intensity = std::min(
+            intensity * defaults.intensity, scene::DirectionalLightDefaults::kMaxIntensity
+        );
+    }
+    return result;
+}
+
+std::string directional_lights_json(
+    const scene::LevelData& level,
+    const DirectionalLightSettings& main,
+    const DirectionalLightSettings& fill
+) {
+    auto result = std::format("{{\n  \"version\": 1,\n  \"fill_light\": {},", level.fill_light);
+    const auto append = [&](std::string_view name, const scene::DirectionalLightDefaults& light) {
+        result += std::format("\n  \"{}\": {{\n    \"intensity\": {}", name, light.intensity);
+        const auto append_vector = [&](std::string_view key, const auto& vector) {
+            if (vector) {
+                const auto& [x, y, z] = *vector;
+                result += std::format(",\n    \"{}\": [{}, {}, {}]", key, x, y, z);
+            }
+        };
+        append_vector("colour", light.colour);
+        append_vector("direction", light.direction);
+        if (light.shadow_distance) {
+            result += std::format(",\n    \"shadow_distance\": {}", *light.shadow_distance);
+        }
+        result += "\n  }";
+    };
+    append("main", main.resolve(level.directional_lights[0]));
+    if (level.fill_light) {
+        result += ',';
+        append("fill", fill.resolve(level.directional_lights[1]));
+    }
+    return result + "\n}\n";
 }
 
 namespace {
@@ -177,6 +228,7 @@ constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
 constexpr const char* kEffectsDetail[] = {"low", "medium", "high"};
 constexpr const char* kVSync[] = {"off", "on", "adaptive"};
+constexpr const char* kFpsPlaces[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
 
 std::string trimmed(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
@@ -229,6 +281,70 @@ bool parse_float(const std::string& value, float low, float high, float& out) {
     }
     out = number;
     return true;
+}
+
+bool parse_directional_light(
+    std::string_view key, const std::string& value, DirectionalLightSettings& light
+) {
+    if (key == "direction_override") {
+        return parse_bool(value, light.direction_override);
+    }
+    if (key == "azimuth") {
+        return parse_float(value, -180.f, 180.f, light.azimuth);
+    }
+    if (key == "elevation") {
+        return parse_float(value, -90.f, 90.f, light.elevation);
+    }
+    if (key == "colour_override") {
+        return parse_bool(value, light.colour_override);
+    }
+    if (key == "intensity") {
+        return parse_float(value, 0.f, DirectionalLightSettings::kMaxIntensity, light.intensity);
+    }
+    if (key == "shadow_distance") {
+        if (value == "level") {
+            light.shadow_distance.reset();
+            return true;
+        }
+        float distance;
+        if (!parse_float(
+                value,
+                renderer::kMinDirectionalShadowDistance,
+                renderer::kMaxDirectionalShadowDistance,
+                distance
+            )) {
+            return false;
+        }
+        light.shadow_distance = distance;
+        return true;
+    }
+    constexpr std::array channels{"colour_r", "colour_g", "colour_b"};
+    for (std::size_t i = 0; i < channels.size(); ++i) {
+        if (key == channels[i]) {
+            return parse_float(value, 0.f, 1.f, light.colour[i]);
+        }
+    }
+    return false;
+}
+
+void write_directional_light(
+    std::ostream& out, std::string_view prefix, const DirectionalLightSettings& light
+) {
+    out << prefix << "_direction_override = " << (light.direction_override ? 1 : 0) << "\n"
+        << prefix << "_azimuth = " << light.azimuth << "\n"
+        << prefix << "_elevation = " << light.elevation << "\n"
+        << prefix << "_colour_override = " << (light.colour_override ? 1 : 0) << "\n"
+        << prefix << "_colour_r = " << light.colour[0] << "\n"
+        << prefix << "_colour_g = " << light.colour[1] << "\n"
+        << prefix << "_colour_b = " << light.colour[2] << "\n"
+        << prefix << "_intensity = " << light.intensity << "\n";
+    out << prefix << "_shadow_distance = ";
+    if (light.shadow_distance) {
+        out << *light.shadow_distance;
+    } else {
+        out << "level";
+    }
+    out << '\n';
 }
 
 // Two whole numbers with `between` between them ("1920x1080", "64:27"), each at least 1.
@@ -373,6 +489,8 @@ void load(const std::filesystem::path& file) {
             known = parse_int(value, 0, 64, s.monitor);
         } else if (key == "resolution") {
             // Exclusive full screen's display mode, which the port no longer has: read, unused.
+        } else if (key == "movie_standard_aspect") {
+            // Movies in 4:3, which the port no longer has (movies fill the picture): read, unused.
         } else if (key == "window_size") {
             known = parse_pair(value, 'x', s.window_width, s.window_height);
         } else if (key == "aspect") {
@@ -395,7 +513,11 @@ void load(const std::filesystem::path& file) {
         } else if (key == "enhanced_graphics") {
             known = parse_bool(value, s.enhanced_graphics);
         } else if (key == "volumetric_quality") {
-            known = parse(value, renderer::kVolumetricQualityKeys, s.volumetric_quality);
+            known = parse(
+                value == "low" ? "medium" : value,
+                renderer::kVolumetricQualityKeys,
+                s.volumetric_quality
+            );
         } else if (key == "shadow_quality") {
             known = parse(value, renderer::kShadowQualityKeys, s.shadow_quality);
         } else if (key == "shadow_filter") {
@@ -404,6 +526,8 @@ void load(const std::filesystem::path& file) {
             known = parse_bool(value, s.enhanced_shadows);
         } else if (key == "texture_pack") {
             known = parse_bool(value, s.texture_pack);
+        } else if (key == "own_texture_pack") {
+            known = parse_bool(value, s.own_texture_pack);
         } else if (key == "pcsx2_pack_background") {
             known = parse_bool(value, s.pcsx2_pack_background);
         } else if (key == "pcsx2_pack_precache") {
@@ -443,12 +567,11 @@ void load(const std::filesystem::path& file) {
             known = parse_float(value, 0.1f, 12.0f, s.nanotech_light.range);
         } else if (key == "probe_gi_multiplier") {
             known = parse_float(value, 0.0f, 5.0f, s.probe_gi_multiplier);
-        } else if (key == "sun_direction_override") {
-            known = parse_bool(value, s.sun_direction_override);
-        } else if (key == "sun_azimuth") {
-            known = parse_float(value, -180.f, 180.f, s.sun_azimuth);
-        } else if (key == "sun_elevation") {
-            known = parse_float(value, -90.f, 90.f, s.sun_elevation);
+        } else if (key.starts_with("sun_") || key.starts_with("fill_")) {
+            const bool sun = key.starts_with("sun_");
+            known = parse_directional_light(
+                std::string_view(key).substr(sun ? 4 : 5), value, sun ? s.sun_light : s.fill_light
+            );
         } else if (key == "gtao") {
             known = parse_bool(value, s.gtao);
         } else if (key == "gtao_quality") {
@@ -510,6 +633,8 @@ void load(const std::filesystem::path& file) {
         } else if (key == "effects_detail") {
             has_effects_detail = true;
             known = parse(value, kEffectsDetail, s.effects_detail);
+        } else if (key == "transparent_back_faces_first") {
+            known = parse_bool(value, s.transparent_back_faces_first);
         } else if (key == "early_lighting_quality") {
             known = parse(value, renderer::kEarlyLightingQualityKeys, s.early_lighting_quality);
         } else if (key == "anisotropy") {
@@ -552,6 +677,8 @@ void load(const std::filesystem::path& file) {
             } else {
                 known = false;
             }
+        } else if (key == "fps_place") {
+            known = parse(value, kFpsPlaces, s.fps_place);
         } else if (key == "menu_bar") {
             // An older port's switch for the menu bar, which is always there now: read and dropped.
         } else if (key == "menu_bar_key") {
@@ -597,6 +724,8 @@ void load(const std::filesystem::path& file) {
             // Old switches merged into responsive_controls: dropped, so it starts off.
         } else if (key == "skip_cutscenes") {
             known = parse_bool(value, s.skip_cutscenes);
+        } else if (key == "cutscene_widescreen") {
+            known = parse_bool(value, s.cutscene_widescreen);
         } else if (key == "strafe" || key == "lock_strafe") {
             old_strafe = true;
         } else if (key == "volume") {
@@ -739,6 +868,7 @@ void save() {
         << "\n"
         << "enhanced_shadows = " << (s.enhanced_shadows ? 1 : 0) << "\n"
         << "texture_pack = " << (s.texture_pack ? 1 : 0) << "\n"
+        << "own_texture_pack = " << (s.own_texture_pack ? 1 : 0) << "\n"
         << "pcsx2_pack_background = " << (s.pcsx2_pack_background ? 1 : 0) << "\n"
         << "pcsx2_pack_precache = " << (s.pcsx2_pack_precache ? 1 : 0) << "\n"
         << "probe_spheres = " << (s.probe_spheres ? 1 : 0) << "\n"
@@ -753,11 +883,10 @@ void save() {
         << "nanotech_light_brightness = " << s.nanotech_light.brightness << "\n"
         << "nanotech_light_range = " << s.nanotech_light.range << "\n"
         << "probe_normal_bias = " << s.probe_normal_bias << "\n"
-        << "probe_view_bias = " << s.probe_view_bias << "\n"
-        << "sun_direction_override = " << (s.sun_direction_override ? 1 : 0) << "\n"
-        << "sun_azimuth = " << s.sun_azimuth << "\n"
-        << "sun_elevation = " << s.sun_elevation << "\n"
-        << "gtao = " << (s.gtao ? 1 : 0) << "\n"
+        << "probe_view_bias = " << s.probe_view_bias << "\n";
+    write_directional_light(out, "sun", s.sun_light);
+    write_directional_light(out, "fill", s.fill_light);
+    out << "gtao = " << (s.gtao ? 1 : 0) << "\n"
         << "gtao_quality = " << kGtaoQuality[static_cast<int>(s.gtao_settings.quality)] << "\n"
         << "gtao_slices = " << s.gtao_settings.slices << "\n"
         << "gtao_steps = " << s.gtao_settings.steps << "\n"
@@ -767,6 +896,7 @@ void save() {
         << "gtao_strength = " << s.gtao_settings.strength << "\n"
         << "texture_filter = " << kTextureFilter[static_cast<int>(s.texture_filter)] << "\n"
         << "effects_detail = " << kEffectsDetail[static_cast<int>(s.effects_detail)] << "\n"
+        << "transparent_back_faces_first = " << (s.transparent_back_faces_first ? 1 : 0) << "\n"
         << "early_lighting_quality = "
         << renderer::kEarlyLightingQualityKeys[static_cast<int>(s.early_lighting_quality)] << "\n"
         << "temporal_quality = " << renderer::kTemporalKeys[static_cast<int>(s.temporal_quality)]
@@ -803,6 +933,7 @@ void save() {
         << "vsync = " << kVSync[static_cast<int>(s.vsync)] << "\n"
         << "frame_rate = " << frame_rate_value(s) << "\n"
         << "show_fps = " << static_cast<int>(s.show_fps) << "\n"
+        << "fps_place = " << kFpsPlaces[static_cast<int>(s.fps_place)] << "\n"
         << "gpu_breadcrumbs = " << (s.gpu_breadcrumbs ? 1 : 0) << "\n"
         << "menu_bar_key = " << s.menu_bar_key << "\n"
         << "texture_pack_key = " << s.texture_pack_key << "\n"
@@ -813,6 +944,7 @@ void save() {
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"
         << "low_latency_frames = " << (s.low_latency_frames ? 1 : 0) << "\n"
         << "skip_cutscenes = " << (s.skip_cutscenes ? 1 : 0) << "\n"
+        << "cutscene_widescreen = " << (s.cutscene_widescreen ? 1 : 0) << "\n"
         << "volume = " << s.volume << "\n"
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"
@@ -957,6 +1089,12 @@ void step_frame_counter(int by) {
 const char* name(FrameCounter mode) {
     constexpr const char* kNames[] = {"Off", "On", "CPU / GPU"};
     return kNames[std::clamp(static_cast<int>(mode), 0, static_cast<int>(FrameCounter::Count) - 1)];
+}
+
+const char* name(FrameCounterPlace place) {
+    constexpr const char* kNames[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+    return kNames
+        [std::clamp(static_cast<int>(place), 0, static_cast<int>(FrameCounterPlace::Count) - 1)];
 }
 
 const char* name(DisplayMode mode) {

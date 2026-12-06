@@ -19,6 +19,9 @@ call states) and `openrac-fcheck` (runs retail and a candidate from a state and
 compares). Restored from acb726d5 (the fcheck side line); see
 docs/port/BACKFILL.md.
 
+`openrac-gsref` draws the display lists of a port run (`OPENRAC_LIST_STREAM`) with VIF1, VU1
+and the GS, for the renderer tests ([RENDER_ORACLE.md](../../docs/port/RENDER_ORACLE.md)).
+
 `openrac-fcheck` delivers no interrupts, frames or disc, so it cannot check a function that waits on
 them. `openrac-boot --swap ENTRY:FIRSTWORD:TARGET:FILE[:ADDRESS:FILE...]` can: it sends a whole run's
 calls of ENTRY to code loaded elsewhere, while FIRSTWORD is at ENTRY. With `--dump-ram FIELD[,FIELD...]`,

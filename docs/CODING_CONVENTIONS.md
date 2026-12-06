@@ -482,6 +482,7 @@ words, flat sentences, contractions are fine.
 1. Lead with the thing. "The cache keeps one texture per palette." Not "It should be noted that".
 2. One idea per sentence.
 3. No reassurance and no consequence essays. A comment states a fact.
+4. Describe the behaviour, not the bug. Comments explain the general reason for the code, not the specific issue or fix that led to it.
 
 Never write these in a comment, a doc comment, a string, a log message or a commit message:
 
@@ -495,7 +496,7 @@ Never write these in a comment, a doc comment, a string, a log message or a comm
 | Machine words | ensure, utilize, leverage, facilitate, delve, in order to |
 | Reassurance | "so this is safe", "nothing bad happens", "so the caller can simply retry" |
 | First person plural | we, our, let's |
-| History | an issue or pull request number, "since the rework", "used to": say what the code does now |
+| History | an issue or pull request number, "since the rework", "used to", specific bug reports or fix history: say what the code does now |
 
 | Written | Fixed |
 |---|---|

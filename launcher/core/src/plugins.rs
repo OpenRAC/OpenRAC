@@ -25,6 +25,8 @@ pub const API_MINOR: u32 = header_define(b"OPENRAC_MOD_API_MINOR");
 /// The interface a script mod needs at least: 1.1, the first with scripts (MODS.md, section 11).
 pub const SCRIPT_API_MINOR: u32 = 1;
 
+/// OpenRAC Editor's mod that plays a map's cutscenes and behaviours: built into Ratchet & Clank now.
+const EDITOR_RUNTIME: &str = "editor-runtime";
 const MOD_HEADER: &[u8] = include_bytes!("../../../sdk/include/openrac/openrac_mod.h");
 
 /// The number of the header's line `#define <name> <number>`; a build error when there is none.
@@ -553,7 +555,7 @@ impl Manifest {
 
     /// Whether it runs on `game`'s disc `version`, and a library for this system: why not.
     pub fn runs_on(&self, game: &str, version: &str, platform: Option<&str>) -> Result<(), String> {
-        let discs = self.games.get(game).ok_or_else(|| format!("It is not for {game}."))?;
+        let discs = self.games.get(game).ok_or_else(|| "Not for this game.".to_string())?;
         if !discs.iter().any(|d| d == version) {
             return Err(format!("Not for this disc ({version}): it runs on {}.", discs.join(", ")));
         }
@@ -933,6 +935,10 @@ pub fn list(dir: &Path, game: &str, version: &str) -> Result<Vec<PluginView>, St
     // The old keyboard-mouse mod is built into the port now, which does not load a copy of it.
     if crate::keyboard_mouse::supported(game, version) {
         out.retain(|v| v.id != crate::keyboard_mouse::ID);
+    }
+    // So is OpenRAC Editor's editor-runtime mod (the player of a map's cutscenes and behaviours).
+    if game == "rac1" {
+        out.retain(|v| v.id != EDITOR_RUNTIME);
     }
     Ok(out)
 }
@@ -1920,7 +1926,7 @@ mod tests {
         let m: Manifest = serde_json::from_value(manifest("a", json!({"games": {"rac1": ["pal"]}}))).unwrap();
         assert!(m.runs_on("rac1", "pal", Some(here())).is_ok());
         assert!(m.runs_on("rac1", "ntsc", Some(here())).unwrap_err().contains("Not for this disc"));
-        assert!(m.runs_on("rac2", "ntsc", Some(here())).unwrap_err().contains("not for rac2"));
+        assert_eq!(m.runs_on("rac2", "ntsc", Some(here())).unwrap_err(), "Not for this game.");
         assert!(m.runs_on("rac1", "pal", Some("windows-arm64")).unwrap_err().contains("Not built"));
         assert!(m.runs_on("rac1", "pal", None).unwrap_err().contains("do not run"));
         let newer: Manifest = serde_json::from_value(manifest("a", json!({"api": "1.99"}))).unwrap();

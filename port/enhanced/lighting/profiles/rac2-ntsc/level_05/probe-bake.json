@@ -1,5 +1,33 @@
 {
   "version": 1,
   "strategy": "scene",
-  "light_set": 1
+  "light_set": 1,
+  "sky_weight": 1.0,
+  "sky_intensity": 0.38,
+  "look_regions": [
+    {
+      "bounds": [
+        -2048,
+        -2048,
+        -2048,
+        2048,
+        2048,
+        2048
+      ],
+      "feather": 32,
+      "diffuse_gain": 0.23
+    }
+  ],
+  "environment_probes": {
+    "authored_volumes": [
+      {
+        "bounds": "level",
+        "origin": [
+          503.9158,
+          431.597,
+          582.3505
+        ]
+      }
+    ]
+  }
 }

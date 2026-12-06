@@ -149,6 +149,9 @@ endif()
 openrac_warnings(openrac_common)
 
 openrac_add_test(mod_play_queries INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include")
+# The built-in editor runtime's sums (game/rac1/editor_runtime): cutscene timeline and behaviour presets.
+openrac_add_test(editor_runtime_timeline INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
+openrac_add_test(editor_runtime_presets INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
 openrac_add_test(log LIBS openrac_common)
 if(WIN32 AND CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
   openrac_add_test(crash_symbols LIBS openrac_common)
@@ -590,6 +593,8 @@ openrac_add_c_test(rac2_effect_attachment INCLUDES game/rac2/host runtime/includ
 openrac_add_c_test(rac2_hero_attachments INCLUDES game/rac2/host)
 openrac_add_c_test(rac2_gh_fixes MATH)
 openrac_add_c_test(rac2_bolt_totals)
+# Going Commando's bolt pickup limit as a level's copy of moby_spawn_bolt_pickups forms it.
+openrac_add_c_test(rac2_bolt_limit)
 # Going Commando's enemy copies for the mods (moby_copy_check, moby_copy) on a level laid out as
 # LoadLevelData leaves one.
 openrac_add_c_test(rac2_enemy_copies NO_STRICT_ALIASING MATH
@@ -624,6 +629,9 @@ openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
   INCLUDES tests/rac3_host game/rac3-pal/host . game/common/include runtime/include)
 # The card filter against the game's calls on a real folder: a party never writes a player's saves.
 openrac_add_c_test(mc_filter SOURCES tests/mc_filter_test.c game/common/lib/mc.c
+                   INCLUDES game/common/include runtime/include)
+# The card kept before the game writes a player's game blank or deletes it.
+openrac_add_c_test(mc_backup SOURCES tests/mc_backup_test.c game/common/lib/mc.c
                    INCLUDES game/common/include runtime/include)
 
 if(OPENRAC_PORT_WINDOW)

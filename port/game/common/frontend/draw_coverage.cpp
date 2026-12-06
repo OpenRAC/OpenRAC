@@ -53,9 +53,26 @@ struct ParticleCount {
     std::string update;
 };
 
+// A program start with the GS state it draws with: the program, ALPHA, TEST and the format bits of
+// TEX0 (PSM, TCC, TFX, CPSM, CSM), the PS2 side of the renderer tests' coverage
+// (docs/port/RENDER_ORACLE.md). The texture's address is left out: it changes as pages move.
+struct State {
+    std::uint32_t command, entry;
+    std::uint64_t code, alpha, test, tex;
+    auto operator<=>(const State&) const = default;
+};
+
+struct StateCount {
+    std::uint64_t calls = 0, drawn = 0;
+};
+
+// TEX0's format bits: PSM (20-25), TCC (34), TFX (35-36), CPSM (51-54), CSM (55).
+constexpr std::uint64_t kTexFormat = (0x3Full << 20) | (0x7ull << 34) | (0x1Full << 51);
+
 struct Level {
     std::uint64_t ticks = 0;
     std::map<Program, ProgramCount> programs;
+    std::map<State, StateCount> states;
     std::map<unsigned, ParticleCount> particles;
 };
 
@@ -132,6 +149,27 @@ struct Coverage {
                 );
                 first = false;
             }
+
+            out += "], \"states\": [";
+            first = true;
+
+            // One entry per GS state the level drew with, and how often.
+            for (const auto& [st, c] : l.states) {
+                out += std::format(
+                    "{}\n  {{\"entry\": \"{:#x}\", \"code\": \"{:016x}\", \"alpha\": \"{:#x}\", "
+                    "\"test\": \"{:#x}\", \"tex\": \"{:#x}\", \"calls\": {}, \"drawn\": {}}}",
+                    first ? "" : ",",
+                    st.entry,
+                    st.code,
+                    st.alpha,
+                    st.test,
+                    st.tex,
+                    c.calls,
+                    c.drawn
+                );
+                first = false;
+            }
+
             out += "], \"particles\": [";
             first = true;
             for (const auto& [type, c] : l.particles) {
@@ -265,6 +303,12 @@ void start(
     }
     n.calls++;
     n.drawn += drawn ? 1 : 0;
+    StateCount& state =
+        c->level->states
+            [State{command, command == 0x17 ? 0 : entry, code, alpha, test, tex0 & kTexFormat}];
+    state.calls++;
+    state.drawn += drawn ? 1 : 0;
+
     if (n.last_tick != c->tick) {
         n.last_tick = c->tick;
         n.ticks++;
