@@ -18,15 +18,18 @@ places braces, wraps lines and sorts includes. Then the blank lines clang-format
 for: a control block (if, for, while, switch, do, try) gets a blank line before it and after its
 closing brace, except when it is the first or the last thing in the block around it or sits
 between `}` and its `else`. Comment lines right above a block stay with it, so the blank line
-goes above them. Between the two passes nothing else is touched: comments are never rewrapped.
+goes above them. A run of declarations in a body gets a blank line after it, and a function's
+final `return` one before it when more than three lines come before it (5.4). Between the passes
+nothing else is touched: comments are never rewrapped.
 
-Scope: the C++ that git tracks (or would track) under port/ and sdk/. Never games/ (the
-decompilations), a game's hand C (port/game/*/hand/), a generated file (a "Do not edit" in its
-first two lines), or a region a file fences with `// clang-format off` and `// clang-format on`.
-Plain C (.c) and Objective-C++ (.mm) are left to clang-format's own check in
-port/tools/conventions.
+Scope: the C, C++ and Objective-C++ that git tracks (or would track) under port/ and sdk/. Never
+games/ (the decompilations), a game's hand C (port/game/*/hand/), a generated file (a "Do not
+edit" in its first two lines), or a region a file fences with `// clang-format off` and `// clang-format on`.
+Objective-C++ (.mm) is covered; plain C (.c) only where it is the port's own (section 1.1 of
+CODING_CONVENTIONS.md: game/common, game/*/host, tests, android/compat).
 """
 import argparse
+import fnmatch
 import os
 import re
 import shutil
@@ -40,9 +43,11 @@ STYLE = ROOT / "port" / ".clang-format"
 
 # The folders (relative to the repository root) whose C++ this tool covers.
 TREES = ("port", "sdk")
-# Objective-C++ (.mm) is left out: the port's .clang-format says `Language: Cpp`, which clang-format
-# refuses for it.
-SUFFIXES = {".cpp", ".cc", ".hpp", ".inl", ".h"}
+SUFFIXES = {".cpp", ".cc", ".hpp", ".inl", ".h", ".mm"}
+# Plain C is covered only where it is the port's own (CODING_CONVENTIONS.md, 1.1); the rest is a
+# game's C or generated.
+OWN_C = ("port/game/common/lib/*.c", "port/game/common/*.c", "port/game/*/host/*.c", "port/tests/*.c",
+         "port/android/compat/*.c")
 # A path with one of these parts is never covered: a game's own C, build output, vendored code.
 SKIPPED_PARTS = {"hand", "build", "third_party", "node_modules"}
 
@@ -55,6 +60,16 @@ OPENING = re.compile(r"(?:\{|(?<!:):)$")
 ENDS_BLOCK = re.compile(r"^\s*(?:\}|case\b|default\b|public:|private:|protected:|#)")
 # A plain null check, for --comments: `if (name)`, `if (!name)`, `if (name == nullptr)`.
 NULL_CHECK = re.compile(r"^\s*if \((?:!)?(\w+)(?: [!=]= nullptr)?\) \{")
+
+# A declaration on one line: a type, a name, then `=`, braces, parentheses or nothing, then `;`.
+DECLARATION = re.compile(
+    r"^(?:(?:const|constexpr|static|volatile|unsigned|signed|thread_local)\s+)*"
+    r"[A-Za-z_][\w:]*(?:<[^;()]*>)?[\s*&]+[A-Za-z_]\w*(?:\[[^\]]*\])?\s*(?:=[^=].*|\{.*\}|\(.*\))?;$"
+)
+# A statement that starts with a keyword is never a declaration, though the shape above may match.
+NOT_A_TYPE = re.compile(r"^(?:return|delete|throw|goto|case|co_return|co_yield|co_await|else|new|using|typedef)\b")
+# The line a function's body opens on: its parameters' `)` (and qualifiers) then `{`.
+FUNCTION_OPEN = re.compile(r"\)\s*(?:(?:const|noexcept|override|final|mutable)\s*|->\s*[\w:<>*&, ]+)*\{$")
 
 FORMAT_OFF = re.compile(r"//\s*clang-format off\b")
 FORMAT_ON = re.compile(r"//\s*clang-format on\b")
@@ -95,7 +110,13 @@ def in_scope(path: Path) -> bool:
     except ValueError:
         return False
 
-    if not parts or parts[0] not in TREES or path.suffix not in SUFFIXES:
+    if not parts or parts[0] not in TREES or SKIPPED_PARTS.intersection(parts[:-1]):
+        return False
+
+    if path.suffix == ".c":
+        return any(fnmatch.fnmatchcase("/".join(parts), pattern) for pattern in OWN_C)
+
+    if path.suffix not in SUFFIXES:
         return False
 
     return not SKIPPED_PARTS.intersection(parts[:-1])
@@ -265,6 +286,119 @@ def space_blocks(text: str) -> str:
     return "\n".join(out)
 
 
+def is_declaration(code: str) -> bool:
+    """True when a line's code is a whole declaration on its own: `const int count = 3;`."""
+    return bool(DECLARATION.match(code)) and not NOT_A_TYPE.match(code)
+
+
+def brace_kinds(lines: Sequence[str], codes: Sequence[Optional[str]]) -> List[List[Tuple[str, int]]]:
+    """For each line, the braces open before it, innermost last: (kind, line index of the `{`).
+
+    The kind is "control" (if, for, while, switch, do, try), "function" (a function's body) or
+    "other" (a namespace, a class, a lambda, an initialiser)."""
+    stack: List[Tuple[str, int]] = []
+    result = []
+    parens = 0
+    pending = False
+
+    for index, (line, code) in enumerate(zip(lines, codes)):
+        result.append(list(stack))
+
+        if code is None:
+            continue
+
+        if starts_block(line) or CARRIES_ON.match(line):
+            pending = True
+
+        for char in code:
+            if char == "(":
+                parens += 1
+            elif char == ")":
+                parens = max(parens - 1, 0)
+            elif char == "{":
+                if pending and parens == 0:
+                    kind = "control"
+                elif FUNCTION_OPEN.search(code) and "](" not in code and parens == 0:
+                    kind = "function"
+                else:
+                    kind = "other"
+
+                stack.append((kind, index))
+                pending = pending and parens != 0
+            elif char == "}" and stack:
+                stack.pop()
+            elif char == ";" and parens == 0:
+                pending = False
+
+    return result
+
+
+def space_steps(text: str) -> str:
+    """The text with the blank lines of 5.4 that are not about control blocks: after a run of
+    declarations in a body, and before a function's final `return` when more than three lines come
+    before it."""
+    lines = text.split("\n")
+    codes = scan(lines)
+    kinds = brace_kinds(lines, codes)
+    after = set()
+    before = set()
+
+    for index, (line, code) in enumerate(zip(lines, codes)):
+        if not code:
+            continue
+
+        stack = kinds[index]
+        in_body = bool(stack) and stack[-1][0] in ("function", "control") and any(k == "function" for k, _ in stack)
+
+        if not in_body:
+            continue
+
+        # The next line that is not a comment: the step after this one.
+        following = index + 1
+
+        while following < len(lines) and codes[following] == "" and lines[following].strip().startswith("//"):
+            following += 1
+
+        if following >= len(lines) or codes[following] is None or not lines[following].strip():
+            continue
+
+        next_line = lines[following]
+
+        if is_declaration(code) and not is_declaration(codes[following]) and not ENDS_BLOCK.match(next_line) \
+                and not starts_block(next_line):
+            after.add(index)
+
+        # A function's final return, after more than three lines of its body.
+        kind, opening = stack[-1]
+
+        if kind != "function" or not re.match(r"^return\b.*;$", code) or lines[index + 1].strip() != "}":
+            continue
+
+        body = [k for k in range(opening + 1, index) if lines[k].strip()]
+        top = index
+
+        while top > 0 and lines[top - 1].strip().startswith("//"):
+            top -= 1
+
+        above = lines[top - 1].strip() if top > 0 else ""
+
+        if len(body) > 3 and above and not OPENING.search(code_of(above)):
+            before.add(top)
+
+    out: List[str] = []
+
+    for index, line in enumerate(lines):
+        if index in before and out and out[-1].strip():
+            out.append("")
+
+        out.append(line)
+
+        if index in after:
+            out.append("")
+
+    return "\n".join(out)
+
+
 def uncommented(text: str) -> List[int]:
     """Line numbers (1-based) of control blocks with no comment on the line above.
 
@@ -299,7 +433,7 @@ def formatted(command: List[str], path: Path) -> str:
         command + [f"--style=file:{STYLE}", str(path)], capture_output=True, check=True
     )
 
-    return space_blocks(done.stdout.decode("utf-8"))
+    return space_steps(space_blocks(done.stdout.decode("utf-8")))
 
 
 def relative(path: Path) -> str:
