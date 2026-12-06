@@ -994,18 +994,18 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
     });
 }
 
-void openrac_game_set_motors(int port, int small, int large) {
+void openrac_game_set_motors(int port, int small_motor, int large_motor) {
     c_boundary::call("openrac_game_set_motors", [&] {
 #ifdef OPENRAC_FRONTEND
         if (g_window) {
             frontend::set_motors(
-                port, small != 0, static_cast<std::uint8_t>(std::clamp(large, 0, 255))
+                port, small_motor != 0, static_cast<std::uint8_t>(std::clamp(large_motor, 0, 255))
             );
         }
 #endif
         (void)port;
-        (void)small;
-        (void)large;
+        (void)small_motor;
+        (void)large_motor;
     });
 }
 

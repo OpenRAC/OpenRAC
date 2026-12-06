@@ -261,6 +261,9 @@
   "more_places": {
    "func_0029DE68": "01:00305C50,04:00330D70,06:0034F968,08:0031C9F8,18:0032A980,20:00324A58",
    "#": "the WAD decompressor's level copies, which this release's catalogue names apart (func_PAL_/func_US2_L01_...): the same 720 bytes as func_0029D4D0's, and a tail"
-  }
+  },
+  "libraries": [
+   "func_00131620\tscf\tsceScfGetLanguage\thost\tThe PAL SDK language reader uses the port console language, as RAC1 does; the cached OSD word can predate the restored menu choice (T-69).\tint (void)"
+  ]
  }
 }
