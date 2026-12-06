@@ -45,7 +45,6 @@ Checks: >
   readability-function-size,
   readability-identifier-naming,
   readability-isolate-declaration,
-  readability-magic-numbers,
   readability-misleading-indentation,
   readability-static-definition-in-anonymous-namespace
 
@@ -58,11 +57,8 @@ FormatStyle: file
 ExtraArgs: ['-Wswitch-enum']
 
 CheckOptions:
-  # 6.5: every number other than 0 and 1 is named or commented. clang-tidy cannot see the comment,
-  # so a commented literal is a finding to read, not to change.
-  readability-magic-numbers.IgnoredIntegerValues: '0;1'
-  readability-magic-numbers.IgnoredFloatingPointValues: '0.0;1.0'
-  readability-magic-numbers.IgnorePowersOf2IntegerValues: false
+  # 6.5 (a number other than 0 and 1 is named or commented) is not checked here: clang-tidy cannot
+  # see the comment that makes a literal right, so review holds it.
 
   # A special member defaulted or deleted on its own is fine: the rule of zero is the aim.
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
