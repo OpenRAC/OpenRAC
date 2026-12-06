@@ -50,11 +50,10 @@ Level& current_level() {
 
 std::string find_home() {
 #if defined(_WIN32)
-    const char* home = std::getenv("USERPROFILE");
+    std::string h = env::system_variable("USERPROFILE").value_or("");
 #else
-    const char* home = std::getenv("HOME");
+    std::string h = env::system_variable("HOME").value_or("");
 #endif
-    std::string h = home != nullptr ? home : "";
     while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) {
         h.pop_back();
     }
