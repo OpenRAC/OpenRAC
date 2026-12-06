@@ -27,6 +27,7 @@
 
 #include "common/joining_thread.h"
 #include "common/log.h"
+#include "common/system_info.h"
 
 namespace openrac::renderer::pcsx2_pack {
 namespace {
@@ -195,8 +196,12 @@ std::optional<Picture> dds_blocks(const fs::path& path, AlphaScale alpha) {
     return Picture{std::make_shared<const Rgba8Image>(std::move(image)), nullptr};
 }
 
+// Pictures read from storage since configure(), for a capture (cache_stats).
+std::atomic<std::uint64_t> pictures_read{0};
+
 // The picture in `path` at `alpha`: blocks (dds_blocks) when the GPU takes them, else RGBA8.
 Picture load(const fs::path& path, AlphaScale alpha) {
+    pictures_read.fetch_add(1, std::memory_order_relaxed);
     const bool dds = lowercase(path_text(path.extension())) == ".dds";
     if (dds && blocks_taken.load(std::memory_order_relaxed)) {
         if (auto picture = dds_blocks(path, alpha)) {
@@ -219,16 +224,35 @@ std::size_t picture_bytes(const Picture& picture) {
            + (picture.blocks != nullptr ? picture.blocks->bytes() : 0);
 }
 
-// Pictures already read, so that one is not read twice. The limit is a few hundred MB; precaching
-// raises it (set_loading). Blocks take a quarter to an eighth of the texels' bytes, so many more
-// pictures fit when the GPU takes them.
+// Pictures already read, so that one is not read twice. Blocks take a quarter to an eighth of the
+// texels' bytes, so many more pictures fit when the GPU takes them. The limit follows the
+// device's memory (cache_limit_for); these are its floor and ceiling.
 #if defined(__ANDROID__)
 constexpr std::size_t kCacheBytes = std::size_t{256} << 20;
 constexpr std::size_t kPrecacheBytes = std::size_t{512} << 20;
+constexpr std::size_t kMostCacheBytes = std::size_t{1024} << 20;
+constexpr std::size_t kMostPrecacheBytes = std::size_t{2048} << 20;
 #else
 constexpr std::size_t kCacheBytes = std::size_t{512} << 20;
 constexpr std::size_t kPrecacheBytes = std::size_t{2048} << 20;
+constexpr std::size_t kMostCacheBytes = std::size_t{2048} << 20;
+constexpr std::size_t kMostPrecacheBytes = std::size_t{4096} << 20;
 #endif
+
+// The cache's limit: a sixteenth of the device's memory, an eighth when precaching, between the
+// floor and ceiling above. A pack whose pictures change faster than the cache holds them is read
+// from storage again and again: 256 MB holds about 16 pictures of 2048 x 2048 in RGBA8.
+std::size_t cache_limit_for(bool precache) {
+    constexpr std::uint64_t kShare = 16;
+    constexpr std::uint64_t kPrecacheShare = 8;
+    const std::uint64_t memory = system_info::memory_bytes();
+    const std::uint64_t share = memory / (precache ? kPrecacheShare : kShare);
+    return static_cast<std::size_t>(std::clamp<std::uint64_t>(
+        share,
+        precache ? kPrecacheBytes : kCacheBytes,
+        precache ? kMostPrecacheBytes : kMostCacheBytes
+    ));
+}
 
 struct CachedPicture {
     Picture picture;
@@ -385,17 +409,25 @@ public:
         m_next = 0;
     }
 
-    // Ends the thread, which finishes the picture it reads first.
+    // Ends the threads, each of which finishes the picture it reads first.
     void stop() {
         {
             const std::lock_guard guard(m_lock);
             m_stop = true;
         }
         m_wake.notify_all();
-        m_thread.join();
+        for (JoiningThread& thread : m_threads) {
+            thread.join();
+        }
     }
 
     std::uint64_t version() const { return m_version.load(std::memory_order_relaxed); }
+
+    // The pictures waiting to be read for a texture.
+    std::size_t queued() {
+        const std::lock_guard guard(m_lock);
+        return m_urgent.size();
+    }
 
 private:
     struct Job {
@@ -405,9 +437,12 @@ private:
     };
 
     void start() {
+        // Several readers: a picture waits less behind a big one, and storage reads overlap.
         if (!m_started) {
             m_started = true;
-            m_thread = JoiningThread([this] { run(); });
+            for (unsigned n = 0; n < kReaders; ++n) {
+                m_threads.emplace_back([this] { run(); });
+            }
         }
     }
 
@@ -472,9 +507,11 @@ private:
     std::atomic<std::uint64_t> m_version{0};
     bool m_dirty = false;
     std::chrono::steady_clock::time_point m_last_bump{};
+    // Threads reading pictures: storage and decoding overlap, without crowding the game's cores.
+    static constexpr unsigned kReaders = 3;
     bool m_started = false;
     bool m_stop = false;
-    JoiningThread m_thread;
+    std::vector<JoiningThread> m_threads;
 };
 
 Loader loader;
@@ -591,10 +628,11 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         cached_pictures.clear();
         cached_bytes = 0;
         ++pack_generation;
-        cache_limit = precaching ? kPrecacheBytes : kCacheBytes;
+        cache_limit = cache_limit_for(precaching);
     }
     forget_atlases();
     told_one_level = false;
+    pictures_read = 0;
     files.clear();
     crops.clear();
     crop_formats.clear();
@@ -682,6 +720,17 @@ std::uint64_t ready_version() {
     return loader.version();
 }
 
+CacheStats cache_stats() {
+    CacheStats stats;
+    stats.queued = loader.queued();
+    stats.read = pictures_read.load(std::memory_order_relaxed);
+    const std::lock_guard guard(cache_lock);
+    stats.bytes = cached_bytes;
+    stats.limit = cache_limit;
+    stats.pictures = cached_pictures.size();
+    return stats;
+}
+
 bool enabled() {
     return !files.empty() || !crops.empty();
 }
@@ -748,6 +797,21 @@ Picture find_drawn(
 ) {
     const fs::path* file = file_for(tex0, raster, palette);
     return file != nullptr ? find(*file, alpha, pending) : Picture{};
+}
+
+bool take(
+    Rgba8Image& image, const Picture& picture, std::shared_ptr<const CompressedImage>& drawn
+) {
+    // Blocks are drawn as they are; the image keeps the game's texels.
+    if (picture.blocks != nullptr) {
+        drawn = picture.blocks;
+        return true;
+    }
+    if (picture.image != nullptr) {
+        image = *picture.image;
+        return true;
+    }
+    return false;
 }
 
 bool replace(
