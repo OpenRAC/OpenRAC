@@ -27,6 +27,21 @@ def checks(source: str) -> list[str]:
     return re.findall(r"warning: .*\[([a-z0-9.,-]+)\]$", out, re.M)
 
 
+def header_checks(header: str, text: str) -> list[str]:
+    """The check names clang-tidy reports on HEADER (a path under port/, holding TEXT) when a C++ file
+    includes it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "port"
+        path = root / header
+        path.parent.mkdir(parents=True)
+        path.write_text(text)
+        source = root / "t.cpp"
+        source.write_text(f'#include "{header}"\n')
+        out = subprocess.run([CLANG_TIDY, f"--config-file={CONFIG}", str(source), "--", "-std=c++20",
+                              f"-I{root}"], capture_output=True, text=True, check=False).stdout
+    return re.findall(r"warning: .*\[([a-z0-9.,-]+)\]$", out, re.M)
+
+
 def nested(levels: int) -> str:
     """A function with LEVELS nested `if`s inside its body."""
     body = "--a;"
@@ -66,6 +81,12 @@ class ClangTidyConfig(unittest.TestCase):
     def test_const_cast_is_reported(self):
         self.assertIn("cppcoreguidelines-pro-type-const-cast",
                       checks("int f(const int* p) { return *const_cast<int*>(p); }\n"))
+
+    def test_a_c_contract_is_left_to_the_c_rules(self):
+        text = "typedef int openrac_s32;\n"
+        self.assertEqual(header_checks("runtime/include/openrac/ee.h", text), [])
+        self.assertEqual(header_checks("game/common/include/openrac/ui.h", text), [])
+        self.assertIn("modernize-use-using", header_checks("runtime/include/openrac/memory.h", text))
 
 
 if __name__ == "__main__":

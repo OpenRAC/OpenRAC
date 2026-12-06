@@ -48,9 +48,11 @@ Checks: >
   readability-misleading-indentation,
   readability-static-definition-in-anonymous-namespace
 
-# Only the port's own headers; a game's hand C and build trees are not the port's C++.
+# Only the port's own headers; a game's hand C and build trees are not the port's C++, and neither
+# are the C contracts (section 14.1: they stay C, and section 2 holds C to the C rules alone).
+# memory.h and elf.h, beside them, are C++.
 HeaderFilterRegex: '.*/port/.*'
-ExcludeHeaderFilterRegex: '.*/(hand|build|_deps)/.*'
+ExcludeHeaderFilterRegex: '.*/((hand|build|_deps)/.*|runtime/include/openrac/(ee|ee_ops|foreign|guest|host_env|ps2float)\.h|game/common/include/openrac/[^/]*\.h)$'
 FormatStyle: file
 
 # 12.8: a switch on an enumeration names every enumerator; a default does not hide a missing one.
