@@ -97,8 +97,10 @@ std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
     keys.a = read<std::uint32_t>(bytes, table + 4u * static_cast<std::uint32_t>(i));
     keys.b = read<std::uint32_t>(bytes, table + 4u * static_cast<std::uint32_t>(next));
     keys.t = at - static_cast<float>(i);
-    // A packed frame (a tagged pointer) is not one the evaluator reads.
-    if ((keys.a >> 28) != 0 || (keys.b >> 28) != 0) {
+    const std::uint32_t cls = read<std::uint32_t>(bytes, hero + 0x24) & kAddress;
+    // A packed frame (a tagged pointer) or one the class does not hold is not one the evaluator
+    // reads.
+    if ((keys.a >> 28) != 0 || (keys.b >> 28) != 0 || !scene::key_gap(bytes, cls, keys.a, keys.b)) {
         return {};
     }
     const auto pose = scene::moby_palette(bytes, hero, keys);
@@ -120,6 +122,31 @@ std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
         out.push_back(c);
     }
     return out;
+}
+
+// The hero's sequence count, or 0 when his first frame is not one the evaluator reads (a game
+// that lays its frames out otherwise). Checked once per class.
+int readable_poses(std::uint32_t hero, std::uint32_t cls) {
+    static std::uint32_t checked = 0;
+    static int count = 0;
+    // Known already.
+    if (cls == checked) {
+        return count;
+    }
+    checked = cls;
+    count = 0;
+    const auto seq = cls == 0 ? std::nullopt : sequence_of(hero, 0);
+    // No first sequence.
+    if (!seq) {
+        return count;
+    }
+    const auto bytes = ram();
+    const std::uint32_t first = read<std::uint32_t>(bytes, seq->first);
+    // A frame of his class.
+    if ((first >> 28) == 0 && scene::key_gap(bytes, cls, first, first)) {
+        count = read<std::uint8_t>(bytes, cls + 0x0C);
+    }
+    return count;
 }
 
 bool same(const std::optional<PoseChoice>& a, const std::optional<PoseChoice>& b) {
@@ -156,7 +183,7 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
     }
     const std::uint32_t hero = kept.addresses[*i];
     const std::uint32_t cls = read<std::uint32_t>(ram(), hero + 0x24) & kAddress;
-    g_count.store(cls == 0 ? 0 : read<std::uint8_t>(ram(), cls + 0x0C), std::memory_order_relaxed);
+    g_count.store(readable_poses(hero, cls), std::memory_order_relaxed);
     // Nothing asked and nothing to give back.
     if (!choice && !g_pose.to && g_pose.t >= 1.0f) {
         return;

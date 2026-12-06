@@ -31,6 +31,7 @@ public:
 
 private:
     FrameBuffer m_copy;
+    FrameBuffer m_out;                   // The blurred picture, before it goes back.
     std::array<FrameBuffer, 2> m_focus;  // The focus pull, read from one and written to the other.
     int m_focus_now = 0;
     bool m_focus_known = false;

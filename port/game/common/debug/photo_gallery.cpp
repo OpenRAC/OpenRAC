@@ -6,7 +6,9 @@
 // folder's pictures, newest first, one at a time over the blurred game, browsed with the arrows.
 // It only reads the pictures; nothing is deleted or changed.
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <span>
@@ -30,6 +32,7 @@ constexpr float kLastSeconds = 2.6f;   // how long the last photo's print stays 
 constexpr float kRiseSeconds = 0.45f;  // its rise and its fall
 constexpr float kOpenRate = 12.0f;     // the gallery coming and going
 constexpr float kTurnSeconds = 0.34f;  // a change of picture
+constexpr int kLargestPrint = 2048;    // a print's longest side in pixels: past it, it is shrunk
 
 // A print on the screen: its texture and its size in pixels.
 struct Print {
@@ -51,6 +54,7 @@ struct Gallery {
     int slot = 1;       // the slot `now` is in (1 or 2; `before` is in the other)
     float turn = 1.0f;  // 0 to 1: the change of picture, done at 1
     int way = 1;        // its way: 1 to the next (older), -1 back
+    ImVec2 at{}, to{};  // where the picture in view was drawn, for a click or a tap
 };
 
 Gallery g;
@@ -62,6 +66,65 @@ float out_cubic(float t) {
 
 float text_width(ImFont* font, const std::string& text) {
     return font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text.c_str()).x;
+}
+
+// `rgba` (`width` x `height`) shrunk by a whole factor until its longest side fits
+// kLargestPrint, each pixel the mean of the block it stands for.
+std::vector<std::uint8_t> shrink(
+    std::span<const std::uint8_t> rgba, int width, int height, int& out_width, int& out_height
+) {
+    const int step = std::max(1, (std::max(width, height) + kLargestPrint - 1) / kLargestPrint);
+    out_width = std::max(1, width / step);
+    out_height = std::max(1, height / step);
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(out_width) * out_height * 4);
+    // Each row of the print.
+    for (int y = 0; y < out_height; ++y) {
+        // Each pixel of the row.
+        for (int x = 0; x < out_width; ++x) {
+            std::array<unsigned, 4> sum{};
+            // The block's rows.
+            for (int dy = 0; dy < step; ++dy) {
+                const std::uint8_t* row =
+                    rgba.data() + (static_cast<std::size_t>(y * step + dy) * width + x * step) * 4;
+                // Each byte of the block's row.
+                for (int i = 0; i < step * 4; ++i) {
+                    sum[static_cast<std::size_t>(i % 4)] += row[i];
+                }
+            }
+            const auto count = static_cast<unsigned>(step * step);
+            // Each channel's mean.
+            for (std::size_t c = 0; c < 4; ++c) {
+                out[(static_cast<std::size_t>(y) * out_width + x) * 4 + c] =
+                    static_cast<std::uint8_t>(sum[c] / count);
+            }
+        }
+    }
+    return out;
+}
+
+// Puts a picture in `slot`, shrunk first when it is large; its print.
+Print put_print(int slot, int width, int height, std::span<const std::uint8_t> rgba) {
+    // Not a whole picture.
+    if (width <= 0 || height <= 0
+        || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4) {
+        return {};
+    }
+    int w = width;
+    int h = height;
+    std::vector<std::uint8_t> small;
+    // Large: shrunk, so it fits any GPU's textures and takes little memory.
+    if (std::max(width, height) > kLargestPrint) {
+        small = shrink(rgba, width, height, w, h);
+        rgba = small;
+    }
+    unsigned texture = 0;
+    run_graphics([&] { texture = prints::put(slot, w, h, rgba); });
+    return {texture, w, h};
+}
+
+// Whether a photo is being taken: the gallery and the last photo's print stay out of it.
+bool shooting() {
+    return s.photo.shoot || s.photo.exposing || s.shot_tick.has_value() || s.photo.shot_scale > 1;
 }
 
 // The screenshots folder's pictures, newest first.
@@ -105,15 +168,12 @@ void show(int index, int way) {
         w = h = 0;
     }
     const int slot = 3 - g.slot;
-    unsigned texture = 0;
-    run_graphics([&] {
-        texture = prints::put(
-            slot, w, h, std::span<const std::uint8_t>(pixels, static_cast<std::size_t>(w) * h * 4)
-        );
-    });
+    const Print print = put_print(
+        slot, w, h, std::span<const std::uint8_t>(pixels, static_cast<std::size_t>(w) * h * 4)
+    );
     stbi_image_free(pixels);
     g.before = g.now;
-    g.now = {texture, w, h};
+    g.now = print;
     g.slot = slot;
     g.turn = 0.0f;
     g.way = way;
@@ -168,8 +228,8 @@ void draw_print(ImDrawList* list, const Print& p, ImVec2 a, ImVec2 b, float alph
 // The last photo's print in the bottom right corner: it rises, stays a moment and sinks.
 void draw_last(const ImGuiViewport* viewport) {
     const float since = static_cast<float>(ImGui::GetTime() - g.last_at);
-    // Gone, or the gallery is over it.
-    if (g.last.texture == 0 || since > kLastSeconds + kRiseSeconds || g.open) {
+    // Gone, the gallery is over it, or a photo is being taken (it would be in it).
+    if (g.last.texture == 0 || since > kLastSeconds + kRiseSeconds || g.open || shooting()) {
         return;
     }
     const float rise = since < kRiseSeconds
@@ -255,6 +315,8 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
     // The one in view, coming in from the other side.
     if (!g.files.empty()) {
         auto [a, b] = fit(g.now, centre, ImVec2(room.x * grow, room.y * grow));
+        g.at = a;
+        g.to = b;
         const float dx = static_cast<float>(g.way) * shift * (1.0f - turn);
         draw_print(list, g.now, ImVec2(a.x + dx, a.y), ImVec2(b.x + dx, b.y), alpha * turn);
     }
@@ -290,6 +352,18 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
         );
     }
     const bool pad = s.menu_motion.pad;
+    // A touch screen has no keys: a line on what a tap does.
+    if (drawer_possible() && !pad) {
+        const char* line = "Tap a side to browse, outside to close";
+        list->AddText(
+            small,
+            small->FontSize,
+            ImVec2(centre.x - text_width(small, line) * 0.5f, foot - small->FontSize * 0.5f),
+            ui_colors::fade(ui().soft, alpha),
+            line
+        );
+        return;
+    }
     const std::string back = pad ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_DPAD_LEFT) : "Left";
     const std::string on = pad ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_DPAD_RIGHT) : "Right";
     const std::string shut = pad ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_EAST) : "G";
@@ -323,9 +397,7 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
 void photo_gallery_taken(
     const std::string& path, int width, int height, std::span<const std::uint8_t> rgba
 ) {
-    unsigned texture = 0;
-    run_graphics([&] { texture = prints::put(kLastSlot, width, height, rgba); });
-    g.last = {texture, width, height};
+    g.last = put_print(kLastSlot, width, height, rgba);
     g.last_name = std::filesystem::path(path).filename().string();
     g.last_at = ImGui::GetTime();
 }
@@ -351,8 +423,12 @@ bool photo_gallery_event(const SDL_Event& e) {
     const bool button = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     const SDL_Keycode key = down ? e.key.key : SDLK_UNKNOWN;
     const int b = button ? e.gbutton.button : -1;
-    // Shut: only G (or the pad's Back) opens it.
+    // Shut: only G (or the pad's Back) opens it, and not while a photo is being taken.
     if (!g.open) {
+        // A photo being taken keeps its keys.
+        if (shooting()) {
+            return false;
+        }
         // G or Back.
         if ((down && !e.key.repeat && key == SDLK_G) || b == SDL_GAMEPAD_BUTTON_BACK) {
             photo_gallery_toggle();
@@ -382,6 +458,23 @@ bool photo_gallery_event(const SDL_Event& e) {
         }
         return true;
     }
+    // A click or a tap: on the picture's left or right half it browses, outside it closes.
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
+        const float x = e.button.x;
+        const float y = e.button.y;
+        // Outside the picture: closed.
+        if (x < g.at.x || x > g.to.x || y < g.at.y || y > g.to.y) {
+            photo_gallery_toggle();
+            return true;
+        }
+        const int step = x < (g.at.x + g.to.x) * 0.5f ? -1 : 1;
+        const int next = std::clamp(g.index + step, 0, static_cast<int>(g.files.size()) - 1);
+        // Not past an end.
+        if (next != g.index) {
+            show(next, step);
+        }
+        return true;
+    }
     // The wheel browses too.
     if (e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.y != 0.0f) {
         const int step = e.wheel.y < 0.0f ? 1 : -1;
@@ -399,6 +492,10 @@ bool photo_gallery_event(const SDL_Event& e) {
 }
 
 void photo_gallery_frame(const Shown& shown) {
+    // The menu over it, or photo mode gone: it shuts.
+    if (g.open && (s.menu_open || !s.photo.on)) {
+        photo_gallery_toggle();
+    }
     const float seconds = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
     const float target = g.open ? 1.0f : 0.0f;
     g.appear += (target - g.appear) * (1.0f - std::exp(-kOpenRate * seconds));

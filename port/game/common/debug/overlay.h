@@ -105,6 +105,8 @@ void photo_gallery_release();
 std::optional<double> photo_slow_seconds();
 // A long exposure lets one more tick through: true (and counted) while it has ticks left.
 bool photo_exposure_tick();
+// Stops a long exposure, its frames dropped.
+void stop_exposure();
 // Photo mode is on, or still easing out of view (its bar, its look): the overlay keeps drawing.
 bool photo_mode_busy();
 // A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
@@ -279,11 +281,13 @@ struct PhotoMode {
     int shot_scale = 1;  // the world is drawn this many times larger, for a large photo
     std::optional<PhotoShot> pending_shot;  // a large photo for the next frame to take
     std::uint64_t shot_serial = 0;          // counts the large photos
+    int shot_frames = 0;                    // frames a large photo has been waited for
     bool exposing = false;                  // a long exposure is being gathered
     int exposure_ticks = 0;                 // the ticks it still runs the game for
     int exposure_frames = 0;                // the frames gathered so far
     std::vector<float> exposure_sum;        // their pixels added up, RGB, top row first
     std::array<int, 4> exposure_crop{};     // the picture's part gathered: left, top, w, h
+    std::array<int, 2> exposure_window{};   // the window's size when it began
 };
 
 // Everything the overlay keeps between frames: what the environment asked for, what the last

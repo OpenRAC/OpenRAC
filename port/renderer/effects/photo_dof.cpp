@@ -28,6 +28,7 @@ PhotoDof::~PhotoDof() {
 
 void PhotoDof::release() {
     m_copy.release();
+    m_out.release();
     m_focus[0].release();
     m_focus[1].release();
     m_focus_shader.release();
@@ -66,6 +67,10 @@ void PhotoDof::apply(
         && ((m_copy.width() == output.width() && m_copy.height() == output.height()
              && m_copy.float_colour() == output.float_colour())
             || m_copy
+                   .create(output.width(), output.height(), error, 1, false, output.float_colour()))
+        && ((m_out.width() == output.width() && m_out.height() == output.height()
+             && m_out.float_colour() == output.float_colour())
+            || m_out
                    .create(output.width(), output.height(), error, 1, false, output.float_colour()))
         && (m_focus[0].id() || m_focus[0].create(1, 1, error, 1, false, true))
         && (m_focus[1].id() || m_focus[1].create(1, 1, error, 1, false, true));
@@ -114,7 +119,7 @@ void PhotoDof::apply(
     m_focus_now = 1 - m_focus_now;
     m_focus_known = true;
 
-    // The blur, read from a copy of the picture (no feedback on the target).
+    // The blur: read from a copy, drawn to its own target, copied back (the picture's depth is read).
     output.blit_to(m_copy.id(), output.width(), output.height());
     m_shader.use();
     glUniform4fv(m_shader.uniform("lens"), 1, lens);
@@ -130,15 +135,14 @@ void PhotoDof::apply(
     glBindTexture(GL_TEXTURE_2D, output.depth_texture());
     glActiveTexture(GL_TEXTURE0 + 2);
     glBindTexture(GL_TEXTURE_2D, next.colour_texture());
-    glBindFramebuffer(GL_FRAMEBUFFER, output.id());
+    glBindFramebuffer(GL_FRAMEBUFFER, m_out.id());
     glViewport(0, 0, output.width(), output.height());
     const RasterTexture reads[3] =
         {{m_copy.colour_texture()}, {output.depth_texture()}, {next.colour_texture()}};
-    raster_pass(
-        "photo depth blur", {output.id(), output.width(), output.height()}, {{}, reads}, [] {
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-        }
-    );
+    raster_pass("photo depth blur", {m_out.id(), output.width(), output.height()}, {{}, reads}, [] {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    });
+    m_out.blit_to(output.id(), output.width(), output.height());
     glActiveTexture(GL_TEXTURE0 + 2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0 + 1);

@@ -61,16 +61,26 @@ bool write_png(
 }
 
 void write_png_later(
-    std::string path, int width, int height, std::vector<std::uint8_t> rgba, std::string written
+    std::string path,
+    int width,
+    int height,
+    std::vector<std::uint8_t> rgba,
+    std::string written,
+    std::function<void(bool)> done
 ) {
     static Writer writer;
     {
         const std::lock_guard held(writer.lock);
-        writer.jobs.emplace_back([=, rgba = std::move(rgba)] {
-            if (write_png(path, width, height, rgba)) {
+        writer.jobs.emplace_back([=, rgba = std::move(rgba), done = std::move(done)] {
+            const bool ok = write_png(path, width, height, rgba);
+            if (ok) {
                 log::info("{}", written);
             } else {
                 log::warn("cannot write {}", path);
+            }
+            // Someone waits to hear how it went.
+            if (done) {
+                done(ok);
             }
         });
     }

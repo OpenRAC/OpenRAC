@@ -69,6 +69,7 @@ struct PhotoPose {
     float orbit_distance = 0;
     float orbit_height = 0;
     bool orbit = true;
+    std::uint64_t serial = 0;  // the photo start it was drawn in (PhotoView::serial)
 };
 
 // A pose for Ratchet from his own animations (frontend/photo_pose.h): a sequence of his class and
@@ -131,6 +132,9 @@ public:
 
     // Photo mode's camera as last drawn, for a saved view (any thread).
     static PhotoPose drawn_photo_pose();
+
+    // The game's own camera's eye as last drawn, before the freecam took over (any thread).
+    static std::optional<scene::Vec3> drawn_game_eye();
 
 private:
     // Moves the fly pose for photo mode (orbit or flight, then the limit and the walls) and puts

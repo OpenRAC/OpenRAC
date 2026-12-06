@@ -24,6 +24,7 @@ constexpr float kGoSeconds = 0.9f;      // the glide to a saved view
 // Photo mode's camera as last drawn (DebugCamera::drawn_photo_pose).
 std::mutex g_pose_mutex;
 PhotoPose g_pose;
+std::optional<scene::Vec3> g_game_eye;  // The game's own camera, last drawn (g_pose_mutex).
 
 // The turn from `a` to `b` the short way round, in radians.
 float turn_between(float a, float b) {
@@ -112,6 +113,11 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
     const bool inspection = settings.enabled && settings.mode == CameraDebugMode::CullingInspection;
     input.keep_pvs_history = !settings.enabled || inspection;
     input.culling_camera.reset();
+    // The game's own camera drawn: noted for photo mode's start.
+    if (!settings.enabled) {
+        const std::scoped_lock lock(g_pose_mutex);
+        g_game_eye = input.camera.position;
+    }
     // Preserve the live gameplay or cutscene camera before replacing the displayed view.
     if (inspection) {
         input.culling_camera = input.camera;
@@ -179,6 +185,7 @@ void DebugCamera::apply_photo(
     // A new start begins at the hero's chest; a switch to orbit keeps the centre where it was.
     if (photo.serial != m_photo_serial) {
         m_orbit_height = 0;
+        m_go_t = 1;
     }
     scene::Vec3 centre{photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
     // A saved view asked for: the glide there begins where the camera is, and a switch to orbit
@@ -190,6 +197,17 @@ void DebugCamera::apply_photo(
         };
         m_go_to = *photo.go_to;
         m_go_t = 0;
+        // Held to this start's limit, so the glide does not end in a jump.
+        if (photo.limit > 0) {
+            m_go_to.orbit_distance = std::clamp(m_go_to.orbit_distance, kNearestOrbit, photo.limit);
+            m_go_to.orbit_height = std::clamp(m_go_to.orbit_height, -photo.limit, photo.limit);
+            const scene::Vec3 out = minus(m_go_to.position, photo.pivot);
+            const float reach = length(out);
+            // Past the limit's sphere: on it.
+            if (reach > photo.limit) {
+                m_go_to.position = along(photo.pivot, m_go_to.position, photo.limit / reach);
+            }
+        }
         m_photo_orbit = photo.orbit;
     }
     // A new start, or a switch to orbit, aims the camera at the centre from where it is.
@@ -216,11 +234,12 @@ void DebugCamera::apply_photo(
         if (photo.orbit) {
             centre = {photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
             const scene::Vec3 forward = m_fly.forward();
-            m_fly.position = {
+            const scene::Vec3 eye{
                 centre[0] - forward[0] * m_orbit_distance,
                 centre[1] - forward[1] * m_orbit_distance,
                 centre[2] - forward[2] * m_orbit_distance,
             };
+            m_fly.position = stop_at_wall(walls, centre, eye);
         } else {
             m_fly.position = along(m_go_from.position, m_go_to.position, t);
         }
@@ -276,8 +295,15 @@ void DebugCamera::apply_photo(
     input.camera.position = m_fly.position;
     {
         const std::scoped_lock lock(g_pose_mutex);
-        g_pose =
-            {m_fly.position, m_fly.yaw, m_fly.pitch, m_orbit_distance, m_orbit_height, photo.orbit};
+        g_pose = {
+            m_fly.position,
+            m_fly.yaw,
+            m_fly.pitch,
+            m_orbit_distance,
+            m_orbit_height,
+            photo.orbit,
+            photo.serial,
+        };
     }
     // The lens is the game's, its focal length scaled (math.h: a diagonal projection).
     input.camera.projection[0] *= photo.zoom;
@@ -287,5 +313,10 @@ void DebugCamera::apply_photo(
 PhotoPose DebugCamera::drawn_photo_pose() {
     const std::scoped_lock lock(g_pose_mutex);
     return g_pose;
+}
+
+std::optional<scene::Vec3> DebugCamera::drawn_game_eye() {
+    const std::scoped_lock lock(g_pose_mutex);
+    return g_game_eye;
 }
 }  // namespace openrac::frontend

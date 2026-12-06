@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -19,8 +20,14 @@ bool write_png(
 // As write_png, on a thread of its own: encoding a window's PNG stops a frame for about a second.
 // Logs `written` once the file is written (a warning if it cannot be). Those still waiting at
 // exit are written then.
+// `done`, when given, is told on the writer's thread whether the file was written.
 void write_png_later(
-    std::string path, int width, int height, std::vector<std::uint8_t> rgba, std::string written
+    std::string path,
+    int width,
+    int height,
+    std::vector<std::uint8_t> rgba,
+    std::string written,
+    std::function<void(bool)> done = {}
 );
 
 }  // namespace openrac::scene

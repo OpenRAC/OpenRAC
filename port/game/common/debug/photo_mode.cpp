@@ -42,7 +42,15 @@ void hold_back_input() {
 constexpr float kChest = 1.0f;         // game units above the hero's feet the orbit turns round
 constexpr float kNearLimit = 6.0f;     // game units: Limit "Near"
 constexpr float kMostPoses = 255.0f;   // Pose's slider end: no class has more sequences
-constexpr int kDepthBlur = 3;          // Focus blur "Depth": the world blurred by distance
+constexpr int kDepthBlur = 3;
+constexpr int kShotWaitFrames = 90;  // frames a large photo may take before it is given up
+// The most pixels a large photo's frame may have: its targets and copies take about 30 bytes a
+// pixel, so a phone gets less.
+#if defined(__ANDROID__)
+constexpr double kShotPixels = 16.0e6;
+#else
+constexpr double kShotPixels = 40.0e6;
+#endif                                 // Focus blur "Depth": the world blurred by distance
 constexpr float kFarLimit = 20.0f;     // game units: Limit "Far"
 constexpr float kMinFov = 10.0f;       // degrees across, the narrowest lens
 constexpr float kMaxFov = 120.0f;      // degrees across, the widest lens
@@ -430,6 +438,10 @@ float slider_value(int setting) {
 void set_slider(int setting, float v) {
     const Spec& spec = kSpecs[setting];
     v = std::clamp(v, spec.low, spec.high);
+    // A pose no further than the hero's last.
+    if (setting == kPose) {
+        v = std::min(v, static_cast<float>(hero_pose_count()));
+    }
     // The field of view is the zoom's; the rest are kept as they are.
     if (setting == kFov) {
         set_fov(v);
@@ -491,8 +503,22 @@ void read_kept() {
                 >> v.pose.yaw >> v.pose.pitch >> v.pose.orbit_distance >> v.pose.orbit_height
                 >> orbit >> v.zoom >> v.roll;
             v.pose.orbit = orbit != 0;
-            // Whole and in range only.
-            if (words && slot >= 0 && slot < 4) {
+            const std::array<float, 9> numbers{
+                v.pose.position[0],
+                v.pose.position[1],
+                v.pose.position[2],
+                v.pose.yaw,
+                v.pose.pitch,
+                v.pose.orbit_distance,
+                v.pose.orbit_height,
+                v.zoom,
+                v.roll,
+            };
+            const bool finite = std::all_of(numbers.begin(), numbers.end(), [](float n) {
+                return std::isfinite(n);
+            });
+            // Whole, real numbers and in range only.
+            if (words && finite && v.zoom > 0.0f && slot >= 0 && slot < 4) {
                 s.photo.views[level][static_cast<std::size_t>(slot)] = v;
             }
         } else if (kind == "look") {
@@ -501,8 +527,8 @@ void read_kept() {
             std::string name;
             float v = 0.0f;
             words >> slot >> name >> v;
-            // A setting this version knows, in range.
-            if (!words || slot < 0 || slot >= 3) {
+            // A real number for a slot there is.
+            if (!words || !std::isfinite(v) || slot < 0 || slot >= 3) {
                 continue;
             }
             auto& look = s.photo.looks[static_cast<std::size_t>(slot)];
@@ -578,9 +604,14 @@ void write_kept() {
 // Keeps the camera, its lens and its tilt as view `slot` of this level.
 void keep_view(int slot) {
     read_kept();
+    const PhotoPose pose = DebugCamera::drawn_photo_pose();
+    // No frame drawn since this start yet: nothing of it to keep.
+    if (pose.serial != s.photo.serial) {
+        return;
+    }
     value(kView) = static_cast<float>(slot);
     s.photo.views[s.level][static_cast<std::size_t>(slot)] =
-        SavedPhotoView{DebugCamera::drawn_photo_pose(), s.photo.zoom, value(kRoll)};
+        SavedPhotoView{pose, s.photo.zoom, value(kRoll)};
     write_kept();
 }
 
@@ -598,7 +629,8 @@ void go_view(int slot) {
     ++s.photo.go_serial;
     value(kMode) = v.pose.orbit ? 0.0f : 1.0f;
     s.photo.zoom = v.zoom;
-    value(kRoll) = v.roll;
+    set_fov(lens_fov());
+    set_slider(kRoll, v.roll);
 }
 
 // Keeps the look and light as look `slot`.
@@ -620,7 +652,12 @@ void use_look(int slot) {
     for (int i = 0; i < kSettingCount; ++i) {
         // A look's own only.
         if (in_look(i)) {
-            value(i) = (*look)[static_cast<std::size_t>(i)];
+            const Spec& spec = kSpecs[i];
+            const float v = (*look)[static_cast<std::size_t>(i)];
+            // Held to what the setting can be: a file may hold anything.
+            value(i) = spec.kind == Kind::Choice
+                           ? std::clamp(std::round(v), 0.0f, static_cast<float>(spec.count - 1))
+                           : std::clamp(v, spec.low, spec.high);
         }
     }
 }
@@ -722,8 +759,8 @@ std::vector<int> tab_settings(int tab) {
     std::vector<int> out;
     // Each setting, kept when it is on that tab.
     for (int i = 0; i < kSettingCount; ++i) {
-        // Only that tab's.
-        if (kSpecs[i].tab == tab) {
+        // Only that tab's; the poses only where the hero has poses to show.
+        if (kSpecs[i].tab == tab && ((i != kPose && i != kPoseFrame) || hero_pose_count() > 0)) {
             out.push_back(i);
         }
     }
@@ -1810,9 +1847,19 @@ void enter_photo_mode() {
     s.photo.level = s.level;
     s.photo.pivot = scene::Vec3{position[0], position[1], position[2] + kChest};
     float eye[3]{};
+    // The game's camera: its own data where the game gives it, else the eye last drawn.
+    bool has_eye =
+        openrac_game_camera_position != nullptr && openrac_game_camera_position(eye) != 0;
+    // No hook (Going Commando, Up Your Arsenal): the drawn eye.
+    if (const auto drawn = DebugCamera::drawn_game_eye(); !has_eye && drawn) {
+        eye[0] = (*drawn)[0];
+        eye[1] = (*drawn)[1];
+        eye[2] = (*drawn)[2];
+        has_eye = true;
+    }
     // The game's camera far from Ratchet (a cutscene's, a wide shot): free flight with no limit,
     // from that camera, so the scene's own framing is where the photo starts.
-    if (openrac_game_camera_position != nullptr && openrac_game_camera_position(eye) != 0
+    if (has_eye
         && std::hypot(
                eye[0] - s.photo.pivot[0], eye[1] - s.photo.pivot[1], eye[2] - s.photo.pivot[2]
            ) > kFarLimit) {
@@ -1847,9 +1894,10 @@ void leave_photo_mode() {
     }
     s.photo.on = false;
     s.photo.shoot = false;
-    s.photo.exposing = false;
-    s.photo.exposure_ticks = 0;
+    stop_exposure();
     s.photo.shot_scale = 1;
+    s.photo.shot_frames = 0;
+    s.photo.pending_shot.reset();
     // The gallery goes with it.
     if (photo_gallery_open()) {
         photo_gallery_toggle();
@@ -1904,6 +1952,15 @@ bool photo_mode_event(const SDL_Event& e) {
         const SDL_Keycode key = down ? e.key.key : SDLK_UNKNOWN;
         const bool shift = down && (e.key.mod & SDL_KMOD_SHIFT) != 0;
         const int b = button ? e.gbutton.button : -1;
+        // A photo being taken: Esc or the east button stops a long exposure; nothing else
+        // changes the picture until it is done.
+        if (s.photo.exposing || s.photo.shoot || s.photo.pending_shot || s.photo.shot_scale > 1) {
+            // Stop the long exposure; a large photo is only a few frames.
+            if (s.photo.exposing && (key == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST)) {
+                stop_exposure();
+            }
+            return true;
+        }
         // Leave: Esc or the east button.
         if (key == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST) {
             leave_photo_mode();
@@ -2012,6 +2069,18 @@ bool photo_mode_event(const SDL_Event& e) {
     return false;
 }
 
+// The Size picked, made smaller until the frame fits kShotPixels (at least the window's).
+int shot_scale(const Shown& shown) {
+    const double pixels =
+        static_cast<double>(shown.box_width) * static_cast<double>(shown.box_height);
+    int n = choice(kSize) + 1;
+    // Too many pixels: one size down.
+    while (n > 1 && pixels * n * n > kShotPixels) {
+        --n;
+    }
+    return n;
+}
+
 // Once a frame while photo mode is on: Z and C roll the picture; the bar, the grid and the hint
 // are drawn, except in the frame the photo is taken in.
 void photo_mode_frame(const Shown& shown) {
@@ -2020,6 +2089,21 @@ void photo_mode_frame(const Shown& shown) {
         leave_photo_mode();
     }
     const bool on = s.photo.on && !s.menu_open;
+    // The menu over a long exposure stops it: its frames would be in the photo.
+    if (s.photo.exposing && s.menu_open) {
+        stop_exposure();
+    }
+    // A large photo that never came back (the frame was not drawn: a minimized window, the
+    // menu): the world goes back to the window's size and the player is told.
+    if (s.photo.shot_scale > 1 && !motion.shoot_armed && !s.photo.shoot
+        && ++s.photo.shot_frames > kShotWaitFrames) {
+        s.photo.shot_scale = 1;
+        s.photo.shot_frames = 0;
+        s.photo.pending_shot.reset();
+        notify(
+            {.title = "The large photo could not be taken", .tone = Tone::Error, .seconds = 6.0}
+        );
+    }
     ease(motion.zoom, s.photo.zoom, kLensRate);
     ease(motion.roll, value(kRoll), kLensRate);
     const float depth = on && choice(kBlur) == kDepthBlur ? value(kBlurStrength) : 0.0f;
@@ -2053,7 +2137,7 @@ void photo_mode_frame(const Shown& shown) {
             motion.zoom = s.photo.zoom;
             motion.roll = value(kRoll);
             motion.shoot_armed = true;
-            s.photo.shot_scale = choice(kSize) + 1;
+            s.photo.shot_scale = shot_scale(shown);
             return;
         }
         motion.shoot_armed = false;
@@ -2081,6 +2165,7 @@ void photo_mode_frame(const Shown& shown) {
             s.photo.exposure_frames = 0;
             s.photo.exposure_sum.clear();
             s.photo.exposure_crop = crop;
+            s.photo.exposure_window = {shown.window_width, shown.window_height};
             s.photo.shot_scale = 1;
             motion.flash = 0.0f;
             return;
@@ -2123,6 +2208,13 @@ void photo_mode_frame(const Shown& shown) {
     if (motion.appear > 0.002f) {
         draw_bar(smooth(motion.appear), on && !s.photo.hidden);
     }
+}
+
+void stop_exposure() {
+    s.photo.exposing = false;
+    s.photo.exposure_ticks = 0;
+    s.photo.exposure_frames = 0;
+    s.photo.exposure_sum = {};
 }
 
 bool photo_exposure_tick() {

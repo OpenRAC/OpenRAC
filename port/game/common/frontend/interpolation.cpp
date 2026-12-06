@@ -1393,6 +1393,11 @@ void start_step_glide(double seconds, bool even) {
     g_glide_ease = even ? step_glide::Ease::Even : step_glide::Ease::Smooth;
 }
 
+void stop_step_glide() {
+    g_glide_pending = false;
+    g_glide_seconds = 0.0;
+}
+
 bool step_gliding() {
     return g_glide_pending
            || g_glide_seconds > 0.0

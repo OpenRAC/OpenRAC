@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -23,6 +24,7 @@
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -631,18 +633,39 @@ void panel(const Shown& shown) {
 
 // A screenshot's file: in OpenRAC's screenshots folder (program/file_places.h), which the menu's
 // Files tab opens. A second one of the same tick (a held game, photo mode) gets _2, _3 and so on.
+// A name given out is not given again in this run, even before its file is written (a large
+// photo is written on a thread of its own, seconds later).
 std::string shot_name(std::uint64_t tick, bool enhanced) {
+    static std::set<std::filesystem::path> given;
     const char* kind = enhanced ? "_enhanced" : "";
     std::filesystem::path path =
         program::screenshots_dir() / std::format("openrac_window_{}{}.png", tick, kind);
     std::error_code error;
     // Taken: the next free number after it.
-    for (int n = 2; std::filesystem::exists(path, error); ++n) {
+    for (int n = 2; std::filesystem::exists(path, error) || given.contains(path); ++n) {
         path =
             program::screenshots_dir() / std::format("openrac_window_{}{}_{}.png", tick, kind, n);
     }
+    given.insert(path);
     const std::u8string text = path.u8string();
     return std::string(text.begin(), text.end());
+}
+
+// Photos written on the writer's thread that could not be: told on the next frame.
+std::atomic<int> g_photo_write_failures{0};
+
+// Writes a photo on a thread of its own and shows it as the last photo; a failure is told later.
+void write_photo_later(
+    const std::string& path, int width, int height, std::vector<std::uint8_t> rgba
+) {
+    photo_gallery_taken(path, width, height, rgba);
+    s.message = "photo written to " + path;
+    scene::write_png_later(path, width, height, std::move(rgba), s.message, [](bool ok) {
+        // Only a failure is told; the last photo's print says it was taken.
+        if (!ok) {
+            g_photo_write_failures.fetch_add(1);
+        }
+    });
 }
 
 // The window as it is now, overlay included (the back buffer, before the swap), top row first.
@@ -671,10 +694,17 @@ std::vector<std::uint8_t> read_window(int width, int height) {
 // the frames' average is written as the photo.
 void gather_exposure(const Shown& shown) {
     const auto [left, top, w, h] = s.photo.exposure_crop;
-    // A crop outside the window: nothing to gather.
+    // A crop outside the window, or the window changed size: the frames no longer match.
     if (w <= 0 || h <= 0 || left < 0 || top < 0 || left + w > shown.window_width
-        || top + h > shown.window_height) {
-        s.photo.exposing = false;
+        || top + h > shown.window_height
+        || s.photo.exposure_window != std::array<int, 2>{shown.window_width, shown.window_height}) {
+        stop_exposure();
+        notify(
+            {.title = "The long exposure stopped",
+             .text = "The window changed size",
+             .tone = Tone::Error,
+             .seconds = 6.0}
+        );
         return;
     }
     const std::vector<std::uint8_t> pixels = read_window(shown.window_width, shown.window_height);
@@ -708,12 +738,8 @@ void gather_exposure(const Shown& shown) {
                 static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
         }
     }
-    sum.clear();
-    sum.shrink_to_fit();
-    const std::string path = shot_name(s.tick, shown.enhanced_graphics);
-    photo_gallery_taken(path, w, h, out);
-    s.message = "photo written to " + path;
-    scene::write_png_later(path, w, h, std::move(out), s.message);
+    stop_exposure();
+    write_photo_later(shot_name(s.tick, shown.enhanced_graphics), w, h, std::move(out));
 }
 
 bool write_window(
@@ -1302,7 +1328,8 @@ void draw(const Shown& shown) {
         scripted_shot = program::control::take_shot();
         control_shot = !scripted_shot.empty();
     }
-    if (!s.shot_tick && scripted_shot.empty()) {
+    // Nothing over a photo or a long exposure's frames.
+    if (!s.shot_tick && !s.photo.exposing && scripted_shot.empty()) {
         draw_notifications();
     }
     ImGui::Render();
@@ -1342,13 +1369,23 @@ void draw(const Shown& shown) {
     }
     // Photo mode's large photo, back from the render worker: written on a thread of its own.
     if (std::optional<PhotoCapture> capture = take_photo_capture()) {
-        const std::string path = shot_name(s.tick, shown.enhanced_graphics);
-        photo_gallery_taken(path, capture->width, capture->height, capture->rgba);
-        s.message = "photo written to " + path;
-        scene::write_png_later(
-            path, capture->width, capture->height, std::move(capture->rgba), s.message
+        write_photo_later(
+            shot_name(s.tick, shown.enhanced_graphics),
+            capture->width,
+            capture->height,
+            std::move(capture->rgba)
         );
         s.photo.shot_scale = 1;
+        s.photo.shot_frames = 0;
+    }
+    // A photo the writer could not write.
+    if (g_photo_write_failures.exchange(0) > 0) {
+        notify({
+            .title = "The photo could not be saved",
+            .where = program::kFilesHint,
+            .tone = Tone::Error,
+            .seconds = 8.0,
+        });
     }
     if (s.shot_tick) {
         const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
@@ -1397,6 +1434,10 @@ bool holding() {
             start_step_glide(4.0 / 60.0, true);
             return false;
         }
+        // Its ticks all run: the game waits while its last frame is gathered (draw()).
+        if (s.photo.exposing) {
+            return true;
+        }
         // Next tick: one smooth step.
         if (s.step) {
             s.step = false;
@@ -1410,7 +1451,9 @@ bool holding() {
         }
         return true;
     }
+    // Running: a glide left from a step or from photo mode ends, and ticks show at their pace.
     if (!s.paused) {
+        stop_step_glide();
         return false;
     }
     // Step one tick, shown as a glide (shared with photo mode); a step waits for the last glide.

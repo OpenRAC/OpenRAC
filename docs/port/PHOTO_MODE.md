@@ -12,6 +12,9 @@ It works only in a level, cutscenes too. In a menu, a movie or a loading screen 
 does nothing. When the game's camera is far from Ratchet (a cutscene, a wide shot), photo mode
 starts in Free fly with no limit, at that camera.
 
+It works in every region of Ratchet & Clank, Going Commando and Up Your Arsenal. Deadlocked does not
+reach its levels in the port yet, so there it only says it works in a level.
+
 ## What the game does
 
 Nothing. The game is held the same way as Developer, Time, **Keep paused**: no tick runs, so the
@@ -55,12 +58,12 @@ Views are kept per level, also after the game closes.
 | Focus blur | Off, **Tilt-shift** (a sharp band), **Round** (a sharp circle) or **Depth** (a real lens: blur by distance). Click or tap the picture to focus there. |
 | Blur | How strong the blur is. |
 | Focus size | How large the sharp part is. With Depth: how deep it is. |
+| Aberration | Splits the colours at the edges. |
 
 Depth reads the world's depth, so it blurs what is behind and in front of the focus, and not the
 HUD. Near blur spreads over sharp things behind it, bright points turn into round bokeh, and a new
 focus pulls over a moment, like a camera's. While it is on the world is drawn without
 anti-aliasing (the depth must be one sample a pixel).
-| Aberration | Splits the colours at the edges. |
 
 ### Look
 
@@ -120,9 +123,9 @@ shadows to move.
 | Time | **Still** holds the moment. **Slow 1/4, 1/8, 1/16** let the game run on slowly and smoothly (`T`). |
 | Next tick | Runs the game one tick on, gliding there (`N`, right stick press). |
 | Reset look | Puts the lens, look and light back. |
-| Size | The photo's size: the window's, or 2x, 3x, 4x larger. The world is drawn that large for the photo. |
+| Size | The photo's size: the window's, or 2x, 3x, 4x larger. The world is drawn that large for the photo. A size too large for the device's memory is cut to the largest that fits (about 40 million pixels, 16 on Android). |
 | Long exposure | Short, Long, Longer: the game runs on for 10, 30 or 60 ticks, slowly, and the photo is every frame of it together: trails of light and movement. |
-| Pose | Ratchet in one of his own animations from the disc, by number; Game keeps his own pose. |
+| Pose | Ratchet in one of his own animations from the disc, by number; Game keeps his own pose. Shown only where the game's animations can be read (Ratchet & Clank). |
 | Pose frame | How far through that animation. |
 
 The settings stay as they are until the game closes. Kept views and looks are saved in
@@ -171,7 +174,12 @@ HUD is in it only when Game HUD is on.
 
 After a photo a small print of it rises in the corner for a moment. Click it, or press `G`, for the
 gallery: the screenshots folder's pictures, newest first, over the blurred game. Left and Right
-(or the wheel) browse, `G` or `Esc` closes. It only shows them; it never deletes one.
+(or the wheel) browse, `G` or `Esc` closes. With a mouse or a finger, the left or right half of the
+picture browses and outside it closes. It only shows them; it never deletes one.
+
+While a photo is made (a large one or a long exposure) the bar waits and keys do nothing, except
+`Esc` (East), which stops a long exposure. A long exposure also stops when the window changes size
+or the menu opens. If a photo cannot be saved, a note says so.
 
 ## Code
 
