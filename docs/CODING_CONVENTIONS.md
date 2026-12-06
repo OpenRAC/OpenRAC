@@ -351,9 +351,9 @@ python3 tools/cpp_style.py --trees          # the folders it covers
 ```
 
 It runs clang-format with [`port/.clang-format`](../port/.clang-format), then adds the blank lines of
-5.4. It covers the C++ under `port/` and `sdk/`: `.cpp`, `.cc`, `.hpp`, `.inl` and `.h`. It never
-touches `games/`, a game's hand C, generated files, `.c` and `.mm` files (left to clang-format
-itself), or a region fenced with `// clang-format off` (5.5). It never rewraps or rewrites a
+5.4. It covers the C++ under `port/` and `sdk/` (`.cpp`, `.cc`, `.hpp`, `.inl`, `.h` and `.mm`) and
+the port's own C of 1.1. It never touches `games/`, a game's hand C, generated files, or a region
+fenced with `// clang-format off` (5.5). It never rewraps or rewrites a
 comment. CI runs it as a report on every push and pull request; it does not fail the build yet
 (24.4). `--comments` lists what 6.2 asks for and never fails.
 
