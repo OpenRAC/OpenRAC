@@ -41,9 +41,10 @@ const P_CRYSTALS: usize = 0x22;
 const P_MOONSTONES: usize = 0x24;
 const F_PLATINUM_SPENT: usize = 0x90;
 
-/// The editor's limit for crystals and moonstones (Tabora's and Grelbin's counters; crystals are
-/// an s16 in the game).
-pub const MAX_GEMS: u32 = 9_999;
+/// The most crystals the save holds (an s16 in the game).
+pub const MAX_CRYSTALS: u32 = i16::MAX as u32;
+/// The most moonstones the save holds (an s32 in the game).
+pub const MAX_MOONSTONES: u32 = i32::MAX as u32;
 
 // ---------------------------------------------------------------------------------------------
 // The levels a save can resume on.
@@ -237,7 +238,8 @@ pub struct Rac2ExtraView {
     pub ship: Vec<Rac2ShipPartInfo>,
     /// Platinum bolts found on every level (the most that can be spent).
     pub platinum_found: u32,
-    pub max_gems: u32,
+    pub max_crystals: u32,
+    pub max_moonstones: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
@@ -300,8 +302,11 @@ pub fn validate(file: &SaveFile, f: &Rac2ExtraFields) -> Result<(), String> {
     if f.level != have.level && !RESUME_LEVELS.contains(&f.level) {
         return Err(format!("the editor cannot move a save to {}", level_name(f.level)));
     }
-    if f.crystals > MAX_GEMS || f.moonstones > MAX_GEMS {
-        return Err(format!("crystals and moonstones go up to {MAX_GEMS}"));
+    if f.crystals > MAX_CRYSTALS {
+        return Err(format!("crystals go up to {MAX_CRYSTALS}"));
+    }
+    if f.moonstones > MAX_MOONSTONES {
+        return Err(format!("moonstones go up to {MAX_MOONSTONES}"));
     }
     let found = platinum_found(file);
     if f.platinum_spent != have.platinum_spent && f.platinum_spent > found {
@@ -396,7 +401,8 @@ pub fn view(serial: &str, slot: usize, bytes: &[u8], file: &SaveFile) -> Rac2Ext
             })
             .collect(),
         platinum_found: platinum_found(file),
-        max_gems: MAX_GEMS,
+        max_crystals: MAX_CRYSTALS,
+        max_moonstones: MAX_MOONSTONES,
         fields: f,
     }
 }
@@ -523,13 +529,15 @@ mod tests {
         // The pause-menu save after writing them in a running game (e1, format document).
         assert_eq!(&p[0x22..0x28], &[25, 0, 13, 0, 0, 0]);
         assert_eq!(p[0x20], 0, "the armour byte beside them is kept");
-        want.crystals = MAX_GEMS;
-        want.moonstones = MAX_GEMS;
-        round_trip(&want);
-        want.crystals = MAX_GEMS + 1;
+        want.crystals = MAX_CRYSTALS;
+        want.moonstones = MAX_MOONSTONES;
+        let back = round_trip(&want);
+        let p = global(&back, id::PROGRESS);
+        assert_eq!(&p[0x22..0x28], &[0xFF, 0x7F, 0xFF, 0xFF, 0xFF, 0x7F]);
+        want.crystals = MAX_CRYSTALS + 1;
         assert!(apply(&mut oozla(), &want).is_err());
         want.crystals = 0;
-        want.moonstones = MAX_GEMS + 1;
+        want.moonstones = MAX_MOONSTONES + 1;
         assert!(apply(&mut oozla(), &want).is_err());
     }
 

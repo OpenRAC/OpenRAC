@@ -166,7 +166,7 @@
               id={`se2x-${key}`}
               type="number"
               min="0"
-              max={view.maxGems}
+              max={key === "crystals" ? view.maxCrystals : view.maxMoonstones}
               step="1"
               bind:value={fields[key]}
               aria-invalid={!!errors[key]}

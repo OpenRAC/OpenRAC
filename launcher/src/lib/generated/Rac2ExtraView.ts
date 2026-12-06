@@ -16,4 +16,4 @@ levels: Array<Rac2LevelInfo>, mods: Array<Rac2ModInfo>, ship: Array<Rac2ShipPart
 /**
  * Platinum bolts found on every level (the most that can be spent).
  */
-platinumFound: number, maxGems: number, };
+platinumFound: number, maxCrystals: number, maxMoonstones: number, };

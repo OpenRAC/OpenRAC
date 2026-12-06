@@ -121,7 +121,8 @@ export function mockRac2Extra(serial: string, slot: number): Rac2ExtraView {
     })),
     ship: SHIP.map(([name, choices]) => ({ name, choices })),
     platinumFound: 2,
-    maxGems: 9999,
+    maxCrystals: 32767,
+    maxMoonstones: 2147483647,
   };
 }
 
@@ -130,8 +131,8 @@ export function mockWriteRac2Extra(
   slot: number,
   fields: Rac2ExtraFields,
 ): Rac2ExtraView {
-  if (fields.crystals > 9999 || fields.moonstones > 9999)
-    throw new Error("crystals and moonstones go up to 9999");
+  if (fields.crystals > 32767) throw new Error("crystals go up to 32767");
+  if (fields.moonstones > 2147483647) throw new Error("moonstones go up to 2147483647");
   if (fields.platinumSpent > 2) throw new Error("only 2 platinum bolts are found in this save");
   saved[`${serial}/${String(slot)}`] = structuredClone(fields);
   writes += 1;

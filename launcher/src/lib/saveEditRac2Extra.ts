@@ -11,8 +11,9 @@ const num = (n: number) => n.toLocaleString("en-US");
 export function extraErrors(view: Rac2ExtraView, f: Rac2ExtraFields): Record<string, string> {
   const errors: Record<string, string> = {};
 
-  if (!whole(f.crystals, view.maxGems)) errors.crystals = `From 0 to ${num(view.maxGems)}`;
-  if (!whole(f.moonstones, view.maxGems)) errors.moonstones = `From 0 to ${num(view.maxGems)}`;
+  if (!whole(f.crystals, view.maxCrystals)) errors.crystals = `From 0 to ${num(view.maxCrystals)}`;
+  if (!whole(f.moonstones, view.maxMoonstones))
+    errors.moonstones = `From 0 to ${num(view.maxMoonstones)}`;
 
   if (
     f.platinumSpent !== view.fields.platinumSpent &&

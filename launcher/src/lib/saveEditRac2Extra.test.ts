@@ -14,7 +14,7 @@ describe("the Going Commando editor's advanced fields", () => {
   it("keeps the counts in their limits", () => {
     const f = structuredClone(view.fields);
 
-    f.crystals = 10_000;
+    f.crystals = 32_768;
     f.moonstones = -1;
     f.platinumSpent = 3;
     const e = extraErrors(view, f);
@@ -23,6 +23,9 @@ describe("the Going Commando editor's advanced fields", () => {
     expect(e.platinumSpent).toContain("found");
     f.platinumSpent = 2;
     expect(extraErrors(view, f).platinumSpent).toBeUndefined();
+    f.crystals = 32_767;
+    f.moonstones = 23_241_228;
+    expect(extraErrors(view, f)).toEqual({});
   });
 
   it("groups the mods by weapon and prices the change", () => {
