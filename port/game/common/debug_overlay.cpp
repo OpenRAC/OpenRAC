@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -626,12 +627,19 @@ void panel(const Shown& shown) {
 }
 
 // A screenshot's file: in OpenRAC's screenshots folder (program/file_places.h), which the menu's
-// Files tab opens.
+// Files tab opens. A second one of the same tick (a held game, photo mode) gets _2, _3 and so on.
 std::string shot_name(std::uint64_t tick, bool enhanced) {
-    const std::string name =
-        std::format("openrac_window_{}{}.png", tick, enhanced ? "_enhanced" : "");
-    const std::u8string path = (program::screenshots_dir() / name).u8string();
-    return std::string(path.begin(), path.end());
+    const char* kind = enhanced ? "_enhanced" : "";
+    std::filesystem::path path =
+        program::screenshots_dir() / std::format("openrac_window_{}{}.png", tick, kind);
+    std::error_code error;
+    // Taken: the next free number after it.
+    for (int n = 2; std::filesystem::exists(path, error); ++n) {
+        path =
+            program::screenshots_dir() / std::format("openrac_window_{}{}_{}.png", tick, kind, n);
+    }
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
 }
 
 // The window as it is now, overlay included (the back buffer, before the swap), top row first.
@@ -721,7 +729,7 @@ bool visible() {
 
 bool wants_cursor() {
     return s.menu_open || s.menu_at > 0.0f || visible() || s.object_viewer.open || picker_enabled()
-           || s.touch_editing;
+           || s.touch_editing || (s.photo.on && !s.photo.hidden);
 }
 
 bool event(const SDL_Event& e) {
@@ -868,9 +876,23 @@ bool event(const SDL_Event& e) {
         set_menu(false);
         return true;
     }
+    // Photo mode's keys, buttons and mouse while the menu is shut (debug/photo_mode.cpp).
+    if (s.photo.on && !s.menu_open && photo_mode_event(e)) {
+        return true;
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         using shortcuts::hit;
         using SId = shortcuts::Id;
+        // Photo mode's key starts it, or ends it when it is on.
+        if (hit(SId::PhotoMode, e.key)) {
+            // On: the key leaves, as Esc does.
+            if (s.photo.on) {
+                leave_photo_mode();
+            } else if (!option_off(menu::Id::PhotoMode)) {
+                enter_photo_mode();
+            }
+            return true;
+        }
         if (hit(SId::RecordDiagnostics, e.key)) {
             if (!option_off(menu::Id::RecordGameplay)) {
                 toggle_capture(false);
@@ -932,7 +954,8 @@ bool event(const SDL_Event& e) {
                 break;
         }
     }
-    if (!(visible() || s.object_viewer.open || picker_enabled() || s.menu_open) || !s.initialised) {
+    if (!(visible() || s.object_viewer.open || picker_enabled() || s.menu_open || s.photo.on)
+        || !s.initialised) {
         return false;
     }
     ImGui_ImplSDL3_ProcessEvent(&e);
@@ -1051,6 +1074,16 @@ void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
             }
         }
     }
+    // Photo mode hides the game's HUD; it comes back once photo mode no longer does, unless the
+    // developer's switches hide it too.
+    if (renderer != nullptr && (photo_hides_hud() || s.photo.hud_off)) {
+        s.photo.hud_off = photo_hides_hud();
+        for (const auto& r : renderer->renderers()) {
+            if (r->name() == "hud" && !s.hidden.contains("hud")) {
+                r->enabled = !s.photo.hud_off;
+            }
+        }
+    }
     if (s.wireframe && s.visible) {
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         s.wireframe_set = true;
@@ -1070,7 +1103,8 @@ void draw(const Shown& shown) {
                        || !mods::play_notice().empty();
     const bool menu_out = s.menu_open || s.menu_at > 0.0f || s.shot_when_shut || s.touch_editing;
     const bool control_shot_wanted = !program::control::take_shot().empty();
-    if (!(visible() || picker_enabled() || badge || menu_out || s.shot_tick || control_shot_wanted)
+    if (!(visible() || picker_enabled() || badge || menu_out || s.shot_tick || control_shot_wanted
+          || s.photo.on)
         || shown.window == nullptr || !initialise(shown.window)) {
         s.drew_last_frame = false;
         return;
@@ -1135,6 +1169,7 @@ void draw(const Shown& shown) {
     }
     picker_overlay(shown);
     object_viewer_window(shown);
+    photo_mode_frame(shown);
     status_notifications();
 
     std::string scripted_shot;
@@ -1218,6 +1253,10 @@ void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {
 }
 
 bool holding() {
+    // Photo mode holds the game for as long as it is on: no step, no scripted resume.
+    if (s.photo.on) {
+        return true;
+    }
     if (!s.paused) {
         return false;
     }

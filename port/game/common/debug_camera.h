@@ -57,6 +57,18 @@ struct CameraDebugPlacement {
     std::optional<int> lighting = std::nullopt;  // Probe view override for this review session.
 };
 
+// Photo mode's camera (debug/photo_mode.cpp): the freecam held near the hero, with its own lens.
+struct PhotoView {
+    bool orbit = true;         // Turns round `pivot`; otherwise it flies freely.
+    scene::Vec3 pivot{};       // The hero's chest when photo mode began, in game units.
+    float limit = 0;           // The farthest the eye goes from `pivot`, in game units; 0 no limit.
+    bool walls = true;         // The eye stays on the pivot's side of the level's walls.
+    float zoom = 1;            // The game lens's focal length times this: above 1 narrows the view.
+    float roll = 0;            // Radians the picture turns about the view axis, clockwise positive.
+    float nearer = 0;          // Game units the eye comes nearer this frame (a two-finger pinch).
+    std::uint64_t serial = 0;  // Changes on each new start, which aims the camera at the pivot.
+};
+
 // Window-thread input copied into each bounded scene snapshot, including paused frames.
 struct CameraDebugFrame {
     CameraDebugSettings settings;
@@ -69,6 +81,7 @@ struct CameraDebugFrame {
     float since_off = 1e9f;
     std::optional<scene::Vec3> pivot;  // The hero's chest: a glide back swings round it.
     std::shared_ptr<const scene::CameraWalls> walls;  // The level's walls: a glide keeps out.
+    std::optional<PhotoView> photo;  // Photo mode's camera while it is on (settings.enabled too).
 
     std::optional<int> review_lighting_for(int level) const {
         return settings.enabled && placement && placement->level == level ? placement->lighting
@@ -88,10 +101,18 @@ public:
     bool drawn() const { return m_active || m_glide.active(); }
 
 private:
+    // Moves the fly pose for photo mode (orbit or flight, then the limit and the walls) and puts
+    // its lens and tilt on `input`'s camera.
+    void apply_photo(renderer::FrameInput& input, const CameraDebugFrame& frame, float seconds);
+
     scene::FlyCamera m_fly;      // Shared free-flight movement used by the level viewer.
     scene::CameraGlide m_glide;  // The way back to the game's camera.
     bool m_active = false;       // Whether the fly pose was initialised for this activation.
     int m_level = -1;        // Prevents stale poses from surviving level travel.
     std::uint64_t m_placement_serial = 0;
+    float m_orbit_distance = 0;  // Photo mode's orbit: the eye's distance from the pivot.
+    float m_orbit_height = 0;    // How far the orbit's centre is raised above the pivot.
+    bool m_photo_orbit = false;  // The last photo frame orbited (a switch re-aims the camera).
+    std::uint64_t m_photo_serial = 0;  // The photo start the pose was aimed for.
 };
 }  // namespace openrac::frontend

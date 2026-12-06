@@ -197,8 +197,9 @@ void release_review_camera() {
 // the game until let go: R3 opens the map, L3 shows the health and bolts. R3 alone reaches
 // the game as before, with no wait, so an R3 pressed a frame before L3 still opens the map.
 void camera_pad_chord() {
-    // A player's game (no developer mode, no freecam) reads nothing more.
-    if (!s.developer && !s.camera_tools.enabled) {
+    // A player's game (no developer mode, no freecam) reads nothing more; photo mode has its own
+    // buttons and leaves with East.
+    if ((!s.developer && !s.camera_tools.enabled) || s.photo.on) {
         s.camera_pad_chord = false;
         return;
     }
@@ -233,6 +234,8 @@ CameraDebugFrame camera_debug_frame() {
     const bool focused = s.window && SDL_GetKeyboardFocus() == s.window;
     const bool typing = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
     camera_pad_chord();
+    // Photo mode's camera, which also sets the fly speed its bar picked.
+    result.photo = photo_view();
     const auto& tools = s.camera_tools;
     result.settings = tools;
     if (s.review_placement && s.review_placement->level != s.level) {

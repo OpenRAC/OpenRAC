@@ -55,6 +55,12 @@ void camera_pad_chord();
 void menu_pad_chord();
 // Alt or right-click requests hidden-cursor freecam look while the window is focused.
 bool camera_debug_capturing();
+// Photo mode is on: the game is held and the player frames a picture (debug/photo_mode.cpp).
+bool photo_mode_on();
+// Photo mode hides the game's HUD now.
+bool photo_hides_hud();
+// Photo mode's camera for this frame, or nothing while it is off.
+std::optional<PhotoView> photo_view();
 
 // Shown from the start (--debug-overlay), as OPENRAC_OVERLAY does.
 void request();

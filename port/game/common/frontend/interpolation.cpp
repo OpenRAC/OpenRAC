@@ -868,7 +868,8 @@ void present_frame(FramePresentation& output) {
         [=] { present(shown, width, height, window_width, window_height, false, aspect); },
         output.source_frame
     );
-    {
+    // Photo mode's picture has no on-screen pad over it.
+    if (!debug_overlay::photo_mode_on()) {
         const stats::Scope touch("touch pad");
         draw_touch_pad(window_width, window_height);
     }

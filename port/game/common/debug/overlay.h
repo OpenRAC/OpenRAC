@@ -71,6 +71,22 @@ bool face_the_hero();
 void set_freecam_enabled(bool enabled);
 // Turns the freecam off and puts its fly settings back as they came (Exit Freecam).
 void exit_freecam();
+
+// ---- Photo mode (debug/photo_mode.cpp) ----
+
+// Holds the game and gives the player the freecam near the hero, with the bar. Needs a hero.
+void enter_photo_mode();
+// Gives the view back to the game and the pause as it was.
+void leave_photo_mode();
+// Photo mode's keys, buttons, wheel and left mouse button while the menu is shut. True when the
+// event was its own.
+bool photo_mode_event(const SDL_Event& e);
+// Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
+void photo_mode_frame(const Shown& shown);
+// A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
+// photo mode's.
+bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
+
 void meat_proxy_review_window(const Shown& shown);
 
 inline renderer::Vec3 camera_forward(const renderer::Camera& camera) {
@@ -188,6 +204,39 @@ struct ControlsMenu {
     bool confirm_reset = false;  // "Reset" asked once; asked again, it resets
 };
 
+// A finger on the picture in photo mode: where it came down and where it is now, in pixels.
+struct PhotoFinger {
+    SDL_FingerID id = 0;  // SDL's number for the finger
+    ImVec2 start;         // where it came down
+    ImVec2 at;            // where it is now
+    bool moved = false;   // it went further than a tap does
+};
+
+// Photo mode (debug/photo_mode.cpp): its settings and its bar's, kept while it is on and between
+// its starts in one run.
+struct PhotoMode {
+    bool on = false;             // photo mode is on
+    bool paused_before = false;  // the pause it gives back when it ends
+    bool orbit = true;           // the camera turns round the hero; otherwise it flies freely
+    int chip = 1;                // the picked chip of the bar: Field of view first
+    bool hud = false;            // the game's HUD is drawn
+    bool hud_off = false;        // the HUD's renderer was turned off for it (before_render)
+    bool hidden = false;         // the bar is hidden (H)
+    double hidden_at = 0.0;      // ImGui's time when it was hidden: the hint fades after it
+    int limit = 1;               // 0 Near, 1 Far, 2 Off
+    bool walls = true;           // the camera stays out of the level's walls
+    bool grid = true;            // the rule-of-thirds lines are drawn
+    float zoom = 1.0f;           // the game lens's focal length times this
+    float roll = 0.0f;           // degrees the picture turns, clockwise positive
+    int speed = 1;               // 0 Slow, 1 Normal, 2 Fast
+    scene::Vec3 pivot{};         // the hero's chest when it began
+    int level = -1;              // the level it began in
+    std::uint64_t serial = 0;    // counts its starts and resets: each aims the camera anew
+    bool shoot = false;          // the next frame is the photo
+    float nearer = 0.0f;         // game units a pinch moved the camera nearer since the last frame
+    std::vector<PhotoFinger> fingers;  // the fingers on the picture
+};
+
 // Everything the overlay keeps between frames: what the environment asked for, what the last
 // tick gave it, and what its panels, windows, menus and drawer were set to. One exists (s).
 struct State {
@@ -275,6 +324,8 @@ struct State {
     std::vector<RamCell> cells;               // the memory map, as scan_ram last measured it
     std::uint64_t scanned_at = ~0ull;         // the tick of that scan, divided by 25; ~0 never
     std::uint32_t used_pages = 0;             // the 4 KB pages holding data, in all the cells
+
+    PhotoMode photo;  // photo mode: the game held, the freecam framing a picture
 
     // Screenshots of the window, with the overlay.
     std::optional<std::uint64_t> shot_tick;  // write the next frame under this tick's name
