@@ -414,7 +414,8 @@ def uncommented(text: str) -> List[int]:
 
         above = lines[number - 1].strip() if number > 0 else ""
 
-        if above.startswith("//"):
+        # A C file's comment is in its /* */ form (section 6.1), ending on the line above.
+        if above.startswith("//") or above.endswith("*/"):
             continue
 
         check = NULL_CHECK.match(line)
