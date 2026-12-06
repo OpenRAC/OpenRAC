@@ -35,7 +35,7 @@ uniform float alpha_ref;      // TEST.AREF
 uniform int alpha_keep_failing;  // the second pass of the double draw
 uniform int distance_field;   // the texture's alpha is a distance field (text drawn sharp)
 uniform int sharp_scale;      // a picture scaled up: cubic (Catmull-Rom) instead of bilinear
-uniform int source_scale;     // the blend's weight of Cs, applied here (GlBlend): 1 As, 2 FIX; 3, 4 the weight itself
+uniform int source_scale;     // the blend's weight of Cs, applied here (GlBlend): 1 As, 2 FIX; 3, 4 the weight itself; 5 As, cut
 uniform float source_fix;     // FIX / 128, unclamped
 
 layout(location = 0) out vec4 out_colour;
@@ -209,6 +209,10 @@ void main() {
         c.rgb = vec3(min(c.a / 128.0, 1.0) * 255.0);  // Cd (As + 1): As as the colour, DST_COLOR
     } else if (source_scale == 4) {
         c.rgb = vec3(min(source_fix, 1.0) * 255.0);  // Cd (FIX + 1)
+    } else if (source_scale == 5) {
+        // (Cs - Cd) As + Cd, GL adding Cd (1 - As): the chip cuts (Cs - Cd) As down to a whole
+        // number, so Cs As goes in a hair under half a step low and GL's rounding cuts too.
+        c.rgb = max(c.rgb * min(c.a, 128.0) / 128.0 - 0.498, 0.0);
     }
     out_colour = vec4(c.rgb / 255.0, c.a / 128.0);
 }
