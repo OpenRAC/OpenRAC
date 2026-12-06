@@ -948,10 +948,12 @@ std::unique_ptr<GlyphSet> read_font(
 }
 
 // The glyphs from the game's flattest font: the one whose letters have one opacity, without a
-// gradient (Ratchet & Clank's second font). None when no font has the game's layout.
-std::unique_ptr<GlyphSet> game_font(const Fonts& f) {
+// gradient (Ratchet & Clank's second font), and which font it is (`index`). None when no font has
+// the game's layout.
+std::unique_ptr<GlyphSet> game_font(const Fonts& f, int& index) {
     std::unique_ptr<GlyphSet> best;
     double best_flat = -1.0;
+    index = -1;
     for (int i = 0; i < f.count; ++i) {
         double flat = 0.0;
         auto font = read_font(f.font[static_cast<std::size_t>(i)], f.palette, flat);
@@ -959,9 +961,45 @@ std::unique_ptr<GlyphSet> game_font(const Fonts& f) {
         if (font && flat > best_flat) {
             best = std::move(font);
             best_flat = flat;
+            index = i;
         }
     }
     return best;
+}
+
+// The game font the glyph atlas's letters and digits come from, as the game made it, so a texture
+// pack's picture of that font draws them too; none without one.
+std::shared_ptr<const renderer::sharp_cells::GlyphFont> glyph_font(const Fonts& f, int index) {
+    if (index < 0) {
+        return nullptr;
+    }
+    auto out = std::make_shared<renderer::sharp_cells::GlyphFont>();
+    out->width = static_cast<int>(kFontWidth);
+    out->height = static_cast<int>(kFontBytes / kFontWidth);
+    out->rgba.reserve(kFontBytes * 4u);
+    const std::uint8_t* font = f.font[static_cast<std::size_t>(index)];
+    for (std::uint32_t i = 0; i < kFontBytes; ++i) {
+        const std::uint8_t* e = f.palette + csm1(font[i]) * 4u;
+        out->rgba.insert(out->rgba.end(), e, e + 4);
+    }
+    constexpr int s = kGlyphAtlasScale;
+    for (int g = 0; g < kGameGlyphs; ++g) {
+        const auto [u, v] = glyph_cell(g);
+        const char c =
+            g < kLetters ? static_cast<char>('A' + g) : static_cast<char>('0' + g - kLetters);
+        const AtlasCell at = atlas_square(c);
+        out->glyphs.push_back(
+            {u,
+             v,
+             kGlyphCell,
+             kGlyphCell,
+             at.col * kAtlasCell * s,
+             at.row * kAtlasCell * s,
+             kAtlasCell * s,
+             kAtlasCell * s}
+        );
+    }
+    return out;
 }
 
 double distance(Rgb a, Rgb b) {
@@ -1440,7 +1478,9 @@ bool paint(const Fonts& f, const Labels& labels) {
         }
     }
     // The keys' letters, from the game's flattest font when it has the game's layout.
-    const std::unique_ptr<GlyphSet> set = game_font(f);
+    int set_font = -1;
+    const std::unique_ptr<GlyphSet> set = game_font(f, set_font);
+    const auto font = glyph_font(f, set_font);
     // The first font's keys, drawn in the atlas a dump shows (the narrow one as Cross has it).
     const auto shown = shown_atlas(
         keys[0], narrow_key(keys[0], row_of(f.font[0], 0) + kCellU[Cross]), f.palette, set.get()
@@ -1457,7 +1497,8 @@ bool paint(const Fonts& f, const Labels& labels) {
              kSharp,
              {},
              glyph_atlas(),
-             shown};
+             shown,
+             font};
     }
     for (int c = 0; c < kCells; ++c) {
         const std::string& label = labels[static_cast<std::size_t>(c)];

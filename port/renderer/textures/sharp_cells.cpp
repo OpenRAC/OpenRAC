@@ -272,7 +272,8 @@ bool unpainted(
                      c.blank,
                      c.glyphs,
                      page.atlas,
-                     page.shown}
+                     page.shown,
+                     page.font}
                 );
             }
         }
@@ -355,6 +356,176 @@ void draw_glyphs(
             }
         }
     }
+}
+
+namespace {
+
+// A picture's texel (x, y) clamped into the box left..right, top..bottom, channel `ch`.
+double box_texel(const Picture& p, int x, int y, int ch, int left, int top, int right, int bottom) {
+    x = std::clamp(x, left, right);
+    y = std::clamp(y, top, bottom);
+    return p.pixels
+        [(static_cast<std::size_t>(y) * static_cast<std::size_t>(p.width)
+          + static_cast<std::size_t>(x))
+             * 4
+         + static_cast<std::size_t>(ch)];
+}
+
+// Picture `p` read smoothly at (fx, fy) (texel centres at whole numbers) within the box.
+double box_read(
+    const Picture& p, double fx, double fy, int ch, int left, int top, int right, int bottom
+) {
+    const int x = static_cast<int>(std::floor(fx)), y = static_cast<int>(std::floor(fy));
+    const double wx = fx - x, wy = fy - y;
+    const double upper = box_texel(p, x, y, ch, left, top, right, bottom) * (1 - wx)
+                         + box_texel(p, x + 1, y, ch, left, top, right, bottom) * wx;
+    const double lower = box_texel(p, x, y + 1, ch, left, top, right, bottom) * (1 - wx)
+                         + box_texel(p, x + 1, y + 1, ch, left, top, right, bottom) * wx;
+    return upper * (1 - wy) + lower * wy;
+}
+
+// A box of `out` (out texels, k of them an atlas pixel): its pixel range.
+struct Box {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+};
+
+Box out_box(const Picture& out, double k, int ax, int ay, int aw, int ah) {
+    return {
+        std::clamp(static_cast<int>(std::lround(ax * k)), 0, out.width),
+        std::clamp(static_cast<int>(std::lround(ay * k)), 0, out.height),
+        std::clamp(static_cast<int>(std::lround((ax + aw) * k)), 0, out.width),
+        std::clamp(static_cast<int>(std::lround((ay + ah) * k)), 0, out.height)
+    };
+}
+
+// Whether a box of `out` is fully clear.
+bool box_clear(const Picture& out, Box b) {
+    return b.x1 <= b.x0 || b.y1 <= b.y0
+           || !any_texel(out.pixels.data(), out.width, b.x0, b.y0, b.x1 - 1, b.y1 - 1);
+}
+
+// The square `g` of the atlas drawn from the font picture `font`: white where the glyph is, with
+// a grey edge one font texel to the right, as the keys' glyphs look (alpha 0x80 opaque).
+void draw_font_glyph(const FontGlyph& g, int font_width, const Picture& font, Picture& out, Box b) {
+    const double kf = static_cast<double>(font.width) / font_width;
+    const int left = static_cast<int>(g.fx * kf), top = static_cast<int>(g.fy * kf);
+    const int right = std::min(static_cast<int>((g.fx + g.fw) * kf), font.width) - 1;
+    const int bottom = std::min(static_cast<int>((g.fy + g.fh) * kf), font.height) - 1;
+    for (int y = b.y0; y < b.y1; ++y) {
+        // The point in the font's texels.
+        const double v = g.fy + (y + 0.5 - b.y0) * g.fh / (b.y1 - b.y0);
+        for (int x = b.x0; x < b.x1; ++x) {
+            const double u = g.fx + (x + 0.5 - b.x0) * g.fw / (b.x1 - b.x0);
+            const auto cover = [&](double at) {
+                const double a =
+                    box_read(font, at * kf - 0.5, v * kf - 0.5, 3, left, top, right, bottom);
+                return std::min(a, 128.0) / 128.0;
+            };
+            const double white = cover(u);
+            const double edge = cover(u - 1.0) * (1.0 - white);
+            const double alpha = white + edge;
+            std::uint8_t* o = out.pixels.data()
+                              + (static_cast<std::size_t>(y) * static_cast<std::size_t>(out.width)
+                                 + static_cast<std::size_t>(x))
+                                    * 4;
+            const double shade = alpha > 0.0 ? (255.0 * white + 128.0 * edge) / alpha : 0.0;
+            o[0] = o[1] = o[2] = static_cast<std::uint8_t>(std::lround(shade));
+            o[3] = static_cast<std::uint8_t>(std::lround(alpha * 128.0));
+        }
+    }
+}
+
+// The atlas box `b` of `out` drawn from the same place of `from` (a picture of the atlas at any
+// size, `kf` of its pixels an atlas pixel).
+void copy_box(const Picture& from, double kf, int ax, int ay, int aw, int ah, Picture& out, Box b) {
+    const int left = std::clamp(static_cast<int>(ax * kf), 0, from.width - 1);
+    const int top = std::clamp(static_cast<int>(ay * kf), 0, from.height - 1);
+    const int right =
+        std::clamp(static_cast<int>(std::ceil((ax + aw) * kf)) - 1, left, from.width - 1);
+    const int bottom =
+        std::clamp(static_cast<int>(std::ceil((ay + ah) * kf)) - 1, top, from.height - 1);
+    for (int y = b.y0; y < b.y1; ++y) {
+        const double fy = (ay + (y + 0.5 - b.y0) * ah / (b.y1 - b.y0)) * kf - 0.5;
+        for (int x = b.x0; x < b.x1; ++x) {
+            const double fx = (ax + (x + 0.5 - b.x0) * aw / (b.x1 - b.x0)) * kf - 0.5;
+            std::uint8_t* o = out.pixels.data()
+                              + (static_cast<std::size_t>(y) * static_cast<std::size_t>(out.width)
+                                 + static_cast<std::size_t>(x))
+                                    * 4;
+            for (int ch = 0; ch < 4; ++ch) {
+                o[ch] = static_cast<std::uint8_t>(
+                    std::lround(box_read(from, fx, fy, ch, left, top, right, bottom))
+                );
+            }
+        }
+    }
+}
+
+}  // namespace
+
+bool packed_atlas(
+    const std::vector<Found>& cells, const Picture* packed, const Picture* font, Picture& out
+) {
+    const auto with = std::find_if(cells.begin(), cells.end(), [](const Found& f) {
+        return f.atlas != nullptr && !f.glyphs.empty();
+    });
+    if (with == cells.end()) {
+        return false;
+    }
+    const Found& c = *with;
+    if (c.atlas == nullptr || c.atlas->width <= 0 || c.atlas->height <= 0
+        || (packed == nullptr && (font == nullptr || c.font == nullptr))) {
+        return false;
+    }
+    const int base_w = c.atlas->width, base_h = c.atlas->height;
+    // As large as the pack's atlas, and enough for the pack's font's glyphs.
+    double k = packed != nullptr ? static_cast<double>(packed->width) / base_w : 1.0;
+    if (font != nullptr && c.font != nullptr && c.font->width > 0 && !c.font->glyphs.empty()) {
+        const FontGlyph& g = c.font->glyphs.front();
+        const double font_k = static_cast<double>(font->width) / c.font->width;
+        k = std::max(k, font_k * g.fw / std::max(g.aw, 1));
+    }
+    k = std::clamp(k, 1.0, 16.0);
+    out.width = static_cast<int>(std::lround(base_w * k));
+    out.height = static_cast<int>(std::lround(base_h * k));
+    out.pixels
+        .assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4, 0);
+    // The pack's own atlas first.
+    if (packed != nullptr && packed->width > 0 && packed->height > 0) {
+        copy_box(
+            *packed,
+            static_cast<double>(packed->width) / base_w,
+            0,
+            0,
+            base_w,
+            base_h,
+            out,
+            {0, 0, out.width, out.height}
+        );
+    }
+    // The font's glyphs the pack's atlas leaves out, from the pack's font.
+    if (font != nullptr && c.font != nullptr && font->width > 0 && font->height > 0) {
+        for (const FontGlyph& g : c.font->glyphs) {
+            const Box b = out_box(out, k, g.ax, g.ay, g.aw, g.ah);
+            // A glyph the pack's atlas draws itself.
+            if (box_clear(out, b)) {
+                draw_font_glyph(g, c.font->width, *font, out, b);
+            }
+        }
+    }
+    // The rest it leaves out as the dump shows them; a plate stays clear, so the game's shows.
+    if (c.shown != nullptr && c.shown->width > 0) {
+        const double ks = static_cast<double>(c.shown->width) / base_w;
+        for (const Found& cell : cells) {
+            for (const Glyph& g : cell.glyphs) {
+                const Box b = out_box(out, k, g.ax, g.ay, g.aw, g.ah);
+                if (!g.replaces && box_clear(out, b)) {
+                    copy_box(*c.shown, ks, g.ax, g.ay, g.aw, g.ah, out, b);
+                }
+            }
+        }
+    }
+    return true;
 }
 
 }  // namespace openrac::renderer::sharp_cells
