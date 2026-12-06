@@ -226,33 +226,27 @@ std::size_t picture_bytes(const Picture& picture) {
 
 // Pictures already read, so that one is not read twice. Blocks take a quarter to an eighth of the
 // texels' bytes, so many more pictures fit when the GPU takes them. The limit follows the
-// device's memory (cache_limit_for); these are its floor and ceiling.
+// device's memory (cache_limit_for): the floor, and what is kept for the system and the game.
 #if defined(__ANDROID__)
-constexpr std::size_t kCacheBytes = std::size_t{256} << 20;
-constexpr std::size_t kPrecacheBytes = std::size_t{512} << 20;
-constexpr std::size_t kMostCacheBytes = std::size_t{1024} << 20;
-constexpr std::size_t kMostPrecacheBytes = std::size_t{2048} << 20;
+constexpr std::uint64_t kCacheBytes = std::uint64_t{256} << 20;
+constexpr std::uint64_t kKeptForTheRest = std::uint64_t{3} << 30;
 #else
-constexpr std::size_t kCacheBytes = std::size_t{512} << 20;
-constexpr std::size_t kPrecacheBytes = std::size_t{2048} << 20;
-constexpr std::size_t kMostCacheBytes = std::size_t{2048} << 20;
-constexpr std::size_t kMostPrecacheBytes = std::size_t{4096} << 20;
+constexpr std::uint64_t kCacheBytes = std::uint64_t{512} << 20;
+constexpr std::uint64_t kKeptForTheRest = std::uint64_t{4} << 30;
 #endif
 
-// The cache's limit: a sixteenth of the device's memory, an eighth when precaching, between the
-// floor and ceiling above. A pack whose pictures change faster than the cache holds them is read
-// from storage again and again: 256 MB holds about 16 pictures of 2048 x 2048 in RGBA8.
-std::size_t cache_limit_for(bool precache) {
-    constexpr std::uint64_t kShare = 16;
-    constexpr std::uint64_t kPrecacheShare = 8;
+// The cache's limit, as ARMSX2 sets it on Android: the device's memory less what the system and
+// the rest of the game need, at most half of it, at least the floor. A small share (a sixteenth)
+// let big packs be read from storage again and again. Precaching fills the same limit.
+std::size_t cache_limit_for() {
     const std::uint64_t memory = system_info::memory_bytes();
-    const std::uint64_t share = memory / (precache ? kPrecacheShare : kShare);
-    return static_cast<std::size_t>(std::clamp<std::uint64_t>(
-        share,
-        precache ? kPrecacheBytes : kCacheBytes,
-        precache ? kMostPrecacheBytes : kMostCacheBytes
-    ));
+    const std::uint64_t left = memory > kKeptForTheRest ? memory - kKeptForTheRest : 0;
+    return static_cast<std::size_t>(std::max(std::min(left, memory / 2), kCacheBytes));
 }
+
+// Whether the cache dropped a picture for room since configure(), for one log line. Under
+// cache_lock.
+bool told_full = false;
 
 struct CachedPicture {
     Picture picture;
@@ -265,7 +259,7 @@ std::mutex cache_lock;
 std::unordered_map<std::string, CachedPicture> cached_pictures;
 std::size_t cached_bytes = 0;
 std::uint64_t cached_uses = 0;
-std::size_t cache_limit = kCacheBytes;
+std::size_t cache_limit = static_cast<std::size_t>(kCacheBytes);
 // Bumped by configure(): a picture read for an older pack is not kept.
 std::uint64_t pack_generation = 0;
 std::atomic<bool> async_loading{true};
@@ -290,6 +284,14 @@ void make_room(std::size_t bytes) {
         // until release_held(), as the level keeps them all anyway.
         if (oldest == cached_pictures.end()) {
             return;
+        }
+        if (!told_full) {
+            told_full = true;
+            log::warn(
+                "PCSX2 texture pack: the cache is full at {} MB and reads pictures again; a DDS "
+                "(BC) pack takes 4 to 8 times less memory",
+                cache_limit >> 20
+            );
         }
         cached_bytes -= oldest->second.bytes;
         cached_pictures.erase(oldest);
@@ -628,7 +630,8 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         cached_pictures.clear();
         cached_bytes = 0;
         ++pack_generation;
-        cache_limit = cache_limit_for(precaching);
+        cache_limit = cache_limit_for();
+        told_full = false;
     }
     forget_atlases();
     told_one_level = false;
