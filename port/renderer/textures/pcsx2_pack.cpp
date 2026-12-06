@@ -712,8 +712,8 @@ Picture find(const fs::path& file, AlphaScale alpha, bool* pending, Hold hold = 
     return replacement;
 }
 
-// The Tex0 PCSX2 names an indexed `width` x `height` texture by, or nothing for a size it never
-// names (past the GS's 1024 texels a side, or not a power of two).
+}  // namespace
+
 std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high) {
     const auto across = static_cast<unsigned>(width);
     const auto down = static_cast<unsigned>(height);
@@ -728,7 +728,16 @@ std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high) {
     return tex0;
 }
 
-}  // namespace
+Picture find_drawn(
+    const gs::Tex0& tex0,
+    std::span<const std::uint8_t> raster,
+    std::span<const std::uint32_t> palette,
+    AlphaScale alpha,
+    bool* pending
+) {
+    const fs::path* file = file_for(tex0, raster, palette);
+    return file != nullptr ? find(*file, alpha, pending) : Picture{};
+}
 
 bool replace(
     Rgba8Image& image,

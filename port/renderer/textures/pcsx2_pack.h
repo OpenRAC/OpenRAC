@@ -59,6 +59,22 @@ bool replace(
     bool* pending = nullptr
 );
 
+// The pack's picture of a texture as replace() finds it, shared with the cache and in blocks when
+// it has them: for a caller that only draws it. Empty: the pack has none, or (with `pending`) it
+// is still being read.
+Picture find_drawn(
+    const gs::Tex0& tex0,
+    std::span<const std::uint8_t> raster,
+    std::span<const std::uint32_t> palette,
+    AlphaScale alpha = AlphaScale::Full,
+    bool* pending = nullptr
+);
+
+// The Tex0 PCSX2 names an indexed `width` x `height` texture by, or nothing for a size it never
+// names (past the GS's 1024 texels a side, or not a power of two). `high`: sent as the top byte
+// of 32-bit words (PSMT8H).
+std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high);
+
 // `high`: the name of the same indices sent as the top byte of 32-bit words (PSMT8H).
 bool replace_indexed8(
     Rgba8Image& image,

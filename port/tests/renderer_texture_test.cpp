@@ -335,6 +335,15 @@ void pcsx2_dds_blocks() {
         CHECK(pcsx2_pack::replace_indexed8(image, indices, palette));
         CHECK(image.width == 8 && image.texel(0, 0) == rgba(255, 0, 0, 128));
     }
+    // A 2D image draws the blocks and keeps the game's texels: nothing is decoded or copied.
+    {
+        TexturePool images;
+        UiIndexed source;
+        source.indices.assign(indices.begin(), indices.end());
+        source.palette.assign(palette.begin(), palette.end());
+        const TextureHandle packed = images.ui_image(3, Rgba8Image(32, 16), &source);
+        CHECK(images.has_pcsx2_replacement(packed) && images.image(packed).width == 32);
+    }
 
     // An end value above 128 cannot be doubled in the block: decoded, and clamped at 255.
     write("DXT5", 4, chain(200));
