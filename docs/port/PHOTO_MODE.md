@@ -52,13 +52,35 @@ above the bar says what the picked chip does.
 
 | Chip | What it does |
 |---|---|
-| Filter | A ready look: Vivid, Warm, Cool, Noir, Sepia, Faded, Dusk, Retro, Comic, Night vision, Bleach, Nebula. |
+| Filter | A ready look, made like a film stock or a film's colour grade (see below). |
 | Filter strength | How much of the filter is used. |
 | Exposure | Brighter or darker, in stops. |
 | Contrast, Highlights, Shadows | The tones. |
 | Saturation, Temperature, Tint | The colours. |
 | Vignette, Grain, Sharpen | Darker corners, film grain, crisper edges. |
 | Colour pop | Keeps one colour and makes the rest grey. |
+
+The filters:
+
+| Filter | Look | Good for |
+|---|---|---|
+| Warm film | Soft colour negative film: lifted blacks, olive greens, warm light | Any planet by day |
+| Vivid slide | Slide film: deep blues, rich greens, strong contrast | Wide views, skies |
+| Cool slide | Clean and crisp, cool shadows | Cities, metal, water |
+| Tungsten night | Cinema film for lamp light: cool, with a red glow round lights | Night levels, lit cities |
+| Blockbuster | Teal shadows, orange highlights | Action shots |
+| Golden hour | Low sun: amber light, soft glow, violet shadows | Sunsets, portraits |
+| Neon | Magenta lights, cyan shadows, glowing signs | Neon cities |
+| Dream | Pastel colours in a soft mist | Calm, bright places |
+| Super 8 | A home movie: faded warm colour, heavy grain | Old-film fun |
+| Bleach bypass | Little colour, hard contrast | Gritty scenes, robots |
+| Noir | Black and white through a red filter: dark skies, hard light | Drama |
+| Silver | Soft black and white, fine grain | Portraits |
+| Sepia | An old toned print | Old photos |
+| Comic | Few tones, ink outlines, print dots | The cartoon look |
+
+The filters work in linear light with a film curve (a soft roll-off in the whites), split toning,
+per-colour hue and saturation, halation and a mist filter, so colours stay clean at any strength.
 
 ### Light
 
@@ -79,10 +101,17 @@ shadows to move.
 |---|---|
 | Ratchet | Hides Ratchet, what he holds and his shadow. |
 | Crop | The photo's shape: the picture's own, 16:9, 21:9, 4:5, 1:1, 9:16. The saved file is cut to it. |
-| Frame | A border: Thin, Wide, Black, Film. |
 | Reset look | Puts the lens, look and light back. |
 
 The settings stay as they are until the game closes.
+
+## Motion
+
+Nothing jumps. The bar slides up when photo mode starts and down when it is hidden or ends. A new
+tab slides its chips in from the side it is on. The highlight glides to the picked tab and chip,
+a slider's track grows in, the tip line fades to the next one. Every change to the picture (a
+filter, a slider, the crop, the zoom, the roll) eases in over a third of a second, and the look
+fades out when photo mode ends. Take photo waits one frame for the lens to land, then flashes.
 
 ## Keys
 
@@ -101,7 +130,7 @@ The settings stay as they are until the game closes.
 ## The photo
 
 Take photo saves the picture like the Screenshot key does, into the screenshots folder (Files
-tab). The bar, the grid and the hint are not in it. The lens, look, light, crop and frame are. The game's HUD is in it only when Game HUD is
+tab). The bar, the grid and the hint are not in it. The lens, look, light and crop are. The game's HUD is in it only when Game HUD is
 on.
 
 ## Code

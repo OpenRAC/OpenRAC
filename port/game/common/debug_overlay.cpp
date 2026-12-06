@@ -1144,7 +1144,7 @@ void draw(const Shown& shown) {
     const bool menu_out = s.menu_open || s.menu_at > 0.0f || s.shot_when_shut || s.touch_editing;
     const bool control_shot_wanted = !program::control::take_shot().empty();
     if (!(visible() || picker_enabled() || badge || menu_out || s.shot_tick || control_shot_wanted
-          || s.photo.on)
+          || photo_mode_busy())
         || shown.window == nullptr || !initialise(shown.window)) {
         s.drew_last_frame = false;
         return;

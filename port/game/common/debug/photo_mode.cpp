@@ -45,7 +45,6 @@ constexpr float kRollRate = 30.0f;     // degrees a second while Z or C is held
 constexpr float kPinchUnits = 0.02f;   // game units the eye moves for a pixel of pinch
 constexpr float kTouchLook = 1.5f;     // look pixels for a pixel a finger drags
 constexpr double kHintSeconds = 3.0;   // the hint with the bar hidden, before it fades
-constexpr double kHintFade = 0.5;      // seconds it fades over
 constexpr float kTrackWidth = 120.0f;  // dp: the slider of the picked chip
 constexpr float kTapSlop = 6.0f;       // pixels a click may move and still be a tap (focus)
 
@@ -95,7 +94,6 @@ enum Setting : int {
     // Scene
     kHideHero,
     kCrop,
-    kBorder,
     kResetLook,
     kSettingCount
 };
@@ -119,27 +117,30 @@ struct Spec {
     float high = 1.0f;
     float step = 0.1f;
     float start = 0.0f;  // its value at the start and after a reset
-    std::array<const char*, 13> names{};
+    std::array<const char*, 16> names{};
     int count = 0;          // a choice's names
     const char* unit = "";  // after a slider's value: "°", " stops"; empty: a percentage
 };
 
-constexpr std::array<const char*, 13> kFilterNames =
-    {"None",
-     "Vivid",
-     "Warm",
-     "Cool",
-     "Noir",
-     "Sepia",
-     "Faded",
-     "Dusk",
-     "Retro",
-     "Comic",
-     "Night vision",
-     "Bleach",
-     "Nebula"};
+constexpr std::array<const char*, 16> kFilterNames = {
+    "None",
+    "Warm film",
+    "Vivid slide",
+    "Cool slide",
+    "Tungsten night",
+    "Blockbuster",
+    "Golden hour",
+    "Neon",
+    "Dream",
+    "Super 8",
+    "Bleach bypass",
+    "Noir",
+    "Silver",
+    "Sepia",
+    "Comic",
+};
 
-constexpr std::array<const char*, 13> kHueNames =
+constexpr std::array<const char*, 16> kHueNames =
     {"Off", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink"};
 
 // The settings, in Setting's order.
@@ -227,7 +228,7 @@ const std::array<Spec, kSettingCount> kSpecs = {{
      1,
      0.05f,
      0},
-    {2, "Filter", "A ready look for the whole picture", Kind::Choice, 0, 0, 0, 0, kFilterNames, 13},
+    {2, "Filter", "A ready look for the whole picture", Kind::Choice, 0, 0, 0, 0, kFilterNames, 15},
     {2, "Filter strength", "How much of the filter is used", Kind::Slider, 0, 1, 0.05f, 1},
     {2,
      "Exposure",
@@ -294,16 +295,6 @@ const std::array<Spec, kSettingCount> kSpecs = {{
      0,
      {"Picture", "16:9", "21:9", "4:5", "1:1", "9:16"},
      6},
-    {4,
-     "Frame",
-     "A border round the photo",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"None", "Thin", "Wide", "Black", "Film"},
-     5},
     {4, "Reset look", "Puts the lens, look and light back as the game draws them", Kind::Action},
 }};
 
@@ -455,87 +446,185 @@ void move_tab(int by) {
         (s.photo.tab + static_cast<int>(kTabs.size()) + by) % static_cast<int>(kTabs.size());
 }
 
-// The filters' colours: a colour matrix by rows, a colour added, grey, fade, posterize.
-struct Filter {
-    std::array<float, 9> matrix{1, 0, 0, 0, 1, 0, 0, 0, 1};
-    std::array<float, 3> add{};
-    float grey = 0.0f;
-    float fade = 0.0f;
-    float posterize = 0.0f;
-};
-
-// A matrix that makes colours `k` times as strong (1 leaves them, 0 grey).
-std::array<float, 9> saturate(float k) {
-    constexpr float r = 0.2126f;
-    constexpr float g = 0.7152f;
-    constexpr float b = 0.0722f;
-    return {
-        r + (1 - r) * k,
-        g - g * k,
-        b - b * k,
-        r - r * k,
-        g + (1 - g) * k,
-        b - b * k,
-        r - r * k,
-        g - g * k,
-        b + (1 - b) * k,
-    };
-}
-
-// Filter `n` of kFilterNames.
-Filter filter(int n) {
-    Filter f;
-    // Each filter's colours.
+// The filters, in kFilterNames's order after None. Each copies a film stock's or a colourist's
+// way with colour, tuned for the games' bright cartoon worlds: warm film and slide film for
+// planets in daylight, tungsten and neon for cities at night, black and white and a comic print.
+renderer::ui::photo_look::Grade grade(int n) {
+    renderer::ui::photo_look::Grade g;
+    // Each filter's settings; the rest stay neutral.
     switch (n) {
-        case 1:  // Vivid
-            f.matrix = saturate(1.4f);
+        case 1:  // Warm film: soft colour negative film; pastel skin, olive greens, warm light.
+            g.contrast = -0.15f;
+            g.shoulder = 0.6f;
+            g.saturation = 0.92f;
+            g.vibrance = 0.15f;
+            g.lift = {0.035f, 0.03f, 0.025f};
+            g.gain = {1.03f, 1.0f, 0.95f};
+            g.shadow_tint = {0.0f, 0.005f, 0.015f};
+            g.high_tint = {0.025f, 0.012f, -0.01f};
+            g.greens_blues = {-0.03f, -0.25f, -0.01f, -0.1f};
+            g.oranges = {0.0f, 0.05f};
+            g.halation = 0.08f;
+            g.grain = 0.18f;
+            g.grain_size = 1.2f;
             break;
-        case 2:  // Warm
-            f.matrix = {1.1f, 0, 0, 0, 1.02f, 0, 0, 0, 0.85f};
+        case 2:  // Vivid slide: deep blues and rich greens, strong contrast, as slide film.
+            g.matrix = {1.05f, -0.03f, -0.02f, -0.02f, 1.04f, -0.02f, -0.01f, -0.04f, 1.05f};
+            g.contrast = 0.28f;
+            g.shoulder = 0.4f;
+            g.saturation = 1.12f;
+            g.vibrance = 0.2f;
+            g.lift = {0.0f, 0.0f, 0.01f};
+            g.shadow_tint = {0.01f, -0.005f, 0.02f};
+            g.greens_blues = {0.01f, 0.18f, 0.0f, 0.1f};
+            g.oranges = {0.0f, 0.1f};
+            g.vignette = 0.12f;
+            g.grain = 0.05f;
             break;
-        case 3:  // Cool
-            f.matrix = {0.88f, 0, 0, 0, 1, 0, 0, 0, 1.12f};
+        case 3:  // Cool slide: clean and crisp, cool shadows, clear blue skies.
+            g.contrast = 0.2f;
+            g.shoulder = 0.3f;
+            g.saturation = 1.1f;
+            g.gain = {0.97f, 1.0f, 1.04f};
+            g.shadow_tint = {-0.01f, 0.0f, 0.03f};
+            g.high_tint = {0.0f, 0.005f, 0.01f};
+            g.greens_blues = {0.02f, 0.05f, -0.02f, 0.2f};
+            g.oranges = {0.0f, -0.05f};
+            g.grain = 0.06f;
             break;
-        case 4:  // Noir
-            f.matrix = {1.25f, 0, 0, 0, 1.25f, 0, 0, 0, 1.25f};
-            f.add = {-0.12f, -0.12f, -0.12f};
-            f.grey = 1.0f;
+        case 4:  // Tungsten night: cinema film for lamp light; cool, with red glow round lights.
+            g.contrast = 0.12f;
+            g.shoulder = 0.7f;
+            g.saturation = 1.05f;
+            g.lift = {0.01f, 0.015f, 0.025f};
+            g.gain = {0.92f, 1.0f, 1.1f};
+            g.shadow_tint = {-0.015f, 0.01f, 0.03f};
+            g.high_tint = {0.03f, 0.0f, 0.0f};
+            g.oranges = {0.0f, 0.1f};
+            g.halation = 0.55f;
+            g.halation_colour = {1.0f, 0.25f, 0.1f};
+            g.grain = 0.25f;
+            g.grain_size = 1.3f;
             break;
-        case 5:  // Sepia
-            f.matrix = {0.393f, 0.769f, 0.189f, 0.349f, 0.686f, 0.168f, 0.272f, 0.534f, 0.131f};
+        case 5:  // Blockbuster: teal shadows, orange highlights, as an action film's grade.
+            g.contrast = 0.25f;
+            g.shoulder = 0.5f;
+            g.saturation = 1.05f;
+            g.lift = {0.0f, 0.01f, 0.015f};
+            g.shadow_tint = {-0.03f, 0.01f, 0.045f};
+            g.high_tint = {0.05f, 0.02f, -0.03f};
+            g.greens_blues = {0.06f, -0.15f, -0.04f, 0.1f};
+            g.oranges = {0.0f, 0.2f};
+            g.vignette = 0.15f;
             break;
-        case 6:  // Faded
-            f.matrix = saturate(0.75f);
-            f.fade = 0.12f;
+        case 6:  // Golden hour: low sun; amber light, soft glow, violet shadows.
+            g.contrast = 0.05f;
+            g.shoulder = 0.6f;
+            g.saturation = 1.08f;
+            g.lift = {0.02f, 0.012f, 0.0f};
+            g.gain = {1.12f, 1.02f, 0.82f};
+            g.shadow_tint = {0.01f, 0.0f, 0.015f};
+            g.high_tint = {0.04f, 0.02f, -0.01f};
+            g.greens_blues = {-0.03f, -0.05f, 0.0f, 0.0f};
+            g.diffusion = 0.25f;
+            g.halation = 0.12f;
+            g.halation_colour = {1.0f, 0.55f, 0.2f};
+            g.vignette = 0.15f;
             break;
-        case 7:  // Dusk
-            f.matrix = {1.1f, 0, 0, 0, 0.9f, 0, 0, 0, 1.05f};
-            f.add = {0.04f, 0, 0.06f};
+        case 7:  // Neon: magenta lights, cyan shadows, glowing signs.
+            g.contrast = 0.22f;
+            g.shoulder = 0.5f;
+            g.saturation = 1.1f;
+            g.vibrance = 0.15f;
+            g.lift = {0.01f, 0.0f, 0.02f};
+            g.shadow_tint = {0.0f, 0.015f, 0.05f};
+            g.high_tint = {0.035f, -0.01f, 0.03f};
+            g.greens_blues = {0.06f, 0.0f, 0.03f, 0.1f};
+            g.oranges = {-0.03f, 0.2f};
+            g.halation = 0.3f;
+            g.halation_colour = {1.0f, 0.2f, 0.8f};
+            g.diffusion = 0.15f;
+            g.vignette = 0.25f;
             break;
-        case 8:  // Retro
-            f.matrix = {0.9f, 0.1f, 0, 0.05f, 0.9f, 0.05f, 0, 0.1f, 0.75f};
-            f.fade = 0.08f;
+        case 8:  // Dream: pastel colours in a soft mist.
+            g.contrast = -0.25f;
+            g.shoulder = 0.8f;
+            g.saturation = 0.9f;
+            g.lift = {0.06f, 0.05f, 0.07f};
+            g.shadow_tint = {0.01f, 0.0f, 0.02f};
+            g.high_tint = {0.035f, 0.01f, 0.035f};
+            g.greens_blues = {-0.01f, -0.2f, -0.03f, -0.1f};
+            g.diffusion = 0.55f;
+            g.halation = 0.1f;
+            g.halation_colour = {1.0f, 0.6f, 0.8f};
             break;
-        case 9:  // Comic
-            f.matrix = saturate(1.4f);
-            f.posterize = 5.0f;
+        case 9:  // Super 8: a home movie; faded warm colour, heavy grain, dark corners.
+            g.contrast = 0.15f;
+            g.shoulder = 0.5f;
+            g.saturation = 0.85f;
+            g.lift = {0.06f, 0.045f, 0.02f};
+            g.gain = {1.05f, 0.98f, 0.85f};
+            g.high_tint = {0.02f, 0.01f, -0.02f};
+            g.greens_blues = {-0.04f, -0.3f, -0.04f, -0.25f};
+            g.oranges = {0.0f, 0.1f};
+            g.halation = 0.2f;
+            g.halation_colour = {1.0f, 0.4f, 0.15f};
+            g.diffusion = 0.15f;
+            g.grain = 0.45f;
+            g.grain_size = 1.8f;
+            g.vignette = 0.45f;
             break;
-        case 10:  // Night vision: the brightness in green
-            f.matrix = {0.04f, 0.14f, 0.01f, 0.21f, 0.72f, 0.07f, 0.05f, 0.18f, 0.02f};
-            f.add = {0, 0.05f, 0};
+        case 10:  // Bleach bypass: silver kept in the print; little colour, hard contrast.
+            g.contrast = 0.45f;
+            g.shoulder = 0.2f;
+            g.saturation = 0.45f;
+            g.gain = {0.98f, 1.0f, 1.02f};
+            g.shadow_tint = {-0.005f, 0.0f, 0.005f};
+            g.grain = 0.12f;
+            g.vignette = 0.2f;
             break;
-        case 11:  // Bleach
-            f.matrix = saturate(0.5f);
-            f.add = {-0.05f, -0.05f, -0.05f};
+        case 11:  // Noir: black and white through a red filter; dark skies, hard light.
+            g.mono = 1.0f;
+            g.mono_weights = {0.55f, 0.4f, 0.05f};
+            g.contrast = 0.55f;
+            g.shoulder = 0.3f;
+            g.grain = 0.3f;
+            g.grain_size = 1.2f;
+            g.vignette = 0.4f;
             break;
-        case 12:  // Nebula
-            f.matrix = {1.05f, 0, 0, 0, 0.9f, 0, 0, 0, 1.15f};
-            f.add = {0.02f, 0, 0.05f};
+        case 12:  // Silver: soft black and white with fine grain.
+            g.mono = 1.0f;
+            g.mono_weights = {0.3f, 0.59f, 0.11f};
+            g.contrast = 0.1f;
+            g.shoulder = 0.6f;
+            g.lift = {0.03f, 0.03f, 0.03f};
+            g.diffusion = 0.1f;
+            g.grain = 0.35f;
+            g.grain_size = 1.4f;
+            g.vignette = 0.2f;
+            break;
+        case 13:  // Sepia: an old toned print.
+            g.mono = 1.0f;
+            g.mono_weights = {0.3f, 0.59f, 0.11f};
+            g.mono_tone = {1.12f, 0.92f, 0.68f};
+            g.contrast = 0.1f;
+            g.shoulder = 0.5f;
+            g.lift = {0.04f, 0.03f, 0.015f};
+            g.grain = 0.3f;
+            g.vignette = 0.4f;
+            break;
+        case 14:  // Comic: a printed comic; few tones, ink outlines, dots in the shade.
+            g.contrast = 0.25f;
+            g.saturation = 1.35f;
+            g.vibrance = 0.3f;
+            g.posterize = 1.0f;
+            g.ink = 1.0f;
+            g.halftone = 0.8f;
             break;
         default:
             break;
     }
-    return f;
+    return g;
 }
 
 // The light colours of the Light colour choice.
@@ -573,18 +662,13 @@ std::array<float, 4> crop_bars(float aspect) {
 // The look the settings make, for a picture `aspect` wide.
 renderer::ui::photo_look::Look look_now(float aspect) {
     renderer::ui::photo_look::Look look;
-    look.blur = choice(kBlur);
-    look.blur_strength = value(kBlurStrength);
+    look.blur = choice(kBlur) == 0 ? 0.0f : value(kBlurStrength);
+    look.blur_round = choice(kBlur) == 2 ? 1.0f : 0.0f;
     look.focus_size = value(kFocusSize);
     look.focus = s.photo.focus;
     look.aberration = value(kAberration);
-    const Filter f = filter(choice(kFilter));
-    look.filter_matrix = f.matrix;
-    look.filter_add = f.add;
-    look.filter_grey = f.grey;
-    look.filter_fade = f.fade;
-    look.filter_posterize = f.posterize;
-    look.filter_strength = choice(kFilter) == 0 ? 0.0f : value(kFilterStrength);
+    look.grade =
+        renderer::ui::photo_look::with_strength(grade(choice(kFilter)), value(kFilterStrength));
     look.exposure = value(kExposure);
     look.contrast = value(kContrast);
     look.highlights = value(kHighlights);
@@ -595,8 +679,8 @@ renderer::ui::photo_look::Look look_now(float aspect) {
     look.vignette = value(kVignette);
     look.grain = value(kGrain);
     look.sharpen = value(kSharpen);
-    look.isolate_hue =
-        choice(kIsolate) == 0 ? -1.0f : kHues[static_cast<std::size_t>(choice(kIsolate) - 1)];
+    look.isolate = choice(kIsolate) == 0 ? 0.0f : 1.0f;
+    look.isolate_hue = kHues[static_cast<std::size_t>(std::clamp(choice(kIsolate) - 1, 0, 7))];
     look.shade = value(kShade);
     look.light = value(kLight);
     look.light_colour =
@@ -605,48 +689,115 @@ renderer::ui::photo_look::Look look_now(float aspect) {
     look.wash = value(kWash);
     look.glow = value(kGlow);
     look.bars = crop_bars(aspect);
-    // The frames: none, thin white, wide white, black, film's dark edge.
-    switch (choice(kBorder)) {
-        case 1:
-            look.border = 0.015f;
-            break;
-        case 2:
-            look.border = 0.045f;
-            break;
-        case 3:
-            look.border = 0.03f;
-            look.border_colour = {0.02f, 0.02f, 0.02f};
-            break;
-        case 4:
-            look.border = 0.02f;
-            look.border_colour = {0.1f, 0.09f, 0.08f};
-            break;
-        default:
-            break;
-    }
     // The grain's pattern stays the same while photo mode is on, so the still picture is still.
     look.seed = static_cast<float>(s.photo.serial % 97);
     return look;
 }
 
-// Lines that split the picture in thirds, under the bar.
-void draw_grid(const Shown& shown) {
-    ImDrawList* list = ImGui::GetBackgroundDrawList();
-    // The picture's box is in pixels; ImGui draws in the window's units.
+// Photo mode's motion: what the screen shows, eased each frame toward what the settings ask, so
+// nothing jumps: the look, the lens, the bar and its parts.
+struct Motion {
+    renderer::ui::photo_look::Look look;  // the look as drawn
+    float appear = 0.0f;                  // the bar: 0 gone, 1 in place
+    float hint = 0.0f;                    // the hint shown while the bar is hidden
+    float grid = 0.0f;                    // the thirds' lines
+    float flash = 0.0f;                   // the shutter's flash after a photo, from 1 down to 0
+    float zoom = 1.0f;                    // the lens's zoom as drawn
+    float roll = 0.0f;                    // degrees: the roll as drawn
+    int tab = 0;                          // the tab drawn
+    int tab_from = 0;                     // the tab before the last change, fading out
+    float tab_t = 1.0f;                   // 0 to 1: the change of tab, done at 1
+    float tab_dir = 1.0f;                 // its way: 1 to the right, -1 to the left
+    float tab_x = -1.0f;                  // the open tab's highlight, from the line's left
+    float tab_w = 0.0f;
+    float pick_x = -1.0f;  // the picked chip's highlight, from the row's left (below 0: none yet)
+    float pick_w = 0.0f;
+    float slide = 0.0f;                        // the open row's slide
+    float slide_from = 0.0f;                   // the last tab's row's slide, as it fades out
+    float width = 0.0f;                        // the bar's inner width
+    int tip = -1;                              // the setting whose tip is shown
+    int tip_from = -1;                         // the one before, fading out
+    float tip_t = 1.0f;                        // 0 to 1: the change of tip
+    float tip_w = 0.0f;                        // the tip plate's width
+    std::array<float, kSettingCount> knob{};   // each slider's knob, 0 to 1 along its track
+    std::array<float, kSettingCount> track{};  // each slider's track: 0 hidden, 1 shown
+    bool shoot_armed = false;                  // the photo is taken next frame, the lens settled
+};
+
+Motion motion;
+
+constexpr float kUiRate = 16.0f;      // the bar's parts ease in about a fifth of a second
+constexpr float kAppearRate = 11.0f;  // the bar coming and going
+constexpr float kLookRate = 9.0f;     // the look, in about a third of a second
+constexpr float kLensRate = 12.0f;    // zoom and roll
+constexpr float kFlashRate = 6.0f;    // the shutter's flash fading
+constexpr float kTabSeconds = 0.32f;  // a change of tab
+constexpr float kTipSeconds = 0.22f;  // a change of the tip's line
+
+// The frame's time in seconds, held short after a stall so nothing leaps.
+float frame_seconds() {
+    return std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+}
+
+// The share of a gap that easing at `rate` closes this frame.
+float ease_share(float rate) {
+    return 1.0f - std::exp(-rate * frame_seconds());
+}
+
+// Moves `v` toward `target`, closing the same share of the gap each second (a soft landing); it
+// lands exactly once near.
+void ease(float& v, float target, float rate) {
+    v += (target - v) * ease_share(rate);
+    // Near enough: it lands.
+    if (std::abs(target - v) < 1e-4f) {
+        v = target;
+    }
+}
+
+// A soft start and a soft end: 0 to 1 in, 0 to 1 out.
+float smooth(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// A quick start and a long soft landing: 0 to 1 in, 0 to 1 out.
+float out_cubic(float t) {
+    t = 1.0f - std::clamp(t, 0.0f, 1.0f);
+    return 1.0f - t * t * t;
+}
+
+// How lit item `id` is, eased: toward 1 while `on`, toward 0 after. Kept in ImGui's storage of
+// the window being drawn.
+float lit(ImGuiID id, bool on) {
+    float* v = ImGui::GetStateStorage()->GetFloatRef(id, 0.0f);
+    ease(*v, on ? 1.0f : 0.0f, kUiRate);
+    return *v;
+}
+
+// The picture's box in ImGui's units: its top left and its size.
+std::array<float, 4> picture_box(const Shown& shown) {
     const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
     const float sx = scale.x > 0.0f ? scale.x : 1.0f;
     const float sy = scale.y > 0.0f ? scale.y : 1.0f;
-    const float box_w = static_cast<float>(shown.box_width) / sx;
-    const float box_h = static_cast<float>(shown.box_height) / sy;
-    // Inside the crop: the thirds of the photo, not of the window.
-    const std::array<float, 4> bars = crop_bars(box_w / std::max(box_h, 1.0f));
-    const float x = static_cast<float>(shown.box_x) / sx + box_w * bars[0];
     // The box counts rows from the window's bottom, as OpenGL does.
-    const float y = static_cast<float>(shown.window_height - shown.box_y - shown.box_height) / sy
-                    + box_h * bars[3];
-    const float w = box_w * (1.0f - bars[0] - bars[1]);
-    const float h = box_h * (1.0f - bars[2] - bars[3]);
-    const ImU32 ink = IM_COL32(255, 255, 255, 56);  // faint, as a camera's guide
+    return {
+        static_cast<float>(shown.box_x) / sx,
+        static_cast<float>(shown.window_height - shown.box_y - shown.box_height) / sy,
+        static_cast<float>(shown.box_width) / sx,
+        static_cast<float>(shown.box_height) / sy,
+    };
+}
+
+// Lines that split the photo in thirds (inside its crop, as the crop eases), under the bar.
+void draw_grid(const Shown& shown, float alpha) {
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    const auto [bx, by, bw, bh] = picture_box(shown);
+    const auto& bars = motion.look.bars;
+    const float x = bx + bw * bars[0];
+    const float y = by + bh * bars[3];
+    const float w = bw * (1.0f - bars[0] - bars[1]);
+    const float h = bh * (1.0f - bars[2] - bars[3]);
+    const ImU32 ink = IM_COL32(255, 255, 255, static_cast<int>(56.0f * alpha));  // a faint guide
 
     // The two lines across and the two down, at a third and two thirds.
     for (int i = 1; i < 3; ++i) {
@@ -654,6 +805,15 @@ void draw_grid(const Shown& shown) {
         list->AddLine(ImVec2(x + w * t, y), ImVec2(x + w * t, y + h), ink, 1.0f);
         list->AddLine(ImVec2(x, y + h * t), ImVec2(x + w, y + h * t), ink, 1.0f);
     }
+}
+
+// The shutter's flash over the photo just taken, fading.
+void draw_flash(const Shown& shown) {
+    const auto [bx, by, bw, bh] = picture_box(shown);
+    const float a = smooth(motion.flash) * 0.55f;
+    ImGui::GetBackgroundDrawList()->AddRectFilled(
+        ImVec2(bx, by), ImVec2(bx + bw, by + bh), IM_COL32(255, 255, 255, static_cast<int>(255 * a))
+    );
 }
 
 // The key or button that does something, as the device in hand names it.
@@ -666,128 +826,275 @@ std::string key_for(const char* key, SDL_GamepadButton button) {
     return s.menu_motion.pad ? pad_name(pad_type(), button) : key;
 }
 
-// A chip of the bar: a filled box with a name and a value; true when pressed. `on`: picked.
-bool chip(ImDrawList* list, const char* id, ImVec2 at, float width, float height, bool on) {
-    ImGui::SetCursorScreenPos(at);
-    const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, height));
-    const bool hovered = ImGui::IsItemHovered();
-    const ImU32 fill = on        ? ui_colors::mix(ui().ink, ui().amber, 0.22f)
-                       : hovered ? ui().control_card_hi
-                                 : ui().control_card;
-    list->AddRectFilled(at, ImVec2(at.x + width, at.y + height), fill, dp(6.0f));
-    return pressed;
-}
-
-// The text of a chip: its name, then its value in the strong face.
-void chip_text(
-    ImDrawList* list, ImVec2 at, float height, const char* name, const std::string& value, bool on
-) {
-    ImFont* body = menu_fonts.bar;
-    ImFont* strong = menu_fonts.strong;
-    const float middle = at.y + height * 0.5f;
-    float x = at.x + dp(12.0f);
-    const ImU32 ink = on ? ui().gold : ui().text;
-    list->AddText(
-        body, body->FontSize, ImVec2(x, beside_caps(body, middle)), on ? ui().gold : ui().soft, name
-    );
-    x += body->CalcTextSizeA(body->FontSize, FLT_MAX, 0.0f, name).x;
-
-    // A chip with no value (Reset) is its name alone.
-    if (!value.empty()) {
-        x += dp(6.0f);
-        list->AddText(
-            strong, strong->FontSize, ImVec2(x, beside_caps(strong, middle)), ink, value.c_str()
-        );
-    }
-}
-
 float text_width(ImFont* font, const std::string& text) {
     return font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text.c_str()).x;
 }
 
-// The slider of the picked chip: its track from `at`, `width` wide. A drag or a press on it sets
-// the value.
-void chip_slider(ImDrawList* list, int setting, ImVec2 at, float width, float height) {
+// A row of chips laid out: each chip's width, the whole row's, and where the pick is.
+struct Row {
+    std::vector<int> settings;
+    std::vector<float> widths;
+    float total = 0.0f;  // with the gaps
+    int pick = 0;        // the picked setting
+    float pick_from = 0.0f;
+    float pick_width = 0.0f;
+};
+
+// Tab `tab`'s chips laid out, `gap` apart. A slider's track grows in as it is picked.
+Row row_of(int tab, float gap) {
+    Row row;
+    row.settings = tab_settings(tab);
+    const int at = std::clamp(s.photo.chip[tab], 0, static_cast<int>(row.settings.size()) - 1);
+    row.pick = row.settings[static_cast<std::size_t>(at)];
+    ImFont* bar = menu_fonts.bar;
+    ImFont* strong = menu_fonts.strong;
+    // Each chip is its name and value wide, plus its track as much as it is shown.
+    for (int setting : row.settings) {
+        const std::string v = chip_value(setting);
+        const float w = dp(24.0f) + text_width(bar, kSpecs[setting].name)
+                        + (v.empty() ? 0.0f : dp(6.0f) + text_width(strong, v))
+                        + (dp(kTrackWidth) + dp(12.0f)) * smooth(motion.track[setting]);
+        // Where the pick is, for its highlight and the row's slide.
+        if (setting == row.pick) {
+            row.pick_from = row.total;
+            row.pick_width = w;
+        }
+        row.widths.push_back(w);
+        row.total += w + gap;
+    }
+    row.total -= gap;
+    return row;
+}
+
+// The slider of a picked chip: its track from `at`, `width` wide, at `alpha`. `live`: a drag or a
+// press on it sets the value.
+void chip_slider(
+    ImDrawList* list, int setting, ImVec2 at, float width, float height, float alpha, bool live
+) {
     const Spec& spec = kSpecs[setting];
-    ImGui::SetCursorScreenPos(at);
-    ImGui::InvisibleButton("##photo_slider", ImVec2(width, height));
-    // A press or a drag on the track puts the value under the pointer.
-    if (ImGui::IsItemActive()) {
-        const float t = std::clamp((ImGui::GetIO().MousePos.x - at.x) / width, 0.0f, 1.0f);
-        set_slider(setting, spec.low + (spec.high - spec.low) * t);
+    // Only the open row's track takes the pointer.
+    if (live) {
+        ImGui::SetCursorScreenPos(at);
+        ImGui::InvisibleButton("##photo_slider", ImVec2(width, height));
+        // A press or a drag on the track puts the value under the pointer.
+        if (ImGui::IsItemActive()) {
+            const float t = std::clamp((ImGui::GetIO().MousePos.x - at.x) / width, 0.0f, 1.0f);
+            set_slider(setting, spec.low + (spec.high - spec.low) * t);
+        }
     }
     const float middle = at.y + height * 0.5f;
     const float t =
         std::clamp((slider_value(setting) - spec.low) / (spec.high - spec.low), 0.0f, 1.0f);
-    const float knob = at.x + width * t;
+    float& shown = motion.knob[static_cast<std::size_t>(setting)];
+    ease(shown, t, kUiRate * 1.4f);
+    const float knob = at.x + width * shown;
     // A slider that can go below zero fills from its middle; the rest from the left.
     const float from = spec.low < 0.0f ? at.x + width * (-spec.low / (spec.high - spec.low)) : at.x;
     const float track = dp(2.0f);
     list->AddRectFilled(
-        ImVec2(at.x, middle - track), ImVec2(at.x + width, middle + track), ui().ink_deep, track
+        ImVec2(at.x, middle - track),
+        ImVec2(at.x + width, middle + track),
+        ui_colors::fade(ui().ink_deep, alpha),
+        track
     );
     list->AddRectFilled(
         ImVec2(std::min(from, knob), middle - track),
         ImVec2(std::max(from, knob), middle + track),
-        ui().amber,
+        ui_colors::fade(ui().amber, alpha),
         track
     );
-    list->AddCircleFilled(ImVec2(knob, middle), dp(7.0f), ui().gold);
+    const bool held = live && ImGui::IsItemActive();
+    const float grow = lit(ImGui::GetID("##photo_knob"), held);
+    list->AddCircleFilled(
+        ImVec2(knob, middle), dp(7.0f + 2.0f * grow), ui_colors::fade(ui().gold, alpha)
+    );
 }
 
-// A pill of the tab line: a tab or an action; true when pressed. `on`: the open tab.
-bool pill(ImDrawList* list, const char* id, ImVec2 at, float width, float height, bool on) {
-    ImGui::SetCursorScreenPos(at);
-    const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, height));
-    // The open tab is gold; one under the pointer is lit.
-    if (on) {
-        list->AddRectFilled(at, ImVec2(at.x + width, at.y + height), ui().amber, dp(6.0f));
-    } else if (ImGui::IsItemHovered()) {
-        list->AddRectFilled(at, ImVec2(at.x + width, at.y + height), ui().control_card, dp(6.0f));
+// Tab `tab`'s chips from `at` in a row `room` wide, slid left by `slide`, at `alpha`. `live`: the
+// open tab's row, which takes presses and shows the eased highlight of the pick.
+void draw_row(
+    ImDrawList* list,
+    const Row& row,
+    ImVec2 at,
+    float height,
+    float gap,
+    float slide,
+    float alpha,
+    bool live
+) {
+    ImFont* body = menu_fonts.bar;
+    ImFont* strong = menu_fonts.strong;
+    const float middle = at.y + height * 0.5f;
+    const float round = dp(6.0f);
+    // The pick's highlight: under the open row it glides to the pick; a fading row keeps its own.
+    const float pick_x = live && motion.pick_x >= 0.0f ? motion.pick_x : row.pick_from;
+    const float pick_w = live && motion.pick_x >= 0.0f ? motion.pick_w : row.pick_width;
+    float x = at.x - slide;
+    // Each chip: its ground, lit under the pointer.
+    for (std::size_t n = 0; n < row.settings.size(); ++n) {
+        const int setting = row.settings[n];
+        const ImVec2 a(x, at.y);
+        const ImVec2 b(x + row.widths[n], at.y + height);
+        bool hovered = false;
+        // The open row's chips take presses.
+        if (live) {
+            ImGui::SetCursorScreenPos(a);
+            const std::string id = std::format("##photo_chip{}", setting);
+            const bool pressed = ImGui::InvisibleButton(id.c_str(), ImVec2(row.widths[n], height));
+            hovered = ImGui::IsItemHovered();
+            // A press picks the chip; on a choice or an action it also moves it on. A slider
+            // moves on its track, not by the press.
+            if (pressed) {
+                // Only a choice or an action steps.
+                if (kSpecs[setting].kind != Kind::Slider) {
+                    step_setting(setting, 1);
+                }
+                s.photo.chip[s.photo.tab] = static_cast<int>(n);
+            }
+        }
+        const float hover =
+            lit(ImGui::GetID(std::format("##photo_hover{}", setting).c_str()), hovered);
+        list->AddRectFilled(
+            a,
+            b,
+            ui_colors::fade(ui_colors::mix(ui().control_card, ui().control_card_hi, hover), alpha),
+            round
+        );
+        x += row.widths[n] + gap;
     }
-    return pressed;
+    // The pick's highlight, over the grounds.
+    list->AddRectFilled(
+        ImVec2(at.x - slide + pick_x, at.y),
+        ImVec2(at.x - slide + pick_x + pick_w, at.y + height),
+        ui_colors::fade(ui_colors::mix(ui().ink, ui().amber, 0.22f), alpha),
+        round
+    );
+    x = at.x - slide;
+    // Each chip's name and value; the picked one's in gold, eased; its slider after them.
+    for (std::size_t n = 0; n < row.settings.size(); ++n) {
+        const int setting = row.settings[n];
+        const bool on = setting == row.pick;
+        const float glow = live
+                               ? lit(ImGui::GetID(std::format("##photo_on{}", setting).c_str()), on)
+                               : (on ? 1.0f : 0.0f);
+        const char* name = kSpecs[setting].name;
+        const std::string value = chip_value(setting);
+        float tx = x + dp(12.0f);
+        list->AddText(
+            body,
+            body->FontSize,
+            ImVec2(tx, beside_caps(body, middle)),
+            ui_colors::fade(ui_colors::mix(ui().soft, ui().gold, glow), alpha),
+            name
+        );
+        tx += text_width(body, name);
+        // A chip with no value (Reset) is its name alone.
+        if (!value.empty()) {
+            tx += dp(6.0f);
+            list->AddText(
+                strong,
+                strong->FontSize,
+                ImVec2(tx, beside_caps(strong, middle)),
+                ui_colors::fade(ui_colors::mix(ui().text, ui().gold, glow), alpha),
+                value.c_str()
+            );
+        }
+        const float track_in = smooth(motion.track[static_cast<std::size_t>(setting)]);
+        // A slider's track, as far as it has grown in.
+        if (kSpecs[setting].kind == Kind::Slider && track_in > 0.01f) {
+            const float track = dp(kTrackWidth);
+            chip_slider(
+                list,
+                setting,
+                ImVec2(x + row.widths[n] - (track + dp(12.0f)) * track_in, at.y),
+                track * track_in,
+                height,
+                alpha * track_in,
+                live && on
+            );
+        }
+        x += row.widths[n] + gap;
+    }
 }
 
 // The bar's first line: the tabs (with their keys), then what the other keys do, each pressable:
 // the game's HUD, hiding the bar, leaving. Returns the line's width; draws it only when `list` is
-// set.
-float top_line(ImDrawList* list, ImVec2 at, float height) {
+// set, at `alpha`; `live`: it takes presses.
+float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live) {
     ImFont* bar = menu_fonts.bar;
     ImFont* strong = menu_fonts.strong;
     const float middle = at.y + height * 0.5f;
+    const float round = dp(6.0f);
     float x = at.x;
     const std::string previous = key_for("Shift+Tab", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
     const std::string next = key_for("Tab", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     // The key to the last tab, where the device has one.
     if (!previous.empty()) {
-        x += (list != nullptr ? key_cap(list, x, middle, previous, 1.0f) : key_cap_width(previous))
+        x += (list != nullptr ? key_cap(list, x, middle, previous, alpha) : key_cap_width(previous))
              + dp(6.0f);
     }
-    // Each tab's pill, then its name.
+    const float tabs_from = x;
+    std::array<float, kTabs.size()> tab_x{};
+    std::array<float, kTabs.size()> tab_w{};
+    // Each tab's place.
     for (std::size_t i = 0; i < kTabs.size(); ++i) {
-        const bool on = static_cast<int>(i) == s.photo.tab;
-        const float w = text_width(strong, kTabs[i]) + dp(24.0f);
-        // Measured only: the caller centres the line first.
-        if (list != nullptr) {
-            const std::string id = std::format("##photo_tab{}", i);
+        tab_x[i] = x - tabs_from;
+        tab_w[i] = text_width(strong, kTabs[i]) + dp(24.0f);
+        x += tab_w[i] + dp(4.0f);
+    }
+    // Drawn: the open tab's highlight glides to it, then the tabs' names over it.
+    if (list != nullptr) {
+        const auto open = static_cast<std::size_t>(s.photo.tab);
+        // The first frame: the highlight starts on the open tab.
+        if (motion.tab_x < 0.0f) {
+            motion.tab_x = tab_x[open];
+            motion.tab_w = tab_w[open];
+        }
+        ease(motion.tab_x, tab_x[open], kUiRate);
+        ease(motion.tab_w, tab_w[open], kUiRate);
+        list->AddRectFilled(
+            ImVec2(tabs_from + motion.tab_x, at.y),
+            ImVec2(tabs_from + motion.tab_x + motion.tab_w, at.y + height),
+            ui_colors::fade(ui().amber, alpha),
+            round
+        );
+        // Each tab: pressable, its name dark on the gold and light elsewhere.
+        for (std::size_t i = 0; i < kTabs.size(); ++i) {
+            const ImVec2 a(tabs_from + tab_x[i], at.y);
+            bool hovered = false;
             // A press opens the tab.
-            if (pill(list, id.c_str(), ImVec2(x, at.y), w, height, on)) {
-                s.photo.tab = static_cast<int>(i);
+            if (live) {
+                ImGui::SetCursorScreenPos(a);
+                const std::string id = std::format("##photo_tab{}", i);
+                // Pressed: that tab opens.
+                if (ImGui::InvisibleButton(id.c_str(), ImVec2(tab_w[i], height))) {
+                    s.photo.tab = static_cast<int>(i);
+                }
+                hovered = ImGui::IsItemHovered() && i != open;
             }
+            const float hover =
+                lit(ImGui::GetID(std::format("##photo_tab_hover{}", i).c_str()), hovered);
+            list->AddRectFilled(
+                a,
+                ImVec2(a.x + tab_w[i], a.y + height),
+                ui_colors::fade(ui().control_card, alpha * hover),
+                round
+            );
+            const float on =
+                lit(ImGui::GetID(std::format("##photo_tab_on{}", i).c_str()), i == open);
             list->AddText(
                 strong,
                 strong->FontSize,
-                ImVec2(x + dp(12.0f), beside_caps(strong, middle)),
-                on ? ui().bar_ink : ui().text,
+                ImVec2(a.x + dp(12.0f), beside_caps(strong, middle)),
+                ui_colors::fade(ui_colors::mix(ui().text, ui().bar_ink, on), alpha),
                 kTabs[i]
             );
         }
-        x += w + dp(4.0f);
     }
     // The key to the next tab.
     if (!next.empty()) {
         x += dp(2.0f)
-             + (list != nullptr ? key_cap(list, x + dp(2.0f), middle, next, 1.0f)
+             + (list != nullptr ? key_cap(list, x + dp(2.0f), middle, next, alpha)
                                 : key_cap_width(next));
     }
     x += dp(24.0f);
@@ -796,7 +1103,6 @@ float top_line(ImDrawList* list, ImVec2 at, float height) {
         std::string key;
         std::string label;
     };
-
     const Action actions[] = {
         {"##photo_hud",
          key_for("U", SDL_GAMEPAD_BUTTON_NORTH),
@@ -805,7 +1111,8 @@ float top_line(ImDrawList* list, ImVec2 at, float height) {
         {"##photo_leave", key_for("Esc", SDL_GAMEPAD_BUTTON_EAST), "Leave"},
     };
     // Each action: its key's cap, then its name.
-    for (const Action& a : actions) {
+    for (std::size_t n = 0; n < std::size(actions); ++n) {
+        const Action& a = actions[n];
         const float caps = a.key.empty() ? 0.0f : key_cap_width(a.key) + dp(6.0f);
         const float w = caps + text_width(bar, a.label) + dp(20.0f);
         // Measured only.
@@ -813,21 +1120,39 @@ float top_line(ImDrawList* list, ImVec2 at, float height) {
             x += w + dp(4.0f);
             continue;
         }
-        const bool pressed = pill(list, a.id, ImVec2(x, at.y), w, height, false);
+        bool pressed = false;
+        bool hovered = false;
+        // Only a live bar takes presses.
+        if (live) {
+            ImGui::SetCursorScreenPos(ImVec2(x, at.y));
+            pressed = ImGui::InvisibleButton(a.id, ImVec2(w, height));
+            hovered = ImGui::IsItemHovered();
+        }
+        const float hover = lit(ImGui::GetID(a.id), hovered);
+        list->AddRectFilled(
+            ImVec2(x, at.y),
+            ImVec2(x + w, at.y + height),
+            ui_colors::fade(ui().control_card, alpha * hover),
+            round
+        );
         float tx = x + dp(10.0f);
         // The key's cap comes first, where the device has one.
         if (!a.key.empty()) {
-            tx += key_cap(list, tx, middle, a.key, 1.0f) + dp(6.0f);
+            tx += key_cap(list, tx, middle, a.key, alpha) + dp(6.0f);
         }
         list->AddText(
-            bar, bar->FontSize, ImVec2(tx, beside_caps(bar, middle)), ui().text, a.label.c_str()
+            bar,
+            bar->FontSize,
+            ImVec2(tx, beside_caps(bar, middle)),
+            ui_colors::fade(ui().text, alpha),
+            a.label.c_str()
         );
         // Each action does what its key does: the HUD's switch, Hide, then Leave.
         if (pressed) {
             // Which of the three it was.
-            if (a.id == actions[0].id) {
+            if (n == 0) {
                 s.photo.hud = !s.photo.hud;
-            } else if (a.id == actions[1].id) {
+            } else if (n == 1) {
                 s.photo.hidden = true;
                 s.photo.hidden_at = ImGui::GetTime();
             } else {
@@ -839,9 +1164,70 @@ float top_line(ImDrawList* list, ImVec2 at, float height) {
     return x - at.x;
 }
 
+// The tip of the picked chip on a small plate above the bar; a new tip fades in over the old one
+// as the plate's width follows it.
+void draw_tip(ImDrawList* list, float bottom, float height, float alpha) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImFont* bar = menu_fonts.bar;
+    const int pick = picked();
+    // A new pick: its tip comes in, the last one goes.
+    if (pick != motion.tip) {
+        motion.tip_from = motion.tip;
+        motion.tip = pick;
+        motion.tip_t = motion.tip_from < 0 ? 1.0f : 0.0f;
+    }
+    motion.tip_t = std::min(1.0f, motion.tip_t + frame_seconds() / kTipSeconds);
+    const char* tip = kSpecs[pick].tip;
+    const float want = text_width(bar, tip) + dp(24.0f);
+    // The first frame: the plate starts at its width.
+    if (motion.tip_w <= 0.0f) {
+        motion.tip_w = want;
+    }
+    ease(motion.tip_w, want, kUiRate);
+    const ImVec2 a(viewport->Pos.x + (viewport->Size.x - motion.tip_w) * 0.5f, bottom - height);
+    list->AddRectFilled(
+        a,
+        ImVec2(a.x + motion.tip_w, a.y + height),
+        ui_colors::fade(ui().panel, 0.94f * alpha),
+        dp(6.0f)
+    );
+    list->PushClipRect(a, ImVec2(a.x + motion.tip_w, a.y + height), true);
+    const float t = out_cubic(motion.tip_t);
+    const float middle = a.y + height * 0.5f;
+    // The tip going out, rising away.
+    if (motion.tip_from >= 0 && t < 1.0f) {
+        const char* old = kSpecs[motion.tip_from].tip;
+        const float w = text_width(bar, old);
+        list->AddText(
+            bar,
+            bar->FontSize,
+            ImVec2(
+                viewport->Pos.x + (viewport->Size.x - w) * 0.5f,
+                beside_caps(bar, middle) - dp(6.0f) * t
+            ),
+            ui_colors::fade(ui().text, alpha * (1.0f - t)),
+            old
+        );
+    }
+    const float w = text_width(bar, tip);
+    list->AddText(
+        bar,
+        bar->FontSize,
+        ImVec2(
+            viewport->Pos.x + (viewport->Size.x - w) * 0.5f,
+            beside_caps(bar, middle) + dp(6.0f) * (1.0f - t)
+        ),
+        ui_colors::fade(ui().text, alpha * t),
+        tip
+    );
+    list->PopClipRect();
+}
+
 // The bar at the foot of the picture: the tab line, then the open tab's chips and Take photo; the
-// picked chip's tip above it. A row too long for the window slides to keep the pick in view.
-void draw_bar() {
+// picked chip's tip above it. `appear` (0 to 1) brings it up from below as it fades in; `live`:
+// it takes presses. A change of tab slides the old row out and the new one in; a row too long
+// for the bar slides to keep the pick in view; the bar's width follows its row.
+void draw_bar(float appear, bool live) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float touch = drawer_possible() ? 1.2f : 1.0f;  // a thumb's rows on a touch screen
     const float chip_h = dp(36.0f) * touch;
@@ -849,126 +1235,174 @@ void draw_bar() {
     const float pad = dp(10.0f);
     const float gap = dp(6.0f);
     const float margin = dp(20.0f);
-    ImFont* bar = menu_fonts.bar;
     ImFont* strong = menu_fonts.strong;
-    const std::vector<int> settings = tab_settings(s.photo.tab);
-    const int pick = picked();
+    const float alpha = appear;
+    const float drop = (1.0f - out_cubic(appear)) * dp(28.0f);
 
-    // The chips' widths, then the whole bar's, to centre it.
-    std::vector<float> widths;
-    float chips = 0.0f;
-    float pick_from = 0.0f;
-    float pick_w = 0.0f;
-    // Each chip is its name and value wide, plus the picked slider's track.
-    for (int setting : settings) {
-        const std::string v = chip_value(setting);
-        float w = dp(24.0f) + text_width(bar, kSpecs[setting].name)
-                  + (v.empty() ? 0.0f : dp(6.0f) + text_width(strong, v));
-        // The picked slider carries its track.
-        if (setting == pick && kSpecs[setting].kind == Kind::Slider) {
-            w += dp(kTrackWidth) + dp(12.0f);
+    // A new tab: the change starts, from the way it went (the short way round the ends).
+    if (s.photo.tab != motion.tab) {
+        int step = s.photo.tab - motion.tab;
+        const int count = static_cast<int>(kTabs.size());
+        // Past the ends: the other way is shorter.
+        if (std::abs(step) > count / 2) {
+            step = step > 0 ? step - count : step + count;
         }
-        // Where the pick starts, for the slide.
-        if (setting == pick) {
-            pick_from = chips;
-            pick_w = w;
-        }
-        widths.push_back(w);
-        chips += w + gap;
+        motion.tab_dir = step >= 0 ? 1.0f : -1.0f;
+        motion.tab_from = motion.tab;
+        motion.tab = s.photo.tab;
+        motion.tab_t = 0.0f;
+        motion.slide_from = motion.slide;
+        motion.slide = 0.0f;
+        motion.pick_x = -1.0f;
     }
+    motion.tab_t = std::min(1.0f, motion.tab_t + frame_seconds() / kTabSeconds);
+
+    const int pick = picked();
+    // The sliders' tracks grow in on the pick and out off it.
+    for (int i = 0; i < kSettingCount; ++i) {
+        ease(
+            motion.track[static_cast<std::size_t>(i)],
+            i == pick && kSpecs[i].kind == Kind::Slider ? 1.0f : 0.0f,
+            kUiRate
+        );
+    }
+    const Row row = row_of(s.photo.tab, gap);
     const std::string shoot_key = key_for("Enter", SDL_GAMEPAD_BUTTON_SOUTH);
     const float shoot_w = dp(28.0f) + text_width(strong, "Take photo")
                           + (shoot_key.empty() ? 0.0f : dp(8.0f) + key_cap_width(shoot_key));
     const float most = viewport->Size.x - margin * 2.0f - pad * 2.0f;
-    const float inner =
-        std::min(std::max(chips + shoot_w, top_line(nullptr, ImVec2(), line_h)), most);
+    const float want = std::min(
+        std::max(row.total + gap + shoot_w, top_line(nullptr, ImVec2(), line_h, 1, false)), most
+    );
+    // The first frame: the bar starts at its width.
+    if (motion.width <= 0.0f) {
+        motion.width = want;
+    }
+    ease(motion.width, want, kUiRate);
+    const float inner = motion.width;
     const float width = inner + pad * 2.0f;
     const float height = pad * 2.0f + line_h + gap + chip_h;
     const ImVec2 a(
         viewport->Pos.x + (viewport->Size.x - width) * 0.5f,
-        viewport->Pos.y + viewport->Size.y - margin - height
+        viewport->Pos.y + viewport->Size.y - margin - height + drop
     );
 
-    ImGui::SetNextWindowPos(ImVec2(a.x, a.y - line_h - gap));
-    ImGui::SetNextWindowSize(ImVec2(width, height + line_h + gap));
-    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration
-                                        | ImGuiWindowFlags_NoBackground
-                                        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav
-                                        | ImGuiWindowFlags_NoFocusOnAppearing;
-    ImGui::Begin("##photo_bar", nullptr, kFlags);
+    ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x, a.y - line_h - gap));
+    ImGui::SetNextWindowSize(ImVec2(viewport->Size.x, height + line_h + gap));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground
+                             | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav
+                             | ImGuiWindowFlags_NoFocusOnAppearing;
+    // A bar on its way out takes nothing.
+    if (!live) {
+        flags |= ImGuiWindowFlags_NoInputs;
+    }
+    ImGui::Begin("##photo_bar", nullptr, flags);
     ImDrawList* list = ImGui::GetWindowDrawList();
 
-    // The tip of the picked chip, on a small plate of its own above the bar.
-    const char* tip = kSpecs[pick].tip;
-    const float tip_w = text_width(bar, tip) + dp(24.0f);
-    const ImVec2 t0(viewport->Pos.x + (viewport->Size.x - tip_w) * 0.5f, a.y - line_h - gap);
-    list->AddRectFilled(
-        t0, ImVec2(t0.x + tip_w, t0.y + line_h), ui_colors::fade(ui().panel, 0.94f), dp(6.0f)
-    );
-    list->AddText(
-        bar,
-        bar->FontSize,
-        ImVec2(t0.x + dp(12.0f), beside_caps(bar, t0.y + line_h * 0.5f)),
-        ui().text,
-        tip
-    );
+    draw_tip(list, a.y - gap, line_h, alpha);
 
     // The bar's ground: the panel coal, a little see-through, as the launcher's title box.
     list->AddRectFilled(
-        a, ImVec2(a.x + width, a.y + height), ui_colors::fade(ui().panel, 0.94f), dp(12.0f)
+        a, ImVec2(a.x + width, a.y + height), ui_colors::fade(ui().panel, 0.94f * alpha), dp(12.0f)
     );
-    top_line(list, ImVec2(a.x + pad, a.y + pad), line_h);
-
-    // The chips, slid left when the row is longer than its room so the pick stays in view, then
-    // Take photo at the end, always in view.
-    const float room = inner - shoot_w - gap;
-    const float slide =
-        chips > room ? std::clamp(pick_from + pick_w * 0.5f - room * 0.5f, 0.0f, chips - room)
-                     : 0.0f;
-    const float y = a.y + pad + line_h + gap;
-    list->PushClipRect(ImVec2(a.x + pad, y), ImVec2(a.x + pad + room, y + chip_h), true);
-    float x = a.x + pad - slide;
-    // Each chip in a row, with its text and, when picked and a slider, its track.
-    for (std::size_t n = 0; n < settings.size(); ++n) {
-        const int setting = settings[n];
-        const bool on = setting == pick;
-        const std::string id = std::format("##photo_chip{}", setting);
-        // A press picks the chip; on a choice or an action it also moves it on.
-        if (chip(list, id.c_str(), ImVec2(x, y), widths[n], chip_h, on)) {
-            // A slider is moved on its track, not by the press.
-            if (kSpecs[setting].kind != Kind::Slider) {
-                step_setting(setting, 1);
-            }
-            s.photo.chip[s.photo.tab] = static_cast<int>(n);
-        }
-        chip_text(list, ImVec2(x, y), chip_h, kSpecs[setting].name, chip_value(setting), on);
-        // The picked slider's track, after its value.
-        if (on && kSpecs[setting].kind == Kind::Slider) {
-            const float track = dp(kTrackWidth);
-            chip_slider(list, setting, ImVec2(x + widths[n] - track - dp(12.0f), y), track, chip_h);
-        }
-        x += widths[n] + gap;
-    }
+    list->PushClipRect(a, ImVec2(a.x + width, a.y + height), true);
+    top_line(list, ImVec2(a.x + pad, a.y + pad), line_h, alpha, live);
     list->PopClipRect();
-    x = a.x + pad + inner - shoot_w;
-    ImGui::SetCursorScreenPos(ImVec2(x, y));
-    // Take photo: the main button, flat gold with dark text.
-    if (ImGui::InvisibleButton("##photo_take", ImVec2(shoot_w, chip_h))) {
-        s.photo.shoot = true;
+
+    // The pick's highlight glides to the pick; the row slides to keep it in view.
+    const float room = inner - shoot_w - gap;
+    // The first frame of a row: the highlight starts on the pick.
+    if (motion.pick_x < 0.0f) {
+        motion.pick_x = row.pick_from;
+        motion.pick_w = row.pick_width;
     }
-    primary_fill(
+    ease(motion.pick_x, row.pick_from, kUiRate);
+    ease(motion.pick_w, row.pick_width, kUiRate);
+    const float slide =
+        row.total > room
+            ? std::clamp(
+                  row.pick_from + row.pick_width * 0.5f - room * 0.5f, 0.0f, row.total - room
+              )
+            : 0.0f;
+    ease(motion.slide, slide, kUiRate);
+
+    // The rows: the open one coming in from the way the tab went, the last one going out.
+    const float y = a.y + pad + line_h + gap;
+    const float t = out_cubic(motion.tab_t);
+    const float shift = dp(36.0f) * motion.tab_dir;
+    list->PushClipRect(
+        ImVec2(a.x + pad, y - dp(2.0f)), ImVec2(a.x + pad + room, y + chip_h + dp(2.0f)), true
+    );
+    // The last tab's row, fading out the other way.
+    if (motion.tab_t < 1.0f && motion.tab_from != motion.tab) {
+        draw_row(
+            list,
+            row_of(motion.tab_from, gap),
+            ImVec2(a.x + pad - shift * t, y),
+            chip_h,
+            gap,
+            motion.slide_from,
+            alpha * (1.0f - smooth(motion.tab_t * 1.6f)),
+            false
+        );
+    }
+    draw_row(
         list,
-        ImVec2(x, y),
-        ImVec2(x + shoot_w, y + chip_h),
-        dp(6.0f),
-        ImGui::IsItemActive() ? 1.0f : 0.0f
+        row,
+        ImVec2(a.x + pad + shift * (1.0f - t), y),
+        chip_h,
+        gap,
+        motion.slide,
+        alpha * smooth(motion.tab_t * 1.25f),
+        live
+    );
+    list->PopClipRect();
+    // Soft edges where the row runs on past its room, so chips fade out instead of being cut.
+    const float edge = dp(28.0f);
+    const ImU32 ground = ui_colors::fade(ui().panel, 0.94f * alpha);
+    const ImU32 clear = ui_colors::fade(ui().panel, 0.0f);
+    // Chips past the right end.
+    if (motion.slide < row.total - room - 0.5f) {
+        const float right = a.x + pad + room;
+        list->AddRectFilledMultiColor(
+            ImVec2(right - edge, y), ImVec2(right + gap, y + chip_h), clear, ground, ground, clear
+        );
+    }
+    // Chips past the left end.
+    if (motion.slide > 0.5f) {
+        const float left = a.x + pad;
+        list->AddRectFilledMultiColor(
+            ImVec2(left - gap, y), ImVec2(left + edge, y + chip_h), ground, clear, clear, ground
+        );
+    }
+
+    // Take photo: the main button, flat gold with dark text; it dips as the shutter fires.
+    const float x = a.x + pad + inner - shoot_w;
+    bool held = false;
+    // Only a live bar takes the press.
+    if (live) {
+        ImGui::SetCursorScreenPos(ImVec2(x, y));
+        // Pressed: the photo is taken.
+        if (ImGui::InvisibleButton("##photo_take", ImVec2(shoot_w, chip_h))) {
+            s.photo.shoot = true;
+        }
+        held = ImGui::IsItemActive();
+    }
+    const float press =
+        std::max(lit(ImGui::GetID("##photo_take_held"), held), smooth(motion.flash));
+    const float inset = dp(2.0f) * press;
+    list->AddRectFilled(
+        ImVec2(x + inset, y + inset),
+        ImVec2(x + shoot_w - inset, y + chip_h - inset),
+        ui_colors::fade(ui_colors::mix(ui().amber, ui().ink_deep, 0.18f * press), alpha),
+        dp(6.0f)
     );
     const float middle = y + chip_h * 0.5f;
     list->AddText(
         strong,
         strong->FontSize,
         ImVec2(x + dp(14.0f), beside_caps(strong, middle)),
-        ui().bar_ink,
+        ui_colors::fade(ui().bar_ink, alpha),
         "Take photo"
     );
     // The key that takes it, where the device has one.
@@ -978,23 +1412,14 @@ void draw_bar() {
             x + dp(14.0f) + text_width(strong, "Take photo") + dp(8.0f),
             middle,
             shoot_key,
-            1.0f
+            alpha
         );
     }
     ImGui::End();
 }
 
-// With the bar hidden: what brings it back and what takes the photo, fading after a while.
-void draw_hint() {
-    const double since = ImGui::GetTime() - s.photo.hidden_at;
-    const float alpha =
-        static_cast<float>(std::clamp(1.0 - (since - kHintSeconds) / kHintFade, 0.0, 1.0));
-
-    // Faded out: nothing left to draw.
-    if (alpha <= 0.0f) {
-        return;
-    }
-
+// With the bar hidden: what brings it back and what takes the photo, at `alpha`.
+void draw_hint(float alpha) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* list = ImGui::GetForegroundDrawList();
     ImFont* bar = menu_fonts.bar;
@@ -1008,7 +1433,7 @@ void draw_hint() {
                                           + text_width(bar, "Take photo") + dp(12.0f));
     const ImVec2 a(
         viewport->Pos.x + (viewport->Size.x - w) * 0.5f,
-        viewport->Pos.y + viewport->Size.y - dp(20.0f) - h
+        viewport->Pos.y + viewport->Size.y - dp(20.0f) - h + (1.0f - out_cubic(alpha)) * dp(16.0f)
     );
     const float middle = a.y + h * 0.5f;
     list->AddRectFilled(
@@ -1082,6 +1507,16 @@ void enter_photo_mode() {
     s.photo.zoom = 1.0f;
     value(kRoll) = 0.0f;
     ++s.photo.serial;
+    // The lens starts as the game's; the bar's parts take their places at once.
+    motion.zoom = 1.0f;
+    motion.roll = 0.0f;
+    motion.tab = s.photo.tab;
+    motion.tab_t = 1.0f;
+    motion.tab_x = -1.0f;
+    motion.pick_x = -1.0f;
+    motion.width = 0.0f;
+    motion.tip = -1;
+    motion.shoot_armed = false;
     set_freecam_enabled(true);
     s.camera_tools.mode = CameraDebugMode::FreeLook;
     hold_back_input();
@@ -1096,6 +1531,7 @@ void leave_photo_mode() {
     }
     s.photo.on = false;
     s.photo.shoot = false;
+    motion.shoot_armed = false;
     s.photo.press.reset();
     s.photo.fingers.clear();
     exit_freecam();
@@ -1114,8 +1550,8 @@ std::optional<PhotoView> photo_view() {
     view.pivot = s.photo.pivot;
     view.limit = choice(kLimit) == 0 ? kNearLimit : choice(kLimit) == 1 ? kFarLimit : 0.0f;
     view.walls = choice(kWalls) == 1;
-    view.zoom = s.photo.zoom;
-    view.roll = radians(value(kRoll));
+    view.zoom = motion.zoom;
+    view.roll = radians(motion.roll);
     view.nearer = std::exchange(s.photo.nearer, 0.0f);
     view.hide_hero = choice(kHideHero) == 1;
     view.serial = s.photo.serial;
@@ -1227,32 +1663,39 @@ void photo_mode_frame(const Shown& shown) {
     if (s.photo.on && s.level != s.photo.level) {
         leave_photo_mode();
     }
-    // Off, or the menu over it: nothing of photo mode shows.
-    if (!s.photo.on || s.menu_open) {
-        return;
+    const bool on = s.photo.on && !s.menu_open;
+    ease(motion.zoom, s.photo.zoom, kLensRate);
+    ease(motion.roll, value(kRoll), kLensRate);
+    // On and in view: the picture's box for a click's focus, and Z and C roll it.
+    if (on) {
+        const auto [bx, by, bw, bh] = picture_box(shown);
+        s.photo.box_at = ImVec2(bx, by);
+        s.photo.box_size = ImVec2(bw, bh);
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        const bool typing = ImGui::GetIO().WantTextInput;
+        // Z and C held turn the picture.
+        if (!typing && (keys[SDL_SCANCODE_Z] || keys[SDL_SCANCODE_C])) {
+            set_slider(
+                kRoll,
+                value(kRoll) + (keys[SDL_SCANCODE_C] ? 1.0f : -1.0f) * kRollRate * frame_seconds()
+            );
+        }
     }
-    // The picture's box in ImGui's units, for a click's focus.
-    const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
-    const float sx = scale.x > 0.0f ? scale.x : 1.0f;
-    const float sy = scale.y > 0.0f ? scale.y : 1.0f;
-    s.photo.box_at = ImVec2(
-        static_cast<float>(shown.box_x) / sx,
-        static_cast<float>(shown.window_height - shown.box_y - shown.box_height) / sy
-    );
-    s.photo.box_size =
-        ImVec2(static_cast<float>(shown.box_width) / sx, static_cast<float>(shown.box_height) / sy);
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-    const bool typing = ImGui::GetIO().WantTextInput;
-    // Z and C held turn the picture.
-    if (!typing && (keys[SDL_SCANCODE_Z] || keys[SDL_SCANCODE_C])) {
-        const float dt = ImGui::GetIO().DeltaTime;
-        set_slider(kRoll, value(kRoll) + (keys[SDL_SCANCODE_C] ? 1.0f : -1.0f) * kRollRate * dt);
-    }
-    // The photo's frame: nothing of the port's over it, the window written (draw()), cut to the
-    // picture and its crop.
-    if (s.photo.shoot) {
+    // The photo: first a frame for the lens to land where it is going (zoom and roll put there
+    // at once), then the photo's own frame with nothing of the port's over it; draw() writes the
+    // window, cut to the picture and its crop. The shutter flashes after it.
+    if (on && s.photo.shoot) {
+        // The first frame: the lens lands.
+        if (!motion.shoot_armed) {
+            motion.zoom = s.photo.zoom;
+            motion.roll = value(kRoll);
+            motion.shoot_armed = true;
+            return;
+        }
+        motion.shoot_armed = false;
         s.photo.shoot = false;
         s.shot_tick = s.tick;
+        motion.flash = 1.0f;
         const float aspect =
             static_cast<float>(shown.box_width) / static_cast<float>(std::max(shown.box_height, 1));
         const std::array<float, 4> bars = crop_bars(aspect);
@@ -1269,25 +1712,62 @@ void photo_mode_frame(const Shown& shown) {
         };
         return;
     }
-    // The grid, unless off.
-    if (choice(kGrid) == 1) {
-        draw_grid(shown);
+    // Everything eases toward what it should be now: the bar in or out, the hint for a few
+    // seconds after the bar hides, the grid, the flash.
+    const bool hint_wanted =
+        on && s.photo.hidden && ImGui::GetTime() - s.photo.hidden_at < kHintSeconds;
+    ease(motion.appear, on && !s.photo.hidden ? 1.0f : 0.0f, kAppearRate);
+    ease(motion.hint, hint_wanted ? 1.0f : 0.0f, kAppearRate);
+    ease(motion.grid, on && choice(kGrid) == 1 ? 1.0f : 0.0f, kUiRate);
+    ease(motion.flash, 0.0f, kFlashRate);
+    // The flash after a photo, fading.
+    if (motion.flash > 0.0f) {
+        draw_flash(shown);
     }
-    // Hidden: only the hint, which fades.
-    if (s.photo.hidden) {
-        draw_hint();
-        return;
+    // The grid fades as it is turned on or off.
+    if (motion.grid > 0.0f) {
+        draw_grid(shown, smooth(motion.grid));
     }
-    draw_bar();
+    // The hint comes up and goes.
+    if (motion.hint > 0.0f) {
+        draw_hint(smooth(motion.hint));
+    }
+    // The bar, while it shows at all; only one that is in place takes presses.
+    if (motion.appear > 0.002f) {
+        draw_bar(smooth(motion.appear), on && !s.photo.hidden);
+    }
+}
+
+bool photo_mode_busy() {
+    return s.photo.on || motion.appear > 0.0f || motion.hint > 0.0f || motion.flash > 0.0f
+           || !renderer::ui::photo_look::neutral(motion.look);
 }
 
 void photo_mode_look(const Shown& shown) {
-    // Off, or under the menu: the picture as the game drew it.
-    if (!s.photo.on || s.menu_open || shown.box_width <= 0 || shown.box_height <= 0) {
+    // No picture to draw on.
+    if (shown.box_width <= 0 || shown.box_height <= 0) {
         return;
     }
-    const auto look =
-        look_now(static_cast<float>(shown.box_width) / static_cast<float>(shown.box_height));
+    // The look the settings ask for; none once photo mode is off or under the menu, so the look
+    // fades out as it faded in.
+    const renderer::ui::photo_look::Look target =
+        s.photo.on && !s.menu_open
+            ? look_now(static_cast<float>(shown.box_width) / static_cast<float>(shown.box_height))
+            : renderer::ui::photo_look::Look{};
+    // The photo is the look as set, not part way to it.
+    if (s.photo.shoot) {
+        motion.look = target;
+    } else {
+        motion.look = renderer::ui::photo_look::mix(motion.look, target, ease_share(kLookRate));
+    }
+    // Near enough: it lands.
+    if (renderer::ui::photo_look::distance(motion.look, target) < 1e-3f) {
+        motion.look = target;
+    }
+    // Nothing to change.
+    if (renderer::ui::photo_look::neutral(motion.look)) {
+        return;
+    }
     run_graphics([&] {
         renderer::ui::photo_look::apply(
             shown.window_width,
@@ -1296,7 +1776,7 @@ void photo_mode_look(const Shown& shown) {
             shown.box_y,
             shown.box_width,
             shown.box_height,
-            look
+            motion.look
         );
     });
 }

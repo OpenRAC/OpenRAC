@@ -84,8 +84,10 @@ bool photo_mode_event(const SDL_Event& e);
 // Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
 void photo_mode_frame(const Shown& shown);
 // Draws photo mode's look over the picture in the window (renderer/ui/photo_look.h), before the
-// overlay. Nothing while photo mode is off.
+// overlay. Once photo mode is off it fades out, then draws nothing.
 void photo_mode_look(const Shown& shown);
+// Photo mode is on, or still easing out of view (its bar, its look): the overlay keeps drawing.
+bool photo_mode_busy();
 // A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
 // photo mode's.
 bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
