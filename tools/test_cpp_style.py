@@ -78,6 +78,11 @@ class SpaceBlocksTests(unittest.TestCase):
         self.assertEqual(cpp_style.space_blocks(once), once)
 
 
+    def test_a_c_comment_stays_with_its_block(self):
+        text = lines("void f() {", "    h();", "    /* The reason,", "     * on two lines. */", "    if (a) {", "        g();", "    }", "}")
+        self.assertEqual(cpp_style.space_blocks(text), lines("void f() {", "    h();", "", "    /* The reason,", "     * on two lines. */", "    if (a) {", "        g();", "    }", "}"))
+
+
 class CommentsTests(unittest.TestCase):
     def test_a_block_without_a_comment_is_listed(self):
         text = lines("void f() {", "    h();", "", "    if (a) {", "        g();", "    }", "}")
@@ -90,6 +95,10 @@ class CommentsTests(unittest.TestCase):
     def test_a_block_with_a_c_comment_is_not(self):
         text = lines("void f() {", "    /* The reason,", "     * on two lines. */", "    if (a) {", "        g();", "    }", "}")
         self.assertEqual(cpp_style.uncommented(text), [])
+
+    def test_a_wrapped_product_is_not_a_comment(self):
+        text = lines("void f() {", "    x = a", "        * b;", "    if (a) {", "        g();", "    }", "}")
+        self.assertEqual(cpp_style.uncommented(text), [4])
 
     def test_a_null_check_of_what_the_line_before_fetched_is_not(self):
         text = lines("void f() {", "    Thing* t = find();", "    if (!t) {", "        return;", "    }", "}")
