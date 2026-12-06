@@ -53,19 +53,28 @@ extern "C" void openrac_ee_float_mode(int round_nearest, int keep_denormals) {
 
 // vf0 reads (0, 0, 0, 1) and is never written.
 extern "C" openrac_vu0_state openrac_vu0 =
-    {{{0.0f, 0.0f, 0.0f, 1.0f}}, {}, {}, 0.0f, 0.0f, 0.0f, 0.0f};
+    {{{0.0f, 0.0f, 0.0f, 1.0f}}, {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, {}, 0u, 0u, 0u};
 
 namespace {
-// The lock on `g_seen`: any game thread may reach a trap.
-std::mutex g_lock;
-// The places already reported, as (function, address); guarded by `g_lock`.
-std::set<std::pair<std::string, uint32_t>> g_seen;
+
+// The places already reported, and the lock on them: any game thread may reach a trap.
+struct SeenPlaces {
+    // The lock on `places`.
+    std::mutex lock;
+    // The places already reported, as (function, address); guarded by `lock`.
+    std::set<std::pair<std::string, uint32_t>> places;
+};
+
+// The places openrac_ee_break and openrac_ee_lost have reported, from any game thread, under its
+// own lock.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): openrac_ee_break and openrac_ee_lost are C entry points that carry no pointer (11.4)
+SeenPlaces g_seen;
 
 // Returns true the first time `function` reports the place `at`, false after; any thread.
 bool first(const char* function, uint32_t at) {
-    std::scoped_lock hold(g_lock);
+    const std::scoped_lock hold(g_seen.lock);
 
-    return g_seen.emplace(function, at).second;
+    return g_seen.places.emplace(function, at).second;
 }
 }  // namespace
 
@@ -86,11 +95,11 @@ extern "C" void openrac_ee_break(const char* function, uint32_t address) {
 }
 
 extern "C" uint32_t openrac_ee_count(void) {
-    using clock = std::chrono::steady_clock;
-    static const clock::time_point start = clock::now();
+    using Clock = std::chrono::steady_clock;
+    static const Clock::time_point start = Clock::now();
 
     const auto ns =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - start).count();
+        std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
 
     // 294.912 MHz: 294912 cycles a millisecond.
     return static_cast<uint32_t>(static_cast<std::uint64_t>(ns) * 294912u / 1000000u);

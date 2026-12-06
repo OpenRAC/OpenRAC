@@ -1591,13 +1591,7 @@ port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/resources
 port/renderer/vulkan/presentation/hdr_output.cpp	port/renderer/vulkan/presentation/vkgl_present.cpp	525770772be62f73424b7817
 port/renderer/vulkan/presentation/vkgl_present.cpp	port/renderer/vulkan/vkgl_internal.h	99a233af478f4287e7158ce9
 port/runtime/guest.cpp	port/runtime/guest.cpp	5057ac1853101ec046497160
-port/runtime/guest.cpp	port/runtime/guest.cpp	697698ac779722515a48cddc
-port/runtime/guest.cpp	port/runtime/guest.cpp	7f6d360ca859c3754a9c5330
 port/runtime/guest.cpp	port/runtime/guest.cpp	9c8ac6ff7e2463d6caae0817
-port/runtime/guest.cpp	port/runtime/guest.cpp	ad85b9ba13b9379770842e09
-port/runtime/guest.cpp	port/runtime/guest.cpp	bd431e280c0426ad49dab7d5
-port/runtime/guest.cpp	port/runtime/guest.cpp	cb7e4d7c5f5b5b8f40f5803b
-port/runtime/guest.cpp	port/runtime/guest.cpp	ef9ee8682fd3a3e89fb8d658
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	466af86269449fdd677594bf
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	91922415086069c78ec2b1b9
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	a5c2d9e6f5bb32497f24b521

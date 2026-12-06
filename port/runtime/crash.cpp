@@ -81,6 +81,7 @@ namespace {
             std::rethrow_exception(e);
         } catch (const std::exception& x) {
             reason.str(": ").str(x.what());
+            // NOLINTNEXTLINE(bugprone-empty-catch): any other exception has no text to add
         } catch (...) {
             // Not a std::exception: it has no text to add.
         }
@@ -95,15 +96,17 @@ namespace {
 // The code the program never catches a fault in: its own image (the .exe) and the libraries it
 // loads itself (add_own_library). Read by the handler on any thread, so each range is atomic.
 struct CodeRange {
-    std::atomic<std::uintptr_t> low{0}, high{0};
+    std::atomic<std::uintptr_t> low{0};   // The image's first address, or 0 for a free slot.
+    std::atomic<std::uintptr_t> high{0};  // The address past its last.
 };
 
 // The most images the program tracks as its own: the .exe and the libraries it loads.
 constexpr int kOwnRanges = 128;
 
 // The program's own images; a range with `low` 0 is free. Written by add_own_library and
-// remove_own_library, read by on_exception on any thread.
-CodeRange g_own[kOwnRanges];
+// remove_own_library, read by on_exception on any thread. Lock-free and constinit, for the handler.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by the exception handler, which carries no pointer; fixed-size and lock-free (11.4)
+constinit CodeRange g_own[kOwnRanges];
 
 // Sets `low` and `high` to the range of addresses the loaded image at `module` spans, read from its
 // PE headers so the handler makes no call into the system.
@@ -236,13 +239,36 @@ void on_abort(int) {
 
 #else
 
-// OPENRAC_GUARD (guard_writes): the guarded range and the pages it lies in, read-only while armed,
-// and the writes into the range still to let through. Set by guard_writes on the game thread, read
-// by the signal handlers.
-gaddr g_guard_low = 0, g_guard_high = 0;
-std::uint8_t* g_guard_page = nullptr;
-std::size_t g_guard_span = 0;
-std::uint32_t g_guard_skip = 0;
+// How many pairs, and how many open pages a tick, the soft-fault tables hold.
+constexpr unsigned kSoftFaults = 512;
+
+// The state the signal handlers read and write. Fixed-size, lock-free and constinit: a handler
+// cannot allocate or lock, and may run before any constructor.
+struct FaultState {
+    // OPENRAC_GUARD (guard_writes): the guarded range and the pages it lies in, read-only while
+    // armed, and the writes into the range still to let through. Set by guard_writes on the game
+    // thread, read by the signal handlers.
+    gaddr guard_low = 0;
+    gaddr guard_high = 0;
+    std::uint8_t* guard_page = nullptr;
+    std::size_t guard_span = 0;
+    std::uint32_t guard_skip = 0;
+    // True once guard_writes has made on_step SIGTRAP's handler; game thread only.
+    bool stepping = false;
+
+    // OPENRAC_SOFT_FAULTS: the page and function pairs seen, and the pages opened this tick. Fixed
+    // tables: the signal handler cannot allocate. Filled by soft_fault in the handler on the
+    // faulting thread; read by soft_fault_at and emptied by rearm_soft_faults on the game thread.
+    SoftFault soft_faults[kSoftFaults]{};
+    unsigned soft_fault_count = 0;
+    std::uint8_t* soft_open[kSoftFaults]{};
+    unsigned soft_open_count = 0;
+    // Set once by install_crash_handler from OPENRAC_SOFT_FAULTS.
+    bool soft_faults_on = false;
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by the signal handlers, which carry no pointer; constinit, fixed-size and lock-free (11.4)
+constinit FaultState g_faults;
 
 // SIGTRAP's handler while the guard is on. After a write the guard let through, the pages are
 // read-only again once that one instruction ran (x86-64 Linux: the trap flag single-steps it).
@@ -256,23 +282,13 @@ void on_step(int, siginfo_t*, void* context) {
     uc->uc_mcontext.gregs[REG_EFL] &= ~0x100LL;
 
     // The guard may have been taken down since the write.
-    if (g_guard_page != nullptr) {
-        mprotect(g_guard_page, g_guard_span, PROT_READ);
+    if (g_faults.guard_page != nullptr) {
+        mprotect(g_faults.guard_page, g_faults.guard_span, PROT_READ);
     }
 #else
     (void)context;
 #endif
 }
-
-// OPENRAC_SOFT_FAULTS: the page and function pairs seen, and the pages opened this tick. Fixed
-// tables: the signal handler cannot allocate.
-// How many pairs, and how many open pages a tick, the tables hold.
-constexpr unsigned kSoftFaults = 512;
-SoftFault g_soft_faults[kSoftFaults];
-unsigned g_soft_fault_count = 0;
-std::uint8_t* g_soft_open[kSoftFaults];
-unsigned g_soft_open_count = 0;
-bool g_soft_faults_on = false;
 
 // Returns whether the access that faulted was a write, read from the signal's `context` where the
 // system gives it; false where it does not.
@@ -327,16 +343,16 @@ bool soft_fault(std::uint8_t* at, void* context) {
     gaddr address = 0;
 
     // Only a fault in game memory is softened, and only while there is room to record the page.
-    if (!g_soft_faults_on || !Memory::get().contains(at, &address)
-        || g_soft_open_count >= kSoftFaults) {
+    if (!g_faults.soft_faults_on || !Memory::get().contains(at, &address)
+        || g_faults.soft_open_count >= kSoftFaults) {
         return false;
     }
 
     const auto size = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
 
-    // The page size is a power of two, so the mask rounds down to the page's start.
-    auto* page =
-        reinterpret_cast<std::uint8_t*>(reinterpret_cast<std::uintptr_t>(at) & ~(size - 1));
+    // The page size is a power of two, so the mask gives the offset in the page; less it is the
+    // page's start.
+    std::uint8_t* page = at - (reinterpret_cast<std::uintptr_t>(at) & (size - 1));
 
     // A page the system will not open stays a fatal fault.
     if (mprotect(page, size, PROT_READ | PROT_WRITE) != 0) {
@@ -345,13 +361,13 @@ bool soft_fault(std::uint8_t* at, void* context) {
 
     // The page is kept to close at the next rearm_soft_faults; the pair is the game page and the
     // function.
-    g_soft_open[g_soft_open_count++] = page;
+    g_faults.soft_open[g_faults.soft_open_count++] = page;
     const gaddr game_page = address & ~static_cast<gaddr>(size - 1);
     const char* function = faulting_function();
 
     // A pair seen before counts one more hit.
-    for (unsigned i = 0; i < g_soft_fault_count; ++i) {
-        SoftFault& f = g_soft_faults[i];
+    for (unsigned i = 0; i < g_faults.soft_fault_count; ++i) {
+        SoftFault& f = g_faults.soft_faults[i];
 
         // A pair matches on the page and the function both.
         if (f.page == game_page && f.function == function) {
@@ -362,8 +378,9 @@ bool soft_fault(std::uint8_t* at, void* context) {
     }
 
     // A new pair; once the table is full, new pairs go uncounted but the page is still opened.
-    if (g_soft_fault_count < kSoftFaults) {
-        g_soft_faults[g_soft_fault_count++] = {game_page, fault_was_write(context), function, 1};
+    if (g_faults.soft_fault_count < kSoftFaults) {
+        g_faults.soft_faults[g_faults.soft_fault_count++] =
+            {game_page, fault_was_write(context), function, 1};
     }
 
     return true;
@@ -381,12 +398,13 @@ void on_signal(int sig, siginfo_t* info, void* context) {
     }
 
     // A write into a page the guard made read-only.
-    if (g_guard_page != nullptr && at >= g_guard_page && at < g_guard_page + g_guard_span) {
+    if (g_faults.guard_page != nullptr && at >= g_faults.guard_page
+        && at < g_faults.guard_page + g_faults.guard_span) {
         gaddr address = 0;
 
         // A write into the guarded range itself, past the ones to skip, is the one looked for.
-        if (Memory::get().contains(at, &address) && address >= g_guard_low && address < g_guard_high
-            && g_guard_skip-- == 0) {
+        if (Memory::get().contains(at, &address) && address >= g_faults.guard_low
+            && address < g_faults.guard_high && g_faults.guard_skip-- == 0) {
             crash::Text reason;
 
             reason.str("OPENRAC_GUARD: a write into the guarded range, at game address ")
@@ -397,7 +415,7 @@ void on_signal(int sig, siginfo_t* info, void* context) {
         }
 
         // Another write to the page: let this one through, then guard again (on_step).
-        mprotect(g_guard_page, g_guard_span, PROT_READ | PROT_WRITE);
+        mprotect(g_faults.guard_page, g_faults.guard_span, PROT_READ | PROT_WRITE);
 #if defined(__linux__) && defined(__x86_64__)
         // Sets the trap flag, EFLAGS bit 8: SIGTRAP comes after the write's one instruction
         // (documented: Intel SDM).
@@ -455,8 +473,8 @@ void rearm_soft_faults() {
     const auto size = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
 
     // Closes the pages last opened first, until the list is empty; the next access faults again.
-    while (g_soft_open_count > 0) {
-        mprotect(g_soft_open[--g_soft_open_count], size, PROT_NONE);
+    while (g_faults.soft_open_count > 0) {
+        mprotect(g_faults.soft_open[--g_faults.soft_open_count], size, PROT_NONE);
     }
 #endif
 }
@@ -464,7 +482,7 @@ void rearm_soft_faults() {
 const SoftFault* soft_fault_at(unsigned index) {
 #if !defined(_WIN32)
     // Past the last pair, null ends the caller's walk.
-    return index < g_soft_fault_count ? &g_soft_faults[index] : nullptr;
+    return index < g_faults.soft_fault_count ? &g_faults.soft_faults[index] : nullptr;
 #else
     (void)index;
     return nullptr;
@@ -474,26 +492,28 @@ const SoftFault* soft_fault_at(unsigned index) {
 void guard_writes(gaddr address, std::uint32_t bytes, std::uint32_t skip) {
 #if !defined(_WIN32)
     const auto page = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
+
+    std::uint8_t* const start = openrac_guest_base + address;
     // The first and last pages the range touches; the page size is a power of two.
-    const auto first = reinterpret_cast<std::uintptr_t>(openrac_guest_base + address) & ~(page - 1);
+    const auto first = reinterpret_cast<std::uintptr_t>(start) & ~(page - 1);
 
     const auto last =
         reinterpret_cast<std::uintptr_t>(openrac_guest_base + address + bytes - 1) & ~(page - 1);
 
     // The writes to skip are counted from the first call only; later calls move the range.
-    if (g_guard_high == 0) {
-        g_guard_skip = skip;
+    if (g_faults.guard_high == 0) {
+        g_faults.guard_skip = skip;
     }
 
-    g_guard_low = address;
-    g_guard_high = address + bytes;
-    g_guard_page = reinterpret_cast<std::uint8_t*>(first);
-    g_guard_span = last - first + page;
-    static bool stepping = false;
+    g_faults.guard_low = address;
+    g_faults.guard_high = address + bytes;
+    // The first page's start: the range's start less its offset in the page.
+    g_faults.guard_page = start - (reinterpret_cast<std::uintptr_t>(start) - first);
+    g_faults.guard_span = last - first + page;
 
     // The single step's SIGTRAP handler replaces on_fault's, once.
-    if (!stepping) {
-        stepping = true;
+    if (!g_faults.stepping) {
+        g_faults.stepping = true;
         struct sigaction step{};
         step.sa_sigaction = on_step;
         step.sa_flags = SA_SIGINFO;
@@ -502,7 +522,7 @@ void guard_writes(gaddr address, std::uint32_t bytes, std::uint32_t skip) {
     }
 
     // Armed: the next write to these pages faults into on_signal.
-    mprotect(g_guard_page, g_guard_span, PROT_READ);
+    mprotect(g_faults.guard_page, g_faults.guard_span, PROT_READ);
 #else
     (void)address;
     (void)bytes;
@@ -517,7 +537,8 @@ void add_own_library(const void* module) {
         return;
     }
 
-    std::uintptr_t low = 0, high = 0;
+    std::uintptr_t low = 0;
+    std::uintptr_t high = 0;
 
     image_range(module, low, high);
 
@@ -574,7 +595,7 @@ void install_crash_handler() {
     // This thread gets its alternate stack, which SA_ONSTACK runs the handlers on, so a stack
     // overflow can still be reported.
     crash::prepare_thread();
-    g_soft_faults_on = env::flag(env::Var::SoftFaults);
+    g_faults.soft_faults_on = env::flag(env::Var::SoftFaults);
     struct sigaction action{};
 
     action.sa_sigaction = on_signal;

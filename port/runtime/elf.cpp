@@ -46,11 +46,26 @@ struct Loaded {
 
 // The segments of the executable loaded last, replaced by each load_elf and read by
 // openrac_guest_restore_executable. No lock guards it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by openrac_guest_restore_executable, a C entry point that carries no pointer (11.4)
 std::vector<Loaded> g_loaded;
 
-}  // namespace
+// Where the program headers are, as the file header gives them: the table's offset in the file, the
+// size of one header and their count.
+struct HeaderTable {
+    std::uint32_t offset;      // e_phoff: where the first header starts in the file.
+    std::uint16_t entry_size;  // e_phentsize: the bytes of one header.
+    std::uint16_t count;       // e_phnum: how many headers there are.
+};
 
-bool read_elf(const std::vector<std::uint8_t>& file, ElfImage* image, std::string* reason) {
+// Returns the program header table that `file`'s file header describes: the words at 28, 42 and 44
+// (documented). The caller checks the bounds.
+HeaderTable header_table(const std::vector<std::uint8_t>& file) {
+    return {u32(file, 28), u16(file, 42), u16(file, 44)};
+}
+
+// Returns whether `file` starts with the file header of a 32-bit little-endian MIPS ELF; false with
+// `reason` set when it does not.
+bool check_header(const std::vector<std::uint8_t>& file, std::string* reason) {
     // A 32-bit file header is 52 bytes and starts with the magic 0x7f "ELF" (documented).
     if (file.size() < 52
         || std::memcmp(
@@ -76,23 +91,21 @@ bool read_elf(const std::vector<std::uint8_t>& file, ElfImage* image, std::strin
         return false;
     }
 
-    // The file header's entry point, and its program headers' offset, size and count (documented).
-    image->entry = u32(file, 24);
-    const std::uint32_t phoff = u32(file, 28);
-    const std::uint16_t phentsize = u16(file, 42);
-    const std::uint16_t phnum = u16(file, 44);
+    return true;
+}
 
-    // A 32-bit program header is 32 bytes (documented); the table has to fit in the file.
-    if (phentsize < 32 || phoff + static_cast<std::uint64_t>(phentsize) * phnum > file.size()) {
-        *reason = "its program headers run past the end of the file";
-        return false;
-    }
-
-    image->segments.clear();
-
+// Appends to `segments` the loadable segments of `file`'s program headers in `table`, in the
+// file's order. False with `reason` set when one runs past the end of the file. The caller checks
+// the table fits in the file.
+bool read_segments(
+    const std::vector<std::uint8_t>& file,
+    const HeaderTable& table,
+    std::vector<ElfSegment>& segments,
+    std::string* reason
+) {
     // Each program header in turn; only the loadable ones are kept, in the file's order.
-    for (std::uint16_t i = 0; i < phnum; i++) {
-        const std::size_t at = phoff + static_cast<std::size_t>(i) * phentsize;
+    for (std::uint16_t i = 0; i < table.count; i++) {
+        const std::size_t at = table.offset + static_cast<std::size_t>(i) * table.entry_size;
 
         // The header's type is its first word; other types (notes, the MIPS ones) load nothing.
         if (u32(file, at) != kPtLoad) {
@@ -103,7 +116,7 @@ bool read_elf(const std::vector<std::uint8_t>& file, ElfImage* image, std::strin
         // 4, 8, 16, 20 and 24 (documented).
         const std::uint32_t offset = u32(file, at + 4);
 
-        ElfSegment seg{
+        const ElfSegment seg{
             u32(file, at + 8), u32(file, at + 16), u32(file, at + 20), u32(file, at + 24)
         };
 
@@ -114,7 +127,37 @@ bool read_elf(const std::vector<std::uint8_t>& file, ElfImage* image, std::strin
             return false;
         }
 
-        image->segments.push_back(seg);
+        segments.push_back(seg);
+    }
+
+    return true;
+}
+
+}  // namespace
+
+bool read_elf(const std::vector<std::uint8_t>& file, ElfImage* image, std::string* reason) {
+    // A file that is not a MIPS executable has nothing to read.
+    if (!check_header(file, reason)) {
+        return false;
+    }
+
+    // The file header's entry point, and its program headers' offset, size and count (documented).
+    image->entry = u32(file, 24);
+    const HeaderTable table = header_table(file);
+
+    // A 32-bit program header is 32 bytes (documented); the table has to fit in the file.
+    if (table.entry_size < 32
+        || table.offset + static_cast<std::uint64_t>(table.entry_size) * table.count
+               > file.size()) {
+        *reason = "its program headers run past the end of the file";
+        return false;
+    }
+
+    image->segments.clear();
+
+    // A segment that runs past the end of the file makes the whole file unreadable.
+    if (!read_segments(file, table, image->segments, reason)) {
+        return false;
     }
 
     // An executable with nothing to load has no program.
@@ -128,16 +171,14 @@ bool read_elf(const std::vector<std::uint8_t>& file, ElfImage* image, std::strin
 
 bool load_elf(const std::vector<std::uint8_t>& file, const ElfImage& image, std::string* reason) {
     Memory& memory = Memory::get();
-    const std::uint32_t phoff = u32(file, 28);
-    const std::uint16_t phentsize = u16(file, 42);
-    const std::uint16_t phnum = u16(file, 44);
+    const HeaderTable table = header_table(file);
     std::size_t loaded = 0;
     std::vector<Loaded> placed;
 
     // Walks the program headers again, as read_elf did, to pair each loadable one with its segment
     // and find its offset in the file.
-    for (std::uint16_t i = 0; i < phnum && loaded < image.segments.size(); i++) {
-        const std::size_t at = phoff + static_cast<std::size_t>(i) * phentsize;
+    for (std::uint16_t i = 0; i < table.count && loaded < image.segments.size(); i++) {
+        const std::size_t at = table.offset + static_cast<std::size_t>(i) * table.entry_size;
 
         // The same test as read_elf's, so the pairs line up.
         if (u32(file, at) != kPtLoad) {
@@ -197,7 +238,8 @@ extern "C" uint32_t openrac_guest_restore_executable(gaddr low, gaddr high) {
     // Each loaded segment gives back the part of it inside [low, high).
     for (const auto& seg : openrac::runtime::g_loaded) {
         const gaddr end = seg.address + static_cast<gaddr>(seg.bytes.size());
-        const gaddr from = std::max(low, seg.address), to = std::min(high, end);
+        const gaddr from = std::max(low, seg.address);
+        const gaddr to = std::min(high, end);
 
         // The segment lies wholly outside the range.
         if (from >= to) {

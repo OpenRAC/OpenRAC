@@ -26,25 +26,30 @@ public:
     // Returns the one Memory. Ends the program if create has not run.
     static Memory& get();
 
+    // The one Memory is never copied or moved: openrac_guest_base points into it. It is never
+    // destroyed either, so its destructor does nothing.
     Memory(const Memory&) = delete;
     Memory& operator=(const Memory&) = delete;
+    Memory(Memory&&) = delete;
+    Memory& operator=(Memory&&) = delete;
+    ~Memory() = default;
 
     // Returns where game memory starts in the host's address space.
-    std::uint8_t* base() const { return base_; }
+    [[nodiscard]] std::uint8_t* base() const { return m_base; }
 
     // Returns the size of main RAM in use.
-    std::uint32_t ram_size() const { return ram_size_; }
+    [[nodiscard]] std::uint32_t ram_size() const { return m_ram_size; }
 
     // True when main RAM is visible at its uncached addresses as well
     // (Linux and macOS; Windows 10 1803 and later).
-    bool has_aliases() const { return aliases_; }
+    [[nodiscard]] bool has_aliases() const { return m_aliases; }
 
     // The host bytes at [address, address + size). Ends the program if the
     // range is not mapped.
     std::span<std::uint8_t> bytes(gaddr address, std::size_t size);
 
     // True if the whole range is mapped.
-    bool mapped(gaddr address, std::size_t size) const;
+    [[nodiscard]] bool mapped(gaddr address, std::size_t size) const;
 
     // Zeroes main RAM and every region a snapshot keeps (the scratchpad, the register pages, the
     // port's region) and puts the game stack pointer back at its top. The port's worlds region
@@ -57,7 +62,7 @@ public:
     // Returns the bytes a snapshot takes.
     static std::size_t snapshot_size();
     // Copies the regions into `out`, which must be snapshot_size() bytes. False when it is not.
-    bool save_snapshot(std::span<std::uint8_t> out) const;
+    [[nodiscard]] bool save_snapshot(std::span<std::uint8_t> out) const;
     // Copies the regions back from `in`, saved with the allocation state `allocations`, keeping
     // what this process allocated since at its addresses. False when `in` is not snapshot_size()
     // bytes or the states do not fit.
@@ -75,11 +80,11 @@ private:
     void map_all();
 
     // The reservation's start, or null before create.
-    std::uint8_t* base_ = nullptr;
+    std::uint8_t* m_base = nullptr;
     // True when main RAM is visible at its uncached addresses as well.
-    bool aliases_ = false;
+    bool m_aliases = false;
     // The size of main RAM in use.
-    std::uint32_t ram_size_ = GUEST_RAM_SIZE;
+    std::uint32_t m_ram_size = GUEST_RAM_SIZE;
 };
 
 // Installs a handler that reports an access to an unmapped game address

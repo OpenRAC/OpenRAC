@@ -49,9 +49,10 @@ exceptions.
 
 - Game memory is one reservation per process (`Memory::get()`), made before the game's code runs
   and kept until the program ends.
-- `guest.cpp` keeps the string literals, the table of functions, the list of functions without C
-  and the overlays' relocation, each behind its own lock; the address of the last unknown call is
-  per thread. The game stack is the game thread's.
+- `guest.cpp` keeps the string literals, the list of functions without C and the overlays'
+  relocation, each behind its own lock. The table of functions has none: the game thread alone
+  changes it. The address of the last unknown call is per thread. The game stack is the game
+  thread's.
 - `ee.cpp`'s reports of traps and lost jumps are guarded by a lock. Its vector unit state
   (`openrac_vu0`) is one per program, and the float mode is set on the game's thread.
 - `host_env.cpp` holds the names it has reported, behind a lock; the values are `common/env.h`'s,
