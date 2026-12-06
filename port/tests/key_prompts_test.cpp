@@ -664,19 +664,21 @@ void game_letters() {
     std::vector<sharp::Found> keys;
     CHECK(sharp::unpainted(256, 128, painted.data(), unpainted, keys));
     for (const sharp::Found& k : keys) {
-        // E on L1: its square, 12 atlas texels drawn as 12 key texels (7 rows for 7 rows).
+        // E on L1: its square holds its whole 16 x 16 cell, drawn 4 sharp pixels a glyph texel
+        // (16 * 4 / 6 key texels), its capitals' middle (row 8) on row 8.5.
         if (k.x == 96) {
             CHECK(k.glyphs.size() == 2 && k.glyphs[1].ax == 4 * 12 * kp::kGlyphAtlasScale);
             CHECK(
-                std::fabs(k.glyphs[1].w - 12.0f) < 0.01f && std::fabs(k.glyphs[1].y - 3.0f) < 0.01f
+                std::fabs(k.glyphs[1].w - 64.0f / 6.0f) < 0.01f
+                && std::fabs(k.glyphs[1].y - 19.0f / 6.0f) < 0.01f
             );
         }
-        // The minus sign is no letter of the game's: the pixel sign stays.
+        // The minus sign is the port's own glyph, in its square.
         if (k.x == 120) {
             CHECK(k.glyphs.size() == 2 && k.glyphs[1].ay == 3 * 12 * kp::kGlyphAtlasScale);
         }
     }
-    // The dump's atlas has the game's E in place of the pixel one; the signs stay.
+    // The dump's atlas has the game's E in place of the pixel one, and the port's own minus.
     const auto atlas = kp::glyph_atlas();
     const auto& shown = *keys.front().shown;
     const auto differs = [&](int col, int row) {
@@ -691,7 +693,86 @@ void game_letters() {
         }
         return false;
     };
-    CHECK(differs(4, 0) && !differs(0, 3));
+    CHECK(differs(4, 0) && differs(0, 3));
+}
+
+// Every key's glyphs alone on a tab and on a narrow key, in the sharp picture: the white centred on
+// the face across (one sharp pixel off at most), and every capital and digit on the same rows.
+void glyphs_centred() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    const std::vector<std::string> keys = [] {
+        std::vector<std::string> out;
+        for (char c = 'A'; c <= 'Z'; ++c) {
+            out.push_back(std::string("Key") + c);
+        }
+        for (char c = '0'; c <= '9'; ++c) {
+            out.push_back(std::string("Digit") + c);
+        }
+        for (const char* k :
+             {"Minus",
+              "Equal",
+              "BracketLeft",
+              "Slash",
+              "Period",
+              "Enter",
+              "ShiftLeft",
+              "Backspace",
+              "ArrowUp",
+              "ArrowLeft",
+              "Mouse",
+              "MouseLeft",
+              "WheelUp",
+              "MouseBack",
+              "Space",
+              "Tab",
+              "Escape",
+              "End"}) {
+            out.emplace_back(k);
+        }
+        return out;
+    }();
+    // The faces' middles across in sharp pixels: a tab's texels 4 to 22, a narrow key's 4 to 18.
+    constexpr int kTabMiddle = (4 + 23) * 3, kNarrowMiddle = (4 + 19) * 3;
+    int cap_top = -1, cap_bottom = -1;
+    for (const std::string& key : keys) {
+        std::vector<std::uint8_t> m = game_memory(3, 64);
+        draw_letters(m.data() + kBank + kp::kFontBytes);
+        kp::Fonts f;
+        CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
+        kp::Labels l{};
+        l[kp::L1] = key;
+        l[kp::Cross] = key;
+        CHECK(kp::paint(f, l));
+        sharp::Picture big;
+        CHECK(sharp::picture(256, 128, converted(m).data(), big));
+        for (const auto [u, middle] : {std::pair{96, kTabMiddle}, std::pair{0, kNarrowMiddle}}) {
+            int left = 144, right = -1, top = 96, bottom = -1;
+            for (int y = 0; y < 96; ++y) {
+                for (int x = 0; x < 144; ++x) {
+                    const std::uint8_t* px = &big.pixels[static_cast<std::size_t>(
+                        ((96 * 6 + y) * big.width + u * 6 + x) * 4
+                    )];
+                    // The letters' white, not the face's grey nor their grey edge.
+                    if (px[3] >= 0x80 && std::min({px[0], px[1], px[2]}) > 160) {
+                        left = std::min(left, x);
+                        right = std::max(right, x + 1);
+                        top = std::min(top, y);
+                        bottom = std::max(bottom, y + 1);
+                    }
+                }
+            }
+            CHECK(right > left);
+            CHECK(std::abs(left + right - 2 * middle) <= 2);
+            // Capitals and digits (Q's tail aside): one top and one foot.
+            if ((key.size() == 4 && key != "KeyQ") || key.starts_with("Digit")) {
+                cap_top = cap_top < 0 ? top : cap_top;
+                cap_bottom = cap_bottom < 0 ? bottom : cap_bottom;
+                CHECK(top == cap_top && bottom == cap_bottom);
+                // Their middle on the game's tab text's middle row (8.5).
+                CHECK(std::abs(top + bottom - 2 * 51) <= 1);
+            }
+        }
+    }
 }
 
 }  // namespace
@@ -710,6 +791,7 @@ int main() {
     glyph_atlas();
     edge_is_opaque();
     game_letters();
+    glyphs_centred();
     std::puts("key_prompts: ok");
     return 0;
 }

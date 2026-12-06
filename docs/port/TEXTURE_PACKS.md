@@ -117,7 +117,9 @@ the game made it, with the keys drawn over your picture.
 
 All key icons come from one picture: `Interface/727338c69845d62e.png`. It
 holds the letters, digits, signs, arrows and mouse icons, one per square. The
-dump shows the game's own letters and digits there. Each
+dump shows them as the game draws them: the game's own letters and digits, and
+the port's signs in the same style. Each square holds a whole 16 x 16 cell of
+the game's font. Each
 key is built from it, so it fits any bound key. The two boxes at the bottom
 are the dark key plates (wide and narrow). The dump shows the game's own
 plates there. Draw your own plate there and it takes the place of the game's
