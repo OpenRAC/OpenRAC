@@ -1594,9 +1594,9 @@ void test_code_formed_finds_the_place_it_forms() {
     CHECK(openrac_code_formed(70, kTaker, size, 0, kL70 + 0x10, fallback) == kL71 + 0x100);
     CHECK(openrac_code_formed(-1, kTaker, size, 0, kL70 + 0x10, fallback) == fallback);
     CHECK(openrac_code_formed(70, kL70 + 0x20, size, 0, kL70 + 0x10, fallback) == fallback);
-    // The odd copy has an addiu for f's ori: code_in_copy_at's answer for the same copy and target,
-    // kept from openrac_code_in_copy's question, whose fallback was OPENRAC_LCODE's.
-    CHECK(openrac_code_formed(70, kTaker, size, kL71 + 0xA00, kL70, fallback) == kL71);
+    // The odd copy has an addiu for f's ori: the same copy and target as openrac_code_in_copy's
+    // question, which formed none; the answer kept is "none", and this question's fallback comes.
+    CHECK(openrac_code_formed(70, kTaker, size, kL71 + 0xA00, kL70, fallback) == fallback);
     // A copy asked first here (the odd one a word on: no lui at f's) gives this fallback.
     CHECK(openrac_code_formed(70, kTaker, size, kL71 + 0xA04, kL70, fallback) == fallback);
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
@@ -2137,10 +2137,9 @@ void test_a_program_with_data_over_its_code_swaps_whole() {
 }
 
 // Globals added in the middle of a call (a copy of 80's function the port translated apart,
-// then a table carried whole, which builds the runs again) are carried back whole by the outer
-// call, which carried none of them in: its own foreign word (0), not the inner call's write,
-// which the inner leave put in the bytes it had saved (the outer call's foreign data).
-void test_globals_added_during_a_call_are_carried_back() {
+// then a table carried whole) are not carried by the calls already running: each leaves with the
+// runs it entered with, and the loaded program's word stays. The next call carries them.
+void test_globals_added_during_a_call_wait_for_the_next() {
     const openrac_fn_entry level80[] = {{kCode80 + 0x300, fn<87>(), "late"}};
     const openrac_level_copy copies[] = {
         {80, kCode80 + 0x200, 81, kCode81 + 0x200},
@@ -2153,6 +2152,7 @@ void test_globals_added_during_a_call_are_carried_back() {
     program(81, kCode81 + 0x600, {lui(kA0, 0x40), addiu(kA1, kA0, 0x440), kJrRa, kNop});
     openrac_guest_register(80, level80, std::size(level80));
     openrac_guest_set_overlay(81);
+    GREF(std::uint32_t, kData + 0x440) = 0x1234u;
     CHECK(openrac_guest_foreign_enter(80, 81) == 0);
     openrac_guest_add_level_copies(copies, std::size(copies));
     openrac_guest_foreign_carry_whole(80, 0x0030'0010u, 4);
@@ -2161,7 +2161,13 @@ void test_globals_added_during_a_call_are_carried_back() {
     openrac_guest_foreign_leave();
     openrac_guest_foreign_leave();
     CHECK(openrac_guest_overlay() == 81);
-    CHECK(GREF(std::uint32_t, kData + 0x440) == 0u);
+    CHECK(GREF(std::uint32_t, kData + 0x440) == 0x1234u);
+    // The next call carries the new global in and its change back.
+    CHECK(openrac_guest_foreign_enter(80, 81) == 0);
+    CHECK(GREF(std::uint32_t, kData + 0x400) == 0x1234u);
+    GREF(std::uint32_t, kData + 0x400) = 0x5555u;
+    openrac_guest_foreign_leave();
+    CHECK(GREF(std::uint32_t, kData + 0x440) == 0x5555u);
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
@@ -2207,7 +2213,7 @@ void run_all() {
     test_a_foreign_call_carries_the_engines_globals_in();
     test_a_foreign_call_carries_what_changed_back();
     test_a_program_with_data_over_its_code_swaps_whole();
-    test_globals_added_during_a_call_are_carried_back();
+    test_globals_added_during_a_call_wait_for_the_next();
     test_metadata_save_refuses_a_map_past_four_mib();
 }
 

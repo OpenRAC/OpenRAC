@@ -3778,16 +3778,20 @@ void form_pass(
     }
 }
 
+// search_code_in_copy's answer when the copy forms neither: no code address, since code is
+// word-aligned.
+constexpr gaddr kNotFormed = 0xFFFF'FFFFu;
+
 // code_in_copy_at's search, under g_relocation.lock: where the copy at `q.self` forms what the
-// canonical copy forms at `q.target`, or another place of its function; `fallback` when it forms
+// canonical copy forms at `q.target`, or another place of its function; kNotFormed when it forms
 // neither.
-gaddr search_code_in_copy(const CopyQuery& q, int overlay, gaddr fallback) {
+gaddr search_code_in_copy(const CopyQuery& q, int overlay) {
     // A function the C takes the address of and calls through it, where the compiler called it
     // directly: the copy at canon has a jal to target and forms no address. The copy at self calls
     // its own function at the same instruction (rac1: func_L00_0029D988 calls the hero update
     // through a pointer; in Novalis that is func_L01_00228E08, not level 0's func_L00_002076E8)
     // (seen in game code: func_L00_0029D988).
-    FormedInCopy formed{fallback, false, q.size};
+    FormedInCopy formed{kNotFormed, false, q.size};
     const TargetFunction t = target_function(q.from, q.target);
 
     // First look for `target` itself; then, if the code forms none, for any place of its function.
@@ -3821,9 +3825,11 @@ gaddr code_in_copy_at(const CopyQuery& q, int overlay, gaddr fallback) {
     static KeptAnswers<CopyKey> found;
     const std::scoped_lock hold(g_relocation.lock);
 
-    return found.remember(copy_key(q, overlay), [&] {
-        return search_code_in_copy(q, overlay, fallback);
-    });
+    // The answer is kept without the fallback: each caller gets its own.
+    const gaddr formed =
+        found.remember(copy_key(q, overlay), [&] { return search_code_in_copy(q, overlay); });
+
+    return formed != kNotFormed ? formed : fallback;
 }
 
 // The search behind openrac_code_in_copy (guest.h): where the copy at `self` forms what the copy at
@@ -4275,6 +4281,9 @@ struct ForeignClasses {
     std::vector<ForeignFrame> frames;
     // The tables to carry whole.
     std::vector<WholeTable> whole;
+    // A table was added while a call ran: the runs are built again once no call runs, so each
+    // call leaves with the runs it entered with.
+    bool runs_stale = false;
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): guest.h's C API
@@ -4676,6 +4685,19 @@ void swap_foreign_out(ForeignProgram& p, ForeignFrame& f) {
     p.spare_entered.swap(f.entered);
 }
 
+// Drops every program's runs, built again at the next call with the tables carried whole now.
+void forget_runs() {
+    // Each foreign program's runs.
+    for (auto& [from, p] : g_foreign.programs) {
+        p.blocks.clear();
+        p.first_words.clear();
+        p.whole.clear();
+        p.carried.clear();
+    }
+
+    g_foreign.runs_stale = false;
+}
+
 // Returns where the loaded program's copy of `address` is, while another level's update runs; 0
 // when no other level's update runs or the pair map does not have it.
 gaddr foreign_code_of(gaddr address) {
@@ -4747,6 +4769,11 @@ void openrac_guest_foreign_leave(void) {
     carry_words_back(p, f, there);
     swap_foreign_out(p, f);
     g_functions.overlay = f.loaded;
+
+    // The last call left: the runs of tables added during it are built now.
+    if (g_foreign.frames.empty() && g_foreign.runs_stale) {
+        forget_runs();
+    }
 }
 
 void openrac_guest_foreign_carry_whole(int level, gaddr address, uint32_t size) {
@@ -4760,13 +4787,13 @@ void openrac_guest_foreign_carry_whole(int level, gaddr address, uint32_t size) 
 
     g_foreign.whole.push_back({level, address, size});
 
-    // The runs are built again with the new table.
-    for (auto& [from, p] : g_foreign.programs) {
-        p.blocks.clear();  // built again with it
-        p.first_words.clear();
-        p.whole.clear();
-        p.carried.clear();
+    // A call runs: its leave needs the runs it entered with.
+    if (!g_foreign.frames.empty()) {
+        g_foreign.runs_stale = true;
+        return;
     }
+
+    forget_runs();
 }
 
 void openrac_guest_foreign_set(gaddr address, uint32_t value) {
@@ -4822,6 +4849,7 @@ uint32_t openrac_guest_level_word(int level, gaddr address) {
 void openrac_guest_forget_foreign(void) {
     g_foreign.programs.clear();
     g_foreign.frames.clear();
+    g_foreign.runs_stale = false;
 }
 
 }  // extern "C"
