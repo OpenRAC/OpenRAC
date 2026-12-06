@@ -244,11 +244,19 @@ jobs:
         if: github.event_name == 'push'
         run: python tools/cpp_style.py --report-only
 
-      # Repeated code in the port's C and C++ (docs/CODING_CONVENTIONS.md, section 22.6): runs of
-      # 60 tokens found twice that tools/dup_check_baseline.tsv does not accept. Report only for now.
-      - name: Repeated code (report only)
-        if: github.event_name == 'push'
-        run: python tools/dup_check.py --report-only
+      # Repeated code in the port's C and C++ (docs/CODING_CONVENTIONS.md, section 22.6): a run of
+      # 60 tokens found twice that tools/dup_check_baseline.tsv does not accept fails a pull request
+      # and the merge queue. The baseline only shrinks; stale lines and lines without a reason are
+      # listed as advisories. A push to master (a dev release) only reports.
+      - name: Repeated code
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            python tools/dup_check.py --report-only
+          else
+            python tools/dup_check.py
+          fi
 
       # The port's includes against the module layering (docs/CODING_CONVENTIONS.md, section
       # 18): a new include of a higher layer fails; today's violations are the exceptions listed in
