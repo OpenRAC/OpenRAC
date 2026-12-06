@@ -85,6 +85,7 @@ describe("the change set", () => {
     changeSet.result = {
       done: ["ammo-max"],
       packs: [],
+      maps: [],
       failed: null,
       skipped: [],
       notOn: [],
@@ -104,6 +105,7 @@ describe("the change set", () => {
     changeSet.result = {
       done: ["camera-tweaks"],
       packs: [],
+      maps: [],
       failed: { kind: "upstreamBad", modId: "lock-strafe", detail: "sha", action: null },
       skipped: [],
       notOn: [],
