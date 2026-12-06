@@ -46,7 +46,7 @@ sharp::Page page(int x, int y, int scale, std::uint8_t grey) {
         }
     }
     c.sharp.assign(static_cast<std::size_t>(2 * scale * 2 * scale * 3), grey);
-    return {kWidth, kHeight, scale, {c}, nullptr};
+    return {kWidth, kHeight, scale, {c}, nullptr, nullptr};
 }
 
 // The red of the picture's pixel at (x, y).
@@ -205,6 +205,39 @@ void glyphs_from_an_atlas() {
     CHECK(same == cell);
 }
 
+// A key's own picture from a pack takes its place whole: the cell is cleared where the part goes,
+// so a smaller key shows no game key around it; a clear part leaves the cell be.
+void a_pack_key_replaces_the_game_key() {
+    // The atlas, 2 x 2: the key's box.
+    auto atlas = std::make_shared<sharp::Picture>();
+    atlas->width = atlas->height = 2;
+    atlas->pixels.assign(2 * 2 * 4, 0);
+    // The pack's key: only its top left texel.
+    std::vector<std::uint8_t> packed(2 * 2 * 4, 0);
+    packed[0] = 250;
+    packed[3] = 0x80;
+    sharp::Found c;
+    c.w = c.h = 2;
+    c.scale = 2;
+    c.atlas = atlas;
+    c.glyphs = {{0, 0, 2, 2, 0.0f, 0.0f, 2.0f, 2.0f, true}};
+    std::vector<std::uint8_t> cell(4 * 4 * 4, 0);
+    for (std::size_t i = 0; i < cell.size(); i += 4) {
+        cell[i] = cell[i + 1] = cell[i + 2] = 60;
+        cell[i + 3] = 0x80;
+    }
+    const std::vector<std::uint8_t> game = cell;
+    sharp::draw_glyphs(c, 2, 2, packed.data(), 4, 4, cell.data());
+    // The far corner of the cell is clear now; the near one is the pack's red.
+    CHECK(cell[static_cast<std::size_t>((3 * 4 + 3) * 4) + 3] == 0);
+    CHECK(cell[0] == 250 && cell[3] == 0x80);
+    // A clear key in the pack: the game's key stays.
+    std::vector<std::uint8_t> clear(2 * 2 * 4, 0);
+    std::vector<std::uint8_t> kept = game;
+    sharp::draw_glyphs(c, 2, 2, clear.data(), 4, 4, kept.data());
+    CHECK(kept == game);
+}
+
 }  // namespace
 
 int main() {
@@ -212,6 +245,7 @@ int main() {
     the_first_is_drawn_on_top();
     the_game_texels_come_back();
     glyphs_from_an_atlas();
+    a_pack_key_replaces_the_game_key();
     std::puts("sharp_cells: ok");
     return openrac::test::result();
 }

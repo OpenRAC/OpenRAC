@@ -117,9 +117,12 @@ the game made it, with the keys drawn over your picture.
 
 All key icons come from one picture: `Interface/727338c69845d62e.png`. It
 holds the letters, digits, signs, arrows and mouse icons, one per square. Each
-key is built from it, so it fits any bound key. The two clear boxes at the
-bottom are the key itself (tab and narrow): leave them clear to keep the
-game's key. Alpha 128 is opaque. Any size with the same shape works.
+key is built from it, so it fits any bound key. The two boxes at the bottom
+are the dark key plates (wide and narrow). The dump shows the game's own
+plates there. Draw your own plate there and it takes the place of the game's
+plate. Make a box fully clear to keep the game's plate. A dump made before
+this has clear boxes: delete that file and dump again to see the plates.
+Alpha 128 is opaque. Any size with the same shape works.
 
 **Compare with the game.** The Texture pack switch in the menu's Developer tab, or its key (Ctrl+F2; change it in the same tab), hides and shows the pack. The HUD, menus
 and font change at once; world textures change at the next level.
