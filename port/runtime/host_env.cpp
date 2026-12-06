@@ -28,6 +28,7 @@ void report_unknown(std::string_view name) {
 
     const std::scoped_lock held(lock);
 
+    // A name already reported stays quiet.
     if (reported.contains(name)) {
         return;
     }
@@ -48,6 +49,7 @@ extern "C" const char* openrac_env_string(const char* name) {
 
     const std::optional<openrac::env::Var> var = openrac::env::find(name);
 
+    // A name the table does not have reads as unset, and is reported once.
     if (!var) {
         openrac::runtime::report_unknown(name);
         return nullptr;

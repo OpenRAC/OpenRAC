@@ -22,6 +22,7 @@
 extern "C" {
 #endif
 
+/* The integer and float types ee_ops.h computes in, by their width and sign. */
 typedef uint8_t openrac_u8;
 typedef int8_t openrac_s8;
 typedef uint16_t openrac_u16;
@@ -32,20 +33,22 @@ typedef uint64_t openrac_u64;
 typedef int64_t openrac_s64;
 typedef float openrac_f32;
 
+/* How ee_ops.h declares its helpers on the host. */
 #define OPENRAC_EE_INLINE static inline
-/* Where game address a is (a translation can reach memory through its own, asmc.py's shadows). */
+/* Where game address `a` is (a translation can reach memory through its own, asmc.py's shadows). */
 #ifndef OPENRAC_EE_PTR
 #define OPENRAC_EE_PTR(a) G(a)
 #endif
 
-/* div.s: no infinities (guest.h). sqrt.s takes the root of the magnitude (the EE gives no NaN);
- * rsqrt.s is a over the root of |b|, saturating like the divide. */
+/* div.s: no infinities (guest.h). Returns `a` over `b` saturated as openrac_fdiv does. */
 #define openrac_ee_fdiv(a, b) openrac_fdiv((a), (b))
 
+/* sqrt.s: returns the root of the magnitude of `x` (the EE gives no NaN). */
 static inline float openrac_ee_sqrt(float x) {
     return sqrtf(fabsf(x));
 }
 
+/* rsqrt.s: returns `a` over the root of |`b`|, saturating like the divide. */
 static inline float openrac_ee_rsqrt(float a, float b) {
     return openrac_fdiv(a, sqrtf(fabsf(b)));
 }
@@ -54,6 +57,7 @@ static inline float openrac_ee_rsqrt(float a, float b) {
  * no NaN: a float with exponent 255 is a large number, so one the host reads as a NaN saturates
  * by its sign like any other value out of range. */
 static inline uint32_t openrac_ee_cvtws(float f) {
+    /* A NaN to the host is a number with exponent 255 to the EE: it saturates by its sign. */
     if (f != f) {
         uint32_t bits;
 
@@ -61,10 +65,12 @@ static inline uint32_t openrac_ee_cvtws(float f) {
         return (bits >> 31) != 0 ? 0x80000000u : 0x7FFFFFFFu;
     }
 
+    /* 2^31 and above saturate high. */
     if (f >= 2147483647.0f) {
         return 0x7FFFFFFFu;
     }
 
+    /* -2^31 and below saturate low. */
     if (f <= -2147483648.0f) {
         return 0x80000000u;
     }
@@ -77,6 +83,8 @@ static inline uint32_t openrac_ee_cvtws(float f) {
 /* The one vector unit 0 the program has. */
 extern OPENRAC_PART_IMPORT openrac_vu0_state openrac_vu0;
 #define OPENRAC_VU0 (&openrac_vu0)
+/* The host's VU0 is the program's one state, so there is nothing to copy in or out around a call
+ * (the console check copies the real registers, asmc_console). */
 #define OPENRAC_VU0_IN()
 #define OPENRAC_VU0_OUT()
 
@@ -91,8 +99,9 @@ void openrac_ee_break(const char* function, uint32_t address);
 /* A jump through a register to a place the function's tables do not list: logged, and the
  * function returns. */
 void openrac_ee_lost(const char* function, uint32_t target);
-/* COP0's Count register (mfc0 $9): the EE's 294.912 MHz cycle counter, from the host's steady clock.
- * The game reads it only to time its own work (Up Your Arsenal's multiplayer maps' 0x0043F4F8). */
+/* COP0's Count register (mfc0 $9): returns the EE's 294.912 MHz cycle counter, from the host's
+ * steady clock. The game reads it only to time its own work (Up Your Arsenal's multiplayer maps'
+ * 0x0043F4F8). */
 uint32_t openrac_ee_count(void);
 
 #ifdef __cplusplus

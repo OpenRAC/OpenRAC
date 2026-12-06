@@ -17,18 +17,22 @@ namespace {
 
 namespace ps2 = openrac::ps2;
 
+// Returns the bit pattern the float `x` carries.
 std::uint32_t bits(float x) {
     return std::bit_cast<std::uint32_t>(x);
 }
 
+// Returns a float carrying the bit pattern `x`.
 float value(std::uint32_t x) {
     return std::bit_cast<float>(x);
 }
 
-// The order of the EE's comparisons: sign and magnitude, every zero (exponent 0) equal.
+// Returns where `x` sorts in the EE's comparisons: by sign and magnitude, every zero (exponent 0)
+// equal.
 std::int64_t key(float x) {
     const std::uint32_t u = bits(x);
 
+    // Every zero, of either sign and any fraction, sorts as one value.
     if ((u & 0x7F800000u) == 0) {
         return 0;
     }

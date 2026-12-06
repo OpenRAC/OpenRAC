@@ -17,14 +17,15 @@ beside two C++ headers of the runtime's own (section 14.1 of
 |---|---|---|
 | [`guest.h`](include/openrac/guest.h) | C contract | game memory as translated C sees it (`gaddr`, `G()`, the game stack, string literals), the table of functions by code address, the overlays |
 | [`ee.h`](include/openrac/ee.h), [`ee_ops.h`](include/openrac/ee_ops.h) | C contract | the R5900's instructions, the FPU's divide and roots, the vector unit's registers, and what happens where the console would have trapped |
+| [`foreign.h`](include/openrac/foreign.h) | C contract | imported moby classes: another level's program run in the level that is loaded |
 | [`ps2float.h`](include/openrac/ps2float.h) | C contract | the EE FPU's single-precision arithmetic in software (`openrac_ps2float`) |
 | [`host_env.h`](include/openrac/host_env.h) | C contract | `openrac_env_string`: the value of an `OPENRAC_*` variable of `common/env.h`'s table, for C |
-| [`memory.h`](include/openrac/memory.h) | C++ | `openrac::runtime::Memory`: the reservation, its map of backed regions, and the crash handler's install |
+| [`memory.h`](include/openrac/memory.h) | C++ | `openrac::runtime::Memory`: the reservation, its map of backed regions and its snapshots; the crash handler's install and the write guard and soft faults of `crash.cpp` |
 | [`elf.h`](include/openrac/elf.h) | C++ | `openrac::runtime`: the game's executable read and its segments copied into memory |
 
 Each contract is implemented in the file named for it (section 14.3): `guest.cpp`, `ee.cpp`,
-`ps2float.cpp`, `host_env.cpp`. `memory.cpp`, `elf.cpp` and `crash.cpp` (the fault handler that
-`memory.h` installs) are the runtime's C++.
+`ps2float.cpp`, `host_env.cpp`; `foreign.h` is implemented in `guest.cpp` too. `memory.cpp`,
+`elf.cpp` and `crash.cpp` (the fault handler that `memory.h` installs) are the runtime's C++.
 
 ### The C entry point to the environment variables
 
@@ -41,7 +42,8 @@ the table (and of [DEBUGGING.md](../../docs/port/DEBUGGING.md)) like any other.
 
 `common` (the log, the crash report, the environment table, the float model), the layer below it
 (section 18). It uses the system's memory interfaces (`mmap` over `memfd_create` or `shm_open` on
-Unix, `VirtualAlloc2` and `MapViewOfFile3` on Windows) and its fault signals or structured exceptions.
+Unix, `VirtualAlloc2` and `MapViewOfFile3` on Windows) and its fault signals or structured
+exceptions.
 
 ## State and threads
 
@@ -50,7 +52,8 @@ Unix, `VirtualAlloc2` and `MapViewOfFile3` on Windows) and its fault signals or 
 - `guest.cpp` keeps the string literals, the table of functions, the list of functions without C
   and the overlays' relocation, each behind its own lock; the address of the last unknown call is
   per thread. The game stack is the game thread's.
-- `ee.cpp`'s reports of traps and lost jumps are guarded by a lock.
+- `ee.cpp`'s reports of traps and lost jumps are guarded by a lock. Its vector unit state
+  (`openrac_vu0`) is one per program, and the float mode is set on the game's thread.
 - `host_env.cpp` holds the names it has reported, behind a lock; the values are `common/env.h`'s,
   read once and kept. Any thread may call it.
 
@@ -69,15 +72,19 @@ Unix, `VirtualAlloc2` and `MapViewOfFile3` on Windows) and its fault signals or 
 
 ## Configuration
 
-The runtime reads `OPENRAC_STRICT`, `OPENRAC_TRACE_MISSING` and `OPENRAC_TRACE_RELOCATION` through
-`common/env.h`, and hands C every variable of that table through `host_env.h`; each is documented
-in [docs/port/DEBUGGING.md](../../docs/port/DEBUGGING.md).
+The runtime reads `OPENRAC_STRICT`, `OPENRAC_TRACE_MISSING`, `OPENRAC_TRACE_RELOCATION` and
+`OPENRAC_SOFT_FAULTS` through `common/env.h`, and hands C every variable of that table through
+`host_env.h`. `OPENRAC_GUARD` (`guard_writes`), `OPENRAC_ROUND_NEAREST` and `OPENRAC_DENORMALS`
+(`openrac_ee_float_mode`) are read by the program and passed in. Each is documented in
+[docs/port/DEBUGGING.md](../../docs/port/DEBUGGING.md).
 
 ## Tests
 
 | ctest | Proves |
 |---|---|
 | `runtime` | game memory and its aliases, the game stack and string literals from C, the function table, the executable's loading |
+| `expanded_memory` | the larger game memory of expanded level streams: its size, its end before the EE's registers, its snapshot and its RAM addresses |
+| `ios_memory` | on macOS, the `runtime` checks again over iOS's Mach aliases |
 | `host_env` | from C: a table variable's raw value, `0` and the empty string as set, `NULL` when unset, one string kept from the first read, and `NULL` for a name the table does not have |
 | `env` | the table `host_env` reads through, its lookup by name included |
 | `ps2float` | the C entry points over the float model, as hostgen's translated C calls them |

@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Game memory. The whole 32-bit address space is reserved so that any game
-// address is base + address, with no check and no branch; only the regions
-// in guest.h's map are backed by pages. Main RAM is one shared object mapped
-// three times (cached, uncached, uncached-accelerated), so a write through
-// one alias is read through the others, as on the console.
+// Game memory, the Memory class that openrac/memory.h declares. The whole 32-bit address space is
+// reserved so that any game address is base + address, with no check and no branch; only the
+// regions in guest.h's map are backed by pages. Main RAM is one shared object mapped three times
+// (cached, uncached, uncached-accelerated), so a write through one alias is read through the
+// others, as on the console. Where the system cannot alias pages, only the cached view is mapped.
+//
+// Each system maps it its own way: placeholders on Windows, a memfd or POSIX shared memory object
+// on Linux, Android and macOS, and vm_remap on iOS.
+//
+// Sources for the (documented) facts: Microsoft's VirtualAlloc2 and MapViewOfFile3 pages and
+// Apple's vm_remap page.
 
 #include "openrac/memory.h"
 
@@ -34,6 +40,8 @@
 #endif
 #endif
 
+// guest.h's globals for C: the reservation's base and main RAM's size, set once by Memory::create
+// before the game runs.
 extern "C" {
 std::uint8_t* openrac_guest_base = nullptr;
 std::uint32_t openrac_guest_ram_size = GUEST_RAM_SIZE;
@@ -44,10 +52,11 @@ namespace {
 
 constexpr std::uint64_t kReservation = 0x100000000ull;  // 4 GB: every gaddr
 
+// A region of game memory backed by pages of its own.
 struct Region {
-    gaddr address;
-    std::uint32_t size;
-    bool saved = true;  // in a snapshot, and cleared with the rest
+    gaddr address;       // Its first game address.
+    std::uint32_t size;  // Its size in bytes, before rounding up to whole pages.
+    bool saved = true;   // True when it is in a snapshot and cleared with the rest.
 };
 
 // Everything but main RAM and its aliases, which are mapped separately.
@@ -61,10 +70,14 @@ constexpr Region kPlainRegions[] = {
     {GUEST_PORT_WORLDS, GUEST_PORT_WORLDS_SIZE, false},
 };
 
+// The three game addresses main RAM is seen at: cached, uncached and uncached-accelerated.
 constexpr gaddr kRamViews[] = {GUEST_RAM, GUEST_RAM_UNCACHED, GUEST_RAM_UNCACHED_ACCEL};
 
+// The process's one game memory, made by Memory::create and never freed.
 Memory* g_memory = nullptr;
 
+// Returns the unit a region is mapped in: the allocation granularity on Windows, the page size
+// elsewhere.
 std::uint32_t page_size() {
 #if defined(_WIN32)
     SYSTEM_INFO info;
@@ -76,6 +89,7 @@ std::uint32_t page_size() {
 #endif
 }
 
+// Returns `size` rounded up to a whole number of `page`s.
 std::uint32_t round_up(std::uint32_t size, std::uint32_t page) {
     return (size + page - 1) / page * page;
 }
@@ -94,9 +108,13 @@ using MapViewOfFile3Fn = PVOID(WINAPI*)(
     HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER*, ULONG
 );
 
+// Reserves the 4 GB as one placeholder, maps `ram_size` bytes of main RAM as one section at its
+// three views and commits the plain regions; sets `base_out` to the reservation. False when the
+// system lacks the calls or any step fails; what it already reserved is not released.
 bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
     HMODULE kernelbase = GetModuleHandleW(L"kernelbase.dll");
 
+    // VirtualAlloc2 and MapViewOfFile3 are exported by kernelbase.dll (documented).
     if (kernelbase == nullptr) {
         return false;
     }
@@ -106,6 +124,7 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
     auto map_view3 =
         reinterpret_cast<MapViewOfFile3Fn>(GetProcAddress(kernelbase, "MapViewOfFile3"));
 
+    // A Windows before 10 1803 has neither.
     if (virtual_alloc2 == nullptr || map_view3 == nullptr) {
         return false;
     }
@@ -120,24 +139,29 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
         0
     ));
 
+    // No room for 4 GB of address space: map_all's fallback tries the plain reservation.
     if (base == nullptr) {
         return false;
     }
 
     const std::uint32_t page = page_size();
 
-    // Split the placeholder so that each region is a placeholder of its own.
+    // Splits the placeholder so that each region is a placeholder of its own; called right here, on
+    // this thread.
     auto carve = [&](gaddr address, std::uint32_t size) {
         return VirtualFree(base + address, size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0;
     };
     HANDLE ram =
         CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, ram_size, nullptr);
 
+    // Main RAM is a section in the paging file, so its views share pages.
     if (ram == nullptr) {
         return false;
     }
 
+    // Each view replaces its own placeholder with a view of the one section.
     for (gaddr view : kRamViews) {
+        // A view that fails to map fails the whole attempt.
         if (!carve(view, ram_size)
             || map_view3(
                    ram,
@@ -154,9 +178,11 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
         }
     }
 
+    // The plain regions are private pages, each committed in its own placeholder.
     for (const Region& r : kPlainRegions) {
         const std::uint32_t size = round_up(r.size, page);
 
+        // A region that fails to commit fails the whole attempt.
         if (!carve(r.address, size)
             || virtual_alloc2(
                    GetCurrentProcess(),
@@ -178,7 +204,10 @@ bool map_with_placeholders(std::uint8_t** base_out, std::uint32_t ram_size) {
 
 }  // namespace
 
+// Windows: maps game memory with placeholders, so main RAM has its aliases, or without them on
+// systems before 10 1803. Ends the program when the memory cannot be had.
 void Memory::map_all() {
+    // Placeholders give main RAM its aliases.
     if (map_with_placeholders(&base_, ram_size_)) {
         aliases_ = true;
         return;
@@ -188,17 +217,21 @@ void Memory::map_all() {
     base_ =
         static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kReservation, MEM_RESERVE, PAGE_NOACCESS));
 
+    // Without the 4 GB the game cannot run.
     if (base_ == nullptr) {
         log::fatal("could not reserve 4 GB of address space for game memory");
     }
 
     const std::uint32_t page = page_size();
 
+    // Main RAM is committed at its cached view only.
     if (VirtualAlloc(base_ + GUEST_RAM, ram_size_, MEM_COMMIT, PAGE_READWRITE) == nullptr) {
         log::fatal("could not commit game RAM");
     }
 
+    // Each plain region is committed in the reservation.
     for (const Region& r : kPlainRegions) {
+        // Without any one of them the game cannot run.
         if (VirtualAlloc(base_ + r.address, round_up(r.size, page), MEM_COMMIT, PAGE_READWRITE)
             == nullptr) {
             log::fatalf("could not commit game memory at {:#x}", r.address);
@@ -217,18 +250,24 @@ void Memory::map_all() {
 namespace {
 
 #if !defined(OPENRAC_IOS)
+// Returns a descriptor of an anonymous shared memory object for main RAM, or -1 when none can be
+// made. The caller sizes it, maps it and closes it.
 int ram_object() {
 #if defined(__ANDROID__) && __ANDROID_API__ < 30
     // bionic declares memfd_create from API 30; the kernel call is older (Linux 3.17).
     return static_cast<int>(syscall(__NR_memfd_create, "openrac-ram", 0));
 #elif defined(__linux__)
+    // A memfd has no name in the file system to clean up.
     return memfd_create("openrac-ram", 0);
 #else
+    // macOS and the other Unixes: a POSIX shared memory object, named for this process.
     char name[64];
 
     std::snprintf(name, sizeof name, "/openrac-ram-%d", static_cast<int>(getpid()));
     int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
 
+    // The name is removed at once: the descriptor keeps the object alive, and no other process
+    // can open it.
     if (fd >= 0) {
         shm_unlink(name);
     }
@@ -239,7 +278,10 @@ int ram_object() {
 
 #endif
 
+// Maps `size` bytes, read and write, at `at` over what is there: the shared object `fd` from its
+// start, or private zeroed pages when `fd` is -1. False when the system places it anywhere else.
 bool map_fixed(std::uint8_t* at, std::size_t size, int fd) {
+    // A shared mapping is what lets the views alias; a private one is plain memory.
     const int flags =
         fd >= 0 ? (MAP_SHARED | MAP_FIXED) : (MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED);
     void* p = mmap(at, size, PROT_READ | PROT_WRITE, flags, fd, 0);
@@ -249,10 +291,14 @@ bool map_fixed(std::uint8_t* at, std::size_t size, int fd) {
 
 }  // namespace
 
+// POSIX: reserves the 4 GB without backing and maps main RAM, its aliases where it can, and the
+// plain regions into it. Ends the program when the memory cannot be had.
 void Memory::map_all() {
+    // PROT_NONE and MAP_NORESERVE: address space only, so an unmapped address faults.
     void* reserved =
         mmap(nullptr, kReservation, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 
+    // Without the 4 GB the game cannot run.
     if (reserved == MAP_FAILED) {
         log::fatal("could not reserve 4 GB of address space for game memory");
     }
@@ -262,14 +308,16 @@ void Memory::map_all() {
     aliases_ = false;
 #if defined(OPENRAC_IOS)
     // iOS's sandbox has no POSIX shared-memory namespace. Remap the same anonymous pages
-    // into the console's cached/uncached views without creating a file or copying its RAM.
+    // into the console's cached and uncached views without creating a file or copying its RAM.
     if (!map_fixed(base_ + GUEST_RAM, ram_size_, -1)) {
         log::fatal("could not map game RAM");
     }
 
     aliases_ = true;
 
+    // Each uncached view becomes a second mapping of the cached view's pages.
     for (gaddr view : kRamViews) {
+        // The cached view is the source, mapped above.
         if (view == GUEST_RAM) {
             continue;
         }
@@ -292,6 +340,8 @@ void Memory::map_all() {
             VM_INHERIT_NONE
         );
 
+        // With its copy argument false, vm_remap shares the pages rather than copying them
+        // (documented: vm_remap). Without the alias the game cannot run.
         if (result != KERN_SUCCESS) {
             log::fatalf("could not alias game RAM: {}", result);
         }
@@ -299,10 +349,13 @@ void Memory::map_all() {
 #else
     int fd = ram_object();
 
+    // The object is sized to main RAM, then mapped at each view.
     if (fd >= 0 && ftruncate(fd, ram_size_) == 0) {
         aliases_ = true;
 
+        // Each view maps the same object.
         for (gaddr view : kRamViews) {
+            // One view that fails drops the aliases; the cached view is mapped again below.
             if (!map_fixed(base_ + view, ram_size_, fd)) {
                 aliases_ = false;
                 break;
@@ -310,11 +363,14 @@ void Memory::map_all() {
         }
     }
 
+    // The mappings keep the object alive; the descriptor is no longer needed.
     if (fd >= 0) {
         close(fd);
     }
 
+    // No aliases: main RAM is private pages at its cached view only.
     if (!aliases_) {
+        // Without main RAM the game cannot run.
         if (!map_fixed(base_ + GUEST_RAM, ram_size_, -1)) {
             log::fatal("could not map game RAM");
         }
@@ -324,7 +380,9 @@ void Memory::map_all() {
 #endif
     const std::uint32_t page = page_size();
 
+    // Each plain region is private pages.
     for (const Region& r : kPlainRegions) {
+        // Without any one of them the game cannot run.
         if (!map_fixed(base_ + r.address, round_up(r.size, page), -1)) {
             log::fatalf("could not map game memory at {:#x}", r.address);
         }
@@ -334,11 +392,14 @@ void Memory::map_all() {
 #endif
 
 Memory& Memory::create(std::uint32_t ram_size) {
+    // Main RAM is the console's size or the expanded size, nothing else.
     if (ram_size != GUEST_RAM_SIZE && ram_size != GUEST_RAM_EXPANDED_SIZE) {
         log::fatalf("game RAM size {:#x} is outside the supported range", ram_size);
     }
 
+    // A second call returns the memory made by the first, which has to agree on the size.
     if (g_memory != nullptr) {
+        // The reservation cannot be remade with another size.
         if (g_memory->ram_size_ != ram_size) {
             log::fatal("game memory was already created with a different RAM size");
         }
@@ -346,6 +407,7 @@ Memory& Memory::create(std::uint32_t ram_size) {
         return *g_memory;
     }
 
+    // The base is published to C only once everything is mapped.
     g_memory = new Memory();
     g_memory->ram_size_ = ram_size;
     g_memory->map_all();
@@ -357,6 +419,7 @@ Memory& Memory::create(std::uint32_t ram_size) {
 }
 
 Memory& Memory::get() {
+    // Memory::create has to run first.
     if (g_memory == nullptr) {
         log::fatal("game memory used before Memory::create");
     }
@@ -372,16 +435,20 @@ bool Memory::mapped(gaddr address, std::size_t size) const {
         return begin >= at && end <= static_cast<std::uint64_t>(at) + length;
     };
 
+    // Main RAM at its cached view is always mapped.
     if (inside(GUEST_RAM, ram_size_)) {
         return true;
     }
 
+    // The uncached views are mapped only when the aliases are.
     if (aliases_
         && (inside(GUEST_RAM_UNCACHED, ram_size_) || inside(GUEST_RAM_UNCACHED_ACCEL, ram_size_))) {
         return true;
     }
 
+    // Then the plain regions.
     for (const Region& r : kPlainRegions) {
+        // A range is mapped only when one region holds the whole of it.
         if (inside(r.address, r.size)) {
             return true;
         }
@@ -391,6 +458,7 @@ bool Memory::mapped(gaddr address, std::size_t size) const {
 }
 
 std::span<std::uint8_t> Memory::bytes(gaddr address, std::size_t size) {
+    // A range outside the backed regions would fault on use; it is reported here instead.
     if (!mapped(address, size)) {
         log::fatalf("game memory {:#010x}+{:#x} is not mapped", address, size);
     }
@@ -401,18 +469,22 @@ std::span<std::uint8_t> Memory::bytes(gaddr address, std::size_t size) {
 void Memory::clear() {
     std::memset(base_ + GUEST_RAM, 0, ram_size_);
 
+    // Then the plain regions.
     for (const Region& r : kPlainRegions) {
+        // A region kept out of snapshots (the port's worlds) keeps its contents too.
         if (r.saved) {
             std::memset(base_ + r.address, 0, r.size);
         }
     }
 
+    // The game stack starts empty again.
     openrac_guest_sp = GUEST_STACK_TOP;
 }
 
 std::size_t Memory::snapshot_size() {
     std::size_t size = openrac_guest_ram_size;
 
+    // Main RAM, then each region a snapshot keeps; the sizes are not rounded to pages.
     for (const Region& r : kPlainRegions) {
         size += r.saved ? r.size : 0;
     }
@@ -421,6 +493,7 @@ std::size_t Memory::snapshot_size() {
 }
 
 bool Memory::save_snapshot(std::span<std::uint8_t> out) const {
+    // The buffer has to be exactly snapshot_size().
     if (out.size() != snapshot_size()) {
         return false;
     }
@@ -430,7 +503,9 @@ bool Memory::save_snapshot(std::span<std::uint8_t> out) const {
     std::memcpy(out.data() + at, base_ + GUEST_RAM, ram_size_);
     at += ram_size_;
 
+    // The saved regions follow main RAM in kPlainRegions' order.
     for (const Region& r : kPlainRegions) {
+        // A region kept out of snapshots is skipped.
         if (r.saved) {
             std::memcpy(out.data() + at, base_ + r.address, r.size);
             at += r.size;
@@ -443,7 +518,9 @@ bool Memory::save_snapshot(std::span<std::uint8_t> out) const {
 bool Memory::restore_snapshot(
     std::span<const std::uint8_t> in, const openrac_guest_allocation_state& allocations
 ) {
+    // Reports a failed allocation of the tails as a failed restore.
     try {
+        // The buffer has to be exactly snapshot_size().
         if (in.size() != snapshot_size()) {
             return false;
         }
@@ -452,6 +529,8 @@ bool Memory::restore_snapshot(
 
         openrac_guest_get_allocation_state(&current);
 
+        // Every end, the snapshot's and this process's, has to lie in its region. The strings and
+        // statics grow up from their region's start, the static sites down from its end.
         if (allocations.strings_end < GUEST_STRINGS
             || allocations.strings_end > GUEST_STRINGS + GUEST_STRINGS_SIZE
             || current.strings_end > GUEST_STRINGS + GUEST_STRINGS_SIZE
@@ -465,6 +544,8 @@ bool Memory::restore_snapshot(
             return false;
         }
 
+        // The tails are what this process allocated after the snapshot was taken: past its ends,
+        // or below its static sites' start. They keep their addresses (guest.h says why).
         const std::size_t strings_tail_size = allocations.strings_end <= current.strings_end
                                                   ? current.strings_end - allocations.strings_end
                                                   : 0;
@@ -479,14 +560,17 @@ bool Memory::restore_snapshot(
         std::vector<std::uint8_t> statics_tail(statics_tail_size);
         std::vector<std::uint8_t> static_sites_tail(static_sites_tail_size);
 
+        // Each tail is copied out before the snapshot overwrites it.
         if (!strings_tail.empty()) {
             std::memcpy(strings_tail.data(), base_ + allocations.strings_end, strings_tail.size());
         }
 
+        // The statics' tail, the same way.
         if (!statics_tail.empty()) {
             std::memcpy(statics_tail.data(), base_ + allocations.statics_end, statics_tail.size());
         }
 
+        // The static sites' tail, the same way.
         if (!static_sites_tail.empty()) {
             std::memcpy(
                 static_sites_tail.data(),
@@ -495,18 +579,21 @@ bool Memory::restore_snapshot(
             );
         }
 
+        // Space the snapshot had allocated and this process has not is zeroed first.
         if (allocations.strings_end > current.strings_end) {
             std::memset(
                 base_ + current.strings_end, 0, allocations.strings_end - current.strings_end
             );
         }
 
+        // The statics' space, the same way.
         if (allocations.statics_end > current.statics_end) {
             std::memset(
                 base_ + current.statics_end, 0, allocations.statics_end - current.statics_end
             );
         }
 
+        // The static sites' space, the same way; they grow down.
         if (allocations.static_sites_begin < current.static_sites_begin) {
             std::memset(
                 base_ + allocations.static_sites_begin,
@@ -515,26 +602,32 @@ bool Memory::restore_snapshot(
             );
         }
 
+        // The snapshot itself, in save_snapshot's order.
         std::size_t at = 0;
 
         std::memcpy(base_ + GUEST_RAM, in.data() + at, ram_size_);
         at += ram_size_;
 
+        // Then the regions, in the same order.
         for (const Region& r : kPlainRegions) {
+            // Only the regions save_snapshot wrote are read back.
             if (r.saved) {
                 std::memcpy(base_ + r.address, in.data() + at, r.size);
                 at += r.size;
             }
         }
 
+        // The tails go back where they were, over the snapshot's bytes.
         if (!strings_tail.empty()) {
             std::memcpy(base_ + allocations.strings_end, strings_tail.data(), strings_tail.size());
         }
 
+        // The statics' tail, the same way.
         if (!statics_tail.empty()) {
             std::memcpy(base_ + allocations.statics_end, statics_tail.data(), statics_tail.size());
         }
 
+        // The static sites' tail, the same way.
         if (!static_sites_tail.empty()) {
             std::memcpy(
                 base_ + current.static_sites_begin,
@@ -543,6 +636,8 @@ bool Memory::restore_snapshot(
             );
         }
 
+        // The static sites this process added since the snapshot are zeroed again, over the tail
+        // put back above.
         if (allocations.static_sites_begin > current.static_sites_begin) {
             std::memset(
                 base_ + current.static_sites_begin,
@@ -553,6 +648,7 @@ bool Memory::restore_snapshot(
 
         return true;
     } catch (const std::bad_alloc&) {
+        // The tails could not be held; nothing was written yet.
         return false;
     }
 }
@@ -560,6 +656,7 @@ bool Memory::restore_snapshot(
 bool Memory::contains(const void* host, gaddr* address) const {
     auto* p = static_cast<const std::uint8_t*>(host);
 
+    // Any address in the reservation stands for a game address, mapped or not.
     if (p < base_ || p >= base_ + kReservation) {
         return false;
     }

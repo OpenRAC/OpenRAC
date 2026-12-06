@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// What the C hostgen writes from assembly needs at run time (openrac/ee.h):
-// the vector unit's registers, and the reports of traps and lost jumps.
+// The runtime's side of openrac/ee.h, and the scratchpad stop of openrac/ee_ops.h: the float mode,
+// the vector unit's registers, the EE's cycle counter, and the reports of traps, lost jumps and
+// scratchpad DMA registers the port does not copy.
 
 #include "openrac/ee.h"
 
@@ -30,10 +31,12 @@ using openrac::log::warn;
 // so. Constants the compiler folds stay rounded to nearest, as the console's compiler folded
 // them too.
 extern "C" void openrac_ee_float_mode(int round_nearest, int keep_denormals) {
+    // Round toward zero as the EE does, unless the player asked for the host's rounding.
     if (!round_nearest) {
         std::fesetround(FE_TOWARDZERO);
     }
 
+    // Keeping denormals leaves the rest of the host's float mode as it is.
     if (keep_denormals) {
         return;
     }
@@ -53,9 +56,12 @@ extern "C" openrac_vu0_state openrac_vu0 =
     {{{0.0f, 0.0f, 0.0f, 1.0f}}, {}, {}, 0.0f, 0.0f, 0.0f, 0.0f};
 
 namespace {
+// The lock on `g_seen`: any game thread may reach a trap.
 std::mutex g_lock;
+// The places already reported, as (function, address); guarded by `g_lock`.
 std::set<std::pair<std::string, uint32_t>> g_seen;
 
+// Returns true the first time `function` reports the place `at`, false after; any thread.
 bool first(const char* function, uint32_t at) {
     std::scoped_lock hold(g_lock);
 
@@ -64,10 +70,12 @@ bool first(const char* function, uint32_t at) {
 }  // namespace
 
 extern "C" void openrac_ee_break(const char* function, uint32_t address) {
+    // OPENRAC_STRICT stops the port at the first trap, to find where it came from.
     if (openrac::env::flag(openrac::env::Var::Strict)) {
         openrac::log::fatalf("{} reached the trap at {:08X}", function, address);
     }
 
+    // One warning per place, so a trap in a loop does not fill the log.
     if (first(function, address)) {
         warn(
             "{} reached the trap at {:08X} (translated from its assembly); going on",
@@ -99,6 +107,7 @@ extern "C" void openrac_ee_dma_register(const char* function, uint32_t at, uint3
 }
 
 extern "C" void openrac_ee_lost(const char* function, uint32_t target) {
+    // One warning per place; the low bit keeps these apart from traps at the same address.
     if (first(function, target | 1u)) {
         warn(
             "{} jumped through a register to {:08X}, which its tables do not list; returning",
