@@ -235,7 +235,7 @@ constexpr float kMiddle = 8.5f;
 // The capitals are at most as tall as the 5 x 7 letters (7 rows).
 constexpr int kCapRows = 7;
 // The step of every name of two glyphs or more, on one line or two, so that all names are one
-// size; a single glyph or a picture is as large as fits.
+// size; a single glyph, a function key (F1) or a picture is as large as fits.
 constexpr float kNameStep = 2.0f;
 // Glyph texels between two glyphs: as the game's own text has them, or one for a long name.
 constexpr std::array<float, 2> kGlyphGaps = {2.0f, 1.0f};
@@ -635,7 +635,12 @@ bool draw_glyph_text(Picture& p, const GlyphSet& set, std::string_view text, boo
     const float middle = kMiddle * kSharp;
     const std::size_t split = text.find('\n');
     if (split == std::string_view::npos) {
-        const float most = picture || text.size() == 1 ? kSteps[0] : kNameStep;
+        // A function key: F and its number.
+        const bool function_key = text.size() > 1 && text[0] == 'F'
+                                  && std::all_of(text.begin() + 1, text.end(), [](char c) {
+                                         return c >= '0' && c <= '9';
+                                     });
+        const float most = picture || function_key || text.size() == 1 ? kSteps[0] : kNameStep;
         const Fit fit = all_glyphs(text) ? line_fit(set, text, face, most) : Fit{};
         if (fit.step <= 0.0f) {
             return false;
