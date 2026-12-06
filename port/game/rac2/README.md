@@ -140,7 +140,7 @@ overrides are not part of these hook declarations.
 
 ## Gameplay decision queries
 
-The proposed SDK 1.40 adds synchronous, unload-safe decision queries to twenty
+The proposed SDK 1.40 adds synchronous, unload-safe decision queries to twenty-two
 native source locations on all three discs. Unowned queries preserve the original
 game values. Source hashes and edit counts in `play_queries.json` are checked at
 build time; the decompilation remains untouched. See the

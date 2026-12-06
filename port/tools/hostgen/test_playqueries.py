@@ -12,7 +12,7 @@ import release
 
 ROOT=Path(__file__).resolve().parents[3]
 class QueryPoints(unittest.TestCase):
-    def test_all_twenty_points_cover_each_disc(self):
+    def test_all_twenty_two_points_cover_each_disc(self):
         source=ROOT/"games/rac2/decomp"
         if not (source/"src").is_dir():self.skipTest("needs the pinned RAC2 source checkout")
         catalogue=ROOT/"port/game/rac2/play_queries.json"
@@ -20,7 +20,7 @@ class QueryPoints(unittest.TestCase):
             with self.subTest(version=version):
                 view=None if version=="ntsc" else release.Release.load(ROOT/f"port/game/rac2-{version}/release/release_names.json")
                 bodies=playqueries.build(source,catalogue,version,view)
-                self.assertEqual(len(bodies),20)
+                self.assertEqual(len(bodies),22)
                 for body in bodies.values():
                     self.assertIn("openrac_mod_play_query(",body)
                     self.assertNotIn("[33]==169",body)
@@ -55,10 +55,14 @@ class QueryPoints(unittest.TestCase):
         for version in ("ntsc","pal","ntsc2"):
             with self.subTest(version=version):
                 bodies=playqueries.build(source,catalogue,version)
-                body=bodies[data["points"]["SPACESHIP_MENU_FUNCS"][version]["symbol"]]
-                for record in ("D_L05_001B1350_gp[0]","g_feltzin_challenge_data[1]","g_feltzin_challenge_data[2]"):
-                    self.assertIn("index = " + record + ";",body)
-                self.assertEqual(body.count("openrac_mod_play_query(1u"),6)
+                # Feltzin's, Hrugis Cloud's and Gorn's menus: each its own copy, with its own records.
+                for key,records in (("SPACESHIP_MENU_FUNCS",("D_L05_001B1350_gp[0]","g_feltzin_challenge_data[1]","g_feltzin_challenge_data[2]")),
+                                    ("HRUGIS_SPACESHIP_MENU_FUNC",("D_L10_001B1390_gp[0]","g_mission_completion_counts[1]","g_mission_completion_counts[2]")),
+                                    ("GORN_SPACESHIP_MENU_FUNC",("D_L15_001B1520_gp[0]","g_challenge_completed_a[1]","g_challenge_completed_a[2]"))):
+                    body=bodies[data["points"][key][version]["symbol"]]
+                    for record in records:
+                        self.assertIn("index = " + record + ";",body)
+                    self.assertEqual(body.count("openrac_mod_play_query(1u"),6)
 
     def test_spaceship_queries_preserve_reward_two_with_and_without_override(self):
         compiler=shutil.which("cc") or shutil.which("clang")
