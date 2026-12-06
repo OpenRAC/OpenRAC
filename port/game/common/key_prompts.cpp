@@ -161,13 +161,82 @@ std::uint8_t* row_of(std::uint8_t* font, std::uint32_t y) {
     return font + (kRow + y) * kFontWidth;
 }
 
+// The game's fonts hold a glyph in each 16 x 16 cell: A-M on the top row, N-Z on the next, the
+// small letters on the two after, then 0-9 (Ratchet & Clank and Going Commando).
+constexpr int kGlyphCell = 16;
+constexpr int kGlyphArea = kGlyphCell * kGlyphCell;
+// The glyphs taken from the game: A-Z, then 0-9.
+constexpr int kGameGlyphs = 36;
+constexpr int kLetters = 26;
+constexpr int kDigitsRow = 4;
+// The capitals are as tall as the old 5 x 7 letters (7 rows), or 5 rows on a two-line key.
+constexpr int kCapBig = 7, kCapSmall = 5;
+// Glyph texels between two letters, as the game's own text has them.
+constexpr float kLetterGap = 2.0f;
+
+// The game's own letters and digits, from one of its fonts: each glyph's opacity (0 to 1) in its
+// cell, its ink's left column and the column past its right, and the rows of the capitals' top and
+// the one past their foot.
+struct GameFont {
+    std::array<std::array<float, kGlyphArea>, kGameGlyphs> alpha{};
+    std::array<int, kGameGlyphs> left{}, right{};
+    int cap_top = 0, cap_bottom = 0;
+};
+
+// A game glyph drawn in a cell: its opacity, and where its cell's top left goes (cell texels), at
+// `scale` cell texels a glyph texel.
+struct Letter {
+    const std::array<float, kGlyphArea>* alpha = nullptr;
+    float x = 0.0f, y = 0.0f, scale = 1.0f;
+};
+
 // A cell's picture: 0 the key's face, 1 white, 2 the letters' grey edge; the face's left and right
 // end (x1 past it): a tab's, or a narrow key's; and the glyph atlas's parts drawn in it, in order.
+// The game's letters drawn in it, and the texels they made white.
 struct Picture : std::array<std::array<std::uint8_t, kCellW>, kCellH> {
     int x0 = kFaceX0;
     int x1 = kFaceX1;
     std::vector<renderer::sharp_cells::Glyph> glyphs;
+    std::vector<Letter> letters;
+    std::array<std::array<bool, kCellW>, kCellH> lettered{};
 };
+
+// Which game glyph a character is (GameFont), or -1 for one the game's letters do not have.
+int game_glyph(char c) {
+    // Only capitals and digits: key names are written in capitals.
+    if (c >= 'A' && c <= 'Z') {
+        return c - 'A';
+    }
+    if (c >= '0' && c <= '9') {
+        return kLetters + (c - '0');
+    }
+    return -1;
+}
+
+// The opacity of letter `l` at the point `px`, `py` (cell texels, a texel's centre at whole
+// numbers), read linearly between its glyph's texels.
+float letter_alpha(const Letter& l, float px, float py) {
+    const float gx = (px + 0.5f - l.x) / l.scale - 0.5f, gy = (py + 0.5f - l.y) / l.scale - 0.5f;
+    const int x0 = static_cast<int>(std::floor(gx)), y0 = static_cast<int>(std::floor(gy));
+    const float fx = gx - static_cast<float>(x0), fy = gy - static_cast<float>(y0);
+    const auto at = [&](int x, int y) {
+        // Past the glyph's cell is clear.
+        if (x < 0 || y < 0 || x >= kGlyphCell || y >= kGlyphCell) {
+            return 0.0f;
+        }
+        return (*l.alpha)[static_cast<std::size_t>(y * kGlyphCell + x)];
+    };
+    const float top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * fx;
+    const float bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * fx;
+    return top + (bottom - top) * fy;
+}
+
+// A letter's opacity made sharp: its edge (opacity one half) as wide as one pixel of a picture
+// `pixels` times as big as the cell.
+float letter_cover(const Letter& l, float px, float py, int pixels) {
+    const float sharpness = std::max(l.scale * static_cast<float>(pixels), 1.0f);
+    return std::clamp((letter_alpha(l, px, py) - 0.5f) * sharpness + 0.5f, 0.0f, 1.0f);
+}
 
 // The mouse, 9 x 10: its outline, its two buttons and the wheel between them.
 constexpr std::array<std::uint16_t, 10> kMouse =
@@ -207,6 +276,8 @@ constexpr std::array<std::string_view, 5> kAtlasText =
 // Row 4 goes on with the arrow keys' arrows (up, right, down, left); row 5 holds the mouse (alone,
 // then each button lit: left, right, middle, side) and the wheel's ways (up, right, down, left).
 constexpr int kAtlasArrowCol = 4, kAtlasArrowRow = 4, kAtlasMouseRow = 5, kAtlasWheelCol = 5;
+// The row of a square where a letter's capitals start, as the 5 x 7 letters' do.
+constexpr int kAtlasCapTop = (kAtlasCell - kCapBig) / 2;
 
 // Where a glyph's square is in the atlas (texels).
 struct AtlasCell {
@@ -371,13 +442,97 @@ void draw_line(Picture& p, std::string_view text, bool big, int top) {
     }
 }
 
+// The atlas square of game letter `g` laid over the letter `l` as the key draws it: shown_atlas
+// draws the letter in its square kCapBig rows tall, its capitals' top at row kAtlasCapTop, its
+// ink centred.
+void place_letter(Picture& p, AtlasCell at, const GameFont& font, int g, const Letter& l) {
+    const auto cap = static_cast<float>(font.cap_bottom - font.cap_top);
+    const float atlas_scale = static_cast<float>(kCapBig) / cap;
+    const float key_per_atlas = l.scale / atlas_scale;
+    const auto ink = static_cast<float>(font.right[g] - font.left[g]);
+    const float atlas_left = (kAtlasCell - ink * atlas_scale) / 2.0f;
+    const float key_left = l.x + static_cast<float>(font.left[g]) * l.scale;
+    const float key_top = l.y + static_cast<float>(font.cap_top) * l.scale;
+    constexpr int s = kGlyphAtlasScale;
+    p.glyphs.push_back(
+        {at.col * kAtlasCell * s,
+         at.row * kAtlasCell * s,
+         kAtlasCell * s,
+         kAtlasCell * s,
+         key_left - atlas_left * key_per_atlas,
+         key_top - static_cast<float>(kAtlasCapTop) * key_per_atlas,
+         kAtlasCell * key_per_atlas,
+         kAtlasCell * key_per_atlas}
+    );
+}
+
+// One line of the game's letters, its capitals `cap` rows tall from row `top`, centred across the
+// face; a line too wide for the face is drawn smaller about the same middle.
+void draw_font_line(Picture& p, const GameFont& font, std::string_view text, int cap, int top) {
+    const auto cap_rows = static_cast<float>(font.cap_bottom - font.cap_top);
+    float ink = 0.0f;
+    for (const char c : text) {
+        const int g = game_glyph(c);
+        ink += static_cast<float>(font.right[g] - font.left[g]);
+    }
+    const float gaps = kLetterGap * static_cast<float>(text.size() - 1);
+    // One column past the face's end is kept for the grey edge.
+    const auto room = static_cast<float>(p.x1 - p.x0 - 1);
+    const float scale = std::min(static_cast<float>(cap) / cap_rows, room / (ink + gaps));
+    const float y = static_cast<float>(top) + (static_cast<float>(cap) - cap_rows * scale) / 2.0f
+                    - static_cast<float>(font.cap_top) * scale;
+    float x = (static_cast<float>(p.x0 + p.x1 - 1) - (ink + gaps) * scale) / 2.0f;
+    for (const char c : text) {
+        const int g = game_glyph(c);
+        const Letter l{
+            &font.alpha[static_cast<std::size_t>(g)],
+            x - static_cast<float>(font.left[g]) * scale,
+            y,
+            scale
+        };
+        p.letters.push_back(l);
+        // The game's texels: white where the letter covers half the texel.
+        for (int ty = kFaceY0; ty < kFaceY1; ++ty) {
+            for (int tx = p.x0; tx < p.x1; ++tx) {
+                // A texel mostly outside the letter stays the face.
+                if (letter_alpha(l, static_cast<float>(tx), static_cast<float>(ty)) < 0.5f) {
+                    continue;
+                }
+                put(p, tx, ty, 1);
+                p.lettered[static_cast<std::size_t>(ty)][static_cast<std::size_t>(tx)] = true;
+            }
+        }
+        place_letter(p, *atlas_char(c), font, g, l);
+        x += (static_cast<float>(font.right[g] - font.left[g]) + kLetterGap) * scale;
+    }
+}
+
+// Whether `text` is drawn in the game's letters: all of it capitals and digits, with a font.
+bool in_game_font(const GameFont* font, std::string_view text) {
+    return font != nullptr && !text.empty()
+           && std::all_of(text.begin(), text.end(), [](char c) { return game_glyph(c) >= 0; });
+}
+
 // Few letters in the large font, more in the small one, two lines ("NUM\n4") in the small one
-// one above the other; what does not fit is left out.
-void draw_text(Picture& p, std::string_view text) {
+// one above the other; what does not fit is left out. Capitals and digits come from the game's
+// font when there is one (`font`), as tall as the large or small letters.
+void draw_text(Picture& p, std::string_view text, const GameFont* font) {
     const std::size_t split = text.find('\n');
     if (split != std::string_view::npos) {
-        draw_line(p, text.substr(0, split), false, kFaceY0);
-        draw_line(p, text.substr(split + 1), false, kFaceY1 - 5);
+        for (const auto& [line, top] :
+             {std::pair{text.substr(0, split), kFaceY0},
+              std::pair{text.substr(split + 1), kFaceY1 - kCapSmall}}) {
+            // A line with signs keeps the small pixel letters.
+            if (in_game_font(font, line)) {
+                draw_font_line(p, *font, line, kCapSmall, top);
+            } else {
+                draw_line(p, line, false, top);
+            }
+        }
+        return;
+    }
+    if (in_game_font(font, text)) {
+        draw_font_line(p, *font, text, kCapBig, (kFaceY0 + kFaceY1 - kCapBig) / 2);
         return;
     }
     // The large letters when they fit the face (up to 3 on a tab, 2 on a narrow key).
@@ -385,8 +540,9 @@ void draw_text(Picture& p, std::string_view text) {
     draw_line(p, text, big, (kFaceY0 + kFaceY1 - (big ? 7 : 5)) / 2);
 }
 
-// What a cell shows for `label` (Labels), on a tab or a narrow key.
-Picture key_picture(const std::string& label, bool narrow) {
+// What a cell shows for `label` (Labels), on a tab or a narrow key; its capitals and digits from
+// `font` (none: the pixel letters).
+Picture key_picture(const std::string& label, bool narrow, const GameFont* font) {
     Picture p{};
     p.x1 = narrow ? kNarrowX1 : kFaceX1;
     // The key's own picture first, in place of the game's when a pack draws one, then its glyphs.
@@ -461,7 +617,9 @@ Picture key_picture(const std::string& label, bool narrow) {
         );
     } else {
         draw_text(
-            p, narrow ? openrac::keys::narrow_icon_label(label) : openrac::keys::icon_label(label)
+            p,
+            narrow ? openrac::keys::narrow_icon_label(label) : openrac::keys::icon_label(label),
+            font
         );
     }
     // The game's letters have a grey edge to their right.
@@ -493,6 +651,89 @@ constexpr std::uint8_t kOpaque = 0x80;
 // Whether palette entry `i` is drawn opaque.
 bool opaque(const std::uint8_t* palette, std::uint8_t i) {
     return palette[csm1(i) * 4u + 3u] >= kOpaque;
+}
+
+// A letter has at least this many half-opaque texels, and covers at most half its cell.
+constexpr int kMinInk = 6;
+// The capitals are at least this many glyph texels tall.
+constexpr int kMinCap = 5;
+
+// The game glyph `g`'s cell in a font (texels): A-M, N-Z on the top two rows, digits on row 4.
+std::pair<int, int> glyph_cell(int g) {
+    // A-M, then N-Z, then the digits.
+    if (g < kLetters / 2) {
+        return {g * kGlyphCell, 0};
+    }
+    if (g < kLetters) {
+        return {(g - kLetters / 2) * kGlyphCell, kGlyphCell};
+    }
+    return {(g - kLetters) * kGlyphCell, kDigitsRow * kGlyphCell};
+}
+
+// The capitals and digits of `font`, and how flat its letters are (`flat`: the share of their
+// texels at full opacity); none when a cell holds no letter (a font laid out otherwise).
+std::optional<GameFont> read_font(
+    const std::uint8_t* font, const std::uint8_t* palette, double& flat
+) {
+    GameFont out;
+    int ink = 0, full = 0;
+    for (int g = 0; g < kGameGlyphs; ++g) {
+        const auto [u, v] = glyph_cell(g);
+        int left = kGlyphCell, right = 0, count = 0;
+        for (int y = 0; y < kGlyphCell; ++y) {
+            for (int x = 0; x < kGlyphCell; ++x) {
+                const std::uint8_t a = palette[csm1(font[(v + y) * kFontWidth + u + x]) * 4u + 3u];
+                const float alpha = static_cast<float>(std::min(a, kOpaque)) / kOpaque;
+                out.alpha[static_cast<std::size_t>(g)]
+                         [static_cast<std::size_t>(y * kGlyphCell + x)] = alpha;
+                ink += a > 0 ? 1 : 0;
+                full += a >= kOpaque ? 1 : 0;
+                // Only the letter's body counts for its width, not its soft rim.
+                if (alpha >= 0.5f) {
+                    left = std::min(left, x);
+                    right = std::max(right, x + 1);
+                    ++count;
+                }
+            }
+        }
+        // An empty cell, or one mostly filled, is not a letter.
+        if (count < kMinInk || count > kGlyphArea / 2) {
+            return std::nullopt;
+        }
+        out.left[static_cast<std::size_t>(g)] = left;
+        out.right[static_cast<std::size_t>(g)] = right;
+    }
+    // The capitals' top and foot: E's, which has neither a rim above nor a tail below.
+    const auto& e = out.alpha[static_cast<std::size_t>('E' - 'A')];
+    out.cap_top = kGlyphCell;
+    for (int y = 0; y < kGlyphCell; ++y) {
+        for (int x = 0; x < kGlyphCell; ++x) {
+            // A row with E's body in it.
+            if (e[static_cast<std::size_t>(y * kGlyphCell + x)] >= 0.5f) {
+                out.cap_top = std::min(out.cap_top, y);
+                out.cap_bottom = std::max(out.cap_bottom, y + 1);
+            }
+        }
+    }
+    flat = static_cast<double>(full) / static_cast<double>(std::max(ink, 1));
+    return out.cap_bottom - out.cap_top >= kMinCap ? std::optional<GameFont>(out) : std::nullopt;
+}
+
+// The game's letters from its flattest font: the one whose letters have one opacity, without a
+// gradient (Ratchet & Clank's second font). None when no font has the game's layout.
+std::optional<GameFont> game_font(const Fonts& f) {
+    std::optional<GameFont> best;
+    double best_flat = -1.0;
+    for (int i = 0; i < f.count; ++i) {
+        double flat = 0.0;
+        auto font = read_font(f.font[static_cast<std::size_t>(i)], f.palette, flat);
+        // A font with letters, flatter than the ones before.
+        if (font && flat > best_flat) {
+            best = std::move(font);
+            best_flat = flat;
+        }
+    }
+    return best;
 }
 
 double distance(Rgb a, Rgb b) {
@@ -690,6 +931,16 @@ float stroke_cover(const std::array<std::array<bool, kCellW>, kCellH>& white, fl
     return std::clamp((0.5f - d) * static_cast<float>(kSharp) + 0.5f, 0.0f, 1.0f);
 }
 
+// How much of the point `px`, `py` (cell texels) the game letters of `p` cover, in a picture
+// kSharp times as big.
+float letters_cover(const Picture& p, float px, float py) {
+    float cover = 0.0f;
+    for (const Letter& l : p.letters) {
+        cover = std::max(cover, letter_cover(l, px, py, kSharp));
+    }
+    return cover;
+}
+
 // A cell's picture kSharp times as big (RGB): the key's face shaded smoothly, the tab around it
 // scaled up from its texels, and the strokes and their grey edge drawn sharp.
 std::vector<std::uint8_t> sharp_picture(
@@ -700,7 +951,7 @@ std::vector<std::uint8_t> sharp_picture(
     for (int y = 0; y < kCellH; ++y) {
         for (int x = 0; x < kCellW; ++x) {
             const auto sy = static_cast<std::size_t>(y), sx = static_cast<std::size_t>(x);
-            white[sy][sx] = p[sy][sx] == 1;
+            white[sy][sx] = p[sy][sx] == 1 && !p.lettered[sy][sx];
             const bool face = x >= p.x0 && x < p.x1 && y >= kFaceY0 && y < kFaceY1;
             const auto plane = [&](int k) {
                 return std::clamp(
@@ -736,9 +987,9 @@ std::vector<std::uint8_t> sharp_picture(
                 mix(mix(a.b, b.b, fx), mix(c.b, d.b, fx), fy)
             };
             // The grey edge: the strokes one texel to the right, under the strokes themselves.
-            const double strokes = stroke_cover(white, px, py);
+            const double strokes = std::max(stroke_cover(white, px, py), letters_cover(p, px, py));
             const double shade = std::min<double>(
-                stroke_cover(white, px - 1.0f, py),
+                std::max(stroke_cover(white, px - 1.0f, py), letters_cover(p, px - 1.0f, py)),
                 px <= static_cast<float>(p.x1) - 0.5f ? 1.0 : 0.0
             );
             colour =
@@ -758,12 +1009,55 @@ std::vector<std::uint8_t> sharp_picture(
     return out;
 }
 
+// The game's capitals and digits drawn in their atlas squares over the pixel letters, white with
+// a grey edge on clear, as place_letter() lays them over a key.
+void draw_atlas_letters(renderer::sharp_cells::Picture& out, const GameFont& font) {
+    constexpr int s = kGlyphAtlasScale;
+    const float scale =
+        static_cast<float>(kCapBig) / static_cast<float>(font.cap_bottom - font.cap_top);
+    for (int g = 0; g < kGameGlyphs; ++g) {
+        const char c =
+            g < kLetters ? static_cast<char>('A' + g) : static_cast<char>('0' + g - kLetters);
+        const AtlasCell at = *atlas_char(c);
+        const auto ink = static_cast<float>(font.right[g] - font.left[g]);
+        const Letter l{
+            &font.alpha[static_cast<std::size_t>(g)],
+            (kAtlasCell - ink * scale) / 2.0f - static_cast<float>(font.left[g]) * scale,
+            static_cast<float>(kAtlasCapTop) - static_cast<float>(font.cap_top) * scale,
+            scale
+        };
+        for (int y = 0; y < kAtlasCell * s; ++y) {
+            for (int x = 0; x < kAtlasCell * s; ++x) {
+                // The point in the square's texels, a texel's centre at whole numbers.
+                const float px = (static_cast<float>(x) + 0.5f) / s - 0.5f;
+                const float py = (static_cast<float>(y) + 0.5f) / s - 0.5f;
+                const float white = letter_cover(l, px, py, s);
+                const float edge = letter_cover(l, px - 1.0f, py, s) * (1.0f - white);
+                const float alpha = white + edge;
+                std::uint8_t* o = out.pixels.data()
+                                  + (static_cast<std::size_t>(at.row * kAtlasCell * s + y)
+                                         * static_cast<std::size_t>(out.width)
+                                     + static_cast<std::size_t>(at.col * kAtlasCell * s + x))
+                                        * 4;
+                const float shade = alpha > 0.0f ? (255.0f * white + 128.0f * edge) / alpha : 0.0f;
+                o[0] = o[1] = o[2] = static_cast<std::uint8_t>(std::lround(shade));
+                o[3] = static_cast<std::uint8_t>(std::lround(alpha * kOpaque));
+            }
+        }
+    }
+}
+
 // The glyph atlas as a dump shows it: glyph_atlas() with the font's tab (`wide`) and narrow key
-// (`narrow`) drawn in the keys' boxes, so a pack maker sees the keys and can change them.
+// (`narrow`) drawn in the keys' boxes, and the game's letters (`font`, none: the pixel letters) in
+// their squares, so a pack maker sees the keys and can change them.
 std::shared_ptr<const renderer::sharp_cells::Picture> shown_atlas(
-    const Key& wide, const Key& narrow, const std::uint8_t* palette
+    const Key& wide, const Key& narrow, const std::uint8_t* palette, const GameFont* font
 ) {
     auto out = std::make_shared<renderer::sharp_cells::Picture>(*glyph_atlas());
+    // The game's letters in place of the pixel ones.
+    if (font != nullptr) {
+        draw_atlas_letters(*out, *font);
+    }
     constexpr int s = kGlyphAtlasScale;
     // The tab's box first, then the narrow key's beside it.
     for (const bool is_narrow : {false, true}) {
@@ -924,9 +1218,13 @@ bool paint(const Fonts& f, const Labels& labels) {
             return false;
         }
     }
+    // The keys' letters, from the game's flattest font when it has the game's layout.
+    const std::optional<GameFont> font = game_font(f);
+    const GameFont* letters = font ? &*font : nullptr;
     // The first font's keys, drawn in the atlas a dump shows (the narrow one as Cross has it).
-    const auto shown =
-        shown_atlas(keys[0], narrow_key(keys[0], row_of(f.font[0], 0) + kCellU[Cross]), f.palette);
+    const auto shown = shown_atlas(
+        keys[0], narrow_key(keys[0], row_of(f.font[0], 0) + kCellU[Cross]), f.palette, letters
+    );
     // Each font's new rows of cells, and the renderer's sharp pictures of them.
     std::array<std::vector<std::uint8_t>, kFontsMax> rows;
     std::vector<renderer::sharp_cells::Page> pages(static_cast<std::size_t>(f.count));
@@ -949,7 +1247,7 @@ bool paint(const Fonts& f, const Labels& labels) {
         // The game's round buttons and sticks are narrower than its shoulder tabs, and its text
         // follows them closer: a narrow key there.
         const bool narrow = c < L1 || c > R2;
-        const Picture p = key_picture(label, narrow);
+        const Picture p = key_picture(label, narrow, letters);
         const std::uint32_t u = kCellU[static_cast<std::size_t>(c)];
         for (int i = 0; i < f.count; ++i) {
             const Key key = narrow ? narrow_key(

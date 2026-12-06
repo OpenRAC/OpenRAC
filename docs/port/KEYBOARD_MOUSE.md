@@ -95,8 +95,9 @@ and the map (drag to move, wheel to zoom). *Mouse in menus* turns it off.
 ## Key icons
 
 While you use the keyboard and mouse, the game's button icons show your keys
-instead, drawn in the game's own style and sharp at 4K. On the pad the PS2
-icons come back. Only the font picture changes. *Key icons on screen* turns it
+instead, drawn in the game's own style and sharp at 4K. Letters and digits
+come from the game's own font (the one without a gradient); signs, arrows and
+the mouse are drawn by the port. On the pad the PS2 icons come back. Only the font picture changes. *Key icons on screen* turns it
 off.
 
 Keys are bound by their place on the keyboard (`KeyW` is the key above `KeyS`

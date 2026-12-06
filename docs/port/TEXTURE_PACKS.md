@@ -116,7 +116,8 @@ keys. They are drawn into the font, but the font is still found by its file as
 the game made it, with the keys drawn over your picture.
 
 All key icons come from one picture: `Interface/727338c69845d62e.png`. It
-holds the letters, digits, signs, arrows and mouse icons, one per square. Each
+holds the letters, digits, signs, arrows and mouse icons, one per square. The
+dump shows the game's own letters and digits there. Each
 key is built from it, so it fits any bound key. The two boxes at the bottom
 are the dark key plates (wide and narrow). The dump shows the game's own
 plates there. Draw your own plate there and it takes the place of the game's

@@ -5,11 +5,14 @@
 // painted as the game's shoulder tabs with their letters taken out, put back byte for byte, left
 // alone when the game reloads them, and refused when the tabs are not ones it knows. Key labels (key_labels.h) too.
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "game/common/key_labels.h"
@@ -604,6 +607,93 @@ void long_labels() {
     CHECK(kp::paint(f, l));
 }
 
+// A font laid out as the game's: each capital and digit a hollow box, capitals rows 3 to 12 of
+// their 16 x 16 cells, and Q with a tail down to row 14.
+void draw_letters(std::uint8_t* font) {
+    std::memset(font, 0, 80 * 256);
+    const auto box = [&](int u, int v, int bottom) {
+        for (int y = 3; y <= bottom; ++y) {
+            for (int x = 1; x <= 9; ++x) {
+                const bool rim = x <= 2 || x >= 8 || y <= 4 || y >= 11;
+                font[(v + y) * 256 + u + x] = rim ? 200 : 0;
+            }
+        }
+    };
+    for (int g = 0; g < 26; ++g) {
+        box((g % 13) * 16, (g / 13) * 16, g == 'Q' - 'A' ? 14 : 12);
+    }
+    for (int d = 0; d < 10; ++d) {
+        box(d * 16, 64, 12);
+    }
+}
+
+// With a font of the game's layout, capitals and digits come from it: as tall as the 5 x 7
+// letters (rows 5 to 11), a tail below them kept on the face, and the dump's atlas shows them.
+void game_letters() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    std::vector<std::uint8_t> m = game_memory(3, 64);
+    draw_letters(m.data() + kBank + kp::kFontBytes);
+    kp::Fonts f;
+    CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
+    kp::Labels l{};
+    l[kp::L1] = "KeyE";
+    l[kp::R1] = "KeyQ";
+    l[kp::L2] = "Minus";
+    CHECK(kp::paint(f, l));
+    // The rows E made white in the second font's L1 cell, and Q's in R1.
+    const auto white_rows = [&](std::uint32_t u) {
+        int top = 16, bottom = -1;
+        // The tabs' letters are entry 250, the brightest: the keys' white (key_prompts_fonts.h).
+        constexpr std::uint8_t white = 250;
+        for (int y = 0; y < 16; ++y) {
+            for (int x = 0; x < 24; ++x) {
+                if (f.font[1][(96 + y) * 256 + u + x] == white) {
+                    top = std::min(top, y);
+                    bottom = std::max(bottom, y);
+                }
+            }
+        }
+        return std::pair{top, bottom};
+    };
+    CHECK(white_rows(96) == std::pair(5, 11));
+    const auto [q_top, q_bottom] = white_rows(144);
+    CHECK(q_top == 5 && q_bottom > 11 && q_bottom < 14);
+    // The keys' parts: E's square laid over a box as large as the letters' scale makes it.
+    const std::vector<std::uint8_t> painted = converted(m);
+    std::vector<std::uint8_t> unpainted;
+    std::vector<sharp::Found> keys;
+    CHECK(sharp::unpainted(256, 128, painted.data(), unpainted, keys));
+    for (const sharp::Found& k : keys) {
+        // E on L1: its square, 12 atlas texels drawn as 12 key texels (7 rows for 7 rows).
+        if (k.x == 96) {
+            CHECK(k.glyphs.size() == 2 && k.glyphs[1].ax == 4 * 12 * kp::kGlyphAtlasScale);
+            CHECK(
+                std::fabs(k.glyphs[1].w - 12.0f) < 0.01f && std::fabs(k.glyphs[1].y - 3.0f) < 0.01f
+            );
+        }
+        // The minus sign is no letter of the game's: the pixel sign stays.
+        if (k.x == 120) {
+            CHECK(k.glyphs.size() == 2 && k.glyphs[1].ay == 3 * 12 * kp::kGlyphAtlasScale);
+        }
+    }
+    // The dump's atlas has the game's E in place of the pixel one; the signs stay.
+    const auto atlas = kp::glyph_atlas();
+    const auto& shown = *keys.front().shown;
+    const auto differs = [&](int col, int row) {
+        constexpr int s = kp::kGlyphAtlasScale;
+        for (int y = row * 12 * s; y < (row + 1) * 12 * s; ++y) {
+            for (int x = col * 12 * s; x < (col + 1) * 12 * s; ++x) {
+                const std::size_t at = static_cast<std::size_t>((y * atlas->width + x) * 4 + 3);
+                if (shown.pixels[at] != atlas->pixels[at]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    CHECK(differs(4, 0) && !differs(0, 3));
+}
+
 }  // namespace
 
 int main() {
@@ -619,6 +709,7 @@ int main() {
     sharp_pictures();
     glyph_atlas();
     edge_is_opaque();
+    game_letters();
     std::puts("key_prompts: ok");
     return 0;
 }
