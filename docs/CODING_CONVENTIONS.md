@@ -845,7 +845,8 @@ Include what the file itself uses, directly. The tool groups and sorts them; the
 line between each:
 
 1. The file's own header (a `.cpp` only).
-2. The standard library and the C library, in angle brackets: `<array>`, `<cstdint>`.
+2. The standard library, the C library and the operating system's headers, in angle brackets:
+   `<array>`, `<cstdint>`, `<sys/mman.h>`, `<windows.h>`.
 3. SDL3: `<SDL3/SDL.h>`.
 4. The port's own headers, in double quotes, written from `port/`: `"renderer/gl/gl.h"`,
    `"common/log.h"`. The C contracts as `"openrac/guest.h"`.
