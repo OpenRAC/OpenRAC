@@ -197,6 +197,10 @@ OpenRAC's rules hold here ([CONTRIBUTING.md](../CONTRIBUTING.md),
   [tools/layering](tools/layering/README.md) and [.clang-tidy](.clang-tidy).
 - The port builds on Linux, macOS and Windows (Clang against MSVC's
   libraries). CI builds all of it on Linux and rac1/pal's program on Windows.
+  To check Windows code from Linux before a pull request, build it with
+  [cmake/toolchains/windows-xwin.cmake](cmake/toolchains/windows-xwin.cmake)
+  (clang with the MSVC target, against the SDK `xwin` downloads; its comment
+  says how). Under WSL the test programs run as they are.
 - Host code uses only the standard library and the runtime. A POSIX-only
   header or function (`execinfo.h`, `unistd.h`, `fseeko`, ...) goes behind
   `_WIN32` with its Windows form beside it, as in [runtime/](runtime). For a
