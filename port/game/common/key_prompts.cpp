@@ -1150,12 +1150,13 @@ float stroke_cover(const std::array<std::array<bool, kCellW>, kCellH>& white, fl
     return std::clamp((0.5f - d) * static_cast<float>(kSharp) + 0.5f, 0.0f, 1.0f);
 }
 
-// How much of the point `px`, `py` (cell texels) the game letters of `p` cover, in a picture
-// kSharp times as big.
-float letters_cover(const Picture& p, float px, float py) {
+// How much of the point `px`, `py` (cell texels) the glyphs of `p` cover, in a picture kSharp
+// times as big; with `edge`, their grey edge: each glyph one of its own texels to the right, so the
+// edge keeps to the glyph's size.
+float letters_cover(const Picture& p, float px, float py, bool edge = false) {
     float cover = 0.0f;
     for (const Letter& l : p.letters) {
-        cover = std::max(cover, letter_cover(l, px, py, kSharp));
+        cover = std::max(cover, letter_cover(l, edge ? px - l.scale : px, py, kSharp));
     }
     return cover;
 }
@@ -1205,10 +1206,10 @@ std::vector<std::uint8_t> sharp_picture(
                 mix(mix(a.g, b.g, fx), mix(c.g, d.g, fx), fy),
                 mix(mix(a.b, b.b, fx), mix(c.b, d.b, fx), fy)
             };
-            // The grey edge: the strokes one texel to the right, under the strokes themselves.
+            // The grey edge: the strokes one texel to the right (glyphs one glyph texel), under them.
             const double strokes = std::max(stroke_cover(white, px, py), letters_cover(p, px, py));
             const double shade = std::min<double>(
-                std::max(stroke_cover(white, px - 1.0f, py), letters_cover(p, px - 1.0f, py)),
+                std::max(stroke_cover(white, px - 1.0f, py), letters_cover(p, px, py, true)),
                 px <= static_cast<float>(p.x1) - 0.5f ? 1.0 : 0.0
             );
             colour =
@@ -1232,9 +1233,9 @@ std::vector<std::uint8_t> sharp_picture(
 // clear: its whole cell, as put_glyph() lays the square over a key.
 void draw_atlas_glyphs(renderer::sharp_cells::Picture& out, const GlyphSet& set) {
     constexpr int s = kGlyphAtlasScale;
-    // A glyph texel in square texels, and the grey edge's shift: one key texel at the largest step.
+    // A glyph texel in square texels; the grey edge is one glyph texel to the right, as on a key.
     constexpr float kScale = static_cast<float>(kAtlasCell) / kGlyphCell;
-    constexpr float kEdge = kSharp / kSteps[0] * kScale;
+    constexpr float kEdge = kScale;
     for (int g = 0; g < kGlyphs; ++g) {
         const char c = g < kLetters      ? static_cast<char>('A' + g)
                        : g < kGameGlyphs ? static_cast<char>('0' + g - kLetters)
