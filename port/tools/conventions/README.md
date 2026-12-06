@@ -11,7 +11,7 @@ you commit.
 python3 port/tools/conventions/check_conventions.py                          # every file
 python3 port/tools/conventions/check_conventions.py --since origin/master    # + new files
 python3 port/tools/conventions/check_conventions.py --since origin/master --touched
-python3 -m unittest discover -s port/tools/conventions                       # its tests
+python3 -m unittest discover -s port/tools/conventions                       # its tests, and port/.clang-tidy's (test_clang_tidy.py, skipped without clang-tidy)
 ```
 
 It prints `path:line: rule: message` for each finding and exits 1 when a rule
