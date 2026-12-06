@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <cstring>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -69,21 +68,29 @@ std::string find_home() {
     return h.size() > 1 ? h : std::string();
 }
 
-// The log's lock: every writer takes it, and it guards the state below. The crash report reads
-// g_fd, g_recent and the header's copy without it (log.h).
-std::mutex g_lock;
-std::FILE* g_file = nullptr;  // The session's file or set_file's; null when none is open.
-int g_fd = -1;                // g_file's descriptor, for the crash report; -1 when none is open.
-std::size_t g_written = 0;    // Bytes written to g_file since it was opened.
-bool g_limit_told = false;    // True once g_file has said it reached kSessionFileLimit.
+// The log's state. `lock` guards every part, and every writer takes it. The crash handler reads
+// `fd`, `recent`, `header_copy` and `header_length` without it (log.h), so those are fixed-size
+// storage that needs no allocation. Nothing here has a destructor that closes the file: the log
+// keeps working while other statics are destroyed at exit.
+struct LogState {
+    std::mutex lock;            // Guards every member below.
+    std::FILE* file = nullptr;  // The session's file or set_file's; null when none is open.
+    int fd = -1;                // file's descriptor, for the crash report; -1 when none is open.
+    std::size_t written = 0;    // Bytes written to file since it was opened.
+    bool limit_told = false;    // True once file has said it reached kSessionFileLimit.
 
-// The last lines, for a crash report (200 lines of up to 300 bytes: 60 KB, kept from the start).
-LineRing<200, 300> g_recent;
+    // The last lines for a crash report: 200 of up to 300 bytes (60 KB), kept from the start.
+    LineRing<200, 300> recent;
 
-// The header, kept in a buffer of its own so the crash handler reads it without allocating.
-std::string g_header;             // Every header line so far.
-char g_header_copy[8192];         // The start of g_header, 8 KB; a longer header is cut here.
-std::size_t g_header_length = 0;  // The bytes of g_header_copy in use.
+    // The header, kept in a buffer of its own so the crash handler reads it without allocating.
+    std::string header;             // Every header line so far.
+    char header_copy[8192]{};       // The start of header, 8 KB; a longer header is cut here.
+    std::size_t header_length = 0;  // The bytes of header_copy in use.
+};
+
+// The log's one state, behind the free functions of log.h; the crash handler reads part of it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): log.h API; crash handler
+constinit LogState g_log;
 
 // Returns the word in brackets that starts a line of `level`.
 const char* prefix(Level level) {
@@ -105,43 +112,45 @@ const char* prefix(Level level) {
     return "?";
 }
 
-// Closes the open file, if any. The caller holds g_lock.
+// Closes the open file, if any. The caller holds g_log.lock.
 void close_file() {
     // Before a session starts, or after set_file stops one, no file is open.
-    if (g_file != nullptr) {
-        std::fclose(g_file);
-        g_file = nullptr;
-        g_fd = -1;
+    if (g_log.file != nullptr) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): raw FILE*, never closed at exit
+        std::fclose(g_log.file);
+        g_log.file = nullptr;
+        g_log.fd = -1;
     }
 }
 
 // Closes the open file and opens `path` with std::fopen's `mode`, its size counted from 0. A null
-// or empty `path`, or a failed open, leaves no file open. The caller holds g_lock.
+// or empty `path`, or a failed open, leaves no file open. The caller holds g_log.lock.
 void open_file(const char* path, const char* mode) {
     close_file();
-    g_written = 0;
-    g_limit_told = false;
+    g_log.written = 0;
+    g_log.limit_told = false;
 
     // An empty path is how set_file is told to stop writing to a file.
     if (path != nullptr && path[0] != '\0') {
-        g_file = std::fopen(path, mode);
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): raw FILE*, never closed at exit
+        g_log.file = std::fopen(path, mode);
         // A failed open leaves no descriptor for the crash report.
-        g_fd = g_file != nullptr ? fileno(g_file) : -1;
+        g_log.fd = g_log.file != nullptr ? fileno(g_log.file) : -1;
     }
 }
 
 // Writes `line` and a newline to the open file and flushes it at once, counting the bytes; does
-// nothing when no file is open. The caller holds g_lock. It does not check the size limit.
+// nothing when no file is open. The caller holds g_log.lock. It does not check the size limit.
 void to_file(std::string_view line) {
     // Before a session starts, or after set_file stops one, no file is open.
-    if (g_file == nullptr) {
+    if (g_log.file == nullptr) {
         return;
     }
 
-    std::fwrite(line.data(), 1, line.size(), g_file);
-    std::fputc('\n', g_file);
-    std::fflush(g_file);
-    g_written += line.size() + 1;
+    std::fwrite(line.data(), 1, line.size(), g_log.file);
+    std::fputc('\n', g_log.file);
+    std::fflush(g_log.file);
+    g_log.written += line.size() + 1;
 }
 
 }  // namespace
@@ -186,7 +195,7 @@ std::string tidy(std::string_view text) {
 }
 
 void set_file(const char* path) {
-    std::scoped_lock hold(g_lock);
+    const std::scoped_lock hold(g_log.lock);
 
     open_file(path, "a");
 }
@@ -220,7 +229,7 @@ void rotate(const fs::path& dir, const std::string& name, int keep) {
 }
 
 bool open_session(const fs::path& dir, const std::string& name, int keep) {
-    std::scoped_lock hold(g_lock);
+    const std::scoped_lock hold(g_log.lock);
 
     // The old file is closed before the renames move it along.
     close_file();
@@ -230,20 +239,20 @@ bool open_session(const fs::path& dir, const std::string& name, int keep) {
     rotate(dir, name, keep);
     open_file(session_file(dir, name, 0).string().c_str(), "w");
 
-    return g_file != nullptr;
+    return g_log.file != nullptr;
 }
 
 void header(std::string_view line, bool write_it) {
     const std::string text = tidy(line);
-    std::scoped_lock hold(g_lock);
+    const std::scoped_lock hold(g_log.lock);
 
-    g_header += text;
-    g_header += '\n';
+    g_log.header += text;
+    g_log.header += '\n';
     // The crash handler's copy keeps what fits in its buffer.
-    const std::size_t n = std::min(g_header.size(), sizeof(g_header_copy));
+    const std::size_t n = std::min(g_log.header.size(), sizeof(g_log.header_copy));
 
-    std::memcpy(g_header_copy, g_header.data(), n);
-    g_header_length = n;
+    std::copy_n(g_log.header.data(), n, g_log.header_copy);
+    g_log.header_length = n;
 
     // A fact the log already gave in its own words is kept for crash reports only.
     if (write_it) {
@@ -252,13 +261,13 @@ void header(std::string_view line, bool write_it) {
 }
 
 std::string header_text() {
-    std::scoped_lock hold(g_lock);
+    const std::scoped_lock hold(g_log.lock);
 
-    return g_header;
+    return g_log.header;
 }
 
 void write(Level level, std::string_view message) {
-    std::scoped_lock hold(g_lock);
+    const std::scoped_lock hold(g_log.lock);
 
     // stderr gets the message as it came; %.*s takes its length as an int.
     std::fprintf(
@@ -282,13 +291,13 @@ void write(Level level, std::string_view message) {
     line += "] ";
     line += message;
     line = tidy(line);
-    g_recent.push(line);
+    g_log.recent.push(line);
 
     // Past the file's size limit only warnings and errors go in; the rest stays on stderr.
-    if (g_written >= kSessionFileLimit && level < Level::Warn) {
+    if (g_log.written >= kSessionFileLimit && level < Level::Warn) {
         // The file says once why its lines stop.
-        if (!g_limit_told) {
-            g_limit_told = true;
+        if (!g_log.limit_told) {
+            g_log.limit_told = true;
             to_file(
                 "[warning] this session's log reached its limit: from here only warnings and "
                 "errors are written "
@@ -312,16 +321,16 @@ void fatal(std::string_view message) {
 }
 
 int file_descriptor() {
-    return g_fd;
+    return g_log.fd;
 }
 
 std::string_view header_for_crash() {
-    return std::string_view(g_header_copy, g_header_length);
+    return std::string_view(g_log.header_copy, g_log.header_length);
 }
 
 void recent_lines(void (*emit)(const char*, std::size_t, void*), void* context) {
     // Called once for each kept line, oldest first, on the caller's thread.
-    g_recent.each([&](const char* text, std::size_t length) { emit(text, length, context); });
+    g_log.recent.each([&](const char* text, std::size_t length) { emit(text, length, context); });
 }
 
 }  // namespace openrac::log

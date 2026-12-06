@@ -37,6 +37,7 @@
 
 // glibc before 2.35 names the thread of SIGEV_THREAD_ID only by its union member.
 #if !defined(sigev_notify_thread_id)
+// NOLINTNEXTLINE(readability-identifier-naming): glibc's own name, kept as it spells it
 #define sigev_notify_thread_id _sigev_un._tid
 #endif
 #endif
@@ -56,7 +57,7 @@ constexpr std::size_t kShown = 30;            // functions listed per thread
 // everything else happens outside the handler.
 //
 // The handler reads `tid` and `left_out` and writes `count`, `pcs` and `returns`; the rest is
-// written under `g_mutex` only.
+// written under the sampler's `mutex` only.
 struct Slot {
     std::atomic<pid_t> tid{0};                  // The sampled thread's id; 0 for a free slot.
     const char* name = nullptr;                 // The name note_thread gave; a literal.
@@ -67,14 +68,24 @@ struct Slot {
     std::unique_ptr<std::uintptr_t[]> returns;  // Each sample's return address register, or 0.
 };
 
-// The sampled threads. Never destroyed: a timer's signal can still arrive while the program's
-// statics go at exit, and the handler would then write through a sample buffer already freed.
-std::array<Slot, kThreads>& g_slots = *new std::array<Slot, kThreads>;
-// True between start() and stop(). Atomic; written under `g_mutex`, read by any thread and the
-// handler.
-std::atomic<bool> g_running{false};
-std::atomic<unsigned> g_epoch{0};  // a new one each start: threads arm again
-std::mutex g_mutex;                // start, stop and arming, never the handler
+// The sampler's state, one object reached through `g_sampler` by the free functions of sampler.h
+// and by the SIGPROF handler, which has no user pointer.
+//
+// `slots`: see Slot for what the handler touches; the rest is written under `mutex`. `running`:
+// atomic, written under `mutex`, read by any thread and the handler. `epoch`: atomic, a new one
+// each start, read by every thread in note_thread. `mutex`: taken by start, stop and arming, never
+// by the handler.
+struct Sampler {
+    std::array<Slot, kThreads> slots;  // The sampled threads.
+    std::atomic<bool> running{false};  // True between start() and stop().
+    std::atomic<unsigned> epoch{0};    // A new one each start: threads arm again.
+    std::mutex mutex;                  // Guards start, stop and arming, never the handler.
+};
+
+// Never destroyed: a timer's signal can still arrive while the program's statics go at exit, and
+// the handler would then write through a sample buffer already freed.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the free-function API
+Sampler& g_sampler = *new Sampler;
 
 // Returns the calling thread's system id, the one a SIGEV_THREAD_ID timer is aimed at.
 pid_t thread_id() {
@@ -110,14 +121,14 @@ std::uintptr_t interrupted_return(void* context) {
 // Async-signal-safe: atomics, a system call and a store into memory made beforehand.
 void on_signal(int, siginfo_t*, void* context) {
     // A signal that arrives after stop() is dropped.
-    if (!g_running.load(std::memory_order_relaxed)) {
+    if (!g_sampler.running.load(std::memory_order_relaxed)) {
         return;
     }
 
     const pid_t tid = thread_id();
 
     // Find the interrupted thread's slot; a thread with none is not sampled.
-    for (Slot& slot : g_slots) {
+    for (Slot& slot : g_sampler.slots) {
         // Only the slot of the thread the timer interrupted takes the sample.
         if (slot.tid.load(std::memory_order_relaxed) == tid) {
             // The thread is in a spin that is not the game's work.
@@ -156,7 +167,9 @@ void install_handler() {
 std::string function_name(std::uintptr_t pc) {
     Dl_info info{};
 
-    // An address in no loaded library has no name to give.
+    // An address in no loaded library has no name to give. The address came from the interrupted
+    // registers as an integer; dladdr takes it as a pointer.
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): the signal context hands the address as an integer
     if (dladdr(reinterpret_cast<void*>(pc), &info) == 0) {
         return "(unknown)";
     }
@@ -188,6 +201,83 @@ std::string function_name(std::uintptr_t pc) {
     return std::format("{} ({})", name, library);
 }
 
+// Each address's function name, looked up once per stop().
+using Names = std::unordered_map<std::uintptr_t, std::string>;
+// Function names with their samples, most first.
+using Ranked = std::vector<std::pair<std::string, std::uint32_t>>;
+
+// Returns the name of `pc`'s function, looked up once and kept in `names`.
+const std::string& name_of(Names& names, std::uintptr_t pc) {
+    auto found = names.find(pc);
+
+    // An address not seen before is looked up and kept.
+    if (found == names.end()) {
+        found = names.emplace(pc, function_name(pc)).first;
+    }
+
+    return found->second;
+}
+
+// Counts the first `taken` samples of `slot` under their function's names. Each sample goes to its
+// function's name; a function without a symbol (a library's memcpy, one of the port's static
+// functions) also by the function it returns to, which names the work.
+std::map<std::string, std::uint32_t> count_by_name(
+    const Slot& slot, std::uint32_t taken, Names& names
+) {
+    std::map<std::string, std::uint32_t> by_name;
+
+    // Count every kept sample under its name.
+    for (std::uint32_t i = 0; i < taken; ++i) {
+        const std::string& name = name_of(names, slot.pcs[i]);
+
+        // A function without a symbol is named by its caller too, when the caller is known.
+        if (slot.returns[i] != 0 && name.ends_with("without a symbol)")) {
+            ++by_name[std::format("{} from {}", name, name_of(names, slot.returns[i]))];
+        } else {
+            ++by_name[name];
+        }
+    }
+
+    return by_name;
+}
+
+// Returns the functions of `by_name` ranked by their samples, most first.
+Ranked rank(const std::map<std::string, std::uint32_t>& by_name) {
+    Ranked ranked(by_name.begin(), by_name.end());
+
+    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+        return a.second > b.second;
+    });
+
+    return ranked;
+}
+
+// Returns one thread's list for the report: its heading, then its hottest functions.
+std::string thread_list(
+    const char* name, std::uint32_t taken, std::uint32_t lost, const Ranked& ranked
+) {
+    // The thread's heading: its name ("?" if it gave none), the samples kept and any not kept.
+    std::string out = std::format(
+        "\n{} thread, {} samples{}:\n\n```\n",
+        name != nullptr ? name : "?",
+        taken,
+        lost > 0 ? std::format(" ({} more not kept)", lost) : std::string()
+    );
+
+    // The hottest `kShown` functions, each with its percentage of the thread's kept samples.
+    for (std::size_t k = 0; k < std::min(kShown, ranked.size()); ++k) {
+        out += std::format(
+            "{:>6.1f}%  {}\n",
+            100.0 * static_cast<double>(ranked[k].second) / static_cast<double>(taken),
+            ranked[k].first
+        );
+    }
+
+    out += "```\n";
+
+    return out;
+}
+
 }  // namespace
 
 bool available() {
@@ -195,17 +285,17 @@ bool available() {
 }
 
 void start() {
-    const std::lock_guard lock(g_mutex);
+    const std::lock_guard lock(g_sampler.mutex);
 
     // A sampling already running goes on as it is.
-    if (g_running) {
+    if (g_sampler.running) {
         return;
     }
 
     install_handler();
 
     // Every slot starts empty; its buffers are made once and kept for later runs.
-    for (Slot& slot : g_slots) {
+    for (Slot& slot : g_sampler.slots) {
         // Only the first run makes the buffers.
         if (!slot.pcs) {
             slot.pcs = std::make_unique<std::uintptr_t[]>(kSamples);
@@ -219,41 +309,43 @@ void start() {
     }
 
     // The new epoch makes every thread arm again at its next note_thread.
-    ++g_epoch;
-    g_running = true;
+    ++g_sampler.epoch;
+    g_sampler.running = true;
 }
 
 void note_thread(const char* name) {
     // Nothing to arm while sampling is off; this is checked each frame, so it stays cheap.
-    if (!g_running.load(std::memory_order_relaxed)) {
+    if (!g_sampler.running.load(std::memory_order_relaxed)) {
         return;
     }
 
     // The epoch this thread last armed in; it arms once per start().
     thread_local unsigned armed = 0;
-    const unsigned epoch = g_epoch.load();
+    const unsigned epoch = g_sampler.epoch.load();
 
     // This thread is already armed for this run.
     if (armed == epoch) {
         return;
     }
 
-    const std::lock_guard lock(g_mutex);
+    const std::lock_guard lock(g_sampler.mutex);
 
     armed = epoch;
 
     // stop() may have run between the check above and the lock.
-    if (!g_running) {
+    if (!g_sampler.running) {
         return;
     }
 
     // Take a free slot and this thread's processor-time clock.
     const auto free =
-        std::find_if(g_slots.begin(), g_slots.end(), [](const Slot& s) { return s.tid == 0; });
+        std::find_if(g_sampler.slots.begin(), g_sampler.slots.end(), [](const Slot& s) {
+            return s.tid == 0;
+        });
     clockid_t clock{};
 
     // With every slot taken, or no clock for the thread, this thread is not sampled.
-    if (free == g_slots.end() || pthread_getcpuclockid(pthread_self(), &clock) != 0) {
+    if (free == g_sampler.slots.end() || pthread_getcpuclockid(pthread_self(), &clock) != 0) {
         return;
     }
 
@@ -285,14 +377,14 @@ void note_thread(const char* name) {
 
 void leave_out(bool out) {
     // Nothing is sampled while sampling is off.
-    if (!g_running.load(std::memory_order_relaxed)) {
+    if (!g_sampler.running.load(std::memory_order_relaxed)) {
         return;
     }
 
     const pid_t tid = thread_id();
 
     // Find the calling thread's slot; a thread with none is not sampled.
-    for (Slot& slot : g_slots) {
+    for (Slot& slot : g_sampler.slots) {
         // Mark only the calling thread's slot.
         if (slot.tid.load(std::memory_order_relaxed) == tid) {
             slot.left_out.store(out, std::memory_order_relaxed);
@@ -302,20 +394,20 @@ void leave_out(bool out) {
 }
 
 std::string stop() {
-    const std::lock_guard lock(g_mutex);
+    const std::lock_guard lock(g_sampler.mutex);
 
     // A sampler that is not running has no report.
-    if (!g_running) {
+    if (!g_sampler.running) {
         return {};
     }
 
     // The handler drops signals from here on.
-    g_running = false;
+    g_sampler.running = false;
     std::string out;
-    std::unordered_map<std::uintptr_t, std::string> names;  // each address's function, once
+    Names names;
 
     // Each sampled thread adds its own list to the report.
-    for (Slot& slot : g_slots) {
+    for (Slot& slot : g_sampler.slots) {
         // A free slot sampled no thread.
         if (slot.tid == 0) {
             continue;
@@ -333,39 +425,7 @@ std::string stop() {
             continue;
         }
 
-        // Called below for each sample's addresses, on this thread: names each address once.
-        auto name_of = [&names](std::uintptr_t pc) -> const std::string& {
-            auto found = names.find(pc);
-
-            // An address not seen before is looked up and kept.
-            if (found == names.end()) {
-                found = names.emplace(pc, function_name(pc)).first;
-            }
-
-            return found->second;
-        };
-        // Each sample to its function's name; a function without a symbol (a library's memcpy, one
-        // of the port's static functions) also by the function it returns to, which names the work.
-        std::map<std::string, std::uint32_t> by_name;
-
-        // Count every kept sample under its name.
-        for (std::uint32_t i = 0; i < taken; ++i) {
-            const std::string& name = name_of(slot.pcs[i]);
-
-            // A function without a symbol is named by its caller too, when the caller is known.
-            if (slot.returns[i] != 0 && name.ends_with("without a symbol)")) {
-                ++by_name[std::format("{} from {}", name, name_of(slot.returns[i]))];
-            } else {
-                ++by_name[name];
-            }
-        }
-
-        // Rank the functions by their samples, most first.
-        std::vector<std::pair<std::string, std::uint32_t>> ranked(by_name.begin(), by_name.end());
-
-        std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
-            return a.second > b.second;
-        });
+        const Ranked ranked = rank(count_by_name(slot, taken, names));
 
         // The section's heading comes once, before the first thread's list.
         if (out.empty()) {
@@ -373,24 +433,7 @@ std::string stop() {
                    "a millisecond of the thread's own time)\n";
         }
 
-        // The thread's heading: its name ("?" if it gave none), the samples kept and any not kept.
-        out += std::format(
-            "\n{} thread, {} samples{}:\n\n```\n",
-            slot.name != nullptr ? slot.name : "?",
-            taken,
-            lost > 0 ? std::format(" ({} more not kept)", lost) : std::string()
-        );
-
-        // The hottest `kShown` functions, each with its percentage of the thread's kept samples.
-        for (std::size_t k = 0; k < std::min(kShown, ranked.size()); ++k) {
-            out += std::format(
-                "{:>6.1f}%  {}\n",
-                100.0 * static_cast<double>(ranked[k].second) / static_cast<double>(taken),
-                ranked[k].first
-            );
-        }
-
-        out += "```\n";
+        out += thread_list(slot.name, taken, lost, ranked);
     }
 
     return out;

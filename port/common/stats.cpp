@@ -26,14 +26,27 @@
 
 namespace openrac::stats {
 
+// Both are read by stats.h's inline functions, which the hot paths call, so they stay variables.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by count()
 std::array<std::uint64_t, kCounterCount> g_counters{};
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by enabled()
 bool g_enabled = false;
 
 namespace {
 
-// One drawn frame in this many has its render passes split (0: none), as set_pass_sampling sets it.
-// Atomic: it is read when a frame begins and by the backend.
-std::atomic<int> g_pass_sampling = 0;
+// The measurements' state that is not made on first use (State is), reached through `g_stats` by
+// the free functions of stats.h.
+//
+// `pass_sampling`: atomic, needs no lock; set_pass_sampling writes it from any thread, and it is
+// read when a frame begins and by the backend's render thread.
+struct Stats {
+    // One drawn frame in this many has its render passes split (0: none), as set_pass_sampling
+    // sets it.
+    std::atomic<int> pass_sampling = 0;
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the free-function API
+constinit Stats g_stats;
 #ifdef OPENRAC_TRACY
 // The Tracy zone of the game's code while it runs, opened by game_resumed and closed by
 // game_yielded.
@@ -41,6 +54,18 @@ thread_local std::optional<profiling::Zone> simulation_zone;
 #endif
 
 using Clock = std::chrono::steady_clock;
+
+// Closes a dump file when its owner lets it go.
+struct FileCloser {
+    // Closes `file`.
+    void operator()(std::FILE* file) const {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): DumpFile's unique_ptr owns `file`
+        std::fclose(file);
+    }
+};
+
+// The dump's file, closed when reset or destroyed.
+using DumpFile = std::unique_ptr<std::FILE, FileCloser>;
 
 // Returns the milliseconds from `from` to `to`.
 double ms_between(Clock::time_point from, Clock::time_point to) {
@@ -94,7 +119,7 @@ struct State {
     bool game_running = false;      // between game_resumed and game_yielded
     double game_ms = 0.0;           // the game's time added up so far
     GpuHooks gpu;                   // the renderer's GPU timer
-    std::FILE* dump = nullptr;      // the dump's file, or null
+    DumpFile dump;                  // the dump's file, or null
     std::uint64_t dump_next = 0;    // the serial of the next frame to write
     FrameReader reader = nullptr;   // the frame reader, or null
     void* reader_user = nullptr;    // its pointer, handed back to it
@@ -177,11 +202,9 @@ void write_json_string(std::string& out, std::string_view text) {
     out += '"';
 }
 
-// One frame as a line of JSON, made in memory and written at once: hundreds of small writes, each
-// taking the file's lock, cost a phone's window thread more than the frame's own counting.
-void write_frame(std::FILE* out, const Frame& f) {
-    // Not thread_local: close_dump runs at exit, after the main thread's thread_locals are gone.
-    std::string line;
+// Appends the frame's own fields to `line`: the JSON object's opening and every field before its
+// sections.
+void write_frame_fields(std::string& line, const Frame& f) {
     const auto add = std::back_inserter(line);
 
     // The frame's own fields first.
@@ -220,8 +243,12 @@ void write_frame(std::FILE* out, const Frame& f) {
     for (std::size_t i = 0; i < kCounterCount; ++i) {
         std::format_to(add, ",\"{}\":{}", counter_name(static_cast<Counter>(i)), f.counters[i]);
     }
+}
 
-    // The sections, as an array in the order they were added.
+// Appends the frame's sections to `line`, as an array in the order they were added.
+void write_sections(std::string& line, const Frame& f) {
+    const auto add = std::back_inserter(line);
+
     line += ",\"sections\":[";
 
     // One object per section; its GPU time only where it has one.
@@ -241,8 +268,14 @@ void write_frame(std::FILE* out, const Frame& f) {
         std::format_to(add, ",\"draw_calls\":{},\"triangles\":{}}}", s.draw_calls, s.triangles);
     }
 
-    // The gauges, as one object of names and values.
-    line += "],\"gauges\":{";
+    line += ']';
+}
+
+// Appends the frame's gauges to `line`, as one object of names and values.
+void write_gauges(std::string& line, const Frame& f) {
+    const auto add = std::back_inserter(line);
+
+    line += ",\"gauges\":{";
 
     // One member per gauge, in the order first given.
     for (std::size_t i = 0; i < f.gauges.size(); ++i) {
@@ -255,8 +288,20 @@ void write_frame(std::FILE* out, const Frame& f) {
         std::format_to(add, ":{:.6g}", f.gauges[i].second);
     }
 
+    line += '}';
+}
+
+// One frame as a line of JSON, made in memory and written at once: hundreds of small writes, each
+// taking the file's lock, cost a phone's window thread more than the frame's own counting.
+void write_frame(std::FILE* out, const Frame& f) {
+    // Not thread_local: close_dump runs at exit, after the main thread's thread_locals are gone.
+    std::string line;
+
+    write_frame_fields(line, f);
+    write_sections(line, f);
+    write_gauges(line, f);
     // Close the object and end the line, then write it all in one call.
-    line += "}}\n";
+    line += "}\n";
     std::fwrite(line.data(), 1, line.size(), out);
 }
 
@@ -264,7 +309,7 @@ void write_frame(std::FILE* out, const Frame& f) {
 // waited long enough (`all`: every closed frame), moving `next` past them.
 template <typename Take>
 void flush_frames(std::uint64_t& next, bool all, Take&& take) {
-    State& s = state();
+    const State& s = state();
 
     // Walk the frames from `next` up to the open one; it stops at the first frame that is not
     // ready.
@@ -298,7 +343,7 @@ void flush_dump(bool all) {
 
     // The dump writes its frames due; flush_frames calls the lambda for each one, on this thread.
     if (s.dump != nullptr) {
-        flush_frames(s.dump_next, all, [&s](const Frame& f) { write_frame(s.dump, f); });
+        flush_frames(s.dump_next, all, [&s](const Frame& f) { write_frame(s.dump.get(), f); });
     }
 
     // Read once: the reader may be taken away between two frames, never in the middle of one.
@@ -336,6 +381,32 @@ void close_open(Clock::time_point now) {
     s.open->gauges.resize(s.gauge_count);
     s.open->closed = true;
     s.open = nullptr;
+}
+
+// Resets the ring's next slot for a frame of `kind`, `tick` and `alpha` begun at `now`, gives it
+// the next serial and returns it. The slot's sections and gauges count from 0 again.
+Frame& reset_next_slot(
+    State& s, FrameKind kind, std::uint64_t tick, float alpha, Clock::time_point now
+) {
+    Frame& f = s.frames[s.next_serial % kHistory];
+
+    f.serial = s.next_serial++;
+    f.tick = tick;
+    f.kind = kind;
+    f.alpha = alpha;
+    f.start_s = std::chrono::duration<double>(now - s.origin).count();
+    f.interval_ms = 0.0;
+    f.game_ms = 0.0;
+    f.closed = false;
+    f.pending_gpu = 0;
+    f.gpu_frame_ms = -1.0;
+    f.passes_sampled = g_stats.pass_sampling.load(std::memory_order_relaxed) > 0;
+    f.passes_split = false;
+    f.counters.fill(0);
+    s.section_count = 0;
+    s.gauge_count = 0;
+
+    return f;
 }
 
 }  // namespace
@@ -593,24 +664,8 @@ void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
 
     flush_dump(false);
     g_counters.fill(0);
-    // The next slot of the ring takes the new frame, reset from what it held.
-    Frame& f = s.frames[s.next_serial % kHistory];
 
-    f.serial = s.next_serial++;
-    f.tick = tick;
-    f.kind = kind;
-    f.alpha = alpha;
-    f.start_s = std::chrono::duration<double>(now - s.origin).count();
-    f.interval_ms = 0.0;
-    f.game_ms = 0.0;
-    f.closed = false;
-    f.pending_gpu = 0;
-    f.gpu_frame_ms = -1.0;
-    f.passes_sampled = g_pass_sampling.load(std::memory_order_relaxed) > 0;
-    f.passes_split = false;
-    f.counters.fill(0);
-    s.section_count = 0;
-    s.gauge_count = 0;
+    Frame& f = reset_next_slot(s, kind, tick, alpha, now);
 
     // A tick's frame takes the game's time since the last tick.
     if (kind == FrameKind::Tick) {
@@ -659,7 +714,7 @@ void game_resumed() {
 }
 
 const Frame* history(std::size_t back) {
-    State& s = state();
+    const State& s = state();
     // The open frame is not history: the newest closed one is the one before it.
     const std::uint64_t newest = s.open != nullptr ? s.next_serial - 1 : s.next_serial;
 
@@ -675,7 +730,7 @@ const Frame* history(std::size_t back) {
 }
 
 std::size_t history_size() {
-    State& s = state();
+    const State& s = state();
 
     // The open frame is not counted; the ring keeps at most kHistory - 1 closed frames besides it.
     const std::uint64_t closed =
@@ -705,11 +760,11 @@ std::string gpu_section_name(std::uint64_t serial, int section) {
 
 void set_pass_sampling(int every) {
     // A negative count is taken as 0, off. Relaxed: no other data is published with the value.
-    g_pass_sampling.store(std::max(every, 0), std::memory_order_relaxed);
+    g_stats.pass_sampling.store(std::max(every, 0), std::memory_order_relaxed);
 }
 
 int pass_sampling() {
-    return g_pass_sampling.load(std::memory_order_relaxed);
+    return g_stats.pass_sampling.load(std::memory_order_relaxed);
 }
 
 void gpu_passes_split(std::uint64_t serial) {
@@ -736,7 +791,7 @@ void gpu_result(std::uint64_t serial, int section, double ms) {
 }
 
 std::uint64_t gpu_frame_begin() {
-    State& s = state();
+    const State& s = state();
 
     // Nothing is measured while measuring is off or no frame is open.
     if (!g_enabled || s.open == nullptr) {
@@ -770,7 +825,8 @@ bool open_dump(const std::string& path, std::string& error) {
 
     // One dump at a time: an open one is written out and closed first.
     close_dump();
-    s.dump = std::fopen(path.c_str(), "w");
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): DumpFile's unique_ptr takes the file
+    s.dump.reset(std::fopen(path.c_str(), "w"));
 
     // A path that cannot be written gives no dump.
     if (s.dump == nullptr) {
@@ -804,9 +860,8 @@ void close_dump() {
     // Close the open frame so it is written too, then write every frame held, waiting no longer for
     // GPU times. flush_frames calls the lambda for each one, on this thread.
     close_open(Clock::now());
-    flush_frames(s.dump_next, true, [&s](const Frame& f) { write_frame(s.dump, f); });
-    std::fclose(s.dump);
-    s.dump = nullptr;
+    flush_frames(s.dump_next, true, [&s](const Frame& f) { write_frame(s.dump.get(), f); });
+    s.dump.reset();
     set_enabled(Client::Dump, false);
 }
 
@@ -854,19 +909,19 @@ const bool& probe(const char* variable, const char* what) {
     const std::lock_guard lock(state().probes_mutex);
 
     // A variable has one probe: a second declaration is handed the first one's switch.
-    for (Probe* p : probes()) {
+    for (const Probe* p : probes()) {
         // The probe of that variable, by name.
         if (std::strcmp(p->variable, variable) == 0) {
             return p->on;
         }
     }
 
-    // Kept for the life of the program: the callers hold references to `on`.
-    Probe* p = new Probe{variable, what, starts_on(variable)};
+    // Kept for the life of the program, never freed: the callers hold references to `on`, which
+    // must outlast the statics destroyed at exit.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): never freed, callers keep references to it
+    probes().push_back(new Probe{variable, what, starts_on(variable)});
 
-    probes().push_back(p);
-
-    return p->on;
+    return probes().back()->on;
 }
 
 namespace {

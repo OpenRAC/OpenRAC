@@ -20,11 +20,19 @@
 namespace openrac::slow_cpu {
 namespace {
 
-// The slowdown factor, 1 when off. Atomic; set from the menus, read by every thread that pads.
-std::atomic<int> g_factor{1};
+// The simulation's shared state. `factor` is atomic and needs no lock: set from the menus through
+// set_factor(), read by every thread that pads.
+struct SlowCpuState {
+    std::atomic<int> factor{1};  // The slowdown factor, 1 when off.
+};
+
+// The one state, behind the free functions of slow_cpu.h.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): slow_cpu.h's free functions
+constinit SlowCpuState g_slow_cpu;
 
 // This thread's processor time spent in an Unpadded since its last pad(), in seconds.
-thread_local double t_unpadded = 0.0;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): per thread, no owner to pass
+thread_local double tls_unpadded = 0.0;  // NOLINT(readability-identifier-naming): tls_, section 8
 
 // This thread's processor time in seconds, or a negative value when it cannot be read.
 double thread_seconds() {
@@ -51,17 +59,17 @@ bool available() {
 
 void set_factor(int factor) {
     // 8 times is the most allowed; the menus offer less. Where it cannot be simulated, it is off.
-    g_factor = available() ? std::clamp(factor, 1, 8) : 1;
+    g_slow_cpu.factor = available() ? std::clamp(factor, 1, 8) : 1;
 }
 
 int factor() {
-    return g_factor;
+    return g_slow_cpu.factor;
 }
 
 void pad() {
     // Each thread's processor time at the end of its last call: its work since then is padded.
     thread_local double last = -1.0;
-    const int k = g_factor;
+    const int k = g_slow_cpu.factor;
 
     // Off: nothing read, and counting starts again from the next call once it is on.
     if (k <= 1) {
@@ -70,7 +78,7 @@ void pad() {
     }
 
     const double now = thread_seconds();
-    const double work = now - last - std::exchange(t_unpadded, 0.0);
+    const double work = now - last - std::exchange(tls_unpadded, 0.0);
 
     // The first call after the simulation turns on only starts the count; later calls pad the work
     // done since the one before.
@@ -92,12 +100,12 @@ void pad() {
 }
 
 // Off, nothing is read: pad() counts nothing then either.
-Unpadded::Unpadded() : m_from(g_factor > 1 ? thread_seconds() : -1.0) {}
+Unpadded::Unpadded() : m_from(g_slow_cpu.factor > 1 ? thread_seconds() : -1.0) {}
 
 Unpadded::~Unpadded() {
     // Made while off, there is no start time to count from.
     if (m_from >= 0.0) {
-        t_unpadded += std::max(thread_seconds() - m_from, 0.0);
+        tls_unpadded += std::max(thread_seconds() - m_from, 0.0);
     }
 }
 

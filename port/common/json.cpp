@@ -206,7 +206,7 @@ private:
         // lack the floating-point from_chars. The program never changes the
         // C locale, so the decimal point is '.'.
         const std::string text(m_text.substr(start, m_at - start));
-        char* end = nullptr;
+        char* end = nullptr;  // NOLINT(misc-const-correctness): strtod takes a char**
         const double v = std::strtod(text.c_str(), &end);
 
         // Nothing taken, or strtod stopped short: not a number, and the error points at its start.
@@ -273,6 +273,73 @@ private:
         return true;
     }
 
+    // Reads the `\u` escape after its `u`, with a second one when the first is a high surrogate,
+    // and appends the code point to `out`. False on bad hex digits, with the error set.
+    bool unicode_escape(std::string& out) {
+        std::uint32_t code = 0;
+
+        // hex4 has set the error.
+        if (!hex4(code)) {
+            return false;
+        }
+
+        // A high surrogate followed by another `\u` escape: the two halves make one code point
+        // above 0xFFFF.
+        if (code >= 0xD800 && code < 0xDC00 && m_text.substr(m_at, 2) == "\\u") {
+            m_at += 2;
+            std::uint32_t low = 0;
+
+            // hex4 has set the error.
+            if (!hex4(low)) {
+                return false;
+            }
+
+            // Ten bits from each half, added to 0x10000.
+            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+        }
+
+        append_utf8(out, code);
+
+        return true;
+    }
+
+    // Reads the escape after a backslash, which the caller has checked is there, and appends what
+    // it stands for to `out`. False on an escape JSON does not have, with the error set.
+    bool escape(std::string& out) {
+        const char e = m_text[m_at++];
+
+        // The character after the backslash says which escape it is; JSON has these eight.
+        switch (e) {
+            // These three stand for themselves.
+            case '"':
+            case '\\':
+            case '/':
+                out += e;
+                return true;
+            case 'b':  // backspace
+                out += '\b';
+                return true;
+            case 'f':  // form feed
+                out += '\f';
+                return true;
+            case 'n':  // line feed
+                out += '\n';
+                return true;
+            case 'r':  // carriage return
+                out += '\r';
+                return true;
+            case 't':  // tab
+                out += '\t';
+                return true;
+            // Four hex digits of a UTF-16 unit.
+            case 'u':
+                return unicode_escape(out);
+            // Any other escape is not JSON.
+            default:
+                return fail("invalid escape");
+        }
+    }
+
     // Reads a string, from its opening quote, into `out`, decoding its escapes.
     bool string(std::string& out) {
         ++m_at;  // the opening quote
@@ -298,65 +365,25 @@ private:
                 break;
             }
 
-            const char e = m_text[m_at++];
-
-            // The character after the backslash says which escape it is; JSON has these eight.
-            switch (e) {
-                // These three stand for themselves.
-                case '"':
-                case '\\':
-                case '/':
-                    out += e;
-                    break;
-                case 'b':  // backspace
-                    out += '\b';
-                    break;
-                case 'f':  // form feed
-                    out += '\f';
-                    break;
-                case 'n':  // line feed
-                    out += '\n';
-                    break;
-                case 'r':  // carriage return
-                    out += '\r';
-                    break;
-                case 't':  // tab
-                    out += '\t';
-                    break;
-                // Four hex digits of a UTF-16 unit.
-                case 'u': {
-                    std::uint32_t code = 0;
-
-                    // hex4 has set the error.
-                    if (!hex4(code)) {
-                        return false;
-                    }
-
-                    // A high surrogate followed by another `\u` escape: the two halves make one
-                    // code point above 0xFFFF.
-                    if (code >= 0xD800 && code < 0xDC00 && m_text.substr(m_at, 2) == "\\u") {
-                        m_at += 2;
-                        std::uint32_t low = 0;
-
-                        // hex4 has set the error.
-                        if (!hex4(low)) {
-                            return false;
-                        }
-
-                        // Ten bits from each half, added to 0x10000.
-                        code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
-                    }
-
-                    append_utf8(out, code);
-                    break;
-                }
-                // Any other escape is not JSON.
-                default:
-                    return fail("invalid escape");
+            // escape() has set the error.
+            if (!escape(out)) {
+                return false;
             }
         }
 
         return fail("unterminated string");
+    }
+
+    // Takes `c` when it is the next character of the text; returns whether it was.
+    bool take(char c) {
+        // Anything else, or the end of the text, is left for the caller.
+        if (m_at >= m_text.size() || m_text[m_at] != c) {
+            return false;
+        }
+
+        ++m_at;
+
+        return true;
     }
 
     // Reads an array, from its `[`, into `out`; its items sit at `depth` + 1.
@@ -384,19 +411,60 @@ private:
             skip_space();
 
             // A comma means another item follows.
-            if (m_at < m_text.size() && m_text[m_at] == ',') {
-                ++m_at;
+            if (take(',')) {
                 continue;
             }
 
             // `]` closes the array.
-            if (m_at < m_text.size() && m_text[m_at] == ']') {
-                ++m_at;
+            if (take(']')) {
                 return true;
             }
 
             return fail("expected , or ]");
         }
+    }
+
+    // Reads one member of an object, its key, `:` and value, into `out`; the value sits at
+    // `depth` + 1. False on any error, with the error set.
+    bool member(Value& out, int depth) {
+        skip_space();
+
+        // Every member starts with its key, a string.
+        if (m_at >= m_text.size() || m_text[m_at] != '"') {
+            return fail("expected a key");
+        }
+
+        std::string key;
+
+        // string() has set the error.
+        if (!string(key)) {
+            return false;
+        }
+
+        skip_space();
+
+        // A colon separates the key from its value.
+        if (m_at >= m_text.size() || m_text[m_at] != ':') {
+            return fail("expected :");
+        }
+
+        ++m_at;
+        Value item;
+
+        // value() has set the error.
+        if (!value(item, depth + 1)) {
+            return false;
+        }
+
+        // Catalogs read with DuplicateKeys::Reject refuse a repeated key before it can replace
+        // the first one.
+        if (m_duplicates == DuplicateKeys::Reject && out.m_members.contains(key)) {
+            return fail("duplicate object key");
+        }
+
+        out.m_members.insert_or_assign(std::move(key), std::move(item));
+
+        return true;
     }
 
     // Reads an object, from its `{`, into `out`; its members' values sit at `depth` + 1.
@@ -414,53 +482,20 @@ private:
 
         // One member each turn; the loop ends at the `}` or at the first error.
         while (true) {
-            skip_space();
-
-            // Every member starts with its key, a string.
-            if (m_at >= m_text.size() || m_text[m_at] != '"') {
-                return fail("expected a key");
-            }
-
-            std::string key;
-
-            // string() has set the error.
-            if (!string(key)) {
+            // member() has set the error.
+            if (!member(out, depth)) {
                 return false;
             }
 
-            skip_space();
-
-            // A colon separates the key from its value.
-            if (m_at >= m_text.size() || m_text[m_at] != ':') {
-                return fail("expected :");
-            }
-
-            ++m_at;
-            Value item;
-
-            // value() has set the error.
-            if (!value(item, depth + 1)) {
-                return false;
-            }
-
-            // Catalogs read with DuplicateKeys::Reject refuse a repeated key before it can replace
-            // the first one.
-            if (m_duplicates == DuplicateKeys::Reject && out.m_members.contains(key)) {
-                return fail("duplicate object key");
-            }
-
-            out.m_members.insert_or_assign(std::move(key), std::move(item));
             skip_space();
 
             // A comma means another member follows.
-            if (m_at < m_text.size() && m_text[m_at] == ',') {
-                ++m_at;
+            if (take(',')) {
                 continue;
             }
 
             // `}` closes the object.
-            if (m_at < m_text.size() && m_text[m_at] == '}') {
-                ++m_at;
+            if (take('}')) {
                 return true;
             }
 
@@ -481,7 +516,7 @@ bool parse(std::string_view text, Value& out, std::string& error, DuplicateKeys 
 }
 
 bool parse_file(const std::string& path, Value& out, std::string& error) {
-    std::ifstream file(path, std::ios::binary);
+    const std::ifstream file(path, std::ios::binary);
 
     // A file that cannot be opened has no text to parse.
     if (!file) {

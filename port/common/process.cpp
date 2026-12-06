@@ -16,7 +16,8 @@
 #include <mach/mach.h>
 #include <sys/resource.h>
 #else
-#include <cstdio>
+#include <cstdint>
+#include <fstream>
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
@@ -52,15 +53,13 @@ ProcessMemory process_memory() {
     }
 #else
     // /proc/self/statm: sizes in pages; the second is the resident set.
-    if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
-        unsigned long long total = 0, resident = 0;
+    std::ifstream statm("/proc/self/statm");
+    std::uint64_t total = 0;
+    std::uint64_t resident = 0;
 
-        // The second number is the resident set, in pages; the page size makes it bytes.
-        if (std::fscanf(f, "%llu %llu", &total, &resident) == 2) {
-            m.resident = resident * static_cast<unsigned long long>(sysconf(_SC_PAGESIZE));
-        }
-
-        std::fclose(f);
+    // The second number is the resident set, in pages; the page size makes it bytes.
+    if (statm >> total >> resident) {
+        m.resident = resident * static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
     }
 
     struct rusage usage{};
@@ -76,7 +75,10 @@ ProcessMemory process_memory() {
 
 double process_cpu_seconds() {
 #if defined(_WIN32)
-    FILETIME created, exited, kernel, user;
+    FILETIME created;
+    FILETIME exited;
+    FILETIME kernel;
+    FILETIME user;
 
     // Without the process's times there is no figure: 0 seconds.
     if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {

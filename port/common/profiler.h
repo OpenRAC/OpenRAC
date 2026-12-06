@@ -91,6 +91,7 @@ public:
         std::string_view, ZoneColour, std::source_location = std::source_location::current()
     ) {}
 
+    ~Zone() = default;
     Zone(const Zone&) = delete;
     Zone& operator=(const Zone&) = delete;
 };

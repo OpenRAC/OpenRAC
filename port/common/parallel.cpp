@@ -76,7 +76,7 @@ public:
     Pool& operator=(const Pool&) = delete;
 
     // Returns the number of worker threads.
-    std::size_t size() const { return m_threads.size(); }
+    [[nodiscard]] std::size_t size() const { return m_threads.size(); }
 
     // Runs body(i) for each i in [0, count), as parallel::for_each says, and returns when all have.
     void run(std::size_t count, const std::function<void(std::size_t)>& body) {
@@ -86,7 +86,7 @@ public:
         job->count = count;
         // Another thread's call (the render thread's beside the game's) or one from inside a body
         // has the threads: this one runs on its caller alone.
-        std::unique_lock call(m_call, std::try_to_lock);
+        const std::unique_lock call(m_call, std::try_to_lock);
         const bool share = call.owns_lock() && !m_threads.empty() && count > 1;
 
         // The workers are given the job and woken; the generation tells them it is a new one.

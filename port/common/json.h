@@ -47,39 +47,41 @@ public:
     Value() = default;
 
     // Returns the value's kind.
-    Type type() const { return m_type; }
+    [[nodiscard]] Type type() const { return m_type; }
 
     // Returns whether the value is null; a missing member or item reads as null too.
-    bool is_null() const { return m_type == Type::Null; }
+    [[nodiscard]] bool is_null() const { return m_type == Type::Null; }
 
     // Returns whether the value is a number.
-    bool is_number() const { return m_type == Type::Number; }
+    [[nodiscard]] bool is_number() const { return m_type == Type::Number; }
 
     // Returns whether the value is a string.
-    bool is_string() const { return m_type == Type::String; }
+    [[nodiscard]] bool is_string() const { return m_type == Type::String; }
 
     // Returns whether the value is an array.
-    bool is_array() const { return m_type == Type::Array; }
+    [[nodiscard]] bool is_array() const { return m_type == Type::Array; }
 
     // Returns whether the value is an object.
-    bool is_object() const { return m_type == Type::Object; }
+    [[nodiscard]] bool is_object() const { return m_type == Type::Object; }
 
     // Returns the number, or `fallback` for anything else.
-    double number(double fallback = 0.0) const {
+    [[nodiscard]] double number(double fallback = 0.0) const {
         return m_type == Type::Number ? m_number : fallback;
     }
 
     // Returns the boolean, or `fallback` for anything else.
-    bool boolean(bool fallback = false) const { return m_type == Type::Bool ? m_bool : fallback; }
+    [[nodiscard]] bool boolean(bool fallback = false) const {
+        return m_type == Type::Bool ? m_bool : fallback;
+    }
 
     // Returns the string, in UTF-8 (empty for anything else).
-    const std::string& string() const;
+    [[nodiscard]] const std::string& string() const;
 
     // Returns an array's items, in order (empty for anything else).
-    const std::vector<Value>& items() const;
+    [[nodiscard]] const std::vector<Value>& items() const;
 
     // Returns an object's members, by key (empty for anything else).
-    const std::map<std::string, Value, std::less<>>& members() const;
+    [[nodiscard]] const std::map<std::string, Value, std::less<>>& members() const;
 
     // Returns an object's member, or a null when it is absent or this is not an object.
     const Value& operator[](std::string_view key) const;

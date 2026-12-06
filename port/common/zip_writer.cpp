@@ -47,6 +47,81 @@ void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
     put16(out, value >> 16);
 }
 
+// 1980-01-01 00:00, the earliest time zip has: the files' own times say nothing here.
+constexpr std::uint32_t kTime = 0;
+constexpr std::uint32_t kDate = (0u << 9) | (1u << 5) | 1u;
+
+// What one file is stored as: its CRC, the bytes written, the method that says how and where its
+// local header starts.
+struct Stored {
+    std::uint32_t crc;
+    std::span<const std::uint8_t> body;
+    std::uint32_t method;
+    std::uint32_t offset;
+};
+
+// Appends the local header of `entry`, then the file's bytes, to `out`.
+void put_local(std::vector<std::uint8_t>& out, const Entry& entry, const Stored& stored) {
+    // Its fields in APPNOTE's order, from the signature 0x04034B50 (documented).
+    put32(out, 0x04034B50u);
+    put16(out, 20);        // the version needed: 2.0, deflate
+    put16(out, 1u << 11);  // the name is UTF-8
+    put16(out, stored.method);
+    put16(out, kTime);
+    put16(out, kDate);
+    put32(out, stored.crc);
+    put32(out, static_cast<std::uint32_t>(stored.body.size()));
+    put32(out, static_cast<std::uint32_t>(entry.data.size()));
+    put16(out, static_cast<std::uint32_t>(entry.name.size()));
+    put16(out, 0);
+    out.insert(out.end(), entry.name.begin(), entry.name.end());
+    out.insert(out.end(), stored.body.begin(), stored.body.end());
+}
+
+// Appends the central directory entry of `entry` to `directory`.
+void put_central(std::vector<std::uint8_t>& directory, const Entry& entry, const Stored& stored) {
+    // Its fields in APPNOTE's order, from the signature 0x02014B50; the version needed,
+    // flags, method, time, CRC and sizes repeat the local header's (documented).
+    put32(directory, 0x02014B50u);
+    put16(directory, 20);  // made by: 2.0, MS-DOS attributes
+    put16(directory, 20);
+    put16(directory, 1u << 11);
+    put16(directory, stored.method);
+    put16(directory, kTime);
+    put16(directory, kDate);
+    put32(directory, stored.crc);
+    put32(directory, static_cast<std::uint32_t>(stored.body.size()));
+    put32(directory, static_cast<std::uint32_t>(entry.data.size()));
+    put16(directory, static_cast<std::uint32_t>(entry.name.size()));
+    put16(directory, 0);  // extra field
+    put16(directory, 0);  // comment
+    put16(directory, 0);  // disk
+    put16(directory, 0);  // internal attributes
+    put32(directory, 0);  // external attributes
+    put32(directory, stored.offset);
+    directory.insert(directory.end(), entry.name.begin(), entry.name.end());
+}
+
+// Appends the central directory to `out`, then its end record for `count` files.
+void put_end(
+    std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& directory, std::size_t count
+) {
+    // The central directory follows the files, then its end record (signature 0x06054B50): disk
+    // numbers 0, the file count for this disk and in all, the directory's size and offset, and no
+    // comment (documented).
+    const auto directory_offset = static_cast<std::uint32_t>(out.size());
+
+    out.insert(out.end(), directory.begin(), directory.end());
+    put32(out, 0x06054B50u);
+    put16(out, 0);
+    put16(out, 0);
+    put16(out, static_cast<std::uint32_t>(count));
+    put16(out, static_cast<std::uint32_t>(count));
+    put32(out, static_cast<std::uint32_t>(directory.size()));
+    put32(out, directory_offset);
+    put16(out, 0);
+}
+
 }  // namespace
 
 std::uint32_t crc32(std::span<const std::uint8_t> data) {
@@ -62,19 +137,17 @@ std::uint32_t crc32(std::span<const std::uint8_t> data) {
 }
 
 std::vector<std::uint8_t> archive(const std::vector<Entry>& entries, Deflate deflate) {
-    // 1980-01-01 00:00, the earliest time zip has: the files' own times say nothing here.
-    constexpr std::uint32_t kTime = 0, kDate = (0u << 9) | (1u << 5) | 1u;
-
-    std::vector<std::uint8_t> out, directory;
+    std::vector<std::uint8_t> out;
+    std::vector<std::uint8_t> directory;
 
     // Each file goes to `out` with its local header, and its record to `directory`.
     for (const Entry& entry : entries) {
         const std::uint32_t crc = crc32(entry.data);
 
         // An empty file, or a writer given no compressor, has nothing to deflate.
-        std::vector<std::uint8_t> packed = deflate != nullptr && !entry.data.empty()
-                                               ? deflate(entry.data)
-                                               : std::vector<std::uint8_t>{};
+        const std::vector<std::uint8_t> packed = deflate != nullptr && !entry.data.empty()
+                                                     ? deflate(entry.data)
+                                                     : std::vector<std::uint8_t>{};
         // The deflated bytes are kept only when the compressor gave some and they are smaller.
         const bool deflated = !packed.empty() && packed.size() < entry.data.size();
 
@@ -85,59 +158,13 @@ std::vector<std::uint8_t> archive(const std::vector<Entry>& entries, Deflate def
         const std::uint32_t method = deflated ? 8 : 0;
         // Zip's offsets and sizes are 32 bits (no zip64); archive()'s caller keeps within them.
         const auto offset = static_cast<std::uint32_t>(out.size());
+        const Stored stored{crc, body, method, offset};
 
-        // The local header, then the file.
-        // Its fields in APPNOTE's order, from the signature 0x04034B50 (documented).
-        put32(out, 0x04034B50u);
-        put16(out, 20);        // the version needed: 2.0, deflate
-        put16(out, 1u << 11);  // the name is UTF-8
-        put16(out, method);
-        put16(out, kTime);
-        put16(out, kDate);
-        put32(out, crc);
-        put32(out, static_cast<std::uint32_t>(body.size()));
-        put32(out, static_cast<std::uint32_t>(entry.data.size()));
-        put16(out, static_cast<std::uint32_t>(entry.name.size()));
-        put16(out, 0);
-        out.insert(out.end(), entry.name.begin(), entry.name.end());
-        out.insert(out.end(), body.begin(), body.end());
-        // Its entry in the central directory.
-        // Its fields in APPNOTE's order, from the signature 0x02014B50; the version needed,
-        // flags, method, time, CRC and sizes repeat the local header's (documented).
-        put32(directory, 0x02014B50u);
-        put16(directory, 20);  // made by: 2.0, MS-DOS attributes
-        put16(directory, 20);
-        put16(directory, 1u << 11);
-        put16(directory, method);
-        put16(directory, kTime);
-        put16(directory, kDate);
-        put32(directory, crc);
-        put32(directory, static_cast<std::uint32_t>(body.size()));
-        put32(directory, static_cast<std::uint32_t>(entry.data.size()));
-        put16(directory, static_cast<std::uint32_t>(entry.name.size()));
-        put16(directory, 0);  // extra field
-        put16(directory, 0);  // comment
-        put16(directory, 0);  // disk
-        put16(directory, 0);  // internal attributes
-        put32(directory, 0);  // external attributes
-        put32(directory, offset);
-        directory.insert(directory.end(), entry.name.begin(), entry.name.end());
+        put_local(out, entry, stored);
+        put_central(directory, entry, stored);
     }
 
-    // The central directory follows the files, then its end record (signature 0x06054B50): disk
-    // numbers 0, the file count for this disk and in all, the directory's size and offset, and no
-    // comment (documented).
-    const auto directory_offset = static_cast<std::uint32_t>(out.size());
-
-    out.insert(out.end(), directory.begin(), directory.end());
-    put32(out, 0x06054B50u);
-    put16(out, 0);
-    put16(out, 0);
-    put16(out, static_cast<std::uint32_t>(entries.size()));
-    put16(out, static_cast<std::uint32_t>(entries.size()));
-    put32(out, static_cast<std::uint32_t>(directory.size()));
-    put32(out, directory_offset);
-    put16(out, 0);
+    put_end(out, directory, entries.size());
 
     return out;
 }

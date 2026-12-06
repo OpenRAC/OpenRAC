@@ -60,6 +60,7 @@ const char* counter_name(Counter counter);
 
 // The counts of the frame that is open, by Counter, zeroed when a frame begins. Not atomic: only
 // the measurements' owner of the moment touches it (the file comment says how that passes).
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by count()
 extern std::array<std::uint64_t, kCounterCount> g_counters;
 
 // Adds `by` to `counter` in the open frame, whether or not anyone is looking. Hot path: one add.
@@ -71,6 +72,7 @@ inline void count(Counter counter, std::uint64_t by = 1) {
 
 // Whether any client wants the measurements, set by set_enabled. Not atomic: it is read and written
 // by the measurements' owner of the moment, like the counters.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by enabled()
 extern bool g_enabled;
 
 // Returns whether sections, gauges and the frame history are being kept: true while any client
@@ -235,10 +237,10 @@ struct Frame {
 
     // Returns the CPU time of the top-level sections of that name, added together; 0 when there is
     // none.
-    double cpu_ms(std::string_view section) const;
+    [[nodiscard]] double cpu_ms(std::string_view section) const;
     // Returns the frame's GPU time: the whole frame's where the backend measured it, else the sum
     // of the sections timed on the GPU; -1 when none was.
-    double gpu_ms() const;
+    [[nodiscard]] double gpu_ms() const;
 };
 
 // Closes the open frame and opens the next. Called once per picture shown (and once per tick

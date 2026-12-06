@@ -135,10 +135,10 @@ public:
     Text& hex(std::uint64_t v, int digits = 0);
 
     // Returns the text, NUL-terminated; it lives as long as the object.
-    const char* c_str() const { return m_buf; }
+    [[nodiscard]] const char* c_str() const { return m_buf; }
 
     // Returns the text's length in bytes, without the NUL.
-    std::size_t size() const { return m_len; }
+    [[nodiscard]] std::size_t size() const { return m_len; }
 
 private:
     char m_buf[512] = {};   // The text and its NUL; a size that holds a reason line with room.

@@ -7,8 +7,8 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
-#include <cstring>
 #include <string_view>
 
 namespace openrac::log {
@@ -27,7 +27,7 @@ public:
         // One byte of the width is kept for the NUL, so a longer line is cut there.
         const std::size_t n = line.size() < Width - 1 ? line.size() : Width - 1;
 
-        std::memcpy(m_text[m_next], line.data(), n);
+        std::copy_n(line.data(), n, m_text[m_next]);
         m_text[m_next][n] = '\0';
         m_length[m_next] = n;
         m_next = (m_next + 1) % Lines;
@@ -39,7 +39,7 @@ public:
     }
 
     // Returns the number of lines kept, at most capacity().
-    std::size_t size() const { return m_count; }
+    [[nodiscard]] std::size_t size() const { return m_count; }
 
     // Returns the most lines the ring keeps.
     static constexpr std::size_t capacity() { return Lines; }

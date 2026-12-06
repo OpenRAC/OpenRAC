@@ -118,30 +118,60 @@ void close_fd(int fd) {
 constexpr int kStderr = STDERR_FILENO;
 #endif
 
-// ---- What configure() prepared ----
+// ---- The state the report reads ----
 
-char g_folder[1024] = {};         // where reports go, as the system names it
-char g_folder_shown[1024] = {};   // the same with the home folder as ~
-char g_program[128] = "openrac";  // the program's name, the default until configure()
-char g_version[160] = {};         // "OpenRAC 0.7.0, commit f3df7852"
-char g_session[64] = {};          // the session's id, the time it started
-long g_offset = 0;                // the local time's offset from UTC, in seconds
-std::uintptr_t g_base =
-    0;  // where the program is loaded (to turn backtrace addresses into its own)
-// What the game was doing; written by the game thread each frame, read by the report.
-GameState g_state;
-// The game's moby source; atomic, as the game may set it while another thread reports.
-std::atomic<MobySource> g_moby_source{nullptr};
-// 1 once a report has begun, so only the first fault writes one. Atomic: any thread may fault.
-std::atomic<int> g_reporting{0};
-// The path of the report file written; a folder name and a file name fit.
-char g_written[1100] = {};
-// The mods set_mods() was given; the array is the caller's and lasts the program.
-const ModImage* g_mods = nullptr;
-// How many `g_mods` holds.
-int g_mod_count = 0;
-// Where to read the running script mod's id; set once at startup, owned by the caller.
-const char* const* g_running_script = nullptr;
+// One Vulkan message kept for the report.
+struct VulkanDiagnostic {
+    std::atomic_flag busy = ATOMIC_FLAG_INIT;  // Set while a writer or the report holds the slot.
+    std::uint64_t sequence = 0;                // The message's number plus 1; 0 for none yet.
+    std::array<char, 1024> text{};             // The message, cut to 1 KiB; not NUL-terminated.
+    std::size_t length = 0;                    // Bytes used in `text`.
+};
+
+// Everything the crash report reads, in fixed storage and atomics, so it allocates nothing.
+struct CrashState {
+    char folder[1024] = {};         // where reports go, as the system names it
+    char folder_shown[1024] = {};   // the same with the home folder as ~
+    char program[128] = "openrac";  // the program's name, the default until configure()
+    char version[160] = {};         // "OpenRAC 0.7.0, commit f3df7852"
+    char session[64] = {};          // the session's id, the time it started
+    long offset = 0;                // the local time's offset from UTC, in seconds
+    // Where the program is loaded (to turn backtrace addresses into its own).
+    std::uintptr_t base = 0;
+    // What the game was doing; written by the game thread each frame, read by the report.
+    GameState state;
+    // The game's moby source; atomic, as the game may set it while another thread reports.
+    std::atomic<MobySource> moby_source{nullptr};
+    // 1 once a report has begun, so only the first fault writes one. Atomic: any thread may fault.
+    std::atomic<int> reporting{0};
+    // The path of the report file written; a folder name and a file name fit.
+    char written[1100] = {};
+    // The mods set_mods() was given; the array is the caller's and lasts the program.
+    const ModImage* mods = nullptr;
+    // How many `mods` holds.
+    int mod_count = 0;
+    // Where to read the running script mod's id; set once at startup, owned by the caller.
+    const char* const* running_script = nullptr;
+    // The frames, taken once by capture() and written to each file from there.
+    void* frames[64] = {};  // The return addresses, the newest first; 64 at most.
+    int frame_count = 0;    // How many of `frames` were taken.
+    // Captured once into process storage, keeping crash-stack use and every report copy bounded.
+    Breadcrumbs::Snapshot breadcrumbs{};
+    std::size_t breadcrumb_count = 0;  // How many of `breadcrumbs` were taken.
+    // The last 64 Vulkan messages, a ring indexed by sequence. Any thread writes; the report reads.
+    std::array<VulkanDiagnostic, 64> vulkan_diagnostics{};
+    // How many Vulkan messages have been noted; the next one's number.
+    std::atomic<std::uint64_t> vulkan_sequence{0};
+};
+
+// The crash handler's state. A signal handler carries no pointer and may run before any
+// constructor, so this is constinit storage at namespace scope, read with no lock (11.4).
+// configure() sets the folder, the program, the version, the session, the offset and the base;
+// crash.h's setters set the state, the moby source, the mods and the running script; capture()
+// takes the frames and the breadcrumbs; report() sets `reporting` and `written`; note_vulkan()
+// fills the Vulkan ring from any thread.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): signal handler state
+constinit CrashState g_crash{};
 
 // Copies `from` into `to`, cut to `size` bytes with its NUL. `size` is at least 1.
 void copy(char* to, std::size_t size, const std::string& from) {
@@ -170,6 +200,12 @@ public:
 
     // Writes out what is still in the buffer.
     ~Out() { flush(); }
+
+    // Not copied or moved: it owns a write position, and two copies would write the bytes twice.
+    Out(const Out&) = delete;
+    Out& operator=(const Out&) = delete;
+    Out(Out&&) = delete;
+    Out& operator=(Out&&) = delete;
 
     // Appends `n` bytes of `s`, flushing whenever the buffer fills.
     Out& put(const char* s, std::size_t n) {
@@ -212,10 +248,10 @@ public:
     }
 
     // Returns the descriptors written to; count() of them are in use.
-    const int* fds() const { return m_fds; }
+    [[nodiscard]] const int* fds() const { return m_fds; }
 
     // Returns how many descriptors were given.
-    int count() const { return m_count; }
+    [[nodiscard]] int count() const { return m_count; }
 
 private:
     int m_fds[3] = {-1, -1, -1};  // The descriptors; -1 for none.
@@ -304,8 +340,10 @@ void decimal(Text& t, float f) {
         return;
     }
 
-    // Round to hundredths, then write the whole part, a point and two digits.
-    const long long hundredths = static_cast<long long>(static_cast<double>(f) * 100.0 + 0.5);
+    // Round to hundredths, half up (`f` is not negative here, so floor is the old truncation),
+    // then write the whole part, a point and two digits.
+    const long long hundredths =
+        static_cast<long long>(std::floor(static_cast<double>(f) * 100.0 + 0.5));
     t.dec(hundredths / 100).str(".");
     const int frac = static_cast<int>(hundredths % 100);
     char d[3] = {};
@@ -314,10 +352,65 @@ void decimal(Text& t, float f) {
     t.str(d);
 }
 
+// Appends a position as its x, y and z, each with two decimals, a space between them.
+void position(Text& t, const float (&p)[3]) {
+    decimal(t, p[0]);
+    t.str(" ");
+    decimal(t, p[1]);
+    t.str(" ");
+    decimal(t, p[2]);
+}
+
+// Appends where the game was: the level, the mode, the frame and the hero, each only when known.
+void append_progress(Text& t, const GameState& s) {
+    // Level -1 is the boot program, which has no level.
+    if (s.level >= 0) {
+        t.str("level ").dec(s.level);
+    } else {
+        t.str("no level (title or menus)");
+    }
+
+    // The mode, the hero and the camera are written only when the game read them.
+    if (s.has_mode) {
+        t.str(", game mode ").dec(static_cast<long long>(s.mode));
+    }
+
+    t.str(", frame ").dec(s.frame);
+
+    // The hero's x, y and z.
+    if (s.has_hero) {
+        t.str(", hero at ");
+        position(t, s.hero);
+    }
+}
+
+// Appends the moby being updated, when the game's moby source names one. May read game memory.
+void append_moby(Text& t) {
+    Moby m;
+    const MobySource source = g_crash.moby_source.load(std::memory_order_relaxed);
+
+    // Ask the game which moby was being updated; it may say none.
+    if (source == nullptr || !source(m)) {
+        return;
+    }
+
+    t.str(", updating moby class ").dec(m.oclass);
+
+    // Only a placed moby has a uid.
+    if (m.has_uid) {
+        t.str(" uid ").dec(m.uid);
+    }
+
+    t.str(" at ");
+    position(t, m.position);
+    // The game address as 8 hex digits, a full 32-bit word.
+    t.str(" (").hex(m.address, 8).str(")");
+}
+
 // Writes the "Game:" line: the level, the mode, the frame, the hero, the moby being updated and the
 // camera, each only when known. Asks the game's moby source, so it may read game memory.
 void write_state(Out& out) {
-    const GameState& s = g_state;
+    const GameState& s = g_crash.state;
     Text t;
 
     t.str("Game:     ");
@@ -326,60 +419,13 @@ void write_state(Out& out) {
     if (s.frame < 0) {
         t.str("not started");
     } else {
-        // Level -1 is the boot program, which has no level.
-        if (s.level >= 0) {
-            t.str("level ").dec(s.level);
-        } else {
-            t.str("no level (title or menus)");
-        }
-
-        // The mode, the hero and the camera are written only when the game read them.
-        if (s.has_mode) {
-            t.str(", game mode ").dec(static_cast<long long>(s.mode));
-        }
-
-        t.str(", frame ").dec(s.frame);
-
-        // The hero's x, y and z.
-        if (s.has_hero) {
-            t.str(", hero at ");
-            decimal(t, s.hero[0]);
-            t.str(" ");
-            decimal(t, s.hero[1]);
-            t.str(" ");
-            decimal(t, s.hero[2]);
-        }
-
-        Moby m;
-        const MobySource source = g_moby_source.load(std::memory_order_relaxed);
-
-        // Ask the game which moby was being updated; it may say none.
-        if (source != nullptr && source(m)) {
-            t.str(", updating moby class ").dec(m.oclass);
-
-            // Only a placed moby has a uid.
-            if (m.has_uid) {
-                t.str(" uid ").dec(m.uid);
-            }
-
-            t.str(" at ");
-            decimal(t, m.position[0]);
-            t.str(" ");
-            decimal(t, m.position[1]);
-            t.str(" ");
-            decimal(t, m.position[2]);
-            // The game address as 8 hex digits, a full 32-bit word.
-            t.str(" (").hex(m.address, 8).str(")");
-        }
+        append_progress(t, s);
+        append_moby(t);
 
         // The camera's x, y and z.
         if (s.has_camera) {
             t.str(", camera at ");
-            decimal(t, s.camera[0]);
-            t.str(" ");
-            decimal(t, s.camera[1]);
-            t.str(" ");
-            decimal(t, s.camera[2]);
+            position(t, s.camera);
         }
     }
 
@@ -387,23 +433,16 @@ void write_state(Out& out) {
     out.text(t);
 }
 
-// The frames, taken once by capture() and written to each file from there.
-void* g_frames[64];     // The return addresses, the newest first; 64 at most.
-int g_frame_count = 0;  // How many of `g_frames` were taken.
-// Captured once into process storage, keeping crash-stack use and every report copy bounded.
-Breadcrumbs::Snapshot g_breadcrumbs;
-std::size_t g_breadcrumb_count = 0;  // How many of `g_breadcrumbs` were taken.
-
-// Takes the backtrace and the breadcrumbs into the globals above, for every part of the report to
+// Takes the backtrace and the breadcrumbs into `g_crash`, for every part of the report to
 // write the same ones. Runs on the thread that stopped.
 void capture() {
-    g_breadcrumb_count = breadcrumbs().snapshot(g_breadcrumbs);
+    g_crash.breadcrumb_count = breadcrumbs().snapshot(g_crash.breadcrumbs);
 #if defined(_WIN32)
     // Older Windows takes fewer than 63 frames a call, skipped ones included (documented:
     // CaptureStackBackTrace).
-    g_frame_count = CaptureStackBackTrace(0, 62, g_frames, nullptr);
+    g_crash.frame_count = CaptureStackBackTrace(0, 62, g_crash.frames, nullptr);
 #else
-    g_frame_count = backtrace(g_frames, 64);
+    g_crash.frame_count = backtrace(g_crash.frames, 64);
 #endif
 }
 
@@ -435,50 +474,50 @@ const void* module_base(const void* address) {
 // section 7).
 void write_mods(Out& out) {
     // A game run without mods says nothing about them.
-    if (g_mod_count <= 0) {
+    if (g_crash.mod_count <= 0) {
         return;
     }
 
     // A script mod's code is not in the backtrace, so name it when one was running.
-    if (g_running_script != nullptr && *g_running_script != nullptr) {
+    if (g_crash.running_script != nullptr && *g_crash.running_script != nullptr) {
         out.str("\nA script of mod ")
-            .str(*g_running_script)
+            .str(*g_crash.running_script)
             .str(" was running (its log lines say more).\n");
     }
 
     out.str("\nMods loaded (docs/port/MODS.md; Purist mode starts the game without them):\n");
 
     // One line per mod: its id, version and file.
-    for (int m = 0; m < g_mod_count; ++m) {
+    for (int m = 0; m < g_crash.mod_count; ++m) {
         out.str("  ")
-            .str(g_mods[m].id)
+            .str(g_crash.mods[m].id)
             .str(" ")
-            .str(g_mods[m].version)
+            .str(g_crash.mods[m].version)
             .str(" (")
-            .str(g_mods[m].file)
+            .str(g_crash.mods[m].file)
             .str(")\n");
     }
 
     // Name each frame of the backtrace that is in a mod's library.
-    for (int i = 0; i < g_frame_count; ++i) {
-        const void* base = module_base(g_frames[i]);
+    for (int i = 0; i < g_crash.frame_count; ++i) {
+        const void* base = module_base(g_crash.frames[i]);
 
         // A frame in no library matches no mod.
-        for (int m = 0; base != nullptr && m < g_mod_count; ++m) {
+        for (int m = 0; base != nullptr && m < g_crash.mod_count; ++m) {
             // A library is known by the address it was loaded at.
-            if (base == g_mods[m].base) {
+            if (base == g_crash.mods[m].base) {
                 Text t;
 
                 t.str("Frame ")
                     .dec(i)
                     .str(" is in mod ")
-                    .str(g_mods[m].id)
+                    .str(g_crash.mods[m].id)
                     .str(" (")
-                    .str(g_mods[m].file)
+                    .str(g_crash.mods[m].file)
                     .str("+");
                 // The frame's offset in the library, as the mod's own symbols number it.
                 t.hex(
-                     reinterpret_cast<std::uintptr_t>(g_frames[i])
+                     reinterpret_cast<std::uintptr_t>(g_crash.frames[i])
                      - reinterpret_cast<std::uintptr_t>(base)
                 )
                     .str(")\n");
@@ -488,82 +527,100 @@ void write_mods(Out& out) {
     }
 }
 
-// Writes the backtrace taken by capture(), each frame with its module and offset, and its function
-// and source line where the symbols say; then where the program is loaded and the mods.
-void write_backtrace(Out& out) {
-    out.str("\nBacktrace (the newest call first):\n");
-    // Flush before the frames: on POSIX backtrace_symbols_fd writes to the files itself.
-    out.flush();
-    void** frames = g_frames;
 #if defined(_WIN32)
+// Appends where `frame` is: its module's file and the offset in it when the module is known, else
+// the bare address.
+void append_frame_place(Text& t, void* frame) {
+    const auto address = reinterpret_cast<DWORD64>(frame);
+    HMODULE module = nullptr;
+    char path[MAX_PATH];
+
+    // Write the frame as module+offset when its module is known, else as a bare address.
+    if (GetModuleHandleExA(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            static_cast<LPCSTR>(frame),
+            &module
+        ) != 0
+        && GetModuleFileNameA(module, path, static_cast<DWORD>(sizeof(path))) != 0) {
+        const char* file = std::strrchr(path, '\\');
+
+        t.str(file != nullptr ? file + 1 : path).str("+");
+        t.hex(address - reinterpret_cast<DWORD64>(module));
+    } else {
+        t.hex(address);
+    }
+}
+
+// Appends the function and source line the PDB gives for `frame`, each when it was found.
+void append_frame_symbol(Text& t, void* frame) {
+    symbols::Location location;
+
+    // Nothing is added when the PDB knows nothing of the address.
+    if (!symbols::locate(reinterpret_cast<std::uintptr_t>(frame), location)) {
+        return;
+    }
+
+    // An empty name means the lookup found only a line.
+    if (location.function[0]) {
+        t.str(" ")
+            .str(location.function)
+            .str(" + ")
+            .dec(static_cast<long long>(location.displacement));
+    }
+
+    // Line 0 means no source line was found.
+    if (location.line) {
+        t.str(" (").str(location.file).str(":").dec(location.line).str(")");
+    }
+}
+
+// Writes the frames taken by capture(), one line each, the newest first: its module and offset,
+// and its function and source line where the symbols say.
+void write_frames(Out& out) {
     // CaptureStackBackTrace counts in USHORT; the count is at most 62.
-    const USHORT count = static_cast<USHORT>(g_frame_count);
+    const USHORT count = static_cast<USHORT>(g_crash.frame_count);
 
     // One line per frame, the newest first.
     for (USHORT i = 0; i < count; ++i) {
         Text t;
 
         t.dec(i).str("  ");
-        const auto address = reinterpret_cast<DWORD64>(frames[i]);
-        HMODULE module = nullptr;
-        char path[MAX_PATH];
-
-        // Write the frame as module+offset when its module is known, else as a bare address.
-        if (GetModuleHandleExA(
-                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
-                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                static_cast<LPCSTR>(frames[i]),
-                &module
-            ) != 0
-            && GetModuleFileNameA(module, path, static_cast<DWORD>(sizeof(path))) != 0) {
-            const char* file = std::strrchr(path, '\\');
-
-            t.str(file != nullptr ? file + 1 : path).str("+");
-            t.hex(address - reinterpret_cast<DWORD64>(module));
-        } else {
-            t.hex(address);
-        }
-
-        symbols::Location location;
-
-        // Add the function and source line from the PDB, each when it was found.
-        if (symbols::locate(static_cast<std::uintptr_t>(address), location)) {
-            // An empty name means the lookup found only a line.
-            if (location.function[0]) {
-                t.str(" ")
-                    .str(location.function)
-                    .str(" + ")
-                    .dec(static_cast<long long>(location.displacement));
-            }
-
-            // Line 0 means no source line was found.
-            if (location.line) {
-                t.str(" (").str(location.file).str(":").dec(location.line).str(")");
-            }
-        }
-
+        append_frame_place(t, g_crash.frames[i]);
+        append_frame_symbol(t, g_crash.frames[i]);
         t.str("\n");
         out.text(t);
     }
 
     out.flush();
+}
 #else
-    const int count = g_frame_count;
-
+// Writes the frames taken by capture() through backtrace_symbols_fd, which writes to each file
+// itself, so `out` must be flushed first.
+void write_frames(const Out& out) {
     // backtrace_symbols_fd writes to one descriptor, so call it for each file.
     for (int i = 0; i < out.count(); ++i) {
         // A file that could not be opened is -1 and gets nothing.
         if (out.fds()[i] >= 0) {
-            backtrace_symbols_fd(frames, count, out.fds()[i]);
+            backtrace_symbols_fd(g_crash.frames, g_crash.frame_count, out.fds()[i]);
         }
     }
+}
 #endif
+
+// Writes the backtrace taken by capture(), each frame with its module and offset, and its function
+// and source line where the symbols say; then where the program is loaded and the mods.
+void write_backtrace(Out& out) {
+    out.str("\nBacktrace (the newest call first):\n");
+    // Flush before the frames: on POSIX backtrace_symbols_fd writes to the files itself.
+    out.flush();
+    write_frames(out);
+
     // The load address lets a reader turn a frame's address into one in the program's symbols.
-    if (g_base != 0) {
+    if (g_crash.base != 0) {
         Text t;
 
         t.str("(the program is loaded at ")
-            .hex(g_base)
+            .hex(g_crash.base)
             .str("; less that, an address is the one in its symbols)\n");
         out.text(t);
     }
@@ -577,18 +634,18 @@ void write_head(Out& out, const char* reason, Kind kind, long long now) {
     // Room for "2026-10-17 14:03:22 +0200" and its NUL.
     char when[40];
 
-    format_time(now, g_offset, when, sizeof(when));
+    format_time(now, g_crash.offset, when, sizeof(when));
     out.str("Reason:   ").str(reason).str("\n");
     out.str("Kind:     ").str(kind_name(kind)).str("\n");
     out.str("When:     ").str(when);
 
     // The session's start ties the report to its log; it is empty before configure().
-    if (g_session[0] != '\0') {
-        out.str(" (the session began ").str(g_session).str(")");
+    if (g_crash.session[0] != '\0') {
+        out.str(" (the session began ").str(g_crash.session).str(")");
     }
 
     out.str("\n");
-    out.str("Program:  ").str(g_program).str(", ").str(g_version).str("\n");
+    out.str("Program:  ").str(g_crash.program).str(", ").str(g_crash.version).str("\n");
 #if defined(_WIN32)
     out.str("Symbols:  ").str(symbols::status()).str("\n");
 #endif
@@ -603,22 +660,9 @@ void emit_line(const char* text, std::size_t length, void* context) {
     out->put("  ", 2).put(text, length).put("\n", 1);
 }
 
-// One Vulkan message kept for the report.
-struct VulkanDiagnostic {
-    std::atomic_flag busy = ATOMIC_FLAG_INIT;  // Set while a writer or the report holds the slot.
-    std::uint64_t sequence = 0;                // The message's number plus 1; 0 for none yet.
-    std::array<char, 1024> text{};             // The message, cut to 1 KiB; not NUL-terminated.
-    std::size_t length = 0;                    // Bytes used in `text`.
-};
-
-// The last 64 Vulkan messages, a ring indexed by sequence. Any thread writes; the report reads.
-constinit std::array<VulkanDiagnostic, 64> g_vulkan_diagnostics{};
-// How many Vulkan messages have been noted; the next one's number.
-constinit std::atomic<std::uint64_t> g_vulkan_sequence{0};
-
 // Writes the Vulkan messages still in the ring, the oldest first.
 void write_vulkan_diagnostics(Out& out) {
-    const auto end = g_vulkan_sequence.load(std::memory_order_relaxed);
+    const auto end = g_crash.vulkan_sequence.load(std::memory_order_relaxed);
 
     // No Vulkan message noted, so no heading either.
     if (end == 0) {
@@ -626,11 +670,11 @@ void write_vulkan_diagnostics(Out& out) {
     }
 
     out.str("\nVulkan diagnostics (oldest first):\n");
-    const auto count = std::min<std::uint64_t>(end, g_vulkan_diagnostics.size());
+    const auto count = std::min<std::uint64_t>(end, g_crash.vulkan_diagnostics.size());
 
     // Walk the last `count` numbers; each lives in its slot of the ring.
     for (auto sequence = end - count; sequence < end; ++sequence) {
-        auto& entry = g_vulkan_diagnostics[sequence % g_vulkan_diagnostics.size()];
+        auto& entry = g_crash.vulkan_diagnostics[sequence % g_crash.vulkan_diagnostics.size()];
 
         // A slot being written right now is skipped rather than waited for.
         if (!entry.busy.test_and_set(std::memory_order_acquire)) {
@@ -677,17 +721,17 @@ const char* breadcrumb_value_label(BreadcrumbValue kind) {
 // Emits the same captured timeline to the crash file, session log and stderr without allocating.
 void write_breadcrumbs(Out& out) {
     // An early crash may precede the first instrumented game or render operation.
-    if (g_breadcrumb_count == 0) {
+    if (g_crash.breadcrumb_count == 0) {
         return;
     }
 
     out.str("\nRecent activity (oldest first; us since first retained event):\n");
     // Times are shown from the oldest event kept, in microseconds.
-    const auto first = g_breadcrumbs[0].tick;
+    const auto first = g_crash.breadcrumbs[0].tick;
 
     // One line per event, the oldest first.
-    for (std::size_t i = 0; i < g_breadcrumb_count; ++i) {
-        const auto& entry = g_breadcrumbs[i];
+    for (std::size_t i = 0; i < g_crash.breadcrumb_count; ++i) {
+        const auto& entry = g_crash.breadcrumbs[i];
         Text text;
 
         // The time since the first event (it fits a long long for any real run), then the trail.
@@ -704,6 +748,92 @@ void write_breadcrumbs(Out& out) {
         text.str("\n");
         out.text(text);
     }
+}
+
+// Puts in `path` the report file's path for try `attempt` (0 first): the folder and `name`, with
+// -2 to -10 before ".txt" after the first try.
+void report_path(Text& path, const char (&name)[64], int attempt) {
+    path.str(g_crash.folder).str("/");
+
+    // The first try uses the plain name; the others add a number before ".txt".
+    if (attempt == 0) {
+        path.str(name);
+    } else {
+        // Two in one second (a fault while the first was reported cannot get here): -2...
+        char stem[64];
+
+        std::memcpy(stem, name, sizeof(stem));
+        // Cut the 4 bytes of ".txt".
+        stem[std::strlen(stem) - 4] = '\0';
+        path.str(stem).str("-").dec(attempt + 1).str(".txt");
+    }
+}
+
+// Makes a new report file named for `now` in the folder configure() set, notes its path in
+// `g_crash.written`, and returns its descriptor, or -1 when none was made.
+int open_report_file(long long now) {
+    // Before configure() there is no folder, so only the log and stderr get the report.
+    if (g_crash.folder[0] == '\0') {
+        return -1;
+    }
+
+    make_dir(g_crash.folder);
+    char name[64];
+
+    file_name(now, g_crash.offset, name, sizeof(name));
+    int file = -1;
+
+    // Try the time's name, then -2 to -10 after it, until a file is made that did not exist.
+    for (int attempt = 0; attempt < 10 && file < 0; ++attempt) {
+        Text path;
+
+        report_path(path, name, attempt);
+        file = open_new(path.c_str());
+
+        // Keep the path of the file made, to return and to name in the log.
+        if (file >= 0) {
+            std::memcpy(g_crash.written, path.c_str(), path.size() + 1);
+        }
+    }
+
+    return file;
+}
+
+// Writes the session log's and stderr's part of the report: the reason, the backtrace and the
+// state (the log has its own header and lines already), and the name of `file` when it was made.
+void write_log_report(const char* reason, Kind kind, long long now, int file) {
+    const int fds[2] = {log::file_descriptor(), kStderr};
+    Out out(fds, 2);
+
+    out.str("[error] ==== the program stopped: ").str(kind_name(kind)).str(" ====\n");
+    write_head(out, reason, kind, now);
+    write_backtrace(out);
+    write_breadcrumbs(out);
+
+    // Point the log's reader at the report file, with the folder shown as the player sees it.
+    if (file >= 0) {
+        const char* slash = std::strrchr(g_crash.written, '/');
+
+        // The file's name starts at the last '/', which the path always has.
+        out.str("Crash report: ")
+            .str(g_crash.folder_shown)
+            .str(slash != nullptr ? slash : "")
+            .str("\n");
+    }
+
+    out.str("[error] ==== end of the crash ====\n");
+}
+
+// Writes the whole report to `file`, with the frames capture() took; flushed before it returns.
+void write_file_report(int file, const char* reason, Kind kind, long long now) {
+    const int fds[1] = {file};
+    Out out(fds, 1);
+
+    out.str("==== OpenRAC crash report ====\n");
+    write_head(out, reason, kind, now);
+    write_backtrace(out);
+    write_breadcrumbs(out);
+    write_tail(out);
 }
 
 }  // namespace
@@ -872,20 +1002,20 @@ void configure(
     const std::filesystem::path& folder, const std::string& program, const std::string& session
 ) {
     // Copy everything the report prints into fixed buffers now, while allocating is allowed.
-    copy(g_folder, sizeof(g_folder), folder.string());
-    copy(g_folder_shown, sizeof(g_folder_shown), log::tidy(folder.string()));
-    copy(g_program, sizeof(g_program), program);
+    copy(g_crash.folder, sizeof(g_crash.folder), folder.string());
+    copy(g_crash.folder_shown, sizeof(g_crash.folder_shown), log::tidy(folder.string()));
+    copy(g_crash.program, sizeof(g_crash.program), program);
     copy(
-        g_version,
-        sizeof(g_version),
+        g_crash.version,
+        sizeof(g_crash.version),
         std::string("OpenRAC ") + build_info::version() + ", commit " + build_info::commit()
     );
-    copy(g_session, sizeof(g_session), session);
-    g_offset = local_offset();
+    copy(g_crash.session, sizeof(g_crash.session), session);
+    g_crash.offset = local_offset();
 #if defined(_WIN32)
     // Load the symbols and note the program's load address before any fault.
     symbols::initialize();
-    g_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+    g_crash.base = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
 #else
     // The first backtrace() loads what it unwinds with (glibc: libgcc_s), which allocates: here,
     // not in the handler.
@@ -897,7 +1027,7 @@ void configure(
 
     // The library holding configure() is the program itself; its base is the load address.
     if (dladdr(reinterpret_cast<void*>(&configure), &info) != 0) {
-        g_base = reinterpret_cast<std::uintptr_t>(info.dli_fbase);
+        g_crash.base = reinterpret_cast<std::uintptr_t>(info.dli_fbase);
     }
 #endif
 }
@@ -912,10 +1042,14 @@ void prepare_thread() {
     }
 
     done = true;
-    constexpr std::size_t kSize = 256 * 1024;  // backtrace_symbols_fd and the report's buffers fit
+    // 256 KiB: backtrace_symbols_fd and the report's buffers fit.
+    constexpr std::size_t kSize = std::size_t{256} * 1024;
     stack_t stack{};
 
-    stack.ss_sp = std::malloc(kSize);  // kept for the thread's life
+    // The stack must outlive every signal on this thread and sigaltstack keeps no owner, so it is
+    // never freed. Fixed storage does not fit: each thread needs its own.
+    // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): never freed
+    stack.ss_sp = std::malloc(kSize);
     stack.ss_size = kSize;
     stack.ss_flags = 0;
 
@@ -927,34 +1061,34 @@ void prepare_thread() {
 }
 
 void set_state(const GameState& s) {
-    g_state = s;
+    g_crash.state = s;
 }
 
 const GameState& state() {
-    return g_state;
+    return g_crash.state;
 }
 
 void set_mods(const ModImage* mods, int count) {
-    g_mods = mods;
+    g_crash.mods = mods;
     // No array means no mods, whatever the count says.
-    g_mod_count = mods != nullptr ? count : 0;
+    g_crash.mod_count = mods != nullptr ? count : 0;
 }
 
 void set_running_script(const char* const* current) {
-    g_running_script = current;
+    g_crash.running_script = current;
 }
 
 void set_moby_source(MobySource source) {
     // Relaxed: only the pointer itself is shared, and it points at code.
-    g_moby_source.store(source, std::memory_order_relaxed);
+    g_crash.moby_source.store(source, std::memory_order_relaxed);
 }
 
 // ---- The report ----
 
 void note_vulkan(std::string_view message) noexcept {
     // Each message takes the next number and the slot of the ring it lands on.
-    const auto sequence = g_vulkan_sequence.fetch_add(1, std::memory_order_relaxed);
-    auto& entry = g_vulkan_diagnostics[sequence % g_vulkan_diagnostics.size()];
+    const auto sequence = g_crash.vulkan_sequence.fetch_add(1, std::memory_order_relaxed);
+    auto& entry = g_crash.vulkan_diagnostics[sequence % g_crash.vulkan_diagnostics.size()];
 
     // A fault or a concurrent driver callback may interrupt a writer. Never wait for it.
     if (entry.busy.test_and_set(std::memory_order_acquire)) {
@@ -996,92 +1130,27 @@ void write_report(int fd, const char* reason, Kind kind, long long now) {
 
 const char* report(const char* reason, Kind kind) {
     // Only the first caller reports; a fault while reporting, or on another thread, returns.
-    if (g_reporting.exchange(1) != 0) {
+    if (g_crash.reporting.exchange(1) != 0) {
         return nullptr;
     }
 
     capture();
     const long long now = static_cast<long long>(std::time(nullptr));
-    int file = -1;
-
-    // Before configure() there is no folder, so only the log and stderr get the report.
-    if (g_folder[0] != '\0') {
-        make_dir(g_folder);
-        char name[64];
-
-        file_name(now, g_offset, name, sizeof(name));
-
-        // Try the time's name, then -2 to -10 after it, until a file is made that did not exist.
-        for (int attempt = 0; attempt < 10 && file < 0; ++attempt) {
-            Text path;
-
-            path.str(g_folder).str("/");
-
-            // The first try uses the plain name; the others add a number before ".txt".
-            if (attempt == 0) {
-                path.str(name);
-            } else {
-                // Two in one second (a fault while the first was reported cannot get here): -2...
-                char stem[64];
-
-                std::memcpy(stem, name, sizeof(stem));
-                // Cut the 4 bytes of ".txt".
-                stem[std::strlen(stem) - 4] = '\0';
-                path.str(stem).str("-").dec(attempt + 1).str(".txt");
-            }
-
-            file = open_new(path.c_str());
-
-            // Keep the path of the file made, to return and to name in the log.
-            if (file >= 0) {
-                std::memcpy(g_written, path.c_str(), path.size() + 1);
-            }
-        }
-    }
+    const int file = open_report_file(now);
 
     // The file gets the whole report; the session log and stderr the reason, the backtrace and the
-    // state (the log has its own header and lines already).
-    const int log_fd = log::file_descriptor();
-
-    {
-        const int fds[2] = {log_fd, kStderr};
-        Out out(fds, 2);
-        out.str("[error] ==== the program stopped: ").str(kind_name(kind)).str(" ====\n");
-        write_head(out, reason, kind, now);
-        write_backtrace(out);
-        write_breadcrumbs(out);
-
-        // Point the log's reader at the report file, with the folder shown as the player sees it.
-        if (file >= 0) {
-            const char* slash = std::strrchr(g_written, '/');
-
-            // The file's name starts at the last '/', which the path always has.
-            out.str("Crash report: ")
-                .str(g_folder_shown)
-                .str(slash != nullptr ? slash : "")
-                .str("\n");
-        }
-
-        out.str("[error] ==== end of the crash ====\n");
-    }
+    // state.
+    write_log_report(reason, kind, now, file);
 
     // No file was made, so there is no path to return.
     if (file < 0) {
         return nullptr;
     }
 
-    {
-        const int fds[1] = {file};
-        Out out(fds, 1);
-        out.str("==== OpenRAC crash report ====\n");
-        write_head(out, reason, kind, now);
-        write_backtrace(out);
-        write_breadcrumbs(out);
-        write_tail(out);
-    }
+    write_file_report(file, reason, kind, now);
     close_fd(file);
 
-    return g_written;
+    return g_crash.written;
 }
 
 }  // namespace openrac::crash

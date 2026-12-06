@@ -59,7 +59,7 @@ public:
         : m_state(std::in_place_index<kError>, std::move(failure.error)) {}
 
     // Returns true when the Result holds a value.
-    bool has_value() const noexcept { return m_state.index() == kValue; }
+    [[nodiscard]] bool has_value() const noexcept { return m_state.index() == kValue; }
 
     // Returns true when the Result holds a value, as has_value():
     // `if (auto bank = load_bank(path))`.
@@ -69,7 +69,7 @@ public:
     T& value() & { return std::get<kValue>(m_state); }
 
     // Returns the value, read only; throws std::bad_variant_access when the Result holds an error.
-    const T& value() const& { return std::get<kValue>(m_state); }
+    [[nodiscard]] const T& value() const& { return std::get<kValue>(m_state); }
 
     // Returns the value, moved out; throws std::bad_variant_access when the Result holds an error.
     T&& value() && { return std::get<kValue>(std::move(m_state)); }
@@ -93,7 +93,7 @@ public:
     Error& error() & { return std::get<kError>(m_state); }
 
     // Returns the error, read only; throws std::bad_variant_access when the Result holds a value.
-    const Error& error() const& { return std::get<kError>(m_state); }
+    [[nodiscard]] const Error& error() const& { return std::get<kError>(m_state); }
 
     // Returns the error, moved out; throws std::bad_variant_access when the Result holds a value.
     Error&& error() && { return std::get<kError>(std::move(m_state)); }
@@ -121,7 +121,7 @@ public:
         : m_state(std::in_place_index<kError>, std::move(failure.error)) {}
 
     // Returns true on success.
-    bool has_value() const noexcept { return m_state.index() == kValue; }
+    [[nodiscard]] bool has_value() const noexcept { return m_state.index() == kValue; }
 
     // Returns true on success, as has_value().
     explicit operator bool() const noexcept { return has_value(); }
@@ -137,7 +137,7 @@ public:
     Error& error() & { return std::get<kError>(m_state); }
 
     // Returns the error, read only; throws std::bad_variant_access when the Result holds success.
-    const Error& error() const& { return std::get<kError>(m_state); }
+    [[nodiscard]] const Error& error() const& { return std::get<kError>(m_state); }
 
     // Returns the error, moved out; throws std::bad_variant_access when the Result holds success.
     Error&& error() && { return std::get<kError>(std::move(m_state)); }

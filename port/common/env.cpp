@@ -738,6 +738,7 @@ Snapshot read_environment() {
 // registered before the first read (program::finish, which writes OPENRAC_STATE_DUMP) runs after
 // the destructors of statics made later, and read their freed strings on the Mac.
 const Snapshot& snapshot() {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): never freed, it outlives the exit handlers
     static const Snapshot* const values = new Snapshot(read_environment());
     return *values;
 }

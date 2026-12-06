@@ -80,6 +80,25 @@ double mean(const std::vector<float>& values) {
     return sum / static_cast<double>(values.size());
 }
 
+// Puts one row of the frame-time table to `out`: the mean and percentiles of the times `v`.
+void put_times_row(std::string& out, const char* name, const std::vector<float>& v) {
+    // A time never measured gets a row that says so.
+    if (v.empty()) {
+        put(out, "{:<14}{:>8}\n", name, "not measured");
+        return;
+    }
+
+    put(out,
+        "{:<14}{:>8.2f}{:>8.2f}{:>8.2f}{:>8.2f}{:>8.2f}{:>8}\n",
+        name,
+        mean(v),
+        percentile(v, 0.5),
+        percentile(v, 0.9),
+        percentile(v, 0.99),
+        percentile(v, 1.0),
+        v.size());
+}
+
 }  // namespace
 
 double percentile(std::vector<float> values, double p) {
@@ -117,13 +136,7 @@ int Recorder::series(const std::string& path, std::string_view name, int depth, 
     return index;
 }
 
-void Recorder::add(const stats::Frame& f) {
-    // Held frames and the game's pictures are counted, not measured.
-    if (f.kind == stats::FrameKind::Held || f.kind == stats::FrameKind::Picture) {
-        ++m_skipped;
-        return;
-    }
-
+Recorder::FrameRow Recorder::row_of(const stats::Frame& f) {
     // The frame's row: its times, with the game's time only on a tick's frame.
     FrameRow row;
 
@@ -137,12 +150,6 @@ void Recorder::add(const stats::Frame& f) {
     // sampling, a frame split to time its passes gives them and not its own (slower) GPU time;
     // the others give theirs and not their passes' (which read about zero on a tile-based GPU).
     row.gpu_ms = f.pending_gpu == 0 && !f.passes_split ? f.gpu_ms() : -1.0;
-    // The passes' GPU times count on every frame without pass sampling, and on the split ones
-    // with it.
-    const bool pass_times = !f.passes_sampled || f.passes_split;
-
-    m_split += f.passes_split ? 1 : 0;
-    m_pass_frames += pass_times ? 1 : 0;
     row.counters = f.counters;
     row.top.fill({-1, 0.0});
 
@@ -180,6 +187,12 @@ void Recorder::add(const stats::Frame& f) {
 
     row.main_work_ms = std::max(0.0, f.interval_ms - waited);
 
+    return row;
+}
+
+std::vector<std::pair<double, double>> Recorder::section_sums(
+    const stats::Frame& f, bool pass_times
+) {
     // A section's series is found by its path, its parents' names and its own: the same name may
     // be timed inside two passes. A section timed twice in a frame adds up.
     std::vector<std::string_view> path;
@@ -229,6 +242,22 @@ void Recorder::add(const stats::Frame& f) {
         s.triangles += section.triangles;
     }
 
+    return in_frame;
+}
+
+void Recorder::rank_top(FrameRow& row, std::size_t index, double cpu) {
+    const auto at = std::find_if(row.top.begin(), row.top.end(), [cpu](const auto& t) {
+        return t.first < 0 || cpu > t.second;
+    });
+
+    // A section costlier than one of the three moves the cheaper ones down a place.
+    if (at != row.top.end()) {
+        std::move_backward(at, row.top.end() - 1, row.top.end());
+        *at = {static_cast<int>(index), cpu};
+    }
+}
+
+void Recorder::take_sums(const std::vector<std::pair<double, double>>& in_frame, FrameRow& row) {
     // Each series that was in this frame takes its times, and the costliest top-level ones go in
     // the row.
     for (std::size_t i = 0; i < in_frame.size(); ++i) {
@@ -242,15 +271,7 @@ void Recorder::add(const stats::Frame& f) {
 
             // The waits for the next tick are idle time, not a cost.
             if (s.depth == 0 && s.name != "wait") {
-                const auto at = std::find_if(row.top.begin(), row.top.end(), [cpu](const auto& t) {
-                    return t.first < 0 || cpu > t.second;
-                });
-
-                // A section costlier than one of the three moves the cheaper ones down a place.
-                if (at != row.top.end()) {
-                    std::move_backward(at, row.top.end() - 1, row.top.end());
-                    *at = {static_cast<int>(i), cpu};
-                }
+                rank_top(row, i, cpu);
             }
         }
 
@@ -260,7 +281,9 @@ void Recorder::add(const stats::Frame& f) {
             s.gpu_sum += gpu;
         }
     }
+}
 
+void Recorder::take_gauges(const stats::Frame& f) {
     // Each gauge's sum, maximum and count, in the order the gauges first appear.
     for (const auto& [name, value] : f.gauges) {
         auto found = std::find_if(m_gauges.begin(), m_gauges.end(), [&](const auto& g) {
@@ -280,7 +303,24 @@ void Recorder::add(const stats::Frame& f) {
         v.sum += value;
         v.n++;
     }
+}
 
+void Recorder::add(const stats::Frame& f) {
+    // Held frames and the game's pictures are counted, not measured.
+    if (f.kind == stats::FrameKind::Held || f.kind == stats::FrameKind::Picture) {
+        ++m_skipped;
+        return;
+    }
+
+    FrameRow row = row_of(f);
+    // The passes' GPU times count on every frame without pass sampling, and on the split ones
+    // with it.
+    const bool pass_times = !f.passes_sampled || f.passes_split;
+
+    m_split += f.passes_split ? 1 : 0;
+    m_pass_frames += pass_times ? 1 : 0;
+    take_sums(section_sums(f, pass_times), row);
+    take_gauges(f);
     m_frames.push_back(row);
 }
 
@@ -373,13 +413,7 @@ std::array<double, 3> Recorder::work_p90() const {
     };
 }
 
-std::string Recorder::verdict() const {
-    // With no frame there is nothing to judge.
-    if (m_frames.empty()) {
-        return "No frame was measured.";
-    }
-
-    // The mean frame time and the mean of each side's time.
+double Recorder::mean_frame() const {
     double frame = 0.0;
 
     // Add up the frame times, for their mean.
@@ -387,18 +421,10 @@ std::string Recorder::verdict() const {
         frame += f.frame_ms;
     }
 
-    frame /= static_cast<double>(m_frames.size());
-    const double game = mean_game();
-    const double gpu = mean_gpu();
-    const double swap = mean_cpu("swap");
+    return frame / static_cast<double>(m_frames.size());
+}
 
-    // The window's thread works through these; the wait for the next tick and the swap are not
-    // work. (With the Vulkan renderer the world is recorded on a thread of its own, inside
-    // `render` here.)
-    const double cpu = game + mean_cpu("scene") + mean_cpu("prepare") + mean_cpu("render")
-                       + mean_cpu("present") + mean_cpu("overlay");
-
-    // The costliest top-level section and, inside `render`, the costliest pass on each side.
+std::pair<std::string, double> Recorder::costliest_section(double game) const {
     std::string costliest = "game tick";
     double costliest_ms = game;
 
@@ -413,57 +439,56 @@ std::string Recorder::verdict() const {
         }
     }
 
-    // The passes' GPU averages are over the frames whose pass times count; at least 1 to divide by.
-    const double pass_frames = static_cast<double>(std::max<std::size_t>(m_pass_frames, 1));
+    return {costliest, costliest_ms};
+}
 
-    // Called below, on this thread: names the costliest pass inside `render` on the GPU
-    // (`on_gpu`) or the CPU, with its mean time; empty when no pass took any time.
-    const auto pass = [&](bool on_gpu) {
-        std::string name;
-        double best = 0.0;
+bool Recorder::is_pass(const Series& s) const {
+    return s.depth == 1 && s.parent >= 0
+           && m_series[static_cast<std::size_t>(s.parent)].name == "render";
+}
 
-        // Look at every pass, a section one level inside `render`.
-        for (const Series& s : m_series) {
-            // Anything that is not a direct child of `render` is not a pass.
-            if (s.depth != 1 || s.parent < 0
-                || m_series[static_cast<std::size_t>(s.parent)].name != "render") {
-                continue;
-            }
+std::string Recorder::costliest_pass(Side side, double pass_frames) const {
+    std::string name;
+    double best = 0.0;
 
-            // The GPU's mean is over the frames whose pass times count, the CPU's over every frame.
-            const double v =
-                on_gpu ? s.gpu_sum / pass_frames : s.cpu_sum / static_cast<double>(m_frames.size());
-
-            // A costlier pass than any before takes the name.
-            if (v > best) {
-                best = v;
-                name = std::format("{} {:.2f} ms", s.name, v);
-            }
+    // Look at every pass, a section one level inside `render`.
+    for (const Series& s : m_series) {
+        // Anything that is not a direct child of `render` is not a pass.
+        if (!is_pass(s)) {
+            continue;
         }
 
-        return name;
-    };
-    const std::string cpu_pass = pass(false);
-    // The passes' own GPU times, when they hold the frame's: the Vulkan renderer times only the
-    // whole frame on the GPU (its passes' times are near 0), so no pass is named there.
-    double passes_gpu = 0.0;
+        // The GPU's mean is over the frames whose pass times count, the CPU's over every frame.
+        const double v = side == Side::Gpu ? s.gpu_sum / pass_frames
+                                           : s.cpu_sum / static_cast<double>(m_frames.size());
+
+        // A costlier pass than any before takes the name.
+        if (v > best) {
+            best = v;
+            name = std::format("{} {:.2f} ms", s.name, v);
+        }
+    }
+
+    return name;
+}
+
+double Recorder::passes_gpu(double pass_frames) const {
+    double sum = 0.0;
 
     // Sum the GPU means of every pass inside `render`.
     for (const Series& s : m_series) {
         // A pass is a direct child of `render`.
-        if (s.depth == 1 && s.parent >= 0
-            && m_series[static_cast<std::size_t>(s.parent)].name == "render") {
-            passes_gpu += s.gpu_sum / pass_frames;
+        if (is_pass(s)) {
+            sum += s.gpu_sum / pass_frames;
         }
     }
 
-    // The passes hold the frame's GPU time when they add up to at least a quarter (0.25) of it,
-    // or when the frame's GPU time was not measured.
-    const bool passes_timed = gpu < 0.0 || passes_gpu >= 0.25 * gpu;
-    const std::string gpu_pass = passes_timed ? pass(true) : std::string();
+    return sum;
+}
 
-    std::string out;
-
+void Recorder::put_bound(
+    std::string& out, double frame, double cpu, double gpu, double swap
+) const {
     // The first sentence names what bounds the frame. Within 5% (1.05) of the target, it keeps it.
     if (frame <= m_target_ms * 1.05) {
         put(out, "Keeps its target: {:.2f} ms a frame against {:.2f} ms. ", frame, m_target_ms);
@@ -502,7 +527,70 @@ std::string Recorder::verdict() const {
             frame,
             m_target_ms);
     }
+}
 
+void Recorder::put_headroom(std::string& out) const {
+    // How much slower a device's processor and GPU can be and still keep 60 frames a second, from
+    // each side's work without its waits (p90): the measure that carries over to a weaker device.
+    const auto [main_work, render_work, gpu_work] = work_p90();
+    // The processor's side is its busier thread.
+    const double cpu_work = std::max(main_work, render_work);
+
+    // Without measured work there is no ratio to give.
+    if (cpu_work <= 0.0) {
+        return;
+    }
+
+    put(out,
+        " For 60 fps ({:.1f} ms) a device's processor may be {:.1f}x slower than this one's",
+        kLowEndBudgetMs,
+        kLowEndBudgetMs / cpu_work);
+
+    // The GPU's ratio, when its time was measured.
+    if (gpu_work > 0.0) {
+        put(out, ", its GPU {:.1f}x slower at this resolution", kLowEndBudgetMs / gpu_work);
+    }
+
+    put(out, ".");
+}
+
+std::string Recorder::verdict() const {
+    // With no frame there is nothing to judge.
+    if (m_frames.empty()) {
+        return "No frame was measured.";
+    }
+
+    // The mean frame time and the mean of each side's time.
+    const double frame = mean_frame();
+    const double game = mean_game();
+    const double gpu = mean_gpu();
+    const double swap = mean_cpu("swap");
+
+    // The window's thread works through these; the wait for the next tick and the swap are not
+    // work. (With the Vulkan renderer the world is recorded on a thread of its own, inside
+    // `render` here.)
+    const double cpu = game + mean_cpu("scene") + mean_cpu("prepare") + mean_cpu("render")
+                       + mean_cpu("present") + mean_cpu("overlay");
+
+    // The costliest top-level section and, inside `render`, the costliest pass on each side.
+    const auto [costliest, costliest_ms] = costliest_section(game);
+    // The passes' GPU averages are over the frames whose pass times count; at least 1 to divide by.
+    const double pass_frames = static_cast<double>(std::max<std::size_t>(m_pass_frames, 1));
+    const std::string cpu_pass = costliest_pass(Side::Cpu, pass_frames);
+    // The passes' own GPU times, when they hold the frame's: the Vulkan renderer times only the
+    // whole frame on the GPU (its passes' times are near 0), so no pass is named there.
+    const double passes = passes_gpu(pass_frames);
+
+    // The passes hold the frame's GPU time when they add up to at least a quarter (0.25) of it,
+    // or when the frame's GPU time was not measured.
+    const bool passes_timed = gpu < 0.0 || passes >= 0.25 * gpu;
+
+    const std::string gpu_pass =
+        passes_timed ? costliest_pass(Side::Gpu, pass_frames) : std::string();
+
+    std::string out;
+
+    put_bound(out, frame, cpu, gpu, swap);
     put(out, "Costliest on the CPU: {} {:.2f} ms", costliest, costliest_ms);
 
     // Name the costliest pass inside `render`, when any pass took time.
@@ -520,71 +608,18 @@ std::string Recorder::verdict() const {
         put(out, " The passes' GPU times are not measured, only the whole frame's.");
     }
 
-    // How much slower a device's processor and GPU can be and still keep 60 frames a second, from
-    // each side's work without its waits (p90): the measure that carries over to a weaker device.
-    const auto [main_work, render_work, gpu_work] = work_p90();
-    // The processor's side is its busier thread.
-    const double cpu_work = std::max(main_work, render_work);
-
-    // Without measured work there is no ratio to give.
-    if (cpu_work > 0.0) {
-        put(out,
-            " For 60 fps ({:.1f} ms) a device's processor may be {:.1f}x slower than this one's",
-            kLowEndBudgetMs,
-            kLowEndBudgetMs / cpu_work);
-
-        // The GPU's ratio, when its time was measured.
-        if (gpu_work > 0.0) {
-            put(out, ", its GPU {:.1f}x slower at this resolution", kLowEndBudgetMs / gpu_work);
-        }
-
-        put(out, ".");
-    }
+    put_headroom(out);
 
     return out;
 }
 
-std::string Recorder::report(const Context& context) const {
-    std::string out;
-
-    put(out, "# OpenRAC diagnostics recording\n\n");
-
-    // The title line is left out when the caller gave none.
-    if (!context.title.empty()) {
-        put(out, "{}\n\n", context.title);
-    }
-
-    // The context's lines, as a list.
-    for (const auto& [name, value] : context.lines) {
-        put(out, "- {}: {}\n", name, value);
-    }
-
-    // Count the tick and between frames, and gather the frame and game times.
-    std::size_t ticks = 0, between = 0;
-
-    std::vector<float> frame_ms, game_ms;
-
-    // Every measured frame gives its frame time; the tick frames give the game's time too.
-    for (const FrameRow& f : m_frames) {
-        frame_ms.push_back(static_cast<float>(f.frame_ms));
-
-        // Only a tick's frame runs the game's code; the others are drawn between ticks.
-        if (f.kind == stats::FrameKind::Tick) {
-            ticks++;
-            game_ms.push_back(static_cast<float>(std::max(f.game_ms, 0.0)));
-        } else {
-            between++;
-        }
-    }
-
+void Recorder::put_capture(std::string& out, std::size_t ticks, std::size_t between) const {
     // The capture's line: the skipped and split frames are named only when there were any, and the
     // target is also given in frames a second (1000 ms over the target).
-    const double length = seconds();
-
     put(out,
         "- capture: {:.1f} s, {} frames ({} tick, {} between ticks{}), target {:.2f} ms ({:.0f} "
         "fps)\n",
-        length,
+        seconds(),
         m_frames.size(),
         ticks,
         between,
@@ -600,16 +635,14 @@ std::string Recorder::report(const Context& context) const {
         ),
         m_target_ms,
         1000.0 / m_target_ms);
+}
 
-    // With no frame, the rest of the report has nothing to show.
-    if (m_frames.empty()) {
-        put(out, "\nNo frame was measured.\n");
-        return out;
-    }
-
-    put(out, "\n## Verdict\n\n{}\n", verdict());
-
-    // ---- Frame times ----
+void Recorder::put_frame_times(
+    std::string& out,
+    const std::vector<float>& frame_ms,
+    const std::vector<float>& game_ms,
+    std::size_t ticks
+) const {
     // A hitch is a frame over twice the median (0.5) frame time.
     const double median = percentile(frame_ms, 0.5);
     std::size_t hitches = 0;
@@ -622,36 +655,20 @@ std::string Recorder::report(const Context& context) const {
     // A table of mean and percentiles (p50, p90, p99 and the max as p100) for each kind of time.
     put(out, "\n## Frame times (ms)\n\n```\n");
     put(out, "{:<14}{:>8}{:>8}{:>8}{:>8}{:>8}{:>8}\n", "", "avg", "p50", "p90", "p99", "max", "n");
-    // Called below, on this thread: puts one row of the table, for the times `v`.
-    const auto line = [&](const char* name, const std::vector<float>& v) {
-        // A time never measured gets a row that says so.
-        if (v.empty()) {
-            put(out, "{:<14}{:>8}\n", name, "not measured");
-            return;
-        }
-
-        put(out,
-            "{:<14}{:>8.2f}{:>8.2f}{:>8.2f}{:>8.2f}{:>8.2f}{:>8}\n",
-            name,
-            mean(v),
-            percentile(v, 0.5),
-            percentile(v, 0.9),
-            percentile(v, 0.99),
-            percentile(v, 1.0),
-            v.size());
-    };
     const Work w = work();
 
-    line("frame", frame_ms);
-    line("game tick", game_ms);
-    line("gpu", w.gpu);
+    put_times_row(out, "frame", frame_ms);
+    put_times_row(out, "game tick", game_ms);
+    put_times_row(out, "gpu", w.gpu);
     // Each side's work without its waits: on a slower device the frame is at least the largest.
-    line("window work", w.main);
+    put_times_row(out, "window work", w.main);
 
     // The render thread's row only with a threaded renderer.
     if (!w.render.empty()) {
-        line("render work", w.render);
+        put_times_row(out, "render work", w.render);
     }
+
+    const double length = seconds();
 
     // The rates are 0 for a capture of no length, rather than a division by zero.
     put(out,
@@ -660,8 +677,44 @@ std::string Recorder::report(const Context& context) const {
         length > 0.0 ? static_cast<double>(ticks) / length : 0.0,
         hitches,
         2.0 * median);
+}
 
-    // ---- Sections ----
+void Recorder::section_order(int parent, std::vector<int>& order) const {
+    // The series are in the order they were first timed, so children keep that order.
+    for (std::size_t i = 0; i < m_series.size(); ++i) {
+        // A child of `parent`, then its own subtree.
+        if (m_series[i].parent == parent) {
+            order.push_back(static_cast<int>(i));
+            section_order(static_cast<int>(i), order);
+        }
+    }
+}
+
+void Recorder::put_section_row(std::string& out, const Series& s, double n, double pass_frames) {
+    // Two spaces of indent for each level of depth.
+    std::string name(static_cast<std::size_t>(s.depth) * 2, ' ');
+
+    name += s.name;
+
+    // The name column is 34 wide: a name is cut to 33 so one space stays before the numbers.
+    if (name.size() > 33) {
+        name.resize(33);
+    }
+
+    // The p95 (0.95) and max of each side; a section never timed on the GPU shows "-".
+    put(out,
+        "{:<34}{:>7.2f}{:>7.2f}{:>7.2f}{:>8}{:>7}{:>8}{:>8}\n",
+        name,
+        s.cpu_sum / n,
+        percentile(s.cpu, 0.95),
+        percentile(s.cpu, 1.0),
+        s.gpu.empty() ? "-" : ms(s.gpu_sum / pass_frames),
+        s.gpu.empty() ? "-" : ms(percentile(s.gpu, 0.95)),
+        amount(static_cast<double>(s.draw_calls) / n),
+        amount(static_cast<double>(s.triangles) / n));
+}
+
+void Recorder::put_sections(std::string& out) const {
     // In their tree: each after its parent, in the order they were first timed. The heading names
     // the GPU's frames only when some frames were split to time their passes.
     put(out,
@@ -683,54 +736,25 @@ std::string Recorder::report(const Context& context) const {
     const double pass_frames = static_cast<double>(std::max<std::size_t>(m_pass_frames, 1));
     std::vector<int> order;
 
-    // Called below and by itself, on this thread: puts the children of `parent` in `order`,
-    // each followed by its own children.
-    const auto visit = [&](auto&& self, int parent) -> void {
-        // The series are in the order they were first timed, so children keep that order.
-        for (std::size_t i = 0; i < m_series.size(); ++i) {
-            // A child of `parent`, then its own subtree.
-            if (m_series[i].parent == parent) {
-                order.push_back(static_cast<int>(i));
-                self(self, static_cast<int>(i));
-            }
-        }
-    };
-    visit(visit, -1);
+    section_order(-1, order);
 
     // One row per section, in tree order.
     for (const int i : order) {
-        const Series& s = m_series[static_cast<std::size_t>(i)];
-        // Two spaces of indent for each level of depth.
-        std::string name(static_cast<std::size_t>(s.depth) * 2, ' ');
-
-        name += s.name;
-
-        // The name column is 34 wide: a name is cut to 33 so one space stays before the numbers.
-        if (name.size() > 33) {
-            name.resize(33);
-        }
-
-        // The p95 (0.95) and max of each side; a section never timed on the GPU shows "-".
-        put(out,
-            "{:<34}{:>7.2f}{:>7.2f}{:>7.2f}{:>8}{:>7}{:>8}{:>8}\n",
-            name,
-            s.cpu_sum / n,
-            percentile(s.cpu, 0.95),
-            percentile(s.cpu, 1.0),
-            s.gpu.empty() ? "-" : ms(s.gpu_sum / pass_frames),
-            s.gpu.empty() ? "-" : ms(percentile(s.gpu, 0.95)),
-            amount(static_cast<double>(s.draw_calls) / n),
-            amount(static_cast<double>(s.triangles) / n));
+        put_section_row(out, m_series[static_cast<std::size_t>(i)], n, pass_frames);
     }
 
     put(out, "```\n");
+}
 
-    // ---- Counters and gauges ----
+void Recorder::put_counters(std::string& out) const {
+    const double n = static_cast<double>(m_frames.size());
+
     put(out, "\n## Counters (a frame: avg / max)\n\n");
 
     // Each counter's mean and maximum over the frames, on one line.
     for (std::size_t c = 0; c < stats::kCounterCount; ++c) {
-        double sum = 0.0, max = 0.0;
+        double sum = 0.0;
+        double max = 0.0;
 
         // Sum the counter over the frames and keep its largest value.
         for (const FrameRow& f : m_frames) {
@@ -750,88 +774,107 @@ std::string Recorder::report(const Context& context) const {
     }
 
     put(out, "\n");
+}
 
-    // The gauges' section only when some gauge was set, sorted by name in a copy.
-    if (!m_gauges.empty()) {
-        std::vector<std::pair<std::string, Values>> gauges = m_gauges;
-
-        std::sort(gauges.begin(), gauges.end(), [](const auto& a, const auto& b) {
-            return a.first < b.first;
-        });
-        put(out, "\n## Gauges (avg / max)\n\n");
-        bool first = true;
-
-        // Each gauge's mean and maximum, a comma before every one but the first shown.
-        for (const auto& [name, v] : gauges) {
-            // A gauge that was only ever 0 is left out.
-            if (v.max == 0.0 && v.sum == 0.0) {
-                continue;  // never set to anything: says nothing here
-            }
-
-            put(out,
-                "{}{} {} / {}",
-                first ? "" : ", ",
-                name,
-                amount(v.sum / static_cast<double>(v.n)),
-                amount(v.max));
-            first = false;
-        }
-
-        put(out, "\n");
+void Recorder::put_gauges(std::string& out) const {
+    // The gauges' section only when some gauge was set.
+    if (m_gauges.empty()) {
+        return;
     }
 
-    // ---- The time line ----
+    // Sorted by name in a copy.
+    std::vector<std::pair<std::string, Values>> gauges = m_gauges;
+
+    std::sort(gauges.begin(), gauges.end(), [](const auto& a, const auto& b) {
+        return a.first < b.first;
+    });
+    put(out, "\n## Gauges (avg / max)\n\n");
+    bool first = true;
+
+    // Each gauge's mean and maximum, a comma before every one but the first shown.
+    for (const auto& [name, v] : gauges) {
+        // A gauge that was only ever 0 is left out.
+        if (v.max == 0.0 && v.sum == 0.0) {
+            continue;  // never set to anything: says nothing here
+        }
+
+        put(out,
+            "{}{} {} / {}",
+            first ? "" : ", ",
+            name,
+            amount(v.sum / static_cast<double>(v.n)),
+            amount(v.max));
+        first = false;
+    }
+
+    put(out, "\n");
+}
+
+std::size_t Recorder::put_time_row(
+    std::string& out, std::size_t at, double origin, double bucket
+) const {
+    // The bucket holding the next frame; a bucket with no frame gets no row.
+    const double row_start = origin + bucket * std::floor((m_frames[at].start_s - origin) / bucket);
+    std::size_t count = 0;
+    std::size_t row_ticks = 0;
+    std::size_t row_gpu = 0;
+    double sum = 0.0;
+    double max = 0.0;
+    double game = 0.0;
+    double gpu = 0.0;
+
+    // Take every frame that starts inside this bucket.
+    for (; at < m_frames.size() && m_frames[at].start_s < row_start + bucket; ++at) {
+        const FrameRow& f = m_frames[at];
+
+        count++;
+        sum += f.frame_ms;
+        max = std::max(max, f.frame_ms);
+
+        // The game's time is averaged over the tick frames only.
+        if (f.game_ms >= 0.0) {
+            game += f.game_ms;
+            row_ticks++;
+        }
+
+        // The GPU's time is averaged over the frames it was measured on.
+        if (f.gpu_ms >= 0.0) {
+            gpu += f.gpu_ms;
+            row_gpu++;
+        }
+    }
+
+    // Frames a second are the count over the summed frame time (1000 ms a second); a side not
+    // measured in the row shows "-".
+    put(out,
+        "{:>6.0f}{:>7.1f}{:>9.2f}{:>9.2f}{:>9}{:>9}\n",
+        row_start - origin,
+        sum > 0.0 ? 1000.0 * static_cast<double>(count) / sum : 0.0,
+        sum / static_cast<double>(count),
+        max,
+        row_ticks > 0 ? ms(game / static_cast<double>(row_ticks)) : std::string("-"),
+        row_gpu > 0 ? ms(gpu / static_cast<double>(row_gpu)) : std::string("-"));
+
+    return at;
+}
+
+void Recorder::put_time_line(std::string& out) const {
     // A row is a whole number of seconds, at least 1, so the rows are at most `kTimeLineRows`.
-    const double bucket = std::max(1.0, std::ceil(length / kTimeLineRows));
+    const double bucket = std::max(1.0, std::ceil(seconds() / kTimeLineRows));
 
     put(out, "\n## Time line ({:.0f} s a row)\n\n```\n", bucket);
     put(out, "{:>6}{:>7}{:>9}{:>9}{:>9}{:>9}\n", "s", "fps", "frame", "max", "game", "gpu");
     const double origin = m_frames.front().start_s;
 
-    // One row per bucket; the inner loop moves `at` past the row's frames, which ends this one.
+    // One row per bucket; put_time_row() moves `at` past the row's frames, which ends this one.
     for (std::size_t at = 0; at < m_frames.size();) {
-        // The bucket holding the next frame; a bucket with no frame gets no row.
-        const double row_start =
-            origin + bucket * std::floor((m_frames[at].start_s - origin) / bucket);
-        std::size_t count = 0, row_ticks = 0, row_gpu = 0;
-        double sum = 0.0, max = 0.0, game = 0.0, gpu = 0.0;
-
-        // Take every frame that starts inside this bucket.
-        for (; at < m_frames.size() && m_frames[at].start_s < row_start + bucket; ++at) {
-            const FrameRow& f = m_frames[at];
-
-            count++;
-            sum += f.frame_ms;
-            max = std::max(max, f.frame_ms);
-
-            // The game's time is averaged over the tick frames only.
-            if (f.game_ms >= 0.0) {
-                game += f.game_ms;
-                row_ticks++;
-            }
-
-            // The GPU's time is averaged over the frames it was measured on.
-            if (f.gpu_ms >= 0.0) {
-                gpu += f.gpu_ms;
-                row_gpu++;
-            }
-        }
-
-        // Frames a second are the count over the summed frame time (1000 ms a second); a side not
-        // measured in the row shows "-".
-        put(out,
-            "{:>6.0f}{:>7.1f}{:>9.2f}{:>9.2f}{:>9}{:>9}\n",
-            row_start - origin,
-            sum > 0.0 ? 1000.0 * static_cast<double>(count) / sum : 0.0,
-            sum / static_cast<double>(count),
-            max,
-            row_ticks > 0 ? ms(game / static_cast<double>(row_ticks)) : std::string("-"),
-            row_gpu > 0 ? ms(gpu / static_cast<double>(row_gpu)) : std::string("-"));
+        at = put_time_row(out, at, origin, bucket);
     }
 
     put(out, "```\n");
+}
 
-    // ---- The worst frames ----
+void Recorder::put_worst_frames(std::string& out) const {
     // The frames' indices, the slowest `kWorstFrames` sorted to the front.
     std::vector<std::size_t> worst(m_frames.size());
 
@@ -841,6 +884,7 @@ std::string Recorder::report(const Context& context) const {
     }
 
     const std::size_t shown = std::min(kWorstFrames, worst.size());
+    const double origin = m_frames.front().start_s;
 
     std::partial_sort(
         worst.begin(),
@@ -883,6 +927,57 @@ std::string Recorder::report(const Context& context) const {
             counter(stats::Counter::TextureUploadBytes) / 1024,
             counter(stats::Counter::BufferUploadBytes) / 1024);
     }
+}
+
+std::string Recorder::report(const Context& context) const {
+    std::string out;
+
+    put(out, "# OpenRAC diagnostics recording\n\n");
+
+    // The title line is left out when the caller gave none.
+    if (!context.title.empty()) {
+        put(out, "{}\n\n", context.title);
+    }
+
+    // The context's lines, as a list.
+    for (const auto& [name, value] : context.lines) {
+        put(out, "- {}: {}\n", name, value);
+    }
+
+    // Count the tick and between frames, and gather the frame and game times.
+    std::size_t ticks = 0;
+    std::size_t between = 0;
+    std::vector<float> frame_ms;
+    std::vector<float> game_ms;
+
+    // Every measured frame gives its frame time; the tick frames give the game's time too.
+    for (const FrameRow& f : m_frames) {
+        frame_ms.push_back(static_cast<float>(f.frame_ms));
+
+        // Only a tick's frame runs the game's code; the others are drawn between ticks.
+        if (f.kind == stats::FrameKind::Tick) {
+            ticks++;
+            game_ms.push_back(static_cast<float>(std::max(f.game_ms, 0.0)));
+        } else {
+            between++;
+        }
+    }
+
+    put_capture(out, ticks, between);
+
+    // With no frame, the rest of the report has nothing to show.
+    if (m_frames.empty()) {
+        put(out, "\nNo frame was measured.\n");
+        return out;
+    }
+
+    put(out, "\n## Verdict\n\n{}\n", verdict());
+    put_frame_times(out, frame_ms, game_ms, ticks);
+    put_sections(out);
+    put_counters(out);
+    put_gauges(out);
+    put_time_line(out);
+    put_worst_frames(out);
 
     return out;
 }

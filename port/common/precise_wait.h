@@ -55,7 +55,7 @@ public:
     }
 
     // How early to ask the system to wake, in seconds.
-    double seconds() const {
+    [[nodiscard]] double seconds() const {
         // No wake seen yet: there is nothing learned to go by.
         if (m_mean < 0.0) {
             return kStart;

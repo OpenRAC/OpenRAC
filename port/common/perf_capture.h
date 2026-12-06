@@ -132,6 +132,70 @@ private:
     // or the GPU when none was measured.
     std::array<double, 3> work_p90() const;
 
+    // Which side's time a pass is judged by.
+    enum class Side : std::uint8_t {
+        Cpu,
+        Gpu
+    };
+
+    // Returns the row of a measured frame `f`: its times, and each thread's work without its waits.
+    static FrameRow row_of(const stats::Frame& f);
+    // Returns the CPU and GPU time of each series in `f`, -1 for one not in it, making the series of
+    // new sections; GPU times only when `pass_times`. Adds each section's draws and triangles.
+    std::vector<std::pair<double, double>> section_sums(const stats::Frame& f, bool pass_times);
+    // Puts series `index`, at `cpu` ms, in `row`'s three costliest when it is costlier than one.
+    static void rank_top(FrameRow& row, std::size_t index, double cpu);
+    // Adds each series' times from `in_frame` (section_sums()) to it, and ranks the top-level ones
+    // in `row`.
+    void take_sums(const std::vector<std::pair<double, double>>& in_frame, FrameRow& row);
+    // Adds each gauge of `f` to its sum, maximum and count.
+    void take_gauges(const stats::Frame& f);
+
+    // Returns the mean frame time over the measured frames; there is at least one.
+    double mean_frame() const;
+    // Returns the costliest top-level section by mean CPU time, and that time; the game tick, at
+    // `game` ms, when none costs more.
+    std::pair<std::string, double> costliest_section(double game) const;
+    // Returns whether `s` is a pass: a section directly inside the top-level `render`.
+    bool is_pass(const Series& s) const;
+    // Names the costliest pass on `side`, with its mean time; empty when no pass took any time.
+    // GPU means are over `pass_frames`, CPU means over every frame.
+    std::string costliest_pass(Side side, double pass_frames) const;
+    // Returns the sum of every pass's GPU mean over `pass_frames`.
+    double passes_gpu(double pass_frames) const;
+    // Puts the verdict's first sentence, what bounds the frame, to `out`. `gpu` is -1 when not
+    // measured.
+    void put_bound(std::string& out, double frame, double cpu, double gpu, double swap) const;
+    // Puts how much slower a device may be and still keep 60 frames a second, when work was
+    // measured.
+    void put_headroom(std::string& out) const;
+
+    // Puts the report's capture line: length, frame counts and target.
+    void put_capture(std::string& out, std::size_t ticks, std::size_t between) const;
+    // Puts the frame-time table and the rates; `game_ms` has a time per tick frame.
+    void put_frame_times(
+        std::string& out,
+        const std::vector<float>& frame_ms,
+        const std::vector<float>& game_ms,
+        std::size_t ticks
+    ) const;
+    // Appends the series under `parent` (-1 for the top) to `order`, each followed by its own.
+    void section_order(int parent, std::vector<int>& order) const;
+    // Puts the sections' row for `s`: CPU means over `n` frames, GPU means over `pass_frames`.
+    static void put_section_row(std::string& out, const Series& s, double n, double pass_frames);
+    // Puts the sections' table, in their tree.
+    void put_sections(std::string& out) const;
+    // Puts each counter's mean and maximum a frame.
+    void put_counters(std::string& out) const;
+    // Puts each gauge's mean and maximum, when any gauge was set.
+    void put_gauges(std::string& out) const;
+    // Puts the time line's row for the bucket holding frame `at`; returns the first frame after it.
+    std::size_t put_time_row(std::string& out, std::size_t at, double origin, double bucket) const;
+    // Puts the time line, a row per `bucket` seconds with frames in it.
+    void put_time_line(std::string& out) const;
+    // Puts the slowest frames, each with its costliest sections and uploads.
+    void put_worst_frames(std::string& out) const;
+
     double m_target_ms;              // The frame time the run should keep, in milliseconds.
     std::vector<FrameRow> m_frames;  // A row per measured frame, in order.
     std::size_t m_skipped = 0;       // Held and picture frames.

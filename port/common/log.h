@@ -73,7 +73,7 @@ std::string header_text();
 
 // After this many bytes in a session's file, only warnings and errors are written to it (the rest
 // goes on to stderr): a debugging switch left on cannot fill the disc.
-inline constexpr std::size_t kSessionFileLimit = 32u * 1024 * 1024;
+inline constexpr std::size_t kSessionFileLimit = std::size_t{32} * 1024 * 1024;
 
 // Returns `text` with the player's home folder ($HOME, %USERPROFILE%) as `~`.
 std::string tidy(std::string_view text);
