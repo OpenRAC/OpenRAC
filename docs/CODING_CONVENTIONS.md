@@ -66,9 +66,9 @@ count.
 | Code | Path | Follows |
 |---|---|---|
 | The port's C++ | every `.cpp`, `.mm` and C++ `.h` under `port/` | every rule on this page |
-| The port's own C | the C contracts (`port/runtime/include/openrac/`, `port/game/common/include/openrac/`), `port/game/common/lib/*.c`, `port/game/*/host/*.c`, `port/tests/*.c`, `port/android/compat/` | sections 5, 6, 7, 8 (C names), 14, 15, 23: layout, comments, documentation, the C boundary, per-game tables, licence lines. Not the C++-only rules |
+| The port's own C | the C contracts (`port/runtime/include/openrac/`, `port/game/common/include/openrac/`), `port/game/common/lib/*.c`, `port/game/common/script_binding_none.c`, `port/game/*/host/*.c`, `port/tests/*.c`, `port/android/compat/` | sections 5, 6, 7, 8 (C names), 14, 15, 23: layout, comments, documentation, the C boundary, per-game tables, licence lines. Not the C++-only rules |
 | A game's hand C | `port/game/*/hand/` | not this page: it is the game's C on its way into `games/` ([LAYOUT.md](LAYOUT.md)) and keeps the decompilation's style |
-| Generated C | hostgen's output in build trees, `port/game/rac1/script_binding.c` | not this page: change the generator, never the output |
+| Generated C | hostgen's output in build trees, `port/game/*/script_binding.c` (from `sdk/tools/gen_binding.py`) | not this page: change the generator, never the output |
 | The decompilations | `games/` | never edited from port work |
 | Python | `port/tools/` | the repository's Python habits: licence lines (23.1), a module docstring with the usage, `unittest` tests beside the tool |
 | The mod SDK | `sdk/include/` | its own rules ([MODS.md](port/MODS.md)): `openrac_mod.h` is a C ABI, `mod.hpp` a C++17 layer compiled into mods |
@@ -763,7 +763,7 @@ They share a name.
 | `renderer/vulkan/` | `openrac::vkgl` | `openrac_renderer_vulkan` | exists |
 | `scene/` | `openrac::scene` | `openrac_scene` | exists (with `openrac_scene_renderer`, its GPU library) |
 | `enhanced/` | `openrac::lighting` | `openrac_enhanced` | exists |
-| `game/common/` | `openrac::host` for new code (`openrac::frontend`, `openrac::mods` today) | `openrac_host` | arriving with P3-02 |
+| `game/common/` | `openrac::host` once P3-02 makes the target; until then new code uses the namespace of the files beside it (`openrac::frontend`, `openrac::program`, `openrac::mods`), so one directory never mixes two | `openrac_host` | arriving with P3-02 |
 | `game/<game>/` | `openrac::game::<game>` (`openrac::game::rac1`) | `openrac_game_<id>` | C today; C++ with the profiles (P2-03) |
 | `viewer/`, `extract/` | `openrac::viewer`, `openrac::extract` | the programs | exist |
 
@@ -982,9 +982,14 @@ A module's state is an object: created by the code that uses the module, passed 
 what needs it, destroyed when its owner goes. New code adds no mutable namespace-scope variable, no
 function-local `static` that holds state, and no singleton (`instance()`).
 
-The one exception is a C callback that carries no user pointer (a signal handler, the crash handler,
-an `atexit` function): it may reach its state through one pointer in an anonymous namespace, named
-`g_<what>`, whose comment says which callback needs it and who sets it.
+The exceptions, each in an anonymous namespace, named `g_<what>`, with a comment saying who needs it
+and who sets it:
+
+- a C callback that carries no user pointer (a signal handler, the crash handler, an `atexit`
+  function), or a C entry point of a contract that carries none (14.3): it reaches its state through
+  one pointer;
+- state a signal handler or the crash handler reads, which must exist before any constructor runs
+  and need no lock: `constinit` storage (fixed arrays, atomics), never a type that allocates.
 
 Existing file-global state (`g` and its 1,125 uses in 15 files) moves into objects module by module,
 each with characterisation tests first (section 24). Code you add to such a file does not add to
@@ -1033,6 +1038,9 @@ it does. At most 60 lines from `{` to `}`, at most five parameters (more go into
 nested levels of `if`, `for`, `while` or `switch`. Past a limit, split on the seams the group
 comments already mark: the comments become function names. The exceptions are a `switch` that
 dispatches, where every case is a label and one statement, and the hot paths of section 21.
+clang-tidy still counts their lines, so the function's name line carries
+`// NOLINT(readability-function-size): <reason>` (`a dispatch, one statement a case`, or the `Hot path:`
+line's limit); that is how such a function passes check 3 of section 25.
 
 ### 12.3 Parameters
 
@@ -1057,7 +1065,9 @@ A lambda that is stored (a callback, a thread body, a deferred task) lists its c
 `[this]`, `[this, frame = m_frame]`. Never `[&]` or `[=]` there; a stored lambda may outlive the
 frame. `[&]` is for a lambda used and gone before the function returns (a predicate). A lambda of
 more than three lines is a named function, unless it is a thread body or a callback registration,
-which is commented from above.
+which is commented from above, or the body handed to `c_boundary::call` (14.3): that lambda is the
+C entry point's own body, called and gone before the entry point returns, so it may capture `[&]`
+and run past three lines.
 
 ### 12.6 Guard clauses
 
@@ -1185,10 +1195,18 @@ They stay C.
 | `ee.h`, `ee_ops.h` | `port/runtime/include/openrac/` | the EE's registers and operations as translated C uses them |
 | `ps2float.h` | `port/runtime/include/openrac/` | the console's float arithmetic, for translated C |
 | `host_env.h` | `port/runtime/include/openrac/` | the `OPENRAC_*` variables of `common/env.h`'s table, for C (`openrac_env_string`) |
+| `foreign.h` | `port/runtime/include/openrac/` | imported moby classes: another level's program run in the level loaded |
 | `game_host.h` | `port/game/common/include/openrac/` | what a game gives the host program and asks of it (`openrac_front_end`, `openrac_game_crash`) |
 | `game_lib.h` | `port/game/common/include/openrac/` | the library replacements the games call (`libraries.tsv` binds them) |
 | `script_binding.h` | `port/game/common/include/openrac/` | a game's binding for script mods |
 | `sound_engine.h` | `port/game/common/include/openrac/` | the sound engine the games' C drives |
+| `asm_part.h` | `port/game/common/include/openrac/` | between a game built without the disc and its part built from the disc later (`tools/asm_part.py`) |
+| `frame.h` | `port/game/common/include/openrac/` | the native frame recorder, as a game's host C feeds it ([FRAME_RECORDER.md](port/FRAME_RECORDER.md)) |
+| `material.h` | `port/game/common/include/openrac/` | a native material: how a draw of the world's effects blends, tests alpha and depth, and writes |
+| `mp_ui.h` | `port/game/common/include/openrac/` | the native multiplayer screens (`port/mpui`) as the games' C uses them |
+| `picture.h` | `port/game/common/include/openrac/` | what a game's host C says about the picture its display lists make |
+| `pose_anim.h` | `port/game/common/include/openrac/` | what a posed moby's animation does at a pose, on plain numbers so a test runs it without the game |
+| `ui.h`, `ui_item.h` | `port/game/common/include/openrac/` | the 2D layer every game shares (`port/ui`), and its quads as the game's data alone |
 | `openrac_mod.h` | `sdk/include/openrac/` | the mod C ABI ([MODS.md](port/MODS.md)) |
 
 `memory.h` and `elf.h`, in the same directory as the runtime's contracts, are C++ headers of the
@@ -1202,7 +1220,7 @@ them, the rest of the page does.
   included by `guest.h`). It keeps its `#ifndef OPENRAC_<NAME>_H` include guard.
 - C types only: fixed-width integers, pointers, structs of them, function pointers. No C++ type, no
   exception, no ownership passed without a function to give it back.
-- Changing a contract is not a refactor (the restructure plan never changes them). A change is its
+- Changing a contract is not a refactor (the restructure's rules in [PROGRESS.md](restructure/PROGRESS.md) never change them). A change is its
   own `feat` or `fix` commit; `openrac_mod.h` follows its versioning rules (MODS.md) and its hook
   ids never change.
 
@@ -1214,8 +1232,13 @@ them, the rest of the page does.
   `game_host.h`.
   The library replacements of `game_lib.h` are one file per library in `game/common/lib/`.
   `extern "C"` definitions appear only in those files and in tests. The check in CI holds new files
-  to it; the sites elsewhere today (`frontend.cpp`, `main.cpp`, `fixes.cpp`, `mods.cpp`,
-  `mod_scripts.cpp`, `platform/window.cpp`) move with P2-08.
+  to it. P2-08 added the C-boundary wrapper but did not move the older sites; each moves with its
+  module's pass:
+  - `game/common`: `fixes.cpp`, `frontend.cpp`, `frontend/world.cpp`, `main.cpp`, `mods.cpp`,
+    `mod_scripts.cpp`, `program/levels.cpp`, `program/sound.cpp`;
+  - `platform`: `window.cpp`;
+  - `renderer/vulkan`: `pipelines/builtin_shader_package.cpp` and `pipelines/empty_shader_package.cpp`
+    (`openrac_shader_package`).
 - C++ never includes a header hostgen generates. What it needs from the game comes through a
   contract.
 - Game C (generated, hand, host C) never includes a C++ header.
@@ -1250,9 +1273,9 @@ profile; new code adds no game branch or address to shared code.
   not an exception.
 - `getenv` with an `OPENRAC_*` name, or a name that is not a literal, appears only in
   `common/env.cpp` and in `runtime/host_env.cpp`, the C side of the contract.
-  `check_conventions.py` holds every file to it (section 2); the files that still read a variable
-  with `getenv` are its listed exceptions, each until the package that moves its reads (rac1's host
-  C: P2-38). A variable the port does not own (`DISPLAY`, `VULKAN_SDK`) is read in C++ through
+  `check_conventions.py` holds every file to it (section 2); its one listed exception
+  (`GETENV_EXCEPTIONS`) is a test that reads the switch to know what to expect. rac1's host C moved
+  its reads in P2-38. A variable the port does not own (`DISPLAY`, `VULKAN_SDK`) is read in C++ through
   `env::system_variable`.
 - A new variable is a row of the table, documented in DEBUGGING.md, and named `OPENRAC_` and what it
   controls, in upper snake case.
@@ -1302,8 +1325,9 @@ reads `~`).
 The modules form layers. A module includes and links only modules at or below its own layer:
 
 ```
-common  <  runtime  <  platform, assets, audio, media  <  renderer (gl, vulkan)
-        <  scene  <  enhanced  <  host (game/common)  <  game/<id>  <  apps (viewer, extractor, tools)
+common, sdk  <  runtime  <  platform, assets, audio, media, mpui  <  renderer (gl, vulkan, world), materials
+             <  scene  <  enhanced  <  host (game/common), ui  <  game/<id>
+             <  apps (viewer, extract, tools, android, ios, tests)
 ```
 
 - Lower never includes higher.
@@ -1385,7 +1409,8 @@ into `guest.h`) may break a few rules to be fast, only these, and every break is
 | 12.7 ternaries | a branch-free select the compiler would not find | a comment giving the plain form |
 
 Braces, comments, naming, layout and documentation never deviate. A `Hot path:` line names the rule
-it breaks and how the cost was measured. `[[likely]]`, `[[unlikely]]` and inlining attributes need a
+it breaks and how the cost was measured; a break of 12.2 also carries the `NOLINT` of 12.2 on the
+function's name line. `[[likely]]`, `[[unlikely]]` and inlining attributes need a
 measurement in their comment; "faster" without a number is not a reason.
 
 ---
@@ -1500,7 +1525,7 @@ These come from [CONTRIBUTING.md](../CONTRIBUTING.md), [SOURCING.md](policy/SOUR
 ## 24. Migrating existing code
 
 Most of the port was written before this page. It reaches the rules gradually, never in a sweep
-over the tree (the restructure plan forbids mass renames and reformatting).
+over the tree (the restructure's rules in [PROGRESS.md](restructure/PROGRESS.md) forbid big-bang renames and reformatting).
 
 ### 24.1 The migrations and who does them
 
@@ -1509,7 +1534,7 @@ over the tree (the restructure plan forbids mass renames and reformatting).
 | `static` at namespace scope | anonymous namespace | when a file is restructured, in a `refactor(port)` commit |
 | file-global `g` state | a state object (11.4) | one module per package: `renderer/vulkan` with P3-03, the rest as each module is restructured |
 | `getenv` | `common/env.h` | done (P1-03 to P2-38); only a test reads one directly (`GETENV_EXCEPTIONS`) |
-| `extern "C"` outside contract files, no catch-all | the contract's file, the wrapper | P2-08 |
+| `extern "C"` outside contract files, no catch-all | the contract's file, the wrapper | P2-08 made the wrapper; the sites move with their module's pass (14.3) |
 | game-id branches and addresses in shared code | `GameProfile` | P2-03, P3-02 |
 | test stanzas written out in `cmake/*.cmake` | `openrac_add_test`, `openrac_add_c_test` | when the file is restructured |
 | raw `new`/`delete`, `printf`, missing doc comments | owners, the log, documentation | when the function is touched |
