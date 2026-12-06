@@ -23,8 +23,13 @@
 #include "rac2.h"
 
 #define WIDESCREEN RAC2_ADDR(0x001A7BB1u)
-#define CUTSCENE_ACTIVE RAC2_ADDR(0x001B15A8u)
-#define CUTSCENE_BARS RAC2_ADDR(0x001B15ACu)
+/* Above the level base, so read where the port keeps them (OPENRAC_DATA). The raw address is a
+ * level's own memory, which is often not 0 in play. */
+#define CUTSCENE_ACTIVE OPENRAC_DATA(RAC2_ADDR(0x001B15A8u))
+#define CUTSCENE_BARS OPENRAC_DATA(RAC2_ADDR(0x001B15ACu))
+
+/* The game's view was last built with the byte set. */
+static int view_wide;
 
 /* The game's view was last built with the byte set. */
 static int view_wide;

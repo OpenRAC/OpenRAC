@@ -429,3 +429,5 @@ func_0027E2A8	graphics	gfx_set_clear_color_packet	wrap	the screen-wide fade and 
 func_0027CB48	graphics	DoGifPaging	wrap	remembers where the list ended after the frame's last paging, which the fade's proof reads (rac2/host/screen_fade.c)	void (void)
 func_0027DDE8	graphics	DrawLetterboxBars	wrap	the cutscenes' letterbox bars: its own C runs, and the bars' packet, after RenderFrame's TEST 0x33001 (colour only, depth ALWAYS), is taken back and recorded as two opaque black fills (rac2/host/letterbox.c, docs/port/SCREEN_EFFECTS.md section 5.2); the game's own with no window or OPENRAC_UI_REPLAY	void (void)
 func_0027AF28	graphics	UpdateViewContext	wrap	the view's tangents: with Cutscenes in 16:9 (cutscene_widescreen) and a wide picture, a cutscene's view is framed as the game's own 16:9 mode frames it (host/cutscene_wide.c)
+# This release's own rows (release.json "extra").
+func_00131620	scf	sceScfGetLanguage	host	The PAL SDK language reader uses the port console language, as RAC1 does; the cached OSD word can predate the restored menu choice (T-69).	int (void)

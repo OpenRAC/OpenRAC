@@ -72,6 +72,40 @@ void draw_cells(const Page& page, int s, Picture& out) {
     }
 }
 
+// Whether the atlas part from `left`, `top` to `right`, `bottom` (inclusive) has a texel with any
+// opacity.
+bool any_texel(
+    const std::uint8_t* atlas, int atlas_width, int left, int top, int right, int bottom
+) {
+    for (int y = top; y <= bottom; ++y) {
+        for (int x = left; x <= right; ++x) {
+            const std::size_t at =
+                (static_cast<std::size_t>(y) * static_cast<std::size_t>(atlas_width)
+                 + static_cast<std::size_t>(x))
+                * 4;
+            // Any opacity at all counts: a faint pixel is still the pack's.
+            if (atlas[at + 3] != 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Makes the texels from `x0`, `y0` to before `x1`, `y1` of `rgba` (`width` wide) clear and black.
+void clear(std::uint8_t* rgba, int width, int x0, int y0, int x1, int y1) {
+    for (int y = y0; y < y1; ++y) {
+        std::fill_n(
+            rgba
+                + (static_cast<std::size_t>(y) * static_cast<std::size_t>(width)
+                   + static_cast<std::size_t>(x0))
+                      * 4,
+            static_cast<std::size_t>(std::max(x1 - x0, 0)) * 4,
+            std::uint8_t{0}
+        );
+    }
+}
+
 }  // namespace
 
 void set(Owner owner, std::vector<Page> pages) {
@@ -237,7 +271,8 @@ bool unpainted(
                      c.sharp,
                      c.blank,
                      c.glyphs,
-                     page.atlas}
+                     page.atlas,
+                     page.shown}
                 );
             }
         }
@@ -287,6 +322,10 @@ void draw_glyphs(
         const int y0 = std::max(static_cast<int>(std::floor(dy)), 0);
         const int x1 = std::min(static_cast<int>(std::ceil(dx + dw)), width);
         const int y1 = std::min(static_cast<int>(std::ceil(dy + dh)), height);
+        // A pack's own key takes the place whole, so its shape can be smaller than the game's.
+        if (g.replaces && any_texel(atlas, atlas_width, left, top, right, bottom)) {
+            clear(rgba, width, x0, y0, x1, y1);
+        }
         for (int y = y0; y < y1; ++y) {
             const double fy = sy + (y + 0.5 - dy) * sh / dh - 0.5;
             const int ty = static_cast<int>(std::floor(fy));

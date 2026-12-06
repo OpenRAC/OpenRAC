@@ -389,7 +389,7 @@ void draw_text(Picture& p, std::string_view text) {
 Picture key_picture(const std::string& label, bool narrow) {
     Picture p{};
     p.x1 = narrow ? kNarrowX1 : kFaceX1;
-    // The key's own picture first, then its glyphs.
+    // The key's own picture first, in place of the game's when a pack draws one, then its glyphs.
     p.glyphs.push_back(
         {(narrow ? kCellW : 0) * kGlyphAtlasScale,
          kAtlasKeysY * kGlyphAtlasScale,
@@ -398,7 +398,8 @@ Picture key_picture(const std::string& label, bool narrow) {
          0.0f,
          0.0f,
          static_cast<float>(kCellW),
-         static_cast<float>(kCellH)}
+         static_cast<float>(kCellH),
+         true}
     );
     const int top = (kFaceY0 + kFaceY1 - 10) / 2;
     // The mouse alone, or a button of it lit.
@@ -486,6 +487,14 @@ Rgb rgb(const std::uint8_t* palette, std::uint8_t i) {
     return {static_cast<double>(e[0]), static_cast<double>(e[1]), static_cast<double>(e[2])};
 }
 
+// Alpha 0x80 is opaque, as the GS reads it.
+constexpr std::uint8_t kOpaque = 0x80;
+
+// Whether palette entry `i` is drawn opaque.
+bool opaque(const std::uint8_t* palette, std::uint8_t i) {
+    return palette[csm1(i) * 4u + 3u] >= kOpaque;
+}
+
 double distance(Rgb a, Rgb b) {
     return std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b);
 }
@@ -561,12 +570,17 @@ bool blank_key(const std::uint8_t* font, const std::uint8_t* palette, Key& out) 
     }
     std::memcpy(out.plane, coef, sizeof coef);
     // The letters' white: the brightest entry of the L1 tab; their edge: the tab's entry nearest a
-    // middle grey.
+    // middle grey. Both opaque: the clear texels around the tab are grey too, and would leave a
+    // hole in the key.
     double brightest = -1.0, edge_off = 1e9;
     for (int y = 0; y < kCellH; ++y) {
         for (int x = 0; x < kCellW; ++x) {
             const std::uint8_t i = tab(0, x, y);
             out.cell[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)] = i;
+            // A clear texel is no colour of the key's.
+            if (!opaque(palette, i)) {
+                continue;
+            }
             const Rgb c = rgb(palette, i);
             if (c.r + c.g + c.b > brightest) {
                 brightest = c.r + c.g + c.b;
@@ -744,6 +758,41 @@ std::vector<std::uint8_t> sharp_picture(
     return out;
 }
 
+// The glyph atlas as a dump shows it: glyph_atlas() with the font's tab (`wide`) and narrow key
+// (`narrow`) drawn in the keys' boxes, so a pack maker sees the keys and can change them.
+std::shared_ptr<const renderer::sharp_cells::Picture> shown_atlas(
+    const Key& wide, const Key& narrow, const std::uint8_t* palette
+) {
+    auto out = std::make_shared<renderer::sharp_cells::Picture>(*glyph_atlas());
+    constexpr int s = kGlyphAtlasScale;
+    // The tab's box first, then the narrow key's beside it.
+    for (const bool is_narrow : {false, true}) {
+        const Key& key = is_narrow ? narrow : wide;
+        Picture blank{};
+        blank.x1 = is_narrow ? kNarrowX1 : kFaceX1;
+        const std::vector<std::uint8_t> sharp = sharp_picture(blank, key, palette);
+        const int left = (is_narrow ? kCellW : 0) * s, top = kAtlasKeysY * s;
+        for (int y = 0; y < kCellH * s; ++y) {
+            for (int x = 0; x < kCellW * s; ++x) {
+                // The sharp picture's pixel under this one's centre, and the texel's opacity.
+                const int sx = (2 * x + 1) * kSharp / (2 * s), sy = (2 * y + 1) * kSharp / (2 * s);
+                const std::uint8_t* from =
+                    sharp.data() + static_cast<std::size_t>(sy * kCellW * kSharp + sx) * 3;
+                const std::uint8_t texel =
+                    key.cell[static_cast<std::size_t>(y / s)][static_cast<std::size_t>(x / s)];
+                std::uint8_t* o =
+                    out->pixels.data()
+                    + (static_cast<std::size_t>(top + y) * static_cast<std::size_t>(out->width)
+                       + static_cast<std::size_t>(left + x))
+                          * 4;
+                std::copy_n(from, 3, o);
+                o[3] = palette[csm1(texel) * 4u + 3u];
+            }
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas() {
@@ -804,7 +853,7 @@ std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas() {
                     std::uint8_t* o =
                         out->pixels.data() + static_cast<std::size_t>(y * out->width + x) * 4;
                     o[0] = o[1] = o[2] = shade;
-                    o[3] = 0x80;  // opaque, as the GS reads it (and as a dumped font is)
+                    o[3] = kOpaque;  // as a dumped font is
                 }
             }
         }
@@ -875,6 +924,9 @@ bool paint(const Fonts& f, const Labels& labels) {
             return false;
         }
     }
+    // The first font's keys, drawn in the atlas a dump shows (the narrow one as Cross has it).
+    const auto shown =
+        shown_atlas(keys[0], narrow_key(keys[0], row_of(f.font[0], 0) + kCellU[Cross]), f.palette);
     // Each font's new rows of cells, and the renderer's sharp pictures of them.
     std::array<std::vector<std::uint8_t>, kFontsMax> rows;
     std::vector<renderer::sharp_cells::Page> pages(static_cast<std::size_t>(f.count));
@@ -886,7 +938,8 @@ bool paint(const Fonts& f, const Labels& labels) {
              static_cast<int>(kFontBytes / kFontWidth),
              kSharp,
              {},
-             glyph_atlas()};
+             glyph_atlas(),
+             shown};
     }
     for (int c = 0; c < kCells; ++c) {
         const std::string& label = labels[static_cast<std::size_t>(c)];

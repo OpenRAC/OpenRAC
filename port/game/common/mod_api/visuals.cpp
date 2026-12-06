@@ -860,7 +860,7 @@ bool sharp_page(const openrac_sharp_page& p, renderer::sharp_cells::Page& out, s
     if (stride == 0) {
         return false;
     }
-    out = {p.width, p.height, p.scale, {}, nullptr};
+    out = {p.width, p.height, p.scale, {}, nullptr, nullptr};
     out.cells.reserve(static_cast<std::size_t>(p.count));
     for (int i = 0; i < p.count; ++i) {
         const openrac_sharp_cell& c = sized_element(p.cells, stride, i);

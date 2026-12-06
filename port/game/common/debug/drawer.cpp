@@ -672,6 +672,11 @@ void drawer(const Shown& shown) {
                 }
             }
             front->PopClipRect();
+            // A drag ends with the finger lifted (after its release was seen above, so the lift
+            // is not a tap): the row may glide again when LB, RB or the rows pick a section.
+            if (!ImGui::IsMouseDown(0)) {
+                s_strip_drag = false;
+            }
             // LB and RB step through the sections as a tap would, held for one after another,
             // and the pad's focus goes along.
             const int step = tab_step();
