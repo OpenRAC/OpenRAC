@@ -104,6 +104,10 @@ LambdaBodyIndentation: Signature
 SortIncludes: CaseSensitive
 IncludeBlocks: Regroup
 IncludeCategories:
+  # <windows.h> leads its group: <psapi.h> and <dbghelp.h> use its types without including it.
+  - Regex: '^<windows\.h>$'
+    Priority: 2
+    SortPriority: 1
   - Regex: '^<SDL3/'
     Priority: 3
   - Regex: '^<(sys|mach|mach-o|android|linux|arpa|netinet)/'

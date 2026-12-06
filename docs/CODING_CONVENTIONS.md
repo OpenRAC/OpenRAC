@@ -846,7 +846,8 @@ line between each:
 
 1. The file's own header (a `.cpp` only).
 2. The standard library, the C library and the operating system's headers, in angle brackets:
-   `<array>`, `<cstdint>`, `<sys/mman.h>`, `<windows.h>`.
+   `<array>`, `<cstdint>`, `<sys/mman.h>`, `<windows.h>`. `<windows.h>` comes first in the group,
+   since `<psapi.h>` and `<dbghelp.h>` use its types without including it.
 3. SDL3: `<SDL3/SDL.h>`.
 4. The port's own headers, in double quotes, written from `port/`: `"renderer/gl/gl.h"`,
    `"common/log.h"`. The C contracts as `"openrac/guest.h"`.
