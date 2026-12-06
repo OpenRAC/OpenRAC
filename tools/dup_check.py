@@ -6,7 +6,8 @@ Repeated code in OpenRAC's own C and C++ (docs/CODING_CONVENTIONS.md, section 22
 
   python3 tools/dup_check.py                 list copies not in the baseline; exit 1 if any
   python3 tools/dup_check.py --all           list every copy, the baseline's too
-  python3 tools/dup_check.py --report-only   the check, but always exit 0 (CI uses it for now)
+  python3 tools/dup_check.py --report-only   the check, but always exit 0
+  python3 tools/dup_check.py --since REF     and exit 1 when the baseline gained a line with no reason
   python3 tools/dup_check.py --write-baseline
                                              write every copy found to the baseline
   python3 tools/dup_check.py --tokens N      the shortest run that counts (default 60)
@@ -23,7 +24,10 @@ generated files (a "Do not edit" in their first two lines) and without tests (a 
 
 The baseline (tools/dup_check_baseline.tsv) holds one line per accepted copy: the two files and a
 hash of the repeated tokens, so moving the code within its files does not change the line. A line
-may end in a tab and the reason the copy stays.
+may end in a tab and the reason the copy stays. The baseline only shrinks: a copy that goes is
+dropped from it (a stale line is reported), and a line is added only with its reason, for two
+pieces of code that look alike by accident (--since checks it). A line
+without a reason is reported too, until each module's pass removes its copy or gives the reason.
 """
 import argparse
 import hashlib
@@ -186,25 +190,38 @@ def make_copy(names: List[str], files: Dict[str, List[Token]], words: Dict[str, 
     return Copy((a, b), lines, end - start, key)
 
 
-def read_baseline() -> Set[str]:
-    """The accepted copies, without their reasons."""
-    if not BASELINE.exists():
-        return set()
+def parse_baseline(text: str) -> Dict[str, str]:
+    """The accepted copies of a baseline's text, each with its reason ("" when it has none)."""
+    accepted = {}
 
-    accepted = set()
-
-    for line in BASELINE.read_text().splitlines():
+    for line in text.splitlines():
         if line and not line.startswith("#"):
-            accepted.add("\t".join(line.split("\t")[:3]))
+            fields = line.split("\t")
+            accepted["\t".join(fields[:3])] = "\t".join(fields[3:])
 
     return accepted
 
 
+def read_baseline() -> Dict[str, str]:
+    """The accepted copies, each with its reason."""
+    return parse_baseline(BASELINE.read_text()) if BASELINE.exists() else {}
+
+
+def baseline_at(ref: str) -> Dict[str, str]:
+    """The accepted copies of the baseline at the git revision REF (none if it had no baseline)."""
+    relative = BASELINE.relative_to(ROOT).as_posix()
+    shown = subprocess.run(["git", "show", f"{ref}:{relative}"], cwd=ROOT, capture_output=True, text=True)
+
+    return parse_baseline(shown.stdout) if shown.returncode == 0 else {}
+
+
 def write_baseline(copies: Iterable[Copy]) -> None:
-    """Every copy found becomes an accepted one."""
+    """Every copy found becomes an accepted one; a line already there keeps its reason."""
     header = ("# Copies tools/dup_check.py accepts (docs/CODING_CONVENTIONS.md, 22.6): file, file,\n"
               "# hash of the repeated tokens, and optionally a tab and why the copy stays.\n")
+    reasons = read_baseline()
     lines = sorted({c.baseline_line() for c in copies})
+    lines = [line + ("\t" + reasons[line] if reasons.get(line) else "") for line in lines]
     BASELINE.write_text(header + "".join(line + "\n" for line in lines))
 
 
@@ -215,6 +232,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--report-only", action="store_true")
     parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument("--since", metavar="REF", help="fail when the baseline gained a line with no reason")
     args = parser.parse_args(argv)
 
     files: Dict[str, List[Token]] = {}
@@ -232,7 +250,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"dup_check: {len(copies)} copies written to {BASELINE.relative_to(ROOT)}")
         return 0
 
-    accepted = set() if args.all else read_baseline()
+    baseline = read_baseline()
+    accepted = set() if args.all else set(baseline)
     new = [c for c in copies if c.baseline_line() not in accepted]
 
     for copy in new:
@@ -240,7 +259,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     label = "copies" if args.all else "new copies"
     print(f"dup_check: {len(new)} {label} in {len(files)} files", file=sys.stderr)
-    return 0 if args.report_only or not new else 1
+    failed = bool(new)
+
+    # A line added since REF needs its reason (22.6): without one it is a copy let in.
+    if args.since:
+        grown = sorted(line for line in set(baseline) - set(baseline_at(args.since)) if not baseline[line])
+
+        for line in grown:
+            print(f"added to the baseline since {args.since} with no reason: {line}")
+
+        failed = failed or bool(grown)
+
+    # Advisories: a line whose copy is gone (drop it), and a line with no reason yet. Only on a
+    # whole run, since a run over some paths does not find the copies elsewhere.
+    if not args.paths and not args.all:
+        found = {c.baseline_line() for c in copies}
+        stale = sorted(line for line in baseline if line not in found)
+
+        for line in stale:
+            print(f"stale (advisory): the copy is gone, drop it from the baseline: {line}")
+
+        unexplained = sum(1 for reason in baseline.values() if not reason)
+        print(f"dup_check: {len(stale)} stale lines, {unexplained} lines without a reason (advisory)",
+              file=sys.stderr)
+
+    return 0 if args.report_only or not failed else 1
 
 
 if __name__ == "__main__":
