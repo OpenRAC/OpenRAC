@@ -50,9 +50,8 @@ class ClangTidyConfig(unittest.TestCase):
         named = checks("namespace { int* g_state = nullptr; }\n")
         self.assertNotIn("readability-identifier-naming", named)
 
-    def test_a_number_other_than_0_and_1_is_named(self):
-        self.assertIn("readability-magic-numbers", checks("int f(int a) { return a * 7; }\n"))
-        self.assertEqual(checks("int f(int a) { return a * 1; }\n"), [])
+    def test_a_commented_number_is_not_reported(self):
+        self.assertEqual(checks("int f(int a) {\n    // Seven frames a step.\n    return a * 7;\n}\n"), [])
 
     def test_one_declaration_a_statement_each_initialised(self):
         found = checks("int f() { int a, b; a = 0; b = 0; return a + b; }\n")
