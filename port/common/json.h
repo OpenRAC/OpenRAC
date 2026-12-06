@@ -20,10 +20,11 @@
 
 namespace openrac::json {
 
-// Default readers retain legacy last-key semantics; authored catalogs can reject ambiguous duplicates.
+// What the reader does with an object's repeated keys. Most files keep the last one; the catalogs
+// refuse them, where a repeated key is a mistake.
 enum class DuplicateKeys {
-    LastWins,
-    Reject
+    LastWins,  // the last value of a repeated key wins
+    Reject     // a repeated key is an error
 };
 
 // One JSON value: null, a boolean, a number, a string, an array or an object, with its children.
@@ -98,7 +99,8 @@ private:
 };
 
 // Parses `text` as one whole document into `out`. False when it is not JSON, or has text after the
-// value: `error` then says what and at which byte offset, and `out` is left incomplete.
+// value: `error` then says what and at which byte offset, and `out` is left incomplete. `duplicates`
+// says what a repeated key does.
 bool parse(
     std::string_view text,
     Value& out,

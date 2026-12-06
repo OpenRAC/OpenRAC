@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// What a report says of the computer (system_info.h), read in each system's own way: Windows's
+// version calls and registry, macOS's sysctl, Linux's /proc and /etc/os-release, Android's system
+// properties and thermal manager.
 
 #include "common/system_info.h"
 
@@ -33,10 +37,14 @@ namespace openrac::system_info {
 namespace {
 
 #if defined(__APPLE__)
+// Returns the text sysctl gives for `name` (macOS); empty when there is no such entry or it does
+// not fit.
 std::string sysctl_text(const char* name) {
+    // Room for a name or a version; one byte stays free for the closing NUL.
     char buf[256] = {};
     std::size_t size = sizeof(buf) - 1;
 
+    // No such entry, or a value longer than the buffer: no text.
     if (sysctlbyname(name, buf, &size, nullptr, 0) != 0) {
         return {};
     }
@@ -46,9 +54,12 @@ std::string sysctl_text(const char* name) {
 #endif
 
 #if !defined(_WIN32)
+// Returns the kernel's name and release and the machine: "Linux 6.8.0, x86_64"; empty when uname
+// fails.
 std::string uname_text() {
     utsname u{};
 
+    // Without uname there is no kernel to name.
     if (uname(&u) != 0) {
         return {};
     }
@@ -64,38 +75,47 @@ std::string uname_text() {
 #endif
 
 #if defined(__ANDROID__)
-// A system property ("ro.build.version.release"), empty when the device has none.
+// Returns a system property ("ro.build.version.release"), empty when the device has none.
 std::string property(const char* name) {
     char buf[PROP_VALUE_MAX] = {};
 
+    // A length of 0 means the property is not set.
     return __system_property_get(name, buf) > 0 ? std::string(buf) : std::string();
 }
 #endif
 
 #if defined(__linux__)
-// A value of a `key=value` (os-release) or `key : value` (cpuinfo) file.
+// Returns the value of `key` in a `key=value` (os-release) or `key : value` (cpuinfo) file, where
+// `between` is the separator. The quotes and space around the value are cut. Empty when no line has
+// the key.
 std::string file_value(const char* path, const std::string& key, char between) {
     std::ifstream in(path);
     std::string line;
 
+    // The first line that starts with the key and has the separator gives the value.
     while (std::getline(in, line)) {
+        // A line of another key.
         if (line.rfind(key, 0) != 0) {
             continue;
         }
 
         const auto at = line.find(between);
 
+        // A line with the key but no separator holds no value.
         if (at == std::string::npos) {
             continue;
         }
 
+        // The value is what follows the separator, cut of its padding below.
         std::string value = line.substr(at + 1);
 
+        // Cut the space and the quote os-release puts before the value.
         while (!value.empty()
                && (value.front() == ' ' || value.front() == '\t' || value.front() == '"')) {
             value.erase(value.begin());
         }
 
+        // Cut the space, the quote and a CR from a Windows line end after it.
         while (!value.empty()
                && (value.back() == ' ' || value.back() == '"' || value.back() == '\r')) {
             value.pop_back();
@@ -108,7 +128,9 @@ std::string file_value(const char* path, const std::string& key, char between) {
 }
 #endif
 
+// Returns `bytes` in GB to one decimal: "36.0 GB".
 std::string gigabytes(unsigned long long bytes) {
+    // A GB here is 1024^3 bytes.
     return std::format("{:.1f} GB", static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0));
 }
 
@@ -120,16 +142,22 @@ std::string os() {
     using RtlGetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
     OSVERSIONINFOW v{};
 
+    // Windows reads the record's size before it fills the record.
     v.dwOSVersionInfoSize = sizeof(v);
 
+    // RtlGetVersion is found in ntdll, which every process has loaded; without it the version stays
+    // 0.
     if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll")) {
+        // Called only when the lookup found it.
         if (auto get = reinterpret_cast<RtlGetVersion>(GetProcAddress(ntdll, "RtlGetVersion"))) {
             get(&v);
         }
     }
 
+    // Windows 11 still says 10.0; its builds start at 22000.
     const char* name =
         v.dwMajorVersion == 10 && v.dwBuildNumber >= 22000 ? "Windows 11" : "Windows";
+    // The machine's architecture as the system reports it; anything but Arm64 is shown as x86-64.
     SYSTEM_INFO si{};
 
     GetNativeSystemInfo(&si);
@@ -139,8 +167,10 @@ std::string os() {
         "{} ({}.{}.{}, {})", name, v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, arch
     );
 #elif defined(__APPLE__)
+    // The product version, as "26.1", and the kernel.
     const std::string version = sysctl_text("kern.osproductversion");
 
+    // "?" when sysctl has no product version.
     return std::format("macOS {} ({})", version.empty() ? "?" : version, uname_text());
 #elif defined(__ANDROID__)
     // Android has no os-release: its version and the device, from the system's properties.
@@ -154,8 +184,10 @@ std::string os() {
         uname_text()
     );
 #else
+    // The distribution's own name for itself, and the kernel.
     std::string name = file_value("/etc/os-release", "PRETTY_NAME", '=');
 
+    // A system without os-release is named plain Linux.
     if (name.empty()) {
         name = "Linux";
     }
@@ -167,9 +199,11 @@ std::string os() {
 std::string cpu() {
     std::string name;
 #if defined(_WIN32)
+    // Room for the processor's name; one byte stays free for the closing NUL.
     char buf[256] = {};
     DWORD size = sizeof(buf) - 1;
 
+    // The first processor's name, as Windows keeps it in the registry.
     if (RegGetValueA(
             HKEY_LOCAL_MACHINE,
             "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
@@ -183,32 +217,39 @@ std::string cpu() {
         name = buf;
     }
 #elif defined(__APPLE__)
+    // The processor's name, as macOS gives it.
     name = sysctl_text("machdep.cpu.brand_string");
 #else
 #if defined(__ANDROID__)
     // The chip, where Android names it (12 on): "QTI SM8650".
     name = property("ro.soc.manufacturer");
 
+    // The model follows the maker, or stands alone when there is no maker.
     if (const std::string model = property("ro.soc.model"); !model.empty()) {
         name = name.empty() ? model : name + " " + model;
     }
 
+    // Without those properties, the chip's name from cpuinfo's Hardware line.
     if (name.empty()) {
         name = file_value("/proc/cpuinfo", "Hardware", ':');
     }
 #endif
+    // Most systems name the processor on cpuinfo's "model name" line.
     if (name.empty()) {
         name = file_value("/proc/cpuinfo", "model name", ':');
     }
 
+    // Some Arm boards give a "Model" line instead.
     if (name.empty()) {
         name = file_value("/proc/cpuinfo", "Model", ':');  // Arm boards
     }
 #endif
+    // Cut the spaces a name may end with.
     while (!name.empty() && name.back() == ' ') {
         name.pop_back();
     }
 
+    // No system said what the processor is.
     if (name.empty()) {
         name = "unknown processor";
     }
@@ -220,26 +261,34 @@ std::string memory() {
 #if defined(_WIN32)
     MEMORYSTATUSEX m{};
 
+    // Windows reads the record's size before it fills the record.
     m.dwLength = sizeof(m);
 
+    // The total physical memory; on failure the answer is "unknown".
     if (GlobalMemoryStatusEx(&m)) {
         return gigabytes(m.ullTotalPhys);
     }
 #elif defined(__APPLE__)
+    // hw.memsize is the physical memory in bytes.
     unsigned long long bytes = 0;
     std::size_t size = sizeof(bytes);
 
+    // No such entry: the answer is "unknown".
     if (sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0) {
         return gigabytes(bytes);
     }
 #else
+    // totalram counts units of mem_unit bytes; it is widened first so the product cannot overflow a
+    // 32-bit long.
     struct sysinfo s{};
 
+    // On failure the answer is "unknown".
     if (sysinfo(&s) == 0) {
         return gigabytes(static_cast<unsigned long long>(s.totalram) * s.mem_unit);
     }
 #endif
 
+    // No system call answered.
     return "unknown";
 }
 
@@ -253,22 +302,28 @@ std::string cpu_clocks() {
         return value;
     };
 
+    // A run of neighbouring cores with the same clocks.
     struct Group {
-        unsigned first, last;
-        unsigned long long now, top;
+        unsigned first, last;         // the run's first and last core
+        unsigned long long now, top;  // its clock now and its top clock, in kHz
     };
 
+    // One group per run of cores whose clocks match, in core order.
     std::vector<Group> groups;
     const unsigned cores = std::thread::hardware_concurrency();
 
+    // Every core the system counts; a core whose clock cannot be read is left out.
     for (unsigned core = 0; core < cores; ++core) {
         const unsigned long long now = khz(core, "scaling_cur_freq");
         const unsigned long long top = khz(core, "cpuinfo_max_freq");
 
+        // No clock for this core: leave it out.
         if (now == 0) {
             continue;
         }
 
+        // A core next to the last group's and with the same clocks joins it; any other starts a new
+        // group.
         if (!groups.empty() && groups.back().last + 1 == core && groups.back().now == now
             && groups.back().top == top) {
             groups.back().last = core;
@@ -279,10 +334,14 @@ std::string cpu_clocks() {
 
     std::string out;
 
+    // Each group as "cpu0-3 1.80/2.80 GHz", joined by commas.
     for (const Group& g : groups) {
+        // A comma before every group but the first.
         out += out.empty() ? "" : ", ";
+        // A group of one core is named alone.
         out += g.first == g.last ? std::format("cpu{}", g.first)
                                  : std::format("cpu{}-{}", g.first, g.last);
+        // The clocks are in kHz; 1e6 of them make a GHz.
         out += std::format(
             " {:.2f}/{:.2f} GHz", static_cast<double>(g.now) / 1e6, static_cast<double>(g.top) / 1e6
         );
@@ -303,10 +362,12 @@ std::string thermal() {
     using Headroom = float (*)(void*, int);
     static void* const android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
 
+    // Without libandroid there is no thermal state to read.
     if (android == nullptr) {
         return {};
     }
 
+    // The three calls, each null on a system too old to have it.
     static const auto acquire =
         reinterpret_cast<Acquire>(dlsym(android, "AThermal_acquireManager"));
     static const auto status =
@@ -315,15 +376,19 @@ std::string thermal() {
         reinterpret_cast<Headroom>(dlsym(android, "AThermal_getThermalHeadroom"));
     static void* const manager = acquire != nullptr ? acquire() : nullptr;
 
+    // Before API 30 there is no thermal manager to ask.
     if (manager == nullptr || status == nullptr) {
         return {};
     }
 
+    // The names of the NDK's AThermalStatus values, 0 (none) to 6 (shutdown).
     static constexpr const char* kStatus[] =
         {"none", "light", "moderate", "severe", "critical", "emergency", "shutdown"};
     const int now = status(manager);
+    // A status outside the seven known ones (an error is negative) reads "unknown".
     std::string out = now >= 0 && now < 7 ? kStatus[now] : "unknown";
 
+    // The headroom exists from API 31 only.
     if (headroom != nullptr) {
         // Asked at most once a second, as the NDK asks: the capture asks at its start and end.
         if (const float h = headroom(manager, 0); !std::isnan(h)) {

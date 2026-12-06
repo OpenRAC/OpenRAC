@@ -34,94 +34,114 @@ namespace openrac::perf_capture {
 // What the report says about the run beside its numbers: "name: value" lines, in order (the build,
 // the device, the GPU and its driver, the picture's settings, the level).
 struct Context {
-    std::string title;  // the report's first line after its heading: game, level, what was done
-    std::vector<std::pair<std::string, std::string>> lines;
+    std::string title;  // The report's first line after its heading: game, level, what was done.
+    std::vector<std::pair<std::string, std::string>> lines;  // The "name: value" lines, in order.
 };
 
+// The frames of one capture, as rows and per-section series, and the report made from them.
+//
+// Knows no window and no GPU: it is fed closed frames by add(). Not guarded; the capture guards
+// its one Recorder with its own lock.
 class Recorder {
 public:
     // `target_ms`: the frame time the run should keep, in milliseconds (the game's tick, 20 for
     // PAL, or the display's interval when frames are drawn between ticks).
     explicit Recorder(double target_ms);
 
-    // A closed frame, in order. Held frames (the game paused) and the game's own full-screen
-    // pictures are counted but not measured: they say nothing of the game's cost.
+    // Adds a closed frame; frames come in order. Held frames (the game paused) and the game's own
+    // full-screen pictures are counted but not measured: they say nothing of the game's cost.
     void add(const stats::Frame& frame);
 
+    // Returns how many frames were measured (held and picture frames are not).
     std::size_t frames() const { return m_frames.size(); }
 
-    // From the first frame's start to the last one's end.
+    // Returns the measured frames' span in seconds, from the first frame's start to the last one's
+    // end; 0 with no frame.
     double seconds() const;
 
+    // Returns the frame time the run should keep, in milliseconds.
     double target_ms() const { return m_target_ms; }
 
-    // The report, as Markdown with fixed-width tables: a few kilobytes for a minute of play.
+    // Returns the report, as Markdown with fixed-width tables: a few kilobytes for a minute of
+    // play.
     std::string report(const Context& context) const;
 
-    // One line: is the frame within its target, and if not, what holds it up (part of report()).
+    // Returns one line: is the frame within its target, and if not, what holds it up (part of
+    // report()).
     std::string verdict() const;
 
 private:
+    // One measured frame's times and counts.
     struct FrameRow {
-        std::uint64_t serial = 0;
-        std::uint64_t tick = 0;
-        stats::FrameKind kind = stats::FrameKind::Tick;
-        double start_s = 0.0;
-        double frame_ms = 0.0;
-        double game_ms = -1.0;  // the game's code on a tick's frame; -1 on the others
-        double gpu_ms = -1.0;   // -1: not measured
+        std::uint64_t serial = 0;                        // The frame's serial in stats.
+        std::uint64_t tick = 0;                          // The game tick it shows.
+        stats::FrameKind kind = stats::FrameKind::Tick;  // A tick's frame or one between ticks.
+        double start_s = 0.0;                            // Its start, on stats' clock, in seconds.
+        double frame_ms = 0.0;  // Its frame time, to the next frame's start.
+        double game_ms = -1.0;  // The game's code on a tick's frame; -1 on the others.
+        double gpu_ms = -1.0;   // The GPU's time for the frame; -1 when not measured.
         // The window thread's work: the frame without its waits (for the next tick, the render
         // thread, the swapchain and the display). The render thread's (a threaded renderer's
         // `render`), -1 when the world is recorded on the window thread, inside the first.
         double main_work_ms = 0.0;
         double render_work_ms = -1.0;
+        // The frame's counters, one per stats::Counter.
         std::array<std::uint64_t, stats::kCounterCount> counters{};
-        // The three costliest top-level sections, by CPU time.
-        std::array<std::pair<int, double>, 3> top{};  // section series and its time; -1: none
+        // The three costliest top-level sections, by CPU time: each one's series and its time,
+        // costliest first; a series of -1 is a place no section filled.
+        std::array<std::pair<int, double>, 3> top{};
     };
 
+    // One timed section, by its path, across every frame it was in.
     struct Series {
-        std::string name;
-        int depth = 0;
-        int parent = -1;         // the series of the section it is inside, -1 at the top
-        std::vector<float> cpu;  // its CPU time in each frame it was in
-        std::vector<float> gpu;  // its GPU time in each frame it was timed on the GPU
-        double cpu_sum = 0.0, gpu_sum = 0.0;
-        std::uint64_t draw_calls = 0, triangles = 0;
+        std::string name;        // The section's own name.
+        int depth = 0;           // Its depth in the tree of sections; 0 at the top.
+        int parent = -1;         // The series of the section it is inside, -1 at the top.
+        std::vector<float> cpu;  // Its CPU time in each frame it was in.
+        std::vector<float> gpu;  // Its GPU time in each frame it was timed on the GPU.
+        double cpu_sum = 0.0, gpu_sum = 0.0;          // The sums of `cpu` and `gpu`, in ms.
+        std::uint64_t draw_calls = 0, triangles = 0;  // Its draws and triangles over every frame.
     };
 
+    // A gauge's values over the frames.
     struct Values {
-        double sum = 0.0, max = 0.0;
-        std::size_t n = 0;
+        double sum = 0.0, max = 0.0;  // The values' sum and the largest.
+        std::size_t n = 0;            // How many frames set it.
     };
 
-    // The series of the section `path` names (its name and its parents' names), made when new.
+    // Returns the series of the section `path` names (its name and its parents' names), made when
+    // new. `name`, `depth` and `parent` describe a new one.
     int series(const std::string& path, std::string_view name, int depth, int parent);
-    // The mean of a top-level section's CPU time over every measured frame.
+    // Returns the mean of a top-level section's CPU time over every measured frame; 0 when the
+    // section was never timed.
     double mean_cpu(const char* name) const;
-    double mean_game() const;  // the game's time per frame
-    double mean_gpu() const;   // over the frames timed on the GPU; -1 when none was
+    // Returns the game's time per frame, over every measured frame.
+    double mean_game() const;
+    // Returns the GPU's time per frame, over the frames timed on the GPU; -1 when none was.
+    double mean_gpu() const;
 
     // Each side's work in every frame it was measured (FrameRow): the window thread, the render
     // thread and the GPU. What a slower device has to do in each frame.
     struct Work {
-        std::vector<float> main, render, gpu;
+        std::vector<float> main, render, gpu;  // In milliseconds, one per frame measured.
     };
 
+    // Returns each side's work over the measured frames.
     Work work() const;
-    // Their p90s; -1 for the render thread or the GPU when none was measured.
+    // Returns their p90s, in the order window thread, render thread, GPU; -1 for the render thread
+    // or the GPU when none was measured.
     std::array<double, 3> work_p90() const;
 
-    double m_target_ms;
-    std::vector<FrameRow> m_frames;
-    std::size_t m_skipped = 0;  // held and picture frames
-    std::size_t m_split = 0;  // frames whose passes were split to time them (stats::pass_sampling)
+    double m_target_ms;              // The frame time the run should keep, in milliseconds.
+    std::vector<FrameRow> m_frames;  // A row per measured frame, in order.
+    std::size_t m_skipped = 0;       // Held and picture frames.
+    std::size_t m_split = 0;  // Frames whose passes were split to time them (stats::pass_sampling).
     // Frames whose passes' GPU times count (with pass sampling, the split ones alone): the passes'
     // GPU averages are over these, not over every frame.
     std::size_t m_pass_frames = 0;
-    std::vector<Series> m_series;
-    std::unordered_map<std::string, int> m_series_of;
-    std::vector<std::pair<std::string, Values>> m_gauges;
+    std::vector<Series> m_series;                      // The sections, in the order first timed.
+    std::unordered_map<std::string, int> m_series_of;  // Each section path's series.
+    std::vector<std::pair<std::string, Values>> m_gauges;  // Each gauge, in the order first seen.
 };
 
 // Returns the value at fraction `p` (0..1) of `values` by nearest rank; 0 for none. Sorts a copy.
@@ -137,14 +157,15 @@ bool start(double seconds, double target_ms);
 // Ends the capture now; the frames begun until now are still taken as their GPU times come back.
 void stop();
 
-// A capture was started and has not been taken yet.
+// Returns whether a capture was started and has not been taken yet.
 bool active();
-// Seconds since it started, and its length (0: until stopped).
+// Returns the seconds since the capture started; 0 when none is active.
 double elapsed_s();
+// Returns the capture's length in seconds (0: until stopped).
 double length_s();
 
-// The finished capture, once every frame up to its end was taken; null until then. Taking it ends
-// the frame reader: the next capture can start.
+// Returns the finished capture, once every frame up to its end was taken; null until then. Taking
+// it ends the frame reader: the next capture can start.
 std::unique_ptr<Recorder> take_finished();
 
 }  // namespace openrac::perf_capture

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The log's writer (log.h): the level, the session's file and its rotation, the recent lines, the
+// header and the home folder that tidy() hides. One lock guards the file and what is kept.
 
 #include "log.h"
 
@@ -49,12 +52,15 @@ Level& current_level() {
     return level;
 }
 
+// Returns the player's home folder from the environment without its trailing slashes; empty when
+// it is unset or is the root.
 std::string find_home() {
 #if defined(_WIN32)
     std::string h = env::system_variable("USERPROFILE").value_or("");
 #else
     std::string h = env::system_variable("HOME").value_or("");
 #endif
+    // The folder has to end where its name does, for tidy() to check the character after it.
     while (h.size() > 1 && (h.back() == '/' || h.back() == '\\')) {
         h.pop_back();
     }
@@ -63,38 +69,45 @@ std::string find_home() {
     return h.size() > 1 ? h : std::string();
 }
 
+// The log's lock: every writer takes it, and it guards the state below. The crash report reads
+// g_fd, g_recent and the header's copy without it (log.h).
 std::mutex g_lock;
-std::FILE* g_file = nullptr;
-int g_fd = -1;
-std::size_t g_written = 0;
-bool g_limit_told = false;
+std::FILE* g_file = nullptr;  // The session's file or set_file's; null when none is open.
+int g_fd = -1;                // g_file's descriptor, for the crash report; -1 when none is open.
+std::size_t g_written = 0;    // Bytes written to g_file since it was opened.
+bool g_limit_told = false;    // True once g_file has said it reached kSessionFileLimit.
 
 // The last lines, for a crash report (200 lines of up to 300 bytes: 60 KB, kept from the start).
 LineRing<200, 300> g_recent;
 
 // The header, kept in a buffer of its own so the crash handler reads it without allocating.
-std::string g_header;
-char g_header_copy[8192];
-std::size_t g_header_length = 0;
+std::string g_header;             // Every header line so far.
+char g_header_copy[8192];         // The start of g_header, 8 KB; a longer header is cut here.
+std::size_t g_header_length = 0;  // The bytes of g_header_copy in use.
 
+// Returns the word in brackets that starts a line of `level`.
 const char* prefix(Level level) {
+    // Each level has its own word.
     switch (level) {
-        case Level::Debug:
+        case Level::Debug:  // OPENRAC_LOG=debug
             return "debug";
-        case Level::Verbose:
+        case Level::Verbose:  // OPENRAC_LOG=verbose
             return "verbose";
-        case Level::Info:
+        case Level::Info:  // the default level
             return "info";
-        case Level::Warn:
+        case Level::Warn:  // written out in full
             return "warning";
-        case Level::Error:
+        case Level::Error:  // never dropped
             return "error";
     }
 
+    // Only a value outside the enum, made by a cast, gets here.
     return "?";
 }
 
+// Closes the open file, if any. The caller holds g_lock.
 void close_file() {
+    // Before a session starts, or after set_file stops one, no file is open.
     if (g_file != nullptr) {
         std::fclose(g_file);
         g_file = nullptr;
@@ -102,18 +115,25 @@ void close_file() {
     }
 }
 
+// Closes the open file and opens `path` with std::fopen's `mode`, its size counted from 0. A null
+// or empty `path`, or a failed open, leaves no file open. The caller holds g_lock.
 void open_file(const char* path, const char* mode) {
     close_file();
     g_written = 0;
     g_limit_told = false;
 
+    // An empty path is how set_file is told to stop writing to a file.
     if (path != nullptr && path[0] != '\0') {
         g_file = std::fopen(path, mode);
+        // A failed open leaves no descriptor for the crash report.
         g_fd = g_file != nullptr ? fileno(g_file) : -1;
     }
 }
 
+// Writes `line` and a newline to the open file and flushes it at once, counting the bytes; does
+// nothing when no file is open. The caller holds g_lock. It does not check the size limit.
 void to_file(std::string_view line) {
+    // Before a session starts, or after set_file stops one, no file is open.
     if (g_file == nullptr) {
         return;
     }
@@ -144,14 +164,17 @@ std::string tidy(std::string_view text) {
     const std::string& h = home();
     std::string out(text);
 
+    // With no home folder known there is nothing to replace.
     if (h.empty()) {
         return out;
     }
 
+    // Every place the folder's text appears is looked at, each search starting one past the last.
     for (std::size_t at = out.find(h); at != std::string::npos; at = out.find(h, at + 1)) {
         // Only the folder itself or a path in it ("/Users/ann" in "/Users/anna" is someone else).
         const std::size_t end = at + h.size();
 
+        // These are the characters that can follow the folder in a path or a message.
         if (end == out.size() || out[end] == '/' || out[end] == '\\' || out[end] == ' '
             || out[end] == '"' || out[end] == '\'' || out[end] == ':' || out[end] == ','
             || out[end] == ')') {
@@ -169,22 +192,27 @@ void set_file(const char* path) {
 }
 
 fs::path session_file(const fs::path& dir, const std::string& name, int n) {
+    // This session's file, number 0, has no number in its name.
     return n == 0 ? dir / (name + ".log") : dir / (name + "." + std::to_string(n) + ".log");
 }
 
 void rotate(const fs::path& dir, const std::string& name, int keep) {
     std::error_code ec;
 
+    // With no earlier logs kept, the last one is removed rather than moved along.
     if (keep <= 0) {
         fs::remove(session_file(dir, name, 0), ec);
         return;
     }
 
+    // The oldest kept log goes, to make room for the one behind it.
     fs::remove(session_file(dir, name, keep), ec);
 
+    // Each log moves one number up, the oldest first, so none is written over.
     for (int n = keep - 1; n >= 0; --n) {
         const fs::path from = session_file(dir, name, n);
 
+        // Fewer earlier runs than `keep` leave some numbers with no log.
         if (fs::exists(from, ec)) {
             fs::rename(from, session_file(dir, name, n + 1), ec);
         }
@@ -194,6 +222,7 @@ void rotate(const fs::path& dir, const std::string& name, int keep) {
 bool open_session(const fs::path& dir, const std::string& name, int keep) {
     std::scoped_lock hold(g_lock);
 
+    // The old file is closed before the renames move it along.
     close_file();
     std::error_code ec;
 
@@ -210,11 +239,13 @@ void header(std::string_view line, bool write_it) {
 
     g_header += text;
     g_header += '\n';
+    // The crash handler's copy keeps what fits in its buffer.
     const std::size_t n = std::min(g_header.size(), sizeof(g_header_copy));
 
     std::memcpy(g_header_copy, g_header.data(), n);
     g_header_length = n;
 
+    // A fact the log already gave in its own words is kept for crash reports only.
     if (write_it) {
         to_file(text);
     }
@@ -229,12 +260,13 @@ std::string header_text() {
 void write(Level level, std::string_view message) {
     std::scoped_lock hold(g_lock);
 
+    // stderr gets the message as it came; %.*s takes its length as an int.
     std::fprintf(
         stderr, "[%s] %.*s\n", prefix(level), static_cast<int>(message.size()), message.data()
     );
 #if defined(__ANDROID__)
     // The game's activity has a stderr that goes nowhere (a windowless program's is read by the
-    // launcher): Android's log (logcat) has it too.
+    // launcher): Android's log (logcat) has it too. Verbose and Debug both go as its debug level.
     const int priority = level == Level::Error  ? ANDROID_LOG_ERROR
                          : level == Level::Warn ? ANDROID_LOG_WARN
                          : level == Level::Info ? ANDROID_LOG_INFO
@@ -243,6 +275,7 @@ void write(Level level, std::string_view message) {
         priority, "OpenRAC", "%.*s", static_cast<int>(message.size()), message.data()
     );
 #endif
+    // The line kept in memory and written to the file has the home folder as ~.
     std::string line = "[";
 
     line += prefix(level);
@@ -251,7 +284,9 @@ void write(Level level, std::string_view message) {
     line = tidy(line);
     g_recent.push(line);
 
+    // Past the file's size limit only warnings and errors go in; the rest stays on stderr.
     if (g_written >= kSessionFileLimit && level < Level::Warn) {
+        // The file says once why its lines stop.
         if (!g_limit_told) {
             g_limit_told = true;
             to_file(
@@ -268,6 +303,7 @@ void write(Level level, std::string_view message) {
 }
 
 void fatal(std::string_view message) {
+    // The message is logged first, so the report's recent lines end with it.
     write(Level::Error, message);
     const std::string reason(message);
 
@@ -284,6 +320,7 @@ std::string_view header_for_crash() {
 }
 
 void recent_lines(void (*emit)(const char*, std::size_t, void*), void* context) {
+    // Called once for each kept line, oldest first, on the caller's thread.
     g_recent.each([&](const char* text, std::size_t length) { emit(text, length, context); });
 }
 

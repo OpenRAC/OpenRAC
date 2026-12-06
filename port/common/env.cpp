@@ -671,6 +671,7 @@ constexpr std::size_t index(Var var) {
 
 // Returns whether every row is at the place of its enumerator, which variable() relies on.
 constexpr bool rows_in_order() {
+    // Every row is checked at compile time; the first out of place fails the static_assert below.
     for (std::size_t n = 0; n < kVariables.size(); ++n) {
         // A row added out of place would answer for another variable.
         if (index(kVariables[n].var) != n) {
@@ -685,8 +686,8 @@ static_assert(rows_in_order(), "each row of kVariables is at the place of its Va
 
 // The value of each variable as the program found it, in the table's order; nothing when unset.
 struct StoredValue {
-    std::optional<std::string> text;
-    std::optional<std::filesystem::path> path;
+    std::optional<std::string> text;            // The value as the C library gives it.
+    std::optional<std::filesystem::path> path;  // For a Kind::Path, the value in native encoding.
 };
 
 using Snapshot = std::array<StoredValue, kVariableCount>;
@@ -695,6 +696,7 @@ using Snapshot = std::array<StoredValue, kVariableCount>;
 Snapshot read_environment() {
     Snapshot values;
 
+    // Each row is read once, here, and never again.
     for (const Variable& row : kVariables) {
         // std::getenv wants the name ending in a NUL, which a view need not have.
         const std::string name(row.name);
@@ -706,14 +708,19 @@ Snapshot read_environment() {
             stored.text = std::string(found);
         }
 
+        // A path is also kept as the filesystem names it, in the same snapshot as its text.
         if (row.kind == Kind::Path) {
 #if defined(_WIN32)
+            // Windows reads the value again as wide characters, which keep the characters the
+            // narrow code page cannot hold. The names are ASCII, so they widen byte by byte.
             const std::wstring wide_name(name.begin(), name.end());
 
+            // An unset variable keeps no path.
             if (const wchar_t* wide = _wgetenv(wide_name.c_str())) {
                 stored.path = std::filesystem::path(wide);
             }
 #else
+            // Elsewhere the narrow value is already the filesystem's own bytes.
             if (found != nullptr) {
                 stored.path = std::filesystem::path(found);
             }
@@ -746,7 +753,9 @@ const Variable& variable(Var var) {
 }
 
 std::optional<Var> find(std::string_view name) {
+    // Names are compared whole, OPENRAC_ included, as the table writes them.
     for (const Variable& row : kVariables) {
+        // Each name has one row, so the first match is the variable.
         if (row.name == name) {
             return row.var;
         }
@@ -767,7 +776,6 @@ std::optional<std::string_view> value(Var var) {
     return std::string_view(*found);
 }
 
-// Preserve the filesystem's encoding while retaining the common startup snapshot.
 std::optional<std::filesystem::path> path(Var var) {
     assert(variable(var).kind == Kind::Path);
     return snapshot()[index(var)].path;
@@ -808,6 +816,7 @@ std::optional<std::string> system_variable(const char* name) {
 }
 
 bool reads_as_on(Truth truth, std::optional<std::string_view> value) {
+    // Each Truth is one flag reading; the labels name variables that read their flag that way.
     switch (truth) {
         case Truth::NotAFlag:  // asked of a variable that is not a flag
             return false;

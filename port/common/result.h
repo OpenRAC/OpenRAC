@@ -58,43 +58,44 @@ public:
     explicit(false) Result(Unexpected failure)
         : m_state(std::in_place_index<kError>, std::move(failure.error)) {}
 
-    // True when the Result holds a value.
+    // Returns true when the Result holds a value.
     bool has_value() const noexcept { return m_state.index() == kValue; }
 
-    // True when the Result holds a value, as has_value(): `if (auto bank = load_bank(path))`.
+    // Returns true when the Result holds a value, as has_value():
+    // `if (auto bank = load_bank(path))`.
     explicit operator bool() const noexcept { return has_value(); }
 
-    // The value; throws std::bad_variant_access when the Result holds an error.
+    // Returns the value; throws std::bad_variant_access when the Result holds an error.
     T& value() & { return std::get<kValue>(m_state); }
 
-    // The value, read only; throws std::bad_variant_access when the Result holds an error.
+    // Returns the value, read only; throws std::bad_variant_access when the Result holds an error.
     const T& value() const& { return std::get<kValue>(m_state); }
 
-    // The value, moved out; throws std::bad_variant_access when the Result holds an error.
+    // Returns the value, moved out; throws std::bad_variant_access when the Result holds an error.
     T&& value() && { return std::get<kValue>(std::move(m_state)); }
 
-    // The value, as value() gives it.
+    // Returns the value, as value() gives it.
     T& operator*() & { return value(); }
 
-    // The value, read only, as value() gives it.
+    // Returns the value, read only, as value() gives it.
     const T& operator*() const& { return value(); }
 
-    // The value, moved out, as value() gives it.
+    // Returns the value, moved out, as value() gives it.
     T&& operator*() && { return std::move(*this).value(); }
 
-    // The value's members: `result->size()`.
+    // Gives access to the value's members: `result->size()`.
     T* operator->() { return &value(); }
 
-    // The value's members, read only.
+    // Gives access to the value's members, read only.
     const T* operator->() const { return &value(); }
 
-    // The error; throws std::bad_variant_access when the Result holds a value.
+    // Returns the error; throws std::bad_variant_access when the Result holds a value.
     Error& error() & { return std::get<kError>(m_state); }
 
-    // The error, read only; throws std::bad_variant_access when the Result holds a value.
+    // Returns the error, read only; throws std::bad_variant_access when the Result holds a value.
     const Error& error() const& { return std::get<kError>(m_state); }
 
-    // The error, moved out; throws std::bad_variant_access when the Result holds a value.
+    // Returns the error, moved out; throws std::bad_variant_access when the Result holds a value.
     Error&& error() && { return std::get<kError>(std::move(m_state)); }
 
 private:
@@ -112,17 +113,17 @@ private:
 template <>
 class [[nodiscard]] Result<void> {
 public:
-    // Success.
+    // Holds success.
     Result() = default;
 
     // Holds `failure.error`: the function failed; not explicit, as Result<T>'s.
     explicit(false) Result(Unexpected failure)
         : m_state(std::in_place_index<kError>, std::move(failure.error)) {}
 
-    // True on success.
+    // Returns true on success.
     bool has_value() const noexcept { return m_state.index() == kValue; }
 
-    // True on success, as has_value().
+    // Returns true on success, as has_value().
     explicit operator bool() const noexcept { return has_value(); }
 
     // Returns on success; throws std::bad_variant_access when the Result holds an error, as
@@ -132,13 +133,13 @@ public:
     // Does nothing, as std::expected<void, E>'s operator* does.
     void operator*() const noexcept {}
 
-    // The error; throws std::bad_variant_access when the Result holds success.
+    // Returns the error; throws std::bad_variant_access when the Result holds success.
     Error& error() & { return std::get<kError>(m_state); }
 
-    // The error, read only; throws std::bad_variant_access when the Result holds success.
+    // Returns the error, read only; throws std::bad_variant_access when the Result holds success.
     const Error& error() const& { return std::get<kError>(m_state); }
 
-    // The error, moved out; throws std::bad_variant_access when the Result holds success.
+    // Returns the error, moved out; throws std::bad_variant_access when the Result holds success.
     Error&& error() && { return std::get<kError>(std::move(m_state)); }
 
 private:
