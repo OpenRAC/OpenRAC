@@ -167,14 +167,24 @@ void double_alpha(Rgba8Image& picture) {
     }
 }
 
-// A DDS kept as its blocks: one with a mip chain, whose alpha fits the blocks at `alpha`. One
-// level alone is decoded, as a world texture's chain cannot be made from blocks on the GPU.
+// Whether a DDS without mip levels was seen since configure(), for one log line.
+std::atomic<bool> told_one_level{false};
+
+// A DDS kept as its blocks, when its alpha fits them at `alpha`, with or without mip levels: a
+// texture the game uploads or a 2D image draws one level anyway. A level texture that needs a
+// chain gets texels instead (find_indexed8).
 std::optional<Picture> dds_blocks(const fs::path& path, AlphaScale alpha) {
     auto blocks = read_dds_blocks(path);
     if (!blocks) {
         return std::nullopt;
     }
-    if (blocks->levels.size() > 1 && (alpha != AlphaScale::Full || double_block_alpha(*blocks))) {
+    // Packs made without mip levels cost a decode for every level texture: the log says so once.
+    if (blocks->levels.size() == 1 && !told_one_level.exchange(true, std::memory_order_relaxed)) {
+        log::info(
+            "PCSX2 texture pack: DDS files without mip levels; level textures are decoded to RGBA8"
+        );
+    }
+    if (alpha != AlphaScale::Full || double_block_alpha(*blocks)) {
         return Picture{nullptr, std::make_shared<const CompressedImage>(std::move(*blocks))};
     }
     auto image = decode_blocks(*blocks);
@@ -584,6 +594,7 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         cache_limit = precaching ? kPrecacheBytes : kCacheBytes;
     }
     forget_atlases();
+    told_one_level = false;
     files.clear();
     crops.clear();
     crop_formats.clear();
@@ -913,7 +924,17 @@ Picture find_indexed8(
 ) {
     const auto tex0 = indexed8_tex0(width, height, false);
     const fs::path* file = tex0 ? file_for(*tex0, indices, palette) : nullptr;
-    return file != nullptr ? find(*file, alpha, nullptr, hold) : Picture{};
+    if (file == nullptr) {
+        return {};
+    }
+    auto picture = find(*file, alpha, nullptr, hold);
+    // A level texture has a mip chain, which the GPU cannot make from blocks: one level alone is
+    // decoded here, on the load's reading threads, not on the render thread.
+    if (picture.blocks != nullptr && picture.blocks->levels.size() == 1
+        && (picture.blocks->width > 1 || picture.blocks->height > 1)) {
+        return {texels(*file, alpha, picture), nullptr};
+    }
+    return picture;
 }
 
 void release_held() {

@@ -354,10 +354,21 @@ void pcsx2_dds_blocks() {
         CHECK(picture.image->texel(0, 0) == rgba(255, 0, 0, 255));
     }
 
-    // One level alone is decoded: a world texture's chain cannot be made from blocks.
+    // One level alone: drawn as blocks by an upload, which has one level anyway; decoded for a
+    // level texture, whose chain cannot be made from blocks.
     write("DXT5", 1, chain(64));
     pcsx2_pack::configure(folder, nullptr);
-    CHECK(pcsx2_pack::find_indexed8(32, 16, indices, palette).blocks == nullptr);
+    {
+        gs::Tex0 tex0{};
+        tex0.psm = gs::kPsmt8;
+        tex0.tw = 5;
+        tex0.th = 4;
+        const auto drawn = pcsx2_pack::find_drawn(tex0, indices, palette, AlphaScale::Gs);
+        CHECK(drawn.blocks != nullptr && drawn.blocks->levels.size() == 1);
+        const auto level = pcsx2_pack::find_indexed8(32, 16, indices, palette);
+        CHECK(level.blocks == nullptr && level.image != nullptr);
+        CHECK(level.image->texel(0, 0) == rgba(255, 0, 0, 128));
+    }
 
     // DXT3: four-bit alpha 8 doubles to 15 (255), the same as the decoded texels' doubling.
     std::vector<std::uint8_t> dxt3;

@@ -14,8 +14,8 @@
 
 namespace openrac::renderer::pcsx2_pack {
 
-// A picture of the pack: a DDS's blocks with the mip levels of its file when the GPU keeps them
-// (take_blocks), else RGBA8 texels. Both are shared with the pack's cache, not copied.
+// A picture of the pack: a DDS's blocks with the mip levels of its file (one or more) when the GPU
+// keeps them (take_blocks), else RGBA8 texels. Both are shared with the pack's cache, not copied.
 struct Picture {
     std::shared_ptr<const Rgba8Image> image;
     std::shared_ptr<const CompressedImage> blocks;
@@ -42,8 +42,8 @@ void set_loading(bool in_background, bool precache);
 // Changes each time a picture a caller waited for (`pending`) is ready.
 std::uint64_t ready_version();
 
-// Whether the GPU takes BC1 to BC3 blocks (TexturePool::takes_blocks). When it does, a DDS with mip
-// levels is kept as its blocks; else, and for any other file, as RGBA8. A change empties the cache.
+// Whether the GPU takes BC1 to BC3 blocks (TexturePool::takes_blocks). When it does, a DDS is kept
+// as its blocks; else, and for any other file, as RGBA8. A change empties the cache.
 void take_blocks(bool s3tc);
 
 // The uncompressed GS raster and the unscaled palette in index order.
@@ -86,8 +86,8 @@ bool replace_indexed8(
 );
 
 // The pack's picture of an indexed `width` x `height` texture, read now and shared with the
-// pack's cache instead of copied: a caller that keeps many big pictures holds each once. Empty:
-// the pack has none. Safe to call from several threads at once (a level's load reads ahead so).
+// pack's cache instead of copied: a caller that keeps many big pictures holds each once. Blocks
+// of one level are decoded, as a level texture needs a mip chain. Empty: the pack has none. Safe to call from several threads at once (a level's load reads ahead so).
 Picture find_indexed8(
     int width,
     int height,
