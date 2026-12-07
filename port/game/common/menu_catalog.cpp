@@ -284,7 +284,8 @@ constexpr Entry kEntries[] = {
      "How long a gameplay recording runs, or until it is stopped."},
     {Id::RecordSweep, Tab::Developer, "Record diagnostics", kAction, A, "Graphics sweep",
      "Stand still while it runs: it changes the graphics settings every few seconds, with "
-     "VSync off, and measures what each one costs. Shown while Enhanced graphics is on."},
+     "VSync off, and measures what each one costs. With Enhanced graphics on it times their "
+     "parts; off, the base game's options."},
     {Id::SlowCpu, Tab::Developer, "Performance", kChoice, A, "Simulate slow CPU",
      "Makes each frame's work take longer, as on a weaker device's processor, to test how the "
      "game copes."},
