@@ -172,7 +172,9 @@ describe("a game this launcher can neither find nor build", () => {
 
     expect(state.kind).toBe("blocked");
     expect(state.disabled).toBe(true);
-    expect(state.status).toBe("Needs a newer launcher");
+    expect(state.status).toBe("Not ready");
+    expect(state.label).toBe("Not ready");
+    expect(state.hint).toContain("on purpose");
   });
 
   it("is offered its build once the launcher has one", () => {
