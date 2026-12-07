@@ -1051,8 +1051,6 @@ struct Motion {
     int tab_from = 0;                     // the tab before the last change, fading out
     float tab_t = 1.0f;                   // 0 to 1: the change of tab, done at 1
     float tab_dir = 1.0f;                 // its way: 1 to the right, -1 to the left
-    float tab_x = -1.0f;                  // the open tab's highlight, from the line's left
-    float tab_w = 0.0f;
     float pick_x = -1.0f;  // the picked chip's highlight, from the row's left (below 0: none yet)
     float pick_w = 0.0f;
     float slide = 0.0f;                        // the open row's slide
@@ -1365,6 +1363,101 @@ void draw_row(
     }
 }
 
+// The bar's and the panel's icons: the tabs', the actions' and Take photo's.
+enum class Icon {
+    Camera,
+    Lens,
+    Look,
+    Light,
+    Scene,
+    Hud,
+    Hide,
+    Leave
+};
+
+// Each tab's icon.
+constexpr std::array<Icon, kTabs.size()> kTabIcons =
+    {Icon::Camera, Icon::Lens, Icon::Look, Icon::Light, Icon::Scene};
+
+// Icon `icon` centred on `c`, `size` across, in strokes of `ink`; drawn as lines, so it stays
+// sharp at any scale.
+void draw_icon(ImDrawList* list, Icon icon, ImVec2 c, float size, ImU32 ink) {
+    const float u = size / 20.0f;  // one unit of the 20-unit square the icons are drawn in
+    const float line = std::max(1.0f, 1.8f * u);
+    const auto p = [&](float x, float y) {
+        return ImVec2(c.x + x * u, c.y + y * u);
+    };
+    // Each icon's strokes.
+    switch (icon) {
+        case Icon::Camera:  // a camera: its body, the top and the lens
+            list->AddRect(p(-9.0f, -5.0f), p(9.0f, 7.0f), ink, 2.5f * u, 0, line);
+            list->PathLineTo(p(-4.0f, -5.0f));
+            list->PathLineTo(p(-2.5f, -8.0f));
+            list->PathLineTo(p(2.5f, -8.0f));
+            list->PathLineTo(p(4.0f, -5.0f));
+            list->PathStroke(ink, 0, line);
+            list->AddCircle(p(0.0f, 1.0f), 3.6f * u, ink, 0, line);
+            break;
+        case Icon::Lens:  // a lens: its ring and the aperture's blades
+            list->AddCircle(c, 9.0f * u, ink, 0, line);
+            list->AddNgon(c, 4.4f * u, ink, 6, line);
+            break;
+        case Icon::Look:  // a filter: three overlapping colours
+            list->AddCircle(p(0.0f, -3.2f), 5.0f * u, ink, 0, line);
+            list->AddCircle(p(-3.6f, 3.0f), 5.0f * u, ink, 0, line);
+            list->AddCircle(p(3.6f, 3.0f), 5.0f * u, ink, 0, line);
+            break;
+        case Icon::Light:  // a sun: its disc and eight rays
+            list->AddCircle(c, 4.0f * u, ink, 0, line);
+            // Each ray.
+            for (int i = 0; i < 8; ++i) {
+                const float t = static_cast<float>(i) * 0.785398f;
+                list->AddLine(
+                    p(std::cos(t) * 6.8f, std::sin(t) * 6.8f),
+                    p(std::cos(t) * 9.2f, std::sin(t) * 9.2f),
+                    ink,
+                    line
+                );
+            }
+            break;
+        case Icon::Scene:  // a landscape: two peaks and a sun
+            list->PathLineTo(p(-9.0f, 7.0f));
+            list->PathLineTo(p(-3.0f, -2.0f));
+            list->PathLineTo(p(1.0f, 3.0f));
+            list->PathLineTo(p(4.0f, -1.0f));
+            list->PathLineTo(p(9.0f, 7.0f));
+            list->PathStroke(ink, ImDrawFlags_Closed, line);
+            list->AddCircle(p(4.5f, -6.5f), 2.0f * u, ink, 0, line);
+            break;
+        case Icon::Hud:  // the screen with the game's bars on it
+            list->AddRect(p(-9.0f, -7.0f), p(9.0f, 7.0f), ink, 2.5f * u, 0, line);
+            list->AddLine(p(-5.5f, -3.0f), p(-0.5f, -3.0f), ink, line);
+            list->AddLine(p(-5.5f, 0.0f), p(-2.5f, 0.0f), ink, line);
+            list->AddCircleFilled(p(4.5f, 3.0f), 1.6f * u, ink);
+            break;
+        case Icon::Hide:  // an eye, struck out: the panel goes
+            list->PathLineTo(p(-9.0f, 0.0f));
+            list->PathBezierQuadraticCurveTo(p(0.0f, -9.0f), p(9.0f, 0.0f));
+            list->PathBezierQuadraticCurveTo(p(0.0f, 9.0f), p(-9.0f, 0.0f));
+            list->PathStroke(ink, 0, line);
+            list->AddCircle(c, 2.6f * u, ink, 0, line);
+            list->AddLine(p(-7.5f, -7.5f), p(7.5f, 7.5f), ink, line);
+            break;
+        case Icon::Leave:  // out through a door
+            list->PathLineTo(p(-1.0f, -8.0f));
+            list->PathLineTo(p(-8.0f, -8.0f));
+            list->PathLineTo(p(-8.0f, 8.0f));
+            list->PathLineTo(p(-1.0f, 8.0f));
+            list->PathStroke(ink, 0, line);
+            list->AddLine(p(-3.0f, 0.0f), p(8.5f, 0.0f), ink, line);
+            list->PathLineTo(p(4.5f, -4.0f));
+            list->PathLineTo(p(8.5f, 0.0f));
+            list->PathLineTo(p(4.5f, 4.0f));
+            list->PathStroke(ink, 0, line);
+            break;
+    }
+}
+
 // The bar's actions, as their keys: 0 the HUD's switch, 1 Hide, 2 Leave.
 void press_action(int n) {
     // Which of the three it was.
@@ -1382,7 +1475,6 @@ void press_action(int n) {
 // the game's HUD, hiding the bar, leaving. Returns the line's width; draws it only when `list` is
 // set, at `alpha`; `live`: it takes presses.
 float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live) {
-    ImFont* bar = menu_fonts.bar;
     ImFont* strong = menu_fonts.strong;
     const float middle = at.y + height * 0.5f;
     const float round = dp(6.0f);
@@ -1394,41 +1486,27 @@ float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live
         x += (list != nullptr ? key_cap(list, x, middle, previous, alpha) : key_cap_width(previous))
              + dp(6.0f);
     }
-    const float tabs_from = x;
-    std::array<float, kTabs.size()> tab_x{};
-    std::array<float, kTabs.size()> tab_w{};
-    // Each tab's place.
+    const auto open = static_cast<std::size_t>(s.photo.tab);
+    const float icon = dp(18.0f);
+    // Each tab: an icon; the open one grows to show its name on the gold. Measured, each is as
+    // it ends up.
     for (std::size_t i = 0; i < kTabs.size(); ++i) {
-        tab_x[i] = x - tabs_from;
-        tab_w[i] = text_width(strong, kTabs[i]) + dp(24.0f);
-        x += tab_w[i] + dp(4.0f);
-    }
-    // Drawn: the open tab's highlight glides to it, then the tabs' names over it.
-    if (list != nullptr) {
-        const auto open = static_cast<std::size_t>(s.photo.tab);
-        // The first frame: the highlight starts on the open tab.
-        if (motion.tab_x < 0.0f) {
-            motion.tab_x = tab_x[open];
-            motion.tab_w = tab_w[open];
-        }
-        ease(motion.tab_x, tab_x[open], kUiRate);
-        ease(motion.tab_w, tab_w[open], kUiRate);
-        list->AddRectFilled(
-            ImVec2(tabs_from + motion.tab_x, at.y),
-            ImVec2(tabs_from + motion.tab_x + motion.tab_w, at.y + height),
-            ui_colors::fade(ui().amber, alpha),
-            round
-        );
-        // Each tab: pressable, its name dark on the gold and light elsewhere.
-        for (std::size_t i = 0; i < kTabs.size(); ++i) {
-            const ImVec2 a(tabs_from + tab_x[i], at.y);
+        const float grown =
+            list != nullptr
+                ? lit(ImGui::GetID(std::format("##photo_tab_on{}", i).c_str()), i == open)
+                : (i == open ? 1.0f : 0.0f);
+        const float name_w = grown * (text_width(strong, kTabs[i]) + dp(8.0f));
+        const float w = icon + dp(20.0f) + name_w;
+        // Drawn and pressable.
+        if (list != nullptr) {
             bool hovered = false;
-            // A press opens the tab.
+            // A press opens it.
             if (live) {
-                ImGui::SetCursorScreenPos(a);
-                const std::string id = std::format("##photo_tab{}", i);
+                ImGui::SetCursorScreenPos(ImVec2(x, at.y));
                 // Pressed: that tab opens.
-                if (ImGui::InvisibleButton(id.c_str(), ImVec2(tab_w[i], height))) {
+                if (ImGui::InvisibleButton(
+                        std::format("##photo_tab{}", i).c_str(), ImVec2(w, height)
+                    )) {
                     s.photo.tab = static_cast<int>(i);
                 }
                 hovered = ImGui::IsItemHovered() && i != open;
@@ -1436,21 +1514,31 @@ float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live
             const float hover =
                 lit(ImGui::GetID(std::format("##photo_tab_hover{}", i).c_str()), hovered);
             list->AddRectFilled(
-                a,
-                ImVec2(a.x + tab_w[i], a.y + height),
-                ui_colors::fade(ui().control_card, alpha * hover),
+                ImVec2(x, at.y),
+                ImVec2(x + w, at.y + height),
+                ui_colors::fade(
+                    ui_colors::mix(ui().control_card, ui().amber, grown),
+                    alpha * std::max(hover, grown)
+                ),
                 round
             );
-            const float on =
-                lit(ImGui::GetID(std::format("##photo_tab_on{}", i).c_str()), i == open);
-            list->AddText(
-                strong,
-                strong->FontSize,
-                ImVec2(a.x + dp(12.0f), beside_caps(strong, middle)),
-                ui_colors::fade(ui_colors::mix(ui().text, ui().bar_ink, on), alpha),
-                kTabs[i]
-            );
+            const ImU32 ink =
+                ui_colors::fade(ui_colors::mix(ui().text, ui().bar_ink, grown), alpha);
+            draw_icon(list, kTabIcons[i], ImVec2(x + dp(10.0f) + icon * 0.5f, middle), icon, ink);
+            // The open tab's name, fading in as it grows.
+            if (grown > 0.01f) {
+                list->PushClipRect(ImVec2(x, at.y), ImVec2(x + w, at.y + height), true);
+                list->AddText(
+                    strong,
+                    strong->FontSize,
+                    ImVec2(x + dp(10.0f) + icon + dp(8.0f), beside_caps(strong, middle)),
+                    ui_colors::fade(ui().bar_ink, alpha * grown),
+                    kTabs[i]
+                );
+                list->PopClipRect();
+            }
         }
+        x += w + dp(4.0f);
     }
     // The key to the next tab.
     if (!next.empty()) {
@@ -1462,20 +1550,19 @@ float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live
     struct Action {
         const char* id;
         std::string key;
-        std::string label;
+        Icon icon;
     };
+
     const Action actions[] = {
-        {"##photo_hud",
-         key_for("U", SDL_GAMEPAD_BUTTON_NORTH),
-         s.photo.hud ? "Game HUD: On" : "Game HUD: Off"},
-        {"##photo_hide", key_for("H", SDL_GAMEPAD_BUTTON_WEST), "Hide"},
-        {"##photo_leave", key_for("Esc", SDL_GAMEPAD_BUTTON_EAST), "Leave"},
+        {"##photo_hud", key_for("U", SDL_GAMEPAD_BUTTON_NORTH), Icon::Hud},
+        {"##photo_hide", key_for("H", SDL_GAMEPAD_BUTTON_WEST), Icon::Hide},
+        {"##photo_leave", key_for("Esc", SDL_GAMEPAD_BUTTON_EAST), Icon::Leave},
     };
     // Each action: its key's cap, then its name.
     for (std::size_t n = 0; n < std::size(actions); ++n) {
         const Action& a = actions[n];
         const float caps = a.key.empty() ? 0.0f : key_cap_width(a.key) + dp(6.0f);
-        const float w = caps + text_width(bar, a.label) + dp(20.0f);
+        const float w = caps + icon + dp(20.0f);
         // Measured only.
         if (list == nullptr) {
             x += w + dp(4.0f);
@@ -1490,10 +1577,14 @@ float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live
             hovered = ImGui::IsItemHovered();
         }
         const float hover = lit(ImGui::GetID(a.id), hovered);
+        const float on = lit(ImGui::GetID("##photo_hud_on"), n == 0 && s.photo.hud);
         list->AddRectFilled(
             ImVec2(x, at.y),
             ImVec2(x + w, at.y + height),
-            ui_colors::fade(ui().control_card, alpha * hover),
+            ui_colors::fade(
+                ui_colors::mix(ui().control_card, ui_colors::mix(ui().ink, ui().amber, 0.22f), on),
+                alpha * std::max(hover, on)
+            ),
             round
         );
         float tx = x + dp(10.0f);
@@ -1501,12 +1592,12 @@ float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live
         if (!a.key.empty()) {
             tx += key_cap(list, tx, middle, a.key, alpha) + dp(6.0f);
         }
-        list->AddText(
-            bar,
-            bar->FontSize,
-            ImVec2(tx, beside_caps(bar, middle)),
-            ui_colors::fade(ui().text, alpha),
-            a.label.c_str()
+        draw_icon(
+            list,
+            a.icon,
+            ImVec2(tx + icon * 0.5f, middle),
+            icon,
+            ui_colors::fade(ui_colors::mix(ui().text, ui().gold, on), alpha)
         );
         // Each action does what its key does.
         if (pressed) {
@@ -1621,7 +1712,6 @@ void draw_bar(float appear, bool live) {
     const float pad = dp(10.0f);
     const float gap = dp(6.0f);
     const float margin = dp(20.0f);
-    ImFont* strong = menu_fonts.strong;
     const float alpha = appear;
     const float drop = (1.0f - out_cubic(appear)) * dp(28.0f);
 
@@ -1629,8 +1719,8 @@ void draw_bar(float appear, bool live) {
     const int pick = picked();
     const Row row = row_of(s.photo.tab, gap);
     const std::string shoot_key = key_for("Enter", SDL_GAMEPAD_BUTTON_SOUTH);
-    const float shoot_w = dp(28.0f) + text_width(strong, "Take photo")
-                          + (shoot_key.empty() ? 0.0f : dp(8.0f) + key_cap_width(shoot_key));
+    const float shoot_w =
+        dp(40.0f) + dp(22.0f) + (shoot_key.empty() ? 0.0f : dp(8.0f) + key_cap_width(shoot_key));
     const float most = viewport->Size.x - margin * 2.0f - pad * 2.0f;
     const float want = std::min(
         std::max(row.total + gap + shoot_w, top_line(nullptr, ImVec2(), line_h, 1, false)), most
@@ -1768,7 +1858,7 @@ void draw_bar(float appear, bool live) {
         );
     }
 
-    // Take photo: the main button, flat gold with dark text; it dips as the shutter fires.
+    // Take photo: the main button, flat gold with a dark camera; it dips as the shutter fires.
     const float x = a.x + pad + inner - shoot_w;
     bool held = false;
     // Only a live bar takes the press.
@@ -1790,115 +1880,18 @@ void draw_bar(float appear, bool live) {
         dp(6.0f)
     );
     const float middle = y + chip_h * 0.5f;
-    list->AddText(
-        strong,
-        strong->FontSize,
-        ImVec2(x + dp(14.0f), beside_caps(strong, middle)),
-        ui_colors::fade(ui().bar_ink, alpha),
-        "Take photo"
+    draw_icon(
+        list,
+        Icon::Camera,
+        ImVec2(x + dp(20.0f) + dp(11.0f), middle),
+        dp(22.0f) - inset,
+        ui_colors::fade(ui().bar_ink, alpha)
     );
     // The key that takes it, where the device has one.
     if (!shoot_key.empty()) {
-        key_cap(
-            list,
-            x + dp(14.0f) + text_width(strong, "Take photo") + dp(8.0f),
-            middle,
-            shoot_key,
-            alpha
-        );
+        key_cap(list, x + dp(20.0f) + dp(22.0f) + dp(8.0f), middle, shoot_key, alpha);
     }
     ImGui::End();
-}
-
-// The panel's icons (draw_panel): the tabs', the actions' and Take photo's.
-enum class Icon {
-    Camera,
-    Lens,
-    Look,
-    Light,
-    Scene,
-    Hud,
-    Hide,
-    Leave
-};
-
-// Icon `icon` centred on `c`, `size` across, in strokes of `ink`; drawn as lines, so it stays
-// sharp at any scale.
-void draw_icon(ImDrawList* list, Icon icon, ImVec2 c, float size, ImU32 ink) {
-    const float u = size / 20.0f;  // one unit of the 20-unit square the icons are drawn in
-    const float line = std::max(1.0f, 1.8f * u);
-    const auto p = [&](float x, float y) {
-        return ImVec2(c.x + x * u, c.y + y * u);
-    };
-    // Each icon's strokes.
-    switch (icon) {
-        case Icon::Camera:  // a camera: its body, the top and the lens
-            list->AddRect(p(-9.0f, -5.0f), p(9.0f, 7.0f), ink, 2.5f * u, 0, line);
-            list->PathLineTo(p(-4.0f, -5.0f));
-            list->PathLineTo(p(-2.5f, -8.0f));
-            list->PathLineTo(p(2.5f, -8.0f));
-            list->PathLineTo(p(4.0f, -5.0f));
-            list->PathStroke(ink, 0, line);
-            list->AddCircle(p(0.0f, 1.0f), 3.6f * u, ink, 0, line);
-            break;
-        case Icon::Lens:  // a lens: its ring and the aperture's blades
-            list->AddCircle(c, 9.0f * u, ink, 0, line);
-            list->AddNgon(c, 4.4f * u, ink, 6, line);
-            break;
-        case Icon::Look:  // a filter: three overlapping colours
-            list->AddCircle(p(0.0f, -3.2f), 5.0f * u, ink, 0, line);
-            list->AddCircle(p(-3.6f, 3.0f), 5.0f * u, ink, 0, line);
-            list->AddCircle(p(3.6f, 3.0f), 5.0f * u, ink, 0, line);
-            break;
-        case Icon::Light:  // a sun: its disc and eight rays
-            list->AddCircle(c, 4.0f * u, ink, 0, line);
-            // Each ray.
-            for (int i = 0; i < 8; ++i) {
-                const float t = static_cast<float>(i) * 0.785398f;
-                list->AddLine(
-                    p(std::cos(t) * 6.8f, std::sin(t) * 6.8f),
-                    p(std::cos(t) * 9.2f, std::sin(t) * 9.2f),
-                    ink,
-                    line
-                );
-            }
-            break;
-        case Icon::Scene:  // a landscape: two peaks and a sun
-            list->PathLineTo(p(-9.0f, 7.0f));
-            list->PathLineTo(p(-3.0f, -2.0f));
-            list->PathLineTo(p(1.0f, 3.0f));
-            list->PathLineTo(p(4.0f, -1.0f));
-            list->PathLineTo(p(9.0f, 7.0f));
-            list->PathStroke(ink, ImDrawFlags_Closed, line);
-            list->AddCircle(p(4.5f, -6.5f), 2.0f * u, ink, 0, line);
-            break;
-        case Icon::Hud:  // the screen with the game's bars on it
-            list->AddRect(p(-9.0f, -7.0f), p(9.0f, 7.0f), ink, 2.5f * u, 0, line);
-            list->AddLine(p(-5.5f, -3.0f), p(-0.5f, -3.0f), ink, line);
-            list->AddLine(p(-5.5f, 0.0f), p(-2.5f, 0.0f), ink, line);
-            list->AddCircleFilled(p(4.5f, 3.0f), 1.6f * u, ink);
-            break;
-        case Icon::Hide:  // an eye, struck out: the panel goes
-            list->PathLineTo(p(-9.0f, 0.0f));
-            list->PathBezierQuadraticCurveTo(p(0.0f, -9.0f), p(9.0f, 0.0f));
-            list->PathBezierQuadraticCurveTo(p(0.0f, 9.0f), p(-9.0f, 0.0f));
-            list->PathStroke(ink, 0, line);
-            list->AddCircle(c, 2.6f * u, ink, 0, line);
-            list->AddLine(p(-7.5f, -7.5f), p(7.5f, 7.5f), ink, line);
-            break;
-        case Icon::Leave:  // out through a door
-            list->PathLineTo(p(-1.0f, -8.0f));
-            list->PathLineTo(p(-8.0f, -8.0f));
-            list->PathLineTo(p(-8.0f, 8.0f));
-            list->PathLineTo(p(-1.0f, 8.0f));
-            list->PathStroke(ink, 0, line);
-            list->AddLine(p(-3.0f, 0.0f), p(8.5f, 0.0f), ink, line);
-            list->PathLineTo(p(4.5f, -4.0f));
-            list->PathLineTo(p(8.5f, 0.0f));
-            list->PathLineTo(p(4.5f, 4.0f));
-            list->PathStroke(ink, 0, line);
-            break;
-    }
 }
 
 // A touch screen's bar: a panel on the right (user), so the picture keeps its foot. The tabs at
@@ -1946,8 +1939,6 @@ void draw_panel(float appear, bool live) {
 
     // The tabs: an icon each; the open one grows to show its name on the gold, the others
     // share what is left.
-    constexpr std::array<Icon, kTabs.size()> kTabIcons =
-        {Icon::Camera, Icon::Lens, Icon::Look, Icon::Light, Icon::Scene};
     const auto open = static_cast<std::size_t>(s.photo.tab);
     const float icon = dp(20.0f);
     std::array<float, kTabs.size()> grown{};
@@ -2389,7 +2380,6 @@ void enter_photo_mode() {
     motion.roll = 0.0f;
     motion.tab = s.photo.tab;
     motion.tab_t = 1.0f;
-    motion.tab_x = -1.0f;
     motion.pick_x = -1.0f;
     motion.width = 0.0f;
     motion.tip = -1;

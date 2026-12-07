@@ -32,6 +32,8 @@ stay hidden, and nothing moves.
 On a touch screen (Android) it is a panel on the right instead: the tabs at its top, the chips
 one to a line (drag the list with a finger), the tip, then HUD, Hide, Leave and Take photo.
 
+Tabs and actions are icons; the open tab also shows its name.
+
 Elsewhere it is a small bar at the bottom of the screen, in five tabs: Camera, Lens, Look, Light and Scene. Change
 the tab with `Tab` / `Shift+Tab` (L1 / R1 on a controller) or click it. Pick a chip with Left and
 Right, change it with Up and Down, or click it. A picked slider shows its track: drag it. The line
