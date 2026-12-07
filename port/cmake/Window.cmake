@@ -811,8 +811,6 @@ endif()
 set_tests_properties(surface_normals PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1")
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  set_tests_properties(surface_normals PROPERTIES
-    FIXTURES_SETUP render_equivalence_features LABELS "render-equivalence-focused;gpu")
   set_property(TEST surface_normals APPEND PROPERTY ENVIRONMENT "OPENRAC_VULKAN_VALIDATION=1")
 endif()
 target_link_libraries(early_lighting_test PRIVATE openrac_viewer_lib openrac_platform)
