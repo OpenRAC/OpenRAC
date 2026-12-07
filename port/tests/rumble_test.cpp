@@ -28,17 +28,21 @@ bool near(float a, float b, float within = 0.01f) {
 // Steps `shaper` with `command` for `frames` frames; the last output.
 RumbleOutput run(RumbleShaper& shaper, MotorCommand command, int frames, const RumbleTuning& t) {
     RumbleOutput out;
+
     for (int i = 0; i < frames; ++i) {
         out = shaper.step(command, kFrame, t);
     }
+
     return out;
 }
 
 void classic_plays_the_values_as_they_are() {
     RumbleTuning t;
+
     t.style = RumbleStyle::Classic;
     RumbleShaper s;
     RumbleOutput out = s.step({true, 128}, kFrame, t);
+
     CHECK(near(out.low, 128.0f / 255.0f));
     CHECK(near(out.high, 1.0f));
     CHECK(out.left_trigger == 0.0f);
@@ -59,23 +63,28 @@ void enhanced_kicks_a_motor_from_rest() {
     RumbleShaper s;
     // A one-frame pulse of a weak large motor is played harder than asked, so it is felt.
     const RumbleOutput first = s.step({false, 100}, kFrame, t);
+
     CHECK(first.low > 100.0f / 255.0f);
     CHECK(near(first.low, 100.0f / 255.0f * RumbleShaper::kKickGain));
     // Held on, the kick is over within kKickTime and the motor settles on its command.
     const RumbleOutput held = run(s, {false, 100}, 30, t);
+
     CHECK(near(held.low, 100.0f / 255.0f, 0.02f));
 }
 
 void enhanced_coasts_down_and_stops() {
     const RumbleTuning t;
     RumbleShaper s;
+
     run(s, {true, 255}, 30, t);
     // Let go: a tail, not a cut...
     const RumbleOutput tail = s.step({}, kFrame, t);
+
     CHECK(tail.low > 0.5f);
     CHECK(tail.low < 1.0f);
     // ...which ends at rest within half a second.
     const RumbleOutput later = run(s, {}, 30, t);
+
     CHECK(later.silent());
     CHECK(!s.moving());
 }
@@ -85,6 +94,7 @@ void enhanced_mixes_the_motors() {
     RumbleShaper s;
     // The small motor at a DualShock 2's small motor's level, not the pad's full buzz.
     RumbleOutput out = run(s, {true, 0}, 30, t);
+
     CHECK(near(out.high, RumbleShaper::kSmallLevel, 0.02f));
     CHECK(out.low == 0.0f);
     s.reset();
@@ -98,9 +108,11 @@ void enhanced_mixes_the_motors() {
 
 void triggers_and_strength() {
     RumbleTuning t;
+
     t.triggers = true;
     RumbleShaper s;
     RumbleOutput out = run(s, {true, 0}, 30, t);
+
     CHECK(out.left_trigger > 0.3f);
     CHECK(out.left_trigger == out.right_trigger);
     t.strength = 0;
@@ -111,15 +123,18 @@ void triggers_and_strength() {
 void a_long_frame_is_one_short_step() {
     const RumbleTuning t;
     RumbleShaper s;
+
     run(s, {false, 255}, 30, t);
     // A two-second frame (a load) is a tenth of a second of coast-down, not a jump to rest.
     const RumbleOutput out = s.step({}, 2.0f, t);
+
     CHECK(out.low > 0.1f);
 }
 
 void outputs_are_sent_when_they_change() {
     RumbleOutput a;
     RumbleOutput b;
+
     CHECK(!openrac::platform::rumble_changed(a, b));
     b.low = 0.005f;
     CHECK(openrac::platform::rumble_changed(a, b));  // silent to moving
@@ -135,6 +150,7 @@ void outputs_are_sent_when_they_change() {
 
 void settings_keys() {
     PadTuning tuning;
+
     CHECK(openrac::platform::read_tuning("pad_rumble", "150", tuning));
     CHECK(tuning.rumble.strength == 150);
     CHECK(!openrac::platform::read_tuning("pad_rumble", "250", tuning));
@@ -147,13 +163,34 @@ void settings_keys() {
     CHECK(openrac::platform::read_tuning("pad_rumble_phone", "0", tuning));
     CHECK(!tuning.rumble.phone);
     const auto values = openrac::platform::tuning_values(tuning);
+
     CHECK(values.at("pad_rumble") == "150");
     CHECK(values.at("pad_rumble_style") == "classic");
     CHECK(values.at("pad_rumble_triggers") == "1");
     CHECK(values.at("pad_rumble_phone") == "0");
     const auto defaults = openrac::platform::tuning_values(PadTuning{});
+
     CHECK(defaults.at("pad_rumble") == "100");
     CHECK(defaults.at("pad_rumble_style") == "enhanced");
+}
+
+// The test below pins today's behaviour of RumbleShaper::step before a refactor splits it.
+
+// Classic with the triggers on: they buzz at their level times the strength with the small motor,
+// and not at all with the large one alone.
+void test_classic_triggers_buzz_with_the_small_motor() {
+    RumbleTuning t;
+
+    t.style = RumbleStyle::Classic;
+    t.triggers = true;
+    t.strength = 200;
+    RumbleShaper s;
+    RumbleOutput out = s.step({true, 0}, kFrame, t);
+
+    CHECK(near(out.left_trigger, RumbleShaper::kTriggerLevel * 2.0f));
+    CHECK(out.right_trigger == out.left_trigger);
+    out = s.step({false, 255}, kFrame, t);
+    CHECK(out.left_trigger == 0.0f && out.right_trigger == 0.0f);
 }
 
 }  // namespace
@@ -167,5 +204,7 @@ int main() {
     a_long_frame_is_one_short_step();
     outputs_are_sent_when_they_change();
     settings_keys();
+    test_classic_triggers_buzz_with_the_small_motor();
+
     return openrac::test::result();
 }

@@ -14,8 +14,8 @@ namespace openrac::platform {
 bool show_folder(const std::filesystem::path& path);
 
 // What the desktop is given to open `folder` (UTF-8, absolute, '/' between names): on Windows the
-// path itself, which Explorer opens whatever letters it has; elsewhere a file:// URL with every byte
-// but letters, digits, '/' and "-._~" written as %XX, which the desktops all read.
+// path itself, which Explorer opens whatever letters it has; elsewhere a file:// URL with every
+// byte but letters, digits, '/' and "-._~" written as %XX, which the desktops all read.
 std::string folder_target(const std::string& folder, bool windows);
 
 }  // namespace openrac::platform

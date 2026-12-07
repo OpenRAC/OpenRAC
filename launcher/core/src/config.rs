@@ -90,11 +90,11 @@ pub struct Config {
     /// For each game, the time (seconds since 1970) of the newest crash report the player has
     /// dismissed: crashes up to then are seen, and no notice, button or mark is shown for them.
     pub crashes_seen: BTreeMap<String, u64>,
-    /// For developers whose launcher knows more than one disc of a game: the version each
-    /// game's page plays (`rac1` -> `rac1/ntsc`). Used only with developer tools on
-    /// (disc_choice.rs); without one, the disc set up, as for a player.
+    /// When the launcher knows more than one disc of a game: the version each game's page plays
+    /// (`rac1` -> `rac1/ntsc`), picked with the region chip (disc_choice.rs); without one, the
+    /// disc set up.
     pub disc_choice: BTreeMap<String, String>,
-    /// For developers: the image each version was last set up from (`rac1/ntsc` -> the .iso), so
+    /// The image each version was last set up from (`rac1/ntsc` -> the .iso), so
     /// the disc switch offers that version without a games folder (disc_choice.rs). An image
     /// moved, deleted or now another disc is not offered.
     pub disc_images: BTreeMap<String, PathBuf>,

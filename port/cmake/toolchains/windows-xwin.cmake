@@ -43,10 +43,12 @@ set(CMAKE_RANLIB "${XWIN_llvm_ranlib}")
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
 set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
 
-# The SDK's and the runtime's headers, as system headers so their warnings stay theirs.
+# The SDK's and the runtime's headers, as system headers so their warnings stay theirs, searched
+# after clang's own as on Windows: with -isystem, the runtime's <immintrin.h> hid clang's, and
+# lz4's _tzcnt_u64 became a call to a function no library has.
 set(xwin_includes "")
 foreach(dir crt/include sdk/include/ucrt sdk/include/um sdk/include/shared sdk/include/winrt)
-  string(APPEND xwin_includes " -isystem \"${XWIN_DIR}/${dir}\"")
+  string(APPEND xwin_includes " -idirafter \"${XWIN_DIR}/${dir}\"")
 endforeach()
 set(CMAKE_C_FLAGS_INIT "${xwin_includes}")
 set(CMAKE_CXX_FLAGS_INIT "${xwin_includes}")

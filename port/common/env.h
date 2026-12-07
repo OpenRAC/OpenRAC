@@ -148,6 +148,7 @@ enum class Var : std::uint16_t {
     Overlay,
     OverlayShot,
     Pacing,
+    PassTape,
     PauseAt,
     Pcsx2TexturePack,
     PerfCapture,
@@ -290,8 +291,9 @@ struct Variable {
 // life of the program, and its data() ends in a NUL, so it can be handed to C as a string.
 [[nodiscard]] std::optional<std::string_view> value(Var var);
 
-// A Kind::Path in the filesystem's native encoding, from the same startup snapshot as value().
-// Windows paths retain characters outside the process's narrow code page.
+// Returns the Kind::Path `var` in the filesystem's native encoding, from the same startup snapshot
+// as value(), or nothing when it is unset. Windows paths retain characters outside the process's
+// narrow code page.
 [[nodiscard]] std::optional<std::filesystem::path> path(Var var);
 
 // Returns whether the flag `var` is on, by its row's Truth. `var` is a Kind::Flag.

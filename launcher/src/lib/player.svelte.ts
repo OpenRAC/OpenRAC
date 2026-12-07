@@ -82,7 +82,7 @@ const action = (v: VersionView, id: string): ActionView | null =>
   v.actions.find((a) => a.id === id && a.thisPlatform) ?? null;
 
 /** The image of GAME to set it up from: the one in the player's games folder, if it holds one;
- *  a developer's chosen disc when the launcher knows more than one, from the games folder or the
+ *  the chosen disc when the launcher knows more than one, from the games folder or the
  *  image it was set up from before. */
 export function foundDisc(game: string): { path: string; inFolder: boolean } | null {
   const choice = choiceFor(app.discChoices, game);
@@ -150,7 +150,7 @@ export async function chooseGamesFolder(): Promise<number | null> {
     const play = version ? action(version, "play") : null;
 
     if (game && !game.install?.extracted && play && play.state !== "planned") {
-      // The game's disc a developer chose, when the folder holds two (for a player, this one).
+      // The game's disc the player chose, when two are known.
       await setUp(disc.game, disc.title, foundDisc(disc.game)?.path ?? disc.path);
     }
   }
@@ -159,8 +159,8 @@ export async function chooseGamesFolder(): Promise<number | null> {
 }
 
 /** The version a player means by "this game": the one their set-up disc is, else the first one
- *  whose disc image was found, else the first one that can be played. With developer tools on
- *  and two of its discs found, the one chosen on the game's page (discChoice.ts). */
+ *  whose disc image was found, else the first one that can be played. With two of its
+ *  discs known, the one chosen on the game's page (discChoice.ts). */
 export function playerVersion(game: GameView): VersionView | null {
   return pickVersion(game.versions, {
     chosen: choiceFor(app.discChoices, game.id)?.chosen,
@@ -492,15 +492,16 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     };
   }
 
+  // Not "update the launcher": a newer one may not have it either, and players reported that as a bug.
   if (missingProgram(v)) {
     return {
       ...base,
       kind: "blocked",
-      label: "Play",
+      label: "Not ready",
       icon: "play",
-      hint: "This launcher has no program for this game and cannot build it. Update the launcher (Settings): a newer one builds it from your disc.",
+      hint: "This game is not ready on this device yet. This is on purpose, not a bug, so there is no need to report it.",
       disabled: true,
-      status: "Needs a newer launcher",
+      status: "Not ready",
       tone: "warn",
     };
   }

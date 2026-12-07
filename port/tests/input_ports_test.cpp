@@ -24,11 +24,13 @@ std::uint64_t g_now_ms = 1000;
 
 SDL_JoystickID attach(const char* name) {
     SDL_VirtualJoystickDesc desc;
+
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.name = name;
+
     return SDL_AttachVirtualJoystick(&desc);
 }
 
@@ -37,6 +39,7 @@ SDL_JoystickID attach(const char* name) {
 void pump(Input& input) {
     SDL_UpdateJoysticks();
     SDL_Event event;
+
     while (SDL_PollEvent(&event)) {
         event.common.timestamp = g_now_ms * 1'000'000;
         input.handle_event(event);
@@ -68,32 +71,41 @@ void stick(Input& input, SDL_JoystickID id, std::int16_t x) {
 // 'b' or '-' (neither).
 char on_port(Input& input, int port, SDL_JoystickID a, SDL_JoystickID b) {
     char found = '-';
+
     for (const SDL_JoystickID id : {a, b}) {
         SDL_Joystick* joystick = SDL_GetJoystickFromID(id);
+
         if (joystick == nullptr) {
             continue;
         }
+
         SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, true);
         SDL_UpdateJoysticks();
         input.refresh_pads();
+
         if (input.pad(port).held(Button::Up)) {
             found = id == a ? 'a' : 'b';
         }
+
         SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, false);
         SDL_UpdateJoysticks();
     }
+
     // Only the state was looked at: the presses are not the player's.
     SDL_FlushEvents(SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_EVENT_GAMEPAD_BUTTON_UP);
     SDL_FlushEvents(SDL_EVENT_JOYSTICK_BUTTON_DOWN, SDL_EVENT_JOYSTICK_BUTTON_UP);
+
     return found;
 }
 
 // There is no window here, so nothing has the focus: the pads are read as in the background.
 void play_in_background(Input& input) {
     std::array<Bindings, kPadPorts> bindings{input.bindings(0), input.bindings(1)};
+
     for (Bindings& b : bindings) {
         b.tuning.background = true;
     }
+
     input.set_bindings(bindings);
 }
 
@@ -101,8 +113,10 @@ void play_in_background(Input& input) {
 void test_unfocused() {
     Input input;
     const SDL_JoystickID a = attach("Pad");
+
     pump(input);
     SDL_Joystick* joystick = SDL_GetJoystickFromID(a);
+
     SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, true);
     SDL_UpdateJoysticks();
     input.refresh_pads();
@@ -116,9 +130,11 @@ void test_unfocused() {
 // dock's device gets port 1 only once it is pressed.
 void test_dock_first() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID dock = attach("dock");
     const SDL_JoystickID pad = attach("controller");
+
     pump(input);
     CHECK(on_port(input, 0, pad, dock) == 'b');  // before any press, the order they came in
     tap(input, pad);
@@ -137,19 +153,23 @@ void test_dock_first() {
 // Two players playing at once keep their ports, whoever presses when.
 void test_two_players() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach("a");
     const SDL_JoystickID b = attach("b");
+
     pump(input);
     tap(input, b);  // the second one found pressed first: player 1
     later(input, 300);
     tap(input, a);
     CHECK(on_port(input, 0, a, b) == 'b');
     CHECK(on_port(input, 1, a, b) == 'a');
+
     for (int i = 0; i < 10; ++i) {
         later(input, 1500);
         tap(input, i % 2 == 0 ? a : b);
     }
+
     CHECK(on_port(input, 0, a, b) == 'b');
     CHECK(on_port(input, 1, a, b) == 'a');
     SDL_DetachVirtualJoystick(a);
@@ -161,9 +181,11 @@ void test_two_players() {
 // first has been left alone two seconds, not while it is held.
 void test_hand_over() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach("a");
     const SDL_JoystickID b = attach("b");
+
     pump(input);
     tap(input, a);
     later(input, 1900);
@@ -207,9 +229,11 @@ void test_hand_over() {
 // Unplugged and plugged in again, mid-game.
 void test_unplug() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach("a");
     SDL_JoystickID b = attach("b");
+
     pump(input);
     tap(input, a);
     tap(input, b);
@@ -226,6 +250,7 @@ void test_unplug() {
     CHECK(!input.pad(1).connected);
     // Plugged in again and pressed while b plays: player 2.
     const SDL_JoystickID again = attach("a");
+
     pump(input);
     tap(input, b);
     later(input, 500);
@@ -252,10 +277,12 @@ void test_unplug() {
 // pressed takes none from a used one.
 void test_three() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID dock = attach("dock");
     const SDL_JoystickID a = attach("a");
     const SDL_JoystickID b = attach("b");
+
     pump(input);
     tap(input, b);
     tap(input, a);
@@ -270,6 +297,7 @@ void test_three() {
     CHECK(on_port(input, 1, a, dock) == 'b');
     // Another plugged in and pressed while a plays: port 1 is its, not the dock's device's.
     const SDL_JoystickID c = attach("c");
+
     pump(input);
     tap(input, a);
     tap(input, c);
@@ -285,10 +313,13 @@ void test_three() {
 // alone must see the press. A button held as the capture began does not count.
 void test_capture_while_paused() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach("Pad");
+
     pump(input);
     SDL_Joystick* joystick = SDL_GetJoystickFromID(a);
+
     SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH, true);
     SDL_UpdateJoysticks();
     input.begin_capture();
@@ -297,6 +328,7 @@ void test_capture_while_paused() {
     SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_EAST, true);
     input.poll_capture();
     const auto got = input.take_captured();
+
     CHECK(got.has_value());
     input.end_capture();
     SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH, false);
@@ -308,12 +340,15 @@ void test_capture_while_paused() {
 // A menu closed with a button: what is held then does not press in the game until let go.
 void test_hold_back_held() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach("Pad");
+
     pump(input);
     tap(input, a);         // port 0 takes it
     input.refresh_pads();  // read once, as every frame of the game does
     SDL_Joystick* joystick = SDL_GetJoystickFromID(a);
+
     SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, true);
     SDL_UpdateJoysticks();
     input.hold_back_held();
@@ -335,8 +370,10 @@ void test_hold_back_held() {
 // reaches the game, once: read, it is over; not read, it is over a few reads later.
 void test_quick_tap() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach("Pad");
+
     pump(input);
     tap(input, a, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     input.refresh_pads();
@@ -347,9 +384,11 @@ void test_quick_tap() {
     CHECK(!input.pad(0).held(Button::Down));
 
     tap(input, a, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+
     for (int i = 0; i < 6; ++i) {
         input.refresh_pads();
     }
+
     input.refresh_pads();
     CHECK(!input.pad(0).held(Button::Down));
 
@@ -373,6 +412,7 @@ Felt g_felt;
 
 SDL_JoystickID attach_rumble(const char* name) {
     SDL_VirtualJoystickDesc desc;
+
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
@@ -384,6 +424,7 @@ SDL_JoystickID attach_rumble(const char* name) {
         ++g_felt.calls;
         return true;
     };
+
     return SDL_AttachVirtualJoystick(&desc);
 }
 
@@ -391,8 +432,10 @@ SDL_JoystickID attach_rumble(const char* name) {
 // follow the player's strength, and a pad unplugged while it shakes is let go.
 void test_rumble() {
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach_rumble("Rumble pad");
+
     pump(input);
     g_felt = {};
     input.set_motors(0, {true, 255});
@@ -407,19 +450,23 @@ void test_rumble() {
     input.set_motors(0, {true, 255});
     input.update();
     const int steady = g_felt.calls;
+
     input.set_motors(0, {true, 255});
     input.update();
     CHECK(g_felt.calls <= steady + 1);
     // The game stops asking: within a few frames past the hold, the motors are at rest.
     SDL_Delay(250);
+
     for (int i = 0; i < 40; ++i) {
         input.update();
         SDL_Delay(16);
     }
+
     CHECK(g_felt.low == 0 && g_felt.high == 0);
     CHECK(input.rumble_output(0).silent());
     // Off: nothing reaches the pad.
     Bindings bindings = input.bindings(0);
+
     bindings.tuning.rumble.strength = 0;
     input.set_bindings({bindings, input.bindings(1)});
     input.set_motors(0, {true, 255});
@@ -444,10 +491,13 @@ void test_rumble() {
 void test_extra_rumble() {
     using openrac::platform::MotorCommand;
     Input input;
+
     play_in_background(input);
     const SDL_JoystickID a = attach_rumble("Rumble pad");
+
     pump(input);
     int mod = 0, other = 0;
+
     // A mod's alone reaches the pad.
     g_felt = {};
     input.set_extra_motors(&mod, 0, {false, 200});
@@ -476,13 +526,16 @@ void test_extra_rumble() {
     CHECK(input.motors_now(0) == (MotorCommand{true, 255}));
     SDL_Delay(250);
     CHECK(input.motors_now(0) == MotorCommand{});
+
     for (int i = 0; i < 40; ++i) {
         input.update();
         SDL_Delay(16);
     }
+
     CHECK(g_felt.low == 0 && g_felt.high == 0);
     // The player's rumble off: a mod's reach the pad no more than the game's.
     Bindings bindings = input.bindings(0);
+
     bindings.tuning.rumble.strength = 0;
     input.set_bindings({bindings, input.bindings(1)});
     input.set_extra_motors(&mod, 0, {true, 255});
@@ -494,14 +547,407 @@ void test_extra_rumble() {
     pump(input);
 }
 
+// The tests below pin today's behaviour of Input's handle_event, play_rumble and refresh_pads
+// before a refactor splits them; their expected values come from a run of today's code.
+
+// An event of the type and timestamp given, the rest zero.
+SDL_Event event_of(Uint32 type) {
+    SDL_Event event{};
+
+    event.type = type;
+    event.common.timestamp = g_now_ms * 1'000'000;
+    return event;
+}
+
+// A finger event of the type given, at `x`, `y`, from a touch screen or (`mouse`) the mouse.
+SDL_Event finger(Uint32 type, float x, float y, bool mouse = false) {
+    SDL_Event event = event_of(type);
+
+    event.tfinger.touchID = mouse ? SDL_MOUSE_TOUCHID : 1;
+    event.tfinger.fingerID = 1;
+    event.tfinger.x = x;
+    event.tfinger.y = y;
+
+    return event;
+}
+
+// Events for a gamepad the port never opened (SDL cannot open it, or it never came) change
+// nothing.
+void test_events_for_an_unknown_gamepad_change_nothing() {
+    Input input;
+    constexpr SDL_JoystickID kNone = 0x7FFFFFF0;
+    SDL_Event added = event_of(SDL_EVENT_GAMEPAD_ADDED);
+
+    added.gdevice.which = kNone;
+    input.handle_event(added);
+    CHECK(input.devices().empty());
+    SDL_Event removed = event_of(SDL_EVENT_GAMEPAD_REMOVED);
+
+    removed.gdevice.which = kNone;
+    input.handle_event(removed);
+    CHECK(input.devices().empty());
+    SDL_Event button = event_of(SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+
+    button.gbutton.which = kNone;
+    button.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
+    input.handle_event(button);
+    SDL_Event axis = event_of(SDL_EVENT_GAMEPAD_AXIS_MOTION);
+
+    axis.gaxis.which = kNone;
+    axis.gaxis.value = 20000;
+    input.handle_event(axis);
+    input.update();
+    CHECK(input.pad(0).buttons == openrac::platform::Pad{}.buttons);
+    CHECK(input.active_device() == openrac::platform::ActiveDevice::Gamepad);
+}
+
+// A button event past the gamepad's buttons is not kept as a tap.
+void test_a_button_past_the_last_is_not_a_tap() {
+    Input input;
+
+    play_in_background(input);
+    const SDL_JoystickID a = attach("Pad");
+
+    pump(input);
+    tap(input, a);
+
+    // The tap's reads (six, Input::kTapReads) run out first.
+    for (int i = 0; i < 8; ++i) {
+        input.update();
+    }
+
+    SDL_Event button = event_of(SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+
+    button.gbutton.which = a;
+    button.gbutton.button = SDL_GAMEPAD_BUTTON_COUNT;
+    input.handle_event(button);
+    input.update();
+    CHECK(input.pad(0).buttons == openrac::platform::Pad{}.buttons);
+    SDL_DetachVirtualJoystick(a);
+    pump(input);
+}
+
+// A real finger shows the on-screen pad and presses what it lands on, moves and lifts; the mouse
+// reported as a finger does nothing; a key or the window losing the focus puts the pad away or
+// lets its fingers go.
+void test_fingers_and_keys_reach_the_touch_pad() {
+    Input input;
+    const auto& cross = input.touch_pad().controls();
+    float x = 0.0f;
+    float y = 0.0f;
+
+    // Find where Cross is on the on-screen pad.
+    for (const auto& c : cross) {
+        // Cross is a button of the pad.
+        if (c.kind == openrac::platform::TouchControl::Kind::Button && c.button == Button::Cross) {
+            x = c.x;
+            y = c.y;
+        }
+    }
+
+    input.handle_event(finger(SDL_EVENT_FINGER_DOWN, x, y, true));
+    CHECK(!input.touch_pad().visible());
+    input.handle_event(finger(SDL_EVENT_FINGER_MOTION, x, y, true));
+    input.handle_event(finger(SDL_EVENT_FINGER_DOWN, x, y));
+    CHECK(input.touch_pad().visible());
+    input.update();
+    CHECK(input.pad(0).held(Button::Cross));
+    input.handle_event(finger(SDL_EVENT_FINGER_MOTION, 0.0f, 0.0f));
+    input.update();
+    CHECK(!input.pad(0).held(Button::Cross));
+    input.handle_event(finger(SDL_EVENT_FINGER_CANCELED, 0.0f, 0.0f));
+    input.handle_event(finger(SDL_EVENT_FINGER_DOWN, x, y));
+    input.handle_event(event_of(SDL_EVENT_WINDOW_FOCUS_LOST));
+    input.update();
+    CHECK(!input.pad(0).held(Button::Cross));
+    SDL_Event key = event_of(SDL_EVENT_KEY_DOWN);
+
+    key.key.scancode = SDL_SCANCODE_A;
+    key.key.repeat = true;
+    input.handle_event(key);
+    CHECK(!input.touch_pad().visible());
+    CHECK(input.active_device() == openrac::platform::ActiveDevice::Gamepad);  // a repeat
+    key.key.repeat = false;
+    input.handle_event(key);
+    CHECK(input.active_device() == openrac::platform::ActiveDevice::KeyboardMouse);
+    input.handle_event(event_of(SDL_EVENT_KEYMAP_CHANGED));
+    input.handle_event(event_of(SDL_EVENT_DID_ENTER_BACKGROUND));
+    input.handle_event(event_of(SDL_EVENT_WINDOW_FOCUS_GAINED));
+}
+
+// The mouse switches to the keyboard and mouse: its buttons one to five and its wheel, not a
+// finger's or a pen's reports as the mouse.
+void test_the_mouse_switches_the_device() {
+    using openrac::platform::ActiveDevice;
+    Input input;
+
+    const auto touch = [&input] {
+        input.handle_event(finger(SDL_EVENT_FINGER_DOWN, 0.9f, 0.1f));
+        input.handle_event(finger(SDL_EVENT_FINGER_UP, 0.9f, 0.1f));
+    };
+    touch();
+    SDL_Event button = event_of(SDL_EVENT_MOUSE_BUTTON_DOWN);
+
+    button.button.which = SDL_TOUCH_MOUSEID;
+    button.button.button = 1;
+    input.handle_event(button);
+    button.button.which = 1;
+    button.button.button = 6;
+    input.handle_event(button);
+    button.button.button = 0;
+    input.handle_event(button);
+    CHECK(input.active_device() == ActiveDevice::Gamepad);
+    button.button.button = 5;
+    input.handle_event(button);
+    CHECK(input.active_device() == ActiveDevice::KeyboardMouse);
+    touch();
+    SDL_Event wheel = event_of(SDL_EVENT_MOUSE_WHEEL);
+
+    wheel.wheel.which = SDL_TOUCH_MOUSEID;
+    wheel.wheel.y = 1.0f;
+    wheel.wheel.direction = SDL_MOUSEWHEEL_FLIPPED;
+    input.handle_event(wheel);
+    CHECK(input.active_device() == ActiveDevice::Gamepad);
+    wheel.wheel.which = 1;
+    wheel.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+    input.handle_event(wheel);
+    CHECK(input.active_device() == ActiveDevice::KeyboardMouse);
+    touch();
+    SDL_Event motion = event_of(SDL_EVENT_MOUSE_MOTION);
+
+    motion.motion.xrel = 400.0f;
+    motion.motion.which = SDL_TOUCH_MOUSEID;
+    input.handle_event(motion);
+    motion.motion.which = SDL_PEN_MOUSEID;
+    input.handle_event(motion);
+    CHECK(input.active_device() == ActiveDevice::Gamepad);
+    motion.motion.which = 1;
+    input.handle_event(motion);
+    CHECK(input.active_device() == ActiveDevice::KeyboardMouse);
+}
+
+// Sensor samples while no gyro is read are dropped.
+void test_sensor_samples_without_a_gyro_are_dropped() {
+    Input input;
+    SDL_Event pad = event_of(SDL_EVENT_GAMEPAD_SENSOR_UPDATE);
+
+    pad.gsensor.sensor = SDL_SENSOR_GYRO;
+    pad.gsensor.data[1] = 1.0f;
+    input.handle_event(pad);
+    SDL_Event device = event_of(SDL_EVENT_SENSOR_UPDATE);
+
+    device.sensor.data[1] = 1.0f;
+    input.handle_event(device);
+    input.update();
+    CHECK(input.gyro_yaw() == 0.0f && input.gyro_pitch() == 0.0f);
+}
+
+// What a virtual gamepad's trigger motors were last told.
+Felt g_felt_triggers;
+
+SDL_JoystickID attach_trigger_rumble(const char* name) {
+    SDL_VirtualJoystickDesc desc;
+
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = name;
+    desc.Rumble = [](void*, Uint16 low, Uint16 high) {
+        g_felt.low = low;
+        g_felt.high = high;
+        ++g_felt.calls;
+        return true;
+    };
+    desc.RumbleTriggers = [](void*, Uint16 left, Uint16 right) {
+        g_felt_triggers.low = left;
+        g_felt_triggers.high = right;
+        ++g_felt_triggers.calls;
+        return true;
+    };
+
+    return SDL_AttachVirtualJoystick(&desc);
+}
+
+// With the triggers asked for, the small motor buzzes them; asked no more while they buzz, they are
+// told once more, to stop.
+void test_trigger_rumble_plays_and_stops() {
+    Input input;
+
+    play_in_background(input);
+    const SDL_JoystickID a = attach_trigger_rumble("Trigger pad");
+
+    pump(input);
+    tap(input, a);
+    Bindings bindings = input.bindings(0);
+
+    bindings.tuning.rumble.triggers = true;
+    input.set_bindings({bindings, input.bindings(1)});
+    g_felt_triggers = {};
+
+    // A few frames, as the first only starts the envelopes' clock.
+    for (int i = 0; i < 4; ++i) {
+        input.set_motors(0, {true, 0});
+        input.update();
+        SDL_Delay(16);
+    }
+
+    CHECK(input.rumble_output(0).left_trigger > 0.0f);
+    CHECK(g_felt_triggers.calls >= 1 && g_felt_triggers.low > 0 && g_felt_triggers.high > 0);
+    bindings.tuning.rumble.triggers = false;
+    input.set_bindings({bindings, input.bindings(1)});
+    input.set_motors(0, {true, 0});
+    input.update();
+    CHECK(input.rumble_output(0).left_trigger == 0.0f);
+    CHECK(g_felt_triggers.low == 0 && g_felt_triggers.high == 0);
+    input.stop_rumble();
+    SDL_DetachVirtualJoystick(a);
+    pump(input);
+}
+
+// A pad that shakes and is no longer any port's is stopped.
+void test_a_pad_no_port_plays_on_is_stopped() {
+    Input input;
+
+    play_in_background(input);
+    const SDL_JoystickID a = attach_rumble("Rumble pad");
+
+    pump(input);
+    tap(input, a);
+    input.set_motors(0, {true, 255});
+    input.update();
+    CHECK(g_felt.low > 0);
+    openrac::platform::Players nobody;
+
+    nobody.wants[0] = openrac::platform::read_player("none");
+    nobody.wants[1] = openrac::platform::read_player("none");
+    input.set_players(nobody);
+    input.set_motors(0, {true, 255});
+    input.update();
+    CHECK(g_felt.low == 0 && g_felt.high == 0);
+    input.stop_rumble();
+    SDL_DetachVirtualJoystick(a);
+    pump(input);
+}
+
+// Player 1 with no gamepad on the shown touch pad: the commands are shaped for the device's own
+// vibrator, and the output kept, whether the device has one or not.
+void test_touch_play_shapes_for_the_device() {
+    Input input;
+
+    input.handle_event(finger(SDL_EVENT_FINGER_DOWN, 0.9f, 0.1f));
+    input.handle_event(finger(SDL_EVENT_FINGER_UP, 0.9f, 0.1f));
+    input.set_motors(0, {false, 200});
+    input.update();
+    CHECK(input.rumble_output(0).low > 0.0f);
+    input.set_motors(0, {false, 200});
+    input.update();
+    CHECK(input.rumble_output(0).low > 0.0f);
+    input.stop_rumble();
+    CHECK(input.rumble_output(0).silent());
+}
+
+// Start and Select held together with the chord on: the game sees neither, and the menu is asked
+// for once.
+void test_the_menu_chord_takes_start_and_select() {
+    Input input;
+
+    play_in_background(input);
+    const SDL_JoystickID a = attach("Pad");
+
+    pump(input);
+    tap(input, a);
+    input.update();
+    input.update();
+    input.set_menu_chord(true);
+    SDL_Joystick* joystick = SDL_GetJoystickFromID(a);
+
+    SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_START, true);
+    SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_BACK, true);
+    pump(input);
+    input.update();
+    input.update();
+    CHECK(!input.pad(0).held(Button::Start) && !input.pad(0).held(Button::Select));
+    CHECK(input.take_menu_chord());
+    CHECK(!input.take_menu_chord());
+    SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_START, false);
+    SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_BACK, false);
+    SDL_DetachVirtualJoystick(a);
+    pump(input);
+}
+
+// While a press is captured every pad reads as nothing held, and update() takes the press; the
+// keyboard of player 2 keeps port 2 connected.
+void test_a_capture_during_update_reads_no_pad() {
+    Input input;
+
+    play_in_background(input);
+    const SDL_JoystickID a = attach("Pad");
+
+    pump(input);
+    tap(input, a);
+    openrac::platform::Players players;
+
+    players.wants[0] = openrac::platform::read_player("auto");
+    players.wants[1] = openrac::platform::read_player("keyboard");
+    input.set_players(players);
+    input.update();
+    CHECK(input.keyboard_player() == 1);
+    CHECK(input.pad(1).connected);
+    input.begin_capture();
+    SDL_Joystick* joystick = SDL_GetJoystickFromID(a);
+
+    SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_EAST, true);
+    pump(input);
+    input.update();
+    CHECK(!input.pad(0).held(Button::Circle));
+    CHECK(input.take_captured().has_value());
+    input.end_capture();
+    SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_EAST, false);
+    SDL_DetachVirtualJoystick(a);
+    pump(input);
+}
+
+// Face buttons read by their labels: a pad labelled the usual way (A south) reads as it is.
+void test_face_labels_leave_a_usual_pad_alone() {
+    Input input;
+
+    play_in_background(input);
+    const SDL_JoystickID a = attach("Pad");
+
+    pump(input);
+    tap(input, a);
+    Bindings bindings = input.bindings(0);
+
+    bindings.tuning.face_labels = true;
+    input.set_bindings({bindings, input.bindings(1)});
+    input.update();
+    input.update();
+    hold(input, a, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    input.update();
+    CHECK(input.pad(0).held(Button::Cross) && !input.pad(0).held(Button::Circle));
+    hold(input, a, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    SDL_DetachVirtualJoystick(a);
+    pump(input);
+}
+
 }  // namespace
 
 int main() {
+    // Real pads on the machine stay out: on Windows they come through these backends too, not
+    // only HIDAPI.
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
+    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "0");
+
     if (!SDL_Init(SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
+
     test_dock_first();
     test_two_players();
     test_hand_over();
@@ -513,6 +959,18 @@ int main() {
     test_quick_tap();
     test_rumble();
     test_extra_rumble();
+    test_events_for_an_unknown_gamepad_change_nothing();
+    test_a_button_past_the_last_is_not_a_tap();
+    test_fingers_and_keys_reach_the_touch_pad();
+    test_the_mouse_switches_the_device();
+    test_sensor_samples_without_a_gyro_are_dropped();
+    test_trigger_rumble_plays_and_stops();
+    test_a_pad_no_port_plays_on_is_stopped();
+    test_touch_play_shapes_for_the_device();
+    test_the_menu_chord_takes_start_and_select();
+    test_a_capture_during_update_reads_no_pad();
+    test_face_labels_leave_a_usual_pad_alone();
     SDL_Quit();
+
     return openrac::test::result();
 }

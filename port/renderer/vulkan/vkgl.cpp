@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <format>
@@ -22,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <volk.h>
 
@@ -226,6 +228,32 @@ bool guess_tile_based(std::uint32_t vendor) {
     return std::find(kTiled.begin(), kTiled.end(), vendor) != kTiled.end();
 }
 
+// Whether passes go on the CPU tape rather than secondary buffers (vk-pass-tape): on Adreno
+// before 650, whose low-resolution Z is off for a pass run from a secondary buffer. The device
+// name reads "Adreno (TM) 610" (Qualcomm) or "Turnip Adreno (TM) 610" (Mesa). OPENRAC_PASS_TAPE
+// decides instead when it is set: 1 for yes, anything else for no.
+bool guess_pass_tape(std::uint32_t vendor, std::string_view name) {
+    if (const auto chosen = env::value(env::Var::PassTape)) {
+        return *chosen == "1";
+    }
+
+    constexpr std::uint32_t kQualcomm = 0x5143;
+    constexpr std::string_view kAdreno = "Adreno (TM) ";
+    const auto at = name.find(kAdreno);
+
+    // Another vendor's GPU, or a name without the model.
+    if (vendor != kQualcomm || at == std::string_view::npos) {
+        return false;
+    }
+
+    // The first Adreno with low-resolution Z in secondary buffers (Qualcomm's and Mesa's docs).
+    constexpr int kFirstSecondaryLrz = 650;
+    int model = 0;
+    const char* digits = name.data() + at + kAdreno.size();
+    std::from_chars(digits, name.data() + name.size(), model);
+    return model > 0 && model < kFirstSecondaryLrz;
+}
+
 namespace {
 
 // Startup reports recording/allocation failures through open()'s existing error return.
@@ -309,6 +337,7 @@ bool open(const Config& config, std::string& error) {
     }
     describe_device();
     g->tile_based = guess_tile_based(g->properties.vendorID);
+    g->pass_tape = guess_pass_tape(g->properties.vendorID, g->properties.deviceName);
     g->split_pass_timing = env::flag(env::Var::GpuPassTiming);
     if (g->timestamp_bits) {
         stats::set_gpu_hooks({timing_begin, timing_end, nullptr});

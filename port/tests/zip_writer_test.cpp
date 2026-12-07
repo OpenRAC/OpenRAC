@@ -3,6 +3,8 @@
 //
 // The zip writer (common/zip_writer.h): zlib's CRC-32, an archive's headers and central directory
 // read back field by field, a deflated entry kept and one that deflating would grow stored.
+// test_an_empty_file_is_stored_without_deflating is a characterisation test written before
+// archive() is split: it pins today's behaviour.
 
 #include <cstdint>
 #include <span>
@@ -48,6 +50,7 @@ void stored() {
     const std::vector<zip::Entry> entries =
         {{"a.md", bytes("report")}, {"b/c.jsonl", bytes("{}\n")}};
     const std::vector<std::uint8_t> b = zip::archive(entries, nullptr);
+
     // The first local header and its file.
     CHECK(read32(b, 0) == 0x04034B50u);
     CHECK(read16(b, 8) == 0);  // stored
@@ -58,13 +61,16 @@ void stored() {
     CHECK(std::string(b.begin() + 34, b.begin() + 40) == "report");
     // The end record: two entries, and the central directory where it says.
     const std::size_t end = b.size() - 22;
+
     CHECK(read32(b, end) == 0x06054B50u);
     CHECK(read16(b, end + 8) == 2 && read16(b, end + 10) == 2);
     const std::size_t directory = read32(b, end + 16);
+
     CHECK(directory + read32(b, end + 12) == end);
     CHECK(read32(b, directory) == 0x02014B50u);
     CHECK(read32(b, directory + 42) == 0);  // the first file's local header
     const std::size_t second = directory + 46 + 4;
+
     CHECK(read32(b, second) == 0x02014B50u);
     CHECK(read32(b, second + 42) == 40);
     CHECK(
@@ -79,12 +85,35 @@ void stored() {
 void deflated() {
     const std::vector<zip::Entry> entries = {{"x", std::vector<std::uint8_t>(100, 'x')}};
     const std::vector<std::uint8_t> b = zip::archive(entries, halve);
+
     CHECK(read16(b, 8) == 8);  // deflate
     CHECK(read32(b, 18) == 50 && read32(b, 22) == 100);
     CHECK(read32(b, 14) == zip::crc32(entries[0].data));  // of the file, not of what was packed
     const std::vector<std::uint8_t> kept = zip::archive(entries, grow);
+
     CHECK(read16(kept, 8) == 0);
     CHECK(read32(kept, 18) == 100);
+}
+
+// How many times `counted` ran.
+int g_deflate_calls = 0;
+
+// A compressor that counts its calls and halves its input.
+std::vector<std::uint8_t> counted(std::span<const std::uint8_t> data) {
+    ++g_deflate_calls;
+    return halve(data);
+}
+
+// An empty file is stored with sizes 0, and the compressor is not asked to deflate it.
+void test_an_empty_file_is_stored_without_deflating() {
+    const std::vector<zip::Entry> entries = {{"e", {}}};
+    const std::vector<std::uint8_t> b = zip::archive(entries, counted);
+
+    CHECK(g_deflate_calls == 0);
+    CHECK(read16(b, 8) == 0);                                               // stored
+    CHECK(read32(b, 14) == 0 && read32(b, 18) == 0 && read32(b, 22) == 0);  // CRC-32 of nothing
+    // One local header (30 bytes and the name), one directory entry (46 and the name), the end.
+    CHECK(b.size() == 30 + 1 + 46 + 1 + 22);
 }
 
 }  // namespace
@@ -93,5 +122,7 @@ int main() {
     crc();
     stored();
     deflated();
+    test_an_empty_file_is_stored_without_deflating();
+
     return openrac::test::result();
 }

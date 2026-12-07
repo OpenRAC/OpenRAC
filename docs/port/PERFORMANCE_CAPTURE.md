@@ -55,14 +55,16 @@ time; the other nine give the frame's true GPU time. Nothing needs switching on.
 
 ### What each graphics setting costs (settings sweep)
 
-Developer tools > **Record diagnostics** > **Graphics sweep**. The row shows only while Enhanced
-graphics is on, because the sweep measures its parts.
+Developer tools > **Record diagnostics** > **Graphics sweep**. With Enhanced graphics on, it
+measures their parts. With them off (or on OpenGL), it measures the base game's options.
 
 - Each step runs for 4 seconds. Stand still for the whole sweep.
   A step waits while the driver compiles its pipelines in the background (up to 90 seconds in
   all), so the first sweep of a build runs longer.
 - VSync is off, so each step shows the device's real time, not a step of the display's rate.
-- Steps: Enhanced off; render scale 50% and 25%; every world draw cut to one triangle (what
+- Base game steps: anti-aliasing off and 4x; render scale 50% and 25%; anisotropic filtering
+  off and 16x; draw distance Original and 400%.
+- Enhanced steps: Enhanced off; render scale 50% and 25%; every world draw cut to one triangle (what
   the draws themselves cost), then at render scale 25% and with probe lighting off; the
   prepass with the general shader; probe lighting off; the
   blended passes left out or without probe light; the mobys' glow, blended and metal passes
@@ -86,7 +88,9 @@ graphics is on, because the sweep measures its parts.
   game code and the GPU. It also shows the *work* of each thread, without time spent
   waiting. On a weaker device only the work counts.
 - **Sections**: every timed part of the frame, with CPU time, GPU time, draw calls and
-  triangles.
+  triangles. On Vulkan, a pass timed in a split frame also shows `frags`, its fragment
+  shader runs a frame, and `over`, those runs divided by the frame buffer's pixels (its
+  overdraw: 1.00 is each pixel shaded once). They need the device's pipeline statistics.
 - **Counters and gauges**: draws, uploads, binds and renderer stats.
 - **Timeline**: one row per second. A frame rate that drops while the work stays the same
   means the device is overheating.
