@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The frame cap with VSync off, simulated: program::vsync's ticks and frontend::between's frames
+// The frame cap with VSync off, simulated: program::end_game_tick's ticks and frontend::between's frames
 // on a simulated clock, with frames that cost a varying time and a system sleep that wakes late,
 // paced three ways: each frame held by its start with the system's sleep, held by its start with
 // the precise wait (as the low-latency frames are), and the frontend's choice (held by its showing
@@ -84,7 +84,7 @@ public:
         Clock::time_point next_tick = m_now;
         for (int tick = 0; tick < m_ticks; ++tick) {
             m_measuring = tick >= m_ticks / 2;
-            // The game's tick (program::vsync's wait, then its work), due at its time whenever
+            // The game's tick (the wait in program::end_game_tick, then simulation), due whenever
             // it runs (set_tick).
             wait(next_tick);
             if (m_measuring) {

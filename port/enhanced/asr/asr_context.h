@@ -34,7 +34,9 @@ public:
     );
     // Records colour, depth, motion, reactive mask and output, in that order, as SdkContext does.
     [[nodiscard]] bool dispatch(
-        std::array<unsigned, 5> textures, const fsr3_detail::Dispatch& frame, std::string& error
+        fsr3_detail::ReconstructionImages textures,
+        const fsr3_detail::Dispatch& frame,
+        std::string& error
     );
     // Whether its 16-bit shader variants were chosen (the device enabled half arithmetic).
     [[nodiscard]] bool float16_active() const;

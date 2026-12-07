@@ -26,11 +26,21 @@ pub const FORMAT: u32 = 1;
 
 /// Where the indexes are, in order: the first wins when two list the same id. Settings may name
 /// others (`Config::mod_indexes`).
-pub const INDEXES: &[&str] = &["https://github.com/OpenRAC/openrac-mods/releases/download/index/index.json", COMMUNITY];
+pub const INDEXES: &[&str] =
+    &["https://github.com/OpenRAC/openrac-mods/releases/download/index/index.json", COMMUNITY, MAPS];
 
 /// New Not checked mods, signed with the same key, with a serial of their own. It is published
 /// only while there are such mods, so a failed fetch of it is not an error.
 pub const COMMUNITY: &str = "https://github.com/OpenRAC/openrac-mods/releases/download/index/community.json";
+
+/// The shared maps (type `map`), signed with the same key, with a serial of their own. Only
+/// launchers that install maps read it; a failed fetch of it is not an error.
+pub const MAPS: &str = "https://github.com/OpenRAC/openrac-mods/releases/download/index/maps.json";
+
+/// Whether a failed fetch of `url` is no error: the side lists, beside index.json.
+fn optional(url: &str) -> bool {
+    url.ends_with("/community.json") || url.ends_with("/maps.json")
+}
 
 /// The public half of the key openrac-mods' index.yml signs index.json with (minisign key id
 /// 5466767758D8C8D1): base64 of its .pub file, as the updater's `pubkey` is.
@@ -132,7 +142,7 @@ pub struct Conflict {
     pub reason: String,
 }
 
-/// One archive of a version: for a platform (native) or `any` (script).
+/// One archive of a version: for a platform (native) or `any` (script); a map's file for one disc.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename = "IndexAsset")]
@@ -141,6 +151,10 @@ pub struct Asset {
     pub sha256: String,
     #[serde(default)]
     pub size: u64,
+    /// A map's id in its `map.json` (the editor's planet id), which names the player's pack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub map_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default, ts_rs::TS)]
@@ -174,6 +188,10 @@ pub struct Version {
     pub files: Vec<String>,
     #[serde(default)]
     pub platforms: BTreeMap<String, Asset>,
+    /// A map's files (`.openrac-map`), by disc ("pal", "ntsc", ...).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, Asset>>", optional)]
+    pub maps: BTreeMap<String, Asset>,
     /// What the scan of a native version's files found it can reach (none: not scanned).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -264,9 +282,10 @@ pub struct IndexMod {
     pub repo: String,
     #[serde(default)]
     pub path: String,
-    /// "script", "native", "data" or "pack" (a set of other mods).
+    /// "script", "native", "data", "pack" (a set of other mods) or "map" (a level made in OpenRAC
+    /// Editor, maps.json only).
     #[serde(default, rename = "type")]
-    #[ts(rename = "type", type = "\"script\" | \"native\" | \"data\" | \"pack\"")]
+    #[ts(rename = "type", type = "\"script\" | \"native\" | \"data\" | \"pack\" | \"map\"")]
     pub kind: String,
     #[serde(default)]
     pub games: BTreeMap<String, Vec<String>>,
@@ -664,7 +683,7 @@ pub fn fetch(src: &Sources) -> Result<IndexView, ModError> {
     let mut last_error = None;
     let mut main_ok = false;
     for url in &src.urls {
-        let optional = url.ends_with("/community.json");
+        let optional = optional(url);
         match one(src, url, &mut state) {
             Ok((mut index, offline, fetched, error)) => {
                 if let Some(e) = error {
@@ -798,6 +817,26 @@ pub fn turn_off_revoked(dir: &Path, game: &str, disc: &str, index: &ModIndex) ->
     found
 }
 
+/// Turns off the packs of the maps installed for `disc` whose version the index revoked (a map's
+/// pack is in the overrides folder `overrides`, not the plugins'); the ones turned off.
+pub fn turn_off_revoked_maps(dir: &Path, disc: &str, overrides: &Path, index: &ModIndex) -> Vec<RevokedOff> {
+    let sources = crate::remote::read_sources(dir);
+    let on = crate::overrides::list(overrides).unwrap_or_default();
+    let mut found = Vec::new();
+    for (id, s) in sources.mods.iter().filter(|(_, s)| s.kind == crate::remote::MAP) {
+        let Some(map) = s.maps.get(disc) else { continue };
+        if !on.iter().any(|p| p.id == map.pack && p.enabled) {
+            continue;
+        }
+        let Some(r) = revoked_installed(index, &[(id.clone(), map.version.clone())]).pop() else { continue };
+        if let Err(e) = crate::overrides::set_enabled(overrides, &map.pack, false) {
+            crate::launcher_log::line(&format!("revoked {} {}: could not turn it off: {e}", r.id, r.version));
+        }
+        found.push(r);
+    }
+    found
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -813,6 +852,47 @@ pub(crate) mod tests {
 
     pub fn fixture() -> ModIndex {
         serde_json::from_str(FIXTURE).unwrap()
+    }
+
+    #[test]
+    fn a_revoked_map_is_turned_off_on_its_disc_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let overrides = dir.path().join("overrides");
+        for pack in ["museum-pal", "museum-ntsc"] {
+            std::fs::create_dir_all(overrides.join("packs")).unwrap();
+            let staged = overrides.join("packs").join(format!(".{pack}.adding"));
+            std::fs::create_dir_all(&staged).unwrap();
+            std::fs::write(staged.join(crate::overrides::MANIFEST), r#"{"format": 4, "name": "Museum"}"#).unwrap();
+            crate::overrides::install(&overrides, pack, &staged).unwrap();
+        }
+        let mut sources = crate::remote::Sources::default();
+        let packs = [("pal", "museum-pal", "1.0.0"), ("ntsc", "museum-ntsc", "1.1.0")];
+        sources.mods.insert(
+            "museum".into(),
+            crate::remote::ModSource {
+                kind: crate::remote::MAP.into(),
+                maps: packs
+                    .iter()
+                    .map(|(d, p, v)| {
+                        (d.to_string(), crate::remote::MapPack { pack: p.to_string(), version: v.to_string() })
+                    })
+                    .collect(),
+                ..Default::default()
+            },
+        );
+        crate::remote::write_sources(dir.path(), &sources).unwrap();
+        let mut index = fixture();
+        index.revoked.push(Revoked {
+            id: "museum".into(),
+            versions: vec!["1.0.0".into()],
+            reason: "game bytes".into(),
+        });
+        let off = turn_off_revoked_maps(dir.path(), "pal", &overrides, &index);
+        assert_eq!(off.len(), 1);
+        assert_eq!(turn_off_revoked_maps(dir.path(), "ntsc", &overrides, &index), []);
+        let on: Vec<(String, bool)> =
+            crate::overrides::list(&overrides).unwrap().into_iter().map(|p| (p.id, p.enabled)).collect();
+        assert!(on.contains(&("museum-pal".into(), false)) && on.contains(&("museum-ntsc".into(), true)));
     }
 
     /// The network, answered from memory; None: that URL fails.
@@ -1065,7 +1145,8 @@ pub(crate) mod tests {
 
     #[test]
     fn the_configured_list_replaces_the_default() {
-        assert_eq!(urls(&[]), vec![INDEXES[0].to_string(), COMMUNITY.to_string()]);
+        assert_eq!(urls(&[]), vec![INDEXES[0].to_string(), COMMUNITY.to_string(), MAPS.to_string()]);
+        assert!(optional(COMMUNITY) && optional(MAPS) && !optional(INDEXES[0]));
         assert_eq!(
             urls(&["http://insecure".into(), " https://mine/index.json ".into()]),
             vec!["https://mine/index.json"]

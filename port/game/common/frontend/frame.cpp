@@ -22,6 +22,7 @@
 #include <cstring>
 #include <exception>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -175,11 +176,7 @@ bool tell_dropped_anchors() {
  */
 // An effect quad's marker in the DIRECT data (openrac_game_effect_quad_marker) and the first
 // context's TEST and ZBUF in effect there; zbuf_seen when the list had set ZBUF by then.
-struct QuadMark {
-    std::uint32_t marker;
-    std::uint64_t test, zbuf;
-    bool zbuf_seen;
-};
+using QuadMark = DecodedDisplayList::QuadMark;
 
 // Reports actual placement drops, including anchors that exist only earlier in walk order.
 void note_recorder_drops(
@@ -254,38 +251,19 @@ void note_recorder_drops(
     }
 }
 
-std::vector<std::uint8_t> direct_packets(
-    std::span<const std::uint8_t> ram,
-    std::uint32_t chain,
-    std::vector<renderer::EffectVertex>* strip_vertices = nullptr,
-    std::vector<renderer::EffectStrip>* strips = nullptr,
-    std::vector<renderer::ImageUpload>* uploads = nullptr,
-    std::size_t* before_world = nullptr,
-    std::size_t* first_offscreen = nullptr,
-    std::size_t* world_marker = nullptr,
-    std::size_t* moby_marker = nullptr,
-    std::vector<QuadMark>* quad_marks = nullptr,
-    std::vector<State::MarkedMobys>* texture_mobys = nullptr,
-    const renderer::FrameRecorder* recorder = nullptr,
-    const renderer::FrameRecording** recorded = nullptr,
-    std::vector<renderer::FrameSplice>* splices = nullptr,
-    std::span<const std::uint32_t> earlier = {},
-    std::vector<renderer::UiImage>* effect_images = nullptr
+TickDisplayList capture_display_list(
+    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
 ) {
-    std::vector<std::uint8_t> vif;
-    // The submitted root selects a producer-owned generation before any anchor is considered: the
-    // root of the picture's last list.
-    const std::uint32_t list_root =
+    TickDisplayList list;
+    list.root =
         openrac_guest_ram_address_for_size(chain, static_cast<std::uint32_t>(ram.size())) & ~0xFu;
-    // For OPENRAC_DRAW_COVERAGE, where each run of the VIF data came from in game memory (the
-    // scratchpad's as 0x70000000 on): its offset in `vif`, its address.
-    const bool covering = strips != nullptr && draw_coverage::armed();
-    std::vector<std::pair<std::size_t, std::uint32_t>> origins;
+    auto& vif = list.vif;
+    const bool covering = draw_coverage::armed();
     auto append = [&](std::uint32_t at, std::uint32_t bytes) {
         at = openrac_guest_ram_address_for_size(at, static_cast<std::uint32_t>(ram.size()));
         if (at + bytes <= ram.size()) {
             if (covering) {
-                origins.emplace_back(vif.size(), at);
+                list.origins.emplace_back(vif.size(), at);
             }
             vif.insert(vif.end(), ram.data() + at, ram.data() + at + bytes);
         }
@@ -297,15 +275,13 @@ std::vector<std::uint8_t> direct_packets(
         const std::uint8_t* spr = static_cast<const std::uint8_t*>(G(0x70000000u));
         if (at + bytes <= 0x4000u) {
             if (covering) {
-                origins.emplace_back(vif.size(), 0x70000000u | at);
+                list.origins.emplace_back(vif.size(), 0x70000000u | at);
             }
             vif.insert(vif.end(), spr + at, spr + at + bytes);
         }
     };
     // Every tag's address and where its data starts in `vif`: where the frame recorder's commands
     // anchored to it go (docs/port/FRAME_RECORDER.md, section 4).
-    std::vector<std::uint32_t> tag_addresses;
-    std::vector<std::size_t> tag_vif;
     // The lists of the picture sent before this one (program/picture_lists.h), then this one,
     // walked into one stream in that order: the tags of all of them place the recording's commands.
     std::vector<std::uint32_t> roots(earlier.begin(), earlier.end());
@@ -317,14 +293,12 @@ std::vector<std::uint8_t> direct_packets(
         std::uint32_t stack[2] = {0, 0};
         int depth = 0;
         for (int steps = 0; tag_at != 0 && steps < 20000; ++steps) {
-            if (recorder != nullptr) {
-                // Cursor helpers and RAM reads use the direct RAM view, including aliased NEXT
-                // targets.
-                tag_addresses.push_back(openrac_guest_ram_address_for_size(
-                    tag_at, static_cast<std::uint32_t>(ram.size())
-                ));
-                tag_vif.push_back(vif.size());
-            }
+            // Cursor helpers and RAM reads use the direct RAM view, including aliased NEXT
+            // targets.
+            list.tag_addresses.push_back(
+                openrac_guest_ram_address_for_size(tag_at, static_cast<std::uint32_t>(ram.size()))
+            );
+            list.tag_offsets.push_back(vif.size());
             // A list holds no more data than game memory does: a chain that runs past that loops
             // (a tag that points back, from a bad pointer) and would grow `vif` by up to 1 MB a
             // tag, 20 GB over the steps, which takes the computer's memory with it. It is cut
@@ -340,16 +314,6 @@ std::vector<std::uint8_t> direct_packets(
                     );
                 }
                 break;
-            }
-
-            // A native call's output goes where the game's list held this tag (list_stream.h).
-            if (list_stream::armed()) {
-                list_stream::place_tag(
-                    openrac_guest_ram_address_for_size(
-                        tag_at, static_cast<std::uint32_t>(ram.size())
-                    ),
-                    vif.size()
-                );
             }
 
             const std::uint32_t lo = word_at(ram, tag_at);
@@ -416,37 +380,38 @@ std::vector<std::uint8_t> direct_packets(
         }
     }
 
+    return list;
+}
+
+void direct_packets(
+    const TickDisplayList& list,
+    const renderer::FrameRecording* recording,
+    DecodedDisplayList& decoded
+) {
+    const auto& vif = list.vif;
+    const auto& origins = list.origins;
+    const auto& tag_addresses = list.tag_addresses;
+    const auto& tag_vif = list.tag_offsets;
+    const bool covering = draw_coverage::armed();
     if (const std::optional<std::string> dump = env_string(env::Var::DumpVif)) {
         if (std::FILE* f = std::fopen(dump->c_str(), "wb")) {
             std::fwrite(vif.data(), 1, vif.size(), f);
             std::fclose(f);
         }
     }
-
-    // The renderer tests get the tick's whole list, as walked (OPENRAC_LIST_STREAM).
-    if (strips != nullptr && list_stream::armed()) {
-        list_stream::write(g->index, g->loaded, vif);
-    }
-
-    std::vector<std::uint8_t> gif;
+    auto& gif = decoded.packets;
 
     // The recording this list was built with, and where each of its commands goes in `vif`.
-    const renderer::FrameRecording* recording =
-        recorder != nullptr ? recorder->match(list_root, tag_addresses) : nullptr;
     std::vector<std::size_t> command_vif;
     if (recording != nullptr) {
-        const std::vector<std::size_t> places = renderer::place_commands(*recording, tag_addresses);
-        for (const std::size_t t : places) {
+        decoded.placements = renderer::place_commands(*recording, tag_addresses);
+        for (const std::size_t t : decoded.placements) {
             command_vif.push_back(
                 t == renderer::kDropped ? renderer::kDropped
                 : t < tag_vif.size()    ? tag_vif[t]
                                         : vif.size()
             );
         }
-        note_recorder_drops(*recording, tag_addresses, places, chain);
-    }
-    if (recorded != nullptr) {
-        *recorded = recording;
     }
     std::size_t next_command = 0;
 
@@ -521,7 +486,6 @@ std::vector<std::uint8_t> direct_packets(
     std::array<std::uint32_t, 2> frame_width{512, 512};
     std::size_t image_left = 0;  // IMAGE data a tag announced that runs on into the next DIRECT
     // The scenery markers bracket the strips drawn before the native shrub or moby pass.
-    const std::size_t strips_at_start = strips != nullptr ? strips->size() : 0;
     std::optional<std::size_t> strips_at_world;
     std::optional<std::size_t> strips_after_early_effects;
     std::size_t direct_at = 0;  // where the DIRECT being read starts in the 2D data
@@ -565,7 +529,7 @@ std::vector<std::uint8_t> direct_packets(
 
                             if ((value >> 48) == renderer::GifInterpreter::kWorldMarker
                                 && !strips_at_world) {
-                                strips_at_world = strips->size();
+                                strips_at_world = decoded.strips.size();
                             }
 
                             const std::uint64_t marker = value >> 48;
@@ -575,29 +539,26 @@ std::vector<std::uint8_t> direct_packets(
                             // The first scenery marker closes the early effects pass.
                             if (!strips_after_early_effects
                                 && (shrubs_started || marker == OPENRAC_WORLD_MOBYS_MARKER)) {
-                                strips_after_early_effects = strips->size();
+                                strips_after_early_effects = decoded.strips.size();
                             }
 
-                            if ((value >> 48) == renderer::GifInterpreter::kMobyMarker
-                                && texture_mobys != nullptr) {
+                            if ((value >> 48) == renderer::GifInterpreter::kMobyMarker) {
                                 // Mobys drawn while the frame is a buffer narrower than the
                                 // picture go into a texture (the cockpit screen's Fizzwidget,
                                 // 256 x 256 at page 0x1DF), whatever their camera's field of view.
-                                texture_mobys->push_back(
+                                decoded.texture_mobys.push_back(
                                     {static_cast<std::uint32_t>(value),
                                      static_cast<std::uint32_t>(value >> 32) & 0xFFFFu,
                                      frame_width[(reg_prim >> 9) & 1] < 512}
                                 );
                             }
                             if ((value >> 48) == OPENRAC_EFFECT_QUAD_MARKER) {
-                                if (quad_marks != nullptr) {
-                                    quad_marks->push_back(
-                                        {static_cast<std::uint32_t>(value),
-                                         contexts[0].test,
-                                         contexts[0].zbuf,
-                                         contexts[0].zbuf_seen}
-                                    );
-                                }
+                                decoded.quad_marks.push_back(
+                                    {static_cast<std::uint32_t>(value),
+                                     contexts[0].test,
+                                     contexts[0].zbuf,
+                                     contexts[0].zbuf_seen}
+                                );
                             } else if ((value >> 48) == 0x5754) {
                                 surface = static_cast<std::uint32_t>(value);
                                 uv_motion = {};
@@ -664,9 +625,9 @@ std::vector<std::uint8_t> direct_packets(
                                 static_cast<std::uint32_t>((value >> 16) & 0x3F) * 64;
                             // A FRAME away from the draw buffer (page 0) and the display buffer (page
                             // 0x70): the first render to a texture.
-                            if (first_offscreen != nullptr && *first_offscreen == SIZE_MAX
-                                && (value & 0x1FF) != 0 && (value & 0x1FF) != 0x70) {
-                                *first_offscreen = direct_at;
+                            if (decoded.first_offscreen == SIZE_MAX && (value & 0x1FF) != 0
+                                && (value & 0x1FF) != 0x70) {
+                                decoded.first_offscreen = direct_at;
                             }
                             break;
                         default:
@@ -713,27 +674,25 @@ std::vector<std::uint8_t> direct_packets(
             if (command_vif[index] == renderer::kDropped) {
                 continue;
             }
-            if (splices != nullptr) {
-                splices->push_back({gif.size(), index});
-            }
+            decoded.splices.push_back({gif.size(), index});
             switch (c.op) {
                 case renderer::FrameOp::World:
-                    if (world_marker != nullptr && *world_marker == SIZE_MAX) {
-                        *world_marker = gif.size();
+                    if (decoded.world_marker == SIZE_MAX) {
+                        decoded.world_marker = gif.size();
                     }
-                    if (strips != nullptr && !strips_at_world) {
-                        strips_at_world = strips->size();
+                    if (!strips_at_world) {
+                        strips_at_world = decoded.strips.size();
                     }
                     break;
                 case renderer::FrameOp::WorldMobys:
-                    if (strips != nullptr && !strips_after_early_effects) {
-                        strips_after_early_effects = strips->size();
+                    if (!strips_after_early_effects) {
+                        strips_after_early_effects = decoded.strips.size();
                     }
                     break;
                 case renderer::FrameOp::WorldShrubs:
                     // Only after the world has started, as OPENRAC_WORLD_SHRUBS_MARKER's.
-                    if (strips != nullptr && strips_at_world && !strips_after_early_effects) {
-                        strips_after_early_effects = strips->size();
+                    if (strips_at_world && !strips_after_early_effects) {
+                        strips_after_early_effects = decoded.strips.size();
                     }
                     break;
                 case renderer::FrameOp::EffectParent:
@@ -741,22 +700,19 @@ std::vector<std::uint8_t> direct_packets(
                     previous_effect_parent_position_only = (c.value & 1u) != 0;
                     break;
                 case renderer::FrameOp::Mobys:
-                    if (moby_marker != nullptr && *moby_marker == SIZE_MAX) {
-                        *moby_marker = gif.size();
+                    if (decoded.moby_marker == SIZE_MAX) {
+                        decoded.moby_marker = gif.size();
                     }
-                    if (texture_mobys != nullptr) {
-                        texture_mobys->push_back(
-                            {static_cast<std::uint32_t>(c.value),
-                             static_cast<std::uint32_t>(c.value >> 32) & 0xFFFFu,
-                             frame_width[(reg_prim >> 9) & 1] < 512}
-                        );
-                    }
+                    decoded.texture_mobys.push_back(
+                        {static_cast<std::uint32_t>(c.value),
+                         static_cast<std::uint32_t>(c.value >> 32) & 0xFFFFu,
+                         frame_width[(reg_prim >> 9) & 1] < 512}
+                    );
                     break;
                 case renderer::FrameOp::Strip: {
                     // A native strip (openrac_frame_strip): its material and vertices as recorded,
                     // in order with the chain's own strips, its image kept with the tick's.
-                    if (strips == nullptr || strip_vertices == nullptr || effect_images == nullptr
-                        || c.index >= recording->strips.size()) {
+                    if (c.index >= recording->strips.size()) {
                         break;
                     }
                     const renderer::StripRecord& r = recording->strips[c.index];
@@ -766,7 +722,7 @@ std::vector<std::uint8_t> direct_packets(
                         break;
                     }
                     renderer::EffectStrip strip;
-                    strip.first = static_cast<std::uint32_t>(strip_vertices->size());
+                    strip.first = static_cast<std::uint32_t>(decoded.strip_vertices.size());
                     strip.count = r.count;
                     strip.native = true;
                     strip.untextured = r.untextured;
@@ -792,31 +748,29 @@ std::vector<std::uint8_t> direct_packets(
                     if (!r.untextured) {
                         const renderer::UiImage& image = recording->images[r.image];
                         std::size_t at = 0;
-                        while (at < effect_images->size()
+                        while (at < decoded.images.size()
                                && !(
-                                   (*effect_images)[at].hash == image.hash
-                                   && (*effect_images)[at].image == image.image
+                                   decoded.images[at].hash == image.hash
+                                   && decoded.images[at].image == image.image
                                )) {
                             ++at;
                         }
-                        if (at == effect_images->size()) {
-                            effect_images->push_back(image);
+                        if (at == decoded.images.size()) {
+                            decoded.images.push_back(image);
                         }
                         strip.image = static_cast<std::uint32_t>(at + 1);
                     }
                     for (std::uint32_t k = 0; k < r.count; ++k) {
                         const renderer::StripVertex& v = recording->strip_vertices[r.first + k];
-                        strip_vertices->push_back({v.x, v.y, v.z, v.s, v.t, v.rgba});
+                        decoded.strip_vertices.push_back({v.x, v.y, v.z, v.s, v.t, v.rgba});
                     }
-                    strips->push_back(strip);
+                    decoded.strips.push_back(strip);
                     break;
                 }
                 case renderer::FrameOp::EffectQuad:
-                    if (quad_marks != nullptr) {
-                        quad_marks->push_back(
-                            {c.index, contexts[0].test, contexts[0].zbuf, contexts[0].zbuf_seen}
-                        );
-                    }
+                    decoded.quad_marks.push_back(
+                        {c.index, contexts[0].test, contexts[0].zbuf, contexts[0].zbuf_seen}
+                    );
                     break;
                 default:
                     break;
@@ -853,24 +807,24 @@ std::vector<std::uint8_t> direct_packets(
             direct_at = gif.size();
             // The world's marker (renderer::GifInterpreter::kWorldMarker): one PACKED A+D write to
             // the NOP register, put where the game's terrain pass runs.
-            if (world_marker != nullptr && *world_marker == SIZE_MAX && imm == 2) {
+            if (decoded.world_marker == SIZE_MAX && imm == 2) {
                 std::uint64_t value, address;
                 std::memcpy(&value, vif.data() + at + 16, 8);
                 std::memcpy(&address, vif.data() + at + 24, 8);
                 if ((address & 0xFF) == 0x7F
                     && (value >> 48) == renderer::GifInterpreter::kWorldMarker) {
-                    *world_marker = direct_at;
+                    decoded.world_marker = direct_at;
                 }
             }
             // The first moby marker (renderer::GifInterpreter::kMobyMarker): where the game drew
             // mobys of a list of their own (GameProfile::own_mobys_split_the_2d).
-            if (moby_marker != nullptr && *moby_marker == SIZE_MAX && imm == 2) {
+            if (decoded.moby_marker == SIZE_MAX && imm == 2) {
                 std::uint64_t value, address;
                 std::memcpy(&value, vif.data() + at + 16, 8);
                 std::memcpy(&address, vif.data() + at + 24, 8);
                 if ((address & 0xFF) == 0x7F
                     && (value >> 48) == renderer::GifInterpreter::kMobyMarker) {
-                    *moby_marker = direct_at;
+                    decoded.moby_marker = direct_at;
                 }
             }
             gif.insert(
@@ -879,9 +833,7 @@ std::vector<std::uint8_t> direct_packets(
                 reinterpret_cast<const std::uint8_t*>(head) + sizeof(head)
             );
             gif.insert(gif.end(), vif.data() + at, vif.data() + at + size);
-            if (strips != nullptr) {
-                track_direct(vif.data() + at, size);
-            }
+            track_direct(vif.data() + at, size);
             at += size;
         } else if (command >= 0x60) {
             const std::uint32_t vn = (command >> 2) & 3;
@@ -895,7 +847,7 @@ std::vector<std::uint8_t> direct_packets(
                     imm & 0x3FF, vn, vl, count, origin(at), {vif.data() + at, size}
                 );
             }
-            if (strips != nullptr && at + size <= vif.size()) {
+            if (at + size <= vif.size()) {
                 const std::uint32_t address = imm & 0x3FF;
                 const std::uint8_t* data = vif.data() + at;
                 if (vn == 3 && vl == 0 && count == 1 && address == 0) {
@@ -939,20 +891,20 @@ std::vector<std::uint8_t> direct_packets(
             }
             at += size;
         } else if ((command == 0x14 || command == 0x15 || command == 0x17)
-                   && before_world != nullptr && *before_world == SIZE_MAX) {
+                   && decoded.before_world == SIZE_MAX) {
             // The first VU1 program the frame starts: the 2D data so far comes before the world.
-            *before_world = gif.size();
+            decoded.before_world = gif.size();
         }
         if ((command == 0x14 || command == 0x15) && cut_program
             && (imm & 0x3FF) == cut_program->load && vu_clip_set == 0xF) {
             vu_clip_loaded = vu_clip;
         }
-        if ((command == 0x14 || command == 0x15 || command == 0x17) && strips != nullptr) {
-            const std::size_t strips_before = strips->size();
+        if (command == 0x14 || command == 0x15 || command == 0x17) {
+            const std::size_t strips_before = decoded.strips.size();
             const Context& gs = contexts[strip_tag && strip_context ? 1 : 0];
             if (strip_tag && strip_st != nullptr && strip_rgba != nullptr && strip_xyz != nullptr) {
                 renderer::EffectStrip strip;
-                strip.first = static_cast<std::uint32_t>(strip_vertices->size());
+                strip.first = static_cast<std::uint32_t>(decoded.strip_vertices.size());
                 strip.count = strip_count;
                 strip.tex0 = gs.tex0;
                 strip.tex1 = gs.tex1;
@@ -992,18 +944,16 @@ std::vector<std::uint8_t> direct_packets(
                 if (second_texture) {
                     strip.uv_motion.amplitude = -strip.uv_motion.amplitude;
                 }
-                if (uploads != nullptr) {
-                    const std::uint32_t tbp = static_cast<std::uint32_t>(gs.tex0 & 0x3FFF);
-                    const std::uint32_t cbp = static_cast<std::uint32_t>((gs.tex0 >> 37) & 0x3FFF);
-                    for (const std::uint32_t block : {cbp, tbp}) {
-                        auto found = images.find(block);
-                        if (found != images.end() && found->second.data.size() > 0) {
-                            if (strip.uploads < 0) {
-                                strip.uploads = static_cast<int>(uploads->size());
-                            }
-                            uploads->push_back(found->second);
-                            strip.upload_count++;
+                const std::uint32_t tbp = static_cast<std::uint32_t>(gs.tex0 & 0x3FFF);
+                const std::uint32_t cbp = static_cast<std::uint32_t>((gs.tex0 >> 37) & 0x3FFF);
+                for (const std::uint32_t block : {cbp, tbp}) {
+                    auto found = images.find(block);
+                    if (found != images.end() && found->second.data.size() > 0) {
+                        if (strip.uploads < 0) {
+                            strip.uploads = static_cast<int>(decoded.uploads.size());
                         }
+                        decoded.uploads.push_back(found->second);
+                        strip.upload_count++;
                     }
                 }
                 for (std::uint32_t k = 0; k < strip_count; ++k) {
@@ -1011,13 +961,13 @@ std::vector<std::uint8_t> direct_packets(
                     std::memcpy(&v.x, strip_xyz + k * 12, 12);
                     std::memcpy(&v.s, strip_st + k * 8, 8);
                     std::memcpy(&v.rgba, strip_rgba + k * 4, 4);
-                    strip_vertices->push_back(v);
+                    decoded.strip_vertices.push_back(v);
                 }
-                strips->push_back(strip);
+                decoded.strips.push_back(strip);
             }
             if (covering) {
                 draw_coverage::start(
-                    command, imm, strips->size() > strips_before, gs.alpha, gs.test, gs.tex0
+                    command, imm, decoded.strips.size() > strips_before, gs.alpha, gs.test, gs.tex0
                 );
             }
             strip_tag = false;
@@ -1025,18 +975,18 @@ std::vector<std::uint8_t> direct_packets(
     }
     run_commands(SIZE_MAX);
     // Keep the early effects below the scenery, including partially blended surface layers.
-    if (strips != nullptr && strips_after_early_effects) {
-        const std::size_t from = strips_at_world.value_or(strips_at_start);
+    if (strips_after_early_effects) {
+        const std::size_t from = strips_at_world.value_or(0);
 
         // Mark only strips collected in this display list.
-        for (std::size_t i = from; i < *strips_after_early_effects && i < strips->size(); ++i) {
-            (*strips)[i].before_mobys = true;
-            if ((*strips)[i].chain_depth) {
-                (*strips)[i].state.depth_write = true;
+        const auto end = std::min(*strips_after_early_effects, decoded.strips.size());
+        for (std::size_t i = from; i < end; ++i) {
+            decoded.strips[i].before_mobys = true;
+            if (decoded.strips[i].chain_depth) {
+                decoded.strips[i].state.depth_write = true;
             }
         }
     }
-    return gif;
 }
 
 // Whether two strips draw the same vertices in the same order.
@@ -1868,6 +1818,7 @@ std::optional<scene::GameScenery> scenery_matrices(
 TickMobys pose_mobys(
     std::span<const std::uint8_t> ram,
     host::GameState& state,
+    std::span<const MarkedMobys> texture_mobys,
     bool world_ran,
     bool only_own_camera,
     bool under_menu,
@@ -2034,12 +1985,10 @@ TickMobys pose_mobys(
         // Mobys the 2D path drew with lists of their own (the last list read: Going Commando's is
         // a tick behind its mobys), into a narrow buffer (`narrow`) or anywhere.
         const auto marked = [&](std::uint32_t address, bool narrow) {
-            return std::any_of(
-                g->texture_mobys.begin(), g->texture_mobys.end(), [&](const State::MarkedMobys& m) {
-                    return (m.narrow || !narrow) && address >= m.first
-                           && address < m.first + m.count * 0x100u;
-                }
-            );
+            return std::ranges::any_of(texture_mobys, [&](const MarkedMobys& m) {
+                return (m.narrow || !narrow) && address >= m.first
+                       && address < m.first + m.count * 0x100u;
+            });
         };
         const bool narrow_buffers = g->render.profile->own_mobys_into_narrow_buffers();
         for (const auto& [address, camera] : g->moby_cameras) {
@@ -3482,6 +3431,7 @@ struct TickPackets {
     // The heat haze of the strips that sample the game's frame copy through a mask of their own
     // (renderer::frame_copy_haze), drawn natively with the mods' patches (Haze).
     std::vector<std::array<float, 5>> haze;
+    std::vector<MarkedMobys> texture_mobys;
 };
 
 // How many of `splices` (in order) go before the world, the 2D path split at `before_world`: those
@@ -3507,6 +3457,102 @@ std::size_t splices_before_world(
     return n;
 }
 
+DecodedDisplayList decode_display_list(
+    const TickDisplayList& list, const renderer::FrameRecorder& recorder, bool preview = false
+) {
+    const profiling::Zone trace("Decode display list");
+    DecodedDisplayList decoded;
+    const auto captured = recorder.capture(list.root, list.tag_addresses, preview);
+    decoded.recorder_serial = captured.serial;
+    decoded.recorder_revision = recorder.capture_revision();
+    const auto* recorded = captured.matched;
+    direct_packets(list, recorded, decoded);
+    decoded.matched_recording = recorded != nullptr;
+    decoded.quad_generation = marker_generation(decoded.packets);
+    if (recorded != nullptr) {
+        decoded.recording = *recorded;
+        if (recorded == captured.pending) {
+            decoded.recording.serial = captured.serial;
+        }
+    } else if (captured.standalone) {
+        // A recording made with no anchors (a frame the game hands over in commands alone): drawn
+        // in call order, at the 2D path's start.
+        decoded.recording = *captured.latest;
+        decoded.recording.serial = captured.serial;
+        for (std::size_t i = 0; i < decoded.recording.commands.size(); ++i) {
+            decoded.splices.push_back({0, static_cast<std::uint32_t>(i)});
+        }
+    }
+    // Split screen: the views come from the recording closed last, not from the one the list
+    // matched. Up Your Arsenal's split-screen maps send each player's view in a list of its own
+    // without waiting for a vertical blank, so each send ends a tick (openrac_game_dma_send): a
+    // tick closes one player's view while the list it walks is the other player's, sent before.
+    if (const auto* last = captured.latest) {
+        decoded.views = last->views;
+    }
+    const Result<void> view_submission = decoded.recording.resolve_views(decoded.splices);
+
+    // The worker reports unsupported scoping before partial or whole-target effects run.
+    if (!view_submission) {
+        decoded.recording.view_error = view_submission.error().message;
+    }
+
+    // The views the window draws are the latest recording's: they take the effects scheduled on the
+    // matched recording's own view of the same player.
+    for (renderer::FrameView& drawn : decoded.views) {
+        for (const renderer::FrameView& own : decoded.recording.views) {
+            if (own.view == drawn.view) {
+                drawn.screen_effects = own.screen_effects;
+            }
+        }
+    }
+    return decoded;
+}
+
+// Offsets from decode are relative to the captured list. Append uploads in decode order and
+// reuse the first matching native image, including images already used by the tick's quads.
+void commit_strip_resources(DecodedDisplayList& decoded, State& owner) {
+    if (!decoded.images.empty() && owner.effect_images.empty()) {
+        owner.effect_images = std::move(decoded.images);
+    } else if (!decoded.images.empty()) {
+        std::vector<std::uint32_t> image_slots;
+        image_slots.reserve(decoded.images.size());
+        for (auto& image : decoded.images) {
+            const auto found = std::ranges::find_if(owner.effect_images, [&](const auto& existing) {
+                return existing.hash == image.hash && existing.image == image.image;
+            });
+            const auto slot = static_cast<std::uint32_t>(found - owner.effect_images.begin()) + 1;
+            if (found == owner.effect_images.end()) {
+                owner.effect_images.push_back(std::move(image));
+            }
+            image_slots.push_back(slot);
+        }
+        for (auto& strip : decoded.strips) {
+            if (strip.image != 0) {
+                strip.image = image_slots[strip.image - 1];
+            }
+        }
+    }
+    if (decoded.uploads.empty()) {
+        return;
+    }
+    if (owner.effect_uploads.empty()) {
+        owner.effect_uploads = std::move(decoded.uploads);
+        return;
+    }
+    const auto upload_base = static_cast<int>(owner.effect_uploads.size());
+    for (auto& strip : decoded.strips) {
+        if (strip.uploads >= 0) {
+            strip.uploads += upload_base;
+        }
+    }
+    owner.effect_uploads.insert(
+        owner.effect_uploads.end(),
+        std::make_move_iterator(decoded.uploads.begin()),
+        std::make_move_iterator(decoded.uploads.end())
+    );
+}
+
 // Keeps this tick's 2D path (the display list's direct GIF data, from `chain` where the game
 // sends it so, else the list the game's profile says is shown in the program `level`) and where its
 // world goes in it. Returns the native quads its markers name, if they are still kept.
@@ -3516,7 +3562,8 @@ TickPackets capture_2d_path(
     std::span<const std::uint32_t> earlier,
     int level,
     std::uint32_t draws,
-    bool debug
+    bool debug,
+    PreparedTick* prepared
 ) {
     TickPackets k;
     // OPENRAC_DUMP_DRAWS=N or N-M: the frames whose 2D draws are logged.
@@ -3533,40 +3580,50 @@ TickPackets capture_2d_path(
     // so does Going Commando: their profiles say so (sends_display_list).
     const bool sent_chain = g->render.profile->sends_display_list();
     const std::uint32_t shown = sent_chain ? chain : g->render.profile->shown_chain(ram, level);
-    std::vector<renderer::EffectVertex> strip_vertices;
-    std::vector<renderer::EffectStrip> strips;
-    std::size_t before_world = SIZE_MAX;
-    std::size_t first_offscreen = SIZE_MAX;
-    std::size_t world_marker = SIZE_MAX;
-    std::size_t moby_marker = SIZE_MAX;
-    std::vector<QuadMark> quad_marks;
-    g->texture_mobys.clear();
+    const std::uint32_t root =
+        openrac_guest_ram_address_for_size(shown, static_cast<std::uint32_t>(ram.size())) & ~0xFu;
+    const std::span<const std::uint32_t> preceding =
+        sent_chain ? earlier : std::span<const std::uint32_t>{};
+    const bool prepared_list = prepared && prepared->display_list.root == root;
     renderer::g_quads_sample_targets = g->render.profile->own_mobys_into_narrow_buffers();
     draw_coverage::begin_tick(level, g->index);
-    // What the game's host C recorded since the last capture (openrac/frame.h): closed, so that
-    // the list walked now can find the recording it was built with.
+    // The game may have opened or closed a recording while completing the previous frame or
+    // handling window events. Only reuse decoded commands while the producer still owns that list.
     g->recorder.close();
-    const renderer::FrameRecording* recorded = nullptr;
-    std::vector<renderer::FrameSplice> splices;
-    g_recorder_situation = recorder_situation(level);
-    std::vector<std::uint8_t> packets = direct_packets(
-        ram,
-        shown,
-        &strip_vertices,
-        &strips,
-        &g->effect_uploads,
-        &before_world,
-        &first_offscreen,
-        &world_marker,
-        &moby_marker,
-        &quad_marks,
-        &g->texture_mobys,
-        &g->recorder,
-        &recorded,
-        &splices,
-        sent_chain ? earlier : std::span<const std::uint32_t>{},
-        &g->effect_images
-    );
+    const bool reuse = prepared_list && prepared->decoded
+                       && prepared->decoded->recorder_serial == g->recorder.latest_serial()
+                       && prepared->decoded->recorder_revision == g->recorder.capture_revision();
+    const TickDisplayList display_list = prepared_list && (!prepared->decoded || reuse)
+                                             ? std::move(prepared->display_list)
+                                             : capture_display_list(ram, shown, preceding);
+    // Record only the committed walk so previews cannot place native calls in an abandoned list.
+    if (list_stream::armed()) {
+        for (std::size_t tag = 0; tag < display_list.tag_addresses.size(); ++tag) {
+            list_stream::place_tag(display_list.tag_addresses[tag], display_list.tag_offsets[tag]);
+        }
+        list_stream::write(g->index, g->loaded, display_list.vif);
+    }
+    stats::gauge("display list decoded early", reuse ? 1.0 : 0.0);
+    auto decoded =
+        reuse ? std::move(*prepared->decoded) : decode_display_list(display_list, g->recorder);
+    if (decoded.matched_recording) {
+        g_recorder_situation = recorder_situation(level);
+        note_recorder_drops(
+            decoded.recording, display_list.tag_addresses, decoded.placements, shown
+        );
+    }
+    commit_strip_resources(decoded, *g);
+    auto& strips = decoded.strips;
+    auto& strip_vertices = decoded.strip_vertices;
+    auto& packets = decoded.packets;
+    std::size_t before_world = decoded.before_world;
+    const std::size_t first_offscreen = decoded.first_offscreen;
+    const std::size_t world_marker = decoded.world_marker;
+    const std::size_t moby_marker = decoded.moby_marker;
+    k.recording = std::move(decoded.recording);
+    k.splices = std::move(decoded.splices);
+    k.views = std::move(decoded.views);
+    k.texture_mobys = std::move(decoded.texture_mobys);
     // Some games' second-context layer shows under the first-context one on the console.
     if (g->render.profile->second_context_strip_first()) {
         second_context_strips_first(strips, strip_vertices);
@@ -3649,42 +3706,6 @@ TickPackets capture_2d_path(
             );
         }
     }
-    if (recorded != nullptr) {
-        k.recording = *recorded;
-        k.splices = std::move(splices);
-    } else if (const renderer::FrameRecording* alone = g->recorder.latest_unanchored();
-               alone != nullptr && alone->serial == g->recorder.latest_serial()) {
-        // A recording made with no anchors (a frame the game hands over in commands alone): drawn
-        // in call order, at the 2D path's start.
-        k.recording = *alone;
-        for (std::size_t i = 0; i < alone->commands.size(); ++i) {
-            k.splices.push_back({0, static_cast<std::uint32_t>(i)});
-        }
-    }
-    // Split screen: the views come from the recording closed last, not from the one the list
-    // matched. Up Your Arsenal's split-screen maps send each player's view in a list of its own
-    // without waiting for a vertical blank, so each send ends a tick (openrac_game_dma_send): a
-    // tick closes one player's view while the list it walks is the other player's, sent before.
-    if (const renderer::FrameRecording* last = g->recorder.latest()) {
-        k.views = last->views;
-    }
-    const Result<void> view_submission = k.recording.resolve_views(k.splices);
-
-    // The render worker reports unsupported scoping before any partial or whole-target effect can run.
-    if (!view_submission) {
-        k.recording.view_error = view_submission.error().message;
-    }
-
-    // The views the window draws are the latest recording's: they take the effects scheduled on the
-    // matched recording's own view of the same player.
-    for (renderer::FrameView& drawn : k.views) {
-        for (const renderer::FrameView& own : k.recording.views) {
-            if (own.view == drawn.view) {
-                drawn.screen_effects = own.screen_effects;
-            }
-        }
-    }
-
     // The effect quads the list marks (openrac_game_effect_quad_marker) take the TEST and ZBUF in
     // effect there: Going Commando's flight sparks and flames test alpha GEQUAL 0x60, and the
     // pixels that pass write Z. A list of this tick marks this tick's quads. Going Commando's list
@@ -3713,7 +3734,7 @@ TickPackets capture_2d_path(
     };
 
     std::map<std::array<std::uint64_t, 4>, Registers> by_state;
-    for (const QuadMark& m : quad_marks) {
+    for (const QuadMark& m : decoded.quad_marks) {
         const std::uint32_t index = m.marker & 0xFFFFF;
         const std::uint64_t zbuf = m.zbuf_seen ? m.zbuf : 0;
         if ((m.marker >> 20) == generation && index < g->effects.size()) {
@@ -3758,7 +3779,7 @@ TickPackets capture_2d_path(
         ++g->ui_generation;
     }
     const std::vector<renderer::UiQuad>* named_quads = nullptr;
-    if (const auto named = marker_generation(packets)) {
+    if (const auto named = decoded.quad_generation) {
         for (const auto& [kept_generation, quads] : g->ui_kept) {
             if (kept_generation == *named && !quads.empty()) {
                 named_quads = &quads;
@@ -4157,17 +4178,18 @@ bool finish_tick(
 
 }  // namespace
 
-bool prepare_frame(std::span<const std::uint8_t> ram) try {
+bool prepare_frame(
+    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
+) try {
     const profiling::Zone trace("Prepare next scene");
 
-    // A tick prepared on an earlier vsync whose frame() never ran (an undrawn tick keeps the last
-    // picture, program/undrawn_ticks.h) is that tick's, not this one's: drawn, the galactic map's
-    // first tick showed the level's mobys from the tick before.
+    // A preparation belongs to the tick and lists that produced it.
     if (g) {
         g->prepared_tick.reset();
     }
-    // Synchronous frames have no previous job to overlap, and never allocate a preparation slot.
-    if (!g || !render_pending()) {
+    // Synchronous frames have no job to overlap. A list-only run leaves moby poses to the game.
+    static const bool no_render = env::flag(env::Var::NoRender);
+    if (!g || !render_pending() || no_render) {
         return true;
     }
 
@@ -4205,7 +4227,19 @@ bool prepare_frame(std::span<const std::uint8_t> ram) try {
     const bool under_menu = world_ran && g->world_under_menu;
     copy_world_camera(prepared.state);
     const bool debug = stats::probe("OPENRAC_DEBUG", "the game's state each 100 ticks, in the log");
-    prepared.mobys = pose_mobys(ram, prepared.state, world_ran, only_own_camera, under_menu, debug);
+    const bool sent_chain = g->render.profile->sends_display_list();
+    const auto root = sent_chain ? chain : g->render.profile->shown_chain(ram, level);
+    prepared.display_list =
+        capture_display_list(ram, root, sent_chain ? earlier : std::span<const std::uint32_t>{});
+    // Coverage reports and an unfinished view need the final commands at commit.
+    if (!draw_coverage::armed() && g->recorder.prepare_capture()) {
+        prepared.decoded = decode_display_list(prepared.display_list, g->recorder, true);
+    }
+    // Own-camera mobys need the markers of the committed list, which event handling can replace.
+    if (g->moby_cameras.empty()) {
+        prepared.mobys =
+            pose_mobys(ram, prepared.state, {}, world_ran, only_own_camera, under_menu, debug);
+    }
     prepared.seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     g->prepared_tick = std::move(prepared);
@@ -4228,12 +4262,12 @@ bool frame(
 ) {
     const profiling::Zone trace("Capture tick");
 
-    // Resource changes require exclusive graphics ownership.
-    if (!finish_render()) {
-        return false;
-    }
     if (!g) {
         return true;
+    }
+    // The game tick opens its own measurements before draining the previous graphics job.
+    if (render_pending() || g->render_failed) {
+        return false;
     }
     // The window was closed.
     if (!begin_capture(*g)) {
@@ -4278,7 +4312,8 @@ bool frame(
         log_tick_state(ram, state, level, draws);
     }
     log_mobys_near_hero(ram, state);
-    auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
+    auto packets =
+        capture_2d_path(ram, chain, earlier, level, draws, debug, prepared ? &*prepared : nullptr);
     // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends here as a skipped one does,
     // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
     // the mobys it needs itself (openrac_game_moby_chain), so its memory stays the same.
@@ -4311,9 +4346,12 @@ bool frame(
         return true;
     }
     part.emplace("moby poses");
-    TickMobys mobys = prepared
-                          ? std::move(prepared->mobys)
-                          : pose_mobys(ram, state, world_ran, only_own_camera, under_menu, debug);
+    TickMobys mobys =
+        prepared && prepared->mobys
+            ? std::move(*prepared->mobys)
+            : pose_mobys(
+                  ram, state, packets.texture_mobys, world_ran, only_own_camera, under_menu, debug
+              );
     g->moby_cameras.clear();
     g->view_states = {};
     stats::gauge("render preparation ms", prepared ? prepared->seconds * 1000.0 : 0.0);

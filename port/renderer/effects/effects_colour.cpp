@@ -6,7 +6,6 @@
 #include <array>
 #include <memory>
 #include <stdexcept>
-#include <vector>
 
 #include "renderer/effects/effects.h"
 #include "renderer/frame/colour_graph.h"
@@ -42,49 +41,43 @@ void EffectRenderer::record_colour(
                         && (!m_material || m_material->prepares_colour_chain());
     // The enclosing render call owns draw metadata and frame state through synchronous execution.
     const auto record = [this, &input, &state, prepared, shared] {
+        EffectDrawInputs draw_inputs{state.target, {}, 0};
         // Empty replacement meshes suppress their original strip without sampling the scene.
         if (m_material
             && std::any_of(prepared->meshes.begin(), prepared->meshes.end(), [](const auto& mesh) {
                    return mesh && mesh->draws != 0;
                })) {
-            m_material->prepare_scene(input, state.target, state.pre_particle_colour_texture);
+            draw_inputs.scene = m_material->prepare_scene(
+                input, draw_inputs.target, state.pre_particle_colour_texture
+            );
         }
 
         // The game's frame copy, made natively: the target as drawn so far, before the strips
         // that sample it (EffectStrip::frame_copy).
-        m_frame_copy_texture = 0;
-
         if (draws_frame_copy(input)) {
-            snapshot_frame_copy(state.target);
+            draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
         }
 
         // Local passes retain the order of callbacks that prepare their own material state.
         if (!shared) {
-            draw_prepared(input, state, *prepared, false);
+            draw_prepared(input, state, *prepared, draw_inputs, false);
             return;
         }
 
-        const auto textures = m_material ? m_material->scene_textures() : std::array<unsigned, 2>{};
-        std::vector<unsigned> reads;
-
-        if (m_frame_copy_texture != 0) {
-            reads.push_back(m_frame_copy_texture);
-        }
-
-        // Absent snapshots are represented by zero rather than an imported dummy texture.
-        for (unsigned texture : textures) {
-            // Only allocated snapshots participate in the graph.
-            if (texture != 0) {
-                reads.push_back(texture);
-            }
-        }
+        const std::array reads{
+            RasterTexture{draw_inputs.frame_copy, 1, "game effect frame copy"},
+            RasterTexture{draw_inputs.scene.colour, 1, "effect background colour"},
+            RasterTexture{draw_inputs.scene.depth, 1, "effect background depth"}
+        };
 
         const auto drawn = colour_pass(
             name() + " colour",
-            state.target,
-            [this, &input, &state, prepared] { draw_prepared(input, state, *prepared, true); },
+            draw_inputs.target,
+            [this, &input, &state, prepared, draw_inputs] {
+                draw_prepared(input, state, *prepared, draw_inputs, true);
+            },
             ColourAttachments::ColourDepth,
-            {{}, reads, ColourRecording::Ordered}
+            {.recording = ColourRecording::Ordered, .raster_textures = reads}
         );
 
         // Invalid snapshot dependencies reject the scope before any copy or draw executes.

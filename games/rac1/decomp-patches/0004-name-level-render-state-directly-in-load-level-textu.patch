@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Sun, 6 Dec 2026 18:16:53 +0100
+Subject: name level_render_state directly in load_level_texture_bank
+
+Name level_render_state directly under OPENRAC_HOSTGEN in load_level_texture_bank.
+
+load_level_texture_bank (src/overlays/shared/level_gameplay_loading.c) read the
+level's ship index as ((Lvl *)(level_render_state_base_r + 0x2C2))->f26, a
+byte offset from the fake base D_0013DE6E. The base's own fields (+0xA, +0xA2)
+moved by -0x108 in PAL v1.00 but level_render_state (D_0013E130) by -0x100, so
+the carried build read the index 8 bytes too low (0x0013E028 instead of
+0x0013E030). On 11 levels it then loaded the wrong ship class, the
+level-start spawn found no class slot for the right one, and MobySetAnimation
+read a bad class pointer and crashed.
+
+Guarding the direct name with OPENRAC_HOSTGEN keeps the PS2 matching build
+unchanged byte for byte while letting hostgen move level_render_state on its
+own.
+---
+ src/overlays/shared/level_gameplay_loading.c | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/src/overlays/shared/level_gameplay_loading.c b/src/overlays/shared/level_gameplay_loading.c
+index 4edb747..b62cdb5 100644
+--- a/src/overlays/shared/level_gameplay_loading.c
++++ b/src/overlays/shared/level_gameplay_loading.c
+@@ -61,6 +61,14 @@ typedef struct Q_240398 {
+ } Q_240398;
+ extern G137C80_240398 disc_table_r __asm__("D_00137C80");
+ extern char level_render_state_base_r[] __asm__("D_0013DE6E");
++#ifdef OPENRAC_HOSTGEN
++/* level_render_state (D_0013E130) is a global of its own: PAL v1.00 moved it by -0x100 and the
++   base's other fields (+0xA, +0xA2) by -0x108, so name it directly for hostgen to move it alone. */
++extern char level_render_state_r[] __asm__("D_0013E130");
++#define level_render_state_lvl_r ((Lvl *)level_render_state_r)
++#else
++#define level_render_state_lvl_r ((Lvl *)(level_render_state_base_r + 0x2C2))
++#endif
+ extern char *level_archive_base MACRO_ADDR;
+ extern int depth_buffer_address[2] MACRO_ADDR;
+ extern Q_240398 moby_texture_records_r[] __asm__("D_L00_001AEF40");
+@@ -93,7 +101,7 @@ char *load_level_texture_bank(char *buf, int *tbl) {
+     int idx;
+     int idx2;
+ 
+-    FastMemCopy(buf, level_archive_base, disc_table_r.e[((Lvl *)(level_render_state_base_r + 0x2C2))->f26 + 1].a << 11);
++    FastMemCopy(buf, level_archive_base, disc_table_r.e[level_render_state_lvl_r->f26 + 1].a << 11);
+     a = ((Hdr *)buf)->a;
+     off = ((Hdr *)buf)->off;
+     p = buf + off;
+@@ -133,9 +141,9 @@ char *load_level_texture_bank(char *buf, int *tbl) {
+     FastMemCopy(buf, base + off + 0x430, 0x14000);
+     buf += 0x14000;
+     D_L00_0015FCE0_240398 = moby_texture_count_r;
+-    if (g_class_slot_r[first_class_ids_r[((Lvl *)(level_render_state_base_r + 0x2C2))->f26]] == 0xFF) {
++    if (g_class_slot_r[first_class_ids_r[level_render_state_lvl_r->f26]] == 0xFF) {
+         register_moby_class(base + a, &D_L00_0015FCC0_240398 - moby_texture_count_r, &D_L00_0015FCE0_240398,
+-                            first_class_ids_r[((Lvl *)(level_render_state_base_r + 0x2C2))->f26]);
++                            first_class_ids_r[level_render_state_lvl_r->f26]);
+     }
+     idx2 = moby_texture_count_r + 1;
+     second_record_m240398.h[5] = tbl[0x2E] >> 8;
+@@ -145,9 +153,9 @@ char *load_level_texture_bank(char *buf, int *tbl) {
+     FastMemCopy(buf, base + c + 0x430, 0x4000);
+     buf += 0x4000;
+     D_L00_0015FCE0_240398 = moby_texture_count_r;
+-    if (g_class_slot_r[second_class_ids[((Lvl *)(level_render_state_base_r + 0x2C2))->f26]] == 0xFF) {
++    if (g_class_slot_r[second_class_ids[level_render_state_lvl_r->f26]] == 0xFF) {
+         register_moby_class(base + b, &D_L00_0015FCD0_240398 - moby_texture_count_r, &D_L00_0015FCE0_240398,
+-                            second_class_ids[((Lvl *)(level_render_state_base_r + 0x2C2))->f26]);
++                            second_class_ids[level_render_state_lvl_r->f26]);
+     }
+     D_L00_00160624_240398 = 1;
+     D_L00_00160628_240398 = 1;

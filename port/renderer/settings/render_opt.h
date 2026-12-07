@@ -57,6 +57,8 @@ enum class Opt : std::uint8_t {
     // vk-persistent-descriptors: descriptor sets of long-lived resources kept across frames
     VkPersistentDescriptors,
     VkLastPipeline,   // vk-last-pipeline: a program's last pipeline taken again by its key
+    VkSampledImageReuse,       // vk-sampled-image-reuse: reuse image view and sampler lookups
+    VkMaterialRecordFastPath,  // vk-material-record-fast-path: cheaper native material indexing
     ShadowDrawCache,  // shadow-draw-cache: static shadow ranges prepared with level geometry
     ShadowScrollReuse,  // shadow-scroll-reuse: retain static texels in the opt-in scrolling experiment
     MotionBlurFastPath,  // motion-blur-fast-path: exact flood and colour-copy reductions
@@ -119,10 +121,12 @@ enum class Opt : std::uint8_t {
     BlendedEarlyLight,
     // shadow-far-quarter: one far sun cascade a frame, 2 and 3 every fourth frame (lossy, Low)
     ShadowFarQuarter,
+    ProbeSelectionDirectDepth,  // probe-selection-direct-depth: sample the depth-only prepass directly
+    BlurOnlySkipInputs,  // blur-only-skip-inputs: omit reconstruction inputs with no consumer
 };
 
-// The number of entries: ShadowFarQuarter is the last enumerator of Opt.
-inline constexpr std::size_t kOptCount = static_cast<std::size_t>(Opt::ShadowFarQuarter) + 1;
+// The number of entries: BlurOnlySkipInputs is the last enumerator of Opt.
+inline constexpr std::size_t kOptCount = static_cast<std::size_t>(Opt::BlurOnlySkipInputs) + 1;
 
 // How far the frames an optimisation draws may differ from its reference path's. The default,
 // zero, is byte-identical frames; anything else is a tolerance the maintainers accepted, named in

@@ -36,7 +36,7 @@ BUTTONS = {
     "triangle": 0x1000, "circle": 0x2000, "cross": 0x4000, "square": 0x8000,
 }
 
-GAMES = ("rac1-pal", "rac1-ntsc", "rac2-ntsc", "rac3-pal")
+GAMES = ("rac1-pal", "rac1-ntsc", "rac1-pal1", "rac1-jp", "rac2-ntsc", "rac3-pal")
 LEVELS = range(19)
 # Going Commando's programs on the disc (level 30, the Insomniac Museum, has not been seen to run
 # its own code yet) and its routes, a file of their own beside rac1's.

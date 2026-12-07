@@ -73,9 +73,7 @@ Result<Imports> compute_images(
     for (const auto& use : uses) {
         const auto* texture = detail::g->textures.find(use.texture);
         const auto image = execution.import_image(
-            "temporal compute image",
-            use.texture,
-            use.write ? InitialContents::Discard : InitialContents::Preserve
+            use.label, use.texture, use.write ? InitialContents::Discard : InitialContents::Preserve
         );
 
         // Undefined sampled contents or inconsistent views cannot enter a native callback.

@@ -53,6 +53,7 @@ void EffectRenderer::draw_prepared(
     const FrameInput& input,
     RenderState& state,
     const PreparedEffects& prepared,
+    const EffectDrawInputs& reads,
     bool has_colour_pass
 ) {
     const bool quads = prepared.quads;
@@ -61,8 +62,8 @@ void EffectRenderer::draw_prepared(
     const std::size_t quads_from = prepared.quads_from;
     m_texture_filter = input.texture_filter;
     const Mat4 view_projection = multiply(input.camera.projection, input.camera.view);
-    glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
-    glViewport(0, 0, state.target.width, state.target.height);
+    glBindFramebuffer(GL_FRAMEBUFFER, reads.target.framebuffer);
+    glViewport(0, 0, reads.target.width, reads.target.height);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
@@ -250,7 +251,7 @@ void EffectRenderer::draw_prepared(
                                          : ColourAttachments::ColourDepthRead;
             raster_pass(
                 name(),
-                state.target,
+                reads.target,
                 {buffers, {&texture, 1}, attachments, m_material != nullptr},
                 std::cref(draw_batch_with_alpha_test)
             );
@@ -295,7 +296,7 @@ void EffectRenderer::draw_prepared(
                                state,
                                wanted.tbp,
                                wanted.cbp,
-                               wanted.frame_copy
+                               wanted.frame_copy ? std::optional{reads.frame_copy} : std::nullopt
                            );
                 if (drawable && wanted.pair != 0) {
                     bind_pair_texture(
@@ -312,9 +313,10 @@ void EffectRenderer::draw_prepared(
                 // Plain variants retain the original surface-zero material behavior.
                 if (m_active_shader == &m_quad_shader
                     || (m_active_shader == &m_test_shader && m_test_plain)) {
-                    m_material->bind_quads(*m_active_shader, input);
+                    m_material->bind_quads(*m_active_shader, input, reads.scene);
                 } else {
-                    m_material->bind(*m_active_shader, wanted.surface, input, wanted.motion);
+                    m_material
+                        ->bind(*m_active_shader, wanted.surface, input, wanted.motion, reads.scene);
                 }
             }
 
@@ -447,7 +449,7 @@ void EffectRenderer::draw_prepared(
             flush();
             set.reset();
             apply(strip.tex0, strip.tex1, strip.clamp, strip.alpha, state);
-            m_material->bind(m_shader, strip.surface, input, strip.uv_motion);
+            m_material->bind(m_shader, strip.surface, input, strip.uv_motion, reads.scene);
             prepare_colour_reads();
             set_fog(strip.fogged, strip.fog, strip.fog_colour);
             {
@@ -692,8 +694,8 @@ void EffectRenderer::draw_prepared(
             }
             // A frame-copy quad samples the pass's native snapshot, declared as a texture read.
             if (quad.frame_copy) {
-                if (m_frame_copy_texture != 0 && draws(quad, input)) {
-                    textures.push_back({m_frame_copy_texture});
+                if (reads.frame_copy != 0 && draws(quad, input)) {
+                    textures.push_back({reads.frame_copy});
                 }
                 continue;
             }
@@ -727,7 +729,7 @@ void EffectRenderer::draw_prepared(
         quads_declared = true;
         raster_pass(
             "effect quads",
-            state.target,
+            reads.target,
             {std::span(geometry).first(quad_indices ? 2 : 1),
              textures,
              ColourAttachments::ColourDepth},

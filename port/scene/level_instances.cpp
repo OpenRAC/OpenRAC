@@ -87,7 +87,7 @@ LevelScene::MeshBuffers LevelScene::buffers_of(std::uint32_t model) const {
         return m_chunks[m_model_chunk[model] - 1];
     }
 
-    return {m_vertices, m_positions, m_indices};
+    return {m_vertices, m_positions, m_indices, 0, m_vertex_count, m_cpu_indices.size()};
 }
 
 // The compact vertex array shadow casting fills with a group's surviving instances, one for the

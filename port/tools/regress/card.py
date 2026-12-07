@@ -22,7 +22,7 @@ from pathlib import Path
 
 import runner
 
-SERIALS = {"rac1-pal": "SCES_509.16", "rac1-ntsc": "SCUS_971.99"}
+SERIALS = {"rac1-pal": "SCES_509.16", "rac1-ntsc": "SCUS_971.99", "rac1-pal1": "SCES_509.16", "rac1-jp": "SCPS_150.37"}
 
 # The planet each slot resumes on: only the ship's destinations (1 to 16), as the save editor
 # allows (Veldin and Drek's Fleet are reached by the story). Rilgar (the hoverboard race),

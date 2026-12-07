@@ -223,6 +223,8 @@ def space_blocks(text: str) -> str:
     lines = text.split("\n")
     codes = scan(lines)
     out: List[str] = []
+    # scan()'s code for each line of out; a blank line put in has "".
+    out_codes: List[Optional[str]] = []
 
     # One entry per open brace: does it belong to a control block?
     braces: List[bool] = []
@@ -235,6 +237,7 @@ def space_blocks(text: str) -> str:
     for line, code in zip(lines, codes):
         if code is None:
             out.append(line)
+            out_codes.append(code)
             blank_due = False
             continue
 
@@ -244,6 +247,7 @@ def space_blocks(text: str) -> str:
 
         if blank_due and stripped and not carries_on and not ENDS_BLOCK.match(line):
             out.append("")
+            out_codes.append("")
 
         blank_due = False
 
@@ -251,15 +255,17 @@ def space_blocks(text: str) -> str:
             # The comment lines right above a block belong to it: the blank line goes above them.
             top = len(out)
 
-            while top > 0 and out[top - 1].strip().startswith("//"):
+            while top > 0 and comment_only(out[top - 1], out_codes[top - 1]):
                 top -= 1
 
             above = out[top - 1].strip() if top > 0 else ""
 
             if above and not OPENING.search(code_of(above)) and not above.startswith("#"):
                 out.insert(top, "")
+                out_codes.insert(top, "")
 
         out.append(line)
+        out_codes.append(code)
 
         if begins or carries_on:
             pending = True
@@ -356,7 +362,7 @@ def space_steps(text: str) -> str:
         # The next line that is not a comment: the step after this one.
         following = index + 1
 
-        while following < len(lines) and codes[following] == "" and lines[following].strip().startswith("//"):
+        while following < len(lines) and comment_only(lines[following], codes[following]):
             following += 1
 
         if following >= len(lines) or codes[following] is None or not lines[following].strip():
@@ -377,7 +383,7 @@ def space_steps(text: str) -> str:
         body = [k for k in range(opening + 1, index) if lines[k].strip()]
         top = index
 
-        while top > 0 and lines[top - 1].strip().startswith("//"):
+        while top > 0 and comment_only(lines[top - 1], codes[top - 1]):
             top -= 1
 
         above = lines[top - 1].strip() if top > 0 else ""
@@ -399,6 +405,17 @@ def space_steps(text: str) -> str:
     return "\n".join(out)
 
 
+def comment_only(line: str, code: Optional[str]) -> bool:
+    """True when the line is only a comment: `code` is scan()'s for it, "" for a // line and None
+    inside a /* */ one (C files keep that form, section 6.1), where a directive is None too."""
+    stripped = line.strip()
+
+    if not stripped:
+        return False
+
+    return code == "" or (code is None and stripped.startswith(("/*", "*")))
+
+
 def uncommented(text: str) -> List[int]:
     """Line numbers (1-based) of control blocks with no comment on the line above.
 
@@ -414,7 +431,7 @@ def uncommented(text: str) -> List[int]:
 
         above = lines[number - 1].strip() if number > 0 else ""
 
-        if above.startswith("//"):
+        if number > 0 and comment_only(lines[number - 1], codes[number - 1]):
             continue
 
         check = NULL_CHECK.match(line)

@@ -311,7 +311,7 @@ void test_temporal_math() {
 bool begin_temporal_capture(int scenario) {
     // This late frame exercises motion, reconstruction, tone mapping and native HUD together.
     const bool selected =
-        scenario == 6 && with_agx
+        (scenario == 6 || scenario == 7) && with_agx
         && renderer::render_opt::enabled(renderer::render_opt::Opt::AgxDirectOutput);
     // Capture starts before any work in the selected complete temporal frame.
     if (selected) {
@@ -321,7 +321,7 @@ bool begin_temporal_capture(int scenario) {
 }
 
 // Validates the composed temporal plan after presentation without reading any GPU allocation.
-void finish_temporal_capture() {
+void finish_temporal_capture(bool reconstructs) {
     vkgl::present();
     const auto dump = vkgl::frame_graph_description();
     // Report diagnostic failures without weakening the existing pixel and HUD assertions.
@@ -333,6 +333,16 @@ void finish_temporal_capture() {
     if (dump) {
         CHECK(dump->find("temporal camera motion") != std::string::npos);
         CHECK(dump->find("temporal object motion") != std::string::npos);
+        CHECK(dump->find("temporal display depth") != std::string::npos);
+        if (!reconstructs) {
+            CHECK(dump->find("temporal float depth") == std::string::npos);
+            CHECK(dump->find("temporal opaque snapshot") == std::string::npos);
+            CHECK(dump->find("temporal reactive mask") == std::string::npos);
+            CHECK(dump->find("temporal plain presentation") != std::string::npos);
+            return;
+        }
+
+        CHECK(dump->find("temporal float depth") != std::string::npos);
         CHECK(dump->find("FSR temporal reconstruction") != std::string::npos);
         CHECK(dump->find("colour transform") != std::string::npos);
         CHECK(dump->find("opaque imported contents") != std::string::npos);
@@ -396,7 +406,9 @@ void check_temporal_frame(
     }
     renderer::RenderTarget target{display.id(), 96, 72};
     bool before_hud_called = false;
-    input.before_hud = [&] {
+    input.before_hud = [&](const renderer::RenderTarget& hud_target) {
+        CHECK(hud_target.framebuffer == display.id());
+        CHECK(hud_target.width == 96 && hud_target.height == 72);
         CHECK(!renderer::collecting_surface_chain());
         before_hud_called = true;
     };
@@ -442,14 +454,14 @@ void check_temporal_frame(
 
     // Unknown hooks retain a separate world boundary, including after output recreation.
     if (scenario == 5) {
-        input.prepares_temporal_chain = false;
+        input.world_resolve.joins_colour = false;
     }
 
     if (with_agx && !compose_grade) {
         auto before_hud = std::move(input.before_hud);
-        input.before_hud = [grade, before_hud = std::move(before_hud)] {
+        input.before_hud = [grade, before_hud = std::move(before_hud)](const auto& hud_target) {
             grade();
-            before_hud();
+            before_hud(hud_target);
         };
     }
     const bool capture = begin_temporal_capture(scenario);
@@ -461,7 +473,7 @@ void check_temporal_frame(
     }
     // Closing this diagnostic uses the normal headless presentation path.
     if (capture) {
-        finish_temporal_capture();
+        finish_temporal_capture(quality != renderer::TemporalQuality::Off);
     }
     CHECK(before_hud_called);
     CHECK(grade_calls == (with_agx ? 1 : 0));
@@ -605,6 +617,9 @@ int main() {
                     );
                     renderer::render_opt::set(renderer::render_opt::Opt::AgxDirectOutput, direct);
                     renderer::render_opt::set(renderer::render_opt::Opt::FsrReactiveR8, direct);
+                    renderer::render_opt::set(
+                        renderer::render_opt::Opt::BlurOnlySkipInputs, direct
+                    );
                     renderer::render_opt::set(renderer::render_opt::Opt::OverwriteDiscard, direct);
                     compare_direct = direct;
                     test_world_resolve_and_native_hud();

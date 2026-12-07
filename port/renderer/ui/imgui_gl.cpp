@@ -37,6 +37,14 @@ struct State {
     GLuint font = 0;
 };
 
+struct DrawDataCopy : ImDrawData {
+    ~DrawDataCopy() {
+        for (auto* list : CmdLists) {
+            IM_DELETE(list);
+        }
+    }
+};
+
 State* s = nullptr;
 
 // ImGui can start a new 16-bit index range within the same vertex buffer.
@@ -208,6 +216,19 @@ void reload_font() {
     glDeleteTextures(1, &s->font);
     s->font = 0;
     upload_font();
+}
+
+std::shared_ptr<const ImDrawData> copy_draw_data(const ImDrawData& data) {
+    auto copy = std::make_shared<DrawDataCopy>();
+    copy->Valid = data.Valid;
+    copy->DisplayPos = data.DisplayPos;
+    copy->DisplaySize = data.DisplaySize;
+    copy->FramebufferScale = data.FramebufferScale;
+    copy->CmdLists.reserve(data.CmdListsCount);
+    for (const ImDrawList* list : data.CmdLists) {
+        copy->AddDrawList(list->CloneOutput());
+    }
+    return copy;
 }
 
 void render(const ImDrawData* data) {

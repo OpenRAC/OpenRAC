@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace openrac::system_info {
@@ -19,6 +20,8 @@ std::string cpu();
 // Returns the computer's physical memory, in GB of 1024^3 bytes to one decimal: "36.0 GB";
 // "unknown" when the system does not say.
 std::string memory();
+// The computer's memory in bytes, or 0 when the system does not say.
+std::uint64_t memory_bytes();
 
 // Returns the processor's clocks now, cores of the same clock and top clock together, where the
 // system lets them be read (Linux, Android): "cpu0-3 1.80/1.80 GHz, cpu4-7 1.21/2.80 GHz"
