@@ -254,9 +254,12 @@ For a game started outside the launcher, set `OPENRAC_PCSX2_TEXTURE_PACK` to
 the `replacements` folder. A PCSX2 pack is loaded only from an explicitly
 selected folder. Clearing the selection disables it from the next game start.
 
-OpenRAC looks up full 8-bit indexed textures using the PCSX2 texture and
-palette hashes. It also looks up cropped 8-bit interface textures whose
-legacy PCSX2 filenames contain the source rectangle (`-r<hex>`). Crops are
+OpenRAC works out the same names PCSX2 does: for 4-bit and 8-bit textures
+with a palette, and for 16, 24 and 32-bit textures without one. A 16 or 24-bit
+name also holds TEXA, so it must match the game's. Region names (`-rWxH`)
+match the part of a texture a draw limits itself to with CLAMP. The picture
+is put over that part, and the rest of the texture stays as it is.
+Old 8-bit names with the source rectangle (`-r<hex>`) are crops. Crops are
 placed back in the interface atlas, so a crop changes only its rectangle.
 OpenRAC loads PNG and DDS replacements (DXT1, DXT3, DXT5, and 32-bit RGB/RGBA).
 A picture the cache lacks is read on another thread, and the original shows until it is
@@ -265,9 +268,9 @@ less 3 GB on Android (4 GB on desktop), at most half of it and at least 256 MB (
 desktop). `pcsx2_pack_precache` fills it at the start, smallest files first. Both switches
 are also in the Developer tab. When the cache is full the log says so once: a DDS (DXT) pack
 takes 4 to 8 times less memory than PNG.
-Regular OpenRAC texture packs take priority. Region names containing only
-dimensions (`-rWxH`), dedicated mip levels, and other GS pixel formats still
-use the original textures. Some older level exports lost raw palette alpha values above
+Regular OpenRAC texture packs take priority. Mip level files (`-mip1`) are
+not needed: the game makes its own. A region that reaches past the texture's
+edge, depth formats, and movie frames keep the original textures. Some older level exports lost raw palette alpha values above
 `0x80`. If a matching level texture is skipped, re-export the levels to
 preserve those values.
 

@@ -2058,7 +2058,7 @@ void GifInterpreter::ensure_draw() {
         } else if (s.textured) {
             // Unblended draws can use RGB under zero alpha, so only active blending permits filtering.
             const gs::Alpha* dump_blend = p.abe ? &c.alpha : nullptr;
-            s.texture = m_textures.resolve(c.tex0, m_texa, dump_blend);
+            s.texture = m_textures.resolve(c.tex0, m_texa, dump_blend, c.clamp);
             // An interface texture run (interface_run.h) files a texture drawn as text as the font.
             if (m_glyph && interface_run::recording() && s.texture != m_textures.placeholder()) {
                 interface_run::mark_font(m_textures.pack_hash(s.texture));

@@ -972,6 +972,8 @@ openrac_add_test(overlay_draw LIBS openrac_renderer_ui openrac_platform)
 set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77)
 
 openrac_add_test(renderer_texture LIBS openrac_renderer)
+# The test works out PCSX2's texture names with XXH3 itself, apart from the code it checks.
+target_include_directories(renderer_texture_test SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 openrac_add_test(interface_run LIBS openrac_renderer)
 # Texture packs' KTX2 and SVG pictures, from small files made for the test (tests/data/pack_pictures).
 openrac_add_test(pack_pictures LIBS openrac_pack_pictures

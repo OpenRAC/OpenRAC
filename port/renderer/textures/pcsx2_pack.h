@@ -78,7 +78,8 @@ Picture find_drawn(
     std::span<const std::uint8_t> raster,
     std::span<const std::uint32_t> palette,
     AlphaScale alpha = AlphaScale::Full,
-    bool* pending = nullptr
+    bool* pending = nullptr,
+    const gs::Texa& texa = {}
 );
 
 // A picture find_drawn() found, taken for a texture: its blocks go to `drawn`, to draw in place of
@@ -126,6 +127,44 @@ bool replace_crops(
     std::span<const std::uint8_t> raster,
     std::span<const std::uint32_t> palette,
     std::array<int, 2> extent,
+    bool* pending = nullptr
+);
+
+// The part of a texture a draw's CLAMP limits it to, as PCSX2 works it out: the texels from
+// left to right and top to bottom (exclusive) on each side the region sets.
+struct Region {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    bool has_x = false;  // REGION_CLAMP or REGION_REPEAT limits the columns
+    bool has_y = false;  // and the rows
+
+    // The size PCSX2 names the part by: 0 for a side left whole.
+    std::array<int, 2> size() const { return {has_x ? right - left : 0, has_y ? bottom - top : 0}; }
+
+    explicit operator bool() const { return has_x || has_y; }
+
+    bool operator==(const Region&) const = default;
+};
+
+// The region a draw of `tex0` with `clamp` samples (PCSX2's SourceRegion::Create).
+Region source_region(const gs::Tex0& tex0, const gs::Clamp& clamp);
+
+// Whether the pack names a picture of a region of this size and format: only then is the region
+// hashed, and the texture converted once for each region drawn.
+bool may_have_region(const gs::Tex0& tex0, const gs::Texa& texa, const Region& region);
+
+// The pack's picture of `region` of the texture, put over its texels: `image` becomes an atlas of
+// the whole texture at the picture's scale, so a draw's coordinates stay as they are. Regions
+// inside the texture only. Arguments as replace() takes them.
+bool replace_region(
+    Rgba8Image& image,
+    const gs::Tex0& tex0,
+    const gs::Texa& texa,
+    std::span<const std::uint8_t> raster,
+    std::span<const std::uint32_t> palette,
+    const Region& region,
     bool* pending = nullptr
 );
 
