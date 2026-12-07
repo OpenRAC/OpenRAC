@@ -424,6 +424,9 @@ struct State {
     // A row of an entry's panel with help of its own (a mod setting): its heading, name and line,
     // shown in place of the entry's. Empty: the entry's.
     std::string menu_hover_section, menu_hover_title, menu_hover_help;
+    // When the menu last opened (SDL_GetTicksNS): a Start or Select pressed before it does not
+    // shut it.
+    std::uint64_t menu_opened_ns = 0;
     float menu_row_height = 48.0f;         // a row's height in dp: a thumb's on a touch screen
     bool drawer_fixes = false;             // the drawer's game fixes unfolded
     bool drawer_controller = false;        // the controller's settings out beside the drawer
