@@ -33,6 +33,8 @@ REPO = paths.repo_root(__file__)
 DATA = {
     "rac1-pal": ("build/data/pal", "assets/port/rac1/pal"),
     "rac1-ntsc": ("build/ntsc-data", "build/ntsc-levels"),
+    "rac1-pal1": ("build/pal1-data", "build/pal1-levels"),
+    "rac1-jp": ("build/jp-data", "build/jp-levels"),
     "rac2-ntsc": ("build/rac2-data", "build/rac2-levels"),
     "rac3-pal": ("build/rac3-data", "assets/port/rac3/pal"),
 }

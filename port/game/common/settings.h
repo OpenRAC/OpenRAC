@@ -361,6 +361,17 @@ void load(const std::filesystem::path& file);
 // video driver: checks and tools) keeps the window. Returns whether the mode changed.
 bool first_start_display(bool scripted);
 
+// True for a phone GPU too weak for the port's default picture (multisampling 4x, four times the
+// draw distance): Adreno below 640, Mali-G below G71's line, Mali-T and Mali-400, PowerVR.
+// `renderer` is the GL renderer string ("Adreno (TM) 610").
+bool low_end_gpu(std::string_view renderer);
+
+// A start on a low-end GPU (low_end_gpu): the keys the file load() read does not name draw as the
+// console does, without multisampling (msaa 1) and at the game's own draw distance (Original). A
+// file that names them keeps them, and `scripted` (checks and tools) changes nothing. Returns
+// whether a setting changed.
+bool first_start_graphics(std::string_view renderer, bool scripted);
+
 // The settings in one line, for the log and its header.
 std::string summary();
 

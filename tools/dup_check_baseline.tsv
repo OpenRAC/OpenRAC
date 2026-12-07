@@ -2,7 +2,6 @@
 # hash of the repeated tokens, and optionally a tab and why the copy stays.
 port/assets/disc/boot.cpp	port/platform/controls_file.cpp	eab9dbbb7cd7deeef79776f7
 port/assets/disc/checksum.cpp	port/assets/disc/checksum.cpp	64a1362e9bc772aeee580472
-port/assets/disc/checksum.cpp	port/audio/spu.cpp	66646bacc234bf6d7b8231ee
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	66646bacc234bf6d7b8231ee
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	84034356f01e6094bb49536b
 port/assets/disc/checksum.cpp	port/media/mpeg2.cpp	2a84d14976d77414e7d9d9f6
@@ -35,16 +34,14 @@ port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	6e58
 port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	90abef0976a46b069d550e8f	two lists alike by accident: the actions' names, a gameplay file's sections
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	17b64b2f937248398aa5ff65
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	6e5801d4bb92088894dfd805
-port/audio/spu.cpp	port/game/rac1/gameplay_lighting.h	66646bacc234bf6d7b8231ee
-port/audio/spu.cpp	port/media/mpeg2.cpp	66646bacc234bf6d7b8231ee
 port/audio/ui_sounds.cpp	port/audio/ui_sounds.cpp	a3bed82b79599510e10c353d
 port/common/hdr.h	port/enhanced/lighting/environment_merge_policy.cpp	3445dc05defcf4ab146818af
 port/common/json.cpp	port/common/json.cpp	a68f461a6eca1f02f3a46fc1
 port/common/ps2_float.cpp	port/common/ps2_float.cpp	8dcc8e3c10b1f79f69b758f5
 port/common/result.h	port/common/result.h	57fe1f1bd3eadfca6c129ace
 port/common/result.h	port/common/result.h	a3cac395812b49947f0f8657
-port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	047532265a12e9e0083e5f29
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	4520dd246af09a98b58f4e11
+port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	4797befe96c6bcadc253bd35	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	56b6cfe751f9eb37bc5c4277
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	a498cadbd454d83675d763d1
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	c6c5ca498cec2b4f141ace44
@@ -57,12 +54,14 @@ port/enhanced/lighting/bake_math.h	port/enhanced/lighting/environment_surface_co
 port/enhanced/lighting/bake_math.h	port/enhanced/lighting/interior_inference_internal.h	57b087c646f3a465f007a281
 port/enhanced/lighting/bake_math.h	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/bake_math.h	port/renderer/math.h	57b087c646f3a465f007a281
+port/enhanced/lighting/bake_math.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment.cpp	port/enhanced/viewer/environment_overlay.cpp	720d1895b7bf02d00eb67cc6
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_filter.cpp	e989416c2c411584a9d81fa4
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	e7193e692268b30016b8df22
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/environment_filter.cpp	port/renderer/math.h	61b1b2e80d0c15be400bf7c5
+port/enhanced/lighting/environment_filter.cpp	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_gi.h	port/game/rac1/host/collision.c	211d8be55125a0e35cd30f4f
 port/enhanced/lighting/environment_gi.h	port/game/rac2/host/collision_triangles.c	211d8be55125a0e35cd30f4f
 port/enhanced/lighting/environment_influence_coverage.cpp	port/enhanced/lighting/spatial_volume_fit.cpp	f894b81d6df79c6d4f02eabf
@@ -70,12 +69,15 @@ port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/e
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/environment_surface_coverage.cpp	port/renderer/math.h	61b1b2e80d0c15be400bf7c5
+port/enhanced/lighting/environment_surface_coverage.cpp	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_water.cpp	port/enhanced/lighting/environment_water.cpp	06ce2414c8781e5a036ff775
 port/enhanced/lighting/environment_water.cpp	port/enhanced/tools/water/water_raster.cpp	d5c111327363055f789e9832
 port/enhanced/lighting/interior_inference_internal.h	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/interior_inference_internal.h	port/renderer/math.h	5b54b8ff491742edde9959e3
+port/enhanced/lighting/interior_inference_internal.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/interiors.cpp	port/enhanced/lighting/room_backbone_connections.cpp	245a600f3de33e2e170e5bd8
 port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	e40799178bee67b126536719
+port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	4fd247bab9dc20629ce93512
 port/enhanced/lighting/probe_fit.cpp	port/enhanced/lighting/room_grid.cpp	3202dc7368831a38ebdbe1ca
 port/enhanced/lighting/probe_texture_encode.cpp	port/enhanced/tools/baker/sources/emission_catalog.cpp	584b112fa74e603e7fb96791
 port/enhanced/lighting/room_backbone.cpp	port/enhanced/lighting/room_backbone_connections.cpp	0256e1693c2c0c120ac489ff
@@ -90,16 +92,10 @@ port/enhanced/renderer/water.cpp	port/enhanced/renderer/water.cpp	6d2c2cf1d6a193
 port/enhanced/renderer/water.cpp	port/enhanced/renderer/water.cpp	719c4da33ea2853ea42f1cf7
 port/enhanced/renderer/water.cpp	port/enhanced/renderer/water.cpp	e558c3b99c17819f970bca63
 port/enhanced/renderer/water_mesh.cpp	port/enhanced/tools/water/water_mesh.cpp	b276e4ecfb41d84701c6fcbe
-port/enhanced/tools/baker/batch.cpp	port/enhanced/tools/baker/main.cpp	3f9aca7e274c8ea597e10921
-port/enhanced/tools/baker/batch.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	21621943d29ea9381f2346b0
-port/enhanced/tools/baker/batch.cpp	port/game/common/debug/capture.cpp	0319e1fe43159ed6a16572d9
-port/enhanced/tools/baker/batch.cpp	port/game/common/frontend.cpp	0319e1fe43159ed6a16572d9
-port/enhanced/tools/baker/batch.cpp	port/game/common/frontend/frame.cpp	580ff25400754b7ffb20c0d3
-port/enhanced/tools/baker/batch.cpp	port/game/common/frontend/interpolation.cpp	0319e1fe43159ed6a16572d9
-port/enhanced/tools/baker/batch.cpp	port/game/common/frontend/interpolation.cpp	580ff25400754b7ffb20c0d3
-port/enhanced/tools/baker/batch.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6a16572d9
-port/enhanced/tools/baker/batch.cpp	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/enhanced/tools/baker/batch_command.cpp	port/enhanced/tools/baker/main.cpp	24421fd5b8a037018040268f
+port/enhanced/tools/baker/batch_command.cpp	port/game/common/frontend/frame.cpp	00e04d41489422eab62eb319
+port/enhanced/tools/baker/batch_command.cpp	port/game/common/frontend/input.cpp	8886d799e2204c7d065fcfa6
+port/enhanced/tools/baker/batch_command.cpp	port/game/common/frontend/interpolation.cpp	00e04d41489422eab62eb319
 port/enhanced/tools/baker/main.cpp	port/game/common/frontend/frame.cpp	39fa05ed4c5231b5fc13e4b8
 port/enhanced/tools/baker/main.cpp	port/game/common/frontend/frame.cpp	580ff25400754b7ffb20c0d3
 port/enhanced/tools/baker/main.cpp	port/game/common/frontend/interpolation.cpp	580ff25400754b7ffb20c0d3
@@ -109,6 +105,7 @@ port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/tools/baker/out
 port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	49cde0f25a45bae7b52839cf
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	0d2bbaaf01c39ec45766e949
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_water_inputs.cpp	5019b1b9dcabf9a64e6791e9
+port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/planning/batch_grids.cpp	21621943d29ea9381f2346b0
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	e98928882f760bdae88457cd
 port/enhanced/tools/baker/pipeline/coordinator_protocol.cpp	port/enhanced/tools/water/water_source_image.cpp	a3535cea6f734ebb4eea90ed
 port/enhanced/tools/baker/pipeline/pipeline_config.cpp	port/enhanced/viewer/probe_lighting.cpp	5685e08d39220ffdb96d690a
@@ -122,19 +119,22 @@ port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/
 port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	66d004bc8cf88c0d0585d6f0
 port/enhanced/tools/water/water_raster.cpp	port/enhanced/tools/water/water_raster.cpp	3ed8c3350684bf2e3becf87e
 port/enhanced/tools/water/water_source_strips.cpp	port/renderer/math.h	102b213d2c7ea2444b7d78a9
+port/enhanced/tools/water/water_source_strips.cpp	port/scene/mesh_winding.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/viewer/probe_sphere_culling.cpp	port/scene/object_preview.cpp	bc4921736bab4067d35e2b49
 port/extract/report.cpp	port/game/common/program/interface_runs.cpp	0546c6a002d39f80a79e9b39
-port/game/common/debug/capture.cpp	port/game/common/debug_overlay.cpp	358a3dc79f9790ab48c7462c
+port/game/common/debug/capture.cpp	port/game/common/debug/menu_items.cpp	51f314eaf73908177a5b74c0
+port/game/common/debug/capture.cpp	port/game/common/debug_overlay.cpp	0319e1fe43159ed6a16572d9
+port/game/common/debug/capture.cpp	port/game/common/debug_overlay.cpp	b7866b0d894d0ff009505956
 port/game/common/debug/capture.cpp	port/game/common/frontend.cpp	047f0b31fd78ad5a4bc49338
 port/game/common/debug/capture.cpp	port/game/common/frontend.cpp	77a6530f5037cf3bd045d045
 port/game/common/debug/capture.cpp	port/game/common/frontend/input.cpp	fcbb9f97f3aa3ac05190e255
 port/game/common/debug/capture.cpp	port/game/common/frontend/interpolation.cpp	c833e8ca90b570f2fd90f3d0
-port/game/common/debug/capture.cpp	port/game/common/frontend/scene_frame.cpp	c0bd81c05df05e163eedc429
+port/game/common/debug/capture.cpp	port/game/common/frontend/scene_frame.cpp	a4ddc063cd3483775c49af84
 port/game/common/debug/capture.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6a16572d9
 port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
 port/game/common/debug/capture.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
-port/game/common/debug/capture.cpp	port/scene/level_renderer.cpp	4fa702b7188a212b4ce151ef
+port/game/common/debug/capture.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug/drawer.cpp	port/game/common/debug/menu_window.cpp	883a1081b8543eb38ffecb64
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	06bfa4b6aa787afd1c81a0fb
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	60f3d1ce526bfba6dc6f854f
@@ -145,7 +145,12 @@ port/game/common/debug/material_presets.h	port/game/common/debug/material_preset
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	e9e2d7e43ef0ee4ddec3027a
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	071c9720505f9534927137c6
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	435071c7048383f7ffe14d58
+port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_items.cpp	edda38ee7f90dd544ece23c6
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_keyboard_mouse.cpp	26008fbe260b00e3d13d3fd0
+port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	071c9720505f9534927137c6
+port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	435071c7048383f7ffe14d58
 port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6	two tables alike by accident: the keys' presets and the page's defaults, the debug menu's rows
 port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50	two tables alike by accident: the keys' presets and the page's defaults, the debug menu's rows
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	071c9720505f9534927137c6
@@ -153,30 +158,34 @@ port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	435071c7048
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/canvas.cpp	ad371574e01525adbb3e7aab
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
 port/game/common/debug/menu_controls.cpp	port/renderer/ui/fps_counter.cpp	435071c7048383f7ffe14d58
+port/game/common/debug/menu_controls.cpp	port/viewer/main.cpp	edda38ee7f90dd544ece23c6
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	4d7e7c8bfef2fb0aa0fa8b87
+port/game/common/debug/menu_items.cpp	port/game/common/frontend.cpp	51f314eaf73908177a5b74c0
 port/game/common/debug/menu_items.cpp	port/viewer/main.cpp	4394c33fae5a5c2513da74d3
 port/game/common/debug/menu_window.cpp	port/game/common/debug/menu_window.cpp	ccff1d616dd4947fe5bba6d3
-port/game/common/debug/mobys.cpp	port/game/common/debug/mobys.cpp	6a30ea3e4e44f69a136a2627
-port/game/common/debug/mobys.cpp	port/game/common/debug/mobys.cpp	b726c61ac80e4440b910cf6e
 port/game/common/debug/object_viewer_gizmos.cpp	port/game/common/debug/object_viewer_gizmos.cpp	969b70daa57b83c43b533dd9
-port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	a4ddc063cd3483775c49af84
-port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	13da8f78938a02420231b867
-port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	c0bd81c05df05e163eedc429
-port/game/common/debug_overlay.cpp	port/game/common/frontend/state.h	166bbb66836d1229cc19b05c
-port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	34c0fcc0cffdaa68c86099bf
+port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	0319e1fe43159ed6a16572d9
+port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	047f0b31fd78ad5a4bc49338
+port/game/common/debug_overlay.cpp	port/game/common/frontend/interpolation.cpp	0319e1fe43159ed6a16572d9
+port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	166bbb66836d1229cc19b05c
+port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	a4ddc063cd3483775c49af84
+port/game/common/debug_overlay.cpp	port/game/common/frontend/state.h	8604a8ca6012ec37ac1e309b
+port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
+port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
 port/game/common/debug_overlay.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/debug_overlay.cpp	port/game/common/mods.cpp	94cf0b9c6395169d9b389917
 port/game/common/debug_overlay.cpp	port/game/common/program/vsync.cpp	3de5cdbadd0c6736b5aec15d
-port/game/common/debug_overlay.cpp	port/scene/level_renderer.cpp	4fa702b7188a212b4ce151ef
+port/game/common/debug_overlay.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
 port/game/common/exit_menu.cpp	port/game/common/mod_ui.cpp	40f061f2c78cc733574c34e8
 port/game/common/frontend.cpp	port/game/common/frontend/input.cpp	fcbb9f97f3aa3ac05190e255
 port/game/common/frontend.cpp	port/game/common/frontend/interpolation.cpp	c833e8ca90b570f2fd90f3d0
-port/game/common/frontend.cpp	port/game/common/frontend/scene_frame.cpp	c0bd81c05df05e163eedc429
+port/game/common/frontend.cpp	port/game/common/frontend/scene_frame.cpp	a4ddc063cd3483775c49af84
 port/game/common/frontend.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6a16572d9
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	047f0b31fd78ad5a4bc49338
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/frontend.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
+port/game/common/frontend.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/camera_latch.cpp	port/game/common/frontend/camera_latch.cpp	99f140dad13e68c2305134a1
 port/game/common/frontend/camera_latch.cpp	port/game/rac2/host/weapon_shots.c	a3f4d26f32b345a8df18703b
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	0a98f3b090c5c4ba0be3117d
@@ -198,13 +207,15 @@ port/game/common/frontend/interpolation.cpp	port/game/common/frontend/interpolat
 port/game/common/frontend/interpolation.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6a16572d9
 port/game/common/frontend/interpolation.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/frontend/interpolation.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
-port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/state.h	13da8f78938a02420231b867
-port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	c0bd81c05df05e163eedc429
+port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/state.h	166bbb66836d1229cc19b05c
+port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	a4ddc063cd3483775c49af84
 port/game/common/frontend/scene_frame.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
+port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
+port/game/common/frontend/split_views.cpp	port/game/common/frontend/views.cpp	458269602b183dc6fe1af84f	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/state.h	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/frontend/state.h	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
-port/game/common/frontend/state.h	port/game/common/mod_api/internal.h	918b75191c5752f9b8c3df5f
+port/game/common/frontend/state.h	port/game/common/mod_api/internal.h	8539b4ca142a4f5b9f7677b0
 port/game/common/frontend/state.h	port/scene/level_renderer.h	e513f90ee61e93d414fc54de
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	023870267b881913a7dfab8a
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	79261e6323b50f5ed65328f7
@@ -212,16 +223,33 @@ port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	d28a8e8b
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	e6ee9ee57e47c14d400b74f8
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	ed77b95583c51b6844c2f742
 port/game/common/frontend/world.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
-port/game/common/frontend/world.cpp	port/scene/level_renderer.cpp	4fa702b7188a212b4ce151ef
+port/game/common/frontend/world.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/include/openrac/frame.h	port/game/common/include/openrac/frame.h	19921107443d1b8861124d5f
 port/game/common/include/openrac/game_host.h	sdk/include/openrac/openrac_mod.h	3b6e791344930210f43e348e
 port/game/common/key_labels.h	port/game/common/key_labels.h	5f5ca29efbae200e44011d77
 port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	d1eed3805711a282e4d6e094
 port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	e71fbeffdc7be7cd810789c9
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	526108a996026a6affa37618	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	635cc254acb10b27e9d1f513	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/textures/sharp_cells.cpp	17454afd0dddcb576d505496	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	two tables of setting values: the keys' presets and the page's defaults
+port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6
+port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/menu_catalog.cpp	6e5801d4bb92088894dfd805	two lists alike by accident: the actions' names, the menu's catalogue
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/menu_catalog.cpp	90abef0976a46b069d550e8f	two lists alike by accident: the actions' names, the menu's catalogue
+port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	071c9720505f9534927137c6
+port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	435071c7048383f7ffe14d58
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	b4dc89e9cf156d0badec80a6	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/canvas.cpp	b6a62204deb30457c7616a50	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
+port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
+port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	435071c7048383f7ffe14d58
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	b4dc89e9cf156d0badec80a6	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
 port/game/common/keyboard_mouse/controls.hpp	port/renderer/ui/fps_counter.cpp	b6a62204deb30457c7616a50	two tables alike by accident: the keys' presets and the page's defaults, a font's glyphs
 port/game/common/keyboard_mouse/core.hpp	port/media/vlc.cpp	46ce714e2ffe334ce9b25fce
@@ -231,18 +259,15 @@ port/game/common/keyboard_mouse/kbm.hpp	port/game/common/mod_manifest.cpp	f2a2cb
 port/game/common/lib/hud_edges.h	port/game/rac1/host/hud.c	84e1c5c8553f7735a53d5109
 port/game/common/lib/libc.c	port/game/common/lib/libc.c	484b9a9de6e715c1a2c74e63
 port/game/common/lib/mc.c	port/game/common/lib/mc.c	86230f7cdc5f145e6d6483f5
-port/game/common/lib/snd_ring.c	port/game/common/lib/snd_ring.c	576282be487f89c31f6cd1b8
-port/game/common/lib/snd_ring.c	port/game/common/lib/snd_ring.c	59588bafec3625566d215cdc
-port/game/common/lib/ui_quad.h	port/game/rac1-jp/host/water.c	13174a049b37b2168ce441fa
-port/game/common/lib/ui_quad.h	port/game/rac1-ntsc/host/water.c	13174a049b37b2168ce441fa
-port/game/common/lib/ui_quad.h	port/game/rac1-pal/host/water.c	13174a049b37b2168ce441fa
-port/game/common/lib/ui_quad.h	port/game/rac1-pal1/host/water.c	13174a049b37b2168ce441fa
-port/game/common/lib/ui_quad.h	port/game/rac1/host/hud.c	1fd6304ce7a77a3c1603f8c2
-port/game/common/lib/ui_quad.h	port/game/rac1/host/render_native.c	60bd77e596935f0ada109ffc
-port/game/common/lib/ui_quad.h	port/game/rac1/host/water_surfaces.c	13174a049b37b2168ce441fa
-port/game/common/lib/ui_quad.h	port/game/rac3-pal/host/picture.c	1fd6304ce7a77a3c1603f8c2
-port/game/common/lib/ui_quad.h	port/game/rac3-pal/host/ui2d.c	1fd6304ce7a77a3c1603f8c2
-port/game/common/mod_api/internal.h	port/scene/level_renderer.h	bc2f74fd587442e232345b9f
+port/game/common/lib/ui_quad.h	port/game/rac1-jp/host/water.c	b92139a4cf4be4776c7c1d33
+port/game/common/lib/ui_quad.h	port/game/rac1-ntsc/host/water.c	b92139a4cf4be4776c7c1d33
+port/game/common/lib/ui_quad.h	port/game/rac1-pal/host/water.c	b92139a4cf4be4776c7c1d33
+port/game/common/lib/ui_quad.h	port/game/rac1-pal1/host/water.c	b92139a4cf4be4776c7c1d33
+port/game/common/lib/ui_quad.h	port/game/rac1/host/water_surfaces.c	b92139a4cf4be4776c7c1d33
+port/game/common/lib/ui_quad.h	port/game/rac3-pal/host/picture.c	9012a43e4a5886d9eecc3595
+port/game/common/lib/ui_quad.h	port/game/rac3-pal/host/ui2d.c	9012a43e4a5886d9eecc3595
+port/game/common/mod_api/internal.h	port/game/common/mods.cpp	6fe327d5d468126579d6f2d4
+port/game/common/mod_api/internal.h	port/scene/level_renderer.h	7eb255360ebc7d2ff2996000
 port/game/common/mod_api/menus.cpp	port/game/common/mods.cpp	eb80c15d38680ceaf6d6be13
 port/game/common/mod_api/saves.cpp	port/game/common/mod_api/saves.cpp	4cade26c3f1d1b833d302d21
 port/game/common/mod_api/sound.cpp	port/game/common/mod_api/sound.cpp	83b47e3ebeda0ce2c01f5246
@@ -258,6 +283,7 @@ port/game/common/mod_scripts.h	sdk/include/openrac/openrac_mod.h	3b206efd71c9261
 port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	199a6588a1ee2b437aa48fd9
 port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	4cf2b0ecd228dcd57d4a87e0
 port/game/common/program/game_host.cpp	port/game/common/program/game_host.cpp	4dbd08c287cfdd3280e5f9d9
+port/game/common/program/game_host.cpp	port/game/common/program/game_host.cpp	5e5d3178998d9e39b81b3bbf
 port/game/common/program/interface_runs.cpp	port/game/common/program/interface_runs.cpp	8451a975c3fcb55f02a61742
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/game_fastfunc.c	7c99e01e873e81cddd7b105f
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/overlays_shared_fastfunc_001FEF78.c	fe65b3980ce0a8aea759069a
@@ -623,7 +649,7 @@ port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	36
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	e271eec367136272d1afdad0
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	f6cfbd85b3711f9126b5f909
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal/host/rac1_version.h	f98e14bf89b97a4067bf105f
-port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	63840b0ca65ceeeeb94fdc37
+port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	7cad40a726397db010cc0444
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	fff00f6124d483ea7f8ba7c9
 port/game/rac1-jp/host/spr_dma.c	port/game/rac1-pal/host/spr_dma.c	17323d0919358dba7d903afb
 port/game/rac1-jp/host/spr_dma.c	port/game/rac1-pal/host/spr_dma.c	f4ea9bd76d8c99b511cee852
@@ -632,27 +658,25 @@ port/game/rac1-jp/host/spr_dma.c	port/game/rac1-pal1/host/spr_dma.c	f4ea9bd76d8c
 port/game/rac1-jp/host/tlbtrap.c	port/game/rac1-pal/host/tlbtrap.c	5e4a02f00db665b056e29bbe
 port/game/rac1-jp/host/tlbtrap.c	port/game/rac1-pal1/host/tlbtrap.c	09327ff261f4dacace43d75b
 port/game/rac1-jp/host/water.c	port/game/rac1-ntsc/host/water.c	215721c2f434e6a20f36ed98
-port/game/rac1-jp/host/water.c	port/game/rac1-ntsc/host/water.c	39f74acf26ab0ea7a8669d77
+port/game/rac1-jp/host/water.c	port/game/rac1-ntsc/host/water.c	37538fec837fdc70ff803d27
 port/game/rac1-jp/host/water.c	port/game/rac1-ntsc/host/water.c	6eeeb92da444d52537ef075b
 port/game/rac1-jp/host/water.c	port/game/rac1-ntsc/host/water.c	809920406e529ad21fdd82dc
-port/game/rac1-jp/host/water.c	port/game/rac1-ntsc/host/water.c	83b03e93034a4e2c34e1bc3d
 port/game/rac1-jp/host/water.c	port/game/rac1-ntsc/host/water.c	c3049ef2342e75bbb1cf1059
 port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	215721c2f434e6a20f36ed98
 port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	3ef0ea5ccde0afdd84ea593a
+port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	4b5707298c1dedd910013bae
 port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	6eeeb92da444d52537ef075b
 port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	8edb6e72ce2ce947248ea251
-port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	9f55865e8c2e99b76f5c7108
 port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	bc696efdf3dfab4a0dff74e0
-port/game/rac1-jp/host/water.c	port/game/rac1-pal/host/water.c	e74588de86d0e1328bbf7dd2
 port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	215721c2f434e6a20f36ed98
 port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	3ef0ea5ccde0afdd84ea593a
+port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	4b5707298c1dedd910013bae
 port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	6eeeb92da444d52537ef075b
 port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	8edb6e72ce2ce947248ea251
-port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	9f55865e8c2e99b76f5c7108
 port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	bc696efdf3dfab4a0dff74e0
-port/game/rac1-jp/host/water.c	port/game/rac1-pal1/host/water.c	e74588de86d0e1328bbf7dd2
-port/game/rac1-jp/host/water.c	port/game/rac1/host/water_surfaces.c	956f70a63cbdae5a3bbc13ea
-port/game/rac1-jp/host/water.c	port/game/rac1/host/water_surfaces.c	cb1790f22d5b52c6e4a7a338
+port/game/rac1-jp/host/water.c	port/game/rac1/host/water_surfaces.c	a067abc4f3f5f4beced1a8b2
+port/game/rac1-jp/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be4776c7c1d33
+port/game/rac1-jp/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1-ntsc/hand/functional/FUN_001fa030.c	port/game/rac1-ntsc/hand/functional/FUN_001fa050.c	049858d4581a70d0f97e8ecc
 port/game/rac1-ntsc/hand/functional/FUN_001fa030.c	port/game/rac1-ntsc/hand/functional/FUN_001fa050.c	27019ca8196e504a43243fe4
 port/game/rac1-ntsc/hand/functional/FUN_001fa030.c	port/game/rac1-ntsc/hand/functional/FUN_001fa050.c	405dbcd7bfe922709473326f
@@ -836,19 +860,18 @@ port/game/rac1-ntsc/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	
 port/game/rac1-ntsc/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	e271eec367136272d1afdad0
 port/game/rac1-ntsc/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	f6cfbd85b3711f9126b5f909
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal/host/water.c	215721c2f434e6a20f36ed98
-port/game/rac1-ntsc/host/water.c	port/game/rac1-pal/host/water.c	39f74acf26ab0ea7a8669d77
+port/game/rac1-ntsc/host/water.c	port/game/rac1-pal/host/water.c	37538fec837fdc70ff803d27
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal/host/water.c	6eeeb92da444d52537ef075b
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal/host/water.c	809920406e529ad21fdd82dc
-port/game/rac1-ntsc/host/water.c	port/game/rac1-pal/host/water.c	83b03e93034a4e2c34e1bc3d
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal/host/water.c	c3049ef2342e75bbb1cf1059
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal1/host/water.c	215721c2f434e6a20f36ed98
-port/game/rac1-ntsc/host/water.c	port/game/rac1-pal1/host/water.c	39f74acf26ab0ea7a8669d77
+port/game/rac1-ntsc/host/water.c	port/game/rac1-pal1/host/water.c	37538fec837fdc70ff803d27
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal1/host/water.c	6eeeb92da444d52537ef075b
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal1/host/water.c	809920406e529ad21fdd82dc
-port/game/rac1-ntsc/host/water.c	port/game/rac1-pal1/host/water.c	83b03e93034a4e2c34e1bc3d
 port/game/rac1-ntsc/host/water.c	port/game/rac1-pal1/host/water.c	c3049ef2342e75bbb1cf1059
-port/game/rac1-ntsc/host/water.c	port/game/rac1/host/water_surfaces.c	956f70a63cbdae5a3bbc13ea
-port/game/rac1-ntsc/host/water.c	port/game/rac1/host/water_surfaces.c	cb1790f22d5b52c6e4a7a338
+port/game/rac1-ntsc/host/water.c	port/game/rac1/host/water_surfaces.c	a067abc4f3f5f4beced1a8b2
+port/game/rac1-ntsc/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be4776c7c1d33
+port/game/rac1-ntsc/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1-pal/hand/game_fastfunc.c	port/game/rac1-pal/hand/game_fastfunc.c	7c99e01e873e81cddd7b105f
 port/game/rac1-pal/hand/game_fastfunc.c	port/game/rac1-pal/hand/overlays_shared_fastfunc_001FEF78.c	fe65b3980ce0a8aea759069a
 port/game/rac1-pal/hand/game_fastfunc.c	port/game/rac1-pal1/hand/game_fastfunc.c	1397b2b19cb0d14459b21545
@@ -1003,13 +1026,13 @@ port/game/rac1-pal/host/spr_dma.c	port/game/rac1-pal1/host/spr_dma.c	f4ea9bd76d8
 port/game/rac1-pal/host/tlbtrap.c	port/game/rac1-pal1/host/tlbtrap.c	09327ff261f4dacace43d75b
 port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	215721c2f434e6a20f36ed98
 port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	3ef0ea5ccde0afdd84ea593a
+port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	4b5707298c1dedd910013bae
 port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	6eeeb92da444d52537ef075b
 port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	8edb6e72ce2ce947248ea251
-port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	9f55865e8c2e99b76f5c7108
 port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	bc696efdf3dfab4a0dff74e0
-port/game/rac1-pal/host/water.c	port/game/rac1-pal1/host/water.c	e74588de86d0e1328bbf7dd2
-port/game/rac1-pal/host/water.c	port/game/rac1/host/water_surfaces.c	956f70a63cbdae5a3bbc13ea
-port/game/rac1-pal/host/water.c	port/game/rac1/host/water_surfaces.c	cb1790f22d5b52c6e4a7a338
+port/game/rac1-pal/host/water.c	port/game/rac1/host/water_surfaces.c	a067abc4f3f5f4beced1a8b2
+port/game/rac1-pal/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be4776c7c1d33
+port/game/rac1-pal/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1-pal1/hand/game_fastfunc.c	port/game/rac1-pal1/hand/game_fastfunc.c	7c99e01e873e81cddd7b105f
 port/game/rac1-pal1/hand/game_fastfunc.c	port/game/rac1-pal1/hand/overlays_shared_fastfunc_001FEF78.c	f799f15af320f509a065573f
 port/game/rac1-pal1/hand/level_hero_gait.c	port/game/rac1-pal1/hand/level_hero_gait.c	01826b07c57afb8051ef9b9e
@@ -1021,8 +1044,13 @@ port/game/rac1-pal1/hand/matched_flickering_mesh.c	port/game/rac1-pal1/hand/matc
 port/game/rac1-pal1/hand/matched_flickering_mesh.c	port/game/rac1-pal1/hand/matched_flickering_mesh.c	f26b2a4526fce79e96e16a9a
 port/game/rac1-pal1/host/kprintf.c	port/game/rac2/host/print.c	508f1ea2a5cfc9c18d4ecb28
 port/game/rac1-pal1/host/kprintf.c	port/game/rac2/host/print.c	f9d3c788a3672524e0de1bb3
-port/game/rac1-pal1/host/water.c	port/game/rac1/host/water_surfaces.c	956f70a63cbdae5a3bbc13ea
-port/game/rac1-pal1/host/water.c	port/game/rac1/host/water_surfaces.c	cb1790f22d5b52c6e4a7a338
+port/game/rac1-pal1/host/water.c	port/game/rac1/host/water_surfaces.c	a067abc4f3f5f4beced1a8b2
+port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be4776c7c1d33
+port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
+port/game/rac1/editor_runtime/cutscenes.cpp	port/game/rac1/editor_runtime/timeline.hpp	dcfb3f8a8d1fe7c34892fa04
+port/game/rac1/editor_runtime/editor_runtime.cpp	port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	59453304e180cc1dcf4de61f
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	392a89d6bb63b6ea696007d6
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	bd37f559036304deb18ea984
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	49b1d40ed181c20b15e68c0a
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	b7709ef3d92408ba4f7abf9b
@@ -1066,54 +1094,55 @@ port/game/rac1/host/collision.c	port/game/rac2/host/collision_triangles.c	c0e5b6
 port/game/rac1/host/collision.c	port/game/rac2/host/collision_triangles.c	dd9c9d0d5edf58351bbe44d4
 port/game/rac1/host/destinations.c	port/game/rac1/host/destinations.c	a1f573087165fb033724299c
 port/game/rac1/host/effect_quad.c	port/game/rac2/host/render.c	36cf87c20fb379479da42010
-port/game/rac1/host/effect_quad.c	port/game/rac3-pal/host/render.c	67087942a98499d486e35003
+port/game/rac1/host/effect_quad.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
 port/game/rac1/host/hand.c	port/game/rac2/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac1/host/hand.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
 port/game/rac1/host/hand.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
-port/game/rac1/host/hud.c	port/game/rac1/host/render_native.c	60bd77e596935f0ada109ffc
-port/game/rac1/host/hud.c	port/game/rac3-pal/host/picture.c	1fd6304ce7a77a3c1603f8c2
-port/game/rac1/host/hud.c	port/game/rac3-pal/host/ui2d.c	1fd6304ce7a77a3c1603f8c2
 port/game/rac1/host/item_pose.c	port/game/rac1/host/item_pose.c	9cf85b1ef032fc3ef55e0b61
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	8e6ff0a86f4fd37ae27b948e
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	df538e0ce8eb43bef5c73aea
 port/game/rac1/host/moby_view.h	port/game/rac2/host/render.c	8a0d12b01d1953865603e408
 port/game/rac1/host/moby_view.h	port/game/rac3-pal/host/render.c	8a0d12b01d1953865603e408
 port/game/rac1/host/options.c	port/game/rac2/host/options.c	24e43a33b42960e59c0f04da
+port/game/rac1/host/pad_state.c	port/game/rac2/host/pad_state.c	c066e3026e13162efcd5a2b0
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	062b2aa4ed1728713231dc36
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	450dd039d80d3c5574f746c2
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	5f8079afbe7ce5b26ecb803c
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	7fc2a0d45d2e7dc77ed0e3cd
-port/game/rac1/host/play.c	port/game/rac2/host/play.c	85dcd5f7ffeefbf5ad6b1bf2
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	9b27acbc8157a67ad10ecc16
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	9dd71421df83d6412449b24e
+port/game/rac1/host/play.c	port/game/rac2/host/play.c	b76c79c9a1bfbdf31608628e
 port/game/rac1/host/play.c	port/game/rac2/host/play.c	c07932060672b1456b64ec9f
 port/game/rac1/host/play.c	port/game/rac3-pal/host/play.c	332c577866b7a2c16237ef5e
 port/game/rac1/host/play.c	port/game/rac3-pal/host/play.c	7fc2a0d45d2e7dc77ed0e3cd
 port/game/rac1/host/play.c	port/game/rac3-pal/host/play.c	915f62abf2abcf3578ba69b8
 port/game/rac1/host/render_native.c	port/game/rac2/host/render.c	1991bfe072728070ad7975d2
-port/game/rac1/host/render_native.c	port/game/rac3-pal/host/picture.c	60bd77e596935f0ada109ffc
-port/game/rac1/host/render_native.c	port/game/rac3-pal/host/picture.c	89f19b14e413fc4a2029d875
 port/game/rac1/host/render_native.c	port/game/rac3-pal/host/render.c	92d106ce293b2b85b271b97a
-port/game/rac1/host/render_native.c	port/game/rac3-pal/host/ui2d.c	60bd77e596935f0ada109ffc
-port/game/rac1/host/render_native.c	port/game/rac3-pal/host/ui2d.c	89f19b14e413fc4a2029d875
+port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	4bab03559cb24bab14e51311
+port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	69ec483cef3d71e26777fc8a
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	82422120fd012aaba6a32a27
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	de6febef25ea351a8acd69ae
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	026ef30ca7d57d30b7d5b9ea
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	3f37afe784b3bfb87cf78e31
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	92ed5a01bda4759bf101be72
 port/game/rac1/host/variants.c	port/game/rac1/host/variants.c	c1b6536a24fa5c769ee5973c
+port/game/rac1/host/water_surfaces.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be4776c7c1d33
+port/game/rac1/host/water_surfaces.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1/host/world.c	port/game/rac2/host/play.c	179df857650c281c949fcad4
 port/game/rac1/host/world.c	port/game/rac3-pal/host/play.c	179df857650c281c949fcad4
 port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b85c33a8b4688649bb659
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	42ed6b20df0968a78fedf6f1
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	71e4bca24bc2fe01b008a898
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	a758cd40cbcd9d3e0e846ed1
+port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	c297f794adafc8dd611411ee
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-ntsc2/hand/core_misc.c	b79c1244cebb58995a0af4d9
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	8b6839830168151d93b1380a
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	a31bd37731040d4ef7643c8a
+port/game/rac2-ntsc/hand/func_00278CE0.c	port/game/rac2-ntsc2/hand/func_00278CF0.c	40f6eed33545783f6310bdbb
+port/game/rac2-ntsc/hand/func_00278CE0.c	port/game/rac2-ntsc2/hand/func_00278CF0.c	955d416419b66d527236ceed
+port/game/rac2-ntsc/hand/func_00278CE0.c	port/game/rac2-pal/hand/func_00278B80.c	0e1e40fe0da4529652d80ecb
+port/game/rac2-ntsc/hand/func_00278CE0.c	port/game/rac2-pal/hand/func_00278B80.c	40f6eed33545783f6310bdbb
 port/game/rac2-ntsc/hand/func_00293CA8.c	port/game/rac2-ntsc2/hand/func_00294558.c	037dbd80e098f5aa229354ce
 port/game/rac2-ntsc/hand/func_00293CA8.c	port/game/rac2-ntsc2/hand/func_00294558.c	e5a9b4006c80d2c786991572
 port/game/rac2-ntsc/hand/func_00293CA8.c	port/game/rac2-pal/hand/func_002945B8.c	037dbd80e098f5aa229354ce
@@ -1267,6 +1296,8 @@ port/game/rac2-ntsc/hand/mpeg_spr.c	port/game/rac2-ntsc2/hand/mpeg_spr.c	c53a881
 port/game/rac2-ntsc/hand/mpeg_spr.c	port/game/rac2-pal/hand/mpeg_spr.c	b776fd74b233f23ca9a61180
 port/game/rac2-ntsc2/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	8b6839830168151d93b1380a
 port/game/rac2-ntsc2/hand/core_misc.c	port/game/rac2-pal/hand/core_misc.c	a31bd37731040d4ef7643c8a
+port/game/rac2-ntsc2/hand/func_00278CF0.c	port/game/rac2-pal/hand/func_00278B80.c	40f6eed33545783f6310bdbb
+port/game/rac2-ntsc2/hand/func_00278CF0.c	port/game/rac2-pal/hand/func_00278B80.c	955d416419b66d527236ceed
 port/game/rac2-ntsc2/hand/func_00294558.c	port/game/rac2-pal/hand/func_002945B8.c	037dbd80e098f5aa229354ce
 port/game/rac2-ntsc2/hand/func_00294558.c	port/game/rac2-pal/hand/func_002945B8.c	e5a9b4006c80d2c786991572
 port/game/rac2-ntsc2/hand/func_002A3288.c	port/game/rac2-ntsc2/hand/func_002A3288.c	05f4ed6d98e6048ce3cecef7
@@ -1421,6 +1452,8 @@ port/game/rac2/host/font.c	port/game/rac2/host/font.c	34f9d0fdb65902efe22ab402
 port/game/rac2/host/handasm.c	port/game/rac2/host/handasm.c	1c5e8e24c60fcf712d948808
 port/game/rac2/host/handasm.c	port/game/rac2/host/handasm.c	3903bcdee11936cd8ed3c8ac
 port/game/rac2/host/mod_pages.c	port/game/rac2/host/mod_pages.c	1e89d9f89e6e5e36530619d9
+port/game/rac2/host/picture.c	port/game/rac3-pal/host/movie.c	1e18daa9de7862f7911de45c
+port/game/rac2/host/picture.c	port/game/rac3-pal/host/movie.c	32ce96c811cbd682f2cb6b85
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	235d008e118b6e3fb85ef79e
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	282427b5ed8f7bd34c973f5b
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	321e5cc93db98147483b4048
@@ -1440,20 +1473,23 @@ port/game/rac2/host/print.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6
 port/game/rac2/host/print.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	0c5621de82e1a597669cad42
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39cc1bd9
-port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	77da230a03347f16cae3a213
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
+port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	da6838ca233081580e19c3e2
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	365b90c010bd7f24f402dea9
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	ba91accb787281763eea14d1
 port/game/rac2/host/save_format.h	port/game/rac3-pal/host/save_format.h	d01fc2d8128119a18d3dd990
+port/game/rac2/host/strips.c	port/game/rac3-pal/host/effect_state.c	88504cf179ce4f68ce971da9
+port/game/rac2/host/strips.c	port/game/rac3-pal/host/effect_state.c	909829f3a1a24cfb861aae64
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	c7e7e68beeaded0e6cc1ff78
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/hud.c	eee5a80169fc44ebfdf2dd5a
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2ff410cb7a2fdf6b59820949
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	4da7352f4718035da91ef4a2
+port/game/rac2/profile.cpp	port/game/rac3-pal/host/mp_wide.c	a1b3cb8e6ae312b05055b9f5
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	07015f25a78f5adfeb0906e8
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	19ccdea79e9c78e65247d040
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	2ed07749f94396b07e7e8ced
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	67e7a68e5b7aeb5aaa0b37fe
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	3dbeff1e514ae42542b3015e
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	74cc059ab605ff1aeec89948
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	77e1feefffdad4bb7245444a
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	883ad8320c4e3da7b57ad808
@@ -1462,18 +1498,27 @@ port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b8b2bf0dfb0796b4212c7
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ba6148b90e2f08bbb23ec1a7
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ee64ba63b070e2b872184fad
 port/game/rac2/profile.cpp	port/renderer/textures/texture.cpp	a1b3cb8e6ae312b05055b9f5
-port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	ecbee4db76ae7d00f0887fb9
+port/game/rac3-pal/host/effect_state.c	port/game/rac3-pal/host/effect_state.c	1bf3c29856a6a16f4b45257f
+port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	3068855639a15beda0def3bd
+port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	f2e987ecb65b9de3562223c1
+port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	1e18daa9de7862f7911de45c
+port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e9693e8edb1
+port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
+port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
+port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
 port/game/rac3-pal/host/mp.c	port/game/rac3-pal/host/print.c	4237b355ceb156588e3b0a6f
-port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	5431800f2fd5113d5a4e5c90
+port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
+port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
+port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133
+port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	21ba0efc7f98b5320bb404fc
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	684e5c1cd9419dc54a1610cf
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	74b114e05c28b8025801805a
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	9f974bfbad4e4b857bf27873
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	bcf59682fa34d52bac64dab3
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	d2a32ce85e2cfea16938c6b2
-port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	d6b93fb3ed41dd225c48e808
 port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	e1ad719ca3ca84eb111f2771
-port/game/rac3-pal/host/picture.c	port/game/rac3-pal/host/ui2d.c	537f2b4981ffa46a1c771203
-port/game/rac3-pal/host/picture.c	port/game/rac3-pal/host/ui2d.c	a514a27e5fb858de095aab48
+port/game/rac3-pal/host/pad.c	port/game/rac4-ntsc/host/pad.c	f271fa0b673ec2ff9a8780fc
+port/game/rac3-pal/host/picture.c	port/game/rac3-pal/host/ui2d.c	c594e04588d76066309ba629
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	bd4076bf188aa6f401f0ae28
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	eae625835f2041f78dc94232
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	011e68e308d495fb1b775d98
@@ -1484,6 +1529,7 @@ port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2eaf5f7227101d220e
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	3944d5065d2f2e7c9706c420
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	650aacc4e1ba57899c76fb1c
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	6cab9aafcdb64a3ccaf9ac1e
+port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	91bb3844781721f5b2631901
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	ceb393a8909a2c8cbf04cd40
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	0cf21464438468ca11ec2d9c
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	2b7d261b03062d75e6c44f95
@@ -1497,6 +1543,7 @@ port/materials/schema.cpp	port/materials/schema.cpp	313cebcbd74280ea92d93cdc
 port/materials/schema.cpp	port/materials/schema.cpp	47495d03283c73541302dcd4
 port/materials/schema.cpp	port/materials/schema.cpp	9d8604f167746add5af8eb79
 port/materials/schema.cpp	port/materials/schema.cpp	c142969e76f48545aa51d2a2
+port/materials/schema.cpp	port/materials/schema.cpp	c190ccd9b8e7d65212195956
 port/materials/schema.cpp	port/materials/schema.cpp	c62e5c87c484a3e06faea92b
 port/materials/schema.cpp	port/materials/schema.cpp	e000f72c9a53f2bd7d6f4536
 port/materials/schema.cpp	port/materials/schema.cpp	eb838e54abbf4dfd0afa99c8
@@ -1514,17 +1561,21 @@ port/platform/bindings.cpp	port/platform/bindings.cpp	5ca2ef1d1b5cb00b339fb1c9
 port/platform/bindings.cpp	port/platform/bindings.cpp	c9de0e9002a05003eccf0214
 port/platform/bindings.cpp	port/platform/players.cpp	4134a38f3b5aa91f2dc1903c
 port/platform/bindings.cpp	port/platform/players.cpp	6ce44e52084f21d149ba7b66
+port/platform/bindings.cpp	port/platform/shortcut_keys.cpp	1f4b155a151610761eac5312
+port/platform/players.cpp	port/platform/shortcut_keys.cpp	ec155e94340c01dd232ad5db
 port/platform/window.h	port/renderer/vulkan/vkgl.h	7c5676d9a39417d603868116
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	0c3d1f16e95c3b13ef4e2d0b
 port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	319be5c1d4b6e8a77bef0f2e
 port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	81a345a6ee4875f6dc47dac4
 port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	9b28fb8c649c5112821dd202
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	b07f92c3bede4d254bc4d940
+port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	d3980a80ab9870f4fc5676c7
 port/renderer/direct/gs.h	port/renderer/direct/gs.h	ba73a2ff2525e11a810b8060
-port/renderer/effects/effects.cpp	port/renderer/effects/effects_draw.cpp	c45f089c4092765f476de06e
+port/renderer/effects/screen_effect.cpp	port/renderer/gl/framebuffer.cpp	56641262826ec911e8c6cdb8
+port/renderer/effects/screen_effect.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec
 port/renderer/frame/surface_chain.h	port/renderer/frame/surface_chain.h	bbe34fdb5071d3671fb5e54f
 port/renderer/gl/framebuffer.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec
 port/renderer/gl/gl.h	port/renderer/world/gl_world.h	62a5f01839f010d8f263bf52
+port/renderer/math.h	port/scene/mesh_winding.cpp	33bdceb8324794c1ed2a2663
+port/renderer/textures/sharp_cells.cpp	port/renderer/textures/sharp_cells.cpp	8b1cccc22ca3ac22f075290c
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	570564d2d112253ad6231ed5
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	97bf7aa04f467214a16dabad
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	c39f3a3e63be8374564236aa
@@ -1565,19 +1616,22 @@ port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	466a
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	91922415086069c78ec2b1b9
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	a5c2d9e6f5bb32497f24b521
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	cf96101eaa822529c374f0e3
+port/scene/camera_glide.cpp	port/scene/camera_glide.cpp	664375990bfea7a1c5011678
 port/scene/level.cpp	port/scene/prop_rig.cpp	7d1dd07b59b4110a950d20a4
 port/scene/level_instances.cpp	port/scene/level_lighting_pass.cpp	1372baec3c43f9f5e6ad5501
 port/scene/level_instances.cpp	port/scene/level_shadows.cpp	99e1850ca6ea1bbf0256dd2f
 port/scene/level_instances.cpp	port/scene/shadow_atlas_renderer.cpp	74e4e54dc8b76be2e7e5b4fe
-port/scene/level_instances.cpp	port/scene/shadow_casters.cpp	2424698644e67fd02008927a
+port/scene/level_instances.cpp	port/scene/shadow_casters.cpp	df486119bb4125a4cf587cc8
 port/scene/level_lighting_pass.cpp	port/scene/level_shadows.cpp	332650ea5be249ce49ae9dbe
 port/scene/level_lighting_pass.cpp	port/scene/shadow_atlas_renderer.cpp	332650ea5be249ce49ae9dbe
 port/scene/level_lighting_pass.cpp	port/scene/shadow_casters.cpp	1372baec3c43f9f5e6ad5501
 port/scene/level_shadows.cpp	port/scene/shadow_atlas_renderer.cpp	7f7956f48c1d3f006bbf641f
-port/scene/level_shadows.cpp	port/scene/shadow_casters.cpp	99e1850ca6ea1bbf0256dd2f
+port/scene/level_shadows.cpp	port/scene/shadow_casters.cpp	d41fb6bb4e1045ff782af2c3
+port/scene/mesh_winding.cpp	port/scene/mesh_winding.cpp	7efc55182d90e29a4711a5d4
 port/scene/moby_shadow.cpp	port/scene/moby_shadow.cpp	6474df4dda265f3cc8026ec2
 port/scene/moby_shadow.cpp	port/scene/moby_shadow.cpp	690587e752e159408ea36655
-port/scene/shadow_atlas_renderer.cpp	port/scene/shadow_casters.cpp	a0e842e75f0e94de0e6e6813
+port/scene/shadow_atlas_renderer.cpp	port/scene/shadow_casters.cpp	99e1850ca6ea1bbf0256dd2f
+port/scene/shadow_atlas_renderer.cpp	port/scene/shadow_casters.cpp	cfee12c22f88fa03dcdb3732
 port/scene/vendor_preview.h	port/scene/vendor_preview.h	025b6789c1a7b76e92c5c82c
 port/scene/vendor_preview.h	port/scene/vendor_preview.h	0853a04a18f08fa49246dee3
 port/scene/vendor_preview.h	port/scene/vendor_preview.h	0f5f30c32081c22ff5552683
