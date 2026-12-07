@@ -17,21 +17,23 @@
 
 namespace openrac::wad {
 
-// The header's magic and size.
+// The size of a stream's header, which holds the magic and the stream's size (seen in game code:
+// func_0020C468).
 inline constexpr std::size_t kHeaderBytes = 16;
 
-// The most a stream may decompress to, unless the caller says less.
+// The most a stream may decompress to, 64 MiB, unless the caller says otherwise.
 inline constexpr std::size_t kDefaultLimit = std::size_t{64} << 20;
 
-// Whether `data` starts like a WAD stream: the magic and a size that fits in `data`.
+// Returns whether `data` starts like a WAD stream: the magic and a size that fits in `data`.
 bool looks_like_stream(std::span<const std::uint8_t> data);
 
-// The stream's size in bytes, from its header (16 or more), or nothing when it has no header.
+// Returns the stream's size in bytes, from its header (16 or more), or nothing when it has no
+// header.
 std::optional<std::size_t> stream_size(std::span<const std::uint8_t> data);
 
-// `data` (a stream from its header on; bytes after its size are not read) decompressed, or nothing
-// when it is not a valid stream or would pass `limit` bytes. With `enough`, it stops once that many
-// bytes are out: the stream's start (maybe a little more), its rest not read nor checked.
+// Returns `data` (a stream from its header on; bytes after its size are not read) decompressed, or
+// nothing when it is not a valid stream or would pass `limit` bytes. With `enough`, it stops once
+// that many bytes are out: the stream's start (maybe a little more), its rest not read nor checked.
 std::optional<std::vector<std::uint8_t>> decompress(
     std::span<const std::uint8_t> data,
     std::size_t limit = kDefaultLimit,

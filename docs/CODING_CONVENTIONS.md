@@ -114,7 +114,7 @@ what to do instead.
 | [`tools/conventions/check_conventions.py`](../port/tools/conventions/README.md) | licence lines, tabs, dashes, issue or pull request numbers (6.7), `std::jthread` (11.6.7), and `getenv` of an `OPENRAC_*` variable outside `common/env.cpp` and `runtime/host_env.cpp` (16), everywhere; on new C++ files: `static` at namespace scope, raw `new`/`delete`/`malloc`/`free`, `using namespace` in headers, `extern "C"` outside contract files, console output outside tests and `main`, `get_` names (8.3), `auto` numbers (10.5), hexadecimal case and `'` separators (10.3), log message style (17.3); on lines added to `.md`, `.py` and CMake files: dashes | CI ("Port conventions"), and you before you commit | yes |
 | clang-tidy, [`port/.clang-tidy`](../port/.clang-tidy) | naming, ownership, function size, `else` after `return`, missing `override`, nested ternaries, `goto` | you, on the C++ files you touch (it needs a configured build) | not in CI; new code has zero findings |
 | The compiler, `openrac_warnings` (`port/cmake/Warnings.cmake`) | `-Wall -Wextra -Wshadow`, and for C++ `-Wpedantic -Wconversion` | every build | no new warning is accepted in review |
-| [`tools/dup_check.py`](../tools/dup_check.py) | repeated code: a run of 60 or more tokens found twice in the C and C++ under `port/` and `sdk/`, outside tests; today's copies are the baseline (22.6) | you, before you commit; CI ("Port conventions"), report only | no: reported, not failing yet |
+| [`tools/dup_check.py`](../tools/dup_check.py) | repeated code: a run of 60 or more tokens found twice in the C and C++ under `port/` and `sdk/`, outside tests; today's copies are the baseline (22.6) | you, before you commit; CI ("Repeated code") | yes, on a pull request: a new copy fails |
 | [`tools/layering/layering.py`](../port/tools/layering/README.md) | includes against the layers and allowed edges of section 18; today's violations are listed exceptions | CI ("Port layering"), and you before you commit | yes: it exits 1 on a new violation |
 | ctest, the Python tests | behaviour | every build, CI | yes |
 
@@ -1491,7 +1491,9 @@ The copies that existed when it arrived are listed in
 [`tools/dup_check_baseline.tsv`](../tools/dup_check_baseline.tsv); it reports only new ones. A
 new copy is merged (22.1) before review, or, when two pieces of code look alike by accident (two
 tables, two unrelated parsers of the same format), added to the baseline with the reason in the
-same commit.
+same commit. CI fails a pull request with a new copy. The baseline otherwise only shrinks: a line
+whose copy is gone is dropped (the tool lists it), and each module's pass removes its copies or
+gives the reason of each line that stays.
 
 ---
 

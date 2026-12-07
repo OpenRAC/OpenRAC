@@ -17,19 +17,22 @@
 
 namespace openrac::zip_writer {
 
+// One file to put in the archive: its name and its bytes, uncompressed.
 struct Entry {
-    std::string name;  // its path in the archive, with '/' between folders
+    // Its path in the archive, with '/' between folders.
+    std::string name;
+    // Its bytes as they are to come out of the archive.
     std::vector<std::uint8_t> data;
 };
 
 // Raw deflate (RFC 1951, no zlib header) of `data`; empty when it could not.
 using Deflate = std::vector<std::uint8_t> (*)(std::span<const std::uint8_t> data);
 
-// The CRC-32 zip keeps of each file (the IEEE polynomial, as zlib's crc32).
+// Returns the CRC-32 zip keeps of each file (the IEEE polynomial, as zlib's crc32).
 std::uint32_t crc32(std::span<const std::uint8_t> data);
 
-// The archive's bytes. Each file is at most 4 GiB less a byte and there are at most 65535 (no
-// zip64); `deflate` may be null.
+// Returns the archive's bytes, the files in the order given. Each file is at most 4 GiB less a byte
+// and there are at most 65535 (no zip64); `deflate` may be null.
 std::vector<std::uint8_t> archive(const std::vector<Entry>& entries, Deflate deflate);
 
 // Writes archive(entries, deflate) to `path`; false with `error` set when it could not.

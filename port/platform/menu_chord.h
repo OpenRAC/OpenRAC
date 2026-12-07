@@ -13,6 +13,8 @@
 
 namespace openrac::platform {
 
+// Splits Start and Select between the game and the port's menu: both pressed together open the
+// menu, and a lone press waits a short window for the other before the game gets it.
 class MenuChord {
 public:
     // How long a lone Start or Select waits for the other: about 6 frames at 60.
@@ -33,13 +35,18 @@ public:
     void reset() { *this = MenuChord{}; }
 
 private:
-    std::uint16_t m_waiting = 0;  // held, not given to the game yet
-    std::uint16_t m_given = 0;    // held and the game's
-    std::uint16_t m_taps = 0;     // let go while waiting: given until the game reads the pad
-    std::uint8_t m_tap_reads = 0;
-    std::uint64_t m_since = 0;  // when the first of m_waiting went down
-    bool m_chord = false;       // the pair is down: neither is the game's until both are let go
-    bool m_fired = false;
+    // Tracks Start and Select pressed on their own (`held`: the pair's bits that are down): a
+    // new press starts the wait, one let go while it waited becomes a tap, and one that waited
+    // the whole window by `now_ns` goes to the game.
+    void track_lone(std::uint16_t held, std::uint64_t now_ns);
+
+    std::uint16_t m_waiting = 0;   // held, not given to the game yet
+    std::uint16_t m_given = 0;     // held and the game's
+    std::uint16_t m_taps = 0;      // let go while waiting: given until the game reads the pad
+    std::uint8_t m_tap_reads = 0;  // reads of the pad left before m_taps clear
+    std::uint64_t m_since = 0;     // when the first of m_waiting went down
+    bool m_chord = false;          // the pair is down: neither is the game's until both are let go
+    bool m_fired = false;          // the pair was pressed since take_fired
 };
 
 }  // namespace openrac::platform
