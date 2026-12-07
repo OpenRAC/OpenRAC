@@ -361,9 +361,10 @@ void load(const std::filesystem::path& file);
 // video driver: checks and tools) keeps the window. Returns whether the mode changed.
 bool first_start_display(bool scripted);
 
-// True for a phone GPU too weak for the port's default picture (multisampling 4x, four times the
-// draw distance): Adreno below 640, Mali-G below G71's line, Mali-T and Mali-400, PowerVR.
-// `renderer` is the GL renderer string ("Adreno (TM) 610").
+// True for a GPU too weak for the port's default picture (multisampling 4x, four times the draw
+// distance): phone GPUs (Adreno below 640, Mali-G below G71's line, Mali-T and Mali-400, PowerVR)
+// and desktop ones (Intel HD, UHD and Iris, AMD's older integrated Radeon, NVIDIA's GeForce MX and
+// GT). `renderer` is the GL renderer string ("Adreno (TM) 610", "Intel(R) UHD Graphics 620").
 bool low_end_gpu(std::string_view renderer);
 
 // A start on a low-end GPU (low_end_gpu): the keys the file load() read does not name draw as the
