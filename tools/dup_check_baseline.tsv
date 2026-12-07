@@ -128,7 +128,8 @@ port/game/common/debug/capture.cpp	port/game/common/frontend.cpp	047f0b31fd78ad5
 port/game/common/debug/capture.cpp	port/game/common/frontend.cpp	77a6530f5037cf3bd045d045
 port/game/common/debug/capture.cpp	port/game/common/frontend/input.cpp	fcbb9f97f3aa3ac05190e255
 port/game/common/debug/capture.cpp	port/game/common/frontend/interpolation.cpp	c833e8ca90b570f2fd90f3d0
-port/game/common/debug/capture.cpp	port/game/common/frontend/scene_frame.cpp	a4ddc063cd3483775c49af84
+port/game/common/debug/capture.cpp	port/game/common/frontend/scene_frame.cpp	0319e1fe43159ed6a16572d9	include lists: files of one module include the same headers
+port/game/common/debug/capture.cpp	port/game/common/frontend/scene_frame.cpp	047f0b31fd78ad5a4bc49338	include lists: files of one module include the same headers
 port/game/common/debug/capture.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6a16572d9
 port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
@@ -163,23 +164,25 @@ port/game/common/debug/menu_items.cpp	port/game/common/frontend.cpp	51f314eaf739
 port/game/common/debug/menu_items.cpp	port/viewer/main.cpp	4394c33fae5a5c2513da74d3
 port/game/common/debug/menu_window.cpp	port/game/common/debug/menu_window.cpp	ccff1d616dd4947fe5bba6d3
 port/game/common/debug/object_viewer_gizmos.cpp	port/game/common/debug/object_viewer_gizmos.cpp	969b70daa57b83c43b533dd9
+port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	59b2652710d4e5334cd593da	photo mode tables (its settings, its filter presets): rows alike by shape
+port/game/common/debug/photo_mode.cpp	port/game/common/debug/photo_mode.cpp	bb3bcec4b35ec054f32f809a	photo mode tables (its settings, its filter presets): rows alike by shape
 port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	0319e1fe43159ed6a16572d9
 port/game/common/debug_overlay.cpp	port/game/common/frontend.cpp	047f0b31fd78ad5a4bc49338
 port/game/common/debug_overlay.cpp	port/game/common/frontend/interpolation.cpp	0319e1fe43159ed6a16572d9
-port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	166bbb66836d1229cc19b05c
-port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	a4ddc063cd3483775c49af84
+port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	047f0b31fd78ad5a4bc49338	include lists: files of one module include the same headers
+port/game/common/debug_overlay.cpp	port/game/common/frontend/scene_frame.cpp	8604a8ca6012ec37ac1e309b	include lists: files of one module include the same headers
 port/game/common/debug_overlay.cpp	port/game/common/frontend/state.h	8604a8ca6012ec37ac1e309b
 port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
 port/game/common/debug_overlay.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
-port/game/common/debug_overlay.cpp	port/game/common/mods.cpp	94cf0b9c6395169d9b389917
 port/game/common/debug_overlay.cpp	port/game/common/program/vsync.cpp	3de5cdbadd0c6736b5aec15d
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
 port/game/common/exit_menu.cpp	port/game/common/mod_ui.cpp	40f061f2c78cc733574c34e8
 port/game/common/frontend.cpp	port/game/common/frontend/input.cpp	fcbb9f97f3aa3ac05190e255
 port/game/common/frontend.cpp	port/game/common/frontend/interpolation.cpp	c833e8ca90b570f2fd90f3d0
-port/game/common/frontend.cpp	port/game/common/frontend/scene_frame.cpp	a4ddc063cd3483775c49af84
+port/game/common/frontend.cpp	port/game/common/frontend/scene_frame.cpp	0319e1fe43159ed6a16572d9	include lists: files of one module include the same headers
+port/game/common/frontend.cpp	port/game/common/frontend/scene_frame.cpp	047f0b31fd78ad5a4bc49338	include lists: files of one module include the same headers
 port/game/common/frontend.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6a16572d9
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	047f0b31fd78ad5a4bc49338
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
@@ -203,11 +206,13 @@ port/game/common/frontend/input.cpp	port/game/common/frontend/world.cpp	5b315e90
 port/game/common/frontend/input.cpp	port/game/common/main.cpp	5b315e909d64ff7b81cf216c
 port/game/common/frontend/interpolation.cpp	port/game/common/frontend/interpolation.cpp	42dbc6651ce208e5d61ab737
 port/game/common/frontend/interpolation.cpp	port/game/common/frontend/interpolation.cpp	6684f322956717dddeed55fa
+port/game/common/frontend/interpolation.cpp	port/game/common/frontend/scene_frame.cpp	0319e1fe43159ed6a16572d9	include lists: files of one module include the same headers
 port/game/common/frontend/interpolation.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6a16572d9
 port/game/common/frontend/interpolation.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/frontend/interpolation.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
-port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/state.h	166bbb66836d1229cc19b05c
-port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	a4ddc063cd3483775c49af84
+port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/state.h	8604a8ca6012ec37ac1e309b	include lists: files of one module include the same headers
+port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9	include lists: files of one module include the same headers
+port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	047f0b31fd78ad5a4bc49338	include lists: files of one module include the same headers
 port/game/common/frontend/scene_frame.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
@@ -1583,8 +1588,6 @@ port/renderer/textures/texture.cpp	port/renderer/textures/texture.h	67c4f6ea23de
 port/renderer/textures/texture_pool.cpp	port/renderer/textures/texture_pool.cpp	ebe67126d6fa55154547d706
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	d111a3b3f33e3474ff437e4e
-port/renderer/ui/menu_icons.cpp	port/renderer/ui/touch_icons.cpp	446c87f522b64aa0a993a587
-port/renderer/ui/menu_icons.cpp	port/renderer/ui/touch_icons.cpp	717f0c339fafe9e09667680b
 port/renderer/ui/menu_icons.cpp	port/renderer/ui/touch_icons.cpp	cda6b360802a6ead42ec2c9f
 port/renderer/ui/touch_overlay_sources.h	port/renderer/ui/touch_overlay_sources.h	28116566fa17cfafdd23ab2b
 port/renderer/vulkan/context/vkgl_device.cpp	port/renderer/vulkan/context/vkgl_device.cpp	9580a4956b6b21b1ee04dec9

@@ -5,6 +5,7 @@
 
 #include <array>
 
+#include "renderer/frame/colour_transfer.h"
 #include "renderer/gl/gl.h"
 
 namespace openrac::renderer::ui::photo_prints {
@@ -27,28 +28,7 @@ unsigned put(int slot, int width, int height, std::span<const std::uint8_t> rgba
     if (texture == 0) {
         glGenTextures(1, &texture);
     }
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(
-        GL_TEXTURE_2D,
-        0,
-        static_cast<GLint>(GL_RGBA8),
-        width,
-        height,
-        0,
-        GL_RGBA,
-        GL_UNSIGNED_BYTE,
-        rgba.data()
-    );
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(
-        GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_LINEAR_MIPMAP_LINEAR)
-    );
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_LINEAR));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(GL_CLAMP_TO_EDGE));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(GL_CLAMP_TO_EDGE));
-    glBindTexture(GL_TEXTURE_2D, 0);
+    upload_rgba8_smooth(texture, width, height, rgba);
     return texture;
 }
 

@@ -66,6 +66,21 @@ scene::Vec3 stop_at_wall(
     return along(from, to, std::max(0.0f, clear - kWallMargin / distance));
 }
 
+// The orbit's eye: `distance` back from `centre` along `forward`, short of the first wall.
+scene::Vec3 orbit_eye(
+    const scene::CameraWalls* walls,
+    const scene::Vec3& centre,
+    const scene::Vec3& forward,
+    float distance
+) {
+    const scene::Vec3 eye{
+        centre[0] - forward[0] * distance,
+        centre[1] - forward[1] * distance,
+        centre[2] - forward[2] * distance,
+    };
+    return stop_at_wall(walls, centre, eye);
+}
+
 // `view` turned about its own forward axis: the picture turns clockwise by `roll` radians.
 renderer::Mat4 rolled(const renderer::Mat4& view, float roll) {
     const float c = std::cos(roll);
@@ -233,13 +248,7 @@ void DebugCamera::apply_photo(
         // Orbit: the eye from the swing's angles; flight: on the line between the places.
         if (photo.orbit) {
             centre = {photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
-            const scene::Vec3 forward = m_fly.forward();
-            const scene::Vec3 eye{
-                centre[0] - forward[0] * m_orbit_distance,
-                centre[1] - forward[1] * m_orbit_distance,
-                centre[2] - forward[2] * m_orbit_distance,
-            };
-            m_fly.position = stop_at_wall(walls, centre, eye);
+            m_fly.position = orbit_eye(walls, centre, m_fly.forward(), m_orbit_distance);
         } else {
             m_fly.position = along(m_go_from.position, m_go_to.position, t);
         }
@@ -266,13 +275,7 @@ void DebugCamera::apply_photo(
             m_orbit_height = std::clamp(m_orbit_height, -photo.limit, photo.limit);
         }
         centre = {photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
-        const scene::Vec3 forward = m_fly.forward();
-        const scene::Vec3 eye{
-            centre[0] - forward[0] * m_orbit_distance,
-            centre[1] - forward[1] * m_orbit_distance,
-            centre[2] - forward[2] * m_orbit_distance,
-        };
-        m_fly.position = stop_at_wall(walls, centre, eye);
+        m_fly.position = orbit_eye(walls, centre, m_fly.forward(), m_orbit_distance);
     } else {
         const scene::Vec3 before = m_fly.position;
         auto controls = c;

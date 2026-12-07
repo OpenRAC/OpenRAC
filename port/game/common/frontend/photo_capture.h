@@ -12,6 +12,7 @@
 #include <optional>
 #include <vector>
 
+#include "renderer/effects/photo_dof.h"
 #include "renderer/gl/framebuffer.h"
 #include "renderer/ui/photo_look.h"
 
@@ -40,7 +41,8 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot);
 // On the window thread: the large photo taken since the last call, if any.
 std::optional<PhotoCapture> take_photo_capture();
 
-// Frees the copy the capture draws in, with the context current.
-void release_photo_capture();
+// Frees photo mode's targets, with the context current: the copy the capture draws in and the
+// depth blur's.
+void release_photo_targets(renderer::PhotoDof& depth_blur);
 
 }  // namespace openrac::frontend

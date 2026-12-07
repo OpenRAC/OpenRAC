@@ -5,22 +5,17 @@
 
 #pragma once
 
+#include <string>
+
+#include "renderer/gl/fullscreen_sources.h"
+
 namespace openrac::shader_sources::renderer_effects_photo_dof {
 
-inline constexpr const char* kVertex = R"glsl(#version 410 core
-
-out vec2 v_uv;
-
-void main() {
-    const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-    v_uv = corners[gl_VertexID] * 0.5 + 0.5;
-    gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0);
-}
-)glsl";
+inline constexpr const char* kVertex = fullscreen::kVertex;
 
 // The focus pull: the distance at the focus point, eased from the last frame's (a 1x1 picture
 // holding its log2), so a new focus slides there as a lens's does.
-inline constexpr const char* kFocusFragment = R"glsl(#version 410 core
+inline constexpr const char* kFocusHead = R"glsl(#version 410 core
 
 in vec2 v_uv;
 out vec4 frag;
@@ -32,12 +27,8 @@ uniform vec2 focus;        // the focus point, in texture units
 uniform vec2 texel;        // one texel of the depth, in texture units
 uniform float follow;      // the share of the way to go this frame (1: at once)
 
-float view_distance(float depth) {
-    float ndc = depth * 2.0 - 1.0;
-    float z = abs((lens.z - ndc * lens.w) / (ndc * lens.y - lens.x));
-    return z > 0.01 && z < 65536.0 ? z : 65536.0;
-}
-
+)glsl";
+inline constexpr const char* kFocusMain = R"glsl(
 void main() {
     // Five points round the focus, in log space: a thin edge under it does not throw it off.
     float sum = 0.0;
@@ -55,7 +46,7 @@ void main() {
 // The blur: each pixel's blur circle from its distance to the focus (a thin lens: |1 - focus /
 // distance|), gathered on a golden-angle disc. A nearer blurred pixel spreads over a sharp one
 // behind it; a farther one never over a nearer one. Bright points bloom into round bokeh.
-inline constexpr const char* kFragment = R"glsl(#version 410 core
+inline constexpr const char* kBlurHead = R"glsl(#version 410 core
 
 in vec2 v_uv;
 out vec4 frag;
@@ -72,12 +63,8 @@ const int kTaps = 64;
 const int kRing = 12;
 const float kGolden = 2.39996323;
 
-float view_distance(float depth) {
-    float ndc = depth * 2.0 - 1.0;
-    float z = abs((lens.z - ndc * lens.w) / (ndc * lens.y - lens.x));
-    return z > 0.01 && z < 65536.0 ? z : 65536.0;
-}
-
+)glsl";
+inline constexpr const char* kBlurMain = R"glsl(
 // The blur circle's radius in pixels, for a point `z` away.
 float circle(float z, float focus) {
     float off = abs(1.0 - focus / z);
@@ -133,5 +120,21 @@ void main() {
     frag = vec4(sum / total, centre.a);
 }
 )glsl";
+
+// The distance from the eye of a depth texel (`lens` holds the projection's z terms); both passes
+// use it.
+inline constexpr const char* kViewDistance = R"glsl(
+float view_distance(float depth) {
+    float ndc = depth * 2.0 - 1.0;
+    float z = abs((lens.z - ndc * lens.w) / (ndc * lens.y - lens.x));
+    return z > 0.01 && z < 65536.0 ? z : 65536.0;
+}
+)glsl";
+
+// The focus pull's program.
+inline const std::string kFocusFragment = std::string(kFocusHead) + kViewDistance + kFocusMain;
+
+// The blur's program.
+inline const std::string kFragment = std::string(kBlurHead) + kViewDistance + kBlurMain;
 
 }  // namespace openrac::shader_sources::renderer_effects_photo_dof

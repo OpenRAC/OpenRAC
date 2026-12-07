@@ -948,12 +948,11 @@ void savestate_restored(std::uint64_t tick) {
     g->tick_pictures = TickPictures{};
     g->render.repeat_frame = false;
     g->render.overdraw = false;
+    release_photo_targets(g->render.photo_dof);
     g->skipped = 0;
     g->render.bloom.release();
     g->render.agx.release();
     g->render.haze.release();
-    g->render.photo_dof.release();
-    release_photo_capture();
     g->render.frame.release();
     g->picture.release();
     g->render.last_world.release();

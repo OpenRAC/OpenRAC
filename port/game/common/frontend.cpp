@@ -738,6 +738,7 @@ void close() {
             debug_menu::release();
             mod_menu::release();
             mod_overlay::release();
+            release_photo_targets(g->render.photo_dof);
         });
         // A mod's views: it lets go of what it made with the context, while the context is there.
         release_views(g->render);
@@ -747,8 +748,6 @@ void close() {
             g->render.bloom.release();
             g->render.agx.release();
             g->render.haze.release();
-            g->render.photo_dof.release();
-            release_photo_capture();
             g->render.frame.release();
             g->picture.release();
             g->render.last_world.release();

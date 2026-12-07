@@ -13,6 +13,7 @@
 #include "common/log.h"
 #include "renderer/frame/colour_transfer.h"
 #include "renderer/frame/raster_pass.h"
+#include "renderer/gl/framebuffer.h"
 #include "renderer/gl/gl.h"
 #include "renderer/gl/shader.h"
 #include "renderer/renderer.h"
@@ -26,46 +27,22 @@ using namespace openrac::gl;
 using shader_sources::renderer_ui_photo_look::kFragment;
 using shader_sources::renderer_ui_photo_look::kVertex;
 
-// The copy of the picture the shader reads.
-struct Copy {
-    GLuint texture = 0;
-    GLuint framebuffer = 0;
-    int width = 0;
-    int height = 0;
-};
-
 struct State {
     Shader shader;
     GLuint vao = 0;
-    Copy copy;
+    FrameBuffer copy;  // the picture the shader reads
     bool failed = false;
 };
 
 std::unique_ptr<State> s;
 
-// Makes the copy `width` x `height`; false when its framebuffer cannot be made.
-bool fit(Copy& c, int width, int height) {
+// Makes the copy `width` x `height`; false, with `error`, when its framebuffer cannot be made.
+bool fit(FrameBuffer& copy, int width, int height, std::string& error) {
     // Already that size.
-    if (c.texture != 0 && c.width == width && c.height == height) {
+    if (copy.id() != 0 && copy.width() == width && copy.height() == height) {
         return true;
     }
-    // The first use: its objects.
-    if (c.texture == 0) {
-        glGenTextures(1, &c.texture);
-        glGenFramebuffers(1, &c.framebuffer);
-    }
-    glBindTexture(GL_TEXTURE_2D, c.texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glBindFramebuffer(GL_FRAMEBUFFER, c.framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c.texture, 0);
-    c.width = width;
-    c.height = height;
-    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    return copy.create_colour(width, height, error);
 }
 
 // Builds the shader once; false when it failed, now or before.
@@ -218,16 +195,15 @@ void apply_to(
         return;
     }
     // Without a copy to read, the picture stays as the game drew it.
-    if (!fit(s->copy, width, height)) {
+    if (std::string error; !fit(s->copy, width, height, error)) {
         s->failed = true;
-        log::error("photo mode: the look is off, its framebuffer is incomplete");
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        log::error("photo mode: the look is off: {}", error);
         return;
     }
     blit_colour(
         "photo look copy",
         framebuffer,
-        s->copy.framebuffer,
+        s->copy.id(),
         {{x, y}, {x + width, y + height}, {0, 0}, {width, height}, false},
         true
     );
@@ -240,11 +216,11 @@ void apply_to(
     glBindVertexArray(s->vao);
     s->shader.use();
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, s->copy.texture);
+    glBindTexture(GL_TEXTURE_2D, s->copy.colour_texture());
     set_uniforms(look, width, height);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(x, y, width, height);
-    const RasterTexture input{s->copy.texture};
+    const RasterTexture input{s->copy.colour_texture()};
     raster_pass(
         "photo look",
         {framebuffer, target_width, target_height},
@@ -266,8 +242,7 @@ void release() {
     }
     s->shader.release();
     glDeleteVertexArrays(1, &s->vao);
-    glDeleteFramebuffers(1, &s->copy.framebuffer);
-    glDeleteTextures(1, &s->copy.texture);
+    s->copy.release();
     s.reset();
 }
 

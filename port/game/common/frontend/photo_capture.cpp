@@ -71,8 +71,9 @@ std::optional<PhotoCapture> take_photo_capture() {
     return std::exchange(g_capture, std::nullopt);
 }
 
-void release_photo_capture() {
+void release_photo_targets(renderer::PhotoDof& depth_blur) {
     g_copy.release();
+    depth_blur.release();
 }
 
 }  // namespace openrac::frontend

@@ -170,224 +170,153 @@ constexpr std::array<const char*, 16> kFilterNames = {
 constexpr std::array<const char*, 16> kHueNames =
     {"Off", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink"};
 
+// A choice among `count` names; `start` is the one picked at the start.
+constexpr Spec choice(
+    int tab,
+    const char* name,
+    const char* tip,
+    std::array<const char*, 16> names,
+    int count,
+    float start = 0.0f
+) {
+    return {tab, name, tip, Kind::Choice, 0, 0, 0, start, names, count};
+}
+
+// A slider from `low` to `high` by `step`; `unit` follows its value, a percentage when empty.
+constexpr Spec slider(
+    int tab,
+    const char* name,
+    const char* tip,
+    float low,
+    float high,
+    float step,
+    float start,
+    const char* unit = ""
+) {
+    return {tab, name, tip, Kind::Slider, low, high, step, start, {}, 0, unit};
+}
+
+// A press that does something.
+constexpr Spec action(int tab, const char* name, const char* tip) {
+    return {tab, name, tip, Kind::Action};
+}
+
 // The settings, in Setting's order.
 const std::array<Spec, kSettingCount> kSpecs = {{
-    {0,
-     "Mode",
-     "Orbit turns round Ratchet; Free fly goes anywhere near him (F)",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Orbit", "Free fly"},
-     2},
-    {0,
-     "Field of view",
-     "How wide the lens sees. The wheel changes it too",
-     Kind::Slider,
-     kMinFov,
-     kMaxFov,
-     kFovStep,
-     0,
-     {},
-     0,
-     "°"},
-    {0, "Roll", "Tilts the picture. Z and C turn it too", Kind::Slider, -45, 45, 1, 0, {}, 0, "°"},
-    {0,
-     "Speed",
-     "How fast the camera moves",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     1,
-     {"Slow", "Normal", "Fast"},
-     3},
-    {0,
-     "Limit",
-     "How far the camera may go from Ratchet",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     1,
-     {"Near", "Far", "Off"},
-     3},
-    {0,
-     "Walls",
-     "Keeps the camera out of the level's walls",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     1,
-     {"Off", "On"},
-     2},
-    {0,
-     "Grid",
-     "Lines that split the picture in thirds. They are not in the photo",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     1,
-     {"Off", "Thirds"},
-     2},
-    {0, "Reset", "Puts the camera back where the game's was", Kind::Action},
-    {1,
-     "Focus blur",
-     "Blurs what is out of focus; Depth blurs by distance, as a real lens. Click or tap to focus",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Off", "Tilt-shift", "Round", "Depth"},
-     4},
-    {1, "Blur", "How strong the blur is", Kind::Slider, 0, 1, 0.05f, 0.5f},
-    {1, "Focus size", "How large the sharp part is", Kind::Slider, 0.05f, 0.5f, 0.025f, 0.15f},
-    {1,
-     "Aberration",
-     "Splits the colours at the edges, as a cheap lens does",
-     Kind::Slider,
-     0,
-     1,
-     0.05f,
-     0},
-    {2, "Filter", "A ready look for the whole picture", Kind::Choice, 0, 0, 0, 0, kFilterNames, 15},
-    {2, "Filter strength", "How much of the filter is used", Kind::Slider, 0, 1, 0.05f, 1},
-    {2,
-     "Exposure",
-     "Makes the whole picture brighter or darker",
-     Kind::Slider,
-     -2,
-     2,
-     0.1f,
-     0,
-     {},
-     0,
-     " stops"},
-    {2, "Contrast", "The gap between bright and dark", Kind::Slider, -1, 1, 0.05f, 0},
-    {2, "Highlights", "The bright tones only", Kind::Slider, -1, 1, 0.05f, 0},
-    {2, "Shadows", "The dark tones only", Kind::Slider, -1, 1, 0.05f, 0},
-    {2, "Saturation", "How strong the colours are", Kind::Slider, -1, 1, 0.05f, 0},
-    {2, "Temperature", "Warmer (orange) or cooler (blue)", Kind::Slider, -1, 1, 0.05f, 0},
-    {2, "Tint", "Green or magenta", Kind::Slider, -1, 1, 0.05f, 0},
-    {2, "Vignette", "Darker corners", Kind::Slider, 0, 1, 0.05f, 0},
-    {2, "Grain", "Film grain", Kind::Slider, 0, 1, 0.05f, 0},
-    {2, "Sharpen", "Crisper edges", Kind::Slider, 0, 1, 0.05f, 0},
-    {2,
-     "Colour pop",
-     "Keeps one colour and makes the rest grey",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     kHueNames,
-     9},
-    {3, "Shade", "Lifts or deepens the shaded parts", Kind::Slider, -1, 1, 0.05f, 0},
-    {3, "Light", "How strong the light is on the lit parts", Kind::Slider, -1, 1, 0.05f, 0},
-    {3,
-     "Light colour",
-     "The colour of the light",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Game", "Warm", "Cool", "Dusk", "Night", "Neon"},
-     6},
-    {3, "Direction", "Where the soft light comes from", Kind::Slider, 0, 360, 15, 45, {}, 0, "°"},
-    {3, "Soft light", "A soft light from one side of the picture", Kind::Slider, 0, 1, 0.05f, 0},
-    {3, "Glow", "Bright parts glow", Kind::Slider, 0, 1, 0.05f, 0},
-    {4,
-     "Ratchet",
-     "Hides Ratchet and his shadow from the picture",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Shown", "Hidden"},
-     2},
-    {4,
-     "Crop",
-     "The photo's shape. The saved file is cut to it",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Picture", "16:9", "21:9", "4:5", "1:1", "9:16"},
-     6},
-    {4,
-     "Time",
-     "Still holds the moment; slow lets the game run on, smoothly (T)",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Still", "Slow 1/4", "Slow 1/8", "Slow 1/16"},
-     4},
-    {4, "Next tick", "Runs the game one tick on, gliding there (N)", Kind::Action},
-    {4, "Reset look", "Puts the lens, look and light back as the game draws them", Kind::Action},
-    {0,
-     "View",
-     "Glides back to a kept view (1 to 4)",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"1", "2", "3", "4"},
-     4},
-    {0, "Keep view", "Keeps the camera as this view (Shift+1 to 4)", Kind::Action},
-    {2,
-     "My look",
-     "Puts back a look you kept: filter, colour and light",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"1", "2", "3"},
-     3},
-    {2, "Keep look", "Keeps the look and light as yours, for every game", Kind::Action},
-    {4,
-     "Size",
-     "Draws the photo larger than the window: sharper, a moment slower to take",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Window", "2x", "3x", "4x"},
-     4},
-    {4,
-     "Long exposure",
-     "The photo gathers the game running on for a moment: trails of light and movement",
-     Kind::Choice,
-     0,
-     0,
-     0,
-     0,
-     {"Off", "Short", "Long", "Longer"},
-     4},
-    {4,
-     "Pose",
-     "Ratchet in one of his own animations from the disc; Game keeps his pose",
-     Kind::Slider,
-     0,
-     kMostPoses,
-     1,
-     0,
-     {},
-     0,
-     " "},
-    {4, "Pose frame", "How far through the pose's animation", Kind::Slider, 0, 1, 0.02f, 0},
+    choice(
+        0,
+        "Mode",
+        "Orbit turns round Ratchet; Free fly goes anywhere near him (F)",
+        {"Orbit", "Free fly"},
+        2
+    ),
+    slider(
+        0,
+        "Field of view",
+        "How wide the lens sees. The wheel changes it too",
+        kMinFov,
+        kMaxFov,
+        kFovStep,
+        0,
+        "°"
+    ),
+    slider(0, "Roll", "Tilts the picture. Z and C turn it too", -45, 45, 1, 0, "°"),
+    choice(0, "Speed", "How fast the camera moves", {"Slow", "Normal", "Fast"}, 3, 1),
+    choice(0, "Limit", "How far the camera may go from Ratchet", {"Near", "Far", "Off"}, 3, 1),
+    choice(0, "Walls", "Keeps the camera out of the level's walls", {"Off", "On"}, 2, 1),
+    choice(
+        0,
+        "Grid",
+        "Lines that split the picture in thirds. They are not in the photo",
+        {"Off", "Thirds"},
+        2,
+        1
+    ),
+    action(0, "Reset", "Puts the camera back where the game's was"),
+    choice(
+        1,
+        "Focus blur",
+        "Blurs what is out of focus; Depth blurs by distance, as a real lens. Click or tap to "
+        "focus",
+        {"Off", "Tilt-shift", "Round", "Depth"},
+        4
+    ),
+    slider(1, "Blur", "How strong the blur is", 0, 1, 0.05f, 0.5f),
+    slider(1, "Focus size", "How large the sharp part is", 0.05f, 0.5f, 0.025f, 0.15f),
+    slider(
+        1, "Aberration", "Splits the colours at the edges, as a cheap lens does", 0, 1, 0.05f, 0
+    ),
+    choice(2, "Filter", "A ready look for the whole picture", kFilterNames, 15),
+    slider(2, "Filter strength", "How much of the filter is used", 0, 1, 0.05f, 1),
+    slider(2, "Exposure", "Makes the whole picture brighter or darker", -2, 2, 0.1f, 0, " stops"),
+    slider(2, "Contrast", "The gap between bright and dark", -1, 1, 0.05f, 0),
+    slider(2, "Highlights", "The bright tones only", -1, 1, 0.05f, 0),
+    slider(2, "Shadows", "The dark tones only", -1, 1, 0.05f, 0),
+    slider(2, "Saturation", "How strong the colours are", -1, 1, 0.05f, 0),
+    slider(2, "Temperature", "Warmer (orange) or cooler (blue)", -1, 1, 0.05f, 0),
+    slider(2, "Tint", "Green or magenta", -1, 1, 0.05f, 0),
+    slider(2, "Vignette", "Darker corners", 0, 1, 0.05f, 0),
+    slider(2, "Grain", "Film grain", 0, 1, 0.05f, 0),
+    slider(2, "Sharpen", "Crisper edges", 0, 1, 0.05f, 0),
+    choice(2, "Colour pop", "Keeps one colour and makes the rest grey", kHueNames, 9),
+    slider(3, "Shade", "Lifts or deepens the shaded parts", -1, 1, 0.05f, 0),
+    slider(3, "Light", "How strong the light is on the lit parts", -1, 1, 0.05f, 0),
+    choice(
+        3,
+        "Light colour",
+        "The colour of the light",
+        {"Game", "Warm", "Cool", "Dusk", "Night", "Neon"},
+        6
+    ),
+    slider(3, "Direction", "Where the soft light comes from", 0, 360, 15, 45, "°"),
+    slider(3, "Soft light", "A soft light from one side of the picture", 0, 1, 0.05f, 0),
+    slider(3, "Glow", "Bright parts glow", 0, 1, 0.05f, 0),
+    choice(4, "Ratchet", "Hides Ratchet and his shadow from the picture", {"Shown", "Hidden"}, 2),
+    choice(
+        4,
+        "Crop",
+        "The photo's shape. The saved file is cut to it",
+        {"Picture", "16:9", "21:9", "4:5", "1:1", "9:16"},
+        6
+    ),
+    choice(
+        4,
+        "Time",
+        "Still holds the moment; slow lets the game run on, smoothly (T)",
+        {"Still", "Slow 1/4", "Slow 1/8", "Slow 1/16"},
+        4
+    ),
+    action(4, "Next tick", "Runs the game one tick on, gliding there (N)"),
+    action(4, "Reset look", "Puts the lens, look and light back as the game draws them"),
+    choice(0, "View", "Glides back to a kept view (1 to 4)", {"1", "2", "3", "4"}, 4),
+    action(0, "Keep view", "Keeps the camera as this view (Shift+1 to 4)"),
+    choice(2, "My look", "Puts back a look you kept: filter, colour and light", {"1", "2", "3"}, 3),
+    action(2, "Keep look", "Keeps the look and light as yours, for every game"),
+    choice(
+        4,
+        "Size",
+        "Draws the photo larger than the window: sharper, a moment slower to take",
+        {"Window", "2x", "3x", "4x"},
+        4
+    ),
+    choice(
+        4,
+        "Long exposure",
+        "The photo gathers the game running on for a moment: trails of light and movement",
+        {"Off", "Short", "Long", "Longer"},
+        4
+    ),
+    slider(
+        4,
+        "Pose",
+        "Ratchet in one of his own animations from the disc; Game keeps his pose",
+        0,
+        kMostPoses,
+        1,
+        0,
+        " "
+    ),
+    slider(4, "Pose frame", "How far through the pose's animation", 0, 1, 0.02f, 0),
 }};
 
 float degrees(float radians) {
@@ -1255,6 +1184,61 @@ void chip_slider(
     );
 }
 
+// Take photo's gold plate at `at`, `size`: its button where the bar is `live`, and the plate
+// dipping while it is held or the shutter fires. The dip, for what is drawn on it.
+float take_photo_plate(
+    ImDrawList* list, ImVec2 at, ImVec2 size, float rounding, float alpha, bool live
+) {
+    bool held = false;
+    // Only a live bar or panel takes the press.
+    if (live) {
+        ImGui::SetCursorScreenPos(at);
+        // Pressed: the photo is taken.
+        if (ImGui::InvisibleButton("##photo_take", size)) {
+            s.photo.shoot = true;
+        }
+        held = ImGui::IsItemActive();
+    }
+    const float press =
+        std::max(lit(ImGui::GetID("##photo_take_held"), held), smooth(motion.flash));
+    const float inset = dp(2.0f) * press;
+    list->AddRectFilled(
+        ImVec2(at.x + inset, at.y + inset),
+        ImVec2(at.x + size.x - inset, at.y + size.y - inset),
+        ui_colors::fade(ui_colors::mix(ui().amber, ui().ink_deep, 0.18f * press), alpha),
+        rounding
+    );
+    return inset;
+}
+
+// A new pick: its tip comes in, the last one goes.
+void follow_tip(int pick) {
+    if (pick != motion.tip) {
+        motion.tip_from = motion.tip;
+        motion.tip = pick;
+        motion.tip_t = motion.tip_from < 0 ? 1.0f : 0.0f;
+    }
+    motion.tip_t = std::min(1.0f, motion.tip_t + frame_seconds() / kTipSeconds);
+}
+
+// A chip's button at the cursor, `n` in the open tab's row. A press picks the chip, and a choice
+// or an action also moves on; a slider moves on its track. A drag along the row is not a press.
+// True while the pointer is over it.
+bool chip_button(int setting, std::size_t n, ImVec2 size) {
+    const bool pressed =
+        ImGui::InvisibleButton(std::format("##photo_chip{}", setting).c_str(), size);
+    const float slop = dp(8.0f);
+    // A press, not a drag.
+    if (pressed && ImGui::GetIO().MouseDragMaxDistanceSqr[0] <= slop * slop) {
+        // Only a choice or an action steps.
+        if (kSpecs[setting].kind != Kind::Slider) {
+            step_setting(setting, 1);
+        }
+        s.photo.chip[s.photo.tab] = static_cast<int>(n);
+    }
+    return ImGui::IsItemHovered();
+}
+
 // Tab `tab`'s chips from `at` in a row `room` wide, slid left by `slide`, at `alpha`. `live`: the
 // open tab's row, which takes presses and shows the eased highlight of the pick.
 void draw_row(
@@ -1284,19 +1268,7 @@ void draw_row(
         // The open row's chips take presses.
         if (live) {
             ImGui::SetCursorScreenPos(a);
-            const std::string id = std::format("##photo_chip{}", setting);
-            const bool pressed = ImGui::InvisibleButton(id.c_str(), ImVec2(row.widths[n], height));
-            hovered = ImGui::IsItemHovered();
-            const float slop = dp(8.0f);
-            // A press picks the chip; on a choice or an action it also moves it on. A slider
-            // moves on its track, not by the press. A drag along the row is not a press.
-            if (pressed && ImGui::GetIO().MouseDragMaxDistanceSqr[0] <= slop * slop) {
-                // Only a choice or an action steps.
-                if (kSpecs[setting].kind != Kind::Slider) {
-                    step_setting(setting, 1);
-                }
-                s.photo.chip[s.photo.tab] = static_cast<int>(n);
-            }
+            hovered = chip_button(setting, n, ImVec2(row.widths[n], height));
         }
         const float hover =
             lit(ImGui::GetID(std::format("##photo_hover{}", setting).c_str()), hovered);
@@ -1615,13 +1587,7 @@ void draw_tip(ImDrawList* list, float bottom, float height, float alpha) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImFont* bar = menu_fonts.bar;
     const int pick = picked();
-    // A new pick: its tip comes in, the last one goes.
-    if (pick != motion.tip) {
-        motion.tip_from = motion.tip;
-        motion.tip = pick;
-        motion.tip_t = motion.tip_from < 0 ? 1.0f : 0.0f;
-    }
-    motion.tip_t = std::min(1.0f, motion.tip_t + frame_seconds() / kTipSeconds);
+    follow_tip(pick);
     const char* tip = kSpecs[pick].tip;
     const float want = text_width(bar, tip) + dp(24.0f);
     // The first frame: the plate starts at its width.
@@ -1861,25 +1827,8 @@ void draw_bar(float appear, bool live) {
 
     // Take photo: the main button, flat gold with a dark camera; it dips as the shutter fires.
     const float x = a.x + pad + inner - shoot_w;
-    bool held = false;
-    // Only a live bar takes the press.
-    if (live) {
-        ImGui::SetCursorScreenPos(ImVec2(x, y));
-        // Pressed: the photo is taken.
-        if (ImGui::InvisibleButton("##photo_take", ImVec2(shoot_w, chip_h))) {
-            s.photo.shoot = true;
-        }
-        held = ImGui::IsItemActive();
-    }
-    const float press =
-        std::max(lit(ImGui::GetID("##photo_take_held"), held), smooth(motion.flash));
-    const float inset = dp(2.0f) * press;
-    list->AddRectFilled(
-        ImVec2(x + inset, y + inset),
-        ImVec2(x + shoot_w - inset, y + chip_h - inset),
-        ui_colors::fade(ui_colors::mix(ui().amber, ui().ink_deep, 0.18f * press), alpha),
-        dp(6.0f)
-    );
+    const float inset =
+        take_photo_plate(list, ImVec2(x, y), ImVec2(shoot_w, chip_h), dp(6.0f), alpha, live);
     const float middle = y + chip_h * 0.5f;
     draw_icon(
         list,
@@ -2067,18 +2016,7 @@ void draw_panel(float appear, bool live) {
         // Only a live panel's lines take presses, inside the list.
         if (live && y + chip_h > list_top && y < list_bottom) {
             ImGui::SetCursorScreenPos(ImVec2(x, y));
-            const bool pressed = ImGui::InvisibleButton(
-                std::format("##photo_chip{}", setting).c_str(), ImVec2(inner, chip_h)
-            );
-            hovered = ImGui::IsItemHovered();
-            // A tap picks it; a choice or an action also moves on. A drag is not a tap.
-            if (pressed && ImGui::GetIO().MouseDragMaxDistanceSqr[0] <= slop * slop) {
-                // Only a choice or an action steps.
-                if (kSpecs[setting].kind != Kind::Slider) {
-                    step_setting(setting, 1);
-                }
-                s.photo.chip[s.photo.tab] = static_cast<int>(n);
-            }
+            hovered = chip_button(setting, n, ImVec2(inner, chip_h));
         }
         const float hover =
             lit(ImGui::GetID(std::format("##photo_hover{}", setting).c_str()), hovered);
@@ -2161,12 +2099,7 @@ void draw_panel(float appear, bool live) {
     }
 
     // The tip: what the picked chip does, a new one fading in over the old.
-    if (pick != motion.tip) {
-        motion.tip_from = motion.tip;
-        motion.tip = pick;
-        motion.tip_t = motion.tip_from < 0 ? 1.0f : 0.0f;
-    }
-    motion.tip_t = std::min(1.0f, motion.tip_t + frame_seconds() / kTipSeconds);
+    follow_tip(pick);
     const float tip_t = out_cubic(motion.tip_t);
     // The tip going out, then the one coming in.
     if (motion.tip_from >= 0 && tip_t < 1.0f) {
@@ -2238,24 +2171,8 @@ void draw_panel(float appear, bool live) {
     // shutter fires.
     const float shoot_x = a.x + pad + (action_w + gap) * 3.0f;
     const float shoot_w = a.x + pad + inner - shoot_x;
-    bool held = false;
-    // Only a live panel takes the press.
-    if (live) {
-        ImGui::SetCursorScreenPos(ImVec2(shoot_x, shoot_y));
-        // Pressed: the photo is taken.
-        if (ImGui::InvisibleButton("##photo_take", ImVec2(shoot_w, shoot_h))) {
-            s.photo.shoot = true;
-        }
-        held = ImGui::IsItemActive();
-    }
-    const float press =
-        std::max(lit(ImGui::GetID("##photo_take_held"), held), smooth(motion.flash));
-    const float inset = dp(2.0f) * press;
-    list->AddRectFilled(
-        ImVec2(shoot_x + inset, shoot_y + inset),
-        ImVec2(shoot_x + shoot_w - inset, shoot_y + shoot_h - inset),
-        ui_colors::fade(ui_colors::mix(ui().amber, ui().ink_deep, 0.18f * press), alpha),
-        round
+    const float inset = take_photo_plate(
+        list, ImVec2(shoot_x, shoot_y), ImVec2(shoot_w, shoot_h), round, alpha, live
     );
     draw_icon(
         list,
