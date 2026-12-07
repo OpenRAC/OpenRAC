@@ -4,6 +4,7 @@
 // Records Dear ImGui draw lists as RenderGraph passes for the debug overlay and the Android drawer.
 #pragma once
 
+#include <memory>
 #include <string>
 
 struct ImDrawData;
@@ -15,6 +16,9 @@ bool init(std::string& error);
 
 // The font's texture again, after the overlay rebuilt ImGui's font atlas (a new scale).
 void reload_font();
+
+// Owns the draw lists beyond the next frame. Referenced textures and callback data belong to the caller.
+std::shared_ptr<const ImDrawData> copy_draw_data(const ImDrawData& data);
 
 // Draws the frame's lists into the default framebuffer with the graphics context current.
 void render(const ImDrawData* data);

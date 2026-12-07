@@ -28,32 +28,108 @@ namespace openrac::stats {
 
 // Both are read by stats.h's inline functions, which the hot paths call, so they stay variables.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by count()
-std::array<std::uint64_t, kCounterCount> g_counters{};
+thread_local std::array<std::uint64_t, kCounterCount> g_counters{};
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by enabled()
-bool g_enabled = false;
+std::atomic<bool> g_enabled = false;
 
 namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// A section begun and not yet ended, with what it needs to finish.
+struct OpenSection {
+    int index;                            // its index in the open frame's sections
+    Clock::time_point started;            // when it began
+    std::uint64_t draw_calls, triangles;  // the counters when it began, to take its own share
+};
+
+}  // namespace
+
+// A frame being recorded: its slot of the history ring, and the sections open in it. A slot keeps
+// its Recording for good; take_frame hands a pointer to it from thread to thread.
+//
+// Outside the anonymous namespace: stats.h declares it, for FrameContext to point at.
+struct Recording {
+    // Makes an empty slot whose frame allocates from `storage`, which outlives it. Its serial is
+    // kNoFrame until a frame first takes it.
+    explicit Recording(std::pmr::memory_resource* storage) : frame(storage) {
+        frame.serial = kNoFrame;
+    }
+
+    Frame frame;                          // the frame itself
+    Clock::time_point started{};          // when the frame began
+    Clock::time_point top_ended{};        // where its last top-level section ended
+    std::array<OpenSection, 32> stack{};  // the sections begun and not ended, innermost last
+    std::size_t depth = 0;                // how many of `stack` are in use
+    std::size_t section_count = 0;        // how many of the frame's sections are in use
+    std::size_t gauge_count = 0;          // how many of the frame's gauges are in use
+    // The window thread set the frame's interval when it began the next frame, before the worker
+    // closed it; close_open then keeps it.
+    bool interval_known = false;
+};
+
+namespace {
+
+// How many frames a frame waits for its GPU times before it is written without them.
+constexpr std::uint64_t kDumpWait = 16;
+
+// What a GPU result times.
+enum class GpuResultKind : std::uint8_t {
+    Section,  // one section (gpu_result)
+    Frame,    // the whole frame (gpu_frame_result)
+    Split,    // not a time: the frame's render passes were split (gpu_passes_split)
+};
+
+// A GPU result the render worker got, queued until the window thread delivers it.
+struct GpuResult {
+    GpuResultKind kind;    // what it times
+    std::uint64_t serial;  // its frame
+    int section;           // its section (Section only)
+    double ms;             // its time (not Split)
+};
+
+// The GPU results the render worker queued, a fixed array so queuing never allocates. Guarded by
+// `mutex`.
+struct GpuResults {
+    std::mutex mutex;                      // guards the rest
+    std::array<GpuResult, 4096> values{};  // the results queued, the first `size` of them
+    std::size_t size = 0;                  // how many are queued
+    bool overflow = false;                 // a result was dropped since the last collection
+};
 
 // The measurements' state that is not made on first use (State is), reached through `g_stats` by
 // the free functions of stats.h.
 //
 // `pass_sampling`: atomic, needs no lock; set_pass_sampling writes it from any thread, and it is
-// read when a frame begins and by the backend's render thread.
+// read when a frame begins and by the backend's render thread. `gpu_results`: written by the render
+// worker and read by the window thread, under its own mutex.
 struct Stats {
     // One drawn frame in this many has its render passes split (0: none), as set_pass_sampling
     // sets it.
     std::atomic<int> pass_sampling = 0;
+    // The render worker's GPU results, waiting for collect_gpu_results.
+    GpuResults gpu_results;
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the free-function API
 constinit Stats g_stats;
+
+// A thread's own part of the measurements.
+struct ThreadStats {
+    // The frame this thread records into, or null: a slot of State's ring, which outlives it.
+    Recording* active = nullptr;
+    // The thread is the render worker (enter_render_thread): its GPU results are queued.
+    bool render_thread = false;
+};
+
+// This thread's part of the measurements, for the free functions of stats.h on any thread.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): per thread, no owner to pass
+thread_local constinit ThreadStats tls_stats;  // NOLINT(readability-identifier-naming): section 8
 #ifdef OPENRAC_TRACY
 // The Tracy zone of the game's code while it runs, opened by game_resumed and closed by
 // game_yielded.
 thread_local std::optional<profiling::Zone> simulation_zone;
 #endif
-
-using Clock = std::chrono::steady_clock;
 
 // Closes a dump file when its owner lets it go.
 struct FileCloser {
@@ -72,20 +148,11 @@ double ms_between(Clock::time_point from, Clock::time_point to) {
     return std::chrono::duration<double, std::milli>(to - from).count();
 }
 
-// A section begun and not yet ended, with what it needs to finish.
-struct OpenSection {
-    int index;                            // its index in the open frame's sections
-    Clock::time_point started;            // when it began
-    std::uint64_t draw_calls, triangles;  // the counters when it began, to take its own share
-};
-
-// How many frames a frame waits for its GPU times before it is written without them.
-constexpr std::uint64_t kDumpWait = 16;
-
 // Everything the measurements keep, made on first use (state()).
 //
-// Used by the measurements' owner of the moment (stats.h's file comment says how that passes);
-// `probes_mutex` guards the making of probes, which any thread may do.
+// The window thread opens and publishes frames; the render worker records into a slot it was
+// handed (stats.h's file comment). `probes_mutex` guards the making of probes, which any thread may
+// do.
 struct State {
     // Fills the ring with kHistory empty frames that allocate from `frame_storage`.
     State() {
@@ -101,25 +168,22 @@ struct State {
     std::mutex probes_mutex;  // Guards lazy probe registration across game and render threads.
     // Each consumer can stop without disabling the others' measurements.
     std::array<bool, static_cast<std::size_t>(Client::Count)> clients{};
-    // The frames, a ring by serial; frames[serial % kHistory]. `open`: the one being filled.
-    // The history has one measurement owner at a time. Pool its small buffers and labels
-    // so filling a new ring slot does not allocate each section and gauge from the heap.
-    std::pmr::unsynchronized_pool_resource frame_storage;
-    std::vector<Frame> frames;
-    std::uint64_t next_serial = 0;     // the serial the next frame gets
-    Frame* open = nullptr;             // the frame being filled, or null
-    std::size_t section_count = 0;     // how many of the open frame's sections are in use
-    std::size_t gauge_count = 0;       // how many of the open frame's gauges are in use
-    Clock::time_point origin{};        // the first frame's start; zero until then
-    Clock::time_point open_started{};  // when the open frame began
-    Clock::time_point top_ended{};     // where the last top-level section of the open frame ended
-    std::vector<OpenSection> stack;    // the sections begun and not ended, innermost last
+    // The frames, a ring by serial; frames[serial % kHistory].
+    // Frame slots are reserved by the main thread. An unpublished slot can be written by the
+    // render worker while the main thread records another frame. Only published slots are read.
+    std::pmr::synchronized_pool_resource frame_storage;
+    std::vector<Recording> frames;
+    std::uint64_t next_serial = 0;  // the serial the next frame gets
+    std::size_t unpublished = 0;    // how many frames are begun and not closed yet
+    Clock::time_point origin{};     // the first frame's start; zero until then
     // The game's own time since the last tick's frame.
     Clock::time_point game_since{};
-    bool game_running = false;      // between game_resumed and game_yielded
-    double game_ms = 0.0;           // the game's time added up so far
-    GpuHooks gpu;                   // the renderer's GPU timer
-    DumpFile dump;                  // the dump's file, or null
+    bool game_running = false;  // between game_resumed and game_yielded
+    double game_ms = 0.0;       // the game's time added up so far
+    GpuHooks gpu;               // the renderer's GPU timer
+    DumpFile dump;              // the dump's file, or null
+    // The line write_frame builds, kept so its buffer is reused from frame to frame.
+    std::string dump_line;
     std::uint64_t dump_next = 0;    // the serial of the next frame to write
     FrameReader reader = nullptr;   // the frame reader, or null
     void* reader_user = nullptr;    // its pointer, handed back to it
@@ -143,7 +207,7 @@ Frame* frame_of(std::uint64_t serial) {
         return nullptr;
     }
 
-    Frame& f = s.frames[serial % kHistory];
+    Frame& f = s.frames[serial % kHistory].frame;
 
     // The slot's own serial says whether it still holds that frame.
     return f.serial == serial ? &f : nullptr;
@@ -152,22 +216,29 @@ Frame* frame_of(std::uint64_t serial) {
 // Returns how many sections `frame` has: the open slot may still hold unused entries from its
 // previous frame.
 std::size_t section_count(const Frame& frame) {
-    // A closed frame's sections were cut to its count; the open one's count is kept in State.
-    return frame.closed ? frame.sections.size() : state().section_count;
+    // A closed frame's sections were cut to its count; the one this thread records keeps its count
+    // in its Recording. Another thread's open frame counts none here.
+    if (frame.closed) {
+        return frame.sections.size();
+    }
+
+    const Recording* active = tls_stats.active;
+
+    return active != nullptr && &active->frame == &frame ? active->section_count : 0;
 }
 
-// Adds a section called `name` to the open frame and returns it, reset. It reuses an entry the slot
-// held before when it can. The caller checks that a frame is open.
-Section& append_section(State& s, std::string_view name) {
-    auto& sections = s.open->sections;
+// Adds a section called `name` to the frame `r` records and returns it, reset. It reuses an entry
+// the slot held before when it can.
+Section& append_section(Recording& r, std::string_view name) {
+    auto& sections = r.frame.sections;
 
     // The slot has no unused entry left: make one, from the frame's own storage.
-    if (s.section_count == sections.size()) {
+    if (r.section_count == sections.size()) {
         sections.push_back({std::pmr::string{sections.get_allocator().resource()}});
     }
 
     // Reset the entry, which an earlier frame may have used.
-    Section& section = sections[s.section_count];
+    Section& section = sections[r.section_count];
 
     section.name.assign(name);
     section.depth = 0;
@@ -175,7 +246,7 @@ Section& append_section(State& s, std::string_view name) {
     section.gpu_ms = -1.0;
     section.draw_calls = 0;
     section.triangles = 0;
-    ++s.section_count;
+    ++r.section_count;
 
     return section;
 }
@@ -295,8 +366,10 @@ void write_gauges(std::string& line, const Frame& f) {
 // taking the file's lock, cost a phone's window thread more than the frame's own counting.
 void write_frame(std::FILE* out, const Frame& f) {
     // Not thread_local: close_dump runs at exit, after the main thread's thread_locals are gone.
-    std::string line;
+    // Kept in State, so the line's buffer is reused from frame to frame.
+    std::string& line = state().dump_line;
 
+    line.clear();
     write_frame_fields(line, f);
     write_sections(line, f);
     write_gauges(line, f);
@@ -355,47 +428,74 @@ void flush_dump(bool all) {
     }
 }
 
-// Closes the open frame at `now`: ends the sections left open, keeps the counters, and cuts the
-// slot's sections and gauges to this frame's. Does nothing when no frame is open.
+// Closes the frame this thread records at `now`: ends the sections left open, keeps the counters,
+// and cuts the slot's sections and gauges to this frame's. Does nothing when no frame is recorded.
 void close_open(Clock::time_point now) {
-    State& s = state();
+    Recording* recording = std::exchange(tls_stats.active, nullptr);
 
-    // No frame is open before the first one, or after measuring stops.
-    if (s.open == nullptr) {
+    // No frame is open before the first one, after measuring stops, or once it is taken away.
+    if (recording == nullptr) {
         return;
     }
 
-    // Sections left open (a frame begun inside one): closed with the frame.
-    while (!s.stack.empty()) {
-        const OpenSection& o = s.stack.back();
+    Frame& frame = recording->frame;
 
-        s.open->sections[static_cast<std::size_t>(o.index)].cpu_ms = ms_between(o.started, now);
-        s.stack.pop_back();
+    // Sections left open (a frame begun inside one): closed with the frame.
+    while (recording->depth != 0) {
+        const auto& section = recording->stack[--recording->depth];
+
+        frame.sections[static_cast<std::size_t>(section.index)].cpu_ms =
+            ms_between(section.started, now);
     }
 
-    // The frame lasts until now; its counters are what it added up.
-    s.open->interval_ms = ms_between(s.open_started, now);
-    s.open->counters = g_counters;
+    // The frame lasts until now, unless the window thread already ended it when it began the next
+    // one; its counters are what it added up.
+    if (!recording->interval_known) {
+        frame.interval_ms = ms_between(recording->started, now);
+    }
+
+    frame.counters = g_counters;
     // Drop the entries the slot kept from the frame it held before, then mark it closed.
-    s.open->sections.resize(s.section_count);
-    s.open->gauges.resize(s.gauge_count);
-    s.open->closed = true;
-    s.open = nullptr;
+    frame.sections.resize(recording->section_count);
+    frame.gauges.resize(recording->gauge_count);
+    frame.closed = true;
+    --state().unpublished;
+}
+
+// Ends the interval of the frame begun last at `now`, the next frame's start, when it is still
+// being recorded (on the render worker): the interval belongs to the window thread.
+void end_last_interval(State& s, Clock::time_point now) {
+    // No frame was begun yet.
+    if (s.next_serial == 0) {
+        return;
+    }
+
+    Recording& previous = s.frames[(s.next_serial - 1) % kHistory];
+
+    // The worker records sections, counters, and GPU requests. The interval belongs to the window
+    // thread and is only read once the frame is published.
+    if (!previous.interval_known && !previous.frame.closed) {
+        previous.frame.interval_ms = ms_between(previous.started, now);
+        previous.interval_known = true;
+    }
 }
 
 // Resets the ring's next slot for a frame of `kind`, `tick` and `alpha` begun at `now`, gives it
-// the next serial and returns it. The slot's sections and gauges count from 0 again.
-Frame& reset_next_slot(
+// the next serial and returns it. The slot's sections and gauges count from 0 again. The caller
+// checks that no worker still holds the slot.
+Recording& reset_next_slot(
     State& s, FrameKind kind, std::uint64_t tick, float alpha, Clock::time_point now
 ) {
-    Frame& f = s.frames[s.next_serial % kHistory];
+    Recording& r = s.frames[s.next_serial % kHistory];
+    Frame& f = r.frame;
 
     f.serial = s.next_serial++;
+    ++s.unpublished;
     f.tick = tick;
     f.kind = kind;
     f.alpha = alpha;
     f.start_s = std::chrono::duration<double>(now - s.origin).count();
-    f.interval_ms = 0.0;
+    f.interval_ms = 0;
     f.game_ms = 0.0;
     f.closed = false;
     f.pending_gpu = 0;
@@ -403,10 +503,103 @@ Frame& reset_next_slot(
     f.passes_sampled = g_stats.pass_sampling.load(std::memory_order_relaxed) > 0;
     f.passes_split = false;
     f.counters.fill(0);
-    s.section_count = 0;
-    s.gauge_count = 0;
+    r.section_count = 0;
+    r.gauge_count = 0;
+    r.depth = 0;
+    // Laps start from the frame's beginning.
+    r.started = r.top_ended = now;
+    r.interval_known = false;
 
-    return f;
+    return r;
+}
+
+// Sets the gauge `name` of the frame this thread records to `value`, or adds `value` to it when
+// `accumulate`. Does nothing when no frame is recorded.
+void write_gauge(std::string_view name, double value, bool accumulate) {
+    Recording* active = tls_stats.active;
+
+    // Gauges are kept only while measuring, in a frame.
+    if (active == nullptr) {
+        return;
+    }
+
+    auto& gauges = active->frame.gauges;
+
+    // A gauge given again in this frame takes the new value, or adds to it.
+    for (std::size_t index = 0; index < active->gauge_count; ++index) {
+        auto& [key, held] = gauges[index];
+
+        // The name is there already: the last value given wins, or the values add up.
+        if (key == name) {
+            held = accumulate ? held + value : value;
+            return;
+        }
+    }
+
+    // No unused entry left in the slot: add one.
+    if (active->gauge_count == gauges.size()) {
+        gauges.emplace_back();
+    }
+
+    // A new name takes the next entry, starting from `value` either way.
+    auto& [key, held] = gauges[active->gauge_count++];
+    key.assign(name);
+    held = value;
+}
+
+// Gives a GPU result to its frame: a time to the frame or to its section, or the mark that its
+// passes were split. A frame no longer held, or a section it does not have, takes nothing.
+void apply_gpu_result(const GpuResult& result) {
+    Frame* f = frame_of(result.serial);
+
+    // A frame no longer held takes nothing.
+    if (f == nullptr) {
+        return;
+    }
+
+    // A split mark is not a time the frame waits for; the times count one fewer to wait for.
+    switch (result.kind) {
+        case GpuResultKind::Split:
+            f->passes_split = true;
+            return;
+        case GpuResultKind::Frame:
+            f->gpu_frame_ms = result.ms;
+            break;
+        case GpuResultKind::Section:
+            // A section the frame does not have takes no time.
+            if (result.section < 0
+                || static_cast<std::size_t>(result.section) >= section_count(*f)) {
+                return;
+            }
+
+            f->sections[static_cast<std::size_t>(result.section)].gpu_ms = result.ms;
+            break;
+    }
+
+    // One fewer GPU time to wait for; the count never goes below 0.
+    if (f->pending_gpu > 0) {
+        f->pending_gpu--;
+    }
+}
+
+// Gives `result` to its frame now on the window thread, or queues it on the render worker for
+// collect_gpu_results.
+void deliver_gpu_result(GpuResult result) {
+    // The window thread owns the history: it applies the result itself.
+    if (!tls_stats.render_thread) {
+        apply_gpu_result(result);
+        return;
+    }
+
+    GpuResults& queue = g_stats.gpu_results;
+    const std::lock_guard lock(queue.mutex);
+
+    // A full queue drops the result; the next collection warns once.
+    if (queue.size < queue.values.size()) {
+        queue.values[queue.size++] = result;
+    } else {
+        queue.overflow = true;
+    }
 }
 
 }  // namespace
@@ -457,86 +650,89 @@ void set_enabled(Client client, bool on) {
 
     s.clients[static_cast<std::size_t>(client)] = on;
     // Measuring stays on while any client wants it.
-    const bool enabled =
-        std::any_of(s.clients.begin(), s.clients.end(), [](bool active) { return active; });
+    const bool enabled_now =
+        std::any_of(s.clients.begin(), s.clients.end(), [](bool value) { return value; });
 
-    // The last client went: close the frame being filled and drop its open sections, so the next
-    // frame starts clean.
-    if (!enabled && g_enabled) {
+    // The last client went: close the frame being filled with its open sections, so the next frame
+    // starts clean.
+    if (!enabled_now && enabled()) {
         close_open(Clock::now());
-        s.stack.clear();
     }
 
-    g_enabled = enabled;
+    g_enabled.store(enabled_now, std::memory_order_relaxed);
 }
 
 std::string_view open_section() {
-    const State& s = state();
+    const Recording* active = tls_stats.active;
 
-    // Nothing is recorded while measuring is off, between frames, or outside every section.
-    if (!g_enabled || s.open == nullptr || s.stack.empty()) {
+    // Nothing is recorded while no frame is, or outside every section.
+    if (active == nullptr || active->depth == 0) {
         return {};
     }
 
-    return s.open->sections[static_cast<std::size_t>(s.stack.back().index)].name;
+    const auto index = active->stack[active->depth - 1].index;
+
+    return active->frame.sections[static_cast<std::size_t>(index)].name;
 }
 
 void Scope::begin(std::string_view name, unsigned flags) {
-    State& s = state();
-
-    // A section begun before the first frame, or after measuring stopped, is not recorded.
-    if (s.open == nullptr) {
+    // A section begun with no frame recorded on this thread (before the first frame, after
+    // measuring stopped), or nested deeper than the stack holds, is not recorded.
+    if (tls_stats.active == nullptr || tls_stats.active->depth == tls_stats.active->stack.size()) {
         return;
     }
 
-    // The section takes the next index in the open frame, at the depth of the sections around it.
-    m_index = static_cast<int>(s.section_count);
-    m_serial = s.open->serial;
-    Section& section = append_section(s, name);
+    Recording& r = *tls_stats.active;
 
-    section.depth = static_cast<int>(s.stack.size());
+    // The section takes the next index in the open frame, at the depth of the sections around it.
+    m_index = static_cast<int>(r.section_count);
+    m_serial = r.frame.serial;
+    Section& section = append_section(r, name);
+
+    section.depth = static_cast<int>(r.depth);
     // Kept until end(): its start and the counters then, to give the section its own share.
-    s.stack.push_back(
+    r.stack[r.depth++] =
         {m_index,
          Clock::now(),
          g_counters[static_cast<std::size_t>(Counter::DrawCalls)],
-         g_counters[static_cast<std::size_t>(Counter::Triangles)]}
-    );
+         g_counters[static_cast<std::size_t>(Counter::Triangles)]};
+    const auto begin = state().gpu.begin;
 
     // The GPU timer starts only when the section asked for it (kGpu), a timer is installed, and it
     // is free (timers do not nest).
-    if ((flags & kGpu) != 0 && s.gpu.begin != nullptr && s.gpu.begin(m_serial, m_index)) {
+    if ((flags & kGpu) != 0 && begin != nullptr && begin(m_serial, m_index)) {
         m_gpu = true;
-        s.open->pending_gpu++;
+        r.frame.pending_gpu++;
     }
 }
 
 void Scope::end() {
-    State& s = state();
+    const State& s = state();
 
     // A timer begun for this section ends here, even when the frame has closed since.
     if (m_gpu && s.gpu.end != nullptr) {
         s.gpu.end();
     }
 
+    Recording* active = tls_stats.active;
+
     // The frame it was opened in may be closed by now (a frame begun inside the section).
-    if (s.open == nullptr || s.open->serial != m_serial || s.stack.empty()
-        || s.stack.back().index != m_index) {
+    if (active == nullptr || active->frame.serial != m_serial || active->depth == 0
+        || active->stack[active->depth - 1].index != m_index) {
         return;
     }
 
     // Take the section off the stack and store its time.
-    const OpenSection o = s.stack.back();
-
-    s.stack.pop_back();
-    Section& section = s.open->sections[static_cast<std::size_t>(m_index)];
+    Recording& r = *active;
+    const OpenSection o = r.stack[--r.depth];
+    Section& section = r.frame.sections[static_cast<std::size_t>(m_index)];
     const auto now = Clock::now();
 
     section.cpu_ms = ms_between(o.started, now);
 
     // The last top-level section to end marks where the next lap() begins.
-    if (s.stack.empty()) {
-        s.top_ended = now;
+    if (r.depth == 0) {
+        r.top_ended = now;
     }
 
     // The draw calls and triangles made while it was open.
@@ -545,53 +741,28 @@ void Scope::end() {
 }
 
 void lap(std::string_view name) {
-    State& s = state();
+    Recording* active = tls_stats.active;
 
     // A lap is a top-level section, so none is taken while a section is open, nor while nothing is
-    // measured.
-    if (!g_enabled || s.open == nullptr || !s.stack.empty()) {
+    // recorded.
+    if (active == nullptr || active->depth != 0) {
         return;
     }
 
     // The lap runs from the end of the last top-level section to now.
     const auto now = Clock::now();
-    Section& section = append_section(s, name);
+    Section& section = append_section(*active, name);
 
-    section.cpu_ms = ms_between(s.top_ended, now);
-    s.top_ended = now;
+    section.cpu_ms = ms_between(active->top_ended, now);
+    active->top_ended = now;
 }
 
 void gauge(std::string_view name, double value) {
-    State& s = state();
+    write_gauge(name, value, false);
+}
 
-    // Gauges are kept only while measuring, in a frame.
-    if (!g_enabled || s.open == nullptr) {
-        return;
-    }
-
-    auto& gauges = s.open->gauges;
-
-    // A gauge given again in this frame takes the new value.
-    for (std::size_t index = 0; index < s.gauge_count; ++index) {
-        auto& [key, held] = gauges[index];
-
-        // The name is there already: the last value given wins.
-        if (key == name) {
-            held = value;
-            return;
-        }
-    }
-
-    // No unused entry left in the slot: add one.
-    if (s.gauge_count == gauges.size()) {
-        gauges.emplace_back();
-    }
-
-    // A new name takes the next entry.
-    auto& [key, held] = gauges[s.gauge_count];
-    key.assign(name);
-    held = value;
-    ++s.gauge_count;
+void add_gauge(std::string_view name, double value) {
+    write_gauge(name, value, true);
 }
 
 double Frame::cpu_ms(std::string_view section) const {
@@ -631,12 +802,77 @@ double Frame::gpu_ms() const {
     return any ? total : -1.0;
 }
 
+FrameContext take_frame() {
+    // The counters go with the frame; the thread starts again from 0.
+    return {std::exchange(tls_stats.active, nullptr), std::exchange(g_counters, {})};
+}
+
+void restore_frame(FrameContext& context) {
+    tls_stats.active = std::exchange(context.recording, nullptr);
+    g_counters = std::exchange(context.counters, {});
+}
+
+FrameBinding::FrameBinding(FrameContext& context) : m_context(context), m_previous(take_frame()) {
+    restore_frame(m_context);
+}
+
+FrameBinding::~FrameBinding() {
+    m_context = take_frame();
+    restore_frame(m_previous);
+}
+
+void FrameBinding::complete() {
+    const Recording* active = tls_stats.active;
+
+    // The thread had a frame of its own before the binding, or a newer tick has begun since this
+    // one: the worker's frame is over and is published now. Else it becomes the thread's own frame,
+    // which the next begin_frame closes.
+    if (m_previous.recording != nullptr
+        || (active != nullptr && active->frame.serial + 1 < state().next_serial)) {
+        close_open(Clock::now());
+    } else {
+        m_previous = take_frame();
+    }
+}
+
+void enter_render_thread() {
+    tls_stats.render_thread = true;
+}
+
+void collect_gpu_results() {
+    GpuResults& queue = g_stats.gpu_results;
+    const std::lock_guard lock(queue.mutex);
+    const Recording* active = tls_stats.active;
+    std::size_t held = 0;
+
+    // A result for a frame still being recorded on another thread stays queued, at the front;
+    // every other result is applied.
+    for (std::size_t i = 0; i < queue.size; ++i) {
+        const auto result = queue.values[i];
+        const Frame* f = frame_of(result.serial);
+
+        // Its frame is open and is not this thread's: keep the result for a later collection.
+        if (f != nullptr && !f->closed && (active == nullptr || &active->frame != f)) {
+            queue.values[held++] = result;
+        } else {
+            apply_gpu_result(result);
+        }
+    }
+
+    queue.size = held;
+
+    // Results were dropped since the last collection: say so once.
+    if (std::exchange(queue.overflow, false)) {
+        log::warn("profiling: GPU timing queue overflow");
+    }
+}
+
 void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
     State& s = state();
 
-    // Not measuring: only the counters restart. A tick drops the game's time, so it does not add up
-    // while nobody looks.
-    if (!g_enabled) {
+    // Not measuring and no frame to close: only the counters restart. A tick drops the game's
+    // time, so it does not add up while nobody looks.
+    if (!enabled() && tls_stats.active == nullptr) {
         g_counters.fill(0);
 
         // The game's time belongs to a tick's frame; drop it there.
@@ -649,13 +885,10 @@ void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
 
     const auto now = Clock::now();
 
-    // The first frame measured sets the zero of every frame's start time.
-    if (s.origin.time_since_epoch().count() == 0) {
-        s.origin = now;
-    }
-
-    // Close the last frame first, so the poll and the flush below can hand it on.
+    end_last_interval(s, now);
+    // Close the last frame first, so the GPU results, the poll and the flush below can hand it on.
     close_open(now);
+    collect_gpu_results();
 
     // The renderer hands over the GPU times that came back, before frames are written.
     if (s.gpu.poll != nullptr) {
@@ -664,26 +897,36 @@ void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
 
     flush_dump(false);
     g_counters.fill(0);
-
-    Frame& f = reset_next_slot(s, kind, tick, alpha, now);
-
     // A tick's frame takes the game's time since the last tick.
-    if (kind == FrameKind::Tick) {
-        f.game_ms = s.game_ms;
-        s.game_ms = 0.0;
+    const double game_ms = kind == FrameKind::Tick ? std::exchange(s.game_ms, 0.0) : 0.0;
+
+    // Measuring stopped: the last frame is closed, and no new one opens.
+    if (!enabled()) {
+        return;
     }
 
-    // The new frame is the open one; laps start from its beginning.
-    s.open = &f;
-    s.open_started = now;
-    s.top_ended = now;
+    Recording& r = s.frames[s.next_serial % kHistory];
+
+    // A worker can hold a slot across a long stall. Keep its storage pinned.
+    if (r.frame.serial != kNoFrame && !r.frame.closed) {
+        return;
+    }
+
+    // The first frame measured sets the zero of every frame's start time.
+    if (s.origin.time_since_epoch().count() == 0) {
+        s.origin = now;
+    }
+
+    // The new frame is the one this thread records, with the game's time since the last tick.
+    reset_next_slot(s, kind, tick, alpha, now).frame.game_ms = game_ms;
+    tls_stats.active = &r;
 }
 
 void set_frame(std::uint64_t tick, float alpha) {
     // Only a frame that is open takes them.
-    if (Frame* f = state().open) {
-        f->tick = tick;
-        f->alpha = alpha;
+    if (Recording* active = tls_stats.active) {
+        active->frame.tick = tick;
+        active->frame.alpha = alpha;
     }
 }
 
@@ -715,28 +958,48 @@ void game_resumed() {
 
 const Frame* history(std::size_t back) {
     const State& s = state();
-    // The open frame is not history: the newest closed one is the one before it.
-    const std::uint64_t newest = s.open != nullptr ? s.next_serial - 1 : s.next_serial;
+    // The ring keeps at most kHistory - 1 frames besides the newest slot.
+    const auto available = std::min<std::uint64_t>(s.next_serial, kHistory - 1);
 
-    // Past the frames closed so far, or past what the ring keeps besides the open frame.
-    if (back >= newest || back >= kHistory - 1) {
+    // Past the frames begun so far, or past what the ring keeps.
+    if (back >= available) {
         return nullptr;
     }
 
-    const Frame* f = frame_of(newest - 1 - back);
+    std::uint64_t offset = 1;
 
-    // A slot reused since gives no frame.
-    return f != nullptr && f->closed ? f : nullptr;
+    // Skip the newest frames that are not closed yet (open, or still on the render worker).
+    while (offset <= available && !frame_of(s.next_serial - offset)->closed) {
+        ++offset;
+    }
+
+    // Every unpublished frame is among those skipped: the closed ones run on unbroken from here.
+    if (offset - 1 == s.unpublished) {
+        return offset + back <= available ? frame_of(s.next_serial - offset - back) : nullptr;
+    }
+
+    // An unpublished frame is further back: count only the closed frames.
+    for (; offset <= available; ++offset) {
+        const Frame* f = frame_of(s.next_serial - offset);
+
+        // The `back`th closed frame from the newest is the one asked for.
+        if (f && f->closed && back-- == 0) {
+            return f;
+        }
+    }
+
+    return nullptr;
 }
 
 std::size_t history_size() {
     const State& s = state();
+    // The ring keeps at most kHistory - 1 frames besides the newest slot.
+    const auto available = std::min<std::uint64_t>(s.next_serial, kHistory - 1);
+    // The frame just out of that reach still counts while it is unpublished, since unpublished
+    // counts it too.
+    const auto* excluded = s.next_serial >= kHistory ? frame_of(s.next_serial - kHistory) : nullptr;
 
-    // The open frame is not counted; the ring keeps at most kHistory - 1 closed frames besides it.
-    const std::uint64_t closed =
-        s.open != nullptr && s.next_serial > 0 ? s.next_serial - 1 : s.next_serial;
-
-    return static_cast<std::size_t>(closed < kHistory - 1 ? closed : kHistory - 1);
+    return available + (excluded && !excluded->closed ? 1 : 0) - s.unpublished;
 }
 
 void set_gpu_hooks(const GpuHooks& hooks) {
@@ -749,7 +1012,12 @@ bool gpu_timers() {
 
 #if defined(OPENRAC_GPU_MARKERS)
 std::string gpu_section_name(std::uint64_t serial, int section) {
-    const auto* f = frame_of(serial);
+    const Recording* active = tls_stats.active;
+
+    // The render worker reads only the frame it records; the history is the window thread's.
+    const auto* f = tls_stats.render_thread
+                        ? (active && active->frame.serial == serial ? &active->frame : nullptr)
+                        : frame_of(serial);
 
     // A frame no longer held, or a section it does not have, gives an empty name.
     return f && section >= 0 && std::size_t(section) < section_count(*f)
@@ -768,56 +1036,29 @@ int pass_sampling() {
 }
 
 void gpu_passes_split(std::uint64_t serial) {
-    // A frame no longer held is not marked.
-    if (Frame* f = frame_of(serial)) {
-        f->passes_split = true;
-    }
+    deliver_gpu_result({GpuResultKind::Split, serial, 0, 0.0});
 }
 
 void gpu_result(std::uint64_t serial, int section, double ms) {
-    Frame* f = frame_of(serial);
-
-    // A frame no longer held, or a section it does not have, takes no time.
-    if (f == nullptr || section < 0 || static_cast<std::size_t>(section) >= section_count(*f)) {
-        return;
-    }
-
-    f->sections[static_cast<std::size_t>(section)].gpu_ms = ms;
-
-    // One fewer GPU time to wait for; the count never goes below 0.
-    if (f->pending_gpu > 0) {
-        f->pending_gpu--;
-    }
+    deliver_gpu_result({GpuResultKind::Section, serial, section, ms});
 }
 
 std::uint64_t gpu_frame_begin() {
-    const State& s = state();
+    Recording* active = tls_stats.active;
 
-    // Nothing is measured while measuring is off or no frame is open.
-    if (!g_enabled || s.open == nullptr) {
+    // Nothing is measured while no frame is recorded on this thread.
+    if (active == nullptr) {
         return kNoFrame;
     }
 
     // The frame now waits for this time too before it is written.
-    s.open->pending_gpu++;
+    active->frame.pending_gpu++;
 
-    return s.open->serial;
+    return active->frame.serial;
 }
 
 void gpu_frame_result(std::uint64_t serial, double ms) {
-    Frame* f = frame_of(serial);
-
-    // A frame no longer held takes no time.
-    if (f == nullptr) {
-        return;
-    }
-
-    f->gpu_frame_ms = ms;
-
-    // One fewer GPU time to wait for; the count never goes below 0.
-    if (f->pending_gpu > 0) {
-        f->pending_gpu--;
-    }
+    deliver_gpu_result({GpuResultKind::Frame, serial, 0, ms});
 }
 
 bool open_dump(const std::string& path, std::string& error) {
@@ -857,9 +1098,11 @@ void close_dump() {
         return;
     }
 
-    // Close the open frame so it is written too, then write every frame held, waiting no longer for
-    // GPU times. flush_frames calls the lambda for each one, on this thread.
+    // Close the open frame so it is written too and take the worker's GPU results, then write every
+    // frame held, waiting no longer for GPU times. flush_frames calls the lambda for each one, on
+    // this thread.
     close_open(Clock::now());
+    collect_gpu_results();
     flush_frames(s.dump_next, true, [&s](const Frame& f) { write_frame(s.dump.get(), f); });
     s.dump.reset();
     set_enabled(Client::Dump, false);

@@ -142,7 +142,9 @@ public:
     bool probe_data_available() const { return m_lighting && m_lighting->has_data(); }
 
     void render_early_lighting(
-        unsigned depth, const renderer::FrameInput& input, renderer::RenderState& state
+        const renderer::SurfaceLightingInputs& surface,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state
     );
     bool enable_hero_shadow(bool enabled, std::string& error);
 
@@ -259,12 +261,10 @@ public:
 
     bool compute_probe_selection() const { return m_lighting && m_lighting->compute_selection(); }
 
-    void select_visible_probe_regions(
-        unsigned depth, const renderer::Camera& camera, int width, int height
-    ) {
+    void select_visible_probe_regions(renderer::WorldDepth depth, const renderer::Camera& camera) {
         // Without registered lighting there are no probe regions to choose.
         if (m_lighting) {
-            m_lighting->select_visible_regions(depth, camera, width, height);
+            m_lighting->select_visible_regions(depth.texture, camera, depth.width, depth.height);
         }
     }
 
@@ -527,14 +527,47 @@ private:
     void record_sky(const renderer::FrameInput& input, renderer::RenderState& state);
     // Executes eligible shadows, transport and sky from one shared plan; references stay immediate.
     void render_sky(const renderer::FrameInput& input, renderer::RenderState& state);
-    // Draws authored sky shells with the original material blending and camera-relative transforms.
-    void draw_sky(const renderer::FrameInput& input, renderer::RenderState& state);
     // Declares the prepared level streams and possible material reads before classic colour draws.
     renderer::RasterInputs classic_colour_inputs(
         Layer layer,
         renderer::RenderState& state,
-        const renderer::GpuCullView& view = {},
-        bool inspection = false
+        const renderer::GpuCullView& view,
+        bool inspection
+    );
+
+    struct PreparedMaterialDraw {
+        int slot;
+        const Material* material;
+        std::uint64_t variant;
+        renderer::TexturePool::PreparedTextureColours colours;
+        unsigned emission;
+        bool glass;
+    };
+
+    struct PreparedLayerColour {
+        renderer::RasterInputs inputs;
+        renderer::RasterInputs effect_inputs;
+        renderer::RasterInputs overlay_inputs;
+        unsigned passes = 0;
+        std::uint64_t rejected_primitives = 0;
+    };
+
+    struct PreparedDrawGroup {
+        std::size_t first_material;
+        unsigned passes = 0;
+    };
+
+    bool colour_material_visible(
+        const Primitive& primitive, const Material& material, std::uint32_t model, bool authored
+    ) const;
+    // Prepares visible static and moby streams and sampled images for the colour round.
+    PreparedLayerColour prepare_layer_colour(
+        Layer layer,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state,
+        const renderer::GpuCullView& view,
+        bool inspection,
+        bool colour_batch
     );
     // Draws existing material runs using visibility and instance streams prepared by draw_layer.
     void draw_visible_layer(
@@ -546,7 +579,8 @@ private:
         bool colour_batch,
         bool pvs_enabled,
         std::uint64_t pvs_rejected,
-        bool world_view
+        bool world_view,
+        const PreparedLayerColour* prepared_colour
     );
     // Updates the hero projection and renders its separate map when the atlas is unavailable.
     void prepare_hero_shadow(const renderer::FrameInput& input, renderer::RenderState& state);
@@ -653,6 +687,8 @@ private:
         unsigned positions = 0;  // the vertices' positions alone (vertex-position-stream)
         unsigned indices = 0;
         std::size_t first_vertex = 0;
+        std::size_t vertex_count = 0;
+        std::size_t index_count = 0;
     };
 
     MeshBuffers buffers_of(std::uint32_t model) const;
@@ -882,9 +918,18 @@ private:
     std::size_t m_palette_rows = 0;  // the palette texture's height now
     unsigned m_vertices = 0;
     std::size_t m_vertex_count = 0;
+    struct SkyDrawBatch;
+    std::vector<std::shared_ptr<SkyDrawBatch>> m_sky_draw_batches;
     std::vector<renderer::RasterBuffer> m_classic_geometry;
     std::vector<renderer::RasterTexture> m_classic_textures;
+    std::vector<renderer::RasterBuffer> m_moby_effect_geometry;
+    std::vector<renderer::RasterTexture> m_moby_effect_textures;
+    std::vector<renderer::RasterBuffer> m_moby_overlay_geometry;
+    std::vector<renderer::RasterTexture> m_moby_overlay_textures;
     std::vector<renderer::TextureHandle> m_classic_material_images;
+    std::vector<PreparedMaterialDraw> m_prepared_materials;
+    std::vector<PreparedDrawGroup> m_prepared_draw_groups;
+    std::vector<int> m_prepared_material_slots;
     unsigned m_positions = 0;        // the vertices' positions alone (vertex-position-stream)
     bool m_position_stream = false;  // the vertex arrays read positions from m_positions
     unsigned m_indices = 0;
@@ -1059,6 +1104,8 @@ public:
 
     bool opaque_colour_barrier() const override { return m_scene.colour_blend_barrier(m_layer); }
 
+    bool prepares_own_opaque_colour() const override;
+
     bool prepares_colour_chain() const override;
 
     std::span<const unsigned> opaque_colour_buffers(
@@ -1089,9 +1136,11 @@ public:
     }
 
     void render_early_lighting(
-        unsigned depth, const renderer::FrameInput& input, renderer::RenderState& state
+        const renderer::SurfaceLightingInputs& surface,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state
     ) override {
-        m_scene.render_early_lighting(depth, input, state);
+        m_scene.render_early_lighting(surface, input, state);
     }
 
     bool owns_gpu_timing() const override { return true; }

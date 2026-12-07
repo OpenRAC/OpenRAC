@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 
 namespace openrac::frontend::input_latency {
@@ -25,6 +26,8 @@ void sampled(std::uint16_t buttons);
 void pad_read(std::uint16_t buttons, std::uint64_t index);
 
 // A frame was swapped onto the window: `tick`, the window frame it was captured on.
-void shown(std::uint64_t tick);
+void shown(
+    std::uint64_t tick, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()
+);
 
 }  // namespace openrac::frontend::input_latency

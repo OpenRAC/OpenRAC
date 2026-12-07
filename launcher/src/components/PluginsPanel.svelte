@@ -305,6 +305,9 @@
 
         said = { text: added.text, failed: added.failed };
         onpack();
+      } else if (done.kind === "map") {
+        said = { text: T.updated(done.name, done.version), failed: false };
+        onpack();
       } else {
         said = { text: T.updated(done.name, done.version), failed: false };
       }

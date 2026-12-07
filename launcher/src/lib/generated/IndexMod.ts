@@ -7,9 +7,10 @@ import type { IndexVersion } from "./IndexVersion";
 
 export type IndexMod = { id: string, name: string, author: string, description: string, license: string | null, homepage: string | null, repo: string, path: string, 
 /**
- * "script", "native", "data" or "pack" (a set of other mods).
+ * "script", "native", "data", "pack" (a set of other mods) or "map" (a level made in OpenRAC
+ * Editor, maps.json only).
  */
-type: "script" | "native" | "data" | "pack", games: { [key in string]: Array<string> }, tags: Array<string>, 
+type: "script" | "native" | "data" | "pack" | "map", games: { [key in string]: Array<string> }, tags: Array<string>, 
 /**
  * Some of: cosmetic, gameplay, speedrun-safe, touches-saves, online.
  */

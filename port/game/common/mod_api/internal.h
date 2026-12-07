@@ -128,6 +128,11 @@ struct OverlayCallback {
     openrac_overlay_fn fn;
     void* user;
     std::uint32_t phases;  // OPENRAC_OVERLAY_* bits
+    bool (*active)() = nullptr;  // Optional activity check for a built-in overlay.
+
+    bool wanted(std::uint32_t phase) const {
+        return (phases & phase) != 0 && (!active || active());
+    }
 };
 
 struct SettingsCallback {

@@ -173,9 +173,9 @@ int play_movie(
         }
 
         // The list the game's player sends each blank (the picture and what it draws over it), as
-        // a tick of the game: vsync draws it, reads the window and paces the blank.
+        // a tick of the game: end_game_tick draws it, reads the window and paces the blank.
         if (overlay != nullptr && shown) {
-            vsync();
+            end_game_tick();
         } else if (overlay != nullptr) {
             pace();
         }
@@ -201,7 +201,7 @@ int play_movie(
         }
 
         if (overlay == nullptr) {
-            pace();  // with an overlay, vsync (or the pace above) paced the blank
+            pace();  // The overlay path already paced the blank above.
         }
     }
 

@@ -28,6 +28,7 @@ export const KIND_LABEL = {
   script: { text: "Sandboxed script", tone: "ok" },
   tool: { text: "Launcher page", tone: "ok" },
   pack: { text: "Textures and models", tone: "off" },
+  map: { text: "Map", tone: "off" },
   builtIn: { text: "Experimental", tone: "warn" },
   alwaysOn: { text: "Part of the game", tone: "ok" },
 } as const satisfies Record<string, Label>;
@@ -40,6 +41,7 @@ export const KIND_HINT = {
     "Runs in the game's sandbox: it reaches only what the game lets scripts change, never your files.",
   tool: "A page of its own in the launcher, kept apart from it: it reads the game's levels and saved textures, and saves only where you choose.",
   pack: "Data only: it replaces textures, models or levels, and runs nothing.",
+  map: "Data only: a new planet made in OpenRAC Editor, built from your own disc. It runs nothing.",
   builtIn: "Part of the game, off unless you turn it on. Still being worked on.",
   alwaysOn: "Part of the game and always on: it is used the moment you play with it.",
 } as const satisfies Record<KindKey, string>;

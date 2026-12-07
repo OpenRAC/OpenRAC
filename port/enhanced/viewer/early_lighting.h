@@ -39,6 +39,8 @@ public:
     std::span<const unsigned> buffers(
         const renderer::FrameInput& input, const renderer::RenderState& state
     ) const;
+
+    renderer::EarlyLightingCache cache() const { return {m_buffers, m_textures}; }
     void release();
 
 private:

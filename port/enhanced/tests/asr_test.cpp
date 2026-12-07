@@ -52,7 +52,7 @@ struct Frame {
         return true;
     }
 
-    std::array<unsigned, 5> inputs(unsigned output) const {
+    enhanced::fsr3_detail::ReconstructionImages inputs(unsigned output) const {
         return {
             world.colour_texture(),
             textures[2],

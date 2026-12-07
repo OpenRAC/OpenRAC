@@ -3,7 +3,7 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Gameplay regression runs of the native port (docs/port/REGRESSION.md).
 
-    regress.py run --game rac1-pal|rac1-ntsc|rac2-ntsc|rac3-pal [--set wide|rac2-tour|rac3-tour]
+    regress.py run --game rac1-pal|rac1-ntsc|rac1-pal1|rac1-jp|rac2-ntsc|rac3-pal [--set wide|rac2-tour|rac3-tour]
                    [--levels 0-18] [--only KEY,...] [--build DIR] [--jobs N] [--oracle EVERY[:FROM]]
     regress.py compare A B [--fields cam,fw] [--tol position=0.1]
     regress.py baseline save NAME [RUN ...] [--set wide]   (the latest run of each version by default)
@@ -12,7 +12,7 @@
     regress.py coverage RUN [RUN ...] [--top N] [--json FILE]  (what the game drew and the port did not)
     regress.py oracle RUN [RUN ...] [--gsref BIN]            (shots of a run --oracle against the PS2 model)
     regress.py native NATIVE_RUN REPLAY_RUN                  (the port's own 2D layer against the game's packets)
-    regress.py card --game rac1-pal|rac1-ntsc [--from DIR]  (the prepared memory card, a copy)
+    regress.py card --game rac1-pal|rac1-ntsc|rac1-pal1|rac1-jp [--from DIR]  (the prepared memory card, a copy)
     regress.py sets                                          (the route sets and their routes)
 
 A run is a folder (build/regress/runs/<game>[-<set>]-<time>/), latest:<game> (the last run of

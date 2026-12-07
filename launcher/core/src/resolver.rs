@@ -64,7 +64,7 @@ pub struct PlannedMod {
     pub version: String,
     /// The version installed now, if any (different: an update).
     pub installed: Option<String>,
-    #[ts(type = "\"script\" | \"native\" | \"data\" | \"pack\"")]
+    #[ts(type = "\"script\" | \"native\" | \"data\" | \"pack\" | \"map\"")]
     pub kind: String,
     /// A dependency the player did not ask for (sources.json `auto`).
     pub auto: bool,
@@ -293,6 +293,10 @@ impl<'a> Resolver<'a> {
             if !v.platforms.contains_key(platform) {
                 return Err(Why::NotForPlatform { platform: platform.into() });
             }
+        }
+        // A map is one file per disc: none for this one, no map here.
+        if m.kind == "map" && !v.maps.contains_key(self.req.disc) {
+            return Err(Why::NotForDisc { disc: self.req.disc.into() });
         }
         Ok(())
     }
@@ -626,6 +630,7 @@ fn build(r: &Resolver, round: Round) -> InstallPlan {
         let kind = m.map_or("script".to_string(), |m| m.kind.clone());
         let asset = v.and_then(|v| match kind.as_str() {
             "native" => req.platform.and_then(|p| v.platforms.get(p)).cloned(),
+            "map" => v.maps.get(req.disc).cloned(),
             _ => v.platforms.get("any").cloned(),
         });
         // A pack's values for its mods' settings: a mod's own requires carry none.
@@ -795,6 +800,11 @@ pub fn installed_mods(dir: &std::path::Path, game: &str, disc: &str) -> Vec<Inst
         // Data packs (overrides) and mod packs live outside the plugins' list.
         if (s.kind == "pack" || s.kind == MODPACK) && !out.iter().any(|m| m.id == id) {
             out.push(InstalledMod { id, version: s.version, enabled: true });
+        } else if s.kind == crate::remote::MAP && !out.iter().any(|m| m.id == id) {
+            // A map is in the packs of the discs it was added for, each at its own version.
+            if let Some(added) = s.maps.get(disc) {
+                out.push(InstalledMod { id, version: added.version.clone(), enabled: true });
+            }
         }
     }
     out
@@ -838,6 +848,45 @@ mod tests {
 
     fn ids(mods: &[PlannedMod]) -> Vec<(&str, &str)> {
         mods.iter().map(|m| (m.id.as_str(), m.version.as_str())).collect()
+    }
+
+    #[test]
+    fn a_map_takes_its_file_for_this_disc() {
+        let mut index = fixture();
+        let file = |disc: &str| crate::index::Asset {
+            asset: format!("museum-1.0.0-{disc}.openrac-map"),
+            sha256: "a".repeat(64),
+            size: 10,
+            map_id: Some("museum.0a1b2c3d".into()),
+        };
+        let mut m = index.mods[0].clone();
+        m.id = "museum".into();
+        m.kind = "map".into();
+        let mut v = m.versions[0].clone();
+        v.version = "1.0.0".into();
+        v.requires.clear();
+        v.conflicts.clear();
+        v.api = None;
+        v.platforms.clear();
+        v.games = BTreeMap::from([("rac1".to_string(), vec!["pal".to_string(), "ntsc".to_string()])]);
+        v.maps = BTreeMap::from([("pal".to_string(), file("pal"))]);
+        m.versions = vec![v];
+        index.mods.push(m);
+        let plan = plan_with(&index, &[], STABLE, false, &[want("museum")]);
+        assert!(!plan.blocked, "{plan:#?}");
+        assert_eq!(plan.install[0].asset, Some(file("pal")));
+        // Listed for NTSC but with no file for it: not for that disc.
+        let ntsc = resolve(&Request {
+            index: &index,
+            installed: &[],
+            game: "rac1",
+            disc: "ntsc",
+            platform: Some("linux-x86_64"),
+            api: STABLE,
+            allow_prerelease: false,
+            wanted: &[want("museum")],
+        });
+        assert_eq!(ntsc.incompatible[0].why, Why::NotForDisc { disc: "ntsc".into() });
     }
 
     #[test]

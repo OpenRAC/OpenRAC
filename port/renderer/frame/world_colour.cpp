@@ -12,6 +12,10 @@
 #include "renderer/renderer.h"
 
 namespace openrac::renderer {
+namespace {
+constexpr unsigned kOpaquePhases = 2;
+}
+
 // ---- Opaque batches ----
 
 std::size_t Renderer::opaque_colour_end(std::size_t first) const {
@@ -73,14 +77,19 @@ std::span<const unsigned> Renderer::opaque_colour_buffers(
 }
 
 void Renderer::draw_opaque_colour(
-    std::size_t first, std::size_t end, const FrameInput& input, RenderState& state
+    std::size_t first,
+    std::size_t end,
+    const FrameInput& input,
+    RenderState& state,
+    std::optional<unsigned> only_phase
 ) {
     crash::breadcrumb("world opaque colour");
     // Static solids precede alpha-capable geometry across this contiguous batch.
-    constexpr unsigned kOpaquePhases = 2;
 
     // Phase order preserves solid-before-cutout batching across participating layers.
-    for (unsigned phase = 0; phase < kOpaquePhases; ++phase) {
+    for (unsigned phase = only_phase.value_or(0);
+         phase < (only_phase ? *only_phase + 1 : kOpaquePhases);
+         ++phase) {
         // Each layer contributes only its geometry for the current phase.
         for (std::size_t n = first; n < end; ++n) {
             const auto& next = m_renderers[n];
@@ -100,23 +109,59 @@ Result<void> Renderer::record_opaque_colour(
     RenderState& state,
     std::span<const unsigned> buffers
 ) {
-    const bool shared = collecting_surface_chain();
-    // The enclosing frame owns state and providers until this render-thread scope completes.
-    return colour_pass(
-        "world opaque colour",
-        state.target,
-        [this, first, end, &input, &state, shared] {
-            std::optional<stats::Scope> timing;
+    const auto record_range =
+        [&](std::size_t begin, std::size_t stop, std::optional<unsigned> phase) -> Result<void> {
+        if (begin == stop) {
+            return {};
+        }
+        const bool shared = collecting_surface_chain();
+        return colour_pass(
+            "world opaque colour",
+            state.target,
+            [this, begin, stop, &input, &state, shared, phase] {
+                std::optional<stats::Scope> timing;
+                if (!shared) {
+                    timing.emplace("world opaque colour", stats::kGpu);
+                }
+                draw_opaque_colour(begin, stop, input, state, phase);
+            },
+            ColourAttachments::ColourDepth,
+            {buffers, {}, ColourRecording::Ordered}
+        );
+    };
+    const auto own_colour = [](const auto& bucket) {
+        return bucket->enabled && bucket->batches_opaque_colour()
+               && bucket->prepares_own_opaque_colour();
+    };
+    const auto batch = std::span(m_renderers).subspan(first, end - first);
+    if (std::ranges::none_of(batch, own_colour)) {
+        return record_range(first, end, std::nullopt);
+    }
 
-            // Shared execution already times this node; immediate recording needs its own scope.
-            if (!shared) {
-                timing.emplace("world opaque colour", stats::kGpu);
+    // A prepared layer needs the preceding depth and lighting work. Split each round at
+    // that layer, preserving the order of all solid draws before any cutout draws.
+    for (unsigned phase = 0; phase < kOpaquePhases; ++phase) {
+        std::size_t begin = first;
+        for (std::size_t n = first; n < end; ++n) {
+            const auto& bucket = m_renderers[n];
+            if (!own_colour(bucket)) {
+                continue;
             }
-            draw_opaque_colour(first, end, input, state);
-        },
-        ColourAttachments::ColourDepth,
-        {buffers, {}, ColourRecording::Ordered}
-    );
+            if (const auto recorded = record_range(begin, n, phase); !recorded) {
+                return recorded;
+            }
+            const auto prepared =
+                run_surface_setup([&] { bucket->render_opaque_colour(phase, input, state); });
+            if (!prepared) {
+                return prepared;
+            }
+            begin = n + 1;
+        }
+        if (const auto recorded = record_range(begin, end, phase); !recorded) {
+            return recorded;
+        }
+    }
+    return {};
 }
 
 // ---- Ordered world colour ----
@@ -125,8 +170,8 @@ bool Renderer::can_prepare_world_tail(
     std::size_t first, std::size_t hud, const FrameInput& input
 ) const {
     // Unknown temporal callbacks retain their synchronous boundaries.
-    if (first >= hud || hud >= m_renderers.size() || !input.prepares_temporal_chain
-        || !input.on_resolve_world) {
+    if (first >= hud || hud >= m_renderers.size() || !input.world_resolve.joins_colour
+        || !input.world_resolve.record) {
         return false;
     }
 
@@ -145,10 +190,23 @@ bool Renderer::can_prepare_world_tail(
     return true;
 }
 
-Result<void> Renderer::record_world_tail(
+bool Renderer::capture_particle_background(
+    const FrameInput& input, RenderState& state, bool enabled
+) {
+    if (!input.on_before_particles) {
+        return false;
+    }
+
+    input.on_before_particles(state.target);
+    state.pre_particle_colour_texture = enabled ? input.pre_particle_colour_texture : 0;
+    return true;
+}
+
+Result<RenderTarget> Renderer::record_world_tail(
     std::size_t first,
     std::size_t hud,
     const FrameInput& input,
+    const RenderTarget& world_target,
     RenderState& state,
     std::span<std::uint8_t> opaque_prepared
 ) {
@@ -159,12 +217,8 @@ Result<void> Renderer::record_world_tail(
         const auto& next = m_renderers[n];
 
         // Snapshot opaque colour before the first particle bucket, even when that bucket is disabled.
-        if (!particles_started && next->bucket() == Bucket::Particles
-            && input.on_before_particles) {
-            input.on_before_particles(state.target);
-            state.pre_particle_colour_texture =
-                next->enabled ? input.pre_particle_colour_texture : 0;
-            particles_started = true;
+        if (!particles_started && next->bucket() == Bucket::Particles) {
+            particles_started = capture_particle_background(input, state, next->enabled);
         }
 
         // Enabled world layers preserve their opaque and blended ordering before effects.
@@ -196,8 +250,9 @@ Result<void> Renderer::record_world_tail(
     }
 
     crash::breadcrumb("temporal resolve");
-    input.on_resolve_world(state.target);
-    return {};
+    // World colour can borrow prepass depth in state. Temporal reads the final attachment,
+    // including any later draws that wrote world depth.
+    return input.world_resolve.record(world_target);
 }
 
 std::size_t Renderer::world_colour_end(std::size_t first) const {

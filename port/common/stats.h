@@ -19,13 +19,14 @@
 // Counters are always on (an add each). Sections, gauges and the frame history only work while
 // enabled() (the overlay is shown or a dump is open); otherwise each costs one test of a bool.
 // Optional Tracy scopes record independently of these clients and their frame ownership.
-// Frame history, counters and section stacks have one owner at a time. The game thread begins a
-// frame, transfers measurement ownership with its render job, and drains that job before reading
-// or closing the frame. Game timing fields remain game-thread-only; probe registration is locked.
+// The window thread opens and publishes frames. The render worker borrows a frame's recording
+// while executing its job, independently of the window thread opening the next tick. GPU results
+// are queued back to the window thread; game timing fields stay on the window thread.
 
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
@@ -58,10 +59,10 @@ inline constexpr std::size_t kCounterCount = static_cast<std::size_t>(Counter::C
 // Returns the counter's name as the dump writes it ("draw_calls"); "?" for Count.
 const char* counter_name(Counter counter);
 
-// The counts of the frame that is open, by Counter, zeroed when a frame begins. Not atomic: only
-// the measurements' owner of the moment touches it (the file comment says how that passes).
+// The counts of the frame this thread records, by Counter, zeroed when a frame begins. One per
+// thread, so not atomic: take_frame and restore_frame carry them with the frame between threads.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by count()
-extern std::array<std::uint64_t, kCounterCount> g_counters;
+extern thread_local std::array<std::uint64_t, kCounterCount> g_counters;
 
 // Adds `by` to `counter` in the open frame, whether or not anyone is looking. Hot path: one add.
 inline void count(Counter counter, std::uint64_t by = 1) {
@@ -70,15 +71,15 @@ inline void count(Counter counter, std::uint64_t by = 1) {
 
 // ---- Who is looking ----
 
-// Whether any client wants the measurements, set by set_enabled. Not atomic: it is read and written
-// by the measurements' owner of the moment, like the counters.
+// Whether any client wants the measurements, set by set_enabled. Atomic, relaxed: set_enabled
+// writes it on the window thread and the render worker reads it too.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read inline by enabled()
-extern bool g_enabled;
+extern std::atomic<bool> g_enabled;
 
 // Returns whether sections, gauges and the frame history are being kept: true while any client
 // wants them.
 inline bool enabled() {
-    return g_enabled;
+    return g_enabled.load(std::memory_order_relaxed);
 }
 
 // Independent consumers of the profiler's measurements.
@@ -124,10 +125,9 @@ public:
         : m_trace(name, (flags & kGpu) != 0, location)
 #endif
     {
-        // Sections are kept only while someone is looking.
-        if (g_enabled) {
-            begin(name, flags);
-        }
+        // Sections are kept only in a frame being recorded, which there is only while someone is
+        // looking.
+        begin(name, flags);
     }
 
     // Colours a CPU wait in Tracy without changing debug-overlay section accounting.
@@ -141,9 +141,7 @@ public:
 #endif
     {
         // Overlay timing remains opt-in even when Tracy is connected.
-        if (g_enabled) {
-            begin(name, 0);
-        }
+        begin(name, 0);
     }
 
     // Ends the section, if one was opened.
@@ -184,6 +182,9 @@ void lap(std::string_view name);
 // Sets a value of the frame that is open, by name (the last one given wins). Does nothing while
 // nothing is measured.
 void gauge(std::string_view name, double value);
+// Adds `value` to a value of the frame that is open, by name, starting from 0 in each frame. Does
+// nothing while nothing is measured.
+void add_gauge(std::string_view name, double value);
 
 // Returns the innermost section open now, its name ("hud", "ties solid"); empty when none is or
 // nothing is measured. The view is valid until the next change to the recorded sections.
@@ -242,6 +243,52 @@ struct Frame {
     // of the sections timed on the GPU; -1 when none was.
     [[nodiscard]] double gpu_ms() const;
 };
+
+// A frame being recorded: its slot of the history ring and what is open in it (stats.cpp).
+struct Recording;
+
+// A frame being recorded, taken off the thread that recorded it, to hand to another.
+//
+// A recording stays in the history ring. Transferring it copies only this inline handle and
+// counters; the frame's sections and gauges retain their backing storage.
+struct FrameContext {
+    Recording* recording = nullptr;                       // the frame, or null when none was open
+    std::array<std::uint64_t, kCounterCount> counters{};  // its counts so far (g_counters)
+};
+
+// Takes the frame this thread records off it, with its counters, and returns it; the thread then
+// records nothing until a frame is restored or begun.
+[[nodiscard]] FrameContext take_frame();
+// Makes `context`'s frame the one this thread records, with its counters, and empties `context`.
+void restore_frame(FrameContext& context);
+
+// Records into a frame taken with take_frame for as long as it lives, on the thread that makes it,
+// then hands the frame back to `context` and restores what the thread recorded before.
+class FrameBinding {
+public:
+    // Makes `context`'s frame the one this thread records; `context` outlives the binding.
+    explicit FrameBinding(FrameContext& context);
+    // Hands the frame, with its counters, back to `context`, and restores the thread's own.
+    ~FrameBinding();
+    FrameBinding(const FrameBinding&) = delete;
+    FrameBinding& operator=(const FrameBinding&) = delete;
+
+    // The main thread consumed the worker result. Publish it if a newer tick is already open.
+    void complete();
+
+private:
+    // Where the frame goes back when the binding ends.
+    FrameContext& m_context;
+    // What the thread recorded before the binding, restored when it ends.
+    FrameContext m_previous;
+};
+
+// Marks the calling thread as the render worker: its GPU results are queued, and delivered to
+// history on the window thread by collect_gpu_results.
+void enter_render_thread();
+// Delivers the GPU results the render worker queued to their frames, on the window thread. A
+// result for a frame still being recorded elsewhere stays queued.
+void collect_gpu_results();
 
 // Closes the open frame and opens the next. Called once per picture shown (and once per tick
 // without a window). Cheap while not enabled(): the counters are zeroed and nothing is kept.

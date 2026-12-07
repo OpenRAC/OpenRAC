@@ -161,12 +161,11 @@ void pad_read(std::uint16_t buttons, std::uint64_t index) {
     );
 }
 
-void shown(std::uint64_t tick) {
+void shown(std::uint64_t tick, Clock::time_point now) {
     Probe* p = probe();
     if (p == nullptr) {
         return;
     }
-    const auto now = Clock::now();
     const std::scoped_lock lock(p->mutex);
     if (!p->press.open || !p->press.read || tick < *p->press.read) {
         return;

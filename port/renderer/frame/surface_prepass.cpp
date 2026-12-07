@@ -4,10 +4,12 @@
 // Renderer depth/normal prepass recording and its Vulkan graph boundary, before depth reuse and GTAO.
 #include <stdexcept>
 
+#include "common/breadcrumbs.h"
 #include "common/stats.h"
 #include "renderer/frame/colour_graph_backend.h"
 #include "renderer/gl/gl.h"
 #include "renderer/renderer.h"
+#include "renderer/settings/render_opt.h"
 
 namespace openrac::renderer {
 void Renderer::draw_surface_prepass(const FrameInput& input, RenderState& state, bool normals) {
@@ -60,5 +62,101 @@ void Renderer::render_surface_prepass(const FrameInput& input, RenderState& stat
     }
 #endif
     record();
+}
+
+// Produces reusable depth, normals and AO before any world-colour pass samples them.
+void Renderer::prepare_world_lighting(
+    const FrameInput& input,
+    const RenderTarget& target,
+    RenderState& state,
+    bool early_lighting,
+    bool gtao,
+    bool indirect_ao,
+    bool discard_prepass
+) {
+    using namespace gl;
+    crash::breadcrumb("world depth prepass");
+    // Early background/UI and sky have already drawn. Depth now belongs
+    // exclusively to the world and remains intact through its colour passes.
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glViewport(0, 0, target.width, target.height);
+    const bool surface_prepass = (early_lighting || gtao) && begin_surface_prepass(state);
+    render_surface_prepass(input, state, surface_prepass);
+    // Reuse the prepass depth without overwriting previously drawn sky or background.
+    if (surface_prepass) {
+        finish_surface_prepass(target);
+    }
+    glClearColor(
+        input.clear_colour[0], input.clear_colour[1], input.clear_colour[2], input.clear_colour[3]
+    );
+    state.reuse_prepass_depth = true;
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    auto& surface = state.surface_lighting;
+    surface.normals = state.target.normal_texture;
+    surface.depth =
+        surface_prepass && m_surface_prepass.samples() == 1 ? state.target.depth_texture : 0;
+    // The known selector only samples depth. A depth-only prepass already wrote the
+    // world attachment when that target exposes it as a single-sample texture.
+    if (!surface_prepass && input.prepares_world_depth && is_vulkan()
+        && render_opt::enabled(render_opt::Opt::ProbeSelectionDirectDepth)) {
+        surface.depth = target.depth_texture;
+    }
+    if (indirect_ao && m_ambient_occlusion->render(input, state.target, false, early_lighting)) {
+        if (early_lighting) {
+            surface.raw_ambient_visibility = m_ambient_occlusion->raw_texture();
+            surface.ao_scale = input.gtao_settings.half_resolution ? 2 : 1;
+            surface.ao_strength = input.gtao_settings.strength;
+        } else {
+            surface.ambient_visibility = m_ambient_occlusion->visibility_texture();
+        }
+        state.stats.draw_calls += early_lighting ? 0 : 1;
+        state.stats.triangles += early_lighting ? 0 : 1;
+        surface.depth = m_ambient_occlusion->depth_texture();
+    }
+    if (input.after_world_depth || early_lighting) {
+        crash::breadcrumb("probe coverage selection");
+        const stats::Scope selection("probe coverage selection", stats::kGpu);
+        std::string error;
+        if (!surface.depth
+            && ((m_selection_depth.width() == target.width
+                 && m_selection_depth.height() == target.height)
+                || m_selection_depth.create(target.width, target.height, error, 1, true))) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_selection_depth.id());
+            glBlitFramebuffer(
+                0,
+                0,
+                target.width,
+                target.height,
+                0,
+                0,
+                target.width,
+                target.height,
+                GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+                GL_NEAREST
+            );
+            surface.depth = m_selection_depth.depth_texture();
+        }
+        if (surface.depth && input.after_world_depth) {
+            input.after_world_depth({surface.depth, target.width, target.height});
+        }
+    }
+    if (surface.depth && early_lighting) {
+        crash::breadcrumb("early lighting");
+        for (const auto& r : m_renderers) {
+            if (r->enabled && r->needs_early_lighting(input)) {
+                r->render_early_lighting(surface, input, state);
+            }
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glViewport(0, 0, target.width, target.height);
+    glDepthMask(GL_TRUE);
+    if (discard_prepass) {
+        glClearDepth(0);
+        glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        state.reuse_prepass_depth = false;
+    }
+    stats::gauge("world depth reused", state.reuse_prepass_depth ? 1 : 0);
 }
 }  // namespace openrac::renderer

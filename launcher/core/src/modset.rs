@@ -1407,6 +1407,7 @@ mod tests {
             platform: Some(here()),
             fetch,
             hosts: remote::Hosts { api: API.into(), raw: RAW.into(), ..Default::default() },
+            maps: None,
         }
     }
 

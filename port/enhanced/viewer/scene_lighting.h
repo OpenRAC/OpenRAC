@@ -169,7 +169,7 @@ public:
         const renderer::Camera* camera,
         bool depth_matched
     ) const override;
-    bool render_early(
+    renderer::EarlyLightingCache render_early(
         unsigned depth,
         const renderer::FrameInput& input,
         const renderer::RenderTarget& target,

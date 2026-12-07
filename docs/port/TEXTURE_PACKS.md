@@ -116,8 +116,15 @@ keys. They are drawn into the font, but the font is still found by its file as
 the game made it, with the keys drawn over your picture.
 
 All key icons come from one picture: `Interface/727338c69845d62e.png`. It
-holds the letters, digits, signs, arrows and mouse icons, one per square. Each
-key is built from it, so it fits any bound key. The two boxes at the bottom
+holds the letters, digits, signs, arrows and mouse icons, one per square. The
+dump shows them as the game draws them: the game's own letters and digits, and
+the port's signs in the same style. Each square holds a whole 16 x 16 cell of
+the game's font. Each key is built from it, so it fits any bound key. Leave a
+square fully clear to keep what the dump shows there. If your pack replaces
+the flat font (`ec5ea9d925c138f8.png` in rac1), clear letter and digit squares
+take their letters from your font, so you do not draw them twice. The same
+goes for the signs the font has: `- = + / \ ; , . '` and the backquote (`\` is
+`/` mirrored, `=` two `-`). The two boxes at the bottom
 are the dark key plates (wide and narrow). The dump shows the game's own
 plates there. Draw your own plate there and it takes the place of the game's
 plate. Make a box fully clear to keep the game's plate. A dump made before
@@ -253,9 +260,11 @@ legacy PCSX2 filenames contain the source rectangle (`-r<hex>`). Crops are
 placed back in the interface atlas, so a crop changes only its rectangle.
 OpenRAC loads PNG and DDS replacements (DXT1, DXT3, DXT5, and 32-bit RGB/RGBA).
 A picture the cache lacks is read on another thread, and the original shows until it is
-ready (setting `pcsx2_pack_background`, on by default). The cache holds 512 MB (256 MB on
-Android). `pcsx2_pack_precache` reads the pack at the start, smallest files first, into a
-bigger cache (2 GB; 512 MB on Android). Both switches are also in the Developer tab.
+ready (setting `pcsx2_pack_background`, on by default). The cache gets the device's memory
+less 3 GB on Android (4 GB on desktop), at most half of it and at least 256 MB (512 MB on
+desktop). `pcsx2_pack_precache` fills it at the start, smallest files first. Both switches
+are also in the Developer tab. When the cache is full the log says so once: a DDS (DXT) pack
+takes 4 to 8 times less memory than PNG.
 Regular OpenRAC texture packs take priority. Region names containing only
 dimensions (`-rWxH`), dedicated mip levels, and other GS pixel formats still
 use the original textures. Some older level exports lost raw palette alpha values above
