@@ -502,6 +502,7 @@ perf_capture::Context context(const Shown& shown) {
             shown.frame_width,
             shown.frame_height
         ));
+    ctx.frame_pixels = static_cast<double>(shown.frame_width) * shown.frame_height;
     add("pacing",
         std::format(
             "tick {:.2f} ms, vsync {}, frames between ticks {}, refresh {}",

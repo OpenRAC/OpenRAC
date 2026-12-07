@@ -86,7 +86,9 @@ graphics is on, because the sweep measures its parts.
   game code and the GPU. It also shows the *work* of each thread, without time spent
   waiting. On a weaker device only the work counts.
 - **Sections**: every timed part of the frame, with CPU time, GPU time, draw calls and
-  triangles.
+  triangles. On Vulkan, a pass timed in a split frame also shows `frags`, its fragment
+  shader runs a frame, and `over`, those runs divided by the frame buffer's pixels (its
+  overdraw: 1.00 is each pixel shaded once). They need the device's pipeline statistics.
 - **Counters and gauges**: draws, uploads, binds and renderer stats.
 - **Timeline**: one row per second. A frame rate that drops while the work stays the same
   means the device is overheating.

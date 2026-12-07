@@ -927,6 +927,13 @@ void begin_buffers() {
     if (reset) {
         NativeCommandEncoder{f.upload}.reset_query_pool(f.timestamps, 0, kTimestamps);
         count_command(Command::Query);
+
+        // The fragment counts go with the timestamps they pair with.
+        if (f.fragments != VK_NULL_HANDLE) {
+            NativeCommandEncoder{f.upload}.reset_query_pool(f.fragments, 0, kTimestamps / 2);
+            count_command(Command::Query);
+        }
+
         f.frame_timing = Frame::FrameTiming::None;  // a start the pool held is gone with it
     }
     // The whole frame's GPU time from here to the end of `main` (stats::gpu_frame_begin, and the
@@ -984,6 +991,14 @@ bool timing_begin(std::uint64_t serial, int section) {
     }
     f.active_timing = static_cast<int>(f.timings.size());
     f.timings.push_back({serial, section, f.timestamp_used, split});
+
+    // Split, no pass is open around the section: its fragments can be counted, in `main`.
+    if (split && f.fragments != VK_NULL_HANDLE && !g->gpu.timing_upload) {
+        NativeCommandEncoder{f.main}.begin_query(f.fragments, f.timestamp_used / 2);
+        count_command(Command::Query);
+        f.timings.back().counted = true;
+    }
+
 #if defined(OPENRAC_GPU_MARKERS)
     if (env::flag(env::Var::GpuMarkers)
         && NativeCommandEncoder::supports_begin_debug_utils_label()) {
@@ -1024,6 +1039,13 @@ void timing_end() {
     if (timing.split) {
         end_rendering(PassEnd::Timing);
     }
+
+    // The fragment count ends where it began, between passes.
+    if (timing.counted) {
+        NativeCommandEncoder{f.main}.end_query(f.fragments, timing.first / 2);
+        count_command(Command::Query);
+    }
+
     NativeCommandEncoder{g->gpu.timing_upload ? f.upload : f.main}
         .write_timestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.timestamps, timing.first + 1);
     count_command(Command::Query);
@@ -1086,6 +1108,22 @@ void timing_results(Frame& f) {
             if (timing.split) {
                 stats::gpu_passes_split(timing.serial);
             }
+
+            // The section's fragment shader invocations, when they were counted.
+            std::uint64_t fragments = 0;
+            if (timing.counted
+                && vkGetQueryPoolResults(
+                       g->device,
+                       f.fragments,
+                       timing.first / 2,
+                       1,
+                       sizeof(fragments),
+                       &fragments,
+                       sizeof(fragments),
+                       VK_QUERY_RESULT_64_BIT
+                   ) == VK_SUCCESS) {
+                stats::gpu_fragments(timing.serial, timing.section, static_cast<double>(fragments));
+            }
             stats::gpu_result(
                 timing.serial, timing.section, ticks * g->properties.limits.timestampPeriod / 1e6
             );
@@ -1107,6 +1145,15 @@ void submit(
 
     end_rendering(PassEnd::Submit);
     Frame& f = frame();
+
+    // A query ends in the buffer it began in: a section still open loses its fragment count.
+    if (f.active_timing >= 0 && f.timings[static_cast<std::size_t>(f.active_timing)].counted) {
+        auto& timing = f.timings[static_cast<std::size_t>(f.active_timing)];
+        NativeCommandEncoder{f.main}.end_query(f.fragments, timing.first / 2);
+        count_command(Command::Query);
+        timing.counted = false;
+    }
+
     gpu_record();
     tracy_gpu_end_commands();
     const bool tight = render_opt::enabled(render_opt::Opt::VkTightSync);

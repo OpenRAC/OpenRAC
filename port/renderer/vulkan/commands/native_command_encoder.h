@@ -20,6 +20,7 @@ public:
     [[nodiscard]] static std::uint64_t image_work_count();
 
     void begin_debug_utils_label(const VkDebugUtilsLabelEXT* p_label_info);
+    void begin_query(VkQueryPool query_pool, std::uint32_t query);
     [[nodiscard]] static bool supports_begin_debug_utils_label();
     void begin_rendering(const VkRenderingInfo* p_rendering_info);
     void bind_descriptor_sets(
@@ -121,6 +122,7 @@ public:
         VkBuffer buffer, VkDeviceSize offset, std::uint32_t draw_count, std::uint32_t stride
     );
     void end_debug_utils_label();
+    void end_query(VkQueryPool query_pool, std::uint32_t query);
     [[nodiscard]] static bool supports_end_debug_utils_label();
     void end_rendering();
     void execute_commands(

@@ -33,6 +33,10 @@ void NativeCommandEncoder::begin_debug_utils_label(const VkDebugUtilsLabelEXT* p
     vkCmdBeginDebugUtilsLabelEXT(m_buffer, p_label_info);
 }
 
+void NativeCommandEncoder::begin_query(VkQueryPool query_pool, std::uint32_t query) {
+    vkCmdBeginQuery(m_buffer, query_pool, query, 0);
+}
+
 bool NativeCommandEncoder::supports_begin_debug_utils_label() {
     return vkCmdBeginDebugUtilsLabelEXT != nullptr;
 }
@@ -231,6 +235,10 @@ void NativeCommandEncoder::draw_indexed_indirect(
 
 void NativeCommandEncoder::end_debug_utils_label() {
     vkCmdEndDebugUtilsLabelEXT(m_buffer);
+}
+
+void NativeCommandEncoder::end_query(VkQueryPool query_pool, std::uint32_t query) {
+    vkCmdEndQuery(m_buffer, query_pool, query);
 }
 
 bool NativeCommandEncoder::supports_end_debug_utils_label() {

@@ -109,6 +109,7 @@ struct Section {
     double gpu_ms = -1.0;   // -1: not measured (not asked for, no timer queries, or not back yet)
     std::uint64_t draw_calls = 0;  // made while it was open, nested sections included
     std::uint64_t triangles = 0;   // made while it was open, nested sections included
+    double gpu_fragments = -1.0;   // fragment shader runs on the GPU; -1: not counted
 };
 
 // Times from its construction to its destruction, in the frame that is open. Sections nest.
@@ -341,6 +342,11 @@ void set_pass_sampling(int every);
 int pass_sampling();
 // Marks frame `serial` as one whose render passes the backend ended around its timed sections.
 void gpu_passes_split(std::uint64_t serial);
+
+// The fragment shader runs of a section timed in a split frame (pipeline statistics), for its
+// overdraw: a full-screen pass over each pixel once counts the picture's pixels. Comes before
+// the section's gpu_result.
+void gpu_fragments(std::uint64_t serial, int section, double count);
 
 // The GPU time of a whole frame, timed by a backend around all of its work. Vulkan does this
 // outside its render passes: on a tiled GPU (Adreno, Mali) a timestamp inside a render pass is
