@@ -51,16 +51,17 @@ Result<void> colour_inputs(
     }
     // Geometry is resolved before the draw so the plan sees its native allocation range.
     for (const auto& buffer : inputs.geometry) {
-        const auto read =
-            execution.read_buffer("vertex input", buffer.name, graph::Stage::VertexInput);
+        const auto read = execution.read_buffer(
+            "vertex input", buffer.name, graph::Stage::VertexInput, buffer.instanced
+        );
         // Missing geometry cannot produce a valid raster command.
         if (!read) {
             return unexpected(read.error());
         }
         pass.buffers.push_back(*read);
     }
-    const auto append_texture = [&](unsigned texture) -> Result<void> {
-        const auto image = execution.read_image("sampled input", texture, kShaders);
+    const auto append_texture = [&](unsigned texture, std::string_view label) -> Result<void> {
+        const auto image = execution.read_image(label, texture, kShaders);
         if (!image) {
             return unexpected(image.error());
         }
@@ -69,13 +70,13 @@ Result<void> colour_inputs(
     };
     // Refraction reads must follow their complete colour/depth snapshot producers.
     for (unsigned texture : inputs.textures) {
-        if (const auto read = append_texture(texture); !read) {
+        if (const auto read = append_texture(texture, "sampled input"); !read) {
             return read;
         }
     }
     for (const auto& texture : inputs.raster_textures) {
         if (texture.name) {
-            if (const auto read = append_texture(texture.name); !read) {
+            if (const auto read = append_texture(texture.name, texture.label); !read) {
                 return read;
             }
         }

@@ -48,6 +48,8 @@ export function modKind(kind: string): Label {
       return KIND_LABEL.builtIn;
     case "always-on":
       return KIND_LABEL.alwaysOn;
+    case "map":
+      return KIND_LABEL.map;
     default:
       return KIND_LABEL.pack;
   }
@@ -58,6 +60,7 @@ export function modHint(kind: string): string {
   if (kind === "built-in") return KIND_HINT.builtIn;
   if (kind === "always-on") return KIND_HINT.alwaysOn;
   if (kind === "tool") return KIND_HINT.tool;
+  if (kind === "map") return KIND_HINT.map;
 
   return kind === "native"
     ? KIND_HINT.native

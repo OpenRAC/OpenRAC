@@ -25,6 +25,7 @@ std::pair<u32, u32> PartTextureEntry::runtime_words(u32 bank) const {
         side > 0 ? 31u - static_cast<u32>(std::countl_zero(static_cast<u32>(side))) : 0u;
     const u32 lo = (bank + static_cast<u32>(palette)) * 16u + static_cast<u32>(csa);
     const u32 hi = (bank + static_cast<u32>(texture)) * 16u + log2_side;
+
     return {lo, hi};
 }
 
@@ -108,6 +109,7 @@ PartDefs parse_part_defs(ByteView index, s32 offset) {
 
     const auto base = static_cast<std::size_t>(offset);
     PartDefs defs;
+
     defs.header = index.read<std::array<s32, 4>>(base, "part_defs header");
     const auto [count, texture_count, data_offset, data_size] = defs.header;
     (void)texture_count;
@@ -131,6 +133,7 @@ PartDefs parse_part_defs(ByteView index, s32 offset) {
                         "part_defs blob"
                     )
                     .to_vector();
+
     return defs;
 }
 
@@ -143,6 +146,7 @@ IndexedImage bank_texture_image(ByteView bank, s32 palette, s32 texture, s32 wid
 
     const auto w = static_cast<u32>(width);
     const auto h = static_cast<u32>(height);
+
     return {
         w,
         h,
@@ -161,6 +165,7 @@ ParticleTextures parse_particle_textures(
     ByteView index, const ParticleTableRefs& refs, ByteView part_bank, ByteView fx_bank
 ) {
     ParticleTextures out;
+
     out.entries = read_core_table<PartTextureEntry>(
         index, refs.part_texture_count, refs.part_texture_offset, "part_textures"
     );

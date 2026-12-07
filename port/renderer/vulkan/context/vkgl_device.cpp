@@ -587,6 +587,8 @@ bool make_device(std::string& error) {
     features.drawIndirectFirstInstance = g->features.drawIndirectFirstInstance;
     features.multiDrawIndirect = g->features.multiDrawIndirect;
     features.multiViewport = g->features.multiViewport;
+    // The performance capture counts each timed pass's fragments (Frame::fragments).
+    features.pipelineStatisticsQuery = g->features.pipelineStatisticsQuery;
     features.textureCompressionBC = g->features.textureCompressionBC;
     features.textureCompressionASTC_LDR = g->features.textureCompressionASTC_LDR;
 #if OPENRAC_ENHANCED_RENDERING
@@ -893,6 +895,20 @@ bool make_frames() {
                 return false;
             }
         }
+
+        // The timed passes' fragment counts, where the device has pipeline statistics.
+        if (g->timestamp_bits && g->features.pipelineStatisticsQuery) {
+            VkQueryPoolCreateInfo queries{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            queries.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
+            queries.queryCount = kTimestamps / 2;
+            queries.pipelineStatistics =
+                VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT;
+            if (!check(
+                    vkCreateQueryPool(g->device, &queries, nullptr, &f.fragments), "fragment pool"
+                )) {
+                return false;
+            }
+        }
         VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         pool.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
         pool.queueFamilyIndex = g->family;
@@ -1093,6 +1109,7 @@ void destroy_all() {
             }
             vkDestroyCommandPool(g->device, f.pool, nullptr);
             vkDestroyQueryPool(g->device, f.timestamps, nullptr);
+            vkDestroyQueryPool(g->device, f.fragments, nullptr);
             vkDestroyFence(g->device, f.fence, nullptr);
             vkDestroySemaphore(g->device, f.acquired, nullptr);
         }

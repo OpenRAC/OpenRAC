@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -157,6 +158,11 @@ public:
         std::ranges::fill(m_slots, 0u);
     }
 
+    void set_packed_hash(bool packed) {
+        assert(m_entries.empty());
+        m_packed_hash = packed;
+    }
+
     [[nodiscard]] std::size_t size() const { return m_entries.size(); }
 
     [[nodiscard]] bool contains(const Key& key) const {
@@ -190,8 +196,18 @@ private:
         std::size_t hash;
     };
 
-    static std::size_t hash_key(const Key& key) {
+    std::size_t hash_key(const Key& key) const {
         std::uint64_t hash = 1469598103934665603ull;
+        if constexpr (sizeof(T) == 4 && N % 2 == 0) {
+            if (m_packed_hash) {
+                for (std::size_t word = 0; word < N; word += 2) {
+                    const auto pair =
+                        std::uint64_t(key[word]) | (std::uint64_t(key[word + 1]) << 32);
+                    hash = (hash ^ pair) * 1099511628211ull;
+                }
+                return static_cast<std::size_t>(hash ^ (hash >> 32));
+            }
+        }
         for (auto value : key) {
             hash = (hash ^ std::uint64_t(value)) * 1099511628211ull;
         }
@@ -223,6 +239,7 @@ private:
 
     std::vector<Entry> m_entries;
     std::vector<unsigned> m_slots;  // Zero for empty, otherwise the entry index plus one.
+    bool m_packed_hash = false;
 };
 
 // One page of the native material path: the material records and texture slots of up to
@@ -351,10 +368,14 @@ struct Frame {
         int section;
         std::uint32_t first;
         bool split = false;  // its render pass ended around it (split_for)
+        bool counted = false;  // its fragments counted in `fragments`, at query first / 2
         bool complete = false, reported = false;
     };
 
     VkQueryPool timestamps = VK_NULL_HANDLE;
+    // Fragment shader invocations of each split timed section (pipelineStatisticsQuery), one
+    // query for each pair of timestamps; null where the device cannot count them.
+    VkQueryPool fragments = VK_NULL_HANDLE;
     std::uint32_t timestamp_used = 0;
     // The whole frame's two timestamps, the pool's last two (kFrameTimestamp): written at the start
     // of `upload` and after `main`'s last render pass, for the stats frame `frame_serial`.
@@ -391,6 +412,7 @@ struct Frame {
     // the first `secondary_at` are this recording's.
     std::vector<VkCommandBuffer> secondaries;
     std::size_t secondary_at = 0;
+    CommandTape tape;  // The open deferred pass's commands under vk-pass-tape.
 };
 
 // A Vulkan image, its memory, views and the layout it was last left in. Owned through ImagePtr.
@@ -615,11 +637,20 @@ struct Sampled {
     renderer::graph::ImageRange range;
 };
 
+struct SampledImageLookup {
+    std::uint64_t image_serial = 0;
+    int base = 0, top = 0;
+    SamplerParams params;
+    Sampled resolved;
+};
+
 // The arrays a draw and descriptors() fill afresh each time, kept in the Context so that their
 // capacity stays and a draw allocates nothing once they have grown (vk-draw-cache). Each user
 // clears what it uses first; none is used by two functions at once.
 struct DrawScratch {
     std::vector<Sampled> samplers;                     // The draw's sampled textures.
+    // One previous graphics lookup per texture unit. The serial is unique within the context.
+    std::array<SampledImageLookup, kUnits> sampled_images;
     std::vector<Sampled> compute_samplers;
     std::vector<BufferRef> blocks;                     // descriptors(): the blocks it binds.
     std::vector<std::uint64_t> key;                    // descriptors(): the set's key.
@@ -739,9 +770,10 @@ struct Framebuffer {
 
 // What a pass of attachment-discard has to know when it ends, which is when its load and store
 // operations are chosen (vkgl_commands.cpp): its draws go into a secondary command buffer
-// meanwhile, and `main` points at it.
+// (or the frame's tape) meanwhile, and `main` points at it.
 struct OpenPass {
-    bool deferred = false;  // This pass is recorded into a secondary command buffer.
+    bool deferred = false;  // This pass is recorded into a secondary command buffer,
+    bool taped = false;     // or, under vk-pass-tape, kept on the frame's tape.
     VkCommandBuffer primary = VK_NULL_HANDLE;  // The frame's `main`, given back at the end.
     bool clear_colour = false;                 // The pass began with a clear of its colour,
     bool clear_depth = false;                  // of its depth,
@@ -1268,6 +1300,7 @@ struct Context {
     bool subgroup_extended_types = false;  // Subgroup operations on 16-bit values, enabled.
     bool shader_float16 = false;     // Actually enabled arithmetic, not 16-bit storage support.
     bool tile_based = false;         // tile_based(): the vendor's guess or OPENRAC_TILE_BASED.
+    bool pass_tape = false;          // guess_pass_tape(): Adreno before 650, or OPENRAC_PASS_TAPE.
     bool split_pass_timing = false;  // OPENRAC_GPU_PASS_TIMING: timed sections end their pass.
     // Pass sampling (stats::pass_sampling): the last frame asked about, whether it is split, and
     // the frames with timed sections counted so far.
@@ -1960,7 +1993,13 @@ VkDescriptorSet allocate_set(VkDescriptorSetLayout layout);
 
 // What sampler uniform `i` of program `p` reads now (what is bound to its unit), or the fallback of
 // the shader's type when nothing usable is bound.
-Sampled sampled(const Program& p, std::size_t i, bool fallback_only = false);
+Sampled sampled(
+    const Program& p,
+    std::size_t i,
+    bool fallback_only = false,
+    bool reuse_image = false,
+    DrawSubmissionProfile* profile = nullptr
+);
 // Returns the byte extent of a supported complete buffer-to-image transfer, or zero for unsupported storage.
 VkDeviceSize buffer_image_bytes(const Image& image);
 // Records the validated full-image copy without adding barriers or submissions.

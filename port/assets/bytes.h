@@ -28,6 +28,7 @@ static_assert(
     std::endian::native == std::endian::little, "the readers assume a little-endian host"
 );
 
+// The short names every reader uses for the console's fixed-size integers and its 32-bit float.
 using u8 = std::uint8_t;
 using u16 = std::uint16_t;
 using u32 = std::uint32_t;
@@ -44,6 +45,7 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// Throws an AssetError with the message `fmt` formats from `args`.
 template <typename... Args>
 [[noreturn]] void fail(std::format_string<Args...> fmt, Args&&... args) {
     throw AssetError(std::format(fmt, std::forward<Args>(args)...));
@@ -53,23 +55,34 @@ template <typename... Args>
 // view copies the pointer, never the bytes.
 class ByteView {
 public:
+    // Makes an empty view.
     constexpr ByteView() = default;
 
+    // Views `size` bytes at `data`, which must outlive the view.
     constexpr ByteView(const u8* data, std::size_t size) : m_data(data), m_size(size) {}
 
+    // Views the bytes of `bytes`, which must outlive the view.
+    // NOLINTNEXTLINE(google-explicit-constructor): a view converts implicitly, as std::span does
     constexpr ByteView(std::span<const u8> bytes) : m_data(bytes.data()), m_size(bytes.size()) {}
 
+    // Views the bytes of `bytes`; the vector must outlive the view and not grow while it lives.
+    // NOLINTNEXTLINE(google-explicit-constructor): a view converts implicitly, as std::span does
     ByteView(const std::vector<u8>& bytes) : m_data(bytes.data()), m_size(bytes.size()) {}
 
-    constexpr const u8* data() const { return m_data; }
+    // Returns the first byte's address.
+    [[nodiscard]] constexpr const u8* data() const { return m_data; }
 
-    constexpr std::size_t size() const { return m_size; }
+    // Returns the number of bytes in view.
+    [[nodiscard]] constexpr std::size_t size() const { return m_size; }
 
-    constexpr bool empty() const { return m_size == 0; }
+    // Returns whether the view has no bytes.
+    [[nodiscard]] constexpr bool empty() const { return m_size == 0; }
 
-    constexpr std::span<const u8> span() const { return {m_data, m_size}; }
+    // Returns the bytes as a span.
+    [[nodiscard]] constexpr std::span<const u8> span() const { return {m_data, m_size}; }
 
-    std::vector<u8> to_vector() const { return {m_data, m_data + m_size}; }
+    // Returns a copy of the bytes.
+    [[nodiscard]] std::vector<u8> to_vector() const { return {m_data, m_data + m_size}; }
 
     // Throws unless [offset, offset + length) lies inside the view.
     void check(std::size_t offset, std::size_t length, std::string_view what) const {
@@ -85,29 +98,37 @@ public:
         }
     }
 
-    ByteView sub(std::size_t offset, std::size_t length, std::string_view what = "range") const {
+    // Returns the `length` bytes at `offset`; throws, naming `what`, when they run past the end.
+    [[nodiscard]] ByteView sub(
+        std::size_t offset, std::size_t length, std::string_view what = "range"
+    ) const {
         check(offset, length, what);
         return {m_data + offset, length};
     }
 
-    ByteView tail(std::size_t offset, std::string_view what = "range") const {
+    // Returns the bytes from `offset` to the end; throws, naming `what`, when `offset` is past it.
+    [[nodiscard]] ByteView tail(std::size_t offset, std::string_view what = "range") const {
         check(offset, 0, what);
         return {m_data + offset, m_size - offset};
     }
 
-    // A trivially copyable record, read unaligned.
+    // Returns the trivially copyable record at `offset`, read unaligned; throws, naming `what`,
+    // when it runs past the end.
     template <typename T>
-    T read(std::size_t offset, std::string_view what = "value") const {
+    [[nodiscard]] T read(std::size_t offset, std::string_view what = "value") const {
         static_assert(std::is_trivially_copyable_v<T>);
         check(offset, sizeof(T), what);
         T value;
+
         std::memcpy(&value, m_data + offset, sizeof(T));
+
         return value;
     }
 
-    // `count` records of T, one after the other.
+    // Returns the `count` records of T at `offset`, one after the other; throws, naming `what`,
+    // when they run past the end.
     template <typename T>
-    std::vector<T> read_array(
+    [[nodiscard]] std::vector<T> read_array(
         std::size_t offset, std::size_t count, std::string_view what = "array"
     ) const {
         static_assert(std::is_trivially_copyable_v<T>);
@@ -128,54 +149,62 @@ public:
         return values;
     }
 
-    u8 u8_at(std::size_t o) const { return read<u8>(o, "u8"); }
+    // Each returns the value of its type at offset `o`, and throws when it runs past the end.
+    [[nodiscard]] u8 u8_at(std::size_t o) const { return read<u8>(o, "u8"); }
 
-    s8 s8_at(std::size_t o) const { return read<s8>(o, "s8"); }
+    [[nodiscard]] s8 s8_at(std::size_t o) const { return read<s8>(o, "s8"); }
 
-    u16 u16_at(std::size_t o) const { return read<u16>(o, "u16"); }
+    [[nodiscard]] u16 u16_at(std::size_t o) const { return read<u16>(o, "u16"); }
 
-    s16 s16_at(std::size_t o) const { return read<s16>(o, "s16"); }
+    [[nodiscard]] s16 s16_at(std::size_t o) const { return read<s16>(o, "s16"); }
 
-    u32 u32_at(std::size_t o) const { return read<u32>(o, "u32"); }
+    [[nodiscard]] u32 u32_at(std::size_t o) const { return read<u32>(o, "u32"); }
 
-    s32 s32_at(std::size_t o) const { return read<s32>(o, "s32"); }
+    [[nodiscard]] s32 s32_at(std::size_t o) const { return read<s32>(o, "s32"); }
 
-    u64 u64_at(std::size_t o) const { return read<u64>(o, "u64"); }
+    [[nodiscard]] u64 u64_at(std::size_t o) const { return read<u64>(o, "u64"); }
 
-    f32 f32_at(std::size_t o) const { return read<f32>(o, "f32"); }
+    [[nodiscard]] f32 f32_at(std::size_t o) const { return read<f32>(o, "f32"); }
 
-    // A NUL-terminated string of at most `max` bytes (the whole field when it
-    // has no NUL).
-    std::string string_at(std::size_t offset, std::size_t max) const {
+    // Returns the NUL-terminated string at `offset` of at most `max` bytes (the whole field when it
+    // has no NUL). It stops at the view's end; it throws only when `offset` is past it.
+    [[nodiscard]] std::string string_at(std::size_t offset, std::size_t max) const {
         check(offset, 0, "string");
         const std::size_t limit = std::min(max, m_size - offset);
         const u8* begin = m_data + offset;
         const void* nul = std::memchr(begin, 0, limit);
         const std::size_t length = nul ? static_cast<const u8*>(nul) - begin : limit;
-        return {reinterpret_cast<const char*>(begin), length};
+
+        return std::string(begin, begin + length);
     }
 
 private:
-    const u8* m_data = nullptr;
-    std::size_t m_size = 0;
+    const u8* m_data = nullptr;  // The first byte, owned by whoever made the view.
+    std::size_t m_size = 0;      // The number of bytes in view.
 };
 
 // Little-endian appends, for writers and for tests that build synthetic data.
 class ByteWriter {
 public:
+    // Returns the bytes written so far.
     std::vector<u8>& bytes() { return m_bytes; }
 
-    const std::vector<u8>& bytes() const { return m_bytes; }
+    // Returns the bytes written so far.
+    [[nodiscard]] const std::vector<u8>& bytes() const { return m_bytes; }
 
-    std::size_t size() const { return m_bytes.size(); }
+    // Returns the number of bytes written so far.
+    [[nodiscard]] std::size_t size() const { return m_bytes.size(); }
 
+    // Appends the bytes of `value`, a trivially copyable record.
     template <typename T>
     void put(const T& value) {
         static_assert(std::is_trivially_copyable_v<T>);
-        const auto* p = reinterpret_cast<const u8*>(&value);
-        m_bytes.insert(m_bytes.end(), p, p + sizeof(T));
+        const auto bytes = std::bit_cast<std::array<u8, sizeof(T)>>(value);
+
+        m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
     }
 
+    // Writes the bytes of `value` at `offset`, growing the buffer with zeros when it ends sooner.
     template <typename T>
     void put_at(std::size_t offset, const T& value) {
         static_assert(std::is_trivially_copyable_v<T>);
@@ -188,10 +217,12 @@ public:
         std::memcpy(m_bytes.data() + offset, &value, sizeof(T));
     }
 
+    // Appends `data`.
     void put_bytes(std::span<const u8> data) {
         m_bytes.insert(m_bytes.end(), data.begin(), data.end());
     }
 
+    // Appends `fill` bytes until the size is a multiple of `alignment`.
     void pad_to(std::size_t alignment, u8 fill = 0) {
         // Pad up to the next multiple of the alignment.
         while (m_bytes.size() % alignment != 0) {
@@ -199,9 +230,11 @@ public:
         }
     }
 
+    // Grows the buffer with zeros, or cuts it, to `size` bytes.
     void resize(std::size_t size) { m_bytes.resize(size); }
 
 private:
+    // The bytes written, in order.
     std::vector<u8> m_bytes;
 };
 

@@ -5,22 +5,10 @@
 
 #pragma once
 
+#include "renderer/gl/fullscreen_sources.h"
+
 namespace openrac::shader_sources::renderer_ui_backdrop_blur {
-inline constexpr const char* kVertex = R"glsl(#version 410 core
-
-out vec2 v_uv;
-
-void main() {
-
-    const vec2 corners[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-
-    v_uv = corners[gl_VertexID] * 0.5 + 0.5;
-
-    gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0);
-
-}
-
-)glsl";
+inline constexpr const char* kVertex = fullscreen::kVertex;
 inline constexpr const char* kFragment = R"glsl(#version 410 core
 
 in vec2 v_uv;

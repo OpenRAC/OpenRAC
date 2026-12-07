@@ -308,6 +308,8 @@ struct Settings {
     // button name ("paddle1", the Steam Controller's R4; "misc1"); or "none".
     std::string menu_bar_button = "start+back";
     bool mute_unfocused = false;  // silence while another window has the keyboard
+    // Photo mode writes how each photo was made into its PNG (docs/port/PHOTO_MODE.md).
+    bool photo_metadata = true;
     bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
     // Going Commando's cutscenes in a wide picture as the console's own 16:9 mode frames them (no
     // bars, the 4:3 side view); off keeps the 4:3 bars with the wider view.
@@ -361,8 +363,24 @@ void load(const std::filesystem::path& file);
 // video driver: checks and tools) keeps the window. Returns whether the mode changed.
 bool first_start_display(bool scripted);
 
+// True for a GPU too weak for the port's default picture (multisampling 4x, four times the draw
+// distance): phone GPUs (Adreno below 640, Mali-G below G71's line, Mali-T and Mali-400, PowerVR)
+// and desktop ones (Intel HD, UHD and Iris, AMD's older integrated Radeon, NVIDIA's GeForce MX and
+// GT). `renderer` is the GL renderer string ("Adreno (TM) 610", "Intel(R) UHD Graphics 620").
+bool low_end_gpu(std::string_view renderer);
+
+// A start on a low-end GPU (low_end_gpu): the keys the file load() read does not name draw as the
+// console does, without multisampling (msaa 1) and at the game's own draw distance (Original). A
+// file that names them keeps them, and `scripted` (checks and tools) changes nothing. Returns
+// whether a setting changed.
+bool first_start_graphics(std::string_view renderer, bool scripted);
+
 // The settings in one line, for the log and its header.
 std::string summary();
+
+// The settings that change the picture, one `key = value` line each, as the settings file writes
+// them. Photo mode puts them in each photo.
+std::string picture_lines();
 
 // Writes the settings to the file load() was given; nothing without one.
 void save();

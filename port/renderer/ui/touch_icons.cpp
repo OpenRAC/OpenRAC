@@ -11,6 +11,7 @@
 
 #include "nanosvg.h"
 #include "nanosvgrast.h"
+#include "renderer/frame/colour_transfer.h"
 
 namespace openrac::renderer::ui::touch_icons {
 namespace {
@@ -113,29 +114,8 @@ void make_texture() {
     if (s.texture == 0) {
         glGenTextures(1, &s.texture);
     }
-    glBindTexture(GL_TEXTURE_2D, s.texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(
-        GL_TEXTURE_2D,
-        0,
-        static_cast<GLint>(GL_RGBA8),
-        width,
-        height,
-        0,
-        GL_RGBA,
-        GL_UNSIGNED_BYTE,
-        pixels.data()
-    );
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    upload_rgba8_smooth(s.texture, width, height, pixels);
     s.mip_levels = std::bit_width(static_cast<unsigned>(std::max(width, height)));
-    glTexParameteri(
-        GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_LINEAR_MIPMAP_LINEAR)
-    );
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_LINEAR));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(GL_CLAMP_TO_EDGE));
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(GL_CLAMP_TO_EDGE));
-    glBindTexture(GL_TEXTURE_2D, 0);
     s.dirty = false;
 }
 

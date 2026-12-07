@@ -34,14 +34,14 @@ namespace cf = ps2;
 
 // The kernels use these as raw float bit patterns, because ConsoleMath works on the bits.
 
-constexpr u32 kOneBits = 0x3f80'0000;
+constexpr u32 kOneBits = 0x3f80'0000;      // 1.0f
 constexpr u32 k1024Bits = 0x4480'0000;     // world -> x1024
 constexpr u32 k131072Bits = 0x4800'0000;   // expanded mod world bound
 constexpr u32 kInv1024Bits = 0x3a80'0000;  // x1024 -> world
 constexpr u32 k2048Bits = 0x4500'0000;     // half a cell, x1024
 constexpr u32 k4096Bits = 0x4580'0000;     // a cell, x1024
 constexpr u32 k64Bits = 0x4280'0000;       // the hero groups' x64
-constexpr u32 kInv64Bits = 0x3c80'0000;
+constexpr u32 kInv64Bits = 0x3c80'0000;    // x64 -> world
 // The end marker of the cell walk's per-axis lists (a float > 1): never
 // selected by the merge, which runs for the counted crossings only.
 constexpr u32 kWalkEndBits = 0x5000'0000;
@@ -52,30 +52,43 @@ constexpr u32 kWalkEndBits = 0x5000'0000;
 // console's vector unit does (common/ps2_float.h). Used when a query must match the game bit for
 // bit.
 struct ConsoleMath {
+    // A float is its bit pattern.
     using F = u32;
 
+    // Returns the float with these bits.
     static F lit(u32 bits) { return bits; }
 
+    // Returns a host float as its bits.
     static F in(float x) { return std::bit_cast<u32>(x); }
 
+    // Returns the host float the bits stand for, as the console reads them.
     static float out(F x) { return cf::to_host(x); }
 
+    // Returns a + b, rounded as the console rounds.
     static F add(F a, F b) { return cf::add(a, b); }
 
+    // Returns a - b, rounded as the console rounds.
     static F sub(F a, F b) { return cf::sub(a, b); }
 
+    // Returns a * b, rounded as the console rounds.
     static F mul(F a, F b) { return cf::mul(a, b); }
 
+    // Returns a / b, as the console's divide gives it.
     static F div(F a, F b) { return cf::div(a, b); }
 
+    // Returns the square root, as the console's sqrt gives it.
     static F sqrt(F x) { return cf::sqrt(x); }
 
+    // Returns the smaller, as the console's min compares.
     static F min(F a, F b) { return cf::min(a, b); }
 
+    // Returns the larger, as the console's max compares.
     static F max(F a, F b) { return cf::max(a, b); }
 
+    // Converts an integer to a float with no fraction bits (itof0).
     static F itof(s32 i) { return cf::itof0(i); }
 
+    // Converts to an integer, truncating and saturating (ftoi0).
     static s32 ftoi(F x) { return cf::ftoi(x, 0); }
 
     // The sign bit (-0 counts), what bltz tests.
@@ -84,11 +97,13 @@ struct ConsoleMath {
     // Above +0, what bgtz on the raw word tests.
     static bool pos(F x) { return static_cast<s32>(x) > 0; }
 
+    // True for +0 only.
     static bool pos_zero(F x) { return x == 0; }
 
     // Comparisons of non-negative floats done on their bits as integers.
     static bool less(F a, F b) { return static_cast<s32>(a) - static_cast<s32>(b) < 0; }
 
+    // As less, a <= b.
     static bool less_equal(F a, F b) { return static_cast<s32>(a) - static_cast<s32>(b) <= 0; }
 
     // pminw / pmaxw of the bits as integers: negatives become +0.
@@ -96,6 +111,7 @@ struct ConsoleMath {
         return static_cast<u32>(std::max(std::min(static_cast<s32>(t), s32{kOneBits}), 0));
     }
 
+    // True when the bits are equal.
     static bool equal(F a, F b) { return a == b; }
 
     // |x| < 1 on the bits.
@@ -107,18 +123,25 @@ struct ConsoleMath {
 // The host's arithmetic: plain IEEE floats, with the console's behaviour at the edges (a zero
 // divisor, NaN, saturating conversions) kept. Faster than ConsoleMath and not bit exact.
 struct NativeMath {
+    // A float is a host float.
     using F = float;
 
+    // Returns the float with these bits.
     static F lit(u32 bits) { return std::bit_cast<float>(bits); }
 
+    // Returns a host float unchanged.
     static F in(float x) { return x; }
 
+    // Returns the float unchanged.
     static float out(F x) { return x; }
 
+    // Returns a + b.
     static F add(F a, F b) { return a + b; }
 
+    // Returns a - b.
     static F sub(F a, F b) { return a - b; }
 
+    // Returns a * b.
     static F mul(F a, F b) { return a * b; }
 
     // As the console, a zero divisor gives the largest magnitude, which keeps
@@ -134,14 +157,19 @@ struct NativeMath {
         return a / b;
     }
 
+    // Returns the square root of |x|, as the console's sqrt ignores the sign.
     static F sqrt(F x) { return std::sqrt(std::fabs(x)); }
 
+    // Returns the smaller; a when either is NaN.
     static F min(F a, F b) { return b < a ? b : a; }
 
+    // Returns the larger; a when either is NaN.
     static F max(F a, F b) { return b > a ? b : a; }
 
+    // Converts an integer to a float.
     static F itof(s32 i) { return static_cast<float>(i); }
 
+    // Converts to an integer, truncating, with the console's results for NaN and overflow.
     static s32 ftoi(F x) {
         // A NaN converts to 0, which is what the console's conversion gives.
         if (std::isnan(x)) {
@@ -161,16 +189,22 @@ struct NativeMath {
         return static_cast<s32>(x);
     }
 
+    // True when the sign bit is set (-0 counts).
     static bool neg(F x) { return std::signbit(x); }
 
+    // True above +0.
     static bool pos(F x) { return x > 0.0f; }
 
+    // True for +0 only.
     static bool pos_zero(F x) { return x == 0.0f && !std::signbit(x); }
 
+    // True when a < b.
     static bool less(F a, F b) { return a < b; }
 
+    // True when a <= b.
     static bool less_equal(F a, F b) { return a <= b; }
 
+    // Clamps to [0, 1]; a NaN gives 1.
     static F clamp01(F t) {
         // A NaN or anything above 1 clamps to 1.
         if (std::isnan(t) || t > 1.0f) {
@@ -180,8 +214,10 @@ struct NativeMath {
         return t > 0.0f ? t : 0.0f;
     }
 
+    // True when a == b.
     static bool equal(F a, F b) { return a == b; }
 
+    // True when |x| < 1.
     static bool magnitude_below_one(F x) { return std::fabs(x) < 1.0f; }
 };
 
@@ -194,15 +230,21 @@ using Int3 = std::array<s32, 3>;
 // Values are in x1024 units relative to a cell centre wherever the game keeps them so.
 template <typename M>
 struct Kernels {
+    // The arithmetic's float.
     using F = typename M::F;
+    // A vector of three.
     using V3 = std::array<F, 3>;
 
+    // Returns 1.0f.
     static F one() { return M::lit(kOneBits); }
 
+    // Returns the zero vector.
     static V3 zero3() { return {M::lit(0), M::lit(0), M::lit(0)}; }
 
+    // Returns a host vector in the arithmetic.
     static V3 in3(const std::array<float, 3>& v) { return {M::in(v[0]), M::in(v[1]), M::in(v[2])}; }
 
+    // Returns a vector as host floats.
     static std::array<float, 3> out3(const V3& v) {
         return {M::out(v[0]), M::out(v[1]), M::out(v[2])};
     }
@@ -250,6 +292,7 @@ struct Kernels {
     // vmul t, a, b; vadday.x ACC, t, t; vmaddz.x d, one, t: (x + y) + 1 * z.
     static F dot_x(const V3& a, const V3& b) {
         const V3 p = vmul(a, b);
+
         return M::add(M::add(p[0], p[1]), M::mul(one(), p[2]));
     }
 
@@ -257,6 +300,7 @@ struct Kernels {
     // kernels use where the sign is read from bit 63.
     static F dot_y(const V3& a, const V3& b) {
         const V3 p = vmul(a, b);
+
         return M::add(M::add(p[1], p[0]), M::mul(one(), p[2]));
     }
 
@@ -276,6 +320,7 @@ struct Kernels {
         for (std::size_t k = 0; k < 3; ++k) {
             const bool below = static_cast<s16>(h[k] - lo[k]) < 0;
             const bool above = static_cast<s16>(hi[k] - h[k]) < 0;
+
             code |= (u32{below} | u32{above} << 1) << (8 * k);
         }
 
@@ -288,11 +333,13 @@ struct Kernels {
         const CollisionCell& cell, const std::array<s16, 3>& lo, const std::array<s16, 3>& hi
     ) {
         std::vector<Vertex> out;
+
         out.reserve(cell.packed.size());
 
         // Decode every packed vertex of the cell once, so each triangle test reuses it.
         for (const PackedCollisionVertex& pv : cell.packed) {
             const auto f = pv.fields();
+
             const std::array<s16, 3> h{
                 static_cast<s16>(f[0] << 6),
                 static_cast<s16>(f[1] << 6),
@@ -306,8 +353,8 @@ struct Kernels {
 
     // A triangle to test: three vertex indices and the face's type byte.
     struct Triangle {
-        std::array<u32, 3> v;
-        u8 type;
+        std::array<u32, 3> v;  // indices into the cell's vertices
+        u8 type;               // the face's collision type byte
     };
 
     // The triangles the kernels test, in order: every face record as (v0, v1,
@@ -317,9 +364,11 @@ struct Kernels {
         const std::size_t count =
             cell.header.extended ? cell.header.face_count : (cell.header.face_count & 0xff);
         const std::size_t faces = std::min<std::size_t>(count, cell.faces.size());
+
         const std::size_t quads =
             std::min({std::size_t{cell.header.quad_count}, cell.faces.size(), cell.quad_v3.size()});
         std::vector<Triangle> out;
+
         out.reserve(faces + quads);
 
         // First every face as (v0, v1, v2).
@@ -331,6 +380,7 @@ struct Kernels {
         // do.
         for (std::size_t i = 0; i < quads; ++i) {
             const auto& f = cell.faces[i];
+
             out.push_back({{f.v[0], f.v[2], cell.quad_v3[i]}, f.type});
         }
 
@@ -346,31 +396,71 @@ struct Kernels {
     // The cell at integer coordinates `c`, or null when it is empty or missing.
     static const CollisionCell* cell_of(const CollisionMesh& mesh, const Int3& c) {
         const CollisionCell* cell = mesh.find_cell(c[0], c[1], c[2]);
+
         // A cell without vertices is skipped (none is on the disc).
         return cell && cell->header.vertex_count != 0 ? cell : nullptr;
     }
 
     // The running best hit.
     struct Best {
-        s32 kind;
-        V3 point;
-        V3 normal;
-        std::array<V3, 3> tri;
+        s32 kind;               // as CollisionHit::kind
+        V3 point;               // as CollisionHit::point, in the kernel's units
+        V3 normal;              // as CollisionHit::normal
+        std::array<V3, 3> tri;  // the hit triangle, in the kernel's units
     };
 
-    // A triangle hit: `point` is P - v0, the vertices relative to `centre`.
-    static Best record(
-        u8 type,
-        const V3& point,
-        const V3& normal,
-        const V3& v0,
-        const V3& e1,
-        const V3& e2,
-        const V3& centre
+    // A triangle's first vertex, its edges from that vertex and its face normal.
+    struct TriangleFrame {
+        V3 v0;  // the first vertex
+        V3 e1;  // the first edge, v1 - v0
+        V3 e2;  // the second edge, v2 - v0
+        V3 n;   // the face normal, e2 x e1
+    };
+
+    // The frame of the triangle (v0, v1, v2).
+    static TriangleFrame triangle_frame(const V3& v0, const V3& v1, const V3& v2) {
+        const V3 e1 = vsub(v1, v0);
+        const V3 e2 = vsub(v2, v0);
+
+        return {v0, e1, e2, cross(e2, e1)};
+    }
+
+    // Calls test(type, frame) for each triangle of `cell`, in the kernels' order, that is not
+    // wholly outside the box [lo, hi] on some axis and that `flags` do not exclude.
+    template <typename Test>
+    static void for_each_candidate(
+        const CollisionCell& cell,
+        const std::array<s16, 3>& lo,
+        const std::array<s16, 3>& hi,
+        u32 flags,
+        const Test& test
     ) {
-        const V3 v0_abs = vadd(v0, centre);
+        const auto verts = decode_vertices(cell, lo, hi);
+
+        // Every triangle of the cell, in the kernels' order.
+        for (const Triangle& tri : cell_triangles(cell)) {
+            const Vertex& v0 = verts[tri.v[0]];
+            const Vertex& v1 = verts[tri.v[1]];
+            const Vertex& v2 = verts[tri.v[2]];
+
+            // Skip triangles wholly outside the box on some axis, and the ones the flags exclude.
+            if ((v0.code & v1.code & v2.code) != 0 || excluded(flags, tri.type)) {
+                continue;
+            }
+
+            test(tri.type, triangle_frame(v0.p, v1.p, v2.p));
+        }
+    }
+
+    // A triangle hit: `point` is P - v0, the triangle's vertices relative to `centre`.
+    static Best record(u8 type, const V3& point, const TriangleFrame& t, const V3& centre) {
+        const V3 v0_abs = vadd(t.v0, centre);
+
         return {
-            0x1000 + type, vadd(point, v0_abs), normal, {v0_abs, vadd(e1, v0_abs), vadd(e2, v0_abs)}
+            0x1000 + type,
+            vadd(point, v0_abs),
+            t.n,
+            {v0_abs, vadd(t.e1, v0_abs), vadd(t.e2, v0_abs)},
         };
     }
 
@@ -378,6 +468,7 @@ struct Kernels {
     // world units; `pushed` is the push-out centre of the volume queries, if any.
     static CollisionHit output(const Best& b, F best, const std::optional<V3>& pushed, F scale) {
         CollisionHit hit;
+
         hit.kind = b.kind;
         hit.point = out3(vmuls(b.point, scale));
 
@@ -394,6 +485,7 @@ struct Kernels {
         }
 
         hit.best = M::out(best);
+
         return hit;
     }
 
@@ -410,8 +502,10 @@ struct Kernels {
                 return false;
             }
 
-            // The larger end is not below 1024, so the segment leaves the grid.
+            // An expanded mesh's grid reaches 131072 on each axis instead of 1024.
             const F limit = M::lit(expanded ? k131072Bits : k1024Bits);
+
+            // The larger end is not below 1024, so the segment leaves the grid.
             if (!M::neg(M::sub(M::max(a[k], b[k]), limit))) {
                 return false;
             }
@@ -422,9 +516,82 @@ struct Kernels {
 
     // One cell the segment passes through, and the parameter t at which it enters it.
     struct WalkEntry {
-        F t;
-        Int3 cell;
+        F t;        // where the segment enters the cell
+        Int3 cell;  // the cell's coordinates
     };
+
+    // Where the segment a1024 -> b1024 crosses the planes between the cells of its ends, `s` and
+    // `e`: per axis, t clamped to [0, 1] in the order the segment meets them. Sets `dir` to the
+    // step along each axis.
+    static std::array<std::vector<F>, 3> axis_crossings(
+        const V3& a1024, const V3& b1024, const Int3& s, const Int3& e, Int3& dir
+    ) {
+        const V3 d = vsub(b1024, a1024);
+        std::array<std::vector<F>, 3> lists;
+
+        // For each axis, list where the segment crosses the planes between its first and last cell.
+        for (std::size_t k = 0; k < 3; ++k) {
+            const F q = M::div(one(), d[k]);  // vdiv Q, vf0w, vf1x
+            s32 at = e[k] - s[k] >= 0 ? s[k] : s[k] + 1;
+            const s32 end = e[k] - s[k] >= 0 ? e[k] : e[k] + 1;
+            const s32 step = e[k] - s[k] >= 0 ? 1 : -1;
+
+            dir[k] = step;
+
+            // One plane per cell boundary crossed, in the direction the segment moves along this
+            // axis.
+            while (at != end) {
+                at += step;
+                // The plane at*4 in x1024 units; t = (plane - a) / d clamped
+                // to [0, 1] on its bits.
+                const F t = M::mul(M::sub(M::itof(at * 4096), a1024[k]), q);
+
+                lists[k].push_back(M::clamp01(t));
+            }
+        }
+
+        return lists;
+    }
+
+    // Merges the three sorted crossing `lists` into one walk from cell `s`, a step of `dir` per
+    // crossing. Merges on the bits; ties go x, then y, then z.
+    static std::vector<WalkEntry> merge_crossings(
+        const std::array<std::vector<F>, 3>& lists, const Int3& dir, const Int3& s
+    ) {
+        const std::size_t total = lists[0].size() + lists[1].size() + lists[2].size();
+        std::vector<WalkEntry> out;
+
+        out.reserve(total + 1);
+        out.push_back({M::lit(0), s});
+        Int3 cell = s;
+        std::array<std::size_t, 3> next{};
+
+        auto head = [&](std::size_t k) {
+            return next[k] < lists[k].size() ? lists[k][next[k]] : M::lit(kWalkEndBits);
+        };
+
+        // Merge the three sorted crossing lists into one walk, a step per crossing.
+        for (std::size_t n = 0; n < total; ++n) {
+            const F x = head(0);
+            const F y = head(1);
+            const F z = head(2);
+            std::size_t k = 0;
+
+            // Pick the axis whose next crossing comes first, with ties to x, then y, then z.
+            if (M::less(y, x)) {
+                k = M::less(z, y) ? 2 : 1;
+            } else if (M::less(z, x)) {
+                // y is not first, but z comes before x.
+                k = 2;
+            }
+
+            cell[k] += dir[k];
+            out.push_back({head(k), cell});
+            ++next[k];
+        }
+
+        return out;
+    }
 
     // The cell list of the segment (0x2119b0..0x211b38) in walk order,
     // without the t = 1 terminator. Nothing for a zero-length segment: both
@@ -453,61 +620,10 @@ struct Kernels {
             return std::vector<WalkEntry>{{M::lit(0), s}};
         }
 
-        const V3 d = vsub(b1024, a1024);
-        std::array<std::vector<F>, 3> lists;
         Int3 dir{};
+        const auto lists = axis_crossings(a1024, b1024, s, e, dir);
 
-        // For each axis, list where the segment crosses the planes between its first and last cell.
-        for (std::size_t k = 0; k < 3; ++k) {
-            const F q = M::div(one(), d[k]);  // vdiv Q, vf0w, vf1x
-            s32 at = e[k] - s[k] >= 0 ? s[k] : s[k] + 1;
-            const s32 end = e[k] - s[k] >= 0 ? e[k] : e[k] + 1;
-            const s32 step = e[k] - s[k] >= 0 ? 1 : -1;
-            dir[k] = step;
-
-            // One plane per cell boundary crossed, in the direction the segment moves along this
-            // axis.
-            while (at != end) {
-                at += step;
-                // The plane at*4 in x1024 units; t = (plane - a) / d clamped
-                // to [0, 1] on its bits.
-                const F t = M::mul(M::sub(M::itof(at * 4096), a1024[k]), q);
-                lists[k].push_back(M::clamp01(t));
-            }
-        }
-
-        // Merge on the bits; ties go x, then y, then z.
-        const std::size_t total = lists[0].size() + lists[1].size() + lists[2].size();
-        std::vector<WalkEntry> out;
-        out.reserve(total + 1);
-        out.push_back({M::lit(0), s});
-        Int3 cell = s;
-        std::array<std::size_t, 3> next{};
-        auto head = [&](std::size_t k) {
-            return next[k] < lists[k].size() ? lists[k][next[k]] : M::lit(kWalkEndBits);
-        };
-
-        // Merge the three sorted crossing lists into one walk, a step per crossing.
-        for (std::size_t n = 0; n < total; ++n) {
-            const F x = head(0);
-            const F y = head(1);
-            const F z = head(2);
-            std::size_t k = 0;
-
-            // Pick the axis whose next crossing comes first, with ties to x, then y, then z.
-            if (M::less(y, x)) {
-                k = M::less(z, y) ? 2 : 1;
-            } else if (M::less(z, x)) {
-                // y is not first, but z comes before x.
-                k = 2;
-            }
-
-            cell[k] += dir[k];
-            out.push_back({head(k), cell});
-            ++next[k];
-        }
-
-        return out;
+        return merge_crossings(lists, dir, s);
     }
 
     // The public form of walk(): the cells of the segment p0 -> p1 with their entry parameters,
@@ -545,37 +661,35 @@ struct Kernels {
         return out;
     }
 
-    // A segment-triangle hit: the parameter, the point, the normal and the edges.
+    // A segment-triangle hit: the parameter and the point.
     struct LineTriangleHit {
-        F t;
+        F t;   // the segment parameter of the hit
         V3 p;  // P - v0
-        V3 n;
-        V3 e1;
-        V3 e2;
     };
 
-    // The segment against one triangle: a hit strictly before best_t.
+    // The segment query: the segment in x1024 units and the best hit so far.
+    struct LineQuery {
+        u32 flags;                 // the query's collision_flags
+        V3 a1024;                  // the segment's start
+        V3 b1024;                  // the segment's end
+        V3 d;                      // vf13: b1024 - a1024
+        F best_t;                  // vf24.x: the parameter of the best hit
+        std::optional<Best> best;  // the best hit so far
+    };
+
+    // The segment of `q`, from a_rel to b_rel relative to the cell centre, against one triangle: a
+    // hit strictly before best_t.
     static std::optional<LineTriangleHit> line_triangle(
-        u32 flags,
-        const V3& d,
-        const V3& a_rel,
-        const V3& b_rel,
-        const V3& v0,
-        const V3& v1,
-        const V3& v2,
-        F best_t
+        const LineQuery& q, const V3& a_rel, const V3& b_rel, const TriangleFrame& t
     ) {
-        const V3 e1 = vsub(v1, v0);
-        const V3 e2 = vsub(v2, v0);
-        const V3 n = cross(e2, e1);
-        const F dn = dot_x(d, n);
-        const F s0 = dot_x(vsub(v0, a_rel), n);
-        const F s1 = dot_x(vsub(v0, b_rel), n);
-        const F q = M::div(s0, dn);
+        const F dn = dot_x(q.d, t.n);
+        const F s0 = dot_x(vsub(t.v0, a_rel), t.n);
+        const F s1 = dot_x(vsub(t.v0, b_rel), t.n);
+        const F at = M::div(s0, dn);
 
         // Back-face culling: unless the faces are two-sided, the segment must go from the front to
         // the back.
-        if ((flags & collision_flags::kTwoSided) == 0 && (!M::neg(s0) || !M::pos(s1))) {
+        if ((q.flags & collision_flags::kTwoSided) == 0 && (!M::neg(s0) || !M::pos(s1))) {
             return std::nullopt;
         }
 
@@ -584,11 +698,11 @@ struct Kernels {
             return std::nullopt;
         }
 
-        const V3 p = vmadds(vsub(a_rel, v0), d, q);
-        const F c0 = dot_x(cross(p, e1), n);
-        const F c1 = dot_x(cross(e2, p), n);
-        const F c2 = dot_x(cross(vsub(p, e1), vsub(e2, e1)), n);
-        const F margin = M::sub(best_t, q);
+        const V3 p = vmadds(vsub(a_rel, t.v0), q.d, at);
+        const F c0 = dot_x(cross(p, t.e1), t.n);
+        const F c1 = dot_x(cross(t.e2, p), t.n);
+        const F c2 = dot_x(cross(vsub(p, t.e1), vsub(t.e2, t.e1)), t.n);
+        const F margin = M::sub(q.best_t, at);
 
         // The point must be inside all three edges, and the hit must be nearer than the best so
         // far.
@@ -596,12 +710,61 @@ struct Kernels {
             return std::nullopt;
         }
 
-        return LineTriangleHit{q, p, n, e1, e2};
+        return LineTriangleHit{at, p};
     }
 
     // The cell centre in x1024 units: the cell origin (c << 12) plus half a cell (2048).
     static Int3 centre_int(const Int3& c) {
         return {(c[0] << 12) + 2048, (c[1] << 12) + 2048, (c[2] << 12) + 2048};
+    }
+
+    // The box of the stretch of the segment of `q` from t_enter to t_next, integer x1024 relative
+    // to the cell centre `ci`, widened by one: its low and high corners.
+    static std::pair<std::array<s16, 3>, std::array<s16, 3>> stretch_box(
+        const LineQuery& q, const Int3& ci, F t_enter, F t_next
+    ) {
+        const V3 pe = vmadds(q.a1024, q.d, t_enter);
+        const V3 pn = vmadds(q.a1024, q.d, t_next);
+        std::array<s16, 3> lo{};
+        std::array<s16, 3> hi{};
+
+        // Box of the segment's stretch in this cell, per axis, relative to the cell centre.
+        for (std::size_t k = 0; k < 3; ++k) {
+            const s32 enter =
+                static_cast<s32>(static_cast<u32>(M::ftoi(pe[k])) - static_cast<u32>(ci[k]));
+            const s32 leave =
+                static_cast<s32>(static_cast<u32>(M::ftoi(pn[k])) - static_cast<u32>(ci[k]));
+            lo[k] = static_cast<s16>(std::min(enter, leave) - 1);
+            hi[k] = static_cast<s16>(std::max(enter, leave) + 1);
+        }
+
+        return {lo, hi};
+    }
+
+    // Tests the triangles of `cell`, at `c`, against the stretch of the segment of `q` from
+    // t_enter to t_next, keeping each hit nearer than the best in `q`.
+    static void line_cell(
+        LineQuery& q, const CollisionCell& cell, const Int3& c, F t_enter, F t_next
+    ) {
+        const Int3 ci = centre_int(c);
+
+        const auto [lo, hi] = stretch_box(q, ci, t_enter, t_next);
+        const V3 centre{M::itof(ci[0]), M::itof(ci[1]), M::itof(ci[2])};  // vf16
+        const V3 a_rel = vsub(q.a1024, centre);                           // vf14
+        const V3 b_rel = vsub(q.b1024, centre);                           // vf15
+
+        // Keep each hit nearer than the best so far.
+        for_each_candidate(cell, lo, hi, q.flags, [&](u8 type, const TriangleFrame& t) {
+            const auto hit = line_triangle(q, a_rel, b_rel, t);
+
+            // No hit nearer than the best so far on this triangle.
+            if (!hit) {
+                return;
+            }
+
+            q.best_t = hit->t;
+            q.best = record(type, hit->p, t, centre);
+        });
     }
 
     // The segment query: the nearest hit along p0 -> p1, walking the cells in order.
@@ -614,8 +777,10 @@ struct Kernels {
         const V3 a = in3(p0);
         const V3 b = in3(p1);
 
-        // A segment outside the grid hits nothing.
+        // A mesh with either 32-bit offset table was written by the editor for a wider grid.
         const bool expanded = mesh.has_extended_leaf_index || mesh.has_extended_slab_index;
+
+        // A segment outside the grid hits nothing.
         if (!in_world(a, b, expanded)) {
             return std::nullopt;
         }
@@ -629,9 +794,7 @@ struct Kernels {
             return std::nullopt;
         }
 
-        const V3 d = vsub(b1024, a1024);  // vf13
-        F best_t = one();                 // vf24.x
-        std::optional<Best> best;
+        LineQuery q{flags, a1024, b1024, vsub(b1024, a1024), one(), std::nullopt};
 
         // Visit the cells in the order the segment enters them, nearest first.
         for (std::size_t i = 0; i < list->size(); ++i) {
@@ -645,70 +808,24 @@ struct Kernels {
             }
 
             // A hit found earlier than this cell's entry cannot be beaten by later cells.
-            if (best && M::less_equal(best_t, t_enter)) {
+            if (q.best && M::less_equal(q.best_t, t_enter)) {
                 break;
             }
 
             const CollisionCell* cell = cell_of(mesh, c);
 
             // A cell with no geometry is skipped.
-            if (!cell) {
-                continue;
-            }
-
-            // The box of the cell's stretch of segment, integer x1024
-            // relative to the centre, widened by one.
-            const Int3 ci = centre_int(c);
-            const V3 pe = vmadds(a1024, d, t_enter);
-            const V3 pn = vmadds(a1024, d, t_next);
-            std::array<s16, 3> lo{};
-            std::array<s16, 3> hi{};
-
-            // Box of the segment's stretch in this cell, per axis, relative to the cell centre.
-            for (std::size_t k = 0; k < 3; ++k) {
-                const s32 enter =
-                    static_cast<s32>(static_cast<u32>(M::ftoi(pe[k])) - static_cast<u32>(ci[k]));
-                const s32 leave =
-                    static_cast<s32>(static_cast<u32>(M::ftoi(pn[k])) - static_cast<u32>(ci[k]));
-                lo[k] = static_cast<s16>(std::min(enter, leave) - 1);
-                hi[k] = static_cast<s16>(std::max(enter, leave) + 1);
-            }
-
-            const V3 centre{M::itof(ci[0]), M::itof(ci[1]), M::itof(ci[2])};  // vf16
-            const V3 a_rel = vsub(a1024, centre);                             // vf14
-            const V3 b_rel = vsub(b1024, centre);                             // vf15
-            const auto verts = decode_vertices(*cell, lo, hi);
-
-            // Test every triangle of the cell, in the kernels' order.
-            for (const Triangle& tri : cell_triangles(*cell)) {
-                const Vertex& v0 = verts[tri.v[0]];
-                const Vertex& v1 = verts[tri.v[1]];
-                const Vertex& v2 = verts[tri.v[2]];
-
-                // Skip triangles wholly outside the box on some axis, and the ones the flags
-                // exclude.
-                if ((v0.code & v1.code & v2.code) != 0 || excluded(flags, tri.type)) {
-                    continue;
-                }
-
-                const auto hit = line_triangle(flags, d, a_rel, b_rel, v0.p, v1.p, v2.p, best_t);
-
-                // No hit nearer than the best so far on this triangle.
-                if (!hit) {
-                    continue;
-                }
-
-                best_t = hit->t;
-                best = record(tri.type, hit->p, hit->n, v0.p, hit->e1, hit->e2, centre);
+            if (cell) {
+                line_cell(q, *cell, c, t_enter, t_next);
             }
         }
 
         // Nothing was hit in any cell.
-        if (!best) {
+        if (!q.best) {
             return std::nullopt;
         }
 
-        return output(*best, best_t, std::nullopt, M::lit(kInv1024Bits));
+        return output(*q.best, q.best_t, std::nullopt, M::lit(kInv1024Bits));
     }
 
     // ---- The sphere and the capsule ----
@@ -717,14 +834,14 @@ struct Kernels {
     // A sphere or capsule prepared for the cell walk: centre, box and radius in the units the
     // kernels use. The capsule is a sphere swept up by `h1024`.
     struct Volume {
-        V3 c1024;  // vf31: the centre, or the capsule's base
-        V3 lo;     // the query box in world units (vf19 / vf20 before scaling)
-        V3 hi;
-        V3 lo1024;
-        V3 hi1024;
-        F r1024;  // vf30.x
-        F h1024;  // vf30.z, the capsule only
-        F rr;     // (r * 1024)^2, vf24.x before the shrink
+        V3 c1024;   // vf31: the centre, or the capsule's base
+        V3 lo;      // the query box in world units (vf19 / vf20 before scaling)
+        V3 hi;      // the box's high corner, world units
+        V3 lo1024;  // lo in x1024 units
+        V3 hi1024;  // hi in x1024 units
+        F r1024;    // vf30.x
+        F h1024;    // vf30.z, the capsule only
+        F rr;       // (r * 1024)^2, vf24.x before the shrink
     };
 
     // The bounds checks: c - r >= 0 and hi - 1024 < 0 on every axis (MAC
@@ -767,8 +884,10 @@ struct Kernels {
 
         // The box must stay below 1024 on every axis.
         for (std::size_t k = 0; k < 3; ++k) {
-            // The high corner reaches 1024, so the volume leaves the grid.
+            // An expanded mesh's grid reaches 131072 on each axis instead of 1024.
             const F limit = M::lit(expanded ? k131072Bits : k1024Bits);
+
+            // The high corner reaches 1024, so the volume leaves the grid.
             if (!M::neg(M::sub(v.hi[k], limit))) {
                 return std::nullopt;
             }
@@ -784,7 +903,47 @@ struct Kernels {
         v.hi1024 = vmuls(v.hi, M::lit(k1024Bits));
         v.h1024 = height ? M::mul(M::in(*height), M::lit(k1024Bits)) : M::lit(0);
         v.rr = M::mul(v.r1024, v.r1024);
+
         return v;
+    }
+
+    // Whether the base sphere of `v` reaches into cell `c`: the squared distance from the centre
+    // to the cell's box, ((-r^2 + dx^2) + dy^2) + dz^2 with `negative_rr` = -r^2, is below 0.
+    static bool touches_cell(const Volume& v, const Int3& c, F negative_rr) {
+        V3 p{};
+
+        // Clamp the centre onto the cell's box per axis, giving the nearest point of the cell.
+        for (std::size_t k = 0; k < 3; ++k) {
+            const F cmin = M::itof(c[k] * 4096);
+            const F cmax = M::add(cmin, M::lit(k4096Bits));
+
+            p[k] = M::min(M::max(cmin, v.c1024[k]), cmax);
+        }
+
+        const V3 sq = vmul(vsub(p, v.c1024), vsub(p, v.c1024));
+
+        const F s =
+            M::add(M::add(M::add(negative_rr, sq[0]), M::mul(one(), sq[1])), M::mul(one(), sq[2]));
+
+        return M::neg(s);
+    }
+
+    // Appends to `out` the cells of the X row from `first` to x = `x_last` that the base sphere of
+    // `v` reaches into, in X order.
+    static void append_touching_row(
+        const Volume& v, const Int3& first, s32 x_last, std::vector<Int3>& out
+    ) {
+        const F negative_rr = M::sub(M::lit(0), v.rr);  // vf14.y
+
+        // X runs innermost, the order the game visits cells in.
+        for (s32 x = first[0]; x <= x_last; ++x) {
+            const Int3 c{x, first[1], first[2]};
+
+            // Keep the cell when its nearest point is inside the sphere.
+            if (touches_cell(v, c, negative_rr)) {
+                out.push_back(c);
+            }
+        }
     }
 
     // Every cell of the box (vftoi0(p) >> 2), Z outer, Y, X inner, kept when
@@ -801,48 +960,26 @@ struct Kernels {
             hi[k] = static_cast<s32>(static_cast<u32>(M::ftoi(v.hi[k])) >> 2);
         }
 
-        const F negative_rr = M::sub(M::lit(0), v.rr);  // vf14.y
         std::vector<Int3> out;
 
         // Z is the outer loop, then Y, then X, the order the game visits cells in.
         for (s32 z = lo[2]; z <= hi[2]; ++z) {
             // Y runs inside Z.
             for (s32 y = lo[1]; y <= hi[1]; ++y) {
-                // X runs innermost.
-                for (s32 x = lo[0]; x <= hi[0]; ++x) {
-                    const Int3 c{x, y, z};
-                    V3 p{};
-
-                    // Clamp the centre onto the cell's box per axis, giving the nearest point of
-                    // the cell.
-                    for (std::size_t k = 0; k < 3; ++k) {
-                        const F cmin = M::itof(c[k] * 4096);
-                        const F cmax = M::add(cmin, M::lit(k4096Bits));
-                        p[k] = M::min(M::max(cmin, v.c1024[k]), cmax);
-                    }
-
-                    const V3 sq = vmul(vsub(p, v.c1024), vsub(p, v.c1024));
-                    const F s = M::add(
-                        M::add(M::add(negative_rr, sq[0]), M::mul(one(), sq[1])),
-                        M::mul(one(), sq[2])
-                    );
-
-                    // Keep the cell when its nearest point is inside the sphere.
-                    if (M::neg(s)) {
-                        out.push_back(c);
-                    }
-                }
+                append_touching_row(v, {lo[0], y, z}, hi[0], out);
             }
         }
 
         return out;
     }
 
+    // A volume seen from one cell: its centre and its box relative to the cell centre, in x1024
+    // units, the box truncated to the s16 the vertex test compares with.
     struct CellFrame {
-        V3 centre;  // vf23
-        V3 c_rel;   // vf22: the centre relative to the cell centre
-        std::array<s16, 3> lo;
-        std::array<s16, 3> hi;
+        V3 centre;              // vf23
+        V3 c_rel;               // vf22: the centre relative to the cell centre
+        std::array<s16, 3> lo;  // the box's low corner from the cell centre
+        std::array<s16, 3> hi;  // the box's high corner from the cell centre
     };
 
     // The outcode box: vftoi0 of the query box relative to the cell centre,
@@ -858,6 +995,7 @@ struct Kernels {
         }
 
         f.c_rel = vsub(v.c1024, f.centre);
+
         return f;
     }
 
@@ -873,6 +1011,7 @@ struct Kernels {
         // The capsule pushes out from the nearest point of its axis, not from its base.
         if (capsule) {
             const F up = M::sub(b.point[2], v.c1024[2]);
+
             k = M::max(M::min(up, v.h1024), M::lit(0));
             d[2] = M::add(d[2], k);
         }
@@ -892,6 +1031,7 @@ struct Kernels {
     static V3 edge_point(const V3& p, const V3& a, const V3& b) {
         const V3 ba = vsub(b, a);
         F t = M::div(dot_x(vsub(p, a), ba), dot_x(ba, ba));
+
         t = M::min(M::max(M::add(M::lit(0), t), M::lit(0)), one());
         return vmadds(a, ba, t);
     }
@@ -899,45 +1039,42 @@ struct Kernels {
     // A sphere or capsule hit on a triangle: the nearest point and its squared distance.
     struct VolumeTriangleHit {
         V3 point;  // the nearest point - v0
-        F d2;
-        V3 n;
-        V3 e1;
-        V3 e2;
+        F d2;      // its squared distance from the centre
     };
 
     // The shared tail of the volume tests: p is the plane projection (relative
     // to v0) at squared distance d2; the edge tests pick the first failing edge
     // (v0v1, then v2v0, then v1v2) and its nearest point to p, whose squared
     // distance to `from` must not exceed best.
-    static std::optional<std::pair<V3, F>> nearest_on_triangle(
-        const V3& p, F d2, const V3& from, const V3& e1, const V3& e2, const V3& n, F best
+    static std::optional<VolumeTriangleHit> nearest_on_triangle(
+        const V3& p, F d2, const V3& from, const TriangleFrame& t, F best
     ) {
         // The plane's distance already exceeds the best, so no point of the triangle can beat it.
         if (M::neg(M::sub(best, d2))) {
             return std::nullopt;
         }
 
-        const F c0 = dot_y(cross(p, e1), n);
-        const F c1 = dot_y(cross(e2, p), n);
-        const F c2 = dot_y(cross(vsub(p, e1), vsub(e2, e1)), n);
+        const F c0 = dot_y(cross(p, t.e1), t.n);
+        const F c1 = dot_y(cross(t.e2, p), t.n);
+        const F c2 = dot_y(cross(vsub(p, t.e1), vsub(t.e2, t.e1)), t.n);
         V3 a{};
         V3 b{};
 
         // The first failing edge test, if any, picks the edge to measure to.
         if (M::neg(c0)) {
             a = zero3();
-            b = e1;
+            b = t.e1;
         } else if (M::neg(c1)) {
             // Outside the v2-v0 edge: measure to that edge.
-            a = e2;
+            a = t.e2;
             b = zero3();
         } else if (!M::neg(c2)) {
             // Inside all three edges: the plane projection is the nearest point.
-            return std::pair{p, d2};
+            return VolumeTriangleHit{p, d2};
         } else {
             // Only the v1-v2 edge failed.
-            a = e1;
-            b = e2;
+            a = t.e1;
+            b = t.e2;
         }
 
         const V3 q = edge_point(p, a, b);
@@ -949,25 +1086,24 @@ struct Kernels {
             return std::nullopt;
         }
 
-        return std::pair{q, d2_edge};
+        return VolumeTriangleHit{q, d2_edge};
     }
 
     // The squared length of the offset to the plane, summed in the kernels' order.
     static F plane_distance2(const V3& nq) {
         const V3 sq = vmul(nq, nq);
+
         return M::add(M::add(sq[0], sq[1]), M::mul(one(), sq[2]));
     }
 
-    // The sphere against one triangle (0x212d88..0x212f34).
+    // The sphere against one triangle (0x212d88..0x212f34): `c_rel` is the centre relative to the
+    // cell centre.
     static std::optional<VolumeTriangleHit> sphere_triangle(
-        u32 flags, const V3& c_rel, const V3& v0, const V3& v1, const V3& v2, F best
+        u32 flags, const V3& c_rel, const TriangleFrame& t, F best
     ) {
-        const V3 e1 = vsub(v1, v0);
-        const V3 e2 = vsub(v2, v0);
-        const V3 w = vsub(c_rel, v0);  // vf4
-        const V3 n = cross(e2, e1);
-        const F s = dot_x(w, n);
-        const F nn = dot_x(n, n);
+        const V3 w = vsub(c_rel, t.v0);  // vf4
+        const F s = dot_x(w, t.n);
+        const F nn = dot_x(t.n, t.n);
         const F q = M::div(s, nn);
 
         // Unless faces are two-sided, a centre behind the plane misses.
@@ -975,107 +1111,143 @@ struct Kernels {
             return std::nullopt;
         }
 
-        const V3 nq = vmuls(n, q);
-        const V3 p = vmadds(w, vsub(zero3(), n), q);  // ACC = w; + (-N) * Q
-        const auto nearest = nearest_on_triangle(p, plane_distance2(nq), w, e1, e2, n, best);
+        const V3 nq = vmuls(t.n, q);
+        const V3 p = vmadds(w, vsub(zero3(), t.n), q);  // ACC = w; + (-N) * Q
 
-        // No point of the triangle is nearer than the best.
-        if (!nearest) {
-            return std::nullopt;
+        return nearest_on_triangle(p, plane_distance2(nq), w, t, best);
+    }
+
+    // A capsule seen from one triangle, relative to its v0.
+    struct CapsuleFrame {
+        V3 bottom;  // vf4: base - v0
+        V3 top;     // vf5: top - v0
+        F h;        // the height, x1024
+        F sb;       // the base's plane offset, bottom . n
+        F st;       // the top's plane offset, top . n
+        F nn;       // n . n
+    };
+
+    // The axis point (vf13) at height pz and its plane offset N * Q (vf8): 0x213bd8,
+    // k = clamp(pz - base.z, 0, h), axis = (base.x, base.y, k + base.z).
+    static std::pair<V3, V3> axis_at(const CapsuleFrame& c, const V3& n, F pz) {
+        const F k = M::max(M::min(M::sub(pz, c.bottom[2]), c.h), M::lit(0));
+        const V3 axis{c.bottom[0], c.bottom[1], M::add(k, c.bottom[2])};
+
+        return std::pair{axis, vmuls(n, M::div(dot_x(axis, n), c.nn))};
+    }
+
+    // The axis point nearest a sloped face and its plane offset: an end of the axis, or where the
+    // axis meets the plane.
+    static std::pair<V3, V3> sloped_axis(const CapsuleFrame& c, const TriangleFrame& t) {
+        const F q = M::div(c.sb, M::mul(c.h, t.n[2]));
+        const F b1z = M::sub(c.bottom[2], t.e1[2]);
+        const F b2z = M::sub(c.bottom[2], t.e2[2]);
+        const F t1z = M::sub(c.top[2], t.e1[2]);
+        const F t2z = M::sub(c.top[2], t.e2[2]);
+
+        // The base is at or above every vertex's height, so the base is the nearest axis point.
+        if (!M::neg(c.bottom[2]) && !M::neg(b1z) && !M::neg(b2z)) {
+            return {c.bottom, vmuls(t.n, M::div(c.sb, c.nn))};
         }
 
-        return VolumeTriangleHit{nearest->first, nearest->second, n, e1, e2};
+        // The top is below every vertex's height: the nearest axis point is the top.
+        if (M::neg(c.top[2]) && M::neg(t1z) && M::neg(t2z)) {
+            return {c.top, vmuls(t.n, M::div(c.st, c.nn))};
+        }
+
+        // Where the axis meets the plane: (base.xy, base.z - h * Q).
+        const V3 x{c.bottom[0], c.bottom[1], M::sub(c.bottom[2], M::mul(c.h, q))};
+        const F c0 = dot_y(cross(x, t.e1), t.n);
+        const F c1 = dot_y(cross(t.e2, x), t.n);
+        const F c2 = dot_y(cross(vsub(x, t.e1), vsub(t.e2, t.e1)), t.n);
+        V3 p = x;
+
+        // The axis meets the plane outside an edge: use that edge's nearest point.
+        if (M::neg(c0)) {
+            p = edge_point(x, zero3(), t.e1);
+        } else if (M::neg(c1)) {
+            // Outside the v2-v0 edge.
+            p = edge_point(x, t.e2, zero3());
+        } else if (M::neg(c2)) {
+            // Outside the v1-v2 edge.
+            p = edge_point(x, t.e1, t.e2);
+        }
+
+        return axis_at(c, t.n, p[2]);
     }
 
     // The capsule against one triangle (0x2139a8..): `c_rel` is the base
     // relative to the cell centre, h the height (x1024).
     static std::optional<VolumeTriangleHit> capsule_triangle(
-        u32 flags, const V3& c_rel, F h, const V3& v0, const V3& v1, const V3& v2, F best
+        u32 flags, const V3& c_rel, F h, const TriangleFrame& t, F best
     ) {
-        const V3 e1 = vsub(v1, v0);
-        const V3 e2 = vsub(v2, v0);
-        const V3 bottom = vsub(c_rel, v0);  // vf4: base - v0
-        V3 top = bottom;                    // vf5: top - v0
+        const V3 bottom = vsub(c_rel, t.v0);  // vf4: base - v0
+        V3 top = bottom;                      // vf5: top - v0
+
         top[2] = M::add(top[2], h);
-        const V3 n = cross(e2, e1);
-        const F sb = dot_x(bottom, n);
-        const F st = dot_x(top, n);
+        const F sb = dot_x(bottom, t.n);
+        const F st = dot_x(top, t.n);
 
         // Unless faces are two-sided, a capsule with both ends behind the plane misses.
         if ((flags & collision_flags::kTwoSided) == 0 && M::neg(sb) && M::neg(st)) {
             return std::nullopt;
         }
 
-        const F nn = dot_x(n, n);
-        // The axis point (vf13) and its plane offset N * Q (vf8): 0x213bd8,
-        // k = clamp(pz - base.z, 0, h), axis = (base.x, base.y, k + base.z).
-        auto axis_at = [&](F pz) {
-            const F k = M::max(M::min(M::sub(pz, bottom[2]), h), M::lit(0));
-            const V3 axis{bottom[0], bottom[1], M::add(k, bottom[2])};
-            return std::pair{axis, vmuls(n, M::div(dot_x(axis, n), nn))};
-        };
+        const CapsuleFrame c{bottom, top, h, sb, st, dot_x(t.n, t.n)};
         std::pair<V3, V3> axis;
 
         // A nearly vertical face (|n.z| < 1): use the axis point at v0's height.
-        if (M::magnitude_below_one(n[2])) {
-            axis = axis_at(M::lit(0));  // a vertical face: the height of v0
+        if (M::magnitude_below_one(t.n[2])) {
+            axis = axis_at(c, t.n, M::lit(0));
         } else {
             // A sloped face: use an end of the axis, or where the axis meets the plane.
-            const F q = M::div(sb, M::mul(h, n[2]));
-            const F b1z = M::sub(bottom[2], e1[2]);
-            const F b2z = M::sub(bottom[2], e2[2]);
-            const F t1z = M::sub(top[2], e1[2]);
-            const F t2z = M::sub(top[2], e2[2]);
-
-            // The base is at or above every vertex's height, so the base is the nearest axis point.
-            if (!M::neg(bottom[2]) && !M::neg(b1z) && !M::neg(b2z)) {
-                axis = {bottom, vmuls(n, M::div(sb, nn))};
-            } else if (M::neg(top[2]) && M::neg(t1z) && M::neg(t2z)) {
-                // The top is below every vertex's height: the nearest axis point is the top.
-                axis = {top, vmuls(n, M::div(st, nn))};
-            } else {
-                // Where the axis meets the plane: (base.xy, base.z - h * Q).
-                const V3 x{bottom[0], bottom[1], M::sub(bottom[2], M::mul(h, q))};
-                const F c0 = dot_y(cross(x, e1), n);
-                const F c1 = dot_y(cross(e2, x), n);
-                const F c2 = dot_y(cross(vsub(x, e1), vsub(e2, e1)), n);
-                V3 p = x;
-
-                // The axis meets the plane outside an edge: use that edge's nearest point.
-                if (M::neg(c0)) {
-                    p = edge_point(x, zero3(), e1);
-                } else if (M::neg(c1)) {
-                    // Outside the v2-v0 edge.
-                    p = edge_point(x, e2, zero3());
-                } else if (M::neg(c2)) {
-                    // Outside the v1-v2 edge.
-                    p = edge_point(x, e1, e2);
-                }
-
-                axis = axis_at(p[2]);
-            }
+            axis = sloped_axis(c, t);
         }
 
         const V3 p = vsub(axis.first, axis.second);
-        const auto nearest =
-            nearest_on_triangle(p, plane_distance2(axis.second), axis.first, e1, e2, n, best);
 
-        // No point of the triangle is nearer than the best.
-        if (!nearest) {
-            return std::nullopt;
-        }
+        return nearest_on_triangle(p, plane_distance2(axis.second), axis.first, t, best);
+    }
 
-        return VolumeTriangleHit{nearest->first, nearest->second, n, e1, e2};
+    // The sphere and capsule query's running state.
+    struct VolumeQuery {
+        bool capsule;              // the volume is a capsule, not a sphere
+        u32 flags;                 // the query's collision_flags
+        F shrink;                  // the factor each new best distance is shrunk by
+        F best_d;                  // the squared distance a hit must beat
+        std::optional<Best> best;  // the best hit so far
+    };
+
+    // Tests every triangle of `cell`, at `c`, against the volume `v`, keeping each hit nearer than
+    // the best in `q`.
+    static void volume_cell(
+        VolumeQuery& q, const Volume& v, const CollisionCell& cell, const Int3& c
+    ) {
+        const CellFrame f = cell_frame(v, c);
+
+        // Keep each hit nearer than the best so far.
+        for_each_candidate(cell, f.lo, f.hi, q.flags, [&](u8 type, const TriangleFrame& t) {
+            const auto hit = q.capsule ? capsule_triangle(q.flags, f.c_rel, v.h1024, t, q.best_d)
+                                       : sphere_triangle(q.flags, f.c_rel, t, q.best_d);
+
+            // No triangle point nearer than the best so far.
+            if (!hit) {
+                return;
+            }
+
+            q.best_d = M::mul(hit->d2, q.shrink);
+            q.best = record(type, hit->point, t, f.centre);
+        });
     }
 
     // The sphere and capsule query: tests the cells the volume overlaps and returns the nearest
-    // hit with its push-out centre. `best_d` starts at the shrunk r^2, so only nearer hits count.
+    // hit with its push-out centre. The best distance starts at the shrunk r^2, so only nearer
+    // hits count.
     static std::optional<CollisionHit> volume_query(
         const CollisionMesh& mesh, const Volume& v, bool capsule, u32 flags
     ) {
         const F shrink = M::lit(kCollisionBestShrinkBits);
-        F best_d = M::mul(v.rr, shrink);
-        std::optional<Best> best;
+        VolumeQuery q{capsule, flags, shrink, M::mul(v.rr, shrink), std::nullopt};
 
         // The flags can skip the world mesh, in which case nothing is tested.
         if ((flags & collision_flags::kSkipWorld) == 0) {
@@ -1084,52 +1256,109 @@ struct Kernels {
                 const CollisionCell* cell = cell_of(mesh, c);
 
                 // A cell with no geometry is skipped.
-                if (!cell) {
-                    continue;
-                }
-
-                const CellFrame f = cell_frame(v, c);
-                const auto verts = decode_vertices(*cell, f.lo, f.hi);
-
-                // Test every triangle of the cell.
-                for (const Triangle& tri : cell_triangles(*cell)) {
-                    const Vertex& v0 = verts[tri.v[0]];
-                    const Vertex& v1 = verts[tri.v[1]];
-                    const Vertex& v2 = verts[tri.v[2]];
-
-                    // Skip triangles wholly outside the box on some axis, and the ones the flags
-                    // exclude.
-                    if ((v0.code & v1.code & v2.code) != 0 || excluded(flags, tri.type)) {
-                        continue;
-                    }
-
-                    const auto hit =
-                        capsule
-                            ? capsule_triangle(flags, f.c_rel, v.h1024, v0.p, v1.p, v2.p, best_d)
-                            : sphere_triangle(flags, f.c_rel, v0.p, v1.p, v2.p, best_d);
-
-                    // No triangle point nearer than the best so far.
-                    if (!hit) {
-                        continue;
-                    }
-
-                    best_d = M::mul(hit->d2, shrink);
-                    best = record(tri.type, hit->point, hit->n, v0.p, hit->e1, hit->e2, f.centre);
+                if (cell) {
+                    volume_cell(q, v, *cell, c);
                 }
             }
         }
 
         // Nothing was hit.
-        if (!best) {
+        if (!q.best) {
             return std::nullopt;
         }
 
-        return output(*best, best_d, pushed(v, *best, best_d, capsule), M::lit(kInv1024Bits));
+        return output(
+            *q.best, q.best_d, pushed(v, *q.best, q.best_d, capsule), M::lit(kInv1024Bits)
+        );
     }
 
     // ---- The hero groups ----
 
     // The hero-group kernel is at 0x214d70. It works at x64, in absolute coordinates.
+    // The hero-group query's sphere and running state.
+    struct HeroQuery {
+        V3 c64;                    // vf31: the centre, x64
+        F r64;                     // vf30.x: the radius, x64
+        std::array<s16, 3> lo;     // the query box's low corner, truncated to 16 bits
+        std::array<s16, 3> hi;     // the query box's high corner, truncated to 16 bits
+        F shrink;                  // the factor each new best distance is shrunk by
+        F best_d;                  // vf24.x: the squared distance a hit must beat
+        std::optional<Best> best;  // the best hit so far
+    };
+
+    // The bounding-sphere cull: ((dy^2 - (r + R)^2) + dx^2) + dz^2, kept when negative, or when it
+    // and dx^2 are both +0 (the kernel tests the y:x lanes as one 64-bit word).
+    static bool group_in_reach(const HeroQuery& q, const HeroCollisionGroup& g) {
+        const V3 s{M::itof(g.sphere[0]), M::itof(g.sphere[1]), M::itof(g.sphere[2])};
+        const F rr = M::add(q.r64, M::itof(g.sphere[3]));
+        const V3 d = vsub(s, q.c64);
+        const V3 sq = vmul(d, d);
+
+        const F cull = M::add(
+            M::add(M::sub(sq[1], M::mul(rr, rr)), M::mul(one(), sq[0])), M::mul(one(), sq[2])
+        );
+
+        return M::neg(cull) || (M::pos_zero(cull) && M::pos_zero(sq[0]));
+    }
+
+    // The vertices of group `g`, zero-extended, with outcodes on their low 16 bits against the
+    // query box of `q` (no margin, no cell centre).
+    static std::vector<Vertex> hero_vertices(const HeroQuery& q, const HeroCollisionGroup& g) {
+        std::vector<Vertex> verts;
+
+        // Hero vertices are absolute, so no cell centre is subtracted.
+        for (const auto& v : g.vertices) {
+            const std::array<s16, 3> h{
+                static_cast<s16>(v[0]), static_cast<s16>(v[1]), static_cast<s16>(v[2])
+            };
+            verts.push_back(
+                {{M::itof(v[0]), M::itof(v[1]), M::itof(v[2])}, outcode(h, q.lo, q.hi)}
+            );
+        }
+
+        return verts;
+    }
+
+    // Tests the triangles of group `g` against the sphere of `q`, keeping each hit nearer than the
+    // best in `q`.
+    static void hero_group(HeroQuery& q, const HeroCollisionGroup& g) {
+        const std::vector<Vertex> verts = hero_vertices(q, g);
+
+        const std::size_t count =
+            std::min<std::size_t>(g.triangle_count & 0xff, g.triangles.size());
+
+        // The triangle count is read as a byte, as the kernel does.
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& idx = g.triangles[i];
+
+            // An index outside the group's vertices would read outside it; skip the triangle.
+            if (idx[0] >= verts.size() || idx[1] >= verts.size() || idx[2] >= verts.size()) {
+                continue;
+            }
+
+            const Vertex& v0 = verts[idx[0]];
+            const Vertex& v1 = verts[idx[1]];
+            const Vertex& v2 = verts[idx[2]];
+
+            // Skip triangles wholly outside the box on some axis.
+            if ((v0.code & v1.code & v2.code) != 0) {
+                continue;
+            }
+
+            const TriangleFrame t = triangle_frame(v0.p, v1.p, v2.p);
+            const auto hit = sphere_triangle(0, q.c64, t, q.best_d);
+
+            // No triangle point nearer than the best so far.
+            if (!hit) {
+                continue;
+            }
+
+            q.best_d = M::mul(hit->d2, q.shrink);
+            // The type is the record's pad byte, zero on every level.
+            q.best = record(0, hit->point, t, zero3());
+        }
+    }
+
     // A sphere against the hero-only groups: a bounding-sphere cull per group, then the sphere
     // test on each triangle that survives.
     static std::optional<CollisionHit> hero_groups(
@@ -1140,96 +1369,34 @@ struct Kernels {
             return std::nullopt;
         }
 
-        const F shrink = M::lit(kCollisionBestShrinkBits);
-        const F r64 = M::mul(M::in(radius), M::lit(k64Bits));  // vf30.x
-        const V3 c64 = vmuls(in3(centre), M::lit(k64Bits));    // vf31
-        std::array<s16, 3> lo{};
-        std::array<s16, 3> hi{};
+        const F r64 = M::mul(M::in(radius), M::lit(k64Bits));
+        const V3 c64 = vmuls(in3(centre), M::lit(k64Bits));
+        HeroQuery q{c64, r64, {}, {}, M::lit(kCollisionBestShrinkBits), M::mul(r64, r64), {}};
 
         // The query box in x64 units, truncated to 16 bits like the kernel's pack.
         for (std::size_t k = 0; k < 3; ++k) {
-            lo[k] = static_cast<s16>(M::ftoi(M::sub(c64[k], r64)));
-            hi[k] = static_cast<s16>(M::ftoi(M::add(c64[k], r64)));
+            q.lo[k] = static_cast<s16>(M::ftoi(M::sub(c64[k], r64)));
+            q.hi[k] = static_cast<s16>(M::ftoi(M::add(c64[k], r64)));
         }
 
-        F best_d = M::mul(r64, r64);  // vf24.x, not shrunk
-        std::optional<Best> best;
-
-        // Test each group in file order.
+        // Test each group in file order, skipping those whose bounding sphere is out of reach.
         for (const HeroCollisionGroup& g : mesh.hero_groups) {
-            // The bounding-sphere cull: ((dy^2 - (r + R)^2) + dx^2) + dz^2,
-            // kept when negative, or when it and dx^2 are both +0 (the kernel
-            // tests the y:x lanes as one 64-bit word).
-            const V3 s{M::itof(g.sphere[0]), M::itof(g.sphere[1]), M::itof(g.sphere[2])};
-            const F rr = M::add(r64, M::itof(g.sphere[3]));
-            const V3 d = vsub(s, c64);
-            const V3 sq = vmul(d, d);
-            const F cull = M::add(
-                M::add(M::sub(sq[1], M::mul(rr, rr)), M::mul(one(), sq[0])), M::mul(one(), sq[2])
-            );
-
-            // Skip groups whose bounding sphere is out of reach.
-            if (!(M::neg(cull) || (M::pos_zero(cull) && M::pos_zero(sq[0])))) {
-                continue;
-            }
-
-            // Vertices zero-extended, outcodes on their low 16 bits against
-            // the query box (no margin, no cell centre).
-            std::vector<Vertex> verts;
-
-            // Hero vertices are absolute, so no cell centre is subtracted.
-            for (const auto& v : g.vertices) {
-                const std::array<s16, 3> h{
-                    static_cast<s16>(v[0]), static_cast<s16>(v[1]), static_cast<s16>(v[2])
-                };
-                verts.push_back(
-                    {{M::itof(v[0]), M::itof(v[1]), M::itof(v[2])}, outcode(h, lo, hi)}
-                );
-            }
-
-            const std::size_t count =
-                std::min<std::size_t>(g.triangle_count & 0xff, g.triangles.size());
-
-            // The triangle count is read as a byte, as the kernel does.
-            for (std::size_t t = 0; t < count; ++t) {
-                const auto& idx = g.triangles[t];
-
-                // An index outside the group's vertices would read outside it; skip the triangle.
-                if (idx[0] >= verts.size() || idx[1] >= verts.size() || idx[2] >= verts.size()) {
-                    continue;
-                }
-
-                const Vertex& v0 = verts[idx[0]];
-                const Vertex& v1 = verts[idx[1]];
-                const Vertex& v2 = verts[idx[2]];
-
-                // Skip triangles wholly outside the box on some axis.
-                if ((v0.code & v1.code & v2.code) != 0) {
-                    continue;
-                }
-
-                const auto hit = sphere_triangle(0, c64, v0.p, v1.p, v2.p, best_d);
-
-                // No triangle point nearer than the best so far.
-                if (!hit) {
-                    continue;
-                }
-
-                best_d = M::mul(hit->d2, shrink);
-                // The type is the record's pad byte, zero on every level.
-                best = record(0, hit->point, hit->n, v0.p, hit->e1, hit->e2, zero3());
+            // Only a group in reach is tested.
+            if (group_in_reach(q, g)) {
+                hero_group(q, g);
             }
         }
 
         // Nothing was hit.
-        if (!best) {
+        if (!q.best) {
             return std::nullopt;
         }
 
-        const F q = M::div(r64, M::sqrt(best_d));  // vrsqrt Q, vf30.x, vf24.x
-        const V3 d = vmuls(vmuls(vsub(c64, best->point), q), M::lit(kInv64Bits));
-        const V3 push = vadd(d, vmuls(best->point, M::lit(kInv64Bits)));
-        return output(*best, best_d, push, M::lit(kInv64Bits));
+        const F qr = M::div(r64, M::sqrt(q.best_d));  // vrsqrt Q, vf30.x, vf24.x
+        const V3 d = vmuls(vmuls(vsub(c64, q.best->point), qr), M::lit(kInv64Bits));
+        const V3 push = vadd(d, vmuls(q.best->point, M::lit(kInv64Bits)));
+
+        return output(*q.best, q.best_d, push, M::lit(kInv64Bits));
     }
 };
 
@@ -1250,6 +1417,7 @@ auto dispatch(FloatModel model, Args&&... args) {
 // Each Op adapts one kernel to the dispatch signature.
 template <typename M>
 struct LineOp {
+    // Runs the segment kernel.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh,
         const std::array<float, 3>& p0,
@@ -1260,8 +1428,10 @@ struct LineOp {
     }
 };
 
+// Adapts the sphere kernel.
 template <typename M>
 struct SphereOp {
+    // Runs the sphere kernel; nothing when the sphere is not a volume inside the grid.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh, const std::array<float, 3>& centre, float radius, u32 flags
     ) {
@@ -1271,12 +1441,15 @@ struct SphereOp {
             std::nullopt,
             mesh.has_extended_leaf_index || mesh.has_extended_slab_index
         );
+
         return v ? Kernels<M>::volume_query(mesh, *v, false, flags) : std::nullopt;
     }
 };
 
+// Adapts the capsule kernel.
 template <typename M>
 struct CapsuleOp {
+    // Runs the capsule kernel; nothing when the capsule is not a volume inside the grid.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh,
         const std::array<float, 3>& base,
@@ -1291,8 +1464,10 @@ struct CapsuleOp {
     }
 };
 
+// Adapts the hero groups' kernel.
 template <typename M>
 struct HeroOp {
+    // Runs the hero groups' kernel.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh, const std::array<float, 3>& centre, float radius
     ) {
@@ -1300,8 +1475,10 @@ struct HeroOp {
     }
 };
 
+// Adapts the segment's cell walk.
 template <typename M>
 struct LineCellsOp {
+    // Returns the cells the segment passes through.
     static std::optional<std::vector<CollisionLineCell>> run(
         const std::array<float, 3>& p0, const std::array<float, 3>& p1
     ) {
@@ -1309,8 +1486,10 @@ struct LineCellsOp {
     }
 };
 
+// Adapts the volumes' cell range.
 template <typename M>
 struct VolumeCellsOp {
+    // Returns the cells a sphere or capsule covers.
     static std::optional<std::vector<Int3>> run(
         const std::array<float, 3>& centre, float radius, std::optional<float> height
     ) {
@@ -1367,6 +1546,7 @@ std::optional<CollisionHit> collide_sphere(
     return dispatch<SphereOp>(model, mesh, centre, radius, flags);
 }
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, the public API the tests pin
 std::optional<CollisionHit> collide_capsule(
     const CollisionMesh& mesh,
     const std::array<float, 3>& base,

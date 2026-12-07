@@ -56,7 +56,7 @@ extern bool g_reports_draws;
 // paces it without one), runs the per-frame work of the program (the sound, the crash report's
 // state, the mods, the debug variables), and waits for the next tick's time. Returns the field the
 // console would report, 0 or 1 by turns. Ends the program when the window closes, or at --frames.
-int vsync();
+int end_game_tick();
 
 // openrac_game_play_movie's body (game_host.h): plays the PSS movie of `bytes` bytes at sector
 // `lsn` from the player's disc image in the window, with the ADPCM channel `channel`, blocking as

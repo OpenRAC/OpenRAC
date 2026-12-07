@@ -210,6 +210,30 @@ struct GpuMaterialCounters {
 
 GpuMaterialCounters gpu_material_counters();
 
+struct DrawSubmissionProfile {
+    std::chrono::steady_clock::duration samples{}, geometry{}, pipelines{}, descriptors{};
+    std::chrono::steady_clock::duration material_records{}, descriptor_lookup{};
+    std::uint64_t image_lookups = 0, image_lookup_matches = 0;
+    std::uint64_t material_bindings = 0, material_record_reuses = 0;
+    std::uint64_t draws = 0, indirect_neighbors = 0, merged = 0;
+    std::uint64_t pipeline_breaks = 0, descriptor_breaks = 0, uniform_breaks = 0;
+    std::uint64_t geometry_breaks = 0, material_breaks = 0, argument_breaks = 0;
+    std::uint64_t descriptor_sets = 0, descriptor_reuses = 0;
+};
+
+// Borrows a result for the synchronous draw callback on the recording thread.
+class ScopedDrawSubmissionProfile {
+public:
+    explicit ScopedDrawSubmissionProfile(DrawSubmissionProfile& profile);
+    ~ScopedDrawSubmissionProfile();
+    ScopedDrawSubmissionProfile(const ScopedDrawSubmissionProfile&) = delete;
+    ScopedDrawSubmissionProfile& operator=(const ScopedDrawSubmissionProfile&) = delete;
+
+private:
+    DrawSubmissionProfile* m_previous;
+    bool m_previous_draw;
+};
+
 // Copy RGBA8, RG32F or RGBA32F compute output to an allocated 2D texture without a readback.
 // Includes compute-write -> transfer-read and image-sampling dependencies.
 // reuse_source orders the copy before subsequent compute writes to the same buffer.
@@ -447,7 +471,9 @@ bool hdr_frame();
 
 // Draws into `framebuffer`'s colour image are given each fragment's colour clamped to 0..1 (the
 // stage made again with a clamp at its end), as an 8-bit target clamps what it is given before
-// blending: in a float frame only blending's sums go above 1. Until the image is made again.
+// blending: in a float frame only blending's sums go above 1. A stage that defines
+// OPENRAC_LIGHT_ABOVE_WHITE keeps its RGB above 1 (it sees OPENRAC_FLOAT_FRAME defined). Until the
+// image is made again.
 void clamp_colour_writes(unsigned framebuffer);
 
 // Draws into the default framebuffer leave its depth and stencil image out of their pass while

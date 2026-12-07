@@ -166,7 +166,7 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `inspect_saves` / `backup_saves` / `restore_backup`                                                | `{serial}` / `{serial, note}` / `{serial, backupName}`                             | the card's slots and backups; a backup; a restore (refused while the game uses the card)                                                                                    |
 | `file_places` / `open_file_place`                                                                  | `{game?, version?}` / `{id, game?, version?}`                                      | Settings, Files: every folder of the player's files (core `files.rs`), and opens one by its id, made if missing; no other command opens a folder                            |
 | `shortcuts_view` / `shortcuts_set` / `shortcuts_reset`                                             | none / `{id, keys}` (null: the default) / none                                     | Settings, Controls: the game's keyboard shortcuts in the global controls file (core `key_shortcuts.rs`)                                                                     |
-| `export_saves`                                                                                     | `{serial, slot}` (null: all)                                                       | an OpenRAC saves file (`core/src/save_transfer.rs`) where the player chooses; `{saved, slots}`                                                                              |
+| `export_saves`                                                                                     | `{serial, slot, pcsx2?}` (null: all; pcsx2: complete Ratchet 1 or 2 folder ZIP)    | an OpenRAC saves file (`core/src/save_transfer.rs`) where the player chooses; `{saved, slots}`                                                                              |
 | `preview_save_import` / `import_saves`                                                             | `{serial, source}` / `{serial, source, choice}`                                    | what a saves file holds (`SaveImportPreview`); imports it after a backup, replacing or merging slots                                                                        |
 | `save_copy_sources` / `preview_save_copy` / `copy_saves`                                           | `{serial}` / `{from, serial}` / `{from, serial, choice}`                           | the game's other discs with saves (`SaveCopySource`); what copying one's saves would do (`SaveImportPreview`); the copy, after a backup                                     |
 | `read_save`                                                                                        | `{serial, slot}`                                                                   | one slot for the save editor (`core/src/save_edit.rs`, `SaveView`)                                                                                                          |
@@ -289,11 +289,13 @@ shows as "not playable yet" or "cannot open this game yet" to a player. A
 first start asks nothing when the checkout and a Python are found
 (`firstRun`).
 
-### A developer's two discs
+### Two discs of a game (the region)
 
-With developer tools on and two versions of a game among the games folder's
-discs, `scan_discs` returns a `DiscChoice` for it (`core/src/disc_choice.rs`)
-and the game's page shows `components/DiscSwitch.svelte` under Play.
+With two versions of a game among the discs the launcher knows (the games
+folder's, or set up before), `scan_discs` returns a `DiscChoice` for it
+(`core/src/disc_choice.rs`), for every player. The year and region over the
+game's name (`components/RegionChip.svelte`, desktop and Android) then opens
+a list of the discs.
 `playerVersion` then plays the chosen version (`lib/discChoice.ts`), so
 Play, the levels, Mods, the saves (the card is the version's serial) and the
 logs (`ReportsBlock` lists only that version's program) follow it. The
@@ -302,9 +304,8 @@ played, as for a player. The levels, the build and the mods already have a
 folder per version; the set-up (`iso_data/<game>`, which the port reads, and
 `decompiler_out`, `out`) is one per game, so `choose_disc` moves the one in
 place to `<game>@<version>` beside it and the chosen version's back, and a
-developer's set-up of the other disc keeps the first aside the same way
-(`before_set_up`). Nothing is extracted again or deleted. Off, or with one
-disc, none of this runs.
+set-up of the other disc keeps the first aside the same way (`before_set_up`).
+Nothing is extracted again or deleted. With one disc, none of this runs.
 
 ### Adding a page
 

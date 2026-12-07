@@ -55,6 +55,11 @@
 
   /** Export: null for all saves, else a slot's number. */
   let pick = $state<number | null>(null);
+  let pcsx2 = $state(false);
+  const canExportPcsx2 = $derived(
+    !onIOS &&
+      ["SCUS_971.99", "SCES_509.16", "SCPS_150.37", "SCUS_972.68", "SCES_516.07"].includes(serial),
+  );
   let preview = $state<SaveImportPreview | null>(null);
   let error = $state<string | null>(null);
   let working = $state(false);
@@ -123,7 +128,7 @@
 
     try {
       if (mode === "export") {
-        const done = await api.exportSaves(serial, pick);
+        const done = await api.exportSaves(serial, pcsx2 ? null : pick, pcsx2);
 
         if (!done.saved) {
           working = false; // backed out of the save dialog: the choice stays open
@@ -211,36 +216,48 @@
     {#if mode === "copy" && !from}
       <!-- Several discs: the choice above comes first. -->
     {:else if mode === "export"}
-      <p class="muted lead">
-        {onIOS
-          ? "Creates one OpenRAC saves file to share with another device or save in Files."
-          : TRANSFER.exportLead}
-      </p>
-      <div class="choices" role="radiogroup" aria-label="What to export">
+      {#if canExportPcsx2}
         <label class="choice">
-          <input
-            type="radio"
-            name="export-pick"
-            checked={pick === null}
-            onchange={() => (pick = null)}
-          />
-          <span
-            ><strong>{TRANSFER.exportAll}</strong>
-            <span class="muted">({savesCount(used.length)})</span></span
-          >
+          <input type="checkbox" bind:checked={pcsx2} disabled={working} />
+          <span>{TRANSFER.exportPcsx2}</span>
         </label>
-        {#each used as s (s.slotIndex)}
+      {/if}
+      <p class="muted lead">
+        {pcsx2
+          ? TRANSFER.exportPcsx2Lead
+          : onIOS
+            ? "Creates one OpenRAC saves file to share with another device or save in Files."
+            : TRANSFER.exportLead}
+      </p>
+      {#if pcsx2}
+        <p class="muted">{TRANSFER.exportPcsx2Instructions}</p>
+      {:else}
+        <div class="choices" role="radiogroup" aria-label="What to export">
           <label class="choice">
             <input
               type="radio"
               name="export-pick"
-              checked={pick === s.slotIndex}
-              onchange={() => (pick = s.slotIndex)}
+              checked={pick === null}
+              onchange={() => (pick = null)}
             />
-            <span>{slotLine(s)}</span>
+            <span
+              ><strong>{TRANSFER.exportAll}</strong>
+              <span class="muted">({savesCount(used.length)})</span></span
+            >
           </label>
-        {/each}
-      </div>
+          {#each used as s (s.slotIndex)}
+            <label class="choice">
+              <input
+                type="radio"
+                name="export-pick"
+                checked={pick === s.slotIndex}
+                onchange={() => (pick = s.slotIndex)}
+              />
+              <span>{slotLine(s)}</span>
+            </label>
+          {/each}
+        </div>
+      {/if}
     {:else if !preview && !error}
       <p class="muted">
         <span class="spinner"></span>

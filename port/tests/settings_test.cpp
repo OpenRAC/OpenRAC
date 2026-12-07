@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
 
 #include "common/json.h"
 #include "game/common/settings.h"
@@ -596,6 +597,57 @@ void test_first_start_display(const std::filesystem::path& file) {
     std::filesystem::remove(file);
 }
 
+// Weak phone and desktop GPUs by their renderer names; mid-range and big ones are not.
+void test_low_end_gpu() {
+    using openrac::settings::low_end_gpu;
+    CHECK(low_end_gpu("Adreno (TM) 610"));
+    CHECK(low_end_gpu("Adreno (TM) 618 (Vulkan)"));
+    CHECK(low_end_gpu("Mali-G52 MC2"));
+    CHECK(low_end_gpu("Mali-T830"));
+    CHECK(low_end_gpu("PowerVR Rogue GE8320"));
+    CHECK(low_end_gpu("Intel(R) UHD Graphics 620"));
+    CHECK(low_end_gpu("Mesa Intel(R) HD Graphics 4600 (HSW GT2)"));
+    CHECK(low_end_gpu("Intel(R) Iris(R) Xe Graphics"));
+    CHECK(low_end_gpu("AMD Radeon(TM) Vega 8 Graphics"));
+    CHECK(low_end_gpu("AMD Radeon R7 Graphics"));
+    CHECK(low_end_gpu("AMD Radeon(TM) Graphics"));
+    CHECK(low_end_gpu("NVIDIA GeForce MX250"));
+    CHECK(low_end_gpu("NVIDIA GeForce GT 1030"));
+    CHECK(!low_end_gpu("Adreno (TM) 830 (Vulkan)"));
+    CHECK(!low_end_gpu("Intel(R) Arc(TM) A770 Graphics"));
+    CHECK(!low_end_gpu("AMD Radeon 780M Graphics"));
+    CHECK(!low_end_gpu("AMD Radeon RX 580 Series"));
+    CHECK(!low_end_gpu("Radeon RX Vega 64"));
+    CHECK(!low_end_gpu("NVIDIA GeForce GTX 1060 6GB"));
+    CHECK(!low_end_gpu("Adreno (TM) 740"));
+    CHECK(!low_end_gpu("Mali-G710 MC10"));
+    CHECK(!low_end_gpu("NVIDIA GeForce RTX 3060"));
+    CHECK(!low_end_gpu("llvmpipe (LLVM 20.1.2, 256 bits)"));
+}
+
+// A start on a weak GPU turns multisampling off and takes the game's draw distance, but only for
+// keys the file does not name, and never in a scripted run.
+void test_first_start_graphics(const std::filesystem::path& file) {
+    using namespace openrac;
+    const auto after = [&](const char* text, const char* gpu, bool scripted) {
+        std::filesystem::remove(file);
+        if (text != nullptr) {
+            std::ofstream(file) << text;
+        }
+        settings::load(file);
+        settings::first_start_graphics(gpu, scripted);
+        return std::pair{settings::get().msaa, settings::get().draw_distance};
+    };
+    const int msaa = settings::Settings{}.msaa;
+    const int distance = settings::Settings{}.draw_distance;
+    CHECK((after(nullptr, "Adreno (TM) 610", false) == std::pair{1, 100}));
+    CHECK((after(nullptr, "Adreno (TM) 830", false) == std::pair{msaa, distance}));
+    CHECK((after(nullptr, "Adreno (TM) 610", true) == std::pair{msaa, distance}));
+    CHECK((after("msaa = 2\n", "Adreno (TM) 610", false) == std::pair{2, 100}));
+    CHECK((after("draw_distance = 0\n", "Adreno (TM) 610", false) == std::pair{1, 0}));
+    std::filesystem::remove(file);
+}
+
 // The menu bar's key: the one under Escape unless the file names another, which a save keeps.
 void test_menu_bar_key(const std::filesystem::path& file) {
     using namespace openrac;
@@ -682,6 +734,8 @@ int main() {
     test_game_options_are_saved_when_they_change(file);
     test_bindings_survive_a_save(file);
     test_first_start_display(file);
+    test_low_end_gpu();
+    test_first_start_graphics(file);
     test_menu_bar_key(file);
     test_draw_distance(file);
     CHECK(settings::get().texture_filter == renderer::TextureFilter::EdgeAware);

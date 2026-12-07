@@ -12,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <system_error>
 
 #include "common/log.h"
@@ -213,7 +214,9 @@ std::optional<std::filesystem::file_time_type> file_time() {
     return e ? std::nullopt : std::optional(t);
 }
 
-bool g_display_mode_in_file = false;  // the file load() read said display_mode or fullscreen
+bool g_display_mode_in_file = false;   // the file load() read said display_mode or fullscreen
+bool g_msaa_in_file = false;           // the file load() read said msaa
+bool g_draw_distance_in_file = false;  // the file load() read said draw_distance
 
 // How far from 0 a game's option in the file may be (game_option): no option a game keeps comes
 // near it (rac1's volumes go to 0x400), and a hand-edited number past it is reported.
@@ -444,6 +447,8 @@ void load(const std::filesystem::path& file) {
     g_file = file;
     g_file_seen = file_time();
     g_display_mode_in_file = false;
+    g_msaa_in_file = false;
+    g_draw_distance_in_file = false;
     g_settings = Settings{};
     fixes::reset();
     Settings& s = g_settings;
@@ -507,6 +512,7 @@ void load(const std::filesystem::path& file) {
         } else if (key == "render_scale") {
             known = parse_int(value, 25, 400, s.render_scale);
         } else if (key == "msaa") {
+            g_msaa_in_file = true;
             known = parse_listed(value, kSampleCounts, s.msaa);
         } else if (key == "enhanced_rendering") {
             known = parse_bool(value, s.enhanced_rendering);
@@ -707,9 +713,12 @@ void load(const std::filesystem::path& file) {
             }
         } else if (key == "mute_unfocused") {
             known = parse_bool(value, s.mute_unfocused);
+        } else if (key == "photo_metadata") {
+            known = parse_bool(value, s.photo_metadata);
         } else if (key == "original_lod") {
             // Old "Scenery detail", merged into draw_distance: dropped.
         } else if (key == "draw_distance") {
+            g_draw_distance_in_file = true;
             known = parse_listed(value, kDrawDistances, s.draw_distance);
         } else if (key == "active_distance") {
             known = value == "match" || value == "original";
@@ -804,54 +813,86 @@ bool first_start_display(bool scripted) {
     return true;
 }
 
-std::string summary() {
-    const Settings& s = g_settings;
-    const std::string window = s.window_width > 0 && s.window_height > 0
-                                   ? std::format("{}x{}", s.window_width, s.window_height)
-                                   : std::string("default size");
-    return std::format(
-        "{} ({}, display {}), picture {}, {}% scale, {} sample(s), anisotropy {}, frames {}, vsync "
-        "{}, "
-        "volume {}{}{}",
-        kDisplayMode[static_cast<int>(s.display_mode)],
-        window,
-        s.monitor,
-        kAspect[static_cast<int>(s.aspect)],
-        s.render_scale,
-        s.msaa,
-        s.anisotropy ? std::to_string(s.anisotropy) : "auto",
-        frame_rate_value(s),
-        kVSync[static_cast<int>(s.vsync)],
-        s.volume,
-        s.verbose_log ? ", detailed log" : "",
-        fixes_off()
-    );
+bool low_end_gpu(std::string_view renderer) {
+    // The model number after a family's name, "Adreno (TM) 610" or "Mali-G52 MC2"; 0 when none.
+    const auto model = [&](std::string_view family) {
+        const std::size_t at = renderer.find(family);
+        // A renderer of another family has no such number.
+        if (at == std::string_view::npos) {
+            return 0;
+        }
+        int number = 0;
+        for (std::size_t i = at + family.size(); i < renderer.size(); ++i) {
+            const char c = renderer[i];
+            // The digits end the number; text before them ("(TM) ") is skipped.
+            if (c >= '0' && c <= '9') {
+                number = number * 10 + (c - '0');
+            } else if (number != 0) {
+                break;
+            }
+        }
+        return number;
+    };
+
+    // Whether the renderer string holds `text`; called right here, on this thread.
+    const auto has = [&](std::string_view text) {
+        return renderer.find(text) != std::string_view::npos;
+    };
+
+    // Adreno below 640 (Snapdragon 685's 610), Mali-G below G71 (G31, G51, G52, G57, G68), every
+    // Mali-T and Mali-400, every PowerVR.
+    constexpr int kAdrenoMidRange = 640;
+    constexpr int kMaliMidRange = 70;
+    const int adreno = model("Adreno");
+    const int mali_g = model("Mali-G");
+    const bool weak_phone = (adreno > 0 && adreno < kAdrenoMidRange)
+                            || (mali_g > 0 && mali_g < kMaliMidRange) || has("Mali-T")
+                            || has("Mali-4") || has("PowerVR");
+
+    // Intel's integrated HD, UHD and Iris graphics share the processor's memory bandwidth; its Arc
+    // graphics are left out.
+    const bool intel_integrated =
+        has("Intel") && (has("HD Graphics") || has("Iris")) && !has("Arc");
+
+    // AMD's older integrated graphics: Vega 3 to 11 and the R2 to R7 of earlier APUs. A plain
+    // "Radeon(TM) Graphics" (or Mesa's "Radeon Graphics") is a Vega APU of 2020 to 2022; the newer
+    // 680M and 780M carry their number.
+    constexpr int kVegaMostUnits = 11;
+    constexpr int kRadeonRMost = 7;
+    const int vega = model("Vega");
+    const int radeon_r = model("Radeon R");
+    const bool amd_integrated = (vega > 0 && vega <= kVegaMostUnits)
+                                || (radeon_r > 0 && radeon_r <= kRadeonRMost && has(" Graphics"))
+                                || has("Radeon(TM) Graphics") || has("Radeon Graphics");
+
+    // NVIDIA's entry cards: GeForce MX (laptops) and GT (GT 710, 730, 1030).
+    const bool nvidia_entry = has("GeForce MX") || has("GeForce GT ");
+    return weak_phone || intel_integrated || amd_integrated || nvidia_entry;
 }
 
-void save() {
-    if (g_file.empty()) {
-        return;
+bool first_start_graphics(std::string_view renderer, bool scripted) {
+    if (scripted || !low_end_gpu(renderer)) {
+        return false;
     }
-    std::error_code made;
-    std::filesystem::create_directories(g_file.parent_path(), made);
-    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
-    // the background) leaves the settings as they were, not an empty file.
-    std::filesystem::path written = g_file;
-    written += ".new";
-    std::ofstream out(written, std::ios::trunc);
-    if (!out) {
-        log::warn("the settings could not be written to {}", g_file.string());
-        return;
+    bool changed = false;
+
+    // No multisampling, as the console drew, unless the file chose a count.
+    if (!g_msaa_in_file && g_settings.msaa != 1) {
+        g_settings.msaa = 1;
+        changed = true;
     }
-    const Settings& s = g_settings;
-    out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
-           "them;\n"
-        << "# docs/port/SETTINGS.md says what each is)\n"
-        << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
-        << "monitor = " << s.monitor << "\n";
-    if (s.window_width > 0 && s.window_height > 0) {
-        out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
+
+    // The game's own draw distance (Original), unless the file chose one.
+    if (!g_draw_distance_in_file && !g_settings.original_draw_distance()) {
+        g_settings.draw_distance = 100;
+        changed = true;
     }
+    return changed;
+}
+
+// Writes the lines of the settings that change the picture, in the settings file's own form:
+// save() writes them in its run, and picture_lines() gives them to photo mode's notes.
+void write_picture(std::ostream& out, const Settings& s) {
     out << "aspect = " << kAspect[static_cast<int>(s.aspect)] << "\n"
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
@@ -928,8 +969,68 @@ void save() {
         << "hdr_highlights = " << s.hdr_highlights << "\n"
         << "hdr_sdr_hue = " << s.hdr_sdr_hue << "\n"
         << "hdr_sdr_chroma = " << s.hdr_sdr_chroma << "\n"
-        << "hdr_blowout = " << s.hdr_blowout << "\n"
-        << "menu_size = " << s.menu_size << "\n"
+        << "hdr_blowout = " << s.hdr_blowout << "\n";
+}
+
+std::string summary() {
+    const Settings& s = g_settings;
+    const std::string window = s.window_width > 0 && s.window_height > 0
+                                   ? std::format("{}x{}", s.window_width, s.window_height)
+                                   : std::string("default size");
+    return std::format(
+        "{} ({}, display {}), picture {}, {}% scale, {} sample(s), anisotropy {}, frames {}, vsync "
+        "{}, "
+        "volume {}{}{}",
+        kDisplayMode[static_cast<int>(s.display_mode)],
+        window,
+        s.monitor,
+        kAspect[static_cast<int>(s.aspect)],
+        s.render_scale,
+        s.msaa,
+        s.anisotropy ? std::to_string(s.anisotropy) : "auto",
+        frame_rate_value(s),
+        kVSync[static_cast<int>(s.vsync)],
+        s.volume,
+        s.verbose_log ? ", detailed log" : "",
+        fixes_off()
+    );
+}
+
+std::string picture_lines() {
+    std::ostringstream out;
+    write_picture(out, g_settings);
+    out << "draw_distance = " << g_settings.draw_distance << "\n"
+        << "active_distance = " << (g_settings.original_active_distance ? "original" : "match")
+        << "\n";
+    return out.str();
+}
+
+void save() {
+    if (g_file.empty()) {
+        return;
+    }
+    std::error_code made;
+    std::filesystem::create_directories(g_file.parent_path(), made);
+    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
+    // the background) leaves the settings as they were, not an empty file.
+    std::filesystem::path written = g_file;
+    written += ".new";
+    std::ofstream out(written, std::ios::trunc);
+    if (!out) {
+        log::warn("the settings could not be written to {}", g_file.string());
+        return;
+    }
+    const Settings& s = g_settings;
+    out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
+           "them;\n"
+        << "# docs/port/SETTINGS.md says what each is)\n"
+        << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
+        << "monitor = " << s.monitor << "\n";
+    if (s.window_width > 0 && s.window_height > 0) {
+        out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
+    }
+    write_picture(out, s);
+    out << "menu_size = " << s.menu_size << "\n"
         << "vsync = " << kVSync[static_cast<int>(s.vsync)] << "\n"
         << "frame_rate = " << frame_rate_value(s) << "\n"
         << "show_fps = " << static_cast<int>(s.show_fps) << "\n"
@@ -939,6 +1040,7 @@ void save() {
         << "texture_pack_key = " << s.texture_pack_key << "\n"
         << "menu_button = " << s.menu_bar_button << "\n"
         << "mute_unfocused = " << (s.mute_unfocused ? 1 : 0) << "\n"
+        << "photo_metadata = " << (s.photo_metadata ? 1 : 0) << "\n"
         << "draw_distance = " << s.draw_distance << "\n"
         << "active_distance = " << (s.original_active_distance ? "original" : "match") << "\n"
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"

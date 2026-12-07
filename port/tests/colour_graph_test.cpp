@@ -213,7 +213,7 @@ void test_graphics_mips(Fixture& fixture) {
     constexpr auto kFragment = R"(#version 430 core
 uniform sampler2D image;
 out vec4 colour;
-void main(){colour=textureLod(image,vec2(.5),1.);}
+void main(){colour=textureLod(image,vec2(.55,.5),1.);}
 )";
     renderer::Shader shader;
     std::string error;
@@ -267,6 +267,45 @@ void main(){colour=textureLod(image,vec2(.5),1.);}
     CHECK(std::all_of(result.begin(), result.end(), [](std::uint8_t channel) {
         return channel == 255;
     }));
+
+    const auto sample_again = [&] {
+        CHECK(
+            renderer::colour_pass(
+                "updated sampled texture",
+                {fixture.output.id(), fixture.output.width(), fixture.output.height()},
+                [] {
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                },
+                renderer::ColourAttachments::Colour,
+                {.bound_shader_reads = true}
+            )
+        );
+        return fixture.output.read_rgba();
+    };
+    // Keep the texture name and unit fixed while changing the resolved mip view.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    const auto base_only = sample_again();
+    CHECK(std::ranges::all_of(base_only, [](std::uint8_t channel) { return channel == 0; }));
+
+    // Replace the image behind the same texture name, then edit the bound sampler in place.
+    constexpr std::array<std::uint32_t, 4> kEdge{0, 0, kWhite, kWhite};
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, kEdge.data());
+    unsigned sampler = 0;
+    glGenSamplers(1, &sampler);
+    glBindSampler(0, sampler);
+    glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    const auto nearest = sample_again();
+    CHECK(std::ranges::all_of(nearest, [](std::uint8_t channel) { return channel == 255; }));
+    glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    const auto linear = sample_again();
+    CHECK(std::ranges::all_of(linear, [](std::uint8_t channel) {
+        return channel >= 177 && channel <= 180;
+    }));
+    glBindSampler(0, 0);
+    glDeleteSamplers(1, &sampler);
     glDeleteTextures(1, &texture);
 }
 
@@ -407,6 +446,8 @@ void test_snapshot_chain(Fixture& fixture, test::GlContext& context) {
         CHECK(colour != std::string::npos && depth != std::string::npos);
         CHECK(draw != std::string::npos && exported != std::string::npos);
         CHECK(colour < depth && depth < draw && draw < exported);
+        CHECK(description->find("via pre-effects colour snapshot") != std::string::npos);
+        CHECK(description->find("via pre-effects depth snapshot") != std::string::npos);
     }
 }
 

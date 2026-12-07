@@ -340,7 +340,7 @@ void check() {
                     ));
                 };
                 render_cache();
-                state.early_lighting = true;
+                state.early_lighting = early.cache();
                 const auto draw = [&](bool cache,
                                       int hits,
                                       int translucent = 0,

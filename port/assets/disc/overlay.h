@@ -42,16 +42,17 @@
 
 namespace openrac::assets::disc {
 
+// One section of an overlay, as its header gives it (file comment).
 struct OverlaySection {
-    u32 dest;
-    u32 kind;  // ELF sh_type: 1 PROGBITS, 8 NOBITS
-    u32 entry;
-    std::vector<u8> data;
+    u32 dest;              // EE address it is loaded at
+    u32 kind;              // ELF sh_type: 1 PROGBITS, 8 NOBITS
+    u32 entry;             // the overlay's entry point, the same in every section
+    std::vector<u8> data;  // its `size` bytes
 
     bool operator==(const OverlaySection&) const = default;
 };
 
-// Splits a raw overlay lump into its sections.
+// Splits a raw overlay lump into its sections. Throws when it has none or a section runs past it.
 std::vector<OverlaySection> parse_overlay_sections(ByteView overlay);
 
 // `length` bytes at EE address `address` of the loaded sections, or nothing.
@@ -73,9 +74,9 @@ inline constexpr u32 kMaxExtent = 0x8000;
 
 // One lvl.vtbl record: a class and its update function (0: none).
 struct VtblEntry {
-    s32 o_class;
-    u32 update;
-    u32 w8;
+    s32 o_class;  // the moby class
+    u32 update;   // the update function's address
+    u32 w8;       // the word at +8, not known yet
 
     bool operator==(const VtblEntry&) const = default;
 };
@@ -83,8 +84,8 @@ struct VtblEntry {
 // One lvl.camvtbl record (0x14 bytes): a camera class and its four functions
 // (NTSC-U UpdateAllCameras 0x20d620 reads them by mode).
 struct CamVtblEntry {
-    s32 klass;
-    u32 activate;
+    s32 klass;     // the camera class
+    u32 activate;  // the four functions' addresses
     u32 init;
     u32 update;
     u32 pre;
@@ -92,60 +93,82 @@ struct CamVtblEntry {
     bool operator==(const CamVtblEntry&) const = default;
 };
 
-// The masked words of `words`, walked from a function start.
+// Returns the masked words of `words`, walked from a function start (mask(), file comment).
 std::vector<u32> mask_code(std::span<const u32> words, u32 gp);
 
 // (word index, address) of every lui/%lo pair completed in `words`, and of
 // every $gp-relative access.
 std::vector<std::pair<std::size_t, u32>> address_refs(std::span<const u32> words, u32 gp);
 
+// A level's overlay loaded: its sections, its .text as words and the function starts found in it.
+// Copyable.
 class LevelOverlay {
 public:
+    // Takes the sections; `gp` is the $gp the overlay's code runs with. Finds the function starts:
+    // jal targets, update functions, frame set-ups after a return and code addresses taken.
     LevelOverlay(std::vector<OverlaySection> sections, u32 gp);
+
+    // Splits the raw overlay lump `overlay` into sections and loads them, as the constructor.
     static LevelOverlay parse(ByteView overlay, u32 gp);
 
-    const std::vector<OverlaySection>& sections() const { return m_sections; }
+    // Returns the sections.
+    [[nodiscard]] const std::vector<OverlaySection>& sections() const { return m_sections; }
 
-    u32 gp() const { return m_gp; }
+    // Returns the $gp the code runs with.
+    [[nodiscard]] u32 gp() const { return m_gp; }
 
     // .text as words, and its address.
-    std::span<const u32> text() const { return m_text; }
+    [[nodiscard]] std::span<const u32> text() const { return m_text; }
 
-    u32 text_start() const { return m_text_start; }
+    // Returns the EE address of .text's first word.
+    [[nodiscard]] u32 text_start() const { return m_text_start; }
 
-    std::optional<ByteView> read(u32 address, std::size_t length) const;
-    std::optional<u32> word(u32 address) const;
+    // Returns `length` bytes at EE address `address` of the sections, or nothing (read_overlay).
+    [[nodiscard]] std::optional<ByteView> read(u32 address, std::size_t length) const;
+
+    // Returns the word at EE address `address`, or nothing when no section holds it.
+    [[nodiscard]] std::optional<u32> word(u32 address) const;
 
     // `count` code words at `address` of .text.
-    std::optional<std::span<const u32>> code(u32 address, std::size_t count) const;
+    [[nodiscard]] std::optional<std::span<const u32>> code(u32 address, std::size_t count) const;
 
     // The lvl.vtbl records up to the -1 end marker.
-    std::vector<VtblEntry> vtbl() const;
+    [[nodiscard]] std::vector<VtblEntry> vtbl() const;
 
     // The lvl.camvtbl records up to the -1 end marker.
-    std::vector<CamVtblEntry> camvtbl() const;
+    [[nodiscard]] std::vector<CamVtblEntry> camvtbl() const;
 
     // The extent of the function at `address`, in words: up to the next known
     // function start, at most kMaxExtent bytes and the end of .text.
-    std::optional<std::size_t> extent(u32 address) const;
+    [[nodiscard]] std::optional<std::size_t> extent(u32 address) const;
 
-    const std::set<u32>& function_starts() const { return m_starts; }
+    // Returns the addresses of the function starts found in .text, in order.
+    [[nodiscard]] const std::set<u32>& function_starts() const { return m_starts; }
 
-    bool same_text(const LevelOverlay& other) const;
+    // Returns whether `other` is the same overlay: the same sections at the same addresses.
+    [[nodiscard]] bool same_text(const LevelOverlay& other) const;
 
 private:
-    u32 text_end() const { return m_text_start + 4 * static_cast<u32>(m_text.size()); }
+    // Returns the EE address after .text's last word.
+    [[nodiscard]] u32 text_end() const {
+        return m_text_start + 4 * static_cast<u32>(m_text.size());
+    }
 
-    std::vector<OverlaySection> m_sections;
-    u32 m_gp;
-    u32 m_text_start = 0;
-    std::vector<u32> m_text;
-    std::set<u32> m_starts;
+    std::vector<OverlaySection> m_sections;  // The sections, in the lump's order.
+    u32 m_gp;                                // The $gp the code runs with.
+    u32 m_text_start = 0;                    // EE address of .text.
+    std::vector<u32> m_text;                 // .text as words.
+    std::set<u32> m_starts;                  // The function starts found in .text.
 };
 
 // Translates reference (e.g. level 01) addresses to a target overlay's.
+//
+// It holds pointers to both overlays, which must outlive it. Not for use from two threads: data()
+// builds its table on first use.
 class Relocation {
 public:
+    // Indexes the target's .text by the masked contents of every four words, unless the target is
+    // the reference itself.
     Relocation(const LevelOverlay& reference, const LevelOverlay& target);
 
     // The target is the reference itself.
@@ -166,19 +189,43 @@ public:
     std::optional<u32> data(u32 ref_address) const;
 
 private:
+    // Four masked code words, the key a function's copies are looked up by.
     using Key = std::array<u32, 4>;
 
+    // The hash of a Key, for m_index.
     struct KeyHash {
+        // Returns a hash of the four words of `k`.
         std::size_t operator()(const Key& k) const;
     };
 
+    // Returns the masked words of the reference function `ref_fn` over its extent, or nothing when
+    // it has no extent or no code.
     std::optional<std::vector<u32>> reference_masked(u32 ref_fn) const;
+
+    // Returns, for each data address the reference's functions form, the (function, word index)
+    // pairs that form it. Built on first use.
     const std::unordered_map<u32, std::vector<std::pair<u32, std::size_t>>>& xrefs() const;
 
-    const LevelOverlay* m_reference;
-    const LevelOverlay* m_target;
-    bool m_identity;
+    // Returns the target's address for a data address that the reference forms at `sites`, read
+    // from a whole copy of a referencing function; nothing when no copy holds it.
+    std::optional<u32> data_in_copies(std::span<const std::pair<u32, std::size_t>> sites) const;
+
+    // Returns the target's address for a data address that the reference forms at `sites`, read
+    // from the one match of the code around a reference; nothing when no match holds it.
+    std::optional<u32> data_in_windows(std::span<const std::pair<u32, std::size_t>> sites) const;
+
+    // Returns the target's address for the reference formed at word `off` of the reference
+    // function `f`, read from the one match of the code from `f` to 16 words past `off`.
+    std::optional<u32> data_in_window(u32 f, std::size_t off) const;
+
+    const LevelOverlay* m_reference;  // The reference overlay; not owned.
+    const LevelOverlay* m_target;     // The target overlay; not owned.
+    bool m_identity;                  // The target is the reference itself.
+
+    // The target's .text addresses, by the masked key of the four words that start there.
     std::unordered_map<Key, std::vector<u32>, KeyHash> m_index;
+
+    // The table xrefs() builds, empty until its first call.
     mutable std::optional<std::unordered_map<u32, std::vector<std::pair<u32, std::size_t>>>>
         m_xrefs;
 };

@@ -38,6 +38,7 @@ PifImage read_pif(Game game, ByteView bytes, std::size_t at) {
     }
 
     PifImage pif;
+
     pif.width = bytes.u32_at(at + 8);
     pif.height = bytes.u32_at(at + 0xc);
     pif.format = bytes.u32_at(at + 0x10);
@@ -56,6 +57,7 @@ PifImage read_pif(Game game, ByteView bytes, std::size_t at) {
     pif.palette = bytes.sub(at + kPifPaletteOffset, kPifPaletteBytes, "PIF palette");
     pif.pixels =
         bytes.sub(at + kPifPixelsOffset, std::size_t{pif.width} * pif.height, "PIF pixels");
+
     return pif;
 }
 

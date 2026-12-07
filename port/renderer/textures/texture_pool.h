@@ -211,8 +211,12 @@ public:
     // is known at that base pointer, the placeholder (a checkerboard).
     // `dump_blend` is the active blend equation, or null for an unblended or unknown draw.
     // Only proven invisible empty-alpha uploads may be omitted from dumps; rendering is unchanged.
+    // `clamp` is the draw's CLAMP: a PCSX2 pack may name the region it limits the texture to.
     TextureHandle resolve(
-        const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend = nullptr
+        const gs::Tex0& tex0,
+        const gs::Texa& texa,
+        const gs::Alpha* dump_blend = nullptr,
+        const gs::Clamp& clamp = {}
     );
 
     TextureHandle placeholder() const { return m_placeholder; }
@@ -284,6 +288,21 @@ public:
     // driver holds stays bounded: level_01's 607 textures (26 MB as uploaded) are one run.
     static constexpr std::size_t kPrepareBatchBytes = std::size_t{32} << 20;
 
+    struct PreparedTextureColours {
+        TextureHandle texture;
+        unsigned source;
+        unsigned upscaled;
+        bool repeat_s;
+        bool repeat_t;
+    };
+
+    // Resolve the sampled images before a graph pass declares its reads.
+    PreparedTextureColours prepare_texture_colours(
+        TextureHandle texture, TextureFilter filter, bool repeat_s, bool repeat_t
+    );
+    // Binds already prepared images. The material program must be current.
+    void bind_texture_colours(const PreparedTextureColours& colours, const Shader& shader);
+
     // Bind cached RGB on unit 13, keeping the original on unit 0 for alpha.
     // Call after binding a material; restores the material program after a cache miss.
     void bind_upscaled_texture_colours(
@@ -310,6 +329,9 @@ public:
     void end_frame();
 
     static constexpr std::uint32_t kKeepFrames = 120;
+    // The same for a texture a PCSX2 pack replaced: 10 s at 120 fps. Its picture is big to upload
+    // again, and a game that cycles textures (an animation, a palette) brings it back.
+    static constexpr std::uint32_t kKeepPcsx2Frames = 1200;
     // Textures made again a frame once their PCSX2 picture is read (end_frame).
     static constexpr int kPcsx2RemakesPerFrame = 4;
 
@@ -329,6 +351,7 @@ private:
         std::uint8_t psm, cpsm;
         gs::Texa texa;
         std::uint64_t pixels_hash, clut_hash, crop_border_hash;
+        std::uint64_t region;  // a PCSX2 pack's region of the texture (region_bits), else 0
         // Visible draws must not reuse a conversion that omitted its empty-alpha dump.
         bool skip_empty_alpha;
         bool generated;
@@ -417,6 +440,8 @@ private:
     };
 
     TextureHandle new_entry();
+    // A capture's gauges of the PCSX2 pack: its cache, and the textures it replaced.
+    void note_pcsx2_cache() const;
     // Creates entry `e`'s GL texture and uploads its texels: the one place a texture is made,
     // for gl_texture() at a first use and for prepare() at a level's load.
     void create_gl(Entry& e);
@@ -439,7 +464,10 @@ private:
     void set_wrap(Entry& e, bool repeat_s, bool repeat_t);
     // Converts an uploaded image, applying texture packs only to reusable textures.
     TextureHandle convert_upload(
-        const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend
+        const gs::Tex0& tex0,
+        const gs::Texa& texa,
+        const gs::Alpha* dump_blend,
+        const gs::Clamp& clamp
     );
     std::vector<std::uint8_t> texture_raster(
         const Stored& stored, const gs::Tex0& tex0, int width, int height

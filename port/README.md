@@ -21,6 +21,15 @@ read the decompilation) and Python 3.
 
 - `--preset headless` builds without a window (no SDL3): the runtime, the
   games and their tests.
+- `--preset asan-ubsan` builds with AddressSanitizer and
+  UndefinedBehaviorSanitizer, `--preset tsan` with ThreadSanitizer, for the
+  tests: `cmake --preset asan-ubsan`, `cmake --build --preset asan-ubsan
+  --target <test>`, `ctest --preset asan-ubsan -R <name>`. Run asan-ubsan on a
+  change that moves state or ownership, tsan on one that touches threads.
+- `--preset coverage` records which lines the tests run: after `ctest --preset
+  coverage`, `llvm-profdata merge -o build/coverage/tests.profdata
+  build/coverage/profiles/*.profraw` and `llvm-cov report <test program>
+  -instr-profile=build/coverage/tests.profdata`.
 - macOS builds with the Command Line Tools (`xcode-select --install`) alone; the
   Xcode app is not needed. The programs run on macOS 12 and later
   (`CMAKE_OSX_DEPLOYMENT_TARGET`). `--preset release-x86_64` builds for Intel
@@ -197,6 +206,10 @@ OpenRAC's rules hold here ([CONTRIBUTING.md](../CONTRIBUTING.md),
   [tools/layering](tools/layering/README.md) and [.clang-tidy](.clang-tidy).
 - The port builds on Linux, macOS and Windows (Clang against MSVC's
   libraries). CI builds all of it on Linux and rac1/pal's program on Windows.
+  To check Windows code from Linux before a pull request, build it with
+  [cmake/toolchains/windows-xwin.cmake](cmake/toolchains/windows-xwin.cmake)
+  (clang with the MSVC target, against the SDK `xwin` downloads; its comment
+  says how). Under WSL the test programs run as they are.
 - Host code uses only the standard library and the runtime. A POSIX-only
   header or function (`execinfo.h`, `unistd.h`, `fseeko`, ...) goes behind
   `_WIN32` with its Windows form beside it, as in [runtime/](runtime). For a

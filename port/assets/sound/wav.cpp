@@ -44,6 +44,7 @@ WavFormat read_fmt(ByteView bytes, std::size_t at, std::size_t size) {
     }
 
     WavFormat out;
+
     out.channels = bytes.u16_at(at + 2);
     out.sample_rate = bytes.u32_at(at + 4);
 
@@ -112,6 +113,7 @@ WavAudio parse_wav(ByteView bytes) {
     }
 
     WavAudio out;
+
     out.channels = format.channels;
     out.sample_rate = format.sample_rate;
     out.samples.resize(count);
@@ -154,6 +156,7 @@ std::vector<s16> wav_to_mono(const WavAudio& audio, u32 rate) {
         const std::size_t right = std::min(left + 1, frames - 1);
         const double fraction = position - static_cast<double>(left);
         const double value = mono[left] + (mono[right] - mono[left]) * fraction;
+
         out[i] = static_cast<s16>(std::clamp(value, -32768.0, 32767.0));
     }
 

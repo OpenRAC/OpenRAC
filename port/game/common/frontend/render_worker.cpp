@@ -14,6 +14,7 @@
 #include "common/breadcrumbs.h"
 #include "common/crash.h"
 #include "common/profiler.h"
+#include "common/stats.h"
 
 namespace openrac::frontend {
 
@@ -82,7 +83,8 @@ bool RenderWorker::submit(
     std::function<void()> job,
     std::string& error,
     std::int64_t frame,
-    std::source_location submitted_at
+    std::source_location submitted_at,
+    stats::FrameContext* profile
 ) {
     const profiling::Zone trace("Render handoff");
     // An empty function cannot wake a consumer waiting for an owned job.
@@ -101,6 +103,7 @@ bool RenderWorker::submit(
     }
 
     m_job = std::move(job);
+    m_profile = profile;
     m_frame = frame;
     m_submitted_at = submitted_at;
     m_busy = true;
@@ -126,6 +129,7 @@ bool RenderWorker::ready_until(std::chrono::steady_clock::time_point deadline) {
 
 void RenderWorker::run() {
     profiling::thread_name("Render");
+    stats::enter_render_thread();
     // A render fault needs its own alternate signal stack on POSIX hosts.
     crash::prepare_thread();
 
@@ -143,6 +147,7 @@ void RenderWorker::run() {
         }
 
         auto job = std::exchange(m_job, {});
+        auto* profile = std::exchange(m_profile, nullptr);
         const auto frame = m_frame;
         const auto submitted_at = m_submitted_at;
         lock.unlock();
@@ -158,6 +163,8 @@ void RenderWorker::run() {
             }
 
             const profiling::Zone trace("Render snapshot");
+            stats::FrameContext empty_profile;
+            const stats::FrameBinding profiling_frame(profile ? *profile : empty_profile);
             job();
         } catch (const std::exception& exception) {
             failure =

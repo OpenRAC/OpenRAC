@@ -34,6 +34,7 @@ std::array<f32, 3> TfragBlockHeader::lod_distances() const {
 // unit), truncated towards zero as the conversion to integer does.
 std::array<s32, 3> TfragBlockHeader::lod_thresholds_raw() const {
     const auto d = lod_distances();
+
     return {
         static_cast<s32>(d[0] * 1024.0f),
         static_cast<s32>(d[1] * 1024.0f),
@@ -84,9 +85,13 @@ int tfrag_draw_lod(TfragDrawMode mode) {
         case TfragDrawMode::Lod1Collapse:
         case TfragDrawMode::Lod1Morph:
             return 1;
-        default:
+        case TfragDrawMode::Lod0Collapse:
+        case TfragDrawMode::Lod0Morph:
+        case TfragDrawMode::Lod0:
             return 0;
     }
+
+    return 0;
 }
 
 // The weight ramps linearly from 0 at the tier's near distance to 1 at its far distance.
@@ -95,6 +100,7 @@ f32 tfrag_morph_weight(TfragMorphTier tier, f32 depth, const std::array<f32, 3>&
     // scaled depth, which is (u / 2, 1 - u).
     const f32 near = tier == TfragMorphTier::Lod01 ? d[1] : d[2];
     const f32 far = tier == TfragMorphTier::Lod01 ? d[0] : d[1];
+
     return std::clamp((depth - near) / (far - near), 0.0f, 1.0f);
 }
 
@@ -137,21 +143,77 @@ std::size_t position_of(s16 offset) {
     return static_cast<std::size_t>(static_cast<s64>(offset)) / 2;
 }
 
+// Where a vertex info sits in its morph tier, and the lists that tier reads its links from.
+struct TierSlot {
+    TfragMorphTier tier = TfragMorphTier::Lod01;  // the tier the entry is in
+    std::size_t k = 0;                            // the entry's index within the tier
+    std::size_t primaries = 0;                    // the tier's morphing entries, before its extras
+    const std::vector<u8>* parents = nullptr;     // the tier's first-parent list
+    const std::vector<u8>* extras = nullptr;      // the tier's collapse-replacement list
+};
+
+// The tier slot of vertex info `vinfo`; common entries and out-of-range ones have none.
+std::optional<TierSlot> find_tier(const Tfrag& t, std::size_t vinfo) {
+    const std::size_t l01_begin = t.vinfo_common;
+    const std::size_t l01_end = l01_begin + t.vinfo_lod01;
+    const std::size_t l0_end = l01_end + t.vinfo_lod0;
+
+    // The entry is in the LOD-01 tier.
+    if (vinfo >= l01_begin && vinfo < l01_end) {
+        return TierSlot{
+            TfragMorphTier::Lod01,
+            vinfo - l01_begin,
+            t.vu.positions_lod_01_count,
+            &t.parent_indices_lod01,
+            &t.unk_indices_2_lod01
+        };
+    }
+
+    // The entry is in the LOD-0 tier.
+    if (vinfo >= l01_end && vinfo < l0_end) {
+        return TierSlot{
+            TfragMorphTier::Lod0,
+            vinfo - l01_end,
+            t.vu.positions_lod_0_count,
+            &t.parent_indices_lod0,
+            &t.unk_indices_2_lod0
+        };
+    }
+
+    // Common entries (below) and padding or out-of-range indices (above) have no link.
+    return std::nullopt;
+}
+
+// The position index of VU offset `v`, or nothing when it is out of range.
+std::optional<std::size_t> usable_position(const Tfrag& t, s16 v) {
+    const std::size_t p = position_of(v);
+
+    // Only an in-range position index is usable.
+    if (p < t.positions.size()) {
+        return p;
+    }
+
+    return std::nullopt;
+}
+
 }  // namespace
 
 // A vertex info whose position offset is out of range falls back to position 0.
 std::size_t Tfrag::position_index(std::size_t vinfo) const {
     const std::size_t p = position_of(vertex_info.at(vinfo).vertex);
+
     return p >= positions.size() ? 0 : p;
 }
 
 // The sum is done in unsigned arithmetic so a wrapped origin behaves as it does on the console.
 std::array<f32, 3> Tfrag::world_position(std::size_t vinfo) const {
     const TfragPosition& p = positions.at(position_index(vinfo));
+
     auto axis = [](s32 o, s16 v) {
         return static_cast<f32>(static_cast<s32>(static_cast<u32>(o) + static_cast<u32>(s32{v})))
                / 1024.0f;
     };
+
     return {axis(origin[0], p.x), axis(origin[1], p.y), axis(origin[2], p.z)};
 }
 
@@ -162,6 +224,7 @@ std::vector<TfragTextureSphere> Tfrag::texture_spheres() const {
     // Unpack each stored sphere.
     for (const auto& s : mspheres) {
         const u32 w = std::bit_cast<u32>(s[3]);
+
         out.push_back(
             {{s[0], s[1], s[2]},
              static_cast<u16>(w),
@@ -180,6 +243,7 @@ TfragDrawMode Tfrag::draw_mode(f32 centre_depth_raw, const std::array<s32, 3>& t
     const f32 r = header.bsphere[3];
     const auto far = static_cast<s32>(centre_depth_raw + r);
     const auto near = static_cast<s32>(centre_depth_raw - r);
+
     const auto [d0, d1, d2] = thresholds;
 
     // Wholly beyond D0, or a tfrag that never refines: the coarsest LOD without morphing.
@@ -213,37 +277,16 @@ TfragDrawMode Tfrag::draw_mode(f32 centre_depth_raw, const std::array<s32, 3>& t
 // Works out which tier the vertex info is in, then looks up its first parent in the tier's parent
 // list (morphing entries) or its collapse replacement in the extras list (the rest).
 std::optional<TfragLodLink> Tfrag::lod_link(std::size_t vinfo) const {
-    const std::size_t l01_begin = vinfo_common;
-    const std::size_t l01_end = l01_begin + vinfo_lod01;
-    const std::size_t l0_end = l01_end + vinfo_lod0;
-    TfragMorphTier tier;
-    std::size_t k;
-    std::size_t primaries;
-    const std::vector<u8>* parents;
-    const std::vector<u8>* extras;
+    const auto slot = find_tier(*this, vinfo);
 
     // Find the tier the entry belongs to; common entries and out-of-range ones have no link.
-    if (vinfo >= l01_begin && vinfo < l01_end) {
-        tier = TfragMorphTier::Lod01;
-        k = vinfo - l01_begin;
-        primaries = vu.positions_lod_01_count;
-        parents = &parent_indices_lod01;
-        extras = &unk_indices_2_lod01;
-    } else if (vinfo >= l01_end && vinfo < l0_end) {
-        // The entry is in the LOD-0 tier.
-        tier = TfragMorphTier::Lod0;
-        k = vinfo - l01_end;
-        primaries = vu.positions_lod_0_count;
-        parents = &parent_indices_lod0;
-        extras = &unk_indices_2_lod0;
-    } else {
-        // Common entries (below) and padding or out-of-range indices (above) have no link.
+    if (!slot) {
         return std::nullopt;
     }
 
-    const bool morphs = k < primaries;
-    const std::vector<u8>& list = morphs ? *parents : *extras;
-    const std::size_t at = morphs ? k : k - primaries;
+    const bool morphs = slot->k < slot->primaries;
+    const std::vector<u8>& list = morphs ? *slot->parents : *slot->extras;
+    const std::size_t at = morphs ? slot->k : slot->k - slot->primaries;
 
     // A truncated parent list or an out-of-range vertex info gives no link.
     if (at >= list.size() || vinfo >= vertex_info.size()) {
@@ -257,27 +300,17 @@ std::optional<TfragLodLink> Tfrag::lod_link(std::size_t vinfo) const {
         return std::nullopt;
     }
 
-    auto pos = [&](s16 v) -> std::optional<std::size_t> {
-        const std::size_t p = position_of(v);
-
-        // Only an in-range position index is usable.
-        if (p < positions.size()) {
-            return p;
-        }
-
-        return std::nullopt;
-    };
     const TfragVertexInfo& e = vertex_info[vinfo];
-    const auto own = pos(e.vertex);
-    const auto parent1 = pos(vertex_info[p1].vertex);
-    const auto parent2 = pos(e.parent);
+    const auto own = usable_position(*this, e.vertex);
+    const auto parent1 = usable_position(*this, vertex_info[p1].vertex);
+    const auto parent2 = usable_position(*this, e.parent);
 
     // All three positions must exist for the link to be usable.
     if (!own || !parent1 || !parent2) {
         return std::nullopt;
     }
 
-    return TfragLodLink{tier, morphs, *own, p1, *parent1, *parent2};
+    return TfragLodLink{slot->tier, morphs, *own, p1, *parent1, *parent2};
 }
 
 // Extra entries only collapse and common ones never change, so neither has morph parents.
@@ -321,10 +354,11 @@ public:
         m_tfrag.vu = vu;
     }
 
+    // Returns the tfrag being read.
     Tfrag& tfrag() { return m_tfrag; }
 
     // True when a STROW row supplied the origin, so the quadword at light_ofs is not needed.
-    bool have_origin() const { return m_have_origin; }
+    [[nodiscard]] bool have_origin() const { return m_have_origin; }
 
     // Replays one VIF list: the STROW rows set the origin and every unpack is routed by format and
     // address to the array it fills. Throws on an unpack the format does not allow.
@@ -334,23 +368,11 @@ public:
             return;
         }
 
-        Tfrag& t = m_tfrag;
-
         // Handle each VIF code in transfer order.
         for (const vif::Code& code : vif::parse(list)) {
             // A STROW row either carries the origin or one of the index and vertex-info bases.
             if (code.cmd == vif::kStrow) {
-                const auto row = code.data.read<std::array<s32, 4>>(0, "STROW row");
-
-                // The origin row precedes every position unpack; the other
-                // rows are the index and vertex-info bases.
-                // Keep only the row that is neither the UV bias nor the vertex-info base.
-                if (row[0] != kUvBiasRow
-                    && static_cast<u32>(row[0]) != t.vu.vertex_info_common_addr) {
-                    t.origin = row;
-                    m_have_origin = true;
-                }
-
+                read_strow(code);
                 continue;
             }
 
@@ -359,85 +381,11 @@ public:
                 continue;
             }
 
-            const u16 a = code.addr();
-            const u32 n = code.count();
-            const TfragVuHeader vu = t.vu;
-            const int vn = code.vn();
-            const int vl = code.vl();
-
-            // The unpack format (vn components of vl-sized elements) and the VU address identify
-            // what the data is.
-            if (vn == 3 && vl == 1 && code.usn() && a == 0) {
-                // V4_16 unsigned at address 0: the VU header.
-                t.vu = code.data.read<TfragVuHeader>(0, "tfrag VU header");
-            } else if (vn == 3 && vl == 0) {
-                // V4_32: the texture ad-gifs, five quadwords each.
-                t.ad_gifs = records<TfragAdGifs>(code.data, n / 5, "ad-gifs");
-            } else if (vn == 2 && vl == 1) {
-                // V3_16: positions, split into the common, LOD-01 and LOD-0 tiers by address.
-                auto pos = records<TfragPosition>(code.data, n, "positions");
-
-                // The unpack address says the tier: the common block, the LOD-01 block that
-                // directly follows it (only while no later tier was seen), or else LOD-0.
-                if (a == vu.positions_common_addr) {
-                    t.positions_common = n;
-                } else if (n != 0 && t.positions_lod01 == 0 && t.positions_lod0 == 0
-                           && a
-                                  == static_cast<u32>(vu.positions_common_addr)
-                                         + 2u * t.positions_common) {
-                    t.positions_lod01 = n;
-                } else {
-                    t.positions_lod0 = n;
-                }
-
-                t.positions.insert(t.positions.end(), pos.begin(), pos.end());
-            } else if (vn == 3 && vl == 1) {
-                // V4_16: vertex infos, split into the same three tiers by address.
-                auto vi = records<TfragVertexInfo>(code.data, n, "vertex infos");
-
-                // The unpack address says which tier's vertex infos these are.
-                if (a == vu.vertex_info_common_addr) {
-                    t.vinfo_common = n;
-                } else if (a == vu.vertex_info_lod_01_addr) {
-                    t.vinfo_lod01 = n;
-                } else {
-                    t.vinfo_lod0 = n;
-                }
-
-                t.vertex_info.insert(t.vertex_info.end(), vi.begin(), vi.end());
-            } else if (vn == 3 && vl == 2) {
-                // V4_8: the strips, strip indices and parent/replacement index lists.
-                auto bytes = [&] {
-                    return code.data.sub(0, std::size_t{n} * 4, "V4_8 unpack").to_vector();
-                };
-
-                // An empty region shares its VU address with the next one (with
-                // no LOD-01 extras, unk_indices_2_lod_01_addr equals
-                // parent_indices_lod_0_addr in most tfrags), so a region only
-                // matches when its count in the VU header is non-zero.
-                if (!code.usn() && a == vu.strips_addr) {
-                    m_strips = records<TfragStrip>(code.data, n, "strips");
-                } else if (a == vu.indices_addr) {
-                    m_indices = bytes();
-                } else if (a == vu.parent_indices_lod_01_addr && vu.positions_lod_01_count != 0) {
-                    t.parent_indices_lod01 = bytes();
-                } else if (a == vu.unk_indices_2_lod_01_addr && vu.unk_06 != 0) {
-                    t.unk_indices_2_lod01 = bytes();
-                } else if (a == vu.parent_indices_lod_0_addr && vu.positions_lod_0_count != 0) {
-                    t.parent_indices_lod0 = bytes();
-                } else if (a == vu.unk_indices_2_lod_0_addr && vu.unk_0a != 0) {
-                    t.unk_indices_2_lod0 = bytes();
-                } else {
-                    fail("tfrag: unexpected V4_8 unpack to VU address {:#x}", a);
-                }
-            } else {
-                // Any other format means the list is not a tfrag list.
-                fail("tfrag: unexpected unpack format V{}_{}", vn + 1, 32 >> vl);
-            }
+            read_unpack(code);
         }
     }
 
-    // Moves the strips and indices gathered since the last call into LOD `l` and starts afresh.
+    // Moves the strips and index bytes read so far into LOD `l`, and starts the next LOD empty.
     void take_lod(int l) {
         m_tfrag.lod[static_cast<std::size_t>(l)].strips = std::move(m_strips);
         m_tfrag.lod[static_cast<std::size_t>(l)].indices = std::move(m_indices);
@@ -446,11 +394,209 @@ public:
     }
 
 private:
-    Tfrag m_tfrag;
-    bool m_have_origin = false;
-    std::vector<TfragStrip> m_strips;
-    std::vector<u8> m_indices;
+    // Keeps a STROW row as the origin unless it is the UV bias or the vertex-info base.
+    void read_strow(const vif::Code& code) {
+        const auto row = code.data.read<std::array<s32, 4>>(0, "STROW row");
+
+        // The origin row precedes every position unpack; the other
+        // rows are the index and vertex-info bases.
+        // Keep only the row that is neither the UV bias nor the vertex-info base.
+        if (row[0] != kUvBiasRow
+            && static_cast<u32>(row[0]) != m_tfrag.vu.vertex_info_common_addr) {
+            m_tfrag.origin = row;
+            m_have_origin = true;
+        }
+    }
+
+    // Routes one unpack by its format and VU address to the array it fills. Throws on a format
+    // a tfrag list does not use.
+    void read_unpack(const vif::Code& code) {
+        Tfrag& t = m_tfrag;
+        const u16 a = code.addr();
+        const u32 n = code.count();
+        const int vn = code.vn();
+        const int vl = code.vl();
+
+        // The unpack format (vn components of vl-sized elements) and the VU address identify
+        // what the data is.
+        if (vn == 3 && vl == 1 && code.usn() && a == 0) {
+            // V4_16 unsigned at address 0: the VU header.
+            t.vu = code.data.read<TfragVuHeader>(0, "tfrag VU header");
+        } else if (vn == 3 && vl == 0) {
+            // V4_32: the texture ad-gifs, five quadwords each.
+            t.ad_gifs = records<TfragAdGifs>(code.data, n / 5, "ad-gifs");
+        } else if (vn == 2 && vl == 1) {
+            // V3_16: positions, split into the common, LOD-01 and LOD-0 tiers by address.
+            read_positions(code);
+        } else if (vn == 3 && vl == 1) {
+            // V4_16: vertex infos, split into the same three tiers by address.
+            read_vertex_infos(code);
+        } else if (vn == 3 && vl == 2) {
+            // V4_8: the strips, strip indices and parent/replacement index lists.
+            read_byte_lists(code);
+        } else {
+            // Any other format means the list is not a tfrag list.
+            fail("tfrag: unexpected unpack format V{}_{}", vn + 1, 32 >> vl);
+        }
+    }
+
+    // Appends a V3_16 unpack's positions and counts them into the tier its address names.
+    void read_positions(const vif::Code& code) {
+        Tfrag& t = m_tfrag;
+        const TfragVuHeader& vu = t.vu;
+        const u16 a = code.addr();
+        const u32 n = code.count();
+        auto pos = records<TfragPosition>(code.data, n, "positions");
+
+        // The unpack address says the tier: the common block, the LOD-01 block that
+        // directly follows it (only while no later tier was seen), or else LOD-0.
+        if (a == vu.positions_common_addr) {
+            t.positions_common = n;
+        } else if (n != 0 && t.positions_lod01 == 0 && t.positions_lod0 == 0
+                   && a == static_cast<u32>(vu.positions_common_addr) + 2u * t.positions_common) {
+            t.positions_lod01 = n;
+        } else {
+            t.positions_lod0 = n;
+        }
+
+        t.positions.insert(t.positions.end(), pos.begin(), pos.end());
+    }
+
+    // Appends a V4_16 unpack's vertex infos and counts them into the tier its address names.
+    void read_vertex_infos(const vif::Code& code) {
+        Tfrag& t = m_tfrag;
+        const TfragVuHeader& vu = t.vu;
+        const u16 a = code.addr();
+        const u32 n = code.count();
+        auto vi = records<TfragVertexInfo>(code.data, n, "vertex infos");
+
+        // The unpack address says which tier's vertex infos these are.
+        if (a == vu.vertex_info_common_addr) {
+            t.vinfo_common = n;
+        } else if (a == vu.vertex_info_lod_01_addr) {
+            t.vinfo_lod01 = n;
+        } else {
+            t.vinfo_lod0 = n;
+        }
+
+        t.vertex_info.insert(t.vertex_info.end(), vi.begin(), vi.end());
+    }
+
+    // Stores a V4_8 unpack as the strips, the strip indices or one of the parent and replacement
+    // lists, by its VU address. Throws on an address none of them has.
+    void read_byte_lists(const vif::Code& code) {
+        Tfrag& t = m_tfrag;
+        const TfragVuHeader& vu = t.vu;
+        const u16 a = code.addr();
+        const u32 n = code.count();
+
+        auto bytes = [&] {
+            return code.data.sub(0, std::size_t{n} * 4, "V4_8 unpack").to_vector();
+        };
+
+        // An empty region shares its VU address with the next one (with
+        // no LOD-01 extras, unk_indices_2_lod_01_addr equals
+        // parent_indices_lod_0_addr in most tfrags), so a region only
+        // matches when its count in the VU header is non-zero.
+        if (!code.usn() && a == vu.strips_addr) {
+            m_strips = records<TfragStrip>(code.data, n, "strips");
+        } else if (a == vu.indices_addr) {
+            m_indices = bytes();
+        } else if (a == vu.parent_indices_lod_01_addr && vu.positions_lod_01_count != 0) {
+            t.parent_indices_lod01 = bytes();
+        } else if (a == vu.unk_indices_2_lod_01_addr && vu.unk_06 != 0) {
+            t.unk_indices_2_lod01 = bytes();
+        } else if (a == vu.parent_indices_lod_0_addr && vu.positions_lod_0_count != 0) {
+            t.parent_indices_lod0 = bytes();
+        } else if (a == vu.unk_indices_2_lod_0_addr && vu.unk_0a != 0) {
+            t.unk_indices_2_lod0 = bytes();
+        } else {
+            fail("tfrag: unexpected V4_8 unpack to VU address {:#x}", a);
+        }
+    }
+
+    Tfrag m_tfrag;                     // The tfrag being read.
+    bool m_have_origin = false;        // True once a STROW row gave the origin.
+    std::vector<TfragStrip> m_strips;  // The current LOD's strips.
+    std::vector<u8> m_indices;         // The current LOD's index bytes.
 };
+
+// Slices tfrag `i`'s VIF list from `from` to `to` (offsets from the tfrag's data at `base`).
+// Throws when the list ends before it starts or runs past the block.
+ByteView tfrag_list(
+    ByteView block, std::size_t base, std::size_t i, std::size_t from, std::size_t to
+) {
+    // The list offsets in the header must be in ascending order.
+    if (to < from) {
+        fail("tfrag {}: VIF list ends before it starts ({:#x}..{:#x})", i, from, to);
+    }
+
+    return block.sub(base + from, to - from, "tfrag VIF list");
+}
+
+// Walks tfrag `i`'s six VIF lists in the order the game uploads them; the common list carries
+// the VU header, so it is read once first to learn the addresses. Returns the walk.
+ListWalk walk_tfrag_lists(ByteView block, const TfragHeader& h, std::size_t base, std::size_t i) {
+    auto slice = [&](std::size_t from, std::size_t to) {
+        return tfrag_list(block, base, i, from, to);
+    };
+    const std::size_t lod0_start = h.shared_ofs + std::size_t{h.lod_1_size} * 0x10;
+
+    // The common list carries the VU header: read it first so the
+    // addresses are known, then walk the lists in transfer order.
+    ListWalk first(h);
+
+    first.run(slice(h.shared_ofs, h.lod_1_ofs));
+    ListWalk walk(h, first.tfrag().vu);
+
+    walk.run(slice(h.shared_ofs, h.lod_1_ofs));  // header, ad-gifs, common
+    walk.run(slice(h.lod_2_ofs, h.shared_ofs));  // LOD-2 strips
+    walk.take_lod(2);
+    walk.run(slice(h.lod_1_ofs, h.lod_0_ofs));  // LOD-1 strips
+    walk.take_lod(1);
+    walk.run(slice(h.lod_0_ofs, lod0_start));  // LOD-01 parents, vertex infos, positions
+    walk.run(slice(lod0_start, h.rgba_ofs));   // LOD-0 positions, strips, parents, infos
+    walk.take_lod(0);
+
+    return walk;
+}
+
+// Reads tfrag `i` of the table: its VIF lists, then the RGBA array, light records, spheres and
+// clip box. Throws when its data offset points before the block.
+Tfrag parse_tfrag(ByteView block, const TfragBlockHeader& bh, std::size_t i) {
+    const auto h = block.read<TfragHeader>(
+        static_cast<std::size_t>(bh.table_offset) + i * sizeof(TfragHeader), "tfrag header"
+    );
+    const s64 signed_base = s64{bh.table_offset} + h.data;
+
+    // The data offset is signed in the file; a negative sum would point before the block.
+    if (signed_base < 0) {
+        fail("tfrag {}: data offset before the block", i);
+    }
+
+    const auto base = static_cast<std::size_t>(signed_base);
+    ListWalk walk = walk_tfrag_lists(block, h, base, i);
+    const bool have_origin = walk.have_origin();
+    Tfrag t = std::move(walk.tfrag());
+
+    t.rgba =
+        block.read_array<TfragRgba>(base + h.rgba_ofs, std::size_t{h.rgba_size} * 4, "tfrag rgba");
+    const auto origin = block.read<std::array<s32, 4>>(base + h.light_ofs, "tfrag origin");
+
+    // The lists' STROW rows win; the light record's origin is the fallback.
+    if (!have_origin) {
+        t.origin = origin;
+    }
+
+    t.lights =
+        block.read_array<TfragLight>(base + h.light_ofs + 0x10, h.vert_count, "tfrag lights");
+    t.mspheres = block.read_array<std::array<f32, 4>>(
+        base + h.msphere_ofs, h.msphere_count, "tfrag spheres"
+    );
+    t.cube = block.read<std::array<std::array<s16, 4>, 8>>(base + h.cube_ofs, "tfrag cube");
+
+    return t;
+}
 
 }  // namespace
 
@@ -472,70 +618,57 @@ std::vector<Tfrag> parse_tfrags(ByteView block) {
     }
 
     std::vector<Tfrag> out;
+
     out.reserve(static_cast<std::size_t>(bh.tfrag_count));
 
     // Parse each tfrag of the table.
     for (std::size_t i = 0; i < static_cast<std::size_t>(bh.tfrag_count); ++i) {
-        const auto h = block.read<TfragHeader>(
-            static_cast<std::size_t>(bh.table_offset) + i * sizeof(TfragHeader), "tfrag header"
-        );
-        const s64 signed_base = s64{bh.table_offset} + h.data;
-
-        // The data offset is signed in the file; a negative sum would point before the block.
-        if (signed_base < 0) {
-            fail("tfrag {}: data offset before the block", i);
-        }
-
-        const auto base = static_cast<std::size_t>(signed_base);
-        auto slice = [&](std::size_t from, std::size_t to) {
-            // The list offsets in the header must be in ascending order.
-            if (to < from) {
-                fail("tfrag {}: VIF list ends before it starts ({:#x}..{:#x})", i, from, to);
-            }
-
-            return block.sub(base + from, to - from, "tfrag VIF list");
-        };
-        const std::size_t lod0_start = h.shared_ofs + std::size_t{h.lod_1_size} * 0x10;
-
-        // The common list carries the VU header: read it first so the
-        // addresses are known, then walk the lists in transfer order.
-        ListWalk first(h);
-        first.run(slice(h.shared_ofs, h.lod_1_ofs));
-        ListWalk walk(h, first.tfrag().vu);
-        walk.run(slice(h.shared_ofs, h.lod_1_ofs));  // header, ad-gifs, common
-        walk.run(slice(h.lod_2_ofs, h.shared_ofs));  // LOD-2 strips
-        walk.take_lod(2);
-        walk.run(slice(h.lod_1_ofs, h.lod_0_ofs));  // LOD-1 strips
-        walk.take_lod(1);
-        walk.run(slice(h.lod_0_ofs, lod0_start));  // LOD-01 parents, vertex infos, positions
-        walk.run(slice(lod0_start, h.rgba_ofs));   // LOD-0 positions, strips, parents, infos
-        walk.take_lod(0);
-        const bool have_origin = walk.have_origin();
-        Tfrag t = std::move(walk.tfrag());
-
-        t.rgba = block.read_array<TfragRgba>(
-            base + h.rgba_ofs, std::size_t{h.rgba_size} * 4, "tfrag rgba"
-        );
-        const auto origin = block.read<std::array<s32, 4>>(base + h.light_ofs, "tfrag origin");
-
-        // The lists' STROW rows win; the light record's origin is the fallback.
-        if (!have_origin) {
-            t.origin = origin;
-        }
-
-        t.lights =
-            block.read_array<TfragLight>(base + h.light_ofs + 0x10, h.vert_count, "tfrag lights");
-        t.mspheres = block.read_array<std::array<f32, 4>>(
-            base + h.msphere_ofs, h.msphere_count, "tfrag spheres"
-        );
-        t.cube = block.read<std::array<std::array<s16, 4>, 8>>(base + h.cube_ofs, "tfrag cube");
-        out.push_back(std::move(t));
+        out.push_back(parse_tfrag(block, bh, i));
     }
 
     return out;
 }
 
 // ---- Triangles and meshes ----
+
+namespace {
+
+// The vertex count of strip record `k`; nothing when the record ends the list. A biased record
+// (the first, or one with a non-positive count) may load an ad-gif into `ad_gif`. Throws on an
+// ad-gif offset outside the ad-gif array.
+std::optional<std::size_t> strip_vertex_count(
+    const Tfrag& t, const TfragStrip& s, std::size_t k, u16& ad_gif
+) {
+    // NOLINTNEXTLINE(bugprone-signed-char-misuse): the field is a signed number; sign wanted
+    int n = static_cast<int>(s.vertex_count_and_flag);
+
+    // A non-positive count (or the first record) is a biased record that may also act.
+    if (k == 0 || n <= 0) {
+        // A zero count after the first record ends the list.
+        if (k != 0 && n == 0) {
+            return std::nullopt;
+        }
+
+        // The record loads an ad-gif when it is the first, flagged to load, or has an offset.
+        if (k == 0 || s.end_of_packet_flag >= 0 || s.ad_gif_offset >= 0) {
+            // NOLINTNEXTLINE(bugprone-signed-char-misuse): a signed offset; -1 keeps
+            const auto z = static_cast<int>(s.ad_gif_offset);
+
+            // The offset must name a whole ad-gif (five quadwords each) inside the array.
+            if (z < 0 || z % 5 != 0 || static_cast<std::size_t>(z / 5) >= t.ad_gifs.size()) {
+                fail("tfrag strip {}: ad-gif offset {} outside the ad-gif array", k, z);
+            }
+
+            ad_gif = static_cast<u16>(z / 5);
+        }
+
+        n += 128;
+    }
+
+    return static_cast<std::size_t>(n);
+}
+
+}  // namespace
 
 // See the header for the strip rules this follows; the comments below name the cases.
 std::vector<TfragTriangle> tfrag_triangles(const Tfrag& t, int lod) {
@@ -551,32 +684,14 @@ std::vector<TfragTriangle> tfrag_triangles(const Tfrag& t, int lod) {
 
     // Walk the strip records, consuming indices as each strip says.
     for (std::size_t k = 0; k < l.strips.size(); ++k) {
-        const TfragStrip& s = l.strips[k];
-        int n = s.vertex_count_and_flag;
+        const auto strip_count = strip_vertex_count(t, l.strips[k], k, ad_gif);
 
-        // A non-positive count (or the first record) is a biased record that may also act.
-        if (k == 0 || n <= 0) {
-            // A zero count after the first record ends the list.
-            if (k != 0 && n == 0) {
-                break;
-            }
-
-            // The record loads an ad-gif when it is the first, flagged to load, or has an offset.
-            if (k == 0 || s.end_of_packet_flag >= 0 || s.ad_gif_offset >= 0) {
-                const int z = s.ad_gif_offset;
-
-                // The offset must name a whole ad-gif (five quadwords each) inside the array.
-                if (z < 0 || z % 5 != 0 || static_cast<std::size_t>(z / 5) >= t.ad_gifs.size()) {
-                    fail("tfrag strip {}: ad-gif offset {} outside the ad-gif array", k, z);
-                }
-
-                ad_gif = static_cast<u16>(z / 5);
-            }
-
-            n += 128;
+        // A zero count after the first record ends the list.
+        if (!strip_count) {
+            break;
         }
 
-        const auto count = static_cast<std::size_t>(n);
+        const std::size_t count = *strip_count;
 
         // A strip that needs more indices than the list holds is corrupt.
         if (cursor + count > l.indices.size()) {
@@ -588,6 +703,7 @@ std::vector<TfragTriangle> tfrag_triangles(const Tfrag& t, int lod) {
             const u16 a = l.indices[cursor + i - 2];
             const u16 b = l.indices[cursor + i - 1];
             const u16 c = l.indices[cursor + i];
+
             // Odd triangles are flipped so every triangle of the strip faces the same way.
             tris.push_back(
                 (i & 1) != 0 ? TfragTriangle{b, a, c, ad_gif} : TfragTriangle{a, b, c, ad_gif}
@@ -605,11 +721,13 @@ std::vector<TfragTriangle> tfrag_triangles(const Tfrag& t, int lod) {
 Mesh tfrag_mesh(const Tfrag& t, int lod) {
     Mesh mesh;
     const std::size_t n = std::min<std::size_t>(t.lod_vertex_info_count(lod), t.vertex_info.size());
+
     mesh.vertices.reserve(n);
 
     // Build one mesh vertex per vertex info.
     for (std::size_t v = 0; v < n; ++v) {
         MeshVertex vertex;
+
         vertex.position = t.world_position(v);
         vertex.uv = {t.vertex_info[v].s / 4096.0f, t.vertex_info[v].t / 4096.0f};
         const std::size_t p = t.position_index(v);
@@ -617,6 +735,7 @@ Mesh tfrag_mesh(const Tfrag& t, int lod) {
         // A position past the colour array keeps the vertex's default colour.
         if (p < t.rgba.size()) {
             const TfragRgba& c = t.rgba[p];
+
             vertex.rgba = {c.r, c.g, c.b, c.a};
         }
 

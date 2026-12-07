@@ -180,8 +180,12 @@ struct Instance {
     // a pickup fading in): 0 drawn as it is, 1 blended at its alpha (tint's w), 2 added, 3 blended
     // at its alpha with the fading alpha test (fading out towards its draw distance). A shrub
     // drawn as ShrubProc draws it (LevelScene::add_shrub_effects): 4 its mesh fading (TEST AREF
-    // 0x0C), 5 its billboard blended without depth.
+    // 0x0C), 5 its billboard blended without depth. 6: depth only (LevelScene::with_fade_depth).
     int blend = 0;
+    // Blend 1 fading in as one piece: its depth is drawn first, so only its front faces take
+    // colour. Render only; the game shows its back faces through until its alpha reaches 0x60
+    // (measured: the vendor's item preview).
+    bool fades_whole = false;
     bool hero_shadow_caster = false;  // live hero and attached equipment; excluded from sun casters
     // Explicit initial-state bake selection, never inferred from lack of a skeleton.
     // Destructible scenery can retain baked lighting after it is removed.
@@ -192,6 +196,7 @@ struct Instance {
     std::uint16_t occlusion = Pvs::always;
     std::uint64_t temporal_id = 0;    // Stable live-object identity; zero has no temporal history.
     bool hero_shadow_anchor = false;  // Body transform centres the shared map, never an attachment.
+    bool hero = false;                // The hero or what he holds: photo mode can leave them out.
     bool ship_shadow_anchor = false;  // The player hull centres both local directional maps.
     bool ship_shadow_part = false;    // Hull or attached equipment casts into both local maps.
     bool floats_on_water = false;     // Visual rigid attachment to the local water height.

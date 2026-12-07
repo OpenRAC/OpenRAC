@@ -712,8 +712,8 @@ void material_path(
         );
         CHECK(scene.compute_probe_selection());
         scene.update_probe_regions(input.camera, 1);
-        input.after_world_depth = [&](unsigned depth, int width, int height) {
-            scene.select_visible_probe_regions(depth, input.camera, width, height);
+        input.after_world_depth = [&](renderer::WorldDepth world_depth) {
+            scene.select_visible_probe_regions(world_depth, input.camera);
         };
 
         for (bool ao : {false, true}) {
@@ -869,8 +869,8 @@ void translucent_region_scene(
     input.camera.projection = renderer::perspective_reversed(1.f, 35.f / 19.f, .1f, 10.f);
     input.volumetric_quality = renderer::VolumetricQuality::Off;
     unsigned selections = 0;
-    input.after_world_depth = [&](unsigned depth, int width, int height) {
-        scene.select_visible_probe_regions(depth, input.camera, width, height);
+    input.after_world_depth = [&](renderer::WorldDepth world_depth) {
+        scene.select_visible_probe_regions(world_depth, input.camera);
         ++selections;
     };
     for (unsigned tick = 0; tick < 4; ++tick) {

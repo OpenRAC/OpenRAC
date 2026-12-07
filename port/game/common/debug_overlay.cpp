@@ -13,17 +13,21 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -35,6 +39,7 @@
 #include "debug/ui_scale.h"
 #include "frontend.h"
 #include "frontend/shortcuts.h"
+#include "game/common/frontend/step_glide.h"
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "platform/shortcut_keys.h"
@@ -47,6 +52,7 @@
 #include "renderer/ui/imgui_gl.h"
 #include "renderer/ui/logo.h"
 #include "renderer/ui/menu_icons.h"
+#include "renderer/ui/photo_look.h"
 #include "scene/screenshot.h"
 #include "settings.h"
 
@@ -626,12 +632,49 @@ void panel(const Shown& shown) {
 }
 
 // A screenshot's file: in OpenRAC's screenshots folder (program/file_places.h), which the menu's
-// Files tab opens.
+// Files tab opens. A second one of the same tick (a held game, photo mode) gets _2, _3 and so on.
+// A name given out is not given again in this run, even before its file is written (a large
+// photo is written on a thread of its own, seconds later).
 std::string shot_name(std::uint64_t tick, bool enhanced) {
-    const std::string name =
-        std::format("openrac_window_{}{}.png", tick, enhanced ? "_enhanced" : "");
-    const std::u8string path = (program::screenshots_dir() / name).u8string();
-    return std::string(path.begin(), path.end());
+    static std::set<std::filesystem::path> given;
+    const char* kind = enhanced ? "_enhanced" : "";
+    std::filesystem::path path =
+        program::screenshots_dir() / std::format("openrac_window_{}{}.png", tick, kind);
+    std::error_code error;
+    // Taken: the next free number after it.
+    for (int n = 2; std::filesystem::exists(path, error) || given.contains(path); ++n) {
+        path =
+            program::screenshots_dir() / std::format("openrac_window_{}{}_{}.png", tick, kind, n);
+    }
+    given.insert(path);
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+// Photos written on the writer's thread that could not be: told on the next frame.
+std::atomic<int> g_photo_write_failures{0};
+
+// Writes a photo on a thread of its own, with its details (photo_details), and shows it as the
+// last photo; a failure is told later.
+void write_photo_later(
+    const std::string& path, int width, int height, std::vector<std::uint8_t> rgba
+) {
+    photo_gallery_taken(path, width, height, rgba);
+    s.message = "photo written to " + path;
+    scene::write_png_later(
+        path,
+        width,
+        height,
+        std::move(rgba),
+        s.message,
+        [](bool ok) {
+            // Only a failure is told; the last photo's print says it was taken.
+            if (!ok) {
+                g_photo_write_failures.fetch_add(1);
+            }
+        },
+        std::exchange(s.photo.details, {})
+    );
 }
 
 // The window as it is now, overlay included (the back buffer, before the swap), top row first.
@@ -654,12 +697,96 @@ std::vector<std::uint8_t> read_window(int width, int height) {
     return flipped;
 }
 
-// The window to a PNG. False when it could not be written.
-bool write_window(const std::string& path, int width, int height) {
+// The window to a PNG, or only `crop` of it (left, top, width, height in pixels, top row first).
+// False when it could not be written.
+// Adds the window's frame to the long exposure, and ends it once the game has run its ticks:
+// the frames' average is written as the photo.
+void gather_exposure(const Shown& shown) {
+    const auto [left, top, w, h] = s.photo.exposure_crop;
+    // A crop outside the window, or the window changed size: the frames no longer match.
+    if (w <= 0 || h <= 0 || left < 0 || top < 0 || left + w > shown.window_width
+        || top + h > shown.window_height
+        || s.photo.exposure_window != std::array<int, 2>{shown.window_width, shown.window_height}) {
+        stop_exposure();
+        notify(
+            {.title = "The long exposure stopped",
+             .text = "The window changed size",
+             .tone = Tone::Error,
+             .seconds = 6.0}
+        );
+        return;
+    }
+    const std::vector<std::uint8_t> pixels = read_window(shown.window_width, shown.window_height);
+    std::vector<float>& sum = s.photo.exposure_sum;
+    sum.resize(static_cast<std::size_t>(w) * h * 3, 0.0f);
+    // Each pixel of the crop, in linear light, so bright lights leave bright trails.
+    for (int y = 0; y < h; ++y) {
+        const std::uint8_t* row =
+            pixels.data() + (static_cast<std::size_t>(top + y) * shown.window_width + left) * 4;
+        float* into = sum.data() + static_cast<std::size_t>(y) * w * 3;
+        // Each pixel's three channels.
+        for (int x = 0; x < w * 3; ++x) {
+            const float v = static_cast<float>(row[x / 3 * 4 + x % 3]) / 255.0f;
+            into[x] += v * v;
+        }
+    }
+    ++s.photo.exposure_frames;
+    // Still running: more frames to come.
+    if (s.photo.exposure_ticks > 0 || step_gliding()) {
+        return;
+    }
+    s.photo.exposing = false;
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * h * 4, 0xFF);
+    const float share = 1.0f / static_cast<float>(s.photo.exposure_frames);
+    // The average, back to display values.
+    for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i) {
+        // Each channel.
+        for (std::size_t c = 0; c < 3; ++c) {
+            const float v = std::sqrt(sum[i * 3 + c] * share);
+            out[i * 4 + c] =
+                static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+        }
+    }
+    stop_exposure();
+    write_photo_later(shot_name(s.tick, shown.enhanced_graphics), w, h, std::move(out));
+}
+
+bool write_window(
+    const std::string& path,
+    int width,
+    int height,
+    std::optional<std::array<int, 4>> crop = {},
+    const std::function<void(int, int, std::span<const std::uint8_t>)>& written = {},
+    std::span<const png_text::Entry> text = {}
+) {
     if (width <= 0 || height <= 0) {
         return false;
     }
-    if (scene::write_png(path, width, height, read_window(width, height))) {
+    std::vector<std::uint8_t> pixels = read_window(width, height);
+    // A crop inside the window: only its rows and columns are kept.
+    if (crop && (*crop)[2] > 0 && (*crop)[3] > 0) {
+        const int left = std::clamp((*crop)[0], 0, width - 1);
+        const int top = std::clamp((*crop)[1], 0, height - 1);
+        const int w = std::min((*crop)[2], width - left);
+        const int h = std::min((*crop)[3], height - top);
+        std::vector<std::uint8_t> cut(static_cast<std::size_t>(w) * h * 4);
+        // Each kept row, from its first kept column.
+        for (int y = 0; y < h; ++y) {
+            std::memcpy(
+                cut.data() + static_cast<std::size_t>(y) * w * 4,
+                pixels.data() + (static_cast<std::size_t>(top + y) * width + left) * 4,
+                static_cast<std::size_t>(w) * 4
+            );
+        }
+        pixels = std::move(cut);
+        width = w;
+        height = h;
+    }
+    if (scene::write_png(path, width, height, pixels, text)) {
+        // Its pixels for whoever asked (photo mode's last photo).
+        if (written) {
+            written(width, height, pixels);
+        }
         s.message = "window written to " + path;
         log::info("{}", s.message);
         return true;
@@ -721,7 +848,7 @@ bool visible() {
 
 bool wants_cursor() {
     return s.menu_open || s.menu_at > 0.0f || visible() || s.object_viewer.open || picker_enabled()
-           || s.touch_editing;
+           || s.touch_editing || (s.photo.on && !s.photo.hidden);
 }
 
 bool event(const SDL_Event& e) {
@@ -831,9 +958,12 @@ bool event(const SDL_Event& e) {
     // The menu's controller button (menu_bar_button), on a desktop and a touch screen alike, while
     // the game's window has the focus. Not "...": a running Steam client opens its own panel on it.
     // Start+Select, the default, opens the menu from the game's pad (menu_pad_chord) and closes
-    // it here: the second of the pair pressed while the first is held, on one controller.
+    // it here: the second of the pair pressed while the first is held, on one controller. A press
+    // from before the menu opened is the one that opened it: the pad can be read before its event
+    // comes (responsive_controls reads it again just before a tick).
     MenuMotion& m = s.menu_motion;
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && s.menu_open && menu_bar_chord()
+        && e.gbutton.timestamp > s.menu_opened_ns
         && (e.gbutton.button == SDL_GAMEPAD_BUTTON_START
             || e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK)
         && SDL_GetKeyboardFocus() != nullptr && !s.pad_locked && !controls_capturing()) {
@@ -868,9 +998,23 @@ bool event(const SDL_Event& e) {
         set_menu(false);
         return true;
     }
+    // Photo mode's keys, buttons and mouse while the menu is shut (debug/photo_mode.cpp).
+    if (s.photo.on && !s.menu_open && (photo_gallery_event(e) || photo_mode_event(e))) {
+        return true;
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         using shortcuts::hit;
         using SId = shortcuts::Id;
+        // Photo mode's key starts it, or ends it when it is on.
+        if (hit(SId::PhotoMode, e.key)) {
+            // On: the key leaves, as Esc does.
+            if (s.photo.on) {
+                leave_photo_mode();
+            } else if (!option_off(menu::Id::PhotoMode)) {
+                enter_photo_mode();
+            }
+            return true;
+        }
         if (hit(SId::RecordDiagnostics, e.key)) {
             if (!option_off(menu::Id::RecordGameplay)) {
                 toggle_capture(false);
@@ -932,7 +1076,8 @@ bool event(const SDL_Event& e) {
                 break;
         }
     }
-    if (!(visible() || s.object_viewer.open || picker_enabled() || s.menu_open) || !s.initialised) {
+    if (!(visible() || s.object_viewer.open || picker_enabled() || s.menu_open || s.photo.on)
+        || !s.initialised) {
         return false;
     }
     ImGui_ImplSDL3_ProcessEvent(&e);
@@ -945,6 +1090,22 @@ bool event(const SDL_Event& e) {
         }
         if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
             return true;
+        }
+    }
+    // Photo mode keeps presses, the wheel and the mouse's motion from the game, which would act
+    // on them once it runs again; releases go on, so nothing stays held.
+    if (s.photo.on && !s.menu_open) {
+        switch (e.type) {
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_TEXT_INPUT:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_WHEEL:
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                return true;
+            default:
+                return false;
         }
     }
     switch (e.type) {
@@ -1051,6 +1212,16 @@ void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
             }
         }
     }
+    // Photo mode hides the game's HUD; it comes back once photo mode no longer does, unless the
+    // developer's switches hide it too.
+    if (renderer != nullptr && (photo_hides_hud() || s.photo.hud_off)) {
+        s.photo.hud_off = photo_hides_hud();
+        for (const auto& r : renderer->renderers()) {
+            if (r->name() == "hud" && !s.hidden.contains("hud")) {
+                r->enabled = !s.photo.hud_off;
+            }
+        }
+    }
     if (s.wireframe && s.visible) {
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         s.wireframe_set = true;
@@ -1058,25 +1229,9 @@ void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
     stats::lap("prepare");
 }
 
-void draw(const Shown& shown) {
-    using namespace openrac::gl;
-    if (s.wireframe_set) {
-        run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
-        s.wireframe_set = false;
-    }
-    stats::lap("present");
-    s.window = shown.window;
-    const bool badge = s.paused || s.stretch != 1.0 || notifications_pending() || capture_busy()
-                       || !mods::play_notice().empty();
-    const bool menu_out = s.menu_open || s.menu_at > 0.0f || s.shot_when_shut || s.touch_editing;
-    const bool control_shot_wanted = !program::control::take_shot().empty();
-    if (!(visible() || picker_enabled() || badge || menu_out || s.shot_tick || control_shot_wanted)
-        || shown.window == nullptr || !initialise(shown.window)) {
-        s.drew_last_frame = false;
-        return;
-    }
-    const stats::Scope scope("overlay");
-    capture_frame(shown);
+namespace {
+
+void begin_ui_frame(const Shown& shown) {
     // The processor's load, each half second.
     if (const stats::Frame* f = stats::history(0);
         s.visible && f != nullptr && f->start_s - s.cpu_wall >= 0.5) {
@@ -1085,10 +1240,6 @@ void draw(const Shown& shown) {
         s.cpu_seconds = seconds;
         s.cpu_wall = f->start_s;
     }
-    run_graphics([&] {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, shown.window_width, shown.window_height);
-    });
     {
         // A gamepad and the keyboard move through the menu's rows while it is open (and on a
         // touch screen through the panel while the game stands still under it); they are the
@@ -1114,14 +1265,159 @@ void draw(const Shown& shown) {
     feed_gamepads();
     refresh_scripted_pointer();
     ImGui::NewFrame();
-    enhanced_settings_window(shown);
-    meat_proxy_review_window(shown);
-    material_settings_window(shown);
-    controls_frame();
+}
+
+void draw_panel(const Shown& shown) {
     if (s.visible) {
         panel(shown);
         inspector_window();
         memory_viewer_window();
+    }
+}
+
+void render_ui(const ImDrawData* data) {
+#if defined(OPENRAC_VULKAN)
+    // The overlay needs no depth. Adreno could not draw it with the default depth image at 2x MSAA.
+    if (gl::is_vulkan()) {
+        vkgl::default_framebuffer_depth(false);
+    }
+#endif
+    renderer::ui::imgui_gl::render(data);
+#if defined(OPENRAC_VULKAN)
+    if (gl::is_vulkan()) {
+        vkgl::default_framebuffer_depth(true);
+    }
+#endif
+    renderer::gl_stats::reset_binds();
+}
+
+}  // namespace
+
+std::shared_ptr<const ImDrawData> prepare(const Shown& shown) {
+    // These tools require the current picture, scene geometry, a readback, or live GPU work.
+    if (!s.visible || !s.initialised || shown.window == nullptr || shown.window_width <= 0
+        || shown.window_height <= 0 || s.menu_open || s.menu_at > 0.0f || s.shot_when_shut
+        || s.touch_editing || drawer_possible() || s.enhanced_settings || s.material_settings
+        || s.meat_proxy_review || s.object_viewer.open || picker_enabled() || s.labels
+        || s.selected != 0 || s.shot_tick || s.shot_every > 0 || capture_busy()
+        || !program::control::take_shot().empty() || photo_mode_busy()) {
+        return {};
+    }
+    const stats::Scope scope("overlay");
+    s.window = shown.window;
+    begin_ui_frame(shown);
+    controls_frame();
+    draw_panel(shown);
+    menu_sounds_frame();
+    status_notifications();
+    if (!s.shot_tick) {
+        draw_notifications();
+    }
+    ImGui::Render();
+
+    // The panel uses the overlay's font atlas, which stays live until the queued frame is drained.
+    return renderer::ui::imgui_gl::copy_draw_data(*ImGui::GetDrawData());
+}
+
+void draw_prepared(const ImDrawData* data) {
+    using namespace openrac::gl;
+    if (s.wireframe_set) {
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        s.wireframe_set = false;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(
+        0,
+        0,
+        static_cast<int>(data->DisplaySize.x * data->FramebufferScale.x),
+        static_cast<int>(data->DisplaySize.y * data->FramebufferScale.y)
+    );
+    render_ui(data);
+}
+
+bool prepared_screenshot_pending() {
+    return s.shot_tick.has_value();
+}
+
+void finish_prepared_screenshot(const Shown& shown) {
+    if (s.shot_tick) {
+        const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
+        const bool photo = s.photo.on;
+        const std::vector<png_text::Entry> details = std::exchange(s.photo.details, {});
+        const bool saved = write_window(
+            path,
+            shown.window_width,
+            shown.window_height,
+            std::exchange(s.shot_crop, {}),
+            [&](int w, int h, std::span<const std::uint8_t> rgba) {
+                // Photo mode shows it as its last photo.
+                if (photo) {
+                    photo_gallery_taken(path, w, h, rgba);
+                }
+            },
+            details
+        );
+        // Photo mode's own print says a photo was saved; a failure is still told.
+        if (!photo || !saved) {
+            notify({
+                .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
+                .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
+                .where = saved ? program::kFilesHint : std::string(),
+                .tone = saved ? Tone::Done : Tone::Error,
+                .seconds = saved ? 3.0 : 8.0,
+            });
+        }
+        s.shot_tick.reset();
+    }
+}
+
+bool needs_present(SDL_Window* window, const ImDrawData* prepared) {
+    s.window = window;
+    const bool capture = capture_busy() || s.shot_tick || !program::control::take_shot().empty();
+    const bool scene_tools = s.enhanced_settings || s.material_settings || s.meat_proxy_review
+                             || s.object_viewer.open || picker_enabled() || s.labels
+                             || s.selected != 0;
+    const bool menu = s.menu_open || s.menu_at > 0.0f || s.shot_when_shut || s.touch_editing;
+    if (prepared) {
+        return capture || scene_tools || menu || s.shot_every > 0;
+    }
+    const bool badge =
+        s.paused || s.stretch != 1.0 || notifications_pending() || !mods::play_notice().empty();
+    const bool wanted =
+        visible() || picker_enabled() || badge || menu || capture || photo_mode_busy();
+    if (!wanted) {
+        s.drew_last_frame = false;
+    }
+    return wanted;
+}
+
+void draw(const Shown& shown) {
+    using namespace openrac::gl;
+    if (s.wireframe_set) {
+        run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
+        s.wireframe_set = false;
+    }
+    stats::lap("present");
+    if (!needs_present(shown.window, nullptr) || shown.window == nullptr
+        || !initialise(shown.window)) {
+        s.drew_last_frame = false;
+        return;
+    }
+    const stats::Scope scope("overlay");
+    capture_frame(shown);
+    run_graphics([&] {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, shown.window_width, shown.window_height);
+    });
+    // Photo mode's look goes on the game's picture, under everything the port draws.
+    photo_mode_look(shown);
+    begin_ui_frame(shown);
+    enhanced_settings_window(shown);
+    meat_proxy_review_window(shown);
+    material_settings_window(shown);
+    controls_frame();
+    draw_panel(shown);
+    if (s.visible) {
         picture_marks(shown);
     }
     if (drawer_possible()) {
@@ -1135,6 +1431,8 @@ void draw(const Shown& shown) {
     }
     picker_overlay(shown);
     object_viewer_window(shown);
+    photo_mode_frame(shown);
+    photo_gallery_frame(shown);
     status_notifications();
 
     std::string scripted_shot;
@@ -1165,25 +1463,12 @@ void draw(const Shown& shown) {
         scripted_shot = program::control::take_shot();
         control_shot = !scripted_shot.empty();
     }
-    if (!s.shot_tick && scripted_shot.empty()) {
+    // Nothing over a photo or a long exposure's frames.
+    if (!s.shot_tick && !s.photo.exposing && scripted_shot.empty()) {
         draw_notifications();
     }
     ImGui::Render();
-    run_graphics([] {
-#if defined(OPENRAC_VULKAN)
-        // The panel needs no depth. With the default depth image, Adreno broke it at 2x MSAA.
-        if (gl::is_vulkan()) {
-            vkgl::default_framebuffer_depth(false);
-        }
-#endif
-        renderer::ui::imgui_gl::render(ImGui::GetDrawData());
-#if defined(OPENRAC_VULKAN)
-        if (gl::is_vulkan()) {
-            vkgl::default_framebuffer_depth(true);
-        }
-#endif
-        renderer::gl_stats::reset_binds();
-    });
+    run_graphics([] { render_ui(ImGui::GetDrawData()); });
 
     if (!scripted_shot.empty()) {
         s.message = "window written to " + scripted_shot;
@@ -1198,18 +1483,32 @@ void draw(const Shown& shown) {
             program::control::shot_taken(shown.window_width > 0 && shown.window_height > 0);
         }
     }
-    if (s.shot_tick) {
-        const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
-        const bool saved = write_window(path, shown.window_width, shown.window_height);
-        notify({
-            .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
-            .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
-            .where = saved ? program::kFilesHint : std::string(),
-            .tone = saved ? Tone::Done : Tone::Error,
-            .seconds = saved ? 3.0 : 8.0,
-        });
-        s.shot_tick.reset();
+    // A long exposure: each frame added up; once its ticks are run and the last has glided in,
+    // the average is the photo.
+    if (s.photo.exposing) {
+        gather_exposure(shown);
     }
+    // Photo mode's large photo, back from the render worker: written on a thread of its own.
+    if (std::optional<PhotoCapture> capture = take_photo_capture()) {
+        write_photo_later(
+            shot_name(s.tick, shown.enhanced_graphics),
+            capture->width,
+            capture->height,
+            std::move(capture->rgba)
+        );
+        s.photo.shot_scale = 1;
+        s.photo.shot_frames = 0;
+    }
+    // A photo the writer could not write.
+    if (g_photo_write_failures.exchange(0) > 0) {
+        notify({
+            .title = "The photo could not be saved",
+            .where = program::kFilesHint,
+            .tone = Tone::Error,
+            .seconds = 8.0,
+        });
+    }
+    finish_prepared_screenshot(shown);
 }
 
 void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {
@@ -1218,11 +1517,48 @@ void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {
 }
 
 bool holding() {
+    // Photo mode holds the game for as long as it is on, no scripted resume; only its Next tick
+    // and its slow motion let ticks through, each shown as a glide, each after the last glide.
+    if (s.photo.on) {
+        // The last tick still gliding: the next waits.
+        if (step_gliding()) {
+            return true;
+        }
+        // A long exposure: its ticks one after another, each a quarter of the game's pace.
+        if (photo_exposure_tick()) {
+            start_step_glide(4.0 / 60.0, true);
+            return false;
+        }
+        // Its ticks all run: the game waits while its last frame is gathered (draw()).
+        if (s.photo.exposing) {
+            return true;
+        }
+        // Next tick: one smooth step.
+        if (s.step) {
+            s.step = false;
+            start_step_glide(step_glide::kStepSeconds, false);
+            return false;
+        }
+        // Slow motion: tick after tick, each glide joining the next.
+        if (const std::optional<double> seconds = photo_slow_seconds()) {
+            start_step_glide(*seconds, true);
+            return false;
+        }
+        return true;
+    }
+    // Running: a glide left from a step or from photo mode ends, and ticks show at their pace.
     if (!s.paused) {
+        stop_step_glide();
         return false;
     }
+    // Step one tick, shown as a glide (shared with photo mode); a step waits for the last glide.
     if (s.step) {
+        // The last step still gliding.
+        if (step_gliding()) {
+            return true;
+        }
         s.step = false;
+        start_step_glide(step_glide::kStepSeconds, false);
         return false;
     }
     if (s.held_frames > 0 && --s.held_frames == 0) {
@@ -1245,6 +1581,8 @@ bool take_settings_changed() {
 void release() {
     release_object_viewer();
     renderer::ui::backdrop_blur::release();
+    renderer::ui::photo_look::release();
+    photo_gallery_release();
     release_material_preview();
     renderer::ui::menu_icons::release();
     if (s.initialised) {

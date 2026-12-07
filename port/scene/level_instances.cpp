@@ -87,7 +87,7 @@ LevelScene::MeshBuffers LevelScene::buffers_of(std::uint32_t model) const {
         return m_chunks[m_model_chunk[model] - 1];
     }
 
-    return {m_vertices, m_positions, m_indices};
+    return {m_vertices, m_positions, m_indices, 0, m_vertex_count, m_cpu_indices.size()};
 }
 
 // The compact vertex array shadow casting fills with a group's surviving instances, one for the
@@ -235,6 +235,32 @@ std::uint32_t LevelScene::group_key(const Instance& instance) {
            | (instance.gameplay_essential ? 16u : 0u)
            | (static_cast<std::uint32_t>(instance.blend & 7) << 1)
            | (instance.hero_shadow_caster ? 1u : 0u);
+}
+
+const std::vector<Instance>& LevelScene::with_fade_depth(
+    const std::vector<Instance>& instances, std::vector<Instance>& out
+) {
+    // No copy to add: the caller's list as it is, with nothing copied.
+    if (std::ranges::none_of(instances, [](const Instance& i) { return i.fades_whole; })) {
+        return instances;
+    }
+    out.clear();
+    out.reserve(instances.size() + 1);
+    for (const Instance& instance : instances) {
+        // Its depth copy plays no other role: no shadow, rim or motion history.
+        if (instance.fades_whole) {
+            Instance& depth = out.emplace_back(instance);
+            depth.blend = 6;
+            depth.tint[3] = 1.0f;
+            depth.fades_whole = false;
+            depth.hero_shadow_caster = false;
+            depth.hero_shadow_anchor = false;
+            depth.gameplay_essential = false;
+            depth.temporal_id = 0;
+        }
+        out.push_back(instance);
+    }
+    return out;
 }
 
 // Returns `instance` as the vertex shader's per-instance attributes take it.
@@ -526,10 +552,12 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
             return !i.lighting_only;
         });
     }
-    const auto& instances = has_emitters ? drawable : source;
+    const auto& kept = has_emitters ? drawable : source;
 #else
-    const auto& instances = source;
+    const auto& kept = source;
 #endif
+    std::vector<Instance> with_depth;
+    const auto& instances = layer == Layer::Mobys ? with_fade_depth(kept, with_depth) : kept;
     // The animated-scenery pass submits an empty layer even in levels without
     // animated scenery. No casters changed when that layer was already empty.
     // Removing a nonempty layer must still rebuild it and invalidate cached depth.

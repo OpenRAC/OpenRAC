@@ -35,6 +35,17 @@ using namespace openrac::gl;
 
 namespace {
 
+// A PCSX2 region in one word for a texture's key: left, top, right and bottom, 16 bits each. A side
+// a region sets has a right (or bottom) above 0, so 0 is no region.
+std::uint64_t region_bits(const pcsx2_pack::Region& region) {
+    constexpr int kSide = 16;
+
+    return static_cast<std::uint64_t>(region.left)
+           | (static_cast<std::uint64_t>(region.top) << kSide)
+           | (static_cast<std::uint64_t>(region.right) << (2 * kSide))
+           | (static_cast<std::uint64_t>(region.bottom) << (3 * kSide));
+}
+
 // The bytes of an RGBA8 image of `width` by `height` texels.
 std::size_t texel_bytes(int width, int height) {
     constexpr std::size_t kRgba8Bytes = 4;
@@ -91,8 +102,9 @@ void put_scaled(Rgba8Image& to, int x, int y, int w, int h, const Rgba8Image& fr
     }
 }
 
-// The pack's picture of the glyph atlas the cells' glyphs come from (the key prompts), dumped
-// for pack makers like any texture; none when the pack has no picture of it.
+// The glyph atlas the cells' glyphs come from (the key prompts) as the pack draws it: its picture
+// of the atlas, dumped for pack makers like any texture, and its picture of the game font the
+// letters come from (sharp_cells::packed_atlas). None when the pack has neither.
 std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& cells, bool dump) {
     const auto with = std::find_if(cells.begin(), cells.end(), [](const sharp_cells::Found& c) {
         return c.atlas != nullptr && !c.glyphs.empty();
@@ -109,13 +121,31 @@ std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& ce
         shown.emplace(with->shown->width, with->shown->height);
         shown->pixels = with->shown->pixels;
     }
-    if (!texture_pack::replace(
+    std::optional<sharp_cells::Picture> packed;
+    if (texture_pack::replace(
             atlas,
             {.interface = true, .dump = dump, .dumped = shown.has_value() ? &*shown : nullptr}
         )) {
+        packed = sharp_cells::Picture{atlas.width, atlas.height, std::move(atlas.pixels)};
+    }
+    // The pack's picture of the game font, found by the font as the game made it.
+    std::optional<sharp_cells::Picture> font;
+    if (with->font != nullptr) {
+        Rgba8Image game(with->font->width, with->font->height);
+        game.pixels = with->font->rgba;
+        if (texture_pack::replace(game, {.interface = true, .dump = false})) {
+            font = sharp_cells::Picture{game.width, game.height, std::move(game.pixels)};
+        }
+    }
+    sharp_cells::Picture out;
+    if (!sharp_cells::packed_atlas(
+            cells, packed ? &*packed : nullptr, font ? &*font : nullptr, out
+        )) {
         return std::nullopt;
     }
-    return atlas;
+    Rgba8Image drawn(out.width, out.height);
+    drawn.pixels = std::move(out.pixels);
+    return drawn;
 }
 
 // The painted cells of `painted` (sharp_cells::unpainted) drawn over `picture`, a picture of the
@@ -215,25 +245,6 @@ bool replace_painted(
     return true;
 }
 
-// A PCSX2 pack's `picture` of a texture, taken: its blocks go to `drawn`, drawn in place of the
-// image, which keeps the game's texels (no decode, no copy); its texels replace the image. False:
-// the pack has none (yet).
-bool take_pcsx2(
-    Rgba8Image& image,
-    const pcsx2_pack::Picture& picture,
-    std::shared_ptr<const CompressedImage>& drawn
-) {
-    if (picture.blocks != nullptr) {
-        drawn = picture.blocks;
-        return true;
-    }
-    if (picture.image != nullptr) {
-        image = *picture.image;
-        return true;
-    }
-    return false;
-}
-
 // The GL format of a texture in `format`'s blocks.
 GLenum gl_block_format(BlockFormat format) {
     switch (format) {
@@ -319,6 +330,7 @@ std::size_t TexturePool::KeyHash::operator()(const Key& key) const {
         key.pixels_hash,
         key.clut_hash,
         key.crop_border_hash,
+        key.region,
     };
     return static_cast<std::size_t>(
         hash_bytes(reinterpret_cast<const std::uint8_t*>(words), sizeof(words))
@@ -481,7 +493,7 @@ TextureHandle TexturePool::ui_image(
         if (packed || pcsx2 || indexed == nullptr || !texture_pack::shown() || !tex0) {
             continue;
         }
-        pcsx2 = take_pcsx2(
+        pcsx2 = pcsx2_pack::take(
             picture,
             pcsx2_pack::find_drawn(
                 *tex0, indexed->indices, indexed->palette, AlphaScale::Gs, &pending
@@ -809,7 +821,7 @@ const TexturePool::Clut* TexturePool::palette_clut(const gs::Tex0& tex0, Clut& n
 }
 
 TextureHandle TexturePool::convert_upload(
-    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend
+    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend, const gs::Clamp& clamp
 ) {
     // The chip samples textures up to 1024 x 1024 (TW and TH up to 10); a
     // larger claim only arrives in a garbage register write, and converting
@@ -850,6 +862,14 @@ TextureHandle TexturePool::convert_upload(
             }
         }
     }
+
+    auto region = pcsx2_pack::source_region(tex0, clamp);
+
+    // A region a PCSX2 pack may have a picture of is a texture of its own, converted once.
+    if (!pcsx2_pack::may_have_region(tex0, texa, region)) {
+        region = {};
+    }
+
     const Key key{
         tex0.tbp0,
         tex0.tbw,
@@ -862,6 +882,7 @@ TextureHandle TexturePool::convert_upload(
         stored->hash ^ (static_cast<std::uint64_t>(offset) << 40),
         clut_hash,
         border_hash,
+        region_bits(region),
         empty_alpha_is_invisible(tex0, dump_blend) && texture_pack::dumping(),
         stored->upload.generated
     };
@@ -1015,11 +1036,23 @@ TextureHandle TexturePool::convert_upload(
     }
     // A PCSX2 picture in blocks is drawn as it is, unless crops are put over its texels.
     std::shared_ptr<const CompressedImage> drawn;
-    if (!packed && clut != nullptr && texture_pack::shown() && extent[0] == 0) {
-        pcsx2 = take_pcsx2(
-            image, pcsx2_pack::find_drawn(tex0, raster, colours, AlphaScale::Gs, &pending), drawn
+    // PCSX2 names indexed textures with their palette, colour ones without: one needs a CLUT.
+    const bool pcsx2_named = !packed && (clut != nullptr || !indexed) && texture_pack::shown();
+
+    // A region's picture first: PCSX2 names a draw with a region by the region alone.
+    if (pcsx2_named && region) {
+        pcsx2 = pcsx2_pack::replace_region(image, tex0, texa, raster, colours, region, &pending);
+        cropped = pcsx2;
+    }
+
+    // Else the whole texture's picture, drawn as it is unless crops go over its texels.
+    if (pcsx2_named && !pcsx2 && extent[0] == 0) {
+        pcsx2 = pcsx2_pack::take(
+            image,
+            pcsx2_pack::find_drawn(tex0, raster, colours, AlphaScale::Gs, &pending, texa),
+            drawn
         );
-    } else if (!packed && clut != nullptr && texture_pack::shown()) {
+    } else if (pcsx2_named && !pcsx2) {
         pcsx2 = pcsx2_pack::replace(image, tex0, raster, colours, AlphaScale::Gs, &pending);
         if (extent[0] != 0) {
             auto extended = border.empty() ? std::vector<std::uint8_t>{}
@@ -1119,7 +1152,7 @@ TextureHandle TexturePool::convert_upload(
 }
 
 TextureHandle TexturePool::resolve(
-    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend
+    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend, const gs::Clamp& clamp
 ) {
     TextureHandle h = 0;
     // A picture (set_picture) is what a draw reads from its block in its format and buffer width,
@@ -1139,7 +1172,7 @@ TextureHandle TexturePool::resolve(
     } else if (auto placed = m_placed.find(tex0.tbp0); placed != m_placed.end()) {
         h = placed->second;
     } else {
-        h = convert_upload(tex0, texa, dump_blend);
+        h = convert_upload(tex0, texa, dump_blend, clamp);
         // A pack maker's dump groups the textures the game cycles in one place.
         if (h != 0 && !m_entries[h - 1].key.generated && texture_pack::dumping()) {
             watch_cycle(tex0, h);
@@ -1674,33 +1707,46 @@ void TexturePool::clear_upscaled_texture_colours() {
     }
 }
 
-void TexturePool::bind_upscaled_texture_colours(
-    TextureHandle texture, const Shader& shader, TextureFilter filter, bool repeat_s, bool repeat_t
+TexturePool::PreparedTextureColours TexturePool::prepare_texture_colours(
+    TextureHandle texture, TextureFilter filter, bool repeat_s, bool repeat_t
 ) {
     glActiveTexture(GL_TEXTURE0);
     const unsigned source = gl_texture(texture);
-    glBindTexture(GL_TEXTURE_2D, source);
-    if (texture != 0 && texture <= m_entries.size()) {
-        set_wrap(m_entries[texture - 1], repeat_s, repeat_t);
+    Entry& entry = m_entries[texture - 1];
+    unsigned upscaled = 0;
+    if (m_upscaled_texture_colours && filter != TextureFilter::Normal && !entry.field
+        && !entry.sharp && !entry.drawn_blocks) {
+        glBindTexture(GL_TEXTURE_2D, source);
+        set_wrap(entry, repeat_s, repeat_t);
+        const unsigned wrap = (repeat_s ? 1u : 0u) | (repeat_t ? 2u : 0u);
+        upscaled = m_upscaled_texture_colours
+                       ->prepare(source, entry.image.width, entry.image.height, wrap, m_frame);
     }
-    if (!m_upscaled_texture_colours) {
-        glUniform1i(shader.uniform("upscaled_texture_colours_ready"), 0);
-        return;
+    return {texture, source, upscaled, repeat_s, repeat_t};
+}
+
+void TexturePool::bind_texture_colours(
+    const PreparedTextureColours& colours, const Shader& shader
+) {
+    if (m_upscaled_texture_colours) {
+        glActiveTexture(GL_TEXTURE0 + kUpscaledTextureColoursUnit);
+        glBindTexture(GL_TEXTURE_2D, colours.upscaled ? colours.upscaled : colours.source);
     }
-    const unsigned wrap = (repeat_s ? 1u : 0u) | (repeat_t ? 2u : 0u);
-    const auto& image = m_entries[texture - 1].image;
-    const unsigned cached =
-        filter != TextureFilter::Normal && !m_entries[texture - 1].field
-                && m_entries[texture - 1].sharp == nullptr && !m_entries[texture - 1].drawn_blocks
-            ? m_upscaled_texture_colours->prepare(source, image.width, image.height, wrap, m_frame)
-            : 0;
-    // Cache creation uses its compute program. Restore the material before its uniforms.
-    shader.use();
-    glActiveTexture(GL_TEXTURE0 + kUpscaledTextureColoursUnit);
-    glBindTexture(GL_TEXTURE_2D, cached ? cached : source);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, source);
-    glUniform1i(shader.uniform("upscaled_texture_colours_ready"), cached != 0);
+    glBindTexture(GL_TEXTURE_2D, colours.source);
+    set_wrap(m_entries[colours.texture - 1], colours.repeat_s, colours.repeat_t);
+    glUniform1i(shader.uniform("upscaled_texture_colours_ready"), colours.upscaled != 0);
+}
+
+void TexturePool::bind_upscaled_texture_colours(
+    TextureHandle texture, const Shader& shader, TextureFilter filter, bool repeat_s, bool repeat_t
+) {
+    const auto colours = prepare_texture_colours(texture, filter, repeat_s, repeat_t);
+    // Cache creation uses its compute program. Restore the material before its uniforms.
+    if (m_upscaled_texture_colours) {
+        shader.use();
+    }
+    bind_texture_colours(colours, shader);
 }
 
 float TexturePool::max_anisotropy() {
@@ -1753,6 +1799,28 @@ void TexturePool::release_gl() {
 }
 
 // ---- Texture retirement ----
+
+void TexturePool::note_pcsx2_cache() const {
+    // Only in a capture, and only with a pack.
+    if (!stats::enabled() || !pcsx2_pack::enabled()) {
+        return;
+    }
+    constexpr double kMegabyte = 1024.0 * 1024.0;
+    const pcsx2_pack::CacheStats cache = pcsx2_pack::cache_stats();
+    stats::gauge("pcsx2 pack cache MB", static_cast<double>(cache.bytes) / kMegabyte);
+    stats::gauge("pcsx2 pack cache limit MB", static_cast<double>(cache.limit) / kMegabyte);
+    stats::gauge("pcsx2 pack pictures cached", static_cast<double>(cache.pictures));
+    stats::gauge("pcsx2 pack pictures queued", static_cast<double>(cache.queued));
+    stats::gauge("pcsx2 pack pictures read", static_cast<double>(cache.read));
+    std::size_t drawn_blocks = 0;
+    std::size_t replaced = 0;
+    for (const Entry& e : m_entries) {
+        drawn_blocks += e.live && e.drawn_blocks ? 1 : 0;
+        replaced += e.live && e.pcsx2_replacement ? 1 : 0;
+    }
+    stats::gauge("pcsx2 pack textures in blocks", static_cast<double>(drawn_blocks));
+    stats::gauge("pcsx2 pack textures replaced", static_cast<double>(replaced));
+}
 
 void TexturePool::end_frame() {
     ++m_frame;
@@ -1810,9 +1878,13 @@ void TexturePool::end_frame() {
         }
         m_pcsx2_checking = m_pcsx2_cursor < m_entries.size();
     }
+    note_pcsx2_cache();
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
         Entry& e = m_entries[i];
-        if (!e.live || !(e.from_upload || e.field) || m_frame - e.last_used < kKeepFrames) {
+        // A PCSX2 picture stays longer: making it again is a big upload, where the game's own
+        // texture is a small one.
+        const std::uint64_t keep = e.pcsx2_replacement ? kKeepPcsx2Frames : kKeepFrames;
+        if (!e.live || !(e.from_upload || e.field) || m_frame - e.last_used < keep) {
             continue;
         }
         if (e.gl != 0 && gl::loaded()) {

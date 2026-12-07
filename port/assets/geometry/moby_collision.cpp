@@ -24,9 +24,51 @@ std::size_t MobyCollision::size() const {
     return 0x10 + 0x20 * primitives.size() + 8 * vertices.size() + 4 * faces.size();
 }
 
+namespace {
+
+// Checks only the last primitive carries the end bit (a negative mask) and that a non-empty list
+// has it; throws otherwise.
+void check_end_bit(const std::vector<MobyCollisionPrimitive>& primitives) {
+    // Only the last primitive may carry the end bit (a negative mask).
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        // An end bit before the last record would cut the list short.
+        if (primitives[i].mask() < 0 && i + 1 != primitives.size()) {
+            fail("moby collision: primitive {} ends the list early", i);
+        }
+    }
+
+    // A non-empty list must end with a primitive that has the end bit.
+    if (!primitives.empty() && primitives.back().mask() >= 0) {
+        fail("moby collision: primitive list without its end bit");
+    }
+}
+
+// Checks every face's three vertex indices name vertices of `c`; throws otherwise.
+void check_face_indices(const MobyCollision& c) {
+    // Every face must refer to vertices that exist.
+    for (const auto& face : c.faces) {
+        // A face has three vertex indices; the fourth byte is not an index.
+        for (std::size_t k = 0; k < 3; ++k) {
+            // An index past the vertex count would read outside the array.
+            if (face[k] >= c.vertices.size()) {
+                fail(
+                    "moby collision: face {} {} {} past {} vertices",
+                    face[0],
+                    face[1],
+                    face[2],
+                    c.vertices.size()
+                );
+            }
+        }
+    }
+}
+
+}  // namespace
+
 // Parses a collision blob (starting at its header) and validates the sections and indices.
 MobyCollision parse_moby_collision(ByteView blob) {
     MobyCollision c;
+
     c.joint_counts = {blob.u16_at(0), blob.u16_at(2)};
     const s32 prim_bytes = blob.s32_at(4);
     const s32 face_bytes = blob.s32_at(8);
@@ -54,38 +96,12 @@ MobyCollision parse_moby_collision(ByteView blob) {
         c.primitives.push_back({raw});
     }
 
-    // Only the last primitive may carry the end bit (a negative mask).
-    for (std::size_t i = 0; i < c.primitives.size(); ++i) {
-        // An end bit before the last record would cut the list short.
-        if (c.primitives[i].mask() < 0 && i + 1 != c.primitives.size()) {
-            fail("moby collision: primitive {} ends the list early", i);
-        }
-    }
-
-    // A non-empty list must end with a primitive that has the end bit.
-    if (!c.primitives.empty() && c.primitives.back().mask() >= 0) {
-        fail("moby collision: primitive list without its end bit");
-    }
+    check_end_bit(c.primitives);
 
     c.vertices = blob.read_array<std::array<s16, 4>>(0x10 + pb, vb / 8, "moby collision vertices");
     c.faces = blob.read_array<std::array<u8, 4>>(0x10 + pb + vb, fb / 4, "moby collision faces");
 
-    // Every face must refer to vertices that exist.
-    for (const auto& face : c.faces) {
-        // A face has three vertex indices; the fourth byte is not an index.
-        for (std::size_t k = 0; k < 3; ++k) {
-            // An index past the vertex count would read outside the array.
-            if (face[k] >= c.vertices.size()) {
-                fail(
-                    "moby collision: face {} {} {} past {} vertices",
-                    face[0],
-                    face[1],
-                    face[2],
-                    c.vertices.size()
-                );
-            }
-        }
-    }
+    check_face_indices(c);
 
     return c;
 }
@@ -124,7 +140,7 @@ std::vector<LevelMobyCollision> parse_level_moby_collisions(
 
         // A malformed class must be reported by class number, so wrap its errors.
         try {
-            // A class without collision data is not an error, it simply adds nothing.
+            // A class without collision data is not an error, it adds nothing.
             if (auto c = moby_class_collision(
                     core_data.tail(static_cast<std::size_t>(e.offset), "moby class")
                 )) {

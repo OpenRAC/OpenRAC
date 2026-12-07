@@ -234,7 +234,7 @@ bool SdkContext::float16_active() const {
 }
 
 bool SdkContext::dispatch(
-    std::array<unsigned, 5> textures, const Dispatch& frame, std::string& error
+    ReconstructionImages textures, const Dispatch& frame, std::string& error
 ) {
     // No temporal work may be recorded before successful configuration.
     if (!m_state->live) {
@@ -243,11 +243,11 @@ bool SdkContext::dispatch(
     }
 
     const std::array<vkgl::NativeImageUse, 8> uses{
-        {{textures[0]},
-         {textures[1]},
-         {textures[2]},
-         {textures[3]},
-         {textures[4], true},
+        {{textures.world_colour, false, "completed world colour"},
+         {textures.float_depth, false, "temporal float depth"},
+         {textures.motion_vectors, false, "temporal motion vectors"},
+         {textures.reactive_mask, false, "temporal reactive mask"},
+         {textures.output_colour, true, "reconstructed colour"},
          {m_state->shared[0], true},
          {m_state->shared[1], true},
          {m_state->shared[2], true}}

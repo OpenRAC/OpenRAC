@@ -14,8 +14,8 @@
 
 namespace openrac::renderer::pcsx2_pack {
 
-// A picture of the pack: a DDS's blocks with the mip levels of its file when the GPU keeps them
-// (take_blocks), else RGBA8 texels. Both are shared with the pack's cache, not copied.
+// A picture of the pack: a DDS's blocks with the mip levels of its file (one or more) when the GPU
+// keeps them (take_blocks), else RGBA8 texels. Both are shared with the pack's cache, not copied.
 struct Picture {
     std::shared_ptr<const Rgba8Image> image;
     std::shared_ptr<const CompressedImage> blocks;
@@ -42,8 +42,19 @@ void set_loading(bool in_background, bool precache);
 // Changes each time a picture a caller waited for (`pending`) is ready.
 std::uint64_t ready_version();
 
-// Whether the GPU takes BC1 to BC3 blocks (TexturePool::takes_blocks). When it does, a DDS with mip
-// levels is kept as its blocks; else, and for any other file, as RGBA8. A change empties the cache.
+// What the pack's cache holds now, for a performance capture.
+struct CacheStats {
+    std::size_t bytes = 0;     // pictures' bytes held
+    std::size_t limit = 0;     // the most it holds (cache_limit_for)
+    std::size_t pictures = 0;  // pictures held
+    std::size_t queued = 0;    // pictures waiting to be read for a texture
+    std::uint64_t read = 0;    // pictures read from storage since configure()
+};
+
+CacheStats cache_stats();
+
+// Whether the GPU takes BC1 to BC3 blocks (TexturePool::takes_blocks). When it does, a DDS is kept
+// as its blocks; else, and for any other file, as RGBA8. A change empties the cache.
 void take_blocks(bool s3tc);
 
 // The uncompressed GS raster and the unscaled palette in index order.
@@ -67,8 +78,14 @@ Picture find_drawn(
     std::span<const std::uint8_t> raster,
     std::span<const std::uint32_t> palette,
     AlphaScale alpha = AlphaScale::Full,
-    bool* pending = nullptr
+    bool* pending = nullptr,
+    const gs::Texa& texa = {}
 );
+
+// A picture find_drawn() found, taken for a texture: its blocks go to `drawn`, to draw in place of
+// `image` (TexturePool::set_drawn_blocks), which keeps the game's texels with no decode or copy;
+// its texels replace `image`. False: an empty picture.
+bool take(Rgba8Image& image, const Picture& picture, std::shared_ptr<const CompressedImage>& drawn);
 
 // The Tex0 PCSX2 names an indexed `width` x `height` texture by, or nothing for a size it never
 // names (past the GS's 1024 texels a side, or not a power of two). `high`: sent as the top byte
@@ -86,8 +103,8 @@ bool replace_indexed8(
 );
 
 // The pack's picture of an indexed `width` x `height` texture, read now and shared with the
-// pack's cache instead of copied: a caller that keeps many big pictures holds each once. Empty:
-// the pack has none. Safe to call from several threads at once (a level's load reads ahead so).
+// pack's cache instead of copied: a caller that keeps many big pictures holds each once. Blocks
+// of one level are decoded, as a level texture needs a mip chain. Empty: the pack has none. Safe to call from several threads at once (a level's load reads ahead so).
 Picture find_indexed8(
     int width,
     int height,
@@ -110,6 +127,44 @@ bool replace_crops(
     std::span<const std::uint8_t> raster,
     std::span<const std::uint32_t> palette,
     std::array<int, 2> extent,
+    bool* pending = nullptr
+);
+
+// The part of a texture a draw's CLAMP limits it to, as PCSX2 works it out: the texels from
+// left to right and top to bottom (exclusive) on each side the region sets.
+struct Region {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    bool has_x = false;  // REGION_CLAMP or REGION_REPEAT limits the columns
+    bool has_y = false;  // and the rows
+
+    // The size PCSX2 names the part by: 0 for a side left whole.
+    std::array<int, 2> size() const { return {has_x ? right - left : 0, has_y ? bottom - top : 0}; }
+
+    explicit operator bool() const { return has_x || has_y; }
+
+    bool operator==(const Region&) const = default;
+};
+
+// The region a draw of `tex0` with `clamp` samples (PCSX2's SourceRegion::Create).
+Region source_region(const gs::Tex0& tex0, const gs::Clamp& clamp);
+
+// Whether the pack names a picture of a region of this size and format: only then is the region
+// hashed, and the texture converted once for each region drawn.
+bool may_have_region(const gs::Tex0& tex0, const gs::Texa& texa, const Region& region);
+
+// The pack's picture of `region` of the texture, put over its texels: `image` becomes an atlas of
+// the whole texture at the picture's scale, so a draw's coordinates stay as they are. Regions
+// inside the texture only. Arguments as replace() takes them.
+bool replace_region(
+    Rgba8Image& image,
+    const gs::Tex0& tex0,
+    const gs::Texa& texa,
+    std::span<const std::uint8_t> raster,
+    std::span<const std::uint32_t> palette,
+    const Region& region,
     bool* pending = nullptr
 );
 

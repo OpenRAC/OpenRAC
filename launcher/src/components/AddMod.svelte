@@ -119,6 +119,10 @@
 
         said = { text: added.text, failed: added.failed };
         onadded({ plugin: false, pack: added.pack });
+      } else if (done.kind === "map") {
+        // A map is in the packs already: made from this disc as it was installed.
+        said = { text: T.added.map(done.name, m.author), failed: false };
+        onadded({ plugin: false, pack: true });
       } else {
         said = {
           text: done.replaced

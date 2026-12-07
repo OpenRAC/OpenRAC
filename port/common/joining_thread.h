@@ -44,6 +44,7 @@ public:
             join();
             m_thread = std::move(other.m_thread);
         }
+
         return *this;
     }
 

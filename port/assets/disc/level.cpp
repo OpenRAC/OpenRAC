@@ -30,63 +30,14 @@ std::vector<T> table(ByteView index, ArrayRange r, std::string_view what) {
         .read_array<T>(static_cast<std::size_t>(r.offset), static_cast<std::size_t>(r.count), what);
 }
 
-}  // namespace
-
-LevelDataHeader parse_level_data_header(ByteView data) {
-    return data.read<LevelDataHeader>(0, "level data header");
-}
-
-std::optional<ByteView> LevelCore::block(ByteView data, std::string_view name) const {
-    // Look the block up by name; a level has a few hundred blocks.
-    for (const CoreBlock& b : blocks) {
-        // Names are unique, so the first match is the block.
-        if (b.name == name) {
-            // A block that runs past the data is not usable.
-            if (b.offset > data.size() || b.size > data.size() - b.offset) {
-                return std::nullopt;
-            }
-
-            return data.sub(b.offset, b.size);
-        }
-    }
-
-    return std::nullopt;
-}
-
-LevelCore parse_level_core(ByteView index, std::size_t data_size) {
-    LevelCore core{};
-    const auto h = index.read<LevelCoreHeader>(0, "core header");
-    core.header = h;
-
-    // Levels without gadgets have a zero count or offset.
-    if (h.gadget_count > 0 && h.gadget_offset > 0) {
-        core.gadgets = index.read_array<GadgetEntry>(
-            static_cast<std::size_t>(h.gadget_offset),
-            static_cast<std::size_t>(h.gadget_count),
-            "gadget table"
-        );
-    }
-
-    // A zero offset means the level has no ratchet sequence table.
-    if (h.ratchet_seqs > 0) {
-        core.ratchet_seqs = index.read_array<s32>(
-            static_cast<std::size_t>(h.ratchet_seqs), 256, "ratchet seq table"
-        );
-    }
-
-    core.gs_ram = table<GsRamEntry>(index, h.gs_ram, "gs_ram table");
-    core.moby_classes = table<ClassEntry>(index, h.moby_classes, "moby class table");
-    core.tie_classes = table<ClassEntry>(index, h.tie_classes, "tie class table");
-    core.shrub_classes = table<ShrubClassEntry>(index, h.shrub_classes, "shrub class table");
-    core.tfrag_textures = table<TextureEntry>(index, h.tfrag_textures, "tfrag textures");
-    core.moby_textures = table<TextureEntry>(index, h.moby_textures, "moby textures");
-    core.tie_textures = table<TextureEntry>(index, h.tie_textures, "tie textures");
-    core.shrub_textures = table<TextureEntry>(index, h.shrub_textures, "shrub textures");
-
+// Returns the block boundaries of `core`: every start its header and tables name, and `end`.
+std::set<std::size_t> block_bounds(const LevelCore& core, std::size_t end) {
     // The boundary rule (ReRAC's spec 2.5): a block runs to the next known
     // start. moby_sound_remap_offset is 0x9c00 in every RAC1 level and is not
     // a data offset here.
     std::set<std::size_t> bounds;
+    const LevelCoreHeader& h = core.header;
+
     auto add = [&](s32 v) {
         // Only positive offsets point at data; zero marks an absent section.
         if (v > 0) {
@@ -131,10 +82,25 @@ LevelCore parse_level_core(ByteView index, std::size_t data_size) {
         add(g.offset_in_asset_wad);
     }
 
-    const std::size_t end = h.assets_decompressed_size > 0
-                                ? static_cast<std::size_t>(h.assets_decompressed_size)
-                                : data_size;
     bounds.insert(end);
+
+    return bounds;
+}
+
+// Returns where the tfrags end: at the first of occlusion, sky and collision that is present.
+s32 tfrags_end(const LevelCoreHeader& h) {
+    // The occlusion follows the tfrags when the level has it.
+    if (h.occlusion > 0) {
+        return h.occlusion;
+    }
+
+    // Otherwise the sky, and when that is absent too, the collision.
+    return h.sky > 0 ? h.sky : h.collision;
+}
+
+// Adds to `core` its blocks, each running from its start to the next of `bounds`, or to `end`.
+void add_blocks(LevelCore& core, const std::set<std::size_t>& bounds, std::size_t end) {
+    const LevelCoreHeader& h = core.header;
 
     auto block = [&](std::string name, s32 start) {
         // A zero or negative start means the section is absent.
@@ -148,7 +114,7 @@ LevelCore parse_level_core(ByteView index, std::size_t data_size) {
         core.blocks.push_back({std::move(name), s, stop >= s ? stop - s : 0});
     };
     // The tfrags open the data and run to the first of occlusion, sky, collision.
-    const s32 tf_end = h.occlusion > 0 ? h.occlusion : h.sky > 0 ? h.sky : h.collision;
+    const s32 tf_end = tfrags_end(h);
 
     // The tfrags run to the next section; an empty or inverted range has no block.
     if (tf_end > h.tfrags) {
@@ -190,6 +156,68 @@ LevelCore parse_level_core(ByteView index, std::size_t data_size) {
     for (const GadgetEntry& g : core.gadgets) {
         block(std::format("gadget/{:04}", g.class_number), g.offset_in_asset_wad);
     }
+}
+
+}  // namespace
+
+LevelDataHeader parse_level_data_header(ByteView data) {
+    return data.read<LevelDataHeader>(0, "level data header");
+}
+
+std::optional<ByteView> LevelCore::block(ByteView data, std::string_view name) const {
+    // Look the block up by name; a level has a few hundred blocks.
+    for (const CoreBlock& b : blocks) {
+        // Names are unique, so the first match is the block.
+        if (b.name == name) {
+            // A block that runs past the data is not usable.
+            if (b.offset > data.size() || b.size > data.size() - b.offset) {
+                return std::nullopt;
+            }
+
+            return data.sub(b.offset, b.size);
+        }
+    }
+
+    return std::nullopt;
+}
+
+LevelCore parse_level_core(ByteView index, std::size_t data_size) {
+    LevelCore core{};
+    const auto h = index.read<LevelCoreHeader>(0, "core header");
+
+    core.header = h;
+
+    // Levels without gadgets have a zero count or offset.
+    if (h.gadget_count > 0 && h.gadget_offset > 0) {
+        core.gadgets = index.read_array<GadgetEntry>(
+            static_cast<std::size_t>(h.gadget_offset),
+            static_cast<std::size_t>(h.gadget_count),
+            "gadget table"
+        );
+    }
+
+    // A zero offset means the level has no ratchet sequence table.
+    if (h.ratchet_seqs > 0) {
+        core.ratchet_seqs = index.read_array<s32>(
+            static_cast<std::size_t>(h.ratchet_seqs), 256, "ratchet seq table"
+        );
+    }
+
+    core.gs_ram = table<GsRamEntry>(index, h.gs_ram, "gs_ram table");
+    core.moby_classes = table<ClassEntry>(index, h.moby_classes, "moby class table");
+    core.tie_classes = table<ClassEntry>(index, h.tie_classes, "tie class table");
+    core.shrub_classes = table<ShrubClassEntry>(index, h.shrub_classes, "shrub class table");
+    core.tfrag_textures = table<TextureEntry>(index, h.tfrag_textures, "tfrag textures");
+    core.moby_textures = table<TextureEntry>(index, h.moby_textures, "moby textures");
+    core.tie_textures = table<TextureEntry>(index, h.tie_textures, "tie textures");
+    core.shrub_textures = table<TextureEntry>(index, h.shrub_textures, "shrub textures");
+
+    // The last block runs to the end of the decompressed assets, or of the data when unknown.
+    const std::size_t end = h.assets_decompressed_size > 0
+                                ? static_cast<std::size_t>(h.assets_decompressed_size)
+                                : data_size;
+
+    add_blocks(core, block_bounds(core, end), end);
 
     return core;
 }
@@ -208,6 +236,7 @@ std::optional<HeightGrid> HeightGrid::parse(const LevelCoreHeader& header, ByteV
     }
 
     HeightGrid g;
+
     g.width = data.s32_at(o);
     g.rows = data.s32_at(o + 4);
     g.low = data.f32_at(o + 8);
@@ -218,7 +247,7 @@ std::optional<HeightGrid> HeightGrid::parse(const LevelCoreHeader& header, ByteV
         return std::nullopt;
     }
 
-    const u64 n = u64(static_cast<u32>(g.width)) * u64(static_cast<u32>(g.rows));
+    const u64 n = u64{static_cast<u32>(g.width)} * u64{static_cast<u32>(g.rows)};
 
     // The cells must fit in the data after the header.
     if (n > data.size() - o - 16) {
@@ -226,6 +255,7 @@ std::optional<HeightGrid> HeightGrid::parse(const LevelCoreHeader& header, ByteV
     }
 
     g.cells = data.sub(o + 16, static_cast<std::size_t>(n)).to_vector();
+
     return g;
 }
 
@@ -238,6 +268,7 @@ std::optional<f32> HeightGrid::height(f32 x, f32 y) const {
     }
 
     const f32 c = cells[static_cast<std::size_t>(i)];
+
     return (high - low) * (1.0f - c / 255.0f) + low;
 }
 

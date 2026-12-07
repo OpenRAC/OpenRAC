@@ -532,9 +532,13 @@ public:
         return source;
     }
 
-    void bind_quads(const renderer::Shader& shader, const renderer::FrameInput& input) override {
+    void bind_quads(
+        const renderer::Shader& shader,
+        const renderer::FrameInput& input,
+        const renderer::EffectSceneSnapshot& scene
+    ) override {
         if (m_material) {
-            m_material->bind_quads(shader, input);
+            m_material->bind_quads(shader, input, scene);
         }
         bind_atmosphere(shader);
     }
@@ -573,22 +577,17 @@ public:
     }
 
     // Preserve the child material's pre-effects scene snapshot.
-    void prepare_scene(
+    renderer::EffectSceneSnapshot prepare_scene(
         const renderer::FrameInput& input,
         const renderer::RenderTarget& target,
         unsigned pre_particle_colour
     ) override {
-        if (m_material) {
-            m_material->prepare_scene(input, target, pre_particle_colour);
-        }
+        return m_material ? m_material->prepare_scene(input, target, pre_particle_colour)
+                          : renderer::EffectSceneSnapshot{};
     }
 
     bool prepares_colour_chain() const override {
         return !m_material || m_material->prepares_colour_chain();
-    }
-
-    std::array<unsigned, 2> scene_textures() const override {
-        return m_material ? m_material->scene_textures() : std::array<unsigned, 2>{};
     }
 
     void finish_pass() override {
@@ -608,10 +607,11 @@ public:
         const renderer::Shader& shader,
         std::uint32_t surface,
         const renderer::FrameInput& input,
-        const renderer::EffectUvMotion& motion
+        const renderer::EffectUvMotion& motion,
+        const renderer::EffectSceneSnapshot& scene
     ) override {
         if (m_material) {
-            m_material->bind(shader, surface, input, motion);
+            m_material->bind(shader, surface, input, motion, scene);
         }
         bind_atmosphere(shader);
     }

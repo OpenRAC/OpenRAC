@@ -19,8 +19,8 @@ namespace openrac::parallel {
 // second thread, or from inside a body) runs its pieces on its own caller.
 void for_each(std::size_t count, const std::function<void(std::size_t)>& body);
 
-// The threads beside the caller: up to three, two fewer than the machine has (the game's and the
-// render thread's own), 0 on two threads or fewer.
+// Returns the number of threads beside the caller: up to three, two fewer than the machine has (the
+// game's and the render thread's own), 0 on two threads or fewer.
 std::size_t workers();
 
 }  // namespace openrac::parallel

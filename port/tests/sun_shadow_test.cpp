@@ -1030,7 +1030,8 @@ void gpu() {
         CHECK(scene.upload(level, renderer.textures(), error));
         CHECK(test::shadow_probe_fixture(scene, error));
         CHECK(scene.enable_sun_shadow(true, error));
-        input.after_world_depth = [](unsigned depth, int, int) {
+        input.after_world_depth = [](renderer::WorldDepth world_depth) {
+            const auto depth = world_depth.texture;
             CHECK(depth != 0);
         };
         CHECK(scene.batches_opaque_colour());

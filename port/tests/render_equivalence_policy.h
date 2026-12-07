@@ -26,6 +26,8 @@ inline constexpr std::array kFocusedEquivalence{
     std::pair{renderer::render_opt::Opt::FsrPaletteReuse, "fsr3_frame"},
     std::pair{renderer::render_opt::Opt::FsrObjectHistoryReuse, "fsr3_frame"},
     std::pair{renderer::render_opt::Opt::FsrReactiveR8, "fsr3_frame"},
+    std::pair{renderer::render_opt::Opt::BlurOnlySkipInputs, "fsr3_frame"},
+    std::pair{renderer::render_opt::Opt::ProbeSelectionDirectDepth, "surface_normals"},
     std::pair{renderer::render_opt::Opt::FsrFloat16, "fsr3_sdk"},
     std::pair{renderer::render_opt::Opt::OverwriteDiscard, "motion_blur"},
     std::pair{renderer::render_opt::Opt::AgxDirectOutput, "fsr3_frame"},

@@ -111,10 +111,10 @@ what to do instead.
 |---|---|---|---|
 | clang-format, [`port/.clang-format`](../port/.clang-format) | layout (section 5) | your editor; CI on new files and changed lines | new C++ files and changed lines: yes (24.4) |
 | [`tools/cpp_style.py`](../tools/cpp_style.py) | clang-format, then the blank lines around control blocks (5.4); with `--comments`, the control blocks with no comment above them (6.2) | you, on the files you touch; CI ("Port conventions"), report only | no: reported, not failing yet (5.6) |
-| [`tools/conventions/check_conventions.py`](../port/tools/conventions/README.md) | licence lines, tabs, dashes, issue or pull request numbers (6.7), `std::jthread` (11.6.7), and `getenv` of an `OPENRAC_*` variable outside `common/env.cpp` and `runtime/host_env.cpp` (16), everywhere; on new C++ files: `static` at namespace scope, raw `new`/`delete`/`malloc`/`free`, `using namespace` in headers, `extern "C"` outside contract files, console output outside tests and `main` | CI ("Port conventions"), and you before you commit | yes |
+| [`tools/conventions/check_conventions.py`](../port/tools/conventions/README.md) | licence lines, tabs, dashes, issue or pull request numbers (6.7), `std::jthread` (11.6.7), and `getenv` of an `OPENRAC_*` variable outside `common/env.cpp` and `runtime/host_env.cpp` (16), everywhere; on new C++ files: `static` at namespace scope, raw `new`/`delete`/`malloc`/`free`, `using namespace` in headers, `extern "C"` outside contract files, console output outside tests and `main`, `get_` names (8.3), `auto` numbers (10.5), hexadecimal case and `'` separators (10.3), log message style (17.3); on lines added to `.md`, `.py` and CMake files: dashes | CI ("Port conventions"), and you before you commit | yes |
 | clang-tidy, [`port/.clang-tidy`](../port/.clang-tidy) | naming, ownership, function size, `else` after `return`, missing `override`, nested ternaries, `goto` | you, on the C++ files you touch (it needs a configured build) | not in CI; new code has zero findings |
 | The compiler, `openrac_warnings` (`port/cmake/Warnings.cmake`) | `-Wall -Wextra -Wshadow`, and for C++ `-Wpedantic -Wconversion` | every build | no new warning is accepted in review |
-| [`tools/dup_check.py`](../tools/dup_check.py) | repeated code: a run of 60 or more tokens found twice in the C and C++ under `port/` and `sdk/`, outside tests; today's copies are the baseline (22.6) | you, before you commit; CI ("Port conventions"), report only | no: reported, not failing yet |
+| [`tools/dup_check.py`](../tools/dup_check.py) | repeated code: a run of 60 or more tokens found twice in the C and C++ under `port/` and `sdk/`, outside tests; today's copies are the baseline (22.6) | you, before you commit; CI ("Repeated code") | yes, on a pull request: a new copy fails |
 | [`tools/layering/layering.py`](../port/tools/layering/README.md) | includes against the layers and allowed edges of section 18; today's violations are listed exceptions | CI ("Port layering"), and you before you commit | yes: it exits 1 on a new violation |
 | ctest, the Python tests | behaviour | every build, CI | yes |
 
@@ -351,9 +351,9 @@ python3 tools/cpp_style.py --trees          # the folders it covers
 ```
 
 It runs clang-format with [`port/.clang-format`](../port/.clang-format), then adds the blank lines of
-5.4. It covers the C++ under `port/` and `sdk/`: `.cpp`, `.cc`, `.hpp`, `.inl` and `.h`. It never
-touches `games/`, a game's hand C, generated files, `.c` and `.mm` files (left to clang-format
-itself), or a region fenced with `// clang-format off` (5.5). It never rewraps or rewrites a
+5.4. It covers the C++ under `port/` and `sdk/` (`.cpp`, `.cc`, `.hpp`, `.inl`, `.h` and `.mm`) and
+the port's own C of 1.1. It never touches `games/`, a game's hand C, generated files, or a region
+fenced with `// clang-format off` (5.5). It never rewraps or rewrites a
 comment. CI runs it as a report on every push and pull request; it does not fail the build yet
 (24.4). `--comments` lists what 6.2 asks for and never fails.
 
@@ -845,7 +845,9 @@ Include what the file itself uses, directly. The tool groups and sorts them; the
 line between each:
 
 1. The file's own header (a `.cpp` only).
-2. The standard library and the C library, in angle brackets: `<array>`, `<cstdint>`.
+2. The standard library, the C library and the operating system's headers, in angle brackets:
+   `<array>`, `<cstdint>`, `<sys/mman.h>`, `<windows.h>`. `<windows.h>` comes first in the group,
+   since `<psapi.h>` and `<dbghelp.h>` use its types without including it.
 3. SDL3: `<SDL3/SDL.h>`.
 4. The port's own headers, in double quotes, written from `port/`: `"renderer/gl/gl.h"`,
    `"common/log.h"`. The C contracts as `"openrac/guest.h"`.
@@ -1489,7 +1491,9 @@ The copies that existed when it arrived are listed in
 [`tools/dup_check_baseline.tsv`](../tools/dup_check_baseline.tsv); it reports only new ones. A
 new copy is merged (22.1) before review, or, when two pieces of code look alike by accident (two
 tables, two unrelated parsers of the same format), added to the baseline with the reason in the
-same commit.
+same commit. CI fails a pull request with a new copy. The baseline otherwise only shrinks: a line
+whose copy is gone is dropped (the tool lists it), and each module's pass removes its copies or
+gives the reason of each line that stays.
 
 ---
 

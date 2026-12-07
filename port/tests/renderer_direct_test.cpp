@@ -298,7 +298,7 @@ void skipped_tick_uploads() {
     FrameInput input;
     input.packets[static_cast<std::size_t>(Bucket::Hud)] = shown.bytes;
     // The window can discard world depth before a HUD whose depth tests always pass.
-    input.before_hud = [] {
+    input.before_hud = [](const auto&) {
         using namespace openrac::gl;
         if (glInvalidateFramebuffer != nullptr) {
             constexpr GLenum discarded[] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};

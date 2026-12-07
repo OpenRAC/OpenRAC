@@ -58,6 +58,17 @@ constexpr bool lui_is_address(u32 w) {
 struct HiState {
     std::array<std::optional<u32>, 32> hi{};
 
+    // Fills in each register this state does not know from `from`; known state wins.
+    void take_unknown(const HiState& from) {
+        // Copy only the registers not known here.
+        for (std::size_t r = 0; r < 32; ++r) {
+            // Known state wins over the other's.
+            if (!hi[r]) {
+                hi[r] = from.hi[r];
+            }
+        }
+    }
+
     // The masked word and the address it completes, if any.
     std::pair<u32, std::optional<u32>> step(u32 w, u32 gp) {
         const u32 o = op(w);
@@ -71,49 +82,13 @@ struct HiState {
         // A lui loads a high half, which the walk tracks per register to pair it with a later low
         // half.
         if (o == 15) {
-            const std::size_t r = rt(w);
-
-            // A lui into register 0 writes nothing.
-            if (r == 0) {
-                return {w, std::nullopt};
-            }
-
-            // A lui whose value is an address is masked; its high half is remembered for the next
-            // instruction.
-            if (lui_is_address(w)) {
-                hi[r] = w & 0xffff;
-                return {w & 0xffff0000, std::nullopt};
-            }
-
-            hi[r].reset();
-            return {w, std::nullopt};
+            return {step_lui(w), std::nullopt};
         }
 
         // A SPECIAL instruction: only moves and register arithmetic can carry a tracked high half
         // along.
         if (o == 0) {
-            const u32 f = w & 63;
-            const std::size_t s = rs(w), t = rt(w), d = rd(w);
-            // move (addu / daddu / or with $zero) keeps the state; any other
-            // write clears it.
-            std::optional<u32> moved;
-
-            // The or, addu and daddu forms (0x25, 0x21, 0x2d) copy a register when one operand is
-            // zero.
-            if (f == 0x21 || f == 0x2d || f == 0x25) {
-                // With a zero second operand the first register is copied, high half and all.
-                if (t == 0) {
-                    moved = hi[s];
-                } else if (s == 0) {
-                    moved = hi[t];
-                }
-            }
-
-            // The destination now holds the copy, or nothing known if it was overwritten.
-            if (d != 0) {
-                hi[d] = moved;
-            }
-
+            step_special(w);
             return {w, std::nullopt};
         }
 
@@ -142,6 +117,60 @@ struct HiState {
             return {w, std::nullopt};
         }
 
+        return step_immediate(w, o, gp);
+    }
+
+    // Tracks the lui `w` and returns it masked when its value is an address.
+    u32 step_lui(u32 w) {
+        const std::size_t r = rt(w);
+
+        // A lui into register 0 writes nothing.
+        if (r == 0) {
+            return w;
+        }
+
+        // A lui whose value is an address is masked; its high half is remembered for the next
+        // instruction.
+        if (lui_is_address(w)) {
+            hi[r] = w & 0xffff;
+            return w & 0xffff0000;
+        }
+
+        hi[r].reset();
+
+        return w;
+    }
+
+    // Tracks the SPECIAL instruction `w`: a move keeps the state, any other write clears it.
+    void step_special(u32 w) {
+        const u32 f = w & 63;
+        const std::size_t s = rs(w);
+        const std::size_t t = rt(w);
+        const std::size_t d = rd(w);
+        // move (addu / daddu / or with $zero) keeps the state; any other
+        // write clears it.
+        std::optional<u32> moved;
+
+        // The or, addu and daddu forms (0x25, 0x21, 0x2d) copy a register when one operand is
+        // zero.
+        if (f == 0x21 || f == 0x2d || f == 0x25) {
+            // With a zero second operand the first register is copied, high half and all.
+            if (t == 0) {
+                moved = hi[s];
+            } else if (s == 0) {
+                moved = hi[t];
+            }
+        }
+
+        // The destination now holds the copy, or nothing known if it was overwritten.
+        if (d != 0) {
+            hi[d] = moved;
+        }
+    }
+
+    // Tracks the immediate instruction `w` of opcode `o`: returns it masked, with the address it
+    // completes from a tracked high half or from `gp`, if any.
+    std::pair<u32, std::optional<u32>> step_immediate(u32 w, u32 o, u32 gp) {
         const std::size_t s = rs(w);
         // ori completes a lui with the zero-extended immediate, the others
         // sign-extend it.
@@ -149,10 +178,10 @@ struct HiState {
         std::optional<u32> full;
 
         // Register 28 is the global pointer, so its offset forms a full address from a known base.
-        if (s == 28) {
+        if (const std::optional<u32>& high = hi[s]; s == 28) {
             full = gp + sext(w);
-        } else if (hi[s]) {
-            full = (*hi[s] << 16) + lo;
+        } else if (high) {
+            full = (*high << 16) + lo;
         }
 
         const u32 masked = full ? (w & 0xffff0000) : w;
@@ -174,6 +203,7 @@ std::vector<std::pair<u32, std::optional<u32>>> walk(std::span<const u32> words,
     std::map<std::size_t, HiState> pending;
     std::optional<std::size_t> branch_to;
     std::vector<std::pair<u32, std::optional<u32>>> out;
+
     out.reserve(words.size());
 
     // Walk the code in order, carrying register state forward.
@@ -183,13 +213,7 @@ std::vector<std::pair<u32, std::optional<u32>>> walk(std::span<const u32> words,
         // A branch seen earlier may have a target here, whose state is merged in.
         if (const auto p = pending.find(i); p != pending.end()) {
             // Fill in each register the walk does not know from the branch's state.
-            for (std::size_t r = 0; r < 32; ++r) {
-                // Known state wins over the branch's.
-                if (!st.hi[r]) {
-                    st.hi[r] = p->second.hi[r];
-                }
-            }
-
+            st.take_unknown(p->second);
             pending.erase(p);
         }
 
@@ -198,16 +222,8 @@ std::vector<std::pair<u32, std::optional<u32>>> walk(std::span<const u32> words,
         // After a branch's delay slot, its state reaches the target.
         if (branch_to) {
             // The delay slot has run: the branch's state reaches its target.
-            HiState& e = pending[*branch_to];
-
             // Merge into the target's state each register it does not know yet.
-            for (std::size_t r = 0; r < 32; ++r) {
-                // Known state wins over the new one.
-                if (!e.hi[r]) {
-                    e.hi[r] = st.hi[r];
-                }
-            }
-
+            pending[*branch_to].take_unknown(st);
             branch_to.reset();
         }
 
@@ -229,7 +245,22 @@ std::vector<std::pair<u32, std::optional<u32>>> walk(std::span<const u32> words,
 
 std::array<u32, 4> key_of(std::span<const u32> w, u32 gp) {
     const auto m = walk(w.first(4), gp);
+
     return {m[0].first, m[1].first, m[2].first, m[3].first};
+}
+
+// Returns the address that the word at `off` of `code` forms with gp `gp`, or nothing when that
+// word forms none.
+std::optional<u32> address_ref_at(std::span<const u32> code, u32 gp, std::size_t off) {
+    // Compare each reference's word with the one asked for.
+    for (const auto& [o, a] : address_refs(code, gp)) {
+        // The reference at the same word is the address.
+        if (o == off) {
+            return a;
+        }
+    }
+
+    return std::nullopt;
 }
 
 }  // namespace
@@ -304,8 +335,8 @@ std::vector<std::pair<std::size_t, u32>> address_refs(std::span<const u32> words
     // Collect each word that carries an address reference.
     for (std::size_t i = 0; i < w.size(); ++i) {
         // Only some words carry a reference.
-        if (w[i].second) {
-            out.emplace_back(i, *w[i].second);
+        if (const std::optional<u32>& address = w[i].second) {
+            out.emplace_back(i, *address);
         }
     }
 
@@ -322,12 +353,14 @@ LevelOverlay::LevelOverlay(std::vector<OverlaySection> sections, u32 gp)
     // The text section is optional in a short overlay.
     if (m_sections.size() > kTextSection) {
         const OverlaySection& t = m_sections[kTextSection];
+
         m_text_start = t.dest;
         m_text.resize(t.data.size() / 4);
         std::memcpy(m_text.data(), t.data.data(), m_text.size() * 4);
     }
 
     const u32 end = text_end();
+
     auto inside = [&](u32 a) {
         return a >= m_text_start && a < end;
     };
@@ -469,6 +502,7 @@ std::optional<std::size_t> LevelOverlay::extent(u32 address) const {
     const auto next_it = m_starts.upper_bound(address + 3);
     const u32 next = next_it == m_starts.end() ? end : *next_it;
     const u64 limit = std::min<u64>({next, u64{address} + kMaxExtent, end});
+
     return static_cast<std::size_t>((limit - address) / 4);
 }
 
@@ -539,6 +573,7 @@ bool Relocation::same_code(u32 ref_fn, u32 target_fn) const {
     }
 
     const auto c = m_target->code(target_fn, m->size());
+
     return c && mask_code(*c, m_target->gp()) == *m;
 }
 
@@ -637,8 +672,19 @@ std::optional<u32> Relocation::data(u32 ref_address) const {
         return std::nullopt;
     }
 
+    // A whole copy of a referencing function first, then the code around one reference.
+    if (const auto a = data_in_copies(sites->second)) {
+        return a;
+    }
+
+    return data_in_windows(sites->second);
+}
+
+std::optional<u32> Relocation::data_in_copies(
+    std::span<const std::pair<u32, std::size_t>> sites
+) const {
     // Use each function that refers to the address.
-    for (const auto& [f, off] : sites->second) {
+    for (const auto& [f, off] : sites) {
         const auto g = function(f);
         const auto n = m_reference->extent(f);
 
@@ -654,73 +700,80 @@ std::optional<u32> Relocation::data(u32 ref_address) const {
             continue;
         }
 
-        // Find the same word's reference in the counterpart.
-        for (const auto& [o, a] : address_refs(*code, m_target->gp())) {
-            // The word in the same place holds the counterpart's address.
-            if (o == off) {
-                return a;
-            }
-        }
-    }
-
-    // No copy of a whole referencing function (its extent runs into level
-    // code): the code around one reference, from its function start to 16
-    // words past it, found once in the target.
-    for (const auto& [f, off] : sites->second) {
-        const auto extent = m_reference->extent(f);
-
-        // A function with no known extent cannot be matched.
-        if (!extent) {
-            continue;
-        }
-
-        const std::size_t n = std::min(off + 16, *extent);
-        const auto code = m_reference->code(f, n);
-
-        // A function with no code cannot be matched.
-        if (!code) {
-            continue;
-        }
-
-        const auto m = mask_code(*code, m_reference->gp());
-
-        // A match needs the first four words as a key.
-        if (m.size() < 4) {
-            continue;
-        }
-
-        const auto it = m_index.find({m[0], m[1], m[2], m[3]});
-
-        // No function in the target starts with these four words.
-        if (it == m_index.end()) {
-            continue;
-        }
-
-        std::vector<u32> hits;
-
-        // Check every candidate against the whole function.
-        for (const u32 c : it->second) {
-            const auto w = m_target->code(c, n);
-
-            // A candidate matches when all its masked words equal the reference's.
-            if (w && mask_code(*w, m_target->gp()) == m) {
-                hits.push_back(c);
-            }
-        }
-
-        // Only a single match gives an unambiguous counterpart.
-        if (hits.size() == 1) {
-            // Compare each reference in the counterpart with the reference's.
-            for (const auto& [o, a] : address_refs(*m_target->code(hits[0], n), m_target->gp())) {
-                // The reference at the same word is the counterpart's address.
-                if (o == off) {
-                    return a;
-                }
-            }
+        // The word in the same place holds the counterpart's address.
+        if (const auto a = address_ref_at(*code, m_target->gp(), off)) {
+            return a;
         }
     }
 
     return std::nullopt;
+}
+
+std::optional<u32> Relocation::data_in_windows(
+    std::span<const std::pair<u32, std::size_t>> sites
+) const {
+    // No copy of a whole referencing function (its extent runs into level
+    // code): the code around one reference, from its function start to 16
+    // words past it, found once in the target.
+    for (const auto& [f, off] : sites) {
+        // The first window with one match and a reference in place gives the address.
+        if (const auto a = data_in_window(f, off)) {
+            return a;
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::optional<u32> Relocation::data_in_window(u32 f, std::size_t off) const {
+    const auto extent = m_reference->extent(f);
+
+    // A function with no known extent cannot be matched.
+    if (!extent) {
+        return std::nullopt;
+    }
+
+    const std::size_t n = std::min(off + 16, *extent);
+    const auto code = m_reference->code(f, n);
+
+    // A function with no code cannot be matched.
+    if (!code) {
+        return std::nullopt;
+    }
+
+    const auto m = mask_code(*code, m_reference->gp());
+
+    // A match needs the first four words as a key.
+    if (m.size() < 4) {
+        return std::nullopt;
+    }
+
+    const auto it = m_index.find({m[0], m[1], m[2], m[3]});
+
+    // No function in the target starts with these four words.
+    if (it == m_index.end()) {
+        return std::nullopt;
+    }
+
+    std::vector<std::span<const u32>> hits;
+
+    // Check every candidate against the whole function.
+    for (const u32 c : it->second) {
+        const auto w = m_target->code(c, n);
+
+        // A candidate matches when all its masked words equal the reference's.
+        if (w && mask_code(*w, m_target->gp()) == m) {
+            hits.push_back(*w);
+        }
+    }
+
+    // Only a single match gives an unambiguous counterpart.
+    if (hits.size() != 1) {
+        return std::nullopt;
+    }
+
+    // The reference at the same word is the counterpart's address.
+    return address_ref_at(hits[0], m_target->gp(), off);
 }
 
 }  // namespace openrac::assets::disc

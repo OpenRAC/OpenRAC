@@ -44,24 +44,23 @@ std::optional<std::string> cnf_value(std::string_view text, std::string_view key
         }
 
         const std::string_view line = text.substr(at, end - at);
-
-        // Only lines of the form key = value matter; other lines are skipped.
-        if (const auto eq = line.find('='); eq != std::string_view::npos) {
-            // The key is whatever stands before the equals sign, without its blanks.
-            if (trim(line.substr(0, eq)) == key) {
-                std::string_view value = trim(line.substr(eq + 1));
-
-                // SYSTEM.CNF lines may carry a trailing ";" comment, which is not part of the
-                // value.
-                if (const auto semi = value.find(';'); semi != std::string_view::npos) {
-                    value = trim(value.substr(0, semi));
-                }
-
-                return std::string(value);
-            }
-        }
+        const auto eq = line.find('=');
 
         at = end + 1;
+
+        // Only lines of the form key = value matter, and only the one for this key.
+        if (eq == std::string_view::npos || trim(line.substr(0, eq)) != key) {
+            continue;
+        }
+
+        std::string_view value = trim(line.substr(eq + 1));
+
+        // SYSTEM.CNF lines may carry a trailing ";" comment, which is not part of the value.
+        if (const auto semi = value.find(';'); semi != std::string_view::npos) {
+            value = trim(value.substr(0, semi));
+        }
+
+        return std::string(value);
     }
 
     return std::nullopt;

@@ -121,7 +121,7 @@ pub struct View {
 
 /// The row for a version whose disc is `serial`, or None when no pack is picked.
 pub fn view(home: &Path, game: &str, version: &str, serial: &str) -> Result<Option<View>, String> {
-    let Some(s) = read(home, game, version)? else { return Ok(None) };
+    let Some(mut s) = read(home, game, version)? else { return Ok(None) };
     let serial = folder_serial(serial);
     let problem = if !s.path.is_dir() {
         Some("Pack folder not found. Add the pack again.".to_string())
@@ -130,6 +130,15 @@ pub fn view(home: &Path, game: &str, version: &str, serial: &str) -> Result<Opti
     } else {
         None
     };
+    // An older launcher's check may count pictures the game now uses: such a pack is checked again.
+    if problem.is_none() && s.check.warning.is_some() {
+        if let Ok(check) = check_folder(&s.path) {
+            if check != s.check {
+                s.check = check;
+                write(home, game, version, Some(&s))?;
+            }
+        }
+    }
     Ok(Some(View {
         name: s.name,
         path: s.path.display().to_string(),
@@ -177,18 +186,13 @@ fn other_disc(found: &str, serial: &str) -> String {
 /// What kind of picture a pack file is, by its name, as the game reads it (pcsx2_pack.cpp).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// A whole 8-bit texture: the game replaces it.
+    /// A texture the game replaces: 4 or 8-bit with a palette, 16, 24 or 32-bit without, whole
+    /// or the part a draw's region limits it to (`-r64x32`).
     Usable,
     /// A part of an 8-bit interface texture (`-r<hex>`): the game replaces it.
     Cropped,
     /// An extra mipmap level (`-mip1`): the game makes its own.
     Mipmap,
-    /// A 4-bit texture: not replaced yet.
-    FourBit,
-    /// A texture without a palette (16, 24 or 32-bit): not replaced yet.
-    DirectColour,
-    /// A part named by its size only (`-r64x32`): not replaced.
-    SizeOnly,
     /// A PCSX2 name of another kind.
     Other,
     /// Not a PCSX2 replacement at all (a readme, a preview picture).
@@ -210,9 +214,7 @@ fn kind_of_bits(bits: &str, cropped: bool) -> Kind {
     match psm {
         _ if tw > 10 || th > 10 => Kind::Other,
         0x13 if cropped => Kind::Cropped,
-        0x13 | 0x1b if !cropped => Kind::Usable,
-        0x14 | 0x24 | 0x2c => Kind::FourBit,
-        0x00 | 0x01 | 0x02 | 0x0a => Kind::DirectColour,
+        0x00 | 0x01 | 0x02 | 0x0a | 0x13 | 0x1b | 0x14 | 0x24 | 0x2c => Kind::Usable,
         _ => Kind::Other,
     }
 }
@@ -229,15 +231,19 @@ fn classify(file_name: &str) -> Kind {
     }
     let kind = match parts.as_slice() {
         [texture, palette, bits] if hex(texture) && hex(palette) && bits.len() == 8 => kind_of_bits(bits, false),
-        [texture, bits] if hex(texture) && bits.len() == 8 && hex(bits) => Kind::DirectColour,
+        [texture, bits] if hex(texture) && bits.len() == 8 => kind_of_bits(bits, false),
         [texture, palette, region, bits] if hex(texture) && hex(palette) && bits.len() == 8 => {
             match region.strip_prefix('r') {
                 Some(r) if hex(r) => kind_of_bits(bits, true),
-                Some(r) if is_size(r) => Kind::SizeOnly,
+                Some(r) if is_size(r) => kind_of_bits(bits, false),
                 _ => Kind::Other,
             }
         }
-        [texture, region, bits] if hex(texture) && region.starts_with('r') && bits.len() == 8 => Kind::DirectColour,
+        // Without a palette: a colour texture's region, by its size or (old names) its corners.
+        [texture, region, bits] if hex(texture) && bits.len() == 8 => match region.strip_prefix('r') {
+            Some(r) if hex(r) || is_size(r) => kind_of_bits(bits, false),
+            _ => Kind::Other,
+        },
         _ => Kind::NotPicture,
     };
     match kind {
@@ -264,9 +270,6 @@ pub struct Check {
 struct Counts {
     usable: u32,
     mipmap: u32,
-    four_bit: u32,
-    direct: u32,
-    size_only: u32,
     other: u32,
 }
 
@@ -275,9 +278,6 @@ impl Counts {
         match kind {
             Kind::Usable | Kind::Cropped => self.usable += 1,
             Kind::Mipmap => self.mipmap += 1,
-            Kind::FourBit => self.four_bit += 1,
-            Kind::DirectColour => self.direct += 1,
-            Kind::SizeOnly => self.size_only += 1,
             Kind::Other => self.other += 1,
             Kind::NotPicture => {}
         }
@@ -285,19 +285,8 @@ impl Counts {
 
     fn check(&self) -> Check {
         // Mipmap levels are not needed (the game makes its own), so they are not a warning.
-        let unused = self.four_bit + self.direct + self.size_only + self.other;
-        let mut reasons = Vec::new();
-        for (count, what) in [
-            (self.four_bit, "4-bit"),
-            (self.direct, "no palette"),
-            (self.size_only, "size-only names"),
-            (self.other, "other formats"),
-        ] {
-            if count > 0 {
-                reasons.push(format!("{count} {what}"));
-            }
-        }
-        let reasons = reasons.join(", ");
+        let unused = self.other;
+        let reasons = format!("{unused} other formats");
         let warning = if self.usable == 0 {
             Some(if unused == 0 {
                 "No PCSX2 pictures found here.".to_string()
@@ -614,10 +603,13 @@ mod tests {
         assert_eq!(classify("abc-def-0000515b.dds"), Kind::Usable);
         assert_eq!(classify("abc-def-r1000000100000-00005153.DDS"), Kind::Cropped);
         assert_eq!(classify("abc-def-00005153-mip1.png"), Kind::Mipmap);
-        assert_eq!(classify("abc-def-00005154.png"), Kind::FourBit);
-        assert_eq!(classify("abc-00005140.png"), Kind::DirectColour);
-        assert_eq!(classify("abc-def-r64x32-00005153.png"), Kind::SizeOnly);
+        assert_eq!(classify("abc-def-00005154.png"), Kind::Usable);
+        assert_eq!(classify("abc-00005140.png"), Kind::Usable);
+        assert_eq!(classify("abc-00a05142.png"), Kind::Usable);
+        assert_eq!(classify("abc-def-r64x32-00005153.png"), Kind::Usable);
+        assert_eq!(classify("abc-r64x0-00005140.dds"), Kind::Usable);
         assert_eq!(classify("abc-def-00005111.png"), Kind::Other);
+        assert_eq!(classify("abc-00005131.png"), Kind::Other);
         assert_eq!(classify("preview.png"), Kind::NotPicture);
         assert_eq!(classify("abc-def-00005153.jpg"), Kind::NotPicture);
     }
@@ -627,16 +619,16 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let folder = temp.path().join("SCUS-97199/replacements");
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("abc-def-00005154.png"), b"").unwrap();
-        std::fs::write(folder.join("abd-00005140.png"), b"").unwrap();
+        std::fs::write(folder.join("abc-def-00005111.png"), b"").unwrap();
+        std::fs::write(folder.join("abd-00005131.png"), b"").unwrap();
         let home = temp.path().join("home");
         let error = select(&home, "rac1", "ntsc", "SCUS_971.99", folder.to_str().unwrap()).unwrap_err();
-        assert!(error.contains("1 4-bit") && error.contains("1 no palette"), "{error}");
+        assert!(error.contains("2 other formats"), "{error}");
         std::fs::write(folder.join("abc-def-00005153.png"), b"").unwrap();
         std::fs::write(folder.join("abc-def-00005153-mip1.png"), b"").unwrap();
         let check = select(&home, "rac1", "ntsc", "SCUS_971.99", folder.to_str().unwrap()).unwrap().unwrap();
         assert_eq!((check.usable, check.skipped), (1, 3));
-        assert_eq!(check.warning.unwrap(), "2 of 3 pictures can't be used yet (1 4-bit, 1 no palette).");
+        assert_eq!(check.warning.unwrap(), "2 of 3 pictures can't be used yet (2 other formats).");
     }
 
     fn zip_of(path: &Path, files: &[&str]) {
@@ -658,7 +650,7 @@ mod tests {
             &[
                 "HD Pack/textures/SCUS-97199/replacements/Interface/abc-def-00005153.png",
                 "HD Pack/textures/SCUS-97199/replacements/abc-def-00005153-mip1.png",
-                "HD Pack/textures/SCUS-97199/replacements/abc-def-00005154.png",
+                "HD Pack/textures/SCUS-97199/replacements/abc-def-00005111.png",
                 "HD Pack/readme.txt",
             ],
         );
@@ -693,9 +685,9 @@ mod tests {
         let pack = temp.path().join("pack.zip");
         zip_of(&pack, &["abc-def-00005153.png", "Shared/abd-def-00005153.dds"]);
         assert_eq!(import_zip(&home, "rac1", "pal", "SCES_509.16", &pack, &mut |_, _| {}).unwrap().usable, 2);
-        let only_four_bit = temp.path().join("four.zip");
-        zip_of(&only_four_bit, &["replacements/abc-def-00005154.png"]);
-        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &only_four_bit, &mut |_, _| {}).is_err());
+        let only_depth = temp.path().join("depth.zip");
+        zip_of(&only_depth, &["replacements/abc-00005131.png"]);
+        assert!(import_zip(&home, "rac1", "pal", "SCES_509.16", &only_depth, &mut |_, _| {}).is_err());
         // A refused .zip leaves the pack before it.
         assert!(selected(&home, "rac1", "pal").unwrap().unwrap().join("abc-def-00005153.png").is_file());
     }

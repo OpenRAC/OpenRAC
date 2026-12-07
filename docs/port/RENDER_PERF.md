@@ -80,6 +80,9 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `spirv-disk-cache` | on | none (exact) | What glslang made of each program and stage is kept beside the pipeline cache, so a warm start and a level load run no glslang ([R-12](#r-12-spir-v-kept-between-runs)). |
 | `vk-persistent-descriptors` | on | none (exact) | On the path without bindless materials, a descriptor set binding only textures, samplers and the frame's ring is kept across frames instead of made each frame ([R-14](#r-14-descriptor-sets-kept-across-frames)). |
 | `vk-last-pipeline` | on | none (exact) | Each program keeps its last graphics pipeline and the whole key it was found by; a draw with the same key takes it back before hashing the key or looking it up ([vk-last-pipeline](#vk-last-pipeline-a-programs-last-pipeline)). |
+| `vk-draw-check-reuse` | on | none (exact) | A draw with the same pass, attachments and attachment use as the last checked draw skips the check against the pass's declaration ([vk-draw-check-reuse](#vk-draw-check-reuse-one-check-per-draw-state)). |
+| `vk-sampled-image-reuse` | on | none (exact) | Graphics draws reuse the resolved view and sampler for a texture unit when its image allocation, mip range and sampler parameters match. Layout checks and image read tracking still run for each draw. |
+| `vk-material-record-fast-path` | on | none (exact) | Native material pages skip texture capacity lookups when all sampler roles fit. Packed records hash two 32-bit words at a time while retaining exact record comparison and one index per indirect draw. |
 | `fsr-motion-batch` | on | none (exact) | Enhanced Vulkan with FSR only: the object-motion pass instances consecutive objects of one geometry and material from one pose buffer instead of one draw per object ([fsr-motion-batch](#fsr-motion-batch-object-motion-in-batches)). |
 | `gtao-direct-depth` | on | none (exact) | GTAO's colour composite (levels without an active probe bake) samples the prepass's own depth instead of a copy of it ([gtao-direct-depth](#gtao-direct-depth-the-composite-without-a-depth-copy)). |
 | `vk-buffer-direct-fill` | on | none (exact) | Supplied buffer data replaces the CPU mirror without a preceding zero fill; complete subdata replacements do not recover obsolete bytes. |
@@ -109,6 +112,7 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `early-lighting-quarter` | on at Normal cache quality | 5% of pixels by at most 64 | Early lighting (GI and the near cascades' look-up) runs once per 4x4 pixels instead of 2x2, a quarter of the compute work; the colour passes pick the nearest of the cell's samples as before. Lighting edges are coarser. |
 | `blended-early-light` | on at Low detail | 25% of pixels, any value | The static blended passes (the soft fringes of leaves and bushes, glass) read the early lighting the opaque passes cached, from the cached surface they lie on, and that of the nearest cached surface where they lie on none (the original lighting only with no cached surface around). The fringes then match their opaque cores. Probe light per blended pixel costs about 2.5 ms at native 1080p on the Odin 3. |
 | `shadow-far-quarter` | on at Low detail | 25% of pixels, any value | With `shadow-far-alternate`, a frame draws one far sun cascade in turn (1, 2, 1, 3): cascade 1 every other frame, 2 and 3 every fourth, each kept while this frame's receivers fit inside it as drawn. On the Odin 3 at native 1080p cascades 2 and 3 together cost about 1.5 ms in the frames that draw them. |
+| `vk-pass-tape` | on, Adreno before 650 | none (exact) | A deferred pass's commands are kept on the CPU and recorded into the frame's own buffer at the pass's end, not into a secondary buffer. Adreno before 650 turns its low-resolution Z off for a pass run from a secondary buffer ([vk-pass-tape](#vk-pass-tape-lrz-on-older-adreno)). |
 
 Its tests are `render_opt` (the table, and the parsing of the variable: a name, a list, `all`, an
 unknown name kept apart; it runs in the headless preset too) and `render_opt_environment` (the
@@ -1777,6 +1781,18 @@ either way, and the saving is the CPU time of the hash and the table probe in `v
 Enhanced off and on, byte for byte under the validation layer. `vulkan_uniform` has the author's
 test of alternating depth and blend states through one program.
 
+## vk-draw-check-reuse: one check per draw state
+
+Each Vulkan draw checks that its colour and depth targets, and how it uses them (colour writes,
+depth test and write, stencil), match what its graph pass declared (`validate_pipeline_draw`).
+A pass's declaration does not change while it records, so the result only depends on the pass,
+the two images and those flags. The last passed check is kept; a draw with the same values skips
+the walk over the declaration. Nothing recorded changes. On rac2 Oozla under callgrind (Turnip
+Adreno 630 shim) the check fell from about 650 to 130 instructions a draw, about 8% of the
+draw's own CPU cost; the many small effect draws gain the most.
+
+**Equivalence.** `render_equivalence_vulkan` draws the entry on and off, byte for byte.
+
 ## vk-pipeline-library: pipelines linked from parts
 
 Before, the first draw of a new state compiled a whole pipeline mid-frame (tens of ms on desktop
@@ -1862,6 +1878,15 @@ it directly; before, it blitted depth and stencil into a copy of its own. Radeon
 1920x1080, Enhanced on, `openrac_render_bench --level`: `GTAO depth copy` 0.96 ms gone, the
 picture 32.58 against 31.22 ms. Frames identical in `render_equivalence_vulkan`.
 
+`probe-selection-direct-depth` lets the Vulkan probe selector sample the world attachment
+after a depth-only prepass when it is already a single-sample texture. MSAA and external
+depth hooks retain the copy or resolve. `surface_normals` compares colour and depth pixels
+and checks the sampled texture for both paths.
+
+`blur-only-skip-inputs` omits the float-depth pass when motion blur runs without
+reconstruction. It also skips the pre-particle colour copy when water cannot use it.
+Motion blur still reads the raw world depth, and the HUD receives reconstructed display
+depth. `fsr3_frame` compares output with the option disabled and checks the captured passes.
 
 ## Buffer uploads and motion history
 
@@ -2081,6 +2106,10 @@ Shader specialisation is unconditional: the former `shader-variants` registry sw
 generic shader reference paths have been retired. Other optimisation switches retain their
 independent on/off comparisons.
 
+Static colour shaders (`OPENRAC_STATIC_COLOUR`: terrain, ties, shrubs) leave out the mods'
+materials, which only mobys carry. On Adreno 630 (Turnip) the world fragment shaders drop
+from 834-900 to 115-193 instructions; the picture does not change.
+
 ## opaque-depth-gequal: LRZ over the reused depth
 
 With a depth prepass, the opaque colour passes draw over its depth with writes off. They tested
@@ -2095,6 +2124,21 @@ does. Should a prepass vertex shader round a depth a little farther than the col
 still draws that fragment where EQUAL would leave a hole. The passes that write depth (surface
 layers, blended passes) are unchanged. The Graphics sweep measures it on a device (its step with
 the entry off); the equivalence test compares frames with it on and off.
+
+## vk-pass-tape: LRZ on older Adreno
+
+A pass picks its load and store operations at its end, so its draws are first recorded into a
+secondary command buffer. Adreno before 650 (610 to 640, most low-end phones) turns its
+low-resolution Z (LRZ) off for a pass run from a secondary buffer
+([Qualcomm](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md),
+[Mesa's tu_lrz.cc](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/freedreno/vulkan/tu_lrz.cc)).
+
+With the entry on there, the pass's commands are kept on the CPU (`CommandTape`) and recorded
+into the frame's buffer when the pass ends. The commands and their order are the same, so the
+picture is the same. On Turnip's Adreno 630 (drm-shim, no GPU) the world pass gets LRZ: its
+first 16 draws write it, later ones are tested against it. Keeping the commands costs about
+0.1 ms of CPU a frame on a desktop CPU, so other GPUs keep secondary buffers.
+`OPENRAC_PASS_TAPE=1` or `0` forces it; `pass_tape_vulkan` compares frames with it on and off.
 
 ## vertex-position-stream: a tight buffer for positions
 

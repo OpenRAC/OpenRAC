@@ -71,7 +71,18 @@ struct AnimKeys {
     std::uint32_t b = 0;
     float t = 0.0f;
     bool plain = true;
+    std::vector<std::uint8_t> a_frame;  // a frame's bytes (sequence_frame) in place of `a`
+    std::vector<std::uint8_t> b_frame;  // and of `b`
 };
+
+/**
+ * Frame `index` of the sequence at game address `sequence`, for a class of `joints` joints, as a
+ * key's bytes: its header and payload. Going Commando packs most frames (the sequence's +0x13
+ * byte is not 0xFF): they are unpacked as its func_002A1130 does. Empty when it cannot be read.
+ */
+std::vector<std::uint8_t> sequence_frame(
+    std::span<const std::uint8_t> ram, std::uint32_t sequence, int index, std::size_t joints
+);
 
 /**
  * The joint palette of the moby at `moby` (a game address): one matrix per joint of the class's

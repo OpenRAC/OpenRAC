@@ -167,6 +167,9 @@ constexpr Entry kEntries[] = {
     {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
      "What the port changes from the console. On is the port's fix; off gives the console's "
      "behaviour back, bugs included. The launcher's page for the game says more about each."},
+    {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
+     "Holds the game and gives you a free camera round Ratchet, to take a picture. Esc or B "
+     "leaves. Its key is in Controls, Hotkeys."},
 
     // ---- Controls ----
     {Id::ControlsFile, Tab::Controls, "Controller", kChoice, A, "Change the controls of",
@@ -284,7 +287,8 @@ constexpr Entry kEntries[] = {
      "How long a gameplay recording runs, or until it is stopped."},
     {Id::RecordSweep, Tab::Developer, "Record diagnostics", kAction, A, "Graphics sweep",
      "Stand still while it runs: it changes the graphics settings every few seconds, with "
-     "VSync off, and measures what each one costs. Shown while Enhanced graphics is on."},
+     "VSync off, and measures what each one costs. With Enhanced graphics on it times their "
+     "parts; off, the base game's options."},
     {Id::SlowCpu, Tab::Developer, "Performance", kChoice, A, "Simulate slow CPU",
      "Makes each frame's work take longer, as on a weaker device's processor, to test how the "
      "game copes."},
@@ -407,6 +411,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "skip_cutscenes",
     "cutscene_widescreen",
     "game_fixes",
+    "photo_mode",
     "controls_file",
     "controls_player",
     "controls_player_reset",

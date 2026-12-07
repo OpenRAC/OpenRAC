@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Sun, 6 Dec 2026 18:54:15 +0100
+Subject: name Blarg's ribbon packet pointer by its level 6 address
+
+Name the packet pointer of func_L06_00216B38 by its level 6 address.
+
+func_L06_00216B38 (Blarg Station's hangar ribbons) appended its packets at
+D_00161240, an executable name. The function runs only in level 6, whose
+program holds the pointer at the same PAL v2.00 address, but PAL v1.00 moved
+the two apart: the executable's 0x00161240 is 0x00161100 there, level 6's is
+0x00161140. The carried build wrote the packets from 0x00161100's pointer,
+over the DMA channel table, and level 6 crashed in VU1_sendChain.
+
+D_L06_00161240 names the level's pointer, so each release places it by
+level 6's own map.
+---
+ nonmatching/functional/func_L06_00216B38.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/nonmatching/functional/func_L06_00216B38.c b/nonmatching/functional/func_L06_00216B38.c
+index b0b5986..6433418 100644
+--- a/nonmatching/functional/func_L06_00216B38.c
++++ b/nonmatching/functional/func_L06_00216B38.c
+@@ -1,5 +1,5 @@
+-/* functional: high. fcheck: unchecked (level/overlay function; fcheck runs boot-executable functions only; OpenRAC tools/fcheck_gate.py, 2026-10-18). Builds 4 GIF/VIF packets (a ribbon of S[5] quads per strip, strip index 3..0) at the packet pointer D_00161240 behind the templates D_L06_001C4AA0/00160F40/00160F60/00160F80; VU0 maths re-traced against the assembly (row-vector matrix product, ST pairs, colour lerp, pack to bytes) and agrees. Corrected from itself: VU0 never gives inf or NaN, so the two 1/x (vdiv by 0 gives FLT_MAX), the products and the float-to-int (saturating) are now clamped; the C divided by zero when S[0]==S[1] or S[1]==0. Not reproduced: the assembly leaves the packet cursors in $24/$25 (not an output). Hand-traced, cannot be run. */
+-extern unsigned int *D_00161240 MACRO_ADDR;
++/* functional: high. fcheck: unchecked (level/overlay function; fcheck runs boot-executable functions only; OpenRAC tools/fcheck_gate.py, 2026-10-18). Builds 4 GIF/VIF packets (a ribbon of S[5] quads per strip, strip index 3..0) at the packet pointer D_L06_00161240 behind the templates D_L06_001C4AA0/00160F40/00160F60/00160F80; VU0 maths re-traced against the assembly (row-vector matrix product, ST pairs, colour lerp, pack to bytes) and agrees. Corrected from itself: VU0 never gives inf or NaN, so the two 1/x (vdiv by 0 gives FLT_MAX), the products and the float-to-int (saturating) are now clamped; the C divided by zero when S[0]==S[1] or S[1]==0. Not reproduced: the assembly leaves the packet cursors in $24/$25 (not an output). Hand-traced, cannot be run. */
++extern unsigned int *D_L06_00161240_16B38 __asm__("D_L06_00161240") MACRO_ADDR;
+ extern unsigned int D_L06_001C4AA0_16B38[] __asm__("D_L06_001C4AA0");
+ extern unsigned int D_L06_00160F40_16B38[] __asm__("D_L06_00160F40");
+ extern unsigned int D_L06_00160F60_16B38[] __asm__("D_L06_00160F60");
+@@ -91,7 +91,7 @@ void func_L06_00216B38(int *S, float *M) {
+ 
+         n2 = S[5] * 2;
+         sh = (unsigned int)n2 << 16;
+-        p = D_00161240;
++        p = D_L06_00161240_16B38;
+         start = p;
+         src = D_L06_001C4AA0_16B38;
+         for (k = 0; k < 5; k++) {
+@@ -150,6 +150,6 @@ void func_L06_00216B38(int *S, float *M) {
+         p += 4;
+         cw = (((unsigned int)p - (unsigned int)start) >> 4) - 1;
+         start[0] |= cw;
+-        D_00161240 = p;
++        D_L06_00161240_16B38 = p;
+     } while (idx != 0);
+ }
