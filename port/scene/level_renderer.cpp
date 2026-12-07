@@ -226,6 +226,10 @@ bool runs_colour_step(bool batch, int phase, bool opaque, bool static_solid) {
 }
 
 bool runs_moby_effect_step(const MobyPassStep& step, int blend) {
+    // A depth-only copy (blend 6) draws with the depth writes, before the blended rest.
+    if (blend == 6) {
+        return step.depth_write;
+    }
     // Additive effects and the billboard's colour-only packet never enter the opaque split.
     return step.glow_split != 1 || (blend != 2 && (blend != 5 || step.opacity_split <= 0));
 }
@@ -1033,7 +1037,8 @@ void LevelScene::draw_mobys(
     auto& idle = m_idle[static_cast<std::size_t>(Layer::Mobys)];
     std::vector<Group> own;
     own.swap(groups);
-    build_groups(Layer::Mobys, instances, true);
+    std::vector<Instance> with_depth;
+    build_groups(Layer::Mobys, with_fade_depth(instances, with_depth), true);
     draw_layer(Layer::Mobys, input, state, "menu mobys", false);
     idle.insert(
         idle.end(), std::make_move_iterator(groups.begin()), std::make_move_iterator(groups.end())
@@ -2462,6 +2467,7 @@ void LevelScene::draw_visible_layer(
                                                                                         : GL_EQUAL;
         glDepthFunc(reused ? reused_func : GL_GEQUAL);
         glDepthMask(reused ? GL_FALSE : GL_TRUE);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glUniform1i(program->uniform("metal_pass"), metal ? 1 : 0);
         glUniform1i(program->uniform("glow_pass"), mobys && pass == 1 ? 1 : 0);
         glUniform1i(program->uniform("translucent_pass"), translucent ? 1 : 0);
@@ -2554,6 +2560,11 @@ void LevelScene::draw_visible_layer(
                     if (mobys) {
                         m_lighting->bind_moby_model(*program, g.model);
                     }
+                }
+                if (effects) {
+                    // A depth-only copy (blend 6) writes no colour.
+                    const GLboolean writes = g.blend == 6 ? GL_FALSE : GL_TRUE;
+                    glColorMask(writes, writes, writes, writes);
                 }
                 if (effects && !opaque_fragment) {
                     // Additive: the shader writes Cs * As (mesh.frag, effect_additive).
@@ -2926,6 +2937,7 @@ void LevelScene::draw_visible_layer(
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthFunc(GL_GEQUAL);
     glBindVertexArray(0);
     if (stats::enabled()) {

@@ -2519,6 +2519,8 @@ TickMobys pose_mobys(
         // at that alpha (the explosions' flashes start at 0x20..0x40 and fade out; a fireball can
         // be spawned below 0x80).
         if (m.address + 0x36 <= ram.size()) {
+            // The alpha at which a menu's model shows whole: half of the game's full 0x80.
+            constexpr unsigned kMenuFadeEnd = 0x40;
             const std::uint8_t* b = ram.data() + m.address;
             const unsigned mode = b[0x34] | b[0x35] << 8;
             const unsigned fade = distance_fade.value_or(0x80);
@@ -2534,7 +2536,15 @@ TickMobys pose_mobys(
             } else if (fade < 0x80 || (mode & 8) != 0) {
                 instance.blend = 3;
                 instance.tint[3] = static_cast<float>(alpha) / 128.0f;
-            } else if (alpha < 0x80) {
+            } else if (own_camera && alpha < kMenuFadeEnd) {
+                // A menu's model (the vendor's item) fades in as one piece, in half the game's
+                // time (render only: the game ramps the byte by 3 a tick, 43 ticks (measured), and
+                // its byte is untouched). Fully clear, it lays no depth.
+                instance.blend = 1;
+                instance.tint[3] = static_cast<float>(alpha) / static_cast<float>(kMenuFadeEnd);
+                instance.fades_whole = alpha > 0;
+            } else if (alpha < 0x80 && !own_camera) {
+                // A world moby below full alpha, blended at it.
                 instance.blend = 1;
                 instance.tint[3] = static_cast<float>(alpha) / 128.0f;
             }

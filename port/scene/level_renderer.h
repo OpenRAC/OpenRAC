@@ -699,6 +699,11 @@ private:
     void sync_position_stream();
     void fill_group(Group& g, const std::vector<InstanceData>& list, unsigned usage);
     void build_groups(Layer layer, const std::vector<Instance>& instances, bool live);
+    // Returns `instances`, or `out` filled with them and a depth-only copy (blend 6) before each one
+    // that fades whole (Instance::fades_whole). Seen first, the copy's group draws first.
+    static const std::vector<Instance>& with_fade_depth(
+        const std::vector<Instance>& instances, std::vector<Instance>& out
+    );
     // build_groups' parts, also for set_instances' in-place path (level_renderer.cpp says more).
     static std::uint32_t group_key(const Instance& instance);
     static InstanceData instance_data(const Instance& instance);
