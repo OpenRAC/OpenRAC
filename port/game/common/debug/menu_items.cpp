@@ -577,8 +577,8 @@ Item own_item(Id id, std::uint8_t where) {
             it.value = capture_length_name();
             return it;
         case Id::RecordSweep:
-            // It measures the parts of Enhanced graphics, so it is offered only with them on.
-            it.shown = !capture_pending() && enhanced_on();
+            // With Enhanced graphics off it times the base game's options (capture.cpp).
+            it.shown = !capture_pending();
             it.label = std::format("Graphics sweep ({:.0f} s)", settings_sweep_seconds());
             return it;
         case Id::SlowCpu:
@@ -1100,6 +1100,10 @@ void draw_fixes() {
 }
 
 }  // namespace
+
+bool enhanced_graphics_on() {
+    return enhanced_on();
+}
 
 void note_hover(int entry) {
     // The focus a controller or the keyboard moves wins over a pointer left over another row.

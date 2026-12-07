@@ -560,6 +560,10 @@ void toggle_capture(bool after_drawer);
 void toggle_settings_sweep();
 double settings_sweep_seconds();
 
+// Whether Enhanced graphics are drawn now: built, started with Vulkan, the level's lighting
+// prepared and the main switch on. Defined in debug/menu_items.cpp.
+bool enhanced_graphics_on();
+
 // The capture's length as the drawer shows it ("30 s", "Until stopped"), and moved on by `by`.
 const char* capture_length_name();
 void step_capture_length(int by);
