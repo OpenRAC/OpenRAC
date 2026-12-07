@@ -12,7 +12,6 @@
   import CountUp from "$components/CountUp.svelte";
   import CrashNotice from "$components/CrashNotice.svelte";
   import DifferencesBlock from "$components/DifferencesBlock.svelte";
-  import DiscSwitch from "$components/DiscSwitch.svelte";
   import FolderPrompt from "$components/FolderPrompt.svelte";
   import GamesFrame from "$components/GamesFrame.svelte";
   import GameShortcuts from "$components/GameShortcuts.svelte";
@@ -44,8 +43,8 @@
   const game = $derived(app.library?.games.find((g) => g.id === opened?.game) ?? null);
   const v = $derived(game ? playerVersion(game) : opened);
   const scope = $derived({ kind: "version" as const, key: v?.key ?? "" });
-  // Developer tools on and two of the game's discs found: the switch beside Play (DiscSwitch).
-  const choice = $derived(developer && game ? choiceFor(app.discChoices, game.id) : null);
+  // Two of the game's discs known: the region chip over the name switches (RegionChip).
+  const choice = $derived(game ? choiceFor(app.discChoices, game.id) : null);
   const action = (id: string): ActionView | null =>
     v?.actions.find((a) => a.id === id && a.thisPlatform) ?? null;
 
@@ -187,7 +186,7 @@
                  on the desktop it goes to a line of its own, whole, when both do not fit on one. -->
             <span class="part">{name.series}</span>
             {#if name.game}<span class="part">{name.game}</span>{/if}
-            <small><RegionChip {game} version={v} /></small>
+            <small><RegionChip {game} version={v} busy={!!next.job} /></small>
           </div>
 
           {#if onAndroid}
@@ -216,7 +215,6 @@
                     aria-hidden="true"
                   ></span>{/if}
               </div>
-              {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
               <!-- What comes and goes under the button (a read that arrives late, a job's end)
                    opens out, so the band grows smoothly rather than jumping. -->
               {#if startsGame}

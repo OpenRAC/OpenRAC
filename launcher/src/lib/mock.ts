@@ -3436,7 +3436,7 @@ export async function mockCall(
 
     case "scan_discs": {
       // ?discs: the games folder holds the first game's PAL disc; ?discs=both, its NTSC-U disc too,
-      // which with developer tools on offers the disc switch (core/src/disc_choice.rs).
+      // which offers the region switch (core/src/disc_choice.rs).
       const asked = new URLSearchParams(location.search).get("discs");
       const disc = (version: string, serial: string, region: string, file: string) => ({
         path: `${config.discsDir}/${file}`,
@@ -3465,7 +3465,7 @@ export async function mockCall(
       const versions = found.map((d) => d.version);
       const remembered = config.discChoice.rac1 ?? "";
       const choices =
-        config.developer && versions.length > 1
+        versions.length > 1
           ? [
               {
                 game: "rac1",

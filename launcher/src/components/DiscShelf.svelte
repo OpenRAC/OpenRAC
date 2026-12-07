@@ -10,7 +10,6 @@
   import { api } from "$lib/api";
   import { app, dismissCrashes, jobs, openVersion, pickVersion } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
-  import { choiceFor } from "$lib/discChoice";
   import { grouped, pct } from "$lib/format";
   import { gameMenu, setWithMods, startsPlay } from "$lib/gameMenu.svelte";
   import { regionLabel, titleLines } from "$lib/labels";
@@ -34,7 +33,6 @@
 
   import Disc from "./Disc.svelte";
   import DiscLaunch from "./DiscLaunch.svelte";
-  import DiscSwitch from "./DiscSwitch.svelte";
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import ModsSwitch from "./ModsSwitch.svelte";
@@ -70,10 +68,6 @@
 
   /** The game's "..." menu, as on its page. */
   const menu = $derived(game && v ? gameMenu(game, v, next) : []);
-  /** Developer tools on and two of the game's discs found: which one Play plays. */
-  const choice = $derived(
-    app.config?.developer && game ? choiceFor(app.discChoices, game.id) : null,
-  );
 
   /** The Mods switch (ModsSwitch), shown while Play would start the game. */
   const startsGame = $derived(startsPlay(next));
@@ -639,7 +633,7 @@
           out:fly={leave()}
         >
           <p class="over" in:fly={enter(0)}>
-            <RegionChip {game} version={v} />
+            <RegionChip {game} version={v} busy={!!next.job} />
           </p>
           <h1 in:fly={enter(1)}>
             <span>{name.series}</span>{#if name.game}<span>{name.game}</span>{/if}
@@ -682,18 +676,15 @@
               >
               {#if menu.length}<Menu items={menu} />{/if}
             </div>
-            {#if (startsGame && playable) || choice}
+            {#if startsGame && playable}
               <!-- |global: a local intro in an {#if} plays only when the {#if} changes, not with the
                  words around it on a new disc. Not as the page opens, where the words above it
                  show at once: alone it came in late and blinked. -->
               <div class="extra" in:fly|global={opened ? enter(4) : { duration: 0 }}>
-                {#if startsGame && playable}
-                  <!-- Short names: with their counts, "Enable mods" and "Enable textures" took a
+                <!-- Short names: with their counts, "Enable mods" and "Enable textures" took a
                      second row beside the disc. -->
-                  <ModsSwitch compact version={v} setUp={!!game.install?.extracted} />
-                  <TexturesSwitch compact version={v} />
-                {/if}
-                {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
+                <ModsSwitch compact version={v} setUp={!!game.install?.extracted} />
+                <TexturesSwitch compact version={v} />
               </div>
             {/if}
           </div>

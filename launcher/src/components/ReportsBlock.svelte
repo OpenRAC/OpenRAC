@@ -16,7 +16,7 @@
   import { fold } from "$lib/motion";
   import { headline, when } from "$lib/reports";
 
-  // PROGRAM: only that version's logs and reports (a developer's chosen disc, DiscSwitch); none: all.
+  // PROGRAM: only that version's logs and reports (the disc chosen with RegionChip); none: all.
   // TITLE: the panel's name ("Logs" under the desktop's tiles). ONSUMMARY hears what the list
   // holds, for the Logs tile (GameTiles.svelte).
   let {
