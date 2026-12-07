@@ -6,3 +6,4 @@
 # "signatures" entry (with "from_assembly" when its C says void). Retail checked from the disc's
 # assembly.
 # caller	callee	reason
+func_L39_00519E98	func_1488A8	the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, so the error code the multiplayer menu's C reads is 0, no error, as it was before this call's caller had its C

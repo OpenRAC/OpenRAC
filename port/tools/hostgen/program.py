@@ -1176,14 +1176,17 @@ def tail_callee(program: Program, f: Function) -> Function | None:
 def unbacked_results(program: Program, verified: set[str]) -> set[str]:
     """For a build that translates nothing from the disc: the functions whose result no code backs.
     Each function with no C or host definition is a stub whose signature comes from declarations,
-    unless `verified` (hostgen.json "asm" "signatures") holds it; a call to a stub that a group
+    unless `verified` (hostgen.json "asm" "signatures") holds it and its C is not left to its
+    assembly: a "from_assembly" function's signature tells its callers how to call the disc's
+    translation, whose code is what the disc's build judges, not the stub (NTSC-U's func_003EF368,
+    whose result func_L23_003A6870's C reads as a float); a call to a stub that a group
     also defines goes to the group's C (lower.py _callee_symbol: boot's func_00382760, its C left
     to its assembly, to frontbin's func_00382760__frontbin), whose result is not the one the disc's
     translation of the stub gives. A `void` definition that ends in a call to a stub, or to one of
     these, would pass that call's result on (inherit_results), which the disc's build gives it and
     this one cannot."""
     stubs = program.stubs()
-    out = {f.symbol for f in stubs if f.symbol not in verified}
+    out = {f.symbol for f in stubs if f.symbol not in verified or f.symbol in program.from_assembly}
     out |= {f"{f.symbol}__{g['suffix']}" for f in stubs for g in program.groups
             if f"{f.symbol}__{g['suffix']}" in program.functions}
     again = True
