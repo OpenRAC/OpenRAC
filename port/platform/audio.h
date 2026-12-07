@@ -42,9 +42,15 @@ struct SDL_AudioStream;
 
 namespace openrac::platform {
 
+// The game's sound format: 48 kHz stereo, what the console's sound processor mixes to.
 inline constexpr int kAudioRate = 48000;
 inline constexpr int kAudioChannels = 2;
 
+// One playback device, fed by a callback (pull) or by queue() (push).
+//
+// Not copyable; open() returns it owned. The game's thread calls its public functions; the
+// callback runs on SDL's audio thread or the mixer thread. The stream and the game's settings are
+// under m_stream_mutex; the rest that threads share is atomic or under m_mixer_mutex.
 class AudioOutput {
 public:
     // Fill `samples` (interleaved left, right; samples.size() / 2 frames).
@@ -57,6 +63,8 @@ public:
         std::string& error, Callback callback = {}, int ahead_frames = 0
     );
 
+    // Waits for a reopen in progress, closes the stream (unless SDL's audio is already shut) and
+    // stops the mixer.
     ~AudioOutput();
     AudioOutput(const AudioOutput&) = delete;
     AudioOutput& operator=(const AudioOutput&) = delete;
@@ -67,6 +75,7 @@ public:
     // Frames queued and not played yet.
     int queued_frames() const;
 
+    // Pauses the device while `paused`, and resumes it after.
     void pause(bool paused);
 
     // Output gain, 0 (silent) to 1 (as mixed).
@@ -84,6 +93,8 @@ public:
     // app back from the background, whose old stream may play silence or at the wrong pace.
     void reopen_soon();
 
+    // How long a playing device may go without asking before watch() opens it again, and the
+    // longest that wait grows to for a device that stays silent.
     static constexpr std::uint64_t kStallMs = 1500;
     static constexpr std::uint64_t kStallMaxMs = 30000;
 
@@ -94,13 +105,14 @@ public:
     // How the device was served since the last take (any thread; the game's thread takes it once a
     // frame, for the log and the performance capture).
     struct Health {
-        std::uint32_t requests = 0;      // the device's requests for sound
-        std::uint32_t reopens = 0;       // times watch() opened a silent device again
-        std::uint32_t short_frames = 0;  // frames of silence it got because the mixer was behind
-        double worst_gap_ms = 0.0;       // the longest time between two requests
-        double worst_render_ms = 0.0;    // the longest run of the callback
+        std::uint32_t requests = 0;      // The device's requests for sound.
+        std::uint32_t reopens = 0;       // Times watch() opened a silent device again.
+        std::uint32_t short_frames = 0;  // Frames of silence it got because the mixer was behind.
+        double worst_gap_ms = 0.0;       // The longest time between two requests.
+        double worst_render_ms = 0.0;    // The longest run of the callback.
     };
 
+    // Returns the health since the last call, and starts the counts afresh. Any thread.
     Health take_health();
 
     // The mixer's rendering: a chunk at a time, so the frames ahead are refilled soon after each
@@ -110,6 +122,8 @@ public:
 private:
     AudioOutput() = default;
 
+    // Opens the device and, for a callback with frames ahead, starts the mixer. False with
+    // `error` when the device cannot be opened.
     bool start(std::string& error);
     // Opens a stream on the default device, still paused; nullptr with `error` when it cannot.
     SDL_AudioStream* open_stream(std::string& error);
@@ -119,13 +133,17 @@ private:
     void reopen();
     // Starts the mixer for a device that asks for `device_frames` at a time.
     void start_mixer(int device_frames);
+    // Stops the mixer thread and waits for it; nothing without one.
     void stop_mixer();
+    // The mixer thread: renders a chunk whenever one fits in the frames ahead, until stopped.
     void mix();
     // Keeps at least `frames` (one request of the device) and a chunk ready, up to the ring's room.
     void fit_request(std::size_t frames);
     // Fills `out` from the frames ahead; silence where there are none.
     void take_ahead(std::span<std::int16_t> out);
 
+    // SDL's callback for a pulled stream, on SDL's audio thread: counts the request and fills
+    // `additional` bytes, from the frames ahead or from the callback.
     static void feed(void* self, SDL_AudioStream* stream, int additional, int total);
 
     // The stream, what the game set on it and why it could not be opened, under m_stream_mutex:
@@ -136,7 +154,9 @@ private:
     bool m_paused = false;
     std::string m_open_error;
 
+    // The game's callback; empty for the push model.
     Callback m_callback;
+    // The buffer feed() fills; SDL's audio thread only.
     std::vector<std::int16_t> m_scratch;
     // SDL_GetTicks() of the callback's last run (written on the audio thread), of the stream's
     // start, and of the last watch() (a longer gap means the game itself stood still).
@@ -147,28 +167,31 @@ private:
     // being done now.
     std::uint64_t m_stall_ms = kStallMs;
     std::atomic<bool> m_reopening{false};
+    // Reopens since the last take_health(). Atomic.
     std::atomic<std::uint32_t> m_reopens{0};
 
     // The frames ahead, and the count of frames whose render has begun: a chunk counts from before
     // its render, so that unheard_frames() never misses the frames the callback is rendering.
-    int m_ahead = 0;               // asked for
-    std::atomic<int> m_target{0};  // kept ready (start_mixer); grows with the device's requests
-    int m_device_rate = kAudioRate;
-    std::unique_ptr<AudioRing> m_ring;
-    std::atomic<std::uint64_t> m_reserved{0};
-    std::mutex m_mixer_mutex;
-    std::condition_variable m_mixer_wake;
-    bool m_mixer_stop = false;  // under m_mixer_mutex
-    JoiningThread m_mixer;
+    int m_ahead = 0;                           // Asked for.
+    std::atomic<int> m_target{0};              // Kept ready; grows with the device's requests.
+    int m_device_rate = kAudioRate;            // The first device's rate, for its request size.
+    std::unique_ptr<AudioRing> m_ring;         // The frames ahead; null without a mixer.
+    std::atomic<std::uint64_t> m_reserved{0};  // Frames whose render has begun.
+    std::mutex m_mixer_mutex;                  // Guards m_mixer_stop and the mixer's wait.
+    std::condition_variable m_mixer_wake;      // Wakes the mixer when room is freed or it stops.
+    bool m_mixer_stop = false;                 // True once the mixer is to end.
+    JoiningThread m_mixer;                     // The mixer thread.
 
     // Health, in nanoseconds; the worsts are kept by compare and swap.
     std::atomic<std::uint32_t> m_requests{0};
     std::atomic<std::uint32_t> m_short_frames{0};
     std::atomic<std::uint64_t> m_worst_gap_ns{0};
     std::atomic<std::uint64_t> m_worst_render_ns{0};
-    std::atomic<std::uint64_t> m_last_request_ns{0};  // 0: none since the start or a pause
+    // SDL_GetTicksNS() of the device's last request; 0 for none since the start or a pause.
+    std::atomic<std::uint64_t> m_last_request_ns{0};
 
-    JoiningThread m_reopener;  // reopen()'s thread; last, so it has ended before the rest goes
+    // reopen()'s thread. Last, so it has ended before the rest goes.
+    JoiningThread m_reopener;
 };
 
 }  // namespace openrac::platform

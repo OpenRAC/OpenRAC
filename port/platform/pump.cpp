@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The event pump that pump.h declares: fibers on Windows, a plain call elsewhere, and on iOS the
+// wait while the app is in the background.
 
 #include "platform/pump.h"
 
@@ -26,15 +29,16 @@ namespace {
 // The program's stack: what the main thread's is by default.
 constexpr SIZE_T kProgramStack = 8u * 1024 * 1024;
 
+// The two fibers and what passes between them. One thread uses it: the one that made the window.
 struct Pump {
-    LPVOID pump_fiber = nullptr;     // the thread itself: reads the system's events
-    LPVOID program_fiber = nullptr;  // the program
-    DWORD thread = 0;
-    int (*program)(void*) = nullptr;
-    void* argument = nullptr;
-    int result = 0;
-    bool done = false;
-    bool pumping = false;  // the pump is inside SDL_PumpEvents
+    LPVOID pump_fiber = nullptr;      // The thread itself, which reads the system's events.
+    LPVOID program_fiber = nullptr;   // The program's fiber.
+    DWORD thread = 0;                 // The thread run_pumped was called on.
+    int (*program)(void*) = nullptr;  // The program run_pumped runs.
+    void* argument = nullptr;         // The program's argument.
+    int result = 0;                   // The program's result, once it ends.
+    bool done = false;                // True once the program has ended.
+    bool pumping = false;             // True while the pump is inside SDL_PumpEvents.
     // The program was handed to from inside the pump (the system holds it in its loop), and when.
     bool held = false;
     Uint64 entered = 0;
@@ -45,6 +49,7 @@ struct Pump {
 // the loop never sits waiting for the timer while the game's tick is due.
 constexpr Uint64 kHeldTurnNs = 10'000'000;
 
+// The program fiber's start: runs the program, marks it done and hands back to the pump for good.
 void CALLBACK program_entry(void*) {
     pump.result = pump.program(pump.argument);
     pump.done = true;
@@ -55,13 +60,16 @@ void CALLBACK program_entry(void*) {
 // SDL_PumpEvents is the system's loop (or an uncovered window) asking for a frame: the program
 // gets its turn, and comes back here when it next reads its events.
 bool SDLCALL on_event(void*, SDL_Event* event) {
-    if (event->type == SDL_EVENT_WINDOW_EXPOSED && pump.pumping && !pump.done && GetCurrentThreadId() == pump.thread
-        && GetCurrentFiber() == pump.pump_fiber) {
+    // Only an expose while the pump itself is inside SDL_PumpEvents hands over; anywhere else the
+    // program already has its turn or has ended.
+    if (event->type == SDL_EVENT_WINDOW_EXPOSED && pump.pumping && !pump.done
+        && GetCurrentThreadId() == pump.thread && GetCurrentFiber() == pump.pump_fiber) {
         pump.held = true;
         pump.entered = SDL_GetTicksNS();
         SwitchToFiber(pump.program_fiber);
         pump.held = false;
     }
+
     return true;
 }
 
@@ -72,41 +80,64 @@ int run_pumped(int (*program)(void*), void* argument) {
     pump.program = program;
     pump.argument = argument;
     pump.thread = GetCurrentThreadId();
+
     // OPENRAC_NO_PUMP_FIBER: the program and the pump in one loop, as before (for comparing).
     if (env::flag(env::Var::NoPumpFiber)) {
         return program(argument);
     }
+
     // The floating-point state is each fiber's own: the game sets rounding modes.
-    pump.pump_fiber = IsThreadAFiber() ? GetCurrentFiber() : ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
+    pump.pump_fiber = IsThreadAFiber() ? GetCurrentFiber()
+                                       : ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
+
+    // A thread that is not a fiber yet cannot make one, so the pump's fiber is made first.
     if (pump.pump_fiber != nullptr) {
-        pump.program_fiber = CreateFiberEx(0, kProgramStack, FIBER_FLAG_FLOAT_SWITCH, program_entry, nullptr);
+        pump.program_fiber =
+            CreateFiberEx(0, kProgramStack, FIBER_FLAG_FLOAT_SWITCH, program_entry, nullptr);
     }
+
+    // Without a fiber the program runs in the one loop, and only the drag freezes the picture.
     if (pump.program_fiber == nullptr) {
-        log::warn("no fiber for the game (error {}): the picture will stand still while the window is dragged",
-                  static_cast<unsigned long>(GetLastError()));
+        log::warn(
+            "no fiber for the game (error {}): the picture will stand still while the window is "
+            "dragged",
+            static_cast<unsigned long>(GetLastError())
+        );
         pump.pump_fiber = nullptr;
         return program(argument);
     }
+
     SDL_AddEventWatch(on_event, nullptr);
+
+    // The pump reads the system's events, then gives the program its turn, until the program ends.
     while (!pump.done) {
         pump.pumping = true;
         SDL_PumpEvents();
         pump.pumping = false;
+
+        // The program may have ended during the pump, from an expose's turn.
         if (!pump.done) {
             SwitchToFiber(pump.program_fiber);
         }
     }
+
     SDL_RemoveEventWatch(on_event, nullptr);
     DeleteFiber(pump.program_fiber);
     pump.program_fiber = nullptr;
+
     return pump.result;
 }
 
 void pump_events() {
-    if (pump.program_fiber != nullptr && GetCurrentThreadId() == pump.thread && GetCurrentFiber() == pump.program_fiber) {
+    // Only the program's fiber hands over; any other caller reads the events itself.
+    if (pump.program_fiber != nullptr && GetCurrentThreadId() == pump.thread
+        && GetCurrentFiber() == pump.program_fiber) {
+        // A turn handed over by the system's loop runs for kHeldTurnNs before the pump gets the
+        // thread back.
         if (pump.held && SDL_GetTicksNS() - pump.entered < kHeldTurnNs) {
             return;  // the turn is not over: the pump reads the system's events after it
         }
+
         SwitchToFiber(pump.pump_fiber);  // the pump reads the system's events and hands back
     } else {
         SDL_PumpEvents();
@@ -114,10 +145,13 @@ void pump_events() {
 }
 
 bool poll_event(SDL_Event& event) {
+    // Events already queued come first; the system is read only when the queue is empty.
     if (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0) {
         return true;
     }
+
     pump_events();
+
     return SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0;
 }
 
@@ -125,26 +159,45 @@ bool poll_event(SDL_Event& event) {
 
 #if defined(OPENRAC_IOS)
 namespace {
-std::atomic_bool backgrounded = false;
-void (*background_handler)() = nullptr;
+// The app's place in its lifecycle, as the lifecycle watch sees it.
+struct Lifecycle {
+    // True from the background notice until the foreground one. Atomic; set by the lifecycle
+    // watch, read by pump_events and poll_event.
+    std::atomic_bool backgrounded = false;
+    // The function that drains the GPU: set by set_background_handler, called by lifecycle.
+    void (*background_handler)() = nullptr;
+};
 
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): SDL's event watch (11.4)
+Lifecycle g_lifecycle;
+
+// Called by SDL as each event is queued: drains the GPU once on the way to the background and logs
+// the way back.
 bool SDLCALL lifecycle(void*, SDL_Event* event) {
-    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !backgrounded.exchange(true)) {
-        if (background_handler != nullptr) {
-            background_handler();
+    // Only the first background notice drains the GPU, and only a foreground after it logs.
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND
+        && !g_lifecycle.backgrounded.exchange(true)) {
+        // No handler means there is nothing to drain.
+        if (g_lifecycle.background_handler != nullptr) {
+            g_lifecycle.background_handler();
         }
+
         log::info("iOS: rendering suspended");
-    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND && backgrounded.exchange(false)) {
+    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND
+               && g_lifecycle.backgrounded.exchange(false)) {
         log::info("iOS: rendering resumed");
     }
+
     return true;
 }
 }  // namespace
 
 void set_background_handler(void (*handler)()) {
     SDL_RemoveEventWatch(lifecycle, nullptr);
-    background_handler = handler;
-    backgrounded = false;
+    g_lifecycle.background_handler = handler;
+    g_lifecycle.backgrounded = false;
+
+    // A null handler leaves the watch removed.
     if (handler != nullptr) {
         SDL_AddEventWatch(lifecycle, nullptr);
     }
@@ -160,7 +213,7 @@ void pump_events() {
 #if defined(OPENRAC_IOS)
     // The render worker's completion wait also pumps SDL. Once the lifecycle callback has
     // drained the GPU, keep that wait from returning to frame recording until the app resumes.
-    while (backgrounded && !SDL_HasEvent(SDL_EVENT_QUIT)) {
+    while (g_lifecycle.backgrounded && !SDL_HasEvent(SDL_EVENT_QUIT)) {
         SDL_Delay(10);
         SDL_PumpEvents();
     }
@@ -170,13 +223,19 @@ void pump_events() {
 bool poll_event(SDL_Event& event) {
 #if defined(OPENRAC_IOS)
     const bool found = SDL_PollEvent(&event);
-    while (backgrounded) {
+
+    // While in the background, wait for the app to come back; a quit still gets through.
+    while (g_lifecycle.backgrounded) {
         SDL_Event pending;
+
+        // SDL_WaitEventTimeout's 100 ms bounds each wait, so `backgrounded` is looked at again
+        // after it.
         if (SDL_WaitEventTimeout(&pending, 100) && pending.type == SDL_EVENT_QUIT) {
             event = pending;
             return true;
         }
     }
+
     return found;
 #else
     return SDL_PollEvent(&event);
