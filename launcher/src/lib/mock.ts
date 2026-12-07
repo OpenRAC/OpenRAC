@@ -2521,8 +2521,8 @@ function samplePack(name: string): PackView {
 /** What a picked PCSX2 pack holds, as the preview pretends. */
 const mockPcsx2Check: Pcsx2PackCheck = {
   usable: 1840,
-  skipped: 212,
-  warning: "212 of 2052 pictures can't be used yet (212 4-bit).",
+  skipped: 12,
+  warning: "12 of 1852 pictures can't be used yet (12 other formats).",
 };
 
 /** A PCSX2 pack's row, as the preview pretends. */

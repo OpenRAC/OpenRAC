@@ -35,6 +35,17 @@ using namespace openrac::gl;
 
 namespace {
 
+// A PCSX2 region in one word for a texture's key: left, top, right and bottom, 16 bits each. A side
+// a region sets has a right (or bottom) above 0, so 0 is no region.
+std::uint64_t region_bits(const pcsx2_pack::Region& region) {
+    constexpr int kSide = 16;
+
+    return static_cast<std::uint64_t>(region.left)
+           | (static_cast<std::uint64_t>(region.top) << kSide)
+           | (static_cast<std::uint64_t>(region.right) << (2 * kSide))
+           | (static_cast<std::uint64_t>(region.bottom) << (3 * kSide));
+}
+
 // The bytes of an RGBA8 image of `width` by `height` texels.
 std::size_t texel_bytes(int width, int height) {
     constexpr std::size_t kRgba8Bytes = 4;
@@ -319,6 +330,7 @@ std::size_t TexturePool::KeyHash::operator()(const Key& key) const {
         key.pixels_hash,
         key.clut_hash,
         key.crop_border_hash,
+        key.region,
     };
     return static_cast<std::size_t>(
         hash_bytes(reinterpret_cast<const std::uint8_t*>(words), sizeof(words))
@@ -809,7 +821,7 @@ const TexturePool::Clut* TexturePool::palette_clut(const gs::Tex0& tex0, Clut& n
 }
 
 TextureHandle TexturePool::convert_upload(
-    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend
+    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend, const gs::Clamp& clamp
 ) {
     // The chip samples textures up to 1024 x 1024 (TW and TH up to 10); a
     // larger claim only arrives in a garbage register write, and converting
@@ -850,6 +862,14 @@ TextureHandle TexturePool::convert_upload(
             }
         }
     }
+
+    auto region = pcsx2_pack::source_region(tex0, clamp);
+
+    // A region a PCSX2 pack may have a picture of is a texture of its own, converted once.
+    if (!pcsx2_pack::may_have_region(tex0, texa, region)) {
+        region = {};
+    }
+
     const Key key{
         tex0.tbp0,
         tex0.tbw,
@@ -862,6 +882,7 @@ TextureHandle TexturePool::convert_upload(
         stored->hash ^ (static_cast<std::uint64_t>(offset) << 40),
         clut_hash,
         border_hash,
+        region_bits(region),
         empty_alpha_is_invisible(tex0, dump_blend) && texture_pack::dumping(),
         stored->upload.generated
     };
@@ -1015,12 +1036,24 @@ TextureHandle TexturePool::convert_upload(
     }
     // A PCSX2 picture in blocks is drawn as it is, unless crops are put over its texels.
     std::shared_ptr<const CompressedImage> drawn;
-    if (!packed && clut != nullptr && texture_pack::shown() && extent[0] == 0) {
+    // PCSX2 names indexed textures with their palette, colour ones without: one needs a CLUT.
+    const bool pcsx2_named = !packed && (clut != nullptr || !indexed) && texture_pack::shown();
+
+    // A region's picture first: PCSX2 names a draw with a region by the region alone.
+    if (pcsx2_named && region) {
+        pcsx2 = pcsx2_pack::replace_region(image, tex0, texa, raster, colours, region, &pending);
+        cropped = pcsx2;
+    }
+
+    // Else the whole texture's picture, drawn as it is unless crops go over its texels.
+    if (pcsx2_named && !pcsx2 && extent[0] == 0) {
         pcsx2 = pcsx2_pack::take(
-            image, pcsx2_pack::find_drawn(tex0, raster, colours, AlphaScale::Gs, &pending), drawn
+            image,
+            pcsx2_pack::find_drawn(tex0, raster, colours, AlphaScale::Gs, &pending, texa),
+            drawn
         );
-    } else if (!packed && clut != nullptr && texture_pack::shown()) {
-        pcsx2 = pcsx2_pack::replace(image, tex0, raster, colours, AlphaScale::Gs, &pending);
+    } else if (pcsx2_named && !pcsx2) {
+        pcsx2 = pcsx2_pack::replace(image, tex0, raster, colours, AlphaScale::Gs, &pending, texa);
         if (extent[0] != 0) {
             auto extended = border.empty() ? std::vector<std::uint8_t>{}
                                            : texture_raster(*stored, tex0, extent[0], extent[1]);
@@ -1119,7 +1152,7 @@ TextureHandle TexturePool::convert_upload(
 }
 
 TextureHandle TexturePool::resolve(
-    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend
+    const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend, const gs::Clamp& clamp
 ) {
     TextureHandle h = 0;
     // A picture (set_picture) is what a draw reads from its block in its format and buffer width,
@@ -1139,7 +1172,7 @@ TextureHandle TexturePool::resolve(
     } else if (auto placed = m_placed.find(tex0.tbp0); placed != m_placed.end()) {
         h = placed->second;
     } else {
-        h = convert_upload(tex0, texa, dump_blend);
+        h = convert_upload(tex0, texa, dump_blend, clamp);
         // A pack maker's dump groups the textures the game cycles in one place.
         if (h != 0 && !m_entries[h - 1].key.generated && texture_pack::dumping()) {
             watch_cycle(tex0, h);
