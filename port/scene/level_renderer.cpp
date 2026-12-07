@@ -2280,9 +2280,8 @@ void LevelScene::draw_visible_layer(
     const auto moby_steps = moby_colour_steps(input.opaque_effects);
     const int steps = mobys ? static_cast<int>(moby_steps.size()) : passes;
     // Depth-only copies (blend 6) switch the colour writes per group; others leave the mask alone.
-    const bool depth_copies = mobys && std::ranges::any_of(groups, [](const Group& g) {
-                                  return g.blend == 6;
-                              });
+    const bool depth_copies =
+        mobys && std::ranges::any_of(groups, [](const Group& g) { return g.blend == 6; });
     for (int step = 0; step < steps; ++step) {
         const MobyPassStep moby_step =
             mobys ? moby_steps[static_cast<std::size_t>(step)] : MobyPassStep{};
