@@ -5,9 +5,11 @@ output fixes that: the game's white is shown at a brightness you pick ("paper wh
 looks like it does on an SDR screen.
 
 Bright effects get real HDR light. While HDR is on, the frame is drawn in half floats instead of
-bytes. Each draw is still clamped to 0..1, like on an 8-bit frame, so nothing changes on its own.
-Only blending can go past white: glows, explosions and lasers that stack up. That light rolls off
-smoothly towards the screen's peak. The HUD stays at paper white. This is the same idea as RenoDX.
+bytes. Most draws are still clamped to 0..1, like on an 8-bit frame. Two things go past white:
+blending (glows, explosions and lasers that stack up), and solid level and moby surfaces lit past
+white. Going Commando and later light snow, fur and metal up to twice the texture's colour, and
+the PS2 cut that at white. That light rolls off smoothly towards the screen's peak. The HUD stays
+at paper white. This is the same idea as RenoDX.
 
 HDR is off by default. When it is off, nothing here runs and the picture is the same as before,
 byte for byte.
@@ -106,6 +108,11 @@ on every display, so the game goes by what the activity says, not by the formats
   `vkgl::clamp_colour_writes` makes each program use a fragment shader with a clamp at the end
   (`clamped_fragment`, built the first time it's needed). Copies into the game's 8-bit textures
   clamp as before, so the game reads back the same values.
+- Lit surfaces: the clamped shader defines `OPENRAC_FLOAT_FRAME`. The level and moby shader
+  (`viewer/shaders/mesh.frag`) then skips its cut at white on solid faces and the metal layer, and
+  defines `OPENRAC_LIGHT_ABOVE_WHITE`, so the end clamp keeps RGB above 1. Glow, translucent and
+  effect faces keep the cut. Where a mod material or the Enhanced probe lighting changes the
+  colour, the cut stays too. In SDR the shader is not changed.
 - `renderer/vulkan/presentation/surface_format.h` picks the swapchain format. SDR picks the same format as
   before. HDR picks HDR10 or scRGB if the device can write it, directly or through a blit, else falls
   back to SDR.
@@ -124,14 +131,16 @@ on every display, so the game goes by what the activity says, not by the formats
   bright-colour keys.
 - `surface_format`: SDR picks what it did before; HDR falls back correctly.
 - `vulkan_hdr`: the GPU pass against `common/hdr.h` on lavapipe, and the float frame (clamped
-  draws, blending above white, the 8-bit frame stopping at 1), the bright-colour keys, and the
-  blit path matching the direct one.
+  draws, a draw that keeps light above white, blending above white, the 8-bit frame stopping at
+  1), the bright-colour keys, and the blit path matching the direct one.
 
 `OPENRAC_HDR_FRAME=1` draws the float frame without an HDR screen and logs how much of it is above
 white every 60 frames. Use it to compare with the normal frame.
 
 Known differences while HDR is on: blending over a pixel that is already above white starts from
-that value, not from 1. Alpha that adds up past 1 also stays there.
+that value, not from 1. Alpha that adds up past 1 also stays there. Fog and the metal layer's
+blend use the light above white too, so such a pixel can be a little brighter than in SDR even
+below white.
 
 On a real HDR screen, start with `hdr = on` and Vulkan, check the reported HDR output format
 in the log, and compare the menu's white and a dark scene with the same scene in SDR.

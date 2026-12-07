@@ -83,7 +83,8 @@ bool prepare_temporal(SceneFrame& frame) {
 
 // Whether the frame is drawn in half floats: while HDR is shown (docs/port/HDR.md), so that the
 // game's blending may add up above white. Each draw's own colour is still clamped to 0..1 as the
-// 8-bit frame clamps it (vkgl::clamp_colour_writes); in SDR the frame is 8-bit, as always.
+// 8-bit frame clamps it (vkgl::clamp_colour_writes), except solid surfaces lit past white
+// (mesh.frag); in SDR the frame is 8-bit, as always.
 bool hdr_frame() {
 #if defined(OPENRAC_VULKAN)
     // OPENRAC_HDR_FRAME: also without an HDR screen, shown clamped, to compare with the 8-bit one.
