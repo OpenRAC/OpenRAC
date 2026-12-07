@@ -283,6 +283,9 @@ of the same id, in the form of the level manifest's `"classes"`:
 `{"moby": {"1234": {"mesh": "mobys/my_weapon.glb", "scale": 1}}}` (also `"tie"`
 and `"shrub"`). Every class needs a `mesh`, read from the mod's folder; a
 broken `classes.json` stops the level from loading, with the reason in the log.
+Going Commando draws Ratchet as class 6000 + the armour the game last loaded
+(1-4 the game's own): a class from 6009 to 7999 there is a look a mod gives him
+by writing its number to that word.
 The original manifests are never changed. `package_mod.py` checks the folder
 and packs it whole (hidden files left out).
 
