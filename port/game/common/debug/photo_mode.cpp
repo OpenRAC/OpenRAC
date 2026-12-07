@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/build_info.h"
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
 #include "frontend.h"
@@ -25,6 +26,7 @@
 #include "platform/input.h"
 #include "program/file_places.h"
 #include "renderer/ui/photo_look.h"
+#include "settings.h"
 
 namespace openrac::frontend::debug_overlay {
 
@@ -122,6 +124,7 @@ enum Setting : int {
     kLongExposure,
     kPose,
     kPoseFrame,
+    kDetails,
     kSettingCount
 };
 
@@ -317,6 +320,14 @@ const std::array<Spec, kSettingCount> kSpecs = {{
         " "
     ),
     slider(4, "Pose frame", "How far through the pose's animation", 0, 1, 0.02f, 0),
+    choice(
+        4,
+        "Photo details",
+        "Writes how the photo was made into its file: place, camera and every setting",
+        {"Off", "On"},
+        2,
+        1
+    ),
 }};
 
 float degrees(float radians) {
@@ -2261,6 +2272,8 @@ void enter_photo_mode() {
         reset_settings(0, static_cast<int>(kTabs.size()) - 1);
         s.photo.values_set = true;
     }
+    // Photo details is kept in the settings file, for every game and run.
+    value(kDetails) = settings::get().photo_metadata ? 1.0f : 0.0f;
     // The menu gives the pause back as it closes (set_menu): the pause it keeps is photo mode's.
     s.photo.paused_before = s.menu_open ? s.keep_paused : s.paused;
     s.keep_paused = true;
@@ -2320,6 +2333,7 @@ void leave_photo_mode() {
     s.photo.shot_scale = 1;
     s.photo.shot_frames = 0;
     s.photo.pending_shot.reset();
+    s.photo.details.clear();
     // The gallery goes with it.
     if (photo_gallery_open()) {
         photo_gallery_toggle();
@@ -2503,6 +2517,92 @@ int shot_scale(const Shown& shown) {
     return n;
 }
 
+// Whether a setting goes into a photo's details: what drew the photo, not how the bar was used
+// (the grid is not in the photo, the speed only moves the camera, the slots only fill the rest).
+bool in_details(int setting) {
+    return kSpecs[setting].kind != Kind::Action && setting != kGrid && setting != kSpeed
+           && setting != kView && setting != kMyLook && setting != kDetails;
+}
+
+// The "OpenRAC photo" text of a photo taken now: one `key = value` line each, the camera in the
+// form of photo_mode.ini's view lines.
+std::string details_text(const Shown& shown) {
+    std::string out = std::format(
+        "# How this photo was made in OpenRAC's photo mode (docs/port/PHOTO_MODE.md).\n"
+        "openrac = {} ({})\n"
+        "game = {}\n"
+        "level = {}{}\n"
+        "tick = {}\n"
+        "picture = {}x{}\n"
+        "drawn_at = {}x\n",
+        build_info::version(),
+        build_info::commit(),
+        s.game,
+        s.level,
+        openrac_game_has_level(s.level) ? std::format(" ({})", openrac_game_level_name(s.level))
+                                        : std::string(),
+        s.tick,
+        shown.box_width,
+        shown.box_height,
+        s.photo.shot_scale
+    );
+    const PhotoPose pose = DebugCamera::drawn_photo_pose();
+    // The camera as last drawn for this start (always so by the photo's frame).
+    if (pose.serial == s.photo.serial) {
+        out += std::format(
+            "# camera = x y z yaw pitch orbit_distance orbit_height orbit zoom roll\n"
+            "camera = {} {} {} {} {} {} {} {} {} {}\n",
+            pose.position[0],
+            pose.position[1],
+            pose.position[2],
+            pose.yaw,
+            pose.pitch,
+            pose.orbit_distance,
+            pose.orbit_height,
+            pose.orbit ? 1 : 0,
+            s.photo.zoom,
+            value(kRoll)
+        );
+    }
+    out += std::format("focus = {} {}\n", s.photo.focus[0], s.photo.focus[1]);
+    float hero_at[3]{};
+    float hero_turn[3]{};
+    std::int32_t hero_state = 0;
+    // Ratchet where the game has him: his place, his rotation (game axes, z the yaw) and his
+    // state, which picks the animation the game shows; "pose" below is photo mode's own.
+    if (openrac_game_hero != nullptr && openrac_game_hero(hero_at, hero_turn, &hero_state) != 0) {
+        out += std::format(
+            "# hero = x y z rotation_x rotation_y rotation_z\n"
+            "hero = {} {} {} {} {} {}\n"
+            "hero_state = {}\n",
+            hero_at[0],
+            hero_at[1],
+            hero_at[2],
+            hero_turn[0],
+            hero_turn[1],
+            hero_turn[2],
+            hero_state
+        );
+    }
+
+    // Each setting by its name in photo_mode.ini: a choice by its name, a slider by its number.
+    for (int i = 0; i < kSettingCount; ++i) {
+        // Only what drew the photo.
+        if (!in_details(i)) {
+            continue;
+        }
+        const Spec& spec = kSpecs[i];
+        // A choice's name, held to its list as chip_value holds it.
+        if (spec.kind == Kind::Choice) {
+            const int at = std::clamp(choice(i), 0, spec.count - 1);
+            out += std::format("{} = {}\n", file_name(i), spec.names[static_cast<std::size_t>(at)]);
+        } else {
+            out += std::format("{} = {}\n", file_name(i), slider_value(i));
+        }
+    }
+    return out;
+}
+
 // Once a frame while photo mode is on: Z and C roll the picture; the bar, the grid and the hint
 // are drawn, except in the frame the photo is taken in.
 void photo_mode_frame(const Shown& shown) {
@@ -2511,6 +2611,12 @@ void photo_mode_frame(const Shown& shown) {
         leave_photo_mode();
     }
     const bool on = s.photo.on && !s.menu_open;
+    // Photo details changed on the bar: kept in the settings file.
+    if (const bool details = choice(kDetails) == 1;
+        s.photo.on && details != settings::get().photo_metadata) {
+        settings::get().photo_metadata = details;
+        settings::save();
+    }
     // The menu over a long exposure stops it: its frames would be in the photo.
     if (s.photo.exposing && s.menu_open) {
         stop_exposure();
@@ -2522,6 +2628,7 @@ void photo_mode_frame(const Shown& shown) {
         s.photo.shot_scale = 1;
         s.photo.shot_frames = 0;
         s.photo.pending_shot.reset();
+        s.photo.details.clear();
         notify(
             {.title = "The large photo could not be taken", .tone = Tone::Error, .seconds = 6.0}
         );
@@ -2565,6 +2672,7 @@ void photo_mode_frame(const Shown& shown) {
         motion.shoot_armed = false;
         s.photo.shoot = false;
         motion.flash = 1.0f;
+        s.photo.details = photo_details(shown);
         const float aspect =
             static_cast<float>(shown.box_width) / static_cast<float>(std::max(shown.box_height, 1));
         const std::array<float, 4> bars = crop_bars(aspect);
@@ -2661,6 +2769,24 @@ std::optional<double> photo_slow_seconds() {
     }
     constexpr double kTick = 1.0 / 60.0;
     return kTick * static_cast<double>(4 << (choice(kTime) - 1));
+}
+
+std::vector<png_text::Entry> photo_details(const Shown& shown) {
+    // The player turned it off (Scene, Photo details).
+    if (!settings::get().photo_metadata) {
+        return {};
+    }
+    const std::string level = openrac_game_has_level(s.level)
+                                  ? std::string(openrac_game_level_name(s.level))
+                                  : std::format("level {}", s.level);
+    return {
+        {"Software", std::format("OpenRAC {}", build_info::version())},
+        {"Description", std::format("{}, {}, tick {}", s.game, level, s.tick)},
+        {"OpenRAC photo", details_text(shown)},
+        {"OpenRAC settings",
+         "# The settings that change the picture, as settings.ini writes them.\n"
+             + settings::picture_lines()},
+    };
 }
 
 bool photo_mode_busy() {

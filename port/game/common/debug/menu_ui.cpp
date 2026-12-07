@@ -1016,6 +1016,7 @@ void set_menu(bool open) {
     }
     s.menu_open = open;
     if (open) {
+        s.menu_opened_ns = SDL_GetTicksNS();
         s.keep_paused = s.paused;
         s.paused = true;
         s.held_frames = 0;
