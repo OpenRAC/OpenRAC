@@ -1167,11 +1167,10 @@ bool replace(
     std::span<const std::uint8_t> raster,
     std::span<const std::uint32_t> palette,
     AlphaScale alpha,
-    bool* pending,
-    const gs::Texa& texa
+    bool* pending
 ) {
-    const fs::path* file = file_for(tex0, texa, raster, palette);
-
+    // Only indexed textures come here (crops and level images), whose names take no TEXA.
+    const fs::path* file = file_for(tex0, {}, raster, palette);
     const auto replacement =
         file != nullptr ? texels(*file, alpha, find(*file, alpha, pending)) : nullptr;
     // Without a picture the image stays as it is.

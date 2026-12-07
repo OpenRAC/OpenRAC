@@ -57,18 +57,17 @@ CacheStats cache_stats();
 // as its blocks; else, and for any other file, as RGBA8. A change empties the cache.
 void take_blocks(bool s3tc);
 
-// The uncompressed GS raster and the unscaled palette in index order (empty for a colour
-// format, whose name takes TEXA instead). The image is changed only after an exact match is
-// decoded successfully. `pending`, when not null, lets the picture load in the background: it is
-// set when the picture is not ready, and the caller asks again when ready_version() changes.
+// The uncompressed GS raster and the unscaled palette in index order.
+// The image is changed only after an exact match is decoded successfully.
+// `pending`, when not null, lets the picture load in the background: it is set when the picture
+// is not ready, and the caller asks again when ready_version() changes.
 bool replace(
     Rgba8Image& image,
     const gs::Tex0& tex0,
     std::span<const std::uint8_t> raster,
     std::span<const std::uint32_t> palette,
     AlphaScale alpha = AlphaScale::Full,
-    bool* pending = nullptr,
-    const gs::Texa& texa = {}
+    bool* pending = nullptr
 );
 
 // The pack's picture of a texture as replace() finds it, shared with the cache and in blocks when

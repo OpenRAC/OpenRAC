@@ -1053,7 +1053,7 @@ TextureHandle TexturePool::convert_upload(
             drawn
         );
     } else if (pcsx2_named && !pcsx2) {
-        pcsx2 = pcsx2_pack::replace(image, tex0, raster, colours, AlphaScale::Gs, &pending, texa);
+        pcsx2 = pcsx2_pack::replace(image, tex0, raster, colours, AlphaScale::Gs, &pending);
         if (extent[0] != 0) {
             auto extended = border.empty() ? std::vector<std::uint8_t>{}
                                            : texture_raster(*stored, tex0, extent[0], extent[1]);
