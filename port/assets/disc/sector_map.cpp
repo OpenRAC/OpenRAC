@@ -81,8 +81,9 @@ SectorRun parse_run(
     // Paths are "/"-separated and relative to the folder; none climbs out of it.
     const std::filesystem::path relative = std::filesystem::path(file).lexically_normal();
 
-    // A path that is absolute or climbs out would read a file the set-up did not write.
-    if (relative.is_absolute() || relative.empty() || *relative.begin() == "..") {
+    // A path with a root (on Windows "/a.bin" too, which is not absolute there) or that climbs out
+    // would read a file the set-up did not write.
+    if (relative.has_root_path() || relative.empty() || *relative.begin() == "..") {
         throw IoError(
             std::format("{}:{}: a file outside the folder", path.string(), number_of_line)
         );
