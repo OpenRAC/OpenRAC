@@ -19,15 +19,20 @@
 
 namespace openrac::runtime {
 
+// One loadable segment of the executable, as its program header gives it.
 struct ElfSegment {
+    // The game address the segment is loaded to.
     gaddr address;
     std::uint32_t file_size;    // bytes copied from the file
     std::uint32_t memory_size;  // file_size plus the zeroed rest (.bss)
     std::uint32_t flags;        // PF_X 1, PF_W 2, PF_R 4
 };
 
+// What load_elf needs of an executable: its entry point and its loadable segments.
 struct ElfImage {
+    // The game address the program starts at.
     gaddr entry = 0;
+    // The loadable segments, in the file's order.
     std::vector<ElfSegment> segments;
 };
 
@@ -40,6 +45,7 @@ bool read_elf(const std::vector<std::uint8_t>& file, ElfImage* image, std::strin
 // memory.
 bool load_elf(const std::vector<std::uint8_t>& file, const ElfImage& image, std::string* reason);
 
+// Reads the file at `path` whole into `out`. False when it cannot be read.
 // Reads the file at path whole.
 bool read_file(const std::filesystem::path& path, std::vector<std::uint8_t>* out);
 

@@ -15,7 +15,7 @@ namespace openrac::platform {
 // False, with `display` left unknown, when Java cannot be asked.
 bool android_display_hdr(hdr::Display& display);
 
-// The window asks the system for HDR's headroom while `on` (Window.setColorMode, Android 14 and
+// Has the window ask the system for HDR's headroom while `on` (Window.setColorMode, Android 14 and
 // later; nothing before), `headroom` times SDR white at most (Android 15 and later).
 void android_window_hdr(bool on, float headroom);
 #endif

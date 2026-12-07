@@ -6,10 +6,14 @@
 // moved onto common/env.h: they pin what it did when it called getenv itself (a switch is on when
 // its variable is set, whatever the value, and each variable has one probe). The tests after them
 // came with the move: each probe's variable is a flag of the table read as set, and a name the
-// table does not hold as a flag starts off.
+// table does not hold as a flag starts off. The dump and begin_frame tests at the end are
+// characterisation tests too, written before write_frame and begin_frame are split: they pin the
+// dump's line and begin_frame's resets as they are today.
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,25 +32,32 @@ namespace {
 namespace env = openrac::env;
 namespace stats = openrac::stats;
 
+// A memory resource that counts its allocations and passes them to new and delete, to see whether
+// the frames' storage allocates once warmed.
 class CountingResource : public std::pmr::memory_resource {
 public:
+    // How many allocations it has made; atomic, as the worker thread of a test allocates too.
     std::atomic<std::size_t> allocations{0};
 
 private:
+    // Counts the allocation and makes it.
     void* do_allocate(std::size_t bytes, std::size_t alignment) override {
         ++allocations;
         return std::pmr::new_delete_resource()->allocate(bytes, alignment);
     }
 
+    // Frees it; frees are not counted.
     void do_deallocate(void* ptr, std::size_t bytes, std::size_t alignment) override {
         std::pmr::new_delete_resource()->deallocate(ptr, bytes, alignment);
     }
 
+    // Returns whether `other` is this resource: only then may one free what the other allocated.
     bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
         return this == &other;
     }
 };
 
+// The default memory resource of the whole test (main sets it), so the frames' storage counts here.
 CountingResource profiling_storage;
 
 // The variables the port's modules declare through stats::probe, all 31: what probe accepted
@@ -110,12 +121,14 @@ stats::Probe* listed(const char* variable) {
             return probe;
         }
     }
+
     return nullptr;
 }
 
 // Returns how many listed probes are of `variable`.
 int times_listed(const char* variable) {
     int count = 0;
+
     // Every listed probe, since a variable listed twice is what this counts.
     for (const stats::Probe* probe : stats::probes()) {
         // One of that variable, by name.
@@ -123,6 +136,7 @@ int times_listed(const char* variable) {
             ++count;
         }
     }
+
     return count;
 }
 
@@ -168,6 +182,7 @@ void test_a_variable_has_one_probe() {
     CHECK(times_listed("OPENRAC_PACING") == 1);
 
     const stats::Probe* probe = listed("OPENRAC_PACING");
+
     CHECK(probe != nullptr && std::strcmp(probe->what, "each frame shown, in the log") == 0);
 }
 
@@ -175,6 +190,7 @@ void test_a_variable_has_one_probe() {
 void test_the_list_switches_a_probe() {
     const bool& between = stats::probe("OPENRAC_SHOT_BETWEEN", "the frames between ticks");
     stats::Probe* probe = listed("OPENRAC_SHOT_BETWEEN");
+
     CHECK(probe != nullptr);
 
     // The rest of the test needs the listed probe.
@@ -193,6 +209,7 @@ void test_each_probed_variable_is_a_flag_read_as_set() {
     // Each of them, since a probe added with another reading is what this would find.
     for (const std::string_view name : kProbedVariables) {
         const std::optional<env::Var> var = env::find(name);
+
         CHECK(var.has_value());
 
         // The row's reading needs the row.
@@ -226,6 +243,9 @@ void test_frame_counter_measurements_have_their_own_client() {
     CHECK(!stats::enabled());
 }
 
+// Tests that a frame the render worker records keeps its own counters, sections, gauges and GPU
+// time while the window thread begins and records the next tick, and that both reach the history
+// whole once the worker's frame is completed.
 void test_overlapping_frame_recordings() {
     stats::set_enabled(stats::Client::Overlay, true);
     stats::begin_frame(stats::FrameKind::Tick, 101);
@@ -235,6 +255,7 @@ void test_overlapping_frame_recordings() {
     auto render = stats::take_frame();
     std::binary_semaphore submitted{0};
     std::binary_semaphore resume{0};
+
     std::thread worker([&] {
         stats::enter_render_thread();
         const stats::FrameBinding binding(render);
@@ -256,6 +277,7 @@ void test_overlapping_frame_recordings() {
         stats::count(stats::Counter::DrawCalls, 7);
     }
     const auto* last = stats::history(0);
+
     CHECK(last == nullptr || last->tick < 101);
     resume.release();
     worker.join();
@@ -265,18 +287,25 @@ void test_overlapping_frame_recordings() {
         previous.complete();
     }
     const auto draws = static_cast<std::size_t>(stats::Counter::DrawCalls);
+
+    // The value of the frame's gauge `name`; none when the frame or the gauge is missing.
     const auto gauge_value = [](const stats::Frame* frame,
                                 std::string_view name) -> std::optional<double> {
+        // No frame has no gauges.
         if (frame) {
+            // Look for the gauge by name.
             for (const auto& [key, value] : frame->gauges) {
+                // Found: its value.
                 if (key == name) {
                     return value;
                 }
             }
         }
+
         return std::nullopt;
     };
     const auto* rendered = stats::history(0);
+
     CHECK(rendered != nullptr && rendered->tick == 101 && rendered->counters[draws] == 5);
     CHECK(rendered != nullptr && rendered->gpu_ms() == 2.5 && rendered->pending_gpu == 0);
     CHECK(rendered != nullptr && rendered->sections.size() == 1);
@@ -284,6 +313,7 @@ void test_overlapping_frame_recordings() {
     CHECK(gauge_value(rendered, "previous tick") == 2);
     stats::begin_frame(stats::FrameKind::Tick, 103);
     const auto* tick = stats::history(0);
+
     CHECK(tick != nullptr && tick->tick == 102 && tick->counters[draws] == 7);
     CHECK(
         tick != nullptr && tick->sections.size() == 1 && tick->sections.front().name == "next tick"
@@ -292,6 +322,8 @@ void test_overlapping_frame_recordings() {
     stats::set_enabled(stats::Client::Overlay, false);
 }
 
+// Tests that recording through take_frame and FrameBinding allocates nothing once every slot of the
+// ring has been used once.
 void test_recording_reuses_warmed_storage() {
     stats::set_enabled(stats::Client::Overlay, true);
     const auto record = [](std::uint64_t tick) {
@@ -306,13 +338,19 @@ void test_recording_reuses_warmed_storage() {
         }
         stats::restore_frame(detached);
     };
+
+    // Warm every slot of the ring.
     for (std::uint64_t i = 0; i < stats::kHistory; ++i) {
         record(i);
     }
+
     const auto warm_allocations = profiling_storage.allocations.load();
+
+    // Go round the ring again: nothing more is allocated.
     for (std::uint64_t i = 0; i < stats::kHistory; ++i) {
         record(stats::kHistory + i);
     }
+
     CHECK(profiling_storage.allocations == warm_allocations);
     stats::set_enabled(stats::Client::Overlay, false);
 }
@@ -321,6 +359,7 @@ void test_recording_reuses_warmed_storage() {
 void test_the_dump_writes_a_line_a_frame() {
     const std::string path = "stats_test_dump.jsonl";
     std::string error;
+
     CHECK(stats::open_dump(path, error));
     stats::begin_frame(stats::FrameKind::Tick, 7);
     {
@@ -330,23 +369,162 @@ void test_the_dump_writes_a_line_a_frame() {
     stats::begin_frame(stats::FrameKind::Between, 7);
     stats::close_dump();
     std::FILE* in = std::fopen(path.c_str(), "r");
+
     CHECK(in != nullptr);
     std::string text;
+
+    // Read it whole, when it opened.
     if (in != nullptr) {
         char buffer[4096];
         std::size_t n = 0;
+
+        // Chunk by chunk to the end.
         while ((n = std::fread(buffer, 1, sizeof buffer, in)) > 0) {
             text.append(buffer, n);
         }
+
         std::fclose(in);
     }
+
     std::remove(path.c_str());
     const std::string_view first = std::string_view(text).substr(0, text.find('\n') + 1);
+
     CHECK(first.starts_with("{\"frame\":"));
     CHECK(first.find(",\"tick\":7,\"kind\":\"tick\",\"alpha\":1.000,") != std::string_view::npos);
     CHECK(first.find("{\"name\":\"a\\\"b\",\"depth\":0,\"cpu_ms\":") != std::string_view::npos);
     CHECK(first.find("\"gauges\":{\"g\\\\x\":1.5}") != std::string_view::npos);
     CHECK(first.ends_with("}}\n"));
+}
+
+// Returns the file at `path` as text, and removes it.
+std::string take_file(const std::string& path) {
+    std::string text;
+    std::FILE* in = std::fopen(path.c_str(), "r");
+
+    CHECK(in != nullptr);
+
+    // Read it whole, when it opened.
+    if (in != nullptr) {
+        char buffer[4096];
+        std::size_t n = 0;
+
+        // Chunk by chunk to the end.
+        while ((n = std::fread(buffer, 1, sizeof buffer, in)) > 0) {
+            text.append(buffer, n);
+        }
+
+        std::fclose(in);
+    }
+
+    std::remove(path.c_str());
+
+    return text;
+}
+
+// Keeps the processor busy for at least `ms` of wall time.
+void spin(double ms) {
+    const auto start = std::chrono::steady_clock::now();
+
+    // Until `ms` has passed.
+    while (
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
+        < ms
+    ) {
+    }
+}
+
+// A frame's line holds its split passes, its whole-frame GPU time, every section with its own GPU
+// time where it has one, and every gauge, separated by commas.
+void test_the_dump_writes_gpu_times_split_passes_and_every_section() {
+    const std::string path = "stats_test_gpu.jsonl";
+    std::string error;
+
+    CHECK(stats::open_dump(path, error));
+    stats::begin_frame(stats::FrameKind::Between, 3, 0.5f);
+    const std::uint64_t serial = stats::gpu_frame_begin();
+
+    {
+        const stats::Scope a("a");
+    }
+    {
+        const stats::Scope b("b");
+    }
+    stats::gauge("g", 1.0);
+    stats::gauge("h", 2.5);
+    stats::gpu_frame_result(serial, 4.25);
+    stats::gpu_result(serial, 0, 1.5);  // section "a", the first added
+    stats::gpu_passes_split(serial);
+    stats::close_dump();
+    const std::string text = take_file(path);
+    const std::string_view line = std::string_view(text).substr(0, text.find('\n') + 1);
+
+    CHECK(line.find(",\"kind\":\"between\",\"alpha\":0.500,") != std::string_view::npos);
+    CHECK(line.find("game_ms") == std::string_view::npos);  // a between frame has none
+    // The whole-frame time wins over the sections' sum (Frame::gpu_ms).
+    CHECK(line.find(",\"passes_split\":true,\"gpu_ms\":4.250,") != std::string_view::npos);
+    CHECK(
+        line.find(",\"gpu_ms\":1.500,\"draw_calls\":0,\"triangles\":0},{\"name\":\"b\",")
+        != std::string_view::npos
+    );
+    CHECK(line.ends_with(",\"draw_calls\":0,\"triangles\":0}],\"gauges\":{\"g\":1,\"h\":2.5}}\n"));
+}
+
+// While nothing measures, begin_frame zeroes the counters, and a tick drops the game's time, so
+// the next measured tick starts from 0 rather than from what ran unseen.
+void test_a_frame_begun_while_nothing_measures_drops_the_counts() {
+    CHECK(!stats::enabled());
+    stats::count(stats::Counter::DrawCalls, 5);
+    stats::begin_frame(stats::FrameKind::Between, 1);
+    CHECK(stats::g_counters[static_cast<std::size_t>(stats::Counter::DrawCalls)] == 0);
+    // The game runs 5 ms unseen, then a tick's frame begins: its time is dropped.
+    stats::game_resumed();
+    spin(5.0);
+    stats::game_yielded();
+    stats::begin_frame(stats::FrameKind::Tick, 1);
+    const std::string path = "stats_test_unseen.jsonl";
+    std::string error;
+
+    CHECK(stats::open_dump(path, error));
+    stats::begin_frame(stats::FrameKind::Tick, 2);
+    stats::close_dump();
+    const std::string text = take_file(path);
+
+    CHECK(text.find(",\"game_ms\":0.000,") != std::string::npos);
+}
+
+// How many times poll_gpu ran, and the frame whose whole-frame GPU time it hands over.
+int g_polls = 0;
+std::uint64_t g_waiting = stats::kNoFrame;
+
+// The renderer's poll: the waiting frame's GPU time comes back as 3 ms.
+void poll_gpu() {
+    ++g_polls;
+
+    // Only a frame that asked for its time takes one.
+    if (g_waiting != stats::kNoFrame) {
+        stats::gpu_frame_result(g_waiting, 3.0);
+        g_waiting = stats::kNoFrame;
+    }
+}
+
+// begin_frame calls the renderer's poll once, after closing the last frame and before writing it,
+// so the time the poll hands over is in that frame's line.
+void test_begin_frame_polls_the_gpu_before_writing() {
+    const std::string path = "stats_test_poll.jsonl";
+    std::string error;
+
+    CHECK(stats::open_dump(path, error));
+    stats::set_gpu_hooks({nullptr, nullptr, poll_gpu});
+    stats::begin_frame(stats::FrameKind::Between, 4);
+    CHECK(g_polls == 1);
+    g_waiting = stats::gpu_frame_begin();
+    stats::begin_frame(stats::FrameKind::Between, 4);
+    CHECK(g_polls == 2);
+    stats::set_gpu_hooks({});
+    stats::close_dump();
+    const std::string text = take_file(path);
+
+    CHECK(text.find(",\"gpu_ms\":3.000,") != std::string::npos);
 }
 
 }  // namespace
@@ -364,5 +542,9 @@ int main() {
     test_the_list_switches_a_probe();
     test_each_probed_variable_is_a_flag_read_as_set();
     test_a_name_that_is_no_flag_of_the_table_starts_off();
+    test_the_dump_writes_gpu_times_split_passes_and_every_section();
+    test_a_frame_begun_while_nothing_measures_drops_the_counts();
+    test_begin_frame_polls_the_gpu_before_writing();
+
     return openrac::test::result();
 }

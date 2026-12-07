@@ -23,32 +23,41 @@ Nanoseconds now_ns();
 // Sleep for about this long; SDL's precise delay spins the last stretch.
 void sleep_ns(Nanoseconds duration);
 
+// The TV standard a game was made for, which sets its field rate.
 enum class VideoStandard {
-    Pal,
-    Ntsc
+    Pal,  // 50 fields a second
+    Ntsc  // 60000/1001 fields a second
 };
 
 // A rate as an exact fraction, so a long run does not drift: PAL 50/1,
 // NTSC 60000/1001.
 struct Rate {
-    std::uint64_t numerator;
-    std::uint64_t denominator;
+    std::uint64_t numerator;    // Fields counted over `denominator` seconds.
+    std::uint64_t denominator;  // Seconds the numerator is counted over.
 
-    double hz() const { return static_cast<double>(numerator) / static_cast<double>(denominator); }
+    // The rate in fields a second, for display and logs.
+    [[nodiscard]] double hz() const {
+        return static_cast<double>(numerator) / static_cast<double>(denominator);
+    }
 };
 
+// The field rate of a TV standard.
 Rate field_rate(VideoStandard standard);
 
+// Holds a loop to a fixed rate: each wait() sleeps to the next field's deadline, counted from the
+// start of the schedule so small delays do not add up.
 class FramePacer {
 public:
     // The clock the pacer reads and sleeps on; tests pass a fake one.
     struct Clock {
-        std::function<Nanoseconds()> now;
-        std::function<void(Nanoseconds)> sleep;
+        std::function<Nanoseconds()> now;        // The time now.
+        std::function<void(Nanoseconds)> sleep;  // Sleep for about this long.
     };
 
+    // The real clock: now_ns() and sleep_ns().
     static Clock system_clock();
 
+    // A pacer at `rate` whose schedule starts now.
     explicit FramePacer(Rate rate, Clock clock = system_clock());
 
     // Wait until the next field is due, then return how many fields have
@@ -61,17 +70,19 @@ public:
     // Start the schedule again from now (after a load or a pause).
     void reset();
 
-    Rate rate() const { return m_rate; }
+    // The rate the pacer holds to.
+    [[nodiscard]] Rate rate() const { return m_rate; }
 
     // The deadline of field `index` after the start of the schedule.
-    Nanoseconds deadline(std::uint64_t index) const;
+    [[nodiscard]] Nanoseconds deadline(std::uint64_t index) const;
 
+    // How many fields late a frame may be before the schedule starts again from now.
     static constexpr std::uint64_t kResyncFields = 8;
 
 private:
-    Rate m_rate;
-    Clock m_clock;
-    Nanoseconds m_start = 0;
+    Rate m_rate;                // The rate the pacer holds to.
+    Clock m_clock;              // The clock it reads and sleeps on.
+    Nanoseconds m_start = 0;    // When the schedule started.
     std::uint64_t m_index = 0;  // fields since m_start
 };
 

@@ -246,14 +246,21 @@ jobs:
 
       # Repeated code in the port's C and C++ (docs/CODING_CONVENTIONS.md, section 22.6): a run of
       # 60 tokens found twice that tools/dup_check_baseline.tsv does not accept fails a pull request
-      # and the merge queue. The baseline only shrinks; stale lines and lines without a reason are
-      # listed as advisories. A push to master (a dev release) only reports.
+      # and the merge queue, and so does a baseline line added without its reason (--since the base).
+      # Stale lines and lines without a reason are listed as advisories. A push to master (a dev
+      # release) only reports.
       - name: Repeated code
         env:
           EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
+          base="${PR_BASE:-$QUEUE_BASE}"
           if [ "$EVENT" = push ]; then
             python tools/dup_check.py --report-only
+          elif [ -n "$base" ]; then
+            git fetch --no-tags --depth=1 origin "$base"
+            python tools/dup_check.py --since "$base"
           else
             python tools/dup_check.py
           fi
@@ -389,7 +396,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/decomp-sources
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.13.0"
           package-manager-cache: false
@@ -488,7 +495,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/decomp-sources
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.13.0"
           package-manager-cache: false
