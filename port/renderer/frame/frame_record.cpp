@@ -390,6 +390,7 @@ void FrameRecording::clear() {
 }
 
 std::uint32_t FrameRecorder::push(FrameCommand command) {
+    ++m_capture_revision;
     // A game that records and is never captured (no window frame for a long while) keeps the last
     // ones only.
     if (m_open.commands.size() >= kMostCommands) {
@@ -445,6 +446,7 @@ std::uint32_t FrameRecorder::push(FrameCommand command) {
 }
 
 void FrameRecorder::begin_list(std::uint32_t root) {
+    ++m_capture_revision;
     close();
 
     // Reusing a buffer invalidates its old command ownership, not just its old world anchors.
@@ -498,6 +500,7 @@ void FrameRecorder::view_begin(std::uint32_t view, const std::array<float, 4>& r
 
 void FrameRecorder::view_camera(const FrameViewCamera& camera) {
     if (m_view_open && !m_open.views.empty() && !m_open.views.back().has_camera) {
+        ++m_capture_revision;
         m_open.views.back().camera = camera;
         m_open.views.back().has_camera = true;
     }
@@ -506,6 +509,7 @@ void FrameRecorder::view_camera(const FrameViewCamera& camera) {
 void FrameRecorder::view_layers(std::uint32_t layers) {
     // What the game draws while a view is open is that player's world, whichever pass names it.
     if (m_view_open && !m_open.views.empty()) {
+        ++m_capture_revision;
         m_open.views.back().layers |= layers;
     }
 }
@@ -584,12 +588,43 @@ void FrameRecorder::close() {
     m_open_dirty = false;
 }
 
+bool FrameRecorder::prepare_capture() {
+    if (m_view_open) {
+        return false;
+    }
+    if (m_owns_lists) {
+        close();
+    }
+    return true;
+}
+
+FrameRecorder::Capture FrameRecorder::capture(
+    std::uint32_t root, std::span<const std::uint32_t> tags, bool preview
+) const {
+    const auto* pending = preview && !m_owns_lists && !m_open.empty() ? &m_open : nullptr;
+    const auto* selected = match(root, tags, pending);
+    const auto* last = pending ? pending : latest();
+    return {
+        selected,
+        last,
+        pending,
+        m_serial + (pending ? 1u : 0u),
+        !selected && !m_owns_lists && last && !last->empty() && !last->anchored()
+    };
+}
+
 const FrameRecording* FrameRecorder::match(std::span<const std::uint32_t> tags) const {
     return match(0, tags);
 }
 
 const FrameRecording* FrameRecorder::match(
     std::uint32_t root, std::span<const std::uint32_t> tags
+) const {
+    return match(root, tags, nullptr);
+}
+
+const FrameRecording* FrameRecorder::match(
+    std::uint32_t root, std::span<const std::uint32_t> tags, const FrameRecording* pending
 ) const {
     // An owned recording must be requested with the submitted root, never an inferred anchor alone.
     if (m_owns_lists && root == 0) {
@@ -601,9 +636,21 @@ const FrameRecording* FrameRecorder::match(
     }
     std::vector<std::uint32_t> sorted(tags.begin(), tags.end());
     std::sort(sorted.begin(), sorted.end());
+    const auto reached = [&](const FrameRecording& recording) {
+        return std::ranges::any_of(recording.commands, [&](const FrameCommand& command) {
+            return command.anchor != 0
+                   && std::binary_search(sorted.begin(), sorted.end(), command.anchor);
+        });
+    };
+    if (pending && reached(*pending)) {
+        return pending;
+    }
+    // Closing a new legacy recording would evict this slot before matching any older anchors.
+    const auto* evicted =
+        pending ? &*std::ranges::min_element(m_kept, {}, &FrameRecording::serial) : nullptr;
     const FrameRecording* best = nullptr;
     for (const FrameRecording& r : m_kept) {
-        if (r.serial == 0 || r.empty() || (best != nullptr && r.serial < best->serial)) {
+        if (&r == evicted || r.serial == 0 || r.empty() || (best && r.serial < best->serial)) {
             continue;
         }
 
@@ -618,11 +665,7 @@ const FrameRecording* FrameRecorder::match(
             continue;
         }
 
-        const bool found =
-            std::any_of(r.commands.begin(), r.commands.end(), [&](const FrameCommand& c) {
-                return c.anchor != 0 && std::binary_search(sorted.begin(), sorted.end(), c.anchor);
-            });
-        if (found) {
+        if (reached(r)) {
             best = &r;
         }
     }
@@ -653,6 +696,7 @@ const FrameRecording* FrameRecorder::latest() const {
 }
 
 void FrameRecorder::reset() {
+    ++m_capture_revision;
     m_open.clear();
     for (FrameRecording& r : m_kept) {
         r.clear();

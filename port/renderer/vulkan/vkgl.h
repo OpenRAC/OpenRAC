@@ -210,6 +210,30 @@ struct GpuMaterialCounters {
 
 GpuMaterialCounters gpu_material_counters();
 
+struct DrawSubmissionProfile {
+    std::chrono::steady_clock::duration samples{}, geometry{}, pipelines{}, descriptors{};
+    std::chrono::steady_clock::duration material_records{}, descriptor_lookup{};
+    std::uint64_t image_lookups = 0, image_lookup_matches = 0;
+    std::uint64_t material_bindings = 0, material_record_reuses = 0;
+    std::uint64_t draws = 0, indirect_neighbors = 0, merged = 0;
+    std::uint64_t pipeline_breaks = 0, descriptor_breaks = 0, uniform_breaks = 0;
+    std::uint64_t geometry_breaks = 0, material_breaks = 0, argument_breaks = 0;
+    std::uint64_t descriptor_sets = 0, descriptor_reuses = 0;
+};
+
+// Borrows a result for the synchronous draw callback on the recording thread.
+class ScopedDrawSubmissionProfile {
+public:
+    explicit ScopedDrawSubmissionProfile(DrawSubmissionProfile& profile);
+    ~ScopedDrawSubmissionProfile();
+    ScopedDrawSubmissionProfile(const ScopedDrawSubmissionProfile&) = delete;
+    ScopedDrawSubmissionProfile& operator=(const ScopedDrawSubmissionProfile&) = delete;
+
+private:
+    DrawSubmissionProfile* m_previous;
+    bool m_previous_draw;
+};
+
 // Copy RGBA8, RG32F or RGBA32F compute output to an allocated 2D texture without a readback.
 // Includes compute-write -> transfer-read and image-sampling dependencies.
 // reuse_source orders the copy before subsequent compute writes to the same buffer.

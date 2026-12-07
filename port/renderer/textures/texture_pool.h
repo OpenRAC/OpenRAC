@@ -284,6 +284,21 @@ public:
     // driver holds stays bounded: level_01's 607 textures (26 MB as uploaded) are one run.
     static constexpr std::size_t kPrepareBatchBytes = std::size_t{32} << 20;
 
+    struct PreparedTextureColours {
+        TextureHandle texture;
+        unsigned source;
+        unsigned upscaled;
+        bool repeat_s;
+        bool repeat_t;
+    };
+
+    // Resolve the sampled images before a graph pass declares its reads.
+    PreparedTextureColours prepare_texture_colours(
+        TextureHandle texture, TextureFilter filter, bool repeat_s, bool repeat_t
+    );
+    // Binds already prepared images. The material program must be current.
+    void bind_texture_colours(const PreparedTextureColours& colours, const Shader& shader);
+
     // Bind cached RGB on unit 13, keeping the original on unit 0 for alpha.
     // Call after binding a material; restores the material program after a cache miss.
     void bind_upscaled_texture_colours(
@@ -310,6 +325,9 @@ public:
     void end_frame();
 
     static constexpr std::uint32_t kKeepFrames = 120;
+    // The same for a texture a PCSX2 pack replaced: 10 s at 120 fps. Its picture is big to upload
+    // again, and a game that cycles textures (an animation, a palette) brings it back.
+    static constexpr std::uint32_t kKeepPcsx2Frames = 1200;
     // Textures made again a frame once their PCSX2 picture is read (end_frame).
     static constexpr int kPcsx2RemakesPerFrame = 4;
 
@@ -417,6 +435,8 @@ private:
     };
 
     TextureHandle new_entry();
+    // A capture's gauges of the PCSX2 pack: its cache, and the textures it replaced.
+    void note_pcsx2_cache() const;
     // Creates entry `e`'s GL texture and uploads its texels: the one place a texture is made,
     // for gl_texture() at a first use and for prepare() at a level's load.
     void create_gl(Entry& e);

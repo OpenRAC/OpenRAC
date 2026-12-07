@@ -169,6 +169,7 @@ enum class Var : std::uint16_t {
     ProbeTiledReference,
     ProbeView,
     ProbeZeroWeightReference,
+    ProfileMobyColour,
     PvsOff,
     Rac2DeathTrace,
     Rac3Chains,

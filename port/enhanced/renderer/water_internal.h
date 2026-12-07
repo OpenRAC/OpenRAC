@@ -82,7 +82,9 @@ public:
         return "vec3 effect_material(vec3 rgb){return rgb;}\n";
     }
 
-    void bind_quads(const renderer::Shader&, const renderer::FrameInput&) override {}
+    void bind_quads(
+        const renderer::Shader&, const renderer::FrameInput&, const renderer::EffectSceneSnapshot&
+    ) override {}
 
     bool plain_strips_supported() const override { return true; }
 
@@ -91,7 +93,7 @@ public:
     ) override;
     void upload_meshes() override;
     // Captures opaque colour and reversed depth before enhanced water composites them.
-    void prepare_scene(
+    renderer::EffectSceneSnapshot prepare_scene(
         const renderer::FrameInput& input,
         const renderer::RenderTarget& target,
         unsigned pre_particle_colour
@@ -99,7 +101,6 @@ public:
 
     bool prepares_colour_chain() const override { return true; }
 
-    std::array<unsigned, 2> scene_textures() const override;
     void finish_pass() override;
     void draw_mesh(const renderer::Shader& shader, const renderer::EffectMesh& mesh) override;
     bool init(std::string& error) override;
@@ -110,7 +111,8 @@ public:
         const renderer::Shader& shader,
         std::uint32_t surface,
         const renderer::FrameInput& input,
-        const renderer::EffectUvMotion& motion
+        const renderer::EffectUvMotion& motion,
+        const renderer::EffectSceneSnapshot& scene
     ) override;
     void bind_contact(const renderer::Shader& shader, std::vector<WaterBufferUse>& reads) const;
     // Prepares displacement once, without restarting the liquid mesh collector.
@@ -156,8 +158,6 @@ private:
     );
     std::unique_ptr<WaterMesh> m_mesh;
     renderer::FrameBuffer m_background;
-    std::array<unsigned, 2> m_background_textures{};
-    std::array<int, 2> m_background_extent{};
     scene::LevelScene& m_scene;
     std::vector<Texel> m_bodies, m_coast, m_hydraulics;
     std::vector<Texel> m_ocean_pixels;  // Coastal response followed by the inverse FFT basis row.

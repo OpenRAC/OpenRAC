@@ -48,6 +48,7 @@ struct RasterBuffer {
 struct RasterTexture {
     unsigned name = 0;        // Zero leaves the texture unbound.
     unsigned mip_levels = 1;  // Defined levels, beginning with base level.
+    std::string_view label = "sampled input";  // Semantic name in Vulkan captures.
 };
 
 // Borrowed read-only storage and sampled images, imported before a colour callback can execute.

@@ -34,6 +34,7 @@ struct NativeImage {
 struct NativeImageUse {
     unsigned texture;    // GL-shaped renderer texture name.
     bool write = false;  // General layout for writes, shader-read layout otherwise.
+    std::string_view label = "temporal compute image";
 };
 
 // Returns false without an active Vulkan context; no device is opened by this call.

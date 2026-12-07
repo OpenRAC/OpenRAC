@@ -243,7 +243,7 @@ void EarlyLighting::bind(
     glUniform1i(shader.uniform("early_guides"), 17);
     for (unsigned i = 0; i < 2; ++i) {
         glActiveTexture(GL_TEXTURE0 + 16 + i);
-        glBindTexture(wgl::GL_TEXTURE_BUFFER, m_textures[i]);
+        glBindTexture(wgl::GL_TEXTURE_BUFFER, state.early_lighting.views[i]);
     }
     glActiveTexture(GL_TEXTURE0);
 }
@@ -253,10 +253,10 @@ bool EarlyLighting::matches(
 ) const {
     GLint viewport[4]{};
     glGetIntegerv(GL_VIEWPORT, viewport);
-    return state.early_lighting && m_ready && m_frame == input.frame
-           && m_target == state.target.framebuffer && viewport[0] == 0 && viewport[1] == 0
-           && viewport[2] == m_width && viewport[3] == m_height && m_width == state.target.width
-           && m_height == state.target.height
+    return state.early_lighting && state.early_lighting.buffers == m_buffers && m_ready
+           && m_frame == input.frame && m_target == state.target.framebuffer && viewport[0] == 0
+           && viewport[1] == 0 && viewport[2] == m_width && viewport[3] == m_height
+           && m_width == state.target.width && m_height == state.target.height
            && m_clip == renderer::multiply(input.camera.projection, input.camera.view);
 }
 
@@ -268,7 +268,7 @@ std::span<const unsigned> EarlyLighting::buffers(
         return {};
     }
 
-    return m_buffers;
+    return state.early_lighting.buffers;
 }
 
 void EarlyLighting::release() {

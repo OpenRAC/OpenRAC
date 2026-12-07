@@ -9,7 +9,7 @@
 //
 // The state these share with the rest of the program (the frame count, the display list sent, the
 // window's presence) is main.cpp's, through program/program.h. The two long bodies, the vertical
-// blank's and the movie player's, are program/vsync.cpp's and program/movie.cpp's (program::vsync,
+// blank's and the movie player's, are program/vsync.cpp's and program/movie.cpp's (program::end_game_tick,
 // program::play_movie); the entry points here call them.
 //
 // The definitions sit inside openrac::program so that they name the port's modules as the rest of
@@ -251,7 +251,7 @@ void openrac_game_world_under_menu(void) {
 }
 
 int openrac_game_vsync(void) {
-    return c_boundary::call("openrac_game_vsync", 0, [&]() -> int { return vsync(); });
+    return c_boundary::call("openrac_game_vsync", 0, [&]() -> int { return end_game_tick(); });
 }
 
 void openrac_game_tick_boundary(void) {

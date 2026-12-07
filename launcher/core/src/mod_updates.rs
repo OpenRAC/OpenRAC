@@ -735,6 +735,7 @@ mod tests {
             platform: None,
             fetch: &Never,
             hosts: remote::Hosts::default(),
+            maps: None,
         };
         let index = fixture();
         let installed = [have("camera-base", "1.1.0")];

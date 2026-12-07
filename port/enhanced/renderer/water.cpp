@@ -136,17 +136,17 @@ void Water::upload_meshes() {
 }
 
 // Copy once per visible water pass; source and sampled images never alias.
-void Water::prepare_scene(
+renderer::EffectSceneSnapshot Water::prepare_scene(
     const renderer::FrameInput&, const renderer::RenderTarget& target, unsigned pre_particle_colour
 ) {
     if (!m_enabled || target.width <= 0 || target.height <= 0) {
-        return;
+        return {};
     }
     // Simulation and lighting views have no transmission. The foam mask needs scene depth only
     // for ocean shoaling, and the shoreline mask uses it for contact coverage.
     const bool foam_mask = m_debug.view == 14;
     if ((m_debug.view >= 1 && m_debug.view <= 11) || (foam_mask && !m_ocean_spectra[0])) {
-        return;
+        return {};
     }
     const bool needs_colour = !foam_mask && m_debug.view != 16;
     const bool copy_colour = needs_colour && pre_particle_colour == 0;
@@ -159,7 +159,7 @@ void Water::prepare_scene(
         if (!m_background.create(target.width, target.height, error, 1, true)) {
             log::warn("Water scene transmission unavailable: {}", error);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-            return;
+            return {};
         }
     }
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
@@ -201,17 +201,11 @@ void Water::prepare_scene(
         throw std::runtime_error(copied.error().message);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-    m_background_textures =
+    const auto textures =
         scratch ? scratch.textures
                 : std::array{m_background.colour_texture(), m_background.depth_texture()};
-    if (!copy_colour) {
-        m_background_textures[0] = needs_colour ? pre_particle_colour : 0;
-    }
-    m_background_extent = {width, height};
-}
-
-std::array<unsigned, 2> Water::scene_textures() const {
-    return m_background_textures;
+    const unsigned colour = copy_colour ? textures[0] : needs_colour ? pre_particle_colour : 0;
+    return {colour, textures[1], width, height};
 }
 
 // Enhanced water already includes its background; legacy GS blending would add it twice.
@@ -229,7 +223,8 @@ void Water::bind(
     const renderer::Shader& shader,
     std::uint32_t surface,
     const renderer::FrameInput& input,
-    const renderer::EffectUvMotion& motion
+    const renderer::EffectUvMotion& motion,
+    const renderer::EffectSceneSnapshot& scene
 ) {
     glUniform1i(shader.uniform("water_mesh"), 0);
     glUniform1i(shader.uniform("water_uv_animate"), motion.enabled ? 1 : 0);
@@ -268,11 +263,11 @@ void Water::bind(
         return;
     }
     m_bound = true;
-    glUniform1i(shader.uniform("water_scene_ready"), m_background_textures[1] ? 1 : 0);
+    glUniform1i(shader.uniform("water_scene_ready"), scene.depth ? 1 : 0);
     glUniform2f(
         shader.uniform("water_scene_extent"),
-        float(std::max(1, m_background_extent[0])),
-        float(std::max(1, m_background_extent[1]))
+        float(std::max(1, scene.width)),
+        float(std::max(1, scene.height))
     );
     glUniformMatrix4fv(shader.uniform("water_scene_view"), 1, GL_FALSE, input.camera.view.data());
     const auto& projection = input.camera.projection;
@@ -287,9 +282,9 @@ void Water::bind(
     glUniform1i(shader.uniform("water_scene_depth"), 27);
     // Valid descriptors are required even when no replacement mesh needed a snapshot.
     glActiveTexture(GL_TEXTURE0 + 26);
-    glBindTexture(GL_TEXTURE_2D, m_background_textures[0] ? m_background_textures[0] : m_maps[1]);
+    glBindTexture(GL_TEXTURE_2D, scene.colour ? scene.colour : m_maps[1]);
     glActiveTexture(GL_TEXTURE0 + 27);
-    glBindTexture(GL_TEXTURE_2D, m_background_textures[1] ? m_background_textures[1] : m_maps[1]);
+    glBindTexture(GL_TEXTURE_2D, scene.depth ? scene.depth : m_maps[1]);
     auto material = reflection_material_settings(ReflectionSurface::Water);
     if (m_ocean_spectra[0]) {
         const auto ocean = ocean_material();

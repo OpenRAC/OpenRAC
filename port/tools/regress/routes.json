@@ -84,6 +84,24 @@
       "bolts": "0x15ED98",
       "planets": "0x13DD40",
       "quick": "0x141EA0"
+    },
+    "rac1-pal1": {
+      "hero": "0x13F350",
+      "owned": "0x13D4C0",
+      "acquired": "0x13D4E8",
+      "ammo": "0x13D428",
+      "bolts": "0x15ED98",
+      "planets": "0x13DD40",
+      "quick": "0x141EA0"
+    },
+    "rac1-jp": {
+      "hero": "0x13F450",
+      "owned": "0x13D5C8",
+      "acquired": "0x13D5F0",
+      "ammo": "0x13D530",
+      "bolts": "0x15EE98",
+      "planets": "0x13DE48",
+      "quick": "0x141FA0"
     }
   },
   "items": {
@@ -914,7 +932,39 @@
             {"at": 1300, "buttons": "cross", "hold": 5},
             {"at": 1400, "buttons": "cross", "hold": 5},
             {"at": 1500, "buttons": "cross", "hold": 5}
-          ]
+          ],
+          "rac1-pal1": {
+            "comment": "Europe v1.00 asks after New Game whether to create a save file, with Yes on Circle (Cross does nothing there).",
+            "boot": [
+              {"at": 100, "buttons": "cross", "hold": 5},
+              {"at": 600, "buttons": "start", "hold": 5},
+              {"at": 700, "buttons": "cross", "hold": 5},
+              {"at": 800, "buttons": "cross", "hold": 5},
+              {"at": 900, "buttons": "circle", "hold": 5},
+              {"at": 1000, "buttons": "cross", "hold": 5},
+              {"at": 1100, "buttons": "cross", "hold": 5},
+              {"at": 1200, "buttons": "cross", "hold": 5},
+              {"at": 1300, "buttons": "cross", "hold": 5},
+              {"at": 1400, "buttons": "cross", "hold": 5},
+              {"at": 1500, "buttons": "cross", "hold": 5}
+            ]
+          },
+          "rac1-jp": {
+            "comment": "Japan confirms with Circle (Cross cancels): with Cross the new game is not saved.",
+            "boot": [
+              {"at": 100, "buttons": "circle", "hold": 5},
+              {"at": 600, "buttons": "start", "hold": 5},
+              {"at": 700, "buttons": "circle", "hold": 5},
+              {"at": 800, "buttons": "circle", "hold": 5},
+              {"at": 900, "buttons": "circle", "hold": 5},
+              {"at": 1000, "buttons": "circle", "hold": 5},
+              {"at": 1100, "buttons": "circle", "hold": 5},
+              {"at": 1200, "buttons": "circle", "hold": 5},
+              {"at": 1300, "buttons": "circle", "hold": 5},
+              {"at": 1400, "buttons": "circle", "hold": 5},
+              {"at": 1500, "buttons": "circle", "hold": 5}
+            ]
+          }
         },
         "title-load-0": {
           "start": "title",
