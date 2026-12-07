@@ -37,60 +37,67 @@
 
 namespace openrac::assets::disc {
 
+// The transition lump, decompressed, and the parts of it the flight reads. Copyable. Each getter
+// throws AssetError when its part is not in the lump.
 class TransitionLump {
 public:
     static constexpr std::size_t kVariants = 5;  // 0..3 random, 4 the planet approach
-    static constexpr std::size_t kLevels = 19;
+    static constexpr std::size_t kLevels = 19;   // the levels with a planet picture and a caption
 
-    // From the lump's bytes, WAD-compressed or not.
+    // Reads the lump from its bytes, WAD-compressed or not. Throws when its data base lies outside
+    // it.
     static TransitionLump parse(ByteView lump);
 
-    const std::vector<u8>& bytes() const { return m_bytes; }
+    // Returns the decompressed lump.
+    [[nodiscard]] const std::vector<u8>& bytes() const { return m_bytes; }
 
-    std::size_t base() const { return m_base; }
+    // Returns where the data block starts: header word 1.
+    [[nodiscard]] std::size_t base() const { return m_base; }
 
-    std::size_t word(std::size_t i) const;
+    // Returns header word `i`.
+    [[nodiscard]] std::size_t word(std::size_t i) const;
 
     // Flight variant v's chunk lump (to the next variant or the sound bank).
-    ByteView variant(std::size_t v) const;
+    [[nodiscard]] ByteView variant(std::size_t v) const;
 
     // The sky block (to the picture table).
-    ByteView sky_block() const;
+    [[nodiscard]] ByteView sky_block() const;
 
     // Picture k of the table: its bytes from its start to the end of the lump.
-    ByteView picture(std::size_t k) const;
+    [[nodiscard]] ByteView picture(std::size_t k) const;
 
     // The destination's planet picture.
-    ByteView planet_picture(s32 level) const;
+    [[nodiscard]] ByteView planet_picture(s32 level) const;
 
     // The destination's area caption: entry 19 + 19 max(language - 1, 0) + level.
-    ByteView caption(s32 language, s32 level) const;
+    [[nodiscard]] ByteView caption(s32 language, s32 level) const;
 
     // One FX texture entry; negative fields mean an absent entry.
     struct FxEntry {
-        s32 palette;
-        s32 texture;
-        s32 width;
-        s32 height;
+        s32 palette;  // the palette's offset in the FX bank
+        s32 texture;  // the pixels' offset in the FX bank
+        s32 width;    // width in pixels
+        s32 height;   // height in pixels
     };
 
-    std::vector<FxEntry> fx_entries() const;
+    // Returns the FX texture entries, in table order.
+    [[nodiscard]] std::vector<FxEntry> fx_entries() const;
 
     // The FX bank the entries' offsets point into (to the end of the lump).
-    ByteView fx_bank() const;
+    [[nodiscard]] ByteView fx_bank() const;
 
     // The flight's sound bank (to the end).
-    ByteView sound_bank() const;
+    [[nodiscard]] ByteView sound_bank() const;
 
     // The moby classes: (o_class, data offset).
-    std::vector<std::pair<s32, std::size_t>> classes() const;
+    [[nodiscard]] std::vector<std::pair<s32, std::size_t>> classes() const;
 
     // The GS upload's image (lump word 0 to the data block).
-    ByteView gs_image() const;
+    [[nodiscard]] ByteView gs_image() const;
 
 private:
-    std::vector<u8> m_bytes;
-    std::size_t m_base = 0;
+    std::vector<u8> m_bytes;  // The lump, decompressed.
+    std::size_t m_base = 0;   // Where the data block starts.
 };
 
 }  // namespace openrac::assets::disc

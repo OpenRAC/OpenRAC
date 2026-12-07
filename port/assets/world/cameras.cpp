@@ -38,6 +38,7 @@ std::vector<CameraRecord> read_camera_records(const GameplayFile& file) {
     for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
         const std::size_t r = s + 0x10 + kCameraRecordSize * i;
         CameraRecord c;
+
         c.class_id = g.s32_at(r);
 
         // Position and rotation are three floats each, one float (4 bytes) per axis.
@@ -91,7 +92,8 @@ void remap_camera_moby_links(
                 continue;
             }
 
-            s32 value;
+            s32 value = 0;
+
             std::memcpy(&value, block.data() + f.offset, 4);
 
             // A negative value is the file's "no moby"; leave it as it is.
@@ -101,6 +103,7 @@ void remap_camera_moby_links(
 
             const auto moby = instance_to_moby(static_cast<std::size_t>(value));
             const s32 runtime = moby ? static_cast<s32>(*moby) : -1;
+
             std::memcpy(block.data() + f.offset, &runtime, 4);
         }
     }
@@ -114,6 +117,7 @@ std::optional<CameraHeader> CameraHeader::read(ByteView p) {
     }
 
     CameraHeader h;
+
     h.w00 = p.f32_at(0);
     h.sphere = p.s32_at(0x08);
     h.cuboid = p.s32_at(0x0c);
@@ -124,6 +128,7 @@ std::optional<CameraHeader> CameraHeader::read(ByteView p) {
     h.blend = p.u8_at(0x1d);
     h.b1e = p.u8_at(0x1e);
     h.activation = p.u8_at(0x1f);
+
     return h;
 }
 
@@ -137,6 +142,7 @@ std::optional<CameraRegionTweak> CameraRegionTweak::read(ByteView p) {
     }
 
     CameraRegionTweak t;
+
     t.header = *header;
     t.turn = p.f32_at(0);
     t.tolerance = p.f32_at(0x20);
@@ -157,6 +163,7 @@ std::optional<CameraRegionTweak> CameraRegionTweak::read(ByteView p) {
     t.pitch = p.f32_at(0x50);
     t.no_pitch = p.s16_at(0x54);
     t.no_yaw = p.s16_at(0x56);
+
     return t;
 }
 
@@ -170,6 +177,7 @@ std::optional<CameraPlacedView> CameraPlacedView::read(ByteView p) {
     }
 
     CameraPlacedView v;
+
     v.header = *header;
     v.counter = p.s32_at(0x20);
     v.leash = p.s16_at(0x24);
@@ -183,6 +191,7 @@ std::optional<CameraPlacedView> CameraPlacedView::read(ByteView p) {
     v.look_height = p.f32_at(0x40);
     v.not_clank = p.s16_at(0x44);
     v.clank_only = p.s16_at(0x46);
+
     return v;
 }
 
@@ -196,6 +205,7 @@ std::optional<CameraMobyFocus> CameraMobyFocus::read(ByteView p) {
     }
 
     CameraMobyFocus f;
+
     f.header = *header;
     f.turn = p.f32_at(0);
     f.counter = p.s16_at(0x20);
@@ -212,6 +222,7 @@ std::optional<CameraMobyFocus> CameraMobyFocus::read(ByteView p) {
     f.group = p.s32_at(0x44);
     f.look_height = p.f32_at(0x4c);
     f.suppress = p.s32_at(0x50);
+
     return f;
 }
 
@@ -225,6 +236,7 @@ std::optional<CameraRail> CameraRail::read(ByteView p) {
     }
 
     CameraRail r;
+
     r.header = *header;
     r.ahead = p.f32_at(0);
     r.path = p.s32_at(0x20);
@@ -235,6 +247,7 @@ std::optional<CameraRail> CameraRail::read(ByteView p) {
     r.mapped = p.s16_at(0x34);
     r.flipped = p.s16_at(0x36);
     r.along = p.f32_at(0x38);
+
     return r;
 }
 

@@ -36,14 +36,14 @@ namespace openrac::assets {
 
 // The SBlk header (block-relative). Its length varies (0x3c on the levels,
 // 0x34 on the global bank in RAC1), so the sounds are always found through
-// `first_sound`.
+// `first_sound`. Fields without a label are named as OpenGOAL's 989snd names them.
 struct SfxBlockHeader {
-    u32 version = 0;
+    u32 version = 0;  // 1 in RAC1, 3 in Up Your Arsenal
     u32 flags = 0;    // 0x100 names, 0x200 user data (neither set in RAC1)
     u32 bank_id = 0;  // four characters ("DAW\0" on RAC1's Novalis) or 0
     s8 bank_number = 0;
-    s16 sound_count = 0;
-    s16 grain_count = 0;
+    s16 sound_count = 0;  // sound records
+    s16 grain_count = 0;  // grain records
     s16 vag_count = 0;
     u32 first_sound = 0;  // block-relative offset of the sound records
     u32 first_grain = 0;  // block-relative offset of the grain records
@@ -56,19 +56,21 @@ struct SfxBlockHeader {
 
 // One sound (12 bytes at first_sound + 12 * i).
 struct SfxSound {
-    s8 volume = 0;        // 0..127: play volume = volume * requested volume >> 10
-    s8 volume_group = 0;  // the master-volume group the sound plays in
-    s16 pan = 0;          // degrees
-    s8 instance_limit = 0;
+    s8 volume = 0;                // 0..127: play volume = volume * requested volume >> 10
+    s8 volume_group = 0;          // the master-volume group the sound plays in
+    s16 pan = 0;                  // degrees
+    s8 instance_limit = 0;        // the most copies of it that play at once
     u16 flags = 0;                // bit 0 looped; 2 solo; 8, 0x10, 0x20 instance-limit modes
     u32 first_grain_offset = 0;   // byte offset of its first grain from first_grain
     std::size_t first_grain = 0;  // index into SoundBank::grains
-    std::size_t grain_count = 0;
+    std::size_t grain_count = 0;  // its grains in SoundBank::grains
 
-    bool looped() const { return (flags & 1) != 0; }
+    // Returns whether the sound loops: flag bit 0.
+    [[nodiscard]] bool looped() const { return (flags & 1) != 0; }
 };
 
-// 989snd grain types (OpenGOAL's names; RAC1 uses 1, 4 and 20..43).
+// 989snd grain types (OpenGOAL's names; RAC1 uses 1, 4 and 20..43). Types 1 to 9 carry
+// parameters; 20 and above are the control grains of a sound's script.
 enum class GrainType : u32 {
     Null = 0,
     Tone = 1,
@@ -107,12 +109,14 @@ enum class GrainType : u32 {
     CopyRegister = 44,
 };
 
-// Tone flags.
+// Tone flags, as OpenGOAL's 989snd names them: the voice also feeds the reverb, plays noise in
+// place of its sample, or feeds only the reverb.
 inline constexpr u16 kToneToReverb = 0x01;
 inline constexpr u16 kToneNoise = 0x08;
 inline constexpr u16 kToneReverbOnly = 0x10;
 
-// The parameters of a tone grain (types 1 and 9).
+// The parameters of a tone grain (types 1 and 9). Fields without a label are named as OpenGOAL's
+// 989snd names them.
 struct Tone {
     s8 priority = 0;  // voice-steal priority
     // 0..127; -1..-4 a sound register, -5 random, -6 and below a global register.
@@ -120,20 +124,21 @@ struct Tone {
     // Negative: a sample at the console's rate (the note is -center_note);
     // zero or more: a PS1-style sample, scaled by 44100 / 48000.
     s8 center_note = 0;
-    s8 center_fine = 0;
-    s16 pan = 0;  // degrees; negative values select registers as `volume`
+    s8 center_fine = 0;  // the fine tune of center_note
+    s16 pan = 0;         // degrees; negative values select registers as `volume`
     s8 map_low = 0;
     s8 map_high = 0;
-    s8 bend_down = 0;  // pitch-bend range in semitones
-    s8 bend_up = 0;
-    u16 adsr1 = 0;
-    u16 adsr2 = 0;
+    s8 bend_down = 0;       // pitch-bend range in semitones
+    s8 bend_up = 0;         // pitch-bend range in semitones
+    u16 adsr1 = 0;          // the voice's envelope, SPU ADSR word 1
+    u16 adsr2 = 0;          // the voice's envelope, SPU ADSR word 2
     u16 flags = 0;          // kTone*
     u32 sample_offset = 0;  // byte offset into the sample chunk
-    u32 reserved = 0;
+    u32 reserved = 0;       // not used
 };
 
-// The parameters of an LFO grain (type 4).
+// The parameters of an LFO grain (type 4). Fields without a label are named as OpenGOAL's 989snd
+// names them.
 struct LfoSettings {
     u8 which = 0;
     u8 target = 0;  // 1 volume, 2 pan, 3 pitch modulation, 4 pitch bend
@@ -148,47 +153,57 @@ struct LfoSettings {
 
 // The parameters of the child-sound and branch grains (types 5, 6, 8).
 struct ChildSoundParams {
-    s32 volume = 0;
-    s32 pan = 0;
-    std::array<s8, 4> registers{};
-    s32 sound_id = 0;
+    s32 volume = 0;                 // the child's volume
+    s32 pan = 0;                    // the child's pan
+    std::array<s8, 4> registers{};  // the registers it starts with
+    s32 sound_id = 0;               // the sound to start, stop or branch to
 };
 
 // A version 1 grain (0x28 bytes): `u32 type, s32 delay (240 Hz ticks),
 // 32 bytes of parameters`.
 struct Grain {
-    GrainType type = GrainType::Null;
-    s32 delay = 0;
-    std::array<u8, 32> data{};
+    GrainType type = GrainType::Null;  // what the grain does
+    s32 delay = 0;                     // ticks at 240 Hz before the next grain
+    std::array<u8, 32> data{};         // the parameters, as stored
 
-    bool is_tone() const { return type == GrainType::Tone || type == GrainType::Tone2; }
+    // Returns whether the grain plays a tone.
+    [[nodiscard]] bool is_tone() const {
+        return type == GrainType::Tone || type == GrainType::Tone2;
+    }
 
-    Tone tone() const;
-    LfoSettings lfo() const;
-    ChildSoundParams child_sound() const;
+    // Returns the parameters as a tone's. Meaningful for a tone grain only.
+    [[nodiscard]] Tone tone() const;
+
+    // Returns the parameters as an LFO's. Meaningful for an LFO grain only.
+    [[nodiscard]] LfoSettings lfo() const;
+
+    // Returns the parameters as a child sound's. Meaningful for types 5, 6 and 8 only.
+    [[nodiscard]] ChildSoundParams child_sound() const;
 
     // The control grains' (20..44) `s16 param[4]`: version 1 grains store them
     // as 16-bit values.
-    std::array<s16, 4> params() const;
+    [[nodiscard]] std::array<s16, 4> params() const;
 
     // RandDelay: version 1 grains store the modulus itself (rand() % amount).
-    s32 rand_delay_amount() const;
+    [[nodiscard]] s32 rand_delay_amount() const;
 };
 
+// A sound bank read: its sounds, their grains and the samples the tones play.
 struct SoundBank {
-    u32 file_type = 0;
+    u32 file_type = 0;                            // 3
     std::array<std::pair<u32, u32>, 2> chunks{};  // (offset, size) of the block and the samples
-    SfxBlockHeader header;
-    std::vector<SfxSound> sounds;
-    std::vector<Grain> grains;  // every sound's grains, in sound order
+    SfxBlockHeader header;                        // the SFX block's header
+    std::vector<SfxSound> sounds;                 // the sounds, in record order
+    std::vector<Grain> grains;                    // every sound's grains, in sound order
     // The distinct samples the tones use, by ascending offset.
     std::vector<SampleExtent> sample_extents;
     std::vector<u8> samples;  // chunk 1: raw SPU ADPCM
 
     // The index into sample_extents of the sample at `offset`.
-    std::optional<std::size_t> extent_at(u32 offset) const;
+    [[nodiscard]] std::optional<std::size_t> extent_at(u32 offset) const;
 
-    std::span<const Grain> sound_grains(std::size_t sound) const;
+    // Returns the grains of sound `sound`; throws std::out_of_range when there is no such sound.
+    [[nodiscard]] std::span<const Grain> sound_grains(std::size_t sound) const;
 };
 
 // Reads a bank file (RAC1: the level data's sound_bank lump, or the global

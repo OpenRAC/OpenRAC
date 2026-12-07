@@ -50,7 +50,9 @@ std::array<f32, 4> shrub_instance_centre(const ShrubClass& shrub, const ShrubIns
 // Point lights for one instance: the slot bank and the run-time record's nibble list (0xffff =
 // none, the load-time value).
 struct ShrubPointLights {
+    // The slots; not owned, it outlives the call.
     const PointLightBank* bank = nullptr;
+    // The nibble list.
     u16 list = 0xffff;
     // The instance's world bounding-sphere centre as its run-time record holds it (Going
     // Commando's +0); null: the one the loader computes (shrub_instance_centre).
@@ -60,8 +62,8 @@ struct ShrubPointLights {
 // The VU0 registers LightShrubs sets up before lighting a class's normals: the shared light
 // registers plus the instance's ambient.
 struct ShrubLightRegs {
-    InstanceLightRegs lights;
-    ps2::V4 ambient{};  // vf31: 65536 + c / 128 per lane, alpha lane 0x80
+    InstanceLightRegs lights;  // the registers tie and shrub lighting share
+    ps2::V4 ambient{};         // vf31: 65536 + c / 128 per lane, alpha lane 0x80
 
     bool operator==(const ShrubLightRegs&) const = default;
 };
@@ -92,7 +94,7 @@ ShrubPalette light_shrub_instance(
 // which ShrubProc colours billboards with.
 std::array<u8, 3> shrub_average_colour(const ShrubPalette& palette);
 
-// --- Where VU1 program 56467 reads a vertex's colour
+// ---- VU1 colour addresses ----
 
 // The size of VU1 data memory in quadwords; addresses wrap at this value.
 constexpr u16 kShrubVu1Qwc = 0x400;
@@ -118,16 +120,17 @@ u16 shrub_vu1_colour_address(
 
 // What an address of VU1 data memory holds while the shrub program runs.
 struct ShrubVu1Data {
+    // What kind of data the address holds.
     enum class Kind : u8 {
         Palette,  // palette entry `index` of instance slot `slot` of `buffer`
         Matrix,   // matrix column `index` of instance slot `slot`
         Other,    // constants, input buffers, a batch count, a GS output buffer
     };
 
-    Kind kind = Kind::Other;
-    u16 buffer = 0;
-    std::size_t slot = 0;
-    u16 index = 0;  // the entry or column; for Other, the address
+    Kind kind = Kind::Other;  // what the address holds
+    u16 buffer = 0;           // the instance buffer's address, for Palette and Matrix
+    std::size_t slot = 0;     // the instance slot in that buffer, for Palette and Matrix
+    u16 index = 0;            // the entry or column; for Other, the address
 
     bool operator==(const ShrubVu1Data&) const = default;
 };

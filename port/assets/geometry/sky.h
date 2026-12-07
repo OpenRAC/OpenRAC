@@ -55,7 +55,7 @@ struct SkyTextureDef {
     s32 palette_offset = 0;  // 256 x RGBA32, CSM1, relative to texture_data
     s32 texture_offset = 0;  // width * height PSMT8 indices, relative to texture_data
     s32 width = 0;           // a power of two
-    s32 height = 0;
+    s32 height = 0;          // pixels
 };
 
 static_assert(sizeof(SkyTextureDef) == 0x10);
@@ -64,12 +64,12 @@ static_assert(sizeof(SkyTextureDef) == 0x10);
 struct SkyClusterHeader {
     std::array<f32, 4> bsphere{};  // for the per-cluster cull, vertex units
     s32 data = 0;                  // the cluster data, block-relative
-    s16 vertex_count = 0;
-    s16 tri_count = 0;
-    s16 vertex_offset = 0;  // within data (0 on the disc)
-    s16 st_offset = 0;      // the attribute array within data
-    s16 tri_offset = 0;     // the face array within data
-    s16 data_size = 0;      // bytes the game DMAs; every array lies inside it
+    s16 vertex_count = 0;          // SkyVertex and SkyVertexAttr records
+    s16 tri_count = 0;             // SkyFace records
+    s16 vertex_offset = 0;         // within data (0 on the disc)
+    s16 st_offset = 0;             // the attribute array within data
+    s16 tri_offset = 0;            // the face array within data
+    s16 data_size = 0;             // bytes the game DMAs; every array lies inside it
 };
 
 static_assert(sizeof(SkyClusterHeader) == 0x20);
@@ -77,8 +77,8 @@ static_assert(sizeof(SkyClusterHeader) == 0x20);
 // A vertex (8 bytes); the game uses only its direction (the sky is drawn
 // with GS Z = 0).
 struct SkyVertex {
-    s16 x = 0;
-    s16 y = 0;
+    s16 x = 0;      // raw
+    s16 y = 0;      // raw
     s16 z = 0;      // up
     s16 alpha = 0;  // textured shells: the low byte is the vertex alpha (0x80 = 1.0)
 
@@ -89,21 +89,25 @@ static_assert(sizeof(SkyVertex) == 8);
 
 // The per-vertex attribute word: ST for textured shells, RGBA for gouraud ones.
 struct SkyVertexAttr {
+    // The word's four bytes as stored.
     std::array<u8, 4> bytes{};
 
     // (s, t) as the game reads them: zero-extended u16 (pextlh with zero), 4.12.
-    std::array<u16, 2> st_raw() const {
+    [[nodiscard]] std::array<u16, 2> st_raw() const {
         return {
             static_cast<u16>(bytes[0] | bytes[1] << 8), static_cast<u16>(bytes[2] | bytes[3] << 8)
         };
     }
 
-    std::array<f32, 2> st() const {
+    // Returns (s, t) as floats, 1.0 = 4096.
+    [[nodiscard]] std::array<f32, 2> st() const {
         const auto r = st_raw();
+
         return {r[0] / 4096.0f, r[1] / 4096.0f};
     }
 
-    std::array<u8, 4> rgba() const { return bytes; }
+    // Returns the word as a gouraud shell's RGBA.
+    [[nodiscard]] std::array<u8, 4> rgba() const { return bytes; }
 };
 
 static_assert(sizeof(SkyVertexAttr) == 4);
@@ -111,35 +115,37 @@ static_assert(sizeof(SkyVertexAttr) == 4);
 // A face: cluster-local vertex indices and a texture definition index (0xff
 // in gouraud shells). The GS draws it with no culling: winding means nothing.
 struct SkyFace {
-    std::array<u8, 3> indices{};
-    u8 texture = 0;
+    std::array<u8, 3> indices{};  // the corners, cluster-local
+    u8 texture = 0;               // the texture definition, 0xff for gouraud
 };
 
 static_assert(sizeof(SkyFace) == 4);
 
+// One cluster of a shell: its header and the three arrays read from its data.
 struct SkyCluster {
-    SkyClusterHeader header;
-    std::vector<SkyVertex> vertices;
-    std::vector<SkyVertexAttr> attrs;
-    std::vector<SkyFace> faces;
+    SkyClusterHeader header;           // the cluster header
+    std::vector<SkyVertex> vertices;   // vertex_count records
+    std::vector<SkyVertexAttr> attrs;  // vertex_count records, one per vertex
+    std::vector<SkyFace> faces;        // tri_count records
 };
 
 // A shell: {s32 cluster_count, s32 flags}, 8 zero bytes, the cluster headers.
 // RAC1 has no per-shell rotation, angular velocity or bloom in the data.
 struct SkyShell {
-    s32 cluster_count = 0;
-    s32 flags = 0;  // 0 = textured; any other value = gouraud (0 or 1 on the disc)
-    std::vector<SkyCluster> clusters;
+    s32 cluster_count = 0;  // the clusters the shell has
+    s32 flags = 0;          // 0 = textured; any other value = gouraud (0 or 1 on the disc)
+    std::vector<SkyCluster> clusters;  // cluster_count clusters, in header order
 
     // What sky_draw_shell tests: the whole word, not bit 0.
-    bool textured() const { return flags == 0; }
+    [[nodiscard]] bool textured() const { return flags == 0; }
 };
 
+// One parsed sky block: its header, FX list, texture definitions and shells.
 struct Sky {
-    SkyHeader header;
-    std::vector<u8> fx_list;
-    std::vector<SkyTextureDef> texture_defs;
-    std::vector<SkyShell> shells;
+    SkyHeader header;                         // the block header
+    std::vector<u8> fx_list;                  // fx_count texture indices
+    std::vector<SkyTextureDef> texture_defs;  // texture_count definitions
+    std::vector<SkyShell> shells;             // shell_count shells, in draw order
 };
 
 // One GS vertex of a cluster's triangle list, three per face in face order.
@@ -169,13 +175,15 @@ Sky parse_sky(ByteView block);
 
 // A decoded sky texture; `index` is the definition index faces name.
 struct SkyTexture {
-    std::size_t index = 0;
-    SkyTextureDef def;
-    RgbaImage image;
+    std::size_t index = 0;  // the definition index
+    SkyTextureDef def;      // the definition
+    RgbaImage image;        // the decoded pixels
 
-    std::string key() const;  // "sky/03_128x128"
+    [[nodiscard]] std::string key() const;  // "sky/03_128x128"
 };
 
+// The indexed pixels and palette of texture `index`, not decoded. Throws if `index` is past the
+// definitions or its data is not in `block`.
 IndexedImage sky_texture_image(ByteView block, const Sky& sky, std::size_t index);
 
 // Every definition in table order (the FX textures first). PSMT8 with a CSM1

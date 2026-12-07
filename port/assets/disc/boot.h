@@ -19,13 +19,14 @@
 
 namespace openrac::assets::disc {
 
+// The lines of a disc's SYSTEM.CNF that say what it boots.
 struct SystemCnf {
     std::string boot;     // the disc path BOOT2 names, "/SCUS_971.99"
     std::string serial;   // its file name, "SCUS_971.99"
     std::string version;  // VER, empty when absent
     std::string vmode;    // VMODE, empty when absent
 
-    // Nothing when there is no BOOT2 line.
+    // Parses the text of SYSTEM.CNF. Nothing when there is no BOOT2 line.
     static std::optional<SystemCnf> parse(std::string_view text);
 };
 

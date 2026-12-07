@@ -21,17 +21,55 @@ std::vector<u8> maybe_decompress(ByteView lump) {
     return is_wad(lump) ? wad_decompress(lump) : lump.to_vector();
 }
 
+// Returns the level core header that the title world's header words in `b` stand for, its
+// offsets moved past the index tables the header is placed in front of.
+LevelCoreHeader title_core_header(ByteView b) {
+    auto h = [&](std::size_t i) {
+        return b.s32_at(4 * i);
+    };
+    const s32 p = static_cast<s32>(TitleWorld::kIndexTables);
+
+    auto range = [&](std::size_t n, std::size_t o) {
+        return ArrayRange{h(n), h(o) + p};
+    };
+    LevelCoreHeader hd{};
+
+    hd.gs_ram = range(2, 3);
+    hd.tfrags = h(4);
+    hd.sky = h(5);
+    hd.moby_classes = range(6, 7);
+    hd.tie_classes = range(8, 9);
+    hd.shrub_classes = range(0xa, 0xb);
+    hd.tfrag_textures = range(0xc, 0xd);
+    hd.moby_textures = range(0xe, 0xf);
+    hd.tie_textures = range(0x10, 0x11);
+    hd.shrub_textures = range(0x12, 0x13);
+    hd.part_textures = range(0x14, 0x15);
+    hd.fx_textures = range(0x16, 0x17);
+    hd.textures_base_offset = h(0x18);
+    hd.part_bank_offset = h(0x19);
+    hd.fx_bank_offset = h(0x1a);
+    hd.part_defs_offset = h(0x1b) + p;
+    hd.chrome_map_texture = h(0x1c);
+    hd.chrome_map_palette = h(0x1d);
+
+    return hd;
+}
+
 }  // namespace
 
 TitleLump TitleLump::parse(ByteView lump) {
     TitleLump t;
+
     t.bytes = maybe_decompress(lump);
     const ByteView b(t.bytes);
+
     auto h = [&](std::size_t i) -> std::size_t {
         return b.u32_at(4 * i);
     };
     const std::size_t base = h(1);
     const std::size_t logo_size = std::size_t{kTitleLogoWidth} * kTitleLogoHeight * 4;
+
     t.logo =
         {kTitleLogoWidth,
          kTitleLogoHeight,
@@ -45,11 +83,13 @@ TitleLump TitleLump::parse(ByteView lump) {
 
     t.fx = b.read_array<FxTextureEntry>(h(0x17), count, "FX texture table");
     t.fx_bank = std::min(base + h(0x1a), t.bytes.size());
+
     return t;
 }
 
 BootPictures BootPictures::parse(ByteView lump) {
     BootPictures p;
+
     p.m_bytes = maybe_decompress(lump);
     ByteView(p.m_bytes).check(0, 0x70, "IRX lump header");
     return p;
@@ -72,6 +112,7 @@ GsImage BootPictures::picture(BootPictureKind kind, bool pal, u32 language) cons
     }
 
     const ByteView b(m_bytes);
+
     const std::vector<u8> raw =
         wad_decompress(b.sub(b.u32_at(field), b.u32_at(field + 4), "boot picture"));
     const std::size_t n = std::size_t{kBootPictureWidth} * kBootPictureHeight * 4;
@@ -91,6 +132,7 @@ GsImage BootPictures::picture(BootPictureKind kind, bool pal, u32 language) cons
 TitleWorld TitleWorld::parse(ByteView lump) {
     const std::vector<u8> bytes = maybe_decompress(lump);
     const ByteView b(bytes);
+
     auto h = [&](std::size_t i) {
         return b.s32_at(4 * i);
     };
@@ -102,31 +144,10 @@ TitleWorld TitleWorld::parse(ByteView lump) {
     }
 
     const auto base_u = static_cast<std::size_t>(base);
-    const s32 p = static_cast<s32>(kIndexTables);
-    auto range = [&](std::size_t n, std::size_t o) {
-        return ArrayRange{h(n), h(o) + p};
-    };
-    LevelCoreHeader hd{};
-    hd.gs_ram = range(2, 3);
-    hd.tfrags = h(4);
-    hd.sky = h(5);
-    hd.moby_classes = range(6, 7);
-    hd.tie_classes = range(8, 9);
-    hd.shrub_classes = range(0xa, 0xb);
-    hd.tfrag_textures = range(0xc, 0xd);
-    hd.moby_textures = range(0xe, 0xf);
-    hd.tie_textures = range(0x10, 0x11);
-    hd.shrub_textures = range(0x12, 0x13);
-    hd.part_textures = range(0x14, 0x15);
-    hd.fx_textures = range(0x16, 0x17);
-    hd.textures_base_offset = h(0x18);
-    hd.part_bank_offset = h(0x19);
-    hd.fx_bank_offset = h(0x1a);
-    hd.part_defs_offset = h(0x1b) + p;
-    hd.chrome_map_texture = h(0x1c);
-    hd.chrome_map_palette = h(0x1d);
+    LevelCoreHeader hd = title_core_header(b);
 
     TitleWorld w;
+
     w.data.assign(bytes.begin() + base, bytes.end());
     hd.assets_decompressed_size = static_cast<s32>(w.data.size());
     w.index.assign(kIndexTables, 0);
@@ -134,15 +155,19 @@ TitleWorld TitleWorld::parse(ByteView lump) {
     w.index.insert(w.index.end(), bytes.begin(), bytes.begin() + base);
     w.core = parse_level_core(w.index, w.data.size());
     const auto gs_at = static_cast<std::size_t>(h(0));
+
     w.gs = b.sub(gs_at, base_u > gs_at ? base_u - gs_at : 0, "title world GS image").to_vector();
     const ByteView data(w.data);
+
     w.gameplay =
         data.tail(static_cast<std::size_t>(h(0x1f)), "title world gameplay block").to_vector();
     const auto scene_at = static_cast<std::size_t>(h(0x20));
     const auto logo_at = static_cast<std::size_t>(h(0x21));
+
     w.scene =
         data.sub(scene_at, logo_at > scene_at ? logo_at - scene_at : 0, "title world scene chunks")
             .to_vector();
+
     return w;
 }
 

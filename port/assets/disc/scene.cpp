@@ -53,6 +53,7 @@ std::optional<RegionTable> RegionTable::from_sectors(std::span<const s32> sector
     }
 
     t.sentinel = static_cast<u32>(sectors.back());
+
     return t;
 }
 
@@ -71,6 +72,7 @@ std::optional<std::pair<std::size_t, std::size_t>> RegionTable::chunk_in_file(st
     }
 
     const ChunkRange& c = chunks[i];
+
     return std::pair{
         std::size_t{c.sector - first_sector()} * kSector, std::size_t{c.sectors} * kSector
     };
@@ -89,6 +91,7 @@ SceneEntry SceneEntry::from_record(const SceneRecord& r) {
 
     e.ntsc = RegionTable::from_sectors(r.chunk_sectors(false));
     e.pal = RegionTable::from_sectors(r.chunk_sectors(true));
+
     return e;
 }
 
@@ -103,6 +106,8 @@ bool SceneEntry::empty() const {
 
 std::vector<SceneEntry> scene_table(const LevelHeader& h) {
     std::vector<SceneEntry> out;
+
+    out.reserve(h.scenes.size());
 
     // Convert every scene record in the level header.
     for (const SceneRecord& r : h.scenes) {
@@ -156,10 +161,104 @@ std::size_t camera_records(s32 end_tick, std::size_t index, SceneRegion region) 
     return static_cast<std::size_t>(std::min(left, tpc)) + 1;
 }
 
+namespace {
+
+// Reads the actor whose record starts at `at` in the chunk `b`. Throws when its position track
+// offset is negative or a field lies outside the chunk.
+SceneActor read_actor(ByteView b, u32 at) {
+    SceneActor a;
+
+    a.offset = at;
+    a.klass = b.s32_at(at);
+    a.unknown_04 = b.s32_at(at + 4);
+    a.unknown_08 = b.s32_at(at + 8);
+    a.track_offset = b.s32_at(at + 12);
+    a.sequence_offset = at + 0x10;
+    // The sequence header (0x1c bytes): frame count at +0x10, trigger
+    // count at +0x12, the frame offsets after it.
+    a.frame_count = b.u8_at(std::size_t{a.sequence_offset} + 0x10);
+    a.trigger_count = b.u8_at(std::size_t{a.sequence_offset} + 0x12);
+
+    // A negative offset would wrap when cast to unsigned.
+    if (a.track_offset < 0) {
+        fail("scene actor: negative position track offset");
+    }
+
+    a.frame_offsets =
+        b.read_array<u32>(std::size_t{at} + 0x2c, a.frame_count, "scene actor frame offsets");
+    a.positions = b.read_array<std::array<f32, 4>>(
+        static_cast<std::size_t>(a.track_offset), a.frame_count, "scene actor position track"
+    );
+
+    return a;
+}
+
+// Reads the subtitle record at `at` in the chunk `b`, which starts at `start`, with its texts at
+// offsets from the table's start `base`. Throws when a text has no NUL.
+Subtitle read_subtitle(ByteView b, std::size_t at, std::size_t base, s16 start) {
+    b.check(at, 16, "scene subtitle entry");
+    Subtitle s;
+
+    s.start = start;
+    s.end = b.s16_at(at + 2);
+
+    // Each subtitle has one text offset per language.
+    for (std::size_t k = 0; k < kSubtitleLanguages; ++k) {
+        s.text_offsets[k] = b.s16_at(at + 4 + 2 * k);
+    }
+
+    s.pad = b.s16_at(at + 14);
+
+    // Resolve each language's text from its offset.
+    for (std::size_t k = 0; k < kSubtitleLanguages; ++k) {
+        const s16 o = s.text_offsets[k];
+
+        // A negative offset means no text in this language.
+        if (o < 0) {
+            continue;
+        }
+
+        const ByteView t = b.tail(base + static_cast<std::size_t>(o), "scene subtitle text");
+        const void* nul = std::memchr(t.data(), 0, t.size());
+
+        // Subtitle text ends at a NUL; without one it would run past the chunk.
+        if (!nul) {
+            fail("scene subtitle text without a NUL");
+        }
+
+        s.text[k].assign(t.data(), static_cast<const u8*>(nul));
+    }
+
+    return s;
+}
+
+// Reads the subtitle table at `base` in the chunk `b`, up to its end marker.
+std::vector<Subtitle> read_subtitles(ByteView b, std::size_t base) {
+    std::vector<Subtitle> out;
+
+    // Read 16-byte subtitle records until the end marker; the loop exits from inside.
+    for (std::size_t at = base;; at += 16) {
+        const s16 start = b.s16_at(at);
+
+        // A start of -1 marks the end of the subtitles.
+        if (start == -1) {
+            break;
+        }
+
+        out.push_back(read_subtitle(b, at, base, start));
+    }
+
+    return out;
+}
+
+}  // namespace
+
 SceneChunk parse_scene_chunk(std::vector<u8> decompressed, std::size_t index, SceneRegion region) {
     SceneChunk c;
+
     c.bytes = std::move(decompressed);
     const ByteView b(c.bytes);
+
     c.header = b.read<ChunkHeader>(0, "scene chunk header");
     const std::size_t n_camera = camera_records(c.header.end_tick, index, region);
 
@@ -174,83 +273,16 @@ SceneChunk parse_scene_chunk(std::vector<u8> decompressed, std::size_t index, Sc
     const std::vector<u32> offsets =
         b.read_array<u32>(0x14, c.header.actor_count, "scene actor offsets");
 
+    c.actors.reserve(offsets.size());
+
     // Read each actor named by the chunk's offset list.
     for (const u32 at : offsets) {
-        SceneActor a;
-        a.offset = at;
-        a.klass = b.s32_at(at);
-        a.unknown_04 = b.s32_at(at + 4);
-        a.unknown_08 = b.s32_at(at + 8);
-        a.track_offset = b.s32_at(at + 12);
-        a.sequence_offset = at + 0x10;
-        // The sequence header (0x1c bytes): frame count at +0x10, trigger
-        // count at +0x12, the frame offsets after it.
-        a.frame_count = b.u8_at(std::size_t{a.sequence_offset} + 0x10);
-        a.trigger_count = b.u8_at(std::size_t{a.sequence_offset} + 0x12);
-
-        // A negative offset would wrap when cast to unsigned.
-        if (a.track_offset < 0) {
-            fail("scene actor: negative position track offset");
-        }
-
-        a.frame_offsets =
-            b.read_array<u32>(std::size_t{at} + 0x2c, a.frame_count, "scene actor frame offsets");
-        a.positions = b.read_array<std::array<f32, 4>>(
-            static_cast<std::size_t>(a.track_offset), a.frame_count, "scene actor position track"
-        );
-        c.actors.push_back(std::move(a));
+        c.actors.push_back(read_actor(b, at));
     }
 
     // Chunks with a subtitle table start it past the fixed part of the chunk.
     if (c.header.subtitle_offset >= kSubtitleMinOffset) {
-        const auto base = static_cast<std::size_t>(c.header.subtitle_offset);
-
-        // Read 16-byte subtitle records until the end marker; the loop exits from inside.
-        for (std::size_t at = base;; at += 16) {
-            const s16 start = b.s16_at(at);
-
-            // A start of -1 marks the end of the subtitles.
-            if (start == -1) {
-                break;
-            }
-
-            b.check(at, 16, "scene subtitle entry");
-            Subtitle s;
-            s.start = start;
-            s.end = b.s16_at(at + 2);
-
-            // Each subtitle has one text offset per language.
-            for (std::size_t k = 0; k < kSubtitleLanguages; ++k) {
-                s.text_offsets[k] = b.s16_at(at + 4 + 2 * k);
-            }
-
-            s.pad = b.s16_at(at + 14);
-
-            // Resolve each language's text from its offset.
-            for (std::size_t k = 0; k < kSubtitleLanguages; ++k) {
-                const s16 o = s.text_offsets[k];
-
-                // A negative offset means no text in this language.
-                if (o < 0) {
-                    continue;
-                }
-
-                const ByteView t =
-                    b.tail(base + static_cast<std::size_t>(o), "scene subtitle text");
-                const void* nul = std::memchr(t.data(), 0, t.size());
-
-                // Subtitle text ends at a NUL; without one it would run past the chunk.
-                if (!nul) {
-                    fail("scene subtitle text without a NUL");
-                }
-
-                s.text[k].assign(
-                    reinterpret_cast<const char*>(t.data()), static_cast<const u8*>(nul) - t.data()
-                );
-            }
-
-            c.subtitles.push_back(std::move(s));
-        }
+        c.subtitles = read_subtitles(b, static_cast<std::size_t>(c.header.subtitle_offset));
     }
 
     return c;
@@ -287,7 +319,14 @@ Scene Scene::load(
 
     // Decompress each chunk from its place in the region file.
     for (std::size_t i = 0; i < table->chunks.size(); ++i) {
-        const auto [at, size] = *table->chunk_in_file(i);
+        const auto place = table->chunk_in_file(i);
+
+        // Every index below the table's size has a place in the file.
+        if (!place) {
+            fail("scene {}: chunk {} has no place in the region file", k, i);
+        }
+
+        const auto [at, size] = *place;
         chunks.push_back(parse_scene_chunk(wad_decompress(region_file.sub(at, size)), i, region));
     }
 
@@ -323,6 +362,8 @@ Scene Scene::from_lump(ByteView lump, std::size_t index, SceneRegion region) {
     std::vector<SceneChunk> chunks;
     const auto parts = lump_chunks(lump);
 
+    chunks.reserve(parts.size());
+
     // Decompress each part of the lump as a chunk.
     for (std::size_t i = 0; i < parts.size(); ++i) {
         chunks.push_back(parse_scene_chunk(wad_decompress(parts[i]), i, region));
@@ -345,6 +386,7 @@ std::vector<s32> Scene::actor_classes() const {
 std::pair<std::size_t, u32> Scene::chunk_at(s32 tick) const {
     const s32 tpc = static_cast<s32>(ticks_per_chunk(region));
     const s32 t = std::max(tick, 0);
+
     return {static_cast<std::size_t>(t / tpc), static_cast<u32>(t % tpc)};
 }
 

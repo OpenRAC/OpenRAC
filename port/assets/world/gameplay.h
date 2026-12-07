@@ -76,63 +76,70 @@ enum class GameplaySection : u8 {
     Unused90,
 };
 
+// The number of GameplaySection values, one per header word of Ratchet & Clank's file.
 inline constexpr std::size_t kGameplaySectionCount = 37;
 
+// Returns the section's name, for messages and tools.
 std::string_view gameplay_section_name(GameplaySection section);
 
+// Where one present section lies in the file.
 struct GameplaySectionRange {
-    GameplaySection section;
-    std::size_t start = 0;
-    std::size_t end = 0;
+    GameplaySection section;  // which section
+    std::size_t start = 0;    // its first byte
+    std::size_t end = 0;      // one past its last byte
 };
 
 // A gameplay file and its section table. Borrows the bytes.
 class GameplayFile {
 public:
+    // Borrows `bytes`; the caller keeps them alive. Throws when the header does not fit.
     GameplayFile(Game game, ByteView bytes);
 
-    Game game() const { return m_game; }
+    // Returns the game the file belongs to.
+    [[nodiscard]] Game game() const { return m_game; }
 
-    ByteView bytes() const { return m_bytes; }
+    // Returns the whole file.
+    [[nodiscard]] ByteView bytes() const { return m_bytes; }
 
     // The section's offset in the file, 0 when it is absent.
-    u32 offset(GameplaySection section) const;
+    [[nodiscard]] u32 offset(GameplaySection section) const;
 
     // The present sections in file order, each running to the next section's
     // offset (the last to the end of the file).
-    std::vector<GameplaySectionRange> sections() const;
+    [[nodiscard]] std::vector<GameplaySectionRange> sections() const;
 
     // The bytes of one section as sections() bounds it, or nothing.
-    std::optional<ByteView> section(GameplaySection section) const;
+    [[nodiscard]] std::optional<ByteView> section(GameplaySection section) const;
 
 private:
-    Game m_game;
-    ByteView m_bytes;
+    Game m_game;       // the game whose header layout applies
+    ByteView m_bytes;  // the file, owned by the caller
 };
 
 // ---- Level settings ----
 
 // Section 0x00, 0x50 bytes in rac1.
 struct LevelSettings {
-    std::array<s32, 3> background_rgb{};  // 0..255; r = -1: none
-    std::array<s32, 3> fog_rgb{};         // the same
-    float fog_near = 0;
-    float fog_far = 0;
-    float fog_near_intensity = 0;
-    float fog_far_intensity = 0;
-    float death_height = 0;  // below it the player dies
-    std::array<float, 3> ship_position{};
-    float ship_yaw = 0;  // rotation about Z
-    s32 ship_path = 0;   // into the paths
-    s32 ship_camera_cuboid_first = 0;
-    s32 ship_camera_cuboid_last = 0;
+    std::array<s32, 3> background_rgb{};   // 0..255; r = -1: none
+    std::array<s32, 3> fog_rgb{};          // the same
+    float fog_near = 0;                    // +0x18: where the fog starts
+    float fog_far = 0;                     // +0x1c: where it ends
+    float fog_near_intensity = 0;          // +0x20: its strength at fog_near
+    float fog_far_intensity = 0;           // +0x24: its strength at fog_far
+    float death_height = 0;                // below it the player dies
+    std::array<float, 3> ship_position{};  // where the ship is created
+    float ship_yaw = 0;                    // rotation about Z
+    s32 ship_path = 0;                     // into the paths
+    s32 ship_camera_cuboid_first = 0;      // +0x40: the first ship camera cuboid
+    s32 ship_camera_cuboid_last = 0;       // +0x44: the last ship camera cuboid
 
     // Where the loader creates the player's ship: when x > 0 it creates the
     // ship moby at the position with this yaw (moby+0x48); x <= 0 means the
     // level has no ship.
-    bool has_ship() const { return ship_position[0] > 0.0f; }
+    [[nodiscard]] bool has_ship() const { return ship_position[0] > 0.0f; }
 };
 
+// Reads section 0x00. Throws when it is absent or too short.
 LevelSettings read_level_settings(const GameplayFile& file);
 
 // ---- Moby instances ----
@@ -155,26 +162,26 @@ struct MobyInstance {
     // +0x10 / +0x14: the values moby+0xb4 / +0xb6 start from (+0x14 once the
     // mission is done; the game decides).
     s32 start_value = 0;
-    s32 start_value_done = 0;
-    s32 class_id = 0;  // +0x18: the moby class number
+    s32 start_value_done = 0;  // +0x14
+    s32 class_id = 0;          // +0x18: the moby class number
     // +0x1c: the instance scale; moby+0x2c is the class scale (class header
     // +0x24) times this.
     float scale = 0;
     // +0x20: moby+0x32 (s16). Wrench calls it an f32; the loader reads an
     // integer (64 on Novalis), which the moby renderer culls and fades by.
     s32 draw_distance = 0;
-    s32 update_distance = 0;  // +0x24: moby+0x30 (byte)
-    s32 unused_28 = 0;        // 32 on the disc
-    s32 unused_2c = 0;        // 64 on the disc
-    std::array<float, 3> position{};
+    s32 update_distance = 0;          // +0x24: moby+0x30 (byte)
+    s32 unused_28 = 0;                // 32 on the disc
+    s32 unused_2c = 0;                // 64 on the disc
+    std::array<float, 3> position{};  // +0x30: world units
     // +0x3c: Euler angles in radians (moby+0x40); the matrix is
     // Rz(z) * Ry(y) * Rx(x), x applied first.
     std::array<float, 3> rotation{};
-    s32 group = 0;      // +0x48: the moby group or -1 (moby+0x21)
-    s32 is_rooted = 0;  // non-zero: z = the ground below + rooted_distance
-    float rooted_distance = 0;
-    s32 unknown_54 = 0;
-    s32 pvar_index = 0;  // +0x58: or -1
+    s32 group = 0;              // +0x48: the moby group or -1 (moby+0x21)
+    s32 is_rooted = 0;          // non-zero: z = the ground below + rooted_distance
+    float rooted_distance = 0;  // +0x50
+    s32 unknown_54 = 0;         // +0x54: meaning not known yet
+    s32 pvar_index = 0;         // +0x58: or -1
     // +0x5c: 0 lets the occlusion mappings decide (occlusion.h); otherwise the
     // moby is always visible (moby+0x36 = 0x7f80).
     s32 occlusion = 0;
@@ -191,9 +198,10 @@ struct MobyInstance {
     s32 unknown_74 = 0;
 
     // moby+0x3c..0x3e: the low three bytes of b * 0x10000 + g * 0x100 + r.
-    std::array<u8, 3> ambient_rgb() const;
+    [[nodiscard]] std::array<u8, 3> ambient_rgb() const;
 
-    u16 mode() const { return static_cast<u16>(mode_bits); }
+    // Returns the low 16 bits of mode_bits, the part moby+0x34 holds.
+    [[nodiscard]] u16 mode() const { return static_cast<u16>(mode_bits); }
 };
 
 // The static instances: `s32 static_count, s32 spawnable_count, pad[2]`, then
@@ -208,10 +216,11 @@ std::vector<s32> read_class_list(const GameplayFile& file, GameplaySection secti
 
 // Per-instance class variables.
 struct PvarFixup {
-    s32 pvar_index = 0;
-    s32 offset = 0;  // the byte offset of an s32 inside the block
+    s32 pvar_index = 0;  // the block it applies to
+    s32 offset = 0;      // the byte offset of an s32 inside the block
 };
 
+// The two fixup lists the loader applies to the pvar blocks.
 struct PvarFixups {
     // Section 0x50: the s32 is a gameplay instance index; the loader replaces
     // it with the runtime moby index (-1 when that instance was not created).
@@ -229,8 +238,9 @@ PvarFixups read_pvar_fixups(const GameplayFile& file);
 // when absent.
 std::vector<u8> read_pvar_shared_data(const GameplayFile& file);
 
+// One record of section 0x4c: a pvar field that points into the shared data blob.
 struct PvarSharedRecord {
-    u16 pvar_index = 0;
+    u16 pvar_index = 0;   // the block it applies to
     u16 offset = 0;       // the field in the block
     s32 data_offset = 0;  // into the shared data blob
 };
@@ -266,10 +276,10 @@ std::vector<std::optional<std::vector<u8>>> read_pvars(
 // Section 0x80: the fog zones.
 // One end of a transition: the level fog at t = 0 or t = 1.
 struct EnvTransitionSide {
-    float near_distance = 0;
-    float near_density = 0;
-    float far_distance = 0;
-    float far_density = 0;
+    float near_distance = 0;  // where the fog starts
+    float near_density = 0;   // its density there
+    float far_distance = 0;   // where it ends
+    float far_density = 0;    // its density there
 };
 
 // One transition (0x80 bytes) as the loader copies it.
@@ -284,21 +294,25 @@ struct EnvTransition {
     std::array<s32, 2> hero_light{};
     // Bit 0 cross-fades the hero's lighting, bit 1 lerps the level fog.
     u32 flags = 0;
-    std::array<u32, 2> fog_colour{};  // bytes r, g, b
-    std::array<EnvTransitionSide, 2> side{};
-    u32 unused_7c = 0;
+    std::array<u32, 2> fog_colour{};          // bytes r, g, b
+    std::array<EnvTransitionSide, 2> side{};  // the fog at t = 0 and t = 1
+    u32 unused_7c = 0;                        // +0x7c
 
-    bool lerps_fog() const { return (flags & 2) != 0; }
+    // True when the transition lerps the level fog (flags bit 1).
+    [[nodiscard]] bool lerps_fog() const { return (flags & 2) != 0; }
 
-    bool lerps_hero_light() const { return (flags & 1) != 0; }
+    // True when the transition cross-fades the hero's lighting (flags bit 0).
+    [[nodiscard]] bool lerps_hero_light() const { return (flags & 1) != 0; }
 
-    std::array<u8, 3> fog_rgb(std::size_t side_index) const;
+    // Returns the fog colour of side 0 or 1 as 8-bit channels. Throws std::out_of_range past 1.
+    [[nodiscard]] std::array<u8, 3> fog_rgb(std::size_t side_index) const;
 };
 
+// Section 0x80 as read: the circles the game tests first, and the transitions.
 struct EnvTransitions {
     // A 2-D bounding circle in XY per transition: x, y, z (unread), r^2.
     std::vector<std::array<float, 4>> circles;
-    std::vector<EnvTransition> transitions;
+    std::vector<EnvTransition> transitions;  // one per circle, in the same order
 };
 
 // `s32 count, pad[3]`, count circles, then count records; the loader's -1 ->
@@ -310,10 +324,12 @@ EnvTransitions read_env_transitions(const GameplayFile& file);
 // Sections 0x7c and 0x78.
 struct GameplayPointLight {
     std::array<float, 4> position{};  // x, y, z, and the squared radius
-    u32 rgba = 0;
+    u32 rgba = 0;                     // the light's colour, four bytes in one word
 };
 
+// The point lights and the grid that finds the ones near a place.
 struct GameplayPointLights {
+    // The lights, by light index.
     std::vector<GameplayPointLight> lights;
     // The grid section's words as stored: 64 x 64 cells of 16 units after a
     // 0x10-byte header; a cell's word is the offset of its list `s32 count,
@@ -321,6 +337,7 @@ struct GameplayPointLights {
     std::vector<u32> grid;
 };
 
+// Reads sections 0x7c (the lights) and 0x78 (the grid); an absent section reads as empty.
 GameplayPointLights read_point_lights(const GameplayFile& file);
 
 }  // namespace openrac::assets

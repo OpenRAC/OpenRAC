@@ -124,6 +124,7 @@ const DiscLayout& disc_layout(const GameVersion& version) {
 std::span<const s32> SceneRecord::chunk_sectors(bool pal_region) const {
     const auto& all = pal_region ? pal : ntsc;
     const auto zero = std::find(all.begin(), all.end(), 0);
+
     return {all.data(), static_cast<std::size_t>(zero - all.begin())};
 }
 
@@ -193,6 +194,7 @@ ProbedSize probe_lump_size(ByteView head) {
     if (head.size() >= 0x30 && std::memcmp(head.data(), "VAGp", 4) == 0) {
         const u32 be = head.u32_at(0x0c);
         const u32 size = (be >> 24) | ((be >> 8) & 0xff00) | ((be << 8) & 0xff0000) | (be << 24);
+
         return {0x30 + u64{size}, true};
     }
 

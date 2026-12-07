@@ -31,6 +31,83 @@ u64 time_stamp(const u8* p) {
            | static_cast<u64>(p[4] >> 1);
 }
 
+// Checks the pack header at `i` of `data`. Throws when it is cut short or not MPEG-2.
+void check_pack_header(ByteView data, std::size_t i) {
+    const u8* d = data.data();
+
+    // The MPEG-2 pack header is 14 bytes long.
+    if (i + 14 > data.size()) {
+        fail("pss: truncated pack header at {:#x}", i);
+    }
+
+    // The top two bits of the first clock byte are 01 in MPEG-2 and 00 in MPEG-1.
+    if (d[i + 4] >> 6 != 1) {
+        fail("pss: the pack at {:#x} is not MPEG-2", i);
+    }
+}
+
+// Reads the packet of stream `id` at `i` of `data`, whose `length` bytes after its 6-byte header
+// lie inside `data`. Throws when its PES header is damaged.
+PssPacket read_packet(ByteView data, std::size_t i, u8 id, std::size_t length) {
+    const u8* d = data.data();
+    const std::size_t end = i + 6 + length;
+    PssPacket packet;
+
+    packet.offset = i;
+    packet.id = id;
+
+    // Only PES streams have a PES header; the others carry their payload as is.
+    if (id == kPssSystemHeader || id == kPssPadding || !is_pes_stream(id)) {
+        packet.payload = data.sub(i + 6, length);
+        return packet;
+    }
+
+    // The MPEG-2 PES header: '10' marker, flags, header data length.
+    if (length < 3 || d[i + 6] >> 6 != 2) {
+        fail("pss: packet {:#x} at {:#x} has no MPEG-2 PES header", id, i);
+    }
+
+    const u8 flags = d[i + 7];
+    const std::size_t header_length = d[i + 8];
+    const std::size_t body = i + 9 + header_length;
+
+    // The PES header must lie inside the packet.
+    if (body > end) {
+        fail("pss: the PES header of {:#x} at {:#x} is longer than the packet", id, i);
+    }
+
+    // The presentation time stamp is present when its flag bit is set and the header has room.
+    if ((flags & 0x80) && header_length >= 5) {
+        packet.pts = time_stamp(d + i + 9);
+    }
+
+    // The decode time stamp is present when both flag bits are set and the header has room.
+    if ((flags & 0xc0) == 0xc0 && header_length >= 10) {
+        packet.dts = time_stamp(d + i + 14);
+    }
+
+    const ByteView payload = data.sub(body, end - body);
+
+    // Private stream 1 holds the audio, behind a short sub-stream header.
+    if (id == kPssPrivate1) {
+        // The sub-stream header must be present and carry the audio sub-stream id.
+        if (payload.size() < 4 || std::memcmp(payload.data(), kAudioSubstream, 3) != 0) {
+            fail("pss: private stream 1 at {:#x} has no audio sub-stream header", i);
+        }
+
+        packet.kind = PssStreamKind::Audio;
+        packet.id = payload.data()[3];
+        packet.payload = payload.tail(4);
+    } else if (id >= kPssVideo) {
+        packet.kind = PssStreamKind::Video;
+        packet.payload = payload;
+    } else {
+        packet.payload = payload;
+    }
+
+    return packet;
+}
+
 }  // namespace
 
 std::optional<PssPacket> PssDemuxer::next() {
@@ -56,16 +133,7 @@ std::optional<PssPacket> PssDemuxer::next() {
 
         // A pack header carries only the clock; it is checked and skipped.
         if (id == kPssPack) {
-            // The MPEG-2 pack header is 14 bytes long.
-            if (i + 14 > size) {
-                fail("pss: truncated pack header at {:#x}", i);
-            }
-
-            // The top two bits of the first clock byte are 01 in MPEG-2 and 00 in MPEG-1.
-            if (d[i + 4] >> 6 != 1) {
-                fail("pss: the pack at {:#x} is not MPEG-2", i);
-            }
-
+            check_pack_header(m_data, i);
             m_pos = i + 14 + (d[i + 13] & 7);
             ++m_packs;
             continue;
@@ -97,60 +165,7 @@ std::optional<PssPacket> PssDemuxer::next() {
         }
 
         m_pos = end;
-        PssPacket packet;
-        packet.offset = i;
-        packet.id = id;
-
-        // Only PES streams have a PES header; the others carry their payload as is.
-        if (id == kPssSystemHeader || id == kPssPadding || !is_pes_stream(id)) {
-            packet.payload = m_data.sub(i + 6, length);
-            return packet;
-        }
-
-        // The MPEG-2 PES header: '10' marker, flags, header data length.
-        if (length < 3 || d[i + 6] >> 6 != 2) {
-            fail("pss: packet {:#x} at {:#x} has no MPEG-2 PES header", id, i);
-        }
-
-        const u8 flags = d[i + 7];
-        const std::size_t header_length = d[i + 8];
-        const std::size_t body = i + 9 + header_length;
-
-        // The PES header must lie inside the packet.
-        if (body > end) {
-            fail("pss: the PES header of {:#x} at {:#x} is longer than the packet", id, i);
-        }
-
-        // The presentation time stamp is present when its flag bit is set and the header has room.
-        if ((flags & 0x80) && header_length >= 5) {
-            packet.pts = time_stamp(d + i + 9);
-        }
-
-        // The decode time stamp is present when both flag bits are set and the header has room.
-        if ((flags & 0xc0) == 0xc0 && header_length >= 10) {
-            packet.dts = time_stamp(d + i + 14);
-        }
-
-        ByteView payload = m_data.sub(body, end - body);
-
-        // Private stream 1 holds the audio, behind a short sub-stream header.
-        if (id == kPssPrivate1) {
-            // The sub-stream header must be present and carry the audio sub-stream id.
-            if (payload.size() < 4 || std::memcmp(payload.data(), kAudioSubstream, 3) != 0) {
-                fail("pss: private stream 1 at {:#x} has no audio sub-stream header", i);
-            }
-
-            packet.kind = PssStreamKind::Audio;
-            packet.id = payload.data()[3];
-            packet.payload = payload.tail(4);
-        } else if (id >= kPssVideo) {
-            packet.kind = PssStreamKind::Video;
-            packet.payload = payload;
-        } else {
-            packet.payload = payload;
-        }
-
-        return packet;
+        return read_packet(m_data, i, id, length);
     }
 }
 
@@ -190,6 +205,7 @@ PssStreams demux_pss(ByteView data) {
     out.packs = demuxer.packs();
     out.ended = demuxer.ended();
     out.trailing = data.size() - demuxer.position();
+
     return out;
 }
 
@@ -210,6 +226,7 @@ PssAudioHeader parse_pss_audio_header(ByteView bytes) {
     }
 
     PssAudioHeader h;
+
     h.type = bytes.u32_at(0x08);
     h.rate = bytes.u32_at(0x0c);
     h.channels = bytes.u32_at(0x10);
@@ -240,9 +257,12 @@ PssAudioHeader parse_pss_audio_header(ByteView bytes) {
 
 PssAudio PssAudio::parse(ByteView bytes) {
     PssAudio audio;
+
     audio.header = parse_pss_audio_header(bytes);
     const ByteView body = bytes.tail(kPssAudioHeaderSize);
+
     audio.body = body.sub(0, std::min<std::size_t>(body.size(), audio.header.body_size));
+
     return audio;
 }
 
@@ -257,6 +277,30 @@ std::size_t PssAudio::samples() const {
 double PssAudio::seconds() const {
     return static_cast<double>(samples()) / header.rate;
 }
+
+namespace {
+
+// Writes the frame `pcm` into channel `c` of the stereo `out` from sample `at`; a mono track's
+// frame into both channels.
+void write_frame(
+    std::vector<s16>& out,
+    const std::array<s16, kAdpcmFrameSamples>& pcm,
+    std::size_t at,
+    std::size_t c,
+    bool mono
+) {
+    // Write each sample into the stereo output.
+    for (std::size_t k = 0; k < kAdpcmFrameSamples; ++k) {
+        out[2 * (at + k) + c] = pcm[k];
+
+        // A mono track is duplicated into both channels.
+        if (mono) {
+            out[2 * (at + k) + 1] = pcm[k];
+        }
+    }
+}
+
+}  // namespace
 
 std::vector<s16> PssAudio::decode() const {
     const std::size_t interleave = header.interleave;
@@ -276,15 +320,7 @@ std::vector<s16> PssAudio::decode() const {
                 const auto pcm = decode_adpcm_frame(block + f * kAdpcmFrameBytes, history[c]);
                 const std::size_t at = b * per_block + f * kAdpcmFrameSamples;
 
-                // Write each sample into the stereo output.
-                for (std::size_t k = 0; k < kAdpcmFrameSamples; ++k) {
-                    out[2 * (at + k) + c] = pcm[k];
-
-                    // A mono track is duplicated into both channels.
-                    if (channels == 1) {
-                        out[2 * (at + k) + 1] = pcm[k];
-                    }
-                }
+                write_frame(out, pcm, at, c, channels == 1);
             }
         }
     }
