@@ -32,7 +32,8 @@ stay hidden, and nothing moves.
 A small bar at the bottom of the screen, in five tabs: Camera, Lens, Look, Light and Scene. Change
 the tab with `Tab` / `Shift+Tab` (L1 / R1 on a controller) or click it. Pick a chip with Left and
 Right, change it with Up and Down, or click it. A picked slider shows its track: drag it. The line
-above the bar says what the picked chip does.
+above the bar says what the picked chip does. A row too long for the screen slides to keep the
+picked chip in view; drag it sideways with a finger or the mouse to see the rest.
 
 ### Camera
 

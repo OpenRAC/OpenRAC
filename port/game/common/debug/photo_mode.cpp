@@ -1057,6 +1057,10 @@ struct Motion {
     float pick_w = 0.0f;
     float slide = 0.0f;                        // the open row's slide
     float slide_from = 0.0f;                   // the last tab's row's slide, as it fades out
+    float drag = -1.0f;      // the open row's slide a finger set (below 0: it follows the pick)
+    float drag_from = 0.0f;  // the slide when that drag began
+    int drag_pick = -1;      // the pick then: a new pick lets the row follow it again
+    bool dragging = false;   // a finger is sliding the row now
     float width = 0.0f;                        // the bar's inner width
     int tip = -1;                              // the setting whose tip is shown
     int tip_from = -1;                         // the one before, fading out
@@ -1285,9 +1289,10 @@ void draw_row(
             const std::string id = std::format("##photo_chip{}", setting);
             const bool pressed = ImGui::InvisibleButton(id.c_str(), ImVec2(row.widths[n], height));
             hovered = ImGui::IsItemHovered();
+            const float slop = dp(8.0f);
             // A press picks the chip; on a choice or an action it also moves it on. A slider
-            // moves on its track, not by the press.
-            if (pressed) {
+            // moves on its track, not by the press. A drag along the row is not a press.
+            if (pressed && ImGui::GetIO().MouseDragMaxDistanceSqr[0] <= slop * slop) {
                 // Only a choice or an action steps.
                 if (kSpecs[setting].kind != Kind::Slider) {
                     step_setting(setting, 1);
@@ -1596,6 +1601,7 @@ void draw_bar(float appear, bool live) {
         motion.tab_t = 0.0f;
         motion.slide_from = motion.slide;
         motion.slide = 0.0f;
+        motion.drag = -1.0f;
         motion.pick_x = -1.0f;
     }
     motion.tab_t = std::min(1.0f, motion.tab_t + frame_seconds() / kTabSeconds);
@@ -1661,8 +1667,40 @@ void draw_bar(float appear, bool live) {
     }
     ease(motion.pick_x, row.pick_from, kUiRate);
     ease(motion.pick_w, row.pick_width, kUiRate);
+    const float y = a.y + pad + line_h + gap;
+    const float slop = dp(8.0f);
+    const ImVec2 held_at = ImGui::GetIO().MouseClickedPos[0];
+    const float pick_at = a.x + pad - motion.slide + row.pick_from;
+    // The picked slider's own drag moves its knob, not the row.
+    const bool on_slider = pick >= 0 && kSpecs[pick].kind == Kind::Slider && held_at.x >= pick_at
+                           && held_at.x <= pick_at + row.pick_width;
+    // Let go: the next drag starts anew.
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        motion.dragging = false;
+    }
+    // A finger or the mouse dragging a row longer than its room slides it by hand.
+    if (live && row.total > room && (motion.dragging || !on_slider)
+        && ImGui::IsMouseDragging(ImGuiMouseButton_Left, slop) && held_at.x >= a.x + pad
+        && held_at.x <= a.x + pad + room && held_at.y >= y && held_at.y <= y + chip_h) {
+        // The drag's first frame: it starts from where the row is.
+        if (!motion.dragging) {
+            motion.dragging = true;
+            motion.drag_from = motion.slide;
+        }
+        motion.drag = std::clamp(
+            motion.drag_from - ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, slop).x,
+            0.0f,
+            row.total - room
+        );
+        motion.drag_pick = pick;
+    }
+    // A new pick (a key, a tap): the row follows it again.
+    if (motion.drag >= 0.0f && (pick != motion.drag_pick || row.total <= room)) {
+        motion.drag = -1.0f;
+    }
     const float slide =
-        row.total > room
+        motion.drag >= 0.0f ? motion.drag
+        : row.total > room
             ? std::clamp(
                   row.pick_from + row.pick_width * 0.5f - room * 0.5f, 0.0f, row.total - room
               )
@@ -1670,7 +1708,6 @@ void draw_bar(float appear, bool live) {
     ease(motion.slide, slide, kUiRate);
 
     // The rows: the open one coming in from the way the tab went, the last one going out.
-    const float y = a.y + pad + line_h + gap;
     const float t = out_cubic(motion.tab_t);
     const float shift = dp(36.0f) * motion.tab_dir;
     list->PushClipRect(
