@@ -267,6 +267,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/gl.cpp
   renderer/gl/gl_stats.cpp
   renderer/effects/haze.cpp
+  renderer/effects/photo_dof.cpp
   renderer/effects/strip_clip.cpp
   renderer/effects/screen_effect.cpp
   renderer/renderer.cpp
@@ -350,6 +351,8 @@ add_library(openrac_renderer_ui STATIC
   renderer/ui/menu_icons.cpp
   renderer/ui/overlay_draw.cpp
   renderer/ui/overlay_list.cpp
+  renderer/ui/photo_look.cpp
+  renderer/ui/photo_prints.cpp
   renderer/ui/picture_blit.cpp
   renderer/ui/touch_icons.cpp
   renderer/ui/touch_overlay.cpp
@@ -890,6 +893,7 @@ openrac_warnings(hero_shadow_test)
 add_test(NAME hero_shadow_cpu COMMAND hero_shadow_test)
 openrac_add_test(moby_shadow LIBS openrac_scene)
 openrac_add_test(moby_key_gap LIBS openrac_scene)
+openrac_add_test(moby_packed_frame LIBS openrac_scene)
 openrac_add_test(moby_port_memory LIBS openrac_scene)
 openrac_add_test(hero_attachments SOURCES tests/hero_attachments_test.cpp
   game/rac1/host/hero_attachments.c INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")

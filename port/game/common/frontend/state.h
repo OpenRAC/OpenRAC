@@ -41,6 +41,7 @@
 #include "platform/input.h"
 #include "platform/window.h"
 #include "renderer/effects/haze.h"
+#include "renderer/effects/photo_dof.h"
 #include "renderer/effects/screen_effect.h"
 #include "renderer/effects/shadows.h"
 #include "renderer/gl/framebuffer.h"
@@ -331,6 +332,7 @@ struct SceneRenderState {
     enhanced::Bloom bloom;
     enhanced::AgxPreview agx;
     renderer::Haze haze;
+    renderer::PhotoDof photo_dof;
     renderer::FrameBuffer frame;
     // The last frame the game drew its world in, for menus and background readbacks.
     renderer::FrameBuffer last_world;

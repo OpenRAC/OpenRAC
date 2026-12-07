@@ -113,6 +113,7 @@ enum class Id : std::uint8_t {
     SkipCutscenes,
     CutsceneWidescreen,
     GameFixes,
+    PhotoMode,
     // Controls
     ControlsFile,
     ControlsPlayer,

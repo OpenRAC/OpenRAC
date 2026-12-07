@@ -465,6 +465,12 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::GameFixes:
             it.shown = fixes::count() > 0;
             return it;
+        case Id::PhotoMode:
+            // The menu opened over photo mode ends it.
+            if (s.photo.on) {
+                it.label = "Leave photo mode";
+            }
+            return it;
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -917,6 +923,14 @@ bool act(Id id, int by) {
             return false;
         case Id::GameFixes:
             return false;  // its switches, one a fix (draw_fixes)
+        case Id::PhotoMode:
+            // Photo mode starts or ends once the menu closes; it needs the picture free.
+            if (s.photo.on) {
+                leave_photo_mode();
+            } else {
+                enter_photo_mode();
+            }
+            return true;
 
         // ---- Controls ----
         case Id::ControlsFile:

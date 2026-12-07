@@ -47,8 +47,10 @@
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/input_latency.h"
 #include "game/common/frontend/pacing.h"
+#include "game/common/frontend/photo_pose.h"
 #include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/step_glide.h"
 #include "mod_menu.h"
 #include "mod_overlay.h"
 #include "mods.h"
@@ -108,6 +110,28 @@ struct FrameCost {
 // [debug tools] The picture being drawn is a paused game's (hold). Only the thread that opened the
 // window touches it.
 bool g_held = false;
+
+// A step's glide (step_glide.h): when it began, how long it lasts and how it moves. None while
+// `glide_seconds` is 0. `glide_pending`: asked for, it begins with the step tick's own frame.
+std::chrono::steady_clock::time_point g_glide_start{};
+double g_glide_seconds = 0.0;
+step_glide::Ease g_glide_ease = step_glide::Ease::Smooth;
+bool g_glide_pending = false;
+
+// The glide's share at `now`, while one runs.
+std::optional<float> glide_alpha(std::chrono::steady_clock::time_point now) {
+    // No glide, or it has ended.
+    if (g_glide_seconds <= 0.0) {
+        return std::nullopt;
+    }
+    const double since = std::chrono::duration<double>(now - g_glide_start).count();
+    // Past its end: the new tick as it is, and the glide is over.
+    if (since >= g_glide_seconds) {
+        g_glide_seconds = 0.0;
+        return std::nullopt;
+    }
+    return step_glide::alpha(since, g_glide_seconds, g_glide_ease);
+}
 
 // What between() slept for the low-latency frames before the frame it draws, for draw_kept to
 // pass on as the frame begins (Window::latency_begin); 0 for the others.
@@ -976,7 +1000,8 @@ void present_frame(FramePresentation& output) {
         [=] { present(shown, width, height, window_width, window_height, false, aspect); },
         output.source_frame
     );
-    {
+    // Photo mode's picture has no on-screen pad over it.
+    if (!debug_overlay::photo_mode_on()) {
         const stats::Scope touch("touch pad");
         draw_touch_pad(window_width, window_height);
     }
@@ -1158,11 +1183,28 @@ void draw_kept(bool first, bool held) try {
     // shown after the game opened a menu); none for a picture left standing over a load.
     output->overlay_phase = held ? 0u : g->kept->overlay_phase;
     output->camera_debug = debug_overlay::camera_debug_frame();
+    // Photo mode's pose for Ratchet, over the kept scene's (only what is drawn).
+    if (g->kept) {
+        const auto& photo = output->camera_debug.photo;
+        pose_hero(*g->kept, photo ? photo->pose : std::nullopt, output->camera_debug.seconds);
+    }
     output->dump_draws = renderer::g_dump_draws;
     const auto display = next_display(output->started);
     output->alpha = interpolating() ? alpha_at(display) : 1.0f;
-    // Not while the debug overlay holds the game: no tick comes to correct the guess.
-    const CameraTurn turn = g_held ? CameraTurn{} : latch_camera(*g->kept, output->alpha, display);
+    // The step tick's frame: its glide begins now, at the last tick's picture.
+    if (first && g_glide_pending) {
+        g_glide_pending = false;
+        g_glide_start = output->started;
+    }
+    const std::optional<float> glide = glide_alpha(output->started);
+    // A step's glide: the frames move from the last tick to the new one at its pace.
+    if (glide) {
+        output->alpha = *glide;
+    }
+    // Not while the debug overlay holds the game or a step glides: no tick comes to correct the
+    // guess.
+    const CameraTurn turn =
+        g_held || glide ? CameraTurn{} : latch_camera(*g->kept, output->alpha, display);
     output->latch_yaw = turn.yaw;
     output->latch_pivot = turn.pivot;
     output->latch_pitch = turn.pitch;
@@ -1403,8 +1445,12 @@ void note_between(int frames, double work, double entered_late, double set_late)
 // [debug tools] While the overlay holds the game (pause): the last tick drawn again, the window's
 // events read, until it lets a tick through. False once the window was closed.
 bool hold() {
+    // Not held: the tick runs. One answer a call, so a step it lets through runs exactly one tick.
+    if (!debug_overlay::holding()) {
+        return true;
+    }
     // Pausing requires a complete presented frame before the debug UI reads it.
-    if (debug_overlay::holding() && !finish_render()) {
+    if (!finish_render()) {
         return false;
     }
 
@@ -1420,7 +1466,8 @@ bool hold() {
         }
     } sound_held;
 
-    while (g && g->window && debug_overlay::holding()) {
+    // Each held picture, until the window closes or the overlay lets go (see the loop's end).
+    while (g && g->window) {
         // The game's sound is held once, on the first held picture.
         if (!sound_held.held) {
             sound_held.held = true;
@@ -1462,8 +1509,31 @@ bool hold() {
                 std::chrono::duration<double>(interval * 0.9)
             )
         );
+        // Let go (resumed, or a step): the next tick runs.
+        if (!debug_overlay::holding()) {
+            break;
+        }
     }
     return true;
+}
+
+void start_step_glide(double seconds, bool even) {
+    g_glide_pending = true;
+    g_glide_start = std::chrono::steady_clock::now();
+    g_glide_seconds = seconds;
+    g_glide_ease = even ? step_glide::Ease::Even : step_glide::Ease::Smooth;
+}
+
+void stop_step_glide() {
+    g_glide_pending = false;
+    g_glide_seconds = 0.0;
+}
+
+bool step_gliding() {
+    return g_glide_pending
+           || g_glide_seconds > 0.0
+                  && std::chrono::steady_clock::now() - g_glide_start
+                         < std::chrono::duration<double>(g_glide_seconds);
 }
 
 }  // namespace openrac::frontend

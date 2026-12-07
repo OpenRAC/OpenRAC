@@ -114,6 +114,153 @@ std::optional<rac1::MobyFrame> key_at(
     }
 }
 
+// A key from a frame's own bytes (sequence_frame); none when they are not a frame.
+std::optional<rac1::MobyFrame> key_from(
+    const std::vector<std::uint8_t>& bytes, std::size_t joints
+) {
+    // Bytes that do not parse are none.
+    try {
+        rac1::MobyFrame f = rac1::parse_frame(assets::ByteView(bytes), 0);
+        // No quaternions, or more than a class holds.
+        if (f.header.quat_bytes == 0 || f.header.quat_bytes > 8 * kMaxJoints || joints == 0) {
+            return std::nullopt;
+        }
+        return f;
+    } catch (const assets::AssetError&) {
+        return std::nullopt;
+    }
+}
+
+// The packed frame at `frame` with its track's table at `table` for `joints` joints, unpacked as
+// Going Commando's func_002A1130, func_002A1378 and func_002A1490 do: the key's header, the
+// quaternions, then the scale and translation records. Each value starts from the table's and
+// its low two bits say how it changes: 1 adds a byte times 4, 2 adds ten bits times 4 (records:
+// takes two bytes), 3 takes two bytes (records: keeps the table's). A quaternion's w is the rest
+// of its unit length, its sign from a bit stream.
+std::vector<std::uint8_t> unpack(
+    std::span<const std::uint8_t> ram, std::uint32_t table, std::uint32_t frame, std::size_t joints
+) {
+    const auto rd_u8 = [&](std::uint32_t a) {
+        return at<std::uint8_t>(ram, a);
+    };
+    const auto rd_s8 = [&](std::uint32_t a) {
+        return at<std::int8_t>(ram, a);
+    };
+    const auto rd_s16 = [&](std::uint32_t a) {
+        return at<std::int16_t>(ram, a);
+    };
+    const std::uint32_t counts = table + static_cast<std::uint32_t>(6 * joints);
+    const std::size_t scales = rd_u8(counts + 4);
+    const std::size_t moves = rd_u8(counts + 5);
+    // Its table or its frame cannot be read.
+    if (!inside(ram, counts, 6 + 8 * (scales + moves)) || !inside(ram, frame, 4)) {
+        return {};
+    }
+    const std::size_t records = joints + scales + moves;
+    std::vector<std::uint8_t> out(0x10 + 16 * ((records + 1) / 2), 0);
+    const auto put16 = [&](std::size_t o, std::int32_t v) {
+        const auto h = static_cast<std::uint16_t>(v);
+        std::memcpy(out.data() + o, &h, 2);
+    };
+    const std::uint16_t ticks = at<std::uint16_t>(ram, frame);
+    const float rate = ticks == 0 ? 0.0f : 1.0f / static_cast<float>(ticks);
+    std::memcpy(out.data(), &rate, 4);
+    put16(4, at<std::uint16_t>(ram, frame + 2));
+    put16(6, static_cast<std::int32_t>((records + 1) >> 1));
+    put16(8, static_cast<std::int32_t>(8 * joints));
+    put16(0xA, static_cast<std::int32_t>(scales));
+    put16(0xC, static_cast<std::int32_t>(8 * (joints + scales)));
+    put16(0xE, static_cast<std::int32_t>(moves));
+
+    // The quaternions' x, y and z: three streams from the frame's +4, placed by the table's
+    // first word (two-byte values, bytes, ten-bit values three to a word).
+    const std::uint32_t stream = frame + 4;
+    const std::uint32_t places = at<std::uint32_t>(ram, table);
+    std::uint32_t wide = stream + (places & 0x3FF);
+    std::uint32_t small = stream + ((places >> 10) & 0x7FF);
+    std::uint32_t packed = stream;
+    int shift = 22;
+    // Each joint's three values.
+    for (std::size_t j = 0; j < joints; ++j) {
+        // x, y, z.
+        for (std::uint32_t k = 0; k < 3; ++k) {
+            std::int32_t v = rd_s16(table + 4 + static_cast<std::uint32_t>(6 * j) + 2 * k);
+            const int mode = v & 3;
+            // How it changes.
+            if (mode == 1) {
+                v += rd_s8(small++) * 4;
+            } else if (mode == 2) {
+                const auto word = at<std::uint32_t>(ram, packed) << shift;
+                v += (static_cast<std::int32_t>(word) >> 22) * 4;
+                shift -= 10;
+                // The word's three values are used up.
+                if (shift <= 0) {
+                    shift = 22;
+                    packed += 4;
+                }
+            } else if (mode == 3) {
+                v = rd_s16(wide);
+                wide += 2;
+            }
+            put16(0x10 + 8 * j + 2 * k, v);
+        }
+    }
+
+    // Each w, the rest of the unit length (1.15, held to 0x7FFF), negative where its bit is set.
+    std::uint32_t signs = stream + (places >> 21);
+    std::uint8_t bits = 0;
+    int left = 0;
+    // Each joint's w.
+    for (std::size_t j = 0; j < joints; ++j) {
+        float rest = 1.0f;
+        // Less the squares of x, y and z.
+        for (std::size_t k = 0; k < 3; ++k) {
+            std::int16_t c = 0;
+            std::memcpy(&c, out.data() + 0x10 + 8 * j + 2 * k, 2);
+            const float f = static_cast<float>(c) / 32768.0f;
+            rest -= f * f;
+        }
+        auto w =
+            std::min(static_cast<std::int32_t>(std::sqrt(std::max(rest, 0.0f)) * 32768.0f), 0x7FFF);
+        // A new byte of signs.
+        if (left <= 0) {
+            bits = rd_u8(signs++);
+            left = 8;
+        }
+        --left;
+        // Its sign.
+        if ((bits & 1) != 0) {
+            w = -w;
+        }
+        bits = static_cast<std::uint8_t>(bits >> 1);
+        put16(0x10 + 8 * j + 6, w);
+    }
+
+    // The scale records, then the translation records: their values from the bytes after the
+    // signs, a control byte each.
+    std::uint32_t from = signs;
+    std::uint32_t rec = counts + 6;
+    // Each record.
+    for (std::size_t r = 0; r < scales + moves; ++r, rec += 8) {
+        const std::size_t o = 0x10 + 8 * (joints + r);
+        std::uint8_t control = rd_u8(from++);
+        put16(o + 6, rd_s16(rec + 6));
+        // Its three values.
+        for (std::uint32_t k = 0; k < 3; ++k, control = static_cast<std::uint8_t>(control >> 2)) {
+            std::int32_t v = rd_s16(rec + 2 * k);
+            // How it changes.
+            if ((control & 3) == 1) {
+                v += rd_s8(from++) * 4;
+            } else if ((control & 3) == 2) {
+                v = static_cast<std::int16_t>((rd_s8(from + 1) << 8) | rd_u8(from));
+                from += 2;
+            }
+            put16(o + 2 * k, v);
+        }
+    }
+    return out;
+}
+
 // Where a moby's animation fields start (set_moby_anim_fields).
 std::uint32_t g_anim_fields = 0x50;
 // Whether the pose layers keep records (set_moby_layer_records).
@@ -165,6 +312,38 @@ std::vector<rac1::JointMatrix> moby_pose_matrices(
     std::span<const std::uint8_t> ram, std::uint32_t moby, const AnimKeys& keys
 ) {
     return evaluate_moby(ram, moby, false, &keys);
+}
+
+std::vector<std::uint8_t> sequence_frame(
+    std::span<const std::uint8_t> ram, std::uint32_t sequence, int index, std::size_t joints
+) {
+    const int count = at<std::uint8_t>(ram, sequence + 0x10);
+    // Not a frame of it.
+    if (!inside(ram, sequence, 0x1C) || index < 0 || index >= count || joints == 0
+        || joints > kMaxJoints) {
+        return {};
+    }
+    const std::uint32_t frames = sequence + 0x1C;
+    const std::uint32_t word =
+        at<std::uint32_t>(ram, frames + 4u * static_cast<std::uint32_t>(index));
+    const std::uint8_t packing = at<std::uint8_t>(ram, sequence + 0x13);
+    // Packed: unpacked from the table after the frame list.
+    if (packing != 0xFF && (word >> 28) != 0) {
+        const std::uint32_t table = frames + 4u * static_cast<std::uint32_t>(count) + 4u * packing;
+        auto out = unpack(ram, table, word & 0x0FFFFFFFu, joints);
+        return key_from(out, joints) ? out : std::vector<std::uint8_t>{};
+    }
+    const std::uint16_t qwc = at<std::uint16_t>(ram, word + 6);
+    const std::size_t size = 0x10 + 16u * qwc;
+    const auto where = locate(ram, word, size);
+    // Plain: the frame's own bytes.
+    if (!inside(ram, word, size) || !where) {
+        return {};
+    }
+    std::vector<std::uint8_t> out(
+        where->first.begin() + where->second, where->first.begin() + where->second + size
+    );
+    return key_from(out, joints) ? out : std::vector<std::uint8_t>{};
 }
 
 std::optional<KeyGap> key_gap(
@@ -262,9 +441,13 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     const auto seq_b = at<std::uint8_t>(ram, fields + 3);
     float t = at<float>(ram, fields + 4);
     std::optional<rac1::MobyFrame> a =
-        key_at(ram, keys ? keys->a : at<std::uint32_t>(ram, fields + 0x18), joints);
+        keys && !keys->a_frame.empty()
+            ? key_from(keys->a_frame, joints)
+            : key_at(ram, keys ? keys->a : at<std::uint32_t>(ram, fields + 0x18), joints);
     std::optional<rac1::MobyFrame> b =
-        key_at(ram, keys ? keys->b : at<std::uint32_t>(ram, fields + 0x1C), joints);
+        keys && !keys->b_frame.empty()
+            ? key_from(keys->b_frame, joints)
+            : key_at(ram, keys ? keys->b : at<std::uint32_t>(ram, fields + 0x1C), joints);
     bool plain = keys ? keys->plain : seq_a == seq_b && frame_b == frame_a + 1;
     if (keys) {
         t = keys->t;
