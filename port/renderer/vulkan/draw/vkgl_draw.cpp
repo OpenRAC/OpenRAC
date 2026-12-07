@@ -37,6 +37,22 @@
 #include "renderer/vulkan/pipelines/shader_compiler.h"
 #include "renderer/vulkan/vkgl_internal.h"
 
+namespace openrac::vkgl {
+namespace {
+thread_local DrawSubmissionProfile* submission_profile = nullptr;
+thread_local bool previous_profile_draw = false;
+}  // namespace
+
+ScopedDrawSubmissionProfile::ScopedDrawSubmissionProfile(DrawSubmissionProfile& profile)
+    : m_previous(std::exchange(submission_profile, &profile)),
+      m_previous_draw(std::exchange(previous_profile_draw, false)) {}
+
+ScopedDrawSubmissionProfile::~ScopedDrawSubmissionProfile() {
+    submission_profile = m_previous;
+    previous_profile_draw = m_previous_draw;
+}
+}  // namespace openrac::vkgl
+
 namespace openrac::vkgl::detail {
 
 using namespace openrac::gl;
@@ -450,6 +466,17 @@ void draw(
         }
     } timed;
 
+    auto* profile = submission_profile;
+    const bool previous_in_scope = profile && std::exchange(previous_profile_draw, false);
+    auto stage_start = profile ? Clock::now() : Clock::time_point{};
+    const auto end_stage = [&](Clock::duration DrawSubmissionProfile::* metric) {
+        if (profile) {
+            const auto now = Clock::now();
+            profile->*metric += now - stage_start;
+            stage_start = now;
+        }
+    };
+
     Program* p = g->programs.find(g->state.program);
     if (p == nullptr || !p->linked || count <= 0 || instances <= 0) {
         return;
@@ -492,12 +519,14 @@ void draw(
         renderer::render_opt::enabled(renderer::render_opt::Opt::VkDrawCache) ? g->scratch.samplers
                                                                               : own_samplers;
     samplers.clear();
+    const bool reuse_sampled_images =
+        renderer::render_opt::enabled(renderer::render_opt::Opt::VkSampledImageReuse);
 
     // Each sampler uniform the compiler gave a binding.
     for (std::size_t i = 0; i < p->compiled.uniforms.size(); ++i) {
         // A sampler with a binding: what its unit holds now.
         if (p->compiled.uniforms[i].sampler && p->compiled.uniforms[i].binding >= 0) {
-            samplers.push_back(sampled(*p, i));
+            samplers.push_back(sampled(*p, i, false, reuse_sampled_images, profile));
         }
     }
 
@@ -523,6 +552,7 @@ void draw(
                                            | renderer::graph::Stage::FragmentShader);
         image->touched = g->recording;
     }
+    end_stage(&DrawSubmissionProfile::samples);
 
     // The vertex inputs: each from its own binding, or GL's (0, 0, 0, 1).
     const VertexArray& va = vertex_array();
@@ -570,16 +600,29 @@ void draw(
         }
         ++n;
     }
+    end_stage(&DrawSubmissionProfile::geometry);
 
     // The cull, front face, depth and stencil state, when the pipeline takes it as dynamic state.
     const bool dynamic_fixed = fixed_state_dynamic();
     const FixedState fixed = dynamic_fixed ? fixed_state(t) : FixedState{};
     const VkPipeline pipeline = pipeline_for(*p, mode, t, inputs, n);
+    end_stage(&DrawSubmissionProfile::pipelines);
     if (pipeline == VK_NULL_HANDLE) {
         return;
     }
-    const auto material = material_binding(*p, t, gpu_page ? gpu_draw_count : 1);
+    const auto sets_before = profile ? g->submission.descriptor_sets : 0;
+    const auto reuses_before = profile ? g->submission.descriptor_reuses : 0;
+    const auto material =
+        material_binding(*p, t, gpu_page ? gpu_draw_count : 1, reuse_sampled_images, profile);
+    const auto descriptor_start = profile ? Clock::now() : Clock::time_point{};
     const VkDescriptorSet set = descriptors(*p, samplers);
+    if (profile) {
+        profile->descriptor_lookup += Clock::now() - descriptor_start;
+        ++profile->draws;
+        profile->descriptor_sets += g->submission.descriptor_sets - sets_before;
+        profile->descriptor_reuses += g->submission.descriptor_reuses - reuses_before;
+    }
+    end_stage(&DrawSubmissionProfile::descriptors);
     // Graphics storage descriptors can write through bindings outside the declared read set.
     if (!g->buffer_visibility.empty()) {
         for (const auto& block : p->compiled.storage) {
@@ -642,6 +685,7 @@ void draw(
 
         indirect = resolve(*arguments);
     }
+    end_stage(&DrawSubmissionProfile::geometry);
 
     ensure_rendering(t);
     VkCommandBuffer cmd = frame().main;
@@ -670,6 +714,28 @@ void draw(
             {static_cast<unsigned>(s.stencil_ref), s.stencil_value_mask, s.stencil_write_mask};
         gpu_bindings.fixed = fixed;
         auto& pending = g->gpu;
+        if (profile) {
+            previous_profile_draw = true;
+            if (previous_in_scope && pending.pending_count) {
+                const auto& before = pending.pending_bindings;
+                ++profile->indirect_neighbors;
+                profile->pipeline_breaks += before.pipeline != pipeline;
+                profile->descriptor_breaks += before.descriptors != set;
+                profile->uniform_breaks += before.dynamic_offset != gpu_bindings.dynamic_offset
+                                           || before.draw_uniform != gpu_bindings.draw_uniform;
+                profile->geometry_breaks +=
+                    before.vertices != gpu_bindings.vertices
+                    || before.offsets != gpu_bindings.offsets || before.index != index.buffer
+                    || before.index_offset != index.offset || before.index_type != vk_index;
+                profile->material_breaks +=
+                    before.materials != material.set
+                    || (material.set
+                        && material.draw != pending.pending_material_base + pending.pending_count);
+                profile->argument_breaks +=
+                    pending.pending_arguments != gpu_page->arguments.buffer
+                    || argument_offset != pending.pending_offset + pending.pending_count * 20;
+            }
+        }
         if (stats::enabled() && pending.pending_count) {
             const auto& before = pending.pending_bindings;
             const auto& after = gpu_bindings;
@@ -702,6 +768,9 @@ void draw(
             pending.pending_count += gpu_draw_count;
             pending.pending_argument_range = gpu_page->indirect_range();
             pending.merged += gpu_draw_count;
+            if (profile && previous_in_scope) {
+                profile->merged += gpu_draw_count;
+            }
             return;
         }
     }

@@ -15,7 +15,6 @@
 #include "enhanced/renderer/atmosphere.h"
 #include "enhanced/tests/probe_fixture.h"
 #include "enhanced/viewer/scene_lighting.h"
-#include "renderer/frame/colour_graph.h"
 #include "renderer/gl/framebuffer.h"
 #include "renderer/gl/gl.h"
 #include "renderer/renderer.h"
@@ -191,24 +190,20 @@ Frame render(Fixture& fixture) {
 }
 
 // Exact images and actual scheduling are compared after normalising allocation and pipeline warmup.
-void compare(Fixture& fixture, bool expected_chain = true) {
+void compare(Fixture& fixture, bool expected_atmosphere_chain = true) {
     render(fixture);
     const auto reference = render(fixture);
     const auto shared = render(fixture);
     CHECK(reference.pixels == shared.pixels);
     CHECK(reference.chains == shared.chains);
-    const bool world_colour = renderer::colour_graph_enabled()
-                              && std::any_of(
-                                  fixture.renderer.renderers().begin(),
-                                  fixture.renderer.renderers().end(),
-                                  [](const auto& bucket) { return bucket->prepares_colour_chain(); }
-                              );
-    CHECK(shared.chains == (expected_chain ? 1u : 0u) + (world_colour ? 1u : 0u));
+    // Prepared terrain draws use their own colour passes. The shared plan belongs to atmosphere.
+    CHECK(shared.chains == (expected_atmosphere_chain ? 1u : 0u));
     CHECK(std::any_of(shared.pixels.begin(), shared.pixels.end(), [](auto byte) {
         return byte > 0 && byte < 255;
     }));
     std::printf(
-        "sky chain barriers: %llu -> %llu\n",
+        "sky chain: %llu shared plans, barriers %llu -> %llu\n",
+        static_cast<unsigned long long>(shared.chains),
         static_cast<unsigned long long>(reference.barriers),
         static_cast<unsigned long long>(shared.barriers)
     );

@@ -87,7 +87,9 @@ struct Fsr3::State {
         std::array<int, 2> size, std::array<int, 2> display_size, std::string& error
     );
     // Records the chosen upscaler over colour, depth, motion, reactive mask and output.
-    [[nodiscard]] bool dispatch_upscaler(std::array<unsigned, 5> inputs, std::string& error);
+    [[nodiscard]] bool dispatch_upscaler(
+        fsr3_detail::ReconstructionImages inputs, std::string& error
+    );
     // Applies a new jitter sample and establishes current/previous camera transforms.
     [[nodiscard]] bool prepare_camera(TemporalFrame frame, float sharpness, std::string& error);
     // Installs the render-resolution world target and the synchronous reconstruction callbacks.
@@ -99,19 +101,21 @@ struct Fsr3::State {
     // Captures opaque colour before particles, restoring the target in the caller.
     void capture_opaque(const renderer::RenderTarget& target);
     // Generates static and dynamic velocity, and the float depth image consumed by AMD.
-    void draw_motion();
+    void draw_motion(const renderer::RenderTarget& target);
     // Fills camera-only velocity and float depth before dynamic objects overwrite visible motion.
-    void draw_camera_motion();
+    void draw_camera_motion(const renderer::RenderTarget& target);
     // Builds a reactive mask from particle colour differences and new-object coverage.
-    void draw_reactive();
-    // Resolves world colour, retains history and changes the caller's target to display resolution.
-    void resolve(renderer::RenderTarget& target);
+    void draw_reactive(const renderer::RenderTarget& target, unsigned world_colour);
+    // Resolves completed world colour and returns the display target after retaining history.
+    renderer::RenderTarget resolve(const renderer::RenderTarget& target, unsigned world_colour);
     // Prepares motion, reconstruction and blur without committing displayed-frame history.
-    bool resolve_images();
+    bool resolve_images(const renderer::RenderTarget& target, unsigned world_colour);
     // Records the synchronous SDK decision and its existing complete-world fallback.
-    bool upscale(unsigned blur_output);
+    bool upscale(const renderer::RenderTarget& target, fsr3_detail::ReconstructionImages images);
     // Applies blur to the completed reconstruction, retaining the unblurred fallback on resource failure.
-    void apply_blur(const renderer::Vec3& delta, unsigned blur_output);
-    void restore_world_depth();
+    void apply_blur(
+        const renderer::RenderTarget& target, const renderer::Vec3& delta, unsigned blur_output
+    );
+    void restore_world_depth(const renderer::RenderTarget& target, unsigned world_depth);
 };
 }  // namespace openrac::enhanced

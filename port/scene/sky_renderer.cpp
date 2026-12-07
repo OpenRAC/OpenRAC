@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // LevelScene's sky phase: current shadows, atmosphere transport and preserved sky colour in one scope.
+#include <algorithm>
 #include <stdexcept>
 
 #include "common/stats.h"
@@ -76,102 +77,160 @@ void LevelScene::prepare_atmosphere(
     prepare_atmosphere_inputs(input, state);
 }
 
+struct LevelScene::SkyDrawBatch {
+    struct ShellDraw {
+        unsigned vao;
+        GLsizei instances;
+        GLsizei indices;
+        std::size_t first_index;
+        renderer::TexturePool::PreparedTextureColours colours;
+        std::array<float, 3> tint;
+        renderer::Mat4 shell;
+    };
+
+    std::vector<ShellDraw> draws;
+    std::vector<renderer::RasterBuffer> geometry;
+    std::vector<unsigned> textures;
+    renderer::RenderTarget target;
+    renderer::Mat4 view_projection;
+};
+
 void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
+    // A pending graph callback keeps its batch leased, including when another view records sky
+    // before the first view has drained. Free batches retain their vector capacity.
+    const auto free = std::ranges::find_if(m_sky_draw_batches, [](const auto& batch) {
+        return batch.use_count() == 1;
+    });
+    const auto batch = free != m_sky_draw_batches.end()
+                           ? *free
+                           : m_sky_draw_batches.emplace_back(std::make_shared<SkyDrawBatch>());
+    auto& draws = batch->draws;
+    auto& geometry = batch->geometry;
+    auto& textures = batch->textures;
+    draws.clear();
+    geometry.clear();
+    textures.clear();
+
+    // Resolve any texture uploads or upscale cache misses before collecting atmosphere work.
+    for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Sky)]) {
+        const auto& primitives = m_models[group.model].primitives;
+        if (group.count == 0 || primitives.empty()) {
+            continue;
+        }
+        const auto buffers = buffers_of(group.model);
+        geometry.push_back({buffers.vertices, buffers.vertex_count * sizeof(Vertex)});
+        geometry.push_back({buffers.indices, buffers.index_count * sizeof(std::uint32_t)});
+        if (m_position_stream && buffers.positions) {
+            geometry.push_back({buffers.positions, buffers.vertex_count * 3 * sizeof(float)});
+        }
+        geometry.push_back(
+            {group.instances, static_cast<std::size_t>(group.count) * sizeof(InstanceData), true}
+        );
+        for (const Primitive& primitive : primitives) {
+            const Material& material = m_materials[static_cast<std::size_t>(primitive.material)];
+            const renderer::TextureHandle texture =
+                material.image >= 0 ? m_textures[static_cast<std::size_t>(material.image)]
+                                    : m_white;
+            const auto colours = state.textures.prepare_texture_colours(
+                texture, input.texture_filter, !material.clamp_s, !material.clamp_t
+            );
+            textures.push_back(colours.source);
+            if (colours.upscaled) {
+                textures.push_back(colours.upscaled);
+            }
+            const auto tint = m_lighting ? m_lighting->sky_tint(group.model, primitive.material)
+                                         : std::array<float, 3>{1, 1, 1};
+            draws.push_back(
+                {group.vao,
+                 group.count,
+                 static_cast<GLsizei>(primitive.index_count),
+                 primitive.first_index,
+                 colours,
+                 tint,
+                 sky_shell_matrix(input, primitive.shell)}
+            );
+        }
+    }
+    std::ranges::sort(geometry, {}, &renderer::RasterBuffer::name);
+    const auto distinct_buffers = std::ranges::unique(geometry, {}, &renderer::RasterBuffer::name);
+    geometry.erase(distinct_buffers.begin(), distinct_buffers.end());
+    std::ranges::sort(textures);
+    const auto distinct_images = std::ranges::unique(textures);
+    textures.erase(distinct_images.begin(), distinct_images.end());
+
     prepare_atmosphere_inputs(input, state);
-    const stats::Scope timing("sky colour", stats::kGpu);
-    // Allocation/preparation callbacks may leave a shadow target bound instead of world colour.
-    glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
-    glViewport(0, 0, state.target.width, state.target.height);
-    // Captures remain valid until the enclosing scoped plan records all sky consumers.
-    if (!enhanced_rendering_available()) {
-        const auto inputs = classic_colour_inputs(Layer::Sky, state);
-        renderer::raster_pass("authored sky", state.target, inputs, [&] {
-            draw_sky(input, state);
-        });
-    } else if (renderer::collecting_surface_chain()) {
+    if (!draws.empty()) {
+        // The shells follow camera rotation. Blend them in their original order.
+        renderer::Mat4 rotation = input.camera.view;
+        rotation[12] = rotation[13] = rotation[14] = 0.0f;
+        batch->view_projection = renderer::multiply(input.camera.projection, rotation);
+        batch->target = state.target;
         const auto result = renderer::colour_pass(
             "authored sky",
-            state.target,
-            [this, &input, &state] { draw_sky(input, state); },
-            renderer::ColourAttachments::Colour
+            batch->target,
+            [this, &state, batch] {
+                const stats::Scope timing("sky colour", stats::kGpu);
+                const auto& target = batch->target;
+                glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+                glViewport(0, 0, target.width, target.height);
+                glDisable(GL_SCISSOR_TEST);
+                glDisable(GL_STENCIL_TEST);
+                glDisable(GL_DEPTH_TEST);
+                glDepthMask(GL_FALSE);
+                glDisable(GL_CULL_FACE);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                glEnable(GL_BLEND);
+                glBlendEquation(GL_FUNC_ADD);
+                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+                m_sky.use();
+                glUniformMatrix4fv(
+                    m_sky.uniform("view_projection"), 1, GL_FALSE, batch->view_projection.data()
+                );
+                const int tint_uniform = m_sky.uniform("sky_tint");
+                const int shell_uniform = m_sky.uniform("shell");
+                for (const auto& draw : batch->draws) {
+                    glBindVertexArray(draw.vao);
+                    state.textures.bind_texture_colours(draw.colours, m_sky);
+                    glUniform3f(tint_uniform, draw.tint[0], draw.tint[1], draw.tint[2]);
+                    glUniformMatrix4fv(shell_uniform, 1, GL_FALSE, draw.shell.data());
+                    glDrawElementsInstanced(
+                        GL_TRIANGLES,
+                        draw.indices,
+                        GL_UNSIGNED_INT,
+                        offset(draw.first_index * sizeof(std::uint32_t)),
+                        draw.instances
+                    );
+                    ++state.stats.draw_calls;
+                    state.stats.triangles += draw.indices / 3;
+                }
+                glDisable(GL_BLEND);
+                glDepthMask(GL_TRUE);
+                glEnable(GL_DEPTH_TEST);
+                glBindVertexArray(0);
+            },
+            renderer::ColourAttachments::Colour,
+            {.textures = textures, .geometry = geometry}
         );
-        // A rejected colour phase cannot silently leave part of the sky unrendered.
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
-    } else {
-        draw_sky(input, state);
     }
-    // The fog overlay reads transport after the authored sky has preserved the background.
+    // The fog overlay composites over the authored sky.
     if (m_lighting) {
         m_lighting->draw_atmosphere_sky(state.target);
     }
 }
 
 void LevelScene::render_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
-    // Unknown providers and reference options retain immediate preparation and draw ordering.
     if (!can_prepare_atmosphere(input) || renderer::collecting_surface_chain()) {
         record_sky(input, state);
         return;
     }
     const auto result =
         renderer::run_surface_chain([this, &input, &state] { record_sky(input, state); });
-    // Compilation precedes every deferred shadow, transport and sky command.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
-}
-
-void LevelScene::draw_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
-    // The shells sit around the camera and never move with it: the view's
-    // rotation only. Each is blended over the last, without depth.
-    renderer::Mat4 rotation = input.camera.view;
-    rotation[12] = rotation[13] = rotation[14] = 0.0f;
-    const renderer::Mat4 view_projection = renderer::multiply(input.camera.projection, rotation);
-    m_sky.use();
-    glUniformMatrix4fv(m_sky.uniform("view_projection"), 1, GL_FALSE, view_projection.data());
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendEquation(GL_FUNC_ADD);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
-    glActiveTexture(GL_TEXTURE0);
-    const int tint_uniform = m_sky.uniform("sky_tint");
-    // Shell models retain their exported instance and blend order.
-    for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Sky)]) {
-        glBindVertexArray(group.vao);
-        // Each primitive can select its own texture and live shell transform.
-        for (const Primitive& primitive : m_models[group.model].primitives) {
-            const Material& material = m_materials[static_cast<std::size_t>(primitive.material)];
-            // Untextured shells use the existing white texture.
-            const renderer::TextureHandle texture =
-                material.image >= 0 ? m_textures[static_cast<std::size_t>(material.image)]
-                                    : m_white;
-            state.textures.bind_upscaled_texture_colours(
-                texture, m_sky, input.texture_filter, !material.clamp_s, !material.clamp_t
-            );
-            // Material tint changes only the RGB of this shell, preserving its alpha.
-            const auto tint = m_lighting ? m_lighting->sky_tint(group.model, primitive.material)
-                                         : std::array<float, 3>{1, 1, 1};
-            glUniform3f(tint_uniform, tint[0], tint[1], tint[2]);
-            const auto shell = sky_shell_matrix(input, primitive.shell);
-            glUniformMatrix4fv(m_sky.uniform("shell"), 1, GL_FALSE, shell.data());
-            glDrawElementsInstanced(
-                GL_TRIANGLES,
-                static_cast<GLsizei>(primitive.index_count),
-                GL_UNSIGNED_INT,
-                offset(primitive.first_index * sizeof(std::uint32_t)),
-                group.count
-            );
-            ++state.stats.draw_calls;
-            state.stats.triangles += primitive.index_count / 3;
-        }
-    }
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
-    glBindVertexArray(0);
 }
 
 }  // namespace openrac::scene

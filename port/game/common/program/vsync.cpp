@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The game's vertical blank (program::vsync, openrac_game_vsync's body in program/game_host.cpp):
+// The game's vertical blank (program::end_game_tick, called by openrac_game_vsync in game_host.cpp):
 // the end of each of the game's frames, where the program does its per-frame work. With a window
 // the frame is drawn and paced to the display; without one it is only paced. Each frame also
 // samples what a crash report says, runs the mods, logs the level and bolts the launcher reads,
@@ -303,7 +303,7 @@ static void keep_sixty_hz() {
     }
 }
 
-int vsync() {
+int end_game_tick() {
     // The game's work for this tick, for OPENRAC_MOTION_LOG: from the end of the last wait to here.
     const double tick_work =
         g_tick_resumed.time_since_epoch().count() == 0
@@ -321,16 +321,36 @@ int vsync() {
     // Render snapshots own their values, so next-tick writes precede the overlapping CPU capture.
     apply_writes();
     keep_sixty_hz();
+    // A blank with no display list sent since the last one: the game drew nothing new into the
+    // chip, and the console's screen shows the picture it showed. Waiting on a load the game sends
+    // nothing (rac1: DoSpaceTransition's waits after the flight, the whole load once Start skipped
+    // it), and the list buffers the window would read again are the old program's, which the load
+    // writes over: drawn, they came out as flat red planes and lines over the stars. Before the
+    // game's first list there is no picture to keep.
+    static bool sent_once = false;
+    const bool sent = !g_vsync_since_kick;
+    const bool keep_unsent = !sent && sent_once;
+    sent_once = sent_once || sent;
+    // A blank a send makes inside a picture the game said spans its sends draws nothing; the one
+    // that ends the picture draws the lists sent before its last too (program/picture_lists.h).
+    const bool within_picture = g_send_within_picture;
+    const std::uint32_t chain = g_chain;
+    const std::vector<std::uint32_t> earlier =
+        within_picture ? std::vector<std::uint32_t>{} : g_picture_lists.take(chain);
 #ifdef OPENRAC_FRONTEND
-    // Prepare owned CPU data before waiting; graphics and profiling storage still transfer at completion.
+    const std::uint32_t draws = g_reports_draws ? g_draws : ~0u;
+    bool keep = false;
     if (g_window) {
         const auto* ram = runtime::Memory::get().base();
         const std::span<const std::uint8_t> memory(ram, runtime::Memory::get().ram_size());
         // Imported moby classes live past RAM (rac1/host/foreign_class.c): poses read them there.
         scene::set_moby_class_region({ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW);
-
-        // Only a completed handoff may present or begin the next graphics measurement frame.
-        if (!frontend::prepare_frame(memory) || !frontend::finish_render()) {
+        // Undrawn ticks preserve the last picture, including ticks between a picture's lists.
+        static UndrawnTicks undrawn;
+        const bool in_level = openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE;
+        keep = !within_picture && undrawn.keep(g_reports_draws, draws, in_level);
+        const bool capture = !within_picture && !keep_unsent && !keep;
+        if (capture && !frontend::prepare_frame(memory, chain, earlier)) {
             leave();
         }
     }
@@ -341,22 +361,15 @@ int vsync() {
     } resume;
 
     stats::begin_frame(stats::FrameKind::Tick, static_cast<std::uint64_t>(g_frame));
-    // A blank with no display list sent since the last one: the game drew nothing new into the
-    // chip, and the console's screen shows the picture it showed. Waiting on a load the game sends
-    // nothing (rac1: DoSpaceTransition's waits after the flight, the whole load once Start skipped
-    // it), and the list buffers the window would read again are the old program's, which the load
-    // writes over: drawn, they came out as flat red planes and lines over the stars. Before the
-    // game's first list there is no picture to keep.
-    static bool sent_once = false;
-    const bool sent = !g_vsync_since_kick;
-    sent_once = sent_once || sent;
+#ifdef OPENRAC_FRONTEND
+    // Opening the tick's measurements is independent of the previous job. The packet
+    // interpreter and resource updates still need graphics ownership before committing it.
+    if (g_window && !frontend::finish_render()) {
+        leave();
+    }
+#endif
     g_vsync_since_kick = true;
     report_stall(sent || !sent_once);
-    // A blank a send makes inside a picture the game said spans its sends draws nothing; the one
-    // that ends the picture draws the lists sent before its last too (program/picture_lists.h).
-    const bool within_picture = g_send_within_picture;
-    const std::vector<std::uint32_t> earlier =
-        within_picture ? std::vector<std::uint32_t>{} : g_picture_lists.take(g_chain);
     // With a window, the renderer draws the frame from the game's memory; without one, a frame is
     // only paced, at the game's frame rate.
 #ifdef OPENRAC_FRONTEND
@@ -383,14 +396,6 @@ int vsync() {
                 : std::chrono::duration<double>(0.0)
         );
         const auto* ram = runtime::Memory::get().base();
-        const std::uint32_t draws = g_reports_draws ? g_draws : ~0u;
-        // A tick of a level on which the game drew nothing between drawn frames keeps the last
-        // picture, as the console's undrawn back buffer does (program/undrawn_ticks.h). The count
-        // is per run, like this file's other statics, until vsync's state is an object (11.4).
-        static UndrawnTicks undrawn;
-        const bool in_level = openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE;
-        // Inside a picture, what the game drew so far stays the picture's.
-        const bool keep = !within_picture && undrawn.keep(g_reports_draws, draws, in_level);
         if (!within_picture) {
             g_draws = 0;
         }
@@ -401,14 +406,14 @@ int vsync() {
 
         if (within_picture) {
             // The picture goes on: the window keeps what it shows until the blank that ends it.
-        } else if (!sent && sent_once) {
+        } else if (keep_unsent) {
             if (!frontend::keep_picture()) {
                 leave();
             }
         } else if (!keep
                    && !frontend::frame(
                        std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
-                       g_chain,
+                       chain,
                        earlier,
                        draws
                    )) {
@@ -615,7 +620,7 @@ int vsync() {
 #ifdef OPENRAC_FRONTEND
         render_pending = g_window && frontend::render_pending();
 #endif
-        // The render job owns the profiler's section stack while the game can sleep or simulate.
+        // After a frame is queued, the window thread has no active recording until the next tick.
         if (!render_pending) {
             wait.emplace("wait", profiling::ZoneColour::Idle);
         }

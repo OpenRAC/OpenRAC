@@ -206,7 +206,9 @@ void LevelScene::bind_sun_shadow(
 }
 
 void LevelScene::render_early_lighting(
-    unsigned depth, const renderer::FrameInput& input, renderer::RenderState& state
+    const renderer::SurfaceLightingInputs& surface,
+    const renderer::FrameInput& input,
+    renderer::RenderState& state
 ) {
     // Atmosphere may already have drawn the current maps before the sky. No scene or
     // camera update occurs between that preparation and this frame's early lighting.
@@ -221,20 +223,26 @@ void LevelScene::render_early_lighting(
         bind_sun_shadow(shader, input.camera, input.shadow_filter);
         bind_cloud_shadows(shader, input, true);
         bind_hero_shadow(shader);
-        glUniform1i(shader.uniform("early_ao_enabled"), state.gtao_raw != 0 ? 1 : 0);
+        glUniform1i(
+            shader.uniform("early_ao_enabled"), surface.raw_ambient_visibility != 0 ? 1 : 0
+        );
         glUniform1i(shader.uniform("early_ao"), 18);
-        glUniform1i(shader.uniform("early_ao_scale"), state.gtao_scale);
+        glUniform1i(shader.uniform("early_ao_scale"), surface.ao_scale);
         glUniform1f(
-            shader.uniform("early_ao_strength"), std::clamp(state.gtao_strength, 0.0f, 3.0f)
+            shader.uniform("early_ao_strength"), std::clamp(surface.ao_strength, 0.0f, 3.0f)
         );
         glActiveTexture(GL_TEXTURE0 + 18);
-        glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, state.gtao_raw);
+        glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, surface.raw_ambient_visibility);
         glActiveTexture(GL_TEXTURE0);
     };
     // Drawn only where it is needed (needs_early_lighting), which takes registered lighting.
-    state.early_lighting =
-        m_lighting
-        && m_lighting->render_early(depth, input, state.target, std::cref(bind_lighting), error);
+    auto target = state.target;
+    target.normal_texture = surface.normals;
+    state.early_lighting = m_lighting
+                               ? m_lighting->render_early(
+                                     surface.depth, input, target, std::cref(bind_lighting), error
+                                 )
+                               : renderer::EarlyLightingCache{};
     stats::gauge("early lighting active", state.early_lighting ? 1 : 0);
     if (!error.empty()) {
         log::warn("early lighting: {}", error);

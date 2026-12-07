@@ -4,6 +4,9 @@
 #include "scene/level_renderer.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -15,6 +18,7 @@
 #include "common/log.h"
 #include "common/stats.h"
 #include "renderer/frame/colour_graph.h"
+#include "renderer/frame/surface_chain.h"
 #include "renderer/gl/gl.h"
 #include "renderer/gl/precise_depth.h"
 #include "renderer/settings/render_opt.h"
@@ -64,6 +68,10 @@ using namespace render_detail;
 
 namespace {
 
+constexpr unsigned kSolidPass = 1u << 0;
+constexpr unsigned kCutoutPass = 1u << 1;
+constexpr unsigned kBlendedPass = 1u << 2;
+
 struct LayerGaugeNames {
     std::string camera_submitted, camera_culled;
     std::string rigid_draws, empty_groups;
@@ -86,6 +94,144 @@ const LayerGaugeNames& layer_gauge_names(Layer layer) {
         return labels;
     }();
     return names[static_cast<std::size_t>(layer)];
+}
+
+bool prepares_scenery_colour(Layer layer) {
+    return (layer == Layer::Terrain || layer == Layer::Ties || layer == Layer::Shrubs)
+           && renderer::colour_graph_enabled();
+}
+
+bool prepares_moby_colour(Layer layer) {
+    return layer == Layer::Mobys && renderer::colour_graph_enabled()
+           && enhanced_rendering_available();
+}
+
+bool profiles_moby_colour(Layer layer) {
+    static const bool& enabled =
+        stats::probe("OPENRAC_PROFILE_MOBY_COLOUR", "Break down CPU time for moby colour passes");
+    return layer == Layer::Mobys && enabled && stats::enabled();
+}
+
+using ProfileClock = std::chrono::steady_clock;
+
+// Accumulate timings in the colour round and publish once, even with hundreds of draws.
+class CpuInterval {
+public:
+    explicit CpuInterval(ProfileClock::duration* total)
+        : m_total(total),
+          m_start(total ? ProfileClock::now() : ProfileClock::time_point{}) {}
+
+    ~CpuInterval() { stop(); }
+
+    void stop() {
+        if (m_total) {
+            *m_total += ProfileClock::now() - m_start;
+            m_total = nullptr;
+        }
+    }
+
+private:
+    ProfileClock::duration* m_total;
+    ProfileClock::time_point m_start;
+};
+
+struct MobyRecordingProfile {
+    ProfileClock::duration recording{}, shader{}, groups{}, materials{}, submission{};
+    std::uint64_t groups_seen = 0, groups_admitted = 0, primitives_seen = 0;
+    std::uint64_t shader_binds = 0, material_changes = 0, texture_changes = 0;
+    std::uint64_t direct_draws = 0, indirect_draws = 0;
+#if defined(OPENRAC_VULKAN)
+    vkgl::DrawSubmissionProfile opaque, blended;
+    std::uint64_t opaque_same_group_neighbors = 0;
+#endif
+
+    void publish(int phase) const {
+        const auto gauge = [phase](std::string_view name, double value) {
+            std::array<char, 64> label;
+            const auto formatted = std::format_to_n(
+                label.data(),
+                label.size(),
+                "mobys recording {} {}",
+                name,
+                phase < 0    ? "late"
+                : phase == 0 ? "phase 0"
+                             : "phase 1"
+            );
+            stats::add_gauge(
+                {label.data(), static_cast<std::size_t>(formatted.out - label.data())}, value
+            );
+        };
+        const auto ms = [](ProfileClock::duration time) {
+            return std::chrono::duration<double, std::milli>(time).count();
+        };
+        gauge("scan and bookkeeping ms", ms(recording - groups - materials - submission));
+        gauge("shader and pass setup ms", ms(shader));
+        gauge("group bindings ms", ms(groups));
+        gauge("material lookup and bindings ms", ms(materials));
+        gauge("submission ms", ms(submission));
+        gauge("groups seen", double(groups_seen));
+        gauge("groups admitted", double(groups_admitted));
+        gauge("primitives seen", double(primitives_seen));
+        gauge("shader binds", double(shader_binds));
+        gauge("material changes", double(material_changes));
+        gauge("texture changes", double(texture_changes));
+        gauge("direct draws", double(direct_draws));
+        gauge("indirect draws", double(indirect_draws));
+#if defined(OPENRAC_VULKAN)
+        gauge("Vulkan sampled resources ms", ms(opaque.samples + blended.samples));
+        gauge("Vulkan image lookups", double(opaque.image_lookups + blended.image_lookups));
+        gauge(
+            "Vulkan image lookup matches",
+            double(opaque.image_lookup_matches + blended.image_lookup_matches)
+        );
+        gauge("Vulkan geometry setup ms", ms(opaque.geometry + blended.geometry));
+        gauge("Vulkan pipeline lookup ms", ms(opaque.pipelines + blended.pipelines));
+        gauge("Vulkan material and descriptors ms", ms(opaque.descriptors + blended.descriptors));
+        gauge("Vulkan material records ms", ms(opaque.material_records + blended.material_records));
+        gauge(
+            "Vulkan descriptor lookup ms", ms(opaque.descriptor_lookup + blended.descriptor_lookup)
+        );
+        gauge(
+            "Vulkan material bindings", double(opaque.material_bindings + blended.material_bindings)
+        );
+        gauge(
+            "Vulkan material record reuses",
+            double(opaque.material_record_reuses + blended.material_record_reuses)
+        );
+        gauge("Vulkan descriptor sets", double(opaque.descriptor_sets + blended.descriptor_sets));
+        gauge(
+            "Vulkan descriptor reuses", double(opaque.descriptor_reuses + blended.descriptor_reuses)
+        );
+        gauge("opaque Vulkan draws", double(opaque.draws));
+        gauge("opaque adjacent indirect", double(opaque.indirect_neighbors));
+        gauge("opaque indirect merged", double(opaque.merged));
+        gauge("opaque same group and material", double(opaque_same_group_neighbors));
+        gauge("opaque breaks pipeline", double(opaque.pipeline_breaks));
+        gauge("opaque breaks descriptors", double(opaque.descriptor_breaks));
+        gauge("opaque breaks uniforms", double(opaque.uniform_breaks));
+        gauge("opaque breaks geometry", double(opaque.geometry_breaks));
+        gauge("opaque breaks material page", double(opaque.material_breaks));
+        gauge("opaque breaks arguments", double(opaque.argument_breaks));
+#endif
+    }
+};
+
+std::span<const MobyPassStep> moby_colour_steps(bool opaque_effects) {
+    return opaque_effects ? std::span<const MobyPassStep>(kMobyOpaqueSplitSteps)
+                          : std::span<const MobyPassStep>(kMobyPassSteps);
+}
+
+bool runs_colour_step(bool batch, int phase, bool opaque, bool static_solid) {
+    return !batch || (phase < 0 ? !opaque : opaque && ((phase == 0) == static_solid));
+}
+
+bool runs_moby_effect_step(const MobyPassStep& step, int blend) {
+    // Additive effects and the billboard's colour-only packet never enter the opaque split.
+    return step.glow_split != 1 || (blend != 2 && (blend != 5 || step.opacity_split <= 0));
+}
+
+bool sorts_moby_effect_faces(const MobyPassStep& step, int blend) {
+    return !step.depth_write && (blend == 1 || blend == 3);
 }
 
 Bucket bucket_of(Layer layer) {
@@ -747,6 +893,8 @@ bool LevelScene::add_loaded_models(
     if (vertex_count != 0) {
         MeshBuffers buffers;
         buffers.first_vertex = first_vertex;
+        buffers.vertex_count = vertex_count;
+        buffers.index_count = indices.size();
         glGenBuffers(1, &buffers.vertices);
         glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
         glBufferData(
@@ -1224,7 +1372,6 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
     Layer layer, renderer::RenderState& state, const renderer::GpuCullView& view, bool inspection
 ) {
     const auto index = static_cast<std::size_t>(layer);
-    const bool sky = layer == Layer::Sky;
     const bool mobys = layer == Layer::Mobys;
     const bool authored =
         !state.depth_prepass && m_lighting && m_lighting->enhanced_materials_enabled();
@@ -1244,7 +1391,7 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
     buffer(m_indices, m_cpu_indices.size() * sizeof(std::uint32_t));
     for (std::size_t i = 0; i < m_groups[index].size(); ++i) {
         const auto& group = m_groups[index][i];
-        if (!group.count || (!sky && !m_colour_visible[index][i])) {
+        if (!group.count || !m_colour_visible[index][i]) {
             continue;
         }
         const auto& materials = m_classic_materials[group.model];
@@ -1254,9 +1401,7 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
         }
         // Vulkan's GPU-driven draws bind the output of the culler in the backend.
         // CPU draws select the same prepared stream as the VAO in draw_visible_layer.
-        if (sky) {
-            buffer(group.instances, static_cast<std::size_t>(group.count) * sizeof(InstanceData));
-        } else if (!group.gpu_camera) {
+        if (!group.gpu_camera) {
             const int camera_count = view.plane_count ? group.camera_count : 0;
             // Only the late cutout and metal draws use the wider visibility when culling.
             const bool draws_broad =
@@ -1294,7 +1439,7 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
             if (state.depth_prepass && (original.metal || (!mobys && !original.cutout))) {
                 continue;
             }
-            const auto& material = m_lighting && !sky && !state.depth_prepass
+            const auto& material = m_lighting && !state.depth_prepass
                                        ? m_lighting->resolve_material(group.model, slot, original)
                                        : original;
             m_classic_material_images.push_back(
@@ -1313,20 +1458,355 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
         const auto [name, mips] = state.textures.prepare_draw_texture(image);
         m_classic_textures.push_back({name, mips});
     }
-    if (!sky) {
-        m_classic_textures.push_back({m_lights});
-        if (layer == Layer::Mobys) {
-            m_classic_textures.push_back({m_palette});
-        }
-        if (!state.depth_prepass) {
-            m_classic_textures.push_back({state.gtao_visibility});
+    m_classic_textures.push_back({m_lights});
+    if (layer == Layer::Mobys) {
+        m_classic_textures.push_back({m_palette});
+    }
+    if (!state.depth_prepass) {
+        m_classic_textures.push_back({state.surface_lighting.ambient_visibility});
+    }
+    return {m_classic_geometry, m_classic_textures, renderer::ColourAttachments::ColourDepth};
+}
+
+bool LevelScene::colour_material_visible(
+    const Primitive& primitive, const Material& material, std::uint32_t model, bool authored
+) const {
+    const bool original =
+        authored && m_lighting->material_original(model, primitive.appearance_slot());
+    return material_pass_visible(primitive, material, authored, original);
+}
+
+LevelScene::PreparedLayerColour LevelScene::prepare_layer_colour(
+    Layer layer,
+    const renderer::FrameInput& input,
+    renderer::RenderState& state,
+    const renderer::GpuCullView& view,
+    bool inspection,
+    bool colour_batch
+) {
+    const auto index = static_cast<std::size_t>(layer);
+    m_classic_geometry.clear();
+    m_classic_textures.clear();
+    m_moby_effect_geometry.clear();
+    m_moby_effect_textures.clear();
+    m_moby_overlay_geometry.clear();
+    m_moby_overlay_textures.clear();
+    m_prepared_materials.clear();
+    m_prepared_draw_groups.clear();
+    PreparedLayerColour prepared{};
+    const bool mobys = layer == Layer::Mobys;
+    const bool profile = profiles_moby_colour(layer);
+    using Clock = std::chrono::steady_clock;
+    Clock::duration material_time{};
+    const bool solid = mobys || !colour_batch || state.opaque_colour_phase == 0;
+    const bool cutout = !mobys && (!colour_batch || state.opaque_colour_phase == 1);
+    const bool translucent =
+        !mobys && (!colour_batch || state.opaque_colour_phase < 0) && !m_sweep_translucent_off;
+    const bool authored = m_lighting && m_lighting->enhanced_materials_enabled();
+    const bool enhanced = enhanced_rendering_available();
+    const bool terrain_pvs = layer == Layer::Terrain && view.use_pvs;
+    const auto moby_steps = moby_colour_steps(input.opaque_effects);
+    const bool skip_non_glow =
+        renderer::render_opt::enabled(renderer::render_opt::Opt::MobyGlowSkip);
+    unsigned moby_passes = 0, opaque_glow_passes = 0, glow_only_passes = 0;
+    unsigned moby_translucent_pass = 0;
+    unsigned moby_overlay_pass = 0;
+    unsigned effect_passes = 0, additive_passes = 0, billboard_passes = 0,
+             effect_winding_passes = 0;
+    if (mobys) {
+        for (std::size_t i = 0; i < moby_steps.size(); ++i) {
+            const auto& step = moby_steps[i];
+            const bool glow = step.pass == kMobyGlow;
+            const bool effects = step.pass == kMobyEffects;
+            const bool blended = step.pass == kMobyTranslucent;
+            const bool opaque = step.pass == kMobySolid || step.opacity_split > 0;
+            if ((blended ? m_sweep_translucent_off : !opaque && m_sweep_moby_blended_off)
+                || !runs_colour_step(colour_batch, state.opaque_colour_phase, opaque, false)) {
+                continue;
+            }
+            const unsigned bit = 1u << i;
+            if (step.pass == kMobyMetal) {
+                moby_overlay_pass = bit;
+                continue;
+            }
+            if (effects) {
+                effect_passes |= bit;
+                if (runs_moby_effect_step(step, 2)) {
+                    additive_passes |= bit;
+                }
+                if (runs_moby_effect_step(step, 5)) {
+                    billboard_passes |= bit;
+                }
+                if (sorts_moby_effect_faces(step, 1)) {
+                    effect_winding_passes |= bit;
+                }
+                continue;
+            }
+            moby_passes |= bit;
+            if (blended) {
+                moby_translucent_pass = bit;
+            }
+            if (glow && step.opacity_split > 0) {
+                opaque_glow_passes |= bit;
+            }
+            if (glow && (skip_non_glow || step.opacity_split > 0)) {
+                glow_only_passes |= bit;
+            }
         }
     }
-    return {
-        m_classic_geometry,
-        m_classic_textures,
-        sky ? renderer::ColourAttachments::Colour : renderer::ColourAttachments::ColourDepth
+
+    for (std::size_t i = 0; i < m_groups[index].size(); ++i) {
+        auto& draw_group = m_prepared_draw_groups.emplace_back(m_prepared_materials.size());
+        auto& group = m_groups[index][i];
+        if (!m_colour_visible[index][i] || (!mobys && group.blend != 0)) {
+            continue;
+        }
+        const int opaque_count = view.plane_count ? group.camera_count : group.pvs_count;
+        const int translucent_count =
+            view.plane_count && inspection ? group.camera_count : group.pvs_count;
+        unsigned opaque_passes =
+            opaque_count ? (solid ? kSolidPass : 0u) | (cutout ? kCutoutPass : 0u) : 0u;
+        if (mobys && opaque_count) {
+            switch (group.blend) {
+                case 0:
+                    opaque_passes = moby_passes;
+                    break;
+                case 2:
+                    opaque_passes = additive_passes;
+                    break;
+                case 5:
+                    opaque_passes = billboard_passes;
+                    break;
+                default:
+                    opaque_passes = effect_passes;
+                    break;
+            }
+            if ((opaque_passes & opaque_glow_passes) && !group.cpu_instances.empty()
+                && std::ranges::none_of(group.cpu_instances, [](const InstanceData& instance) {
+                       return instance.moby_ambient[3] > .5f;
+                   })) {
+                opaque_passes &= ~opaque_glow_passes;
+            }
+        }
+        const unsigned blended_pass = translucent && translucent_count ? kBlendedPass : 0u;
+        // Chrome and glass use the broader PVS population unless inspecting the camera frustum.
+        const unsigned overlay_pass = translucent_count ? moby_overlay_pass : 0u;
+        if (!(opaque_passes | blended_pass | overlay_pass)) {
+            continue;
+        }
+
+        // Ordinary moby passes and the effects passes use disjoint blend groups.
+        const bool effect_group = group.blend != 0;
+        auto& geometry = effect_group ? m_moby_effect_geometry : m_classic_geometry;
+        auto& textures = effect_group ? m_moby_effect_textures : m_classic_textures;
+        m_prepared_material_slots.clear();
+        const auto gather_slots = [&](std::span<const Primitive> primitives,
+                                      unsigned passes,
+                                      bool filter_terrain) {
+            for (const auto& primitive : primitives) {
+                if (filter_terrain && !terrain_primitive_visible(primitive, view.pvs)) {
+                    ++prepared.rejected_primitives;
+                    continue;
+                }
+                const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
+                if (primitive.index_count == 0
+                    || !colour_material_visible(primitive, material, group.model, authored)) {
+                    continue;
+                }
+                const bool glass =
+                    authored && m_lighting->material_glass(group.model, primitive.material);
+                unsigned active = passes;
+                if (mobys) {
+                    if (glass || material.metal) {
+                        active &= moby_overlay_pass;
+                    } else {
+                        active &= ~moby_overlay_pass;
+                        if (!primitive.glow_vertices) {
+                            active &= ~glow_only_passes;
+                        }
+                        if (!material.cutout) {
+                            active &= ~moby_translucent_pass;
+                        }
+                    }
+                } else {
+                    active &= glass             ? kBlendedPass
+                              : material.metal  ? 0u
+                              : material.cutout ? kCutoutPass | kBlendedPass
+                                                : kSolidPass;
+                }
+                draw_group.passes |= active;
+                if (active
+                    && (m_prepared_material_slots.empty()
+                        || m_prepared_material_slots.back() != primitive.material)) {
+                    m_prepared_material_slots.push_back(primitive.material);
+                }
+            }
+        };
+        const bool sort_effect_faces =
+            (opaque_passes & effect_winding_passes) && (group.blend == 1 || group.blend == 3);
+        const bool sort_faces =
+            blended_pass || (opaque_passes & moby_translucent_pass) || sort_effect_faces;
+        const auto* repair = (sort_faces || overlay_pass) && input.transparent_back_faces_first
+                                     && group.model < m_repaired_winding.size()
+                                     && m_repaired_winding[group.model].buffer
+                                 ? &m_repaired_winding[group.model]
+                                 : nullptr;
+        if (terrain_pvs) {
+            const auto gather_compact = [&](std::uint32_t model, unsigned passes) {
+                const auto& cached = prepare_terrain_indices(model, view.pvs);
+                prepared.rejected_primitives +=
+                    static_cast<std::uint64_t>(cached.rejected) * std::popcount(passes);
+                if (cached.index_bytes) {
+                    geometry.push_back({cached.indices, cached.index_bytes});
+                }
+                gather_slots(cached.primitives, passes, false);
+            };
+            // The solid and cutout rounds use material-sorted indices. The translucent
+            // round keeps the original order, or filters repaired winding in place.
+            if (opaque_passes) {
+                gather_compact(
+                    group.model < m_opaque.size() ? m_opaque[group.model] : group.model,
+                    opaque_passes
+                );
+            }
+            if (blended_pass) {
+                if (repair) {
+                    gather_slots(m_models[group.model].primitives, blended_pass, true);
+                } else {
+                    gather_compact(group.model, blended_pass);
+                }
+            }
+        } else {
+            gather_slots(
+                m_models[group.model].primitives, opaque_passes | blended_pass | overlay_pass, false
+            );
+        }
+        if (m_prepared_material_slots.empty()) {
+            continue;
+        }
+        prepared.passes |= draw_group.passes;
+        std::ranges::sort(m_prepared_material_slots);
+        const auto unique = std::ranges::unique(m_prepared_material_slots);
+        m_prepared_material_slots.erase(unique.begin(), unique.end());
+
+        const auto buffers = buffers_of(group.model);
+        const auto gather_geometry = [&](auto& inputs, bool camera, bool broad, bool winding) {
+            inputs.push_back({buffers.vertices, buffers.vertex_count * sizeof(Vertex)});
+            inputs.push_back({buffers.indices, buffers.index_count * sizeof(std::uint32_t)});
+            if (m_position_stream && buffers.positions) {
+                inputs.push_back({buffers.positions, buffers.vertex_count * 3 * sizeof(float)});
+            }
+            if (repair && winding) {
+                inputs.push_back({repair->buffer, repair->bytes});
+            }
+            if (group.gpu_camera) {
+                // The indirect backend owns the GPU streams and their compute-to-draw barriers.
+                if (broad && !group.gpu_pvs) {
+                    auto broad_view = view;
+                    broad_view.plane_count = 0;
+                    group.gpu_pvs = gpu_batch(group, broad_view);
+                }
+                return;
+            }
+            if (camera) {
+                inputs.push_back(
+                    {group.camera_count == group.count ? group.instances : group.camera_instances,
+                     static_cast<std::size_t>(group.camera_count) * sizeof(InstanceData),
+                     true}
+                );
+            }
+            if (broad) {
+                inputs.push_back(
+                    {group.pvs_count == group.count ? group.instances : group.pvs_instances,
+                     static_cast<std::size_t>(group.pvs_count) * sizeof(InstanceData),
+                     true}
+                );
+            }
+        };
+        if (draw_group.passes & ~moby_overlay_pass) {
+            const bool camera =
+                view.plane_count && ((draw_group.passes & opaque_passes) || inspection);
+            const bool broad =
+                !view.plane_count || ((draw_group.passes & blended_pass) && !inspection);
+            gather_geometry(geometry, camera, broad, sort_faces);
+        }
+        if (draw_group.passes & moby_overlay_pass) {
+            const bool camera = view.plane_count && inspection;
+            gather_geometry(m_moby_overlay_geometry, camera, !camera, true);
+        }
+
+        const auto material_start = profile ? Clock::now() : Clock::time_point{};
+        for (const int slot : m_prepared_material_slots) {
+            const auto& original = m_materials[static_cast<std::size_t>(slot)];
+            const bool glass = mobys && authored && m_lighting->material_glass(group.model, slot);
+            auto& material_textures =
+                mobys && (glass || original.metal) ? m_moby_overlay_textures : textures;
+            const auto& material =
+                m_lighting ? m_lighting->resolve_material(group.model, slot, original) : original;
+            const auto texture = material.image >= 0 ? m_textures[material.image] : m_white;
+            const auto colours = state.textures.prepare_texture_colours(
+                texture, input.texture_filter, !material.clamp_s, !material.clamp_t
+            );
+            unsigned emission = 0;
+            if (enhanced) {
+                const auto image =
+                    material.emission_image >= 0 ? m_textures[material.emission_image] : m_white;
+                emission = state.textures.gl_texture(image);
+                material_textures.push_back({emission, 1, "material emission"});
+            }
+            material_textures.push_back({colours.source, 1, "material colour"});
+            if (colours.upscaled) {
+                material_textures.push_back({colours.upscaled, 1, "upscaled material colour"});
+            }
+            m_prepared_materials.push_back(
+                {slot,
+                 &material,
+                 m_lighting ? m_lighting->material_variant(group.model, slot) : 0,
+                 colours,
+                 emission,
+                 glass}
+            );
+        }
+        if (profile) {
+            material_time += Clock::now() - material_start;
+        }
+    }
+    m_prepared_draw_groups.emplace_back(m_prepared_materials.size());
+    const auto finish_inputs = [&](auto& geometry, auto& textures) -> renderer::RasterInputs {
+        std::ranges::sort(geometry, {}, &renderer::RasterBuffer::name);
+        const auto buffers = std::ranges::unique(geometry, {}, &renderer::RasterBuffer::name);
+        geometry.erase(buffers.begin(), buffers.end());
+        textures.push_back({m_lights, 1, "light sets"});
+        textures.push_back({state.surface_lighting.ambient_visibility, 1, "ambient visibility"});
+        if (mobys && m_palette) {
+            textures.push_back({m_palette, 1, "moby joint palette"});
+        }
+        std::ranges::sort(textures, {}, &renderer::RasterTexture::name);
+        const auto images = std::ranges::unique(textures, {}, &renderer::RasterTexture::name);
+        textures.erase(images.begin(), images.end());
+        return {geometry, textures, renderer::ColourAttachments::ColourDepth};
     };
+    prepared.inputs = finish_inputs(m_classic_geometry, m_classic_textures);
+    if (prepared.passes & effect_passes) {
+        prepared.effect_inputs = finish_inputs(m_moby_effect_geometry, m_moby_effect_textures);
+    }
+    if (prepared.passes & moby_overlay_pass) {
+        prepared.overlay_inputs = finish_inputs(m_moby_overlay_geometry, m_moby_overlay_textures);
+    }
+    if (profile) {
+        // One sample per colour round, independent of the number of visible groups.
+        static constexpr const char* names[] = {
+            "mobys material setup phase 0 ms",
+            "mobys material setup phase 1 ms",
+            "mobys material setup late ms",
+        };
+        const int phase = state.opaque_colour_phase;
+        stats::add_gauge(
+            names[phase < 0 ? 2 : phase],
+            std::chrono::duration<double, std::milli>(material_time).count()
+        );
+    }
+    return prepared;
 }
 
 // Draws a layer, sharing camera visibility between passes only while its inputs remain current.
@@ -1559,6 +2039,20 @@ void LevelScene::draw_layer(
         stats::gauge(names.camera_submitted, static_cast<double>(camera_counts.submitted));
         stats::gauge(names.camera_culled, static_cast<double>(camera_counts.rejected));
     }
+    const bool prepared_colour =
+        !state.depth_prepass
+        && (prepares_scenery_colour(layer)
+            || (world_view && !own_colour_pass && prepares_moby_colour(layer)));
+    const auto layer_colour = [&] {
+        if (!prepared_colour) {
+            return PreparedLayerColour{};
+        }
+        std::optional<stats::Scope> timing;
+        if (layer == Layer::Mobys) {
+            timing.emplace("mobys prepare colour");
+        }
+        return prepare_layer_colour(layer, input, state, gpu_view, inspection, colour_batch);
+    }();
     const auto draw = [&] {
         std::optional<stats::Scope> timing;
         // Time raster work inside its own Vulkan pass.
@@ -1574,7 +2068,8 @@ void LevelScene::draw_layer(
             colour_batch,
             !pvs_off && (!m_pvs.grid.empty() || m_pvs.game),
             pvs_rejected,
-            world_view
+            world_view,
+            prepared_colour ? &layer_colour : nullptr
         );
     };
     // The enclosing prepass owns the attachments. Declare reads after culling chooses the streams.
@@ -1587,7 +2082,7 @@ void LevelScene::draw_layer(
         }
     }
     // Enhanced world buckets and the depth prepass already have an enclosing pass.
-    if (!own_colour_pass) {
+    if (!own_colour_pass || prepared_colour) {
         draw();
         return;
     }
@@ -1607,13 +2102,15 @@ void LevelScene::draw_visible_layer(
     bool colour_batch,
     bool pvs_enabled,
     std::uint64_t pvs_rejected,
-    bool world_view
+    bool world_view,
+    const PreparedLayerColour* prepared_colour
 ) {
     const auto index = static_cast<std::size_t>(layer);
     auto& groups = m_groups[index];
     const auto& visible = m_colour_visible[index];
     const bool enhanced_materials = m_lighting && m_lighting->enhanced_materials_enabled();
-    std::uint64_t pvs_primitives_rejected = 0;
+    std::uint64_t pvs_primitives_rejected =
+        prepared_colour ? prepared_colour->rejected_primitives : 0;
     // On a target wider than the game's picture, the 2D layer's mobys are cut at the picture's sides
     // (mesh.vert).
     // An ES driver without GL_EXT_clip_cull_distance has no clip planes (renderer/gl/shader.h,
@@ -1640,7 +2137,7 @@ void LevelScene::draw_visible_layer(
     const bool palettes = layer == Layer::Mobys && m_palette != 0;
     // The frame's uniforms, on the program the next passes draw with: the solid one for the static
     // layers' opaque materials without a cutout (mesh.frag, OPENRAC_SOLID), the general one else.
-    const auto use = [&](const renderer::Shader& shader, bool depth_matched) {
+    const auto use = [&](const renderer::Shader& shader, bool depth_matched, bool prepared) {
         shader.use();
         glUniformMatrix4fv(shader.uniform("view_projection"), 1, GL_FALSE, drawn_clip.data());
         glUniform1i(shader.uniform("clip_zero_to_one"), precise ? 1 : 0);
@@ -1653,11 +2150,13 @@ void LevelScene::draw_visible_layer(
             glUniform1i(shader.uniform("tex_T0"), 0);
             return;
         }
-        glUniform1i(shader.uniform("gtao_enabled"), state.gtao_visibility != 0 ? 1 : 0);
+        glUniform1i(
+            shader.uniform("gtao_enabled"), state.surface_lighting.ambient_visibility != 0 ? 1 : 0
+        );
         glUniform1i(shader.uniform("gtao_visibility"), 11);
-        if (state.gtao_visibility != 0) {
+        if (state.surface_lighting.ambient_visibility != 0) {
             glActiveTexture(GL_TEXTURE0 + 11);
-            glBindTexture(GL_TEXTURE_2D, state.gtao_visibility);
+            glBindTexture(GL_TEXTURE_2D, state.surface_lighting.ambient_visibility);
             glActiveTexture(GL_TEXTURE0);
         }
         // The terrain's vertex colours are the game's own lighting (the extractor lights it as
@@ -1726,9 +2225,11 @@ void LevelScene::draw_visible_layer(
         if (m_lighting && renderer::colour_graph_enabled()) {
             m_lighting->bind_deformation(shader, false);
         }
-        const auto reads = renderer::graphics_shader_reads("world colour inputs");
-        if (!reads) {
-            throw std::runtime_error(reads.error().message);
+        if (!prepared) {
+            const auto reads = renderer::graphics_shader_reads("world colour inputs");
+            if (!reads) {
+                throw std::runtime_error(reads.error().message);
+            }
         }
     };
     glActiveTexture(GL_TEXTURE0 + kLightUnit);
@@ -1751,6 +2252,8 @@ void LevelScene::draw_visible_layer(
     // The static layers: their opaque materials without a cutout (solid), then the opaque texels
     // of the cutout ones, then those cutouts' translucent texels.
     const bool mobys = layer == Layer::Mobys;
+    const bool profile = !state.depth_prepass && profiles_moby_colour(layer);
+    MobyRecordingProfile breakdown;
     const int passes = mobys ? 5 : 3;
     static constexpr const char* moby_pass_names[] =
         {"mobys opaque", "mobys glow", "mobys translucent", "mobys effects", "mobys metal"};
@@ -1765,31 +2268,32 @@ void LevelScene::draw_visible_layer(
     bool colour_set = false;
     const renderer::Shader* program = nullptr;
     bool program_depth_matched = false;
+    bool program_prepared = false;
     std::uint64_t rigid_prepass_draws = 0, empty_prepass_groups = 0;
     // The mobys' glow pass runs twice (scene/moby_passes.h): its texels at or above the GS's alpha
     // reference first, writing depth, then the rest without.
-    const auto moby_steps = input.opaque_effects
-                                ? std::span<const MobyPassStep>(kMobyOpaqueSplitSteps)
-                                : std::span<const MobyPassStep>(kMobyPassSteps);
+    const auto moby_steps = moby_colour_steps(input.opaque_effects);
     const int steps = mobys ? static_cast<int>(moby_steps.size()) : passes;
     for (int step = 0; step < steps; ++step) {
         const MobyPassStep moby_step =
             mobys ? moby_steps[static_cast<std::size_t>(step)] : MobyPassStep{};
         const int pass = mobys ? moby_step.pass : step;
+        const bool effects = mobys && pass == kMobyEffects;
+        const auto* prepared = prepared_colour;
+        const unsigned pass_bit = 1u << step;
+        if (prepared && !(prepared->passes & pass_bit)) {
+            continue;
+        }
         const int glow_split = moby_step.glow_split;
         const bool opaque_fragment = moby_step.opacity_split > 0;
         const bool opaque = mobys ? pass == 0 || opaque_fragment : pass <= 1;
         if (state.depth_prepass && !opaque) {
             break;
         }
-        if (colour_batch) {
-            if (state.opaque_colour_phase >= 0) {
-                if (!opaque || (state.opaque_colour_phase == 0) != (!mobys && pass == 0)) {
-                    continue;
-                }
-            } else if (opaque) {
-                continue;
-            }
+        if (!runs_colour_step(
+                colour_batch, state.opaque_colour_phase, opaque, !mobys && pass == 0
+            )) {
+            continue;
         }
         const bool solid = !mobys && pass == 0;
         const bool sweep_translucent = !state.depth_prepass && pass == 2;
@@ -1814,8 +2318,15 @@ void LevelScene::draw_visible_layer(
             const int row = layer == Layer::Terrain ? 0 : layer == Layer::Ties ? 1 : 2;
             layer_pass.emplace(names[row][pass], stats::kGpu, std::source_location::current());
         }
-        if (mobys && !state.depth_prepass && state.opaque_colour_phase < 0) {
-            layer_pass.emplace(moby_pass_names[pass], stats::kGpu, std::source_location::current());
+        const char* moby_pass_name = mobys ? moby_pass_names[pass] : "";
+        if (mobys && pass == kMobyGlow) {
+            moby_pass_name = moby_step.depth_write ? "mobys glow depth" : "mobys glow blend";
+        } else if (effects) {
+            moby_pass_name = moby_step.depth_write ? "mobys effects depth" : "mobys effects blend";
+        }
+        if (mobys && !state.depth_prepass
+            && (state.opaque_colour_phase < 0 || pass == kMobyGlow || effects)) {
+            layer_pass.emplace(moby_pass_name, stats::kGpu, std::source_location::current());
         }
         // Chrome overlays reuse the same cached GI so they preserve gameplay edge reflections.
         const bool early = !state.depth_prepass
@@ -1908,12 +2419,18 @@ void LevelScene::draw_visible_layer(
         if (rigid_prepass && !groups.empty() && !groups.front().floats_on_water) {
             selected = &rigid;
         }
+        CpuInterval shader_setup(profile ? &breakdown.shader : nullptr);
         const renderer::Shader& wanted = *selected;
         const bool depth_matched = mobys ? pass == 0 : pass <= 1;
-        if (program != &wanted || program_depth_matched != depth_matched) {
-            use(wanted, depth_matched);
+        if (program != &wanted || program_depth_matched != depth_matched
+            || program_prepared != (prepared != nullptr)) {
+            use(wanted, depth_matched, prepared != nullptr);
+            if (profile) {
+                ++breakdown.shader_binds;
+            }
             program = &wanted;
             program_depth_matched = depth_matched;
+            program_prepared = prepared != nullptr;
             set_material = -1;
             set_texture = 0;
             set_wrap = -1;
@@ -1933,7 +2450,6 @@ void LevelScene::draw_visible_layer(
         // fading at the draw distance: ALPHA 0x44, (Cs - Cd) As + Cd) or added (blend 2: 0x48,
         // Cs As + Cd), depth tested, as ReRAC draws MobyProc's translucent, fading and additive
         // groups: the texels at or above the moby's alpha reference write depth, the rest not.
-        const bool effects = mobys && pass == 3;
         // The metal packets: blended over the moby with ALPHA 0x44, depth tested and not written,
         // pulled a little toward the camera (MobyProc adds 1000 to their GS Z; mesh.vert).
         const bool metal = mobys && pass == 4;
@@ -1969,314 +2485,444 @@ void LevelScene::draw_visible_layer(
         glUniform2f(
             program->uniform("gameplay_rim_parameters"), m_gameplay_rim[0], m_gameplay_rim[1]
         );
-        for (std::size_t gi = 0; gi < groups.size(); ++gi) {
-            Group& g = groups[gi];
-            if (!visible[gi] || (!metal && (g.blend != 0) != effects)) {
-                continue;
+        shader_setup.stop();
+        const auto draw_groups = [&] {
+            CpuInterval recording(profile ? &breakdown.recording : nullptr);
+#if defined(OPENRAC_VULKAN)
+            std::optional<vkgl::ScopedDrawSubmissionProfile> native_profile;
+            if (profile && gl::is_vulkan()) {
+                native_profile.emplace(pass == kMobySolid ? breakdown.opaque : breakdown.blended);
             }
-            if (opaque_fragment && pass == kMobyGlow && !g.cpu_instances.empty()
-                && std::ranges::none_of(g.cpu_instances, [](const InstanceData& instance) {
-                       return instance.moby_ambient[3] > .5f;
-                   })) {
-                continue;
+#endif
+            if (profile) {
+                breakdown.groups_seen += groups.size();
             }
-            // An added moby writes no depth: all of it is drawn in the second half.
-            if (effects && glow_split == 1 && (g.blend == 2 || (opaque_fragment && g.blend == 5))) {
-                continue;
-            }
-            // Inspection includes blended and chrome geometry in the selected frustum filter.
-            const bool culled =
-                gpu_view.plane_count && (inspection || (mobys ? !metal : pass <= 1));
-            const int instances = culled ? g.camera_count : g.pvs_count;
-            if (!instances) {
-                continue;
-            }
-            if (rigid_prepass) {
-                const auto model = g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
-                if (model < m_prepass_coverage.size()
-                    && !(m_prepass_coverage[model] & (solid ? 1u : 2u))) {
-                    ++empty_prepass_groups;
+            for (std::size_t gi = 0; gi < groups.size(); ++gi) {
+                Group& g = groups[gi];
+                if (!visible[gi] || (!metal && (g.blend != 0) != effects)) {
                     continue;
                 }
-            }
-            const bool group_rigid = rigid_prepass && !g.floats_on_water;
-            if (rigid_prepass) {
-                const auto* depth_program = group_rigid ? &rigid : depth_reference;
-                if (program != depth_program) {
-                    use(*depth_program, depth_matched);
-                    program = depth_program;
-                    set_material = -1;
-                    set_texture = 0;
-                    set_wrap = -1;
-                    set_cutout = -1;
-                    colour_set = false;
-                    cutout = program->uniform("cutout");
-                    colour = program->uniform("material_colour");
+                if (prepared && !(m_prepared_draw_groups[gi].passes & pass_bit)) {
+                    continue;
                 }
-            }
-            if (m_lighting) {
-                m_lighting->bind_deformation(*program, g.floats_on_water);
-                if (mobys) {
-                    m_lighting->bind_moby_model(*program, g.model);
+                if (!prepared && opaque_fragment && pass == kMobyGlow && !g.cpu_instances.empty()
+                    && std::ranges::none_of(g.cpu_instances, [](const InstanceData& instance) {
+                           return instance.moby_ambient[3] > .5f;
+                       })) {
+                    continue;
                 }
-            }
-            if (effects && !opaque_fragment) {
-                // Additive: the shader writes Cs * As (mesh.frag, effect_additive).
-                glBlendFuncSeparate(
-                    g.blend == 2 ? GL_ONE : GL_SRC_ALPHA,
-                    g.blend == 2 ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA,
-                    GL_ZERO,
-                    GL_ONE
+                // An added moby writes no depth: all of it is drawn in the second half.
+                if (effects && !runs_moby_effect_step(moby_step, g.blend)) {
+                    continue;
+                }
+                // Inspection includes blended and chrome geometry in the selected frustum filter.
+                const bool culled =
+                    gpu_view.plane_count && (inspection || (mobys ? !metal : pass <= 1));
+                const int instances = culled ? g.camera_count : g.pvs_count;
+                if (!instances) {
+                    continue;
+                }
+                if (rigid_prepass) {
+                    const auto model = g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
+                    if (model < m_prepass_coverage.size()
+                        && !(m_prepass_coverage[model] & (solid ? 1u : 2u))) {
+                        ++empty_prepass_groups;
+                        continue;
+                    }
+                }
+                const bool group_rigid = rigid_prepass && !g.floats_on_water;
+                if (profile) {
+                    ++breakdown.groups_admitted;
+                }
+                CpuInterval group_bindings(profile ? &breakdown.groups : nullptr);
+                if (rigid_prepass) {
+                    const auto* depth_program = group_rigid ? &rigid : depth_reference;
+                    if (program != depth_program) {
+                        use(*depth_program, depth_matched, false);
+                        program = depth_program;
+                        set_material = -1;
+                        set_texture = 0;
+                        set_wrap = -1;
+                        set_cutout = -1;
+                        colour_set = false;
+                        cutout = program->uniform("cutout");
+                        colour = program->uniform("material_colour");
+                    }
+                }
+                if (m_lighting) {
+                    m_lighting->bind_deformation(*program, g.floats_on_water);
+                    if (mobys) {
+                        m_lighting->bind_moby_model(*program, g.model);
+                    }
+                }
+                if (effects && !opaque_fragment) {
+                    // Additive: the shader writes Cs * As (mesh.frag, effect_additive).
+                    glBlendFuncSeparate(
+                        g.blend == 2 ? GL_ONE : GL_SRC_ALPHA,
+                        g.blend == 2 ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA,
+                        GL_ZERO,
+                        GL_ONE
+                    );
+                }
+                glUniform1i(program->uniform("effect_additive"), effects && g.blend == 2 ? 1 : 0);
+                // The blended moby's TEST_1 reference (mesh.frag's split): AREF 0x08 while it fades at
+                // its draw distance (blend 3), a fading shrub's 0x0C (4), none for a billboard's
+                // second pass (5: ATST NEVER, colour only), else the world's 0x60.
+                const int reference = g.blend == 3   ? renderer::world::kArefMobyFading
+                                      : g.blend == 4 ? renderer::world::kArefShrubFading
+                                      : g.blend == 5 ? 0x100
+                                                     : renderer::world::kArefWorld;
+                glUniform1f(
+                    program->uniform("effect_reference"), static_cast<float>(reference) / 128.0f
                 );
-            }
-            glUniform1i(program->uniform("effect_additive"), effects && g.blend == 2 ? 1 : 0);
-            // The blended moby's TEST_1 reference (mesh.frag's split): AREF 0x08 while it fades at
-            // its draw distance (blend 3), a fading shrub's 0x0C (4), none for a billboard's
-            // second pass (5: ATST NEVER, colour only), else the world's 0x60.
-            const int reference = g.blend == 3   ? renderer::world::kArefMobyFading
-                                  : g.blend == 4 ? renderer::world::kArefShrubFading
-                                  : g.blend == 5 ? 0x100
-                                                 : renderer::world::kArefWorld;
-            glUniform1f(
-                program->uniform("effect_reference"), static_cast<float>(reference) / 128.0f
-            );
-            glUniform1i(program->uniform("probe_effect"), g.blend == 2 ? 1 : 0);
-            glUniform1i(program->uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
-            glUniform1i(
-                program->uniform("gameplay_rim_enabled"),
-                mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0
-            );
-            glBindVertexArray(instances == g.count ? g.vao : culled ? g.camera_vao : g.pvs_vao);
-            auto batch = g.gpu_camera;
-            if (batch && !culled) {
-                if (!g.gpu_pvs) {
-                    auto broad = gpu_view;
-                    broad.plane_count = 0;
-                    g.gpu_pvs = gpu_batch(g, broad);
+                glUniform1i(program->uniform("probe_effect"), g.blend == 2 ? 1 : 0);
+                glUniform1i(program->uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
+                glUniform1i(
+                    program->uniform("gameplay_rim_enabled"),
+                    mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0
+                );
+                glBindVertexArray(instances == g.count ? g.vao : culled ? g.camera_vao : g.pvs_vao);
+                auto batch = g.gpu_camera;
+                if (batch && !culled) {
+                    if (!g.gpu_pvs) {
+                        auto broad = gpu_view;
+                        broad.plane_count = 0;
+                        g.gpu_pvs = gpu_batch(g, broad);
+                    }
+                    batch = g.gpu_pvs;
                 }
-                batch = g.gpu_pvs;
-            }
-            // Primitives that follow one another in the index buffer with one material are one
-            // draw: the same triangles in the same order, in one call instead of several.
-            std::uint32_t run_first = 0;
-            std::uint32_t run_count = 0;
-            int run_material = -1;
-            const auto* repair = input.transparent_back_faces_first
-                                         && g.model < m_repaired_winding.size()
-                                         && m_repaired_winding[g.model].buffer
-                                     ? &m_repaired_winding[g.model]
-                                     : nullptr;
-            const bool filter_repaired_terrain =
-                repair && translucent && gpu_view.use_pvs && layer == Layer::Terrain;
-            const auto flush = [&] {
-                if (run_count == 0) {
-                    return;
-                }
-                const auto& original = m_materials[static_cast<std::size_t>(run_material)];
-                const bool enhanced_material = m_lighting && !state.depth_prepass;
-                const std::uint64_t variant =
-                    enhanced_material ? m_lighting->material_variant(g.model, run_material) : 0;
-                // Legacy reflection families can differ by model even without an authored catalog.
-                if (enhanced_material && metal) {
-                    m_lighting->bind_material(*program, g.model, run_material, original);
-                }
-                // Different object types may share an original material while selecting different authored properties.
-                if (!(state.depth_prepass && solid)
-                    && (run_material != set_material || variant != set_variant)) {
-                    const Material& m =
-                        enhanced_material
-                            ? m_lighting->resolve_material(g.model, run_material, original)
-                            : original;
-                    if (enhanced_rendering_available()) {
-                        if (enhanced_material && !metal) {
-                            m_lighting->bind_material(*program, g.model, run_material, m);
+                group_bindings.stop();
+                const auto submit = [&](std::uint32_t first, std::uint32_t count) {
+                    if (profile) {
+                        ++(batch ? breakdown.indirect_draws : breakdown.direct_draws);
+                    }
+                    CpuInterval submission(profile ? &breakdown.submission : nullptr);
+                    submit_instances(batch, first, count, instances);
+                };
+                // Primitives that follow one another in the index buffer with one material are one
+                // draw: the same triangles in the same order, in one call instead of several.
+                std::uint32_t run_first = 0;
+                std::uint32_t run_count = 0;
+                int run_material = -1;
+#if defined(OPENRAC_VULKAN)
+                int previous_bulk_material = -1;
+#endif
+                const auto* repair = input.transparent_back_faces_first
+                                             && g.model < m_repaired_winding.size()
+                                             && m_repaired_winding[g.model].buffer
+                                         ? &m_repaired_winding[g.model]
+                                         : nullptr;
+                const bool filter_repaired_terrain =
+                    repair && translucent && gpu_view.use_pvs && layer == Layer::Terrain;
+                const auto flush = [&] {
+                    if (run_count == 0) {
+                        return;
+                    }
+                    CpuInterval material_bindings(profile ? &breakdown.materials : nullptr);
+                    const auto& original = m_materials[static_cast<std::size_t>(run_material)];
+                    const bool enhanced_material = m_lighting && !state.depth_prepass;
+                    const PreparedMaterialDraw* scenery_material = nullptr;
+                    if (prepared) {
+                        const auto first = m_prepared_draw_groups[gi].first_material;
+                        const auto materials =
+                            std::span(m_prepared_materials)
+                                .subspan(
+                                    first, m_prepared_draw_groups[gi + 1].first_material - first
+                                );
+                        const auto at = std::ranges::lower_bound(
+                            materials, run_material, {}, &PreparedMaterialDraw::slot
+                        );
+                        if (at == materials.end() || at->slot != run_material) {
+                            throw std::runtime_error(
+                                std::format(
+                                    "{} draw is missing prepared material bindings",
+                                    layer_name(layer)
+                                )
+                            );
                         }
-                        glUniform3f(
-                            program->uniform("material_emission"),
-                            m.emission[0],
-                            m.emission[1],
-                            m.emission[2]
-                        );
-                        glUniform1i(
-                            program->uniform("emission_vertex_colour"),
-                            m.emission_vertex_colour ? 1 : 0
-                        );
-                        glUniform1f(program->uniform("material_diffuse_scale"), m.diffuse_scale);
-                        glUniform1f(
-                            program->uniform("material_emission_contrast"), m.emission_contrast
-                        );
-                        glUniform1i(program->uniform("emission_texture"), 12);
-                        const auto emission_texture =
-                            m.emission_image >= 0
-                                ? m_textures[static_cast<std::size_t>(m.emission_image)]
-                                : m_white;
-                        const unsigned gl_emission = state.textures.gl_texture(emission_texture);
-                        if (gl_emission != set_emission_texture) {
-                            glActiveTexture(GL_TEXTURE0 + 12);
-                            glBindTexture(GL_TEXTURE_2D, gl_emission);
-                            glActiveTexture(GL_TEXTURE0);
-                            set_emission_texture = gl_emission;
+                        scenery_material = &*at;
+                    }
+                    const std::uint64_t variant =
+                        scenery_material    ? scenery_material->variant
+                        : enhanced_material ? m_lighting->material_variant(g.model, run_material)
+                                            : 0;
+                    // Legacy reflection families can differ by model even without an authored catalog.
+                    if (enhanced_material && metal) {
+                        m_lighting->bind_material(*program, g.model, run_material, original);
+                    }
+                    // Different object types may share an original material while selecting different authored properties.
+                    if (!(state.depth_prepass && solid)
+                        && (run_material != set_material || variant != set_variant)) {
+                        if (profile) {
+                            ++breakdown.material_changes;
+                        }
+                        const Material& m =
+                            scenery_material ? *scenery_material->material
+                            : enhanced_material
+                                ? m_lighting->resolve_material(g.model, run_material, original)
+                                : original;
+                        if (enhanced_rendering_available()) {
+                            if (enhanced_material && !metal) {
+                                m_lighting->bind_material(*program, g.model, run_material, m);
+                            }
+                            glUniform3f(
+                                program->uniform("material_emission"),
+                                m.emission[0],
+                                m.emission[1],
+                                m.emission[2]
+                            );
+                            glUniform1i(
+                                program->uniform("emission_vertex_colour"),
+                                m.emission_vertex_colour ? 1 : 0
+                            );
+                            glUniform1f(
+                                program->uniform("material_diffuse_scale"), m.diffuse_scale
+                            );
+                            glUniform1f(
+                                program->uniform("material_emission_contrast"), m.emission_contrast
+                            );
+                            glUniform1i(program->uniform("emission_texture"), 12);
+                            const unsigned gl_emission =
+                                scenery_material
+                                    ? scenery_material->emission
+                                    : state.textures.gl_texture(
+                                          m.emission_image >= 0 ? m_textures[m.emission_image]
+                                                                : m_white
+                                      );
+                            if (gl_emission != set_emission_texture) {
+                                glActiveTexture(GL_TEXTURE0 + 12);
+                                glBindTexture(GL_TEXTURE_2D, gl_emission);
+                                glActiveTexture(GL_TEXTURE0);
+                                set_emission_texture = gl_emission;
+                            }
+                        }
+                        const renderer::TextureHandle texture =
+                            m.image >= 0 ? m_textures[static_cast<std::size_t>(m.image)] : m_white;
+                        // Materials share textures: rebinding one the program already samples costs
+                        // driver calls for nothing. A texture's clamp is its material's.
+                        const int wrap = (m.clamp_s ? 1 : 0) | (m.clamp_t ? 2 : 0);
+                        if (texture != set_texture || wrap != set_wrap) {
+                            if (profile) {
+                                ++breakdown.texture_changes;
+                            }
+                            if (scenery_material) {
+                                state.textures
+                                    .bind_texture_colours(scenery_material->colours, *program);
+                            } else {
+                                state.textures.bind_upscaled_texture_colours(
+                                    texture, *program, input.texture_filter, !m.clamp_s, !m.clamp_t
+                                );
+                            }
+                            set_texture = texture;
+                            set_wrap = wrap;
+                        }
+                        if (static_cast<int>(m.cutout) != set_cutout) {
+                            glUniform1i(cutout, m.cutout ? 1 : 0);
+                            set_cutout = static_cast<int>(m.cutout);
+                        }
+                        if (!colour_set || m.colour != set_colour) {
+                            glUniform4f(colour, m.colour[0], m.colour[1], m.colour[2], m.colour[3]);
+                            set_colour = m.colour;
+                            colour_set = true;
+                        }
+                        set_material = run_material;
+                        set_variant = variant;
+                    }
+                    const bool glass =
+                        metal
+                        && (scenery_material
+                                ? scenery_material->glass
+                                : enhanced_material
+                                      && m_lighting->material_glass(g.model, run_material));
+                    if (metal && enhanced_material) {
+                        if (glass != premultiplied) {
+                            glBlendFuncSeparate(
+                                glass ? GL_ONE : GL_SRC_ALPHA,
+                                GL_ONE_MINUS_SRC_ALPHA,
+                                GL_ZERO,
+                                GL_ONE
+                            );
+                            premultiplied = glass;
                         }
                     }
-                    const renderer::TextureHandle texture =
-                        m.image >= 0 ? m_textures[static_cast<std::size_t>(m.image)] : m_white;
-                    // Materials share textures: rebinding one the program already samples costs
-                    // driver calls for nothing. A texture's clamp is its material's.
-                    const int wrap = (m.clamp_s ? 1 : 0) | (m.clamp_t ? 2 : 0);
-                    if (texture != set_texture || wrap != set_wrap) {
-                        state.textures.bind_upscaled_texture_colours(
-                            texture, *program, input.texture_filter, !m.clamp_s, !m.clamp_t
-                        );
-                        set_texture = texture;
-                        set_wrap = wrap;
+                    material_bindings.stop();
+                    // Keep the depth-writing alpha passes intact. A depth-tested transparent shell
+                    // can draw its back faces before its front faces with the same blend state.
+                    const bool back_faces_first =
+                        input.transparent_back_faces_first && !state.depth_prepass
+                        && (translucent || glass
+                            || (effects && sorts_moby_effect_faces(moby_step, g.blend)));
+                    const bool repaired = back_faces_first && repair;
+                    const auto first_index = repaired ? run_first - repair->first_index : run_first;
+                    if (repaired) {
+                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, repair->buffer);
                     }
-                    if (static_cast<int>(m.cutout) != set_cutout) {
-                        glUniform1i(cutout, m.cutout ? 1 : 0);
-                        set_cutout = static_cast<int>(m.cutout);
+                    if (back_faces_first) {
+                        glEnable(GL_CULL_FACE);
+                        glCullFace(GL_FRONT);
+                        submit(first_index, run_count);
+                        glCullFace(GL_BACK);
                     }
-                    if (!colour_set || m.colour != set_colour) {
-                        glUniform4f(colour, m.colour[0], m.colour[1], m.colour[2], m.colour[3]);
-                        set_colour = m.colour;
-                        colour_set = true;
+                    submit(first_index, run_count);
+                    if (back_faces_first) {
+                        glDisable(GL_CULL_FACE);
                     }
-                    set_material = run_material;
-                    set_variant = variant;
-                }
-                const bool glass =
-                    metal && enhanced_material && m_lighting->material_glass(g.model, run_material);
-                if (metal && enhanced_material) {
-                    if (glass != premultiplied) {
-                        glBlendFuncSeparate(
-                            glass ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE
-                        );
-                        premultiplied = glass;
+                    if (repaired) {
+                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers_of(g.model).indices);
                     }
-                }
-                // Keep the depth-writing alpha passes intact. A depth-tested transparent shell
-                // can draw its back faces before its front faces with the same blend state.
-                const bool back_faces_first =
-                    input.transparent_back_faces_first && !state.depth_prepass
-                    && (translucent || glass
-                        || (effects && !moby_step.depth_write && (g.blend == 1 || g.blend == 3)));
-                const bool repaired = back_faces_first && repair;
-                const auto first_index = repaired ? run_first - repair->first_index : run_first;
-                if (repaired) {
-                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, repair->buffer);
-                }
-                if (back_faces_first) {
-                    glEnable(GL_CULL_FACE);
-                    glCullFace(GL_FRONT);
-                    submit_instances(batch, first_index, run_count, instances);
-                    glCullFace(GL_BACK);
-                }
-                submit_instances(batch, first_index, run_count, instances);
-                if (back_faces_first) {
-                    glDisable(GL_CULL_FACE);
-                }
-                if (repaired) {
-                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers_of(g.model).indices);
-                }
-                rigid_prepass_draws += group_rigid ? 1u : 0u;
-                const unsigned draws = back_faces_first ? 2 : 1;
-                state.stats.draw_calls += draws;
-                state.stats.triangles += static_cast<std::uint64_t>(run_count / 3)
-                                         * static_cast<std::uint64_t>(instances) * draws;
-                // Extra surfaces own their displaced depth; they cannot reuse the body's equal test.
-                const int layers = mobys && pass == 0 && !state.depth_prepass && m_lighting
-                                       ? m_lighting->surface_layers(g.model, run_first, run_count)
-                                       : 0;
-                if (layers > 0) {
-                    glDepthFunc(GL_GEQUAL);
-                    glDepthMask(GL_TRUE);
-                    for (int layer_index = 1; layer_index <= layers; ++layer_index) {
-                        m_lighting->bind_surface_layer(*program, layer_index);
-                        submit_instances(batch, run_first, run_count, instances);
-                        ++state.stats.draw_calls;
-                        state.stats.triangles += static_cast<std::uint64_t>(run_count / 3)
-                                                 * static_cast<std::uint64_t>(instances);
+                    rigid_prepass_draws += group_rigid ? 1u : 0u;
+                    const unsigned draws = back_faces_first ? 2 : 1;
+                    state.stats.draw_calls += draws;
+                    state.stats.triangles += static_cast<std::uint64_t>(run_count / 3)
+                                             * static_cast<std::uint64_t>(instances) * draws;
+                    // Extra surfaces own their displaced depth; they cannot reuse the body's equal test.
+                    const int layers =
+                        mobys && pass == 0 && !state.depth_prepass && m_lighting
+                            ? m_lighting->surface_layers(g.model, run_first, run_count)
+                            : 0;
+#if defined(OPENRAC_VULKAN)
+                    if (profile && pass == kMobySolid && batch) {
+                        breakdown.opaque_same_group_neighbors +=
+                            layers == 0 && previous_bulk_material == run_material;
+                        previous_bulk_material = layers == 0 ? run_material : -1;
                     }
-                    m_lighting->bind_surface_layer(*program, 0);
-                    glDepthFunc(reused ? reused_func : GL_GEQUAL);
-                    glDepthMask(reused ? GL_FALSE : GL_TRUE);
-                }
-                run_count = 0;
-            };
-            // The opaque pass of a static layer in material order (m_opaque).
-            const std::uint32_t model =
-                pass <= 1 && !mobys && g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
-            const auto* primitives = &m_models[model].primitives;
-            bool compact_indices = false;
-            if (gpu_view.use_pvs && layer == Layer::Terrain && !filter_repaired_terrain) {
-                const auto& cached = prepare_terrain_indices(model, gpu_view.pvs);
-                pvs_primitives_rejected += cached.rejected;
-                if (cached.rejected) {
-                    primitives = &cached.primitives;
-                    compact_indices = !primitives->empty();
-                    if (compact_indices) {
-                        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, cached.indices);
+#endif
+                    if (layers > 0) {
+                        glDepthFunc(GL_GEQUAL);
+                        glDepthMask(GL_TRUE);
+                        for (int layer_index = 1; layer_index <= layers; ++layer_index) {
+                            m_lighting->bind_surface_layer(*program, layer_index);
+                            submit(run_first, run_count);
+                            ++state.stats.draw_calls;
+                            state.stats.triangles += static_cast<std::uint64_t>(run_count / 3)
+                                                     * static_cast<std::uint64_t>(instances);
+                        }
+                        m_lighting->bind_surface_layer(*program, 0);
+                        glDepthFunc(reused ? reused_func : GL_GEQUAL);
+                        glDepthMask(reused ? GL_FALSE : GL_TRUE);
+                    }
+                    run_count = 0;
+                };
+                // The opaque pass of a static layer in material order (m_opaque).
+                const std::uint32_t model =
+                    pass <= 1 && !mobys && g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
+                const auto* primitives = &m_models[model].primitives;
+                bool compact_indices = false;
+                if (gpu_view.use_pvs && layer == Layer::Terrain && !filter_repaired_terrain) {
+                    const auto& cached = prepared ? m_pvs_models[model]
+                                                  : prepare_terrain_indices(model, gpu_view.pvs);
+                    if (!prepared) {
+                        pvs_primitives_rejected += cached.rejected;
+                    }
+                    if (cached.rejected) {
+                        primitives = &cached.primitives;
+                        compact_indices = !primitives->empty();
+                        if (compact_indices) {
+                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, cached.indices);
+                        }
                     }
                 }
-            }
-            for (const Primitive& p : *primitives) {
-                if (filter_repaired_terrain && !terrain_primitive_visible(p, gpu_view.pvs)) {
-                    ++pvs_primitives_rejected;
-                    continue;
+                if (profile) {
+                    breakdown.primitives_seen += primitives->size();
                 }
-                const auto& material = m_materials[static_cast<std::size_t>(p.material)];
-                const bool glass =
-                    enhanced_materials && m_lighting->material_glass(g.model, p.material);
-                if (glass ? (state.depth_prepass || (mobys ? pass != kMobyMetal : pass != 2))
-                          : material.metal != metal) {
-                    continue;
-                }
-                const bool original =
-                    enhanced_materials
-                    && m_lighting->material_original(g.model, p.appearance_slot());
-                if (!material_pass_visible(p, material, enhanced_materials, original)) {
-                    continue;
-                }
-                // The glow pass draws a glow packet's faces only: the rest would be discarded.
-                if (mobys && pass == kMobyGlow && !p.glow_vertices
-                    && (opaque_fragment
-                        || renderer::render_opt::enabled(
-                            renderer::render_opt::Opt::MobyGlowSkip
-                        ))) {
-                    continue;
-                }
-                const bool is_cutout = m_materials[static_cast<std::size_t>(p.material)].cutout;
-                if (!glass && (translucent || cutouts) && !is_cutout) {
-                    continue;
-                }
-                if (solid && is_cutout) {
-                    continue;
-                }
-                // Only its glowing triangles there, from the level's own index buffer (a
-                // PVS-compacted one holds the whole primitives alone).
-                std::uint32_t first = p.first_index;
-                std::uint32_t count = p.index_count;
-                if (mobys && pass == kMobyGlow && p.glow_count != 0 && !compact_indices
-                    && (opaque_fragment
-                        || renderer::render_opt::enabled(
-                            renderer::render_opt::Opt::MobyGlowSkip
-                        ))) {
-                    first = p.glow_first;
-                    count = p.glow_count;
-                }
-                if (run_count != 0 && (p.material == run_material || (state.depth_prepass && solid))
-                    && first == run_first + run_count) {
-                    run_count += count;
-                    continue;
+                for (const Primitive& p : *primitives) {
+                    if (filter_repaired_terrain && !terrain_primitive_visible(p, gpu_view.pvs)) {
+                        pvs_primitives_rejected += !prepared;
+                        continue;
+                    }
+                    const auto& material = m_materials[static_cast<std::size_t>(p.material)];
+                    const bool glass =
+                        enhanced_materials && m_lighting->material_glass(g.model, p.material);
+                    if (glass ? (state.depth_prepass || (mobys ? pass != kMobyMetal : pass != 2))
+                              : material.metal != metal) {
+                        continue;
+                    }
+                    if (!colour_material_visible(p, material, g.model, enhanced_materials)) {
+                        continue;
+                    }
+                    // The glow pass draws a glow packet's faces only: the rest would be discarded.
+                    if (mobys && pass == kMobyGlow && !p.glow_vertices
+                        && (opaque_fragment
+                            || renderer::render_opt::enabled(
+                                renderer::render_opt::Opt::MobyGlowSkip
+                            ))) {
+                        continue;
+                    }
+                    const bool is_cutout = m_materials[static_cast<std::size_t>(p.material)].cutout;
+                    if (!glass && (translucent || cutouts) && !is_cutout) {
+                        continue;
+                    }
+                    if (solid && is_cutout) {
+                        continue;
+                    }
+                    // Only its glowing triangles there, from the level's own index buffer (a
+                    // PVS-compacted one holds the whole primitives alone).
+                    std::uint32_t first = p.first_index;
+                    std::uint32_t count = p.index_count;
+                    if (mobys && pass == kMobyGlow && p.glow_count != 0 && !compact_indices
+                        && (opaque_fragment
+                            || renderer::render_opt::enabled(
+                                renderer::render_opt::Opt::MobyGlowSkip
+                            ))) {
+                        first = p.glow_first;
+                        count = p.glow_count;
+                    }
+                    if (run_count != 0
+                        && (p.material == run_material || (state.depth_prepass && solid))
+                        && first == run_first + run_count) {
+                        run_count += count;
+                        continue;
+                    }
+                    flush();
+                    run_first = first;
+                    run_count = count;
+                    run_material = p.material;
                 }
                 flush();
-                run_first = first;
-                run_count = count;
-                run_material = p.material;
+                if (compact_indices) {
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_indices);
+                }
             }
-            flush();
-            if (compact_indices) {
-                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_indices);
+        };
+        if (prepared) {
+            const auto& inputs = metal     ? prepared->overlay_inputs
+                                 : effects ? prepared->effect_inputs
+                                           : prepared->inputs;
+            const auto timed_record = [&] {
+                const stats::Scope timing("mobys colour recording");
+                draw_groups();
+            };
+            std::function<void()> record = std::cref(draw_groups);
+            std::optional<stats::Scope> timing;
+            if (profile) {
+                record = std::cref(timed_record);
+                timing.emplace("mobys colour graph and recording");
             }
+            const auto recorded = renderer::colour_pass(
+                layer == Layer::Terrain  ? "terrain colour"
+                : layer == Layer::Ties   ? "tie colour"
+                : layer == Layer::Shrubs ? "shrub colour"
+                                         : moby_pass_name,
+                state.target,
+                record,
+                // Authored moby surface layers can write their own displaced depth.
+                renderer::colour_with_depth(
+                    true,
+                    mobys ? pass == kMobySolid || moby_step.depth_write : !reused && !translucent
+                ),
+                {.geometry = inputs.geometry,
+                 .raster_textures = inputs.textures,
+                 .bound_shader_reads = true}
+            );
+            if (!recorded) {
+                throw std::runtime_error(recorded.error().message);
+            }
+        } else {
+            draw_groups();
         }
+    }
+    if (profile) {
+        breakdown.publish(state.opaque_colour_phase);
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
@@ -2315,11 +2961,18 @@ bool LayerRenderer::prepares_colour_chain() const {
     return m_layer != Layer::Sky && enhanced_rendering_available();
 }
 
+bool LayerRenderer::prepares_own_opaque_colour() const {
+    return prepares_scenery_colour(m_layer) || prepares_moby_colour(m_layer);
+}
+
 Result<void> LayerRenderer::record_colour(
     const renderer::FrameInput& input, renderer::RenderState& state
 ) {
-    // Classic layers declare geometry after visibility. Enhanced layers keep their outer scope.
-    if (enhanced_rendering_available()) {
+    if (prepares_own_opaque_colour()) {
+        return renderer::run_surface_setup([&] { render(input, state); });
+    }
+    // Sky and classic layers declare their own prepared reads. Other enhanced layers keep the outer scope.
+    if (m_layer != Layer::Sky && enhanced_rendering_available()) {
         return BucketRenderer::record_colour(input, state);
     }
     try {

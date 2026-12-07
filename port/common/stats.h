@@ -19,13 +19,14 @@
 // Counters are always on (an add each). Sections, gauges and the frame history only work while
 // enabled() (the overlay is shown or a dump is open); otherwise each costs one test of a bool.
 // Optional Tracy scopes record independently of these clients and their frame ownership.
-// Frame history, counters and section stacks have one owner at a time. The game thread begins a
-// frame, transfers measurement ownership with its render job, and drains that job before reading
-// or closing the frame. Game timing fields remain game-thread-only; probe registration is locked.
+// The window thread opens and publishes frames. The render worker borrows a frame's recording
+// while executing its job, independently of the window thread opening the next tick. GPU results
+// are queued back to the window thread; game timing fields stay on the window thread.
 
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory_resource>
@@ -55,7 +56,7 @@ inline constexpr std::size_t kCounterCount = static_cast<std::size_t>(Counter::C
 
 const char* counter_name(Counter counter);
 
-extern std::array<std::uint64_t, kCounterCount> g_counters;
+extern thread_local std::array<std::uint64_t, kCounterCount> g_counters;
 
 inline void count(Counter counter, std::uint64_t by = 1) {
     g_counters[static_cast<std::size_t>(counter)] += by;
@@ -63,10 +64,10 @@ inline void count(Counter counter, std::uint64_t by = 1) {
 
 // ---- Who is looking ----
 
-extern bool g_enabled;
+extern std::atomic<bool> g_enabled;
 
 inline bool enabled() {
-    return g_enabled;
+    return g_enabled.load(std::memory_order_relaxed);
 }
 
 // Independent consumers of the profiler's measurements.
@@ -106,9 +107,7 @@ public:
         : m_trace(name, (flags & kGpu) != 0, location)
 #endif
     {
-        if (g_enabled) {
-            begin(name, flags);
-        }
+        begin(name, flags);
     }
 
     // Colours a CPU wait in Tracy without changing debug-overlay section accounting.
@@ -122,9 +121,7 @@ public:
 #endif
     {
         // Overlay timing remains opt-in even when Tracy is connected.
-        if (g_enabled) {
-            begin(name, 0);
-        }
+        begin(name, 0);
     }
 
     ~Scope() {
@@ -154,6 +151,8 @@ void lap(std::string_view name);
 
 // A value of the frame that is open, by name (the last one given wins).
 void gauge(std::string_view name, double value);
+// Adds a contribution to the current frame's gauge, starting at zero on each frame.
+void add_gauge(std::string_view name, double value);
 
 // The innermost section open now, its name ("hud", "ties solid"); empty when none is or nothing is
 // measured. The view is valid until the next change to the recorded sections.
@@ -202,6 +201,37 @@ struct Frame {
     // sections timed on the GPU; -1 when none was.
     double gpu_ms() const;
 };
+
+struct Recording;
+
+// A recording stays in the history ring. Transferring it copies only this inline handle and
+// counters; the frame's sections and gauges retain their backing storage.
+struct FrameContext {
+    Recording* recording = nullptr;
+    std::array<std::uint64_t, kCounterCount> counters{};
+};
+
+FrameContext take_frame();
+void restore_frame(FrameContext& context);
+
+class FrameBinding {
+public:
+    explicit FrameBinding(FrameContext& context);
+    ~FrameBinding();
+    FrameBinding(const FrameBinding&) = delete;
+    FrameBinding& operator=(const FrameBinding&) = delete;
+
+    // The main thread consumed the worker result. Publish it if a newer tick is already open.
+    void complete();
+
+private:
+    FrameContext& m_context;
+    FrameContext m_previous;
+};
+
+// Worker-side GPU results are delivered to history on the window thread.
+void enter_render_thread();
+void collect_gpu_results();
 
 // Closes the open frame and opens the next. Called once per picture shown (and once per tick
 // without a window). Cheap while not enabled(): the counters are zeroed and nothing is kept.

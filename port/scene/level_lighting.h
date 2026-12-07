@@ -237,7 +237,7 @@ public:
 
     // Draws the early lighting from the world's `depth`; `bind_lighting` sets the scene's own
     // lighting on its shader. Returns whether it drew, with `error` when it could not.
-    virtual bool render_early(
+    virtual renderer::EarlyLightingCache render_early(
         unsigned depth,
         const renderer::FrameInput& input,
         const renderer::RenderTarget& target,

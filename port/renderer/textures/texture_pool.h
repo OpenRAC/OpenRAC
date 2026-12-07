@@ -284,6 +284,21 @@ public:
     // driver holds stays bounded: level_01's 607 textures (26 MB as uploaded) are one run.
     static constexpr std::size_t kPrepareBatchBytes = std::size_t{32} << 20;
 
+    struct PreparedTextureColours {
+        TextureHandle texture;
+        unsigned source;
+        unsigned upscaled;
+        bool repeat_s;
+        bool repeat_t;
+    };
+
+    // Resolve the sampled images before a graph pass declares its reads.
+    PreparedTextureColours prepare_texture_colours(
+        TextureHandle texture, TextureFilter filter, bool repeat_s, bool repeat_t
+    );
+    // Binds already prepared images. The material program must be current.
+    void bind_texture_colours(const PreparedTextureColours& colours, const Shader& shader);
+
     // Bind cached RGB on unit 13, keeping the original on unit 0 for alpha.
     // Call after binding a material; restores the material program after a cache miss.
     void bind_upscaled_texture_colours(

@@ -42,6 +42,11 @@ Implementation files are grouped by responsibility:
 | `gl/shader.h`, `gl/framebuffer.h`, `math.h` | GLSL programs (`#version 410 core`, samplers `tex_T<n>` bound to unit n), off-screen targets, column-major matrices with a reversed-depth projection | `Shader`, `FramebufferTexturePair` |
 | `gl/program_cache.h` | the driver's binaries of the programs `Shader` built (OpenGL and ES), in memory and on disk, so that a program built again from the same sources (each level, each run) is loaded instead of compiled | |
 
+The renderer passes named surface, colour and temporal inputs between phases. Prepared scene draws
+give the colour graph the texture reads used by each pass, including shadow maps and refraction
+snapshots. Vulkan uses those reads to plan barriers. OpenGL executes the passes in order. The
+[game frontend](../game/common/frontend/README.md) owns the handoff to the render worker.
+
 Shaders are in `shaders/` and compiled into the library
 ([cmake/Window.cmake](../cmake/Window.cmake)). Feature markers (`// openrac_mode: ...`) select
 exact variants on native OpenGL/ES (`gl/shader_variants.h`) and Vulkan, including MoltenVK.
