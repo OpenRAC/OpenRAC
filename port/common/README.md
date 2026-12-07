@@ -32,6 +32,7 @@ Library `openrac_common`. Each header has a namespace of its own under `openrac`
 | [`parallel.h`](parallel.h) | `openrac::parallel`: `for_each`, which runs independent pieces of one job on the caller and a few kept threads |
 | [`wad.h`](wad.h) | `openrac::wad`: the games' WAD compression read back (the extractor's `wad()` in C++) |
 | [`zip_writer.h`](zip_writer.h) | `openrac::zip_writer`: a zip archive written in one go, each file deflated by a function the caller gives or stored |
+| [`png_text.h`](png_text.h) | `openrac::png_text`: text chunks put into a PNG file, for photo mode's notes on how a photo was made |
 | [`cache_folder.h`](cache_folder.h) | `openrac`: the folder the port keeps the graphics drivers' caches in between runs |
 | [`crash_symbols.h`](crash_symbols.h) | `openrac::crash::symbols`: the crash report's names from the build's own PDB, on Windows only |
 | [`perf_capture.h`](perf_capture.h) | `openrac::perf_capture`: a performance capture's frames summed into a short text report ([guide](../../docs/port/PERFORMANCE_CAPTURE.md)) |
@@ -81,7 +82,7 @@ never the PDB itself. Missing or mismatched symbols leave module offsets as the 
   values for the life of the program: any thread may read them. `env::system_variable` reads a
   variable the port does not own at each call.
 - `json` and `ps2` hold no state: a parsed `json::Value` belongs to its caller, and the float
-  functions are pure. `hdr`, `float_encoding`, `wad` and `zip_writer` hold none either.
+  functions are pure. `hdr`, `float_encoding`, `wad`, `zip_writer` and `png_text` hold none either.
 - `parallel` keeps one pool per process, made at the first call: up to three threads, none on a
   machine with two hardware threads or fewer. Any thread may call `parallel::for_each`; while one
   call has the pool, another (from a second thread, or from inside a piece) runs its pieces on its
@@ -105,6 +106,7 @@ never the PDB itself. Missing or mismatched symbols leave module offsets as the 
 - `wad::decompress` and `wad::stream_size` return an empty `std::optional` for a stream that is not
   valid or would pass its limit; nothing is logged.
 - `zip_writer::write` returns `false` and says which file in its `std::string& error`.
+- `png_text::add` returns an empty `std::optional` for a file that is not a PNG or a keyword PNG does not allow.
 - `parallel::for_each` throws again the first exception a piece threw, once every piece has
   finished.
 - `hdr` has no failure: settings out of range are clamped.
@@ -158,6 +160,7 @@ display's description.
 | `vulkan_hdr` | the Vulkan encode pass against `hdr.h`'s arithmetic, on stand-ins of the screen |
 | `interface_run` | WAD streams read back, cut, bad or past their limit, beside the interface texture runs that use them |
 | `zip_writer` | zlib's CRC-32, an archive's headers and central directory read back field by field, a deflated entry kept and one that deflating would grow stored |
+| `png_text` | text chunks after the header with the right length, fields and CRC, the rest kept, nothing for a bad keyword or a file that is no PNG |
 | `parallel` | every piece run once, calls one after another reusing the threads, none and one piece, and a piece's exception thrown again by the call |
 | `breadcrumbs`, `breadcrumbs_no_alloc` | the crash report's trails: retention, merging by time, bounded text, snapshots during writes, and no heap allocation |
 | `crash_symbols` | the build's own PDB read for the crash report (Windows Debug and RelWithDebInfo builds only) |
