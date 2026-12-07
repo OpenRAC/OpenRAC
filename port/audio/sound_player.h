@@ -178,11 +178,61 @@ private:
     struct Bank;
     // A playing sound: its grain script, its settings and its LFOs.
     struct Script;
+    // One LFO of a sound: its settings and where it is in its cycle.
+    struct Lfo;
     // What a voice plays: the sound that owns it and its tone's settings.
     struct Slot;
 
-    // Runs the grain at the script's position.
+    // At the instance limit, stops the play of `sound` that gives way to a new one at `volume`;
+    // false when none may, so the new one does not start.
+    bool make_room(
+        BankHandle bank_handle,
+        std::uint32_t sound,
+        const assets::SfxSound& sfx,
+        std::int32_t volume
+    );
+    // A new script for `sound` of bank `b` as the request asks, at `volume` (1024 = the sound's own),
+    // with the next handle.
+    std::unique_ptr<Script> new_script(
+        Bank& b,
+        BankHandle bank_handle,
+        std::uint32_t sound,
+        const PlayRequest& r,
+        std::int32_t volume
+    );
+    // Moves one sound on one tick; true when it is over and its voices are silent, to be removed.
+    bool tick_script(Script& s);
+    // Runs the grain at the script's position and moves the position on.
     void run_grain(Script& s);
+    // Does what the grain at `at` does; returns the ticks it adds to the next grain's delay.
+    std::int32_t apply_grain(Script& s, std::size_t at);
+    // Sets up one of the sound's LFOs, or switches it off (target 0).
+    void set_lfo(Script& s, const assets::LfoSettings& set);
+    // LoopEnd: jumps back to the loop start before it, if there is one.
+    void loop_back(Script& s);
+    // LoopContinue: skips to the loop end after it, if there is one.
+    void leave_loop(Script& s);
+    // Ends the sound and releases its voices.
+    void finish(Script& s);
+    // Sets up RAND_PLAY / PLAY_CYCLE: play `run` grains from `offset` on, then skip `skip`.
+    void choose(Script& s, std::int32_t offset, std::uint32_t run, std::uint32_t skip);
+    // RandPlay: picks one of p[0] options of p[1] grains, never the last pick twice.
+    void rand_play(Script& s, std::size_t at, const std::array<std::int16_t, 4>& p);
+    // PlayCycle: plays the next of p[0] options of p[1] grains, in turn.
+    void play_cycle(Script& s, std::size_t at, const std::array<std::int16_t, 4>& p);
+    // Sets the sound's asked pitch bend and applies it.
+    void bend_to(Script& s, std::int32_t bend);
+    // TestRegister: skips the next grain when the comparison p[1] of register p[0] with p[2] holds.
+    void test_register(Script& s, const std::array<std::int16_t, 4>& p);
+    // Jumps to the sound's marker `mark`, if it has one.
+    void go_to_marker(Script& s, std::int16_t mark);
+    // WaitForAllVoices: holds the script on this grain while the sound's voices play; returns the
+    // extra delay.
+    std::int32_t wait_for_voices(Script& s);
+    // Releases every voice of the sound.
+    void key_off_voices(Script& s);
+    // Releases and mutes every voice of the sound.
+    void kill_voices(Script& s);
     // Keys `tone` onto a voice for the sound. A noise or reverb-only tone, or one with no voice
     // free for its priority, plays nothing and is counted in unsupported().
     void start_tone(Script& s, const assets::Tone& tone);
@@ -193,6 +243,10 @@ private:
     void apply_pitch(Script& s);
     // Moves the sound's four LFOs on one tick and applies what they change.
     void tick_lfos(Script& s);
+    // The LFO's wave at `step` of 2048, -0x7fff..0x7fff; the random shape draws its values here.
+    std::int32_t lfo_wave(Lfo& l, std::int32_t step);
+    // Moves the control the LFO targets by `wave`, when the value it gives changed.
+    void apply_lfo(Script& s, const Lfo& l, std::int32_t wave);
     // Returns a free voice, else the lowest-priority voice at or below `priority`, the oldest
     // first; none when every voice plays something of a higher priority.
     std::optional<std::size_t> allocate_voice(int priority);

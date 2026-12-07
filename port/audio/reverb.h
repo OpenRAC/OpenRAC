@@ -72,6 +72,8 @@ public:
     // Starts off, with no network.
     ReverbEffect();
     ~ReverbEffect();
+    ReverbEffect(const ReverbEffect&) = delete;
+    ReverbEffect& operator=(const ReverbEffect&) = delete;
     ReverbEffect(ReverbEffect&&) noexcept;
     ReverbEffect& operator=(ReverbEffect&&) noexcept;
 

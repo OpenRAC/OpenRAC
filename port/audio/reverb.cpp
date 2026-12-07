@@ -34,7 +34,7 @@ struct Line {
 
     explicit Line(std::size_t n) : buffer(std::max<std::size_t>(n, 1), 0.0f) {}
 
-    float read() const { return buffer[pos]; }
+    [[nodiscard]] float read() const { return buffer[pos]; }
 
     void write_advance(float x) {
         buffer[pos] = x;
@@ -163,9 +163,13 @@ std::optional<ReverbPreset> reverb_preset(ReverbMode mode) {
             return p(198.0f, 471.5f, 2.91f, 0.984f, {138.2f, 93.5f}, {0.75f, 0.66f});
         case ReverbMode::Pipe:
             return p(4.2f, 40.5f, 0.72f, 0.882f, {3.8f, 3.2f}, {0.75f, 0.66f});
-        default:
+        case ReverbMode::Off:
+        case ReverbMode::Echo:
+        case ReverbMode::Delay:
             return std::nullopt;
     }
+
+    return std::nullopt;
 }
 
 std::size_t echo_delay_samples(std::uint8_t delay) {
