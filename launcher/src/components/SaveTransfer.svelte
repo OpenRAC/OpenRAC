@@ -56,7 +56,10 @@
   /** Export: null for all saves, else a slot's number. */
   let pick = $state<number | null>(null);
   let pcsx2 = $state(false);
-  const canExportPcsx2 = $derived(!onIOS && ["SCUS_972.68", "SCES_516.07"].includes(serial));
+  const canExportPcsx2 = $derived(
+    !onIOS &&
+      ["SCUS_971.99", "SCES_509.16", "SCPS_150.37", "SCUS_972.68", "SCES_516.07"].includes(serial),
+  );
   let preview = $state<SaveImportPreview | null>(null);
   let error = $state<string | null>(null);
   let working = $state(false);

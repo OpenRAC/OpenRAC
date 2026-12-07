@@ -324,13 +324,12 @@ pub fn export_name(serial: &str, slot: Option<usize>) -> String {
     }
 }
 
-/// A complete Going Commando save folder for an existing PCSX2 folder card. This
-/// is a plain ZIP, not an OpenRAC archive or a newly formatted memory card.
-/// Read only the game's seven files: desktop files and mod companions must never
-/// reach the retail directory listing. The source, including mod data, stays intact.
+/// A complete Ratchet & Clank or Going Commando save folder for an existing
+/// PCSX2 folder card. The ZIP includes the retail card files, using each game's
+/// own slot count. The source card and its OpenRAC mod metadata stay intact.
 pub fn export_pcsx2_folder(card_dir: &Path, serial: &str, dest: &Path) -> Result<Vec<SaveArchiveSlot>, String> {
-    if !matches!(serial, "SCUS_972.68" | "SCES_516.07") {
-        return Err("PCSX2 folder export currently supports Going Commando only".into());
+    if !matches!(serial, "SCUS_971.99" | "SCES_509.16" | "SCPS_150.37" | "SCUS_972.68" | "SCES_516.07") {
+        return Err("PCSX2 folder export supports Ratchet & Clank and Going Commando".into());
     }
     let card = card_dir.canonicalize().map_err(|e| e.to_string())?;
     let parent = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -1071,6 +1070,43 @@ mod tests {
     }
 
     #[test]
+    fn pcsx2_export_keeps_all_five_ratchet1_slots_in_each_regional_folder() {
+        let output = tempfile::tempdir().unwrap();
+        for (serial, folder) in [
+            ("SCUS_971.99", "BASCUS-97199RATCHET"),
+            ("SCES_509.16", "BESCES-50916RATCHET"),
+            ("SCPS_150.37", "BISCPS-15037RATCHET"),
+        ] {
+            let source = tempfile::tempdir().unwrap();
+            let dir = source.path().join(folder);
+            fs::create_dir(&dir).unwrap();
+            let expected =
+                ["icon.sys", "static.ico", folder, "save0.bin", "save1.bin", "save2.bin", "save3.bin", "save4.bin"];
+            for name in &expected[..7] {
+                fs::write(dir.join(name), name.as_bytes()).unwrap();
+            }
+            fs::write(dir.join("save4.bin.mods"), b"host data").unwrap();
+            fs::write(dir.join("save5.bin"), b"extra slot").unwrap();
+            let dest = output.path().join(format!("{serial}.zip"));
+            let error = export_pcsx2_folder(source.path(), serial, &dest).unwrap_err();
+            assert!(error.contains("save4.bin"), "{error}");
+            assert!(!dest.exists());
+
+            fs::write(dir.join("save4.bin"), b"save4.bin").unwrap();
+            let slots = export_pcsx2_folder(source.path(), serial, &dest).unwrap();
+            assert_eq!(slots.len(), 5);
+            let mut zip = zip::ZipArchive::new(fs::File::open(&dest).unwrap()).unwrap();
+            assert_eq!(zip.len(), 8);
+            for name in expected {
+                let mut bytes = Vec::new();
+                zip.by_name(&format!("{folder}/{name}")).unwrap().read_to_end(&mut bytes).unwrap();
+                assert_eq!(bytes, name.as_bytes());
+            }
+            assert_eq!(fs::read(dir.join("save4.bin.mods")).unwrap(), b"host data");
+        }
+    }
+
+    #[test]
     fn pcsx2_export_refuses_incomplete_cards_without_replacing_an_export() {
         let source = tempfile::tempdir().unwrap();
         let output = tempfile::tempdir().unwrap();
@@ -1084,7 +1120,9 @@ mod tests {
         let error = export_pcsx2_folder(source.path(), "SCES_516.07", &dest).unwrap_err();
         assert!(error.contains("save3.bin"));
         assert_eq!(fs::read(&dest).unwrap(), b"previous export");
-        assert!(export_pcsx2_folder(source.path(), "SCUS_971.99", &dest).is_err());
+        let unsupported = export_pcsx2_folder(source.path(), "SCUS_973.53", &dest).unwrap_err();
+        assert!(unsupported.contains("supports Ratchet & Clank and Going Commando"));
+        assert_eq!(fs::read(&dest).unwrap(), b"previous export");
         assert!(export_pcsx2_folder(source.path(), "SCES_516.07", &source.path().join("bad.zip")).is_err());
     }
 

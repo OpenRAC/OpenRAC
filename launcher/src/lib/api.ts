@@ -462,7 +462,7 @@ export const api = {
     call<ImportedSaves>("import_pcsx2_saves", { serial, source }),
   /** Where PCSX2 keeps its memory cards, when found. */
   pcsx2MemcardsDir: () => call<string | null>("pcsx2_memcards_dir"),
-  /** An OpenRAC archive, or (pcsx2: true, all slots) a clean Going Commando folder ZIP
+  /** An OpenRAC archive, or (pcsx2: true, all slots) a clean Ratchet & Clank or Going Commando folder ZIP
    *  for an existing PCSX2 folder card; `saved` is empty when they backed out. */
   exportSaves: (serial: string, slot: number | null, pcsx2 = false) =>
     call<ExportedSaves>("export_saves", { serial, slot, ...(pcsx2 ? { pcsx2: true } : {}) }),
