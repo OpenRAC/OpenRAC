@@ -17,13 +17,14 @@
 
 namespace openrac::platform {
 
+// What prepare_gpu_driver found: the driver in use and why.
 struct GpuDriver {
-    bool custom = false;  // the player's package is loaded
-    std::string name;     // the Vulkan device and driver, as the driver says
-    std::string detail;   // why the system's driver is used, or what was loaded
+    bool custom = false;  // True when the player's package is loaded.
+    std::string name;     // The Vulkan device and driver, as the driver names them.
+    std::string detail;   // Why the system's driver is used, or what was loaded.
 };
 
-// Load the driver the environment names, once; what happened is logged and returned.
+// Loads the driver the environment names, once; what happened is logged and returned.
 const GpuDriver& prepare_gpu_driver();
 
 // The custom driver's vkGetInstanceProcAddr, for a renderer that draws with Vulkan; null when the

@@ -9,6 +9,8 @@
 namespace openrac::platform {
 
 Pressure pressure_of(Button button) {
+    // The buttons that measure how hard they are pressed: the d-pad, the face buttons and the
+    // shoulders. Select, Start and the stick clicks are only on or off.
     switch (button) {
         case Button::Right:
             return Pressure::Right;
@@ -47,6 +49,7 @@ Pressure pressure_of(Button button) {
 void Pad::set(Button button, bool down, std::uint8_t amount) {
     const auto bit = static_cast<std::uint16_t>(button);
 
+    // The pad's buttons are active low: a pressed button's bit is clear.
     if (down) {
         buttons = static_cast<std::uint16_t>(buttons & ~bit);
     } else {
@@ -55,6 +58,7 @@ void Pad::set(Button button, bool down, std::uint8_t amount) {
 
     const Pressure p = pressure_of(button);
 
+    // A button with a pressure byte reads `amount` while down and 0 when let go.
     if (p != Pressure::Count) {
         pressure[static_cast<std::size_t>(p)] = down ? amount : 0;
     }
@@ -63,6 +67,7 @@ void Pad::set(Button button, bool down, std::uint8_t amount) {
 void Pad::write_read_buffer(std::span<std::uint8_t, kPadBufferSize> out) const {
     std::fill(out.begin(), out.end(), std::uint8_t{0});
 
+    // A pad that is not plugged in answers with 0xFF and nothing else.
     if (!connected) {
         out[0] = 0xFF;
         return;
@@ -89,6 +94,7 @@ void square_stick(float& x, float& y) {
     const float larger = std::max(std::abs(x), std::abs(y));
     const float length = std::sqrt(x * x + y * y);
 
+    // A stick at the centre has no direction to stretch.
     if (larger <= 0.0f) {
         return;
     }
@@ -97,6 +103,7 @@ void square_stick(float& x, float& y) {
     const float t = std::clamp((length - 0.8f) / 0.2f, 0.0f, 1.0f);
     const float rim = t * t * (3.0f - 2.0f * t);
 
+    // Inside 0.8 of the rim the stick is left round.
     if (rim <= 0.0f) {
         return;
     }
@@ -115,6 +122,7 @@ void shape_stick(float& x, float& y, StickGate& gate) {
         gate.square = true;
     }
 
+    // A stick in a square gate already reaches the corners.
     if (!gate.square) {
         square_stick(x, y);
     }
@@ -151,6 +159,7 @@ void stick_pair_bytes(
     out_y = float_axis_byte(y);
     const float length = std::sqrt(x * x + y * y);
 
+    // No dead zone to make up for, or a stick at rest: the plain bytes stand.
     if (dead_zone.span <= 0 || length <= 0.0f) {
         return;
     }
@@ -161,6 +170,7 @@ void stick_pair_bytes(
     const float reach_length = std::min(length, 1.0f);
     const int reach = float_axis_byte(reach_length) - 0x7F;
 
+    // Inside the game's dead zone the game reads nothing anyway.
     if (reach <= dead_zone.inner) {
         return;
     }
@@ -172,12 +182,14 @@ void stick_pair_bytes(
         const float wanted = std::abs(v) * read / reach_length;
         const long steps = std::lround(wanted * static_cast<float>(dead_zone.span));
 
+        // Too small a push to reach past the dead zone.
         if (steps <= 0) {
             return;  // the game reads nothing on this axis either way
         }
 
         std::uint8_t pushed = 0;
 
+        // Past the end of the dead zone's span: all the way out.
         if (wanted >= 1.0f) {
             pushed = v > 0.0f ? 0xFF : 0x00;
         } else {
@@ -204,10 +216,12 @@ std::uint8_t trigger_byte(std::int16_t axis) {
 }
 
 std::uint8_t key_stick_byte(int direction) {
+    // Left or up is all the way to 0x00.
     if (direction < 0) {
         return 0x00;
     }
 
+    // Right or down is all the way to 0xFF.
     if (direction > 0) {
         return 0xFF;
     }

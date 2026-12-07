@@ -78,32 +78,37 @@ enum class Pressure : std::uint8_t {
     R1,
     L2,
     R2,
-    Count,
+    Count,  // the number of pressure bytes, and "none" for pressure_of
 };
 
 // The pressure byte of a pressure-sensitive button, or Pressure::Count for a
 // button without one (Select, Start, L3, R3).
 Pressure pressure_of(Button button);
 
+// A stick axis at rest.
 inline constexpr std::uint8_t kStickCentre = 0x80;
+// The size of the read buffer libpad fills.
 inline constexpr std::size_t kPadBufferSize = 32;
 
 // The controller's mode byte (+1 of the read buffer).
-inline constexpr std::uint8_t kModeDigital = 0x41;
-inline constexpr std::uint8_t kModeAnalog = 0x73;
-inline constexpr std::uint8_t kModePressure = 0x79;
+inline constexpr std::uint8_t kModeDigital = 0x41;   // buttons only
+inline constexpr std::uint8_t kModeAnalog = 0x73;    // buttons and sticks
+inline constexpr std::uint8_t kModePressure = 0x79;  // buttons, sticks and pressures
 
+// One DualShock 2 as the game reads it: its buttons, sticks and pressures in the console's form.
 struct Pad {
-    bool connected = false;
-    std::uint16_t buttons = 0xFFFF;  // active low: all released
-    std::uint8_t right_x = kStickCentre;
-    std::uint8_t right_y = kStickCentre;
-    std::uint8_t left_x = kStickCentre;
-    std::uint8_t left_y = kStickCentre;
+    bool connected = false;               // a pad is plugged into this port
+    std::uint16_t buttons = 0xFFFF;       // active low: all released
+    std::uint8_t right_x = kStickCentre;  // right stick, 0x00 left to 0xFF right
+    std::uint8_t right_y = kStickCentre;  // right stick, 0x00 up to 0xFF down
+    std::uint8_t left_x = kStickCentre;   // left stick, 0x00 left to 0xFF right
+    std::uint8_t left_y = kStickCentre;   // left stick, 0x00 up to 0xFF down
+    // Each pressure-sensitive button's pressure, in Pressure's order.
     std::array<std::uint8_t, static_cast<std::size_t>(Pressure::Count)> pressure{};
     // Camera turn speed from right stick sensitivity above 100%. 1 = normal.
     float camera_speed = 1.0f;
 
+    // Whether `button` is held now.
     bool held(Button button) const { return (buttons & static_cast<std::uint16_t>(button)) == 0; }
 
     // Press or release a button. A pressure-sensitive button's pressure is
@@ -135,7 +140,7 @@ void square_stick(float& x, float& y);
 // circle (a diagonal near the square's corner) is square already, as some handhelds' are: from
 // then on it is left as it reports, unstretched.
 struct StickGate {
-    bool square = false;
+    bool square = false;  // the stick has shown a square gate
 };
 
 // square_stick() for a gamepad's stick, unless `gate` has shown it square (and learning so).
@@ -147,13 +152,13 @@ void stick_bytes(
 );
 
 // The game's own dead zone on each stick axis, in bytes from 0x7F: an axis reads as nothing until
-// it is `inner` from the centre, and as fully pushed `span` beyond that (rac1: 0x30 and 0x4C). It is
-// a square around the centre, a cross on the stick: pushed to a diagonal, each axis is only 0.71 of
-// the push, so a diagonal short of the corner loses most of its length to it. A DualShock 2 hides
-// it (its diagonals reach the corners); a round stick does not. span 0: no dead zone known.
+// it is `inner` from the centre, and as fully pushed `span` beyond that (rac1: 0x30 and 0x4C). It
+// is a square around the centre, a cross on the stick: pushed to a diagonal, each axis is only 0.71
+// of the push, so a diagonal short of the corner loses most of its length to it. A DualShock 2
+// hides it (its diagonals reach the corners); a round stick does not. span 0: no dead zone known.
 struct StickDeadZone {
-    int inner = 0;
-    int span = 0;
+    int inner = 0;  // bytes from 0x7F the game reads as nothing
+    int span = 0;   // bytes past `inner` to a full push; 0 for no dead zone known
 };
 
 // A stick's two axes (-1..1, positive right or down, shaped already) to the console's bytes. With a

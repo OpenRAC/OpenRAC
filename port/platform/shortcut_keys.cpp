@@ -14,10 +14,12 @@ constexpr std::string_view kShift = "Shift+";
 constexpr std::string_view kAlt = "Alt+";
 
 std::string_view trimmed(std::string_view s) {
+    // Drop the spaces a player may put around a key in a list ("F3, F4").
     while (!s.empty() && s.front() == ' ') {
         s.remove_prefix(1);
     }
 
+    // And the spaces after it.
     while (!s.empty() && s.back() == ' ') {
         s.remove_suffix(1);
     }
@@ -29,9 +31,11 @@ std::string_view trimmed(std::string_view s) {
 ShortcutKey parse_one(std::string_view text) {
     ShortcutKey k;
 
+    // Take the modifiers off the front one at a time, in any order, until none is left.
     for (bool more = true; more;) {
         more = false;
 
+        // Each modifier found sets its flag and goes round again for the next.
         if (text.starts_with(kCtrl)) {
             k.ctrl = more = true;
             text.remove_prefix(kCtrl.size());
@@ -46,6 +50,7 @@ ShortcutKey parse_one(std::string_view text) {
 
     const int bind = openrac_bind_from_name_n(text.data(), text.size());
 
+    // A name from the port's key table comes first; SDL's own key names are the fallback.
     if (bind > OPENRAC_BIND_NONE && bind < OPENRAC_KEY_COUNT) {
         k.key = static_cast<SDL_Scancode>(bind);
     } else if (!text.empty()) {
@@ -60,14 +65,17 @@ ShortcutKey parse_one(std::string_view text) {
 std::vector<ShortcutKey> parse_shortcut(std::string_view text) {
     std::vector<ShortcutKey> keys;
 
+    // Each comma ends one key's text; the last key has none after it.
     while (!text.empty()) {
         const std::size_t comma = text.find(',');
         const ShortcutKey k = parse_one(trimmed(text.substr(0, comma)));
 
+        // A key with a name nothing knows is left out.
         if (k.key != SDL_SCANCODE_UNKNOWN) {
             keys.push_back(k);
         }
 
+        // No comma left: that was the last key.
         if (comma == std::string_view::npos) {
             break;
         }
@@ -94,6 +102,7 @@ std::string shortcut_key_text(const ShortcutKey& key) {
 std::string shortcut_text(const std::vector<ShortcutKey>& keys) {
     std::string out;
 
+    // Join the keys with commas, the form the controls file stores.
     for (const ShortcutKey& k : keys) {
         out += (out.empty() ? "" : ",") + shortcut_key_text(k);
     }
@@ -102,12 +111,14 @@ std::string shortcut_text(const std::vector<ShortcutKey>& keys) {
 }
 
 std::string shortcut_label(const std::vector<ShortcutKey>& keys) {
+    // An empty list has no key to show.
     if (keys.empty()) {
         return "None";
     }
 
     std::string out;
 
+    // Show each key as the layout prints it, so a player reads the name on the keycap.
     for (const ShortcutKey& k : keys) {
         std::string one;
 
@@ -135,7 +146,9 @@ ShortcutKey shortcut_of(const SDL_KeyboardEvent& key) {
 bool shortcut_hit(const std::vector<ShortcutKey>& keys, const SDL_KeyboardEvent& key) {
     const ShortcutKey pressed = shortcut_of(key);
 
+    // Any one of the keys in the list fires the shortcut.
     for (const ShortcutKey& k : keys) {
+        // The key and all three modifiers must match.
         if (k == pressed) {
             return true;
         }

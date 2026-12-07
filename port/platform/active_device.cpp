@@ -27,6 +27,7 @@ bool plays_with_key(int scancode) {
 }
 
 void DeviceSwitch::use(ActiveDevice device) {
+    // Only a real switch is reported; using the same device again changes nothing.
     if (device != m_active) {
         m_active = device;
         m_changed = true;
@@ -36,6 +37,7 @@ void DeviceSwitch::use(ActiveDevice device) {
 }
 
 void DeviceSwitch::key(int scancode, std::uint64_t) {
+    // Keys the player does not play with (Alt, the system key) leave the device as it is.
     if (plays_with_key(scancode)) {
         use(ActiveDevice::KeyboardMouse);
     }
@@ -50,16 +52,19 @@ void DeviceSwitch::wheel(std::uint64_t) {
 }
 
 void DeviceSwitch::mouse_motion(float dx, float dy, std::uint64_t ns) {
+    // Motion right after a capture or a release is SDL's, not the player's.
     if (ns < m_settle_until) {
         return;
     }
 
     m_last_motion = ns;
 
+    // Already on the keyboard and mouse: nothing to switch.
     if (m_active == ActiveDevice::KeyboardMouse) {
         return;
     }
 
+    // Motion older than the window no longer counts toward a switch.
     if (ns - m_motion_from > kMotionNs) {
         m_motion = 0.0f;
         m_motion_from = ns;
@@ -67,6 +72,7 @@ void DeviceSwitch::mouse_motion(float dx, float dy, std::uint64_t ns) {
 
     m_motion += std::sqrt(dx * dx + dy * dy);
 
+    // Moved far enough within the window: the player has taken up the mouse.
     if (m_motion >= kMotionPixels) {
         use(ActiveDevice::KeyboardMouse);
     }

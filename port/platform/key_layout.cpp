@@ -22,6 +22,7 @@ std::array<std::atomic<char>, kPlaces> s_layout{};
 }  // namespace
 
 void refresh_key_layout() {
+    // Ask SDL for each place's key on the current layout, unshifted.
     for (int usage = 1; usage < kPlaces; ++usage) {
         const SDL_Keycode key =
             SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(usage), SDL_KMOD_NONE, false);
@@ -34,6 +35,7 @@ void refresh_key_layout() {
 }
 
 char key_layout_char(int usage) {
+    // A usage outside the table has no character.
     if (usage <= 0 || usage >= kPlaces) {
         return '\0';
     }

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The sound output that audio.h declares: the SDL stream, the mixer thread and its frames ahead,
+// the watch that opens a silent device again, and the health counts.
 
 #include "platform/audio.h"
 
@@ -12,6 +15,7 @@
 namespace openrac::platform {
 namespace {
 
+// The bytes of one frame: a 16-bit sample for each channel.
 constexpr int kFrameBytes = kAudioChannels * static_cast<int>(sizeof(std::int16_t));
 // The most frames the mixer keeps ready (100 ms at 48 kHz): room for a device that asks for more
 // at a time after it was opened again (Android after the app comes back can).
@@ -21,10 +25,13 @@ constexpr int kMostAhead = 4800;
 void keep_worst(std::atomic<std::uint64_t>& slot, std::uint64_t value) {
     std::uint64_t seen = slot.load(std::memory_order_relaxed);
 
+    // compare_exchange_weak reloads `seen` when it fails; the loop ends once `slot` holds the
+    // larger.
     while (value > seen && !slot.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
     }
 }
 
+// Returns `ns` in milliseconds, for the health's report.
 double milliseconds(std::uint64_t ns) {
     return static_cast<double>(ns) / 1e6;
 }
@@ -39,6 +46,7 @@ std::unique_ptr<AudioOutput> AudioOutput::open(
     out->m_callback = std::move(callback);
     out->m_ahead = out->m_callback ? std::max(ahead_frames, 0) : 0;
 
+    // The device could not be opened; `error` says why.
     if (!out->start(error)) {
         return nullptr;
     }
@@ -48,8 +56,9 @@ std::unique_ptr<AudioOutput> AudioOutput::open(
 
 void AudioOutput::start_mixer(int device_frames) {
     // The frames kept ready: those asked for, but never fewer than one request of the device (in
-    // the game's 48 kHz, which SDL converts from) and a chunk, in whole chunks, as the mixer renders
-    // nothing smaller. A device that waits for the mixer longer than they last gets silence.
+    // the game's 48 kHz, which SDL converts from) and a chunk, in whole chunks, as the mixer
+    // renders nothing smaller. A device that waits for the mixer longer than they last gets
+    // silence.
     const int request = static_cast<int>(
         static_cast<std::int64_t>(device_frames) * kAudioRate / std::max(m_device_rate, 1)
     );
@@ -66,12 +75,14 @@ void AudioOutput::start_mixer(int device_frames) {
     // the first requests short, which the health counts.
     const std::uint64_t until = SDL_GetTicks() + 100;
 
+    // Polled in 1 ms steps: the mixer has no signal for "ready".
     while (m_ring->ready() < static_cast<std::size_t>(m_target) && SDL_GetTicks() < until) {
         SDL_Delay(1);
     }
 }
 
 void AudioOutput::stop_mixer() {
+    // Without frames ahead there is no mixer to stop.
     if (!m_ring) {
         return;
     }
@@ -90,6 +101,8 @@ void AudioOutput::mix() {
     SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_TIME_CRITICAL);
     std::vector<std::int16_t> chunk(static_cast<std::size_t>(kChunkFrames * kAudioChannels));
 
+    // The mixer runs until stop_mixer() sets m_mixer_stop; it renders a chunk each time there is
+    // room.
     for (;;) {
         {
             std::unique_lock lock(m_mixer_mutex);
@@ -99,6 +112,7 @@ void AudioOutput::mix() {
                        || m_ring->ready() + kChunkFrames <= static_cast<std::size_t>(m_target);
             });
 
+            // The output is closing: no more chunks.
             if (m_mixer_stop) {
                 return;
             }
@@ -149,6 +163,7 @@ void AudioOutput::take_ahead(std::span<std::int16_t> out) {
 }
 
 std::size_t AudioOutput::unheard_frames() const {
+    // Without a mixer nothing is rendered ahead.
     if (!m_ring) {
         return 0;
     }
@@ -182,6 +197,7 @@ SDL_AudioStream* AudioOutput::open_stream(std::string& error) {
         m_callback ? this : nullptr
     );
 
+    // The caller passes the reason on; no stream is installed.
     if (stream == nullptr) {
         error = std::format("could not open the audio device: {}", SDL_GetError());
     }
@@ -195,6 +211,7 @@ void AudioOutput::install(SDL_AudioStream* stream, std::string error) {
     m_stream = stream;
     m_open_error = std::move(error);
 
+    // A failed open leaves the output silent until the next one; there is nothing to set up.
     if (stream == nullptr) {
         return;
     }
@@ -212,6 +229,7 @@ bool AudioOutput::start(std::string& error) {
     m_last_request_ns.store(0, std::memory_order_relaxed);
     SDL_AudioStream* stream = open_stream(error);
 
+    // No device: the output is not made.
     if (stream == nullptr) {
         return false;
     }
@@ -222,6 +240,7 @@ bool AudioOutput::start(std::string& error) {
         SDL_AudioSpec device{};
         int device_frames = 0;
 
+        // When SDL cannot tell the device's format, SDL's default size at 48 kHz is taken.
         if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &device, &device_frames)
             || device_frames <= 0) {
             device_frames = 1024;  // SDL's own default at 48 kHz
@@ -245,6 +264,7 @@ void AudioOutput::reopen() {
         old = std::exchange(m_stream, nullptr);
     }
 
+    // reopen() may run after a failed open, with no stream to close.
     if (old != nullptr) {
         SDL_DestroyAudioStream(old);
     }
@@ -280,6 +300,7 @@ bool AudioOutput::watch(std::string& error) {
         return true;
     }
 
+    // A watch more than kStallMs after the last one means the game stood still between them.
     if (!steady) {
         // The game stood still (in the background, or loading): the device may well have too.
         // Count from now.
@@ -292,12 +313,14 @@ bool AudioOutput::watch(std::string& error) {
     {
         const std::lock_guard lock(m_stream_mutex);
 
+        // The push model and a paused stream get no requests to watch for.
         if (!m_callback || m_paused) {
             return true;
         }
 
         open = m_stream != nullptr;
 
+        // A device that is not open reports why while it stays shut.
         if (!open) {
             error = m_open_error;
         }
@@ -311,6 +334,7 @@ bool AudioOutput::watch(std::string& error) {
         m_stall_ms = kStallMs;
     }
 
+    // Asked for sound within the wait: the device plays.
     if (now - std::max(fed, started) < m_stall_ms) {
         return open;
     }
@@ -345,11 +369,13 @@ void AudioOutput::feed(void* self, SDL_AudioStream* stream, int additional, int 
 
     out->m_requests.fetch_add(1, std::memory_order_relaxed);
 
+    // The first request after a start or a pause has no gap to measure.
     if (const std::uint64_t last = out->m_last_request_ns.exchange(now, std::memory_order_relaxed);
         last != 0) {
         keep_worst(out->m_worst_gap_ns, now - last);
     }
 
+    // A request for no bytes has nothing to fill.
     if (additional <= 0) {
         return;
     }
@@ -358,6 +384,7 @@ void AudioOutput::feed(void* self, SDL_AudioStream* stream, int additional, int 
 
     out->m_scratch.assign(static_cast<std::size_t>(frames * kAudioChannels), 0);
 
+    // With frames ahead SDL's thread only copies them; without, the callback renders here.
     if (out->m_ring) {
         out->take_ahead(out->m_scratch);
     } else {
@@ -371,6 +398,7 @@ void AudioOutput::feed(void* self, SDL_AudioStream* stream, int additional, int 
 bool AudioOutput::queue(std::span<const std::int16_t> samples) {
     const std::lock_guard lock(m_stream_mutex);
 
+    // Nothing to add, or no device to add it to; that is not a failure.
     if (samples.empty() || m_stream == nullptr) {
         return true;
     }
@@ -381,6 +409,7 @@ bool AudioOutput::queue(std::span<const std::int16_t> samples) {
 int AudioOutput::queued_frames() const {
     const std::lock_guard lock(m_stream_mutex);
 
+    // No device: nothing is queued.
     if (m_stream == nullptr) {
         return 0;
     }
@@ -397,10 +426,12 @@ void AudioOutput::pause(bool paused) {
     // A pause is not a late request.
     m_last_request_ns.store(0, std::memory_order_relaxed);
 
+    // No device yet: the pause is applied when one is installed.
     if (m_stream == nullptr) {
         return;
     }
 
+    // The device stops and starts with the game's pause.
     if (paused) {
         SDL_PauseAudioStreamDevice(m_stream);
     } else {
@@ -413,6 +444,7 @@ void AudioOutput::set_gain(float gain) {
 
     m_gain = gain;
 
+    // No device yet: the gain is applied when one is installed.
     if (m_stream == nullptr) {
         return;
     }

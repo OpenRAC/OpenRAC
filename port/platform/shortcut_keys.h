@@ -19,11 +19,12 @@ namespace openrac::platform {
 
 // One key and the modifiers held with it.
 struct ShortcutKey {
-    SDL_Scancode key = SDL_SCANCODE_UNKNOWN;
-    bool ctrl = false;
-    bool shift = false;
-    bool alt = false;
+    SDL_Scancode key = SDL_SCANCODE_UNKNOWN;  // The key, by place; UNKNOWN for none.
+    bool ctrl = false;                        // Ctrl is held with it.
+    bool shift = false;                       // Shift is held with it.
+    bool alt = false;                         // Alt is held with it.
 
+    // The same key with the same modifiers.
     bool operator==(const ShortcutKey&) const = default;
 };
 

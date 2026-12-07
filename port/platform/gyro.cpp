@@ -37,6 +37,7 @@ float length(Vec3f a) {
 // How much of the motion at `speed` goes straight through, the rest smoothed (GyroWiki's soft
 // tiered smoothing): none at half the threshold and under, all at the threshold and over.
 float direct_share(float speed, float threshold) {
+    // With no threshold set, all motion goes straight through.
     if (threshold <= 0.0f) {
         return 1.0f;
     }
@@ -49,18 +50,22 @@ float direct_share(float speed, float threshold) {
 }  // namespace
 
 GyroSpace gyro_space_from(const char* text) {
+    // No setting given: the default.
     if (text == nullptr) {
         return GyroSpace::Player;
     }
 
+    // "yaw": the turn about the controller's own up axis.
     if (std::strcmp(text, "yaw") == 0) {
         return GyroSpace::Yaw;
     }
 
+    // "roll": the turn about the axis pointing out of the controller.
     if (std::strcmp(text, "roll") == 0) {
         return GyroSpace::Roll;
     }
 
+    // "local": both together.
     if (std::strcmp(text, "local") == 0) {
         return GyroSpace::Local;
     }
@@ -69,10 +74,12 @@ GyroSpace gyro_space_from(const char* text) {
 }
 
 GyroButtonAction gyro_button_action_from(const char* text) {
+    // "pause": aiming is on until the button is held.
     if (text != nullptr && std::strcmp(text, "pause") == 0) {
         return GyroButtonAction::Pause;
     }
 
+    // "toggle": each press turns aiming on or off.
     if (text != nullptr && std::strcmp(text, "toggle") == 0) {
         return GyroButtonAction::Toggle;
     }
@@ -88,6 +95,7 @@ void GyroAim::reset() {
 }
 
 void GyroAim::button(bool held) {
+    // No button chosen: aiming is always on.
     if (m_options.button < 0) {
         m_button_on = true;
         m_button_was = held;
@@ -96,6 +104,7 @@ void GyroAim::button(bool held) {
 
     const bool was_on = m_button_on;
 
+    // Turn the button's state into aiming on or off, as the player chose.
     switch (m_options.button_action) {
         case GyroButtonAction::Enable:
             m_button_on = held;
@@ -104,6 +113,7 @@ void GyroAim::button(bool held) {
             m_button_on = !held;
             break;
         case GyroButtonAction::Toggle:
+            // Only the moment of the press flips it, not the hold.
             if (held && !m_button_was) {
                 m_toggled = !m_toggled;
             }
@@ -121,12 +131,14 @@ void GyroAim::button(bool held) {
 }
 
 void GyroAim::accel(Vec3f a) {
+    // A broken sample (a driver's NaN) would stay in the gravity estimate for good.
     if (!finite(a)) {
         return;
     }
 
     m_last_accel = a;
 
+    // The first sample is the gravity estimate until there are more to average.
     if (!m_has_gravity) {
         m_gravity = a;
         m_has_gravity = true;
@@ -143,6 +155,7 @@ void GyroAim::accel(Vec3f a) {
 }
 
 void GyroAim::learn_offset(Vec3f rate, Vec3f accel, float dt) {
+    // A new window starts: its sums begin from this sample.
     if (m_count == 0) {
         m_sum = {};
         m_min = m_max = rate;
@@ -164,11 +177,13 @@ void GyroAim::learn_offset(Vec3f rate, Vec3f accel, float dt) {
         largest(sub(m_max, m_min)) > kStillSpread
         || (m_has_gravity && largest(sub(m_accel_max, m_accel_min)) > kStillAccelSpread);
 
+    // The controller moved during the window: start a new one.
     if (moved) {
         m_count = 0;
         return;
     }
 
+    // Not still for long enough yet: keep gathering.
     if (m_still < kStillSeconds) {
         return;
     }
@@ -178,6 +193,7 @@ void GyroAim::learn_offset(Vec3f rate, Vec3f accel, float dt) {
 
     m_count = 0;
 
+    // A mean this far from zero is a slow turn, not the sensor's offset.
     if (largest(mean) > kMaxOffset) {
         return;
     }
@@ -201,6 +217,7 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
 
     float dt = 0.0f;
 
+    // The time since the last sample; none for the first, or a clock that went back.
     if (m_has_last && ns > m_last_ns) {
         dt = static_cast<float>(static_cast<double>(ns - m_last_ns) * 1e-9);
     }
@@ -208,10 +225,12 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
     m_last_ns = ns;
     m_has_last = true;
 
+    // A first sample, or a gap too long to be one step (a pause, a reconnect): no motion counted.
     if (dt <= 0.0f || dt > kMaxStep) {
         return;
     }
 
+    // Learn the sensor's offset while the controller lies still.
     if (m_options.auto_calibrate) {
         learn_offset(rate, m_last_accel, dt);
     }
@@ -221,6 +240,7 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
     // The turn left (about the way up) and up.
     float yaw = v.y;
 
+    // Pick the axis the player turns about, as the options choose.
     switch (m_options.space) {
         case GyroSpace::Yaw:
             yaw = v.y;
@@ -234,6 +254,7 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
         case GyroSpace::Player: {
             const float g = length(m_gravity);
 
+            // No reliable way up is known yet.
             if (!m_has_gravity || g < 1.0f) {
                 yaw = v.y;  // no accelerometer: as Yaw
                 break;
@@ -250,6 +271,7 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
 
     float pitch = v.x;
 
+    // Aiming is off: the motion is dropped and the smoothing starts over.
     if (!aiming()) {
         m_smooth_yaw = m_smooth_pitch = 0.0f;
         return;
@@ -258,7 +280,9 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
     // The dead zone, by speed: what is over it is scaled down so the turn starts smoothly.
     float speed = std::sqrt(yaw * yaw + pitch * pitch);
 
+    // A dead zone of 0 leaves the speed as it is.
     if (m_options.dead_zone > 0.0f) {
+        // Under the dead zone there is no turn at all.
         if (speed <= m_options.dead_zone) {
             yaw = pitch = 0.0f;
         } else {
@@ -274,6 +298,7 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
     // The smallest motion through a short average (hand shake), the rest straight through.
     const float direct = direct_share(speed, m_options.smoothing);
 
+    // Part of the motion goes through the short average; all of it at full speed clears it.
     if (direct < 1.0f) {
         const float k = 1.0f - std::exp(-dt / kSmoothingSeconds);
 

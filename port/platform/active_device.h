@@ -18,6 +18,7 @@
 
 namespace openrac::platform {
 
+// The device the player is using now.
 enum class ActiveDevice {
     Gamepad,
     KeyboardMouse
@@ -28,12 +29,15 @@ enum class ActiveDevice {
 // the keypad and the modifiers but the system keys (Windows, Cmd).
 bool plays_with_key(int scancode);
 
+// Follows which device the player last used, from the events of each, and says when it changes.
 class DeviceSwitch {
 public:
     // How far, in the window's pixels, the mouse must move within kMotionNs to count.
     static constexpr float kMotionPixels = 6.0f;
+    // The window the mouse's motion is gathered over: a quarter of a second.
     static constexpr std::uint64_t kMotionNs = 250'000'000;
 
+    // The device the player is using now.
     ActiveDevice active() const { return m_active; }
 
     // Each takes the event's time (SDL's ns).
@@ -48,6 +52,7 @@ public:
     // player's (a warp to the window's middle, the cursor put back).
     static constexpr std::uint64_t kSettleNs = 100'000'000;
 
+    // Ignore mouse motion from `ns` for kSettleNs.
     void settle(std::uint64_t ns) { m_settle_until = ns + kSettleNs; }
 
     // When the mouse last moved (SDL's ns), for hiding a cursor left alone; 0 never.
@@ -62,14 +67,16 @@ public:
     }
 
 private:
+    // Switch to `device`, and start the mouse's motion over.
     void use(ActiveDevice device);
 
-    ActiveDevice m_active = ActiveDevice::Gamepad;
-    bool m_changed = false;
-    std::uint64_t m_settle_until = 0;
-    std::uint64_t m_last_motion = 0;
+    ActiveDevice m_active = ActiveDevice::Gamepad;  // The device in use.
+    bool m_changed = false;                         // The device changed since take_changed.
+    std::uint64_t m_settle_until = 0;               // Mouse motion before this is SDL's.
+    std::uint64_t m_last_motion = 0;                // When the mouse last moved; 0 never.
     // The motion gathered toward kMotionPixels, since m_motion_from.
     float m_motion = 0.0f;
+    // When the motion in m_motion began to gather.
     std::uint64_t m_motion_from = 0;
 };
 

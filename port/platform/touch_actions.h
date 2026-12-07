@@ -26,12 +26,14 @@
 
 namespace openrac::platform {
 
+// How big an action's button is drawn, the set's "size".
 enum class TouchSize : std::uint8_t {
     Large,
     Medium,
     Small
 };
 
+// Where on the screen an action's button goes, the set's "side".
 enum class TouchSide : std::uint8_t {
     Arc,   // around the right thumb
     Left,  // above the stick, for the left thumb
@@ -39,24 +41,26 @@ enum class TouchSide : std::uint8_t {
     Hint   // where the eye is, for a "when" one (its default)
 };
 
+// One action button of a context, as a set lists it.
 struct TouchAction {
-    std::string id;
-    std::string icon;
-    std::uint16_t press = 0;  // the pad's buttons (pad.h's Button bits) held while it is
-    std::uint16_t then = 0;   // added kThenDelayMs after the press
-    TouchSize size = TouchSize::Medium;
-    TouchSide side = TouchSide::Arc;
+    std::string id;                      // the name a later set or an "instead" refers to it by
+    std::string icon;                    // the picture drawn on the button
+    std::uint16_t press = 0;             // the pad's buttons (pad.h's Button bits) held while it is
+    std::uint16_t then = 0;              // added kThenDelayMs after the press
+    TouchSize size = TouchSize::Medium;  // how big it is drawn
+    TouchSide side = TouchSide::Arc;     // where it goes
     int at =
-        -1;  // its own place (arc 0 to 7, left 0 to 2), the same in every context; -1: the next free
+        -1;  // its own place (arc 0 to 7, left 0 to 2), the same in every context; -1: next free
     std::string when;     // a hint that must be up for it to show; empty: always
     std::string instead;  // with `when`: the action whose place (and size) it takes meanwhile
-    bool toggle = false;
-    bool wide = false;   // a pill wider than high, for a wide icon
-    bool stick = false;  // while held, the finger's slide pushes the left stick
+    bool toggle = false;  // a tap turns it on and the next off, instead of holding
+    bool wide = false;    // a pill wider than high, for a wide icon
+    bool stick = false;   // while held, the finger's slide pushes the left stick
 
     bool operator==(const TouchAction&) const = default;
 };
 
+// The action sets read so far, by context name. A plain value: copied and moved as a whole.
 class TouchActionSets {
 public:
     // Reads a set (the JSON above) over those read before. False with `error` set when the text is
@@ -69,20 +73,24 @@ public:
     // Whether `context` (or one it extends) shows the d-pad in the stick's place.
     bool dpad(std::string_view context) const;
 
+    // Whether any set read so far names `context`.
     bool has(std::string_view context) const { return m_contexts.contains(context); }
 
+    // Forgets every set read so far.
     void clear() { m_contexts.clear(); }
 
 private:
+    // One context as the sets give it, before its "extends" chain is followed.
     struct Context {
-        std::string extends;
-        std::vector<TouchAction> actions;
-        bool dpad = false;
+        std::string extends;               // the context it builds on; empty for none
+        std::vector<TouchAction> actions;  // its own actions, in the set's order
+        bool dpad = false;                 // shows the d-pad in the stick's place
     };
 
     // `context` and the contexts it extends, nearest first.
     std::vector<const Context*> chain(std::string_view context) const;
 
+    // Every context read so far, by name.
     std::map<std::string, Context, std::less<>> m_contexts;
 };
 

@@ -41,16 +41,19 @@ namespace openrac::platform {
 
 // One name read from the settings file.
 struct Binding {
+    // What the name is, which says how `value` and `sign` are read.
     enum class Kind {
-        None,
-        Key,
-        PadButton,
-        PadTrigger,
-        PadAxis,  // one direction of a stick's axis
+        None,        // no name, or one the port does not know
+        Key,         // a keyboard key
+        PadButton,   // a gamepad button
+        PadTrigger,  // a gamepad trigger
+        PadAxis,     // one direction of a stick's axis
     };
+    // What the name is.
     Kind kind = Kind::None;
     // Kind::Key: an SDL scancode. Kind::PadButton: an SDL_GamepadButton. Kind::PadTrigger and
-    // Kind::PadAxis: an SDL_GamepadAxis (a trigger counts as held above PadTuning::trigger_threshold).
+    // Kind::PadAxis: an SDL_GamepadAxis (a trigger counts as held above
+    // PadTuning::trigger_threshold).
     int value = 0;
     // Kind::PadAxis: the direction, -1 (left or up) or +1 (right or down).
     int sign = 0;
@@ -80,6 +83,7 @@ enum class Target : std::uint8_t {
     RightStickLeft,
     RightStickRight,
 };
+// The number of targets: the sixteen buttons and the eight stick directions.
 inline constexpr int kTargetCount = 24;
 
 // The target of a button.
@@ -108,9 +112,10 @@ const char* key_of_target(int target);
 // A pad input that presses, alone or as a chord: `input` presses while `with` is held too (`with`
 // Kind::None when it is no chord).
 struct PadChord {
-    Binding input;
-    Binding with;
+    Binding input;  // The input that presses.
+    Binding with;   // The input held with it, or Kind::None.
 
+    // Two chords are the same when both their inputs are.
     bool operator==(const PadChord&) const = default;
 };
 
@@ -128,9 +133,10 @@ struct StickTuning {
     int deadzone = 0;       // a push shorter than this is none (0 to 50)
     int outer = 100;        // a push this long is a full one (50 to 100)
     int sensitivity = 100;  // a push is this much as long (25 to 300), held within the gate
-    bool invert_x = false;
-    bool invert_y = false;
+    bool invert_x = false;  // left and right are swapped
+    bool invert_y = false;  // up and down are swapped
 
+    // Two tunings are the same when every number and switch is.
     bool operator==(const StickTuning&) const = default;
 };
 
@@ -149,6 +155,7 @@ struct PadTuning {
     // How the game's rumble is played on this player's controller (rumble.h).
     RumbleTuning rumble;
 
+    // Two tunings are the same when every setting is.
     bool operator==(const PadTuning&) const = default;
 };
 
@@ -165,16 +172,19 @@ std::map<std::string, std::string, std::less<>> tuning_values(const PadTuning& t
 // What the pad is pressed from: for each target, the keys and the pad inputs that press it, and how
 // the controllers are read.
 struct Bindings {
+    // One target's bindings: the keys and the pad inputs that press it, each list used up to its
+    // count.
     struct Slot {
-        std::array<SDL_Scancode, kMostOfAKind> keys{};
-        int key_count = 0;
-        std::array<PadChord, kMostOfAKind> pad{};
-        int pad_count = 0;
+        std::array<SDL_Scancode, kMostOfAKind> keys{};  // Any of these held presses the target.
+        int key_count = 0;                              // How many of `keys` are used.
+        std::array<PadChord, kMostOfAKind> pad{};       // Any of these held presses the target.
+        int pad_count = 0;                              // How many of `pad` are used.
     };
 
-    std::array<Slot, kTargetCount> slots{};
-    PadTuning tuning;
+    std::array<Slot, kTargetCount> slots{};  // One per target, by its number.
+    PadTuning tuning;                        // How the controllers are read.
 
+    // The slot of a button.
     const Slot& of(Button button) const {
         return slots[static_cast<std::size_t>(target_of(button))];
     }
@@ -213,9 +223,9 @@ std::string player_prefix(int player);
 // For each target, where its keys and its pad inputs came from; for each pad_* key a layer set,
 // which one.
 struct Origins {
-    std::array<Layer, kTargetCount> keys{};
-    std::array<Layer, kTargetCount> pad{};
-    std::map<std::string, Layer, std::less<>> tuning;
+    std::array<Layer, kTargetCount> keys{};            // Per target, its keys' layer.
+    std::array<Layer, kTargetCount> pad{};             // Per target, its pad inputs' layer.
+    std::map<std::string, Layer, std::less<>> tuning;  // Per pad_* key set, the layer that set it.
 };
 
 // The layers' bindings, each read over the ones before it from the defaults on: the global file's
@@ -236,8 +246,8 @@ Bindings compile_bindings(const BindingValues& bindings);
 // One gamepad as SDL last reported it: every button, and every axis in SDL's range (sticks
 // -32768..32767, triggers 0..32767), by SDL's numbers.
 struct PadInputs {
-    std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> buttons{};
-    std::array<std::int16_t, SDL_GAMEPAD_AXIS_COUNT> axes{};
+    std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> buttons{};     // Whether each button is down.
+    std::array<std::int16_t, SDL_GAMEPAD_AXIS_COUNT> axes{};  // Where each axis is.
 };
 
 // A trigger counts as a button held above about an eighth of its travel (PadTuning's threshold);
@@ -259,9 +269,10 @@ void swap_face_labels(PadInputs& inputs);
 // capture's own press, or a remap made with a thumb on the button, never presses through. The
 // sticks are not held back: they are moved, not pressed.
 struct Latch {
-    std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> buttons{};
-    std::array<bool, SDL_GAMEPAD_AXIS_COUNT> triggers{};  // by axis; only the triggers' are used
+    std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> buttons{};  // Whether each button is held back.
+    std::array<bool, SDL_GAMEPAD_AXIS_COUNT> triggers{};   // by axis; only the triggers' are used
 
+    // Two latches are the same when they hold back the same inputs.
     bool operator==(const Latch&) const = default;
 };
 

@@ -44,7 +44,8 @@ constexpr float kSnap = 0.025f;
 
 using Kind = TouchControl::Kind;
 
-// A control of `kind` in `group`, its radius (in window heights at scale 1) and stretch; placed later.
+// A control of `kind` in `group`, its radius (in window heights at scale 1) and stretch; placed
+// later.
 TouchControl make_control(Kind kind, Button button, TouchGroup group, float radius, float stretch) {
     TouchControl c;
 
@@ -144,6 +145,7 @@ void TouchPad::classic_controls() {
         {Kind::Menu, Button::Cross, G::Menu, 0.0f, 0.0f, 0.05f, 1.0f},
     };
 
+    // Each item becomes a control and its place in its group.
     for (const Item& item : items) {
         TouchControl c =
             make_control(item.kind, item.button, item.group, item.radius, item.stretch);
@@ -172,6 +174,7 @@ void TouchPad::arc_controls() {
             {Button::Right, kArm, 0.0f},
         };
 
+        // Each arm is a button of the stick's group, around its centre.
         for (const auto& arm : arms) {
             TouchControl c = make_control(Kind::Button, arm.button, G::Stick, kArmRadius, 1.0f);
 
@@ -203,7 +206,10 @@ void TouchPad::arc_controls() {
     // What shows: one that stands in for another takes that one's place, as large.
     std::vector<TouchAction> shown;
 
+    // Each action of the context, in the game's order (most used first).
     for (const TouchAction& own : m_actions) {
+        // An action whose hint is not up is left out, and so is a stand-in whose action is listed:
+        // it shows in that action's place instead.
         if (!up(own) || (!own.instead.empty() && has(own.instead))) {
             continue;
         }
@@ -227,24 +233,30 @@ void TouchPad::arc_controls() {
     std::array<bool, std::size(kArc)> taken{};
     std::vector<G> arc_of(shown.size(), G::Count);
 
+    // Actions with their own arc place take it first, unless an earlier one has it.
     for (std::size_t i = 0; i < shown.size(); ++i) {
         const int at = shown[i].at;
 
+        // An arc action with a free place of its own (`at`) takes it.
         if (shown[i].side == TouchSide::Arc && at >= 0 && !taken[static_cast<std::size_t>(at)]) {
             taken[static_cast<std::size_t>(at)] = true;
             arc_of[i] = kArc[at];
         }
     }
 
+    // The other arc actions take the free places in order.
     for (std::size_t i = 0, free = 0; i < shown.size(); ++i) {
+        // Only arc actions still without a place are placed here.
         if (shown[i].side != TouchSide::Arc || arc_of[i] != G::Count) {
             continue;
         }
 
+        // The next free place; the loop stops at the arc's end.
         while (free < std::size(kArc) && taken[free]) {
             ++free;
         }
 
+        // No free place left: the action is not shown.
         if (free < std::size(kArc)) {
             taken[free] = true;
             arc_of[i] = kArc[free];
@@ -254,26 +266,33 @@ void TouchPad::arc_controls() {
     // Beside the stick the same: its own place (`at`, 0 to 2) first, the rest in the free ones.
     std::array<bool, std::size(kLeft)> left_taken{};
 
+    // The places beside the stick that actions claim as their own are marked first.
     for (const TouchAction& a : shown) {
+        // A left action with its own place in range claims it.
         if (a.side == TouchSide::Left && a.at >= 0 && a.at < static_cast<int>(std::size(kLeft))) {
             left_taken[static_cast<std::size_t>(a.at)] = true;
         }
     }
 
+    // Each action gets its group: a hint's place, beside the stick, along the top, or the arc.
     for (std::size_t i = 0; i < shown.size(); ++i) {
         const TouchAction& a = shown[i];
         G g = G::Count;
 
+        // Hints take the hint places in order.
         if (a.side == TouchSide::Hint) {
             g = hint < std::size(kHint) ? kHint[hint++] : G::Count;
         } else if (a.side == TouchSide::Left) {
+            // A left action with its own place takes it.
             if (a.at >= 0 && a.at < static_cast<int>(std::size(kLeft))) {
                 g = kLeft[a.at];
             } else {
+                // The next free place beside the stick.
                 while (left < std::size(kLeft) && left_taken[left]) {
                     ++left;
                 }
 
+                // No free place left: the action stays unplaced.
                 if (left < std::size(kLeft)) {
                     left_taken[left] = true;
                     g = kLeft[left];
@@ -285,6 +304,7 @@ void TouchPad::arc_controls() {
             g = arc_of[i];
         }
 
+        // An action with no place is not shown.
         if (g == G::Count) {
             continue;  // more than the style has places for: the first ones, the most used, stay
         }
@@ -294,6 +314,7 @@ void TouchPad::arc_controls() {
                                                     : 0.083f;
         float stretch = a.wide ? 1.4f : 1.0f;
 
+        // The top's buttons are small pills, out of the way of the picture.
         if (a.side == TouchSide::Top) {
             radius = 0.036f;
             stretch = 1.6f;
@@ -304,7 +325,9 @@ void TouchPad::arc_controls() {
         c.buttons = a.press != 0 ? a.press : a.then;
         c.then = a.press != 0 ? a.then : 0;
 
+        // The control's own button is the lowest of the buttons it holds.
         for (std::uint16_t bit = 1; bit != 0; bit = static_cast<std::uint16_t>(bit << 1)) {
+            // The first bit set is that button.
             if ((c.buttons & bit) != 0) {
                 c.button = static_cast<Button>(bit);
                 break;
@@ -324,7 +347,9 @@ void TouchPad::rebuild() {
     // A thumb on the stick keeps it where it is: its index and place come over to the new set.
     std::optional<std::pair<float, float>> stick;
 
+    // Find the stick a thumb holds now.
     for (std::size_t i = 0; i < m_controls.size(); ++i) {
+        // Only a stick a thumb still holds keeps its place.
         if (m_controls[i].kind == Kind::LeftStick && stick_taken(i)) {
             stick = std::pair{m_controls[i].x, m_controls[i].y};
         }
@@ -333,6 +358,7 @@ void TouchPad::rebuild() {
     m_controls.clear();
     m_members.clear();
 
+    // Arc shows the game's actions as icons; Classic the DualShock 2's buttons.
     if (m_style == TouchStyle::Arc) {
         arc_controls();
     } else {
@@ -344,7 +370,10 @@ void TouchPad::rebuild() {
     // d-pad in its place they hold nothing until they lift). A finger steering an action lets go.
     const bool has_stick = !m_controls.empty() && m_controls[0].kind == Kind::LeftStick;
 
+    // Each finger's hold comes over to the new set.
     for (Finger& f : m_fingers) {
+        // A stick finger holds the new stick, if any; a steering finger lets go, as its action may
+        // be gone.
         if (f.role == Role::Stick) {
             f.stick = has_stick ? 0 : -1;
         } else if (f.role == Role::Steer) {
@@ -360,6 +389,7 @@ void TouchPad::rebuild() {
     });
     layout_controls();
 
+    // The held stick goes back under the thumb, at the new set's size.
     if (stick && has_stick) {
         m_controls[0].x = stick->first;
         m_controls[0].y = stick->second;
@@ -369,6 +399,7 @@ void TouchPad::rebuild() {
 }
 
 void TouchPad::set_style(TouchStyle style) {
+    // The same style again keeps the toggles and the controls as they are.
     if (style != m_style) {
         m_style = style;
         m_toggled.clear();
@@ -381,6 +412,7 @@ void TouchPad::set_actions(
 ) {
     const bool now_same = actions == m_actions && hints == m_hints && dpad == m_dpad;
 
+    // The same set shown, with none waiting: nothing to change.
     if (now_same && !m_waiting) {
         return;
     }
@@ -393,16 +425,21 @@ void TouchPad::set_actions(
 }
 
 bool TouchPad::button_held() const {
+    // Any finger steering an action, or resting on a button, counts.
     for (const Finger& f : m_fingers) {
+        // A steering finger holds its action's button wherever it slides.
         if (f.role == Role::Steer) {
             return true;
         }
 
+        // Stick, camera and drag fingers hold no button.
         if (f.role != Role::None) {
             continue;
         }
 
+        // The finger is checked against every button.
         for (const TouchControl& c : m_controls) {
+            // A finger within reach of a button's edge is on it.
             if (c.kind == Kind::Button && distance(c, f.x, f.y) <= c.radius + kButtonReach) {
                 return true;
             }
@@ -413,6 +450,7 @@ bool TouchPad::button_held() const {
 }
 
 void TouchPad::take_waiting() {
+    // Nothing waits, or a finger is on a button the new set may move or take away.
     if (!m_waiting || button_held()) {
         return;
     }
@@ -424,12 +462,14 @@ void TouchPad::take_waiting() {
     m_next_actions.clear();
     m_next_hints.clear();
 
+    // Only the Arc style shows the actions; Classic keeps its buttons.
     if (m_style == TouchStyle::Arc) {
         rebuild();
     }
 }
 
 void TouchPad::set_aspect(float aspect) {
+    // An aspect of 0 or less is a window with no size yet.
     if (aspect > 0.0f && aspect != m_aspect) {
         m_aspect = aspect;
         layout_controls();
@@ -440,6 +480,7 @@ void TouchPad::set_safe_area(float left, float right) {
     left = std::max(left, 0.0f);
     right = std::max(right, 0.0f);
 
+    // The controls are laid out again only when the safe area changed.
     if (left != m_safe_left || right != m_safe_right) {
         m_safe_left = left;
         m_safe_right = right;
@@ -450,6 +491,7 @@ void TouchPad::set_safe_area(float left, float right) {
 void TouchPad::set_scale(float scale) {
     scale = std::isfinite(scale) ? std::clamp(scale, kMinScale, kMaxScale) : kDefaultScale;
 
+    // The controls are laid out again only when the scale changed.
     if (scale != m_scale) {
         m_scale = scale;
         layout_controls();
@@ -465,6 +507,7 @@ void TouchPad::set_layout(std::string_view text) {
     m_sizes = filled_sizes();
     std::size_t at = 0;
 
+    // One item per comma; the last ends at the text's end.
     while (at <= text.size()) {
         const std::size_t end = std::min(text.find(',', at), text.size());
         const std::string item(text.substr(at, end - at));
@@ -477,9 +520,13 @@ void TouchPad::set_layout(std::string_view text) {
         const int read =
             std::sscanf(item.c_str(), " %15s %f %f %f %c", name, &dx, &dy, &size, &after);
 
+        // An item is a name, two offsets, an optional size and nothing after; else it is left out.
         if ((read == 3 || read == 4) && std::isfinite(dx) && std::isfinite(dy)
             && std::isfinite(size)) {
+            // An unknown name matches no group and is left out.
             for (std::size_t g = 0; g < kTouchGroups; ++g) {
+                // The group named takes the offsets, held to kMaxOffset, and the size, held to its
+                // range.
                 if (std::string_view(name) == kGroupNames[g]) {
                     m_offsets[g] =
                         {std::clamp(dx, -kMaxOffset, kMaxOffset),
@@ -499,14 +546,17 @@ void TouchPad::set_layout(std::string_view text) {
 std::string TouchPad::layout() const {
     std::string text;
 
+    // The groups in their fixed order, so the same layout always writes the same text.
     for (std::size_t g = 0; g < kTouchGroups; ++g) {
         const auto [dx, dy] = m_offsets[g];
         const float size = m_sizes[g];
 
+        // A group at its own place and size is left out.
         if (dx != 0.0f || dy != 0.0f || size != 1.0f) {
             text +=
                 std::format("{}{} {:.4f} {:.4f}", text.empty() ? "" : ", ", kGroupNames[g], dx, dy);
 
+            // The size is written only when it is not 1.
             if (size != 1.0f) {
                 text += std::format(" {:.2f}", size);
             }
@@ -527,6 +577,7 @@ float TouchPad::selected_size() const {
 }
 
 void TouchPad::step_selected_size(int steps) {
+    // With no group selected there is nothing to resize.
     if (m_selected == TouchGroup::Count) {
         return;
     }
@@ -540,6 +591,7 @@ void TouchPad::step_selected_size(int steps) {
 }
 
 void TouchPad::set_editing(bool on) {
+    // The same mode again keeps the fingers and the selection.
     if (on == m_editing) {
         return;
     }
@@ -557,6 +609,7 @@ void TouchPad::anchor(TouchGroup group, float& across, float& down) const {
     const auto g = static_cast<std::size_t>(group);
     const Place& p = m_places[g];
 
+    // A group's place is measured from the left edge, the middle or the right edge.
     switch (p.from) {
         case Place::From::Left:
             across = m_safe_left + p.offset * m_scale;
@@ -587,6 +640,7 @@ void TouchPad::snap(TouchGroup group) {
     float best_y = kSnap;
 
     const auto near = [](float at, float line, float& best, float& to) {
+        // A line nearer than the best so far becomes the one to snap to.
         if (std::abs(line - at) < best) {
             best = std::abs(line - at);
             to = line;
@@ -605,7 +659,9 @@ void TouchPad::snap(TouchGroup group) {
     near(down, home_y, best_y, to_y);
     near(across, m_aspect * 0.5f, best_x, to_x);
 
+    // Every other group's centre, and its mirror across the middle, is a line to snap to.
     for (std::size_t o = 0; o < kTouchGroups; ++o) {
+        // The group itself, a hidden options button and a group with no control now give no line.
         if (o == g || (static_cast<TouchGroup>(o) == TouchGroup::Menu && !m_menu_button)
             || std::none_of(m_controls.begin(), m_controls.end(), [o](const TouchControl& c) {
                    return static_cast<std::size_t>(c.group) == o;
@@ -650,6 +706,7 @@ bool TouchPad::stick_taken(std::size_t index) const {
 }
 
 void TouchPad::layout_controls() {
+    // Every control goes to its group's place.
     for (std::size_t i = 0; i < m_controls.size(); ++i) {
         // A stick a thumb holds stays under it.
         if (!stick_taken(i)) {
@@ -688,23 +745,28 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
     m_visible = true;
     m_touched = true;
 
+    // A finger id already down is lifted first, so it never counts twice.
     if (Finger* old = find(finger)) {
         finger_up(old->id);
     }
 
     Finger f{finger, x, y};
 
+    // While editing, a finger only drags a group; the game gets nothing.
     if (m_editing) {
         // The group under the finger, the nearest if two are close; nothing beside them.
         float nearest = 0.0f;
 
+        // Every control in reach is a candidate.
         for (const TouchControl& c : m_controls) {
+            // A hidden options button cannot be grabbed.
             if (c.kind == Kind::Menu && !m_menu_button) {
                 continue;
             }
 
             const float d = distance(c, x, y) - c.radius - kButtonReach;
 
+            // The control nearest its edge wins.
             if (d <= 0.0f && (f.role != Role::Drag || d < nearest)) {
                 f.role = Role::Drag;
                 f.group = c.group;
@@ -712,6 +774,7 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
             }
         }
 
+        // A finger on a group selects it and keeps where it and the group started, for the drag.
         if (f.role == Role::Drag) {
             m_selected = f.group;
             f.from_x = x;
@@ -725,10 +788,13 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
 
     bool on_button = false;
 
+    // What the finger lands on: the options button, every button under it, or a stick.
     for (std::size_t i = 0; i < m_controls.size(); ++i) {
         const TouchControl& c = m_controls[i];
 
+        // The options button records a press for the port; it holds nothing on the pad.
         if (c.kind == Kind::Menu) {
+            // Only a shown options button within reach counts.
             if (m_menu_button && distance(c, x, y) <= c.radius + kButtonReach) {
                 m_menu_pressed = true;
                 on_button = true;
@@ -737,18 +803,22 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
             continue;
         }
 
+        // A finger may press several buttons, so the search goes on past a button.
         if (c.kind == Kind::Button) {
             const bool on = distance(c, x, y) <= c.radius + kButtonReach;
 
+            // A combination's clock starts here unless it already runs.
             if (on && c.then != 0 && i < m_held_since.size() && m_held_since[i] == 0) {
                 // From now: a tap that lifts before the next frame still plays the combination.
                 m_held_since[i] = std::max<std::uint64_t>(m_now_ms, 1);
             }
 
+            // A toggle flips under a finger that lands on it.
             if (on && c.toggle) {
                 // A tap turns it on or off (a finger slid onto it changes nothing).
                 const auto it = std::find(m_toggled.begin(), m_toggled.end(), c.action);
 
+                // An action that is on turns off; one that is off turns on.
                 if (it != m_toggled.end()) {
                     m_toggled.erase(it);
                 } else {
@@ -756,6 +826,7 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
                 }
             }
 
+            // A stick action is held by the first finger that lands on it with no role yet.
             if (on && c.stick && f.role == Role::None) {
                 // Held by this finger wherever it slides, the slide pushing the stick.
                 f.role = Role::Steer;
@@ -768,6 +839,7 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
             continue;
         }
 
+        // Else it is a stick: a free one the finger lands within reach of takes the finger.
         if (!stick_taken(i) && distance(c, x, y) <= c.radius * kStickReach) {
             f.role = Role::Stick;
             f.stick = static_cast<int>(i);
@@ -775,9 +847,13 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
         }
     }
 
+    // A finger on nothing: the lower left brings the stick, the right side turns the camera.
     if (f.role == Role::None && !on_button) {
+        // The lower left of the screen brings the left stick under the thumb.
         if (y >= kStickZoneTop && x <= kStickZoneRight) {
+            // Look for the left stick among the controls.
             for (std::size_t i = 0; i < m_controls.size(); ++i) {
+                // A stick another thumb holds stays with that thumb.
                 if (m_controls[i].kind == Kind::LeftStick && !stick_taken(i)) {
                     bring_stick(i, x, y);
                     f.role = Role::Stick;
@@ -798,6 +874,7 @@ void TouchPad::finger_down(std::uint64_t finger, float x, float y) {
 void TouchPad::finger_move(std::uint64_t finger, float x, float y) {
     Finger* f = find(finger);
 
+    // A finger the pad dropped (release_all(), set_editing()) is not tracked.
     if (f == nullptr) {
         return;
     }
@@ -805,6 +882,7 @@ void TouchPad::finger_move(std::uint64_t finger, float x, float y) {
     f->x = x;
     f->y = y;
 
+    // A camera finger turns the camera; a drag moves its group; any other only moves.
     if (f->role == Role::Look) {
         push_look(*f);
     } else if (f->role == Role::Drag) {
@@ -824,7 +902,9 @@ void TouchPad::finger_up(std::uint64_t finger) {
     // The camera stops with the finger lifted, or follows another still on it.
     m_look_x = m_look_y = 0.0f;
 
+    // Another camera finger still down takes the camera over.
     for (Finger& f : m_fingers) {
+        // Only camera fingers turn it.
         if (f.role == Role::Look) {
             push_look(f);
         }
@@ -845,6 +925,7 @@ void TouchPad::release_all() {
 void TouchPad::set_menu_button(bool on) {
     m_menu_button = on;
 
+    // A hidden options button drops a press nobody will take.
     if (!on) {
         m_menu_pressed = false;
     }
@@ -861,7 +942,10 @@ void TouchPad::idle(std::uint64_t now_ms) {
     m_now_ms = now_ms;
     m_held_since.resize(m_controls.size(), 0);
 
+    // Each control's clock runs from its first held frame until it is let go and its combination
+    // has played.
     for (std::size_t i = 0; i < m_controls.size(); ++i) {
+        // Not held and no combination playing: the clock stops.
         if (!held(i) && !combo_running(i)) {
             m_held_since[i] = 0;
         } else if (m_held_since[i] == 0) {
@@ -869,6 +953,8 @@ void TouchPad::idle(std::uint64_t now_ms) {
         }
     }
 
+    // A touch this frame, a finger still down, or editing keeps the pad up; else it hides after
+    // kIdleHideMs.
     if (m_touched || !m_fingers.empty() || m_editing) {
         m_touched = false;
         m_last_touch_ms = now_ms;
@@ -885,6 +971,7 @@ void TouchPad::push_look(Finger& f) {
     float dy = f.y - f.from_y;
     const float length = std::sqrt(dx * dx + dy * dy);
 
+    // The push is held to the stick's reach.
     if (length > reach) {
         // Out past the edge: the centre is dragged after the finger.
         const float excess = (length - reach) / length;
@@ -904,6 +991,7 @@ void TouchPad::look(float& x, float& y) const {
     y = 0.0f;
     const float length = std::sqrt(m_look_x * m_look_x + m_look_y * m_look_y);
 
+    // A push inside the dead zone turns nothing, so a resting thumb leaves the camera still.
     if (length <= kLookDead) {
         return;
     }
@@ -916,17 +1004,20 @@ void TouchPad::look(float& x, float& y) const {
 }
 
 bool TouchPad::held(std::size_t index) const {
+    // An index past the controls holds nothing.
     if (index >= m_controls.size()) {
         return false;
     }
 
     const TouchControl& c = m_controls[index];
 
+    // A hidden options button is never held.
     if (c.kind == Kind::Menu && !m_menu_button) {
         return false;
     }
 
     return std::any_of(m_fingers.begin(), m_fingers.end(), [&](const Finger& f) {
+        // A finger with a role holds only what its role holds; one with none holds what it is on.
         switch (f.role) {
             case Role::Drag:
                 return f.group == c.group;  // lit while it is being moved
@@ -945,6 +1036,7 @@ bool TouchPad::held(std::size_t index) const {
 }
 
 bool TouchPad::combo_running(std::size_t index) const {
+    // An index past the controls or the clocks has no combination running.
     if (index >= m_controls.size() || index >= m_held_since.size()) {
         return false;
     }
@@ -965,18 +1057,22 @@ void TouchPad::knob(std::size_t index, float& dx, float& dy) const {
     dx = 0.0f;
     dy = 0.0f;
 
+    // An index past the controls has no knob.
     if (index >= m_controls.size()) {
         return;
     }
 
     const TouchControl& c = m_controls[index];
 
+    // The finger holding this stick sets the knob.
     for (const Finger& f : m_fingers) {
+        // Only a stick finger on this control moves its knob.
         if (f.role == Role::Stick && f.stick == static_cast<int>(index)) {
             dx = (f.x - c.x) * m_aspect;
             dy = f.y - c.y;
             const float length = std::sqrt(dx * dx + dy * dy);
 
+            // The knob stays inside the circle however far the finger goes.
             if (length > c.radius) {
                 dx *= c.radius / length;
                 dy *= c.radius / length;
@@ -988,34 +1084,43 @@ void TouchPad::knob(std::size_t index, float& dx, float& dy) const {
 }
 
 void TouchPad::apply(Pad& pad, const StickDeadZone& dead_zone) const {
+    // While editing, the pad gives the game nothing.
     if (m_editing) {
         return;  // the fingers move the controls, not Ratchet
     }
 
     const auto press = [&pad](std::uint16_t bits) {
+        // The button bits, lowest first; the shift ends the loop when the bit leaves the 16.
         for (std::uint16_t bit = 1; bit != 0; bit = static_cast<std::uint16_t>(bit << 1)) {
+            // Each bit set is one button to press.
             if ((bits & bit) != 0) {
                 pad.set(static_cast<Button>(bit), true);
             }
         }
     };
 
+    // Each control adds what it holds: buttons, or the left stick's axes.
     for (std::size_t i = 0; i < m_controls.size(); ++i) {
         const TouchControl& c = m_controls[i];
 
+        // A toggle counts while it is on; any other control while held or while its combination
+        // plays.
         if (c.toggle ? !toggled(i) : !held(i) && !combo_running(i)) {
             continue;
         }
 
+        // The options button opens the port's drawer (take_menu_press()).
         if (c.kind == Kind::Menu) {
             continue;  // the port's, not the game's
         }
 
+        // A button presses all its buttons, and its second press once kThenDelayMs has passed.
         if (c.kind == Kind::Button) {
             press(c.buttons);
             // A combination's second press, a moment after its first (only while it is held).
             const std::uint64_t since = i < m_held_since.size() ? m_held_since[i] : 0;
 
+            // The second press waits kThenDelayMs from the first.
             if (c.then != 0 && since != 0 && m_now_ms - since >= kThenDelayMs) {
                 press(c.then);
             }
@@ -1037,6 +1142,7 @@ void TouchPad::apply(Pad& pad, const StickDeadZone& dead_zone) const {
 
     // A finger steering an action: the stick all the way toward its slide, once it has slid.
     for (const Finger& f : m_fingers) {
+        // Only a steering finger whose action is still held pushes the stick.
         if (f.role != Role::Steer || !held(static_cast<std::size_t>(f.stick))) {
             continue;
         }
@@ -1045,6 +1151,7 @@ void TouchPad::apply(Pad& pad, const StickDeadZone& dead_zone) const {
         float dy = f.y - f.from_y;
         const float length = std::sqrt(dx * dx + dy * dy);
 
+        // A finger that has hardly slid pushes nothing, so a tap does not steer.
         if (length >= kSteerDead) {
             dx /= length;
             dy /= length;
@@ -1058,6 +1165,7 @@ void TouchPad::apply(Pad& pad, const StickDeadZone& dead_zone) const {
 
     look(lx, ly);
 
+    // A camera at rest leaves the right stick to the keyboard and the gamepad.
     if (lx != 0.0f || ly != 0.0f) {
         // Camera speed above 100%: a full sideways swipe also turns faster, like the stick.
         pad.camera_speed = std::fabs(lx) >= 0.999f ? std::max(1.0f, m_look_speed) : 1.0f;

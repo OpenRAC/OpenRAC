@@ -42,11 +42,13 @@ RumbleOutput RumbleShaper::step(
     const float large = static_cast<float>(command.large) / 255.0f;
     RumbleOutput out;
 
+    // Classic plays the command as it is, with no envelope, so the shaper's state is dropped.
     if (tuning.style == RumbleStyle::Classic) {
         reset();
         out.low = clamp01(large * scale);
         out.high = command.small ? clamp01(scale) : 0.0f;
 
+        // The triggers buzz only with the small motor, the sharper of the two.
         if (tuning.triggers && command.small) {
             out.left_trigger = out.right_trigger = clamp01(kTriggerLevel * scale);
         }
@@ -62,6 +64,7 @@ RumbleOutput RumbleShaper::step(
         m_low_kick = kKickTime;
     }
 
+    // The small motor is kicked the same way.
     if (high_target > 0.0f && m_high < kRest) {
         m_high_kick = kKickTime;
     }
@@ -73,6 +76,7 @@ RumbleOutput RumbleShaper::step(
     // more (a command that rose further during the kick).
     float low = m_low;
 
+    // The large motor's kick: drive it harder until the kick time runs out.
     if (m_low_kick > 0.0f) {
         low = low_target > 0.0f ? std::max(m_low, low_target * kKickGain) : m_low;
         m_low_kick = std::max(0.0f, m_low_kick - seconds);
@@ -80,6 +84,7 @@ RumbleOutput RumbleShaper::step(
 
     float high = m_high;
 
+    // The small motor's kick, the same way.
     if (m_high_kick > 0.0f) {
         high = high_target > 0.0f ? std::max(m_high, high_target * kKickGain) : m_high;
         m_high_kick = std::max(0.0f, m_high_kick - seconds);
@@ -88,6 +93,7 @@ RumbleOutput RumbleShaper::step(
     out.low = clamp01(low * scale);
     out.high = clamp01((high + kTexture * m_low) * scale);
 
+    // The triggers follow both motors, mostly the small one.
     if (tuning.triggers) {
         const float buzz = kTriggerLevel * (m_high / kSmallLevel + 0.5f * m_low);
 

@@ -18,9 +18,10 @@
 //   L1 Left Shift, R1 Q, L2 1, R2 3, L3 C, R3 V, Start Return, Select Backspace
 //
 // What presses each control is the player's controls (bindings.h, docs/port/CONTROLS.md), the
-// defaults above included. A touch screen gets an on-screen pad (touch_pad.h), always on port 0. A mod may take the keyboard (mod interface 1.2,
-// openrac_api.take_input): the table then stops, and the mod presses pad 0's buttons itself from
-// the keyboard and mouse state below (KeyboardMouse), which is read for it every frame.
+// defaults above included. A touch screen gets an on-screen pad (touch_pad.h), always on port 0.
+// A mod may take the keyboard (mod interface 1.2, openrac_api.take_input): the table then stops,
+// and the mod presses pad 0's buttons itself from the keyboard and mouse state below
+// (KeyboardMouse), which is read for it every frame.
 
 #pragma once
 
@@ -48,20 +49,21 @@ struct SDL_Sensor;
 
 namespace openrac::platform {
 
+// The game's pad ports.
 inline constexpr int kPadPorts = 2;
 inline constexpr std::size_t kKeyCount = 512;  // SDL scancodes, which are USB HID usages
 
 // The keyboard and mouse for the tick about to run, as a mod reads them (openrac_mod.h's
 // openrac_input has the same meaning, field by field).
 struct KeyboardMouse {
-    std::uint32_t tick = 0;
+    std::uint32_t tick = 0;                      // counts the reads, one a tick
     std::array<std::uint8_t, kKeyCount> keys{};  // bit 0 held, bit 1 went down since the last tick
-    std::uint32_t mouse_held = 0;  // SDL_BUTTON_*MASK: left 1, middle 2, right 4, x1 8, x2 16
-    std::uint32_t mouse_pressed = 0;
-    float mouse_dx = 0.0f, mouse_dy = 0.0f;
-    float wheel_x = 0.0f, wheel_y = 0.0f;  // notches; y > 0 away from the player
-    bool focused = false;
-    bool captured = false;
+    std::uint32_t mouse_held = 0;     // SDL_BUTTON_*MASK: left 1, middle 2, right 4, x1 8, x2 16
+    std::uint32_t mouse_pressed = 0;  // the buttons that went down since the last tick
+    float mouse_dx = 0.0f, mouse_dy = 0.0f;  // the motion since the last tick, in pixels
+    float wheel_x = 0.0f, wheel_y = 0.0f;    // notches; y > 0 away from the player
+    bool focused = false;   // the window has the keyboard; with it false, nothing is held
+    bool captured = false;  // the cursor is captured (relative mouse mode)
 };
 
 // A controller connected now, as the controls window and the launcher name it.
@@ -77,11 +79,17 @@ void apply_keyboard(Pad& pad, std::span<const bool> keys);
 
 static_assert(kPlayers == kPadPorts);
 
+// All of the player's input: the gamepads, the keyboard and mouse, the on-screen pad and the gyro,
+// read into the game's pads; and the game's rumble, played back on them.
 class Input {
 public:
+    // No gamepad yet: they arrive as SDL's events.
     Input() = default;
+    // Stops the rumble and closes every gamepad and sensor it opened.
     ~Input();
+    // One Input owns the SDL devices; it is not copied.
     Input(const Input&) = delete;
+    // Not assigned, for the same reason.
     Input& operator=(const Input&) = delete;
 
     // Every SDL event goes through here (gamepads arriving and leaving).
@@ -91,11 +99,12 @@ public:
     // after the events.
     void update();
 
-    // Read the pads again from what SDL holds now, just before the game's tick reads them: the
+    // Read the pads again from what SDL holds now, right before the game's tick reads them: the
     // gamepads' state brought up to date, the keyboard's and the on-screen pad's as the last
     // events left them. The mods' keyboard and mouse and the motors stay update()'s.
     void refresh_pads();
 
+    // The pad the game reads on `port`, as the last read left it.
     const Pad& pad(int port) const { return m_pads[static_cast<std::size_t>(port)]; }
 
     // The game has read the port's pad: the buttons tapped since (taps) count no more.
@@ -123,6 +132,7 @@ public:
     // combined.
     MotorCommand motors_now(int port) const;
 
+    // What was last sent to a port's motors.
     const RumbleOutput& rumble_output(int port) const {
         return m_rumble[static_cast<std::size_t>(port)].sent;
     }
@@ -152,8 +162,10 @@ public:
     // gyro is read at all.
     float gyro_yaw() const { return m_gyro_yaw; }
 
+    // The turn up, as gyro_yaw() gives the turn left.
     float gyro_pitch() const { return m_gyro_pitch; }
 
+    // Whether a gyro is read at all.
     bool gyro_available() const { return m_gyro_pad != nullptr || m_device_gyro != nullptr; }
 
     // The gyro's turn since update() last read it: what the next tick will turn the camera by.
@@ -162,6 +174,7 @@ public:
     // Which device the player uses now, the gamepad or the keyboard and mouse (active_device.h).
     ActiveDevice active_device() const { return m_switch.active(); }
 
+    // The device switch itself, for the frontend to tell it about the cursor (settle()).
     DeviceSwitch& device_switch() { return m_switch; }
 
     // What each player's keys and gamepad press from now on (bindings.h), by player: the next read
@@ -176,14 +189,17 @@ public:
     // Start+Select opens the port's menu (menu_chord.h): while on, every port's pair is taken from
     // the game. take_menu_chord() says whether a pair was pressed since it was last asked.
     void set_menu_chord(bool on);
+    // Whether a pair was pressed on any port since the last call.
     bool take_menu_chord();
 
+    // What presses each control on `port` now.
     const Bindings& bindings(int port) const { return m_bindings[static_cast<std::size_t>(port)]; }
 
     // Which controller each player reads (players.h): applied at once, and again whenever a
     // controller connects or leaves.
     void set_players(const Players& players);
 
+    // The players' choice of controllers, as set_players() last gave it.
     const Players& players() const { return m_players; }
 
     // The controllers connected, in the order they were, with the player each is.
@@ -201,13 +217,16 @@ public:
     // its threshold, a stick past most of the way) that was not already held is kept for
     // take_captured(). end_capture() lets the pads go again.
     void begin_capture();
+    // Ends the capture; the pads read again.
     void end_capture();
     // Reads the controllers for the capture now. update() does it each frame the game runs; the
     // menu calls this too, as the game waits (update() is not called) while the menu is open.
     void poll_capture();
 
+    // Whether a capture is under way.
     bool capturing() const { return m_capturing; }
 
+    // The input the capture caught, once; nothing until one is pressed.
     std::optional<Binding> take_captured() { return std::exchange(m_captured, std::nullopt); }
 
     // The player the keyboard is, -1 none.
@@ -228,6 +247,7 @@ public:
     TouchPad& touch_pad() { return m_touch; }
 
 private:
+    // The gamepad `port` reads, null for none.
     SDL_Gamepad* gamepad(int port) const;
 
     // Plays the game's motor commands (update()): each port's shaper, then its gamepad, or for
@@ -236,9 +256,10 @@ private:
     // The device's own vibrator (a phone's), opened the first time it is needed; null if none.
     SDL_Haptic* device_vibrator();
 
+    // A gamepad SDL has opened, with what the port notes about it.
     struct Connected {
-        SDL_Gamepad* gamepad = nullptr;
-        std::uint64_t active_ns = 0;  // SDL's time of its last press or stick pushed well out
+        SDL_Gamepad* gamepad = nullptr;  // SDL's handle, closed when it leaves
+        std::uint64_t active_ns = 0;     // SDL's time of its last press or stick pushed well out
         // Each button pressed since the game last read the pad: how many more reads it counts as
         // held. A press let go before the game's read (a quick tap while the frames are slow)
         // still reaches the game.
@@ -251,6 +272,7 @@ private:
     // How long port 0's gamepad is left alone before another one pressed takes the port.
     static constexpr std::uint64_t kHandOverNs = 2'000'000'000;
 
+    // The gamepad with SDL's id `which`, or m_gamepads.end().
     std::vector<Connected>::iterator find(std::uint32_t which);  // SDL_JoystickID
     // The mouse's own motion (raw_mouse.h) added to the gathered motion while the cursor is
     // captured, where SDL's is not the device's; dropped otherwise.
@@ -271,12 +293,12 @@ private:
     // One read of the capture: the first pad input pressed that was not held.
     void capture_step();
 
-    std::array<Pad, kPadPorts> m_pads{};
+    std::array<Pad, kPadPorts> m_pads{};  // the pads the game reads, one a port
 
     // The game's motor commands, and when each was given (SDL's ns).
     struct Motors {
-        MotorCommand command;
-        std::uint64_t ns = 0;
+        MotorCommand command;  // what the motors are to play
+        std::uint64_t ns = 0;  // when it was given; 0 never
     };
 
     // How long a motor value stays valid (games resend it every frame).
@@ -285,42 +307,43 @@ private:
     // stops by itself if frames stop.
     static constexpr std::uint32_t kRumbleMs = 250;
     static constexpr std::uint64_t kRumbleRenewNs = 100'000'000;
-    std::array<Motors, kPadPorts> m_motors{};
+    std::array<Motors, kPadPorts> m_motors{};  // the game's commands, one a port
 
     // The other sources' motor commands (set_extra_motors): one per owner and port.
     struct ExtraMotors {
-        const void* owner = nullptr;
-        int port = 0;
-        Motors motors;
+        const void* owner = nullptr;  // the source, told apart by this address
+        int port = 0;                 // the port it plays on
+        Motors motors;                // its command and when it was given
     };
 
-    std::vector<ExtraMotors> m_extra_motors;
+    std::vector<ExtraMotors> m_extra_motors;  // every other source's commands
 
+    // What a port's motors play at `now`: the game's and every other source's still held.
     MotorCommand motors_at(int port, std::uint64_t now) const;
 
     // Per port: the shaper, the gamepad it plays on, and what was sent when.
     struct Rumble {
-        RumbleShaper shaper;
-        SDL_Gamepad* gamepad = nullptr;
-        bool vibrator = false;  // played on the device's vibrator
-        float vibrator_sent = 0.0f;
-        RumbleOutput sent;
-        std::uint64_t sent_ns = 0;
+        RumbleShaper shaper;             // the port's motors over time
+        SDL_Gamepad* gamepad = nullptr;  // the gamepad it plays on, null for none
+        bool vibrator = false;           // played on the device's vibrator
+        float vibrator_sent = 0.0f;      // the strength last sent to the vibrator
+        RumbleOutput sent;               // what was last sent
+        std::uint64_t sent_ns = 0;       // when it was sent
     };
 
-    std::array<Rumble, kPadPorts> m_rumble{};
-    std::uint64_t m_rumble_ns = 0;  // the last play_rumble()
-    SDL_Haptic* m_vibrator = nullptr;
-    bool m_vibrator_tried = false;
+    std::array<Rumble, kPadPorts> m_rumble{};  // each port's rumble
+    std::uint64_t m_rumble_ns = 0;             // the last play_rumble()
+    SDL_Haptic* m_vibrator = nullptr;          // the device's own vibrator, null for none
+    bool m_vibrator_tried = false;             // the vibrator was looked for already
     // The gamepads in port order: first those used so far (the first m_used), then the others in
     // the order they came. A gamepad pressed takes port 0 when port 0's has been left alone for
     // kHandOverNs (or was never used).
-    std::vector<Connected> m_gamepads;  // as m_devices, index for index
-    std::size_t m_used = 0;
-    std::vector<Device> m_devices;
-    Players m_players = default_players();
-    Assignment m_assignment = assign(default_players(), {});
-    bool m_devices_changed = true;
+    std::vector<Connected> m_gamepads;                        // as m_devices, index for index
+    std::size_t m_used = 0;                                   // gamepads pressed so far
+    std::vector<Device> m_devices;                            // the controllers, for the menus
+    Players m_players = default_players();                    // the players' choices
+    Assignment m_assignment = assign(default_players(), {});  // who reads what now
+    bool m_devices_changed = true;                            // for take_devices_changed()
     // The capture: under way, what each controller held when it began (or since, until let go),
     // and what was pressed.
     bool m_capturing = false;
@@ -329,6 +352,7 @@ private:
     // Each port's sticks, left and right, as their gamepad has shown them (pad.h), and the gamepad
     // that showed it: another one on the port starts afresh.
     std::array<std::array<StickGate, 2>, kPadPorts> m_gates{};
+    // What presses each control, by port.
     std::array<Bindings, kPadPorts> m_bindings{default_bindings(), default_bindings()};
     // What each port's gamepad and the keyboard held at the last read, and what was held back when
     // the bindings last changed.
@@ -336,19 +360,19 @@ private:
     std::array<Latch, kPadPorts> m_latch{};
     std::array<bool, kKeyCount> m_last_keys{};
     std::array<bool, kKeyCount> m_key_latch{};
-    std::array<SDL_Gamepad*, kPadPorts> m_gates_of{};
-    TouchPad m_touch;
-    bool m_menu_chord_on = false;
-    std::array<MenuChord, kPadPorts> m_menu_chord{};
-    KeyboardMouse m_km;
-    bool m_keyboard_table = true;
-    StickDeadZone m_dead_zone;
+    std::array<SDL_Gamepad*, kPadPorts> m_gates_of{};  // the gamepad m_gates were learnt on
+    TouchPad m_touch;                                  // the on-screen pad, on port 0
+    bool m_menu_chord_on = false;                      // Start+Select opens the menu
+    std::array<MenuChord, kPadPorts> m_menu_chord{};   // each port's Start+Select
+    KeyboardMouse m_km;                                // the keyboard and mouse for the mods
+    bool m_keyboard_table = true;                      // the keyboard presses its player's pad
+    StickDeadZone m_dead_zone;                         // the game's own stick dead zone
     // Gathered from the events between two update()s.
     std::array<std::uint8_t, kKeyCount> m_went_down{};
     std::uint32_t m_mouse_went_down = 0;
     float m_dx = 0.0f, m_dy = 0.0f, m_wheel_x = 0.0f, m_wheel_y = 0.0f;
-    MouseRate m_rate;  // the motion counted in m_dx and m_dy, with its time
-    DeviceSwitch m_switch;
+    MouseRate m_rate;       // the motion counted in m_dx and m_dy, with its time
+    DeviceSwitch m_switch;  // which device the player uses now
     // Gyro aiming: the filter, the gamepad read (or the device's sensors), the sensor it reads on
     // that gamepad (SDL_SensorType), and the turn update() last took.
     GyroAim m_gyro;
@@ -358,9 +382,9 @@ private:
     int m_accel_sensor = 0;
     SDL_Sensor* m_device_gyro = nullptr;
     SDL_Sensor* m_device_accel = nullptr;
-    bool m_sensors_tried = false;
-    float m_gyro_yaw = 0.0f;
-    float m_gyro_pitch = 0.0f;
+    bool m_sensors_tried = false;  // the device's sensors were looked for already
+    float m_gyro_yaw = 0.0f;       // the turn left update() last took
+    float m_gyro_pitch = 0.0f;     // the turn up update() last took
 };
 
 }  // namespace openrac::platform

@@ -24,8 +24,10 @@ namespace openrac::platform {
 // file's player* keys.
 inline constexpr int kControlsFormat = 1;
 
+// One controls file's lines, read and changed as text. A plain value: copied and moved as a whole.
 class ControlsFile {
 public:
+    // An empty file, with no lines.
     ControlsFile() = default;
 
     // The file's text, read as it is: its lines are kept.
@@ -61,6 +63,7 @@ public:
     bool empty() const;
 
 private:
+    // The file's lines in order, without their line ends.
     std::vector<std::string> m_lines;
 };
 

@@ -29,22 +29,26 @@ namespace openrac::platform {
 
 // Which of SDL's subsystems a program uses.
 enum Subsystem : unsigned {
-    kVideo = 1u << 0,
-    kGamepad = 1u << 1,
-    kAudio = 1u << 2,
+    kVideo = 1u << 0,    // SDL_INIT_VIDEO
+    kGamepad = 1u << 1,  // SDL_INIT_GAMEPAD
+    kAudio = 1u << 2,    // SDL_INIT_AUDIO
 };
 
 // SDL for the life of the program: SDL_Init in the constructor, SDL_Quit in
 // the destructor. Only one may exist at a time.
 class Platform {
 public:
+    // Starts SDL with `subsystems`, a mask of Subsystem. ok() says whether it did.
     explicit Platform(unsigned subsystems);
+    // Quits SDL.
     ~Platform();
     Platform(const Platform&) = delete;
     Platform& operator=(const Platform&) = delete;
 
+    // True when SDL started.
     bool ok() const { return m_ok; }
 
+    // Why SDL did not start; empty when it did.
     const std::string& error() const { return m_error; }
 
     // Before constructing a Platform: draw without a display, through SDL's
@@ -57,14 +61,14 @@ public:
     static bool display_available();
 
 private:
-    bool m_ok = false;
-    std::string m_error;
+    bool m_ok = false;    // True when SDL started.
+    std::string m_error;  // Why it did not.
 };
 
 // No exclusive full screen: like a DX12 game's borderless mode, the display keeps its own mode,
 // so switching away is instant and other windows can sit on top.
 enum class DisplayMode {
-    Windowed,
+    Windowed,    // a window of its own size
     Borderless,  // a window covering the desktop, at its resolution
 };
 
@@ -92,10 +96,10 @@ void prefer_discrete_gpu();
 
 // A display, as SDL lists it: its name, the size of its desktop and its refresh rate.
 struct DisplayInfo {
-    std::string name;
-    int width = 0;
-    int height = 0;
-    float refresh_rate = 0.0f;
+    std::string name;           // The name SDL gives it.
+    int width = 0;              // The desktop's width, in pixels.
+    int height = 0;             // The desktop's height, in pixels.
+    float refresh_rate = 0.0f;  // In hertz; 0 when it does not say.
 };
 
 // The displays connected now, in SDL's order (the first is the primary one). Needs a Platform.
@@ -111,37 +115,48 @@ void set_app_metadata(const char* name, const char* id);
 void install_app_menus(bool developer);
 
 // Which OpenGL the window's context is: the desktop's 4.1 core profile, OpenGL ES 3.2 (Android,
-// whose drivers have only ES; renderer/gl/gl.h and renderer/gl/shader.h adapt to it), or the renderer's
-// GL carried out with Vulkan (renderer/vulkan/vkgl.h), through MoltenVK on Apple platforms.
-// If Vulkan cannot start, use the platform's OpenGL fallback where available.
+// whose drivers have only ES; renderer/gl/gl.h and renderer/gl/shader.h adapt to it), or the
+// renderer's GL carried out with Vulkan (renderer/vulkan/vkgl.h), through MoltenVK on Apple
+// platforms. If Vulkan cannot start, use the platform's OpenGL fallback where available.
 enum class GlApi {
-    Desktop,
-    ES,
-    Vulkan,
+    Desktop,  // OpenGL 4.1 core
+    ES,       // OpenGL ES 3.2
+    Vulkan,   // the renderer's GL through vkgl
 };
 
 // Defaults to Vulkan on iOS, ES on Android and desktop OpenGL elsewhere.
 // OPENRAC_GL_API=es, =desktop or =vulkan overrides the default.
 GlApi default_gl_api();
 
+// What Window::open makes: the window, its context and how it shows frames.
 struct WindowConfig {
+    // The window's title.
     std::string title = "OpenRAC";
     // The client area when windowed. The PAL picture is 512 x 448 with
     // non-square pixels shown at 4:3; 1280 x 960 is a 4:3 default.
     int width = 1280;
     int height = 960;
+    // Windowed or borderless full screen.
     DisplayMode mode = DisplayMode::Windowed;
+    // Whether a swap waits for the display's refresh (adaptive where the driver has it).
     bool vsync = true;
     // The display the window opens on, counted from 1 as displays() lists them; 0: SDL's choice.
     int display = 0;
+    // What to do with a context that draws on the CPU.
     SoftwareRenderer software = SoftwareRenderer::Allow;
+    // Whether the player may size the window.
     bool resizable = true;
-    bool hidden = false;  // never shown: headless checks
+    // Never shown: headless checks.
+    bool hidden = false;
+    // Asks for a debug context; with Vulkan, the validation layers.
     bool debug_context = false;
+    // Vulkan: markers of how far the GPU got, for the report after a lost device (DEBUGGING.md).
     bool gpu_breadcrumbs = true;
     // Tools with custom GLSL can opt into the development-time Vulkan compiler.
     bool compile_missing_shaders = false;
+    // The samples a pixel for multisampling; 0 for none.
     int msaa_samples = 0;
+    // The kind of context to make.
     GlApi gl_api = default_gl_api();
     // Ask for HDR colour spaces at startup. MoltenVK also requests them for live HDR switching.
     bool hdr = false;
@@ -154,6 +169,10 @@ struct WindowConfig {
 using GlProc = void (*)();
 using GlLoader = GlProc (*)(const char* name);
 
+// The game's window and its OpenGL or Vulkan context.
+//
+// Not copyable; open() returns it owned. The thread that opened it uses it, but for the calls
+// that say otherwise.
 class Window {
 public:
     // Opens the window and its context, and makes the context current. On
@@ -162,14 +181,16 @@ public:
     // since a player starting the game from a launcher sees no console.
     static std::unique_ptr<Window> open(const WindowConfig& config, std::string& error);
 
+    // Closes the context (or ends Vulkan) and the window.
     ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
 
-    // `display`: the display to cover (counted from 1, as displays() lists them), the window
-    // moving there first; 0 is the one the window is on.
+    // Sets windowed or borderless full screen. `display`: the display to cover (counted from 1, as
+    // displays() lists them), the window moving there first; 0 is the one the window is on.
     bool set_display_mode(DisplayMode mode, int display = 0);
 
+    // The mode set last.
     DisplayMode display_mode() const { return m_mode; }
 
     // Vsync: adaptive (late frames tear rather than wait) when the driver has
@@ -213,6 +234,7 @@ public:
 
     // The window's icon: `rgba` is width x height pixels, 4 bytes each, top row first.
     void set_icon(const unsigned char* rgba, int width, int height);
+    // Shows the frame drawn: the context's swap, or Vulkan's present.
     void swap();
     // Vulkan presentation can use a drawable size captured on the window thread.
     void swap(int drawable_width, int drawable_height);
@@ -227,6 +249,7 @@ public:
     // high-density display).
     void drawable_size(int& width, int& height) const;
 
+    // The context's function loader, for renderer/gl/gl.h's load().
     static GlLoader gl_loader();
 
     // GL_VERSION, GL_RENDERER and GL_VENDOR of the context, for the log.
@@ -242,6 +265,7 @@ public:
     // The kind of context open() made.
     GlApi gl_api() const { return m_gl_api; }
 
+    // The SDL window.
     SDL_Window* sdl() const { return m_window; }
 
 private:
@@ -249,20 +273,22 @@ private:
 
     // Opens the window for GlApi::Vulkan; false (and nothing left open) when Vulkan cannot be had.
     bool open_vulkan(const WindowConfig& config, std::string& error);
-    SDL_Window* m_window = nullptr;
-    SDL_GLContextState* m_context = nullptr;
-    bool m_vulkan = false;
-    bool m_low_latency = false;
-    bool m_hdr_window = false;        // Android: the window's colour mode asked for HDR
-    float m_hdr_headroom = 0.0f;      // Android: the headroom the window asked for
-    void (*m_gl_finish)() = nullptr;  // OpenGL's glFinish, for m_low_latency
-    bool m_vulkan_library = false;    // macOS: the Vulkan library this window had SDL load
-    DisplayMode m_mode = DisplayMode::Windowed;
-    std::string m_gl_version;
-    std::string m_gl_renderer;
-    std::string m_gl_vendor;
-    bool m_software = false;
-    GlApi m_gl_api = GlApi::Desktop;
+
+    SDL_Window* m_window = nullptr;           // The window; owned.
+    SDL_GLContextState* m_context = nullptr;  // The OpenGL context; null with Vulkan.
+    bool m_vulkan = false;                    // True when the context is Vulkan.
+    bool m_low_latency = false;               // The player's low-latency setting.
+    bool m_hdr_window = false;                // Android: the colour mode asked for HDR.
+    float m_hdr_headroom = 0.0f;              // Android: the headroom the window asked for.
+    void (*m_gl_finish)() = nullptr;          // OpenGL's glFinish, for m_low_latency.
+    bool m_vulkan_library = false;            // macOS: this window had SDL load Vulkan.
+
+    DisplayMode m_mode = DisplayMode::Windowed;  // The mode set last.
+    std::string m_gl_version;                    // GL_VERSION, or Vulkan's own string.
+    std::string m_gl_renderer;                   // GL_RENDERER, or Vulkan's device.
+    std::string m_gl_vendor;                     // GL_VENDOR, or Vulkan's driver.
+    bool m_software = false;                     // True when the context draws on the CPU.
+    GlApi m_gl_api = GlApi::Desktop;             // The kind of context open() made.
 };
 
 // True when GL_RENDERER or GL_VENDOR names a rasteriser that runs on the CPU.
@@ -272,11 +298,17 @@ bool is_software_renderer(const std::string& renderer, const std::string& vendor
 // session: openrac_mod.h's openrac_vulkan_setup), for the windows opened with Vulkan from now on.
 // A null function leaves that step the port's own. Nothing in a build without Vulkan.
 struct VulkanSetup {
+    // Passed back to each function as it is.
     void* user = nullptr;
+    // Makes the VkInstance from `create_info` (a VkInstanceCreateInfo) into `instance`; returns a
+    // VkResult.
     int (*create_instance)(
         void* user, void* get_instance_proc_addr, const void* create_info, void** instance
     ) = nullptr;
+    // Returns the VkPhysicalDevice to draw on, of `instance`.
     void* (*physical_device)(void* user, void* instance) = nullptr;
+    // Makes the VkDevice from `create_info` (a VkDeviceCreateInfo) into `device`; returns a
+    // VkResult.
     int (*create_device)(
         void* user,
         void* get_instance_proc_addr,
@@ -286,20 +318,22 @@ struct VulkanSetup {
     ) = nullptr;
 };
 
+// Sets the outside maker for the windows opened with Vulkan from now on.
 void set_vulkan_setup(const VulkanSetup& setup);
 
 // The open Vulkan context's instance, physical device, device and queue (vkgl::Native): all null
 // without one.
 struct VulkanNative {
-    void* instance = nullptr;
-    void* physical_device = nullptr;
-    void* device = nullptr;
-    void* queue = nullptr;
-    std::uint32_t queue_family = 0;
-    std::uint32_t queue_index = 0;
-    void* get_instance_proc_addr = nullptr;
+    void* instance = nullptr;                // The VkInstance.
+    void* physical_device = nullptr;         // The VkPhysicalDevice.
+    void* device = nullptr;                  // The VkDevice.
+    void* queue = nullptr;                   // The VkQueue the renderer submits to.
+    std::uint32_t queue_family = 0;          // That queue's family index.
+    std::uint32_t queue_index = 0;           // That queue's index in its family.
+    void* get_instance_proc_addr = nullptr;  // The vkGetInstanceProcAddr in use.
 };
 
+// Returns the open Vulkan context's handles; all null without one.
 VulkanNative vulkan_native();
 
 // Copies GL texture `texture` of the Vulkan context into an outside VkImage of its device
