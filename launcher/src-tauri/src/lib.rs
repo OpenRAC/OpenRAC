@@ -1467,10 +1467,19 @@ async fn export_saves(
     state: State<'_, AppState>,
     serial: String,
     slot: Option<usize>,
+    pcsx2: Option<bool>,
 ) -> Result<openrac_launcher_core::save_transfer::ExportedSaves, String> {
     use openrac_launcher_core::save_transfer::{self, ExportedSaves};
     let version = app.package_info().version.to_string();
-    let name = save_transfer::export_name(&serial, slot);
+    let pcsx2 = pcsx2.unwrap_or(false);
+    if pcsx2 && slot.is_some() {
+        return Err("PCSX2 needs the complete save folder; choose all saves".into());
+    }
+    let name = if pcsx2 {
+        format!("PCSX2 folder {}.zip", serial.replace(['/', '\\'], "_"))
+    } else {
+        save_transfer::export_name(&serial, slot)
+    };
     let backed_out = || ExportedSaves { saved: String::new(), slots: Vec::new() };
     // Android: made in the launcher's cache, then saved where the player chooses.
     #[cfg(target_os = "android")]
@@ -1482,8 +1491,12 @@ async fn export_saves(
     #[cfg(not(target_os = "android"))]
     let dest = {
         use tauri_plugin_dialog::DialogExt;
-        let mut dialog =
-            app.dialog().file().set_title("Export saves").set_file_name(&name).add_filter("OpenRAC saves", &["zip"]);
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Export saves")
+            .set_file_name(&name)
+            .add_filter(if pcsx2 { "PCSX2 save folder" } else { "OpenRAC saves" }, &["zip"]);
         if let Some(dir) = reports::save_folder() {
             dialog = dialog.set_directory(dir);
         }
@@ -1495,12 +1508,16 @@ async fn export_saves(
     };
     let out = dest.clone();
     let records = mod_records(&state);
-    let manifest = tauri::async_runtime::spawn_blocking(move || {
-        save_transfer::export_saves(&serial, slot, &version, &out, &records.installed())
+    let slots = tauri::async_runtime::spawn_blocking(move || {
+        if pcsx2 {
+            save_transfer::export_pcsx2_folder(&openrac_launcher_core::saves::get_memcard_dir(&serial), &serial, &out)
+        } else {
+            save_transfer::export_saves(&serial, slot, &version, &out, &records.installed()).map(|m| m.slots)
+        }
     })
     .await
     .map_err(|e| e.to_string())??;
-    let slots = manifest.slots.into_iter().filter(|s| !s.empty).collect();
+    let slots = slots.into_iter().filter(|s| !s.empty).collect();
     if cfg!(target_os = "android") {
         let saved = android::save_as(&app, &dest, &name).await;
         let _ = std::fs::remove_file(&dest);

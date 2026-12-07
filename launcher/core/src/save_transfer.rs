@@ -324,6 +324,52 @@ pub fn export_name(serial: &str, slot: Option<usize>) -> String {
     }
 }
 
+/// A complete Going Commando save folder for an existing PCSX2 folder card. This
+/// is a plain ZIP, not an OpenRAC archive or a newly formatted memory card.
+/// Read only the game's seven files: desktop files and mod companions must never
+/// reach the retail directory listing. The source, including mod data, stays intact.
+pub fn export_pcsx2_folder(card_dir: &Path, serial: &str, dest: &Path) -> Result<Vec<SaveArchiveSlot>, String> {
+    if !matches!(serial, "SCUS_972.68" | "SCES_516.07") {
+        return Err("PCSX2 folder export currently supports Going Commando only".into());
+    }
+    let card = card_dir.canonicalize().map_err(|e| e.to_string())?;
+    let parent = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    if parent.starts_with(&card) || dest.canonicalize().is_ok_and(|p| p.starts_with(&card)) {
+        return Err("Choose an export location outside the source memory card".into());
+    }
+    let folder = card_folder_name(serial).ok_or("Unknown save folder")?;
+    let mut names = vec!["icon.sys".to_string(), "static.ico".to_string(), folder.clone()];
+    names.extend((0..saves::slot_count(serial)).map(|i| format!("save{i}.bin")));
+    let mut files = BTreeMap::new();
+    for name in names {
+        let path = card.join(&folder).join(&name);
+        let size =
+            fs::metadata(&path).map_err(|_| format!("The complete save folder is needed: missing {name}"))?.len();
+        if size > MAX_FILE {
+            return Err(format!("{name} is too large for a PS2 save folder"));
+        }
+        let bytes = fs::read(&path).map_err(|e| format!("{name}: {e}"))?;
+        files.insert(format!("{folder}/{name}"), bytes);
+    }
+    let slots = slots_in(serial, &files);
+    // A new temporary file avoids following an old .partial symlink and leaves
+    // an existing export intact if reading or writing fails.
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    {
+        let mut zip = zip::ZipWriter::new(temporary.as_file_mut());
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (path, bytes) in &files {
+            zip.start_file(path, options).map_err(|e| e.to_string())?;
+            zip.write_all(bytes).map_err(|e| e.to_string())?;
+        }
+        zip.finish().map_err(|e| e.to_string())?;
+    }
+    temporary.as_file().sync_all().map_err(|e| e.to_string())?;
+    temporary.persist(dest).map_err(|e| e.to_string())?;
+    Ok(slots)
+}
+
 /// The slot `index` of `folder` from its file and mark.
 fn describe(serial: &str, folder: &str, index: usize, save: &[u8], mark: Option<&[u8]>) -> SaveArchiveSlot {
     let s = saves::describe_save(serial, save);
@@ -984,6 +1030,62 @@ mod tests {
 
     fn read(dir: &Path, file: &str) -> Vec<u8> {
         fs::read(dir.join(FOLDER).join(file)).unwrap()
+    }
+
+    #[test]
+    fn pcsx2_export_keeps_all_ps2_files_but_no_host_metadata() {
+        let source = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let serial = "SCUS_972.68";
+        let folder = card_folder_name(serial).unwrap();
+        let dir = source.path().join(&folder);
+        fs::create_dir(&dir).unwrap();
+        let mut originals = BTreeMap::new();
+        for name in ["icon.sys", "static.ico", &folder, "save0.bin", "save1.bin", "save2.bin", "save3.bin"] {
+            let bytes = name.as_bytes().to_vec();
+            fs::write(dir.join(name), &bytes).unwrap();
+            originals.insert(format!("{folder}/{name}"), bytes);
+        }
+        for name in ["save0.bin.mods", "save0.bin.moddata", "_pcsx2_index", "desktop.ini", "save4.bin", "notes.txt"] {
+            fs::write(dir.join(name), b"host data to keep at source").unwrap();
+        }
+        let dest = output.path().join("pcsx2.zip");
+        let slots = export_pcsx2_folder(source.path(), serial, &dest).unwrap();
+        assert_eq!(slots.len(), 4);
+        let mut zip = zip::ZipArchive::new(fs::File::open(&dest).unwrap()).unwrap();
+        assert_eq!(zip.len(), 7, "retail RAC2 expects exactly seven files plus dot entries");
+        for (path, expected) in &originals {
+            let mut bytes = Vec::new();
+            zip.by_name(path).unwrap().read_to_end(&mut bytes).unwrap();
+            assert_eq!(&bytes, expected);
+            assert_eq!(&fs::read(source.path().join(path)).unwrap(), expected);
+        }
+        assert!(zip.by_name(MANIFEST).is_err());
+        assert_eq!(fs::read(dir.join("save0.bin.mods")).unwrap(), b"host data to keep at source");
+        assert_eq!(fs::read(dir.join("save0.bin.moddata")).unwrap(), b"host data to keep at source");
+        // The existing OpenRAC format must still carry mod data and its manifest.
+        let normal = output.path().join("openrac.zip");
+        export_card(source.path(), serial, None, "test", &normal, &RecordFiles::default()).unwrap();
+        let archive = read_archive(&normal).unwrap();
+        assert!(archive.files.contains_key(&format!("{folder}/save0.bin.moddata")));
+    }
+
+    #[test]
+    fn pcsx2_export_refuses_incomplete_cards_without_replacing_an_export() {
+        let source = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let dest = output.path().join("keep.zip");
+        fs::write(&dest, b"previous export").unwrap();
+        let folder = source.path().join(card_folder_name("SCES_516.07").unwrap());
+        fs::create_dir(&folder).unwrap();
+        for name in ["icon.sys", "static.ico", "BESCES-51607RATCHET", "save0.bin", "save1.bin", "save2.bin"] {
+            fs::write(folder.join(name), b"unchanged").unwrap();
+        }
+        let error = export_pcsx2_folder(source.path(), "SCES_516.07", &dest).unwrap_err();
+        assert!(error.contains("save3.bin"));
+        assert_eq!(fs::read(&dest).unwrap(), b"previous export");
+        assert!(export_pcsx2_folder(source.path(), "SCUS_971.99", &dest).is_err());
+        assert!(export_pcsx2_folder(source.path(), "SCES_516.07", &source.path().join("bad.zip")).is_err());
     }
 
     #[test]

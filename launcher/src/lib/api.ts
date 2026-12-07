@@ -462,10 +462,10 @@ export const api = {
     call<ImportedSaves>("import_pcsx2_saves", { serial, source }),
   /** Where PCSX2 keeps its memory cards, when found. */
   pcsx2MemcardsDir: () => call<string | null>("pcsx2_memcards_dir"),
-  /** The game's saves (all, or one slot) exported to an OpenRAC saves file (.zip) where the player
-   *  chooses, in the system's save dialog; `saved` is empty when they backed out. */
-  exportSaves: (serial: string, slot: number | null) =>
-    call<ExportedSaves>("export_saves", { serial, slot }),
+  /** An OpenRAC archive, or (pcsx2: true, all slots) a clean Going Commando folder ZIP
+   *  for an existing PCSX2 folder card; `saved` is empty when they backed out. */
+  exportSaves: (serial: string, slot: number | null, pcsx2 = false) =>
+    call<ExportedSaves>("export_saves", { serial, slot, ...(pcsx2 ? { pcsx2: true } : {}) }),
   /** What an OpenRAC saves file holds; refused for another game's file or a damaged one. */
   previewSaveImport: (serial: string, source: string) =>
     call<SaveImportPreview>("preview_save_import", { serial, source }),

@@ -97,7 +97,14 @@ the game you used last.
   **Import saves from PCSX2**, in the game's menu, copies the game's saves
   from a PCSX2 memory card (a `.ps2` file, or a folder card's
   `_pcsx2_superblock`) onto the card, after a backup of what was there.
-  **Export** and **Import**, on the Saves panel, carry saves to another
+  Going Commando's Export dialog also offers
+  **PCSX2 folder card (.zip)**: all four slots and the PS2 card files, without
+  OpenRAC metadata. Close both games, back up the existing PCSX2 folder card,
+  and extract the game's folder into it. Replace that game's old folder with
+  the exported folder rather than merging files, which can leave old metadata.
+  This is a one-time copy, not live synchronization, a `.ps2` image, or an
+  OpenRAC import file. Keep the source card and its mod data in OpenRAC.
+  Normal **Export** and **Import** carry saves and their mod data to another
   computer or phone: Export puts all saves, or one slot, in one `.zip` where
   you choose; Import on the other device shows the file's slots, planets and
   bolts first, then brings in the slots you tick (the others stay) or

@@ -10,6 +10,11 @@ export const TRANSFER = {
   exportLead:
     "Puts saves in one file you can copy to another computer or phone, and import there from its Saves panel.",
   exportAll: "All saves",
+  exportPcsx2: "PCSX2 folder card (.zip)",
+  exportPcsx2Lead:
+    "Exports all four slots with the PS2 card files. Mod metadata stays in OpenRAC. This is a copy, not live sharing.",
+  exportPcsx2Instructions:
+    "Close both games and back up your PCSX2 folder card. Extract the game's folder into that existing card. Replace an existing game folder with the exported one; merging could leave old mod metadata behind. This ZIP is not a .ps2 card image or an OpenRAC import file.",
   exportButton: "Export…",
   importTitle: "Import saves",
   merge: "Bring in the slots ticked below",
