@@ -556,6 +556,10 @@ bool open(
     log::info(
         "graphics: world depth uses the {} path", renderer::precise_depth() ? "precise" : "normal"
     );
+    // A weak phone GPU draws as the console did by default: no multisampling, its own distances.
+    if (settings::first_start_graphics(g->window->gl_renderer(), config.hidden || offscreen)) {
+        log::info("graphics: a low-end GPU, so no multisampling and the game's own draw distance");
+    }
 #if defined(OPENRAC_IOS)
     platform::set_background_handler(drain_graphics_for_background);
 #endif
