@@ -198,6 +198,19 @@ struct EffectStrip {
 
 struct RenderTarget;
 
+// Resolves completed world attachments into the target the HUD will draw into.
+struct WorldResolve {
+    std::function<RenderTarget(const RenderTarget&)> record;
+    bool joins_colour = false;  // This implementation can record inside the world colour chain.
+};
+
+// Single-sample world depth supplied to coverage and lighting consumers.
+struct WorldDepth {
+    unsigned texture = 0;
+    int width = 0;
+    int height = 0;
+};
+
 struct FrameInput {
     TextureFilter texture_filter = TextureFilter::Normal;
     ShadowQuality shadow_quality = ShadowQuality::High;
@@ -310,17 +323,14 @@ struct FrameInput {
     bool depth_clamp = false;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
-    std::function<void()> before_hud;
+    std::function<void(const RenderTarget&)> before_hud;
     // Captures opaque world colour before particles change it, for temporal reactive masks.
     std::function<void(const RenderTarget&)> on_before_particles;
     // Optional matching RGBA8 texture fully written by the hook for the first particle bucket.
     unsigned pre_particle_colour_texture = 0;
-    // Resolves the world before the HUD, replacing its target with a display-resolution target.
-    std::function<void(RenderTarget&)> on_resolve_world;
-    // Known temporal hooks declare their work and finish it before committing displayed history.
-    bool prepares_temporal_chain = false;
+    WorldResolve world_resolve{};
     // Resolved world depth, before world colour: GPU probe selection.
-    std::function<void(unsigned, int, int)> after_world_depth;
+    std::function<void(WorldDepth)> after_world_depth;
     // The game's tick this frame shows (the same for the frames drawn between two ticks).
     std::uint64_t frame = 0;
     // The game's ticks a second: 60, or 50 for Going Commando's PAL. Effects timed by `frame`
@@ -369,6 +379,24 @@ struct FrameStats {
     std::uint64_t triangles = 0;
 };
 
+// Outputs of the prepass and AO stage for lighting the current world target.
+struct SurfaceLightingInputs {
+    unsigned depth = 0;
+    unsigned normals = 0;
+    unsigned ambient_visibility = 0;      // Full-resolution visibility for per-fragment lighting.
+    unsigned raw_ambient_visibility = 0;  // Buffer sampled by the early lighting compute pass.
+    int ao_scale = 2;
+    float ao_strength = 1;
+};
+
+// The two resident cache buffers and their shader views, published by the early pass.
+struct EarlyLightingCache {
+    std::array<unsigned, 2> buffers{};
+    std::array<unsigned, 2> views{};
+
+    explicit operator bool() const { return buffers[0] != 0; }
+};
+
 // What every renderer shares during a frame.
 struct RenderState {
     TexturePool& textures;
@@ -376,11 +404,8 @@ struct RenderState {
     FrameStats stats;
     bool depth_prepass = false;
     bool reuse_prepass_depth = false;
-    unsigned gtao_visibility = 0;
-    unsigned gtao_raw = 0;
-    int gtao_scale = 2;
-    float gtao_strength = 1;
-    bool early_lighting = false;
+    SurfaceLightingInputs surface_lighting{};
+    EarlyLightingCache early_lighting{};
     bool world_shadows_prepared = false;
     bool atmosphere_prepared = false;
     int opaque_colour_phase = -1;
@@ -426,6 +451,9 @@ public:
 
     virtual bool opaque_colour_barrier() const { return true; }
 
+    // This provider declares each opaque round after visibility is available.
+    virtual bool prepares_own_opaque_colour() const { return false; }
+
     virtual void render_opaque_colour(unsigned, const FrameInput&, RenderState&) {}
 
     // Borrows matching early cache buffers through execution; empty keeps colour outside the chain.
@@ -451,7 +479,9 @@ public:
         return false;
     }
 
-    virtual void render_early_lighting(unsigned, const FrameInput&, RenderState&) {}
+    virtual void render_early_lighting(
+        const SurfaceLightingInputs&, const FrameInput&, RenderState&
+    ) {}
 
     virtual bool owns_gpu_timing() const { return false; }
 
@@ -536,6 +566,16 @@ private:
     void draw_surface_prepass(const FrameInput& input, RenderState& state, bool normals);
     // Resolves normals and copies depth back, preserving the existing background colour.
     void finish_surface_prepass(const RenderTarget& target);
+    // Builds this frame's prepass outputs and early-lighting cache before world colour.
+    void prepare_world_lighting(
+        const FrameInput& input,
+        const RenderTarget& target,
+        RenderState& state,
+        bool early_lighting,
+        bool gtao,
+        bool indirect_ao,
+        bool discard_prepass
+    );
     // Checks the initial supported chain shape without changing quality or sample settings.
     [[nodiscard]] bool can_prepare_surface_chain(const FrameInput&, const RenderState&) const;
     // Stops a contiguous opaque batch before the next layer's blended work.
@@ -547,7 +587,11 @@ private:
     );
     // Records the existing solid/cutout rounds without changing their order or culling.
     void draw_opaque_colour(
-        std::size_t first, std::size_t end, const FrameInput& input, RenderState& state
+        std::size_t first,
+        std::size_t end,
+        const FrameInput& input,
+        RenderState& state,
+        std::optional<unsigned> only_phase
     );
     // Declares optional cache reads before recording or deferring the unchanged opaque batch.
     [[nodiscard]] Result<void> record_opaque_colour(
@@ -562,13 +606,16 @@ private:
     // Requires known colour providers and temporal hooks through the last pre-HUD bucket.
     bool can_prepare_world_tail(std::size_t first, std::size_t hud, const FrameInput& input) const;
     // Joins the remaining world/effects, opaque snapshot and temporal resolve before HUD work.
-    [[nodiscard]] Result<void> record_world_tail(
+    [[nodiscard]] Result<RenderTarget> record_world_tail(
         std::size_t first,
         std::size_t hud,
         const FrameInput& input,
+        const RenderTarget& world_target,
         RenderState& state,
         std::span<std::uint8_t> opaque_prepared
     );
+    // Runs the first particle boundary even when the bucket itself is disabled.
+    bool capture_particle_background(const FrameInput& input, RenderState& state, bool enabled);
     // Queues ordered opaque and blended work while retaining the existing batch barriers.
     [[nodiscard]] Result<void> record_world_colour(
         std::size_t first,

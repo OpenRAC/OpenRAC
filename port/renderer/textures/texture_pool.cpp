@@ -1674,33 +1674,46 @@ void TexturePool::clear_upscaled_texture_colours() {
     }
 }
 
-void TexturePool::bind_upscaled_texture_colours(
-    TextureHandle texture, const Shader& shader, TextureFilter filter, bool repeat_s, bool repeat_t
+TexturePool::PreparedTextureColours TexturePool::prepare_texture_colours(
+    TextureHandle texture, TextureFilter filter, bool repeat_s, bool repeat_t
 ) {
     glActiveTexture(GL_TEXTURE0);
     const unsigned source = gl_texture(texture);
-    glBindTexture(GL_TEXTURE_2D, source);
-    if (texture != 0 && texture <= m_entries.size()) {
-        set_wrap(m_entries[texture - 1], repeat_s, repeat_t);
+    Entry& entry = m_entries[texture - 1];
+    unsigned upscaled = 0;
+    if (m_upscaled_texture_colours && filter != TextureFilter::Normal && !entry.field
+        && !entry.sharp && !entry.drawn_blocks) {
+        glBindTexture(GL_TEXTURE_2D, source);
+        set_wrap(entry, repeat_s, repeat_t);
+        const unsigned wrap = (repeat_s ? 1u : 0u) | (repeat_t ? 2u : 0u);
+        upscaled = m_upscaled_texture_colours
+                       ->prepare(source, entry.image.width, entry.image.height, wrap, m_frame);
     }
-    if (!m_upscaled_texture_colours) {
-        glUniform1i(shader.uniform("upscaled_texture_colours_ready"), 0);
-        return;
+    return {texture, source, upscaled, repeat_s, repeat_t};
+}
+
+void TexturePool::bind_texture_colours(
+    const PreparedTextureColours& colours, const Shader& shader
+) {
+    if (m_upscaled_texture_colours) {
+        glActiveTexture(GL_TEXTURE0 + kUpscaledTextureColoursUnit);
+        glBindTexture(GL_TEXTURE_2D, colours.upscaled ? colours.upscaled : colours.source);
     }
-    const unsigned wrap = (repeat_s ? 1u : 0u) | (repeat_t ? 2u : 0u);
-    const auto& image = m_entries[texture - 1].image;
-    const unsigned cached =
-        filter != TextureFilter::Normal && !m_entries[texture - 1].field
-                && m_entries[texture - 1].sharp == nullptr && !m_entries[texture - 1].drawn_blocks
-            ? m_upscaled_texture_colours->prepare(source, image.width, image.height, wrap, m_frame)
-            : 0;
-    // Cache creation uses its compute program. Restore the material before its uniforms.
-    shader.use();
-    glActiveTexture(GL_TEXTURE0 + kUpscaledTextureColoursUnit);
-    glBindTexture(GL_TEXTURE_2D, cached ? cached : source);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, source);
-    glUniform1i(shader.uniform("upscaled_texture_colours_ready"), cached != 0);
+    glBindTexture(GL_TEXTURE_2D, colours.source);
+    set_wrap(m_entries[colours.texture - 1], colours.repeat_s, colours.repeat_t);
+    glUniform1i(shader.uniform("upscaled_texture_colours_ready"), colours.upscaled != 0);
+}
+
+void TexturePool::bind_upscaled_texture_colours(
+    TextureHandle texture, const Shader& shader, TextureFilter filter, bool repeat_s, bool repeat_t
+) {
+    const auto colours = prepare_texture_colours(texture, filter, repeat_s, repeat_t);
+    // Cache creation uses its compute program. Restore the material before its uniforms.
+    if (m_upscaled_texture_colours) {
+        shader.use();
+    }
+    bind_texture_colours(colours, shader);
 }
 
 float TexturePool::max_anisotropy() {

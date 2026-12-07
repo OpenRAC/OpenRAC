@@ -71,7 +71,8 @@ public:
         const renderer::Shader&,
         std::uint32_t,
         const renderer::FrameInput&,
-        const renderer::EffectUvMotion&
+        const renderer::EffectUvMotion&,
+        const renderer::EffectSceneSnapshot&
     ) override {}
 
     void release() override {

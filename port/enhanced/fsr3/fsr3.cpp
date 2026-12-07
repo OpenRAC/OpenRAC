@@ -131,7 +131,7 @@ bool Fsr3::State::configure_upscaler(
     return true;
 }
 
-bool Fsr3::State::dispatch_upscaler(std::array<unsigned, 5> inputs, std::string& error) {
+bool Fsr3::State::dispatch_upscaler(fsr3_detail::ReconstructionImages inputs, std::string& error) {
     if (!use_asr) {
         return sdk.dispatch(inputs, dispatch, error);
     }
@@ -318,21 +318,28 @@ void Fsr3::State::attach_frame(TemporalFrame frame, std::array<int, 2> size) {
     frame.target.depth_texture = world.depth_texture();
     frame.target.resolve_framebuffer = 0;
     frame.target.resolves_itself = false;
-    frame.input.on_before_particles = [this](const auto& target) {
-        capture_opaque(target);
-    };
-    frame.input.pre_particle_colour_texture = opaque.texture();
-    frame.input.on_resolve_world = [this](auto& target) {
-        resolve(target);
-    };
-    frame.input.prepares_temporal_chain = display.framebuffer != 0;
+    if (!plain || frame.input.enhanced_water
+        || !renderer::render_opt::enabled(renderer::render_opt::Opt::BlurOnlySkipInputs)) {
+        frame.input.on_before_particles = [this](const auto& target) {
+            capture_opaque(target);
+        };
+        frame.input.pre_particle_colour_texture = opaque.texture();
+    }
+    frame.input.world_resolve =
+        {[this, world_colour = world.colour_texture()](const renderer::RenderTarget& target) {
+             return resolve(target, world_colour);
+         },
+         display.framebuffer != 0};
     auto before_hud = std::move(frame.input.before_hud);
-    frame.input.before_hud = [this, before_hud = std::move(before_hud)] {
+    frame.input.before_hud = [this,
+                              world_depth = frame.target.depth_texture,
+                              before_hud =
+                                  std::move(before_hud)](const renderer::RenderTarget& target) {
         // The renderer clears the display depth immediately after temporal resolve.
         // Reinstall world depth before the late packets and preserve the caller's hook.
-        restore_world_depth();
+        restore_world_depth(target, world_depth);
         if (before_hud) {
-            before_hud();
+            before_hud(target);
         }
     };
 }

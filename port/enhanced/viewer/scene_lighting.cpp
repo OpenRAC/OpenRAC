@@ -522,14 +522,16 @@ void SceneLighting::bind(
     m_atmosphere.bind(shader);
 }
 
-bool SceneLighting::render_early(
+renderer::EarlyLightingCache SceneLighting::render_early(
     unsigned depth,
     const renderer::FrameInput& input,
     const renderer::RenderTarget& target,
     const std::function<void(const renderer::Shader&)>& bind_lighting,
     std::string& error
 ) {
-    return m_early_lighting.render(depth, input, target, bind_lighting, error);
+    return m_early_lighting.render(depth, input, target, bind_lighting, error)
+               ? m_early_lighting.cache()
+               : renderer::EarlyLightingCache{};
 }
 
 void SceneLighting::bind_early(

@@ -202,7 +202,7 @@ void particle(
 );
 
 // `draws`: the layers the game's renderers drew this frame (bit n = renderer::Bucket n; all bits
-// when the game does not report them).
+// when the game does not report them). Called after the previous render has been drained.
 bool frame(
     std::span<const std::uint8_t> ram,
     std::uint32_t chain,
@@ -210,9 +210,11 @@ bool frame(
     std::uint32_t draws
 );
 
-// Captures the next tick's owned CPU scene while an earlier Vulkan snapshot renders.
+// Captures the next tick's CPU scene and decodes its display list while an earlier Vulkan job runs.
 // The game thread calls this with stable RAM before finish_render(); false on capture failure.
-[[nodiscard]] bool prepare_frame(std::span<const std::uint8_t> ram);
+[[nodiscard]] bool prepare_frame(
+    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
+);
 
 // Completes a pending render and presents it on the window thread. False on render failure.
 [[nodiscard]] bool finish_render();
@@ -323,7 +325,7 @@ void set_mod_motors(const void* owner, int port, bool small_motor, std::uint8_t 
 void drop_mod_motors(const void* owner);
 
 // With the player's responsive_controls setting, reads the pads again just before the game's next
-// tick runs (the end of program::vsync, after its wait): the tick reads the sticks and buttons as
+// tick runs (the end of program::end_game_tick, after its wait): the tick reads the sticks and buttons as
 // they are when it starts, not as they were when the last tick ended. Nothing else of the input
 // changes (the window's events stay queued for the next frame), and the tick still reads one state
 // of the pad. Off (the default), the tick reads the pad as the last tick's end left it.
