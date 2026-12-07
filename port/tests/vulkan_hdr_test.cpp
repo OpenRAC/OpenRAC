@@ -274,6 +274,28 @@ void test_float_frame() {
         "void main() { result = colour; }\n",
         error
     ));
+    // A shader that keeps light above white (mesh.frag): only its alpha and the RGB below 0 are
+    // clamped, and it sees OPENRAC_FLOAT_FRAME only in the float frame.
+    openrac::renderer::Shader above;
+    CHECK(above.build(
+        "hdr frame fixture keeping light above white",
+        "#version 410 core\n"
+        "void main() {\n"
+        "    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+        "    gl_Position = vec4(p * 2.0 - 1.0, 0, 1);\n"
+        "}\n",
+        "#version 410 core\n"
+        "#define OPENRAC_LIGHT_ABOVE_WHITE 1\n"
+        "uniform vec4 colour;\n"
+        "layout(location = 0) out vec4 result;\n"
+        "void main() {\n"
+        "    result = colour;\n"
+        "#ifndef OPENRAC_FLOAT_FRAME\n"
+        "    result.g = 0.125;\n"
+        "#endif\n"
+        "}\n",
+        error
+    ));
     unsigned vao = 0;
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
@@ -286,6 +308,8 @@ void test_float_frame() {
     CHECK(near4(first_pixel(frame), {1.0f, 0.5f, 0.0f, 1.0f}));
     fill(frame, lone, {3.0f, 0.25f, -2.0f, 2.0f}, false);
     CHECK(near4(first_pixel(frame), {1.0f, 0.25f, 0.0f, 1.0f}));
+    fill(frame, above, {2.0f, 0.5f, -1.0f, 3.0f}, false);
+    CHECK(near4(first_pixel(frame), {2.0f, 0.5f, 0.0f, 1.0f}));
     // Two adds of 0.75: 1.5, above white.
     fill(frame, shader, {0.0f, 0.0f, 0.0f, 0.0f}, false);
     fill(frame, shader, {0.75f, 0.75f, 0.25f, 0.5f}, true);
@@ -304,6 +328,10 @@ void test_float_frame() {
     // An 8-bit target: the adds stop at 1.
     openrac::renderer::FrameBuffer sdr;
     CHECK(sdr.create(4, 4, error));
+    // There the same shader draws as it always did (no OPENRAC_FLOAT_FRAME).
+    fill(sdr, above, {2.0f, 0.5f, 0.25f, 1.0f}, false);
+    const std::vector<std::uint8_t> kept_bytes = sdr.read_rgba();
+    CHECK(kept_bytes.size() == 64 && kept_bytes[0] == 255 && kept_bytes[1] == 32);
     fill(sdr, shader, {0.0f, 0.0f, 0.0f, 0.0f}, false);
     fill(sdr, shader, {0.75f, 0.75f, 0.25f, 0.5f}, true);
     fill(sdr, shader, {0.75f, 0.75f, 0.25f, 0.5f}, true);

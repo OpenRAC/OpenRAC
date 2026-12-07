@@ -34,10 +34,21 @@ inline std::optional<std::string> clamped_fragment_source(const std::string& sou
         return std::nullopt;
     }
 
-    // The program's own main runs first, then its colour is clamped.
+    // The program's own main runs first, then its colour is clamped. A program that defines
+    // OPENRAC_LIGHT_ABOVE_WHITE keeps its RGB above 1 (docs/port/HDR.md).
+    const std::string rgb_kept =
+        colour + " = vec4(max(" + colour + ".rgb, 0.0), clamp(" + colour + ".a, 0.0, 1.0));";
+    const std::string all_clamped = colour + " = clamp(" + colour + ", 0.0, 1.0);";
     std::string fs = std::regex_replace(source, entry, "void openrac_unclamped_main()");
-    fs += "\nvoid main() {\n    openrac_unclamped_main();\n    " + colour + " = clamp(" + colour
-          + ", 0.0, 1.0);\n}\n";
+    fs += "\nvoid main() {\n    openrac_unclamped_main();\n#ifdef OPENRAC_LIGHT_ABOVE_WHITE\n    "
+          + rgb_kept + "\n#else\n    " + all_clamped + "\n#endif\n}\n";
+
+    // The program learns it draws into a float frame, after its version line (which has to stay
+    // the first).
+    if (fs.starts_with("#version")) {
+        fs.insert(fs.find('\n') + 1, "#define OPENRAC_FLOAT_FRAME 1\n");
+    }
+
     return fs;
 }
 }  // namespace openrac::vkgl::shader_transforms

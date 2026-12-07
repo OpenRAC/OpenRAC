@@ -471,7 +471,9 @@ bool hdr_frame();
 
 // Draws into `framebuffer`'s colour image are given each fragment's colour clamped to 0..1 (the
 // stage made again with a clamp at its end), as an 8-bit target clamps what it is given before
-// blending: in a float frame only blending's sums go above 1. Until the image is made again.
+// blending: in a float frame only blending's sums go above 1. A stage that defines
+// OPENRAC_LIGHT_ABOVE_WHITE keeps its RGB above 1 (it sees OPENRAC_FLOAT_FRAME defined). Until the
+// image is made again.
 void clamp_colour_writes(unsigned framebuffer);
 
 // Draws into the default framebuffer leave its depth and stencil image out of their pass while

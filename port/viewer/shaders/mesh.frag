@@ -79,6 +79,11 @@ uniform float hero_wetness_f0;
 
 layout(location = 0) out vec4 out_colour;
 
+// In an HDR frame the opaque surfaces keep the light above white that the GS's colour clamp cuts:
+// Going Commando and later light snow, fur and metal past 0x80 (docs/port/HDR.md). The clamped
+// stage defines OPENRAC_FLOAT_FRAME and, seeing this, clamps only below 0.
+#define OPENRAC_LIGHT_ABOVE_WHITE 1
+
 // From above and to one side, in game axes (Z up).
 const vec3 kSun = vec3(0.36, 0.48, 0.80);
 
@@ -829,7 +834,16 @@ void main() {
         light = float(mp_float(0.55) + mp_float(0.45) * abs(dot(mp_vec3(normalize(v_normal)), mp_vec3(kSun))));
     }
     vec3 rgb = min(c.rgb * light, vec3(1.0));
+#ifdef OPENRAC_FLOAT_FRAME
+    vec3 kept = rgb;
+#endif
     rgb = mod_shine(probe_surface(texel, rgb));
+#ifdef OPENRAC_FLOAT_FRAME
+    // Only where nothing replaced the game's colour (a mod's material, the probe lighting).
+    if (rgb == kept) {
+        rgb = c.rgb * light;
+    }
+#endif
 #ifdef OPENRAC_ATMOSPHERE
     if (atmosphere_enabled != 0 && v_probe_selector.w < 1.5) {
         rgb = atmosphere_apply(rgb, v_world_position, true);
@@ -856,6 +870,10 @@ void main() {
     vec3 rgb;
     float alpha;
     bool shade_surface = true;
+#ifdef OPENRAC_FLOAT_FRAME
+    // The colour before the clamp at white, where an HDR frame keeps it (opaque and metal faces).
+    vec3 unclamped = vec3(-1.0);
+#endif
 #ifndef OPENRAC_COLOUR_SPECIALISED
     bool additive_effect = false;
 #ifdef OPENRAC_ENHANCED_RENDERING
@@ -876,6 +894,9 @@ void main() {
             texel = sample_upscaled_texture_colours(v_uv);
             rgb = min(vec3(mp_vec3(texel.rgb) * mp_vec3(v_colour.rgb)), vec3(1.0));
             alpha = texel.a * v_colour.a;
+#ifdef OPENRAC_FLOAT_FRAME
+            unclamped = vec3(mp_vec3(texel.rgb) * mp_vec3(v_colour.rgb));
+#endif
 #ifdef OPENRAC_ENHANCED_RENDERING
             shade_surface = probe_receiver == 2 && v_probe_selector.w < 1.5
                 && object_reflection_enabled != 0
@@ -945,8 +966,17 @@ void main() {
             }
             rgb = min(c.rgb * light, vec3(1.0));
             alpha = v_glow != 0 || translucent_pass != 0 ? c.a : 1.0;
+#ifdef OPENRAC_FLOAT_FRAME
+            // Glow and translucent texels blend at their own alpha: they keep the SDR clamp.
+            if (v_glow == 0 && translucent_pass == 0) {
+                unclamped = c.rgb * light;
+            }
+#endif
         }
     }
+#ifdef OPENRAC_FLOAT_FRAME
+    vec3 kept = rgb;
+#endif
 
     // Rejoin after preparing the pass-specific inputs so the inliner only expands lighting once.
     if (shade_surface) {
@@ -958,6 +988,12 @@ void main() {
     {
         rgb = mod_shine(rgb);
     }
+#ifdef OPENRAC_FLOAT_FRAME
+    // Only where nothing replaced the game's colour (a mod's material, the probe lighting).
+    if (unclamped.r >= 0.0 && rgb == kept) {
+        rgb = unclamped;
+    }
+#endif
     // The GS's fog, after the texture: RGB only.
 #ifdef OPENRAC_ATMOSPHERE
     if (atmosphere_enabled != 0 && v_probe_selector.w < 1.5) {
