@@ -532,6 +532,15 @@ double wait_for_previous_frame() {
     return waited;
 }
 
+// Moves `image` back into `layout` after a copy, in the frame's main commands. An image with no
+// known layout yet, or one per mip, is left where the copy put it.
+void restore_layout(Image& image, VkImageLayout layout) {
+    if (layout == VK_IMAGE_LAYOUT_UNDEFINED || layout == VK_IMAGE_LAYOUT_MAX_ENUM
+        || image.layout == layout) {
+        return;
+    }
+    barrier(cmd_for(&image, true), image, layout);
+}
 }  // namespace
 
 // Pools and upload memory remain untouched until this slot's previous submission has completed.
@@ -584,8 +593,18 @@ void prepare_frame() {
     }
 
     // A copy that waited for a screen there was not (no window, or none shown): made now, so the
-    // default framebuffer holds what glBlitFramebuffer put there, as before.
+    // default framebuffer holds what glBlitFramebuffer put there, as before. A graph that runs
+    // this has already read the two images' layouts, so the copy puts them back as it found them.
+    if (!g->present_copy.pending) {
+        return;
+    }
+    const ImagePtr source = g->present_copy.source;
+    const ImagePtr screen = g->default_colour;
+    const VkImageLayout source_layout = source->layout;
+    const VkImageLayout screen_layout = screen->layout;
     make_present_copy();
+    restore_layout(*source, source_layout);
+    restore_layout(*screen, screen_layout);
 }
 
 void queue_after_previous() {

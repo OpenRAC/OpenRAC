@@ -551,9 +551,9 @@ Result<renderer::graph::Plan> gpu_page_plan(const GpuPage& page, bool counters) 
     constexpr auto read = graph::Access::Read;
     constexpr auto write = graph::Access::Write;
     const graph::BufferRange counts{0, page.groups.size() * sizeof(std::uint32_t)};
-    // The native vertex format reserves 120 bytes per candidate. Only the prefix published
-    // by each group's indirect instance count is defined and can be fetched by its draws.
-    const graph::BufferRange visible{0, VkDeviceSize(page.instances) * 120};
+    // 120 bytes per candidate. The draws read only the prefix their counts give, but they bind the
+    // whole buffer and the cull writes through a whole-buffer binding, so the barrier covers it all.
+    const graph::BufferRange visible{0, page.output.size};
     const auto draws = page.indirect_range();
     constexpr graph::BufferRange summary{
         kGpuSummaryAt * sizeof(std::uint32_t), kGpuSummaryWords * sizeof(std::uint32_t)
