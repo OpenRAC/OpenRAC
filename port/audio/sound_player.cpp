@@ -124,6 +124,7 @@ void replace_sound_sample(
 
         // Other grains have no sample. After these two the tones before are over, whatever the time.
         if (!g.is_tone()) {
+            // A key-off of the voices or the stop marker ends every tone before it.
             if (g.type == GrainType::KeyOffVoices || g.type == GrainType::OnStopMarker) {
                 last_tone = -1;
             }
@@ -231,6 +232,7 @@ BankHandle SoundPlayer::load_bank(
 BankHandle SoundPlayer::load_bank_at(
     BankHandle handle, std::span<const std::uint8_t> file, const BankReplacements& replaced
 ) {
+    // 0 means no bank, the largest handle leaves no next one, and a handle in use is refused.
     if (handle == 0 || handle == std::numeric_limits<BankHandle>::max()
         || m_banks.contains(handle)) {
         throw assets::AssetError("invalid or duplicate sound bank handle");
@@ -579,6 +581,7 @@ void SoundPlayer::tick() {
         if (s.done) {
             // Voices are still releasing: keep the sound until they are done.
             if (voices_of(s).empty()) {
+                // Asked for by keep_ended(): the finished sound's handle waits for take_ended().
                 if (m_keep_ended) {
                     m_ended.push_back(s.handle);
                 }
@@ -602,6 +605,7 @@ void SoundPlayer::tick() {
 void SoundPlayer::keep_ended(bool on) {
     m_keep_ended = on;
 
+    // Turned off, the handles not yet taken are dropped.
     if (!on) {
         m_ended.clear();
     }
@@ -682,9 +686,6 @@ std::int8_t& SoundPlayer::reg(Script& s, std::int32_t which) {
     return s.registers[static_cast<std::size_t>(std::min(which, 3))];
 }
 
-// A tone's volume or pan selector: -1..-4 a sound register, -5 random,
-// below that a global register. `scale` 0 gives the register as it is,
-// otherwise register * scale / 127.
 std::int32_t SoundPlayer::register_value(const Script& s, std::int32_t selector, int scale) {
     std::int32_t raw = 0;
 

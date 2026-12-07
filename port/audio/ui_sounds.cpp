@@ -49,6 +49,8 @@ struct Shape {
 
 // The levels: the loudest near -18 dB.
 Shape shape_of(Sound s) {
+    // Each sound's layers, in Layer's field order: kind, delay, pitch from and to, glide, attack,
+    // decay, length, gain and, for air, q.
     switch (s) {
         case Sound::InfobotOpen:
             return {
@@ -134,6 +136,7 @@ struct Room {
     float scale = 1.0f;  // brings the room's impulse response to unit energy
 
     explicit Room(const std::array<int, 4>& lengths) {
+        // Size each line to its length in samples.
         for (std::size_t i = 0; i < 4; ++i) {
             lines[i].assign(static_cast<std::size_t>(lengths[i]), 0.0f);
             // Each line's own loss, so that every echo falls at the same rate in time.
@@ -143,6 +146,7 @@ struct Room {
 
         float energy = 0.0f;
 
+        // Run an impulse through the room for half a second and sum its energy, to scale it to 1.
         for (int n = 0; n < kRate / 2; ++n) {
             const float y = step(n == 0 ? 1.0f : 0.0f);
 
@@ -157,11 +161,13 @@ struct Room {
         std::array<float, 4> out{};
         float sum = 0.0f;
 
+        // Read each line's oldest sample; their sum is what the room gives out.
         for (std::size_t i = 0; i < 4; ++i) {
             out[i] = lines[i][static_cast<std::size_t>(at[i])];
             sum += out[i];
         }
 
+        // Write each line's new sample and move its head on, wrapping at its end.
         for (std::size_t i = 0; i < 4; ++i) {
             // Householder: each line takes the others' and gives back its own, inverted.
             const float mixed = out[i] - 0.5f * sum;
@@ -174,6 +180,7 @@ struct Room {
     }
 
     void clear() {
+        // Silence every line, so the room no longer rings.
         for (auto& line : lines) {
             std::fill(line.begin(), line.end(), 0.0f);
         }
@@ -232,13 +239,17 @@ void render(Voice& v, std::span<float> bus) {
     const float glide = ms_to_samples(l.glide_ms);
     const float tail_len = ms_to_samples(10.0f);
 
+    // One sample at a time until the block is full or the voice ends and frees itself.
     for (float& out : bus) {
+        // The layer has run its length, or its release fade is over: the voice is free again.
         if (v.at >= length || v.fade <= 0.0f) {
             v.sound = -1;
             return;
         }
 
+        // The layer's delay has not run out yet, so this sample stays silent.
         if (v.at < delay) {
+            // A voice let go before its delay ran out never starts.
             if (v.released) {
                 v.sound = -1;  // released before it began: it never sounds
                 return;
@@ -255,9 +266,11 @@ void render(Voice& v, std::span<float> bus) {
         const float hz = l.from_hz * std::pow(l.to_hz / l.from_hz, ease);
         float x = 0.0f;
 
+        // A body is a sine at `hz`; air is noise through a band-pass at `hz`.
         if (l.kind == Kind::Body) {
             v.phase += kTau * hz / kRate;
 
+            // Keep the phase within one turn, so it does not lose precision.
             if (v.phase > kTau) {
                 v.phase -= kTau;
             }
@@ -279,6 +292,7 @@ void render(Voice& v, std::span<float> bus) {
             n < attack ? 0.5f - 0.5f * std::cos(kPi * n / attack) : std::exp(-(n - attack) / decay);
         const float tail = std::min(1.0f, static_cast<float>(length - v.at) / tail_len);
 
+        // A released voice fades to silence over kReleaseMs.
         if (v.released) {
             v.fade -= release_step;
         }
@@ -294,6 +308,7 @@ void set_pickup_audio(int item, std::span<const std::int16_t> mono, unsigned rat
     State& s = state();
     std::lock_guard guard(s.lock);
 
+    // The clip playing is about to be replaced, so it stops first.
     if (s.pickup_clip == item) {
         s.pickup_clip = -1;
         s.pickup_at = 0;
@@ -303,12 +318,14 @@ void set_pickup_audio(int item, std::span<const std::int16_t> mono, unsigned rat
 
     clip.clear();
 
+    // No rate or no samples leaves the item's clip empty, which play_pickup_audio() refuses.
     if (!rate || mono.empty()) {
         return;
     }
 
     clip.resize(std::size_t(double(mono.size()) * kRate / rate));
 
+    // Resample to kRate by linear interpolation, 16-bit values to -1..1.
     for (std::size_t i = 0; i < clip.size(); ++i) {
         const double at = double(i) * rate / kRate;
 
@@ -325,12 +342,14 @@ bool play_pickup_audio(int item) {
     s.pickup_clip = -1;
     s.pickup_at = 0;
 
+    // A negative item only stops the clip that plays.
     if (item < 0) {
         return true;
     }
 
     const auto clip = s.pickup_audio.find(item);
 
+    // No clip was stored for this item: nothing plays and the caller learns it.
     if (clip == s.pickup_audio.end() || clip->second.empty()) {
         return false;
     }
@@ -349,6 +368,7 @@ void set_infobot_audio(std::span<const std::int16_t> mono, unsigned rate) {
     s.infobot_clip = -1;
     s.infobot_at = 0;
 
+    // No rate or no samples leaves both clips empty, so play() falls back to the made sounds.
     if (!rate || mono.empty()) {
         return;
     }
@@ -357,6 +377,7 @@ void set_infobot_audio(std::span<const std::int16_t> mono, unsigned rate) {
 
     clip.resize(std::size_t(double(mono.size()) * kRate / rate));
 
+    // Resample to kRate by linear interpolation, 16-bit values to -1..1.
     for (std::size_t i = 0; i < clip.size(); ++i) {
         const double at = double(i) * rate / kRate;
 
@@ -375,9 +396,11 @@ void play(Sound sound) {
     const Clock::time_point now = Clock::now();
     std::lock_guard guard(s.lock);
 
+    // The Infobot's cues: the recorded clip, forward to open and reversed to close.
     if (sound == Sound::InfobotOpen || sound == Sound::InfobotClose) {
         const int clip = sound == Sound::InfobotOpen ? 0 : 1;
 
+        // With a clip loaded it plays in place of the made sound; without one the made sound plays.
         if (!s.infobot_audio[clip].empty()) {
             s.infobot_clip = clip;
             s.infobot_at = 0;
@@ -386,7 +409,9 @@ void play(Sound sound) {
         }
     }
 
+    // A held arrow repeats faster than kCursorGap; the repeats in between make no sound.
     if (sound == Sound::Cursor) {
+        // Too soon after the last cursor sound: this one is dropped.
         if (s.cursor_played && now - s.cursor_at < kCursorGap) {
             return;
         }
@@ -397,21 +422,26 @@ void play(Sound sound) {
 
     // The same sound again: the one before it fades out under it, so they never stack.
     for (Voice& v : s.voices) {
+        // Mark the voices of this sound released.
         if (v.sound == id) {
             v.released = true;
         }
     }
 
+    // One voice for each layer of the sound.
     for (int i = 0; i < shape.count; ++i) {
         // A free voice, or else the oldest.
         Voice* slot = &s.voices[0];
 
+        // The first free voice is taken; failing one, the oldest seen so far.
         for (Voice& v : s.voices) {
+            // A free voice ends the search.
             if (v.sound < 0) {
                 slot = &v;
                 break;
             }
 
+            // Otherwise keep the oldest voice so far.
             if (v.age < slot->age) {
                 slot = &v;
             }
@@ -429,6 +459,7 @@ void mix(std::span<float> interleaved) {
     std::lock_guard guard(s.lock);
     const std::size_t frames = interleaved.size() / 2;
 
+    // Nothing has sounded for the room's whole tail: the block is left as it is.
     if (s.quiet >= kTailSamples) {
         return;  // nothing sounding, the room at rest
     }
@@ -436,31 +467,39 @@ void mix(std::span<float> interleaved) {
     s.bus.assign(frames, 0.0f);
     s.pickup_bus.assign(frames, 0.0f);
 
+    // A receiving clip plays dry, off the bus, so the low-pass and the room leave it as recorded.
     if (s.pickup_clip >= 0) {
         const auto& clip = s.pickup_audio[s.pickup_clip];
 
+        // Copy as much of the clip as fits in this block.
         for (std::size_t i = 0; i < frames && s.pickup_at < clip.size(); ++i) {
             s.pickup_bus[i] = clip[s.pickup_at++];
         }
 
+        // The clip is over once its last sample is out.
         if (s.pickup_at >= clip.size()) {
             s.pickup_clip = -1;
         }
     }
 
+    // The Infobot's clip goes on the bus, so the low-pass and the room shape it like the pops.
     if (s.infobot_clip >= 0) {
         const auto& clip = s.infobot_audio[s.infobot_clip];
 
+        // Add as much of the clip as fits in this block.
         for (std::size_t i = 0; i < frames && s.infobot_at < clip.size(); ++i) {
             s.bus[i] += clip[s.infobot_at++];
         }
 
+        // The clip is over once its last sample is out.
         if (s.infobot_at >= clip.size()) {
             s.infobot_clip = -1;
         }
     }
 
+    // Add each sounding voice to the bus.
     for (Voice& v : s.voices) {
+        // A free voice has nothing to add.
         if (v.sound >= 0) {
             render(v, s.bus);
         }
@@ -468,11 +507,13 @@ void mix(std::span<float> interleaved) {
 
     const float a = std::exp(-2.0f * std::numbers::pi_v<float> * kLowPassHz / kRate);
 
+    // Low-pass the bus, give each side its room, and add the dry receiving clip to both.
     for (std::size_t f = 0; f < frames; ++f) {
         s.low_pass = (1.0f - a) * s.bus[f] + a * s.low_pass;
         const float dry = s.low_pass;
         const float sides[2] = {dry + kWet * s.left.step(dry), dry + kWet * s.right.step(dry)};
 
+        // Left then right, each with its own room and the same receiving clip.
         for (std::size_t c = 0; c < 2; ++c) {
             interleaved[f * 2 + c] += sides[c] + s.pickup_bus[f];
         }
@@ -484,6 +525,7 @@ void mix(std::span<float> interleaved) {
                   ? 0
                   : s.quiet + static_cast<int>(frames);
 
+    // The tail is over: the room and the filter start the next sound from silence.
     if (s.quiet >= kTailSamples) {
         s.left.clear();
         s.right.clear();

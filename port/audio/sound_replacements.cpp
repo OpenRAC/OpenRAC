@@ -129,6 +129,7 @@ SoundReplacements SoundReplacements::read(const std::filesystem::path& mods) {
 
         // Only a sound's own file counts: its name is all that says which sound it is.
         if (path.extension() == ".wav") {
+            // A name that is not a sound key is skipped.
             if (const std::optional<SoundKey> key = parse_key(path.stem().string())) {
                 out.m_keys.insert(*key);
             }
@@ -157,6 +158,7 @@ SampleData SoundReplacements::sample(SoundKey key, bool loop) const {
 
     SampleData out;
 
+    // A file that cannot be read or encoded is logged, and the game's own sound stays.
     try {
         std::ifstream input(file(key), std::ios::binary);
 

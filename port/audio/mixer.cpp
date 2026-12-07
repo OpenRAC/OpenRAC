@@ -47,6 +47,7 @@ EnvelopeSegment segment(bool exponential, bool decreasing, int shift, int step) 
 }  // namespace
 
 PcmData decode_sample(std::span<const std::uint8_t> adpcm, std::size_t offset) {
+    // Sample data the decoder refuses (an AssetError) gives no sample, nullptr.
     try {
         const assets::SampleExtent extent = assets::sample_extent(adpcm, offset);
         const std::vector<std::int16_t> pcm = assets::decode_extent(adpcm, extent);
@@ -165,6 +166,7 @@ void Envelope::run() {
     // Each phase ends where its target is crossed; sustain has none and holds until the key off.
     switch (m_phase) {
         case EnvelopePhase::Attack:
+            // Full level reached: hold it there and go on to the decay.
             if (m_level >= 1.0f) {
                 m_level = 1.0f;
                 enter(EnvelopePhase::Decay);
@@ -183,6 +185,7 @@ void Envelope::run() {
             m_level = std::clamp(m_level, 0.0f, 1.0f);
             break;
         case EnvelopePhase::Release:
+            // Released down to silence: the voice ends.
             if (m_level <= kSilent) {
                 stop();
             }
@@ -213,8 +216,6 @@ void Voice::set_speed(float speed) {
     m_speed = std::clamp(speed, 0.0f, kMaxSpeed);
 }
 
-// Frame `i` of the sample as the voice plays it: frames before the first are silence, frames past
-// the end are the loop's again, or silence.
 float Voice::at(std::ptrdiff_t i) const {
     const std::vector<float>& f = m_sample->frames;
     const auto n = static_cast<std::ptrdiff_t>(f.size());
@@ -226,6 +227,7 @@ float Voice::at(std::ptrdiff_t i) const {
 
     // Past the end: the loop's frames again, or silence.
     if (i >= n) {
+        // A sample that does not loop is silent past its end.
         if (!m_sample->looped) {
             return 0.0f;
         }
@@ -264,6 +266,7 @@ std::array<float, 2> Voice::run() {
 
     // The end of the sample: back to its loop start, or the voice ends.
     if (m_position >= n) {
+        // A looped sample wraps back into its loop; one that does not loop stops its envelope.
         if (m_sample->looped) {
             const auto start = static_cast<double>(m_sample->loop_start);
             const double span = std::max(n - start, 1.0);

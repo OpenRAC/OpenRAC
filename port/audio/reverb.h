@@ -48,11 +48,11 @@ enum class ReverbMode : std::uint8_t {
 
 // A type's character.
 struct ReverbPreset {
-    std::array<float, 2> loops_ms;  // same-side and cross-side loop times
-    float rt60;                     // decay to -60 dB, seconds
-    float damp;                     // the loop's one-pole low-pass pole at 48 kHz (0: none)
-    std::array<float, 2> allpass_ms;
-    std::array<float, 2> allpass_gain;
+    std::array<float, 2> loops_ms;      // same-side and cross-side loop times
+    float rt60;                         // decay to -60 dB, seconds
+    float damp;                         // the loop's one-pole low-pass pole at 48 kHz (0: none)
+    std::array<float, 2> allpass_ms;    // the two series all-passes' delays
+    std::array<float, 2> allpass_gain;  // and their gains (the diffusion)
 };
 
 // Room, studio A / B / C, hall, space, pipe; none for off, echo and delay
@@ -64,8 +64,12 @@ std::optional<ReverbPreset> reverb_preset(ReverbMode mode);
 // no RAC1 level uses these types.
 std::size_t echo_delay_samples(std::uint8_t delay);
 
+// The mixer's reverb: the type and depth the game sets, and the network that type builds.
+//
+// Move-only (it owns its network). It holds no lock: the mixer's caller calls it.
 class ReverbEffect {
 public:
+    // Starts off, with no network.
     ReverbEffect();
     ~ReverbEffect();
     ReverbEffect(ReverbEffect&&) noexcept;
@@ -85,10 +89,13 @@ public:
     // A developer switch for A/B listening: no wet output, nothing processed.
     void set_enabled(bool enabled) { m_enabled = enabled; }
 
+    // True when it is switched on and its type has a network to run.
     bool active() const;
 
+    // Returns the type set last.
     ReverbMode mode() const { return m_mode; }
 
+    // Returns the depth now, 0..0x7fff, partway through a glide too.
     float depth() const { return m_depth; }
 
     // One sample: the send (left, right) in, the wet signal out, already
@@ -96,21 +103,27 @@ public:
     std::array<float, 2> run(std::array<float, 2> send);
 
 private:
+    // The delay lines, all-passes and filters one type runs.
     struct Network;
 
+    // Builds the network for `mode`: two delay lines and a feedback gain for echo and delay, the
+    // type's preset for the others; null for a type with none (off).
     static std::unique_ptr<Network> build_network(
         ReverbMode mode, std::uint8_t delay, std::uint8_t feedback
     );
 
-    bool m_enabled = true;
-    ReverbMode m_mode = ReverbMode::Off;
-    std::uint8_t m_delay = 0;
-    std::uint8_t m_feedback = 0;
-    float m_depth = 0;
-    float m_target = 0;
-    float m_step = 0;
-    std::uint32_t m_glide_left = 0;
+    bool m_enabled = true;                // The developer switch, set_enabled().
+    ReverbMode m_mode = ReverbMode::Off;  // The type set last.
+    std::uint8_t m_delay = 0;             // The echo and delay types' delay parameter.
+    std::uint8_t m_feedback = 0;          // The echo and delay types' feedback parameter.
+    float m_depth = 0;                    // The depth now, 0..0x7fff.
+    float m_target = 0;                   // The depth a glide ends at.
+    float m_step = 0;                     // The depth's change a sample while it glides.
+    std::uint32_t m_glide_left = 0;       // The samples the glide has left.
+
+    // The send's one-pole low-pass state, left and right.
     std::array<float, 2> m_lowpass{};
+    // The network the type built; null when it is off.
     std::unique_ptr<Network> m_network;
 };
 

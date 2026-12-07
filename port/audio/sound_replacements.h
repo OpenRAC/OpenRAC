@@ -21,6 +21,7 @@
 
 namespace openrac::audio {
 
+// A hash of what a sound or a stream is, the name of the WAV file that replaces it (16 hex digits).
 using SoundKey = std::uint64_t;
 
 // How much of a stream its key is made from: recordings of one line in several languages can start
@@ -35,6 +36,8 @@ SoundKey stream_key(std::span<const std::uint8_t> start);
 // settings and the bytes of its sample, for any other grain its parameters.
 SoundKey sound_key(const assets::SoundBank& bank, std::size_t sound);
 
+// The sounds a mods folder's pack replaces: the keys its files are named after, and their samples
+// once encoded. Built by read(); empty when the folder has no pack.
 class SoundReplacements {
 public:
     SoundReplacements() = default;
@@ -42,6 +45,7 @@ public:
     // The WAV files of `mods`/audio named after a key; any other file there is left alone.
     static SoundReplacements read(const std::filesystem::path& mods);
 
+    // True when no sound is replaced.
     bool empty() const { return m_keys.empty(); }
 
     // The new samples for the sounds of `bank`. A file that cannot be used is logged, and its sound
@@ -57,10 +61,13 @@ private:
     // the level is, and again by a warm save state. Null when its file cannot be used.
     SampleData sample(SoundKey key, bool loop) const;
 
+    // Returns the path of the WAV file named after `key`.
     std::filesystem::path file(SoundKey key) const;
 
-    std::filesystem::path m_folder;
-    std::set<SoundKey> m_keys;
+    std::filesystem::path m_folder;  // The mods folder's `audio` folder.
+    std::set<SoundKey> m_keys;       // The keys of the WAV files found there.
+
+    // The samples encoded so far, by key and loop flag; null for a file that could not be used.
     mutable std::map<std::pair<SoundKey, bool>, SampleData> m_samples;
 };
 
