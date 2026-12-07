@@ -62,7 +62,7 @@ std::optional<std::size_t> hero_of(const Kept& kept) {
     return std::nullopt;
 }
 
-// The hero's class's sequence `sequence`: its frame table and its frame count.
+// The hero's class's sequence `sequence`: its address and its frame count.
 std::optional<std::pair<std::uint32_t, int>> sequence_of(std::uint32_t hero, int sequence) {
     const auto bytes = ram();
     const std::uint32_t cls = read<std::uint32_t>(bytes, hero + 0x24) & kAddress;
@@ -78,7 +78,7 @@ std::optional<std::pair<std::uint32_t, int>> sequence_of(std::uint32_t hero, int
     if (entry == 0 || count < 1) {
         return std::nullopt;
     }
-    return std::pair{entry + 0x1Cu, count};
+    return std::pair{entry, count};
 }
 
 // `choice`'s pose of the hero, as palette columns; empty when it cannot be read.
@@ -89,18 +89,19 @@ std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
         return {};
     }
     const auto bytes = ram();
-    const auto [table, count] = *seq;
+    const auto [sequence, count] = *seq;
     const float at = std::clamp(choice.frame, 0.0f, 1.0f) * static_cast<float>(count - 1);
     const int i = std::min(static_cast<int>(at), count - 1);
     const int next = std::min(i + 1, count - 1);
+    const std::size_t joints =
+        read<std::uint8_t>(bytes, (read<std::uint32_t>(bytes, hero + 0x24) & kAddress) + 0x08);
     scene::AnimKeys keys;
-    keys.a = read<std::uint32_t>(bytes, table + 4u * static_cast<std::uint32_t>(i));
-    keys.b = read<std::uint32_t>(bytes, table + 4u * static_cast<std::uint32_t>(next));
+    // The two frames as bytes: Going Commando's are unpacked first.
+    keys.a_frame = scene::sequence_frame(bytes, sequence, i, joints);
+    keys.b_frame = scene::sequence_frame(bytes, sequence, next, joints);
     keys.t = at - static_cast<float>(i);
-    const std::uint32_t cls = read<std::uint32_t>(bytes, hero + 0x24) & kAddress;
-    // A packed frame (a tagged pointer) or one the class does not hold is not one the evaluator
-    // reads.
-    if ((keys.a >> 28) != 0 || (keys.b >> 28) != 0 || !scene::key_gap(bytes, cls, keys.a, keys.b)) {
+    // A frame that cannot be read.
+    if (keys.a_frame.empty() || keys.b_frame.empty()) {
         return {};
     }
     const auto pose = scene::moby_palette(bytes, hero, keys);
@@ -124,8 +125,8 @@ std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
     return out;
 }
 
-// The hero's sequence count, or 0 when his first frame is not one the evaluator reads (a game
-// that lays its frames out otherwise). Checked once per class.
+// The hero's sequence count, or 0 when his first frame cannot be read (a game that lays its
+// frames out otherwise). Checked once per class.
 int readable_poses(std::uint32_t hero, std::uint32_t cls) {
     static std::uint32_t checked = 0;
     static int count = 0;
@@ -141,9 +142,9 @@ int readable_poses(std::uint32_t hero, std::uint32_t cls) {
         return count;
     }
     const auto bytes = ram();
-    const std::uint32_t first = read<std::uint32_t>(bytes, seq->first);
-    // A frame of his class.
-    if ((first >> 28) == 0 && scene::key_gap(bytes, cls, first, first)) {
+    // A frame the evaluator reads.
+    if (!scene::sequence_frame(bytes, seq->first, 0, read<std::uint8_t>(bytes, cls + 0x08))
+             .empty()) {
         count = read<std::uint8_t>(bytes, cls + 0x0C);
     }
     return count;

@@ -29,7 +29,10 @@ stay hidden, and nothing moves.
 
 ## The bar
 
-A small bar at the bottom of the screen, in five tabs: Camera, Lens, Look, Light and Scene. Change
+On a touch screen (Android) it is a panel on the right instead: the tabs at its top, the chips
+one to a line (drag the list with a finger), the tip, then HUD, Hide, Leave and Take photo.
+
+Elsewhere it is a small bar at the bottom of the screen, in five tabs: Camera, Lens, Look, Light and Scene. Change
 the tab with `Tab` / `Shift+Tab` (L1 / R1 on a controller) or click it. Pick a chip with Left and
 Right, change it with Up and Down, or click it. A picked slider shows its track: drag it. The line
 above the bar says what the picked chip does. A row too long for the screen slides to keep the
@@ -126,7 +129,7 @@ shadows to move.
 | Reset look | Puts the lens, look and light back. |
 | Size | The photo's size: the window's, or 2x, 3x, 4x larger. The world is drawn that large for the photo. A size too large for the device's memory is cut to the largest that fits (about 40 million pixels, 16 on Android). |
 | Long exposure | Short, Long, Longer: the game runs on for 10, 30 or 60 ticks, slowly, and the photo is every frame of it together: trails of light and movement. |
-| Pose | Ratchet in one of his own animations from the disc, by number; Game keeps his own pose. Shown only where the game's animations can be read (Ratchet & Clank). |
+| Pose | Ratchet in one of his own animations from the disc, by number; Game keeps his own pose. Ratchet & Clank and Going Commando (its packed animations are unpacked as the game does). |
 | Pose frame | How far through that animation. |
 
 The settings stay as they are until the game closes. Kept views and looks are saved in
