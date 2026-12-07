@@ -66,6 +66,7 @@ void sha1_block(std::array<u32, 5>& h, const u8* block) {
         }
 
         const u32 t = std::rotl(a, 5) + f + e + k + w[i];
+
         e = d;
         d = c;
         c = std::rotl(b, 30);
@@ -103,6 +104,7 @@ void sha256_block(std::array<u32, 8>& h, const u8* block) {
     for (int i = 16; i < 64; ++i) {
         const u32 s0 = std::rotr(w[i - 15], 7) ^ std::rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         const u32 s1 = std::rotr(w[i - 2], 17) ^ std::rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+
         w[i] = w[i - 16] + s0 + w[i - 7] + s1;
     }
 
@@ -116,6 +118,7 @@ void sha256_block(std::array<u32, 8>& h, const u8* block) {
         const u32 s0 = std::rotr(a, 2) ^ std::rotr(a, 13) ^ std::rotr(a, 22);
         const u32 maj = (a & b) ^ (a & c) ^ (b & c);
         const u32 t2 = s0 + maj;
+
         hh = g;
         g = f;
         f = e;
@@ -152,6 +155,7 @@ void feed(
     // A partly filled buffer from the last call is topped up before whole blocks are taken.
     if (fill > 0) {
         const std::size_t n = std::min(64 - fill, data.size());
+
         std::memcpy(buffer.data() + fill, data.data(), n);
         fill += n;
         at = n;
@@ -190,9 +194,11 @@ State pad(State h, std::array<u8, 64> buffer, std::size_t fill, u64 length, Bloc
 
     std::memset(buffer.data() + fill, 0, 56 - fill);
     const u64 bits = length * 8;
+
     store_be32(buffer.data() + 56, static_cast<u32>(bits >> 32));
     store_be32(buffer.data() + 60, static_cast<u32>(bits));
     block(h, buffer.data());
+
     return h;
 }
 
@@ -244,12 +250,14 @@ Sha256Digest Sha256::finish() const {
 
 Sha1Digest sha1(std::span<const u8> data) {
     Sha1 s;
+
     s.update(data);
     return s.finish();
 }
 
 Sha256Digest sha256(std::span<const u8> data) {
     Sha256 s;
+
     s.update(data);
     return s.finish();
 }
@@ -257,6 +265,7 @@ Sha256Digest sha256(std::span<const u8> data) {
 std::string to_hex(std::span<const u8> bytes) {
     static constexpr char kDigits[] = "0123456789abcdef";
     std::string out;
+
     out.reserve(bytes.size() * 2);
 
     // Each byte becomes two lowercase hex digits, high nibble first.

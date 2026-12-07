@@ -53,6 +53,7 @@ std::optional<RegionTable> RegionTable::from_sectors(std::span<const s32> sector
     }
 
     t.sentinel = static_cast<u32>(sectors.back());
+
     return t;
 }
 
@@ -71,6 +72,7 @@ std::optional<std::pair<std::size_t, std::size_t>> RegionTable::chunk_in_file(st
     }
 
     const ChunkRange& c = chunks[i];
+
     return std::pair{
         std::size_t{c.sector - first_sector()} * kSector, std::size_t{c.sectors} * kSector
     };
@@ -89,6 +91,7 @@ SceneEntry SceneEntry::from_record(const SceneRecord& r) {
 
     e.ntsc = RegionTable::from_sectors(r.chunk_sectors(false));
     e.pal = RegionTable::from_sectors(r.chunk_sectors(true));
+
     return e;
 }
 
@@ -158,8 +161,10 @@ std::size_t camera_records(s32 end_tick, std::size_t index, SceneRegion region) 
 
 SceneChunk parse_scene_chunk(std::vector<u8> decompressed, std::size_t index, SceneRegion region) {
     SceneChunk c;
+
     c.bytes = std::move(decompressed);
     const ByteView b(c.bytes);
+
     c.header = b.read<ChunkHeader>(0, "scene chunk header");
     const std::size_t n_camera = camera_records(c.header.end_tick, index, region);
 
@@ -177,6 +182,7 @@ SceneChunk parse_scene_chunk(std::vector<u8> decompressed, std::size_t index, Sc
     // Read each actor named by the chunk's offset list.
     for (const u32 at : offsets) {
         SceneActor a;
+
         a.offset = at;
         a.klass = b.s32_at(at);
         a.unknown_04 = b.s32_at(at + 4);
@@ -216,6 +222,7 @@ SceneChunk parse_scene_chunk(std::vector<u8> decompressed, std::size_t index, Sc
 
             b.check(at, 16, "scene subtitle entry");
             Subtitle s;
+
             s.start = start;
             s.end = b.s16_at(at + 2);
 
@@ -345,6 +352,7 @@ std::vector<s32> Scene::actor_classes() const {
 std::pair<std::size_t, u32> Scene::chunk_at(s32 tick) const {
     const s32 tpc = static_cast<s32>(ticks_per_chunk(region));
     const s32 t = std::max(tick, 0);
+
     return {static_cast<std::size_t>(t / tpc), static_cast<u32>(t % tpc)};
 }
 

@@ -58,6 +58,7 @@ std::pair<u32, u32> vu0_sin_cos(u32 a) {
     const u32 b = ps2::add(a, kHalfPi);
     const u32 pi = ps2::add(0, kPi);
     const u32 npi = ps2::add(0, kNegPi);
+
     auto fold = [&](u32 x) {
         return ps2::max(ps2::min(x, ps2::sub(pi, x)), ps2::sub(npi, x));
     };
@@ -73,6 +74,7 @@ std::pair<u32, u32> vu0_sin_cos(u32 a) {
         acc = ps2::add(acc, ps2::mul(x7, kSinCoefficients[2]));
         return ps2::add(acc, ps2::mul(x9, kSinCoefficients[3]));
     };
+
     return {poly(fold(a)), poly(fold(b))};
 }
 
@@ -85,6 +87,7 @@ Rows rotation_rows(const std::array<f32, 3>& angles) {
     // which steps run.
     const std::array<u32, 3> a = {ps2::add(r[0], 0), ps2::add(r[1], 0), ps2::add(r[2], 0)};
     Rows rows = kIdentityRows;
+
     // rows' = y0 row.x + y1 row.y + y2 row.z, from the rows before the step.
     auto apply = [&](const V4& y0, const V4& y1, const V4& y2) {
         // Each row of the matrix is transformed by the step's three rows.
@@ -158,12 +161,14 @@ MobyLights moby_lights(
     const V4 n0 = neg(0);
     const V4 n1 = neg(1);
     const V4 n2 = neg(2);
+
     auto to_model = [&](const V4& d) {
         return mat3(n0, n1, n2, xyz(d));
     };
     const u8 i0 = static_cast<u8>(light_word);
     const u8 i1 = static_cast<u8>(light_word >> 8);
     const u8 fade = static_cast<u8>(light_word >> 16);
+
     // The set index reads a 16-set scratchpad copy; past it lie the point
     // lights, which a load-time pass does not have: a zero set, as the game's
     // unused sets are.
@@ -178,6 +183,7 @@ MobyLights moby_lights(
     // A fade of 0 means a single light set, used as it is.
     if (fade == 0) {
         const DirLightSet s = set(i0);
+
         la = to_model(ps2::bits(s.dir_a));
         lb = to_model(ps2::bits(s.dir_b));
         ca = ps2::bits(s.color_a);
@@ -191,6 +197,7 @@ MobyLights moby_lights(
         const u32 w = ps2::itof12(0x1000 - (static_cast<s32>(fade) << 4));
         const DirLightSet s0 = set(i0);
         const DirLightSet s1 = set(i1);
+
         // Lanes past n are not written: set 0's value stays.
         auto blend =
             [&](const std::array<f32, 4>& fa, const std::array<f32, 4>& fb, std::size_t n) {
@@ -223,6 +230,7 @@ MobyLights moby_lights(
     }
 
     MobyLights out;
+
     // Lane x = light 0, y = light 1, z = light 2 (the point light: 0 here).
     out.rows = {V4{la[0], lb[0], 0, 0}, V4{la[1], lb[1], 0, 0}, V4{la[2], lb[2], 0, 0}};
     const V4 k = {ca[3], cb[3], 0, 0};
@@ -254,6 +262,7 @@ std::array<u8, 4> pack_colour(const V4& colour, const std::array<u8, 4>& multipl
     for (std::size_t k = 0; k < 4; ++k) {
         const s32 h = static_cast<s16>(static_cast<u16>(colour[k]));
         const s32 p = std::clamp(h * multiplier[k], -32768, 32767);
+
         out[k] = static_cast<u8>(p >> 7);
     }
 
@@ -275,6 +284,7 @@ std::array<u8, 4> light_vertex(
     // (cos a cos e, sin a cos e, sin e): the normal, not normalised.
     const std::array<u32, 3> n = {ps2::mul(ca, ce), ps2::mul(sa, ce), se};
     const V4 np = mat3(m[0], m[1], m[2], n);
+
     const u32 q = ps2::rsqrt(
         ps2::kOne,
         ps2::add(ps2::add(ps2::mul(np[0], np[0]), ps2::mul(np[1], np[1])), ps2::mul(np[2], np[2]))
@@ -313,6 +323,7 @@ std::vector<std::vector<std::array<u8, 4>>> light_lod(
     for (const MobyPacket& p : packets) {
         const auto multipliers = p.rgba_multiplier_records();
         std::vector<std::array<u8, 4>> colours;
+
         colours.reserve(p.vertices.size());
         std::size_t in_file = 0;
 
@@ -326,6 +337,7 @@ std::vector<std::vector<std::array<u8, 4>>> light_lod(
         // neutral value.
         for (std::size_t i = 0; i < in_file; ++i) {
             const MobyVertex& v = p.vertices[i];
+
             const std::array<u8, 4> mult =
                 i < multipliers.size() ? multipliers[i] : std::array<u8, 4>{0x80, 0x80, 0x80, 0x80};
             colours.push_back(light_vertex(

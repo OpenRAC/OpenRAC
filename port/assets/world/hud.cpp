@@ -42,6 +42,7 @@ HudHeader read_hud_header(Game game, ByteView b) {
     require_world_layout(game, "HUD header");
     b.check(0, kHudHeaderSize, "HUD header");
     HudHeader h;
+
     h.icon_count = b.u16_at(0);
     h.frame_count = b.u16_at(2);
     h.icon_offset = b.u32_at(4);
@@ -65,6 +66,7 @@ HudHeader read_hud_header(Game game, ByteView b) {
 // palettes and textures, since the totals are cumulative.
 HudSet HudSet::read(Game game, ByteView b, const std::array<ByteView, kHudBanks>& banks) {
     HudSet hud;
+
     hud.m_header = read_hud_header(game, b);
     const HudHeader& h = hud.m_header;
     const std::size_t palettes = h.palette_total[kHudBanks - 1];
@@ -81,6 +83,7 @@ HudSet HudSet::read(Game game, ByteView b, const std::array<ByteView, kHudBanks>
     // Each icon entry is 8 bytes: id, frame count, first frame, animation mode, ticks per frame.
     for (std::size_t i = 0; i < h.icon_count; ++i) {
         const std::size_t at = h.icon_offset + 8 * i;
+
         hud.m_icons.push_back(
             {b.u16_at(at), b.u16_at(at + 2), b.u16_at(at + 4), b.u8_at(at + 6), b.u8_at(at + 7)}
         );
@@ -105,6 +108,7 @@ HudSet HudSet::read(Game game, ByteView b, const std::array<ByteView, kHudBanks>
     // Each palette entry is 8 bytes: flagged offset, run-time CBP, padding.
     for (std::size_t i = 0; i < palettes; ++i) {
         const std::size_t at = h.palette_offset + 8 * i;
+
         hud.m_palettes.push_back({b.u32_at(at), b.u16_at(at + 4)});
     }
 
@@ -113,6 +117,7 @@ HudSet HudSet::read(Game game, ByteView b, const std::array<ByteView, kHudBanks>
     // Each texture entry is 8 bytes: flagged offset, run-time TBP, log2 width, log2 height.
     for (std::size_t i = 0; i < textures; ++i) {
         const std::size_t at = h.texture_offset + 8 * i;
+
         hud.m_textures.push_back(
             {b.u32_at(at), b.u16_at(at + 4), b.u8_at(at + 6), b.u8_at(at + 7)}
         );
@@ -164,6 +169,7 @@ std::size_t HudSet::icon_frame(u16 id, s32 k) const {
     }
 
     const s32 frame = icon.first_frame + k;
+
     return frame < 0 ? 0 : static_cast<std::size_t>(frame);
 }
 
@@ -216,11 +222,13 @@ IndexedImage HudSet::frame_image(std::size_t i) const {
     }
 
     const HudTexture& t = m_textures[ti];
+
     const ByteView pixels =
         ByteView(m_banks[*tb])
             .sub(t.offset(), std::size_t{t.width()} * t.height(), "HUD texture pixels");
     const ByteView palette =
         ByteView(m_banks[*pb]).sub(m_palettes[pi].offset(), kHudPaletteBytes, "HUD palette");
+
     return {t.width(), t.height(), pixels, palette};
 }
 

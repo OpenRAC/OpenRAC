@@ -52,6 +52,7 @@ std::optional<std::size_t> MobySkeleton::parent(std::size_t joint) const {
 // A vertex's position in model units: its fixed-point coordinates times the class scale.
 std::array<f32, 3> MobyClass::position(const MobyVertex& v) const {
     const f32 k = header.scale / 1024.0f;
+
     return {v.x * k, v.y * k, v.z * k};
 }
 
@@ -84,6 +85,7 @@ std::vector<u16> vertex_cache_ids(
     }
 
     ids.resize(in_file);
+
     return ids;
 }
 
@@ -188,6 +190,7 @@ MobySkin metal_skin(const std::array<u8, 8>& r) {
     }
 
     MobySkin s;
+
     s.count = n;
     u32 sum = 0;
 
@@ -297,6 +300,7 @@ Walk walk_indices(const MobyPacket& sub) {
     }
 
     walk.texture = texture;
+
     return walk;
 }
 
@@ -324,6 +328,7 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
     }
 
     MobyPacket sub;
+
     sub.entry = e;
     sub.is_metal = metal;
     std::size_t next = 0;
@@ -358,6 +363,7 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
     }
 
     const std::size_t ix_bytes = std::size_t{ix.count()} * 4;
+
     sub.index_bytes = ix.data.sub(4, ix_bytes - 4, "moby indices").to_vector();
     sub.secret_indices.push_back(ix.data.u8_at(2));
 
@@ -400,6 +406,7 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
         for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
             const u8* r = sub.raw_vertices.data() + i * 16;
             MobyVertex v;
+
             std::memcpy(v.raw.data(), r + 8, 8);
             v.normal_azimuth = r[6];
             v.normal_elevation = r[7];
@@ -414,6 +421,7 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
     } else {
         // A regular packet has a vertex table with a header, matrix transfers and skinned vertices.
         const auto h = blob.read<MobyVertexTableHeader>(vo, "moby vertex table header");
+
         sub.vertex_table = h;
         const std::size_t n2 = h.two_way_blend_vertex_count;
         const std::size_t n3 = h.three_way_blend_vertex_count;
@@ -492,6 +500,7 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
             blob.sub(vo + h.vertex_table_offset, (in_file + epilogue) * 0x10, "moby vertices")
                 .to_vector();
         std::vector<std::array<u8, 16>> records(in_file + epilogue);
+
         std::memcpy(records.data(), sub.raw_vertices.data(), sub.raw_vertices.size());
         const std::vector<u16> ids = vertex_cache_ids(records, in_file);
 
@@ -505,6 +514,7 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
         for (std::size_t i = 0; i < in_file; ++i) {
             const auto& r = records[i];
             MobyVertex v;
+
             std::memcpy(v.raw.data(), r.data(), 8);
             v.kind = i < n2        ? MobyVertexKind::TwoWay
                      : i < n2 + n3 ? MobyVertexKind::ThreeWay
@@ -558,8 +568,10 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
 
     sub.initial_texture = state.texture;
     Walk walk = walk_indices(sub);
+
     sub.triangles = std::move(walk.triangles);
     state.texture = walk.texture;
+
     return sub;
 }
 
@@ -573,6 +585,7 @@ std::vector<MobyTriangle> moby_triangles(const MobyPacket& packet) {
 // Parses a class blob: header, sequence pointers, the three packet lists and the skeleton.
 MobyClass parse_moby_class(ByteView blob) {
     MobyClass mc;
+
     mc.header = blob.read<MobyClassHeader>(0, "moby class header");
     const MobyClassHeader& h = mc.header;
 
@@ -638,6 +651,7 @@ MobyMesh moby_mesh(const MobyClass& moby, std::span<const MobyPacket> packets) {
         // Convert each vertex to the renderer's position, UV and normal.
         for (const MobyVertex& v : p.vertices) {
             MeshVertex vertex;
+
             vertex.position = moby.position(v);
             vertex.uv = {v.st[0] / 4096.0f, v.st[1] / 4096.0f};
             vertex.normal = spherical_normal(v.normal_azimuth, v.normal_elevation);

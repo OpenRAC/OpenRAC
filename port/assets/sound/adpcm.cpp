@@ -56,12 +56,14 @@ std::array<s16, kAdpcmFrameSamples> decode_adpcm_frame(
 std::vector<s16> decode_adpcm(ByteView adpcm, AdpcmRounding rounding) {
     const std::size_t frames = adpcm.size() / kAdpcmFrameBytes;
     std::vector<s16> out;
+
     out.reserve(frames * kAdpcmFrameSamples);
     AdpcmHistory history;
 
     // Decode frame after frame; the history carries from one frame to the next.
     for (std::size_t f = 0; f < frames; ++f) {
         const auto pcm = decode_adpcm_frame(adpcm.data() + f * kAdpcmFrameBytes, history, rounding);
+
         out.insert(out.end(), pcm.begin(), pcm.end());
     }
 
@@ -97,6 +99,7 @@ FrameTry try_frame(
         const int delta = static_cast<s16>(static_cast<u16>(nibble << 12)) >> shift;
         const int decoded = std::clamp(predicted + delta, -32768, 32767);
         const std::int64_t off = samples[i] - decoded;
+
         out.error += off * off;
         out.nibbles[i] = static_cast<u8>(nibble & 0x0f);
         history.h2 = history.h1;
@@ -104,6 +107,7 @@ FrameTry try_frame(
     }
 
     out.history = history;
+
     return out;
 }
 
@@ -123,6 +127,7 @@ std::vector<u8> encode_adpcm(std::span<const s16> samples, bool loop) {
         // Past the last sample the frame stays silent.
         if (start < samples.size()) {
             const std::size_t count = std::min(kAdpcmFrameSamples, samples.size() - start);
+
             std::copy_n(samples.begin() + static_cast<std::ptrdiff_t>(start), count, frame.begin());
         }
 
@@ -152,6 +157,7 @@ std::vector<u8> encode_adpcm(std::span<const s16> samples, bool loop) {
 
         history = best.history;
         u8* bytes = out.data() + f * kAdpcmFrameBytes;
+
         bytes[0] = static_cast<u8>(best_shift | best_filter << 4);
 
         // Two samples a byte after the header, low nibble first.
@@ -187,6 +193,7 @@ SampleExtent sample_extent(ByteView adpcm, std::size_t offset) {
     }
 
     SampleExtent extent;
+
     extent.offset = offset;
 
     // Walk frame by frame until the end flag; the loop exits from inside.

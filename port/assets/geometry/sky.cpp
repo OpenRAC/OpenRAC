@@ -34,6 +34,7 @@ std::size_t offset_of(s32 v, std::string_view what) {
 // coordinates the shell's kind calls for.
 std::vector<SkyGsVertex> sky_gs_vertices(const SkyShell& shell, const SkyCluster& cluster) {
     std::vector<SkyGsVertex> out;
+
     out.reserve(cluster.faces.size() * 3);
 
     // Each face becomes three vertices, in the order the GS would draw them.
@@ -43,6 +44,7 @@ std::vector<SkyGsVertex> sky_gs_vertices(const SkyShell& shell, const SkyCluster
             const SkyVertex& v = cluster.vertices.at(ix);
             const SkyVertexAttr& a = cluster.attrs.at(ix);
             SkyGsVertex g;
+
             g.position = {v.x, v.y, v.z};
 
             // A textured shell takes its colour from the texture and keeps only the vertex alpha;
@@ -81,6 +83,7 @@ Mesh sky_shell_mesh(const SkyShell& shell) {
             for (std::size_t k = 0; k < 3; ++k) {
                 const SkyGsVertex& g = stream[i + k];
                 MeshVertex v;
+
                 v.position =
                     {g.position[0] / 1024.0f, g.position[1] / 1024.0f, g.position[2] / 1024.0f};
                 v.uv = g.st;
@@ -89,6 +92,7 @@ Mesh sky_shell_mesh(const SkyShell& shell) {
             }
 
             const u8 texture = stream[i].texture;
+
             mesh.triangles.push_back(
                 {{base, base + 1, base + 2}, texture == 0xff ? -1 : s32{texture}}
             );
@@ -102,6 +106,7 @@ Mesh sky_shell_mesh(const SkyShell& shell) {
 // clusters. Throws when a count or offset is out of range.
 Sky parse_sky(ByteView b) {
     Sky sky;
+
     sky.header = b.read<SkyHeader>(0, "sky header");
     const SkyHeader& h = sky.header;
 
@@ -133,6 +138,7 @@ Sky parse_sky(ByteView b) {
     for (std::size_t s = 0; s < static_cast<std::size_t>(h.shell_count); ++s) {
         const std::size_t so = offset_of(h.shells[s], "shell");
         SkyShell shell;
+
         shell.cluster_count = b.s32_at(so);
         shell.flags = b.s32_at(so + 4);
 
@@ -166,6 +172,7 @@ Sky parse_sky(ByteView b) {
 
             const auto d = static_cast<std::size_t>(ch.data);
             SkyCluster cluster;
+
             cluster.header = ch;
             cluster.vertices = b.read_array<SkyVertex>(
                 d + static_cast<std::size_t>(ch.vertex_offset),
@@ -231,6 +238,7 @@ IndexedImage sky_texture_image(ByteView block, const Sky& sky, std::size_t index
     const std::size_t base = offset_of(sky.header.texture_data, "texture data");
     const auto w = static_cast<u32>(t.width);
     const auto h = static_cast<u32>(t.height);
+
     return {
         w,
         h,

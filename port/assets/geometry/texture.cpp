@@ -81,6 +81,7 @@ IndexedImage entry_image(ByteView textures_block, ByteView gs_ram, const CoreTex
 
     const auto w = static_cast<u32>(e.width);
     const auto h = static_cast<u32>(e.height);
+
     return {
         w,
         h,
@@ -99,6 +100,7 @@ IndexedImage billboard_image(ByteView gs_ram, const CoreBillboardInfo& b) {
 
     const auto w = static_cast<u32>(b.width);
     const auto h = static_cast<u32>(b.height);
+
     return {
         w,
         h,
@@ -113,6 +115,7 @@ std::vector<LevelTexture> decode_level_textures(
     const TextureTables& tables, ByteView textures_block, ByteView gs_ram
 ) {
     std::vector<LevelTexture> out;
+
     const std::pair<TextureTable, std::span<const CoreTextureEntry>> lists[] = {
         {TextureTable::Tfrag, tables.tfrag},
         {TextureTable::Moby, tables.moby},
@@ -132,6 +135,7 @@ std::vector<LevelTexture> decode_level_textures(
             }
 
             LevelTexture t;
+
             t.table = table;
             t.index = i;
             t.entry = e;
@@ -150,6 +154,7 @@ std::vector<LevelTexture> decode_level_textures(
         }
 
         LevelTexture t;
+
         t.table = TextureTable::Billboard;
         t.index = i;
         t.billboard = c.billboard;
@@ -293,14 +298,17 @@ u64 loaded_tex0(const CoreTextureEntry& t, u32 gs_base) {
     const s64 base = static_cast<s32>(gs_base) >> 8;
     const s32 w = t.width;  // a signed 16-bit width, as the loader reads it
     const s64 tbw = std::max(w >> 6, 1);
+
     const s64 v = tbw << 14 | ee_log2(w) << 26 | 0x0130'0000 | ee_log2(t.height) << 30
                   | (t.palette + base) << 37 | s64{1} << 34;
+
     return static_cast<u64>(v) | u64{1} << 63;
 }
 
 // TEX1 as the loader builds it: the mip level count and the two filter fields (`lo`, `hi`).
 u64 loaded_tex1(s16 levels, s32 lo, s32 hi) {
     const s64 v = (s64{levels} - 1) << 2 | s64{hi} << 6 | 0x20;
+
     return static_cast<u64>(v) | u64{static_cast<u32>(lo)} << 32;
 }
 
@@ -313,8 +321,10 @@ u64 loaded_clamp(s32 lo, s32 hi, s32 texture_index) {
 u64 loaded_miptbp1(const CoreTextureEntry& t, u32 gs_base) {
     const s64 base = static_cast<s32>(gs_base) >> 8;
     const s64 tbw1 = std::max(s32{t.width} >> 7, 1);
+
     const s64 v = tbw1 << 14 | (t.mip2_block + base) << 20 | (t.mip3_block + base) << 40
                   | s64{1} << 34 | s64{1} << 54;
+
     return static_cast<u64>(v);
 }
 

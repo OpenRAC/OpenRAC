@@ -34,6 +34,7 @@ std::array<f32, 3> TfragBlockHeader::lod_distances() const {
 // unit), truncated towards zero as the conversion to integer does.
 std::array<s32, 3> TfragBlockHeader::lod_thresholds_raw() const {
     const auto d = lod_distances();
+
     return {
         static_cast<s32>(d[0] * 1024.0f),
         static_cast<s32>(d[1] * 1024.0f),
@@ -95,6 +96,7 @@ f32 tfrag_morph_weight(TfragMorphTier tier, f32 depth, const std::array<f32, 3>&
     // scaled depth, which is (u / 2, 1 - u).
     const f32 near = tier == TfragMorphTier::Lod01 ? d[1] : d[2];
     const f32 far = tier == TfragMorphTier::Lod01 ? d[0] : d[1];
+
     return std::clamp((depth - near) / (far - near), 0.0f, 1.0f);
 }
 
@@ -142,16 +144,19 @@ std::size_t position_of(s16 offset) {
 // A vertex info whose position offset is out of range falls back to position 0.
 std::size_t Tfrag::position_index(std::size_t vinfo) const {
     const std::size_t p = position_of(vertex_info.at(vinfo).vertex);
+
     return p >= positions.size() ? 0 : p;
 }
 
 // The sum is done in unsigned arithmetic so a wrapped origin behaves as it does on the console.
 std::array<f32, 3> Tfrag::world_position(std::size_t vinfo) const {
     const TfragPosition& p = positions.at(position_index(vinfo));
+
     auto axis = [](s32 o, s16 v) {
         return static_cast<f32>(static_cast<s32>(static_cast<u32>(o) + static_cast<u32>(s32{v})))
                / 1024.0f;
     };
+
     return {axis(origin[0], p.x), axis(origin[1], p.y), axis(origin[2], p.z)};
 }
 
@@ -162,6 +167,7 @@ std::vector<TfragTextureSphere> Tfrag::texture_spheres() const {
     // Unpack each stored sphere.
     for (const auto& s : mspheres) {
         const u32 w = std::bit_cast<u32>(s[3]);
+
         out.push_back(
             {{s[0], s[1], s[2]},
              static_cast<u16>(w),
@@ -180,6 +186,7 @@ TfragDrawMode Tfrag::draw_mode(f32 centre_depth_raw, const std::array<s32, 3>& t
     const f32 r = header.bsphere[3];
     const auto far = static_cast<s32>(centre_depth_raw + r);
     const auto near = static_cast<s32>(centre_depth_raw - r);
+
     const auto [d0, d1, d2] = thresholds;
 
     // Wholly beyond D0, or a tfrag that never refines: the coarsest LOD without morphing.
@@ -472,6 +479,7 @@ std::vector<Tfrag> parse_tfrags(ByteView block) {
     }
 
     std::vector<Tfrag> out;
+
     out.reserve(static_cast<std::size_t>(bh.tfrag_count));
 
     // Parse each tfrag of the table.
@@ -487,6 +495,7 @@ std::vector<Tfrag> parse_tfrags(ByteView block) {
         }
 
         const auto base = static_cast<std::size_t>(signed_base);
+
         auto slice = [&](std::size_t from, std::size_t to) {
             // The list offsets in the header must be in ascending order.
             if (to < from) {
@@ -500,8 +509,10 @@ std::vector<Tfrag> parse_tfrags(ByteView block) {
         // The common list carries the VU header: read it first so the
         // addresses are known, then walk the lists in transfer order.
         ListWalk first(h);
+
         first.run(slice(h.shared_ofs, h.lod_1_ofs));
         ListWalk walk(h, first.tfrag().vu);
+
         walk.run(slice(h.shared_ofs, h.lod_1_ofs));  // header, ad-gifs, common
         walk.run(slice(h.lod_2_ofs, h.shared_ofs));  // LOD-2 strips
         walk.take_lod(2);
@@ -588,6 +599,7 @@ std::vector<TfragTriangle> tfrag_triangles(const Tfrag& t, int lod) {
             const u16 a = l.indices[cursor + i - 2];
             const u16 b = l.indices[cursor + i - 1];
             const u16 c = l.indices[cursor + i];
+
             // Odd triangles are flipped so every triangle of the strip faces the same way.
             tris.push_back(
                 (i & 1) != 0 ? TfragTriangle{b, a, c, ad_gif} : TfragTriangle{a, b, c, ad_gif}
@@ -605,11 +617,13 @@ std::vector<TfragTriangle> tfrag_triangles(const Tfrag& t, int lod) {
 Mesh tfrag_mesh(const Tfrag& t, int lod) {
     Mesh mesh;
     const std::size_t n = std::min<std::size_t>(t.lod_vertex_info_count(lod), t.vertex_info.size());
+
     mesh.vertices.reserve(n);
 
     // Build one mesh vertex per vertex info.
     for (std::size_t v = 0; v < n; ++v) {
         MeshVertex vertex;
+
         vertex.position = t.world_position(v);
         vertex.uv = {t.vertex_info[v].s / 4096.0f, t.vertex_info[v].t / 4096.0f};
         const std::size_t p = t.position_index(v);
@@ -617,6 +631,7 @@ Mesh tfrag_mesh(const Tfrag& t, int lod) {
         // A position past the colour array keeps the vertex's default colour.
         if (p < t.rgba.size()) {
             const TfragRgba& c = t.rgba[p];
+
             vertex.rgba = {c.r, c.g, c.b, c.a};
         }
 

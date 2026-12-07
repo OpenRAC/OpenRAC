@@ -101,7 +101,9 @@ public:
         static_assert(std::is_trivially_copyable_v<T>);
         check(offset, sizeof(T), what);
         T value;
+
         std::memcpy(&value, m_data + offset, sizeof(T));
+
         return value;
     }
 
@@ -152,6 +154,7 @@ public:
         const u8* begin = m_data + offset;
         const void* nul = std::memchr(begin, 0, limit);
         const std::size_t length = nul ? static_cast<const u8*>(nul) - begin : limit;
+
         return {reinterpret_cast<const char*>(begin), length};
     }
 
@@ -173,6 +176,7 @@ public:
     void put(const T& value) {
         static_assert(std::is_trivially_copyable_v<T>);
         const auto* p = reinterpret_cast<const u8*>(&value);
+
         m_bytes.insert(m_bytes.end(), p, p + sizeof(T));
     }
 

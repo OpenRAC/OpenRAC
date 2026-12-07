@@ -235,6 +235,7 @@ std::vector<GrindPath> parse_grind_paths(ByteView gameplay) {
     for (std::size_t i = 0; i < n; ++i) {
         const std::size_t r = s + 0x10 + i * kGrindPathSize;
         GrindPath g;
+
         g.bsphere = gameplay.read<Vec4>(r, "grind path sphere");
         g.flag = gameplay.s32_at(r + 0x10);
         g.points = spline(data, gameplay.s32_at(offsets + 4 * i), "grind path", i);
@@ -246,6 +247,7 @@ std::vector<GrindPath> parse_grind_paths(ByteView gameplay) {
 
 Volumes parse_volumes(ByteView gameplay) {
     Volumes v;
+
     v.cuboids = parse_shapes(gameplay, ShapeKind::Cuboid);
     v.spheres = parse_shapes(gameplay, ShapeKind::Sphere);
     v.cylinders = parse_shapes(gameplay, ShapeKind::Cylinder);
@@ -261,6 +263,7 @@ Volumes parse_volumes(ByteView gameplay) {
 
     v.paths = parse_paths(gameplay);
     v.grind_paths = parse_grind_paths(gameplay);
+
     return v;
 }
 

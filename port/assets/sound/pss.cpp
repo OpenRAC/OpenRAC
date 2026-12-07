@@ -98,6 +98,7 @@ std::optional<PssPacket> PssDemuxer::next() {
 
         m_pos = end;
         PssPacket packet;
+
         packet.offset = i;
         packet.id = id;
 
@@ -190,6 +191,7 @@ PssStreams demux_pss(ByteView data) {
     out.packs = demuxer.packs();
     out.ended = demuxer.ended();
     out.trailing = data.size() - demuxer.position();
+
     return out;
 }
 
@@ -210,6 +212,7 @@ PssAudioHeader parse_pss_audio_header(ByteView bytes) {
     }
 
     PssAudioHeader h;
+
     h.type = bytes.u32_at(0x08);
     h.rate = bytes.u32_at(0x0c);
     h.channels = bytes.u32_at(0x10);
@@ -240,9 +243,12 @@ PssAudioHeader parse_pss_audio_header(ByteView bytes) {
 
 PssAudio PssAudio::parse(ByteView bytes) {
     PssAudio audio;
+
     audio.header = parse_pss_audio_header(bytes);
     const ByteView body = bytes.tail(kPssAudioHeaderSize);
+
     audio.body = body.sub(0, std::min<std::size_t>(body.size(), audio.header.body_size));
+
     return audio;
 }
 

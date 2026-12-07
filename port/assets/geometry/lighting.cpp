@@ -30,6 +30,7 @@ LightBank parse_light_bank(ByteView gameplay) {
     }
 
     LightBank bank;
+
     bank.count = std::min(static_cast<std::size_t>(n), kMaxLevelLights);
     const auto sets =
         gameplay.read_array<DirLightSet>(section + 0x10, bank.count, "directional lights");
@@ -63,6 +64,7 @@ NormalTable NormalTable::computed() {
     // Entry i is the angle i * 2 pi / 256, computed in double and rounded once to float.
     for (std::size_t i = 0; i < 256; ++i) {
         const double a = static_cast<double>(i) * 2.0 * std::numbers::pi / 256.0;
+
         table.entries[i] =
             {ps2::bits(static_cast<f32>(std::cos(a))), ps2::bits(static_cast<f32>(std::sin(a)))};
     }
@@ -72,6 +74,7 @@ NormalTable NormalTable::computed() {
     table.entries[64] = {0, ps2::kOne};
     table.entries[128] = {ps2::kNegOne, 0};
     table.entries[192] = {0, ps2::kNegOne};
+
     return table;
 }
 
@@ -174,11 +177,13 @@ MergedPointLight merge_point_lights(
     // Visit each listed light until the 0xf terminator reaches the low nibble.
     while ((list & 0xf) != 0xf) {
         const PointLight& light = bank[(list & 0xf) % kPointLightSlots];
+
         list >>= 4;
         const ps2::V4 col = ps2::bits(light.color);
         const ps2::V4 pos = ps2::bits(light.position);
         // vdiv Q, vf0w, r; vsub.xyz v = centre - pos (w stays r).
         const u32 inv_r = ps2::div(ps2::kOne, pos[3]);
+
         const ps2::V4 v =
             {ps2::sub(centre[0], pos[0]),
              ps2::sub(centre[1], pos[1]),

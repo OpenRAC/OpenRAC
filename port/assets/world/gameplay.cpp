@@ -132,6 +132,7 @@ GameplayFile::GameplayFile(Game game, ByteView bytes) : m_game(game), m_bytes(by
 // is not known to place it).
 u32 GameplayFile::offset(GameplaySection section) const {
     const auto pointer = pointer_of(m_game, section);
+
     return pointer ? m_bytes.u32_at(*pointer) : 0;
 }
 
@@ -171,6 +172,7 @@ std::vector<GameplaySectionRange> GameplayFile::sections() const {
         if (later_header(m_game)) {
             // Going Commando and Up Your Arsenal: the next start of any section, placed or not.
             const auto next = std::upper_bound(starts.begin(), starts.end(), out[k].start);
+
             out[k].end = next != starts.end() ? *next : m_bytes.size();
         } else {
             out[k].end = k + 1 < out.size() ? out[k + 1].start : m_bytes.size();
@@ -227,6 +229,7 @@ LevelSettings read_level_settings(const GameplayFile& file) {
     l.ship_path = g.s32_at(s + 0x3c);
     l.ship_camera_cuboid_first = g.s32_at(s + 0x40);
     l.ship_camera_cuboid_last = g.s32_at(s + 0x44);
+
     return l;
 }
 
@@ -257,12 +260,14 @@ std::vector<MobyInstance> read_moby_instances(const GameplayFile& file) {
 
     g.check(s + 0x10, static_cast<std::size_t>(count) * kMobyInstanceSize, "moby instances");
     std::vector<MobyInstance> out;
+
     out.reserve(static_cast<std::size_t>(count));
 
     // Instances follow the 0x10-byte section header, kMobyInstanceSize bytes each.
     for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
         const std::size_t r = s + 0x10 + i * kMobyInstanceSize;
         MobyInstance m;
+
         m.size = g.s32_at(r);
 
         // Every instance record carries its own size, which must match the layout read here.
@@ -321,6 +326,7 @@ std::vector<s32> read_class_list(const GameplayFile& file, GameplaySection secti
     }
 
     const std::size_t count = index_of(g.s32_at(s), "class count");
+
     return g.read_array<s32>(s + 0x10, count, "class list");
 }
 
@@ -369,6 +375,7 @@ std::vector<u8> read_pvar_shared_data(const GameplayFile& file) {
     }
 
     const std::size_t size = index_of(file.bytes().s32_at(s), "shared data size");
+
     return file.bytes().sub(s + 0x10, size, "pvar shared data").to_vector();
 }
 
@@ -385,6 +392,7 @@ std::vector<PvarSharedRecord> read_pvar_shared_records(const GameplayFile& file)
     const std::size_t size = index_of(g.s32_at(s), "shared data size");
     const std::size_t count = index_of(g.s32_at(s + 4), "shared data count");
     const std::size_t at = s + 0x10 + size;
+
     g.check(at, count * 8, "pvar shared records");
     std::vector<PvarSharedRecord> out;
 
@@ -484,6 +492,7 @@ std::vector<std::optional<std::vector<u8>>> read_pvars(
     // Number the instances the loader creates, in order: a skipped instance gets -1.
     for (std::size_t i = 0; i < instances.size(); ++i) {
         const bool created = spawned.empty() || i >= spawned.size() || spawned[i];
+
         runtime.push_back(created ? next++ : -1);
     }
 
@@ -516,12 +525,14 @@ std::vector<std::optional<std::vector<u8>>> read_pvars(
         }
 
         s32 value;
+
         std::memcpy(&value, p, 4);
 
         // A negative value is the file's "no moby"; leave it.
         if (value >= 0) {
             const auto i = static_cast<std::size_t>(value);
             const s32 r = i < runtime.size() ? runtime[i] : -1;
+
             std::memcpy(p, &r, 4);
         }
     }
@@ -545,6 +556,7 @@ std::vector<std::optional<std::vector<u8>>> read_pvars(
 // The fog colour of one side, as 8-bit channels from the low three bytes.
 std::array<u8, 3> EnvTransition::fog_rgb(std::size_t side_index) const {
     const u32 c = fog_colour.at(side_index);
+
     return {static_cast<u8>(c), static_cast<u8>(c >> 8), static_cast<u8>(c >> 16)};
 }
 
@@ -560,8 +572,10 @@ EnvTransitions read_env_transitions(const GameplayFile& file) {
 
     const std::size_t count = index_of(g.s32_at(s), "env transition count");
     EnvTransitions out;
+
     out.circles = g.read_array<std::array<float, 4>>(s + 0x10, count, "env transition circles");
     const std::size_t records = s + 0x10 + 16 * count;
+
     g.check(records, count * 0x80, "env transitions");
 
     // Each transition record is 0x80 bytes, after the circles.
@@ -590,6 +604,7 @@ EnvTransitions read_env_transitions(const GameplayFile& file) {
 
             z.fog_colour[k] = g.u32_at(r + 0x54 + 4 * k);
             const std::size_t side = r + 0x5c + 16 * k;
+
             z.side[k] =
                 {g.f32_at(side), g.f32_at(side + 4), g.f32_at(side + 8), g.f32_at(side + 12)};
         }

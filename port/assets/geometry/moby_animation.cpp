@@ -46,6 +46,7 @@ std::optional<std::size_t> scratchpad_record(u32 word) {
     }
 
     const std::size_t i = (word - kScratchpad) / 0x40;
+
     return i < kRecords ? std::optional<std::size_t>(i) : std::nullopt;
 }
 
@@ -53,6 +54,7 @@ std::optional<std::size_t> scratchpad_record(u32 word) {
 // arrays and a copy of the payload. The header's sizes must agree with each other.
 MobyFrame read_frame(ByteView b, std::size_t at) {
     MobyFrame f;
+
     f.header = b.read<MobyFrameHeader>(at, "moby frame header");
     const std::size_t qb = f.header.quat_bytes;
     const std::size_t to = f.header.trans_offset;
@@ -81,10 +83,12 @@ MobyFrame read_frame(ByteView b, std::size_t at) {
     }
 
     const ByteView payload = b.sub(at + 0x10, std::size_t{f.header.qwc} * 16, "moby frame payload");
+
     f.quats = payload.read_array<std::array<s16, 4>>(0, qb / 8, "moby frame quaternions");
     f.scales = payload.read_array<MobyScaleRecord>(qb, (to - qb) / 8, "moby frame scale records");
     f.trans = payload.read_array<MobyTransRecord>(to, tc, "moby frame translation records");
     f.payload = payload.to_vector();
+
     return f;
 }
 
@@ -186,9 +190,11 @@ std::array<s16, 4> MobyFrame::quat_at(std::size_t j) const {
 // Reads a sequence: its header, frame pointers, triggers and every frame.
 MobySequence parse_sequence(ByteView base, std::size_t offset) {
     MobySequence s;
+
     s.header = base.read<MobySequenceHeader>(offset, "moby sequence header");
     const std::size_t fc = s.header.frame_count;
     const auto pointers = base.read_array<u32>(offset + 0x1c, fc, "moby frame pointers");
+
     s.triggers = base.read_array<u32>(
         offset + 0x1c + 4 * fc, s.header.trigger_count, "moby sequence triggers"
     );
@@ -213,6 +219,7 @@ std::vector<std::optional<MobySequence>> parse_sequences(
     ByteView class_blob, const MobyClass& moby
 ) {
     std::vector<std::optional<MobySequence>> out;
+
     out.reserve(moby.sequence_pointers.size());
 
     // One entry per sequence pointer, in order, so that a sequence keeps its number.
@@ -303,6 +310,7 @@ const MobySequence* MobyAnimClass::sequence(u8 seq) const {
 // A frame of a sequence, or null when the sequence or the frame does not exist.
 const MobyFrame* MobyAnimClass::frame(u8 seq, u8 index) const {
     const MobySequence* s = sequence(seq);
+
     return s != nullptr && index < s->frames.size() ? &s->frames[index] : nullptr;
 }
 
@@ -331,6 +339,7 @@ AnimState AnimState::spawn(const MobyAnimClass& anim) {
 bool advance(AnimState& s, const MobyAnimClass& anim) {
     const u32 sp = ps2::bits(s.speed);
     u32 r = ps2::bits(s.rate);
+
     s.flags = 0;
 
     // A zero rate means the animation is paused.
@@ -369,6 +378,7 @@ bool advance(AnimState& s, const MobyAnimClass& anim) {
     const s32 fc = seq->header.frame_count;
     const u32 rate_override = ps2::bits(seq->header.rate_override);
     u8 flags = 0;
+
     auto rate_of = [&](s32 frame) -> std::optional<u32> {
         // A sequence-wide rate override beats the rate of each key frame.
         if (rate_override != 0) {
@@ -440,6 +450,7 @@ bool advance(AnimState& s, const MobyAnimClass& anim) {
             t = ps2::div(t, r);
             const u8 new_b = s.frame_a;
             s32 new_a = s.frame_a - 1;
+
             flags |= 1;
 
             // Before the first frame the sequence wraps to its last, and the wrap flag is raised.
@@ -471,6 +482,7 @@ bool advance(AnimState& s, const MobyAnimClass& anim) {
     }
 
     s.flags = flags;
+
     return true;
 }
 
@@ -511,6 +523,7 @@ bool hard_cut(AnimState& s, const MobyAnimClass& anim, u8 seq, s32 frame) {
     s.rate = q->frames[a].header.rate;
     s.flags = static_cast<u8>(s.flags & ~2);
     s.trigger_count = q->header.trigger_count;
+
     return true;
 }
 
@@ -538,6 +551,7 @@ std::vector<u8> post_scale_list(std::span<const u8> a, std::span<const u8> b) {
     Link head;
     std::array<Link, 256> link{};
     std::optional<u8> last;
+
     auto set = [&](Link v) {
         // The first link becomes the list's head; later ones follow the last node.
         if (last) {
@@ -562,6 +576,7 @@ std::vector<u8> post_scale_list(std::span<const u8> a, std::span<const u8> b) {
     // List the second set, skipping the joints the first loop wrote.
     for (const u8 j : b) {
         const bool was = b_written[j];
+
         b_written[j] = true;
 
         // A joint that is already in the list is not linked again.
@@ -606,6 +621,7 @@ std::array<V4, 3> quat_rows(const V4& q) {
     const u32 yy2 = mul(y2, y);
     const u32 zy2 = mul(z2, y);
     const u32 zz2 = mul(z2, z);
+
     return {
         V4{sub(sub(kOne, yy2), zz2), sub(yx2, zw2), add(zx2, yw2), 0},
         V4{add(add(0, zw2), yx2), sub(sub(kOne, xx2), zz2), sub(zy2, xw2), 0},
@@ -628,6 +644,7 @@ V4 nlerp_flip(const V4& a, const V4& b, u32 u, u32 t) {
     }
 
     const u32 d = add(add(add(p[1], p[0]), mul(kOne, p[2])), mul(kOne, p[3]));
+
     const V4 q =
         (d & ps2::kSign) == 0 ? lanes_lerp(a, b, u, t, 4, a) : lanes_lerp(a, nb, u, t, 4, a);
     V4 sq{};
@@ -639,6 +656,7 @@ V4 nlerp_flip(const V4& a, const V4& b, u32 u, u32 t) {
 
     const u32 n = add(add(add(sq[0], sq[1]), mul(kOne, sq[2])), mul(kOne, sq[3]));
     const u32 qq = ps2::rsqrt(kOne, n);
+
     return {mul(q[0], qq), mul(q[1], qq), mul(q[2], qq), mul(q[3], qq)};
 }
 
@@ -712,12 +730,14 @@ std::vector<JointMatrix> evaluate_keys(
     std::vector<std::array<V4, 4>> rec(kRecords);
     std::array<V4, 256> post_a;
     std::array<V4, 256> post_b;
+
     post_a.fill(kUnitScale);
     post_b.fill(kUnitScale);
 
     // Start each joint at its rest pose with unit scale.
     for (std::size_t j = 0; j < n; ++j) {
         const V4 rest = with_w(anim.rest[j], anim.parent_word[j]);
+
         rec[j] = {kUnitScale, kUnitScale, rest, V4{rest[0], rest[1], rest[2], 0}};
     }
 
@@ -754,6 +774,7 @@ std::vector<JointMatrix> evaluate_keys(
             // A negative joint number or one beyond the records is not a joint.
             if (j >= 0 && valid(static_cast<std::size_t>(j))) {
                 V4& slot = rec[static_cast<std::size_t>(j)][2];
+
                 slot = with_w(trans_value(tr), slot[3]);
             }
         }
@@ -796,6 +817,7 @@ std::vector<JointMatrix> evaluate_keys(
             // A negative joint number or one beyond the records is not a joint.
             if (j >= 0 && valid(static_cast<std::size_t>(j))) {
                 V4& slot = rec[static_cast<std::size_t>(j)][2];
+
                 slot = with_w(trans_value(tr), slot[3]);
                 translated[static_cast<std::size_t>(j)] = true;
             }
@@ -827,6 +849,7 @@ std::vector<JointMatrix> evaluate_keys(
             // A negative joint number or one beyond the records is not a joint.
             if (j >= 0 && valid(static_cast<std::size_t>(j))) {
                 V4& slot = rec[static_cast<std::size_t>(j)][3];
+
                 slot = with_w(trans_value(tr), slot[3]);
                 translated[static_cast<std::size_t>(j)] = true;
             }
@@ -852,6 +875,7 @@ std::vector<JointMatrix> evaluate_keys(
         for (std::size_t j = 0; j < n; ++j) {
             const V4 qa = quat_bits(fa->quat_at(j));
             const V4 qb = quat_bits(fb->quat_at(j));
+
             rec[j][0] = plain ? lanes_lerp(qa, qb, u, t, 4, qa) : nlerp_flip(qa, qb, u, t);
         }
     }
@@ -865,15 +889,20 @@ std::vector<JointMatrix> evaluate_keys(
         if (!l.records.empty() && l.weight > 0.0f) {
             const u32 w = ps2::bits(l.weight);
             const u32 uw = ps2::sub(kOne, w);
+
             for (const PoseRecord& r : l.records) {
                 const std::size_t j = r.joint;
+
                 if (j >= n) {
                     continue;
                 }
+
                 rec[j][0] = nlerp_flip(rec[j][0], r.quat, uw, w);
                 const bool one = r.scale[0] == kOne && r.scale[1] == kOne && r.scale[2] == kOne;
+
                 if (rec[j][1][3] != 0 || !one) {
                     const V4 cur = rec[j][1][3] != 0 ? rec[j][1] : V4{kOne, kOne, kOne, kOne};
+
                     rec[j][1] = lanes_lerp(
                         cur,
                         V4{r.scale[0], r.scale[1], r.scale[2], kOne},
@@ -883,8 +912,10 @@ std::vector<JointMatrix> evaluate_keys(
                         V4{0, 0, 0, kOne}
                     );
                 }
+
                 rec[j][2] = lanes_lerp(rec[j][2], r.trans, uw, w, 3, rec[j][2]);
             }
+
             continue;
         }
 
@@ -944,6 +975,7 @@ std::vector<JointMatrix> evaluate_keys(
             // With a second key, the layer's own pose is interpolated between the two keys first.
             if (lb != nullptr) {
                 const V4 qb = quat_bits(lb->quat_at(j));
+
                 q = l.plain ? lanes_lerp(q, qb, lu, lt, 4, q) : nlerp_flip(q, qb, lu, lt);
                 const std::optional<V4> sb = find_scale(*lb);
 
@@ -963,6 +995,7 @@ std::vector<JointMatrix> evaluate_keys(
             // Blend the scale only where the layer has one.
             if (sc) {
                 const V4 cur = rec[j][1][3] != 0 ? rec[j][1] : V4{kOne, kOne, kOne, kOne};
+
                 rec[j][1] = lanes_lerp(
                     cur, V4{(*sc)[0], (*sc)[1], (*sc)[2], kOne}, uw, w, 3, V4{0, 0, 0, kOne}
                 );
@@ -1004,6 +1037,7 @@ std::vector<JointMatrix> evaluate_keys(
         // Mode 0 composes the modifier with the pose.
         if (m.mode == 0) {
             const auto& r = m.quat;
+
             nq =
                 {q[3] * r[0] + r[3] * q[0] + (q[1] * r[2] - q[2] * r[1]),
                  q[3] * r[1] + r[3] * q[1] + (q[2] * r[0] - q[0] * r[2]),
@@ -1055,6 +1089,7 @@ std::vector<JointMatrix> evaluate_keys(
         rec[j][0] = V4{b(nq[0]), b(nq[1]), b(nq[2]), b(nq[3])};
         // A modifier's own scale gives the joint one: the hoverboard girl's chest has no scale key.
         const bool scaled = rec[j][1][3] != 0 || ns[0] != 1.0f || ns[1] != 1.0f || ns[2] != 1.0f;
+
         rec[j][1] = V4{b(ns[0]), b(ns[1]), b(ns[2]), scaled ? (rec[j][1][3] | 1u) : 0u};
         rec[j][2] = V4{b(nt[0]), b(nt[1]), b(nt[2]), rec[j][2][3]};
     }
@@ -1089,6 +1124,7 @@ std::vector<JointMatrix> evaluate_keys(
         }
 
         const V4 r3 = {ps2::add(0, tr[0]), ps2::add(0, tr[1]), ps2::add(0, tr[2]), kOne};
+
         rec[j] = {
             mat3(pp[0], pp[1], pp[2], rows[0]),
             mat3(pp[0], pp[1], pp[2], rows[1]),
@@ -1121,6 +1157,7 @@ std::vector<JointMatrix> evaluate_keys(
 
     // The palette: F.r_i = P0 S_i.x + P1 S_i.y + P2 S_i.z; F.r3 adds P3.
     std::vector<JointMatrix> out;
+
     out.reserve(n);
 
     // Combine each joint with its bind matrix to get the palette.
@@ -1182,6 +1219,7 @@ std::vector<u8> encode_snapshot(
     // Start each joint at its rest pose with unit scale.
     for (std::size_t j = 0; j < jc; ++j) {
         const V4 c = with_w(anim.rest[j], anim.parent_word[j]);
+
         rec[j] = {unit, unit, c, V4{mul(c[0], kOne), mul(c[1], kOne), mul(c[2], kOne), 0}};
     }
 
@@ -1196,6 +1234,7 @@ std::vector<u8> encode_snapshot(
         // Walk the key's scale records.
         for (const MobyScaleRecord& r : fa->scales) {
             const auto v = scale_value(r);
+
             rec[r.joint][1] = with_w(v, flag_word(r.flags));
         }
 
@@ -1211,6 +1250,7 @@ std::vector<u8> encode_snapshot(
     } else {
         // Two keys: lists of the joints each key touches, then interpolate and re-encode.
         const u32 u = sub(kOne, t);
+
         std::vector<std::size_t> sl, tl;
 
         // Key A's scale records, remembering which joints they name.
@@ -1336,6 +1376,7 @@ std::vector<u8> encode_snapshot(
     // records where it differs from the rest translation, then the terminator word.
     std::vector<u8> quats, scales, trans;
     std::size_t scale_count = 0, trans_count = 0;
+
     const auto put16 = [](std::vector<u8>& out, u16 v) {
         out.push_back(static_cast<u8>(v));
         out.push_back(static_cast<u8>(v >> 8));
@@ -1358,6 +1399,7 @@ std::vector<u8> encode_snapshot(
         // Scale lanes to the 4096 = 1.0 fixed point of the records.
         for (int k = 0; k < 3; ++k) {
             const s32 v = static_cast<s32>(static_cast<u32>(ps2::ftoi(rec[j][1][k], 15)) >> 3);
+
             sc[k] = static_cast<u16>(std::clamp(v, 0, 0xffff));
         }
 
@@ -1397,6 +1439,7 @@ std::vector<u8> encode_snapshot(
     const std::size_t quat_bytes = 8 * jc;
     const std::size_t qwc = (quat_bytes + 8 * scale_count + 8 * trans_count + 8) >> 4;
     std::vector<u8> out(16, 0);
+
     const auto set16 = [&](std::size_t at, u16 v) {
         out[at] = static_cast<u8>(v);
         out[at + 1] = static_cast<u8>(v >> 8);
@@ -1410,8 +1453,10 @@ std::vector<u8> encode_snapshot(
     out.insert(out.end(), scales.begin(), scales.end());
     out.insert(out.end(), trans.begin(), trans.end());
     const u8 terminator[8] = {1, 0, 0, 0, 0, 0, 0, 0};
+
     out.insert(out.end(), terminator, terminator + 8);
     out.resize(16 + qwc * 16, 0);
+
     return out;
 }
 

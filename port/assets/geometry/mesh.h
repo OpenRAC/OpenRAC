@@ -47,6 +47,7 @@ inline std::array<f32, 3> spherical_normal(u8 azimuth, u8 elevation) {
     const double k = std::numbers::pi / 128.0;
     const double a = azimuth * k;
     const double e = elevation * k;
+
     return {
         static_cast<f32>(std::cos(a) * std::cos(e)),
         static_cast<f32>(std::sin(a) * std::cos(e)),

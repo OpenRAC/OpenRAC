@@ -24,11 +24,13 @@ namespace openrac::assets::rac1 {
 // Packed positions are s16 in units of scale / 1024, so this converts them to class units.
 std::array<f32, 3> TieVertex::class_position(f32 class_scale) const {
     const f32 k = class_scale / 1024.0f;
+
     return {position[0] * k, position[1] * k, position[2] * k};
 }
 
 std::array<f32, 3> TieVertex::class_morph_delta(f32 class_scale) const {
     const f32 k = class_scale / 1024.0f;
+
     return {morph_delta[0] * k, morph_delta[1] * k, morph_delta[2] * k};
 }
 
@@ -40,6 +42,7 @@ std::optional<std::array<f32, 3>> TieClass::normal(u8 slot) const {
     }
 
     const auto& n = normals[slot];
+
     return std::array<f32, 3>{n[0] / 32767.0f, n[1] / 32767.0f, n[2] / 32767.0f};
 }
 
@@ -148,6 +151,7 @@ void resolve_tie_vertices(TiePacket& pk) {
     }
 
     std::vector<TieVertex> out;
+
     out.reserve(d + f);
 
     // Resolve the dinky vertices; those after the single-write phase are written to two slots.
@@ -162,6 +166,7 @@ void resolve_tie_vertices(TiePacket& pk) {
 
         const u8 c = pk.colors[i];
         TieVertex r;
+
         r.position = {v.x, v.y, v.z};
         r.st = {v.s, v.t};
         r.q = v.q;
@@ -184,6 +189,7 @@ void resolve_tie_vertices(TiePacket& pk) {
 
         const u8* c = pk.colors.data() + fat_base + 4 * j;
         TieVertex r;
+
         r.position = {v.x, v.y, v.z};
         r.morph_delta = {v.dx, v.dy, v.dz};
         r.st = {v.s, v.t};
@@ -323,6 +329,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
 
     const std::size_t base = lod_table + static_cast<std::size_t>(ph.data);
     TiePacket pk;
+
     pk.header = ph;
     pk.ad_gif_dest = blob.read<std::array<s32, 4>>(base, "tie ad_gif_dest");
     pk.ad_gif_src = blob.read<std::array<s32, 4>>(base + 0x10, "tie ad_gif_src");
@@ -348,6 +355,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
     const std::size_t color_start = base + std::size_t{ph.color_ofs} * 0x10;
     const std::size_t color_bytes = std::size_t{ph.color_count} * 4;
     const std::size_t color_qw = (std::size_t{ph.color_count} + 3) / 4;
+
     pk.colors = blob.sub(color_start, color_bytes, "tie colour indices").to_vector();
     pk.colors_b =
         blob.sub(color_start + color_qw * 0x10, color_bytes, "tie colour indices B").to_vector();
@@ -359,6 +367,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
                         .to_vector();
     resolve_tie_vertices(pk);
     walk_gs_packet(pk);
+
     return pk;
 }
 
@@ -368,6 +377,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
 // and the class ad-gifs. Packets are fully resolved, so a successful return is a consistent class.
 TieClass parse_tie_class(ByteView blob) {
     TieClass tc;
+
     tc.header = blob.read<TieClassHeader>(0, "tie class header");
     const TieClassHeader& h = tc.header;
     std::size_t first = blob.size();
@@ -429,6 +439,7 @@ std::vector<TieTriangle> tie_triangles(const TiePacket& p) {
             const u16 a = d.vertices[i - 2];
             const u16 b = d.vertices[i - 1];
             const u16 c = d.vertices[i];
+
             // The vertex order alternates so every triangle faces the same way; winding flips it.
             out.push_back(
                 i % 2 == parity ? TieTriangle{a, b, c, d.ad_gif} : TieTriangle{c, b, a, d.ad_gif}
@@ -454,6 +465,7 @@ Mesh tie_mesh(const TieClass& tie, int lod) {
         // Convert each stored vertex; its normal is the class normal of its light slot.
         for (const TieVertex& v : p.vertices) {
             MeshVertex out;
+
             out.position = v.class_position(tie.header.scale);
             out.uv = v.uv();
             out.normal = tie.normal(v.color).value_or(std::array<f32, 3>{});
@@ -498,6 +510,7 @@ std::vector<LevelTieClass> parse_level_tie_classes(
 // The loader leaves 0.01 (or 0) in [3][3]; the world matrix needs 1 there.
 std::array<std::array<f32, 4>, 4> TieInstance::world_matrix() const {
     auto m = matrix;
+
     m[3][3] = 1.0f;
     return m;
 }

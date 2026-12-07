@@ -38,6 +38,7 @@ V4 color_float(const std::array<u8, 4>& c) {
 // vminibcx.xyz with 0x478000ff, then ppach / ppacb: the low byte of each lane.
 std::array<u8, 4> pack_color(const V4& v) {
     constexpr u32 kClamp = 0x4780'00ff;
+
     return {
         static_cast<u8>(ps2::min(v[0], kClamp)),
         static_cast<u8>(ps2::min(v[1], kClamp)),
@@ -64,6 +65,7 @@ ActiveSet active_set(const LightBank& bank, u16 select) {
     // A zero high byte means one plain set; anything else is a blend of two.
     if ((select & 0xff00) == 0) {
         const DirLightSet& d = set(select);
+
         s.ca = ps2::bits(d.color_a);
         s.da = ps2::bits(d.dir_a);
         s.cb = ps2::bits(d.color_b);
@@ -74,6 +76,7 @@ ActiveSet active_set(const LightBank& bank, u16 select) {
         const u32 w = ps2::sub(ps2::kOne, t);
         const DirLightSet& a = set(select);
         const DirLightSet& b = set(u32{select} >> 4);
+
         auto blend = [&](const std::array<f32, 4>& x, const std::array<f32, 4>& y) {
             return ps2::add(ps2::scale(ps2::bits(x), w), ps2::scale(ps2::bits(y), t));
         };
@@ -92,6 +95,7 @@ ActiveSet active_set(const LightBank& bank, u16 select) {
     s.wb = ps2::add(0, s.cb[3]);
     s.ca[3] = 0;
     s.cb[3] = 0;
+
     return s;
 }
 
@@ -101,10 +105,13 @@ std::array<u8, 4> light_with_normal(const LightBank& bank, const V4& n, u16 colo
     const ActiveSet s = active_set(bank, select);
     u32 da = ps2::dot3(n, s.da);
     u32 db = ps2::dot3(n, s.db);
+
     da = ps2::max(da, ps2::mul(da, s.wa));
     db = ps2::max(db, ps2::mul(db, s.wb));
     V4 acc = ps2::scale(color_float(pext5(color)), ps2::kOne);
+
     acc = madd(acc, s.ca, da);
+
     return pack_color(madd(acc, s.cb, db));
 }
 
@@ -119,6 +126,7 @@ ps2::V4 tfrag_stored_normal(const NormalTable& table, u8 azimuth, u8 elevation) 
     const u32 x = ps2::mul(ca, ce);
     const u32 y = ps2::mul(sa, ce);
     const u32 z = ps2::add(0, se);
+
     return {ps2::sub(0, x), ps2::sub(0, y), ps2::sub(0, z), se};
 }
 
@@ -163,8 +171,10 @@ std::optional<std::array<u8, 4>> light_tfrag_point(
     const u32 scale = ps2::mul(falloff, ps2::div(ps2::kOne, dist));
     const V4 v = {ps2::mul(dv[0], scale), ps2::mul(dv[1], scale), ps2::mul(dv[2], scale), 0};
     u32 d = ps2::dot3(n, v);
+
     d = ps2::max(d, ps2::mul(d, c[3]));
     const V4 acc = ps2::scale(color_float(rgba), ps2::kOne);
+
     return pack_color(madd(acc, c, d));
 }
 
@@ -187,8 +197,10 @@ std::vector<TfragRgba> light_tfrag(
     // Light every vertex with the directional sets and keep its normal for the point lights.
     for (std::size_t i = 0; i < n; ++i) {
         const TfragLight& l = t.lights[i];
+
         normals[i] = tfrag_stored_normal(table, l.azimuth, l.elevation);
         const u16 select = single >= 0 ? static_cast<u16>(single & 0xf) : l.light_select;
+
         rgba[i] = light_with_normal(bank, normals[i], l.color, select);
     }
 
@@ -206,6 +218,7 @@ std::vector<TfragRgba> light_tfrag(
         // Visit each listed light until the 0xf terminator reaches the low nibble.
         while ((list & 0xf) != 0xf) {
             const PointLight& light = (*points->bank)[(list & 0xf) % kPointLightSlots];
+
             list >>= 4;
 
             // Apply this light to every vertex.

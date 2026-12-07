@@ -117,9 +117,11 @@ std::unique_ptr<ImageSource> image_in_memory(std::vector<u8> bytes) {
 IsoImage IsoImage::open(const std::filesystem::path& path) {
     // A set-up's folder (iso_data/<game>): the disc read through its sector map, not an image.
     std::error_code error;
+
     if (std::filesystem::is_directory(path, error)) {
         return IsoImage(open_sector_map(path));
     }
+
     return IsoImage(open_image_file(path));
 }
 
@@ -210,6 +212,7 @@ void IsoImage::walk_directory(u32 lba, u32 size, const std::string& prefix, int 
         const u8 flags = b.u8_at(pos + 25);
         const std::size_t name_length = b.u8_at(pos + 32);
         const ByteView raw = b.sub(pos + 33, name_length, "directory record name");
+
         pos += length;
 
         // "." and ".." are the single bytes 0 and 1.
@@ -225,6 +228,7 @@ void IsoImage::walk_directory(u32 lba, u32 size, const std::string& prefix, int 
         }
 
         IsoEntry entry;
+
         entry.path = prefix + "/" + name;
         entry.name = std::move(name);
         entry.lba = entry_lba;
@@ -278,7 +282,9 @@ std::vector<u8> IsoImage::read_bytes(u64 offset, u64 size) const {
     }
 
     std::vector<u8> out(static_cast<std::size_t>(size));
+
     read_into(offset, out);
+
     return out;
 }
 
@@ -311,6 +317,7 @@ void IsoImage::read_into(u64 offset, std::span<u8> dst) const {
         const u64 sector = pos / kSectorSize;
         const std::size_t within = static_cast<std::size_t>(pos % kSectorSize);
         const std::size_t n = std::min(kSectorSize - within, dst.size() - done);
+
         m_source
             ->read(sector * m_raw_sector_size + m_raw_user_offset + within, dst.subspan(done, n));
         done += n;

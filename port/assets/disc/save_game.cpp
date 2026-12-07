@@ -55,6 +55,7 @@ u16 save_crc16(std::span<const u8> data) {
 
 Chunk Chunk::make(s32 id, std::vector<u8> data) {
     std::vector<u8> pad(align4(data.size()) - data.size(), 0);
+
     return {id, std::move(data), std::move(pad)};
 }
 
@@ -83,6 +84,7 @@ std::size_t Section::encoded_size() const {
 
 std::vector<u8> Section::encode() const {
     ByteWriter w;
+
     w.put<u32>(0);
     w.put<u32>(0);
 
@@ -104,8 +106,10 @@ std::vector<u8> Section::encode() const {
     std::vector<u8>& v = w.bytes();
     const u32 size = static_cast<u32>(v.size() - 8);
     const u32 crc = save_crc16(std::span<const u8>(v).subspan(8));
+
     w.put_at<u32>(0, size);
     w.put_at<u32>(4, crc);
+
     return std::move(v);
 }
 
@@ -114,6 +118,7 @@ Section Section::decode(ByteView bytes) {
     const u32 stored = bytes.u32_at(4);
     const ByteView data = bytes.sub(8, data_size, "section data");
     Section s;
+
     s.crc_ok = stored != 0 && save_crc16(data.span()) == stored;
     std::size_t p = 0;
 
@@ -128,6 +133,7 @@ Section Section::decode(ByteView bytes) {
         }
 
         const ByteView body = data.sub(p + 8, align4(size), "chunk data");
+
         s.chunks.push_back({id, body.sub(0, size).to_vector(), body.tail(size).to_vector()});
         p += 8 + align4(size);
     }
@@ -146,6 +152,7 @@ SaveFile SaveFile::parse(ByteView bytes) {
 
     bytes.check(0, 8 + std::size_t{gs} + kSaveLevelSlots * ls, "save file");
     SaveFile f;
+
     f.global = Section::decode(bytes.sub(8, gs));
 
     // The global section is followed by one section per level slot.
@@ -166,6 +173,7 @@ std::vector<u8> SaveFile::to_bytes() const {
     }
 
     ByteWriter w;
+
     w.put<u32>(static_cast<u32>(g.size()));
     w.put<u32>(static_cast<u32>(lv[0].size()));
     w.put_bytes(g);
@@ -205,6 +213,7 @@ std::string card_directory(ByteView system_cnf) {
     system_cnf.check(0, 27, "SYSTEM.CNF");
     const u8* s = system_cnf.data();
     std::string n = "/BA****-*****RATCHET";
+
     n[2] = s[0x12] == 'E' ? 'E' : 'A';
 
     // Copy the four characters of the boot name's serial number.

@@ -100,6 +100,7 @@ struct SkyVertexAttr {
 
     std::array<f32, 2> st() const {
         const auto r = st_raw();
+
         return {r[0] / 4096.0f, r[1] / 4096.0f};
     }
 

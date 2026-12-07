@@ -67,6 +67,7 @@ enum class GsFilter : u8 {
 
 inline GsFilter gs_filter(u64 bits) {
     const u64 v = bits & 7;
+
     return static_cast<GsFilter>(v > 5 ? 5 : v);
 }
 
@@ -74,6 +75,7 @@ inline GsFilter gs_filter(u64 bits) {
 // 0x1f97a0); used for the TW / TH fields.
 inline s64 ee_log2(s32 x) {
     const u32 v = x >= 0 ? static_cast<u32>(x) : ~static_cast<u32>(x);
+
     return 30 - (static_cast<s64>(std::countl_zero(v)) - 1);
 }
 

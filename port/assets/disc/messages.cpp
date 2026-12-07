@@ -23,6 +23,7 @@ std::vector<Message> parse_text_block(ByteView block) {
 
     const ByteView body = block.sub(0, std::max<std::size_t>(size, 8), "text block");
     std::vector<Message> out;
+
     out.reserve(count);
 
     // Read one 16-byte entry per message: text offset, id and audio id.
@@ -46,6 +47,7 @@ std::vector<Message> parse_text_block(ByteView block) {
         }
 
         const std::size_t length = static_cast<const u8*>(nul) - tail.data();
+
         out.push_back({id, std::string(reinterpret_cast<const char*>(tail.data()), length), audio});
     }
 
@@ -59,6 +61,7 @@ std::vector<Message> parse_messages(ByteView gameplay, u32 language) {
     }
 
     const u32 off = gameplay.u32_at(0x10 + 4 * std::size_t{language});
+
     return parse_text_block(gameplay.tail(off, "text block"));
 }
 
@@ -76,6 +79,7 @@ std::optional<std::size_t> find_message(const std::vector<Message>& messages, s3
 
 std::string_view message_text(const std::vector<Message>& messages, s32 id) {
     const auto i = find_message(messages, id);
+
     return i ? std::string_view(messages[*i].text) : kMissingMessage;
 }
 

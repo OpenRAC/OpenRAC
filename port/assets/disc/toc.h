@@ -193,6 +193,7 @@ std::vector<StreamLump> level_stream_lumps(const LevelHeader& h, Probe&& probe) 
         // A zero sector marks a missing music track.
         if (h.music[i] != 0) {
             const u32 s = static_cast<u32>(h.music[i]);
+
             out.push_back({std::format("music/{:03}", i), s, probe(s)});
         }
     }
@@ -206,6 +207,7 @@ std::vector<StreamLump> level_stream_lumps(const LevelHeader& h, Probe&& probe) 
             // A zero sector means the scene has no speech in that language.
             if (scene.speech[lang] != 0) {
                 const u32 s = static_cast<u32>(scene.speech[lang]);
+
                 out.push_back(
                     {std::format("speech/{:02}_{}", k, kSceneLanguages[lang]), s, probe(s)}
                 );

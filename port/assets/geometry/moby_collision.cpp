@@ -27,6 +27,7 @@ std::size_t MobyCollision::size() const {
 // Parses a collision blob (starting at its header) and validates the sections and indices.
 MobyCollision parse_moby_collision(ByteView blob) {
     MobyCollision c;
+
     c.joint_counts = {blob.u16_at(0), blob.u16_at(2)};
     const s32 prim_bytes = blob.s32_at(4);
     const s32 face_bytes = blob.s32_at(8);

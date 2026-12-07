@@ -174,6 +174,7 @@ std::vector<std::pair<u32, std::optional<u32>>> walk(std::span<const u32> words,
     std::map<std::size_t, HiState> pending;
     std::optional<std::size_t> branch_to;
     std::vector<std::pair<u32, std::optional<u32>>> out;
+
     out.reserve(words.size());
 
     // Walk the code in order, carrying register state forward.
@@ -229,6 +230,7 @@ std::vector<std::pair<u32, std::optional<u32>>> walk(std::span<const u32> words,
 
 std::array<u32, 4> key_of(std::span<const u32> w, u32 gp) {
     const auto m = walk(w.first(4), gp);
+
     return {m[0].first, m[1].first, m[2].first, m[3].first};
 }
 
@@ -322,12 +324,14 @@ LevelOverlay::LevelOverlay(std::vector<OverlaySection> sections, u32 gp)
     // The text section is optional in a short overlay.
     if (m_sections.size() > kTextSection) {
         const OverlaySection& t = m_sections[kTextSection];
+
         m_text_start = t.dest;
         m_text.resize(t.data.size() / 4);
         std::memcpy(m_text.data(), t.data.data(), m_text.size() * 4);
     }
 
     const u32 end = text_end();
+
     auto inside = [&](u32 a) {
         return a >= m_text_start && a < end;
     };
@@ -469,6 +473,7 @@ std::optional<std::size_t> LevelOverlay::extent(u32 address) const {
     const auto next_it = m_starts.upper_bound(address + 3);
     const u32 next = next_it == m_starts.end() ? end : *next_it;
     const u64 limit = std::min<u64>({next, u64{address} + kMaxExtent, end});
+
     return static_cast<std::size_t>((limit - address) / 4);
 }
 
@@ -539,6 +544,7 @@ bool Relocation::same_code(u32 ref_fn, u32 target_fn) const {
     }
 
     const auto c = m_target->code(target_fn, m->size());
+
     return c && mask_code(*c, m_target->gp()) == *m;
 }
 

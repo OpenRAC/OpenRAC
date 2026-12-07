@@ -16,6 +16,7 @@ namespace openrac::assets::disc {
 
 TransitionLump TransitionLump::parse(ByteView lump) {
     TransitionLump t;
+
     t.m_bytes = is_wad(lump) ? wad_decompress(lump) : lump.to_vector();
     t.m_base = ByteView(t.m_bytes).u32_at(4);
 
@@ -39,12 +40,14 @@ ByteView TransitionLump::variant(std::size_t v) const {
 
     const std::size_t at = m_base + word(0x14 + v);
     const std::size_t end = m_base + word(v + 1 < kVariants ? 0x15 + v : 0x19);
+
     return ByteView(m_bytes).sub(at, end > at ? end - at : 0, "flight variant");
 }
 
 ByteView TransitionLump::sky_block() const {
     const std::size_t at = m_base + word(0x12);
     const std::size_t end = m_base + word(0x13);
+
     return ByteView(m_bytes).sub(at, end > at ? end - at : 0, "flight sky");
 }
 
@@ -77,6 +80,7 @@ ByteView TransitionLump::caption(s32 language, s32 level) const {
     }
 
     const auto l = static_cast<std::size_t>(std::max(language - 1, 0));
+
     return picture(kLevels + kLevels * l + static_cast<std::size_t>(level));
 }
 
@@ -94,6 +98,7 @@ std::vector<TransitionLump::FxEntry> TransitionLump::fx_entries() const {
 
 ByteView TransitionLump::fx_bank() const {
     const std::size_t at = std::min(m_base + word(0xe), m_bytes.size());
+
     return ByteView(m_bytes).tail(at);
 }
 
@@ -117,6 +122,7 @@ std::vector<std::pair<s32, std::size_t>> TransitionLump::classes() const {
 
 ByteView TransitionLump::gs_image() const {
     const std::size_t at = word(0);
+
     return ByteView(m_bytes).sub(at, m_base > at ? m_base - at : 0, "flight GS image");
 }
 

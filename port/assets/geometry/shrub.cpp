@@ -82,13 +82,16 @@ public:
         static_assert(sizeof(T) == 16);
         const auto q = at(a, what);
         T value;
+
         std::memcpy(&value, q.data(), sizeof(T));
+
         return value;
     }
 
     // The four lanes truncated to 16 bits: the V4_16 view of a vertex.
     std::array<s16, 4> halves(std::size_t a, std::string_view what) const {
         const auto q = at(a, what);
+
         return {
             static_cast<s16>(q[0]),
             static_cast<s16>(q[1]),
@@ -148,6 +151,7 @@ InputBuffer run_vif(ByteView list) {
                         q[k] = c.data.u32_at(i * 16 + k * 4);
                     } else {
                         const u16 h = c.data.u16_at(i * 8 + k * 2);
+
                         q[k] = c.usn() ? u32{h} : static_cast<u32>(s32{static_cast<s16>(h)});
                     }
                 }
@@ -203,6 +207,7 @@ struct Slot {
 // Packed positions are s16 in units of scale / 1024, so this converts them to class units.
 std::array<f32, 3> ShrubVertex::class_position(f32 class_scale) const {
     const f32 k = class_scale / 1024.0f;
+
     return {position[0] * k, position[1] * k, position[2] * k};
 }
 
@@ -229,6 +234,7 @@ ShrubBillboardRegisters ShrubBillboard::gs_registers(
     const CoreBillboardInfo& info, u32 gs_base
 ) const {
     const s64 base = static_cast<s32>(gs_base) >> 8;
+
     auto tbw = [&](int k) {
         return s64{std::max(s32{info.width} >> (k + 6), 1)};
     };
@@ -236,6 +242,7 @@ ShrubBillboardRegisters ShrubBillboard::gs_registers(
         return s64{v} + base;
     };
     ShrubBillboardRegisters r;
+
     r.tex1 = loaded_tex1(info.levels, tex1.data_lo, tex1.data_hi);
     const s64 t0 = tbp(info.texture_block) | tbw(0) << 14 | ee_log2(info.width) << 26 | 0x0130'0000
                    | ee_log2(info.height) << 30 | tbp(info.palette_block) << 37 | s64{1} << 34;
@@ -243,6 +250,7 @@ ShrubBillboardRegisters ShrubBillboard::gs_registers(
     const s64 m1 = tbp(info.mip1_block) | tbw(1) << 14 | tbp(info.mip2_block) << 20 | tbw(2) << 34
                    | tbp(info.mip3_block) << 40 | tbw(3) << 54;
     r.miptbp1 = static_cast<u64>(m1);
+
     return r;
 }
 
@@ -254,6 +262,7 @@ std::optional<std::array<f32, 3>> ShrubClass::normal(u8 index) const {
     }
 
     const auto& n = normals[index];
+
     return std::array<f32, 3>{n[0] / 32767.0f, n[1] / 32767.0f, n[2] / 32767.0f};
 }
 
@@ -277,6 +286,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
     }
 
     ShrubPacket pk;
+
     pk.entry = entry;
     pk.header = h;
     const auto tags = static_cast<std::size_t>(h.gif_tag_count);
@@ -290,6 +300,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
     for (std::size_t k = 0; k < static_cast<std::size_t>(h.texture_count); ++k) {
         const std::size_t base = 1 + tags + 4 * k;
         ShrubAdGifs a;
+
         a.tex1 = in.record<AdGif>(base, "ad-gif");
         a.clamp = in.record<AdGif>(base + 1, "ad-gif");
         a.miptbp1 = in.record<AdGif>(base + 2, "ad-gif");
@@ -304,6 +315,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
     for (std::size_t i = 0; i < static_cast<std::size_t>(h.vertex_count); ++i) {
         const auto a = in.halves(p1 + i, "vertex part 1");
         const auto b = in.halves(p2 + i, "vertex part 2");
+
         pk.part1.push_back({a[0], a[1], a[2], a[3]});
         pk.part2.push_back({b[0], b[1], b[2], static_cast<u16>(b[3])});
     }
@@ -341,6 +353,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
     // GS-packet slots in VU1's write order: tags, ad-gif blocks, vertices;
     // later writes win.
     std::array<Slot, kShrubOutputQwc> slot{};
+
     auto put = [&](s32 at, Slot s) {
         // A write outside the output buffer would corrupt VU1 memory on the console.
         if (at < 0 || static_cast<std::size_t>(at) >= kShrubOutputQwc) {
@@ -465,6 +478,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
 // Reads the header, the packet table at 0x40, every packet, the normals and the billboard.
 ShrubClass parse_shrub_class(ByteView blob) {
     ShrubClass sc;
+
     sc.header = blob.read<ShrubClassHeader>(0, "shrub class header");
     const ShrubClassHeader& h = sc.header;
 
@@ -548,6 +562,7 @@ Mesh shrub_mesh(const ShrubClass& shrub) {
         // Convert each vertex; its normal is the class normal of its normal index.
         for (const ShrubVertex& v : p.vertices) {
             MeshVertex out;
+
             out.position = v.class_position(shrub.header.scale);
             out.uv = v.uv();
             out.normal = shrub.normal(v.normal).value_or(std::array<f32, 3>{});
@@ -616,6 +631,7 @@ std::array<f32, 3> billboard_extent(const ShrubBillboard& b, f32 class_scale, u3
     // times the scale; its projection takes 1024-scaled coordinates.
     const f32 lo = static_cast<f32>(packed & 0xffff) / 4096.0f;
     const f32 hi = static_cast<f32>(packed >> 16) / 4096.0f;
+
     return {
         b.width * lo * class_scale / 1024.0f,
         b.height * hi * class_scale / 1024.0f,
@@ -638,6 +654,7 @@ std::array<std::array<f32, 3>, 4> billboard_corners(
     for (std::size_t i = 0; i < 4; ++i) {
         const f32 h = kBillboardCorners[i][0] * extent[0];
         const f32 v = kBillboardCorners[i][1] * extent[1] + extent[2];
+
         out[i] = {t[0] + h * dy, t[1] - h * dx, t[2] + v};
     }
 
@@ -649,6 +666,7 @@ std::array<std::array<f32, 3>, 4> billboard_corners(
 // fades in, and the billboard alone fades out towards the draw distance.
 ShrubFade shrub_fade(f32 z, f32 d, std::optional<u8> f) {
     const s32 dz = trunc_s32((d - z) * 4096.0f);  // vftoi12 (D - z)
+
     // The billboard's fade-out towards the draw distance, at half the mesh's rate.
     auto far = [&] {
         return static_cast<u8>(std::min(dz >> 1, 0x8000) >> 8);
@@ -684,6 +702,7 @@ ShrubFade shrub_fade(f32 z, f32 d, std::optional<u8> f) {
 // The table is 256 entries of -127 sin(2 pi i / 256), truncated towards zero.
 s8 sway_table(u32 i) {
     const double angle = 2.0 * std::numbers::pi * static_cast<double>(i & 0xff) / 256.0;
+
     return static_cast<s8>(std::trunc(-127.0 * std::sin(angle)));
 }
 
@@ -731,6 +750,7 @@ std::optional<std::array<f32, 2>> wind_sway(
 // The loader leaves 0.01 in [3][3]; the world matrix needs 1 there.
 std::array<std::array<f32, 4>, 4> ShrubInstance::world_matrix() const {
     auto m = matrix;
+
     m[3][3] = 1.0f;
     return m;
 }
@@ -754,6 +774,7 @@ std::array<u8, 4> ShrubInstance::ambient_rgba() const {
 
 ShrubInstance::LightSets ShrubInstance::light_sets() const {
     const auto s = static_cast<u16>(dir_lights);
+
     return {static_cast<u8>(s & 0xf), static_cast<u8>((s >> 4) & 0xf), static_cast<u8>(s >> 8)};
 }
 

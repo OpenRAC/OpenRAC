@@ -56,6 +56,7 @@ std::optional<ByteView> LevelCore::block(ByteView data, std::string_view name) c
 LevelCore parse_level_core(ByteView index, std::size_t data_size) {
     LevelCore core{};
     const auto h = index.read<LevelCoreHeader>(0, "core header");
+
     core.header = h;
 
     // Levels without gadgets have a zero count or offset.
@@ -87,6 +88,7 @@ LevelCore parse_level_core(ByteView index, std::size_t data_size) {
     // start. moby_sound_remap_offset is 0x9c00 in every RAC1 level and is not
     // a data offset here.
     std::set<std::size_t> bounds;
+
     auto add = [&](s32 v) {
         // Only positive offsets point at data; zero marks an absent section.
         if (v > 0) {
@@ -208,6 +210,7 @@ std::optional<HeightGrid> HeightGrid::parse(const LevelCoreHeader& header, ByteV
     }
 
     HeightGrid g;
+
     g.width = data.s32_at(o);
     g.rows = data.s32_at(o + 4);
     g.low = data.f32_at(o + 8);
@@ -226,6 +229,7 @@ std::optional<HeightGrid> HeightGrid::parse(const LevelCoreHeader& header, ByteV
     }
 
     g.cells = data.sub(o + 16, static_cast<std::size_t>(n)).to_vector();
+
     return g;
 }
 
@@ -238,6 +242,7 @@ std::optional<f32> HeightGrid::height(f32 x, f32 y) const {
     }
 
     const f32 c = cells[static_cast<std::size_t>(i)];
+
     return (high - low) * (1.0f - c / 255.0f) + low;
 }
 

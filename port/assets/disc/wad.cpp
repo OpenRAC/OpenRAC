@@ -68,6 +68,7 @@ std::vector<u8> wad_decompress(ByteView bytes) {
     const std::size_t end = total - kWadHeaderSize;
     std::size_t ptr = 0;
     std::vector<u8> out;
+
     out.reserve(total * 2);
 
     auto next = [&]() -> u8 {
@@ -109,6 +110,7 @@ std::vector<u8> wad_decompress(ByteView bytes) {
         // A flag below 0x10 starts a literal run.
         if (flag < 0x10) {
             const std::size_t n = flag == 0 ? std::size_t{next()} + 18 : std::size_t{flag} + 3;
+
             literals(n);
 
             // The format never puts two literal runs in a row, so a second one means a damaged
@@ -165,10 +167,12 @@ std::vector<u8> wad_decompress(ByteView bytes) {
             length = ml + 2;
             const u8 b1 = next();
             const u8 b2 = next();
+
             displacement = std::size_t{b2} * 0x40 + (b1 >> 2) + 1;
             little = b1;
         } else {
             const u8 b1 = next();
+
             length = (flag >> 5) + 1;
             displacement = std::size_t{b1} * 8 + ((flag >> 2) & 7) + 1;
             little = flag;
@@ -194,6 +198,7 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
     const std::size_t end = total - kWadHeaderSize;
     std::size_t ptr = 0;
     std::vector<u8> out;
+
     out.reserve(total * 2);
 
     auto next = [&]() -> u8 {
@@ -211,6 +216,7 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
         }
 
         const std::size_t into = back - out.size();
+
         if (into > before.size()) {
             fail("WAD: a match starts before the memory");
         }
@@ -220,8 +226,10 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
 
     // Bytes the last little literals wrote past the output, until the output covers them.
     std::vector<u8> spill;
+
     auto put = [&](u8 byte) {
         out.push_back(byte);
+
         if (!spill.empty()) {
             spill.erase(spill.begin());
         }
@@ -229,6 +237,7 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
 
     // The routine's own end check, between packets only.
     bool literal_last = false;
+
     while (ptr < end) {
         const u8 flag = next();
 
@@ -239,6 +248,7 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
             }
 
             const std::size_t n = flag == 0 ? std::size_t{next()} + 18 : std::size_t{flag} + 3;
+
             for (std::size_t i = 0; i < n; ++i) {
                 put(next());
             }
@@ -290,10 +300,12 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
             length = ml + 2;
             const u8 b1 = next();
             const u8 b2 = next();
+
             displacement = std::size_t{b2} * 0x40 + (b1 >> 2) + 1;
             little = b1;
         } else {
             const u8 b1 = next();
+
             length = (flag >> 5) + 1;
             displacement = std::size_t{b1} * 8 + ((flag >> 2) & 7) + 1;
             little = flag;
@@ -306,15 +318,20 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
 
         // The routine stores three little literal bytes and keeps as many as the packet has.
         const std::size_t n = little & 3;
+
         if (n != 0) {
             u8 three[3];
+
             for (u8& byte : three) {
                 byte = next();
             }
+
             ptr -= 3 - n;
+
             for (std::size_t i = 0; i < n; ++i) {
                 put(three[i]);
             }
+
             spill.assign(three + n, three + 3);
         }
 
@@ -323,7 +340,9 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
 
     // The bytes the last little literals wrote past the output stay written.
     const std::size_t size = out.size();
+
     out.insert(out.end(), spill.begin(), spill.end());
+
     return {std::move(out), size};
 }
 
@@ -382,6 +401,7 @@ public:
         // The shortest form fits a short match at a short distance.
         if (length <= kLittleMaxLength && displacement <= kLittleWindow) {
             const std::size_t d = displacement - 1;
+
             head[size++] = static_cast<u8>(((length - 1) << 5) | ((d & 7) << 2) | l);
             head[size++] = static_cast<u8>(d >> 3);
         } else if (displacement <= kMediumWindow) {
@@ -417,6 +437,7 @@ public:
 
     std::vector<u8> finish() {
         const u32 total = static_cast<u32>(m_out.size());
+
         std::memcpy(m_out.data() + 3, &total, sizeof total);
         return std::move(m_out);
     }
@@ -439,6 +460,7 @@ private:
 
     void dummy(std::size_t at, std::size_t n) {
         const u8 head[3] = {0x11, static_cast<u8>(n), 0x00};
+
         packet(head, at, n);
     }
 
@@ -485,6 +507,7 @@ std::vector<Match> find_matches(ByteView data) {
 
     std::vector<s64> head(std::size_t{1} << kHashBits, -1);
     std::vector<s64> prev(n, -1);
+
     auto hash = [&](std::size_t i) {
         const u32 v = u32{d[i]} | u32{d[i + 1]} << 8 | u32{d[i + 2]} << 16;
         return static_cast<std::size_t>((v * 2654435761u) >> (32 - kHashBits));
@@ -493,6 +516,7 @@ std::vector<Match> find_matches(ByteView data) {
         // Only positions with three bytes left can be hashed.
         if (i + 3 <= n) {
             const std::size_t h = hash(i);
+
             prev[i] = head[h];
             head[h] = static_cast<s64>(i);
         }
@@ -562,6 +586,7 @@ std::vector<Match> find_matches(ByteView data) {
 std::vector<u8> wad_compress(ByteView data) {
     const std::vector<Match> matches = find_matches(data);
     Encoder e(data);
+
     e.free_literals(0, matches.empty() ? data.size() : matches.front().at);
 
     // Emit each match with the literals that follow it.

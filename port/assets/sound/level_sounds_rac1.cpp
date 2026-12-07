@@ -132,6 +132,7 @@ LevelSounds parse_level_sounds_rac1(
         const s16 offset = core_index.s16_at(at);
         const s16 count = core_index.s16_at(at + 2);
         ClassSounds cs;
+
         cs.o_class = classes[c].o_class;
 
         // A class with no remapped sounds has a zero count.
@@ -147,6 +148,7 @@ LevelSounds parse_level_sounds_rac1(
         // Only classes with a blob have sound definitions of their own.
         if (classes[c].blob_offset > 0) {
             u8 header_count = 0;
+
             cs.defs = blob_defs(
                 core_data, static_cast<std::size_t>(classes[c].blob_offset), header_count
             );
@@ -277,6 +279,7 @@ std::vector<SoundInstance> parse_sound_instances_rac1(ByteView gameplay) {
     }
 
     const auto n = static_cast<std::size_t>(count);
+
     gameplay.check(p + 0x10, kSoundInstanceSize * n, "sound instances");
     std::vector<SoundInstance> out(n);
 
@@ -284,6 +287,7 @@ std::vector<SoundInstance> parse_sound_instances_rac1(ByteView gameplay) {
     for (std::size_t i = 0; i < n; ++i) {
         const std::size_t o = p + 0x10 + kSoundInstanceSize * i;
         SoundInstance& s = out[i];
+
         s.o_class = gameplay.s16_at(o);
         s.m_class = gameplay.s16_at(o + 2);
         s.pvar_index = gameplay.s32_at(o + 8);
@@ -335,6 +339,7 @@ std::vector<EnvSamplePoint> parse_env_sample_points_rac1(ByteView gameplay) {
     for (std::size_t i = 0; i < out.size(); ++i) {
         const std::size_t o = p + 0x10 + kEnvSamplePointSize * i;
         EnvSamplePoint& e = out[i];
+
         e.position = {gameplay.f32_at(o), gameplay.f32_at(o + 4), gameplay.f32_at(o + 8)};
         e.reverb_depth = gameplay.s32_at(o + 0x20);
         e.reverb_type = gameplay.u8_at(o + 0x24);

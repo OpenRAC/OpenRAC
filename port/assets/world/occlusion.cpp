@@ -26,6 +26,7 @@ namespace {
 // A mask with every bit set: nothing is culled.
 OcclusionMask all_visible() {
     OcclusionMask m;
+
     m.fill(0xff);
     return m;
 }
@@ -176,6 +177,7 @@ std::optional<OcclusionCell> OcclusionGrid::cell_for(const std::array<float, 3>&
 OcclusionGrid read_occlusion_grid(Game game, ByteView block) {
     require_world_layout(game, "occlusion grid");
     OcclusionGrid grid;
+
     grid.masks_offset = block.s32_at(0);
     grid.z_base = block.u16_at(4);
     grid.z_count = block.u16_at(6);
@@ -241,6 +243,7 @@ OcclusionGrid read_occlusion_grid(Game game, ByteView block) {
         static_cast<std::size_t>(grid.masks_offset), count, "occlusion masks"
     );
     grid.raw = block.to_vector();
+
     return grid;
 }
 
@@ -280,6 +283,7 @@ OcclusionMappings read_occlusion_mappings(Game game, ByteView section) {
     const auto ni = static_cast<std::size_t>(ties);
     const auto nm = static_cast<std::size_t>(mobys);
     OcclusionMappings out;
+
     // Reads `n` mappings at `at` into one table.
     auto read = [&](std::size_t at, std::size_t n, std::vector<OcclusionMapping>& into) {
         section.check(at, n * 8, "occlusion mappings");
@@ -292,6 +296,7 @@ OcclusionMappings read_occlusion_mappings(Game game, ByteView section) {
     read(0x10, nt, out.tfrag);
     read(0x10 + nt * 8, ni, out.tie);
     read(0x10 + (nt + ni) * 8, nm, out.moby);
+
     return out;
 }
 
@@ -366,6 +371,7 @@ void resolve_tie_occlusion(
         }
 
         const u32 key = static_cast<u16>(tie_occlusion_index[i]);
+
         const auto it = std::find_if(mappings.tie.begin(), mappings.tie.end(), [&](const auto& m) {
             return static_cast<u32>(m.occlusion_id) == key;
         });
@@ -398,6 +404,7 @@ void resolve_moby_occlusion(
         }
 
         const s32 key = static_cast<s16>(m.spawn_id);
+
         const auto it =
             std::find_if(mappings.moby.begin(), mappings.moby.end(), [&](const auto& r) {
                 return r.occlusion_id == key;
@@ -435,6 +442,7 @@ LevelOcclusion resolve_level_occlusion(
     resolve_tfrag_occlusion(*mappings, tfrag_keys, out);
     resolve_tie_occlusion(*mappings, tie_occlusion_index, out);
     resolve_moby_occlusion(*mappings, mobys, out);
+
     return out;
 }
 

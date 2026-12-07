@@ -100,6 +100,7 @@ std::optional<ShadowBlock> moby_class_shadow(ByteView class_blob) {
     }
 
     const std::size_t start = static_cast<std::size_t>(skeleton) - 16 * qw;
+
     return parse_shadow_block(class_blob.sub(start, 16 * qw, "moby shadow block"));
 }
 

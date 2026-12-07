@@ -28,7 +28,9 @@ std::string_view field(std::string_view line, std::size_t& at, bool last) {
     const std::size_t end = last ? line.size() : line.find('\t', at);
     const std::size_t stop = end == std::string_view::npos ? line.size() : end;
     const std::string_view out = line.substr(at, stop - at);
+
     at = stop + 1;
+
     return out;
 }
 
@@ -54,6 +56,7 @@ private:
 
 bool SectorMap::present(const std::filesystem::path& folder) {
     std::error_code error;
+
     return std::filesystem::is_regular_file(folder / kSectorMapName, error);
 }
 
@@ -83,6 +86,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
             if (line != kSectorMapHeader) {
                 throw IoError(std::format("{} is not a sector map of version 1", path.string()));
             }
+
             continue;
         }
 
@@ -93,6 +97,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
         std::size_t at = 0;
         SectorRun run;
         const std::string_view text = line;
+
         const bool parsed = number(field(text, at, false), run.first)
                             && number(field(text, at, false), run.sectors)
                             && number(field(text, at, false), run.bytes);
@@ -108,6 +113,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
 
         // Paths are "/"-separated and relative to the folder; none climbs out of it.
         const std::filesystem::path relative = std::filesystem::path(file).lexically_normal();
+
         if (relative.is_absolute() || relative.empty() || *relative.begin() == "..") {
             throw IoError(
                 std::format("{}:{}: a file outside the folder", path.string(), number_of_line)
@@ -131,6 +137,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
     }
 
     map.m_sectors = static_cast<u32>(next);
+
     return map;
 }
 
@@ -140,6 +147,7 @@ std::size_t SectorMap::run_at(u32 sector) const {
         std::upper_bound(m_runs.begin(), m_runs.end(), sector, [](u32 s, const SectorRun& run) {
             return s < run.first;
         });
+
     return static_cast<std::size_t>(it - m_runs.begin()) - 1;
 }
 
@@ -150,6 +158,7 @@ void SectorMap::read_run(std::size_t run, u64 at, std::span<u8> dst) const {
 
     if (from_file > 0) {
         std::lock_guard lock(*m_lock);
+
         auto found =
             std::find_if(m_open.begin(), m_open.end(), [&](const Open& o) { return o.run == run; });
 
@@ -169,6 +178,7 @@ void SectorMap::read_run(std::size_t run, u64 at, std::span<u8> dst) const {
         }
 
         std::ifstream& file = *found->file;
+
         file.clear();
         file.seekg(static_cast<std::streamoff>(at));
         file.read(reinterpret_cast<char*>(dst.data()), static_cast<std::streamsize>(from_file));
@@ -202,6 +212,7 @@ std::size_t SectorMap::read_some(u64 offset, std::span<u8> dst) const {
         const SectorRun& r = m_runs[run];
         const u64 start = static_cast<u64>(r.first) * kSectorSize;
         const u64 length = static_cast<u64>(r.sectors) * kSectorSize;
+
         const std::size_t part =
             static_cast<std::size_t>(std::min<u64>(total - done, start + length - at));
         read_run(run, at - start, dst.subspan(done, part));

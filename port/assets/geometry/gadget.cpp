@@ -21,6 +21,7 @@ std::vector<GadgetClass> parse_gadget_classes(
     ByteView core_data
 ) {
     std::vector<GadgetClass> out;
+
     out.reserve(gadgets.size());
 
     // One gadget at a time: validate its table entry, unpack its stream, attach its class entry.
@@ -108,6 +109,7 @@ std::vector<ClassTexture> class_textures(
         if (e.width > 0 && e.height > 0 && e.data_offset >= 0 && e.palette >= 0) {
             const auto w = static_cast<u32>(e.width);
             const auto h = static_cast<u32>(e.height);
+
             t.image = decode_indexed8(
                 textures_block.sub(
                     static_cast<std::size_t>(e.data_offset), std::size_t{w} * h, "texture pixels"

@@ -37,6 +37,7 @@ std::vector<std::pair<std::string, ByteRange>> data_members(const LevelDataHeade
     }
 
     m.emplace_back("core_data", dh.core_data);
+
     return m;
 }
 
@@ -44,6 +45,7 @@ std::vector<std::pair<std::string, ByteRange>> data_members(const LevelDataHeade
 
 std::vector<std::pair<std::string, ByteView>> LevelFiles::files() const {
     std::vector<std::pair<std::string, ByteView>> out;
+
     out.emplace_back("level_header.bin", ByteView(level_header));
     auto add = [&](std::string name, const std::optional<std::vector<u8>>& m) {
         // Optional lumps are listed only when the level has them.
@@ -66,6 +68,7 @@ std::vector<std::pair<std::string, ByteView>> LevelFiles::files() const {
     add("gameplay_ntsc.bin", gameplay_ntsc);
     add("gameplay_pal.bin", gameplay_pal);
     add("occlusion.bin", occlusion);
+
     return out;
 }
 
@@ -160,6 +163,7 @@ std::string Disc::boot_executable_path() const {
     }
 
     const std::vector<u8> bytes = m_iso.read_file(*cnf);
+
     const auto parsed =
         SystemCnf::parse({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
 
@@ -241,6 +245,7 @@ LevelFiles Disc::level(u32 id) const {
     const TocLevel& lv = toc_level(id);
     const LevelHeader& h = lv.header;
     LevelFiles f;
+
     f.id = id;
     f.header = h;
     f.level_header = m_iso.read_bytes(u64{lv.header_sector} * kSector, m_layout->level_header_size);
@@ -255,6 +260,7 @@ LevelFiles Disc::level(u32 id) const {
         static_cast<u64>(h.data.offset) * kSector, static_cast<u64>(h.data.size) * kSector
     );
     const LevelDataHeader dh = parse_level_data_header(data);
+
     auto lump = [&](ByteRange r, std::string_view what) -> std::optional<std::vector<u8>> {
         // A lump that is not present has no bytes.
         if (!r.present()) {
@@ -280,6 +286,7 @@ LevelFiles Disc::level(u32 id) const {
     f.gameplay_ntsc = sector_range(h.gameplay_ntsc);
     f.gameplay_pal = sector_range(h.gameplay_pal);
     f.occlusion = sector_range(h.occlusion);
+
     return f;
 }
 
@@ -288,6 +295,7 @@ std::vector<DiscFile> Disc::level_group_files(u32 id) const {
     const LevelHeader& h = lv.header;
     const std::string dir = std::format("levels/{:02}", id);
     std::vector<DiscFile> out;
+
     out.push_back(
         {dir + "/level_header.bin", u64{lv.header_sector} * kSector, m_layout->level_header_size}
     );
@@ -399,6 +407,7 @@ std::vector<StreamLump> Disc::global_lumps() const {
             }
 
             const u32 n = ++seen[base];
+
             out.push_back({n > 1 ? std::format("{}.{}", base, n) : base, sector, bytes});
         }
     }
@@ -519,6 +528,7 @@ std::optional<std::vector<u8>> Disc::scene_speech(u32 id, std::size_t k, std::si
     }
 
     const u32 sector = static_cast<u32>(s);
+
     return m_iso.read_bytes(u64{sector} * kSector, probe(sector));
 }
 

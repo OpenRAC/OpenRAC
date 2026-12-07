@@ -31,6 +31,7 @@ std::array<V4, 3> unit_columns(const TieInstance& inst) {
     for (std::size_t i = 0; i < 3; ++i) {
         const u32 inv = ps2::div(ps2::kOne, lengths[i]);
         const V4 c = ps2::bits(inst.matrix[i]);
+
         out[i] = {ps2::mul(c[0], inv), ps2::mul(c[1], inv), ps2::mul(c[2], inv), inv};
     }
 
@@ -46,6 +47,7 @@ std::array<u32, 3> tie_column_lengths(const TieInstance& inst) {
     // One length per axis column.
     for (std::size_t i = 0; i < 3; ++i) {
         const V4 c = ps2::bits(inst.matrix[i]);
+
         out[i] = ps2::sqrt(ps2::dot3(c, c));
     }
 
@@ -77,6 +79,7 @@ std::array<f32, 4> tie_instance_centre(const TieClass& tie, const TieInstance& i
     // The radius: bsphere.w * max(|c0|, |c1|, |c2|) (FPU mul.s; the max is a
     // float compare).
     const auto lengths = tie_column_lengths(inst);
+
     const f32 longest =
         std::max({ps2::to_float(lengths[0]), ps2::to_float(lengths[1]), ps2::to_float(lengths[2])});
     c[3] = ps2::mul(b[3], ps2::bits(longest));
@@ -96,6 +99,7 @@ InstanceLightRegs tie_light_regs(
 ) {
     // Run-time record +0x1c = the low half of directional_lights.
     const auto select = static_cast<u16>(inst.directional_lights);
+
     auto set = [&](u32 i) -> const DirLightSet& {
         return bank.sets[i & 0xf];
     };
@@ -104,6 +108,7 @@ InstanceLightRegs tie_light_regs(
     // A zero high byte means one plain set; anything else is a blend of two.
     if ((select & 0xff00) == 0) {
         const DirLightSet& s = set(select);
+
         ca = ps2::bits(s.color_a);
         da = ps2::bits(s.dir_a);
         cb = ps2::bits(s.color_b);
@@ -115,6 +120,7 @@ InstanceLightRegs tie_light_regs(
         const u32 w = ps2::sub(ps2::kOne, t);
         const DirLightSet& a = set(select);
         const DirLightSet& b = set(u32{select} >> 4);
+
         auto blend = [&](const std::array<f32, 4>& x, const std::array<f32, 4>& y) {
             return ps2::add(ps2::scale(ps2::bits(x), w), ps2::scale(ps2::bits(y), t));
         };
@@ -127,12 +133,14 @@ InstanceLightRegs tie_light_regs(
         // vrsqrt Q, vf0w, |d|^2; vmulq.xyz (w kept).
         for (V4* d : {&da, &db}) {
             const u32 q = ps2::rsqrt(ps2::kOne, ps2::dot3(*d, *d));
+
             *d = {ps2::mul((*d)[0], q), ps2::mul((*d)[1], q), ps2::mul((*d)[2], q), (*d)[3]};
         }
     }
 
     const u32 wa = ps2::add(0, ca[3]);
     const u32 wb = ps2::add(0, cb[3]);
+
     ca[3] = 0;
     cb[3] = 0;
 
@@ -148,6 +156,7 @@ InstanceLightRegs tie_light_regs(
     V4 dp = point.direction;
     V4 cp = point.color;
     const u32 wp = ps2::add(0, cp[3]);
+
     cp[3] = 0;
     dp[3] = 0;
 
@@ -155,6 +164,7 @@ InstanceLightRegs tie_light_regs(
     // vf5 * d.y + vf6 * d.z, i.e. L = -N^T d: the light in class space,
     // pointing toward the light.
     const auto n = unit_columns(inst);
+
     auto class_space = [&](const V4& d) {
         V4 l{};
 
@@ -174,6 +184,7 @@ InstanceLightRegs tie_light_regs(
     const V4 lb = class_space(db);
     const V4 lp = class_space(dp);
     InstanceLightRegs regs;
+
     regs.colors = {ca, cb, cp};
     regs.back = {wa, wb, wp};
 
@@ -205,6 +216,7 @@ std::array<std::array<u8, 4>, kTieLightSlots> light_tie_instance(
     // Light each of the 64 slots with its class normal and this instance's ambient.
     for (std::size_t j = 0; j < kTieLightSlots; ++j) {
         const std::array<s16, 4> n = j < tie.normals.size() ? tie.normals[j] : std::array<s16, 4>{};
+
         out[j] = light_tie_slot(regs, n, inst.ambient_rgbas[j]);
     }
 

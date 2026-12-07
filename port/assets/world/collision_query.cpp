@@ -250,6 +250,7 @@ struct Kernels {
     // vmul t, a, b; vadday.x ACC, t, t; vmaddz.x d, one, t: (x + y) + 1 * z.
     static F dot_x(const V3& a, const V3& b) {
         const V3 p = vmul(a, b);
+
         return M::add(M::add(p[0], p[1]), M::mul(one(), p[2]));
     }
 
@@ -257,6 +258,7 @@ struct Kernels {
     // kernels use where the sign is read from bit 63.
     static F dot_y(const V3& a, const V3& b) {
         const V3 p = vmul(a, b);
+
         return M::add(M::add(p[1], p[0]), M::mul(one(), p[2]));
     }
 
@@ -276,6 +278,7 @@ struct Kernels {
         for (std::size_t k = 0; k < 3; ++k) {
             const bool below = static_cast<s16>(h[k] - lo[k]) < 0;
             const bool above = static_cast<s16>(hi[k] - h[k]) < 0;
+
             code |= (u32{below} | u32{above} << 1) << (8 * k);
         }
 
@@ -288,11 +291,13 @@ struct Kernels {
         const CollisionCell& cell, const std::array<s16, 3>& lo, const std::array<s16, 3>& hi
     ) {
         std::vector<Vertex> out;
+
         out.reserve(cell.packed.size());
 
         // Decode every packed vertex of the cell once, so each triangle test reuses it.
         for (const PackedCollisionVertex& pv : cell.packed) {
             const auto f = pv.fields();
+
             const std::array<s16, 3> h{
                 static_cast<s16>(f[0] << 6),
                 static_cast<s16>(f[1] << 6),
@@ -317,9 +322,11 @@ struct Kernels {
         const std::size_t count =
             cell.header.extended ? cell.header.face_count : (cell.header.face_count & 0xff);
         const std::size_t faces = std::min<std::size_t>(count, cell.faces.size());
+
         const std::size_t quads =
             std::min({std::size_t{cell.header.quad_count}, cell.faces.size(), cell.quad_v3.size()});
         std::vector<Triangle> out;
+
         out.reserve(faces + quads);
 
         // First every face as (v0, v1, v2).
@@ -331,6 +338,7 @@ struct Kernels {
         // do.
         for (std::size_t i = 0; i < quads; ++i) {
             const auto& f = cell.faces[i];
+
             out.push_back({{f.v[0], f.v[2], cell.quad_v3[i]}, f.type});
         }
 
@@ -346,6 +354,7 @@ struct Kernels {
     // The cell at integer coordinates `c`, or null when it is empty or missing.
     static const CollisionCell* cell_of(const CollisionMesh& mesh, const Int3& c) {
         const CollisionCell* cell = mesh.find_cell(c[0], c[1], c[2]);
+
         // A cell without vertices is skipped (none is on the disc).
         return cell && cell->header.vertex_count != 0 ? cell : nullptr;
     }
@@ -369,6 +378,7 @@ struct Kernels {
         const V3& centre
     ) {
         const V3 v0_abs = vadd(v0, centre);
+
         return {
             0x1000 + type, vadd(point, v0_abs), normal, {v0_abs, vadd(e1, v0_abs), vadd(e2, v0_abs)}
         };
@@ -378,6 +388,7 @@ struct Kernels {
     // world units; `pushed` is the push-out centre of the volume queries, if any.
     static CollisionHit output(const Best& b, F best, const std::optional<V3>& pushed, F scale) {
         CollisionHit hit;
+
         hit.kind = b.kind;
         hit.point = out3(vmuls(b.point, scale));
 
@@ -394,6 +405,7 @@ struct Kernels {
         }
 
         hit.best = M::out(best);
+
         return hit;
     }
 
@@ -412,6 +424,7 @@ struct Kernels {
 
             // The larger end is not below 1024, so the segment leaves the grid.
             const F limit = M::lit(expanded ? k131072Bits : k1024Bits);
+
             if (!M::neg(M::sub(M::max(a[k], b[k]), limit))) {
                 return false;
             }
@@ -463,6 +476,7 @@ struct Kernels {
             s32 at = e[k] - s[k] >= 0 ? s[k] : s[k] + 1;
             const s32 end = e[k] - s[k] >= 0 ? e[k] : e[k] + 1;
             const s32 step = e[k] - s[k] >= 0 ? 1 : -1;
+
             dir[k] = step;
 
             // One plane per cell boundary crossed, in the direction the segment moves along this
@@ -472,6 +486,7 @@ struct Kernels {
                 // The plane at*4 in x1024 units; t = (plane - a) / d clamped
                 // to [0, 1] on its bits.
                 const F t = M::mul(M::sub(M::itof(at * 4096), a1024[k]), q);
+
                 lists[k].push_back(M::clamp01(t));
             }
         }
@@ -479,10 +494,12 @@ struct Kernels {
         // Merge on the bits; ties go x, then y, then z.
         const std::size_t total = lists[0].size() + lists[1].size() + lists[2].size();
         std::vector<WalkEntry> out;
+
         out.reserve(total + 1);
         out.push_back({M::lit(0), s});
         Int3 cell = s;
         std::array<std::size_t, 3> next{};
+
         auto head = [&](std::size_t k) {
             return next[k] < lists[k].size() ? lists[k][next[k]] : M::lit(kWalkEndBits);
         };
@@ -616,6 +633,7 @@ struct Kernels {
 
         // A segment outside the grid hits nothing.
         const bool expanded = mesh.has_extended_leaf_index || mesh.has_extended_slab_index;
+
         if (!in_world(a, b, expanded)) {
             return std::nullopt;
         }
@@ -769,6 +787,7 @@ struct Kernels {
         for (std::size_t k = 0; k < 3; ++k) {
             // The high corner reaches 1024, so the volume leaves the grid.
             const F limit = M::lit(expanded ? k131072Bits : k1024Bits);
+
             if (!M::neg(M::sub(v.hi[k], limit))) {
                 return std::nullopt;
             }
@@ -784,6 +803,7 @@ struct Kernels {
         v.hi1024 = vmuls(v.hi, M::lit(k1024Bits));
         v.h1024 = height ? M::mul(M::in(*height), M::lit(k1024Bits)) : M::lit(0);
         v.rr = M::mul(v.r1024, v.r1024);
+
         return v;
     }
 
@@ -818,10 +838,12 @@ struct Kernels {
                     for (std::size_t k = 0; k < 3; ++k) {
                         const F cmin = M::itof(c[k] * 4096);
                         const F cmax = M::add(cmin, M::lit(k4096Bits));
+
                         p[k] = M::min(M::max(cmin, v.c1024[k]), cmax);
                     }
 
                     const V3 sq = vmul(vsub(p, v.c1024), vsub(p, v.c1024));
+
                     const F s = M::add(
                         M::add(M::add(negative_rr, sq[0]), M::mul(one(), sq[1])),
                         M::mul(one(), sq[2])
@@ -858,6 +880,7 @@ struct Kernels {
         }
 
         f.c_rel = vsub(v.c1024, f.centre);
+
         return f;
     }
 
@@ -873,6 +896,7 @@ struct Kernels {
         // The capsule pushes out from the nearest point of its axis, not from its base.
         if (capsule) {
             const F up = M::sub(b.point[2], v.c1024[2]);
+
             k = M::max(M::min(up, v.h1024), M::lit(0));
             d[2] = M::add(d[2], k);
         }
@@ -892,6 +916,7 @@ struct Kernels {
     static V3 edge_point(const V3& p, const V3& a, const V3& b) {
         const V3 ba = vsub(b, a);
         F t = M::div(dot_x(vsub(p, a), ba), dot_x(ba, ba));
+
         t = M::min(M::max(M::add(M::lit(0), t), M::lit(0)), one());
         return vmadds(a, ba, t);
     }
@@ -955,6 +980,7 @@ struct Kernels {
     // The squared length of the offset to the plane, summed in the kernels' order.
     static F plane_distance2(const V3& nq) {
         const V3 sq = vmul(nq, nq);
+
         return M::add(M::add(sq[0], sq[1]), M::mul(one(), sq[2]));
     }
 
@@ -996,6 +1022,7 @@ struct Kernels {
         const V3 e2 = vsub(v2, v0);
         const V3 bottom = vsub(c_rel, v0);  // vf4: base - v0
         V3 top = bottom;                    // vf5: top - v0
+
         top[2] = M::add(top[2], h);
         const V3 n = cross(e2, e1);
         const F sb = dot_x(bottom, n);
@@ -1007,6 +1034,7 @@ struct Kernels {
         }
 
         const F nn = dot_x(n, n);
+
         // The axis point (vf13) and its plane offset N * Q (vf8): 0x213bd8,
         // k = clamp(pz - base.z, 0, h), axis = (base.x, base.y, k + base.z).
         auto axis_at = [&](F pz) {
@@ -1057,6 +1085,7 @@ struct Kernels {
         }
 
         const V3 p = vsub(axis.first, axis.second);
+
         const auto nearest =
             nearest_on_triangle(p, plane_distance2(axis.second), axis.first, e1, e2, n, best);
 
@@ -1164,6 +1193,7 @@ struct Kernels {
             const F rr = M::add(r64, M::itof(g.sphere[3]));
             const V3 d = vsub(s, c64);
             const V3 sq = vmul(d, d);
+
             const F cull = M::add(
                 M::add(M::sub(sq[1], M::mul(rr, rr)), M::mul(one(), sq[0])), M::mul(one(), sq[2])
             );
@@ -1229,6 +1259,7 @@ struct Kernels {
         const F q = M::div(r64, M::sqrt(best_d));  // vrsqrt Q, vf30.x, vf24.x
         const V3 d = vmuls(vmuls(vsub(c64, best->point), q), M::lit(kInv64Bits));
         const V3 push = vadd(d, vmuls(best->point, M::lit(kInv64Bits)));
+
         return output(*best, best_d, push, M::lit(kInv64Bits));
     }
 };
@@ -1271,6 +1302,7 @@ struct SphereOp {
             std::nullopt,
             mesh.has_extended_leaf_index || mesh.has_extended_slab_index
         );
+
         return v ? Kernels<M>::volume_query(mesh, *v, false, flags) : std::nullopt;
     }
 };

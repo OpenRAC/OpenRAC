@@ -31,6 +31,7 @@ std::array<s32, 3> PackedCollisionVertex::fields() const {
 // X and Y are in 1/16 units, Z in 1/64 (the scales Wrench uses, see collision.h).
 std::array<float, 3> PackedCollisionVertex::offset() const {
     const auto f = fields();
+
     return {
         static_cast<float>(f[0]) / 16.0f,
         static_cast<float>(f[1]) / 16.0f,
@@ -41,6 +42,7 @@ std::array<float, 3> PackedCollisionVertex::offset() const {
 // Float addition of the cell centre and the offset, in the game's order.
 std::array<float, 3> PackedCollisionVertex::world(const std::array<float, 3>& centre) const {
     const auto o = offset();
+
     return {centre[0] + o[0], centre[1] + o[1], centre[2] + o[2]};
 }
 
@@ -67,6 +69,7 @@ std::size_t CollisionLeafHeader::payload_size() const {
     if (extended) {
         return 16 + 4 * std::size_t{vertex_count} + 16 * std::size_t{face_count};
     }
+
     return 4 + 4 * std::size_t{vertex_count} + 4 * std::size_t{face_count} + quad_count;
 }
 
@@ -91,6 +94,7 @@ std::array<float, 3> CollisionCell::low_corner() const {
 // Throws (via at()) for a face index past the cell's faces.
 std::array<u32, 4> CollisionCell::face_indices(std::size_t face) const {
     const CollisionFace& f = faces.at(face);
+
     // Only quads have a fourth index stored; a triangle repeats its first.
     return {f.v[0], f.v[1], f.v[2], is_quad(face) ? quad_v3.at(face) : f.v[0]};
 }
@@ -108,6 +112,7 @@ std::array<float, 4> HeroCollisionGroup::sphere_world() const {
 // Hero vertices are absolute, unsigned at 1/64.
 std::array<float, 3> HeroCollisionGroup::vertex_world(std::size_t i) const {
     const auto& v = vertices.at(i);
+
     return {
         static_cast<float>(v[0]) / 64.0f,
         static_cast<float>(v[1]) / 64.0f,
@@ -118,6 +123,7 @@ std::array<float, 3> HeroCollisionGroup::vertex_world(std::size_t i) const {
 // Binary search over the cells, which are sorted by (z, y, x) in tree order.
 const CollisionCell* CollisionMesh::find_cell(s32 x, s32 y, s32 z) const {
     const auto key = std::make_tuple(z, y, x);
+
     auto it = std::lower_bound(
         cells.begin(),
         cells.end(),
@@ -178,6 +184,7 @@ CollisionNode checked_node(
     }
 
     mesh.check(at + 4, node.count * entry_size, what);
+
     return node;
 }
 
@@ -194,15 +201,20 @@ CollisionCell read_leaf(
     const std::vector<u32>& extended_leaf_offsets
 ) {
     u32 leaf_offset = word >> 8;
+
     if (indexed) {
         const u32 index = word >> 8;
+
         if (index == 0 || index > extended_leaf_offsets.size()) {
             fail("collision: expanded leaf directory index is out of range");
         }
+
         leaf_offset = extended_leaf_offsets[index - 1];
     }
+
     const std::size_t leaf = leaf_offset;
     CollisionCell cell;
+
     cell.x = x;
     cell.y = y;
     cell.z = z;
@@ -212,10 +224,12 @@ CollisionCell read_leaf(
     std::size_t vertex_at = leaf + 4;
     std::size_t face_at = 0;
     std::size_t leaf_bytes = 0;
+
     if (extended) {
         if (mesh.u32_at(leaf) != 0x58434C52u) {
             fail("collision: cell ({}, {}, {}) has an unknown extended-leaf marker", x, y, z);
         }
+
         leaf_bytes = mesh.u32_at(leaf + 4);
         cell.header.face_count = mesh.u32_at(leaf + 12);
         cell.header.vertex_count = mesh.u32_at(leaf + 8);
@@ -224,14 +238,17 @@ CollisionCell read_leaf(
         vertex_at = leaf + 16;
         face_at = vertex_at + 4 * std::size_t{cell.header.vertex_count};
         const std::size_t needed = face_at - leaf + 16 * std::size_t{cell.header.face_count};
+
         if (leaf_bytes < 16 || (leaf_bytes & 15) != 0 || needed > leaf_bytes) {
             fail("collision: cell ({}, {}, {}) has an invalid extended-leaf size", x, y, z);
         }
+
         mesh.check(leaf, leaf_bytes, "extended collision leaf");
     } else {
         cell.header = {mesh.u16_at(leaf), mesh.u8_at(leaf + 2), mesh.u8_at(leaf + 3), false};
         face_at = leaf + 4 + 4 * std::size_t{cell.header.vertex_count};
     }
+
     const std::size_t faces = cell.header.face_count;
     const std::size_t vertices = cell.header.vertex_count;
     const std::size_t quads = cell.header.quad_count;
@@ -252,11 +269,13 @@ CollisionCell read_leaf(
         leaf_bytes = cell.header.size_qwords() * kLeafUnitBytes;
         mesh.check(leaf, leaf_bytes, "collision leaf");
     }
+
     const std::array<float, 3> centre = cell.centre();
 
     // Vertices come first, one packed word each, and are also kept as world positions.
     for (std::size_t i = 0; i < vertices; ++i) {
         const PackedCollisionVertex p{mesh.u32_at(vertex_at + 4 * i)};
+
         cell.packed.push_back(p);
         cell.vertices.push_back(p.world(centre));
     }
@@ -264,6 +283,7 @@ CollisionCell read_leaf(
     // Faces follow: three vertex indices and the type byte each.
     for (std::size_t i = 0; i < faces; ++i) {
         const std::size_t at = face_at + (extended ? 16 : 4) * i;
+
         if (extended) {
             cell.faces.push_back(
                 {{mesh.u32_at(at), mesh.u32_at(at + 4), mesh.u32_at(at + 8)}, mesh.u8_at(at + 12)}
@@ -277,7 +297,9 @@ CollisionCell read_leaf(
 
     if (!extended) {
         const ByteView fourth = mesh.sub(face_at + 4 * faces, quads, "collision quad indices");
+
         cell.quad_v3.reserve(quads);
+
         for (u8 index : fourth.to_vector()) {
             cell.quad_v3.push_back(index);
         }
@@ -326,6 +348,7 @@ void read_hero_groups(ByteView hero, CollisionMesh& mesh) {
         const std::size_t data = group.data;
         const std::size_t nv = group.vertex_count;
         const std::size_t nt = group.triangle_count;
+
         hero.check(data, 8 * nv + 4 * nt, "hero collision group");
 
         // Vertices are 8 bytes: three u16 and a pad.
@@ -386,53 +409,72 @@ std::optional<std::size_t> entry_index(CollisionNode node, s32 coord) {
 CollisionMesh read_collision(Game game, ByteView block) {
     require_world_layout(game, "collision");
     CollisionMesh mesh;
+
     mesh.mesh_offset = block.s32_at(0);
     mesh.hero_offset = block.s32_at(4);
+
     if (block.u32_at(8) == 0x49434C52u) {  // "RLCI": 32-bit leaf offset table.
         mesh.has_extended_leaf_index = true;
         const std::size_t table_at = block.u32_at(12);
+
         block.check(table_at, 4, "expanded leaf offset table count");
+
         if (table_at < static_cast<std::size_t>(
                 mesh.hero_offset > 0 ? mesh.hero_offset : mesh.mesh_offset
             )) {
             fail("collision: expanded leaf offset table overlaps the mesh or hero data");
         }
+
         const u32 count = block.u32_at(table_at);
+
         if (count > 0xffffff) {
             fail("collision: expanded leaf offset table count is too large");
         }
+
         block.check(table_at + 4, 4 * std::size_t{count}, "expanded leaf offset table");
         const ByteView offsets =
             block.sub(table_at + 4, 4 * std::size_t{count}, "expanded leaf offsets");
+
         for (u32 i = 0; i < count; ++i) {
             const u32 offset = offsets.u32_at(4 * std::size_t{i});
+
             if ((offset & 15) != 0) {
                 fail("collision: expanded leaf offset is not 16-byte aligned");
             }
+
             mesh.extended_leaf_offsets.push_back(offset);
         }
     }
+
     if (block.u32_at(16) == 0x54434C52u) {  // "RLCT": root entries index 32-bit slab offsets.
         mesh.has_extended_slab_index = true;
         const std::size_t table_at = block.u32_at(20);
+
         block.check(table_at, 4, "expanded slab offset table count");
+
         if (table_at < static_cast<std::size_t>(
                 mesh.hero_offset > 0 ? mesh.hero_offset : mesh.mesh_offset
             )) {
             fail("collision: expanded slab offset table overlaps the mesh or hero data");
         }
+
         const u32 count = block.u32_at(table_at);
+
         if (count != block.u16_at(static_cast<std::size_t>(mesh.mesh_offset) + 2)) {
             fail("collision: expanded slab offset table does not match the root count");
         }
+
         block.check(table_at + 4, 4 * std::size_t{count}, "expanded slab offset table");
         const ByteView offsets =
             block.sub(table_at + 4, 4 * std::size_t{count}, "expanded slab offsets");
+
         for (u32 i = 0; i < count; ++i) {
             const u32 offset = offsets.u32_at(4 * std::size_t{i});
+
             if (offset != 0 && (offset & 3) != 0) {
                 fail("collision: expanded slab offset is not quadword aligned");
             }
+
             mesh.extended_slab_offsets.push_back(offset);
         }
     }
@@ -449,6 +491,7 @@ CollisionMesh read_collision(Game game, ByteView block) {
 
     // The mesh runs to the hero section, or to the end of the block.
     const std::size_t start = static_cast<std::size_t>(mesh.mesh_offset);
+
     const std::size_t end =
         mesh.hero_offset > 0 ? static_cast<std::size_t>(mesh.hero_offset) : block.size();
     const ByteView m = block.sub(start, end > start ? end - start : 0, "collision mesh");
@@ -465,12 +508,14 @@ CollisionMesh read_collision(Game game, ByteView block) {
         // A zero entry is a Z with no geometry.
         const u32 slab_offset = mesh.has_extended_slab_index ? mesh.extended_slab_offsets[zi]
                                                              : u32{mesh.root_entries[zi]} * 4;
+
         if (slab_offset == 0) {
             continue;
         }
 
         const auto z = static_cast<s16>(mesh.root.base + static_cast<s16>(zi));
         CollisionSlab slab;
+
         slab.offset = slab_offset;
         slab.z = z;
         slab.node = checked_node(m, slab.offset, 4, "collision y");
@@ -488,6 +533,7 @@ CollisionMesh read_collision(Game game, ByteView block) {
             }
 
             CollisionRow row;
+
             row.offset = slab.rows[yi];
             row.z = z;
             row.y = static_cast<s16>(slab.node.base + static_cast<s16>(yi));
@@ -503,6 +549,7 @@ CollisionMesh read_collision(Game game, ByteView block) {
                 // A zero word is an empty cell.
                 if (row.leaves[xi] != 0) {
                     const auto x = static_cast<s16>(row.node.base + static_cast<s16>(xi));
+
                     mesh.cells.push_back(read_leaf(
                         m,
                         x,
@@ -543,9 +590,11 @@ std::optional<u32> lookup_collision_leaf(
     }
 
     const u16 root_entry = mesh.u16_at(4 + 2 * *zi);
+
     if (extended_slab_offsets != nullptr && *zi >= extended_slab_offsets->size()) {
         fail("collision: expanded slab directory index is out of range");
     }
+
     const std::size_t slab = extended_slab_offsets != nullptr ? (*extended_slab_offsets)[*zi]
                                                               : std::size_t{root_entry} * 4;
 

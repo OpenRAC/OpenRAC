@@ -45,6 +45,7 @@ bool has_grain_data(GrainType type) {
 Grain packed_grain(const ByteView& block, std::size_t at, u32 grain_data) {
     const u32 opcode = block.u32_at(at);
     Grain grain;
+
     grain.type = static_cast<GrainType>(opcode >> 24);
     grain.delay = block.s32_at(at + 4);
     const u32 argument = opcode & 0xFFFFFF;
@@ -56,6 +57,7 @@ Grain packed_grain(const ByteView& block, std::size_t at, u32 grain_data) {
         // A record at the block's very end is read as far as the block goes.
         if (from < block.size()) {
             const std::size_t n = std::min(grain.data.size(), block.size() - from);
+
             std::memcpy(grain.data.data(), block.sub(from, n, "grain data").data(), n);
         }
 
@@ -65,6 +67,7 @@ Grain packed_grain(const ByteView& block, std::size_t at, u32 grain_data) {
     // A random delay's limit is the whole argument.
     if (grain.type == GrainType::RandDelay) {
         const s32 amount = static_cast<s32>(argument) + 1;
+
         std::memcpy(grain.data.data(), &amount, sizeof amount);
         return grain;
     }
@@ -81,12 +84,14 @@ Grain packed_grain(const ByteView& block, std::size_t at, u32 grain_data) {
     }
 
     std::memcpy(grain.data.data(), params.data(), sizeof params);
+
     return grain;
 }
 
 template <typename T>
 T grain_field(const std::array<u8, 32>& data, std::size_t offset) {
     T value;
+
     std::memcpy(&value, data.data() + offset, sizeof(T));
     return value;
 }
@@ -95,6 +100,7 @@ T grain_field(const std::array<u8, 32>& data, std::size_t offset) {
 
 Tone Grain::tone() const {
     Tone t;
+
     t.priority = static_cast<s8>(data[0]);
     t.volume = static_cast<s8>(data[1]);
     t.center_note = static_cast<s8>(data[2]);
@@ -109,11 +115,13 @@ Tone Grain::tone() const {
     t.flags = grain_field<u16>(data, 14);
     t.sample_offset = grain_field<u32>(data, 16);
     t.reserved = grain_field<u32>(data, 20);
+
     return t;
 }
 
 LfoSettings Grain::lfo() const {
     LfoSettings l;
+
     l.which = data[0];
     l.target = data[1];
     l.target_extra = data[2];
@@ -123,11 +131,13 @@ LfoSettings Grain::lfo() const {
     l.flags = grain_field<u16>(data, 8);
     l.start_offset = grain_field<u16>(data, 10);
     l.step_size = grain_field<u32>(data, 12);
+
     return l;
 }
 
 ChildSoundParams Grain::child_sound() const {
     ChildSoundParams p;
+
     p.volume = grain_field<s32>(data, 0);
     p.pan = grain_field<s32>(data, 4);
 
@@ -137,6 +147,7 @@ ChildSoundParams Grain::child_sound() const {
     }
 
     p.sound_id = grain_field<s32>(data, 12);
+
     return p;
 }
 
@@ -170,11 +181,13 @@ std::optional<std::size_t> SoundBank::extent_at(u32 offset) const {
 
 std::span<const Grain> SoundBank::sound_grains(std::size_t sound) const {
     const SfxSound& s = sounds.at(sound);
+
     return std::span<const Grain>(grains).subspan(s.first_grain, s.grain_count);
 }
 
 SoundBank parse_sound_bank(ByteView bytes) {
     SoundBank bank;
+
     bank.file_type = bytes.u32_at(0);
     const u32 chunk_count = bytes.u32_at(4);
 
@@ -191,6 +204,7 @@ SoundBank parse_sound_bank(ByteView bytes) {
         std::pair{bytes.u32_at(8), bytes.u32_at(12)}, std::pair{bytes.u32_at(16), bytes.u32_at(20)}
     };
     const ByteView block = bytes.sub(bank.chunks[0].first, bank.chunks[0].second, "SFX block");
+
     bank.samples =
         bytes.sub(bank.chunks[1].first, bank.chunks[1].second, "sample chunk").to_vector();
 
@@ -200,6 +214,7 @@ SoundBank parse_sound_bank(ByteView bytes) {
     }
 
     SfxBlockHeader& h = bank.header;
+
     h.version = block.u32_at(0x04);
     h.flags = block.u32_at(0x08);
     h.bank_id = block.u32_at(0x0c);
@@ -221,6 +236,7 @@ SoundBank parse_sound_bank(ByteView bytes) {
     }
 
     const bool packed = h.version >= 2;
+
     h.grain_data = packed ? block.u32_at(0x34) : 0;
 
     // A negative count would turn into a huge unsigned one in the loops below.
@@ -234,6 +250,7 @@ SoundBank parse_sound_bank(ByteView bytes) {
     for (std::size_t i = 0; i < static_cast<std::size_t>(h.sound_count); ++i) {
         const std::size_t o = h.first_sound + kSoundRecordSize * i;
         SfxSound s;
+
         s.volume = block.s8_at(o);
         s.volume_group = block.s8_at(o + 1);
         s.pan = block.s16_at(o + 2);
@@ -248,15 +265,18 @@ SoundBank parse_sound_bank(ByteView bytes) {
             // Versions 2 and 3: 8-byte grains, their records in the grain data.
             if (packed) {
                 const std::size_t g = h.first_grain + s.first_grain_offset + kPackedGrainSize * k;
+
                 bank.grains.push_back(packed_grain(block, g, h.grain_data));
                 continue;
             }
 
             const std::size_t g = h.first_grain + s.first_grain_offset + kGrainRecordSize * k;
             Grain grain;
+
             grain.type = static_cast<GrainType>(block.u32_at(g));
             grain.delay = block.s32_at(g + 4);
             const ByteView data = block.sub(g + 8, grain.data.size(), "grain data");
+
             std::memcpy(grain.data.data(), data.data(), grain.data.size());
             bank.grains.push_back(grain);
         }
