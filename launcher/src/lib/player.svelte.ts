@@ -492,15 +492,16 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     };
   }
 
+  // Not "update the launcher": a newer one may not have it either, and players reported that as a bug.
   if (missingProgram(v)) {
     return {
       ...base,
       kind: "blocked",
-      label: "Play",
+      label: "Not ready",
       icon: "play",
-      hint: "This launcher has no program for this game and cannot build it. Update the launcher (Settings): a newer one builds it from your disc.",
+      hint: "This game is not ready on this device yet. This is on purpose, not a bug, so there is no need to report it.",
       disabled: true,
-      status: "Needs a newer launcher",
+      status: "Not ready",
       tone: "warn",
     };
   }
