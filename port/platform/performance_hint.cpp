@@ -40,7 +40,7 @@ using SetThreads = int (*)(Session*, const pid_t*, std::size_t);
 using WorkloadReset = int (*)(Session*, bool, bool, const char*);
 
 // The hint session and the NDK functions found for it. The window thread uses it, but for
-// `threads`, which g_threads_mutex guards.
+// `threads`, which `threads_mutex` guards, and `render_ns`, which the render thread writes.
 struct Hints {
     bool tried = false;                    // True once start() has run.
     const char* why_none = "not started";  // The header's word when there is no session.
@@ -62,15 +62,15 @@ struct Hints {
     // with: a thread added since is taken in at the next frame, on the window thread.
     std::vector<std::int32_t> threads;
     std::size_t threads_in_session = 0;
+    std::mutex threads_mutex;  // Guards `threads`: the render thread adds itself.
+    // The render thread's last frame of work. Atomic; written by the render thread, taken by the
+    // window thread's frame_work_done().
+    std::atomic<std::int64_t> render_ns{0};
 };
 
-// The one session of the program.
+// The one session of the program, behind performance_hint.h's free functions.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): see above (11.4)
 Hints g_hints;
-// Guards g_hints.threads: the render thread adds itself.
-std::mutex g_threads_mutex;
-// The render thread's last frame of work. Atomic; written by the render thread, taken by the
-// window thread's frame_work_done().
-std::atomic<std::int64_t> g_render_ns{0};
 
 // Returns `seconds` in nanoseconds, the unit the NDK takes.
 std::int64_t nanoseconds(double seconds) {
@@ -131,7 +131,7 @@ void start(std::int64_t target_ns) {
 
     g_hints.manager = get_manager();
     {
-        const std::lock_guard lock(g_threads_mutex);
+        const std::lock_guard lock(g_hints.threads_mutex);
         // The window thread first: it is the one that starts the session.
         const auto self = static_cast<std::int32_t>(gettid());
         std::erase(g_hints.threads, self);
@@ -163,7 +163,7 @@ void start(std::int64_t target_ns) {
 // A thread added since the session was made (the render thread starts with the first frame drawn
 // on it): set the session's threads anew, or, before Android 14 (API 34), make it again with them.
 void take_in_threads() {
-    const std::lock_guard lock(g_threads_mutex);
+    const std::lock_guard lock(g_hints.threads_mutex);
 
     // Nothing new since the session was made or last set.
     if (g_hints.session == nullptr || g_hints.threads.size() == g_hints.threads_in_session) {
@@ -220,7 +220,7 @@ void set_frame_target(double seconds) {
 }
 
 void add_this_thread() {
-    const std::lock_guard lock(g_threads_mutex);
+    const std::lock_guard lock(g_hints.threads_mutex);
     const auto self = static_cast<std::int32_t>(gettid());
 
     // A thread that adds itself twice is in the list once.
@@ -242,7 +242,7 @@ void work_waited(double seconds) {
 }
 
 void render_work_done(double seconds) {
-    g_render_ns.store(nanoseconds(seconds), std::memory_order_relaxed);
+    g_hints.render_ns.store(nanoseconds(seconds), std::memory_order_relaxed);
 }
 
 void frame_work_done() {
@@ -256,7 +256,8 @@ void frame_work_done() {
     const std::int64_t window = std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()
                                 - nanoseconds(g_hints.waited);
     // The render thread's frame was handed over this frame (finish_render), before this.
-    const std::int64_t work = std::max(window, g_render_ns.exchange(0, std::memory_order_relaxed));
+    const std::int64_t work =
+        std::max(window, g_hints.render_ns.exchange(0, std::memory_order_relaxed));
 
     // A frame whose waits covered all of it has no work to report.
     if (work > 0) {

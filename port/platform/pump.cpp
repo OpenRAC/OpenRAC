@@ -159,24 +159,32 @@ bool poll_event(SDL_Event& event) {
 
 #if defined(OPENRAC_IOS)
 namespace {
-// True from the background notice until the foreground one. Atomic; set by the lifecycle watch,
-// read by pump_events and poll_event.
-std::atomic_bool backgrounded = false;
-// The function that drains the GPU: set by set_background_handler, called by lifecycle.
-void (*background_handler)() = nullptr;
+// The app's place in its lifecycle, as the lifecycle watch sees it.
+struct Lifecycle {
+    // True from the background notice until the foreground one. Atomic; set by the lifecycle
+    // watch, read by pump_events and poll_event.
+    std::atomic_bool backgrounded = false;
+    // The function that drains the GPU: set by set_background_handler, called by lifecycle.
+    void (*background_handler)() = nullptr;
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): SDL's event watch (11.4)
+Lifecycle g_lifecycle;
 
 // Called by SDL as each event is queued: drains the GPU once on the way to the background and logs
 // the way back.
 bool SDLCALL lifecycle(void*, SDL_Event* event) {
     // Only the first background notice drains the GPU, and only a foreground after it logs.
-    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !backgrounded.exchange(true)) {
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND
+        && !g_lifecycle.backgrounded.exchange(true)) {
         // No handler means there is nothing to drain.
-        if (background_handler != nullptr) {
-            background_handler();
+        if (g_lifecycle.background_handler != nullptr) {
+            g_lifecycle.background_handler();
         }
 
         log::info("iOS: rendering suspended");
-    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND && backgrounded.exchange(false)) {
+    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND
+               && g_lifecycle.backgrounded.exchange(false)) {
         log::info("iOS: rendering resumed");
     }
 
@@ -186,8 +194,8 @@ bool SDLCALL lifecycle(void*, SDL_Event* event) {
 
 void set_background_handler(void (*handler)()) {
     SDL_RemoveEventWatch(lifecycle, nullptr);
-    background_handler = handler;
-    backgrounded = false;
+    g_lifecycle.background_handler = handler;
+    g_lifecycle.backgrounded = false;
 
     // A null handler leaves the watch removed.
     if (handler != nullptr) {
@@ -205,7 +213,7 @@ void pump_events() {
 #if defined(OPENRAC_IOS)
     // The render worker's completion wait also pumps SDL. Once the lifecycle callback has
     // drained the GPU, keep that wait from returning to frame recording until the app resumes.
-    while (backgrounded && !SDL_HasEvent(SDL_EVENT_QUIT)) {
+    while (g_lifecycle.backgrounded && !SDL_HasEvent(SDL_EVENT_QUIT)) {
         SDL_Delay(10);
         SDL_PumpEvents();
     }
@@ -217,7 +225,7 @@ bool poll_event(SDL_Event& event) {
     const bool found = SDL_PollEvent(&event);
 
     // While in the background, wait for the app to come back; a quit still gets through.
-    while (backgrounded) {
+    while (g_lifecycle.backgrounded) {
         SDL_Event pending;
 
         // SDL_WaitEventTimeout's 100 ms bounds each wait, so `backgrounded` is looked at again

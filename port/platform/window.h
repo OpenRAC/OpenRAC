@@ -46,10 +46,10 @@ public:
     Platform& operator=(const Platform&) = delete;
 
     // True when SDL started.
-    bool ok() const { return m_ok; }
+    [[nodiscard]] bool ok() const { return m_ok; }
 
     // Why SDL did not start; empty when it did.
-    const std::string& error() const { return m_error; }
+    [[nodiscard]] const std::string& error() const { return m_error; }
 
     // Before constructing a Platform: draw without a display, through SDL's
     // offscreen driver (EGL; Mesa's llvmpipe in a container). Used by tests
@@ -191,7 +191,7 @@ public:
     bool set_display_mode(DisplayMode mode, int display = 0);
 
     // The mode set last.
-    DisplayMode display_mode() const { return m_mode; }
+    [[nodiscard]] DisplayMode display_mode() const { return m_mode; }
 
     // Vsync: adaptive (late frames tear rather than wait) when the driver has
     // it, otherwise plain. Returns false if the driver refused both.
@@ -204,7 +204,7 @@ public:
     // Whether a swap that does not wait for a refresh is shown at once (it may tear), rather than
     // at the next refresh as the latest frame: Vulkan's mailbox, and Android's compositor with
     // OpenGL. A frame held to the moment it is shown needs the former (frontend's CapEdge).
-    bool swap_shows_at_once() const;
+    [[nodiscard]] bool swap_shows_at_once() const;
 
     // Low-latency frames (the player's setting): fewer finished frames wait to be shown. Vulkan:
     // vkgl::set_low_latency. OpenGL: each swap waits for the graphics card to finish (glFinish).
@@ -214,10 +214,10 @@ public:
     // the activity, platform/display_hdr.h; unknown on X11), and the screen asked to show `wanted`
     // at `levels`. Vulkan needs WindowConfig::hdr at startup. OpenGL shows SDR.
     // hdr_offered reports whether the screen offers an HDR format.
-    hdr::Display hdr_display() const;
+    [[nodiscard]] hdr::Display hdr_display() const;
     void set_hdr(hdr::Output wanted, const hdr::Levels& levels);
-    hdr::Output hdr_output() const;
-    bool hdr_offered() const;
+    [[nodiscard]] hdr::Output hdr_output() const;
+    [[nodiscard]] bool hdr_offered() const;
 
     // Low-latency frames, before a frame begins and reads its time and the input: Vulkan sleeps
     // until the frame would be queued just as the GPU is free for it, never past `limit`, and
@@ -227,10 +227,10 @@ public:
     void latency_begin(double slept);
 
     // The refresh rate of the display the window is on now, in hertz; 0 when it does not say.
-    float refresh_rate() const;
+    [[nodiscard]] float refresh_rate() const;
 
     // True while the window has the keyboard.
-    bool focused() const;
+    [[nodiscard]] bool focused() const;
 
     // The window's icon: `rgba` is width x height pixels, 4 bytes each, top row first.
     void set_icon(const unsigned char* rgba, int width, int height);
@@ -253,35 +253,52 @@ public:
     static GlLoader gl_loader();
 
     // GL_VERSION, GL_RENDERER and GL_VENDOR of the context, for the log.
-    const std::string& gl_version() const { return m_gl_version; }
+    [[nodiscard]] const std::string& gl_version() const { return m_gl_version; }
 
-    const std::string& gl_renderer() const { return m_gl_renderer; }
+    [[nodiscard]] const std::string& gl_renderer() const { return m_gl_renderer; }
 
-    const std::string& gl_vendor() const { return m_gl_vendor; }
+    [[nodiscard]] const std::string& gl_vendor() const { return m_gl_vendor; }
 
     // The context draws on the CPU (is_software_renderer of its strings).
-    bool software() const { return m_software; }
+    [[nodiscard]] bool software() const { return m_software; }
 
     // The kind of context open() made.
-    GlApi gl_api() const { return m_gl_api; }
+    [[nodiscard]] GlApi gl_api() const { return m_gl_api; }
 
     // The SDL window.
-    SDL_Window* sdl() const { return m_window; }
+    [[nodiscard]] SDL_Window* sdl() const { return m_window; }
 
 private:
     Window() = default;
 
     // Opens the window for GlApi::Vulkan; false (and nothing left open) when Vulkan cannot be had.
     bool open_vulkan(const WindowConfig& config, std::string& error);
+    // Records the device the renderer opened (Vulkan) and says it in the log.
+    void take_vulkan_device();
+    // Opens the window for OpenGL or OpenGL ES, as config.gl_api says; false (with `error`) when
+    // it cannot. What it opened is closed by the destructor.
+    bool open_gl(const WindowConfig& config, std::string& error);
+    // Makes the window with SDL's window `flags` (SDL_WindowFlags) and an OpenGL context in it:
+    // first with the graphics card required, then without. Returns the context, null when none
+    // was had; m_window is the window, null when none was had either.
+    SDL_GLContextState* create_gl_window(const WindowConfig& config, std::uint64_t flags);
+    // Says in the log what draws the game, once and plainly: the first thing to read in a report
+    // of a slow or wrong picture.
+    void log_gl_context() const;
+    // Tells the player that the context draws on the CPU, and whether config.software allows it:
+    // false (with `error`, and a message box) when it is refused.
+    bool accept_software(const WindowConfig& config, std::string& error) const;
+    // Centres the window on the display config asks for, and makes it full screen when asked.
+    void place(const WindowConfig& config);
 
-    SDL_Window* m_window = nullptr;           // The window; owned.
-    SDL_GLContextState* m_context = nullptr;  // The OpenGL context; null with Vulkan.
-    bool m_vulkan = false;                    // True when the context is Vulkan.
-    bool m_low_latency = false;               // The player's low-latency setting.
-    bool m_hdr_window = false;                // Android: the colour mode asked for HDR.
-    float m_hdr_headroom = 0.0f;              // Android: the headroom the window asked for.
-    void (*m_gl_finish)() = nullptr;          // OpenGL's glFinish, for m_low_latency.
-    bool m_vulkan_library = false;            // macOS: this window had SDL load Vulkan.
+    SDL_Window* m_window = nullptr;                // The window; owned.
+    SDL_GLContextState* m_context = nullptr;       // The OpenGL context; null with Vulkan.
+    bool m_vulkan = false;                         // True when the context is Vulkan.
+    bool m_low_latency = false;                    // The player's low-latency setting.
+    [[maybe_unused]] bool m_hdr_window = false;    // Android: the colour mode asked for HDR.
+    [[maybe_unused]] float m_hdr_headroom = 0.0f;  // Android: the headroom the window asked for.
+    void (*m_gl_finish)() = nullptr;               // OpenGL's glFinish, for m_low_latency.
+    bool m_vulkan_library = false;                 // macOS: this window had SDL load Vulkan.
 
     DisplayMode m_mode = DisplayMode::Windowed;  // The mode set last.
     std::string m_gl_version;                    // GL_VERSION, or Vulkan's own string.

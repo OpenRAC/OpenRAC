@@ -18,6 +18,7 @@
 // program.
 #pragma once
 
+// NOLINTNEXTLINE(readability-identifier-naming): SDL's name (8.1)
 union SDL_Event;
 
 namespace openrac::platform {

@@ -32,20 +32,22 @@ public:
           m_samples(m_frames * kChannels, 0) {}
 
     // The frames it holds when full.
-    std::size_t capacity() const { return m_frames; }
+    [[nodiscard]] std::size_t capacity() const { return m_frames; }
 
     // Frames written and not read yet. Either thread.
-    std::size_t ready() const {
+    [[nodiscard]] std::size_t ready() const {
         return static_cast<std::size_t>(
             m_written.load(std::memory_order_acquire) - m_read.load(std::memory_order_acquire)
         );
     }
 
     // Frames that can be written now. Either thread.
-    std::size_t room() const { return m_frames - ready(); }
+    [[nodiscard]] std::size_t room() const { return m_frames - ready(); }
 
     // The frames read since the ring was made. Either thread.
-    std::uint64_t read_count() const { return m_read.load(std::memory_order_acquire); }
+    [[nodiscard]] std::uint64_t read_count() const {
+        return m_read.load(std::memory_order_acquire);
+    }
 
     // The writer: appends `samples` (whole frames, at most room()). Returns false, writing nothing,
     // when they do not fit.

@@ -124,14 +124,14 @@ public:
     void set_aspect(float aspect);
 
     // The window's width over its height, as last set.
-    float aspect() const { return m_aspect; }
+    [[nodiscard]] float aspect() const { return m_aspect; }
 
     // Classic (the default) or Arc; Arc shows the actions set_actions() gives, Classic ignores
     // them.
     void set_style(TouchStyle style);
 
     // The style shown now.
-    TouchStyle style() const { return m_style; }
+    [[nodiscard]] TouchStyle style() const { return m_style; }
 
     // The actions of the game's context now, and the hints up (an action with a `when` shows only
     // while its hint is among them). Taken in at once when no finger is on a button, else when the
@@ -142,7 +142,7 @@ public:
     );
 
     // Whether set_actions() has a set waiting for a finger to lift.
-    bool actions_waiting() const { return m_waiting; }
+    [[nodiscard]] bool actions_waiting() const { return m_waiting; }
 
     // A combination's second press (TouchAction::then) comes this long after its first. A tap
     // shorter than that still plays the whole combination: both presses are held until
@@ -161,7 +161,7 @@ public:
     void set_scale(float scale);
 
     // The controls' size as last set.
-    float scale() const { return m_scale; }
+    [[nodiscard]] float scale() const { return m_scale; }
 
     // How short a push turns the camera all the way (1: the pad's own; 2 half as far), held to
     // 0.25..3.
@@ -172,20 +172,20 @@ public:
     // (layout() writes it). Unknown names and numbers are left out.
     void set_layout(std::string_view text);
     // The layout as text, in the form set_layout() reads.
-    std::string layout() const;
+    [[nodiscard]] std::string layout() const;
     // Puts every group back at its own place and size.
     void reset_layout();
 
     // The group a finger last took hold of while editing, for its size to be changed; Count for
     // none.
-    TouchGroup selected() const { return m_selected; }
+    [[nodiscard]] TouchGroup selected() const { return m_selected; }
 
     // The selected group's size: 1 its own, kMinSize..kMaxSize, in steps of kSizeStep.
     static constexpr float kMinSize = 0.6f;
     static constexpr float kMaxSize = 1.6f;
     static constexpr float kSizeStep = 0.1f;
     // The selected group's size; 1 with none selected.
-    float selected_size() const;
+    [[nodiscard]] float selected_size() const;
     // Grows the selected group by `steps` of kSizeStep (shrinks it for fewer than 0), held to
     // kMinSize..kMaxSize. Nothing with no group selected.
     void step_selected_size(int steps);
@@ -195,14 +195,14 @@ public:
     void set_editing(bool on);
 
     // Whether the player is moving the controls.
-    bool editing() const { return m_editing; }
+    [[nodiscard]] bool editing() const { return m_editing; }
 
     // The lines the group being dragged has snapped to, for the editing screen to show: across
     // (0..1 of the window's width) and down (0..1 of its height); below 0, none.
-    float guide_x() const { return m_guide_x; }
+    [[nodiscard]] float guide_x() const { return m_guide_x; }
 
     // The line down the window, as guide_x() says.
-    float guide_y() const { return m_guide_y; }
+    [[nodiscard]] float guide_y() const { return m_guide_y; }
 
     // Takes a finger touching the screen: `finger` is SDL's id, (x, y) 0..1 across and down the
     // window. It takes hold of the stick, a button, the camera or, while editing, a group.
@@ -219,7 +219,7 @@ public:
     void set_menu_button(bool on);
 
     // Whether the options button is shown.
-    bool menu_button() const { return m_menu_button; }
+    [[nodiscard]] bool menu_button() const { return m_menu_button; }
 
     // True once for each press of the options button.
     bool take_menu_press();
@@ -231,7 +231,7 @@ public:
 
     // Hidden at first; shown once the screen has been touched, until another device is used
     // (hide()) or no finger has touched it for kIdleHideMs (idle()).
-    bool visible() const { return m_visible; }
+    [[nodiscard]] bool visible() const { return m_visible; }
 
     // Hides the pad, when another device is used; it stays while editing.
     void hide() { m_visible = m_editing; }
@@ -242,13 +242,13 @@ public:
     void idle(std::uint64_t now_ms);
 
     // The controls to draw, in the order held(), toggled() and knob() index them.
-    std::span<const TouchControl> controls() const { return m_controls; }
+    [[nodiscard]] std::span<const TouchControl> controls() const { return m_controls; }
 
     // Whether control `index` is held now, and where a stick's knob is (offset from its centre in
     // window heights).
-    bool held(std::size_t index) const;
+    [[nodiscard]] bool held(std::size_t index) const;
     // Whether a toggle (TouchAction::toggle) is on: it holds its buttons with no finger on it.
-    bool toggled(std::size_t index) const;
+    [[nodiscard]] bool toggled(std::size_t index) const;
     void knob(std::size_t index, float& dx, float& dy) const;
 
     // The camera as the fingers turn it: -1..1 across and down, 0 with no finger on it.
@@ -300,11 +300,11 @@ private:
 
     // Distance from a point to control `c`'s outline (0 at its centre for a circle), in window
     // heights.
-    float distance(const TouchControl& c, float x, float y) const;
+    [[nodiscard]] float distance(const TouchControl& c, float x, float y) const;
     // The finger with SDL's id `id`, or null.
     Finger* find(std::uint64_t id);
     // Whether a finger holds stick control `index`.
-    bool stick_taken(std::size_t index) const;
+    [[nodiscard]] bool stick_taken(std::size_t index) const;
     // The group's centre for the window's shape, the scale and the player's offset, kept on the
     // screen; in window heights across and down.
     void anchor(TouchGroup group, float& across, float& down) const;
@@ -321,6 +321,23 @@ private:
     void snap(TouchGroup group);
     // Brings the left stick under a thumb at (x, y), kept on the screen.
     void bring_stick(std::size_t index, float x, float y);
+    // While editing, makes finger `f`, landed at (x, y), drag the group under it (the nearest if
+    // two are close; a hidden options button cannot be grabbed) and selects that group. A finger
+    // beside every group drags nothing.
+    void grab_group(Finger& f, float x, float y);
+    // Finger `f`, landed at (x, y), on button control `i`: starts its combination's clock,
+    // flips its toggle, or takes it as a stick action when `f` has no role yet. Returns whether
+    // the finger is within the button's reach.
+    bool press_button(std::size_t i, Finger& f, float x, float y);
+    // Finger `f`, landed at (x, y) on no control: in the lower left it brings the left stick
+    // under the thumb (unless another thumb holds it), on the right it turns the camera.
+    void land_on_nothing(Finger& f, float x, float y);
+    // Pushes `pad`'s left stick all the way toward the slide of each finger steering a held
+    // action, once it has slid kSteerDead.
+    void apply_steering(Pad& pad, const StickDeadZone& dead_zone) const;
+    // Pushes `pad`'s right stick as the finger turning the camera does, faster for a full
+    // sideways swipe past 100% camera speed; a camera at rest leaves the right stick alone.
+    void apply_look(Pad& pad, const StickDeadZone& dead_zone) const;
     // Makes the controls of the style and actions now (the stick's place kept while a thumb holds
     // it).
     void rebuild();
@@ -329,10 +346,17 @@ private:
     // Adds the Arc style's controls: the stick or a d-pad, the options button, and the
     // actions shown now, each in its place.
     void arc_controls();
+    // Adds the Arc style's stick, or a d-pad in its place when the context asks for one.
+    void stick_controls();
+    // The actions the Arc style shows now, in the game's order: those whose hint is up, each
+    // replaced by the action that stands in for it (in its place, at its size), if any.
+    [[nodiscard]] std::vector<TouchAction> shown_actions() const;
+    // Adds the button of action `a` in `group`, sized as it asks (a small pill along the top).
+    void add_action_control(const TouchAction& a, TouchGroup group);
     // Whether combination `index`, tapped and let go, still plays its presses.
-    bool combo_running(std::size_t index) const;
+    [[nodiscard]] bool combo_running(std::size_t index) const;
     // Whether a finger holds a button (not the stick, the camera or a drag).
-    bool button_held() const;
+    [[nodiscard]] bool button_held() const;
     // Takes in the waiting set when no finger holds a button.
     void take_waiting();
 

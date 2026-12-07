@@ -7,6 +7,32 @@
 
 namespace openrac::platform {
 
+void MenuChord::track_lone(std::uint16_t held, std::uint64_t now_ns) {
+    const auto down = static_cast<std::uint16_t>(held & ~(m_waiting | m_given));
+
+    // The first button down starts the wait for the other.
+    if (down != 0 && m_waiting == 0) {
+        m_since = now_ns;
+    }
+
+    m_waiting |= down;
+
+    // Let go while it waited: a tap, which the game still gets.
+    if (const auto tapped = static_cast<std::uint16_t>(m_waiting & ~held); tapped != 0) {
+        m_taps |= tapped;
+        m_tap_reads = kTapReads;
+    }
+
+    m_waiting &= held;
+    m_given &= held;
+
+    // Waited the whole window with no partner: the held buttons go to the game.
+    if (m_waiting != 0 && now_ns - m_since >= kWindowNs) {
+        m_given |= m_waiting;
+        m_waiting = 0;
+    }
+}
+
 std::uint16_t MenuChord::filter(std::uint16_t buttons, std::uint64_t now_ns) {
     constexpr auto kStart = static_cast<std::uint16_t>(Button::Start);
     constexpr auto kSelect = static_cast<std::uint16_t>(Button::Select);
@@ -23,29 +49,7 @@ std::uint16_t MenuChord::filter(std::uint16_t buttons, std::uint64_t now_ns) {
         m_fired = true;
         m_waiting = m_given = 0;
     } else {
-        const auto down = static_cast<std::uint16_t>(held & ~(m_waiting | m_given));
-
-        // The first button down starts the wait for the other.
-        if (down != 0 && m_waiting == 0) {
-            m_since = now_ns;
-        }
-
-        m_waiting |= down;
-
-        // Let go while it waited: a tap, which the game still gets.
-        if (const auto tapped = static_cast<std::uint16_t>(m_waiting & ~held); tapped != 0) {
-            m_taps |= tapped;
-            m_tap_reads = kTapReads;
-        }
-
-        m_waiting &= held;
-        m_given &= held;
-
-        // Waited the whole window with no partner: the held buttons go to the game.
-        if (m_waiting != 0 && now_ns - m_since >= kWindowNs) {
-            m_given |= m_waiting;
-            m_waiting = 0;
-        }
+        track_lone(held, now_ns);
     }
 
     std::uint16_t out = buttons;
@@ -61,8 +65,13 @@ std::uint16_t MenuChord::filter(std::uint16_t buttons, std::uint64_t now_ns) {
     if (m_taps != 0) {
         out = static_cast<std::uint16_t>(out & ~m_taps);
 
-        // Stop showing the tap after its last read, or at once if no count is left.
-        if (m_tap_reads == 0 || --m_tap_reads == 0) {
+        // This read counts against the tap's reads left.
+        if (m_tap_reads != 0) {
+            --m_tap_reads;
+        }
+
+        // Stop showing the tap after its last read, or at once if no count was left.
+        if (m_tap_reads == 0) {
             m_taps = 0;
         }
     }

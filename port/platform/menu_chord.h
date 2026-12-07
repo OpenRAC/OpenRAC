@@ -35,6 +35,11 @@ public:
     void reset() { *this = MenuChord{}; }
 
 private:
+    // Tracks Start and Select pressed on their own (`held`: the pair's bits that are down): a
+    // new press starts the wait, one let go while it waited becomes a tap, and one that waited
+    // the whole window by `now_ns` goes to the game.
+    void track_lone(std::uint16_t held, std::uint64_t now_ns);
+
     std::uint16_t m_waiting = 0;   // held, not given to the game yet
     std::uint16_t m_given = 0;     // held and the game's
     std::uint16_t m_taps = 0;      // let go while waiting: given until the game reads the pad

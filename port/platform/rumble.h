@@ -56,7 +56,7 @@ struct RumbleOutput {
     float right_trigger = 0.0f;  // the right trigger's motor
 
     // Whether every motor is still.
-    bool silent() const {
+    [[nodiscard]] bool silent() const {
         return low <= 0.0f && high <= 0.0f && left_trigger <= 0.0f && right_trigger <= 0.0f;
     }
 };
@@ -72,7 +72,7 @@ public:
     void reset();
 
     // Whether either motor is still turning (the envelope's tail included).
-    bool moving() const { return m_low > 0.0f || m_high > 0.0f; }
+    [[nodiscard]] bool moving() const { return m_low > 0.0f || m_high > 0.0f; }
 
     // The shaping's constants, in seconds and strengths (0..1). Public for the tests.
     static constexpr float kLowRise = 0.030f;      // large motor: spin-up time constant

@@ -38,7 +38,7 @@ public:
     static constexpr std::uint64_t kMotionNs = 250'000'000;
 
     // The device the player is using now.
-    ActiveDevice active() const { return m_active; }
+    [[nodiscard]] ActiveDevice active() const { return m_active; }
 
     // Each takes the event's time (SDL's ns).
     void key(int scancode, std::uint64_t ns);
@@ -56,7 +56,7 @@ public:
     void settle(std::uint64_t ns) { m_settle_until = ns + kSettleNs; }
 
     // When the mouse last moved (SDL's ns), for hiding a cursor left alone; 0 never.
-    std::uint64_t last_motion() const { return m_last_motion; }
+    [[nodiscard]] std::uint64_t last_motion() const { return m_last_motion; }
 
     // Whether the device changed since the last call.
     bool take_changed() {

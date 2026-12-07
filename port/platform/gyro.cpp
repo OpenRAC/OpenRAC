@@ -47,6 +47,29 @@ float direct_share(float speed, float threshold) {
     return std::clamp((speed - low) / (threshold - low), 0.0f, 1.0f);
 }
 
+// Applies the dead zone `dead_zone` (a speed) to the turn `yaw`, `pitch`: under it no turn at
+// all, over it the turn scaled down so that it starts smoothly. Returns the turn's speed after.
+float apply_dead_zone(float& yaw, float& pitch, float dead_zone) {
+    float speed = std::sqrt(yaw * yaw + pitch * pitch);
+
+    // A dead zone of 0 leaves the speed as it is.
+    if (dead_zone > 0.0f) {
+        // Under the dead zone there is no turn at all.
+        if (speed <= dead_zone) {
+            yaw = pitch = 0.0f;
+        } else {
+            const float k = (speed - dead_zone) / speed;
+
+            yaw *= k;
+            pitch *= k;
+        }
+
+        speed = std::sqrt(yaw * yaw + pitch * pitch);
+    }
+
+    return speed;
+}
+
 }  // namespace
 
 GyroSpace gyro_space_from(const char* text) {
@@ -209,35 +232,7 @@ void GyroAim::learn_offset(Vec3f rate, Vec3f accel, float dt) {
     }
 }
 
-void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
-    // A broken sample (a driver's NaN) would stay in the offset and the smoothing for good.
-    if (!finite(rate)) {
-        return;
-    }
-
-    float dt = 0.0f;
-
-    // The time since the last sample; none for the first, or a clock that went back.
-    if (m_has_last && ns > m_last_ns) {
-        dt = static_cast<float>(static_cast<double>(ns - m_last_ns) * 1e-9);
-    }
-
-    m_last_ns = ns;
-    m_has_last = true;
-
-    // A first sample, or a gap too long to be one step (a pause, a reconnect): no motion counted.
-    if (dt <= 0.0f || dt > kMaxStep) {
-        return;
-    }
-
-    // Learn the sensor's offset while the controller lies still.
-    if (m_options.auto_calibrate) {
-        learn_offset(rate, m_last_accel, dt);
-    }
-
-    const Vec3f v = sub(rate, m_offset);
-
-    // The turn left (about the way up) and up.
+float GyroAim::turn_left(Vec3f v) const {
     float yaw = v.y;
 
     // Pick the axis the player turns about, as the options choose.
@@ -269,33 +264,10 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
         }
     }
 
-    float pitch = v.x;
+    return yaw;
+}
 
-    // Aiming is off: the motion is dropped and the smoothing starts over.
-    if (!aiming()) {
-        m_smooth_yaw = m_smooth_pitch = 0.0f;
-        return;
-    }
-
-    // The dead zone, by speed: what is over it is scaled down so the turn starts smoothly.
-    float speed = std::sqrt(yaw * yaw + pitch * pitch);
-
-    // A dead zone of 0 leaves the speed as it is.
-    if (m_options.dead_zone > 0.0f) {
-        // Under the dead zone there is no turn at all.
-        if (speed <= m_options.dead_zone) {
-            yaw = pitch = 0.0f;
-        } else {
-            const float k = (speed - m_options.dead_zone) / speed;
-
-            yaw *= k;
-            pitch *= k;
-        }
-
-        speed = std::sqrt(yaw * yaw + pitch * pitch);
-    }
-
-    // The smallest motion through a short average (hand shake), the rest straight through.
+void GyroAim::smooth(float& yaw, float& pitch, float speed, float dt) {
     const float direct = direct_share(speed, m_options.smoothing);
 
     // Part of the motion goes through the short average; all of it at full speed clears it.
@@ -309,6 +281,51 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
     } else {
         m_smooth_yaw = m_smooth_pitch = 0.0f;
     }
+}
+
+void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
+    // A broken sample (a driver's NaN) would stay in the offset and the smoothing for good.
+    if (!finite(rate)) {
+        return;
+    }
+
+    float dt = 0.0f;
+
+    // The time since the last sample; none for the first, or a clock that went back.
+    if (m_has_last && ns > m_last_ns) {
+        dt = static_cast<float>(static_cast<double>(ns - m_last_ns) * 1e-9);
+    }
+
+    m_last_ns = ns;
+    m_has_last = true;
+
+    // A first sample, or a gap too long to be one step (a pause, a reconnect): no motion counted.
+    if (dt <= 0.0f || dt > kMaxStep) {
+        return;
+    }
+
+    // Learn the sensor's offset while the controller lies still.
+    if (m_options.auto_calibrate) {
+        learn_offset(rate, m_last_accel, dt);
+    }
+
+    const Vec3f v = sub(rate, m_offset);
+
+    // The turn left (about the way up) and up.
+    float yaw = turn_left(v);
+    float pitch = v.x;
+
+    // Aiming is off: the motion is dropped and the smoothing starts over.
+    if (!aiming()) {
+        m_smooth_yaw = m_smooth_pitch = 0.0f;
+        return;
+    }
+
+    // The dead zone, by speed: what is over it is scaled down so the turn starts smoothly.
+    const float speed = apply_dead_zone(yaw, pitch, m_options.dead_zone);
+
+    // The smallest motion through a short average (hand shake), the rest straight through.
+    smooth(yaw, pitch, speed, dt);
 
     const float sx = std::max(m_options.sensitivity_x, 0.0f) * (m_options.invert_x ? -1.0f : 1.0f);
     const float sy = std::max(m_options.sensitivity_y, 0.0f) * (m_options.invert_y ? -1.0f : 1.0f);

@@ -68,13 +68,13 @@ public:
     bool read(std::string_view json, std::string_view source, std::string& error);
 
     // The actions of `context`, its "extends" chain first; empty for an unknown name.
-    std::vector<TouchAction> actions(std::string_view context) const;
+    [[nodiscard]] std::vector<TouchAction> actions(std::string_view context) const;
 
     // Whether `context` (or one it extends) shows the d-pad in the stick's place.
-    bool dpad(std::string_view context) const;
+    [[nodiscard]] bool dpad(std::string_view context) const;
 
     // Whether any set read so far names `context`.
-    bool has(std::string_view context) const { return m_contexts.contains(context); }
+    [[nodiscard]] bool has(std::string_view context) const { return m_contexts.contains(context); }
 
     // Forgets every set read so far.
     void clear() { m_contexts.clear(); }
@@ -87,8 +87,16 @@ private:
         bool dpad = false;                 // shows the d-pad in the stick's place
     };
 
+    // Puts the contexts of a set `read` whole over those read before: a new context, or one the
+    // set marks in `replace`, is taken as given; any other adds its actions and its d-pad to the
+    // old one's, and its base if it names one. Moves from `read`.
+    void lay_over(
+        std::map<std::string, Context, std::less<>>& read,
+        std::map<std::string, bool, std::less<>>& replace
+    );
+
     // `context` and the contexts it extends, nearest first.
-    std::vector<const Context*> chain(std::string_view context) const;
+    [[nodiscard]] std::vector<const Context*> chain(std::string_view context) const;
 
     // Every context read so far, by name.
     std::map<std::string, Context, std::less<>> m_contexts;

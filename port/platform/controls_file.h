@@ -34,10 +34,10 @@ public:
     static ControlsFile parse(std::string_view text);
 
     // The file as text, a line each, ended by a newline; empty for a file with no lines.
-    std::string text() const;
+    [[nodiscard]] std::string text() const;
 
     // The value of `key`: its last line's, as the settings file reads it, or nothing.
-    std::optional<std::string> get(std::string_view key) const;
+    [[nodiscard]] std::optional<std::string> get(std::string_view key) const;
 
     // Sets `key` to `value`: its last line is rewritten in place and any earlier one removed, or a
     // line is added at the end. A file without a format line gets one first.
@@ -50,17 +50,17 @@ public:
     int erase_prefix(std::string_view prefix);
 
     // Every key and its value (each key's last line), the format line's too.
-    std::map<std::string, std::string, std::less<>> values() const;
+    [[nodiscard]] std::map<std::string, std::string, std::less<>> values() const;
 
     // The file's format: its `format` key, 0 when it has none (an empty file, or one written by
     // hand).
-    int format() const;
+    [[nodiscard]] int format() const;
 
     // A newer build wrote it: read what is known, never write it (set and erase do nothing).
-    bool read_only() const { return format() > kControlsFormat; }
+    [[nodiscard]] bool read_only() const { return format() > kControlsFormat; }
 
     // No key but the format's, comments or not.
-    bool empty() const;
+    [[nodiscard]] bool empty() const;
 
 private:
     // The file's lines in order, without their line ends.

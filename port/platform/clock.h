@@ -36,7 +36,9 @@ struct Rate {
     std::uint64_t denominator;  // Seconds the numerator is counted over.
 
     // The rate in fields a second, for display and logs.
-    double hz() const { return static_cast<double>(numerator) / static_cast<double>(denominator); }
+    [[nodiscard]] double hz() const {
+        return static_cast<double>(numerator) / static_cast<double>(denominator);
+    }
 };
 
 // The field rate of a TV standard.
@@ -69,10 +71,10 @@ public:
     void reset();
 
     // The rate the pacer holds to.
-    Rate rate() const { return m_rate; }
+    [[nodiscard]] Rate rate() const { return m_rate; }
 
     // The deadline of field `index` after the start of the schedule.
-    Nanoseconds deadline(std::uint64_t index) const;
+    [[nodiscard]] Nanoseconds deadline(std::uint64_t index) const;
 
     // How many fields late a frame may be before the schedule starts again from now.
     static constexpr std::uint64_t kResyncFields = 8;

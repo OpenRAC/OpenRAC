@@ -190,6 +190,7 @@ SDL_AudioStream* AudioOutput::open_stream(std::string& error) {
 
     // SDL converts to whatever the device really runs at; the game always
     // sees 48 kHz stereo.
+    // NOLINTNEXTLINE(misc-const-correctness): returned non-const; the caller changes the stream
     SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(
         SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
         &spec,
@@ -382,7 +383,8 @@ void AudioOutput::feed(void* self, SDL_AudioStream* stream, int additional, int 
 
     const int frames = (additional + kFrameBytes - 1) / kFrameBytes;
 
-    out->m_scratch.assign(static_cast<std::size_t>(frames * kAudioChannels), 0);
+    out->m_scratch
+        .assign(static_cast<std::size_t>(frames) * static_cast<std::size_t>(kAudioChannels), 0);
 
     // With frames ahead SDL's thread only copies them; without, the callback renders here.
     if (out->m_ring) {

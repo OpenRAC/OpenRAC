@@ -185,7 +185,7 @@ struct Bindings {
     PadTuning tuning;                        // How the controllers are read.
 
     // The slot of a button.
-    const Slot& of(Button button) const {
+    [[nodiscard]] const Slot& of(Button button) const {
         return slots[static_cast<std::size_t>(target_of(button))];
     }
 };

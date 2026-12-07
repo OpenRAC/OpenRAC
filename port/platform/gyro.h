@@ -81,7 +81,7 @@ public:
     void set_options(const GyroOptions& options) { m_options = options; }
 
     // The settings in use.
-    const GyroOptions& options() const { return m_options; }
+    [[nodiscard]] const GyroOptions& options() const { return m_options; }
 
     // A gyro sample (radians a second, SDL's axes) at `ns` (the sensor's own clock).
     void gyro(Vec3f rate, std::uint64_t ns);
@@ -92,7 +92,7 @@ public:
     void button(bool held);
 
     // Whether the gyro aims now.
-    bool aiming() const { return m_options.enabled && m_button_on; }
+    [[nodiscard]] bool aiming() const { return m_options.enabled && m_button_on; }
 
     // The turn gathered since the last take: yaw > 0 left, pitch > 0 up, radians.
     void take(float& yaw, float& pitch) {
@@ -111,18 +111,26 @@ public:
     void reset();
 
     // Whether the resting offset has been learnt.
-    bool calibrated() const { return m_has_offset; }
+    [[nodiscard]] bool calibrated() const { return m_has_offset; }
 
     // The resting offset taken from each sample (radians a second).
-    Vec3f offset() const { return m_offset; }
+    [[nodiscard]] Vec3f offset() const { return m_offset; }
 
     // Whether an accelerometer sample has given the way up.
-    bool has_gravity() const { return m_has_gravity; }
+    [[nodiscard]] bool has_gravity() const { return m_has_gravity; }
 
 private:
     // Add a sample to the still window, and take its mean as the offset once it has been still
     // for long enough.
     void learn_offset(Vec3f rate, Vec3f accel, float dt);
+
+    // The turn left of the offset-free rate `v`, about the axis the options' space chooses.
+    [[nodiscard]] float turn_left(Vec3f v) const;
+
+    // Sends part of the turn `yaw`, `pitch` (at `speed`, after the dead zone) through a short
+    // average over `dt` seconds, so the smallest motion (hand shake) is smoothed and the rest
+    // goes straight through.
+    void smooth(float& yaw, float& pitch, float speed, float dt);
 
     GyroOptions m_options;      // The settings in use.
     bool m_button_on = true;    // The button lets the gyro aim now.

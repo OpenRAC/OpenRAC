@@ -105,7 +105,7 @@ public:
     void refresh_pads();
 
     // The pad the game reads on `port`, as the last read left it.
-    const Pad& pad(int port) const { return m_pads[static_cast<std::size_t>(port)]; }
+    [[nodiscard]] const Pad& pad(int port) const { return m_pads[static_cast<std::size_t>(port)]; }
 
     // The game has read the port's pad: the buttons tapped since (taps) count no more.
     void taps_read(int port);
@@ -124,16 +124,16 @@ public:
     void drop_extra_motors(const void* owner);
 
     // The last motor values, and what was sent to the pad (for tests and tools).
-    const MotorCommand& motors(int port) const {
+    [[nodiscard]] const MotorCommand& motors(int port) const {
         return m_motors[static_cast<std::size_t>(port)].command;
     }
 
     // What a port's motors play now: the game's values and every other source's still held,
     // combined.
-    MotorCommand motors_now(int port) const;
+    [[nodiscard]] MotorCommand motors_now(int port) const;
 
     // What was last sent to a port's motors.
-    const RumbleOutput& rumble_output(int port) const {
+    [[nodiscard]] const RumbleOutput& rumble_output(int port) const {
         return m_rumble[static_cast<std::size_t>(port)].sent;
     }
 
@@ -141,7 +141,7 @@ public:
     void stop_rumble();
 
     // The keyboard and mouse as update() last read them, for the mods.
-    const KeyboardMouse& keyboard_mouse() const { return m_km; }
+    [[nodiscard]] const KeyboardMouse& keyboard_mouse() const { return m_km; }
 
     // The mouse's motion since update() last read it: what the next tick will turn the camera by
     // (frontend/mouse_turn.h).
@@ -160,19 +160,21 @@ public:
 
     // The gyro's turn as update() last read it (yaw > 0 left, pitch > 0 up, radians), and whether a
     // gyro is read at all.
-    float gyro_yaw() const { return m_gyro_yaw; }
+    [[nodiscard]] float gyro_yaw() const { return m_gyro_yaw; }
 
     // The turn up, as gyro_yaw() gives the turn left.
-    float gyro_pitch() const { return m_gyro_pitch; }
+    [[nodiscard]] float gyro_pitch() const { return m_gyro_pitch; }
 
     // Whether a gyro is read at all.
-    bool gyro_available() const { return m_gyro_pad != nullptr || m_device_gyro != nullptr; }
+    [[nodiscard]] bool gyro_available() const {
+        return m_gyro_pad != nullptr || m_device_gyro != nullptr;
+    }
 
     // The gyro's turn since update() last read it: what the next tick will turn the camera by.
     void pending_gyro(float& yaw, float& pitch) const { m_gyro.peek(yaw, pitch); }
 
     // Which device the player uses now, the gamepad or the keyboard and mouse (active_device.h).
-    ActiveDevice active_device() const { return m_switch.active(); }
+    [[nodiscard]] ActiveDevice active_device() const { return m_switch.active(); }
 
     // The device switch itself, for the frontend to tell it about the cursor (settle()).
     DeviceSwitch& device_switch() { return m_switch; }
@@ -193,24 +195,26 @@ public:
     bool take_menu_chord();
 
     // What presses each control on `port` now.
-    const Bindings& bindings(int port) const { return m_bindings[static_cast<std::size_t>(port)]; }
+    [[nodiscard]] const Bindings& bindings(int port) const {
+        return m_bindings[static_cast<std::size_t>(port)];
+    }
 
     // Which controller each player reads (players.h): applied at once, and again whenever a
     // controller connects or leaves.
     void set_players(const Players& players);
 
     // The players' choice of controllers, as set_players() last gave it.
-    const Players& players() const { return m_players; }
+    [[nodiscard]] const Players& players() const { return m_players; }
 
     // The controllers connected, in the order they were, with the player each is.
-    const std::vector<Device>& devices() const { return m_devices; }
+    [[nodiscard]] const std::vector<Device>& devices() const { return m_devices; }
 
     // Says whether a controller connected or left, or the players changed, since the last call.
     bool take_devices_changed();
 
     // What controller `index` of devices() holds now, read from SDL (the controls window's live
     // view); nothing held for one that is gone.
-    PadInputs read_device(std::size_t index) const;
+    [[nodiscard]] PadInputs read_device(std::size_t index) const;
 
     // The controls window's "press a button": from begin_capture() every player's pad reads as
     // nothing held, and the first pad input pressed on any controller (a button, a trigger past
@@ -224,13 +228,13 @@ public:
     void poll_capture();
 
     // Whether a capture is under way.
-    bool capturing() const { return m_capturing; }
+    [[nodiscard]] bool capturing() const { return m_capturing; }
 
     // The input the capture caught, once; nothing until one is pressed.
     std::optional<Binding> take_captured() { return std::exchange(m_captured, std::nullopt); }
 
     // The player the keyboard is, -1 none.
-    int keyboard_player() const { return m_assignment.keyboard; }
+    [[nodiscard]] int keyboard_player() const { return m_assignment.keyboard; }
 
     // False: the keyboard table no longer presses its player's buttons (a mod took the keyboard).
     void set_keyboard_table(bool on) { m_keyboard_table = on; }
@@ -248,7 +252,7 @@ public:
 
 private:
     // The gamepad `port` reads, null for none.
-    SDL_Gamepad* gamepad(int port) const;
+    [[nodiscard]] SDL_Gamepad* gamepad(int port) const;
 
     // Plays the game's motor commands (update()): each port's shaper, then its gamepad, or for
     // port 0 without one the device's vibrator.
@@ -277,6 +281,37 @@ private:
     // The mouse's own motion (raw_mouse.h) added to the gathered motion while the cursor is
     // captured, where SDL's is not the device's; dropped otherwise.
     void pull_raw_mouse();
+    // A gamepad SDL found (SDL's id `which`): opened, given its id and its device, and the
+    // players assigned again. One SDL cannot open is left out.
+    void gamepad_added(std::uint32_t which);  // SDL_JoystickID
+    // A gamepad that left (SDL's id `which`): closed, and what the port noted about it (its
+    // sticks' gates, its motors, the gyro read on it) forgotten; the players assigned again.
+    void gamepad_removed(std::uint32_t which);  // SDL_JoystickID
+    // A gamepad's sensor sample (`event`): the gyro's or the accelerometer's of the gamepad
+    // whose gyro is read; any other is dropped.
+    void gamepad_sensor(const SDL_Event& event);
+    // A device sensor's sample (`event`), read while no gamepad's gyro is and the device has its
+    // own: put on the screen's axes, then the gyro's or the accelerometer's.
+    void device_sensor(const SDL_Event& event);
+    // A real finger going down on (or moving over) the screen, for the on-screen pad; a finger
+    // SDL makes of the mouse is dropped.
+    void finger_event(const SDL_Event& event);
+    // A key going down: noted for this frame and the device switch (not a repeat), and the
+    // on-screen pad put away.
+    void key_down(const SDL_Event& event);
+    // A gamepad's button going down: shown to the game for a few reads at least, the gamepad
+    // maybe moved up the ports, and the on-screen pad put away.
+    void gamepad_button_down(const SDL_Event& event);
+    // The mouse moving: gathered until the next update(), unless the mouse's own motion stands
+    // in for it; a finger or a pen SDL reports as the mouse is dropped.
+    void mouse_motion(const SDL_Event& event);
+    // One of the mouse's five buttons going down, gathered until the next update().
+    void mouse_button_down(const SDL_Event& event);
+    // The wheel turning, gathered until the next update(); a real wheel switches to the mouse.
+    void mouse_wheel(const SDL_Event& event);
+    // A gamepad's stick or trigger moving: pushed well out, it notes the gamepad as used and
+    // puts the on-screen pad away.
+    void gamepad_axis(const SDL_Event& event);
     // A gamepad's button pressed at SDL's time `ns`: the gamepad may move up the ports.
     void pressed(std::uint32_t which, std::uint64_t ns);
     // Moves the gamepad at from to to, its device with it (the others keep their order).
@@ -287,8 +322,24 @@ private:
 
     // Works out again which gyro is read (set_gyro_options), its sensors on and the others off.
     void choose_gyro();
+    // Opens the device's own first gyro and first accelerometer, where the sensor subsystem
+    // starts, and starts the filter over. Called on Android and iOS only.
+    void open_device_sensors();
+    // Closes the device's own gyro and accelerometer. Called on Android and iOS only.
+    void close_device_sensors();
     // A sample of the gyro read: its button, then the filter.
     void gyro_sample(const float* data, std::uint64_t ns);
+
+    // The keys as the pad reads them now: those held while the window has the keyboard and no
+    // system key is held, noted as the last read, then those held back since the bindings
+    // changed read as let go.
+    std::array<bool, kKeyCount> read_keyboard();
+    // Shows each button of `g` tapped since the game's last read as held in `inputs`, one read
+    // less each time. A gamepad the port did not open has none.
+    void show_taps(SDL_Gamepad* g, PadInputs& inputs);
+    // Reads gamepad `g` into `pad` for `port` (refresh_pads): its taps and labels, its sticks'
+    // gates (afresh for another gamepad on the port), what is held back, then its bindings.
+    void read_port_gamepad(int port, SDL_Gamepad* g, Pad& pad);
 
     // One read of the capture: the first pad input pressed that was not held.
     void capture_step();
@@ -319,7 +370,7 @@ private:
     std::vector<ExtraMotors> m_extra_motors;  // every other source's commands
 
     // What a port's motors play at `now`: the game's and every other source's still held.
-    MotorCommand motors_at(int port, std::uint64_t now) const;
+    [[nodiscard]] MotorCommand motors_at(int port, std::uint64_t now) const;
 
     // Per port: the shaper, the gamepad it plays on, and what was sent when.
     struct Rumble {
@@ -330,6 +381,22 @@ private:
         RumbleOutput sent;               // what was last sent
         std::uint64_t sent_ns = 0;       // when it was sent
     };
+
+    // Moves each port whose device changed to where it plays now (`now_on`: its gamepad, null
+    // for none; `vibrator_on`: the device's vibrator): the old pad stops unless another port
+    // plays on it now, the vibrator stops, and the port starts from rest.
+    void retarget_rumble(
+        const std::array<SDL_Gamepad*, kPadPorts>& now_on,
+        const std::array<bool, kPadPorts>& vibrator_on
+    );
+    // Sends `out` to gamepad `g`: both motors, and its triggers while `triggers` asks or while
+    // `sent` (what was last sent) has them playing, to stop them.
+    void rumble_gamepad(
+        SDL_Gamepad* g, const RumbleOutput& out, const RumbleOutput& sent, bool triggers
+    );
+    // Sends `out` to the device's vibrator for port `r`, as one motor in steps of 1/8. False
+    // when the step is the one last sent and no renewal is due (`renew`): nothing is sent.
+    bool vibrate(Rumble& r, const RumbleOutput& out, bool renew);
 
     std::array<Rumble, kPadPorts> m_rumble{};  // each port's rumble
     std::uint64_t m_rumble_ns = 0;             // the last play_rumble()
@@ -382,9 +449,11 @@ private:
     int m_accel_sensor = 0;
     SDL_Sensor* m_device_gyro = nullptr;
     SDL_Sensor* m_device_accel = nullptr;
-    bool m_sensors_tried = false;  // the device's sensors were looked for already
-    float m_gyro_yaw = 0.0f;       // the turn left update() last took
-    float m_gyro_pitch = 0.0f;     // the turn up update() last took
+    // The device's sensors were looked for already. Read on Android and iOS only; the header
+    // cannot test the platform (it does not include SDL), so the member is kept everywhere.
+    [[maybe_unused]] bool m_sensors_tried = false;
+    float m_gyro_yaw = 0.0f;    // the turn left update() last took
+    float m_gyro_pitch = 0.0f;  // the turn up update() last took
 };
 
 }  // namespace openrac::platform

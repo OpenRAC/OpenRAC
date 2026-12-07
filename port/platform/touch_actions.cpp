@@ -59,6 +59,73 @@ bool bits(const json::Value& list, std::uint16_t& out, std::string& bad) {
     return true;
 }
 
+// Reads an action's "size" into `a`. False, with `error` set, for a word that is no size.
+bool read_size(const json::Value& v, TouchAction& a, std::string& error) {
+    const std::string& size = v["size"].string();
+
+    // No "size" means medium; any other word is refused.
+    if (size == "large") {
+        a.size = TouchSize::Large;
+    } else if (size == "small") {
+        a.size = TouchSize::Small;
+    } else if (size.empty() || size == "medium") {
+        a.size = TouchSize::Medium;
+    } else {
+        error = std::format("action {}: no size \"{}\"", a.id, size);
+        return false;
+    }
+
+    return true;
+}
+
+// Reads an action's "side" into `a`. False, with `error` set, for a word that is no side.
+bool read_side(const json::Value& v, TouchAction& a, std::string& error) {
+    const std::string& side = v["side"].string();
+
+    // No "side" means the arc, or the hint place for an action shown only "when" a hint is up.
+    if (side == "left") {
+        a.side = TouchSide::Left;
+    } else if (side == "top") {
+        a.side = TouchSide::Top;
+    } else if (side == "hint" || (side.empty() && !v["when"].string().empty())) {
+        a.side = TouchSide::Hint;
+    } else if (side.empty() || side == "arc") {
+        a.side = TouchSide::Arc;
+    } else {
+        error = std::format("action {}: no side \"{}\"", a.id, side);
+        return false;
+    }
+
+    return true;
+}
+
+// Reads an action's "at" into `a`, after its side. False, with `error` set, for a place its side
+// does not have.
+bool read_at(const json::Value& v, TouchAction& a, std::string& error) {
+    const json::Value& at = v["at"];
+
+    // "at" is optional; without it the pad gives the next free place.
+    if (!at.is_null()) {
+        const double n = at.number(-1.0);
+
+        // The arc has eight places, 0 to 7, and a place is a whole number.
+        if (!at.is_number() || n < 0.0 || n > 7.0 || n != static_cast<int>(n)) {
+            error = std::format("action {}: \"at\" is an arc place, 0 to 7", a.id);
+            return false;
+        }
+
+        a.at = static_cast<int>(n);
+
+        // Beside the stick there are only three places.
+        if (a.side == TouchSide::Left && a.at > 2) {
+            error = std::format("action {}: \"at\" beside the stick is 0 to 2", a.id);
+            return false;
+        }
+    }
+
+    return true;
+}
+
 // Reads one action of a set into `a`. False, with `error` set, for a field the format does not
 // allow.
 bool read_action(const json::Value& v, TouchAction& a, std::string& error) {
@@ -85,55 +152,9 @@ bool read_action(const json::Value& v, TouchAction& a, std::string& error) {
         return false;
     }
 
-    const std::string& size = v["size"].string();
-
-    // No "size" means medium; any other word is refused.
-    if (size == "large") {
-        a.size = TouchSize::Large;
-    } else if (size == "small") {
-        a.size = TouchSize::Small;
-    } else if (size.empty() || size == "medium") {
-        a.size = TouchSize::Medium;
-    } else {
-        error = std::format("action {}: no size \"{}\"", a.id, size);
+    // The size, the side and the place, each refused if the format does not allow it.
+    if (!read_size(v, a, error) || !read_side(v, a, error) || !read_at(v, a, error)) {
         return false;
-    }
-
-    const std::string& side = v["side"].string();
-
-    // No "side" means the arc, or the hint place for an action shown only "when" a hint is up.
-    if (side == "left") {
-        a.side = TouchSide::Left;
-    } else if (side == "top") {
-        a.side = TouchSide::Top;
-    } else if (side == "hint" || (side.empty() && !v["when"].string().empty())) {
-        a.side = TouchSide::Hint;
-    } else if (side.empty() || side == "arc") {
-        a.side = TouchSide::Arc;
-    } else {
-        error = std::format("action {}: no side \"{}\"", a.id, side);
-        return false;
-    }
-
-    const json::Value& at = v["at"];
-
-    // "at" is optional; without it the pad gives the next free place.
-    if (!at.is_null()) {
-        const double n = at.number(-1.0);
-
-        // The arc has eight places, 0 to 7, and a place is a whole number.
-        if (!at.is_number() || n < 0.0 || n > 7.0 || n != static_cast<int>(n)) {
-            error = std::format("action {}: \"at\" is an arc place, 0 to 7", a.id);
-            return false;
-        }
-
-        a.at = static_cast<int>(n);
-
-        // Beside the stick there are only three places.
-        if (a.side == TouchSide::Left && a.at > 2) {
-            error = std::format("action {}: \"at\" beside the stick is 0 to 2", a.id);
-            return false;
-        }
     }
 
     a.when = v["when"].string();
@@ -183,6 +204,30 @@ std::uint16_t touch_button_bits(std::string_view name) {
     return 0;
 }
 
+void TouchActionSets::lay_over(
+    std::map<std::string, Context, std::less<>>& read,
+    std::map<std::string, bool, std::less<>>& replace
+) {
+    // Each context of the set, over the one of its name read before.
+    for (auto& [name, c] : read) {
+        const auto old = m_contexts.find(name);
+
+        // A new context, or one marked "replace", is taken as this set gives it.
+        if (old == m_contexts.end() || replace[name]) {
+            m_contexts[name] = std::move(c);
+            continue;
+        }
+
+        merge(old->second.actions, c.actions);
+        old->second.dpad = old->second.dpad || c.dpad;
+
+        // A set that names no base keeps the base the context had.
+        if (!c.extends.empty()) {
+            old->second.extends = c.extends;
+        }
+    }
+}
+
 bool TouchActionSets::read(std::string_view text, std::string_view source, std::string& error) {
     json::Value doc;
 
@@ -227,23 +272,7 @@ bool TouchActionSets::read(std::string_view text, std::string_view source, std::
     }
 
     // The set read whole: now it goes over the contexts read before.
-    for (auto& [name, c] : read) {
-        const auto old = m_contexts.find(name);
-
-        // A new context, or one marked "replace", is taken as this set gives it.
-        if (old == m_contexts.end() || replace[name]) {
-            m_contexts[name] = std::move(c);
-            continue;
-        }
-
-        merge(old->second.actions, c.actions);
-        old->second.dpad = old->second.dpad || c.dpad;
-
-        // A set that names no base keeps the base the context had.
-        if (!c.extends.empty()) {
-            old->second.extends = c.extends;
-        }
-    }
+    lay_over(read, replace);
 
     return true;
 }

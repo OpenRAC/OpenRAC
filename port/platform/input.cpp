@@ -59,9 +59,13 @@ void device_axes(float* d) {
                 return 2;
             case SDL_ORIENTATION_LANDSCAPE_FLIPPED:
                 return 3;
-            default:
-                return 0;
+            case SDL_ORIENTATION_UNKNOWN:
+            case SDL_ORIENTATION_PORTRAIT:
+                break;
         }
+
+        // Portrait, or no orientation known: none.
+        return 0;
     };
     const int turns = (quarter(SDL_GetCurrentDisplayOrientation(display))
                        - quarter(SDL_GetNaturalDisplayOrientation(display)) + 4)
@@ -148,6 +152,43 @@ void Input::set_gyro_options(const GyroOptions& options) {
     }
 }
 
+void Input::open_device_sensors() {
+    // The sensor subsystem may be missing; then the device has no gyro to read.
+    if (!SDL_InitSubSystem(SDL_INIT_SENSOR)) {
+        return;
+    }
+
+    int count = 0;
+    SDL_SensorID* ids = SDL_GetSensors(&count);
+
+    // Open the first gyro and the first accelerometer the device lists.
+    for (int i = 0; ids != nullptr && i < count; ++i) {
+        const SDL_SensorType type = SDL_GetSensorTypeForID(ids[i]);
+
+        // Keep the first of each kind and skip the rest.
+        if (type == SDL_SENSOR_GYRO && m_device_gyro == nullptr) {
+            m_device_gyro = SDL_OpenSensor(ids[i]);
+        } else if (type == SDL_SENSOR_ACCEL && m_device_accel == nullptr) {
+            m_device_accel = SDL_OpenSensor(ids[i]);
+        }
+    }
+
+    SDL_free(ids);
+    log::info("gyro: the device's own {}", m_device_gyro != nullptr ? "sensor" : "(none)");
+    m_gyro.reset();
+}
+
+void Input::close_device_sensors() {
+    SDL_CloseSensor(m_device_gyro);
+    m_device_gyro = nullptr;
+
+    // The accelerometer goes with it.
+    if (m_device_accel != nullptr) {
+        SDL_CloseSensor(m_device_accel);
+        m_device_accel = nullptr;
+    }
+}
+
 void Input::choose_gyro() {
     SDL_Gamepad* const player = gamepad(0);
     const bool on = m_gyro.options().enabled;
@@ -183,39 +224,10 @@ void Input::choose_gyro() {
     // The device's own sensors are wanted and not opened yet: open them, once.
     if (device && m_device_gyro == nullptr && !m_sensors_tried) {
         m_sensors_tried = true;
-
-        // The sensor subsystem may be missing; then the device has no gyro to read.
-        if (SDL_InitSubSystem(SDL_INIT_SENSOR)) {
-            int count = 0;
-            SDL_SensorID* ids = SDL_GetSensors(&count);
-
-            // Open the first gyro and the first accelerometer the device lists.
-            for (int i = 0; ids != nullptr && i < count; ++i) {
-                const SDL_SensorType type = SDL_GetSensorTypeForID(ids[i]);
-
-                // Keep the first of each kind and skip the rest.
-                if (type == SDL_SENSOR_GYRO && m_device_gyro == nullptr) {
-                    m_device_gyro = SDL_OpenSensor(ids[i]);
-                } else if (type == SDL_SENSOR_ACCEL && m_device_accel == nullptr) {
-                    m_device_accel = SDL_OpenSensor(ids[i]);
-                }
-            }
-
-            SDL_free(ids);
-            log::info("gyro: the device's own {}", m_device_gyro != nullptr ? "sensor" : "(none)");
-            m_gyro.reset();
-        }
+        open_device_sensors();
     } else if (!device && m_device_gyro != nullptr) {
         // Closed while not read: a phone's sensors cost battery.
-        SDL_CloseSensor(m_device_gyro);
-        m_device_gyro = nullptr;
-
-        // The accelerometer goes with it.
-        if (m_device_accel != nullptr) {
-            SDL_CloseSensor(m_device_accel);
-            m_device_accel = nullptr;
-        }
-
+        close_device_sensors();
         m_sensors_tried = false;
     }
 #endif
@@ -283,108 +295,217 @@ Input::~Input() {
     }
 }
 
+void Input::gamepad_added(std::uint32_t which) {
+    SDL_Gamepad* const g = SDL_OpenGamepad(which);
+
+    // A gamepad SDL cannot open is left out.
+    if (g == nullptr) {
+        return;
+    }
+
+    // Its id is its model's GUID and its serial, which stay the same from one run to
+    // the next, where SDL's instance number does not (players.h).
+    char guid[33] = {};
+
+    SDL_GUIDToString(SDL_GetGamepadGUIDForID(which), guid, sizeof guid);
+    const char* serial = SDL_GetGamepadSerial(g);
+    const char* name = SDL_GetGamepadName(g);
+    std::vector<std::string> taken;
+
+    taken.reserve(m_devices.size());
+
+    // The ids already in use, so a second pad of one model gets the next number.
+    for (const Device& d : m_devices) {
+        taken.push_back(d.id);
+    }
+
+    Device device{
+        controller_id(guid, serial != nullptr ? serial : "", taken),
+        name != nullptr ? name : "Controller",
+        -1,
+    };
+    log::info("gamepad connected: {} ({})", device.name, device.id);
+    m_gamepads.push_back({g});
+    m_devices.push_back(std::move(device));
+    assign_players();
+}
+
+void Input::gamepad_removed(std::uint32_t which) {
+    const auto it = find(which);
+
+    // A gamepad the port never opened has nothing to close.
+    if (it == m_gamepads.end()) {
+        return;
+    }
+
+    const auto index = it - m_gamepads.begin();
+
+    log::info("gamepad disconnected: {}", m_devices[static_cast<std::size_t>(index)].name);
+
+    // One of the used gamepads left, so one fewer is counted as used.
+    if (static_cast<std::size_t>(index) < m_used) {
+        --m_used;
+    }
+
+    // A gamepad opened later at the same address is another one: its sticks start
+    // afresh.
+    std::replace(
+        m_gates_of.begin(), m_gates_of.end(), it->gamepad, static_cast<SDL_Gamepad*>(nullptr)
+    );
+
+    // Nothing more is sent to it; the port it played on starts afresh.
+    for (Rumble& r : m_rumble) {
+        // The motors that were playing on it.
+        if (r.gamepad == it->gamepad) {
+            r = Rumble{};
+        }
+    }
+
+    // It was the gyro's pad: the gyro stops and its filter starts over.
+    if (it->gamepad == m_gyro_pad) {
+        m_gyro_pad = nullptr;
+        m_gyro.reset();
+    }
+
+    // It was the pad the gyro was chosen for.
+    if (it->gamepad == m_gyro_for) {
+        m_gyro_for = nullptr;
+    }
+
+    SDL_CloseGamepad(it->gamepad);
+    m_gamepads.erase(it);
+    m_devices.erase(m_devices.begin() + index);
+    assign_players();
+}
+
+void Input::gamepad_sensor(const SDL_Event& event) {
+    // A sample from the gamepad whose gyro is read.
+    if (m_gyro_pad != nullptr && SDL_GetGamepadID(m_gyro_pad) == event.gsensor.which) {
+        // Its gyro is read for the aim, its accelerometer for the way up.
+        if (event.gsensor.sensor == m_gyro_sensor) {
+            gyro_sample(event.gsensor.data, event.gsensor.sensor_timestamp);
+        } else if (event.gsensor.sensor == m_accel_sensor) {
+            m_gyro.accel({event.gsensor.data[0], event.gsensor.data[1], event.gsensor.data[2]});
+        }
+    }
+}
+
+void Input::device_sensor(const SDL_Event& event) {
+    // No gamepad's gyro is read, and the device has its own.
+    if (m_gyro_pad == nullptr && m_device_gyro != nullptr) {
+        float d[3] = {event.sensor.data[0], event.sensor.data[1], event.sensor.data[2]};
+
+        device_axes(d);
+
+        // The device's gyro is read for the aim, its accelerometer for the way up.
+        if (event.sensor.which == SDL_GetSensorID(m_device_gyro)) {
+            gyro_sample(d, event.sensor.sensor_timestamp);
+        } else if (m_device_accel != nullptr
+                   && event.sensor.which == SDL_GetSensorID(m_device_accel)) {
+            m_gyro.accel({d[0], d[1], d[2]});
+        }
+    }
+}
+
+void Input::finger_event(const SDL_Event& event) {
+    // A finger SDL makes of the mouse is not a finger.
+    if (event.tfinger.touchID == SDL_MOUSE_TOUCHID) {
+        return;
+    }
+
+    // A real finger puts a finger on the on-screen pad, and switches to it; or moves.
+    if (event.type == SDL_EVENT_FINGER_DOWN) {
+        m_touch.finger_down(event.tfinger.fingerID, event.tfinger.x, event.tfinger.y);
+        m_switch.touch(event.tfinger.timestamp);
+    } else {
+        m_touch.finger_move(event.tfinger.fingerID, event.tfinger.x, event.tfinger.y);
+    }
+}
+
+void Input::key_down(const SDL_Event& event) {
+    // A key going down, not the key's repeat: noted for this frame and the device switch.
+    if (!event.key.repeat && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
+        m_went_down[static_cast<std::size_t>(event.key.scancode)] = 1;
+        m_switch.key(static_cast<int>(event.key.scancode), event.key.timestamp);
+    }
+
+    m_touch.hide();
+}
+
+void Input::gamepad_button_down(const SDL_Event& event) {
+    // A button press is shown to the game for a few reads at least, however short it is.
+    if (const auto it = find(event.gbutton.which);
+        it != m_gamepads.end() && event.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
+        it->tapped[event.gbutton.button] = kTapReads;
+    }
+
+    pressed(event.gbutton.which, event.gbutton.timestamp);
+    m_switch.gamepad(event.gbutton.timestamp);
+    m_touch.hide();
+}
+
+void Input::mouse_motion(const SDL_Event& event) {
+    // The mouse itself, not a finger or a pen SDL reports as the mouse.
+    if (event.motion.which != SDL_TOUCH_MOUSEID && event.motion.which != SDL_PEN_MOUSEID) {
+        // Captured, the mouse's own motion stands in for SDL's where it reads one.
+        if (!(m_km.captured && raw_mouse::active())) {
+            m_dx += event.motion.xrel;
+            m_dy += event.motion.yrel;
+            m_rate.add(event.motion.timestamp, event.motion.xrel, event.motion.yrel);
+        }
+
+        m_switch.mouse_motion(event.motion.xrel, event.motion.yrel, event.motion.timestamp);
+    }
+}
+
+void Input::mouse_button_down(const SDL_Event& event) {
+    // The mouse's five buttons, not a finger SDL reports as the mouse.
+    if (event.button.which != SDL_TOUCH_MOUSEID && event.button.button >= 1
+        && event.button.button <= 5) {
+        m_mouse_went_down |= 1u << (event.button.button - 1);
+        m_switch.mouse_button(event.button.timestamp);
+    }
+}
+
+void Input::mouse_wheel(const SDL_Event& event) {
+    const float flip = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+
+    m_wheel_x += event.wheel.x * flip;
+    m_wheel_y += event.wheel.y * flip;
+
+    // A real wheel, not a finger's scroll, switches to the mouse.
+    if (event.wheel.which != SDL_TOUCH_MOUSEID) {
+        m_switch.wheel(event.wheel.timestamp);
+    }
+}
+
+void Input::gamepad_axis(const SDL_Event& event) {
+    // A stick pushed well past its dead zone, not a resting stick's drift.
+    if (event.gaxis.value > 16000 || event.gaxis.value < -16000) {
+        // Note when the gamepad was last used, for the device switch.
+        if (const auto it = find(event.gaxis.which); it != m_gamepads.end()) {
+            it->active_ns = event.gaxis.timestamp;
+        }
+
+        m_switch.gamepad(event.gaxis.timestamp);
+        m_touch.hide();
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-size): a dispatch, one statement a case
 void Input::handle_event(const SDL_Event& event) {
     // Each event the port reads input from; the rest pass by.
     switch (event.type) {
-        case SDL_EVENT_GAMEPAD_ADDED: {
-            SDL_Gamepad* g = SDL_OpenGamepad(event.gdevice.which);
-
-            // A gamepad SDL cannot open is left out.
-            if (g != nullptr) {
-                // Its id is its model's GUID and its serial, which stay the same from one run to
-                // the next, where SDL's instance number does not (players.h).
-                char guid[33] = {};
-
-                SDL_GUIDToString(SDL_GetGamepadGUIDForID(event.gdevice.which), guid, sizeof guid);
-                const char* serial = SDL_GetGamepadSerial(g);
-                const char* name = SDL_GetGamepadName(g);
-                std::vector<std::string> taken;
-
-                // The ids already in use, so a second pad of one model gets the next number.
-                for (const Device& d : m_devices) {
-                    taken.push_back(d.id);
-                }
-
-                Device device{
-                    controller_id(guid, serial != nullptr ? serial : "", taken),
-                    name != nullptr ? name : "Controller",
-                    -1,
-                };
-                log::info("gamepad connected: {} ({})", device.name, device.id);
-                m_gamepads.push_back({g});
-                m_devices.push_back(std::move(device));
-                assign_players();
-            }
-
+        case SDL_EVENT_GAMEPAD_ADDED:
+            gamepad_added(event.gdevice.which);
             break;
-        }
-        case SDL_EVENT_GAMEPAD_REMOVED: {
-            const auto it = find(event.gdevice.which);
-
-            // A gamepad the port never opened has nothing to close.
-            if (it != m_gamepads.end()) {
-                const auto index = it - m_gamepads.begin();
-
-                log::info(
-                    "gamepad disconnected: {}", m_devices[static_cast<std::size_t>(index)].name
-                );
-
-                // One of the used gamepads left, so one fewer is counted as used.
-                if (static_cast<std::size_t>(index) < m_used) {
-                    --m_used;
-                }
-
-                // A gamepad opened later at the same address is another one: its sticks start
-                // afresh.
-                std::replace(
-                    m_gates_of.begin(),
-                    m_gates_of.end(),
-                    it->gamepad,
-                    static_cast<SDL_Gamepad*>(nullptr)
-                );
-
-                // Nothing more is sent to it; the port it played on starts afresh.
-                for (Rumble& r : m_rumble) {
-                    // The motors that were playing on it.
-                    if (r.gamepad == it->gamepad) {
-                        r = Rumble{};
-                    }
-                }
-
-                // It was the gyro's pad: the gyro stops and its filter starts over.
-                if (it->gamepad == m_gyro_pad) {
-                    m_gyro_pad = nullptr;
-                    m_gyro.reset();
-                }
-
-                // It was the pad the gyro was chosen for.
-                if (it->gamepad == m_gyro_for) {
-                    m_gyro_for = nullptr;
-                }
-
-                SDL_CloseGamepad(it->gamepad);
-                m_gamepads.erase(it);
-                m_devices.erase(m_devices.begin() + index);
-                assign_players();
-            }
-
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            gamepad_removed(event.gdevice.which);
             break;
-        }
         // The on-screen pad: real fingers only (SDL can report the mouse as a finger too).
         case SDL_EVENT_FINGER_DOWN:
-            // A real finger puts a finger on the on-screen pad, and switches to it.
-            if (event.tfinger.touchID != SDL_MOUSE_TOUCHID) {
-                m_touch.finger_down(event.tfinger.fingerID, event.tfinger.x, event.tfinger.y);
-                m_switch.touch(event.tfinger.timestamp);
-            }
-
-            break;
         case SDL_EVENT_FINGER_MOTION:
-            // A real finger moving.
-            if (event.tfinger.touchID != SDL_MOUSE_TOUCHID) {
-                m_touch.finger_move(event.tfinger.fingerID, event.tfinger.x, event.tfinger.y);
-            }
-
+            finger_event(event);
             break;
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED:
@@ -396,106 +517,31 @@ void Input::handle_event(const SDL_Event& event) {
             break;
         // Another device in use: the on-screen pad is put away until the screen is touched again.
         case SDL_EVENT_KEY_DOWN:
-            // A key going down, not the key's repeat: noted for this frame and the device switch.
-            if (!event.key.repeat && static_cast<std::size_t>(event.key.scancode) < kKeyCount) {
-                m_went_down[static_cast<std::size_t>(event.key.scancode)] = 1;
-                m_switch.key(static_cast<int>(event.key.scancode), event.key.timestamp);
-            }
-
-            m_touch.hide();
+            key_down(event);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-            // A button press is shown to the game for a few reads at least, however short it is.
-            if (const auto it = find(event.gbutton.which);
-                it != m_gamepads.end() && event.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
-                it->tapped[event.gbutton.button] = kTapReads;
-            }
-
-            pressed(event.gbutton.which, event.gbutton.timestamp);
-            m_switch.gamepad(event.gbutton.timestamp);
-            m_touch.hide();
+            gamepad_button_down(event);
             break;
         // The mouse, for the mods (KeyboardMouse): gathered until the next update(). A touch
         // screen's fingers that SDL also reports as the mouse are not the mouse.
         case SDL_EVENT_MOUSE_MOTION:
-            // The mouse itself, not a finger or a pen SDL reports as the mouse.
-            if (event.motion.which != SDL_TOUCH_MOUSEID && event.motion.which != SDL_PEN_MOUSEID) {
-                // Captured, the mouse's own motion stands in for SDL's where it reads one.
-                if (!(m_km.captured && raw_mouse::active())) {
-                    m_dx += event.motion.xrel;
-                    m_dy += event.motion.yrel;
-                    m_rate.add(event.motion.timestamp, event.motion.xrel, event.motion.yrel);
-                }
-
-                m_switch.mouse_motion(event.motion.xrel, event.motion.yrel, event.motion.timestamp);
-            }
-
+            mouse_motion(event);
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            // The mouse's five buttons, not a finger SDL reports as the mouse.
-            if (event.button.which != SDL_TOUCH_MOUSEID && event.button.button >= 1
-                && event.button.button <= 5) {
-                m_mouse_went_down |= 1u << (event.button.button - 1);
-                m_switch.mouse_button(event.button.timestamp);
-            }
-
+            mouse_button_down(event);
             break;
-        case SDL_EVENT_MOUSE_WHEEL: {
-            const float flip = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
-            m_wheel_x += event.wheel.x * flip;
-            m_wheel_y += event.wheel.y * flip;
-
-            // A real wheel, not a finger's scroll, switches to the mouse.
-            if (event.wheel.which != SDL_TOUCH_MOUSEID) {
-                m_switch.wheel(event.wheel.timestamp);
-            }
-
+        case SDL_EVENT_MOUSE_WHEEL:
+            mouse_wheel(event);
             break;
-        }
         // The gyro read (gyro.h): its own gamepad's, or the device's sensors.
         case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
-            // A sample from the gamepad whose gyro is read.
-            if (m_gyro_pad != nullptr && SDL_GetGamepadID(m_gyro_pad) == event.gsensor.which) {
-                // Its gyro is read for the aim, its accelerometer for the way up.
-                if (event.gsensor.sensor == m_gyro_sensor) {
-                    gyro_sample(event.gsensor.data, event.gsensor.sensor_timestamp);
-                } else if (event.gsensor.sensor == m_accel_sensor) {
-                    m_gyro.accel(
-                        {event.gsensor.data[0], event.gsensor.data[1], event.gsensor.data[2]}
-                    );
-                }
-            }
-
+            gamepad_sensor(event);
             break;
         case SDL_EVENT_SENSOR_UPDATE:
-            // No gamepad's gyro is read, and the device has its own.
-            if (m_gyro_pad == nullptr && m_device_gyro != nullptr) {
-                float d[3] = {event.sensor.data[0], event.sensor.data[1], event.sensor.data[2]};
-
-                device_axes(d);
-
-                // The device's gyro is read for the aim, its accelerometer for the way up.
-                if (event.sensor.which == SDL_GetSensorID(m_device_gyro)) {
-                    gyro_sample(d, event.sensor.sensor_timestamp);
-                } else if (m_device_accel != nullptr
-                           && event.sensor.which == SDL_GetSensorID(m_device_accel)) {
-                    m_gyro.accel({d[0], d[1], d[2]});
-                }
-            }
-
+            device_sensor(event);
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-            // A stick pushed well past its dead zone, not a resting stick's drift.
-            if (event.gaxis.value > 16000 || event.gaxis.value < -16000) {
-                // Note when the gamepad was last used, for the device switch.
-                if (const auto it = find(event.gaxis.which); it != m_gamepads.end()) {
-                    it->active_ns = event.gaxis.timestamp;
-                }
-
-                m_switch.gamepad(event.gaxis.timestamp);
-                m_touch.hide();
-            }
-
+            gamepad_axis(event);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
         case SDL_EVENT_DID_ENTER_BACKGROUND:
@@ -658,7 +704,7 @@ PadInputs Input::read_device(std::size_t index) const {
 
 void Input::taps_read(int port) {
     m_menu_chord[static_cast<std::size_t>(port)].read();
-    SDL_Gamepad* g = gamepad(port);
+    const SDL_Gamepad* g = gamepad(port);
 
     // Clear the taps of the gamepad on that port, now that the game has seen them.
     for (Connected& c : m_gamepads) {
@@ -789,6 +835,8 @@ void Input::capture_step() {
 
 void Input::assign_players() {
     std::vector<std::string> ids;
+
+    ids.reserve(m_devices.size());
 
     // The ids of the connected controllers, in connection order.
     for (const Device& d : m_devices) {
@@ -1031,30 +1079,11 @@ SDL_Haptic* Input::device_vibrator() {
     return m_vibrator;
 }
 
-void Input::play_rumble() {
-    const std::uint64_t now = SDL_GetTicksNS();
-
-    const float seconds =
-        m_rumble_ns != 0 ? static_cast<float>(now - m_rumble_ns) / 1'000'000'000.0f : 0.0f;
-    m_rumble_ns = now;
-
-    // Where each port plays: its gamepad, or for player 1 on touch controls, the phone. When a
-    // port's device changes, it starts from rest and the old pad stops, unless another port
-    // uses it now.
-    std::array<SDL_Gamepad*, kPadPorts> now_on{};
-    std::array<bool, kPadPorts> vibrator_on{};
-
-    // Find where each port plays now.
-    for (int port = 0; port < kPadPorts; ++port) {
-        const auto p = static_cast<std::size_t>(port);
-        const RumbleTuning& tuning = m_bindings[p].tuning.rumble;
-
-        now_on[p] = gamepad(port);
-        vibrator_on[p] = now_on[p] == nullptr && port == 0 && tuning.phone && m_touch.visible()
-                         && tuning.strength > 0;
-    }
-
-    // A port whose device changed stops the old one and starts from rest.
+void Input::retarget_rumble(
+    const std::array<SDL_Gamepad*, kPadPorts>& now_on,
+    const std::array<bool, kPadPorts>& vibrator_on
+) {
+    // Port by port, in order.
     for (std::size_t p = 0; p < m_rumble.size(); ++p) {
         Rumble& r = m_rumble[p];
 
@@ -1080,6 +1109,72 @@ void Input::play_rumble() {
         r.gamepad = now_on[p];
         r.vibrator = vibrator_on[p];
     }
+}
+
+void Input::rumble_gamepad(
+    SDL_Gamepad* g, const RumbleOutput& out, const RumbleOutput& sent, bool triggers
+) {
+    SDL_RumbleGamepad(g, rumble_word(out.low), rumble_word(out.high), kRumbleMs);
+    // Only pads with motors in their triggers take it; the others answer false.
+    const bool triggers_were = sent.left_trigger > 0.0f || sent.right_trigger > 0.0f;
+
+    // Send to the triggers while asked, or once more to stop them.
+    if (triggers || triggers_were) {
+        SDL_RumbleGamepadTriggers(
+            g, rumble_word(out.left_trigger), rumble_word(out.right_trigger), kRumbleMs
+        );
+    }
+}
+
+bool Input::vibrate(Rumble& r, const RumbleOutput& out, bool renew) {
+    // One motor. Sent in steps of 1/8, since each command restarts a phone's vibrator.
+    const float strength = std::ceil(std::max(out.low, out.high * 0.8f) * 8.0f) / 8.0f;
+
+    // The same step as last sent, and no renewal due: nothing to send.
+    if (strength == r.vibrator_sent && !renew) {
+        return false;
+    }
+
+    // The phone's vibrator, when it opened.
+    if (SDL_Haptic* h = device_vibrator(); h != nullptr) {
+        // A strength of 0 stops it; any other plays it.
+        if (strength <= 0.0f) {
+            SDL_StopHapticRumble(h);
+        } else {
+            SDL_PlayHapticRumble(h, strength, kRumbleMs);
+        }
+    }
+
+    r.vibrator_sent = strength;
+
+    return true;
+}
+
+void Input::play_rumble() {
+    const std::uint64_t now = SDL_GetTicksNS();
+
+    const float seconds =
+        m_rumble_ns != 0 ? static_cast<float>(now - m_rumble_ns) / 1'000'000'000.0f : 0.0f;
+    m_rumble_ns = now;
+
+    // Where each port plays: its gamepad, or for player 1 on touch controls, the phone. When a
+    // port's device changes, it starts from rest and the old pad stops, unless another port
+    // uses it now.
+    std::array<SDL_Gamepad*, kPadPorts> now_on{};
+    std::array<bool, kPadPorts> vibrator_on{};
+
+    // Find where each port plays now.
+    for (int port = 0; port < kPadPorts; ++port) {
+        const auto p = static_cast<std::size_t>(port);
+        const RumbleTuning& tuning = m_bindings[p].tuning.rumble;
+
+        now_on[p] = gamepad(port);
+        vibrator_on[p] = now_on[p] == nullptr && port == 0 && tuning.phone && m_touch.visible()
+                         && tuning.strength > 0;
+    }
+
+    // A port whose device changed stops the old one and starts from rest.
+    retarget_rumble(now_on, vibrator_on);
 
     // Shape each port's command and send what changed.
     for (int port = 0; port < kPadPorts; ++port) {
@@ -1099,37 +1194,11 @@ void Input::play_rumble() {
 
         // A gamepad plays both motors, and its triggers when asked or when they were playing.
         if (g != nullptr) {
-            SDL_RumbleGamepad(g, rumble_word(out.low), rumble_word(out.high), kRumbleMs);
-            // Only pads with motors in their triggers take it; the others answer false.
-            const bool triggers_were = r.sent.left_trigger > 0.0f || r.sent.right_trigger > 0.0f;
-
-            // Send to the triggers while asked, or once more to stop them.
-            if (tuning.triggers || triggers_were) {
-                SDL_RumbleGamepadTriggers(
-                    g, rumble_word(out.left_trigger), rumble_word(out.right_trigger), kRumbleMs
-                );
-            }
-        } else if (vibrator) {
-            // One motor. Sent in steps of 1/8, since each command restarts a phone's vibrator.
-            const float strength = std::ceil(std::max(out.low, out.high * 0.8f) * 8.0f) / 8.0f;
-
-            // The same step as last sent, and no renewal due: nothing to send.
-            if (strength == r.vibrator_sent && !renew) {
-                r.sent = out;
-                continue;
-            }
-
-            // The phone's vibrator, when it opened.
-            if (SDL_Haptic* h = device_vibrator(); h != nullptr) {
-                // A strength of 0 stops it; any other plays it.
-                if (strength <= 0.0f) {
-                    SDL_StopHapticRumble(h);
-                } else {
-                    SDL_PlayHapticRumble(h, strength, kRumbleMs);
-                }
-            }
-
-            r.vibrator_sent = strength;
+            rumble_gamepad(g, out, r.sent, tuning.triggers);
+        } else if (vibrator && !vibrate(r, out, renew)) {
+            // The same step as last sent, and no renewal due: noted, nothing sent.
+            r.sent = out;
+            continue;
         }
 
         r.sent = out;
@@ -1158,10 +1227,7 @@ void Input::stop_rumble() {
     m_extra_motors.clear();
 }
 
-void Input::refresh_pads() {
-    // SDL brings the gamepads' state up to date as it reads the events; the events themselves
-    // stay queued for the next read of the window's events.
-    SDL_UpdateGamepads();
+std::array<bool, kKeyCount> Input::read_keyboard() {
     int key_count = 0;
     const bool* state = SDL_GetKeyboardState(&key_count);
 
@@ -1179,6 +1245,64 @@ void Input::refresh_pads() {
 
     m_last_keys = held_keys;
     hold_back_keys(held_keys, m_key_latch);
+
+    return held_keys;
+}
+
+void Input::show_taps(SDL_Gamepad* g, PadInputs& inputs) {
+    // Its taps, if the port opened it.
+    if (const auto it = std::find_if(
+            m_gamepads.begin(), m_gamepads.end(), [g](const Connected& c) { return c.gamepad == g; }
+        );
+        it != m_gamepads.end()) {
+        // Each button that was tapped is shown held, one read less each time.
+        for (std::size_t b = 0; b < it->tapped.size(); ++b) {
+            // This button still has reads left.
+            if (it->tapped[b] != 0) {
+                inputs.buttons[b] = true;
+                --it->tapped[b];
+            }
+        }
+    }
+}
+
+void Input::read_port_gamepad(int port, SDL_Gamepad* g, Pad& pad) {
+    PadInputs inputs = read_gamepad(g);
+
+    // A press already let go, which the game has not read yet, reads as held.
+    show_taps(g, inputs);
+
+    // A pad labelled Nintendo's way (A east), read by its labels: A is PadSouth.
+    if (m_bindings[static_cast<std::size_t>(port)].tuning.face_labels
+        && SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B) {
+        swap_face_labels(inputs);
+    }
+
+    // A stick's gate is what its own gamepad has shown: another one on the port starts
+    // afresh, with nothing held back.
+    auto& gates = m_gates[static_cast<std::size_t>(port)];
+
+    // Another gamepad on this port: start its gates and its held-back inputs afresh.
+    if (m_gates_of[static_cast<std::size_t>(port)] != g) {
+        m_gates_of[static_cast<std::size_t>(port)] = g;
+        gates = {};
+        m_latch[static_cast<std::size_t>(port)] = {};
+    }
+
+    m_last[static_cast<std::size_t>(port)] = inputs;
+    hold_back(
+        inputs,
+        m_bindings[static_cast<std::size_t>(port)].tuning.trigger_threshold,
+        m_latch[static_cast<std::size_t>(port)]
+    );
+    apply_pad(m_bindings[static_cast<std::size_t>(port)], inputs, gates, pad, m_dead_zone);
+}
+
+void Input::refresh_pads() {
+    // SDL brings the gamepads' state up to date as it reads the events; the events themselves
+    // stay queued for the next read of the window's events.
+    SDL_UpdateGamepads();
+    const std::array<bool, kKeyCount> held_keys = read_keyboard();
     const std::span<const bool> keys(held_keys);
 
     // A capture in progress reads the gamepads for its press.
@@ -1205,50 +1329,7 @@ void Input::refresh_pads() {
 
         // Read the gamepad, and apply its bindings.
         if (read) {
-            PadInputs inputs = read_gamepad(g);
-
-            // A press already let go, which the game has not read yet, reads as held.
-            if (const auto it = std::find_if(
-                    m_gamepads.begin(),
-                    m_gamepads.end(),
-                    [g](const Connected& c) { return c.gamepad == g; }
-                );
-                it != m_gamepads.end()) {
-                // Each button that was tapped is shown held, one read less each time.
-                for (std::size_t b = 0; b < it->tapped.size(); ++b) {
-                    // This button still has reads left.
-                    if (it->tapped[b] != 0) {
-                        inputs.buttons[b] = true;
-                        --it->tapped[b];
-                    }
-                }
-            }
-
-            // A pad labelled Nintendo's way (A east), read by its labels: A is PadSouth.
-            if (m_bindings[static_cast<std::size_t>(port)].tuning.face_labels
-                && SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_SOUTH)
-                       == SDL_GAMEPAD_BUTTON_LABEL_B) {
-                swap_face_labels(inputs);
-            }
-
-            // A stick's gate is what its own gamepad has shown: another one on the port starts
-            // afresh, with nothing held back.
-            auto& gates = m_gates[static_cast<std::size_t>(port)];
-
-            // Another gamepad on this port: start its gates and its held-back inputs afresh.
-            if (m_gates_of[static_cast<std::size_t>(port)] != g) {
-                m_gates_of[static_cast<std::size_t>(port)] = g;
-                gates = {};
-                m_latch[static_cast<std::size_t>(port)] = {};
-            }
-
-            m_last[static_cast<std::size_t>(port)] = inputs;
-            hold_back(
-                inputs,
-                m_bindings[static_cast<std::size_t>(port)].tuning.trigger_threshold,
-                m_latch[static_cast<std::size_t>(port)]
-            );
-            apply_pad(m_bindings[static_cast<std::size_t>(port)], inputs, gates, pad, m_dead_zone);
+            read_port_gamepad(port, g, pad);
         } else {
             // Gone, or not read: nothing of it is held, so nothing is held back either.
             m_last[static_cast<std::size_t>(port)] = {};

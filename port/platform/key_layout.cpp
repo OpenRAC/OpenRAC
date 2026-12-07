@@ -16,8 +16,17 @@ namespace {
 // As many places as the port's key table (openrac/keys.h, OPENRAC_KEY_COUNT).
 constexpr int kPlaces = 512;
 
-// Each place's character, 0 for none; written on the window's thread, read on the game's.
-std::array<std::atomic<char>, kPlaces> s_layout{};
+// The layout's state, reached through `g_key_layout` by the free functions of key_layout.h.
+//
+// `places`: atomics, need no lock; refresh_key_layout writes them on the window's thread and
+// key_layout_char reads them on the game's.
+struct KeyLayout {
+    // Each place's character, 0 for none.
+    std::array<std::atomic<char>, kPlaces> places{};
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the free-function API
+constinit KeyLayout g_key_layout;
 
 }  // namespace
 
@@ -30,7 +39,7 @@ void refresh_key_layout() {
         const bool printing = key > 0x20 && key < 0x7F;
         const char c = printing ? static_cast<char>(std::toupper(static_cast<int>(key))) : '\0';
 
-        s_layout[static_cast<std::size_t>(usage)].store(c, std::memory_order_relaxed);
+        g_key_layout.places[static_cast<std::size_t>(usage)].store(c, std::memory_order_relaxed);
     }
 }
 
@@ -40,7 +49,7 @@ char key_layout_char(int usage) {
         return '\0';
     }
 
-    return s_layout[static_cast<std::size_t>(usage)].load(std::memory_order_relaxed);
+    return g_key_layout.places[static_cast<std::size_t>(usage)].load(std::memory_order_relaxed);
 }
 
 }  // namespace openrac::platform

@@ -109,7 +109,9 @@ struct Pad {
     float camera_speed = 1.0f;
 
     // Whether `button` is held now.
-    bool held(Button button) const { return (buttons & static_cast<std::uint16_t>(button)) == 0; }
+    [[nodiscard]] bool held(Button button) const {
+        return (buttons & static_cast<std::uint16_t>(button)) == 0;
+    }
 
     // Press or release a button. A pressure-sensitive button's pressure is
     // set too: `amount` when held (0xFF for a key or a digital button), 0 when
