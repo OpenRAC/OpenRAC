@@ -130,11 +130,13 @@ struct SoundInstance {
     std::array<f32, 3> rotation{};                // the three rotation angles
 
     // Returns the instance's position: the matrix's row 3.
-    std::array<f32, 3> position() const { return {matrix[3][0], matrix[3][1], matrix[3][2]}; }
+    [[nodiscard]] std::array<f32, 3> position() const {
+        return {matrix[3][0], matrix[3][1], matrix[3][2]};
+    }
 
     // v.x * inverse[0] + v.y * inverse[1] + v.z * inverse[2]: the box-local
     // coordinates of a world-space offset from the centre.
-    std::array<f32, 3> to_local(std::array<f32, 3> v) const;
+    [[nodiscard]] std::array<f32, 3> to_local(std::array<f32, 3> v) const;
 };
 
 // Reads section 0x0c of the decompressed gameplay file: `s32 count, pad[3]`, then the records.

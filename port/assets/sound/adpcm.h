@@ -88,13 +88,13 @@ struct SampleExtent {
     std::optional<u8> next_flags;
 
     // Returns the bytes of the frames a voice plays.
-    std::size_t bytes() const { return frames * kAdpcmFrameBytes; }
+    [[nodiscard]] std::size_t bytes() const { return frames * kAdpcmFrameBytes; }
 
     // Returns the samples of the frames a voice plays.
-    std::size_t samples() const { return frames * kAdpcmFrameSamples; }
+    [[nodiscard]] std::size_t samples() const { return frames * kAdpcmFrameSamples; }
 
     // (loop start, end) in samples of a looped sample: multiples of 28.
-    std::optional<std::pair<std::size_t, std::size_t>> loop_points() const;
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> loop_points() const;
 };
 
 // Walks the frames of the sample at `offset` (frame-aligned) to its first

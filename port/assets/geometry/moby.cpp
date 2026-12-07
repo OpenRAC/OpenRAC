@@ -111,12 +111,14 @@ MobySkin Vu0Slots::load(u8 address) const {
         fail("moby skin: load from the VU0 sink / constant area");
     }
 
+    const std::optional<MobySkin>& slot = m_slots[address];
+
     // Reading a slot that no earlier packet wrote would use a matrix of unknown origin.
-    if (!m_slots[address]) {
+    if (!slot) {
         fail("moby skin: load from a VU0 slot never written ({:#x})", address);
     }
 
-    return *m_slots[address];
+    return *slot;
 }
 
 // Reads a slot that must hold a single joint, and returns that joint.
@@ -217,62 +219,104 @@ struct Walk {
     s32 texture = -1;                     // the texture in effect at the end
 };
 
+// One vertex push of an index stream: the vertex, whether it skips drawing, and its texture.
+struct Push {
+    u32 index = 0;         // 0-based vertex index
+    bool no_kick = false;  // true when the push only moves the strip along
+    s32 texture = -1;      // the texture in effect at the push
+};
+
+// Where an index-stream walk stands in a packet's side arrays.
+struct IndexCursor {
+    std::size_t secret = 0;  // the next secret index to take
+    std::size_t adgif = 0;   // the next ad-gif texture index to take
+    s32 texture = -1;        // the texture in effect
+};
+
+// Decodes one byte of `sub`'s index stream into a push, taking from the side arrays through
+// `cursor` when the byte is an escape. Empty at the stream's terminator; fails on a corrupt
+// packet.
+std::optional<Push> decode_index_byte(const MobyPacket& sub, u8 byte, IndexCursor& cursor) {
+    Push push;
+
+    // A zero byte is an escape: the real index and the texture switch come from the side
+    // arrays.
+    if (byte == 0) {
+        // Each escape consumes one secret index, so running out means a corrupt packet.
+        if (cursor.secret >= sub.secret_indices.size()) {
+            fail("moby packet: ran out of secret indices");
+        }
+
+        const u8 s = sub.secret_indices[cursor.secret++];
+
+        // A secret index of 0 is the terminator of the stream.
+        if (s == 0) {
+            return std::nullopt;
+        }
+
+        // A texture switch needs an ad-gif block to take its texture from.
+        if (cursor.adgif >= sub.texture_indices.size()) {
+            fail("moby packet: texture switch without an ad-gif block");
+        }
+
+        cursor.texture = sub.texture_indices[cursor.adgif++];
+        push.index = s & 0x7fu;
+        push.no_kick = true;
+    } else {
+        // A non-zero byte is an index with its no-kick bit in bit 7.
+        push.index = byte & 0x7fu;
+        push.no_kick = (byte & 0x80) != 0;
+    }
+
+    // Indices are 1-based, so 0 or a value past the vertex count is invalid.
+    if (push.index == 0 || push.index > sub.vertices.size()) {
+        fail("moby packet: vertex index {} out of range", push.index);
+    }
+
+    push.index -= 1;
+    push.texture = cursor.texture;
+
+    return push;
+}
+
+// Turns the pushes of a strip into triangles: from the third push on, each push completes a
+// triangle with the two before it, unless it has the no-kick bit.
+std::vector<MobyTriangle> strip_triangles(const std::vector<Push>& pushes) {
+    std::vector<MobyTriangle> triangles;
+
+    // From the third push on, each push completes a triangle with the two before it (a strip).
+    for (std::size_t n = 2; n < pushes.size(); ++n) {
+        // A no-kick push moves the strip along without drawing a triangle.
+        if (!pushes[n].no_kick) {
+            triangles.push_back(
+                {pushes[n - 2].index, pushes[n - 1].index, pushes[n].index, pushes[n].texture}
+            );
+        }
+    }
+
+    return triangles;
+}
+
 // Turns a packet's index stream into triangles. The stream is a triangle strip whose entries
 // may have the no-kick bit, and whose zero bytes switch texture.
 Walk walk_indices(const MobyPacket& sub) {
-    struct Push {
-        u32 index;
-        bool no_kick;
-        s32 texture;
-    };
+    IndexCursor cursor;
 
-    s32 texture = sub.initial_texture;
+    cursor.texture = sub.initial_texture;
     std::vector<Push> pushes;
-    std::size_t secret = 0;
-    std::size_t adgif = 0;
     bool ended = false;
 
     // Walk the index bytes and turn each into a pushed vertex.
     for (const u8 byte : sub.index_bytes) {
-        u32 index;
-        bool no_kick;
+        const std::optional<Push> push = decode_index_byte(sub, byte, cursor);
 
-        // A zero byte is an escape: the real index and the texture switch come from the side
-        // arrays.
-        if (byte == 0) {
-            // Each escape consumes one secret index, so running out means a corrupt packet.
-            if (secret >= sub.secret_indices.size()) {
-                fail("moby packet: ran out of secret indices");
-            }
-
-            const u8 s = sub.secret_indices[secret++];
-
-            // A secret index of 0 is the terminator of the stream.
-            if (s == 0) {
-                ended = true;
-                break;
-            }
-
-            // A texture switch needs an ad-gif block to take its texture from.
-            if (adgif >= sub.texture_indices.size()) {
-                fail("moby packet: texture switch without an ad-gif block");
-            }
-
-            texture = sub.texture_indices[adgif++];
-            index = s & 0x7fu;
-            no_kick = true;
-        } else {
-            // A non-zero byte is an index with its no-kick bit in bit 7.
-            index = byte & 0x7fu;
-            no_kick = (byte & 0x80) != 0;
+        // An empty push is the terminator, which ends the stream.
+        if (!push) {
+            ended = true;
+            break;
         }
 
-        // Indices are 1-based, so 0 or a value past the vertex count is invalid.
-        if (index == 0 || index > sub.vertices.size()) {
-            fail("moby packet: vertex index {} out of range", index);
-        }
-
-        pushes.push_back({index - 1, no_kick, texture});
+        pushes.push_back(*push);
     }
 
     // A stream without its terminator would run off the data.
@@ -289,17 +333,8 @@ Walk walk_indices(const MobyPacket& sub) {
     pushes.resize(pushes.size() - 3);
     Walk walk;
 
-    // From the third push on, each push completes a triangle with the two before it (a strip).
-    for (std::size_t n = 2; n < pushes.size(); ++n) {
-        // A no-kick push moves the strip along without drawing a triangle.
-        if (!pushes[n].no_kick) {
-            walk.triangles.push_back(
-                {pushes[n - 2].index, pushes[n - 1].index, pushes[n].index, pushes[n].texture}
-            );
-        }
-    }
-
-    walk.texture = texture;
+    walk.triangles = strip_triangles(pushes);
+    walk.texture = cursor.texture;
 
     return walk;
 }
@@ -314,10 +349,8 @@ struct ListState {
     s32 texture = -1;
 };
 
-// Reads one packet: its VIF list, then its vertex table, resolving the cache, the skins and
-// the triangles. `state` carries over from the previous packet of the same list.
-MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, ListState& state) {
-    // The VIF list: ST (regular only), the index stream, optional ad-gifs.
+// Returns the unpack commands of packet entry `e`'s VIF list, which carry the packet's data.
+std::vector<vif::Code> packet_unpacks(ByteView blob, const MobyPacketEntry& e) {
     const ByteView list =
         blob.sub(e.vif_list_offset, std::size_t{e.vif_list_size} * 0x10, "moby VIF list");
     std::vector<vif::Code> unpacks;
@@ -330,10 +363,12 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
         }
     }
 
-    MobyPacket sub;
+    return unpacks;
+}
 
-    sub.entry = e;
-    sub.is_metal = metal;
+// Reads the ST array (regular packets only), the index stream and the optional ad-gif texture
+// indices of `sub` from its VIF unpacks. Fails when an unpack is missing or of the wrong format.
+void read_packet_unpacks(MobyPacket& sub, const std::vector<vif::Code>& unpacks, bool metal) {
     std::size_t next = 0;
 
     // Only regular packets have an ST array; metal ones have none.
@@ -387,186 +422,255 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
             sub.secret_indices.push_back(ad.data.u8_at(b * 0x10 + 0x0c));
         }
     }
+}
 
+// Reads a metal packet's vertex table at byte `vo` of `blob` into `sub`. Fails on an implausible
+// vertex count.
+void read_metal_vertices(ByteView blob, std::size_t vo, MobyPacket& sub) {
+    sub.metal_header = blob.read<MobyMetalVertexTableHeader>(vo, "moby metal vertex table header");
+    const s32 count = sub.metal_header.vertex_count;
+
+    // Reject a count that cannot be real before it sizes the read.
+    if (count < 0 || count > 4096) {
+        fail("moby metal packet: implausible vertex count {}", count);
+    }
+
+    sub.raw_vertices =
+        blob.sub(vo + 0x10, static_cast<std::size_t>(count) * 0x10, "moby metal vertices")
+            .to_vector();
+
+    // Decode each metal vertex record into a vertex.
+    for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
+        const u8* r = sub.raw_vertices.data() + i * 16;
+        MobyVertex v;
+
+        std::memcpy(v.raw.data(), r + 8, 8);
+        v.normal_azimuth = r[6];
+        v.normal_elevation = r[7];
+        v.x = static_cast<s16>(r[0] | r[1] << 8);
+        v.y = static_cast<s16>(r[2] | r[3] << 8);
+        v.z = static_cast<s16>(r[4] | r[5] << 8);
+        v.id = static_cast<u16>(i);
+        v.kind = MobyVertexKind::Metal;
+        v.skin = metal_skin(v.raw);
+        sub.vertices.push_back(v);
+    }
+}
+
+// Checks that a regular vertex table header `h` agrees with itself and with its packet entry
+// `e`; fails when it does not.
+void check_vertex_counts(const MobyVertexTableHeader& h, const MobyPacketEntry& e) {
+    const std::size_t in_file = std::size_t{h.two_way_blend_vertex_count}
+                                + h.three_way_blend_vertex_count + h.main_vertex_count;
+
+    // The vertex counts of the header must add up to the transfer count.
+    if (h.transfer_vertex_count != in_file + h.duplicate_vertex_count) {
+        fail("moby packet: transfer count mismatch");
+    }
+
+    // The packet entry repeats the transfer count, and the two must agree.
+    if (h.transfer_vertex_count != e.transfer_vertex_count) {
+        fail("moby packet: entry and table transfer counts differ");
+    }
+
+    const u32 tvc = e.transfer_vertex_count;
+
+    // The entry's quadword counts for positions and colours follow from the vertex count, so a
+    // mismatch means a misread.
+    if (e.positions_qwc != (tvc * 6 + 15) / 16 || e.colours_qwc != (tvc + 3) / 4) {
+        fail("moby packet: redundant entry fields do not match");
+    }
+}
+
+// Reads the matrix transfers and the duplicate vertex ids that follow the regular vertex table
+// header `h` at byte `vo` of `blob` into `sub`.
+void read_transfers_and_duplicates(
+    ByteView blob, std::size_t vo, const MobyVertexTableHeader& h, MobyPacket& sub
+) {
+    sub.transfers =
+        blob.read_array<MobyMatrixTransfer>(vo + 0x20, h.matrix_transfer_count, "moby transfers");
+    std::size_t ofs = vo + 0x20 + std::size_t{h.matrix_transfer_count} * 2;
+
+    // The array of two-byte transfers is padded to a 4-byte boundary.
+    if (ofs % 4 != 0) {
+        ofs += 2;
+    }
+
+    // And then to an 8-byte boundary.
+    if (ofs % 8 != 0) {
+        ofs += 4;
+    }
+
+    sub.duplicates = blob.read_array<u16>(ofs, h.duplicate_vertex_count, "moby duplicate vertices");
+}
+
+// Reads the RGBA multipliers of a regular packet into `sub`, `in_file` being the vertex records
+// in the file. Returns the count of epilogue records after the vertices; fails when the layout
+// does not add up.
+std::size_t read_rgba_multipliers(
+    ByteView blob, const MobyPacketEntry& e, std::size_t in_file, MobyPacket& sub
+) {
+    const MobyVertexTableHeader& h = sub.vertex_table;
     const std::size_t vo = e.vertex_offset;
+
+    // The multipliers sit after the vertex table, never before it.
+    if (h.multipliers_offset < h.vertex_table_offset) {
+        fail("moby packet: the multipliers come before the vertex table");
+    }
+
+    const std::size_t epilogue = (h.multipliers_offset - h.vertex_table_offset) / 0x10 - in_file;
+
+    // There are one to six epilogue records after the vertices, which hold extra cache ids.
+    if (epilogue < 1 || epilogue >= 7) {
+        fail("moby packet: epilogue vertex count {}", static_cast<std::ptrdiff_t>(epilogue));
+    }
+
+    const std::size_t mult_size = std::size_t{e.vertex_data_size} * 0x10;
+
+    // The multipliers must start inside the vertex data.
+    if (mult_size < h.multipliers_offset) {
+        fail("moby packet: the multipliers start past the vertex data");
+    }
+
+    sub.rgba_multipliers =
+        blob.sub(
+                vo + h.multipliers_offset, mult_size - h.multipliers_offset, "moby RGBA multipliers"
+        )
+            .to_vector();
+
+    // The multipliers must be the transfer vertices' four bytes each rounded up to 16.
+    if (sub.rgba_multipliers.size() != (std::size_t{h.transfer_vertex_count} * 4 + 15) / 16 * 16) {
+        fail("moby packet: the multipliers are not align16(4 * transfer_vertex_count)");
+    }
+
+    return epilogue;
+}
+
+// Returns the kind of the regular vertex record at file position `i`: the `n2` two-way blends
+// come first, then the `n3` three-way blends, then single-joint vertices.
+MobyVertexKind regular_vertex_kind(std::size_t i, std::size_t n2, std::size_t n3) {
+    // The two-way blends lead the file.
+    if (i < n2) {
+        return MobyVertexKind::TwoWay;
+    }
+
+    // The three-way blends follow them.
+    if (i < n2 + n3) {
+        return MobyVertexKind::ThreeWay;
+    }
+
+    return MobyVertexKind::Single;
+}
+
+// Adds `sub`'s duplicate vertices, each copied from the cache in `state` (after the file's
+// vertices are put in it), then gives every vertex its ST pair. Fails when the ST array is short.
+void resolve_duplicates(MobyPacket& sub, ListState& state) {
+    // Duplicates copy an earlier vertex (position, normal, skin) from the
+    // 512-entry cache.
+    // Fill the vertex cache with the file's vertices, so that duplicates can copy them.
+    for (const MobyVertex& v : sub.vertices) {
+        state.cache[v.id & 0x1ff] = v;
+    }
+
+    // Each duplicate copies a vertex that an earlier packet (or this one) put in the cache.
+    for (const u16 d : sub.duplicates) {
+        const u16 id = duplicate_cache_id(d);
+        const std::optional<MobyVertex>& cached = state.cache[id];
+        MobyVertex v;
+
+        // A duplicate whose cache entry is empty is counted, and left blank.
+        if (cached) {
+            v = *cached;
+        } else {
+            // The cache has nothing under this id yet, so remember that the duplicate could not
+            // be resolved.
+            ++sub.unresolved_duplicates;
+        }
+
+        v.id = id;
+        v.duplicate = true;
+        sub.vertices.push_back(v);
+    }
+
+    // Every vertex needs a texture coordinate pair.
+    if (sub.st.size() < sub.vertices.size()) {
+        fail("moby packet: the ST array is shorter than the vertex list");
+    }
+
+    // Copy each vertex's ST pair onto it.
+    for (std::size_t i = 0; i < sub.vertices.size(); ++i) {
+        sub.vertices[i].st = sub.st[i];
+    }
+}
+
+// Reads a regular packet's vertex table (header, matrix transfers, skinned vertices, duplicates)
+// for entry `e` into `sub`, loading the transfers into `state`'s VU0 slots.
+void read_regular_vertices(
+    ByteView blob, const MobyPacketEntry& e, MobyPacket& sub, ListState& state
+) {
+    const std::size_t vo = e.vertex_offset;
+    // A regular packet has a vertex table with a header, matrix transfers and skinned vertices.
+    const auto h = blob.read<MobyVertexTableHeader>(vo, "moby vertex table header");
+
+    sub.vertex_table = h;
+    const std::size_t n2 = h.two_way_blend_vertex_count;
+    const std::size_t n3 = h.three_way_blend_vertex_count;
+    const std::size_t in_file = n2 + n3 + h.main_vertex_count;
+
+    check_vertex_counts(h, e);
+    read_transfers_and_duplicates(blob, vo, h, sub);
+    const std::size_t epilogue = read_rgba_multipliers(blob, e, in_file, sub);
+
+    sub.raw_vertices =
+        blob.sub(vo + h.vertex_table_offset, (in_file + epilogue) * 0x10, "moby vertices")
+            .to_vector();
+    std::vector<std::array<u8, 16>> records(in_file + epilogue);
+
+    std::memcpy(records.data(), sub.raw_vertices.data(), sub.raw_vertices.size());
+    const std::vector<u16> ids = vertex_cache_ids(records, in_file);
+
+    // Load each matrix transfer's joint into its VU0 slot before the vertices read them.
+    for (const MobyMatrixTransfer& t : sub.transfers) {
+        state.slots.store(t.vu0_dest_addr, MobySkin::joint(t.joint));
+    }
+
+    // Decode the vertices in file order: two-way blends first, then three-way, then
+    // single-joint ones.
+    for (std::size_t i = 0; i < in_file; ++i) {
+        const auto& r = records[i];
+        MobyVertex v;
+
+        std::memcpy(v.raw.data(), r.data(), 8);
+        v.kind = regular_vertex_kind(i, n2, n3);
+        v.skin = state.slots.vertex(v.kind, v.raw);
+        v.normal_azimuth = r[8];
+        v.normal_elevation = r[9];
+        v.x = static_cast<s16>(r[10] | r[11] << 8);
+        v.y = static_cast<s16>(r[12] | r[13] << 8);
+        v.z = static_cast<s16>(r[14] | r[15] << 8);
+        v.id = ids[i];
+        sub.vertices.push_back(v);
+    }
+
+    resolve_duplicates(sub, state);
+}
+
+// Reads one packet: its VIF list, then its vertex table, resolving the cache, the skins and
+// the triangles. `state` carries over from the previous packet of the same list.
+MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, ListState& state) {
+    // The VIF list: ST (regular only), the index stream, optional ad-gifs.
+    const std::vector<vif::Code> unpacks = packet_unpacks(blob, e);
+    MobyPacket sub;
+
+    sub.entry = e;
+    sub.is_metal = metal;
+    read_packet_unpacks(sub, unpacks, metal);
 
     // Metal and regular packets store their vertices differently.
     if (metal) {
-        sub.metal_header =
-            blob.read<MobyMetalVertexTableHeader>(vo, "moby metal vertex table header");
-        const s32 count = sub.metal_header.vertex_count;
-
-        // Reject a count that cannot be real before it sizes the read.
-        if (count < 0 || count > 4096) {
-            fail("moby metal packet: implausible vertex count {}", count);
-        }
-
-        sub.raw_vertices =
-            blob.sub(vo + 0x10, static_cast<std::size_t>(count) * 0x10, "moby metal vertices")
-                .to_vector();
-
-        // Decode each metal vertex record into a vertex.
-        for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
-            const u8* r = sub.raw_vertices.data() + i * 16;
-            MobyVertex v;
-
-            std::memcpy(v.raw.data(), r + 8, 8);
-            v.normal_azimuth = r[6];
-            v.normal_elevation = r[7];
-            v.x = static_cast<s16>(r[0] | r[1] << 8);
-            v.y = static_cast<s16>(r[2] | r[3] << 8);
-            v.z = static_cast<s16>(r[4] | r[5] << 8);
-            v.id = static_cast<u16>(i);
-            v.kind = MobyVertexKind::Metal;
-            v.skin = metal_skin(v.raw);
-            sub.vertices.push_back(v);
-        }
+        read_metal_vertices(blob, e.vertex_offset, sub);
     } else {
-        // A regular packet has a vertex table with a header, matrix transfers and skinned vertices.
-        const auto h = blob.read<MobyVertexTableHeader>(vo, "moby vertex table header");
-
-        sub.vertex_table = h;
-        const std::size_t n2 = h.two_way_blend_vertex_count;
-        const std::size_t n3 = h.three_way_blend_vertex_count;
-        const std::size_t in_file = n2 + n3 + h.main_vertex_count;
-
-        // The vertex counts of the header must add up to the transfer count.
-        if (h.transfer_vertex_count != in_file + h.duplicate_vertex_count) {
-            fail("moby packet: transfer count mismatch");
-        }
-
-        // The packet entry repeats the transfer count, and the two must agree.
-        if (h.transfer_vertex_count != e.transfer_vertex_count) {
-            fail("moby packet: entry and table transfer counts differ");
-        }
-
-        const u32 tvc = e.transfer_vertex_count;
-
-        // The entry's quadword counts for positions and colours follow from the vertex count, so a
-        // mismatch means a misread.
-        if (e.positions_qwc != (tvc * 6 + 15) / 16 || e.colours_qwc != (tvc + 3) / 4) {
-            fail("moby packet: redundant entry fields do not match");
-        }
-
-        sub.transfers = blob.read_array<MobyMatrixTransfer>(
-            vo + 0x20, h.matrix_transfer_count, "moby transfers"
-        );
-        std::size_t ofs = vo + 0x20 + std::size_t{h.matrix_transfer_count} * 2;
-
-        // The array of two-byte transfers is padded to a 4-byte boundary.
-        if (ofs % 4 != 0) {
-            ofs += 2;
-        }
-
-        // And then to an 8-byte boundary.
-        if (ofs % 8 != 0) {
-            ofs += 4;
-        }
-
-        sub.duplicates =
-            blob.read_array<u16>(ofs, h.duplicate_vertex_count, "moby duplicate vertices");
-
-        // The multipliers sit after the vertex table, never before it.
-        if (h.multipliers_offset < h.vertex_table_offset) {
-            fail("moby packet: the multipliers come before the vertex table");
-        }
-
-        const std::size_t epilogue =
-            (h.multipliers_offset - h.vertex_table_offset) / 0x10 - in_file;
-
-        // There are one to six epilogue records after the vertices, which hold extra cache ids.
-        if (epilogue < 1 || epilogue >= 7) {
-            fail("moby packet: epilogue vertex count {}", static_cast<std::ptrdiff_t>(epilogue));
-        }
-
-        const std::size_t mult_size = std::size_t{e.vertex_data_size} * 0x10;
-
-        // The multipliers must start inside the vertex data.
-        if (mult_size < h.multipliers_offset) {
-            fail("moby packet: the multipliers start past the vertex data");
-        }
-
-        sub.rgba_multipliers = blob.sub(
-                                       vo + h.multipliers_offset,
-                                       mult_size - h.multipliers_offset,
-                                       "moby RGBA multipliers"
-        )
-                                   .to_vector();
-
-        // The multipliers must be the transfer vertices' four bytes each rounded up to 16.
-        if (sub.rgba_multipliers.size()
-            != (std::size_t{h.transfer_vertex_count} * 4 + 15) / 16 * 16) {
-            fail("moby packet: the multipliers are not align16(4 * transfer_vertex_count)");
-        }
-
-        sub.raw_vertices =
-            blob.sub(vo + h.vertex_table_offset, (in_file + epilogue) * 0x10, "moby vertices")
-                .to_vector();
-        std::vector<std::array<u8, 16>> records(in_file + epilogue);
-
-        std::memcpy(records.data(), sub.raw_vertices.data(), sub.raw_vertices.size());
-        const std::vector<u16> ids = vertex_cache_ids(records, in_file);
-
-        // Load each matrix transfer's joint into its VU0 slot before the vertices read them.
-        for (const MobyMatrixTransfer& t : sub.transfers) {
-            state.slots.store(t.vu0_dest_addr, MobySkin::joint(t.joint));
-        }
-
-        // Decode the vertices in file order: two-way blends first, then three-way, then
-        // single-joint ones.
-        for (std::size_t i = 0; i < in_file; ++i) {
-            const auto& r = records[i];
-            MobyVertex v;
-
-            std::memcpy(v.raw.data(), r.data(), 8);
-            v.kind = i < n2        ? MobyVertexKind::TwoWay
-                     : i < n2 + n3 ? MobyVertexKind::ThreeWay
-                                   : MobyVertexKind::Single;
-            v.skin = state.slots.vertex(v.kind, v.raw);
-            v.normal_azimuth = r[8];
-            v.normal_elevation = r[9];
-            v.x = static_cast<s16>(r[10] | r[11] << 8);
-            v.y = static_cast<s16>(r[12] | r[13] << 8);
-            v.z = static_cast<s16>(r[14] | r[15] << 8);
-            v.id = ids[i];
-            sub.vertices.push_back(v);
-        }
-
-        // Duplicates copy an earlier vertex (position, normal, skin) from the
-        // 512-entry cache.
-        // Fill the vertex cache with the file's vertices, so that duplicates can copy them.
-        for (const MobyVertex& v : sub.vertices) {
-            state.cache[v.id & 0x1ff] = v;
-        }
-
-        // Each duplicate copies a vertex that an earlier packet (or this one) put in the cache.
-        for (const u16 d : sub.duplicates) {
-            const u16 id = duplicate_cache_id(d);
-            MobyVertex v;
-
-            // A duplicate whose cache entry is empty is counted, and left blank.
-            if (state.cache[id]) {
-                v = *state.cache[id];
-            } else {
-                // The cache has nothing under this id yet, so remember that the duplicate could not
-                // be resolved.
-                ++sub.unresolved_duplicates;
-            }
-
-            v.id = id;
-            v.duplicate = true;
-            sub.vertices.push_back(v);
-        }
-
-        // Every vertex needs a texture coordinate pair.
-        if (sub.st.size() < sub.vertices.size()) {
-            fail("moby packet: the ST array is shorter than the vertex list");
-        }
-
-        // Copy each vertex's ST pair onto it.
-        for (std::size_t i = 0; i < sub.vertices.size(); ++i) {
-            sub.vertices[i].st = sub.st[i];
-        }
+        read_regular_vertices(blob, e, sub, state);
     }
 
     sub.initial_texture = state.texture;

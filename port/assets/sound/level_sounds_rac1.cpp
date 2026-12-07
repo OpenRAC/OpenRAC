@@ -66,6 +66,88 @@ std::vector<SoundDef> blob_defs(ByteView data, std::size_t blob, u8& count) {
         .read_array<SoundDef>(blob + static_cast<std::size_t>(pointer), count, "class sound defs");
 }
 
+// Resolves the index of each of the level's sound defs `defs` through the remap table of
+// `map_count` entries at `map_offset` from the remap block at `base` of `core_index`.
+void remap_level_defs(
+    std::vector<SoundDef>& defs,
+    ByteView core_index,
+    std::size_t base,
+    s16 map_offset,
+    s16 map_count
+) {
+    // A signed compare, as the loader's: an index at or past the map's end
+    // becomes 0xffff; a negative one (-1 on RAC1 levels 0, 11 and 14) passes
+    // and reads the u16 before the map, as the game does.
+    for (SoundDef& d : defs) {
+        const auto i = static_cast<s16>(d.index);
+
+        // An index beyond the map has no remap entry and keeps its value.
+        if (i < map_count) {
+            const s64 at = static_cast<s64>(base) + map_offset + 4 * static_cast<s64>(i);
+
+            // A negative address would read before the core index.
+            if (at < 0) {
+                fail("sound def index {} reads before the core index", i);
+            }
+
+            d.index = core_index.u16_at(static_cast<std::size_t>(at));
+        } else {
+            d.index = 0xffff;
+        }
+    }
+}
+
+// Reads the bank ids of class `c`, `klass`, from the remap block at `base` of `core_index`, and
+// its sound defs from its blob in `core_data`.
+ClassSounds read_class_sounds(
+    ByteView core_index,
+    std::size_t base,
+    std::size_t c,
+    const SoundRemapClass& klass,
+    ByteView core_data
+) {
+    const std::size_t at = base + 8 + 4 * c;
+    const s16 offset = core_index.s16_at(at);
+    const s16 count = core_index.s16_at(at + 2);
+    ClassSounds cs;
+
+    cs.o_class = klass.o_class;
+
+    // A class with no remapped sounds has a zero count.
+    if (count > 0) {
+        const std::size_t list = remap_relative(base, offset);
+
+        // Read one bank id per remapped sound.
+        for (std::size_t j = 0; j < static_cast<std::size_t>(count); ++j) {
+            cs.bank_ids.push_back(core_index.u16_at(list + 4 * j));
+        }
+    }
+
+    // Only classes with a blob have sound definitions of their own.
+    if (klass.blob_offset > 0) {
+        u8 header_count = 0;
+
+        cs.defs = blob_defs(core_data, static_cast<std::size_t>(klass.blob_offset), header_count);
+
+        // The loader writes entry j into def j for every j below the
+        // header's count, walking past the class's own remap list when the
+        // header count is larger (RAC1 level 10 class 1229: 12 defs, 6
+        // ids; it picks up the next class's ids). The same here.
+        if (!cs.defs.empty()) {
+            const std::size_t list = remap_relative(base, offset);
+
+            // Resolve each definition's index through the class's list.
+            for (std::size_t j = 0; j < cs.defs.size(); ++j) {
+                cs.defs[j].index = core_index.u16_at(list + 4 * j);
+            }
+        }
+
+        cs.header_count = header_count;
+    }
+
+    return cs;
+}
+
 }  // namespace
 
 LevelSounds parse_level_sounds_rac1(
@@ -103,73 +185,13 @@ LevelSounds parse_level_sounds_rac1(
         remap_relative(base, defs_offset), static_cast<std::size_t>(defs_count), "level sound defs"
     );
 
-    // A signed compare, as the loader's: an index at or past the map's end
-    // becomes 0xffff; a negative one (-1 on RAC1 levels 0, 11 and 14) passes
-    // and reads the u16 before the map, as the game does.
-    for (SoundDef& d : out.level_defs) {
-        const auto i = static_cast<s16>(d.index);
-
-        // An index beyond the map has no remap entry and keeps its value.
-        if (i < map_count) {
-            const s64 at = static_cast<s64>(base) + map_offset + 4 * static_cast<s64>(i);
-
-            // A negative address would read before the core index.
-            if (at < 0) {
-                fail("sound def index {} reads before the core index", i);
-            }
-
-            d.index = core_index.u16_at(static_cast<std::size_t>(at));
-        } else {
-            d.index = 0xffff;
-        }
-    }
+    remap_level_defs(out.level_defs, core_index, base, map_offset, map_count);
 
     out.classes.reserve(classes.size());
 
     // Read each class's remap offset and its list of bank ids.
     for (std::size_t c = 0; c < classes.size(); ++c) {
-        const std::size_t at = base + 8 + 4 * c;
-        const s16 offset = core_index.s16_at(at);
-        const s16 count = core_index.s16_at(at + 2);
-        ClassSounds cs;
-
-        cs.o_class = classes[c].o_class;
-
-        // A class with no remapped sounds has a zero count.
-        if (count > 0) {
-            const std::size_t list = remap_relative(base, offset);
-
-            // Read one bank id per remapped sound.
-            for (std::size_t j = 0; j < static_cast<std::size_t>(count); ++j) {
-                cs.bank_ids.push_back(core_index.u16_at(list + 4 * j));
-            }
-        }
-
-        // Only classes with a blob have sound definitions of their own.
-        if (classes[c].blob_offset > 0) {
-            u8 header_count = 0;
-
-            cs.defs = blob_defs(
-                core_data, static_cast<std::size_t>(classes[c].blob_offset), header_count
-            );
-
-            // The loader writes entry j into def j for every j below the
-            // header's count, walking past the class's own remap list when the
-            // header count is larger (RAC1 level 10 class 1229: 12 defs, 6
-            // ids; it picks up the next class's ids). The same here.
-            if (!cs.defs.empty()) {
-                const std::size_t list = remap_relative(base, offset);
-
-                // Resolve each definition's index through the class's list.
-                for (std::size_t j = 0; j < cs.defs.size(); ++j) {
-                    cs.defs[j].index = core_index.u16_at(list + 4 * j);
-                }
-            }
-
-            cs.header_count = header_count;
-        }
-
-        out.classes.push_back(std::move(cs));
+        out.classes.push_back(read_class_sounds(core_index, base, c, classes[c], core_data));
     }
 
     return out;

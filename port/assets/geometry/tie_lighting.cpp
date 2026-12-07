@@ -99,50 +99,11 @@ InstanceLightRegs tie_light_regs(
 ) {
     // Run-time record +0x1c = the low half of directional_lights.
     const auto select = static_cast<u16>(inst.directional_lights);
-
-    auto set = [&](u32 i) -> const DirLightSet& {
-        return bank.sets[i & 0xf];
-    };
-    V4 ca, da, cb, db;
-
-    // A zero high byte means one plain set; anything else is a blend of two.
-    if ((select & 0xff00) == 0) {
-        const DirLightSet& s = set(select);
-
-        ca = ps2::bits(s.color_a);
-        da = ps2::bits(s.dir_a);
-        cb = ps2::bits(s.color_b);
-        db = ps2::bits(s.dir_b);
-    } else {
-        // vitof12.x t = (sel >> 4) & 0xff0; vsubx.w w = 1 - t; set A (low
-        // nibble) * w + set B (next nibble) * t, all four lanes.
-        const u32 t = ps2::itof12(static_cast<s32>((u32{select} >> 4) & 0xff0));
-        const u32 w = ps2::sub(ps2::kOne, t);
-        const DirLightSet& a = set(select);
-        const DirLightSet& b = set(u32{select} >> 4);
-
-        auto blend = [&](const std::array<f32, 4>& x, const std::array<f32, 4>& y) {
-            return ps2::add(ps2::scale(ps2::bits(x), w), ps2::scale(ps2::bits(y), t));
-        };
-        ca = blend(a.color_a, b.color_a);
-        cb = blend(a.color_b, b.color_b);
-        da = blend(a.dir_a, b.dir_a);
-        db = blend(a.dir_b, b.dir_b);
-
-        // Blending shortens a direction, so renormalise both.
-        // vrsqrt Q, vf0w, |d|^2; vmulq.xyz (w kept).
-        for (V4* d : {&da, &db}) {
-            const u32 q = ps2::rsqrt(ps2::kOne, ps2::dot3(*d, *d));
-
-            *d = {ps2::mul((*d)[0], q), ps2::mul((*d)[1], q), ps2::mul((*d)[2], q), (*d)[3]};
-        }
-    }
-
-    const u32 wa = ps2::add(0, ca[3]);
-    const u32 wb = ps2::add(0, cb[3]);
-
-    ca[3] = 0;
-    cb[3] = 0;
+    SelectedLights lights = select_dir_lights(bank, select, LightBlendW::Weighted);
+    V4& ca = lights.color_a;
+    V4& cb = lights.color_b;
+    const u32 wa = take_back_factor(ca);
+    const u32 wb = take_back_factor(cb);
 
     MergedPointLight point;
 
@@ -155,34 +116,14 @@ InstanceLightRegs tie_light_regs(
 
     V4 dp = point.direction;
     V4 cp = point.color;
-    const u32 wp = ps2::add(0, cp[3]);
+    const u32 wp = take_back_factor(cp);
 
-    cp[3] = 0;
     dp[3] = 0;
 
-    // vf4..vf6 = the rows of -N (N = the unit columns), then L = vf4 * d.x +
-    // vf5 * d.y + vf6 * d.z, i.e. L = -N^T d: the light in class space,
-    // pointing toward the light.
     const auto n = unit_columns(inst);
-
-    auto class_space = [&](const V4& d) {
-        V4 l{};
-
-        // Each class-space component is the dot of one negated unit column with the direction.
-        for (std::size_t c = 0; c < 3; ++c) {
-            auto neg = [&](std::size_t k) {
-                return ps2::sub(0, n[c][k]);
-            };
-            l[c] = ps2::add(
-                ps2::add(ps2::mul(neg(0), d[0]), ps2::mul(neg(1), d[1])), ps2::mul(neg(2), d[2])
-            );
-        }
-
-        return l;
-    };
-    const V4 la = class_space(da);
-    const V4 lb = class_space(db);
-    const V4 lp = class_space(dp);
+    const V4 la = to_class_space(n, lights.dir_a);
+    const V4 lb = to_class_space(n, lights.dir_b);
+    const V4 lp = to_class_space(n, dp);
     InstanceLightRegs regs;
 
     regs.colors = {ca, cb, cp};

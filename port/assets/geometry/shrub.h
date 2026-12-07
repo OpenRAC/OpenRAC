@@ -37,6 +37,7 @@
 #include "assets/bytes.h"
 #include "assets/geometry/core_records.h"
 #include "assets/geometry/gs_adgif.h"
+#include "assets/geometry/instance_matrix.h"
 #include "assets/geometry/mesh.h"
 
 namespace openrac::assets::rac1 {
@@ -99,22 +100,22 @@ struct ShrubGifTag {
     s32 gs_packet_offset = 0;  // the GS-packet slot VU1 copies the tag to
 
     // Returns NLOOP: how many vertices the tag's draw has.
-    u32 nloop() const { return static_cast<u32>(tag & 0x7fff); }
+    [[nodiscard]] u32 nloop() const { return static_cast<u32>(tag & 0x7fff); }
 
     // Returns EOP: true on the last tag of the GS packet.
-    bool eop() const { return ((tag >> 15) & 1) != 0; }
+    [[nodiscard]] bool eop() const { return ((tag >> 15) & 1) != 0; }
 
     // Returns PRE: true when the tag's PRIM field is sent to the GS.
-    bool pre() const { return ((tag >> 46) & 1) != 0; }
+    [[nodiscard]] bool pre() const { return ((tag >> 46) & 1) != 0; }
 
     // GS primitive: 3 = triangle list, 4 = triangle strip.
-    u8 prim() const { return static_cast<u8>((tag >> 47) & 7); }
+    [[nodiscard]] u8 prim() const { return static_cast<u8>((tag >> 47) & 7); }
 
     // Returns FLG: the GIF data format (0 = PACKED).
-    u8 flg() const { return static_cast<u8>((tag >> 58) & 3); }
+    [[nodiscard]] u8 flg() const { return static_cast<u8>((tag >> 58) & 3); }
 
     // Returns NREG: how many registers REGS names.
-    u8 nreg() const { return static_cast<u8>(tag >> 60); }
+    [[nodiscard]] u8 nreg() const { return static_cast<u8>(tag >> 60); }
 };
 
 static_assert(sizeof(ShrubGifTag) == 0x10);
@@ -138,23 +139,23 @@ struct ShrubAdGifs {
     AdGif tex0;     // data_lo = the class texture slot (patched to a real TEX0 at load)
 
     // The block's GS-packet slot: the w lane of the TEX1 quadword.
-    s32 gs_packet_offset() const { return tex1.w_lane(); }
+    [[nodiscard]] s32 gs_packet_offset() const { return tex1.w_lane(); }
 
     // TEX1 K, 1/16 mip levels (-142..-110 on the disc), and in mip levels.
-    s16 lod_k_raw() const { return assets::lod_k_raw(tex1.data_lo); }
+    [[nodiscard]] s16 lod_k_raw() const { return assets::lod_k_raw(tex1.data_lo); }
 
     // Returns TEX1 K in mip levels.
-    f32 lod_k() const { return static_cast<f32>(lod_k_raw()) / 16.0f; }
+    [[nodiscard]] f32 lod_k() const { return static_cast<f32>(lod_k_raw()) / 16.0f; }
 
     // CLAMP WMS / WMT: true = clamp, false = repeat.
-    std::pair<bool, bool> clamp_st() const {
+    [[nodiscard]] std::pair<bool, bool> clamp_st() const {
         return {(clamp.data_lo & 1) != 0, (clamp.data_hi & 1) != 0};
     }
 
     // The class init's conversion (boot 0x203b08), bit for bit the tfrag
     // rule: `texture_index` is the class entry's textures[tex0.data_lo] (a
     // shrub texture table index), `texture` that entry.
-    ShrubGsRegisters gs_registers(
+    [[nodiscard]] ShrubGsRegisters gs_registers(
         u8 texture_index, const CoreTextureEntry& texture, u32 gs_base
     ) const;
 };
@@ -187,10 +188,10 @@ struct ShrubVertex {
     u8 stop = 0;                    // 1 on the vertex whose flag ends VU1's loop
 
     // Returns the position in class units, given the class header's scale.
-    std::array<f32, 3> class_position(f32 class_scale) const;
+    [[nodiscard]] std::array<f32, 3> class_position(f32 class_scale) const;
 
     // Returns the texture coordinates as floats (st / 4096).
-    std::array<f32, 2> uv() const { return {st[0] / 4096.0f, st[1] / 4096.0f}; }
+    [[nodiscard]] std::array<f32, 2> uv() const { return {st[0] / 4096.0f, st[1] / 4096.0f}; }
 
     bool operator==(const ShrubVertex&) const = default;
 };
@@ -236,10 +237,10 @@ struct ShrubBillboardRegisters {
     u64 miptbp1 = 0;  // MIPTBP1_1: mip levels 1..3
 
     // Returns TEX1 MXL: the highest mip level.
-    u32 mxl() const { return static_cast<u32>((tex1 >> 2) & 7); }
+    [[nodiscard]] u32 mxl() const { return static_cast<u32>((tex1 >> 2) & 7); }
 
     // Returns TEX1 K in mip levels.
-    f32 lod_k() const;
+    [[nodiscard]] f32 lod_k() const;
 };
 
 // The far-LOD billboard at billboard_offset (0x40 bytes). The class init
@@ -259,7 +260,9 @@ struct ShrubBillboard {
     // TEX1 = MXL (levels - 1) << 2 | MMIN << 6 | MMAG << 5 | K << 32; TEX0 with
     // TBP0 = texture_block + base (billboard textures are resident); MIPTBP1 =
     // TBP1..3 = mip1..3 + base with TBW_k = max(1, width >> (6 + k)).
-    ShrubBillboardRegisters gs_registers(const CoreBillboardInfo& info, u32 gs_base) const;
+    [[nodiscard]] ShrubBillboardRegisters gs_registers(
+        const CoreBillboardInfo& info, u32 gs_base
+    ) const;
 };
 
 static_assert(sizeof(ShrubBillboard) == 0x40);
@@ -273,7 +276,7 @@ struct ShrubClass {
     std::optional<ShrubBillboard> billboard;  // empty when billboard_offset is 0
 
     // The unit normal of a normal index; empty past the table.
-    std::optional<std::array<f32, 3>> normal(u8 index) const;
+    [[nodiscard]] std::optional<std::array<f32, 3>> normal(u8 index) const;
 };
 
 // Parses a class blob (header at byte 0, packet table at 0x40, offsets relative to the blob).
@@ -392,7 +395,7 @@ struct ShrubInstance {
     s32 unused_0c = 0;      // no occlusion index: shrubs are not occlusion-culled
     // Class to world, column-major, translation in column 3; [3][3] is 0.01
     // on the disc and kept raw.
-    std::array<std::array<f32, 4>, 4> matrix{};
+    InstanceMatrix matrix{};
     // Base colour r, g, b 0..255; the loader packs r | g << 8 | b << 16 | 0x80 << 24.
     std::array<s32, 3> colour{};
     // Not read by the loader.
@@ -403,14 +406,8 @@ struct ShrubInstance {
     // Not read by the loader.
     std::array<s32, 3> unused_64{};
 
-    // The matrix with [3][3] = 1.
-    std::array<std::array<f32, 4>, 4> world_matrix() const;
-
-    // A class-space point (world units: already x scale / 1024) in world space.
-    std::array<f32, 3> transform_point(const std::array<f32, 3>& p) const;
-
     // The ambient as the loader packs it, alpha 0x80.
-    std::array<u8, 4> ambient_rgba() const;
+    [[nodiscard]] std::array<u8, 4> ambient_rgba() const;
 
     // The light set selector split into its fields.
     struct LightSets {
@@ -422,7 +419,7 @@ struct ShrubInstance {
     };
 
     // The two set indices and the blend weight of the second.
-    LightSets light_sets() const;
+    [[nodiscard]] LightSets light_sets() const;
 };
 
 static_assert(sizeof(ShrubInstance) == 0x70);

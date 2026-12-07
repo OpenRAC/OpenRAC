@@ -64,7 +64,7 @@ struct OcclusionOctants {
     std::array<OcclusionMask, 8> masks{};  // one per octant, by the index above
 
     // Returns the mask of the octant `camera` is in.
-    const OcclusionMask& mask_for(const std::array<float, 3>& camera) const;
+    [[nodiscard]] const OcclusionMask& mask_for(const std::array<float, 3>& camera) const;
 };
 
 // The core occlusion grid, decoded.
@@ -81,10 +81,10 @@ struct OcclusionGrid {
     std::vector<u8> raw;
 
     // ParseOcclGrid (0x218e78) on this block: the mask of cell (x, y, z).
-    std::optional<u16> lookup(s32 x, s32 y, s32 z) const;
+    [[nodiscard]] std::optional<u16> lookup(s32 x, s32 y, s32 z) const;
 
     // The cell holding a world position, mapped as the game maps the camera.
-    std::optional<OcclusionCell> cell_for(const std::array<float, 3>& position) const;
+    [[nodiscard]] std::optional<OcclusionCell> cell_for(const std::array<float, 3>& position) const;
 };
 
 // The camera's cell as BuildOcclVisibility computes it: cvt.w.s(p * 0.25),
@@ -141,14 +141,14 @@ struct OcclusionBits {
     static OcclusionBits always() { return {kAlways}; }
 
     // Returns the index of the mask byte the object tests.
-    u8 byte() const { return static_cast<u8>(word >> 8); }
+    [[nodiscard]] u8 byte() const { return static_cast<u8>(word >> 8); }
 
     // Returns the bit the object tests in that byte, as a one-bit mask.
-    u8 bit() const { return static_cast<u8>(word); }
+    [[nodiscard]] u8 bit() const { return static_cast<u8>(word); }
 
     // The renderers' test: mask[byte] & bit. A byte past 0x7f (a bit index of
     // 1024 or more, never in retail) counts as not visible.
-    bool visible(const OcclusionMask& frame_mask) const;
+    [[nodiscard]] bool visible(const OcclusionMask& frame_mask) const;
 
     bool operator==(const OcclusionBits&) const = default;
 };
@@ -248,20 +248,33 @@ public:
     );
 
     // Returns the mask of the last frame.
-    const OcclusionMask& mask() const { return m_mask; }
+    [[nodiscard]] const OcclusionMask& mask() const { return m_mask; }
 
     // Returns where the previous mask points.
-    OcclusionPrevious previous() const { return m_previous; }
+    [[nodiscard]] OcclusionPrevious previous() const { return m_previous; }
 
     // Returns the grid mask index kept when previous() is Grid.
-    u16 previous_grid_mask() const { return m_previous_mask; }
+    [[nodiscard]] u16 previous_grid_mask() const { return m_previous_mask; }
 
     // The camera's own cell was not in the grid (0x15f60c).
-    bool missed() const { return m_missed; }
+    [[nodiscard]] bool missed() const { return m_missed; }
 
 private:
     // BuildOcclVisibility for an Active frame: the camera cell's mask, else the fallback.
     void build(
+        const OcclusionGrid& grid,
+        OcclusionFallback fallback,
+        bool debug_camera,
+        const std::array<float, 3>& camera
+    );
+
+    // Shows the union of the `neighbours` masks that were found and remembers it.
+    void use_neighbour_union(
+        const OcclusionGrid& grid, const std::array<std::optional<u16>, 3>& neighbours
+    );
+
+    // The mask when neither the camera's cell nor a neighbour has one, as `fallback` says.
+    void use_fallback(
         const OcclusionGrid& grid,
         OcclusionFallback fallback,
         bool debug_camera,

@@ -79,7 +79,7 @@ struct HudPalette {
     u16 cbp = 0;           // the GS palette address, set at run time
 
     // Returns the offset without the flag bit.
-    std::size_t offset() const { return offset_flags & 0x7fff'ffff; }
+    [[nodiscard]] std::size_t offset() const { return offset_flags & 0x7fff'ffff; }
 };
 
 // A texture entry: where its pixels are in the bank, the GS address the game fills in at run
@@ -91,13 +91,13 @@ struct HudTexture {
     u8 log2_height = 0;    // log2 of the height in texels
 
     // Returns the offset without the flag bit.
-    std::size_t offset() const { return offset_flags & 0x7fff'ffff; }
+    [[nodiscard]] std::size_t offset() const { return offset_flags & 0x7fff'ffff; }
 
     // Returns the width in texels.
-    u32 width() const { return u32{1} << (log2_width & 0x1f); }
+    [[nodiscard]] u32 width() const { return u32{1} << (log2_width & 0x1f); }
 
     // Returns the height in texels.
-    u32 height() const { return u32{1} << (log2_height & 0x1f); }
+    [[nodiscard]] u32 height() const { return u32{1} << (log2_height & 0x1f); }
 };
 
 // Reads the header's fixed part; throws when `game`'s layout is unknown or `header` is short.
@@ -110,41 +110,41 @@ public:
     static HudSet read(Game game, ByteView header, const std::array<ByteView, kHudBanks>& banks);
 
     // Returns the header's fixed part.
-    const HudHeader& header() const { return m_header; }
+    [[nodiscard]] const HudHeader& header() const { return m_header; }
 
     // Returns the icon table, the terminator included.
-    const std::vector<HudIcon>& icons() const { return m_icons; }
+    [[nodiscard]] const std::vector<HudIcon>& icons() const { return m_icons; }
 
     // Returns the frame table.
-    const std::vector<HudFrame>& frames() const { return m_frames; }
+    [[nodiscard]] const std::vector<HudFrame>& frames() const { return m_frames; }
 
     // Returns the palette table.
-    const std::vector<HudPalette>& palettes() const { return m_palettes; }
+    [[nodiscard]] const std::vector<HudPalette>& palettes() const { return m_palettes; }
 
     // Returns the texture table.
-    const std::vector<HudTexture>& textures() const { return m_textures; }
+    [[nodiscard]] const std::vector<HudTexture>& textures() const { return m_textures; }
 
     // The bank owning palette i, or nothing past the totals.
-    std::optional<std::size_t> palette_bank(std::size_t i) const;
+    [[nodiscard]] std::optional<std::size_t> palette_bank(std::size_t i) const;
     // The bank owning texture i, or nothing past the totals.
-    std::optional<std::size_t> texture_bank(std::size_t i) const;
+    [[nodiscard]] std::optional<std::size_t> texture_bank(std::size_t i) const;
 
     // Hud_GetIconIndex: a linear scan; a missing id gives the terminator's index.
-    std::size_t icon_index(u16 id) const;
+    [[nodiscard]] std::size_t icon_index(u16 id) const;
 
     // GetIconFrame(id, k) with every bank resident: first_frame + k when the
     // icon exists and k < frame_count, else frame 0. (The game also gives 0
     // while the frame's bank is not loaded.)
-    std::size_t icon_frame(u16 id, s32 k) const;
+    [[nodiscard]] std::size_t icon_frame(u16 id, s32 k) const;
 
     // The size of frame i in texels.
-    std::optional<std::pair<u32, u32>> frame_size(std::size_t i) const;
+    [[nodiscard]] std::optional<std::pair<u32, u32>> frame_size(std::size_t i) const;
 
     // Frame i's indices and palette, borrowed from this set.
-    IndexedImage frame_image(std::size_t i) const;
+    [[nodiscard]] IndexedImage frame_image(std::size_t i) const;
 
     // Frame i as RGBA, with `alpha` choosing how the GS alpha maps to 0..255.
-    RgbaImage decode_frame(std::size_t i, GsAlpha alpha) const;
+    [[nodiscard]] RgbaImage decode_frame(std::size_t i, GsAlpha alpha) const;
 
 private:
     // The header and its four tables, copied so the set outlives the lump it was read from.

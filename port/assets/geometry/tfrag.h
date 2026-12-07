@@ -46,10 +46,10 @@ struct TfragBlockHeader {
     u32 unknown_c = 0;
 
     // [D0, D1, D2] = [6L, 4L, 2L] in world units.
-    std::array<f32, 3> lod_distances() const;
+    [[nodiscard]] std::array<f32, 3> lod_distances() const;
 
     // What TfragProc compares against: trunc(D * 1024), raw units.
-    std::array<s32, 3> lod_thresholds_raw() const;
+    [[nodiscard]] std::array<s32, 3> lod_thresholds_raw() const;
 };
 
 static_assert(sizeof(TfragBlockHeader) == 0x10);
@@ -213,27 +213,27 @@ struct TfragAdGifs {
     AdGif miptbp2;  // 0
 
     // Index into the level's tfrag texture table.
-    std::size_t texture_index() const { return static_cast<u32>(tex0.data_lo); }
+    [[nodiscard]] std::size_t texture_index() const { return static_cast<u32>(tex0.data_lo); }
 
     // The wrap modes and filters of the registers the init writes, not of the raw disc fields.
-    GsWrap wrap_s() const;        // the S wrap mode
-    GsWrap wrap_t() const;        // the T wrap mode
-    GsFilter mag_filter() const;  // always Linear: the init sets MMAG
-    GsFilter min_filter() const;  // LinearMipmapNearest on every disc ad-gif
+    [[nodiscard]] GsWrap wrap_s() const;        // the S wrap mode
+    [[nodiscard]] GsWrap wrap_t() const;        // the T wrap mode
+    [[nodiscard]] GsFilter mag_filter() const;  // always Linear: the init sets MMAG
+    [[nodiscard]] GsFilter min_filter() const;  // LinearMipmapNearest on every disc ad-gif
 
     // TEX1 K, 1/16 mip levels (-137..-89 on the disc), and in mip levels.
-    s16 lod_k_raw() const { return assets::lod_k_raw(tex1.data_lo); }
+    [[nodiscard]] s16 lod_k_raw() const { return assets::lod_k_raw(tex1.data_lo); }
 
     // Returns TEX1 K in mip levels.
-    f32 lod_k() const { return static_cast<f32>(lod_k_raw()) / 16.0f; }
+    [[nodiscard]] f32 lod_k() const { return static_cast<f32>(lod_k_raw()) / 16.0f; }
 
     // Mip levels including the base (the texture's level count).
-    u32 mip_levels(const CoreTextureEntry& texture) const;
+    [[nodiscard]] u32 mip_levels(const CoreTextureEntry& texture) const;
 
     // The registers the init (boot 0x2040e0) writes; `texture` is the tfrag
     // table entry this block names, `gs_base` the level texture area's GS
     // byte address.
-    TfragGsRegisters gs_registers(const CoreTextureEntry& texture, u32 gs_base) const;
+    [[nodiscard]] TfragGsRegisters gs_registers(const CoreTextureEntry& texture, u32 gs_base) const;
 };
 
 static_assert(sizeof(TfragAdGifs) == 0x50);
@@ -340,31 +340,35 @@ struct Tfrag {
 
     // Vertex infos a LOD draws from (0..n): LOD 2 the common tier, LOD 1 plus
     // LOD-01, LOD 0 all.
-    u32 lod_vertex_info_count(int lod) const;
+    [[nodiscard]] u32 lod_vertex_info_count(int lod) const;
     // Positions a LOD draws from (0..n), by the same tier rule.
-    u32 lod_position_count(int lod) const;
+    [[nodiscard]] u32 lod_position_count(int lod) const;
 
     // The position index of a vertex info (vertex / 2); out of range is 0.
-    std::size_t position_index(std::size_t vinfo) const;
+    [[nodiscard]] std::size_t position_index(std::size_t vinfo) const;
 
     // (origin + local) / 1024: world units.
-    std::array<f32, 3> world_position(std::size_t vinfo) const;
+    [[nodiscard]] std::array<f32, 3> world_position(std::size_t vinfo) const;
 
     // Returns the texture spheres with their w lanes unpacked.
-    std::vector<TfragTextureSphere> texture_spheres() const;
+    [[nodiscard]] std::vector<TfragTextureSphere> texture_spheres() const;
 
     // TfragProc's draw path for a centre depth (view space, raw units),
     // ignoring frustum culling and the guard-band clip test.
-    TfragDrawMode draw_mode(f32 centre_depth_raw, const std::array<s32, 3>& thresholds_raw) const;
+    [[nodiscard]] TfragDrawMode draw_mode(
+        f32 centre_depth_raw, const std::array<s32, 3>& thresholds_raw
+    ) const;
 
     // The LOD linkage of a vertex info; empty for common entries, padding or
     // out-of-range indices (VU1 L17-L36, L47/L48).
-    std::optional<TfragLodLink> lod_link(std::size_t vinfo) const;
+    [[nodiscard]] std::optional<TfragLodLink> lod_link(std::size_t vinfo) const;
 
     // The (parent1, parent2) positions a morphing entry blends toward:
     // pos = lerp(own, (p1 + p2) / 2, u), the same for colour; UV does not
     // morph. Empty for common and extra entries.
-    std::optional<std::pair<std::size_t, std::size_t>> morph_parents(std::size_t vinfo) const;
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> morph_parents(
+        std::size_t vinfo
+    ) const;
 };
 
 // A triangle of vertex-info indices and the ad-gif block in effect.

@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 
 namespace openrac::assets::disc {
 
@@ -40,6 +41,364 @@ constexpr std::size_t kLittleMaxLength = 8;
 constexpr std::size_t kHashBits = 15;
 constexpr int kChainLimit = 32;
 constexpr u8 kFiller = 0xee;  // the conventional filler after a pad packet
+
+// One match packet: the bytes it copies and the byte whose low two bits count its little
+// literals. A dummy packet copies nothing.
+struct Packet {
+    std::size_t length = 0;
+    std::size_t displacement = 0;
+    u8 little = 0;
+};
+
+// The fields of a far packet (flags 0x10 to 0x1f), before they are told apart into a far match, a
+// pad and a dummy packet.
+struct FarFields {
+    std::size_t ml;   // the length field, the byte after it added when it is zero
+    u8 b0;            // the low byte: displacement bits and the little literal count
+    std::size_t a;    // bit 3 of the flag: the far window
+    std::size_t far;  // the displacement field; zero with `a` zero for a pad or dummy packet
+};
+
+// Reads the fields of the far packet `flag` through `next`, which gives the stream's next byte.
+template <typename Next>
+FarFields read_far(u8 flag, Next next) {
+    std::size_t ml = flag & 7;
+
+    // A zero length field means the length follows in the next byte.
+    if (ml == 0) {
+        ml = std::size_t{next()} + 7;
+    }
+
+    const u8 b0 = next();
+    const u8 b1 = next();
+    const std::size_t a = (flag >> 3) & 1;
+    const std::size_t far = std::size_t{b1} * 0x40 + (b0 >> 2);
+
+    return {ml, b0, a, far};
+}
+
+// Reads the medium, big or little match `flag` (0x20 and up) through `next`, which gives the
+// stream's next byte.
+template <typename Next>
+Packet read_near(u8 flag, Next next) {
+    Packet p;
+
+    // Flags 0x20 to 0x3f are medium and big matches; the rest little matches.
+    if (flag < 0x40) {
+        std::size_t ml = flag & 0x1f;
+
+        // A zero length field means the length follows in the next byte.
+        if (ml == 0) {
+            ml = std::size_t{next()} + 0x1f;
+        }
+
+        p.length = ml + 2;
+        const u8 b1 = next();
+        const u8 b2 = next();
+
+        p.displacement = std::size_t{b2} * 0x40 + (b1 >> 2) + 1;
+        p.little = b1;
+    } else {
+        const u8 b1 = next();
+
+        p.length = (flag >> 5) + 1;
+        p.displacement = std::size_t{b1} * 8 + ((flag >> 2) & 7) + 1;
+        p.little = flag;
+    }
+
+    return p;
+}
+
+// Decodes the packets of `decoder` until its stream's end: literal runs, far packets (pad and
+// dummy ones among them) and nearer matches. Both decoders run their packets through it.
+template <typename D>
+void decode_packets(D& decoder) {
+    // One packet per pass, until the stream's end.
+    while (decoder.more()) {
+        const u8 flag = decoder.next();
+
+        // A flag below 0x10 starts a literal run.
+        if (flag < 0x10) {
+            decoder.literal_packet(flag);
+            continue;
+        }
+
+        std::optional<Packet> p;
+
+        // Flags 0x10 to 0x1f are far packets; the others nearer matches.
+        if (flag < 0x20) {
+            p = decoder.far_packet(flag);
+        } else {
+            p = read_near(flag, [&decoder] { return decoder.next(); });
+        }
+
+        // A pad or dummy packet that ran itself has no match left to run.
+        if (p) {
+            decoder.match(*p);
+        }
+    }
+}
+
+// Decodes a WAD stream as wad_decompress does: strictly, inside the stream's own bytes.
+class Decoder {
+public:
+    // Decodes the `end` bytes of packets at `stream`, reserving `capacity` bytes of output.
+    Decoder(const u8* stream, std::size_t end, std::size_t capacity)
+        : m_stream(stream),
+          m_end(end) {
+        m_out.reserve(capacity);
+    }
+
+    // Decodes every packet and returns the output. Throws AssetError on a damaged stream.
+    std::vector<u8> run() {
+        decode_packets(*this);
+        return std::move(m_out);
+    }
+
+    // Whether packets remain before the stream's end.
+    [[nodiscard]] bool more() const { return m_ptr < m_end; }
+
+    // Runs the match packet `p`: its copy, then its little literals.
+    void match(const Packet& p) {
+        copy_match(p.displacement, p.length);
+        literals(p.little & 3);
+    }
+
+    // Returns the stream's next byte. Throws when the stream is used up.
+    u8 next() {
+        // A read past the stream's end means it was cut short.
+        if (m_ptr >= m_end) {
+            fail("WAD: read past the end of the stream");
+        }
+
+        return m_stream[m_ptr++];
+    }
+
+    // Copies the next `n` bytes of the stream to the output.
+    void literals(std::size_t n) {
+        // A literal run past the end means the stream was cut short.
+        if (m_end - m_ptr < n) {
+            fail("WAD: a literal runs past the end of the stream");
+        }
+
+        m_out.insert(m_out.end(), m_stream + m_ptr, m_stream + m_ptr + n);
+        m_ptr += n;
+    }
+
+    // Copies `length` bytes from `displacement` bytes back in the output.
+    void copy_match(std::size_t displacement, std::size_t length) {
+        // A match cannot point before the start of the output.
+        if (displacement == 0 || displacement > m_out.size()) {
+            fail("WAD: a match starts before the output");
+        }
+
+        // Byte by byte: overlapping copies are run-length expansion.
+        const std::size_t source = m_out.size() - displacement;
+
+        // Copy byte by byte so a match that overlaps its own output repeats it.
+        for (std::size_t i = 0; i < length; ++i) {
+            m_out.push_back(m_out[source + i]);
+        }
+    }
+
+    // Decodes the literal run `flag` (below 0x10).
+    void literal_packet(u8 flag) {
+        const std::size_t n = flag == 0 ? std::size_t{next()} + 18 : std::size_t{flag} + 3;
+
+        literals(n);
+
+        // The format never puts two literal runs in a row, so a second one means a damaged
+        // stream.
+        if (m_ptr < m_end && m_stream[m_ptr] < 0x10) {
+            fail("WAD: two literal packets in a row");
+        }
+    }
+
+    // Reads the far packet `flag` (0x10 to 0x1f): its match, or nothing for a pad or dummy
+    // packet, which it runs itself.
+    std::optional<Packet> far_packet(u8 flag) {
+        const FarFields f = read_far(flag, [this] { return next(); });
+
+        // A far match with no displacement is the padding code or the end of the stream.
+        if (f.a == 0 && f.far == 0) {
+            // A length other than 1 is padding: the stream goes on at the next 0x1000 boundary.
+            if (f.ml != 1) {
+                m_ptr = (m_ptr + 0xfff) & ~std::size_t{0xfff};  // pad: on at the next 0x1000
+                return std::nullopt;
+            }
+
+            literals(f.b0 & 3);  // dummy
+            return std::nullopt;
+        }
+
+        // Bit 3 extends the window (the form verified on the NTSC-U disc).
+        return Packet{f.ml + 2, 0x4000 * (f.a + 1) + f.far, f.b0};
+    }
+
+private:
+    const u8* m_stream;     // the packets, after the header; the caller's buffer
+    std::size_t m_end;      // bytes of packets
+    std::size_t m_ptr = 0;  // the read point
+    std::vector<u8> m_out;  // the bytes decoded so far
+};
+
+// Decodes a WAD stream as the game's own routine does (wad_decompress_as_game).
+class GameDecoder {
+public:
+    // Decodes the `end` bytes of packets at `stream`, of which `readable` may be read; a match may
+    // reach back into `before`. Reserves `capacity` bytes of output.
+    GameDecoder(
+        const u8* stream,
+        std::size_t readable,
+        std::size_t end,
+        ByteView before,
+        std::size_t capacity
+    )
+        : m_stream(stream),
+          m_readable(readable),
+          m_end(end),
+          m_before(before) {
+        m_out.reserve(capacity);
+    }
+
+    // Decodes every packet. Throws AssetError where the game's routine traps or reads past memory.
+    GameWadOutput run() {
+        decode_packets(*this);
+
+        // The bytes the last little literals wrote past the output stay written.
+        const std::size_t size = m_out.size();
+
+        m_out.insert(m_out.end(), m_spill.begin(), m_spill.end());
+
+        return {std::move(m_out), size};
+    }
+
+    // Whether packets remain before the stream's end.
+    [[nodiscard]] bool more() const { return m_ptr < m_end; }
+
+    // Runs the match packet `p`: its copy byte by byte, then its little literals.
+    void match(const Packet& p) {
+        // Byte by byte, so a match that overlaps its own output repeats it.
+        for (std::size_t i = 0; i < p.length; ++i) {
+            put(written(p.displacement));
+        }
+
+        little_literals(p.little & 3);
+    }
+
+    // Returns the stream's next byte. Throws when the stream runs off the end of memory.
+    u8 next() {
+        // Past what may be read: the stream runs off the end of memory.
+        if (m_ptr >= m_readable) {
+            fail("WAD: the stream runs off the end of memory");
+        }
+
+        return m_stream[m_ptr++];
+    }
+
+    // A byte already written, counting back from the output's end into the memory before it.
+    u8 written(std::size_t back) {
+        // A distance within the output reads from it.
+        if (back <= m_out.size()) {
+            return m_out[m_out.size() - back];
+        }
+
+        const std::size_t into = back - m_out.size();
+
+        // A match may reach back into `before` but not past its start.
+        if (into > m_before.size()) {
+            fail("WAD: a match starts before the memory");
+        }
+
+        return m_before.data()[m_before.size() - into];
+    }
+
+    // Appends `byte` to the output.
+    void put(u8 byte) {
+        m_out.push_back(byte);
+
+        // Each new byte covers the oldest of the bytes spilled past the output.
+        if (!m_spill.empty()) {
+            m_spill.erase(m_spill.begin());
+        }
+    }
+
+    // Decodes the literal run `flag` (below 0x10).
+    void literal_packet(u8 flag) {
+        // Two literal runs in a row is a stream the game cannot decode.
+        if (m_literal_last) {
+            fail("WAD: a literal packet follows literal bytes, where the game's routine traps");
+        }
+
+        const std::size_t n = flag == 0 ? std::size_t{next()} + 18 : std::size_t{flag} + 3;
+
+        // The run's bytes are copied as they are.
+        for (std::size_t i = 0; i < n; ++i) {
+            put(next());
+        }
+
+        m_literal_last = true;
+    }
+
+    // Reads the far packet `flag` (0x10 to 0x1f): its match (none for a dummy packet), or nothing
+    // for a pad packet, which it runs itself.
+    std::optional<Packet> far_packet(u8 flag) {
+        const FarFields f = read_far(flag, [this] { return next(); });
+
+        // Padding: the routine goes on at the next 0x2000-byte chunk it streams.
+        if (f.a == 0 && f.far == 0 && f.ml != 1) {
+            m_ptr = (m_ptr + 0x1fff) & ~std::size_t{0x1fff};
+            m_literal_last = false;
+            return std::nullopt;
+        }
+
+        Packet p;
+
+        // The dummy packet only carries little literals.
+        if (f.a != 0 || f.far != 0) {
+            p.displacement = 0x4000 * (f.a + 1) + f.far;
+            p.length = f.ml + 2;
+        }
+
+        p.little = f.b0;
+
+        return p;
+    }
+
+    // Writes a packet's `n` little literals, as the routine does.
+    void little_literals(std::size_t n) {
+        // A packet with no little literals reads no more bytes.
+        if (n != 0) {
+            std::array<u8, 3> three{};
+
+            // Three bytes are read, then the read point steps back over those not kept.
+            for (u8& byte : three) {
+                byte = next();
+            }
+
+            m_ptr -= 3 - n;
+
+            // Only the packet's own little literals join the output; the rest spill past it.
+            for (std::size_t i = 0; i < n; ++i) {
+                put(three[i]);
+            }
+
+            m_spill.assign(three.begin() + static_cast<std::ptrdiff_t>(n), three.end());
+        }
+
+        m_literal_last = n != 0;
+    }
+
+private:
+    const u8* m_stream;           // the packets, after the header; the caller's memory
+    std::size_t m_readable;       // bytes of `m_stream` that may be read
+    std::size_t m_end;            // bytes of packets, by the header
+    ByteView m_before;            // the memory before the output; the caller's
+    std::size_t m_ptr = 0;        // the read point
+    std::vector<u8> m_out;        // the bytes decoded so far
+    std::vector<u8> m_spill;      // the last little literals' bytes past the output
+    bool m_literal_last = false;  // the last packet ended in literal bytes: the routine's check
+};
 
 }  // namespace
 
@@ -64,125 +423,7 @@ std::vector<u8> wad_decompress(ByteView bytes) {
         fail("WAD: compressed size {:#x} exceeds the {:#x}-byte buffer", total, bytes.size());
     }
 
-    const u8* stream = bytes.data() + kWadHeaderSize;
-    const std::size_t end = total - kWadHeaderSize;
-    std::size_t ptr = 0;
-    std::vector<u8> out;
-
-    out.reserve(total * 2);
-
-    auto next = [&]() -> u8 {
-        // A read past the stream's end means it was cut short.
-        if (ptr >= end) {
-            fail("WAD: read past the end of the stream");
-        }
-
-        return stream[ptr++];
-    };
-    auto literals = [&](std::size_t n) {
-        // A literal run past the end means the stream was cut short.
-        if (end - ptr < n) {
-            fail("WAD: a literal runs past the end of the stream");
-        }
-
-        out.insert(out.end(), stream + ptr, stream + ptr + n);
-        ptr += n;
-    };
-    auto copy_match = [&](std::size_t displacement, std::size_t length) {
-        // A match cannot point before the start of the output.
-        if (displacement == 0 || displacement > out.size()) {
-            fail("WAD: a match starts before the output");
-        }
-
-        // Byte by byte: overlapping copies are run-length expansion.
-        const std::size_t source = out.size() - displacement;
-
-        // Copy byte by byte so a match that overlaps its own output repeats it.
-        for (std::size_t i = 0; i < length; ++i) {
-            out.push_back(out[source + i]);
-        }
-    };
-
-    // Decode packets until the stream is used up.
-    while (ptr < end) {
-        const u8 flag = next();
-
-        // A flag below 0x10 starts a literal run.
-        if (flag < 0x10) {
-            const std::size_t n = flag == 0 ? std::size_t{next()} + 18 : std::size_t{flag} + 3;
-
-            literals(n);
-
-            // The format never puts two literal runs in a row, so a second one means a damaged
-            // stream.
-            if (ptr < end && stream[ptr] < 0x10) {
-                fail("WAD: two literal packets in a row");
-            }
-
-            continue;
-        }
-
-        std::size_t length = 0;
-        std::size_t displacement = 0;
-        u8 little = 0;
-
-        // Flags 0x10 to 0x1f are far matches.
-        if (flag < 0x20) {
-            std::size_t ml = flag & 7;
-
-            // A zero length field means the length follows in the next byte.
-            if (ml == 0) {
-                ml = std::size_t{next()} + 7;
-            }
-
-            const u8 b0 = next();
-            const u8 b1 = next();
-            const std::size_t a = (flag >> 3) & 1;
-            const std::size_t far = std::size_t{b1} * 0x40 + (b0 >> 2);
-
-            // A far match with no displacement is the padding code or the end of the stream.
-            if (a == 0 && far == 0) {
-                // A length other than 1 is padding: the stream goes on at the next 0x1000 boundary.
-                if (ml != 1) {
-                    ptr = (ptr + 0xfff) & ~std::size_t{0xfff};  // pad: on at the next 0x1000
-                    continue;
-                }
-
-                literals(b0 & 3);  // dummy
-                continue;
-            }
-
-            // Bit 3 extends the window (the form verified on the NTSC-U disc).
-            displacement = 0x4000 * (a + 1) + far;
-            length = ml + 2;
-            little = b0;
-        } else if (flag < 0x40) {
-            std::size_t ml = flag & 0x1f;
-
-            // A zero length field means the length follows in the next byte.
-            if (ml == 0) {
-                ml = std::size_t{next()} + 0x1f;
-            }
-
-            length = ml + 2;
-            const u8 b1 = next();
-            const u8 b2 = next();
-
-            displacement = std::size_t{b2} * 0x40 + (b1 >> 2) + 1;
-            little = b1;
-        } else {
-            const u8 b1 = next();
-
-            length = (flag >> 5) + 1;
-            displacement = std::size_t{b1} * 8 + ((flag >> 2) & 7) + 1;
-            little = flag;
-        }
-
-        copy_match(displacement, length);
-        literals(little & 3);
-    }
-
-    return out;
+    return Decoder(bytes.data() + kWadHeaderSize, total - kWadHeaderSize, total * 2).run();
 }
 
 GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
@@ -193,166 +434,14 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
         fail("WAD: compressed size {:#x} is smaller than the header", total);
     }
 
-    const u8* stream = memory.data() + kWadHeaderSize;
-    const std::size_t readable = memory.size() - kWadHeaderSize;
-    const std::size_t end = total - kWadHeaderSize;
-    std::size_t ptr = 0;
-    std::vector<u8> out;
-
-    out.reserve(total * 2);
-
-    auto next = [&]() -> u8 {
-        // Past what may be read: the stream runs off the end of memory.
-        if (ptr >= readable) {
-            fail("WAD: the stream runs off the end of memory");
-        }
-
-        return stream[ptr++];
-    };
-    // A byte already written, counting back from the output's end into the memory before it.
-    auto written = [&](std::size_t back) -> u8 {
-        // A distance within the output reads from it.
-        if (back <= out.size()) {
-            return out[out.size() - back];
-        }
-
-        const std::size_t into = back - out.size();
-
-        // A match may reach back into `before` but not past its start.
-        if (into > before.size()) {
-            fail("WAD: a match starts before the memory");
-        }
-
-        return before.data()[before.size() - into];
-    };
-
-    // Bytes the last little literals wrote past the output, until the output covers them.
-    std::vector<u8> spill;
-
-    auto put = [&](u8 byte) {
-        out.push_back(byte);
-
-        // Each new byte covers the oldest of the bytes spilled past the output.
-        if (!spill.empty()) {
-            spill.erase(spill.begin());
-        }
-    };
-
-    // The routine's own end check, between packets only.
-    bool literal_last = false;
-
-    // One packet per pass, until the stream's end.
-    while (ptr < end) {
-        const u8 flag = next();
-
-        // A flag below 0x10 starts a literal run, which the routine traps on after literals.
-        if (flag < 0x10) {
-            // Two literal runs in a row is a stream the game cannot decode.
-            if (literal_last) {
-                fail("WAD: a literal packet follows literal bytes, where the game's routine traps");
-            }
-
-            const std::size_t n = flag == 0 ? std::size_t{next()} + 18 : std::size_t{flag} + 3;
-
-            // The run's bytes are copied as they are.
-            for (std::size_t i = 0; i < n; ++i) {
-                put(next());
-            }
-
-            literal_last = true;
-            continue;
-        }
-
-        std::size_t length = 0;
-        std::size_t displacement = 0;
-        u8 little = 0;
-
-        // Flags 0x10 to 0x1f are far matches, or pad and dummy packets with no displacement.
-        if (flag < 0x20) {
-            std::size_t ml = flag & 7;
-
-            // A zero length field means the length follows in the next byte.
-            if (ml == 0) {
-                ml = std::size_t{next()} + 7;
-            }
-
-            const u8 b0 = next();
-            const u8 b1 = next();
-            const std::size_t a = (flag >> 3) & 1;
-            const std::size_t far = std::size_t{b1} * 0x40 + (b0 >> 2);
-
-            // Padding: the routine goes on at the next 0x2000-byte chunk it streams.
-            if (a == 0 && far == 0 && ml != 1) {
-                ptr = (ptr + 0x1fff) & ~std::size_t{0x1fff};
-                literal_last = false;
-                continue;
-            }
-
-            // The dummy packet only carries little literals.
-            if (a != 0 || far != 0) {
-                displacement = 0x4000 * (a + 1) + far;
-                length = ml + 2;
-            }
-
-            little = b0;
-        } else if (flag < 0x40) {
-            std::size_t ml = flag & 0x1f;
-
-            // A zero length field means the length follows in the next byte.
-            if (ml == 0) {
-                ml = std::size_t{next()} + 0x1f;
-            }
-
-            length = ml + 2;
-            const u8 b1 = next();
-            const u8 b2 = next();
-
-            displacement = std::size_t{b2} * 0x40 + (b1 >> 2) + 1;
-            little = b1;
-        } else {
-            const u8 b1 = next();
-
-            length = (flag >> 5) + 1;
-            displacement = std::size_t{b1} * 8 + ((flag >> 2) & 7) + 1;
-            little = flag;
-        }
-
-        // Byte by byte, so a match that overlaps its own output repeats it.
-        for (std::size_t i = 0; i < length; ++i) {
-            put(written(displacement));
-        }
-
-        // The routine stores three little literal bytes and keeps as many as the packet has.
-        const std::size_t n = little & 3;
-
-        // A packet with no little literals reads no more bytes.
-        if (n != 0) {
-            u8 three[3];
-
-            // Three bytes are read, then the read point steps back over those not kept.
-            for (u8& byte : three) {
-                byte = next();
-            }
-
-            ptr -= 3 - n;
-
-            // Only the packet's own little literals join the output; the rest spill past it.
-            for (std::size_t i = 0; i < n; ++i) {
-                put(three[i]);
-            }
-
-            spill.assign(three + n, three + 3);
-        }
-
-        literal_last = n != 0;
-    }
-
-    // The bytes the last little literals wrote past the output stay written.
-    const std::size_t size = out.size();
-
-    out.insert(out.end(), spill.begin(), spill.end());
-
-    return {std::move(out), size};
+    return GameDecoder(
+               memory.data() + kWadHeaderSize,
+               memory.size() - kWadHeaderSize,
+               total - kWadHeaderSize,
+               before,
+               total * 2
+    )
+        .run();
 }
 
 namespace {
@@ -504,39 +593,67 @@ struct Match {
 };
 
 // Greedy hash-chain matching over three-byte prefixes.
-std::vector<Match> find_matches(ByteView data) {
-    const u8* d = data.data();
-    const std::size_t n = data.size();
-    std::vector<Match> matches;
+class MatchFinder {
+public:
+    // Finds the matches of `data`, which must outlive the finder.
+    explicit MatchFinder(ByteView data)
+        : m_data(data.data()),
+          m_size(data.size()),
+          m_head(std::size_t{1} << kHashBits, -1),
+          m_prev(data.size(), -1) {}
 
-    // Data shorter than the minimum match has none.
-    if (n < 3) {
+    // Returns the matches, in data order.
+    std::vector<Match> run() {
+        std::vector<Match> matches;
+        std::size_t i = 0;
+
+        // Walk the data, looking for the longest match at each position.
+        while (i + 3 <= m_size) {
+            const auto [best, best_displacement] = longest(i);
+
+            // Matches shorter than 3 bytes are not worth a packet.
+            if (best >= 3) {
+                matches.push_back({i, best, best_displacement});
+
+                // Hash the bytes inside the match so later positions can match them.
+                for (std::size_t k = 0; k < best; ++k) {
+                    insert(i + k);
+                }
+
+                i += best;
+            } else {
+                insert(i);
+                ++i;
+            }
+        }
+
         return matches;
     }
 
-    std::vector<s64> head(std::size_t{1} << kHashBits, -1);
-    std::vector<s64> prev(n, -1);
+private:
+    // Returns the hash of the three bytes at `i`.
+    [[nodiscard]] std::size_t hash(std::size_t i) const {
+        const u32 v = u32{m_data[i]} | u32{m_data[i + 1]} << 8 | u32{m_data[i + 2]} << 16;
 
-    auto hash = [&](std::size_t i) {
-        const u32 v = u32{d[i]} | u32{d[i + 1]} << 8 | u32{d[i + 2]} << 16;
         return static_cast<std::size_t>((v * 2654435761u) >> (32 - kHashBits));
-    };
-    auto insert = [&](std::size_t i) {
+    }
+
+    // Adds position `i` to its hash chain.
+    void insert(std::size_t i) {
         // Only positions with three bytes left can be hashed.
-        if (i + 3 <= n) {
+        if (i + 3 <= m_size) {
             const std::size_t h = hash(i);
 
-            prev[i] = head[h];
-            head[h] = static_cast<s64>(i);
+            m_prev[i] = m_head[h];
+            m_head[h] = static_cast<s64>(i);
         }
-    };
-    std::size_t i = 0;
+    }
 
-    // Walk the data, looking for the longest match at each position.
-    while (i + 3 <= n) {
+    // Returns the length and displacement of the longest match at `i`; a length of 0 for none.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> longest(std::size_t i) const {
         std::size_t best = 0;
         std::size_t best_displacement = 0;
-        s64 candidate = head[hash(i)];
+        s64 candidate = m_head[hash(i)];
 
         // Follow the hash chain of earlier positions with the same three bytes, up to a limit.
         for (int chain = 0; candidate >= 0 && chain < kChainLimit; ++chain) {
@@ -549,13 +666,8 @@ std::vector<Match> find_matches(ByteView data) {
             }
 
             const std::size_t limit =
-                std::min(n - i, displacement > kMediumWindow ? kMaxFarMatch : kMaxMatch);
-            std::size_t length = 0;
-
-            // Extend the match for as long as the bytes agree.
-            while (length < limit && d[c + length] == d[i + length]) {
-                ++length;
-            }
+                std::min(m_size - i, displacement > kMediumWindow ? kMaxFarMatch : kMaxMatch);
+            const std::size_t length = common_length(c, i, limit);
 
             // Keep the longest match found.
             if (length > best) {
@@ -568,26 +680,38 @@ std::vector<Match> find_matches(ByteView data) {
                 }
             }
 
-            candidate = prev[c];
+            candidate = m_prev[c];
         }
 
-        // Matches shorter than 3 bytes are not worth a packet.
-        if (best >= 3) {
-            matches.push_back({i, best, best_displacement});
-
-            // Hash the bytes inside the match so later positions can match them.
-            for (std::size_t k = 0; k < best; ++k) {
-                insert(i + k);
-            }
-
-            i += best;
-        } else {
-            insert(i);
-            ++i;
-        }
+        return {best, best_displacement};
     }
 
-    return matches;
+    // Returns how many bytes from `c` and from `i` agree, up to `limit`.
+    [[nodiscard]] std::size_t common_length(std::size_t c, std::size_t i, std::size_t limit) const {
+        std::size_t length = 0;
+
+        // Extend the match for as long as the bytes agree.
+        while (length < limit && m_data[c + length] == m_data[i + length]) {
+            ++length;
+        }
+
+        return length;
+    }
+
+    const u8* m_data;         // the data; the caller's
+    std::size_t m_size;       // bytes of data
+    std::vector<s64> m_head;  // per hash, the last position with it; -1 for none
+    std::vector<s64> m_prev;  // per position, the one before it with the same hash; -1 for none
+};
+
+// Returns the matches of `data`, in data order.
+std::vector<Match> find_matches(ByteView data) {
+    // Data shorter than the minimum match has none.
+    if (data.size() < 3) {
+        return {};
+    }
+
+    return MatchFinder(data).run();
 }
 
 }  // namespace

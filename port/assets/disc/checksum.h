@@ -37,7 +37,7 @@ public:
     void update(std::string_view text);
 
     // The digest of everything passed so far; the state is left unchanged.
-    Sha1Digest finish() const;
+    [[nodiscard]] Sha1Digest finish() const;
 
 private:
     // The hash state, from the algorithm's initial value (documented: FIPS 180-4).
@@ -57,7 +57,7 @@ public:
     void update(std::string_view text);
 
     // The digest of everything passed so far; the state is left unchanged.
-    Sha256Digest finish() const;
+    [[nodiscard]] Sha256Digest finish() const;
 
 private:
     // The hash state, from the algorithm's initial value (documented: FIPS 180-4).

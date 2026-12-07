@@ -171,7 +171,7 @@ void reads_toc_boot_and_level_lumps() {
     bool threw = false;
 
     try {
-        disc.level(4);
+        (void)disc.level(4);
     } catch (const AssetError&) {
         threw = true;
     }
@@ -323,7 +323,7 @@ bool group_throws(const std::vector<u8>& img) {
     try {
         const Disc disc(IsoImage(image_in_memory(img)), rac1_layout());
 
-        disc.level_group_files(3);
+        (void)disc.level_group_files(3);
     } catch (const AssetError&) {
         return true;
     }
@@ -422,7 +422,7 @@ void test_global_lumps_with_a_negative_entry_throw() {
         try {
             const Disc disc(IsoImage(image_in_memory(img)), layout);
 
-            disc.global_lumps();
+            (void)disc.global_lumps();
         } catch (const AssetError&) {
             threw = true;
         }

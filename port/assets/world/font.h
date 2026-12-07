@@ -51,7 +51,7 @@ struct GlyphCell {
     s8 advance = 0;  // how far the pen moves after it
 
     // True when the byte draws something.
-    bool present() const { return advance != 0; }
+    [[nodiscard]] bool present() const { return advance != 0; }
 
     bool operator==(const GlyphCell&) const = default;
 };

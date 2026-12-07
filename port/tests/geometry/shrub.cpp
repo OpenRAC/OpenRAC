@@ -406,8 +406,8 @@ void instances() {
     inst.colour = {10, 20, 30};
     inst.dir_lights = 0x4021;
     inst.matrix = {{{2, 0, 0, 0}, {0, 3, 0, 0}, {0, 0, 4, 0}, {10, 20, 30, 0.01f}}};
-    CHECK((inst.world_matrix()[3] == std::array<f32, 4>{10, 20, 30, 1}));
-    CHECK((inst.transform_point({1, 1, 1}) == std::array<f32, 3>{12, 23, 34}));
+    CHECK((instance_world_matrix(inst.matrix)[3] == std::array<f32, 4>{10, 20, 30, 1}));
+    CHECK((instance_transform_point(inst.matrix, {1, 1, 1}) == std::array<f32, 3>{12, 23, 34}));
     CHECK((inst.ambient_rgba() == std::array<u8, 4>{10, 20, 30, 0x80}));
     CHECK((inst.light_sets() == ShrubInstance::LightSets{1, 2, 0x40}));
     std::vector<u8> gp(0x40, 0);

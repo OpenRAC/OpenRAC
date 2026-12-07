@@ -82,14 +82,14 @@ struct Shape {
     f32 unused_7c;  // the record's last word, which no test reads
 
     // Returns the shape's centre in the world: the matrix's row 3.
-    Vec3 centre() const;
+    [[nodiscard]] Vec3 centre() const;
 
     // Returns the world point `p` in the shape's local space, as every test computes it (NTSC-U
     // 0x2211b8, then VU0 0x2215e0).
-    Vec3 local(Vec3 p) const;
+    [[nodiscard]] Vec3 local(Vec3 p) const;
 
     // Returns the local point `l` in the world, through `matrix`.
-    Vec3 world(Vec3 l) const;
+    [[nodiscard]] Vec3 world(Vec3 l) const;
 
     bool operator==(const Shape&) const = default;
 };
@@ -116,13 +116,13 @@ struct Volumes {
     std::vector<GrindPath> grind_paths;    // the grind paths, in file order
 
     // Returns the shapes of `kind`.
-    std::span<const Shape> shapes(ShapeKind kind) const;
+    [[nodiscard]] std::span<const Shape> shapes(ShapeKind kind) const;
 
     // Returns shape `index` of `kind`, or null when there is none.
-    const Shape* shape(ShapeKind kind, s32 index) const;
+    [[nodiscard]] const Shape* shape(ShapeKind kind, s32 index) const;
 
     // Returns the cap radius of pill `index`, or nothing when there is no such pill.
-    std::optional<f32> pill_cap_radius(s32 index) const;
+    [[nodiscard]] std::optional<f32> pill_cap_radius(s32 index) const;
 };
 
 // Reads the shapes of `kind` from the decompressed gameplay file; none when it has no section of

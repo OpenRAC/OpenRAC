@@ -208,7 +208,7 @@ struct MobyPacket {
     bool is_metal = false;                // true for a packet of the metal list
 
     // One RGBA multiplier per vertex (in-file then duplicates).
-    std::vector<std::array<u8, 4>> rgba_multiplier_records() const;
+    [[nodiscard]] std::vector<std::array<u8, 4>> rgba_multiplier_records() const;
 };
 
 // A class's skeleton: each joint's inverse bind matrix and its rest translation.
@@ -219,7 +219,7 @@ struct MobySkeleton {
     std::vector<MobyTrans> trans;
 
     // parent_offset / 0x40; joint 0 is the root.
-    std::optional<std::size_t> parent(std::size_t joint) const;
+    [[nodiscard]] std::optional<std::size_t> parent(std::size_t joint) const;
 };
 
 // One parsed moby class: its header, animation sequence pointers, packets of each list and
@@ -233,7 +233,7 @@ struct MobyClass {
     MobySkeleton skeleton;               // joint_count joints
 
     // The bind-pose position in world units (no skinning, no instance).
-    std::array<f32, 3> position(const MobyVertex& v) const;
+    [[nodiscard]] std::array<f32, 3> position(const MobyVertex& v) const;
 };
 
 // The cache id of a duplicate entry (index << 7).
@@ -255,7 +255,7 @@ public:
     void store(u8 address, const MobySkin& skin);
     // Returns the skin at `address`. Throws if the address is unaligned, past the slots (0xf4 on)
     // or never written.
-    MobySkin load(u8 address) const;
+    [[nodiscard]] MobySkin load(u8 address) const;
 
     // Runs one regular vertex record (bytes 0-7) through the slot machine.
     // Two-way: store palette[b1 >> 1] at b6, blend b2/b3 by b4/b5, store at b7.
@@ -265,7 +265,7 @@ public:
 
 private:
     // Returns the joint at `address`, which must hold a single joint, not a blend.
-    u8 load_joint(u8 address) const;
+    [[nodiscard]] u8 load_joint(u8 address) const;
 
     // The slot each quadword address holds; empty until a store writes it.
     std::array<std::optional<MobySkin>, 256> m_slots{};

@@ -67,7 +67,9 @@ struct FxTextureEntry {
     s32 height;   // height in pixels
 
     // Returns whether the entry names a texture: offsets set and a size above zero.
-    bool present() const { return palette >= 0 && texture >= 0 && width > 0 && height > 0; }
+    [[nodiscard]] bool present() const {
+        return palette >= 0 && texture >= 0 && width > 0 && height > 0;
+    }
 };
 
 // The title world lump read for what the title screen shows: the logo and the FX textures.
@@ -96,7 +98,7 @@ public:
 
     // Decodes one picture. `pal` selects the still's region; `language` the warnings' language.
     // Throws when the picture's frame is not the size it should be.
-    GsImage picture(BootPictureKind kind, bool pal, u32 language) const;
+    [[nodiscard]] GsImage picture(BootPictureKind kind, bool pal, u32 language) const;
 
 private:
     // The lump, decompressed.

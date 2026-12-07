@@ -49,28 +49,28 @@ public:
     static TransitionLump parse(ByteView lump);
 
     // Returns the decompressed lump.
-    const std::vector<u8>& bytes() const { return m_bytes; }
+    [[nodiscard]] const std::vector<u8>& bytes() const { return m_bytes; }
 
     // Returns where the data block starts: header word 1.
-    std::size_t base() const { return m_base; }
+    [[nodiscard]] std::size_t base() const { return m_base; }
 
     // Returns header word `i`.
-    std::size_t word(std::size_t i) const;
+    [[nodiscard]] std::size_t word(std::size_t i) const;
 
     // Flight variant v's chunk lump (to the next variant or the sound bank).
-    ByteView variant(std::size_t v) const;
+    [[nodiscard]] ByteView variant(std::size_t v) const;
 
     // The sky block (to the picture table).
-    ByteView sky_block() const;
+    [[nodiscard]] ByteView sky_block() const;
 
     // Picture k of the table: its bytes from its start to the end of the lump.
-    ByteView picture(std::size_t k) const;
+    [[nodiscard]] ByteView picture(std::size_t k) const;
 
     // The destination's planet picture.
-    ByteView planet_picture(s32 level) const;
+    [[nodiscard]] ByteView planet_picture(s32 level) const;
 
     // The destination's area caption: entry 19 + 19 max(language - 1, 0) + level.
-    ByteView caption(s32 language, s32 level) const;
+    [[nodiscard]] ByteView caption(s32 language, s32 level) const;
 
     // One FX texture entry; negative fields mean an absent entry.
     struct FxEntry {
@@ -81,19 +81,19 @@ public:
     };
 
     // Returns the FX texture entries, in table order.
-    std::vector<FxEntry> fx_entries() const;
+    [[nodiscard]] std::vector<FxEntry> fx_entries() const;
 
     // The FX bank the entries' offsets point into (to the end of the lump).
-    ByteView fx_bank() const;
+    [[nodiscard]] ByteView fx_bank() const;
 
     // The flight's sound bank (to the end).
-    ByteView sound_bank() const;
+    [[nodiscard]] ByteView sound_bank() const;
 
     // The moby classes: (o_class, data offset).
-    std::vector<std::pair<s32, std::size_t>> classes() const;
+    [[nodiscard]] std::vector<std::pair<s32, std::size_t>> classes() const;
 
     // The GS upload's image (lump word 0 to the data block).
-    ByteView gs_image() const;
+    [[nodiscard]] ByteView gs_image() const;
 
 private:
     std::vector<u8> m_bytes;  // The lump, decompressed.

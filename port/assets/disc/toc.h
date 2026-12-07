@@ -42,7 +42,7 @@ struct SectorRange {
     s32 size;    // length in sectors
 
     // Returns whether the range is unused: both fields 0.
-    bool empty() const { return offset == 0 && size == 0; }
+    [[nodiscard]] bool empty() const { return offset == 0 && size == 0; }
 };
 
 // {first sector, byte count}.
@@ -108,11 +108,11 @@ struct SceneRecord {
     std::array<s32, kSceneChunkSlots> pal;   // PAL chunk sectors, then 0s
 
     // The region's chunk sectors, up to the first 0.
-    std::span<const s32> chunk_sectors(bool pal_region) const;
+    [[nodiscard]] std::span<const s32> chunk_sectors(bool pal_region) const;
 
     // {first sector, sector count} of the region's contiguous run: every
     // chunk plus the sentinel sector. Nothing when the region is empty.
-    std::optional<std::pair<u32, u32>> region_sectors(bool pal_region) const;
+    [[nodiscard]] std::optional<std::pair<u32, u32>> region_sectors(bool pal_region) const;
 };
 
 static_assert(sizeof(SceneRecord) == 0x250);

@@ -33,6 +33,7 @@
 #include "assets/bytes.h"
 #include "assets/geometry/core_records.h"
 #include "assets/geometry/gs_adgif.h"
+#include "assets/geometry/instance_matrix.h"
 #include "assets/geometry/mesh.h"
 
 namespace openrac::assets::rac1 {
@@ -187,12 +188,12 @@ struct TieVertex {
     bool fat = false;
 
     // Returns the position in class units, given the class header's scale.
-    std::array<f32, 3> class_position(f32 class_scale) const;
+    [[nodiscard]] std::array<f32, 3> class_position(f32 class_scale) const;
     // Returns the morph delta in class units, given the class header's scale.
-    std::array<f32, 3> class_morph_delta(f32 class_scale) const;
+    [[nodiscard]] std::array<f32, 3> class_morph_delta(f32 class_scale) const;
 
     // Returns the texture coordinates as floats (st / 4096).
-    std::array<f32, 2> uv() const { return {st[0] / 4096.0f, st[1] / 4096.0f}; }
+    [[nodiscard]] std::array<f32, 2> uv() const { return {st[0] / 4096.0f, st[1] / 4096.0f}; }
 
     bool operator==(const TieVertex&) const = default;
 };
@@ -251,7 +252,7 @@ struct TieClass {
     std::vector<TieAdGifs> ad_gifs;              // texture_count blocks
 
     // The unit normal of a light slot.
-    std::optional<std::array<f32, 3>> normal(u8 slot) const;
+    [[nodiscard]] std::optional<std::array<f32, 3>> normal(u8 slot) const;
 };
 
 // Parses a class blob (the header at byte 0, offsets relative to it) and resolves every packet's
@@ -298,21 +299,15 @@ struct TieInstance {
     s32 occlusion_index = 0;  // the instance's index in the occlusion data
     // Class to world, column-major (matrix[column][row]), translation in
     // column 3. [3][3] is 0.01 (or 0) on the disc and kept raw.
-    std::array<std::array<f32, 4>, 4> matrix{};
+    InstanceMatrix matrix{};
     std::array<u16, 64> ambient_rgbas{};  // RGBA5551 per light slot
     s32 directional_lights = 0;           // light set select (0..8, 15, 0xff00 on the disc)
     s32 uid = 0;                          // the instance's unique id
     s32 pad_d8 = 0;                       // padding
     s32 pad_dc = 0;                       // padding
 
-    // The matrix with [3][3] = 1.
-    std::array<std::array<f32, 4>, 4> world_matrix() const;
-
-    // A class-space point (world units: already x scale / 1024) in world space.
-    std::array<f32, 3> transform_point(const std::array<f32, 3>& p) const;
-
     // A slot's ambient colour expanded like PEXT5.
-    std::array<u8, 4> ambient_rgba(u8 slot) const;
+    [[nodiscard]] std::array<u8, 4> ambient_rgba(u8 slot) const;
 };
 
 static_assert(sizeof(TieInstance) == 0xe0);

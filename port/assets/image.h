@@ -57,7 +57,7 @@ struct IndexedImage {
     ByteView clut;     // The 1024-byte palette in CSM1 order. Not owned.
 
     // Decodes the image to RGBA8, as decode_indexed8 does.
-    RgbaImage decode(GsAlpha alpha = GsAlpha::Scaled) const {
+    [[nodiscard]] RgbaImage decode(GsAlpha alpha = GsAlpha::Scaled) const {
         return decode_indexed8(indices, width, height, clut, alpha);
     }
 };

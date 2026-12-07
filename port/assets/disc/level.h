@@ -30,7 +30,7 @@ struct ByteRange {
     s32 size;    // Length in bytes.
 
     // Returns whether the range has bytes in it.
-    bool present() const { return offset >= 0 && size > 0; }
+    [[nodiscard]] bool present() const { return offset >= 0 && size > 0; }
 };
 
 // The header at the start of a level's data container: one range per member, in the record's
@@ -192,7 +192,7 @@ struct LevelCore {
 
     // The bytes of the first block named `name` in the decompressed core data `data`. Nothing when
     // there is no such block or it runs past `data`.
-    std::optional<ByteView> block(ByteView data, std::string_view name) const;
+    [[nodiscard]] std::optional<ByteView> block(ByteView data, std::string_view name) const;
 };
 
 // Reads the core index `index`; `data_size` is the decompressed core data's size, where the last
@@ -214,7 +214,7 @@ struct HeightGrid {
 
     // (high - low) * (1 - cell / 255) + low of the cell under (x, y), the
     // coordinates truncated as the game's cvt.w.s does. Nothing outside.
-    std::optional<f32> height(f32 x, f32 y) const;
+    [[nodiscard]] std::optional<f32> height(f32 x, f32 y) const;
 };
 
 }  // namespace openrac::assets::disc

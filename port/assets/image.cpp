@@ -26,7 +26,7 @@ RgbaImage decode_indexed8(ByteView indices, u32 width, u32 height, ByteView clut
 
     // Resolve the palette's CSM1 order once, so the pixel loop is a plain lookup.
     for (u32 i = 0; i < 256; ++i) {
-        const u8* e = clut.data() + clut_index(i) * 4;
+        const u8* e = clut.data() + (static_cast<std::size_t>(clut_index(i)) * 4);
 
         palette[i] = {e[0], e[1], e[2], alpha == GsAlpha::Scaled ? scale_alpha(e[3]) : e[3]};
     }

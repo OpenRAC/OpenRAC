@@ -93,21 +93,21 @@ struct SkyVertexAttr {
     std::array<u8, 4> bytes{};
 
     // (s, t) as the game reads them: zero-extended u16 (pextlh with zero), 4.12.
-    std::array<u16, 2> st_raw() const {
+    [[nodiscard]] std::array<u16, 2> st_raw() const {
         return {
             static_cast<u16>(bytes[0] | bytes[1] << 8), static_cast<u16>(bytes[2] | bytes[3] << 8)
         };
     }
 
     // Returns (s, t) as floats, 1.0 = 4096.
-    std::array<f32, 2> st() const {
+    [[nodiscard]] std::array<f32, 2> st() const {
         const auto r = st_raw();
 
         return {r[0] / 4096.0f, r[1] / 4096.0f};
     }
 
     // Returns the word as a gouraud shell's RGBA.
-    std::array<u8, 4> rgba() const { return bytes; }
+    [[nodiscard]] std::array<u8, 4> rgba() const { return bytes; }
 };
 
 static_assert(sizeof(SkyVertexAttr) == 4);
@@ -137,7 +137,7 @@ struct SkyShell {
     std::vector<SkyCluster> clusters;  // cluster_count clusters, in header order
 
     // What sky_draw_shell tests: the whole word, not bit 0.
-    bool textured() const { return flags == 0; }
+    [[nodiscard]] bool textured() const { return flags == 0; }
 };
 
 // One parsed sky block: its header, FX list, texture definitions and shells.
@@ -179,7 +179,7 @@ struct SkyTexture {
     SkyTextureDef def;      // the definition
     RgbaImage image;        // the decoded pixels
 
-    std::string key() const;  // "sky/03_128x128"
+    [[nodiscard]] std::string key() const;  // "sky/03_128x128"
 };
 
 // The indexed pixels and palette of texture `index`, not decoded. Throws if `index` is past the

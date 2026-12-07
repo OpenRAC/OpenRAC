@@ -112,6 +112,8 @@ std::vector<std::pair<s32, std::size_t>> TransitionLump::classes() const {
     const std::size_t table = word(5);
     std::vector<std::pair<s32, std::size_t>> out;
 
+    out.reserve(count);
+
     // Read one class record per entry, up to the 16 the lump can hold.
     for (std::size_t i = 0; i < count; ++i) {
         out.emplace_back(b.s32_at(table + 32 * i + 4), b.u32_at(table + 32 * i));

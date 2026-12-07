@@ -112,45 +112,47 @@ public:
     static LevelOverlay parse(ByteView overlay, u32 gp);
 
     // Returns the sections.
-    const std::vector<OverlaySection>& sections() const { return m_sections; }
+    [[nodiscard]] const std::vector<OverlaySection>& sections() const { return m_sections; }
 
     // Returns the $gp the code runs with.
-    u32 gp() const { return m_gp; }
+    [[nodiscard]] u32 gp() const { return m_gp; }
 
     // .text as words, and its address.
-    std::span<const u32> text() const { return m_text; }
+    [[nodiscard]] std::span<const u32> text() const { return m_text; }
 
     // Returns the EE address of .text's first word.
-    u32 text_start() const { return m_text_start; }
+    [[nodiscard]] u32 text_start() const { return m_text_start; }
 
     // Returns `length` bytes at EE address `address` of the sections, or nothing (read_overlay).
-    std::optional<ByteView> read(u32 address, std::size_t length) const;
+    [[nodiscard]] std::optional<ByteView> read(u32 address, std::size_t length) const;
 
     // Returns the word at EE address `address`, or nothing when no section holds it.
-    std::optional<u32> word(u32 address) const;
+    [[nodiscard]] std::optional<u32> word(u32 address) const;
 
     // `count` code words at `address` of .text.
-    std::optional<std::span<const u32>> code(u32 address, std::size_t count) const;
+    [[nodiscard]] std::optional<std::span<const u32>> code(u32 address, std::size_t count) const;
 
     // The lvl.vtbl records up to the -1 end marker.
-    std::vector<VtblEntry> vtbl() const;
+    [[nodiscard]] std::vector<VtblEntry> vtbl() const;
 
     // The lvl.camvtbl records up to the -1 end marker.
-    std::vector<CamVtblEntry> camvtbl() const;
+    [[nodiscard]] std::vector<CamVtblEntry> camvtbl() const;
 
     // The extent of the function at `address`, in words: up to the next known
     // function start, at most kMaxExtent bytes and the end of .text.
-    std::optional<std::size_t> extent(u32 address) const;
+    [[nodiscard]] std::optional<std::size_t> extent(u32 address) const;
 
     // Returns the addresses of the function starts found in .text, in order.
-    const std::set<u32>& function_starts() const { return m_starts; }
+    [[nodiscard]] const std::set<u32>& function_starts() const { return m_starts; }
 
     // Returns whether `other` is the same overlay: the same sections at the same addresses.
-    bool same_text(const LevelOverlay& other) const;
+    [[nodiscard]] bool same_text(const LevelOverlay& other) const;
 
 private:
     // Returns the EE address after .text's last word.
-    u32 text_end() const { return m_text_start + 4 * static_cast<u32>(m_text.size()); }
+    [[nodiscard]] u32 text_end() const {
+        return m_text_start + 4 * static_cast<u32>(m_text.size());
+    }
 
     std::vector<OverlaySection> m_sections;  // The sections, in the lump's order.
     u32 m_gp;                                // The $gp the code runs with.
@@ -203,6 +205,18 @@ private:
     // Returns, for each data address the reference's functions form, the (function, word index)
     // pairs that form it. Built on first use.
     const std::unordered_map<u32, std::vector<std::pair<u32, std::size_t>>>& xrefs() const;
+
+    // Returns the target's address for a data address that the reference forms at `sites`, read
+    // from a whole copy of a referencing function; nothing when no copy holds it.
+    std::optional<u32> data_in_copies(std::span<const std::pair<u32, std::size_t>> sites) const;
+
+    // Returns the target's address for a data address that the reference forms at `sites`, read
+    // from the one match of the code around a reference; nothing when no match holds it.
+    std::optional<u32> data_in_windows(std::span<const std::pair<u32, std::size_t>> sites) const;
+
+    // Returns the target's address for the reference formed at word `off` of the reference
+    // function `f`, read from the one match of the code from `f` to 16 words past `off`.
+    std::optional<u32> data_in_window(u32 f, std::size_t off) const;
 
     const LevelOverlay* m_reference;  // The reference overlay; not owned.
     const LevelOverlay* m_target;     // The target overlay; not owned.

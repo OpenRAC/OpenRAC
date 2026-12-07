@@ -200,6 +200,7 @@ std::vector<std::vector<Vec4>> parse_paths(ByteView gameplay) {
 
     // Read one spline per path from the offset table that follows the section header.
     for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
+        // NOLINTNEXTLINE(performance-inefficient-vector-operation): the count is untrusted input
         out.push_back(spline(data, gameplay.s32_at(s + 0x10 + 4 * i), "spline", i));
     }
 

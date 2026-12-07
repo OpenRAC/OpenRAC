@@ -52,7 +52,7 @@ struct LevelTexture {
     RgbaImage image;                             // the decoded level 0
 
     // A stable name: "tfrag/000_128x128_t4" or "billboard/0123_32x64".
-    std::string key() const;
+    [[nodiscard]] std::string key() const;
 };
 
 // The tables decode_level_textures reads.

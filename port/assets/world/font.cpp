@@ -116,11 +116,15 @@ std::array<u32, 3> locate_glyph_tables(std::span<const disc::OverlaySection> sec
 
     // Every face must have been found at least once.
     for (std::size_t f = 0; f < 3; ++f) {
-        // A face with no call site has no table, so nothing could print with it.
-        if (!found[f]) {
+        const std::optional<u32>& table = found[f];
+
+        // A face with a call site has its table; one with none has no table, so nothing could
+        // print with it.
+        if (table) {
+            out[f] = *table;
+        } else {
             fail("font {}: no call site loads its glyph table", f + 1);
         }
-        out[f] = *found[f];
     }
     return out;
 }

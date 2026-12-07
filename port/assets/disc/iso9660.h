@@ -52,7 +52,7 @@ public:
     virtual ~ImageSource() = default;
 
     // Returns the image's size in bytes.
-    virtual u64 size() const = 0;
+    [[nodiscard]] virtual u64 size() const = 0;
 
     // Reads exactly dst.size() bytes at `offset`; throws IoError otherwise.
     virtual void read(u64 offset, std::span<u8> dst) = 0;
@@ -85,33 +85,33 @@ public:
     static IsoImage open(const std::filesystem::path& path);
 
     // Returns the number of whole sectors the image holds.
-    u32 sector_count() const { return m_sector_count; }
+    [[nodiscard]] u32 sector_count() const { return m_sector_count; }
 
     // 2048 for a plain image, 2352 for a raw CD dump.
-    std::size_t raw_sector_size() const { return m_raw_sector_size; }
+    [[nodiscard]] std::size_t raw_sector_size() const { return m_raw_sector_size; }
 
     // Returns the primary volume descriptor's volume identifier, without its trailing spaces.
-    const std::string& volume_id() const { return m_volume_id; }
+    [[nodiscard]] const std::string& volume_id() const { return m_volume_id; }
 
     // The primary volume descriptor's volume space size (logical blocks). An
     // image with fewer sectors than this is truncated.
-    u32 volume_sectors() const { return m_volume_sectors; }
+    [[nodiscard]] u32 volume_sectors() const { return m_volume_sectors; }
 
     // Every file and directory, in directory order (depth first).
-    const std::vector<IsoEntry>& entries() const { return m_entries; }
+    [[nodiscard]] const std::vector<IsoEntry>& entries() const { return m_entries; }
 
     // Case-insensitive lookup; the leading "/" and a ";1" suffix are optional.
-    const IsoEntry* find(std::string_view path) const;
+    [[nodiscard]] const IsoEntry* find(std::string_view path) const;
 
     // Reads the bytes of the file `entry`.
-    std::vector<u8> read_file(const IsoEntry& entry) const;
+    [[nodiscard]] std::vector<u8> read_file(const IsoEntry& entry) const;
 
     // Reads the user bytes of `count` sectors from sector `lba`.
-    std::vector<u8> read_sectors(u32 lba, u32 count) const;
+    [[nodiscard]] std::vector<u8> read_sectors(u32 lba, u32 count) const;
 
     // `size` user-data bytes from logical byte `offset` (sector * 2048 + offset
     // in the sector).
-    std::vector<u8> read_bytes(u64 offset, u64 size) const;
+    [[nodiscard]] std::vector<u8> read_bytes(u64 offset, u64 size) const;
 
     // Reads `dst.size()` user-data bytes from logical byte `offset` into `dst`, as read_bytes.
     void read_into(u64 offset, std::span<u8> dst) const;

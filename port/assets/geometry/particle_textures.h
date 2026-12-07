@@ -46,7 +46,7 @@ struct PartTextureEntry {
     // address `bank`: lo = (bank + palette) * 16 + csa, hi = (bank + texture)
     // * 16 + log2(side). The particle code unpacks the palette address (lo >>
     // 4), the CSA (lo & 0xf) and the image (hi >> 4).
-    std::pair<u32, u32> runtime_words(u32 bank) const;
+    [[nodiscard]] std::pair<u32, u32> runtime_words(u32 bank) const;
 };
 
 static_assert(sizeof(PartTextureEntry) == 0x10);
@@ -59,7 +59,9 @@ struct FxTextureEntry {
     s32 height = 0;   // pixels
 
     // True when the entry names a texture: a size and both offsets.
-    bool present() const { return width > 0 && height > 0 && palette >= 0 && texture >= 0; }
+    [[nodiscard]] bool present() const {
+        return width > 0 && height > 0 && palette >= 0 && texture >= 0;
+    }
 };
 
 static_assert(sizeof(FxTextureEntry) == 0x10);
@@ -76,15 +78,15 @@ struct PartDefs {
 
     // The index in `blob` of a type's frame list, by the game's rule (a null
     // offset points at the blob's start).
-    std::optional<std::size_t> start(std::size_t type) const;
+    [[nodiscard]] std::optional<std::size_t> start(std::size_t type) const;
 
     // The first frame, what every spawner reads.
-    std::optional<u8> first_frame(std::size_t type) const;
+    [[nodiscard]] std::optional<u8> first_frame(std::size_t type) const;
 
     // A type's frames up to the next distinct list start (Wrench's reading of
     // the table; the game only indexes from start()). Null types share the
     // run at the blob's start.
-    std::vector<u8> frames(std::size_t type) const;
+    [[nodiscard]] std::vector<u8> frames(std::size_t type) const;
 };
 
 // Everything parse_particle_textures reads for a level: the entries, their decoded images, the

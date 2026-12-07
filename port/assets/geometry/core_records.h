@@ -47,7 +47,7 @@ struct CoreClassEntry {
     std::array<u8, 16> textures{};
 
     // The texture table index of a slot, or -1 when the slot is unused.
-    int texture_table_index(int slot) const {
+    [[nodiscard]] int texture_table_index(int slot) const {
         // A class has 16 slots; one outside them or marked 0xff has no texture.
         if (slot < 0 || slot >= 16 || textures[static_cast<std::size_t>(slot)] == 0xff) {
             return -1;

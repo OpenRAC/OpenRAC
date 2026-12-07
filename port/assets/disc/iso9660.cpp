@@ -56,6 +56,7 @@ public:
 
         m_file.clear();
         m_file.seekg(static_cast<std::streamoff>(offset));
+        // The stream reads into chars; a char may alias the bytes.
         m_file.read(reinterpret_cast<char*>(dst.data()), static_cast<std::streamsize>(dst.size()));
 
         // A short read means the file ends before the range asked for.
@@ -76,7 +77,7 @@ class MemorySource final : public ImageSource {
 public:
     explicit MemorySource(std::vector<u8> bytes) : m_bytes(std::move(bytes)) {}
 
-    u64 size() const override { return m_bytes.size(); }
+    [[nodiscard]] u64 size() const override { return m_bytes.size(); }
 
     void read(u64 offset, std::span<u8> dst) override {
         // The range is checked as size > length - offset so the sum cannot overflow.
@@ -98,10 +99,23 @@ std::string upper(std::string_view s) {
 
     // ISO 9660 names are compared in upper case.
     for (char& c : out) {
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        c = static_cast<char>(std::toupper(static_cast<u8>(c)));
     }
 
     return out;
+}
+
+// Returns the file name in the directory record name `raw`, upper case, without its ";1"
+// version suffix.
+std::string record_name(ByteView raw) {
+    std::string name = upper(std::string(raw.data(), raw.data() + raw.size()));
+
+    // Names carry a ";1" version suffix, which is dropped.
+    if (const auto semi = name.find(';'); semi != std::string::npos) {
+        name.resize(semi);
+    }
+
+    return name;
 }
 
 }  // namespace
@@ -221,17 +235,12 @@ void IsoImage::walk_directory(u32 lba, u32 size, const std::string& prefix, int 
             continue;
         }
 
-        std::string name = upper({reinterpret_cast<const char*>(raw.data()), raw.size()});
-
-        // Names carry a ";1" version suffix, which is dropped.
-        if (const auto semi = name.find(';'); semi != std::string::npos) {
-            name.resize(semi);
-        }
-
         IsoEntry entry;
 
-        entry.path = prefix + "/" + name;
-        entry.name = std::move(name);
+        entry.name = record_name(raw);
+        entry.path = prefix;
+        entry.path += '/';
+        entry.path += entry.name;
         entry.lba = entry_lba;
         entry.size = entry_size;
         entry.is_directory = (flags & 2) != 0;
@@ -302,7 +311,7 @@ void IsoImage::read_into(u64 offset, std::span<u8> dst) const {
         );
     }
 
-    std::lock_guard guard(*m_lock);
+    const std::lock_guard guard(*m_lock);
 
     // A cooked image has no sector headers, so the source can be read directly.
     if (m_raw_sector_size == kSectorSize) {

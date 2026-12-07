@@ -30,12 +30,12 @@ struct AdGif {
     std::array<u8, 7> pad{};
 
     // Returns the 64-bit register value the two data words make.
-    u64 value() const {
+    [[nodiscard]] u64 value() const {
         return static_cast<u64>(static_cast<u32>(data_hi)) << 32 | static_cast<u32>(data_lo);
     }
 
     // The w lane (bytes 0x0c..0x10) as a signed word.
-    s32 w_lane() const {
+    [[nodiscard]] s32 w_lane() const {
         return static_cast<s32>(
             u32{pad[3]} | u32{pad[4]} << 8 | u32{pad[5]} << 16 | u32{pad[6]} << 24
         );

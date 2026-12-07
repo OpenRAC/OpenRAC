@@ -54,13 +54,13 @@ struct PackedCollisionVertex {
     u32 word = 0;
 
     // The raw fields {x, y, z}: x and y in -512..511, z in -2048..2047.
-    std::array<s32, 3> fields() const;
+    [[nodiscard]] std::array<s32, 3> fields() const;
 
     // The offset from the cell centre in world units (exact in a float).
-    std::array<float, 3> offset() const;
+    [[nodiscard]] std::array<float, 3> offset() const;
 
     // centre + offset per component, as the game computes it.
-    std::array<float, 3> world(const std::array<float, 3>& centre) const;
+    [[nodiscard]] std::array<float, 3> world(const std::array<float, 3>& centre) const;
 
     // The inverse of fields() for values in range.
     static PackedCollisionVertex pack(s32 x, s32 y, s32 z);
@@ -76,14 +76,14 @@ struct CollisionFace {
 
     // The game's surface-id getter (NTSC-U level01 0x2151d8): type & 0x1f, -1
     // for 0x1f.
-    int surface_id() const;
+    [[nodiscard]] int surface_id() const;
 
     // The game's footstep sound-class getter (NTSC-U level01 0x215208):
     // (type & 0x60) >> 5, with 3 read as 0.
-    int sound_class() const;
+    [[nodiscard]] int sound_class() const;
 
     // True when bit 7 of the type is set: queries with flag 0x80 skip the face.
-    bool high_bit() const { return (type & 0x80) != 0; }
+    [[nodiscard]] bool high_bit() const { return (type & 0x80) != 0; }
 };
 
 // Counts for either a retail leaf or an OpenRAC expanded leaf. In retail data
@@ -95,10 +95,10 @@ struct CollisionLeafHeader {
     bool extended = false;  // true for an expanded (RLCX) leaf
 
     // Retail: 4 + 4V + 4F + Q. Expanded: 16 + 4V + 16F.
-    std::size_t payload_size() const;
+    [[nodiscard]] std::size_t payload_size() const;
 
     // The leaf's size in 16-byte units, which the tree word's low byte holds.
-    std::size_t size_qwords() const { return (payload_size() + 15) / 16; }
+    [[nodiscard]] std::size_t size_qwords() const { return (payload_size() + 15) / 16; }
 };
 
 // One non-empty cell, a tree leaf, with its payload.
@@ -116,24 +116,26 @@ struct CollisionCell {
     std::vector<u32> quad_v3;                    // the fourth index of each quad
 
     // Returns the leaf's offset from the mesh: the resolved one, else the tree word's upper bits.
-    u32 leaf_offset() const { return resolved_leaf_offset ? resolved_leaf_offset : leaf_word >> 8; }
+    [[nodiscard]] u32 leaf_offset() const {
+        return resolved_leaf_offset ? resolved_leaf_offset : leaf_word >> 8;
+    }
 
     // Returns the leaf's size in quadwords from the tree word (0 for an expanded leaf).
-    u32 leaf_qwords() const { return leaf_word & 0xff; }
+    [[nodiscard]] u32 leaf_qwords() const { return leaf_word & 0xff; }
 
     // 4c + 2 per axis.
-    std::array<float, 3> centre() const;
+    [[nodiscard]] std::array<float, 3> centre() const;
 
     // The low corner 4c of [4c, 4c + 4). Faces may reach past the cell (a
     // vertex can lie up to 32 units from the centre); the cell owns what
     // overlaps it.
-    std::array<float, 3> low_corner() const;
+    [[nodiscard]] std::array<float, 3> low_corner() const;
 
     // True when `face` is a quad: quads come first in the face list.
-    bool is_quad(std::size_t face) const { return face < header.quad_count; }
+    [[nodiscard]] bool is_quad(std::size_t face) const { return face < header.quad_count; }
 
     // The face's four indices; a triangle repeats v0 as the fourth.
-    std::array<u32, 4> face_indices(std::size_t face) const;
+    [[nodiscard]] std::array<u32, 4> face_indices(std::size_t face) const;
 };
 
 // Hero collision: a flat list of groups with bounding spheres.
@@ -146,10 +148,10 @@ struct HeroCollisionGroup {
     std::vector<std::array<u8, 3>> triangles;  // group-local indices; no surface type
 
     // Returns the bounding sphere in world units: x, y, z, radius.
-    std::array<float, 4> sphere_world() const;
+    [[nodiscard]] std::array<float, 4> sphere_world() const;
 
     // Returns vertex `i` in world units. Throws std::out_of_range past the list.
-    std::array<float, 3> vertex_world(std::size_t i) const;
+    [[nodiscard]] std::array<float, 3> vertex_world(std::size_t i) const;
 };
 
 // A slab: the tree node for one Z, holding a row per Y.
@@ -187,10 +189,10 @@ struct CollisionMesh {
     std::vector<HeroCollisionGroup> hero_groups;  // the hero-only groups
 
     // The cell at these cell coordinates, or null. Needs `cells` in tree order.
-    const CollisionCell* find_cell(s32 x, s32 y, s32 z) const;
+    [[nodiscard]] const CollisionCell* find_cell(s32 x, s32 y, s32 z) const;
 
     // Face count per type byte.
-    std::map<u8, std::size_t> type_counts() const;
+    [[nodiscard]] std::map<u8, std::size_t> type_counts() const;
 };
 
 // Parses a collision block (the bytes at core header +0x14).

@@ -93,13 +93,13 @@ struct CollisionHit {
     float best = 0;
 
     // The game's getters (NTSC-U level01 0x2151d8, 0x215208) on the kind.
-    int surface_id() const;
+    [[nodiscard]] int surface_id() const;
     // The footstep sound class of the hit face, from the kind as surface_id reads it.
-    int sound_class() const;
+    [[nodiscard]] int sound_class() const;
 
     // The hit face's type byte (the kind's low byte), or nothing for a kind below 0x1000, which is
     // not a world face.
-    std::optional<u8> face_type() const;
+    [[nodiscard]] std::optional<u8> face_type() const;
 };
 
 // One cell of a segment's walk and the parameter at which it is entered.

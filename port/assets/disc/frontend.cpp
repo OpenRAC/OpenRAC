@@ -21,6 +21,41 @@ std::vector<u8> maybe_decompress(ByteView lump) {
     return is_wad(lump) ? wad_decompress(lump) : lump.to_vector();
 }
 
+// Returns the level core header that the title world's header words in `b` stand for, its
+// offsets moved past the index tables the header is placed in front of.
+LevelCoreHeader title_core_header(ByteView b) {
+    auto h = [&](std::size_t i) {
+        return b.s32_at(4 * i);
+    };
+    const s32 p = static_cast<s32>(TitleWorld::kIndexTables);
+
+    auto range = [&](std::size_t n, std::size_t o) {
+        return ArrayRange{h(n), h(o) + p};
+    };
+    LevelCoreHeader hd{};
+
+    hd.gs_ram = range(2, 3);
+    hd.tfrags = h(4);
+    hd.sky = h(5);
+    hd.moby_classes = range(6, 7);
+    hd.tie_classes = range(8, 9);
+    hd.shrub_classes = range(0xa, 0xb);
+    hd.tfrag_textures = range(0xc, 0xd);
+    hd.moby_textures = range(0xe, 0xf);
+    hd.tie_textures = range(0x10, 0x11);
+    hd.shrub_textures = range(0x12, 0x13);
+    hd.part_textures = range(0x14, 0x15);
+    hd.fx_textures = range(0x16, 0x17);
+    hd.textures_base_offset = h(0x18);
+    hd.part_bank_offset = h(0x19);
+    hd.fx_bank_offset = h(0x1a);
+    hd.part_defs_offset = h(0x1b) + p;
+    hd.chrome_map_texture = h(0x1c);
+    hd.chrome_map_palette = h(0x1d);
+
+    return hd;
+}
+
 }  // namespace
 
 TitleLump TitleLump::parse(ByteView lump) {
@@ -109,31 +144,7 @@ TitleWorld TitleWorld::parse(ByteView lump) {
     }
 
     const auto base_u = static_cast<std::size_t>(base);
-    const s32 p = static_cast<s32>(kIndexTables);
-
-    auto range = [&](std::size_t n, std::size_t o) {
-        return ArrayRange{h(n), h(o) + p};
-    };
-    LevelCoreHeader hd{};
-
-    hd.gs_ram = range(2, 3);
-    hd.tfrags = h(4);
-    hd.sky = h(5);
-    hd.moby_classes = range(6, 7);
-    hd.tie_classes = range(8, 9);
-    hd.shrub_classes = range(0xa, 0xb);
-    hd.tfrag_textures = range(0xc, 0xd);
-    hd.moby_textures = range(0xe, 0xf);
-    hd.tie_textures = range(0x10, 0x11);
-    hd.shrub_textures = range(0x12, 0x13);
-    hd.part_textures = range(0x14, 0x15);
-    hd.fx_textures = range(0x16, 0x17);
-    hd.textures_base_offset = h(0x18);
-    hd.part_bank_offset = h(0x19);
-    hd.fx_bank_offset = h(0x1a);
-    hd.part_defs_offset = h(0x1b) + p;
-    hd.chrome_map_texture = h(0x1c);
-    hd.chrome_map_palette = h(0x1d);
+    LevelCoreHeader hd = title_core_header(b);
 
     TitleWorld w;
 

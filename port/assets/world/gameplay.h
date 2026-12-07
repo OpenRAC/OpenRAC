@@ -96,20 +96,20 @@ public:
     GameplayFile(Game game, ByteView bytes);
 
     // Returns the game the file belongs to.
-    Game game() const { return m_game; }
+    [[nodiscard]] Game game() const { return m_game; }
 
     // Returns the whole file.
-    ByteView bytes() const { return m_bytes; }
+    [[nodiscard]] ByteView bytes() const { return m_bytes; }
 
     // The section's offset in the file, 0 when it is absent.
-    u32 offset(GameplaySection section) const;
+    [[nodiscard]] u32 offset(GameplaySection section) const;
 
     // The present sections in file order, each running to the next section's
     // offset (the last to the end of the file).
-    std::vector<GameplaySectionRange> sections() const;
+    [[nodiscard]] std::vector<GameplaySectionRange> sections() const;
 
     // The bytes of one section as sections() bounds it, or nothing.
-    std::optional<ByteView> section(GameplaySection section) const;
+    [[nodiscard]] std::optional<ByteView> section(GameplaySection section) const;
 
 private:
     Game m_game;       // the game whose header layout applies
@@ -136,7 +136,7 @@ struct LevelSettings {
     // Where the loader creates the player's ship: when x > 0 it creates the
     // ship moby at the position with this yaw (moby+0x48); x <= 0 means the
     // level has no ship.
-    bool has_ship() const { return ship_position[0] > 0.0f; }
+    [[nodiscard]] bool has_ship() const { return ship_position[0] > 0.0f; }
 };
 
 // Reads section 0x00. Throws when it is absent or too short.
@@ -198,10 +198,10 @@ struct MobyInstance {
     s32 unknown_74 = 0;
 
     // moby+0x3c..0x3e: the low three bytes of b * 0x10000 + g * 0x100 + r.
-    std::array<u8, 3> ambient_rgb() const;
+    [[nodiscard]] std::array<u8, 3> ambient_rgb() const;
 
     // Returns the low 16 bits of mode_bits, the part moby+0x34 holds.
-    u16 mode() const { return static_cast<u16>(mode_bits); }
+    [[nodiscard]] u16 mode() const { return static_cast<u16>(mode_bits); }
 };
 
 // The static instances: `s32 static_count, s32 spawnable_count, pad[2]`, then
@@ -299,13 +299,13 @@ struct EnvTransition {
     u32 unused_7c = 0;                        // +0x7c
 
     // True when the transition lerps the level fog (flags bit 1).
-    bool lerps_fog() const { return (flags & 2) != 0; }
+    [[nodiscard]] bool lerps_fog() const { return (flags & 2) != 0; }
 
     // True when the transition cross-fades the hero's lighting (flags bit 0).
-    bool lerps_hero_light() const { return (flags & 1) != 0; }
+    [[nodiscard]] bool lerps_hero_light() const { return (flags & 1) != 0; }
 
     // Returns the fog colour of side 0 or 1 as 8-bit channels. Throws std::out_of_range past 1.
-    std::array<u8, 3> fog_rgb(std::size_t side_index) const;
+    [[nodiscard]] std::array<u8, 3> fog_rgb(std::size_t side_index) const;
 };
 
 // Section 0x80 as read: the circles the game tests first, and the transitions.

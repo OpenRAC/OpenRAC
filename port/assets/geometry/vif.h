@@ -50,28 +50,28 @@ struct Code {
     ByteView data;           // inline payload
 
     // True for an UNPACK command (bits 6 and 5 of cmd both set).
-    bool is_unpack() const { return (cmd & 0x60) == 0x60; }
+    [[nodiscard]] bool is_unpack() const { return (cmd & 0x60) == 0x60; }
 
     // 0..3 for 1..4 components.
-    u8 vn() const { return static_cast<u8>((cmd >> 2) & 3); }
+    [[nodiscard]] u8 vn() const { return static_cast<u8>((cmd >> 2) & 3); }
 
     // 0 = 32-bit, 1 = 16-bit, 2 = 8-bit, 3 = 5-bit elements.
-    u8 vl() const { return static_cast<u8>(cmd & 3); }
+    [[nodiscard]] u8 vl() const { return static_cast<u8>(cmd & 3); }
 
     // Unpack USN bit: unsigned elements.
-    bool usn() const { return ((imm >> 14) & 1) != 0; }
+    [[nodiscard]] bool usn() const { return ((imm >> 14) & 1) != 0; }
 
     // Unpack FLG bit: the address is relative to TOPS (the double buffer).
-    bool flg() const { return (imm & 0x8000) != 0; }
+    [[nodiscard]] bool flg() const { return (imm & 0x8000) != 0; }
 
     // Unpack destination quadword address.
-    u16 addr() const { return static_cast<u16>(imm & 0x3ff); }
+    [[nodiscard]] u16 addr() const { return static_cast<u16>(imm & 0x3ff); }
 
     // Unpack element count, NUM with 0 meaning 256.
-    u32 count() const { return num == 0 ? 256u : num; }
+    [[nodiscard]] u32 count() const { return num == 0 ? 256u : num; }
 
     // Bytes per unpacked element in the list.
-    u32 element_size() const { return ((32u >> vl()) * (vn() + 1u)) / 8u; }
+    [[nodiscard]] u32 element_size() const { return ((32u >> vl()) * (vn() + 1u)) / 8u; }
 };
 
 // Every code of a list up to its end. Fewer than four trailing bytes are not

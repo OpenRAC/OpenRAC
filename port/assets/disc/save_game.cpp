@@ -167,6 +167,8 @@ std::vector<u8> SaveFile::to_bytes() const {
     const std::vector<u8> g = global.encode();
     std::vector<std::vector<u8>> lv;
 
+    lv.reserve(levels.size());
+
     // Encode every level section before the sizes are known.
     for (const Section& s : levels) {
         lv.push_back(s.encode());
@@ -235,7 +237,7 @@ std::string card_directory(ByteView system_cnf) {
     for (const char c : n) {
         // A byte with the top bit set is not ASCII, so the name is not what the file system
         // expects.
-        if (static_cast<unsigned char>(c) >= 0x80) {
+        if (static_cast<u8>(c) >= 0x80) {
             fail("SYSTEM.CNF: non-ASCII boot name");
         }
     }

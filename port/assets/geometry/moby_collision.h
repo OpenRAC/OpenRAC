@@ -47,24 +47,24 @@ struct MobyCollisionPrimitive {
     std::array<u32, 8> raw{};  // the primitive's words as stored
 
     // Returns the kind at +0 (1..4, as the file comment lists).
-    s8 kind() const { return static_cast<s8>(raw[0] & 0xff); }
+    [[nodiscard]] s8 kind() const { return static_cast<s8>(raw[0] & 0xff); }
 
     // Returns the byte at +1 (4 on every retail primitive, not read).
-    u8 byte1() const { return static_cast<u8>(raw[0] >> 8); }
+    [[nodiscard]] u8 byte1() const { return static_cast<u8>(raw[0] >> 8); }
 
     // Returns the mask at +2: bits 0 and 1 choose the queries; negative on the last primitive.
-    s16 mask() const { return static_cast<s16>(raw[0] >> 16); }
+    [[nodiscard]] s16 mask() const { return static_cast<s16>(raw[0] >> 16); }
 
     // +4 as s32: kind 2's joint.
-    s32 word4() const { return static_cast<s32>(raw[1]); }
+    [[nodiscard]] s32 word4() const { return static_cast<s32>(raw[1]); }
 
     // +4 and +6 as s16: kind 4's joints.
-    std::array<s16, 2> joints() const {
+    [[nodiscard]] std::array<s16, 2> joints() const {
         return {static_cast<s16>(raw[1] & 0xffff), static_cast<s16>(raw[1] >> 16)};
     }
 
     // The float at word i (+4 * i).
-    f32 f(std::size_t i) const;
+    [[nodiscard]] f32 f(std::size_t i) const;
 
     bool operator==(const MobyCollisionPrimitive&) const = default;
 };
@@ -77,7 +77,7 @@ struct MobyCollision {
     std::vector<std::array<u8, 4>> faces;            // v0, v1, v2, type
 
     // The blob's size in bytes.
-    std::size_t size() const;
+    [[nodiscard]] std::size_t size() const;
 
     bool operator==(const MobyCollision&) const = default;
 };

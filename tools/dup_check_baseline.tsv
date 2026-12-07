@@ -1,35 +1,19 @@
 # Copies tools/dup_check.py accepts (docs/CODING_CONVENTIONS.md, 22.6): file, file,
 # hash of the repeated tokens, and optionally a tab and why the copy stays.
 port/assets/disc/boot.cpp	port/platform/controls_file.cpp	eab9dbbb7cd7deeef79776f7
-port/assets/disc/checksum.cpp	port/assets/disc/checksum.cpp	64a1362e9bc772aeee580472
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	66646bacc234bf6d7b8231ee
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	84034356f01e6094bb49536b
 port/assets/disc/checksum.cpp	port/media/mpeg2.cpp	2a84d14976d77414e7d9d9f6
 port/assets/disc/checksum.cpp	port/media/mpeg2.cpp	66646bacc234bf6d7b8231ee
 port/assets/disc/wad.cpp	port/assets/disc/wad.cpp	42d21fbb11fda7defa180c1a
-port/assets/disc/wad.cpp	port/assets/disc/wad.cpp	4e3d59d436fdd5ec7e51a42f
-port/assets/disc/wad.cpp	port/assets/disc/wad.cpp	853aec6bc118ded1c1032ba5
 port/assets/geometry/moby.cpp	port/assets/geometry/moby.cpp	1417dc75e84eca0df10aaeab
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	0b59b296573441b6b4b2eb1f
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	3895832a744a4676006f4518
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	60b32b33d10ef16285b464f3
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	7a98f50d3808eafa9aa446b9
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	9109fb47108865aafefc6915
 port/assets/geometry/shrub.cpp	port/assets/geometry/tie.cpp	12fb0cb63eb84e471c034294
-port/assets/geometry/shrub.cpp	port/assets/geometry/tie.cpp	f014043d2bfe9b35d946eb95
 port/assets/geometry/shrub.cpp	port/assets/world/collision_query.cpp	ce3cb288ec5fdf9ecd448adf
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tfrag_lighting.cpp	b744d12553d8424dc3bb4b3c
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	3d4190c1717b2196723c4d91
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	3ece91105619ef32b2aaa664
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	505ba8b7a4d6db01766f8840
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	5afdcea1210e4fee5ec82703
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	9db018f51151e3b4a2c9d73b
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	bfa43f3e8fc98248716c3098
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	f763b61ff74e06daa2098636
-port/assets/geometry/tfrag_lighting.cpp	port/assets/geometry/tie_lighting.cpp	56d188e43ed5d8286d0363f7
 port/assets/world/collision.cpp	port/assets/world/collision.cpp	a43b4ea3a226ea0122f35106
-port/assets/world/collision.cpp	port/assets/world/collision.cpp	c4de909d02ae2736282d2b0a
-port/assets/world/collision_query.cpp	port/assets/world/collision_query.cpp	93625384f1cf227ffe3a1da7
 port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	6e5801d4bb92088894dfd805	two lists alike by accident: the actions' names, a gameplay file's sections
 port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	90abef0976a46b069d550e8f	two lists alike by accident: the actions' names, a gameplay file's sections
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	17b64b2f937248398aa5ff65

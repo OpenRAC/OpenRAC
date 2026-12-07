@@ -48,7 +48,7 @@ std::vector<Message> parse_text_block(ByteView block) {
 
         const std::size_t length = static_cast<const u8*>(nul) - tail.data();
 
-        out.push_back({id, std::string(reinterpret_cast<const char*>(tail.data()), length), audio});
+        out.push_back({id, std::string(tail.data(), tail.data() + length), audio});
     }
 
     return out;
@@ -88,7 +88,7 @@ std::string printable(std::string_view text) {
 
     // Escape the text one character at a time so it prints on a single line.
     for (const char ch : text) {
-        const auto c = static_cast<unsigned char>(ch);
+        const auto c = static_cast<u8>(ch);
 
         // Plain ASCII passes through; anything else, and the backslash itself, is escaped as hex.
         if (c >= 0x20 && c < 0x7f && c != '\\') {

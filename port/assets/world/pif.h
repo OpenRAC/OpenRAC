@@ -39,7 +39,7 @@ struct PifImage {
     ByteView pixels;   // width * height indices
 
     // Returns the picture as indices and palette, borrowed from the file.
-    IndexedImage image() const { return {width, height, pixels, palette}; }
+    [[nodiscard]] IndexedImage image() const { return {width, height, pixels, palette}; }
 };
 
 // The PIF at byte `at` of a decompressed lump.

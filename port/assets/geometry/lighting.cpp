@@ -45,7 +45,7 @@ LightBank parse_light_bank(ByteView gameplay) {
 
 // The table is 256 entries of two raw float words (cos, then sin), 8 bytes each.
 NormalTable NormalTable::from_elf(ByteView elf, u32 address) {
-    const ByteView bytes = elf_read(elf, address, 256 * 8);
+    const ByteView bytes = elf_read(elf, address, std::size_t{256} * 8);
     NormalTable table;
 
     // Copy each (cos, sin) pair out of the little-endian image.
@@ -224,6 +224,83 @@ MergedPointLight merge_point_lights(
     }
 
     return merged;
+}
+
+// vitof12.x t = (select >> 4) & 0xff0; vsubx.w w = 1 - t; set A (low nibble) * w + set B (next
+// nibble) * t. A single set is lqc2 of its four quadwords, not renormalised.
+SelectedLights select_dir_lights(const LightBank& bank, u16 select, LightBlendW w_lane) {
+    auto set = [&](u32 i) -> const DirLightSet& {
+        return bank.sets[i & 0xf];
+    };
+    SelectedLights out;
+
+    // A zero high byte means one plain set; anything else is a blend of two.
+    if ((select & 0xff00) == 0) {
+        const DirLightSet& s = set(select);
+
+        out.color_a = ps2::bits(s.color_a);
+        out.dir_a = ps2::bits(s.dir_a);
+        out.color_b = ps2::bits(s.color_b);
+        out.dir_b = ps2::bits(s.dir_b);
+        return out;
+    }
+
+    const u32 t = ps2::itof12(static_cast<s32>((u32{select} >> 4) & 0xff0));
+    const u32 w = ps2::sub(ps2::kOne, t);
+    const DirLightSet& a = set(select);
+    const DirLightSet& b = set(u32{select} >> 4);
+
+    auto blend = [&](const std::array<f32, 4>& x4, const std::array<f32, 4>& y4) {
+        const ps2::V4 x = ps2::bits(x4);
+        const ps2::V4 y = ps2::bits(y4);
+        const u32 lane_w = w_lane == LightBlendW::Weighted
+                               ? ps2::add(ps2::mul(x[3], w), ps2::mul(y[3], t))
+                               : ps2::add(x[3], y[3]);
+
+        return ps2::V4{
+            ps2::add(ps2::mul(x[0], w), ps2::mul(y[0], t)),
+            ps2::add(ps2::mul(x[1], w), ps2::mul(y[1], t)),
+            ps2::add(ps2::mul(x[2], w), ps2::mul(y[2], t)),
+            lane_w,
+        };
+    };
+    out.color_a = blend(a.color_a, b.color_a);
+    out.color_b = blend(a.color_b, b.color_b);
+    out.dir_a = blend(a.dir_a, b.dir_a);
+    out.dir_b = blend(a.dir_b, b.dir_b);
+
+    // Blending shortens a direction, so renormalise both: vrsqrt Q, vf0w, |d|^2; vmulq.xyz (w
+    // kept).
+    for (ps2::V4* d : {&out.dir_a, &out.dir_b}) {
+        const u32 q = ps2::rsqrt(ps2::kOne, ps2::dot3(*d, *d));
+
+        *d = {ps2::mul((*d)[0], q), ps2::mul((*d)[1], q), ps2::mul((*d)[2], q), (*d)[3]};
+    }
+
+    return out;
+}
+
+ps2::V4 to_class_space(const std::array<ps2::V4, 3>& n, const ps2::V4& d) {
+    ps2::V4 l{};
+
+    // Each class-space component is the dot of one negated unit column with the direction.
+    for (std::size_t c = 0; c < 3; ++c) {
+        auto neg = [&](std::size_t k) {
+            return ps2::sub(0, n[c][k]);
+        };
+        l[c] = ps2::add(
+            ps2::add(ps2::mul(neg(0), d[0]), ps2::mul(neg(1), d[1])), ps2::mul(neg(2), d[2])
+        );
+    }
+
+    return l;
+}
+
+u32 take_back_factor(ps2::V4& color) {
+    const u32 w = ps2::add(0, color[3]);
+
+    color[3] = 0;
+    return w;
 }
 
 // The 5-bit channels are widened to 8 bits by a shift, as PEXT5 does, so full intensity is 0xf8.

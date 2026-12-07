@@ -79,13 +79,15 @@ struct RegionTable {
     static std::optional<RegionTable> from_sectors(std::span<const s32> sectors);
 
     // Returns the first chunk's sector, or the sentinel when there are no chunks.
-    u32 first_sector() const;
+    [[nodiscard]] u32 first_sector() const;
 
     // The region file's size: every chunk and the sentinel sector.
-    std::size_t file_bytes() const;
+    [[nodiscard]] std::size_t file_bytes() const;
 
     // Chunk i's byte range {offset, size} in the region file, or nothing past the last chunk.
-    std::optional<std::pair<std::size_t, std::size_t>> chunk_in_file(std::size_t i) const;
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> chunk_in_file(
+        std::size_t i
+    ) const;
 };
 
 // One record of a level's scene table, read.
@@ -98,10 +100,10 @@ struct SceneEntry {
     static SceneEntry from_record(const SceneRecord& r);
 
     // Returns the chunk list of region `r`.
-    const std::optional<RegionTable>& region(SceneRegion r) const;
+    [[nodiscard]] const std::optional<RegionTable>& region(SceneRegion r) const;
 
     // Returns whether the record has no speech and no chunks: an unused slot.
-    bool empty() const;
+    [[nodiscard]] bool empty() const;
 };
 
 // Reads every record of the level header `h`'s scene table, in order.
@@ -134,7 +136,7 @@ struct CamRecord {
     f32 tan_half_fov;           // the tangent of half the field of view
 
     // Returns whether the shot cuts at this tick.
-    bool is_cut() const { return (cut & 0xff) != 0; }
+    [[nodiscard]] bool is_cut() const { return (cut & 0xff) != 0; }
 };
 
 static_assert(sizeof(CamRecord) == 0x20);
@@ -167,7 +169,7 @@ struct Subtitle {
     std::array<std::string, kSubtitleLanguages> text;  // the strings they point at
 
     // Returns whether the subtitle shows at scene tick `tick`.
-    bool covers(s32 tick) const { return start <= tick && tick <= end; }
+    [[nodiscard]] bool covers(s32 tick) const { return start <= tick && tick <= end; }
 };
 
 // One chunk of a scene, read.
@@ -180,7 +182,7 @@ struct SceneChunk {
 
     // Returns the bytes of `actor`'s moby sequence, from its header to the chunk's end. The view
     // points into `bytes`.
-    ByteView sequence(const SceneActor& actor) const;
+    [[nodiscard]] ByteView sequence(const SceneActor& actor) const;
 };
 
 // Returns the number of camera records of chunk `index` of a scene ending at `end_tick`. Throws
@@ -208,25 +210,25 @@ struct Scene {
     static Scene from_lump(ByteView lump, std::size_t index, SceneRegion region);
 
     // Returns the tick the scene ends at.
-    s32 end_tick() const { return chunks.front().header.end_tick; }
+    [[nodiscard]] s32 end_tick() const { return chunks.front().header.end_tick; }
 
     // Returns the tick the scene's audio starts at.
-    s32 audio_start() const { return chunks.front().header.audio_start; }
+    [[nodiscard]] s32 audio_start() const { return chunks.front().header.audio_start; }
 
     // Returns the moby class of every actor, in the first chunk's order.
-    std::vector<s32> actor_classes() const;
+    [[nodiscard]] std::vector<s32> actor_classes() const;
 
     // {chunk, chunk tick} at scene tick `tick`.
-    std::pair<std::size_t, u32> chunk_at(s32 tick) const;
+    [[nodiscard]] std::pair<std::size_t, u32> chunk_at(s32 tick) const;
 
     // Returns the camera record at scene tick `tick`, or null past the last one.
-    const CamRecord* camera_at(s32 tick) const;
+    [[nodiscard]] const CamRecord* camera_at(s32 tick) const;
 
     // Returns the ticks after the first where the shot cuts, in order.
-    std::vector<s32> cut_ticks() const;
+    [[nodiscard]] std::vector<s32> cut_ticks() const;
 
     // Returns the subtitle showing at scene tick `tick`, or null.
-    const Subtitle* subtitle_at(s32 tick) const;
+    [[nodiscard]] const Subtitle* subtitle_at(s32 tick) const;
 };
 
 }  // namespace openrac::assets::disc

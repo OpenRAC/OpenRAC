@@ -47,7 +47,9 @@ struct ChunkDesc {
     s32 id;       // the id the section stores it under
 
     // Returns the address of the chunk for level slot `slot`.
-    u32 address_for(std::size_t slot) const { return address + static_cast<u32>(slot) * size; }
+    [[nodiscard]] u32 address_for(std::size_t slot) const {
+        return address + static_cast<u32>(slot) * size;
+    }
 
     bool operator==(const ChunkDesc&) const = default;
 };
@@ -83,13 +85,13 @@ struct Section {
     bool crc_ok = true;
 
     // Returns the first chunk with `id`, or null.
-    const Chunk* chunk(s32 id) const;
+    [[nodiscard]] const Chunk* chunk(s32 id) const;
 
     // Returns the size encode() gives, header and terminator included.
-    std::size_t encoded_size() const;
+    [[nodiscard]] std::size_t encoded_size() const;
 
     // Returns the section's bytes: the header with a fresh CRC, the chunks and the terminator.
-    std::vector<u8> encode() const;
+    [[nodiscard]] std::vector<u8> encode() const;
 
     // Reads a section from `bytes`. Throws when a chunk runs past the data; a bad CRC only clears
     // `crc_ok`.
@@ -107,7 +109,7 @@ struct SaveFile {
     static SaveFile parse(ByteView bytes);
 
     // Returns the whole file's bytes.
-    std::vector<u8> to_bytes() const;  // NTSC-U MakeWholeSave 0x20abb0
+    [[nodiscard]] std::vector<u8> to_bytes() const;  // NTSC-U MakeWholeSave 0x20abb0
 
     // The incremental save (NTSC-U memcard_Save 0x20b178): writes the global
     // section at 8 and level section `level` in place; the header and the

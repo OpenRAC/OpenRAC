@@ -565,7 +565,7 @@ void lumps() {
     CHECK(lump.picture(1).u32_at(0) == 0xabcd);
     CHECK(lump.gs_image().size() == 0x80);
     CHECK(lump.sound_bank().size() == 0x200 - 0x190);
-    CHECK(throws([&] { lump.picture(2); }));
+    CHECK(throws([&] { (void)lump.picture(2); }));
 
     // Boot pictures: a header with one WAD-compressed NTSC still.
     std::vector<u8> frame(std::size_t{kBootPictureWidth} * kBootPictureHeight * 4, 0x40);

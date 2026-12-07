@@ -66,7 +66,7 @@ struct SfxSound {
     std::size_t grain_count = 0;  // its grains in SoundBank::grains
 
     // Returns whether the sound loops: flag bit 0.
-    bool looped() const { return (flags & 1) != 0; }
+    [[nodiscard]] bool looped() const { return (flags & 1) != 0; }
 };
 
 // 989snd grain types (OpenGOAL's names; RAC1 uses 1, 4 and 20..43). Types 1 to 9 carry
@@ -167,23 +167,25 @@ struct Grain {
     std::array<u8, 32> data{};         // the parameters, as stored
 
     // Returns whether the grain plays a tone.
-    bool is_tone() const { return type == GrainType::Tone || type == GrainType::Tone2; }
+    [[nodiscard]] bool is_tone() const {
+        return type == GrainType::Tone || type == GrainType::Tone2;
+    }
 
     // Returns the parameters as a tone's. Meaningful for a tone grain only.
-    Tone tone() const;
+    [[nodiscard]] Tone tone() const;
 
     // Returns the parameters as an LFO's. Meaningful for an LFO grain only.
-    LfoSettings lfo() const;
+    [[nodiscard]] LfoSettings lfo() const;
 
     // Returns the parameters as a child sound's. Meaningful for types 5, 6 and 8 only.
-    ChildSoundParams child_sound() const;
+    [[nodiscard]] ChildSoundParams child_sound() const;
 
     // The control grains' (20..44) `s16 param[4]`: version 1 grains store them
     // as 16-bit values.
-    std::array<s16, 4> params() const;
+    [[nodiscard]] std::array<s16, 4> params() const;
 
     // RandDelay: version 1 grains store the modulus itself (rand() % amount).
-    s32 rand_delay_amount() const;
+    [[nodiscard]] s32 rand_delay_amount() const;
 };
 
 // A sound bank read: its sounds, their grains and the samples the tones play.
@@ -198,10 +200,10 @@ struct SoundBank {
     std::vector<u8> samples;  // chunk 1: raw SPU ADPCM
 
     // The index into sample_extents of the sample at `offset`.
-    std::optional<std::size_t> extent_at(u32 offset) const;
+    [[nodiscard]] std::optional<std::size_t> extent_at(u32 offset) const;
 
     // Returns the grains of sound `sound`; throws std::out_of_range when there is no such sound.
-    std::span<const Grain> sound_grains(std::size_t sound) const;
+    [[nodiscard]] std::span<const Grain> sound_grains(std::size_t sound) const;
 };
 
 // Reads a bank file (RAC1: the level data's sound_bank lump, or the global

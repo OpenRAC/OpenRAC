@@ -32,9 +32,39 @@ bool has_grain_data(GrainType type) {
         case GrainType::PluginMessage:
         case GrainType::Branch:
             return true;
-        default:
+        case GrainType::Null:
+        case GrainType::XrefId:
+        case GrainType::XrefNum:
+        case GrainType::ControlNull:
+        case GrainType::LoopStart:
+        case GrainType::LoopEnd:
+        case GrainType::LoopContinue:
+        case GrainType::Stop:
+        case GrainType::RandPlay:
+        case GrainType::RandDelay:
+        case GrainType::RandPitchBend:
+        case GrainType::PitchBend:
+        case GrainType::AddPitchBend:
+        case GrainType::SetRegister:
+        case GrainType::SetRegisterRand:
+        case GrainType::IncRegister:
+        case GrainType::DecRegister:
+        case GrainType::TestRegister:
+        case GrainType::Marker:
+        case GrainType::GotoMarker:
+        case GrainType::GotoRandomMarker:
+        case GrainType::WaitForAllVoices:
+        case GrainType::PlayCycle:
+        case GrainType::AddRegister:
+        case GrainType::KeyOffVoices:
+        case GrainType::KillVoices:
+        case GrainType::OnStopMarker:
+        case GrainType::CopyRegister:
             return false;
     }
+
+    // A type from the data that no enumerator names keeps nothing in the grain data.
+    return false;
 }
 
 // A version 2 or 3 grain (8 bytes: `u32 opcode` with the type in its top byte and three argument
@@ -95,6 +125,117 @@ T grain_field(const std::array<u8, 32>& data, std::size_t offset) {
 
     std::memcpy(&value, data.data() + offset, sizeof(T));
     return value;
+}
+
+// Reads the header of the SBlk block `block`. Throws when its version is not 1 to 3.
+SfxBlockHeader read_block_header(ByteView block) {
+    SfxBlockHeader h;
+
+    h.version = block.u32_at(0x04);
+    h.flags = block.u32_at(0x08);
+    h.bank_id = block.u32_at(0x0c);
+    h.bank_number = block.s8_at(0x10);
+    h.sound_count = block.s16_at(0x16);
+    h.grain_count = block.s16_at(0x18);
+    h.vag_count = block.s16_at(0x1a);
+    h.first_sound = block.u32_at(0x1c);
+    h.first_grain = block.u32_at(0x20);
+    h.vags_in_sound_ram = block.u32_at(0x24);
+    h.vag_data_size = block.u32_at(0x28);
+    h.sound_ram_size = block.u32_at(0x2c);
+    h.next_block = block.u32_at(0x30);
+
+    // Version 1 has 0x28-byte grains; versions 2 and 3 (Up Your Arsenal's) 8-byte grains whose
+    // records are in the grain data.
+    if (h.version < 1 || h.version > 3) {
+        fail("SBlk version {}: only versions 1 to 3 are known", h.version);
+    }
+
+    h.grain_data = h.version >= 2 ? block.u32_at(0x34) : 0;
+
+    return h;
+}
+
+// Reads the version 1 grain (0x28 bytes) at `g` in the block `block`.
+Grain plain_grain(ByteView block, std::size_t g) {
+    Grain grain;
+
+    grain.type = static_cast<GrainType>(block.u32_at(g));
+    grain.delay = block.s32_at(g + 4);
+    const ByteView data = block.sub(g + 8, grain.data.size(), "grain data");
+
+    std::memcpy(grain.data.data(), data.data(), grain.data.size());
+
+    return grain;
+}
+
+// Reads the sound records of the block `block` and their grains into `bank`, whose header is
+// read. Throws when the sound count is negative or a record lies outside the block.
+void read_sounds(SoundBank& bank, ByteView block) {
+    const SfxBlockHeader& h = bank.header;
+    const bool packed = h.version >= 2;
+
+    // A negative count would turn into a huge unsigned one in the loops below.
+    if (h.sound_count < 0) {
+        fail("SBlk: negative sound count");
+    }
+
+    bank.sounds.reserve(static_cast<std::size_t>(h.sound_count));
+
+    // Read each sound record, then its grains.
+    for (std::size_t i = 0; i < static_cast<std::size_t>(h.sound_count); ++i) {
+        const std::size_t o = h.first_sound + kSoundRecordSize * i;
+        SfxSound s;
+
+        s.volume = block.s8_at(o);
+        s.volume_group = block.s8_at(o + 1);
+        s.pan = block.s16_at(o + 2);
+        s.grain_count = block.u8_at(o + 4);
+        s.instance_limit = block.s8_at(o + 5);
+        s.flags = block.u16_at(o + 6);
+        s.first_grain_offset = block.u32_at(o + 8);
+        s.first_grain = bank.grains.size();
+
+        // Each sound's grains are stored in the grain table at its own offset; versions 2 and 3
+        // have 8-byte grains, their records in the grain data.
+        for (std::size_t k = 0; k < s.grain_count; ++k) {
+            const std::size_t at = h.first_grain + s.first_grain_offset;
+
+            bank.grains.push_back(
+                packed ? packed_grain(block, at + kPackedGrainSize * k, h.grain_data)
+                       : plain_grain(block, at + kGrainRecordSize * k)
+            );
+        }
+
+        bank.sounds.push_back(s);
+    }
+}
+
+// Returns the extents of the distinct samples the tone grains of `bank` point at, by offset.
+std::vector<SampleExtent> find_sample_extents(const SoundBank& bank) {
+    std::vector<u32> offsets;
+
+    // Collect the sample offsets of the tone grains; only those point at sample data.
+    for (const Grain& g : bank.grains) {
+        // Other grains do not name a sample.
+        if (g.is_tone()) {
+            offsets.push_back(g.tone().sample_offset);
+        }
+    }
+
+    std::sort(offsets.begin(), offsets.end());
+    offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
+    const ByteView samples(bank.samples);
+    std::vector<SampleExtent> out;
+
+    out.reserve(offsets.size());
+
+    // Walk each distinct sample once, to find where it ends.
+    for (const u32 offset : offsets) {
+        out.push_back(sample_extent(samples, offset));
+    }
+
+    return out;
 }
 
 }  // namespace
@@ -214,95 +355,9 @@ SoundBank parse_sound_bank(ByteView bytes) {
         fail("sound bank: chunk 0 is not an SBlk block");
     }
 
-    SfxBlockHeader& h = bank.header;
-
-    h.version = block.u32_at(0x04);
-    h.flags = block.u32_at(0x08);
-    h.bank_id = block.u32_at(0x0c);
-    h.bank_number = block.s8_at(0x10);
-    h.sound_count = block.s16_at(0x16);
-    h.grain_count = block.s16_at(0x18);
-    h.vag_count = block.s16_at(0x1a);
-    h.first_sound = block.u32_at(0x1c);
-    h.first_grain = block.u32_at(0x20);
-    h.vags_in_sound_ram = block.u32_at(0x24);
-    h.vag_data_size = block.u32_at(0x28);
-    h.sound_ram_size = block.u32_at(0x2c);
-    h.next_block = block.u32_at(0x30);
-
-    // Version 1 has 0x28-byte grains; versions 2 and 3 (Up Your Arsenal's) 8-byte grains whose
-    // records are in the grain data.
-    if (h.version < 1 || h.version > 3) {
-        fail("SBlk version {}: only versions 1 to 3 are known", h.version);
-    }
-
-    const bool packed = h.version >= 2;
-
-    h.grain_data = packed ? block.u32_at(0x34) : 0;
-
-    // A negative count would turn into a huge unsigned one in the loops below.
-    if (h.sound_count < 0) {
-        fail("SBlk: negative sound count");
-    }
-
-    bank.sounds.reserve(static_cast<std::size_t>(h.sound_count));
-
-    // Read each sound record, then its grains.
-    for (std::size_t i = 0; i < static_cast<std::size_t>(h.sound_count); ++i) {
-        const std::size_t o = h.first_sound + kSoundRecordSize * i;
-        SfxSound s;
-
-        s.volume = block.s8_at(o);
-        s.volume_group = block.s8_at(o + 1);
-        s.pan = block.s16_at(o + 2);
-        s.grain_count = block.u8_at(o + 4);
-        s.instance_limit = block.s8_at(o + 5);
-        s.flags = block.u16_at(o + 6);
-        s.first_grain_offset = block.u32_at(o + 8);
-        s.first_grain = bank.grains.size();
-
-        // Each sound's grains are stored in the grain table at its own offset.
-        for (std::size_t k = 0; k < s.grain_count; ++k) {
-            // Versions 2 and 3: 8-byte grains, their records in the grain data.
-            if (packed) {
-                const std::size_t g = h.first_grain + s.first_grain_offset + kPackedGrainSize * k;
-
-                bank.grains.push_back(packed_grain(block, g, h.grain_data));
-                continue;
-            }
-
-            const std::size_t g = h.first_grain + s.first_grain_offset + kGrainRecordSize * k;
-            Grain grain;
-
-            grain.type = static_cast<GrainType>(block.u32_at(g));
-            grain.delay = block.s32_at(g + 4);
-            const ByteView data = block.sub(g + 8, grain.data.size(), "grain data");
-
-            std::memcpy(grain.data.data(), data.data(), grain.data.size());
-            bank.grains.push_back(grain);
-        }
-
-        bank.sounds.push_back(s);
-    }
-
-    std::vector<u32> offsets;
-
-    // Collect the sample offsets of the tone grains; only those point at sample data.
-    for (const Grain& g : bank.grains) {
-        // Other grains do not name a sample.
-        if (g.is_tone()) {
-            offsets.push_back(g.tone().sample_offset);
-        }
-    }
-
-    std::sort(offsets.begin(), offsets.end());
-    offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
-    const ByteView samples(bank.samples);
-
-    // Walk each distinct sample once, to find where it ends.
-    for (const u32 offset : offsets) {
-        bank.sample_extents.push_back(sample_extent(samples, offset));
-    }
+    bank.header = read_block_header(block);
+    read_sounds(bank, block);
+    bank.sample_extents = find_sample_extents(bank);
 
     return bank;
 }

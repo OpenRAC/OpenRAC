@@ -245,8 +245,8 @@ void instances() {
     TieInstance inst{};
 
     inst.matrix = {{{2, 0, 0, 0}, {0, 3, 0, 0}, {0, 0, 4, 0}, {10, 20, 30, 0.01f}}};
-    CHECK((inst.world_matrix()[3] == std::array<f32, 4>{10, 20, 30, 1}));
-    CHECK((inst.transform_point({1, 1, 1}) == std::array<f32, 3>{12, 23, 34}));
+    CHECK((instance_world_matrix(inst.matrix)[3] == std::array<f32, 4>{10, 20, 30, 1}));
+    CHECK((instance_transform_point(inst.matrix, {1, 1, 1}) == std::array<f32, 3>{12, 23, 34}));
     inst.ambient_rgbas[5] = 0x8000 | (31 << 10) | (1 << 5) | 2;
     CHECK((inst.ambient_rgba(5) == std::array<u8, 4>{16, 8, 248, 0x80}));
     std::vector<u8> section(0x10, 0);

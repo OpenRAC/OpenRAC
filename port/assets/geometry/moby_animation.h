@@ -95,7 +95,7 @@ struct MobyScaleRecord {
     u8 flags = 0;                // 0x80: inherited
 
     // True when the scale enters the local matrix, so children see it.
-    bool inherited() const { return (flags & 0x80) != 0; }
+    [[nodiscard]] bool inherited() const { return (flags & 0x80) != 0; }
 
     bool operator==(const MobyScaleRecord&) const = default;
 };
@@ -124,7 +124,7 @@ struct MobyFrame {
     std::vector<u8> payload;
 
     // Joint j's quaternion read from the payload (0 past its end).
-    std::array<s16, 4> quat_at(std::size_t j) const;
+    [[nodiscard]] std::array<s16, 4> quat_at(std::size_t j) const;
 };
 
 // One animation sequence: its header, keyframes and sound triggers.
@@ -169,11 +169,11 @@ struct MobyAnimClass {
     MobyAnimClass(const MobyClass& moby, std::vector<std::optional<MobySequence>> sequences);
 
     // Returns sequence `seq`, or null when there is none.
-    const MobySequence* sequence(u8 seq) const;
+    [[nodiscard]] const MobySequence* sequence(u8 seq) const;
     // Returns frame `index` of sequence `seq`, or null when either does not exist.
-    const MobyFrame* frame(u8 seq, u8 index) const;
+    [[nodiscard]] const MobyFrame* frame(u8 seq, u8 index) const;
     // Returns the parent of `joint`, or nothing for a root.
-    std::optional<std::size_t> parent(std::size_t joint) const;
+    [[nodiscard]] std::optional<std::size_t> parent(std::size_t joint) const;
 };
 
 // The animation fields of a moby (+0x50..+0x70).

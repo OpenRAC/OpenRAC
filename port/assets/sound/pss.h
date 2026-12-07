@@ -80,13 +80,13 @@ public:
     std::optional<PssPacket> next();
 
     // Returns the byte offset the next packet is looked for at.
-    std::size_t position() const { return m_pos; }
+    [[nodiscard]] std::size_t position() const { return m_pos; }
 
     // Returns the pack headers passed so far.
-    std::size_t packs() const { return m_packs; }
+    [[nodiscard]] std::size_t packs() const { return m_packs; }
 
     // Returns whether the end code has been read.
-    bool ended() const { return m_ended; }
+    [[nodiscard]] bool ended() const { return m_ended; }
 
 private:
     ByteView m_data;          // The stream.
@@ -135,15 +135,15 @@ struct PssAudio {
     // Reads the header and the body from a channel's bytes; throws as parse_pss_audio_header.
     static PssAudio parse(ByteView bytes);
 
-    std::size_t blocks() const;   // whole blocks per channel
-    std::size_t samples() const;  // per channel
-    double seconds() const;       // at the header's rate
+    [[nodiscard]] std::size_t blocks() const;   // whole blocks per channel
+    [[nodiscard]] std::size_t samples() const;  // per channel
+    [[nodiscard]] double seconds() const;       // at the header's rate
 
     // Both channels (a mono stream duplicated) decoded with the rounded SPU
     // ADPCM decoder, each channel one stream from zero history, at the
     // header's rate, interleaved left, right. A trailing partial block is
     // dropped.
-    std::vector<s16> decode() const;
+    [[nodiscard]] std::vector<s16> decode() const;
 };
 
 }  // namespace openrac::assets

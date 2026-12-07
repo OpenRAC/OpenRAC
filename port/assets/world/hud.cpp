@@ -34,6 +34,76 @@ std::optional<std::size_t> owning_bank(const std::array<u32, 8>& totals, std::si
     return std::nullopt;
 }
 
+// Reads the icon table of `h`, which ends in the 0xffff terminator the game's scan stops at.
+std::vector<HudIcon> read_icon_table(ByteView b, const HudHeader& h) {
+    std::vector<HudIcon> icons;
+
+    b.check(h.icon_offset, std::size_t{h.icon_count} * 8, "HUD icon table");
+
+    // Each icon entry is 8 bytes: id, frame count, first frame, animation mode, ticks per frame.
+    for (std::size_t i = 0; i < h.icon_count; ++i) {
+        const std::size_t at = h.icon_offset + 8 * i;
+
+        icons.push_back(
+            {b.u16_at(at), b.u16_at(at + 2), b.u16_at(at + 4), b.u8_at(at + 6), b.u8_at(at + 7)}
+        );
+    }
+
+    // The game's scan stops at id 0xffff, so a table without it would run on.
+    if (icons.back().id != 0xffff) {
+        fail("HUD icon table has no 0xffff terminator");
+    }
+
+    return icons;
+}
+
+// Reads the frame table of `h`.
+std::vector<HudFrame> read_frame_table(ByteView b, const HudHeader& h) {
+    std::vector<HudFrame> frames;
+
+    b.check(h.frame_offset, std::size_t{h.frame_count} * 4, "HUD frame table");
+    frames.reserve(h.frame_count);
+
+    // Each frame entry is 4 bytes: palette index, texture index.
+    for (std::size_t i = 0; i < h.frame_count; ++i) {
+        frames.push_back({b.s16_at(h.frame_offset + 4 * i), b.s16_at(h.frame_offset + 4 * i + 2)});
+    }
+
+    return frames;
+}
+
+// Reads the `count` entries of the palette table of `h`.
+std::vector<HudPalette> read_palette_table(ByteView b, const HudHeader& h, std::size_t count) {
+    std::vector<HudPalette> palettes;
+
+    b.check(h.palette_offset, count * 8, "HUD palette table");
+
+    // Each palette entry is 8 bytes: flagged offset, run-time CBP, padding.
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t at = h.palette_offset + 8 * i;
+
+        palettes.push_back({b.u32_at(at), b.u16_at(at + 4)});
+    }
+
+    return palettes;
+}
+
+// Reads the `count` entries of the texture table of `h`.
+std::vector<HudTexture> read_texture_table(ByteView b, const HudHeader& h, std::size_t count) {
+    std::vector<HudTexture> textures;
+
+    b.check(h.texture_offset, count * 8, "HUD texture table");
+
+    // Each texture entry is 8 bytes: flagged offset, run-time TBP, log2 width, log2 height.
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t at = h.texture_offset + 8 * i;
+
+        textures.push_back({b.u32_at(at), b.u16_at(at + 4), b.u8_at(at + 6), b.u8_at(at + 7)});
+    }
+
+    return textures;
+}
+
 }  // namespace
 
 // The scalar fields are at +0x00..+0x10, then five arrays of eight words each from +0x14 (see
@@ -78,50 +148,10 @@ HudSet HudSet::read(Game game, ByteView b, const std::array<ByteView, kHudBanks>
         fail("HUD header: implausible counts");
     }
 
-    b.check(h.icon_offset, std::size_t{h.icon_count} * 8, "HUD icon table");
-
-    // Each icon entry is 8 bytes: id, frame count, first frame, animation mode, ticks per frame.
-    for (std::size_t i = 0; i < h.icon_count; ++i) {
-        const std::size_t at = h.icon_offset + 8 * i;
-
-        hud.m_icons.push_back(
-            {b.u16_at(at), b.u16_at(at + 2), b.u16_at(at + 4), b.u8_at(at + 6), b.u8_at(at + 7)}
-        );
-    }
-
-    // The game's scan stops at id 0xffff, so a table without it would run on.
-    if (hud.m_icons.back().id != 0xffff) {
-        fail("HUD icon table has no 0xffff terminator");
-    }
-
-    b.check(h.frame_offset, std::size_t{h.frame_count} * 4, "HUD frame table");
-
-    // Each frame entry is 4 bytes: palette index, texture index.
-    for (std::size_t i = 0; i < h.frame_count; ++i) {
-        hud.m_frames.push_back(
-            {b.s16_at(h.frame_offset + 4 * i), b.s16_at(h.frame_offset + 4 * i + 2)}
-        );
-    }
-
-    b.check(h.palette_offset, palettes * 8, "HUD palette table");
-
-    // Each palette entry is 8 bytes: flagged offset, run-time CBP, padding.
-    for (std::size_t i = 0; i < palettes; ++i) {
-        const std::size_t at = h.palette_offset + 8 * i;
-
-        hud.m_palettes.push_back({b.u32_at(at), b.u16_at(at + 4)});
-    }
-
-    b.check(h.texture_offset, textures * 8, "HUD texture table");
-
-    // Each texture entry is 8 bytes: flagged offset, run-time TBP, log2 width, log2 height.
-    for (std::size_t i = 0; i < textures; ++i) {
-        const std::size_t at = h.texture_offset + 8 * i;
-
-        hud.m_textures.push_back(
-            {b.u32_at(at), b.u16_at(at + 4), b.u8_at(at + 6), b.u8_at(at + 7)}
-        );
-    }
+    hud.m_icons = read_icon_table(b, h);
+    hud.m_frames = read_frame_table(b, h);
+    hud.m_palettes = read_palette_table(b, h, palettes);
+    hud.m_textures = read_texture_table(b, h, textures);
 
     // Keep a copy of each bank, so the set does not depend on the caller's buffers.
     for (std::size_t i = 0; i < kHudBanks; ++i) {

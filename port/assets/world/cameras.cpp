@@ -92,7 +92,7 @@ void remap_camera_moby_links(
                 continue;
             }
 
-            s32 value;
+            s32 value = 0;
 
             std::memcpy(&value, block.data() + f.offset, 4);
 

@@ -33,7 +33,9 @@ struct WavAudio {
     std::vector<s16> samples;  // interleaved
 
     // Returns the number of frames: one sample of every channel.
-    std::size_t frames() const { return channels == 0 ? 0 : samples.size() / channels; }
+    [[nodiscard]] std::size_t frames() const {
+        return channels == 0 ? 0 : samples.size() / channels;
+    }
 };
 
 // A whole file; the data chunk is cut to the file when its header says more. Throws AssetError on a

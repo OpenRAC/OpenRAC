@@ -79,7 +79,7 @@ void check_image(const IsoImage& iso) {
     bool threw = false;
 
     try {
-        iso.read_sectors(iso.sector_count(), 1);
+        (void)iso.read_sectors(iso.sector_count(), 1);
     } catch (const AssetError&) {
         threw = true;
     }

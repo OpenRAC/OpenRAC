@@ -28,6 +28,84 @@ std::size_t offset_of(s32 v, std::string_view what) {
     return static_cast<std::size_t>(v);
 }
 
+// Reads one cluster from its data block and checks its arrays lie inside `data_size` and its faces
+// name vertices of the cluster and textures below `texture_count`; throws otherwise.
+SkyCluster read_sky_cluster(ByteView b, const SkyClusterHeader& ch, s16 texture_count) {
+    // The game DMAs only data_size bytes of the cluster, so every
+    // array must lie inside them.
+    auto within = [&](s16 o, std::size_t length) {
+        return o >= 0 && ch.data_size >= 0
+               && static_cast<std::size_t>(o) + length <= static_cast<std::size_t>(ch.data_size);
+    };
+    const s16 vc = ch.vertex_count;
+    const s16 tc = ch.tri_count;
+
+    // Every array must lie inside the cluster's data and its counts be non-negative.
+    if (ch.data < 0 || vc < 0 || tc < 0 || !within(ch.vertex_offset, std::size_t(vc) * 8)
+        || !within(ch.st_offset, std::size_t(vc) * 4)
+        || !within(ch.tri_offset, std::size_t(tc) * 4)) {
+        fail("sky cluster arrays outside data_size");
+    }
+
+    const auto d = static_cast<std::size_t>(ch.data);
+    SkyCluster cluster;
+
+    cluster.header = ch;
+    cluster.vertices = b.read_array<SkyVertex>(
+        d + static_cast<std::size_t>(ch.vertex_offset), static_cast<std::size_t>(vc), "sky vertices"
+    );
+    cluster.attrs = b.read_array<SkyVertexAttr>(
+        d + static_cast<std::size_t>(ch.st_offset), static_cast<std::size_t>(vc), "sky attributes"
+    );
+    cluster.faces = b.read_array<SkyFace>(
+        d + static_cast<std::size_t>(ch.tri_offset), static_cast<std::size_t>(tc), "sky faces"
+    );
+
+    // Validate each face's indices against the cluster and its texture against the texture
+    // table.
+    for (const SkyFace& f : cluster.faces) {
+        // Check the three corners of the face.
+        for (const u8 i : f.indices) {
+            // An index past the vertex count would read outside the cluster.
+            if (i >= vc) {
+                fail("sky face index {} out of range", i);
+            }
+        }
+
+        // 0xff means untextured; any other value indexes the texture definitions.
+        if (f.texture != 0xff && f.texture >= texture_count) {
+            fail("sky face texture {} out of range", f.texture);
+        }
+    }
+
+    return cluster;
+}
+
+// Reads the shell at byte `so`: its counts, then each cluster. `texture_count` bounds the faces'
+// textures. Throws on an implausible cluster count or a bad cluster.
+SkyShell read_sky_shell(ByteView b, std::size_t so, s16 texture_count) {
+    SkyShell shell;
+
+    shell.cluster_count = b.s32_at(so);
+    shell.flags = b.s32_at(so + 4);
+
+    // Reject a count that cannot be real before it sizes the header read.
+    if (shell.cluster_count < 0 || shell.cluster_count > 10'000) {
+        fail("sky: implausible cluster count {}", shell.cluster_count);
+    }
+
+    const auto headers = b.read_array<SkyClusterHeader>(
+        so + 0x10, static_cast<std::size_t>(shell.cluster_count), "sky cluster headers"
+    );
+
+    // Read each cluster's vertices, attributes and faces from its data block.
+    for (const SkyClusterHeader& ch : headers) {
+        shell.clusters.push_back(read_sky_cluster(b, ch, texture_count));
+    }
+
+    return shell;
+}
+
 }  // namespace
 
 // The vertices of a cluster as the GS receives them: three per face, with the colour and texture
@@ -136,81 +214,7 @@ Sky parse_sky(ByteView b) {
 
     // One pass per shell, each a header followed by an array of cluster headers.
     for (std::size_t s = 0; s < static_cast<std::size_t>(h.shell_count); ++s) {
-        const std::size_t so = offset_of(h.shells[s], "shell");
-        SkyShell shell;
-
-        shell.cluster_count = b.s32_at(so);
-        shell.flags = b.s32_at(so + 4);
-
-        // Reject a count that cannot be real before it sizes the header read.
-        if (shell.cluster_count < 0 || shell.cluster_count > 10'000) {
-            fail("sky: implausible cluster count {}", shell.cluster_count);
-        }
-
-        const auto headers = b.read_array<SkyClusterHeader>(
-            so + 0x10, static_cast<std::size_t>(shell.cluster_count), "sky cluster headers"
-        );
-
-        // Read each cluster's vertices, attributes and faces from its data block.
-        for (const SkyClusterHeader& ch : headers) {
-            // The game DMAs only data_size bytes of the cluster, so every
-            // array must lie inside them.
-            auto within = [&](s16 o, std::size_t length) {
-                return o >= 0 && ch.data_size >= 0
-                       && static_cast<std::size_t>(o) + length
-                              <= static_cast<std::size_t>(ch.data_size);
-            };
-            const s16 vc = ch.vertex_count;
-            const s16 tc = ch.tri_count;
-
-            // Every array must lie inside the cluster's data and its counts be non-negative.
-            if (ch.data < 0 || vc < 0 || tc < 0 || !within(ch.vertex_offset, std::size_t(vc) * 8)
-                || !within(ch.st_offset, std::size_t(vc) * 4)
-                || !within(ch.tri_offset, std::size_t(tc) * 4)) {
-                fail("sky cluster arrays outside data_size");
-            }
-
-            const auto d = static_cast<std::size_t>(ch.data);
-            SkyCluster cluster;
-
-            cluster.header = ch;
-            cluster.vertices = b.read_array<SkyVertex>(
-                d + static_cast<std::size_t>(ch.vertex_offset),
-                static_cast<std::size_t>(vc),
-                "sky vertices"
-            );
-            cluster.attrs = b.read_array<SkyVertexAttr>(
-                d + static_cast<std::size_t>(ch.st_offset),
-                static_cast<std::size_t>(vc),
-                "sky attributes"
-            );
-            cluster.faces = b.read_array<SkyFace>(
-                d + static_cast<std::size_t>(ch.tri_offset),
-                static_cast<std::size_t>(tc),
-                "sky faces"
-            );
-
-            // Validate each face's indices against the cluster and its texture against the texture
-            // table.
-            for (const SkyFace& f : cluster.faces) {
-                // Check the three corners of the face.
-                for (const u8 i : f.indices) {
-                    // An index past the vertex count would read outside the cluster.
-                    if (i >= vc) {
-                        fail("sky face index {} out of range", i);
-                    }
-                }
-
-                // 0xff means untextured; any other value indexes the texture definitions.
-                if (f.texture != 0xff && f.texture >= h.texture_count) {
-                    fail("sky face texture {} out of range", f.texture);
-                }
-            }
-
-            shell.clusters.push_back(std::move(cluster));
-        }
-
-        sky.shells.push_back(std::move(shell));
+        sky.shells.push_back(read_sky_shell(b, offset_of(h.shells[s], "shell"), h.texture_count));
     }
 
     return sky;
@@ -252,6 +256,8 @@ IndexedImage sky_texture_image(ByteView block, const Sky& sky, std::size_t index
 // Every sky texture decoded to RGBA.
 std::vector<SkyTexture> decode_sky_textures(ByteView block, const Sky& sky) {
     std::vector<SkyTexture> out;
+
+    out.reserve(sky.texture_defs.size());
 
     // Decode each texture definition in order, keeping the index it has in the sky.
     for (std::size_t i = 0; i < sky.texture_defs.size(); ++i) {

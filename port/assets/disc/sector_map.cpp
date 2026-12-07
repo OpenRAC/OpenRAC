@@ -55,6 +55,44 @@ private:
     SectorMap m_map;
 };
 
+// Reads the run on line `number_of_line` of the map at `path`, its text `text`, which must start
+// at sector `next`; its file is under `folder`. Throws IoError when the line is not such a run.
+SectorRun parse_run(
+    std::string_view text,
+    const std::filesystem::path& folder,
+    const std::filesystem::path& path,
+    std::size_t number_of_line,
+    u64 next
+) {
+    std::size_t at = 0;
+    SectorRun run;
+
+    const bool parsed = number(field(text, at, false), run.first)
+                        && number(field(text, at, false), run.sectors)
+                        && number(field(text, at, false), run.bytes);
+    const std::string_view file = field(text, at, true);
+
+    // A run must follow the one before it: the map covers the disc in order.
+    if (!parsed || file.empty() || run.sectors == 0 || run.first != next
+        || run.bytes > static_cast<u64>(run.sectors) * kSectorSize) {
+        throw IoError(std::format("{}:{}: not a run of the map", path.string(), number_of_line));
+    }
+
+    // Paths are "/"-separated and relative to the folder; none climbs out of it.
+    const std::filesystem::path relative = std::filesystem::path(file).lexically_normal();
+
+    // A path that is absolute or climbs out would read a file the set-up did not write.
+    if (relative.is_absolute() || relative.empty() || *relative.begin() == "..") {
+        throw IoError(
+            std::format("{}:{}: a file outside the folder", path.string(), number_of_line)
+        );
+    }
+
+    run.file = folder / relative;
+
+    return run;
+}
+
 }  // namespace
 
 bool SectorMap::present(const std::filesystem::path& folder) {
@@ -101,34 +139,8 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
             continue;
         }
 
-        std::size_t at = 0;
-        SectorRun run;
-        const std::string_view text = line;
+        SectorRun run = parse_run(line, folder, path, number_of_line, next);
 
-        const bool parsed = number(field(text, at, false), run.first)
-                            && number(field(text, at, false), run.sectors)
-                            && number(field(text, at, false), run.bytes);
-        const std::string_view file = field(text, at, true);
-
-        // A run must follow the one before it: the map covers the disc in order.
-        if (!parsed || file.empty() || run.sectors == 0 || run.first != next
-            || run.bytes > static_cast<u64>(run.sectors) * kSectorSize) {
-            throw IoError(
-                std::format("{}:{}: not a run of the map", path.string(), number_of_line)
-            );
-        }
-
-        // Paths are "/"-separated and relative to the folder; none climbs out of it.
-        const std::filesystem::path relative = std::filesystem::path(file).lexically_normal();
-
-        // A path that is absolute or climbs out would read a file the set-up did not write.
-        if (relative.is_absolute() || relative.empty() || *relative.begin() == "..") {
-            throw IoError(
-                std::format("{}:{}: a file outside the folder", path.string(), number_of_line)
-            );
-        }
-
-        run.file = folder / relative;
         next = static_cast<u64>(run.first) + run.sectors;
 
         // Sector numbers are 32-bit: the map may not run past sector 0xFFFFFFFF.
@@ -168,7 +180,7 @@ void SectorMap::read_run(std::size_t run, u64 at, std::span<u8> dst) const {
 
     // A read wholly in the zeros past the file's bytes opens no file.
     if (from_file > 0) {
-        std::lock_guard lock(*m_lock);
+        const std::lock_guard lock(*m_lock);
 
         auto found =
             std::find_if(m_open.begin(), m_open.end(), [&](const Open& o) { return o.run == run; });
@@ -195,6 +207,7 @@ void SectorMap::read_run(std::size_t run, u64 at, std::span<u8> dst) const {
 
         file.clear();
         file.seekg(static_cast<std::streamoff>(at));
+        // The stream reads into chars; a char may alias the bytes.
         file.read(reinterpret_cast<char*>(dst.data()), static_cast<std::streamsize>(from_file));
 
         // A short read is a file shorter than the map says.

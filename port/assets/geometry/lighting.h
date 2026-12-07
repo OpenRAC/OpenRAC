@@ -133,6 +133,33 @@ struct MergedPointLight {
 // of slots in `bank`; no light that reaches `centre` gives a zero direction and colour.
 MergedPointLight merge_point_lights(const ps2::V4& centre, const PointLightBank& bank, u16 list);
 
+// The two directional lights an instance's selector picks, as raw VU0 words.
+struct SelectedLights {
+    ps2::V4 color_a{};  // light A's colour, its back factor in w
+    ps2::V4 dir_a{};    // light A's direction
+    ps2::V4 color_b{};  // light B's colour, its back factor in w
+    ps2::V4 dir_b{};    // light B's direction
+};
+
+// What a blend of two light sets does to the w lanes; xyz are always A * (1 - t) + B * t.
+enum class LightBlendW : u8 {
+    Sum,       // w = A.w + B.w, unscaled (the shrub pass: vmulw.xyz / vmulx.xyz, vadd.xyzw)
+    Weighted,  // w = A.w * (1 - t) + B.w * t, like xyz (the tie and tfrag passes)
+};
+
+// Picks the lights `select` names: one set when its high byte is zero, else a blend of set
+// `select & 0xf` and set `(select >> 4) & 0xf` with the weight t in bits 8..15, the w lanes as
+// `w_lane` says and the directions renormalised.
+SelectedLights select_dir_lights(const LightBank& bank, u16 select, LightBlendW w_lane);
+
+// Direction `d` in class space, pointing toward the light: vf4..vf6 = the rows of -N (N = the
+// unit columns `n`), then L = vf4 * d.x + vf5 * d.y + vf6 * d.z, i.e. L = -N^T d.
+ps2::V4 to_class_space(const std::array<ps2::V4, 3>& n, const ps2::V4& d);
+
+// Takes the back-face factor out of `color`: returns 0 + color.w (vaddw into vf30 / vf31) and
+// clears the w lane (vsubw.w color = 1 - 1).
+u32 take_back_factor(ps2::V4& color);
+
 // The colour bytes as floats 65536 + c / 128 (pextlb / pextlh to words,
 // padduw with 0x47800000).
 ps2::V4 color_floats(const std::array<u8, 4>& color);
