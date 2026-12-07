@@ -42,7 +42,7 @@ extern "C" {
 /* The interface's minor version, which this header describes. It grows when
  * something is added to the interface. What each minor added:
  * docs/reference/changelog.md (made from sdk/changes/). */
-#define OPENRAC_MOD_API_MINOR 42
+#define OPENRAC_MOD_API_MINOR 43
 
 /* What collision_line tests (openrac_api.collision_line): the level's walls and
  * ground, the mobys (their collision meshes, and creatures' shapes on their
@@ -1286,6 +1286,37 @@ typedef struct openrac_hud_text {
 
 /* The most HUD lines the mods together show at once. Since 1.12. */
 #define OPENRAC_HUD_TEXTS_MAX 16
+
+/* openrac_card.icon: the mark and colour at a card's left. Since 1.43. */
+/* The menu's three bars, in the accent: a hint, a mod's line. */
+#define OPENRAC_CARD_INFO 0u
+/* A tick, green: something done. */
+#define OPENRAC_CARD_DONE 1u
+/* An exclamation mark, amber: something the player can do something about. */
+#define OPENRAC_CARD_WARNING 2u
+/* A cross, red: something that failed. */
+#define OPENRAC_CARD_ERROR 3u
+/* A lightning bolt, violet: something happening in the game now, such as a timed event. */
+#define OPENRAC_CARD_BOLT 4u
+
+/* A card at the top of the screen (openrac_api.play_card), drawn as the port's own messages. The
+ * port copies the strings. Since 1.43. */
+typedef struct openrac_card {
+    /* sizeof(openrac_card), set by the mod. */
+    uint32_t size;
+    /* The first line (UTF-8), bold; at most two lines, wrapped. Null or "" takes the card away. */
+    const char* title;
+    /* A quieter line under it (UTF-8), at most three lines; null or "" for none. */
+    const char* text;
+    /* OPENRAC_CARD_*. */
+    uint32_t icon;
+    /* Seconds on screen, counted while the card shows; 0 keeps it until the mod changes it or takes
+     * it away. A later call with another title or time starts the count again. */
+    float seconds;
+    /* The bar along the card's bottom: 0 (empty) to 1 (full), set by the mod as it goes (a timed
+     * event's time left, say). Below 0: the time left of `seconds`, or no bar when that is 0. */
+    float progress;
+} openrac_card;
 
 /* ------------------------------------------------------------------------------------------ *
  * Callbacks
@@ -3426,6 +3457,13 @@ typedef struct openrac_api {
         uint32_t min_version,
         openrac_service* out
     );
+
+    /* Shows a card at the top of the screen, as the port's own messages (openrac_card: a title, a
+     * quieter line, an icon, a time and a bar). `key` is the mod's name for the card: a later call
+     * with the same key updates it in place, and a null card or an empty title takes it away. Cards
+     * wait while the menu is out; they go with the mod when it unloads. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no key, an icon this port lacks or a card of a
+     * size it cannot read. Since 1.43. */
+    int (*play_card)(openrac_mod* mod, const char* key, const openrac_card* card);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

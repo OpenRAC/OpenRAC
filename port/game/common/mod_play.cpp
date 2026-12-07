@@ -209,6 +209,8 @@ std::int32_t scene_now() {
 // the window's.
 std::mutex g_notice_lock;
 std::string g_notice;
+std::vector<ModCard> g_card_changes;
+std::set<std::string> g_cards_up;
 
 // ---- Interface 1.14: the calls a shared game needs. Each answers "unknown" in a game that has not
 // got it (play_scene_from always, for now), so a mod tests for it before using it. ----
@@ -1145,6 +1147,12 @@ void reset_play() {
     {
         const std::lock_guard<std::mutex> lock(g_notice_lock);
         g_notice.clear();
+        // The mods' cards go with them.
+        g_card_changes.clear();
+        for (const std::string& id : g_cards_up) {
+            g_card_changes.push_back(ModCard{.id = id});
+        }
+        g_cards_up.clear();
     }
     g_skip_ticks = 0;
     g_sprite_tint = UINT32_MAX;

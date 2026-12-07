@@ -5,9 +5,11 @@
 // marker and the mobys' labels; and the notifications of what stands: a game paused or slowed, a
 // recording, a mod's line.
 
+#include <algorithm>
 #include <cstdint>
 #include <format>
 #include <imgui.h>
+#include <iterator>
 #include <string>
 
 #include "debug/overlay.h"
@@ -130,6 +132,23 @@ void status_notifications() {
         notify({.id = "status.mod", .title = line, .tone = Tone::Info, .seconds = 0.0});
     } else {
         dismiss("status.mod");
+    }
+    // The mods' cards (openrac_api.play_card) that changed.
+    for (mods::ModCard& c : mods::take_mod_cards()) {
+        if (c.title.empty()) {
+            dismiss(c.id);
+            continue;
+        }
+        static constexpr Tone kTones[] =
+            {Tone::Info, Tone::Done, Tone::Warning, Tone::Error, Tone::Bolt};
+        notify({
+            .id = std::move(c.id),
+            .title = std::move(c.title),
+            .text = std::move(c.text),
+            .tone = kTones[std::min<std::size_t>(c.icon, std::size(kTones) - 1)],
+            .seconds = c.seconds,
+            .progress = c.progress,
+        });
     }
 }
 
