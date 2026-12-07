@@ -2279,6 +2279,10 @@ void LevelScene::draw_visible_layer(
     // reference first, writing depth, then the rest without.
     const auto moby_steps = moby_colour_steps(input.opaque_effects);
     const int steps = mobys ? static_cast<int>(moby_steps.size()) : passes;
+    // Depth-only copies (blend 6) switch the colour writes per group; others leave the mask alone.
+    const bool depth_copies = mobys && std::ranges::any_of(groups, [](const Group& g) {
+                                  return g.blend == 6;
+                              });
     for (int step = 0; step < steps; ++step) {
         const MobyPassStep moby_step =
             mobys ? moby_steps[static_cast<std::size_t>(step)] : MobyPassStep{};
@@ -2467,7 +2471,6 @@ void LevelScene::draw_visible_layer(
                                                                                         : GL_EQUAL;
         glDepthFunc(reused ? reused_func : GL_GEQUAL);
         glDepthMask(reused ? GL_FALSE : GL_TRUE);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glUniform1i(program->uniform("metal_pass"), metal ? 1 : 0);
         glUniform1i(program->uniform("glow_pass"), mobys && pass == 1 ? 1 : 0);
         glUniform1i(program->uniform("translucent_pass"), translucent ? 1 : 0);
@@ -2561,7 +2564,7 @@ void LevelScene::draw_visible_layer(
                         m_lighting->bind_moby_model(*program, g.model);
                     }
                 }
-                if (effects) {
+                if (depth_copies) {
                     // A depth-only copy (blend 6) writes no colour.
                     const GLboolean writes = g.blend == 6 ? GL_FALSE : GL_TRUE;
                     glColorMask(writes, writes, writes, writes);
@@ -2937,7 +2940,10 @@ void LevelScene::draw_visible_layer(
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // The colour writes the copies turned off come back on.
+    if (depth_copies) {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
     glDepthFunc(GL_GEQUAL);
     glBindVertexArray(0);
     if (stats::enabled()) {
