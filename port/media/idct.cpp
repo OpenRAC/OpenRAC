@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <numbers>
 
@@ -57,7 +58,7 @@ void inverse_dct(std::array<std::int32_t, 64>& block) {
 
     // Rows: tmp[v][x] = sum over u of F[v][u] * B[u][x]; all-zero rows stay zero.
     for (int v = 0; v < 8; ++v) {
-        float* out = &tmp[v * 8];
+        float* out = &tmp[static_cast<std::size_t>(v) * 8];
 
         // Each coefficient of the row contributes its cosine to every sample of the row.
         for (int u = 0; u < 8; ++u) {
@@ -82,7 +83,7 @@ void inverse_dct(std::array<std::int32_t, 64>& block) {
 
     // Each transformed row contributes to the samples of every column.
     for (int v = 0; v < 8; ++v) {
-        const float* t = &tmp[v * 8];
+        const float* t = &tmp[static_cast<std::size_t>(v) * 8];
         bool zero = true;
 
         // Find out whether the whole row is zero.
@@ -98,7 +99,7 @@ void inverse_dct(std::array<std::int32_t, 64>& block) {
         // Spread the row across the output rows with the weights of its basis function.
         for (int y = 0; y < 8; ++y) {
             const float w = b[v][y];
-            float* o = &out[y * 8];
+            float* o = &out[static_cast<std::size_t>(y) * 8];
 
             // Add the row's contribution to each sample of the output row.
             for (int x = 0; x < 8; ++x) {

@@ -48,10 +48,10 @@ public:
     }
 
     // The number of bits one lookup peeks: the length of the longest code.
-    unsigned max_length() const { return m_bits; }
+    [[nodiscard]] unsigned max_length() const { return m_bits; }
 
     // The sum of 2^-length over the codes (1 for a complete code).
-    double kraft() const;
+    [[nodiscard]] double kraft() const;
 
 private:
     // What one value of the next `m_bits` bits decodes to.

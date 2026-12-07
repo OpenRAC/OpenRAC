@@ -42,7 +42,7 @@ public:
     VideoError(std::size_t offset, const std::string& message);
 
     // The byte offset in the elementary stream where the problem was found.
-    std::size_t offset() const { return m_offset; }
+    [[nodiscard]] std::size_t offset() const { return m_offset; }
 
 private:
     // The offset the error carries.
@@ -72,7 +72,7 @@ struct VideoSequence {
     bool load_non_intra = false;       // The header carried a non-intra quantiser matrix.
 
     // The frame rate as a number.
-    double fps() const { return static_cast<double>(fps_num) / fps_den; }
+    [[nodiscard]] double fps() const { return static_cast<double>(fps_num) / fps_den; }
 };
 
 // A decoded picture: 8-bit Y, Cb, Cr planes, 4:2:0 (strides width, width / 2).
@@ -133,7 +133,7 @@ public:
     std::shared_ptr<const VideoFrame> next_frame();
 
     // What has been counted so far.
-    const VideoStats& stats() const { return m_stats; }
+    [[nodiscard]] const VideoStats& stats() const { return m_stats; }
 
 private:
     // Reads the next start code and what it introduces. False when the stream has run out.
@@ -145,8 +145,18 @@ private:
     // Decodes the picture whose header starts at `sc`; returns the offset of the start code
     // after its slices.
     std::size_t picture(std::size_t sc);
+    // Queues a decoded picture for output: a B picture at once, a reference frame held back
+    // until the next reference arrives, which it then replaces as the newer reference.
+    void output_picture(std::shared_ptr<const VideoFrame> frame);
+    // The forward and backward references of a picture of type `type` whose header is at `sc`;
+    // null where the picture has none. Throws VideoError for a P picture before any reference.
+    [[nodiscard]] std::array<std::shared_ptr<const VideoFrame>, 2> references(
+        PictureType type, std::size_t sc
+    ) const;
+    // Queues the held reference frame for output, if there is one.
+    void release_held();
     // The start code value (the byte after `00 00 01`) at `sc`, or -1 past the end of the data.
-    int code_at(std::size_t sc) const;
+    [[nodiscard]] int code_at(std::size_t sc) const;
 
     // The elementary stream.
     std::vector<std::uint8_t> m_data;
