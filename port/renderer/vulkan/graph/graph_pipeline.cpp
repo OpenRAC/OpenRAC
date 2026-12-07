@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <stdexcept>
 
+#include "renderer/settings/render_opt.h"
 #include "renderer/vulkan/graph/graph_barriers.h"
 #include "renderer/vulkan/graph/graph_execution_internal.h"
 #include "renderer/vulkan/graph/graph_immediate_work.h"
@@ -22,6 +24,20 @@ std::atomic<std::uint64_t> next_material_scope{1};
 constexpr graph::State kMaterialRead{
     graph::Stage::FragmentShader, graph::Access::Read, graph::Layout::Sampled
 };
+
+// The last draw check that passed. A scope's declaration never changes, so a draw with the same
+// target and attachment use passes again without walking the declaration.
+struct DrawCheck {
+    std::uint64_t scope = 0;
+    const Image* colour = nullptr;
+    const Image* depth = nullptr;
+    VkImage colour_image = VK_NULL_HANDLE;
+    VkImage depth_image = VK_NULL_HANDLE;
+    unsigned uses = 0;
+    bool operator==(const DrawCheck&) const = default;
+};
+
+thread_local DrawCheck last_draw_check;
 
 const graph::Pass* compute_pass() {
     return preparing_compute ? &preparing_compute->pass
@@ -444,6 +460,29 @@ void validate_pipeline_draw(const Target& target) {
     if (!active_pass) {
         return;
     }
+    const auto& state = g->state;
+    const bool colour_write = std::ranges::any_of(state.colour_mask, std::identity{});
+    const bool stencil = state.stencil_test && target.depth && has_stencil(target.depth->format);
+    const auto modifies = [](const StencilFace& face) {
+        return face.sfail != gl::GL_KEEP || face.dpfail != gl::GL_KEEP
+               || face.dppass != gl::GL_KEEP;
+    };
+    const bool stencil_write = stencil && (state.stencil_write_mask & 0xff) != 0
+                               && (modifies(state.stencil_front) || modifies(state.stencil_back));
+    const DrawCheck check{
+        active_pass->material_scope,
+        target.colour,
+        target.depth,
+        target.colour ? target.colour->image : VK_NULL_HANDLE,
+        target.depth ? target.depth->image : VK_NULL_HANDLE,
+        (colour_write ? 1u : 0u) | (state.depth_test ? 2u : 0u)
+            | (state.depth_test && state.depth_mask ? 4u : 0u) | (stencil ? 8u : 0u)
+            | (stencil_write ? 16u : 0u)
+    };
+    if (check == last_draw_check
+        && renderer::render_opt::enabled(renderer::render_opt::Opt::VkDrawCheckReuse)) {
+        return;
+    }
     for (const auto& use : active_pass->pass.images) {
         const auto layout = use.state.layout;
         if (layout != graph::Layout::ColourAttachment && layout != graph::Layout::DepthAttachment) {
@@ -455,22 +494,16 @@ void validate_pipeline_draw(const Target& target) {
             throw std::runtime_error(active_pass->pass.name + ": draw uses a different attachment");
         }
     }
-    const auto& state = g->state;
-    if (std::ranges::any_of(state.colour_mask, [](bool enabled) { return enabled; })) {
+    if (colour_write) {
         validate_attachment_access(target.colour, graph::Aspect::Colour, true);
     }
     if (state.depth_test) {
         validate_attachment_access(target.depth, graph::Aspect::Depth, state.depth_mask);
     }
-    if (state.stencil_test && target.depth && has_stencil(target.depth->format)) {
-        const auto modifies = [](const StencilFace& face) {
-            return face.sfail != gl::GL_KEEP || face.dpfail != gl::GL_KEEP
-                   || face.dppass != gl::GL_KEEP;
-        };
-        const bool write = (state.stencil_write_mask & 0xff) != 0
-                           && (modifies(state.stencil_front) || modifies(state.stencil_back));
-        validate_attachment_access(target.depth, graph::Aspect::Stencil, write);
+    if (stencil) {
+        validate_attachment_access(target.depth, graph::Aspect::Stencil, stencil_write);
     }
+    last_draw_check = check;
 }
 
 // Clears use attachment stages even when implemented as a native rendering load operation.

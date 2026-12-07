@@ -80,6 +80,7 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `spirv-disk-cache` | on | none (exact) | What glslang made of each program and stage is kept beside the pipeline cache, so a warm start and a level load run no glslang ([R-12](#r-12-spir-v-kept-between-runs)). |
 | `vk-persistent-descriptors` | on | none (exact) | On the path without bindless materials, a descriptor set binding only textures, samplers and the frame's ring is kept across frames instead of made each frame ([R-14](#r-14-descriptor-sets-kept-across-frames)). |
 | `vk-last-pipeline` | on | none (exact) | Each program keeps its last graphics pipeline and the whole key it was found by; a draw with the same key takes it back before hashing the key or looking it up ([vk-last-pipeline](#vk-last-pipeline-a-programs-last-pipeline)). |
+| `vk-draw-check-reuse` | on | none (exact) | A draw with the same pass, attachments and attachment use as the last checked draw skips the check against the pass's declaration ([vk-draw-check-reuse](#vk-draw-check-reuse-one-check-per-draw-state)). |
 | `vk-sampled-image-reuse` | on | none (exact) | Graphics draws reuse the resolved view and sampler for a texture unit when its image allocation, mip range and sampler parameters match. Layout checks and image read tracking still run for each draw. |
 | `vk-material-record-fast-path` | on | none (exact) | Native material pages skip texture capacity lookups when all sampler roles fit. Packed records hash two 32-bit words at a time while retaining exact record comparison and one index per indirect draw. |
 | `fsr-motion-batch` | on | none (exact) | Enhanced Vulkan with FSR only: the object-motion pass instances consecutive objects of one geometry and material from one pose buffer instead of one draw per object ([fsr-motion-batch](#fsr-motion-batch-object-motion-in-batches)). |
@@ -1779,6 +1780,18 @@ either way, and the saving is the CPU time of the hash and the table probe in `v
 **Equivalence.** `render_equivalence_vulkan` draws the entry on and off in every scenario,
 Enhanced off and on, byte for byte under the validation layer. `vulkan_uniform` has the author's
 test of alternating depth and blend states through one program.
+
+## vk-draw-check-reuse: one check per draw state
+
+Each Vulkan draw checks that its colour and depth targets, and how it uses them (colour writes,
+depth test and write, stencil), match what its graph pass declared (`validate_pipeline_draw`).
+A pass's declaration does not change while it records, so the result only depends on the pass,
+the two images and those flags. The last passed check is kept; a draw with the same values skips
+the walk over the declaration. Nothing recorded changes. On rac2 Oozla under callgrind (Turnip
+Adreno 630 shim) the check fell from about 650 to 130 instructions a draw, about 8% of the
+draw's own CPU cost; the many small effect draws gain the most.
+
+**Equivalence.** `render_equivalence_vulkan` draws the entry on and off, byte for byte.
 
 ## vk-pipeline-library: pipelines linked from parts
 
