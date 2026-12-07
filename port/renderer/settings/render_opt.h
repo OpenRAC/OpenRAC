@@ -123,10 +123,11 @@ enum class Opt : std::uint8_t {
     ShadowFarQuarter,
     ProbeSelectionDirectDepth,  // probe-selection-direct-depth: sample the depth-only prepass directly
     BlurOnlySkipInputs,  // blur-only-skip-inputs: omit reconstruction inputs with no consumer
+    VkPassTape,  // vk-pass-tape: a deferred pass's commands go into the frame's buffer, not a secondary
 };
 
-// The number of entries: BlurOnlySkipInputs is the last enumerator of Opt.
-inline constexpr std::size_t kOptCount = static_cast<std::size_t>(Opt::BlurOnlySkipInputs) + 1;
+// The number of entries: VkPassTape is the last enumerator of Opt.
+inline constexpr std::size_t kOptCount = static_cast<std::size_t>(Opt::VkPassTape) + 1;
 
 // How far the frames an optimisation draws may differ from its reference path's. The default,
 // zero, is byte-identical frames; anything else is a tolerance the maintainers accepted, named in

@@ -155,6 +155,11 @@ if(TARGET openrac_renderer_vulkan AND TARGET openrac_viewer_lib)
       FIXTURES_REQUIRED render_equivalence_baselines ENVIRONMENT
       "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SCROLLING_SHADOWS=1")
   endif()
+  # The pass tape is on only for Adreno before 650: forced on here, against secondary buffers.
+  add_test(NAME pass_tape_vulkan COMMAND render_equivalence_test --opt vk-pass-tape)
+  set_tests_properties(pass_tape_vulkan PROPERTIES SKIP_RETURN_CODE 77
+    LABELS render-equivalence ENVIRONMENT
+    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_PASS_TAPE=1")
   option(OPENRAC_VULKAN_TEST_SEED_CACHE
     "Seed selected Vulkan rendering tests from the local equivalence build" OFF)
   set(vulkan_seed_tests ${equivalence_tests})
