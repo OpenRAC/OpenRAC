@@ -159,8 +159,10 @@ constexpr std::int32_t kTeslaBarrierClass = 4498;
 // pack of the disc, the armour's unless one of four flags names another (func_00292078). The export
 // has each pack past the first as a class of its own (extractor/moby_class.py, HERO_LOOK_CLASSES).
 // He wears the last loaded armour (0x001A7290), not the owned one (0x001A7A18): the vendor
-// loads the armour under the cursor.
+// loads the armour under the cursor. Looks past the disc's eight are a mod's: its classes.json
+// adds the class, and a level without it draws his own (the frame falls back to the moby's class).
 constexpr std::int32_t kHeroLookClasses = 6000;
+constexpr std::int32_t kHeroLooks = 2000;  // classes 6001-7999
 
 // The wrench is loaded the same way, by the form the game has (func_00292408): the word at
 // wrench_form is the pack it loaded, the wrench's record's level (+4 of its row of the item table).
@@ -231,7 +233,7 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const Release& r) {
             break;
         }
     }
-    return look > 0 && look <= 8 ? kHeroLookClasses + look : -1;
+    return look > 0 && look < kHeroLooks ? kHeroLookClasses + look : -1;
 }
 
 // Captures the position used by a callback-only moby's draw (nanotech's, the shield's) without
