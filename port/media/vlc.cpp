@@ -357,10 +357,11 @@ constexpr VlcCode kDctOne[] = {
 // ---- Building a table ----
 
 VlcTable::VlcTable(std::span<const VlcCode> codes) {
+    // One code turned from its printed text into bits.
     struct Parsed {
-        std::uint32_t code;
-        unsigned length;
-        std::int16_t value;
+        std::uint32_t code;  // The code's bits, right-aligned.
+        unsigned length;     // The code's length in bits.
+        std::int16_t value;  // What it decodes to.
     };
 
     std::vector<Parsed> parsed;

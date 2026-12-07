@@ -10,9 +10,9 @@
 // player that hands out the frame due at a time and the audio as the output
 // pulls it.
 //
-// Audio channel: RAC1 (NTSC-U `StartPssMovie`) passes the game's language
-// as the ADPCM channel (0 English, 2 French, 3 German, 4 Spanish, 5
-// Italian); the files carry channel 0 only or 0, 2, 3, 4, 5. A language
+// Audio channel: RAC1 (NTSC-U) passes the game's language as the ADPCM channel (0 English, 2
+// French, 3 German, 4 Spanish, 5 Italian) (seen in game code: StartPssMovie); the files carry
+// channel 0 only or 0, 2, 3, 4, 5. A language
 // whose channel is missing falls back to channel 0 here (the game would get
 // no audio). The other games' channel numbering is not known yet; the caller
 // passes the channel it wants.
@@ -98,9 +98,10 @@ private:
     std::vector<std::uint8_t> m_channels;
 };
 
-// Plays a Movie against a clock. The audio may be pulled from the audio
-// thread while the game's thread asks for frames: the audio is fixed after
-// open and its cursor is atomic.
+// Plays a Movie against a clock.
+//
+// Owns the movie. read_audio() may run on the audio thread while the game's thread asks for frames:
+// the audio is fixed after open and its cursor is atomic.
 class MoviePlayer {
 public:
     // Takes the movie to play; playback starts at its beginning.

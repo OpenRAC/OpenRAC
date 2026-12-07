@@ -63,7 +63,7 @@ VideoError::VideoError(std::size_t offset, const std::string& message)
 
 namespace {
 
-// Start codes (the byte after `00 00 01`, Table 6-1) and extension ids (Table 6-2).
+// Start codes (the byte after `00 00 01`, Table 6-1) and extension ids (Table 6-2) (documented).
 constexpr int kPictureStartCode = 0x00;
 constexpr int kFirstSliceStartCode = 0x01;
 constexpr int kLastSliceStartCode = 0xaf;
@@ -90,7 +90,7 @@ template <typename... Args>
 
 // ---- Parameters and state ----
 
-// quantiser_scale for q_scale_type = 1 (Table 7-6); type 0 is 2 * code.
+// quantiser_scale for q_scale_type = 1 (Table 7-6); type 0 is 2 * code (documented).
 constexpr std::uint8_t kNonLinearQuantiser[32] = {
     0,  1,  2,  3,  4,  5,  6,  7,  8,  10, 12, 14, 16, 18, 20,  22,
     24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 104, 112,
@@ -113,18 +113,19 @@ struct PictureParams {
 // lines, from reference field sel[r][s]; vertical components in field lines).
 // Vectors in half samples; s 0 forward, 1 backward.
 struct Motion {
-    bool field = false;
-    std::array<std::array<std::array<int, 2>, 2>, 2> mv{};
-    std::array<std::array<bool, 2>, 2> sel{};
+    bool field = false;                                     // True for field prediction.
+    std::array<std::array<std::array<int, 2>, 2>, 2> mv{};  // The vectors, mv[r][s][t].
+    std::array<std::array<bool, 2>, 2> sel{};               // The reference field, sel[r][s].
 };
 
+// The motion vector predictors PMV[r][s][t] of the standard's section 7.6.3 (documented).
 using Predictors = std::array<std::array<std::array<int, 2>, 2>, 2>;
 
 // What carries from one macroblock of a slice to the next.
 struct SliceState {
     int qscale = 0;                // The quantiser_scale in force.
     std::array<int, 3> dc_pred{};  // The DC predictors of Y, Cb and Cr.
-    Predictors pmv{};              // PMV[r][s][t]
+    Predictors pmv{};              // The motion vector predictors.
     // The previous macroblock's motion flags (a skipped B macroblock repeats
     // its directions).
     std::int16_t prev_flags = 0;
@@ -143,9 +144,9 @@ struct SliceContext {
 
 // A macroblock's samples: luma 16x16, Cb and Cr 8x8, raster order.
 struct MacroblockSamples {
-    std::array<std::uint8_t, 256> y{};
-    std::array<std::uint8_t, 64> cb{};
-    std::array<std::uint8_t, 64> cr{};
+    std::array<std::uint8_t, 256> y{};  // Luma, 16 by 16.
+    std::array<std::uint8_t, 64> cb{};  // Cb, 8 by 8.
+    std::array<std::uint8_t, 64> cr{};  // Cr, 8 by 8.
 
     // Puts block b's IDCT output: intra blocks are the samples, others are
     // added to the prediction; clamped to 0..255. Luma blocks 0..3 cover the
