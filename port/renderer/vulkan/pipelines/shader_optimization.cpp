@@ -109,8 +109,13 @@ bool compile_spirv_for_analysis(
 bool compile_spirv(
     const glslang::TIntermediate& intermediate, std::vector<std::uint32_t>& code, std::string& log
 ) {
-    return compile_spirv_for_analysis(intermediate, code, log)
-           && optimize_spirv(code, log, intermediate.getStage());
+    if (!compile_spirv_for_analysis(intermediate, code, log)) {
+        return false;
+    }
+
+    // Desktop drivers optimize SPIR-V themselves, and AMD's lost glow faces on optimized modules.
+    // Phones' weaker drivers keep the passes.
+    return !OPENRAC_SHADER_OPTIMIZE || optimize_spirv(code, log, intermediate.getStage());
 }
 
 }  // namespace openrac::vkgl::compiler_detail
