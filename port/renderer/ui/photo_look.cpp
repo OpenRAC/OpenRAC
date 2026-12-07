@@ -78,7 +78,7 @@ bool ready() {
     std::string error;
     // Without the shader there is no look: the picture stays as the game drew it.
     if (!s->shader.build("Photo look", kVertex, kFragment, error)) {
-        log::error("Photo mode's look is off: {}", error);
+        log::error("photo mode: the look is off: {}", error);
         s->failed = true;
         return false;
     }
@@ -220,7 +220,7 @@ void apply_to(
     // Without a copy to read, the picture stays as the game drew it.
     if (!fit(s->copy, width, height)) {
         s->failed = true;
-        log::error("Photo mode's look is off: its framebuffer is incomplete");
+        log::error("photo mode: the look is off, its framebuffer is incomplete");
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         return;
     }

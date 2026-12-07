@@ -80,16 +80,16 @@ struct PoseChoice {
 };
 
 struct PhotoView {
-    bool orbit = true;         // Turns round `pivot`; otherwise it flies freely.
-    scene::Vec3 pivot{};       // The hero's chest when photo mode began, in game units.
-    float limit = 0;           // The farthest the eye goes from `pivot`, in game units; 0 no limit.
-    bool walls = true;         // The eye stays on the pivot's side of the level's walls.
-    float zoom = 1;            // The game lens's focal length times this: above 1 narrows the view.
-    float roll = 0;            // Radians the picture turns about the view axis, clockwise positive.
-    float nearer = 0;          // Game units the eye comes nearer this frame (a two-finger pinch).
-    bool hide_hero = false;    // Ratchet and his shadow are left out of the picture.
-    float depth_blur = 0;      // The depth blur's strength, 0 (off) to 1; eased.
-    float depth_range = 0;     // The sharp part's depth, a share of the focus distance.
+    bool orbit = true;       // Turns round `pivot`; otherwise it flies freely.
+    scene::Vec3 pivot{};     // The hero's chest when photo mode began, in game units.
+    float limit = 0;         // The farthest the eye goes from `pivot`, in game units; 0 no limit.
+    bool walls = true;       // The eye stays on the pivot's side of the level's walls.
+    float zoom = 1;          // The game lens's focal length times this: above 1 narrows the view.
+    float roll = 0;          // Radians the picture turns about the view axis, clockwise positive.
+    float nearer = 0;        // Game units the eye comes nearer this frame (a two-finger pinch).
+    bool hide_hero = false;  // Ratchet and his shadow are left out of the picture.
+    float depth_blur = 0;    // The depth blur's strength, 0 (off) to 1; eased.
+    float depth_range = 0;   // The sharp part's depth, a share of the focus distance.
     std::array<float, 2> focus{0.5f, 0.5f};  // The focus point, 0 to 1 across the picture.
     std::optional<PhotoPose> go_to;  // A saved view the camera glides back to, new each go_serial.
     std::uint64_t go_serial = 0;

@@ -29,7 +29,7 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
     if (width <= 0 || height <= 0
         || ((g_copy.width() != width || g_copy.height() != height)
             && !g_copy.create_colour(width, height, error))) {
-        log::error("Photo mode's large photo could not be taken: {}", error);
+        log::error("photo mode: the large photo could not be taken: {}", error);
         return;
     }
     frame.blit_to(g_copy.id(), width, height);

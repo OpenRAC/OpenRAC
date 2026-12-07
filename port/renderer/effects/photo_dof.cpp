@@ -76,7 +76,7 @@ void PhotoDof::apply(
         && (m_focus[1].id() || m_focus[1].create(1, 1, error, 1, false, true));
     // Without its shaders or targets the picture stays as drawn.
     if (!sized) {
-        log::error("Photo depth blur disabled: {}", error);
+        log::error("photo mode: depth blur off: {}", error);
         m_failed = true;
         return;
     }

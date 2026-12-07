@@ -39,9 +39,9 @@ void hold_back_input() {
     }
 }
 
-constexpr float kChest = 1.0f;         // game units above the hero's feet the orbit turns round
-constexpr float kNearLimit = 6.0f;     // game units: Limit "Near"
-constexpr float kMostPoses = 255.0f;   // Pose's slider end: no class has more sequences
+constexpr float kChest = 1.0f;        // game units above the hero's feet the orbit turns round
+constexpr float kNearLimit = 6.0f;    // game units: Limit "Near"
+constexpr float kMostPoses = 255.0f;  // Pose's slider end: no class has more sequences
 constexpr int kDepthBlur = 3;
 constexpr int kShotWaitFrames = 90;  // frames a large photo may take before it is given up
 // The most pixels a large photo's frame may have: its targets and copies take about 30 bytes a
@@ -1053,17 +1053,17 @@ struct Motion {
     float tab_dir = 1.0f;                 // its way: 1 to the right, -1 to the left
     float pick_x = -1.0f;  // the picked chip's highlight, from the row's left (below 0: none yet)
     float pick_w = 0.0f;
-    float slide = 0.0f;                        // the open row's slide
-    float slide_from = 0.0f;                   // the last tab's row's slide, as it fades out
-    float drag = -1.0f;      // the open row's slide a finger set (below 0: it follows the pick)
-    float drag_from = 0.0f;  // the slide when that drag began
-    int drag_pick = -1;      // the pick then: a new pick lets the row follow it again
-    bool dragging = false;   // a finger is sliding the row now
-    float width = 0.0f;                        // the bar's inner width
-    int tip = -1;                              // the setting whose tip is shown
-    int tip_from = -1;                         // the one before, fading out
-    float tip_t = 1.0f;                        // 0 to 1: the change of tip
-    float tip_w = 0.0f;                        // the tip plate's width
+    float slide = 0.0f;       // the open row's slide
+    float slide_from = 0.0f;  // the last tab's row's slide, as it fades out
+    float drag = -1.0f;       // the open row's slide a finger set (below 0: it follows the pick)
+    float drag_from = 0.0f;   // the slide when that drag began
+    int drag_pick = -1;       // the pick then: a new pick lets the row follow it again
+    bool dragging = false;    // a finger is sliding the row now
+    float width = 0.0f;       // the bar's inner width
+    int tip = -1;             // the setting whose tip is shown
+    int tip_from = -1;        // the one before, fading out
+    float tip_t = 1.0f;       // 0 to 1: the change of tip
+    float tip_w = 0.0f;       // the tip plate's width
     std::array<float, kSettingCount> knob{};   // each slider's knob, 0 to 1 along its track
     std::array<float, kSettingCount> track{};  // each slider's track: 0 hidden, 1 shown
     bool shoot_armed = false;                  // the photo is taken next frame, the lens settled
@@ -1547,6 +1547,7 @@ float top_line(ImDrawList* list, ImVec2 at, float height, float alpha, bool live
                                 : key_cap_width(next));
     }
     x += dp(24.0f);
+
     struct Action {
         const char* id;
         std::string key;
