@@ -12,7 +12,7 @@ does for Going Commando's releases, from what rac3-decomp proves:
   NTSC-U name; `match` (the same code), `differs` (NTSC-U's own code in that place), `none`;
 - release/release_names.json (release_rac3.py): every global's NTSC-U address;
 - release/release.json (by hand): the release's facts and the pairs and addresses checked by hand,
-  each with its evidence.
+  each with its evidence, and its own result_allow rows ("caller callee": why).
 
 It writes, in port/game/rac3-ntsc:
 
@@ -54,8 +54,8 @@ HOST_DEF = re.compile(r"^((?:unsigned |signed )?(?:void|int|float|gaddr|unsigned
                       r"uint32_t|int32_t)) (func_L\d\d_[0-9A-F]{8})\(([^)]*)\)\s*\{", re.M)
 MP_TOKEN = re.compile(r"\bmp_func_(?:L\d\d_)?[0-9A-F]{8}(?:__\w+)?\b")
 MADDR = re.compile(r"\bRAC3_MADDR\(\s*0x([0-9A-Fa-f]{1,8})u?\s*\)")
-ALIAS = re.compile(r"(func_[0-9A-F]{8})(_[0-9A-F]{8})")
-ALIAS_TOKEN = re.compile(r"\bfunc_[0-9A-F]{8}_[0-9A-F]{8}(?![0-9A-Za-z_])")
+ALIAS = re.compile(r"(func_(?:L\d\d_)?[0-9A-F]{8})(_[0-9A-F]{8})")
+ALIAS_TOKEN = re.compile(r"\bfunc_(?:L\d\d_)?[0-9A-F]{8}_[0-9A-F]{8}(?![0-9A-Za-z_])")
 RESIDENT_END = 0x001D5680  # below: the engine core, at the same addresses on both discs
 CORE_TEXT_END = 0x0013D420  # the engine core's code ends here (core.text 0x116F80-0x13D420)
 LITERAL = re.compile(r"\b0x(00[1-3][0-9A-Fa-f]{5})u?\b")  # an address of the executable's memory
@@ -296,9 +296,14 @@ def absent(name: str, names: Names) -> bool:
         # (I5BOOTN.ELF: PAL's func_00193590 and func_1488A8, which level 39's shared C calls), loaded over the boot
         # program's data. NTSC-U's port does not translate that executable.
         return True
+    alias = ALIAS.fullmatch(name)
+    if alias and alias.group(1).startswith("func_L"):
+        # A level function's per-caller spelling (func_L39_006ABFA8_006AE3D8): NTSC-U's function
+        # with PAL's caller place kept, as hostgen names it from the PAL C NTSC-U's levels build
+        # from. NTSC-U has it when its catalogue has the function.
+        return alias.group(1) not in names.us_level_names
     if re.fullmatch(r"func_L\d\d_[0-9A-F]{8}_\w+", name) and not name.endswith(("__game", "__frontbin")):
-        # A level copy's own spelling of PAL's (func_L39_006AE8F8_006AE3D8, after the place it is
-        # called from): no function of NTSC-U's catalogue.
+        # Any other level spelling with a tail: no function of NTSC-U's catalogue.
         return name not in names.us_level_names
     m = NAME.fullmatch(name)
     return bool(m) and m.group(1) == "func" and (
@@ -478,6 +483,10 @@ def main(argv: list[str] | None = None) -> int:
             if any(absent(c, names) for c in new):
                 continue
             allow.append("\t".join([*new, *cols[2:]]))
+        # release.json's own rows (caller, callee: why), for NTSC-U's calls PAL has no row for.
+        for pair, why in hand.get("result_allow", {}).items():
+            if not pair.startswith("about"):
+                allow.append("\t".join([*pair.split(" ", 1), why]))
         put(primary["result_allow"], "\n".join(allow) + "\n")
 
     # libraries.tsv: the rows renamed.

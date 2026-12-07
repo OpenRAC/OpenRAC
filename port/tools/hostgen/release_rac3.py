@@ -157,7 +157,7 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     # with its __frontbin suffix): functions map.tsv does not pair yet, taken as `match`.
     pairs = pairs or {}
     def paired(r: list[str]) -> str | None:
-        return pairs.get(f"{r[0]}__frontbin" if r[1] == "frontbin" else r[0]) if r[1] in ("boot_elf", "frontbin") else None
+        return pairs.get(f"{r[0]}__frontbin" if r[1] == "frontbin" else r[0]) if r[1] in ("boot_elf", "frontbin", "levels") else None
     rows = [[*r[:2], paired(r), *r[3:6], "match", *r[7:]] if paired(r) else r for r in rows]
     for pal, program, us, _place, _size, state, status, *_ in rows:
         k = key(pal)
@@ -264,15 +264,18 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     pal_first = {v: k for k, v in first_places(source / "config/levels/functions.tsv").items()}
     us_first = first_places(source / "config/us/levels/functions.tsv")
     pal_front = {r[0] for r in rows if r[1] == "frontbin"}
-    us_front = {r[2] for r in rows if r[1] == "frontbin"}
 
     def us_level_own(word: str) -> str | None:
         """src/us/levels' name for WORD: its own (an NTSC-U name), or frontbin's NTSC-U name for a
-        PAL front-end name no NTSC-U front-end function has; None for a global or a marked name."""
+        PAL front-end name no NTSC-U level copy has; None for a global or a marked name. A level
+        calls only level copies, so a PAL front-end name whose NTSC-U spelling has no copy in the
+        levels is PAL's even where an NTSC-U front-end function has that spelling: func_0038CAD0
+        there is PAL's (NTSC-U's func_00388398, the level copy at 01:0040BA90 the disc calls), not
+        NTSC-U's func_0038CAD0, which no level has."""
         m = release.NAME.fullmatch(word)
         if m is None or m.group(1) != "func" or m.group(2):
             return None
-        if word in pal_front and word not in us_front:
+        if word in pal_front and word not in us_first:
             return level_front.get(key(word))
         return word
     for program, words in used.items():

@@ -153,10 +153,12 @@ std::size_t instruction_count(std::span<const std::uint32_t> code, std::uint32_t
     return count;
 }
 
-// Performance passes inline helper calls while retaining shader specialization constants.
+// Performance passes inline helper calls while retaining shader specialization constants. Builds
+// without them (desktop) keep the calls.
 void test_performance_optimization() {
     // SPIR-V's OpFunctionCall and OpSpecConstant instruction numbers.
     constexpr std::uint32_t kFunctionCall = 57, kSpecConstant = 50;
+    constexpr bool kOptimized = OPENRAC_SHADER_OPTIMIZE != 0;
     const std::string vertex = "#version 410 core\nlayout(location=0) in vec3 position; "
                                "vec4 transform(vec3 p){return vec4(p,1);} "
                                "void main(){gl_Position=transform(position);}";
@@ -167,8 +169,8 @@ void test_performance_optimization() {
     CompiledProgram compiled;
     std::string error;
     CHECK(compiler_detail::compile_program_fresh(vertex, fragment, compiled, error));
-    CHECK(instruction_count(compiled.vertex, kFunctionCall) == 0);
-    CHECK(instruction_count(compiled.fragment, kFunctionCall) == 0);
+    CHECK((instruction_count(compiled.vertex, kFunctionCall) == 0) == kOptimized);
+    CHECK((instruction_count(compiled.fragment, kFunctionCall) == 0) == kOptimized);
     CHECK(instruction_count(compiled.fragment, kSpecConstant) == 1);
 
     const std::string compute =
@@ -183,7 +185,7 @@ void test_performance_optimization() {
     NativeComputeShader native;
     CHECK(compiler_detail::compile_native_fresh(compute, {}, {}, native, error));
     CHECK(!native.code.empty());
-    CHECK(instruction_count(native.code, kFunctionCall) == 0);
+    CHECK((instruction_count(native.code, kFunctionCall) == 0) == kOptimized);
 }
 
 // Compiles synthetic sources, round-trips their complete reflection and rejects corrupt archives.
