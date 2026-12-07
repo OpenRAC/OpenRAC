@@ -32,6 +32,14 @@ add_library(openrac_ps2 STATIC
 )
 target_include_directories(openrac_ps2 PUBLIC src/ps2 src)
 
+# The renderer tests' PS2 model: the port's display lists (OPENRAC_LIST_STREAM) drawn tick by tick
+# (docs/port/RENDER_ORACLE.md).
+add_library(openrac_oracle STATIC src/oracle/oracle.cpp src/oracle/calls.cpp)
+target_include_directories(openrac_oracle PUBLIC src)
+target_link_libraries(openrac_oracle PUBLIC openrac_ps2)
+add_executable(openrac-gsref src/app/gsref.cpp)
+target_link_libraries(openrac-gsref PRIVATE openrac_oracle)
+
 # The games' sound library, sound effect side: banks, scripts, voices.
 add_library(openrac_snd STATIC
   src/snd/bank.cpp
@@ -103,6 +111,9 @@ add_test(NAME vu COMMAND openrac-vu-tests)
 add_executable(openrac-snd-tests tests/test_snd.cpp)
 target_link_libraries(openrac-snd-tests PRIVATE openrac_snd)
 add_test(NAME snd COMMAND openrac-snd-tests)
+add_executable(openrac-oracle-tests tests/test_oracle.cpp)
+target_link_libraries(openrac-oracle-tests PRIVATE openrac_oracle)
+add_test(NAME oracle COMMAND openrac-oracle-tests WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 add_executable(openrac-fcheck-tests tests/test_fcheck.cpp)
 target_link_libraries(openrac-fcheck-tests PRIVATE openrac_sys)
 add_test(NAME fcheck COMMAND openrac-fcheck-tests $<TARGET_FILE:openrac-fcheck> ${CMAKE_CURRENT_BINARY_DIR}/fcheck-tests)

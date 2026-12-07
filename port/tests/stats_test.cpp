@@ -9,12 +9,15 @@
 // table does not hold as a flag starts off.
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <semaphore>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "check.h"
 #include "common/env.h"
@@ -24,6 +27,27 @@ namespace {
 
 namespace env = openrac::env;
 namespace stats = openrac::stats;
+
+class CountingResource : public std::pmr::memory_resource {
+public:
+    std::atomic<std::size_t> allocations{0};
+
+private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        ++allocations;
+        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* ptr, std::size_t bytes, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(ptr, bytes, alignment);
+    }
+
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
+    }
+};
+
+CountingResource profiling_storage;
 
 // The variables the port's modules declare through stats::probe, all 31: what probe accepted
 // while it called getenv, on when set to anything, is what each row of the table must keep.
@@ -202,6 +226,97 @@ void test_frame_counter_measurements_have_their_own_client() {
     CHECK(!stats::enabled());
 }
 
+void test_overlapping_frame_recordings() {
+    stats::set_enabled(stats::Client::Overlay, true);
+    stats::begin_frame(stats::FrameKind::Tick, 101);
+    stats::gauge("previous tick", 1);
+    stats::add_gauge("view total", 2);
+    stats::count(stats::Counter::DrawCalls, 2);
+    auto render = stats::take_frame();
+    std::binary_semaphore submitted{0};
+    std::binary_semaphore resume{0};
+    std::thread worker([&] {
+        stats::enter_render_thread();
+        const stats::FrameBinding binding(render);
+        const stats::Scope section("worker");
+        stats::count(stats::Counter::DrawCalls, 3);
+        stats::gpu_frame_result(stats::gpu_frame_begin(), 2.5);
+        submitted.release();
+        resume.acquire();
+        stats::gauge("rendered", 1);
+        stats::add_gauge("view total", 3);
+        stats::add_gauge("view total", 4);
+        stats::gauge("previous tick", 2);
+    });
+    submitted.acquire();
+    stats::begin_frame(stats::FrameKind::Tick, 102);
+    stats::add_gauge("view total", 7);
+    {
+        const stats::Scope section("next tick");
+        stats::count(stats::Counter::DrawCalls, 7);
+    }
+    const auto* last = stats::history(0);
+    CHECK(last == nullptr || last->tick < 101);
+    resume.release();
+    worker.join();
+    {
+        stats::FrameBinding previous(render);
+        stats::collect_gpu_results();
+        previous.complete();
+    }
+    const auto draws = static_cast<std::size_t>(stats::Counter::DrawCalls);
+    const auto gauge_value = [](const stats::Frame* frame,
+                                std::string_view name) -> std::optional<double> {
+        if (frame) {
+            for (const auto& [key, value] : frame->gauges) {
+                if (key == name) {
+                    return value;
+                }
+            }
+        }
+        return std::nullopt;
+    };
+    const auto* rendered = stats::history(0);
+    CHECK(rendered != nullptr && rendered->tick == 101 && rendered->counters[draws] == 5);
+    CHECK(rendered != nullptr && rendered->gpu_ms() == 2.5 && rendered->pending_gpu == 0);
+    CHECK(rendered != nullptr && rendered->sections.size() == 1);
+    CHECK(gauge_value(rendered, "view total") == 9);
+    CHECK(gauge_value(rendered, "previous tick") == 2);
+    stats::begin_frame(stats::FrameKind::Tick, 103);
+    const auto* tick = stats::history(0);
+    CHECK(tick != nullptr && tick->tick == 102 && tick->counters[draws] == 7);
+    CHECK(
+        tick != nullptr && tick->sections.size() == 1 && tick->sections.front().name == "next tick"
+    );
+    CHECK(gauge_value(tick, "view total") == 7);
+    stats::set_enabled(stats::Client::Overlay, false);
+}
+
+void test_recording_reuses_warmed_storage() {
+    stats::set_enabled(stats::Client::Overlay, true);
+    const auto record = [](std::uint64_t tick) {
+        stats::begin_frame(stats::FrameKind::Tick, tick);
+        stats::count(stats::Counter::DrawCalls);
+        auto detached = stats::take_frame();
+        {
+            const stats::FrameBinding binding(detached);
+            const stats::Scope section("reused worker section");
+            stats::gauge("reused gauge", 1.0);
+            stats::count(stats::Counter::DrawCalls);
+        }
+        stats::restore_frame(detached);
+    };
+    for (std::uint64_t i = 0; i < stats::kHistory; ++i) {
+        record(i);
+    }
+    const auto warm_allocations = profiling_storage.allocations.load();
+    for (std::uint64_t i = 0; i < stats::kHistory; ++i) {
+        record(stats::kHistory + i);
+    }
+    CHECK(profiling_storage.allocations == warm_allocations);
+    stats::set_enabled(stats::Client::Overlay, false);
+}
+
 // The frames dump (a capture's .jsonl): one line of JSON a frame, its names escaped.
 void test_the_dump_writes_a_line_a_frame() {
     const std::string path = "stats_test_dump.jsonl";
@@ -237,8 +352,11 @@ void test_the_dump_writes_a_line_a_frame() {
 }  // namespace
 
 int main() {
+    std::pmr::set_default_resource(&profiling_storage);
     test_the_dump_writes_a_line_a_frame();
     test_frame_counter_measurements_have_their_own_client();
+    test_overlapping_frame_recordings();
+    test_recording_reuses_warmed_storage();
     set_the_variables();
     test_a_set_switch_is_on_whatever_its_value();
     test_an_unset_switch_is_off();

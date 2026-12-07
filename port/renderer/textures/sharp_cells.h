@@ -23,10 +23,12 @@ struct Picture {
 };
 
 // A part of a glyph atlas drawn into a cell: the part (atlas texels) and where it goes in the cell
-// (cell texels, may be fractions).
+// (cell texels, may be fractions). A part that `replaces` (a key's own picture) clears its place
+// first when a pack's picture of it has any texel, so the pack's shape is the only one there.
 struct Glyph {
     int ax = 0, ay = 0, aw = 0, ah = 0;
     float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    bool replaces = false;
 };
 
 // A cell of a texture: where it is (texels), its colours as the game's texels make them (RGB, w x h
@@ -45,13 +47,35 @@ struct Cell {
     std::vector<Glyph> glyphs;
 };
 
+// A glyph of a game font that has a square of the glyph atlas: its cell in the font (texels), its
+// square (atlas pixels, as Glyph's ax..ah), and how the square shows the cell: mirrored left to
+// right, and moved down by `first` font texels (and drawn again `second` down, when different).
+struct FontGlyph {
+    int fx = 0, fy = 0, fw = 0, fh = 0;
+    int ax = 0, ay = 0, aw = 0, ah = 0;
+    bool mirror = false;
+    int first = 0, second = 0;
+};
+
+// The game font a glyph atlas takes glyphs from: the font as the game made it (RGBA, alpha 0x80
+// opaque), so a texture pack finds its picture of the font, and its glyphs' squares.
+struct GlyphFont {
+    int width = 0, height = 0;
+    std::vector<std::uint8_t> rgba;
+    std::vector<FontGlyph> glyphs;
+};
+
 // A texture of `width` x `height` texels with sharper cells, and the atlas its cells' glyphs come
-// from (none: no cell has glyphs).
+// from (none: no cell has glyphs). `shown` is the atlas as a dump shows it to pack makers, the
+// same size, with this texture's own parts drawn in (none: the atlas itself); a pack still finds
+// its picture by the atlas's name. `font`: the game font some of the atlas's glyphs come from.
 struct Page {
     int width = 0, height = 0;
     int scale = 1;
     std::vector<Cell> cells;
     std::shared_ptr<const Picture> atlas;
+    std::shared_ptr<const Picture> shown;
+    std::shared_ptr<const GlyphFont> font;
 };
 
 // Who gave pages: the built-ins (kBuiltIn, the key prompts) or a mod (its handle). Each owner's
@@ -75,7 +99,7 @@ void set(std::vector<Page> pages);
 bool picture(int width, int height, const std::uint8_t* rgba, Picture& out);
 
 // A painted cell found by unpainted(): where it is, its sharper picture (RGB, `scale` times as
-// wide and tall), and its blank picture, glyphs and atlas (Cell, Page).
+// wide and tall), and its blank picture, glyphs, atlas and the atlas as dumped (Cell, Page).
 struct Found {
     int x = 0, y = 0, w = 0, h = 0;
     int scale = 1;
@@ -83,6 +107,8 @@ struct Found {
     std::vector<std::uint8_t> blank;
     std::vector<Glyph> glyphs;
     std::shared_ptr<const Picture> atlas;
+    std::shared_ptr<const Picture> shown;
+    std::shared_ptr<const GlyphFont> font;
 };
 
 // The texture `rgba` (width x height) as the game made it: `game` gets its texels with the cells of
@@ -107,6 +133,16 @@ void draw_glyphs(
     int width,
     int height,
     std::uint8_t* rgba
+);
+
+// The glyph atlas the keys of `cells` are drawn from with a texture pack: the pack's picture of
+// the atlas (`packed`, any size), and its picture of the game font (`font`, any size; Found::font).
+// A square the pack left fully clear takes the font's glyph from the pack's font, else the dump's
+// (Found::shown), so a pack only draws what it changes. A plate the pack left clear stays clear
+// (the game's plate shows). False, and nothing made, when no cell has glyphs or the pack has
+// neither picture.
+bool packed_atlas(
+    const std::vector<Found>& cells, const Picture* packed, const Picture* font, Picture& out
 );
 
 }  // namespace openrac::renderer::sharp_cells

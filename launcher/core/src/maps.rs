@@ -57,8 +57,10 @@ pub struct Game<'a> {
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct MapAdded {
-    /// Its pack's id in the overrides folder.
+    /// The map's id (its `map.json`'s, the editor's planet id).
     pub id: String,
+    /// Its pack's id in the overrides folder.
+    pub pack: String,
     pub name: String,
     pub author: String,
     pub credits: Vec<String>,
@@ -417,6 +419,7 @@ pub fn add(map: &Path, overrides: &Path, game: &Game) -> Result<MapAdded, String
     let replaced = crate::overrides::install(overrides, &pack, &staged)?;
     Ok(MapAdded {
         id,
+        pack,
         name: text("name"),
         author: text("author"),
         credits: manifest

@@ -142,6 +142,7 @@ struct Card {
 struct Scroll {
     bool dragged = false;
     float velocity = 0.0f;
+    bool stopped = false;  // the finger now down stopped the rows gliding: it presses nothing
 };
 
 // How the desktop's menu window moves (debug/menu_window.cpp): its rows' scroll easing to where
@@ -318,7 +319,6 @@ struct State {
     // shown in place of the entry's. Empty: the entry's.
     std::string menu_hover_section, menu_hover_title, menu_hover_help;
     float menu_row_height = 48.0f;         // a row's height in dp: a thumb's on a touch screen
-    bool drawer_developer = false;         // the drawer's developer tools unfolded
     bool drawer_fixes = false;             // the drawer's game fixes unfolded
     bool drawer_controller = false;        // the controller's settings out beside the drawer
     float drawer_controller_at = 0.0f;     // how far out they are: 0 in, 1 out

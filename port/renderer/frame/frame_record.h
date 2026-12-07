@@ -91,6 +91,7 @@ struct StripRecord {
     bool untextured = false;
     bool liquid = false;       // drawn with the world's liquids, before the shrubs and the mobys
     bool chain_depth = false;  // state.depth_write holds only where the place in the list is early
+    bool game_cut = false;     // OPENRAC_STRIP_GAME_CUT: cut as the game's strip program cuts
     bool fogged = false;
     std::array<float, 4> fog{};  // slope per unit of view depth, offset, lower and upper bound
     std::uint32_t fog_colour = 0;
@@ -256,7 +257,10 @@ struct FrameSplice {
 class FrameRecorder {
 public:
     // The recording being made, and the anchor its next commands take.
-    FrameRecording& open() { return m_open; }
+    FrameRecording& open() {
+        ++m_capture_revision;
+        return m_open;
+    }
 
     void set_anchor(std::uint32_t anchor) { m_anchor = anchor; }
 
@@ -294,6 +298,24 @@ public:
     // otherwise it starts another legacy recording. Empty owned builds still retire old ownership.
     void close();
 
+    // Snapshots an owned build for CPU decode. Legacy commands can be previewed in place and
+    // close once at commit. An unfinished view needs its final commands before it can be decoded.
+    bool prepare_capture();
+
+    std::uint64_t capture_revision() const { return m_capture_revision; }
+
+    struct Capture {
+        const FrameRecording* matched;
+        const FrameRecording* latest;
+        const FrameRecording* pending;  // Open legacy recording in a read-only preview.
+        std::uint64_t serial;
+        bool standalone;
+    };
+
+    Capture capture(
+        std::uint32_t root, std::span<const std::uint32_t> tags, bool preview = false
+    ) const;
+
     // The kept recording a display list draws with: the most recent one (non-empty) any of whose
     // anchors is one of `tags` (the list's DMA tag addresses, in walk order). Null for none.
     const FrameRecording* match(std::span<const std::uint32_t> tags) const;
@@ -321,12 +343,16 @@ public:
     static constexpr std::size_t kMostCommands = 1u << 20;
 
 private:
+    const FrameRecording* match(
+        std::uint32_t root, std::span<const std::uint32_t> tags, const FrameRecording* pending
+    ) const;
     FrameRecording m_open;
     std::array<FrameRecording, kKept> m_kept{};
     std::uint64_t m_serial = 0;
     std::uint32_t m_anchor = 0;
     // Build generations are monotonic for this recorder; reset clears ownership but not this clock.
     std::uint64_t m_list_generation = 0;
+    std::uint64_t m_capture_revision = 0;
     // True after a producer opts into list ownership; legacy matching cannot reappear on empty builds.
     bool m_owns_lists = false;
     // Only a push changes a build's captured payload; empty ticks must not evict a valid resend.

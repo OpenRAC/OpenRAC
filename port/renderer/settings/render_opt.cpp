@@ -82,6 +82,12 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
     {Opt::VkLastPipeline, "vk-last-pipeline",
      "a program's last pipeline taken again when its whole key is the same, before any hashing",
      true, Tolerance{}},
+    {Opt::VkSampledImageReuse, "vk-sampled-image-reuse",
+     "graphics draws reuse resolved sampled images when the allocation, mip levels and sampler match",
+     true, Tolerance{}},
+    {Opt::VkMaterialRecordFastPath, "vk-material-record-fast-path",
+     "native material pages skip unnecessary capacity probes and hash packed record words in pairs",
+     true, Tolerance{}},
     {Opt::ShadowDrawCache, "shadow-draw-cache",
      "static shadow geometry and material ranges prepared once, with live visibility and instances",
      true, Tolerance{}},
@@ -234,6 +240,12 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
     {Opt::ShadowFarQuarter, "shadow-far-quarter",
      "with shadow-far-alternate, one far sun cascade a frame: 1 every other frame, 2 and 3 every fourth",
      true, Tolerance{0.25, 255}, EffectsDetail::Low},
+    {Opt::ProbeSelectionDirectDepth, "probe-selection-direct-depth",
+     "probe selection samples the single-sample depth-only prepass without a copy",
+     true, Tolerance{}},
+    {Opt::BlurOnlySkipInputs, "blur-only-skip-inputs",
+     "motion-blur-only frames omit float depth and unused pre-particle colour copies",
+     true, Tolerance{}},
 }};
 // clang-format on
 

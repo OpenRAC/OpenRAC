@@ -271,6 +271,7 @@ static void on_frame(unsigned frame) {
     map_watch(frame);
 #endif
     rac2_options_frame();
+    rac2_cutscene_widescreen_frame();
     direct_start();
     /* The developer mode's Planets page (options.c): the level chosen there. */
     const int planet = rac2_planets_take();

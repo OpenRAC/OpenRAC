@@ -421,8 +421,8 @@ private:
             fs.insert(fs.find('\n') + 1, "#define OPENRAC_UPSCALED_TEXTURE_COLOURS 1\n");
             // direct.frag takes F itself, not mesh.frag's F and w.
             const std::string fog_out = "out vec2 v_fog_w;", fog_set = "v_fog_w=vec2(0,1);";
-            vs.replace(vs.find(fog_out), fog_out.size(), "out float v_fog;");
-            vs.replace(vs.find(fog_set), fog_set.size(), "v_fog=0;");
+            vs.replace(vs.find(fog_out), fog_out.size(), "out float v_fog;out float v_colour_w;");
+            vs.replace(vs.find(fog_set), fog_set.size(), "v_fog=0;v_colour_w=1;");
             vs.replace(
                 vs.find("v_colour=vec4(1)"),
                 std::string("v_colour=vec4(1)").size(),

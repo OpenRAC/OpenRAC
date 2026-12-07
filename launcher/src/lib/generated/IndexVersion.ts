@@ -14,6 +14,10 @@ api: string | null, games: { [key in string]: Array<string> }, requires: Array<I
  */
 tag: string, released: string, prerelease: boolean, changelog: string, size: number, files: Array<string>, platforms: { [key in string]: IndexAsset }, 
 /**
+ * A map's files (`.openrac-map`), by disc ("pal", "ntsc", ...).
+ */
+maps?: { [key in string]: IndexAsset }, 
+/**
  * What the scan of a native version's files found it can reach (none: not scanned).
  */
 scan?: IndexScan, 

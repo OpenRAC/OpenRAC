@@ -24,7 +24,7 @@ bool AsrContext::configure(std::array<int, 2>, std::array<int, 2>, std::string& 
 }
 
 bool AsrContext::dispatch(
-    std::array<unsigned, 5>, const fsr3_detail::Dispatch&, std::string& error
+    fsr3_detail::ReconstructionImages, const fsr3_detail::Dispatch&, std::string& error
 ) {
     error = "this build has no Arm ASR";
     return false;

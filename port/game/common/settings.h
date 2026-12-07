@@ -40,6 +40,8 @@ namespace openrac::settings {
 
 // The F2 cycle: hidden, the existing frame counter, or separate CPU/GPU measurements.
 using FrameCounter = renderer::ui::fps_counter::Mode;
+// The picture's corner the frame counter sits in.
+using FrameCounterPlace = renderer::ui::fps_counter::Corner;
 
 // The window. Borderless covers the desktop at the desktop's mode (no exclusive full screen; an
 // old file's `fullscreen` reads as borderless).
@@ -147,7 +149,7 @@ struct Settings {
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
-    int msaa = 1;            // samples a pixel: 1 (off), 2, 4, 8, 16
+    int msaa = 4;            // samples a pixel: 1 (off), 2, 4, 8, 16
     renderer::GtaoSettings gtao_settings;
     // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
     // only. Off, nothing of it is made and the game draws as a build without it.
@@ -293,6 +295,7 @@ struct Settings {
     FrameRate frame_rate = FrameRate::Display;
     int frame_cap = 60;                         // FrameRate::Capped's frames a second
     FrameCounter show_fps = FrameCounter::Off;  // Counter mode in the picture's corner.
+    FrameCounterPlace fps_place = FrameCounterPlace::TopLeft;
     bool gpu_breadcrumbs = true;
     // The key that opens and closes the menu, by its place on the keyboard: an SDL scancode name
     // ("`", the key under Escape; "F4", "M"), or "Alt" (either Alt pressed and let go by itself).
@@ -357,6 +360,17 @@ void load(const std::filesystem::path& file);
 // what it says, so a player's own setup never changes. `scripted` (a hidden window, an offscreen
 // video driver: checks and tools) keeps the window. Returns whether the mode changed.
 bool first_start_display(bool scripted);
+
+// True for a phone GPU too weak for the port's default picture (multisampling 4x, four times the
+// draw distance): Adreno below 640, Mali-G below G71's line, Mali-T and Mali-400, PowerVR.
+// `renderer` is the GL renderer string ("Adreno (TM) 610").
+bool low_end_gpu(std::string_view renderer);
+
+// A start on a low-end GPU (low_end_gpu): the keys the file load() read does not name draw as the
+// console does, without multisampling (msaa 1) and at the game's own draw distance (Original). A
+// file that names them keeps them, and `scripted` (checks and tools) changes nothing. Returns
+// whether a setting changed.
+bool first_start_graphics(std::string_view renderer, bool scripted);
 
 // The settings in one line, for the log and its header.
 std::string summary();
@@ -425,6 +439,7 @@ void step_frame_counter(int by);
 
 // What the options page shows for a value.
 const char* name(FrameCounter mode);
+const char* name(FrameCounterPlace place);
 const char* name(DisplayMode mode);
 const char* name(Aspect aspect);
 const char* name(Hud hud);

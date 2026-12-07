@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "common/env.h"
 #include "common/stats.h"
 #include "renderer/direct/direct.h"
 #include "renderer/direct/gs.h"
@@ -52,6 +53,7 @@ void EffectRenderer::draw_prepared(
     const FrameInput& input,
     RenderState& state,
     const PreparedEffects& prepared,
+    const EffectDrawInputs& reads,
     bool has_colour_pass
 ) {
     const bool quads = prepared.quads;
@@ -60,15 +62,31 @@ void EffectRenderer::draw_prepared(
     const std::size_t quads_from = prepared.quads_from;
     m_texture_filter = input.texture_filter;
     const Mat4 view_projection = multiply(input.camera.projection, input.camera.view);
-    use_shader(m_shader, view_projection, input.camera.view);
-    glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
-    glViewport(0, 0, state.target.width, state.target.height);
+    glBindFramebuffer(GL_FRAMEBUFFER, reads.target.framebuffer);
+    glViewport(0, 0, reads.target.width, reads.target.height);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_GEQUAL);  // reversed depth
     m_depth_function = GL_GEQUAL;
     glDepthMask(m_part == EffectPart::Liquids || m_part == EffectPart::Opaque ? GL_TRUE : GL_FALSE);
+    // Depth clamp keeps quads past the far plane (the GS has none: Drek's Fleet's backdrop lies
+    // ~7000 units away) and strips nearer than the near plane (the game's strip programs keep a
+    // liquid's surface up to the camera). Clamp drops the near plane, so effect.vert's clip distance
+    // cuts each where it should (near_cut): without it a strip passing the camera, as a rocket
+    // pack's trail, stretched over the screen on desktop GL.
+    // Vulkan cuts at the distances the shader writes without being asked.
+    const bool cut = gl::clip_distance_available();
+    if (cut) {
+        glEnable(GL_CLIP_DISTANCE0);
+    }
+    const bool clamp =
+        !input.depth_clamp && gl::depth_clamp_available() && (cut || gl::is_vulkan());
+    if (clamp) {
+        glEnable(GL_DEPTH_CLAMP);
+    }
+    m_quads_near_cut = false;
+    use_shader(m_shader, view_projection, input.camera.view);
     glBindVertexArray(m_vao);
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
     glActiveTexture(GL_TEXTURE0);
@@ -233,7 +251,7 @@ void EffectRenderer::draw_prepared(
                                          : ColourAttachments::ColourDepthRead;
             raster_pass(
                 name(),
-                state.target,
+                reads.target,
                 {buffers, {&texture, 1}, attachments, m_material != nullptr},
                 std::cref(draw_batch_with_alpha_test)
             );
@@ -278,7 +296,7 @@ void EffectRenderer::draw_prepared(
                                state,
                                wanted.tbp,
                                wanted.cbp,
-                               wanted.frame_copy
+                               wanted.frame_copy ? std::optional{reads.frame_copy} : std::nullopt
                            );
                 if (drawable && wanted.pair != 0) {
                     bind_pair_texture(
@@ -295,9 +313,10 @@ void EffectRenderer::draw_prepared(
                 // Plain variants retain the original surface-zero material behavior.
                 if (m_active_shader == &m_quad_shader
                     || (m_active_shader == &m_test_shader && m_test_plain)) {
-                    m_material->bind_quads(*m_active_shader, input);
+                    m_material->bind_quads(*m_active_shader, input, reads.scene);
                 } else {
-                    m_material->bind(*m_active_shader, wanted.surface, input, wanted.motion);
+                    m_material
+                        ->bind(*m_active_shader, wanted.surface, input, wanted.motion, reads.scene);
                 }
             }
 
@@ -388,6 +407,28 @@ void EffectRenderer::draw_prepared(
 
         const auto mesh = material_meshes[strip_index];
         const auto count = strip_counts[strip_index++];
+
+        // OPENRAC_STRIP_ONLY=TBP,...: one layer alone, by its texture's block (PS2 model checks).
+        static const std::set<std::uint32_t> only = [] {
+            std::set<std::uint32_t> blocks;
+            const std::string text{env::value(env::Var::StripOnly).value_or("")};
+
+            // A comma-separated list of texture blocks; each pass reads one number.
+            for (std::size_t at_ = 0; at_ < text.size();) {
+                blocks.insert(static_cast<std::uint32_t>(std::stoul(text.substr(at_))));
+                const std::size_t comma = text.find(',', at_);
+                at_ = comma == std::string::npos ? text.size() : comma + 1;
+            }
+
+            return blocks;
+        }();
+
+        // A debugging filter: a strip of another texture is skipped (its vertices still count).
+        if (!only.empty() && !only.contains(static_cast<std::uint32_t>(strip.tex0 & 0x3FFF))) {
+            at += mesh ? 0 : count;
+            continue;
+        }
+
         const bool plain_strip = !mesh && strip.surface == 0 && !strip.uv_motion.enabled
                                  && m_quad_shader.id() && m_material->plain_strips_supported()
                                  && render_opt::enabled(render_opt::Opt::EffectStripShader);
@@ -408,7 +449,7 @@ void EffectRenderer::draw_prepared(
             flush();
             set.reset();
             apply(strip.tex0, strip.tex1, strip.clamp, strip.alpha, state);
-            m_material->bind(m_shader, strip.surface, input, strip.uv_motion);
+            m_material->bind(m_shader, strip.surface, input, strip.uv_motion, reads.scene);
             prepare_colour_reads();
             set_fog(strip.fogged, strip.fog, strip.fog_colour);
             {
@@ -524,17 +565,9 @@ void EffectRenderer::draw_prepared(
         }
     }
 
-    // Quads are not cut at the far plane (the GS has none): Drek's Fleet's backdrop lies ~7000
-    // units away, past it.
-    const bool clamp_quads = quads && !input.depth_clamp && gl::depth_clamp_available();
-    if (clamp_quads) {
-        glEnable(GL_DEPTH_CLAMP);
-    }
-    // Depth clamp also drops the near plane: effect.vert's clip distance puts it back.
-    const bool near_plane = quads && gl::depth_clamp_available() && gl::clip_distance_available();
-    if (near_plane) {
-        glEnable(GL_CLIP_DISTANCE0);
-    }
+    // Quads are cut at the near plane, as the game's quad clipper cuts.
+    m_quads_near_cut = true;
+    glUniform1i(m_near_cut, 1);
 
     set.reset();
     quad_indices = quads && m_quad_indices != 0;
@@ -661,8 +694,8 @@ void EffectRenderer::draw_prepared(
             }
             // A frame-copy quad samples the pass's native snapshot, declared as a texture read.
             if (quad.frame_copy) {
-                if (m_frame_copy_texture != 0 && draws(quad, input)) {
-                    textures.push_back({m_frame_copy_texture});
+                if (reads.frame_copy != 0 && draws(quad, input)) {
+                    textures.push_back({reads.frame_copy});
                 }
                 continue;
             }
@@ -696,7 +729,7 @@ void EffectRenderer::draw_prepared(
         quads_declared = true;
         raster_pass(
             "effect quads",
-            state.target,
+            reads.target,
             {std::span(geometry).first(quad_indices ? 2 : 1),
              textures,
              ColourAttachments::ColourDepth},
@@ -705,12 +738,7 @@ void EffectRenderer::draw_prepared(
     } else {
         draw_quads();
     }
-    if (clamp_quads) {
-        glDisable(GL_DEPTH_CLAMP);
-    }
-    if (near_plane) {
-        glDisable(GL_CLIP_DISTANCE0);
-    }
+    m_quads_near_cut = false;
     if (pair_bound) {
         unbind_pair();
     }
@@ -734,6 +762,12 @@ void EffectRenderer::draw_prepared(
     glBindVertexArray(0);
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
+    if (cut) {
+        glDisable(GL_CLIP_DISTANCE0);
+    }
+    if (clamp) {
+        glDisable(GL_DEPTH_CLAMP);
+    }
 }
 
 }  // namespace openrac::renderer

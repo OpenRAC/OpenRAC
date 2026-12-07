@@ -599,6 +599,8 @@ openrac_add_c_test(rac2_bolt_limit)
 # LoadLevelData leaves one.
 openrac_add_c_test(rac2_enemy_copies NO_STRICT_ALIASING MATH
   INCLUDES tests/rac2_host game/rac2/host game/rac2-ntsc/host runtime/include)
+openrac_add_c_test(rac2_options_language
+  INCLUDES runtime/include game/common/include "${PROJECT_SOURCE_DIR}/../sdk/include")
 # Going Commando's weapon shots for the mods (on_weapon_fire, weapon_refire, on_shot_end,
 # moby_spawn_live, weapon_look, moby_status) and its moby loop, on a level of the test's own.
 openrac_add_c_test(rac2_weapon_shots NO_STRICT_ALIASING MATH
@@ -627,6 +629,9 @@ openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
   INCLUDES tests/rac3_host game/rac3-pal/host . game/common/include runtime/include)
 # The card filter against the game's calls on a real folder: a party never writes a player's saves.
 openrac_add_c_test(mc_filter SOURCES tests/mc_filter_test.c game/common/lib/mc.c
+                   INCLUDES game/common/include runtime/include)
+# The card kept before the game writes a player's game blank or deletes it.
+openrac_add_c_test(mc_backup SOURCES tests/mc_backup_test.c game/common/lib/mc.c
                    INCLUDES game/common/include runtime/include)
 
 if(OPENRAC_PORT_WINDOW)

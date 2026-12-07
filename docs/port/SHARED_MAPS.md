@@ -9,6 +9,13 @@ pack from the player's files (`launcher/core/src/maps.rs`) and adds it to the pa
 planet the ship can fly to. It takes a few seconds and needs no editor and no Python. Adding the
 same map again replaces it in its place; the same map for another disc is a pack of its own.
 
+**From the mod index.** A map can be listed like a mod (openrac-mods
+[docs/MAPS.md](https://github.com/OpenRAC/openrac-mods/blob/master/docs/MAPS.md)): one file per
+disc on a release, listed in `maps.json` beside `index.json`. Installing it from openrac.dev or a
+repository link downloads the file for the player's disc, checks its SHA-256 against the release and
+the signed list, checks the map id, then adds it as above (`launcher/core/src/remote.rs`,
+`install_map`). Updates replace the pack; removing the pack in **Mods** forgets the map.
+
 **Cutscenes and moving objects.** The game has their player built in (Ratchet & Clank,
 `port/game/rac1/editor_runtime`; the editor's formats are in [CUTSCENE_FORMAT.md](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/CUTSCENE_FORMAT.md) and
 [BEHAVIOUR_FORMAT.md](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/BEHAVIOUR_FORMAT.md)). It reads only what a map's pack holds, so it does

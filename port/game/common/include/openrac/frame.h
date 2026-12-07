@@ -155,6 +155,9 @@ int openrac_frame_mobys(gaddr list, int count);
  * the list (the rule the chain's own strips follow, for a game whose list state the host C does not
  * read): material.depth_write says whether it would write there. */
 #define OPENRAC_STRIP_CHAIN_DEPTH 4u
+/* The game draws the strip with its strip program's cutting entry (GameProfile::strip_cut_program):
+ * the window cuts it the same way, with the clip matrix the list last loaded. */
+#define OPENRAC_STRIP_GAME_CUT 8u
 #define OPENRAC_STRIP_MOST_VERTICES 8192u
 
 /* A world effect strip (the seas, liquids and other callback meshes): `count` vertices as one

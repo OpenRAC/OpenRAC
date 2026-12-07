@@ -113,6 +113,11 @@ public:
     TextureHandle add(Rgba8Image image, AlphaScale scale, std::string name, bool mipmaps = false,
                       bool linear = false);
 
+    // Frees a texture made with add(): its texels, its GL textures and any placement of it. The
+    // pool keeps added textures until this is called, so a level's own textures go with the level.
+    // An unknown or freed handle is ignored.
+    void remove(TextureHandle texture);
+
     // Gives `texture` the frames of a texture pack's animated replacement (texture_pack.h): its
     // image stays the first frame, and gl_texture() gives the frame of the game's tick. Null:
     // none. Each frame's GL texture is made at its first use and freed with the texture.
@@ -126,12 +131,24 @@ public:
 
     void animate(TextureHandle texture, std::shared_ptr<const texture_pack::Animation> animation);
 
+    // Gives `texture` a picture its GL texture is made from in place of its image, at any size (a
+    // PCSX2 pack's picture of a level texture): shared, not copied, and its image keeps the texels
+    // the CPU reads. Null: the image again. Made again at the next use when it has a GL texture.
+    void set_drawn_picture(TextureHandle texture, std::shared_ptr<const Rgba8Image> picture);
+
     // Gives `texture` a texture pack KTX2's picture in GPU blocks (texture_pack.h): its GL texture
     // holds those, and its mip levels, instead of RGBA8 (a quarter of the memory); its image stays
     // for what the CPU reads. Null, blocks of another size than the image, or a texture with a
     // mip chain whose blocks have one level only (the GPU cannot make the chain from blocks):
     // RGBA8 as before.
     void set_blocks(TextureHandle texture, std::shared_ptr<const CompressedImage> blocks);
+
+    // Gives `texture` a PCSX2 pack's picture in GPU blocks (BC1 to BC3, with its file's mip levels)
+    // that its GL texture is made from at any size, as set_drawn_picture does with texels; its
+    // image keeps the texels the CPU reads. Where the GPU cannot take them, or a texture with a
+    // mip chain gets one level only, they are decoded to a drawn picture when the GL texture is
+    // made. Null: the image again.
+    void set_drawn_blocks(TextureHandle texture, std::shared_ptr<const CompressedImage> blocks);
 
     // Whether `texture`'s GL texture holds blocks (set_blocks): its levels are its own, so the
     // game's mip levels are not put over them.
@@ -140,6 +157,10 @@ public:
     // The block format a pack's KTX2 is transcoded to on this GPU: BC7, else ASTC 4x4, else None
     // (RGBA8). OPENRAC_GL_HIDE_EXTENSIONS hides one to try the next. The context must be current.
     static BlockFormat gpu_block_format();
+
+    // Whether this GPU takes textures in `format`'s blocks (None: never). The context must be
+    // current.
+    static bool takes_blocks(BlockFormat format);
 
     // What texture_pack::replace() found for `texture`, a texture added by its owner (an effect's,
     // a particle's): its pack hash, for watch(), and its frames when animated (animate()); with
@@ -263,6 +284,21 @@ public:
     // driver holds stays bounded: level_01's 607 textures (26 MB as uploaded) are one run.
     static constexpr std::size_t kPrepareBatchBytes = std::size_t{32} << 20;
 
+    struct PreparedTextureColours {
+        TextureHandle texture;
+        unsigned source;
+        unsigned upscaled;
+        bool repeat_s;
+        bool repeat_t;
+    };
+
+    // Resolve the sampled images before a graph pass declares its reads.
+    PreparedTextureColours prepare_texture_colours(
+        TextureHandle texture, TextureFilter filter, bool repeat_s, bool repeat_t
+    );
+    // Binds already prepared images. The material program must be current.
+    void bind_texture_colours(const PreparedTextureColours& colours, const Shader& shader);
+
     // Bind cached RGB on unit 13, keeping the original on unit 0 for alpha.
     // Call after binding a material; restores the material program after a cache miss.
     void bind_upscaled_texture_colours(
@@ -289,6 +325,9 @@ public:
     void end_frame();
 
     static constexpr std::uint32_t kKeepFrames = 120;
+    // The same for a texture a PCSX2 pack replaced: 10 s at 120 fps. Its picture is big to upload
+    // again, and a game that cycles textures (an animation, a palette) brings it back.
+    static constexpr std::uint32_t kKeepPcsx2Frames = 1200;
     // Textures made again a frame once their PCSX2 picture is read (end_frame).
     static constexpr int kPcsx2RemakesPerFrame = 4;
 
@@ -364,7 +403,7 @@ private:
         Rgba8Image image;
         bool cropped_replacement = false;
         bool pack_replacement = false;
-        // A sharper picture of it the GPU draws instead (sharp_cells.h), or null.
+        // A sharper picture of it the GPU draws instead (sharp_cells.h, set_drawn_picture), or null.
         std::shared_ptr<const Rgba8Image> sharp;
         bool pcsx2_replacement = false;
         // Its PCSX2 picture is still being read in the background (pcsx2_pack.h): converted again
@@ -388,6 +427,7 @@ private:
         // A pack KTX2's blocks (set_blocks), and whether the GL texture was made from them.
         std::shared_ptr<const CompressedImage> blocks;
         bool gl_blocks = false;
+        bool drawn_blocks = false;  // the blocks are a drawn picture's (set_drawn_blocks)
         bool stale = false;  // a picture whose texels changed since its GL texture was filled
         std::vector<unsigned> frame_gl;
         std::uint64_t animation_start = 0;
@@ -395,6 +435,8 @@ private:
     };
 
     TextureHandle new_entry();
+    // A capture's gauges of the PCSX2 pack: its cache, and the textures it replaced.
+    void note_pcsx2_cache() const;
     // Creates entry `e`'s GL texture and uploads its texels: the one place a texture is made,
     // for gl_texture() at a first use and for prepare() at a level's load.
     void create_gl(Entry& e);

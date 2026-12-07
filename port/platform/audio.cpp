@@ -13,6 +13,9 @@ namespace openrac::platform {
 namespace {
 
 constexpr int kFrameBytes = kAudioChannels * static_cast<int>(sizeof(std::int16_t));
+// The most frames the mixer keeps ready (100 ms at 48 kHz): room for a device that asks for more
+// at a time after it was opened again (Android after the app comes back can).
+constexpr int kMostAhead = 4800;
 
 // Keeps the larger of `slot` and `value`.
 void keep_worst(std::atomic<std::uint64_t>& slot, std::uint64_t value) {
@@ -47,9 +50,11 @@ void AudioOutput::start_mixer(int device_frames) {
         static_cast<std::int64_t>(device_frames) * kAudioRate / std::max(m_device_rate, 1)
     );
     const int wanted = std::max(m_ahead, request + kChunkFrames);
-    m_target = (wanted + kChunkFrames - 1) / kChunkFrames * kChunkFrames;
-    // A chunk of room more, for a request that comes out a frame or two bigger after conversion.
-    m_ring = std::make_unique<AudioRing>(m_target + kChunkFrames);
+    const int target = (wanted + kChunkFrames - 1) / kChunkFrames * kChunkFrames;
+    m_target = target;
+    // A chunk of room more, for a request that comes out a frame or two bigger after conversion;
+    // and room for the target to grow to kMostAhead (fit_request).
+    m_ring = std::make_unique<AudioRing>(std::max(target, kMostAhead) + kChunkFrames);
     m_mixer = JoiningThread([this] { mix(); });
     // The device's first request finds the frames ahead ready, rather than a gap. A mixer that
     // has not filled them in a tenth of a second (a machine still busy starting the game) leaves
@@ -98,8 +103,23 @@ void AudioOutput::mix() {
     }
 }
 
+void AudioOutput::fit_request(std::size_t frames) {
+    const int wanted = static_cast<int>(std::min<std::size_t>(frames, kMostAhead)) + kChunkFrames;
+    const int target = std::min(
+        (wanted + kChunkFrames - 1) / kChunkFrames * kChunkFrames,
+        static_cast<int>(m_ring->capacity()) - kChunkFrames
+    );
+    // The target only grows: a smaller request keeps the room a bigger one asked for.
+    if (target > m_target.load(std::memory_order_relaxed)) {
+        m_target.store(target, std::memory_order_relaxed);
+    }
+}
+
 void AudioOutput::take_ahead(std::span<std::int16_t> out) {
     const std::size_t frames = out.size() / kAudioChannels;
+    // A device that asks for more than is kept ready (one opened again, or moved to another
+    // output by the system) would get part silence on every request: keep more ready.
+    fit_request(frames);
     // The mixer was behind: silence for the rest, and the frames it renders next follow it.
     if (const std::size_t had = m_ring->read(out); had < frames) {
         m_short_frames
@@ -203,6 +223,14 @@ void AudioOutput::reopen() {
     m_started_ms.store(SDL_GetTicks(), std::memory_order_relaxed);
     m_reopens.fetch_add(1, std::memory_order_relaxed);
     m_reopening.store(false, std::memory_order_release);
+}
+
+void AudioOutput::reopen_soon() {
+    // One reopen runs at a time.
+    if (m_reopening.exchange(true, std::memory_order_acq_rel)) {
+        return;  // being opened again already
+    }
+    m_reopener = JoiningThread([this] { reopen(); });
 }
 
 bool AudioOutput::watch(std::string& error) {

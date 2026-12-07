@@ -352,6 +352,8 @@ void func_00281810(int count, int positions, int colours, gaddr uvs, int flag) {
         desc.material = material;
         desc.image = image;
         desc.flags = OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG;
+        /* The flag picks the strip program's entry: 0xE cuts at the clip planes, 0xC does not. */
+        desc.flags |= (flag & 1) != 0 ? OPENRAC_STRIP_GAME_CUT : 0u;
         memcpy(desc.fog, s.fog, sizeof desc.fog);
         desc.fog_colour = s.fog_colour;
         rac2_anchor();

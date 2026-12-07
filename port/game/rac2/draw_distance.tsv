@@ -17,3 +17,4 @@
 2894	levels with an Electrolyzer puzzle	Electrolyzer board piece	As 2163: a parked board piece.
 3927	Grelbin	Arctic Leviathan (0xF57, update func_L19_004160A0)	Waits under the ice and bursts out when the hero comes near. Drawn farther, the sleeping ones show from far away before they come out.
 4304	Grelbin	Y.E.T.I. (0x10D0, update func_L19_0041B078)	The game shows and runs them only near the hero. Drawn farther, the sleeping ones show from far away, standing still where they wait.
+3366	Barlow	Piece parked in the sky above the hoverbike race start (818, 570, 455)	No update, draw distance 64. Drawn farther, it hangs in the sky at the race start.

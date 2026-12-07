@@ -10,6 +10,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "common/env.h"
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/scene_frame_internal.h"
@@ -277,6 +278,14 @@ void set_effects(SceneFrame& frame) {
     const auto attachments = effect_parents(frame);
     set_attached_strips(frame, attachments);
     set_effect_quads(frame, attachments);
+    // OPENRAC_EFFECT_QUADS_OFF: the quads are not in the display list, so the PS2 model check
+    // (regress.py oracle) leaves them out of the port's picture too.
+    static const bool quads_off = env::flag(env::Var::EffectQuadsOff);
+
+    // The model cannot draw them here, so neither picture has them.
+    if (quads_off) {
+        frame.input.effects = {};
+    }
 }
 
 }  // namespace openrac::frontend

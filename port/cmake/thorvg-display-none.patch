@@ -1,0 +1,20 @@
+diff --git a/src/modules/svg/tvgSvgBuilder.cpp b/src/modules/svg/tvgSvgBuilder.cpp
+index ab805ad..22dcda5 100644
+--- a/src/modules/svg/tvgSvgBuilder.cpp
++++ b/src/modules/svg/tvgSvgBuilder.cpp
+@@ -785,6 +785,7 @@ static bool _isValidImageMimeTypeAndEncoding(const char** href, const char** mim
+ 
+ static Paint* _imageBuildHelper(SvgParserContext& ctx, SvgNode* node, const Box& vBox, const string& svgPath)
+ {
++    if (!node->style->display) return nullptr;
+     if (!node->node.image.href || !strlen(node->node.image.href)) return nullptr;
+ 
+     auto picture = Picture::gen();
+@@ -1202,6 +1203,7 @@ static void _buildTspanScene(SvgParserContext& ctx, const SvgNode* node, Scene*
+ 
+ static Paint* _textBuildHelper(SvgParserContext& ctx, const SvgNode* node, const Box& vBox, const string& svgPath)
+ {
++    if (!node->style->display) return nullptr;
+     auto textNode = &node->node.text;
+ 
+     // Handle xml:space

@@ -213,7 +213,9 @@ std::optional<std::filesystem::file_time_type> file_time() {
     return e ? std::nullopt : std::optional(t);
 }
 
-bool g_display_mode_in_file = false;  // the file load() read said display_mode or fullscreen
+bool g_display_mode_in_file = false;   // the file load() read said display_mode or fullscreen
+bool g_msaa_in_file = false;           // the file load() read said msaa
+bool g_draw_distance_in_file = false;  // the file load() read said draw_distance
 
 // How far from 0 a game's option in the file may be (game_option): no option a game keeps comes
 // near it (rac1's volumes go to 0x400), and a hand-edited number past it is reported.
@@ -228,6 +230,7 @@ constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
 constexpr const char* kEffectsDetail[] = {"low", "medium", "high"};
 constexpr const char* kVSync[] = {"off", "on", "adaptive"};
+constexpr const char* kFpsPlaces[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
 
 std::string trimmed(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
@@ -443,6 +446,8 @@ void load(const std::filesystem::path& file) {
     g_file = file;
     g_file_seen = file_time();
     g_display_mode_in_file = false;
+    g_msaa_in_file = false;
+    g_draw_distance_in_file = false;
     g_settings = Settings{};
     fixes::reset();
     Settings& s = g_settings;
@@ -506,6 +511,7 @@ void load(const std::filesystem::path& file) {
         } else if (key == "render_scale") {
             known = parse_int(value, 25, 400, s.render_scale);
         } else if (key == "msaa") {
+            g_msaa_in_file = true;
             known = parse_listed(value, kSampleCounts, s.msaa);
         } else if (key == "enhanced_rendering") {
             known = parse_bool(value, s.enhanced_rendering);
@@ -676,6 +682,8 @@ void load(const std::filesystem::path& file) {
             } else {
                 known = false;
             }
+        } else if (key == "fps_place") {
+            known = parse(value, kFpsPlaces, s.fps_place);
         } else if (key == "menu_bar") {
             // An older port's switch for the menu bar, which is always there now: read and dropped.
         } else if (key == "menu_bar_key") {
@@ -707,6 +715,7 @@ void load(const std::filesystem::path& file) {
         } else if (key == "original_lod") {
             // Old "Scenery detail", merged into draw_distance: dropped.
         } else if (key == "draw_distance") {
+            g_draw_distance_in_file = true;
             known = parse_listed(value, kDrawDistances, s.draw_distance);
         } else if (key == "active_distance") {
             known = value == "match" || value == "original";
@@ -799,6 +808,58 @@ bool first_start_display(bool scripted) {
     }
     g_settings.display_mode = DisplayMode::Borderless;
     return true;
+}
+
+bool low_end_gpu(std::string_view renderer) {
+    // The model number after a family's name, "Adreno (TM) 610" or "Mali-G52 MC2"; 0 when none.
+    const auto model = [&](std::string_view family) {
+        const std::size_t at = renderer.find(family);
+        // A renderer of another family has no such number.
+        if (at == std::string_view::npos) {
+            return 0;
+        }
+        int number = 0;
+        for (std::size_t i = at + family.size(); i < renderer.size(); ++i) {
+            const char c = renderer[i];
+            // The digits end the number; text before them ("(TM) ") is skipped.
+            if (c >= '0' && c <= '9') {
+                number = number * 10 + (c - '0');
+            } else if (number != 0) {
+                break;
+            }
+        }
+        return number;
+    };
+    // Adreno below 640 (Snapdragon 685's 610), Mali-G below G71 (G31, G51, G52, G57, G68), every
+    // Mali-T and Mali-400, every PowerVR.
+    constexpr int kAdrenoMidRange = 640;
+    constexpr int kMaliMidRange = 70;
+    const int adreno = model("Adreno");
+    const int mali_g = model("Mali-G");
+    return (adreno > 0 && adreno < kAdrenoMidRange) || (mali_g > 0 && mali_g < kMaliMidRange)
+           || renderer.find("Mali-T") != std::string_view::npos
+           || renderer.find("Mali-4") != std::string_view::npos
+           || renderer.find("PowerVR") != std::string_view::npos;
+}
+
+bool first_start_graphics(std::string_view renderer, bool scripted) {
+    if (scripted || !low_end_gpu(renderer)) {
+        return false;
+    }
+    bool changed = false;
+
+    // No multisampling, as the console drew, unless the file chose a count.
+    if (!g_msaa_in_file && g_settings.msaa != 1) {
+        g_settings.msaa = 1;
+        changed = true;
+    }
+
+    // The game's own draw distance (Original), unless the file chose one.
+    if (!g_draw_distance_in_file && !g_settings.original_draw_distance()) {
+        g_settings.draw_distance = 100;
+        changed = true;
+    }
+    return changed;
 }
 
 std::string summary() {
@@ -930,6 +991,7 @@ void save() {
         << "vsync = " << kVSync[static_cast<int>(s.vsync)] << "\n"
         << "frame_rate = " << frame_rate_value(s) << "\n"
         << "show_fps = " << static_cast<int>(s.show_fps) << "\n"
+        << "fps_place = " << kFpsPlaces[static_cast<int>(s.fps_place)] << "\n"
         << "gpu_breadcrumbs = " << (s.gpu_breadcrumbs ? 1 : 0) << "\n"
         << "menu_bar_key = " << s.menu_bar_key << "\n"
         << "texture_pack_key = " << s.texture_pack_key << "\n"
@@ -1085,6 +1147,12 @@ void step_frame_counter(int by) {
 const char* name(FrameCounter mode) {
     constexpr const char* kNames[] = {"Off", "On", "CPU / GPU"};
     return kNames[std::clamp(static_cast<int>(mode), 0, static_cast<int>(FrameCounter::Count) - 1)];
+}
+
+const char* name(FrameCounterPlace place) {
+    constexpr const char* kNames[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+    return kNames
+        [std::clamp(static_cast<int>(place), 0, static_cast<int>(FrameCounterPlace::Count) - 1)];
 }
 
 const char* name(DisplayMode mode) {

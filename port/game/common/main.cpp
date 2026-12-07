@@ -300,6 +300,13 @@ extern const openrac::mods::HookPoint openrac_game_hook_points[];
 extern const int openrac_game_hook_point_count;
 }
 
+// The menu's typefaces (cmake/Games.cmake, openrac_menu_fonts), also used for texture packs' SVG
+// text.
+extern const unsigned char openrac_font_inter[];
+extern const unsigned int openrac_font_inter_size;
+extern const unsigned char openrac_font_orbitron[];
+extern const unsigned int openrac_font_orbitron_size;
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -910,6 +917,18 @@ int main(int argc, char** argv) {
         {
             const auto dump = env::value(env::Var::DumpTextures);
             const bool use_packs = settings::get().texture_pack;
+            // SVG text is drawn in the menu's typefaces: Inter, or Orbitron when an SVG names it.
+            renderer::pack_pictures::add_svg_font(
+                "Inter", {openrac_font_inter, openrac_font_inter_size}
+            );
+            renderer::pack_pictures::add_svg_font(
+                "Orbitron", {openrac_font_orbitron, openrac_font_orbitron_size}
+            );
+            if (use_packs && settings::get().own_texture_pack) {
+                renderer::pack_pictures::add_svg_fonts(
+                    g_options.data / "texture_packs" / openrac_game.id / "fonts"
+                );
+            }
             const auto pcsx2 = env::path(env::Var::Pcsx2TexturePack);
             renderer::pcsx2_pack::set_loading(
                 settings::get().pcsx2_pack_background, settings::get().pcsx2_pack_precache

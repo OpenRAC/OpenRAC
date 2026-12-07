@@ -498,6 +498,8 @@ bool is_mod_code_link(std::string_view url);
 // `overlay` (its `phase` the frame's). On the window thread, with the frame finished.
 std::uint32_t overlay_phase();
 bool overlay_wanted(std::uint32_t phase);
+// During loading, a built-in can supply an activity check for its overlay.
+void set_builtin_overlay_activity(openrac_mod* mod, bool (*active)());
 // Whether a mod also draws under the game's 2D in a frame of that phase (OPENRAC_OVERLAY_UNDER_HUD,
 // interface 1.41); run_overlays with `overlay.layer` OPENRAC_OVERLAY_LAYER_UNDER_HUD runs only
 // those.

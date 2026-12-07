@@ -111,7 +111,12 @@ function planned(
     repo: m.repo,
     path: m.path,
     tag: v.tag,
-    asset: (m.type === "native" ? v.platforms["linux-x86_64"] : v.platforms.any) ?? null,
+    asset:
+      (m.type === "native"
+        ? v.platforms["linux-x86_64"]
+        : m.type === "map"
+          ? v.maps?.pal
+          : v.platforms.any) ?? null,
     impact: m.impact,
     hooks: v.hooks,
     enable: false,
@@ -348,6 +353,7 @@ export async function mockApply(wanted: WantedMod[], turnOff: string[]): Promise
   const result: ApplyResult = {
     done: [],
     packs: [],
+    maps: [],
     failed: null,
     skipped: [],
     notOn: [],

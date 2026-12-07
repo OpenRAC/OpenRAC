@@ -98,9 +98,10 @@ void resize_target(SceneFrame& frame) {
     auto& target = frame.owner.frame;
     const auto& output = frame.output;
     const bool float_colour = hdr_frame();
-    // Enhanced passes require single-sample depth, including while probe data loads.
+    // Enhanced passes need single-sample depth, but only run with probe data. Without it (no bake,
+    // or one stopped) the frame keeps the player's anti-aliasing, as the base game does.
     const bool sampleable_depth =
-        gl::enhanced_rendering_available() && frame.graphics.enhanced_graphics;
+        frame.owner.enhanced_graphics_available() && frame.graphics.enhanced_graphics;
 
     // Minimized pictures keep their last target until a drawable size returns.
     if (output.box.width <= 0 || output.box.height <= 0) {
@@ -432,7 +433,10 @@ void set_camera(SceneFrame& frame) {
             background[i] += (air->background[i] - background[i]) * air->weight;
         }
     }
-    input.clear_colour = has_camera && (scene.draws & kLevelLayers) != 0
+
+    // OPENRAC_BLACK_CLEAR: black under the world, as the PS2 model starts (regress.py oracle).
+    static const bool black_clear = env::flag(env::Var::BlackClear);
+    input.clear_colour = !black_clear && has_camera && (scene.draws & kLevelLayers) != 0
                              ? std::array<float, 4>{background[0], background[1], background[2], 1}
                              : std::array<float, 4>{0, 0, 0, 1};
     set_buckets(frame);
@@ -490,12 +494,11 @@ void set_camera(SceneFrame& frame) {
     input.prepares_world_depth = true;
     input.after_world_depth =
         owner.scene.compute_probe_selection()
-            ? std::function<void(unsigned, int, int)>(
-                  [&owner, &input](unsigned depth, int width, int height) {
-                      owner.scene.select_visible_probe_regions(depth, input.camera, width, height);
-                  }
-              )
-            : std::function<void(unsigned, int, int)>{};
+            ? std::function<void(renderer::WorldDepth)>([&owner,
+                                                         &input](renderer::WorldDepth world_depth) {
+                  owner.scene.select_visible_probe_regions(world_depth, input.camera);
+              })
+            : std::function<void(renderer::WorldDepth)>{};
 }
 
 // ---- World recording ----
@@ -596,12 +599,17 @@ bool draw_world(SceneFrame& frame) {
         // (the world kept for the menus is taken without it), and under the heat haze's wrap.
         if (!frame.output.under_hud.vertices().empty()) {
             auto before_hud = std::move(input.before_hud);
-            input.before_hud = [&owner, &frame, width, height, before_hud = std::move(before_hud)] {
+            input.before_hud = [&frame, before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
                 mod_overlay::draw_under_hud(
-                    frame.output.under_hud, owner.frame.id(), width, height
+                    frame.output.under_hud,
+                    hud_target.framebuffer,
+                    hud_target.width,
+                    hud_target.height
                 );
             };
         }
@@ -631,7 +639,9 @@ bool draw_world(SceneFrame& frame) {
                                 &scene,
                                 view_projection =
                                     renderer::multiply(input.camera.projection, input.camera.view),
-                                before_hud = std::move(before_hud)] {
+                                before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 owner.haze.apply(
                     owner.frame,
                     view_projection,
@@ -639,19 +649,20 @@ bool draw_world(SceneFrame& frame) {
                     static_cast<float>(static_cast<double>(scene.frame) / program::tick_rate())
                 );
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
             };
         }
         if (finish_world_colour && !colour_finished_by_temporal) {
             auto before_hud = std::move(input.before_hud);
-            input.before_hud = [finish_colour = std::move(finish_colour),
-                                before_hud = std::move(before_hud)] {
-                finish_colour();
-                if (before_hud) {
-                    before_hud();
-                }
-            };
+            input.before_hud =
+                [finish_colour = std::move(finish_colour),
+                 before_hud = std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+                    finish_colour();
+                    if (before_hud) {
+                        before_hud(hud_target);
+                    }
+                };
         }
         if (!split) {
             owner.renderer->render(input, target);
@@ -664,10 +675,14 @@ bool draw_world(SceneFrame& frame) {
         std::uint32_t in_stream = 0;
         input.view_pictures = stream_view_pictures(owner, scene, in_stream);
         auto before_hud = std::move(input.before_hud);
-        input.before_hud = [&owner, width, height, in_stream, before_hud = std::move(before_hud)] {
-            put_split_views(owner, owner.frame.id(), width, height, in_stream);
+        input.before_hud = [&owner, in_stream, before_hud = std::move(before_hud)](
+                               const renderer::RenderTarget& hud_target
+                           ) {
+            put_split_views(
+                owner, hud_target.framebuffer, hud_target.width, hud_target.height, in_stream
+            );
             if (before_hud) {
-                before_hud();
+                before_hud(hud_target);
             }
         };
         std::vector<std::pair<renderer::BucketRenderer*, bool>> world_buckets;

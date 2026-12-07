@@ -1158,6 +1158,7 @@ FUN_L00_0029a6b0	vendor	Vendor_OpenMenu	hook	opens the vendor purchase menu, inc
 FUN_L00_00241788	world	print_moby_class_sizes	wrap	after a level registers its moby classes, register its imported classes too (rac1/host/foreign_class.c); PAL func_L00_00242120	void (unsigned int, int)
 FUN_0020c5f0	game	InitMobyInstance	wrap	sets a new moby's defaults; in an imported class's call, a class this level lacks becomes an inert moby, as the game does for a class with no data (rac1/host/foreign_class.c); PAL func_0020D440	void (gaddr, int)
 FUN_L01_00302438	draw	DrawVisibombStatic	wrap	The out-of-range static tiles cover the whole widescreen target; retain the retail draw and scope the whole-target marker to it. PAL func_L01_00303810
+FUN_L06_0030bfa8	draw	DrawTimedProjectedSprite	wrap	The timed sprite effect's glow (class 1898; Veldin's Deplanetizer blast, larger than the screen) keeps its place and shape in the picture's middle but goes out to a wider target's sides, where the television's edge cut it; retain the retail draw and scope the unclipped marker to it. PAL func_L06_0030D3E8
 FUN_L00_00239810	hud	draw_health_hud_panel	wrap	optional connected health background sized for 4/5/8 orbs; off preserves PS2 layout (rac1/host/hud_panels.c); PAL func_L00_0023A1A0	int (unsigned int)
 FUN_002386e8	mods	Vendor_DrawIconStrip	hook	Draws the vendor carousel icons; mods may change reward icons without changing purchase rows.	void (void)
 FUN_002389e0	mods	Vendor_DrawDetails	hook	Draws the vendor selected-item name and price panel.	void (void)
@@ -1167,3 +1168,7 @@ FUN_001ffc30	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, int
 FUN_L00_00298f90	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
 FUN_L00_00298840	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
 FUN_L01_002aea70	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
+FUN_001f44b8	draw	GetEffectTex	wrap	an effect texture's GS register: asked for the ship reticle's (0x11), it ends the ship HUD's side for HUD: Edges (rac1/host/hud.c); PAL func_001F4868	unsigned long long (int)
+FUN_L11_00311d50	hud	draw_ship_hud	wrap	Pokitaru's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c); PAL func_L11_00313218	void (unsigned int)
+FUN_L17_002eb9a8	hud	draw_fighter_jet_hud	wrap	Drek's Fleet's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c); PAL func_L17_002ED498	void (unsigned int)
+FUN_L17_002ea418	hud	draw_fighter_jet_lock_marker	wrap	Drek's Fleet's lock marker: it follows the world, so the ship HUD's side pauses while it is drawn (rac1/host/hud.c); PAL func_L17_002EBF08	void (float, float, float, float, unsigned char, unsigned char, unsigned char, unsigned char)

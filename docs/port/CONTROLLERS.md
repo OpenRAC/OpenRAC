@@ -74,7 +74,7 @@ With the `responsive_controls` setting (off by default, docs/port/SETTINGS.md) t
 (`Input::update`, which also gathers the mods' keyboard and mouse and plays the
 motors), and again just before the next tick runs, after the wait for its time
 and the frames drawn between ticks (`Input::refresh_pads`, called at the end of
-`program::vsync`). The second read is what the tick sees, so the sticks and
+`program::end_game_tick`). The second read is what the tick sees, so the sticks and
 buttons are as they were when the tick started, not up to a tick earlier, at
 any frame rate. Off, only the first read happens, and the tick sees the pad as the last tick's end left it. Either way the game reads one state of the pad a tick, as on the console.
 

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <span>
 #include <vector>
 
@@ -28,5 +29,9 @@ struct TabStrip {
 TabStrip lay_out_tabs(
     std::span<const float> text, float room, float gap, float pad_min, float pad_max, bool fill
 );
+
+// How far a row wider than `room` scrolls so tab `tab` sits in its middle: never past either end,
+// so the first and last tabs rest at the row's edges.
+float centred_scroll(const TabStrip& strip, std::size_t tab, float room);
 
 }  // namespace openrac::frontend::debug_overlay

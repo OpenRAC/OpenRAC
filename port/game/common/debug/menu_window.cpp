@@ -528,16 +528,10 @@ void menu_window(const Shown& shown) {
     } else if (!s.menu_open) {
         s.menu_tab = std::min(s.menu_motion.last_tab, tab_count - 1);
     }
-    // Tabs back and on: the controller's shoulder buttons, Page Up and Page Down.
+    // Tabs back and on: the controller's shoulder buttons, Page Up and Page Down, held or pressed.
     int switch_by = 0;
     if (s.menu_open) {
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)
-            || ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) {
-            switch_by = -1;
-        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)
-                   || ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) {
-            switch_by = 1;
-        }
+        switch_by = tab_step();
         // B goes back to the game, as the menu's button does (debug_overlay.cpp); Start does not,
         // being the game's pause.
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {

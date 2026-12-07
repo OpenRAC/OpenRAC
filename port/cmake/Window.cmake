@@ -267,6 +267,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/gl.cpp
   renderer/gl/gl_stats.cpp
   renderer/effects/haze.cpp
+  renderer/effects/strip_clip.cpp
   renderer/effects/screen_effect.cpp
   renderer/renderer.cpp
   renderer/frame/colour_graph.cpp
@@ -297,7 +298,7 @@ add_library(openrac_renderer STATIC
 # that the renderer links neither decoder and the test needs no window.
 add_library(openrac_pack_pictures STATIC renderer/textures/pack_pictures.cpp)
 target_include_directories(openrac_pack_pictures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(openrac_pack_pictures PUBLIC openrac_common PRIVATE openrac_basisu openrac_nanosvg)
+target_link_libraries(openrac_pack_pictures PUBLIC openrac_common PRIVATE openrac_basisu openrac_thorvg)
 openrac_warnings(openrac_pack_pictures)
 openrac_embed_shaders(openrac_renderer renderer openrac::renderer
   "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/debug_lines.vert"
@@ -809,6 +810,9 @@ if(OPENRAC_VULKAN)
 endif()
 set_tests_properties(surface_normals PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1")
+if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
+  set_property(TEST surface_normals APPEND PROPERTY ENVIRONMENT "OPENRAC_VULKAN_VALIDATION=1")
+endif()
 target_link_libraries(early_lighting_test PRIVATE openrac_viewer_lib openrac_platform)
 target_include_directories(early_lighting_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 openrac_warnings(early_lighting_test)
@@ -971,9 +975,10 @@ openrac_add_test(renderer_texture LIBS openrac_renderer)
 openrac_add_test(interface_run LIBS openrac_renderer)
 # Texture packs' KTX2 and SVG pictures, from small files made for the test (tests/data/pack_pictures).
 openrac_add_test(pack_pictures LIBS openrac_pack_pictures
-  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
+  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\""
+              "PACK_PICTURES_FONT=\"${CMAKE_CURRENT_SOURCE_DIR}/game/common/fonts/Inter-Regular.ttf\"")
 # And kept on the GPU in blocks (TexturePool::set_blocks): BC7, else ASTC 4x4 (BC7 hidden), else
-# RGBA8 (both hidden).
+# RGBA8 (all hidden, S3TC too).
 openrac_add_test(texture_blocks_gl LIBS openrac_renderer openrac_platform openrac_pack_pictures
   DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
 add_test(NAME texture_blocks_gl_astc COMMAND texture_blocks_gl_test)
@@ -982,7 +987,7 @@ set_tests_properties(texture_blocks_gl PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(texture_blocks_gl_astc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc")
 set_tests_properties(texture_blocks_gl_rgba8 PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-  "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc,GL_KHR_texture_compression_astc_ldr")
+  "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc,GL_KHR_texture_compression_astc_ldr,GL_EXT_texture_compression_s3tc")
 # The view math of a mod's views (renderer/math.h): header only.
 openrac_add_test(renderer_math INCLUDES .)
 
@@ -1001,6 +1006,9 @@ openrac_add_test(rac1_letterbox SOURCES tests/rac1_letterbox_test.cpp
                  renderer/frame/frame_record.cpp
                  INCLUDES . tests/rac1_letterbox game/rac1-pal/host game/common/include runtime/include)
 
+# The rac1 strip program's cut, done on the CPU (renderer/effects/strip_clip.h).
+openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp renderer/effects/strip_clip.cpp
+  INCLUDES .)
 # Screen pass scheduling with fake GL resources, without a GPU context.
 openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp renderer/effects/screen_effect.cpp
   INCLUDES . "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_common)

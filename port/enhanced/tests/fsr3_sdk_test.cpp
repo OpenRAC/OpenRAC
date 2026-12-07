@@ -174,7 +174,7 @@ void test_temporal_dispatch_preserves_constant_colour() {
         return;
     }
 
-    const std::array<unsigned, 5> textures{
+    const enhanced::fsr3_detail::ReconstructionImages textures{
         frame.world.colour_texture(),
         frame.textures[2],
         frame.textures[0],
@@ -249,7 +249,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
         dispatch.reset = tick == 0 || tick == 8;
         dispatch.sharpness = tick < 6 ? 0.f : .4f;
         dispatch.jitter = {float(int(tick % 3) - 1) * .2f, float(int(tick % 2)) * .25f};
-        std::array<unsigned, 5> inputs{
+        enhanced::fsr3_detail::ReconstructionImages inputs{
             frame.world.colour_texture(),
             frame.textures[2],
             frame.textures[0],
@@ -260,7 +260,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
         }
         CHECK(full.dispatch(inputs, dispatch, error));
         const auto reference = frame.output.read_rgba();
-        inputs[4] = half_output.colour_texture();
+        inputs.output_colour = half_output.colour_texture();
         if (same_precision) {
         }
         // SDK writes bypass raster stores, so graph completion must also repair discarded-content

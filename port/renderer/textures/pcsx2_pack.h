@@ -6,12 +6,28 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string_view>
 
 #include "renderer/textures/texture.h"
 
 namespace openrac::renderer::pcsx2_pack {
+
+// A picture of the pack: a DDS's blocks with the mip levels of its file (one or more) when the GPU
+// keeps them (take_blocks), else RGBA8 texels. Both are shared with the pack's cache, not copied.
+struct Picture {
+    std::shared_ptr<const Rgba8Image> image;
+    std::shared_ptr<const CompressedImage> blocks;
+
+    explicit operator bool() const { return image != nullptr || blocks != nullptr; }
+};
+
+// Whether a level's picture is kept in the cache past its limit until release_held().
+enum class Hold : std::uint8_t {
+    No,
+    UntilReleased,
+};
 
 // Called at startup before any scene or upload can request a replacement.
 using LoadPng = std::optional<Rgba8Image> (*)(const std::filesystem::path&);
@@ -26,6 +42,21 @@ void set_loading(bool in_background, bool precache);
 // Changes each time a picture a caller waited for (`pending`) is ready.
 std::uint64_t ready_version();
 
+// What the pack's cache holds now, for a performance capture.
+struct CacheStats {
+    std::size_t bytes = 0;     // pictures' bytes held
+    std::size_t limit = 0;     // the most it holds (cache_limit_for)
+    std::size_t pictures = 0;  // pictures held
+    std::size_t queued = 0;    // pictures waiting to be read for a texture
+    std::uint64_t read = 0;    // pictures read from storage since configure()
+};
+
+CacheStats cache_stats();
+
+// Whether the GPU takes BC1 to BC3 blocks (TexturePool::takes_blocks). When it does, a DDS is kept
+// as its blocks; else, and for any other file, as RGBA8. A change empties the cache.
+void take_blocks(bool s3tc);
+
 // The uncompressed GS raster and the unscaled palette in index order.
 // The image is changed only after an exact match is decoded successfully.
 // `pending`, when not null, lets the picture load in the background: it is set when the picture
@@ -39,6 +70,27 @@ bool replace(
     bool* pending = nullptr
 );
 
+// The pack's picture of a texture as replace() finds it, shared with the cache and in blocks when
+// it has them: for a caller that only draws it. Empty: the pack has none, or (with `pending`) it
+// is still being read.
+Picture find_drawn(
+    const gs::Tex0& tex0,
+    std::span<const std::uint8_t> raster,
+    std::span<const std::uint32_t> palette,
+    AlphaScale alpha = AlphaScale::Full,
+    bool* pending = nullptr
+);
+
+// A picture find_drawn() found, taken for a texture: its blocks go to `drawn`, to draw in place of
+// `image` (TexturePool::set_drawn_blocks), which keeps the game's texels with no decode or copy;
+// its texels replace `image`. False: an empty picture.
+bool take(Rgba8Image& image, const Picture& picture, std::shared_ptr<const CompressedImage>& drawn);
+
+// The Tex0 PCSX2 names an indexed `width` x `height` texture by, or nothing for a size it never
+// names (past the GS's 1024 texels a side, or not a power of two). `high`: sent as the top byte
+// of 32-bit words (PSMT8H).
+std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high);
+
 // `high`: the name of the same indices sent as the top byte of 32-bit words (PSMT8H).
 bool replace_indexed8(
     Rgba8Image& image,
@@ -48,6 +100,21 @@ bool replace_indexed8(
     bool high = false,
     bool* pending = nullptr
 );
+
+// The pack's picture of an indexed `width` x `height` texture, read now and shared with the
+// pack's cache instead of copied: a caller that keeps many big pictures holds each once. Blocks
+// of one level are decoded, as a level texture needs a mip chain. Empty: the pack has none. Safe to call from several threads at once (a level's load reads ahead so).
+Picture find_indexed8(
+    int width,
+    int height,
+    std::span<const std::uint8_t> indices,
+    std::span<const std::uint32_t> palette,
+    AlphaScale alpha = AlphaScale::Full,
+    Hold hold = Hold::No
+);
+
+// Lets the cache drop the pictures found with Hold::UntilReleased again when it is full.
+void release_held();
 
 // Old PCSX2 names carry a rectangle in the source texture. The pool reads any
 // extra texels past TEX0's nominal extent before asking for a composed atlas.
@@ -62,6 +129,21 @@ bool replace_crops(
     bool* pending = nullptr
 );
 
+// A DDS file's picture decoded to RGBA8 (its first level), or nothing when it cannot be read.
 std::optional<Rgba8Image> load_dds(const std::filesystem::path& file);
+
+// A DXT1, DXT3 or DXT5 DDS file's blocks, every mip level the file holds whole; nothing for another
+// format or a file that cannot be read.
+std::optional<CompressedImage> read_dds_blocks(const std::filesystem::path& file);
+
+// The first level of BC1 to BC3 `blocks` as RGBA8 texels.
+Rgba8Image decode_blocks(const CompressedImage& blocks);
+
+// Doubles the alpha of BC1 to BC3 `blocks` in place, clamped (AlphaScale::Full). False, with the
+// blocks unchanged, when a DXT5 block's alpha cannot be doubled inside the block.
+bool double_block_alpha(CompressedImage& blocks);
+
+// Whether a texel of the first level of BC1 to BC3 `blocks` has an alpha below `limit`.
+bool has_alpha_below(const CompressedImage& blocks, std::uint8_t limit);
 
 }  // namespace openrac::renderer::pcsx2_pack

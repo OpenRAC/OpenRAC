@@ -26,9 +26,10 @@ run-name: >-
 # and publishes them in the same queue run. A game that breaks there is fixed on develop. A job a
 # run does not need reports skipped, which passes a required check. A push to master runs only the
 # repository checks. A push to develop starts no checks: only a run on develop can write the
-# caches every run reads, so develop's queue hands its new caches on as artifacts
-# (.github/actions/cache-out) and cache-handoff.yml saves them after the merge, with no build. A
-# manual run runs everything.
+# caches every run reads, so each queue hands its new caches on as artifacts
+# (.github/actions/cache-out) and cache-handoff.yml saves them on develop, with no build: after the
+# merge for develop's queue, at the end of the run for master's (hand_off). A manual run runs
+# everything.
 on:
   # develop is pushed only by its merge queue, which checked the commit already:
   # cache-handoff.yml saves that run's caches instead.
@@ -243,11 +244,19 @@ jobs:
         if: github.event_name == 'push'
         run: python tools/cpp_style.py --report-only
 
-      # Repeated code in the port's C and C++ (docs/CODING_CONVENTIONS.md, section 22.6): runs of
-      # 60 tokens found twice that tools/dup_check_baseline.tsv does not accept. Report only for now.
-      - name: Repeated code (report only)
-        if: github.event_name == 'push'
-        run: python tools/dup_check.py --report-only
+      # Repeated code in the port's C and C++ (docs/CODING_CONVENTIONS.md, section 22.6): a run of
+      # 60 tokens found twice that tools/dup_check_baseline.tsv does not accept fails a pull request
+      # and the merge queue. The baseline only shrinks; stale lines and lines without a reason are
+      # listed as advisories. A push to master (a dev release) only reports.
+      - name: Repeated code
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            python tools/dup_check.py --report-only
+          else
+            python tools/dup_check.py
+          fi
 
       # The port's includes against the module layering (docs/CODING_CONVENTIONS.md, section
       # 18): a new include of a higher layer fails; today's violations are the exceptions listed in
@@ -495,8 +504,8 @@ jobs:
       # library is really missing, and is cut short.
       - id: playwright
         run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
-      # Written by pushes only, as every cache here (.github/actions/compiler-cache/save); develop's
-      # queue hands it on below.
+      # Written by pushes only, as every cache here (.github/actions/compiler-cache/save); a queue
+      # hands it on below.
       - if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -747,7 +756,7 @@ jobs:
             -DOPENRAC_VULKAN_TEST_SEED_CACHE=ON
           cmake --build --preset enhanced
 
-      # Only a push writes it (develop's queue hands it on), and only when the compiler added or
+      # Only a push writes it (a queue hands it on), and only when the compiler added or
       # dropped an entry.
       - name: Check the shader compiler cache
         id: shader-cache-new
@@ -920,3 +929,21 @@ jobs:
         run: |
           if [ "$NEEDED" = false ]; then test "$RESULT" = skipped; exit; fi
           test "$RESULT" = success
+
+  # master's queue (a dev release) builds every game and Windows part: hand its caches on to develop
+  # (cache-handoff.yml, started on develop), where every queue and tag build can read them. Also
+  # after a failure or a cancel: what compiled before it still saves the next run the time.
+  hand_off:
+    name: hand_off
+    needs: [port_linux, enhanced_vulkan, port_windows_part, launcher_pages]
+    if: always() && github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the cache hand-off on develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run cache-handoff.yml --ref develop -f run="$GITHUB_RUN_ID"

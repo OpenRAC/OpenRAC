@@ -386,12 +386,10 @@ int run(const Options& options) {
         input.prepares_world_depth = true;
         input.after_world_depth =
             scene.compute_probe_selection()
-                ? std::function<void(unsigned, int, int)>(
-                      [&](unsigned depth, int width, int height) {
-                          scene.select_visible_probe_regions(depth, input.camera, width, height);
-                      }
-                  )
-                : std::function<void(unsigned, int, int)>{};
+                ? std::function<void(renderer::WorldDepth)>([&](renderer::WorldDepth world_depth) {
+                      scene.select_visible_probe_regions(world_depth, input.camera);
+                  })
+                : std::function<void(renderer::WorldDepth)>{};
         input.seconds = static_cast<double>(now - start) / 1e9;
         renderer.render(input, {frame.id(), width, height});
         frame.blit_to(0, width, height);

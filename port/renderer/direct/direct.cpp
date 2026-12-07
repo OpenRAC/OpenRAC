@@ -31,6 +31,19 @@ namespace {
 // may leave a few out at the edges).
 constexpr std::int64_t kFrameFillLines = 400;
 
+// The nearest depth a world surface reaches in the window's 0 to 1 (bigger is nearer), unless it
+// touches the near plane: past it lies the last 2^-16 of the range, a hair in front of that plane.
+// Going Commando's Mini-Nuke flash is a whole-screen quad about 16 steps of 24-bit depth below
+// the top.
+constexpr double kNearestWorldDepth = 1.0 - 1.0 / 65536.0;
+
+// The GS test compares against the depth buffer (GEQUAL or GREATER); ALWAYS and NEVER need none.
+bool tests_depth(const DirectState& s) {
+    return s.depth.enabled
+           && (s.depth.compare == DepthCompare::GreaterEqual
+               || s.depth.compare == DepthCompare::Greater);
+}
+
 // Converts an exclusive native clip to bounded inclusive pixels; malformed or empty clips stay empty.
 PixelRect native_clip(
     std::span<const float, 4> rect, float sx, float sy, float width, float height
@@ -132,6 +145,7 @@ void GifInterpreter::clear() {
     m_place_first.clear();
     m_whole = false;
     m_picture = false;
+    m_unclipped = false;
     m_recorded_target = 0;
     m_recorded_scissor_set = false;
     m_error.clear();
@@ -395,6 +409,10 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
                 m_state_dirty = true;
             } else if ((value >> 48) == kPictureMarker) {
                 m_picture = (value & 1u) != 0;
+                m_state_dirty = true;
+            } else if ((value >> 48) == kUnclippedMarker) {
+                // Draws from here keep the picture's place but not its sides' cut (low bit 1).
+                m_unclipped = (value & 1u) != 0;
                 m_state_dirty = true;
             } else if ((value >> 48) == kMobyMarker) {
                 moby_draw(value);
@@ -1238,6 +1256,11 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                 s.combine = TextureCombine::Decal;
                 s.tcc = false;
                 s.sharp_scale = true;
+                // Over the whole target at its own size, a snapshot goes back pixel for pixel.
+                if (c.wide && c.whole) {
+                    s.linear_mag = false;
+                    s.linear_min = false;
+                }
             }
             native_rect(c, s, 1.0f);
             break;
@@ -1398,6 +1421,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     s.target = target;
     s.whole = m_whole;
     s.picture = m_picture;
+    s.unclipped = m_unclipped;
     s.blend = Blend::of(BlendMode::Mix);
     s.depth_write = false;
     s.textured = !flat;
@@ -2001,6 +2025,7 @@ void GifInterpreter::ensure_draw() {
         s.textured = p.tme;
         s.whole = m_whole;
         s.picture = m_picture;
+        s.unclipped = m_unclipped;
         int frame_x = 0;
         int frame_y = 0;
         s.target = offscreen_target();
@@ -2692,6 +2717,12 @@ GlBlend translate_blend(const Blend& blend) {
         out.fix = blend.constant;
     } else if (over_one && (ks != 0 || kd != 0)) {
         out.exact = false;  // a constant above 1 that weighs Cd too: GL's constant stops at 1
+    } else if (ks == 1 && ms == 0 && kd == -1 && md == 1
+               && blend.weight == BlendWeight::SourceAlpha) {
+        // (Cs - Cd) As + Cd: the chip cuts the weighted part down to a whole number, GL rounds the
+        // sum. The shader writes Cs As a hair under it (SourceScale::Over), so GL's rounding cuts.
+        out.src = GL_ONE;
+        out.source_scale = SourceScale::Over;
     }
     if (src_sign > 0 && dst_sign > 0) {
         out.equation = GL_FUNC_ADD;
@@ -2891,18 +2922,44 @@ bool DirectRenderer::draws_nothing() const {
                ));
 }
 
-bool DirectRenderer::reads_frame_depth() const {
-    // A draw on the frame that tests depth against what is there, or mobys drawn on it.
-    return std::any_of(
-        m_interpreter->draws().begin(), m_interpreter->draws().end(), [](const DirectDraw& d) {
-            const DepthCompare test = d.state.depth.compare;
-            return d.state.target == 0
-                   && (d.mobys != 0
-                       || (d.state.depth.enabled
-                           && (test == DepthCompare::GreaterEqual
-                               || test == DepthCompare::Greater)));
+bool DirectRenderer::nearer_than_world(const DirectDraw& d) const {
+    const std::vector<DirectVertex>& vertices = m_interpreter->vertices();
+    // Clamped world depth puts a surface in front of the near plane at the nearest depth, and a
+    // draw without vertices of its own has no depth to compare.
+    if (m_frame == nullptr || m_frame->depth_clamp || d.count == 0
+        || std::size_t{d.first} + d.count > vertices.size()) {
+        return false;
+    }
+    const auto first = vertices.begin() + static_cast<std::ptrdiff_t>(d.first);
+    return std::all_of(
+        first, first + static_cast<std::ptrdiff_t>(d.count), [](const DirectVertex& v) {
+            return (static_cast<double>(v.z) + 1.0) * 0.5 >= kNearestWorldDepth;
         }
     );
+}
+
+bool DirectRenderer::reads_frame_depth() const {
+    // Until a draw changes the frame's depth, it holds only the world's.
+    bool world_depth = true;
+    for (const DirectDraw& d : m_interpreter->draws()) {
+        // Draws into a panel neither read nor change the frame's depth.
+        if (d.state.target != 0) {
+            continue;
+        }
+        // Mobys drawn on the frame test against it.
+        if (d.mobys != 0) {
+            return true;
+        }
+        // A test that passes wherever the world drew needs none of the world's depth.
+        if (tests_depth(d.state) && !(world_depth && nearer_than_world(d))) {
+            return true;
+        }
+        // A depth write: later tests read that instead of the world.
+        if (d.state.depth.enabled && d.state.depth_write) {
+            world_depth = false;
+        }
+    }
+    return false;
 }
 
 void DirectRenderer::render(const FrameInput& input, RenderState& state) {
@@ -3138,10 +3195,21 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         const float middle = 0.5f * static_cast<float>(target_width);
         x0 = static_cast<GLint>(std::floor(middle + (static_cast<float>(s.scissor.x0) * sx - middle) * k));
         x1 = static_cast<GLint>(std::ceil(middle + (static_cast<float>(s.scissor.x1 + 1) * sx - middle) * k));
+
+        // The draw is cut at the screen's own sides, not at a panel's narrower scissor.
+        const bool screen_wide =
+            s.scissor.x0 <= 0 && s.scissor.x1 + 1 >= static_cast<int>(m_config.screen_width);
+
         // The HUD at the target's sides (RenderTarget::wide_2d): the television's whole width is
         // the target's whole width.
-        if (render_state.target.wide_2d && !s.picture && s.scissor.x0 <= 0
-            && s.scissor.x1 + 1 >= static_cast<int>(m_config.screen_width)) {
+        if (render_state.target.wide_2d && !s.picture && screen_wide) {
+            x0 = 0;
+            x1 = target_width;
+        }
+
+        // Unclipped (kUnclippedMarker): in its place in the middle, but out to the target's sides,
+        // where the television's edge would have cut it (a glow larger than the screen).
+        if (s.unclipped && screen_wide) {
             x0 = 0;
             x1 = target_width;
         }
@@ -3212,6 +3280,10 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         return;
     }
     if (d.mobys != 0) {
+        // Mobys on the frame write its depth.
+        if (s.target == 0) {
+            m_world_depth = false;
+        }
         // Mobys the game drew into this target: the frontend draws them, with the target bound;
         // then this renderer's own state again. Our samplers are unbound first: they clamp, and the
         // Pyrocitor needs its texture repeated (it was grey in the vendor's menu).
@@ -3267,9 +3339,12 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     const GLboolean blue = (s.colour_writes & kWriteBlue) != 0 ? GL_TRUE : GL_FALSE;
     const GLboolean alpha = (s.colour_writes & kWriteAlpha) != 0 ? GL_TRUE : GL_FALSE;
     const GLboolean depth = s.depth_write && !m_background ? GL_TRUE : GL_FALSE;
-    const bool compare_depth = s.depth.enabled
-                               && (s.depth.compare == DepthCompare::GreaterEqual
-                                   || s.depth.compare == DepthCompare::Greater);
+    // A test after the world, before any draw changed its depth, by a draw nearer than all of it
+    // passes everywhere: drawn without it (Going Commando's Mini-Nuke flash), the world's depth
+    // need not be kept for the HUD.
+    const bool compare_depth =
+        tests_depth(s)
+        && !(m_world_depth && !m_background && s.target == 0 && nearer_than_world(d));
 
     auto call = [&](int test,
                     bool keep_failing,
@@ -3281,6 +3356,10 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         glUniform1i(m_uniforms.alpha_keep_failing, keep_failing ? 1 : 0);
         glColorMask(red & colour, green & colour, blue & colour, alpha & write_alpha);
         const bool updates_depth = s.depth.enabled && (depth & write_depth);
+        // Later tests read this draw's depth, not the world's.
+        if (updates_depth && s.target == 0) {
+            m_world_depth = false;
+        }
         glDepthMask(updates_depth ? GL_TRUE : GL_FALSE);
         // ALWAYS with writes masked needs no attachment, even if the GS enabled testing.
         if (compare_depth || updates_depth) {
@@ -3368,6 +3447,7 @@ void DirectRenderer::publish_offscreen() {
 
 void DirectRenderer::flush(RenderState& state, bool background) {
     m_background = background;
+    m_world_depth = true;
     const auto& vertices = m_interpreter->vertices();
     const bool snapshots = std::any_of(
         m_interpreter->draws().begin(), m_interpreter->draws().end(), [](const DirectDraw& d) {

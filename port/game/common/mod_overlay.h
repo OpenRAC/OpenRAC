@@ -33,6 +33,8 @@ void draw(
     float aspect
 );
 
+// Called before the scene job for phases whose callbacks only use screen coordinates.
+
 // The mods' drawing under the game's 2D (OPENRAC_OVERLAY_UNDER_HUD, interface 1.41) for a frame of
 // `phase` shown `aspect` wide to 1 tall, into `out` (left empty with no mod asking). On the window
 // thread, before the frame is handed to the renderer: `project` answers 0 in it.

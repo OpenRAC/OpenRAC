@@ -2000,6 +2000,13 @@ class Unit:
         # A place split off as a variant of its own (split_places.tsv) is still where this name
         # sits in that level: the address the level's own instruction forms.
         places = places + [p for p in getattr(self.program, "splits", {}).get(sym, []) if p not in places]
+        # An executable function whose level copies the catalogue lists under level names
+        # (level_twins): those copies are its places in the levels. Going Commando v2.00's
+        # thruster flame is taken by a level function; the executable's address drew it with the
+        # wrong level's data.
+        twin = getattr(self.program, "level_twins", {}).get(sym)
+        if twin is not None:
+            places = places + [p for p in twin[1] if p not in places]
         level = self._shared_level()
         copy = self._copy_places()
         rel = getattr(self.program, "relocate", None)

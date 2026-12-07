@@ -1863,7 +1863,14 @@ fn overrides_move(state: State<'_, AppState>, game: String, id: String, up: bool
 
 #[tauri::command]
 fn overrides_remove(state: State<'_, AppState>, game: String, id: String) -> Result<Vec<PackView>, String> {
-    overrides::remove(&overrides_dir(&state, &game)?, &id)
+    let left = overrides::remove(&overrides_dir(&state, &game)?, &id)?;
+    // A map from a repository or the mod index shows as not installed again.
+    if let Ok(dir) = plugins_dir(&state, &game) {
+        if let Err(e) = remote::forget_map_pack(&dir, &id) {
+            openrac_launcher_core::launcher_log::line(&format!("overrides remove {id}: {e}"));
+        }
+    }
+    Ok(left)
 }
 
 /// Adds a shared map (`.openrac-map`, core/src/maps.rs) to the game's packs: its planet's files made
@@ -1875,25 +1882,44 @@ async fn map_add(
     path: String,
 ) -> Result<openrac_launcher_core::maps::MapAdded, String> {
     let (game, edition) = version.split_once('/').ok_or_else(|| format!("{version} is not a version"))?;
-    if game != "rac1" || edition.contains(['/', '\\', '.']) {
+    let folders = map_folders(&state, game, edition)?;
+    let edition = edition.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let from =
+            openrac_launcher_core::maps::Game { levels: &folders.levels, disc: &folders.disc, version: &edition };
+        openrac_launcher_core::maps::add(std::path::Path::new(&path), &folders.overrides, &from)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Where a map of `game`'s disc `edition` is made into a pack (core/src/maps.rs).
+struct MapFolders {
+    overrides: PathBuf,
+    levels: PathBuf,
+    disc: PathBuf,
+}
+
+impl MapFolders {
+    fn target(&self) -> remote::MapTarget<'_> {
+        remote::MapTarget { overrides: &self.overrides, levels: &self.levels, disc: &self.disc }
+    }
+}
+
+fn map_folders(state: &AppState, game: &str, edition: &str) -> Result<MapFolders, String> {
+    if game != "rac1" || edition.is_empty() || edition.contains(['/', '\\', '.']) {
         return Err("shared maps are for Ratchet & Clank".into());
     }
-    let root = state.config.lock().unwrap().root.clone().ok_or("the OpenRAC folder is not set")?;
-    let data = game_data(&state, game)?;
-    let overrides = overrides_dir(&state, game)?;
+    let config = state.config.lock().unwrap().clone();
+    let root = config.root.clone().ok_or("the OpenRAC folder is not set")?;
+    let install = config.install_dir.clone().ok_or("no install folder (Settings)")?;
+    let data = install::data_dir(&install, game);
     // The extracted levels: the checkout's assets/port, or the data folder's for the carried copy
     // (tools/bundle_standalone.py LEVELS_ROOT).
     let standalone = state.bundled.as_deref().is_some_and(|copy| detect::on_the_copy(Some(&root), copy));
     let levels =
         if standalone { data.join("port").join(edition) } else { root.join("assets/port").join(game).join(edition) };
-    let (game, edition) = (game.to_string(), edition.to_string());
-    tauri::async_runtime::spawn_blocking(move || {
-        let disc = data.join("iso_data").join(&game);
-        let from = openrac_launcher_core::maps::Game { levels: &levels, disc: &disc, version: &edition };
-        openrac_launcher_core::maps::add(std::path::Path::new(&path), &overrides, &from)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    Ok(MapFolders { overrides: overrides::dir(&install, game), levels, disc: data.join("iso_data").join(game) })
 }
 
 /// Where `version`'s level editor data is (core reset.rs), from the checkout and the install folder
@@ -2142,10 +2168,9 @@ fn with_remote<T>(
     #[cfg(target_os = "android")]
     let fetch = remote::Cached::shared(android::KotlinFetch { app: app.clone() });
     #[cfg(not(target_os = "android"))]
-    let fetch = {
-        let _ = app;
-        remote::Cached::shared(remote::Curl)
-    };
+    let fetch = remote::Cached::shared(remote::Curl);
+    // A map installed from a repository or the mod index is made into a pack at once (remote.rs).
+    let maps = map_folders(app.state::<AppState>().inner(), game, version).ok();
     work(&remote::Context {
         dir,
         game,
@@ -2153,6 +2178,7 @@ fn with_remote<T>(
         platform: plugins::platform_key(),
         fetch: &fetch,
         hosts: remote::Hosts::default(),
+        maps: maps.as_ref().map(MapFolders::target),
     })
 }
 
@@ -2947,9 +2973,13 @@ async fn mods_updates(
     let index = index_now(&app, &state, fresh.unwrap_or(false)).await?;
     let prerelease = allow_prerelease(&app, &state);
     let dir = plugins_dir(&state, &game).map_err(hub_error)?;
+    let maps = map_folders(&state, &game, &version).ok();
     tauri::async_runtime::spawn_blocking(move || {
         // A revoked version is turned off first, so the plan sees it off.
-        let turned_off = index::turn_off_revoked(&dir, &game, &version, &index);
+        let mut turned_off = index::turn_off_revoked(&dir, &game, &version, &index);
+        if let Some(maps) = &maps {
+            turned_off.extend(index::turn_off_revoked_maps(&dir, &version, &maps.overrides, &index));
+        }
         let installed = resolver::installed_mods(&dir, &game, &version);
         let mut plan = openrac_launcher_core::mod_updates::plan(
             &index,

@@ -2912,6 +2912,8 @@ void installed_games_and_their_folders(const fs::path& dir) {
 void a_built_in_world_call_wakes_only_on_its_levels(const fs::path& plugins, const fs::path& dir) {
     static fs::path pack;
     static std::string pack_text;
+    static bool overlay_active;
+    static int overlay_calls;
     pack = dir / "built-in-pack";
     pack_text = pack.string();
     fs::remove_all(pack);
@@ -2943,6 +2945,13 @@ void a_built_in_world_call_wakes_only_on_its_levels(const fs::path& plugins, con
                 == OPENRAC_HOOK_OK
             );
             CHECK(api->on_frame(mod, [](void*) {}, nullptr) == OPENRAC_HOOK_OK);
+            CHECK(
+                api->on_overlay(
+                    mod, [](void*, const openrac_overlay*) { ++overlay_calls; }, nullptr
+                )
+                == OPENRAC_HOOK_OK
+            );
+            mods::set_builtin_overlay_activity(mod, [] { return overlay_active; });
             return 0;
         },
     }};
@@ -2950,6 +2959,16 @@ void a_built_in_world_call_wakes_only_on_its_levels(const fs::path& plugins, con
     g_loads = 1;
     reset_world();
     mods::load(h);
+    openrac_overlay overlay{};
+    overlay.phase = OPENRAC_OVERLAY_PLAYING;
+    CHECK(!mods::overlay_wanted(overlay.phase));
+    mods::run_overlays(overlay);
+    CHECK(overlay_calls == 0);
+    overlay_active = true;
+    CHECK(mods::overlay_wanted(overlay.phase));
+    mods::run_overlays(overlay);
+    CHECK(overlay_calls == 1);
+
     CHECK(openrac_game_moby_update == nullptr);
     mods::frame();
     CHECK(openrac_game_moby_update == nullptr);  // level 2 of the game: no folder in the pack

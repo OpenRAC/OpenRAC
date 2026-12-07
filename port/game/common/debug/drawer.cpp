@@ -286,8 +286,8 @@ void pad_hints(const ImGuiViewport* viewport, const SDL_Rect& safe, float ease) 
     }
 }
 
-// The sections' row: the menu's tabs, then the developer tools' sections (folded away under their
-// row until one is tapped). The row scrolls sideways when they do not all fit.
+// The sections' row: the menu's tabs, then the developer tools' sections. The row scrolls sideways
+// when they do not all fit.
 constexpr int kMainJumps = 5;
 constexpr const char* kMainJumpLabels[kMainJumps] =
     {"Graphics", "Enhanced", "Game", "Controls", "Files"};
@@ -312,6 +312,11 @@ int s_jump_section = -1;
 float s_jump_hold = 0.0f;
 // The section LB or RB jumped to: the pad's focus goes to its first row as it is drawn.
 int s_jump_focus = -1;
+// The section a jump landed on and the scroll it left: that section stays lit while the rows stay
+// there. The last sections are short, so the rows cannot scroll their headings to the top and
+// the section under the top would light an earlier one (and LB or RB would step from it).
+int s_jump_landed = -1;
+float s_jump_landed_at = 0.0f;
 
 void drawer(const Shown& shown) {
     const ImGuiIO& io = ImGui::GetIO();
@@ -403,8 +408,8 @@ void drawer(const Shown& shown) {
             drag_scroll(s.menu_scroll);
         }
         if (s_jump_section >= 0 && s_jump_marks[s_jump_section] <= 0.0f) {
-            // A developer section tapped while its fold was shut: the fold opens this frame and
-            // the section's heading is known from the next.
+            // A section not laid out yet (the drawer's first frame): its heading is known from
+            // the next.
             if (ImGui::IsMouseDown(0)) {
                 s_jump_section = -1;
             }
@@ -421,6 +426,11 @@ void drawer(const Shown& shown) {
             ImGui::SetScrollY(there ? s_jump_to : next);
             if (there) {
                 s_jump_hold -= io.DeltaTime;
+            }
+            // Landed and held: the section stays lit from where the rows now rest.
+            if (there && s_jump_hold <= 0.0f) {
+                s_jump_landed = i;
+                s_jump_landed_at = s_jump_to;
             }
             if ((there && s_jump_hold <= 0.0f) || ImGui::IsMouseDown(0)) {
                 s_jump_section = -1;
@@ -523,6 +533,13 @@ void drawer(const Shown& shown) {
                     in_view = i;
                 }
             }
+            // The rows still where a jump left them: its section stays lit.
+            if (s_jump_landed >= 0 && s_jump_landed < jump_count
+                && std::abs(scroll - s_jump_landed_at) < 1.0f) {
+                in_view = s_jump_landed;
+            } else {
+                s_jump_landed = -1;  // the rows moved on: the section under the top is lit
+            }
             // A section tapped is lit at once, while the list still glides to it.
             if (s_jump_section >= 0) {
                 in_view = s_jump_section;
@@ -577,17 +594,11 @@ void drawer(const Shown& shown) {
                 }
             }
             // The section in view changed (a tap, LB or RB, the rows scrolled): the row glides
-            // until its cell is in sight, clear of the faded edges.
+            // until its cell sits in the middle, so the lit one is never past an edge.
             const float fade = std::min(dp(36.0f), room * 0.2f);
             if (in_view != s_strip_shown) {
                 s_strip_shown = in_view;
-                const float a = strip.x[in_view];
-                const float b = a + strip.w[in_view];
-                if (a - s_strip_scroll < fade) {
-                    s_strip_want = a - fade;
-                } else if (b - s_strip_scroll > room - fade) {
-                    s_strip_want = b - room + fade;
-                }
+                s_strip_want = centred_scroll(strip, static_cast<std::size_t>(in_view), room);
             }
             if (s_strip_want >= 0.0f && !s_strip_drag) {
                 const float want = std::clamp(s_strip_want, 0.0f, most_scroll);
@@ -634,12 +645,8 @@ void drawer(const Shown& shown) {
                 // The tap area: the cell (within the row), the header's full height under Resume.
                 if (s.menu_open && ImGui::IsMouseReleased(0) && !s.menu_scroll.dragged
                     && !s_strip_drag && at.x >= std::max(ca.x, left) && at.x < std::min(cb.x, right)
-                    && at.y >= top.y + head && at.y <= top.y + header
-                    && (i >= kMainJumps || s_jump_marks[i] > 0.0f)) {
+                    && at.y >= top.y + head && at.y <= top.y + header && s_jump_marks[i] > 0.0f) {
                     menu_sound(MenuSound::Page);
-                    if (i >= kMainJumps) {
-                        s.drawer_developer = true;  // its section is behind the fold
-                    }
                     s_jump_section = i;
                     s_jump_hold = 0.3f;
                     s.menu_scroll.velocity = 0.0f;
@@ -665,17 +672,18 @@ void drawer(const Shown& shown) {
                 }
             }
             front->PopClipRect();
-            // LB and RB step through the sections as a tap would, and the pad's focus goes along.
-            const int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)   ? 1
-                             : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) ? -1
-                                                                              : 0;
+            // A drag ends with the finger lifted (after its release was seen above, so the lift
+            // is not a tap): the row may glide again when LB, RB or the rows pick a section.
+            if (!ImGui::IsMouseDown(0)) {
+                s_strip_drag = false;
+            }
+            // LB and RB step through the sections as a tap would, held for one after another,
+            // and the pad's focus goes along.
+            const int step = tab_step();
             if (s.menu_open && !s.drawer_controller && step != 0) {
                 const int to = std::clamp(in_view + step, 0, jump_count - 1);
-                if (to != in_view && (s_jump_marks[to] > 0.0f || to >= kMainJumps)) {
+                if (to != in_view && s_jump_marks[to] > 0.0f) {
                     menu_sound(MenuSound::Page);
-                    if (to >= kMainJumps) {
-                        s.drawer_developer = true;
-                    }
                     s_jump_section = to;
                     s_jump_hold = 0.3f;
                     s_jump_focus = to;
@@ -761,22 +769,13 @@ void drawer(const Shown& shown) {
         mark(4);
         draw_tab(Tab::Files, menu::kTouch);
 
-        // The developer's tools, folded away under one row.
-        ImGui::Dummy(ImVec2(0.0f, dp(16.0f)));
-        const bool developer = s.drawer_developer;
-        if (fold_row("Developer tools", developer)) {
-            s.drawer_developer = !s.drawer_developer;
-        }
-        // Each developer section with its mark, for the sections' row; none while folded.
+        // The developer's tools, each section with its mark for the sections' row. Shown, not
+        // folded: the row above lists them anyway.
         for (std::size_t k = 0; k < developer_sections.size(); ++k) {
-            const int jump = kMainJumps + static_cast<int>(k);
-            s_jump_marks[jump] = 0.0f;
-            if (developer) {
-                mark(jump);
-                draw_tab(Tab::Developer, menu::kTouch, [&](std::string_view section) {
-                    return section == developer_sections[k];
-                });
-            }
+            mark(kMainJumps + static_cast<int>(k));
+            draw_tab(Tab::Developer, menu::kTouch, [&](std::string_view section) {
+                return section == developer_sections[k];
+            });
         }
 
         ImGui::Dummy(ImVec2(0.0f, dp(16.0f)));

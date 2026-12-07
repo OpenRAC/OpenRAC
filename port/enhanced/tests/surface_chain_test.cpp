@@ -89,7 +89,7 @@ public:
 
     void render_depth(const renderer::FrameInput&, renderer::RenderState&) override;
     void render_early_lighting(
-        unsigned, const renderer::FrameInput&, renderer::RenderState&
+        const renderer::SurfaceLightingInputs&, const renderer::FrameInput&, renderer::RenderState&
     ) override;
     void render(const renderer::FrameInput&, renderer::RenderState&) override;
 
@@ -199,7 +199,8 @@ void main(){value=123u;})",
     CHECK(renderer.add(std::make_unique<Terrain>(*this), error));
     input.gtao = true;
     input.prepares_world_depth = true;
-    input.after_world_depth = [this](unsigned source, int width, int height) {
+    input.after_world_depth = [this](renderer::WorldDepth world_depth) {
+        const auto [source, width, height] = world_depth;
         selection.dispatch(source, input.camera, width, height);
     };
 }
@@ -362,12 +363,17 @@ void Fixture::bind(
 ) {
     probes.bind(shader, scene::Layer::Terrain, true, &frame.camera);
     selection.bind(shader, &frame.camera, true);
-    glUniform1i(shader.uniform("early_ao_enabled"), state.gtao_raw != 0 ? 1 : 0);
+    glUniform1i(
+        shader.uniform("early_ao_enabled"),
+        state.surface_lighting.raw_ambient_visibility != 0 ? 1 : 0
+    );
     glUniform1i(shader.uniform("early_ao"), 18);
-    glUniform1i(shader.uniform("early_ao_scale"), state.gtao_scale);
-    glUniform1f(shader.uniform("early_ao_strength"), state.gtao_strength);
+    glUniform1i(shader.uniform("early_ao_scale"), state.surface_lighting.ao_scale);
+    glUniform1f(shader.uniform("early_ao_strength"), state.surface_lighting.ao_strength);
     glActiveTexture(GL_TEXTURE0 + 18);
-    glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, state.gtao_raw);
+    glBindTexture(
+        renderer::world::gl::GL_TEXTURE_BUFFER, state.surface_lighting.raw_ambient_visibility
+    );
     glActiveTexture(GL_TEXTURE0);
     bind_shadows(*this, shader, frame.camera);
 }
@@ -383,20 +389,23 @@ void Terrain::render_depth(const renderer::FrameInput& input, renderer::RenderSt
 }
 
 void Terrain::render_early_lighting(
-    unsigned source, const renderer::FrameInput& input, renderer::RenderState& state
+    const renderer::SurfaceLightingInputs& surface,
+    const renderer::FrameInput& input,
+    renderer::RenderState& state
 ) {
     // Real shadow producers precede their reflected early-lighting consumers in the shared plan.
     if (m_fixture.shadow_inputs) {
         m_fixture.prepare_shadows();
     }
     std::string error;
-    state.early_lighting = m_fixture.early.render(
-        source,
+    const bool ready = m_fixture.early.render(
+        surface.depth,
         input,
         state.target,
         [&](const renderer::Shader& shader) { m_fixture.bind(shader, input, state); },
         error
     );
+    state.early_lighting = ready ? m_fixture.early.cache() : renderer::EarlyLightingCache{};
     // Shader failures need their diagnostic before the image assertions.
     if (!state.early_lighting) {
         std::fprintf(stderr, "%s\n", error.c_str());

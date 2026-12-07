@@ -1184,6 +1184,7 @@ func_L00_00241370	world	print_moby_class_sizes	wrap	after a level registers its 
 func_0020C0E8	game	InitMobyInstance	wrap	sets a new moby's defaults; in an imported class's call, a class this level lacks becomes an inert moby, as the game does for a class with no data (rac1/host/foreign_class.c)	void (gaddr, int)
 
 func_L01_00301D68	draw	DrawVisibombStatic	wrap	The out-of-range static tiles cover the whole widescreen target; retain the retail draw and scope the whole-target marker to it.
+func_L06_0030B8D0	draw	DrawTimedProjectedSprite	wrap	The timed sprite effect's glow (class 1898; Veldin's Deplanetizer blast, larger than the screen) keeps its place and shape in the picture's middle but goes out to a wider target's sides, where the television's edge cut it; retain the retail draw and scope the unclipped marker to it.
 func_002381F8	mods	Vendor_DrawIconStrip	hook	Draws the vendor carousel icons; mods may change reward icons without changing purchase rows.	void (void)
 func_002384F0	mods	Vendor_DrawDetails	hook	Draws the vendor selected-item name and price panel.	void (void)
 func_001FF430	mods	UI_IconFrame	hook	Resolves an icon and animation frame to its HUD sprite frame.	int (int, int)
@@ -1192,4 +1193,8 @@ func_001FF700	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, in
 func_L00_00298938	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
 func_L00_002981E8	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
 func_L01_002AE3A0	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
+func_001F43B8	draw	GetEffectTex	wrap	an effect texture's GS register: asked for the ship reticle's (0x11), it ends the ship HUD's side for HUD: Edges (rac1/host/hud.c)	unsigned long long (int)
+func_L11_00311680	hud	draw_ship_hud	wrap	Pokitaru's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c)	void (unsigned int)
+func_L17_002EB2D0	hud	draw_fighter_jet_hud	wrap	Drek's Fleet's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c)	void (unsigned int)
+func_L17_002E9D40	hud	draw_fighter_jet_lock_marker	wrap	Drek's Fleet's lock marker: it follows the world, so the ship HUD's side pauses while it is drawn (rac1/host/hud.c)	void (unsigned char, unsigned char, unsigned char, unsigned char, float, float, float, float)
 func_001240C0	mc	sceMcChdir	host	PAL v1.00's own: its memory card code enters the save folder with it (PAL v2.00 uses sceMcGetDir); without this row the game waits forever on Reading Memory Card

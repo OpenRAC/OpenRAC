@@ -5,14 +5,14 @@
 #include <algorithm>
 #include <array>
 #include <basisu_transcoder.h>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <fstream>
 #include <memory>
 #include <mutex>
-#include <nanosvg.h>
-#include <nanosvgrast.h>
+#include <thorvg.h>
 #include <vector>
 #include <zstd.h>
 
@@ -243,6 +243,89 @@ std::pair<int, int> svg_size(int width, int height) {
     };
 }
 
+int svg_max_alpha(std::string_view text) {
+    // Only the <svg> tag itself is read: data-max-alpha="N", N from 0 to 255.
+    const std::size_t tag = text.find("<svg");
+    if (tag == std::string_view::npos) {
+        return kSvgMaxAlpha;
+    }
+    const std::string_view head = text.substr(tag, text.find('>', tag) - tag);
+    constexpr std::string_view kName = "data-max-alpha";
+    const std::size_t at = head.find(kName);
+    if (at == std::string_view::npos) {
+        return kSvgMaxAlpha;
+    }
+    std::size_t i = at + kName.size();
+    while (i < head.size()
+           && (head[i] == ' ' || head[i] == '=' || head[i] == '"' || head[i] == '\'')) {
+        ++i;
+    }
+    int value = 0;
+    int digits = 0;
+    for (; i < head.size() && head[i] >= '0' && head[i] <= '9' && digits < 4; ++i, ++digits) {
+        value = value * 10 + (head[i] - '0');
+    }
+    return digits > 0 ? std::min(value, 255) : kSvgMaxAlpha;
+}
+
+namespace {
+
+// ThorVG is used from one thread at a time: its caches are locked only when it runs its own
+// worker threads, which the port does not start.
+std::mutex& thorvg_lock() {
+    static std::mutex lock;
+    return lock;
+}
+
+// Starts ThorVG once; the caller holds thorvg_lock().
+bool thorvg_ready() {
+    static const bool ready = tvg::Initializer::init(0) == tvg::Result::Success;
+    return ready;
+}
+
+}  // namespace
+
+void add_svg_font(const char* family, std::span<const std::uint8_t> bytes) {
+    const std::scoped_lock hold(thorvg_lock());
+    if (!thorvg_ready()
+        || tvg::Text::load(
+               family,
+               reinterpret_cast<const char*>(bytes.data()),
+               static_cast<std::uint32_t>(bytes.size()),
+               nullptr,
+               true
+           ) != tvg::Result::Success) {
+        log::warn("texture pack: the font {} cannot be used for SVG text", family);
+    }
+}
+
+void add_svg_fonts(const fs::path& folder) {
+    std::error_code e;
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(folder, e)) {
+        auto ext = entry.path().extension().string();
+        std::ranges::transform(ext, ext.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (entry.is_regular_file(e) && (ext == ".ttf" || ext == ".otf")) {
+            files.push_back(entry.path());
+        }
+    }
+    std::ranges::sort(files);
+    if (files.size() > static_cast<std::size_t>(kMaxSvgFonts)) {
+        log::warn("texture pack: {} has more than {} fonts", folder.string(), kMaxSvgFonts);
+        files.resize(kMaxSvgFonts);
+    }
+    for (const auto& file : files) {
+        std::string why;
+        if (const auto bytes = read_file(file, kMaxSvgFontBytes, why)) {
+            add_svg_font(file.stem().string().c_str(), *bytes);
+        } else {
+            log::warn("texture pack: {}: {}", file.string(), why);
+        }
+    }
+}
+
 std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height, std::string& why) {
     if (!size_ok(
             static_cast<std::uint64_t>(std::max(width, 0)),
@@ -251,75 +334,62 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
         why = std::format("{}x{} is too large to draw", width, height);
         return std::nullopt;
     }
-    // nanosvg parses in place, up to a terminating zero.
-    text.push_back('\0');
-    const std::unique_ptr<NSVGimage, decltype(&nsvgDelete)> svg(
-        nsvgParse(text.data(), "px", 96.0f), nsvgDelete
-    );
-    if (svg == nullptr || !(svg->width > 0.0f) || !(svg->height > 0.0f)) {
+    const std::scoped_lock hold(thorvg_lock());
+    if (!thorvg_ready()) {
+        why = "the SVG renderer cannot start";
+        return std::nullopt;
+    }
+    Rgba8Image image(width, height);
+    // ABGR8888S: R, G, B, A bytes in memory on a little-endian CPU, not premultiplied. The target
+    // is set first: ThorVG decodes embedded pictures in the colour order of the last target.
+    const std::unique_ptr<tvg::SwCanvas> canvas(tvg::SwCanvas::gen());
+    if (canvas == nullptr
+        || canvas->target(
+               reinterpret_cast<std::uint32_t*>(image.pixels.data()),
+               static_cast<std::uint32_t>(width),
+               static_cast<std::uint32_t>(width),
+               static_cast<std::uint32_t>(height),
+               tvg::ColorSpace::ABGR8888S
+           ) != tvg::Result::Success) {
+        why = "the SVG renderer cannot start";
+        return std::nullopt;
+    }
+    auto* picture = tvg::Picture::gen();
+    if (picture == nullptr || canvas->add(picture) != tvg::Result::Success) {
+        tvg::Paint::rel(picture);
+        why = "the SVG renderer cannot start";
+        return std::nullopt;
+    }
+    // The canvas owns the picture now. The text is copied, so it keeps no pointer into it.
+    float svg_w = 0.0f;
+    float svg_h = 0.0f;
+    if (picture->load(text.data(), static_cast<std::uint32_t>(text.size()), "svg", "", true)
+            != tvg::Result::Success
+        || picture->size(&svg_w, &svg_h) != tvg::Result::Success || !(svg_w > 0.0f)
+        || !(svg_h > 0.0f)) {
         why = "it is not an SVG with a size (width and height, or a viewBox)";
         return std::nullopt;
     }
-    if (svg->shapes == nullptr) {
-        why = "it draws nothing";
+    // Stretched to the texture's shape: the game samples the whole picture over its area.
+    picture->transform(
+        {static_cast<float>(width) / svg_w,
+         0.0f,
+         0.0f,
+         0.0f,
+         static_cast<float>(height) / svg_h,
+         0.0f,
+         0.0f,
+         0.0f,
+         1.0f}
+    );
+    if (canvas->draw(true) != tvg::Result::Success || canvas->sync() != tvg::Result::Success) {
+        why = "it cannot be drawn";
         return std::nullopt;
     }
-    const std::unique_ptr<NSVGrasterizer, decltype(&nsvgDeleteRasterizer)> raster(
-        nsvgCreateRasterizer(), nsvgDeleteRasterizer
-    );
-    // nanosvg draws at one scale for both axes. The picture is drawn at the scale that covers the
-    // texture's size, then stretched to its shape (the game samples the whole picture over its
-    // area); a picture of the texture's own shape needs no stretch.
-    const double scale = std::max(
-        width / static_cast<double>(svg->width), height / static_cast<double>(svg->height)
-    );
-    const int drawn_w = std::max(1, static_cast<int>(std::lround(svg->width * scale)));
-    const int drawn_h = std::max(1, static_cast<int>(std::lround(svg->height * scale)));
-    if (!size_ok(static_cast<std::uint64_t>(drawn_w), static_cast<std::uint64_t>(drawn_h))) {
-        why = std::format("its shape is too far from the texture's {}x{}", width, height);
-        return std::nullopt;
-    }
-    Rgba8Image drawn(drawn_w, drawn_h);
-    nsvgRasterize(
-        raster.get(),
-        svg.get(),
-        0.0f,
-        0.0f,
-        static_cast<float>(scale),
-        drawn.pixels.data(),
-        drawn_w,
-        drawn_h,
-        drawn_w * 4
-    );
-    if (drawn_w == width && drawn_h == height) {
-        return drawn;
-    }
-    // Bilinear, texel centres to texel centres.
-    Rgba8Image image(width, height);
-    const double step_x = static_cast<double>(drawn_w) / width;
-    const double step_y = static_cast<double>(drawn_h) / height;
-    for (int y = 0; y < height; ++y) {
-        const double fy = std::clamp((y + 0.5) * step_y - 0.5, 0.0, drawn_h - 1.0);
-        const int y0 = static_cast<int>(fy);
-        const int y1 = std::min(y0 + 1, drawn_h - 1);
-        const double wy = fy - y0;
-        for (int x = 0; x < width; ++x) {
-            const double fx = std::clamp((x + 0.5) * step_x - 0.5, 0.0, drawn_w - 1.0);
-            const int x0 = static_cast<int>(fx);
-            const int x1 = std::min(x0 + 1, drawn_w - 1);
-            const double wx = fx - x0;
-            const auto texel = [&](int tx, int ty, int c) {
-                return static_cast<double>(
-                    drawn.pixels[(static_cast<std::size_t>(ty) * drawn_w + tx) * 4 + c]
-                );
-            };
-            for (int c = 0; c < 4; ++c) {
-                const double top = texel(x0, y0, c) * (1 - wx) + texel(x1, y0, c) * wx;
-                const double bottom = texel(x0, y1, c) * (1 - wx) + texel(x1, y1, c) * wx;
-                image.pixels[(static_cast<std::size_t>(y) * width + x) * 4 + c] =
-                    static_cast<std::uint8_t>(std::lround(top * (1 - wy) + bottom * wy));
-            }
-        }
+    // The game's alpha: 128 is opaque (kSvgMaxAlpha), unless the file asks for another top.
+    const int top = svg_max_alpha(text);
+    for (std::size_t a = 3; a < image.pixels.size(); a += 4) {
+        image.pixels[a] = static_cast<std::uint8_t>((image.pixels[a] * top + 127) / 255);
     }
     return image;
 }

@@ -161,13 +161,197 @@ std::uint8_t* row_of(std::uint8_t* font, std::uint32_t y) {
     return font + (kRow + y) * kFontWidth;
 }
 
+// The game's fonts hold a glyph in each 16 x 16 cell: A-M on the top row, N-Z on the next, the
+// small letters on the two after, then 0-9 (Ratchet & Clank and Going Commando).
+constexpr int kGlyphCell = 16;
+constexpr int kGlyphArea = kGlyphCell * kGlyphCell;
+constexpr int kLetters = 26;
+constexpr int kDigitsRow = 4;
+// The glyphs taken from the game: A-Z, then 0-9.
+constexpr int kGameGlyphs = kLetters + 10;
+// The capitals' rows in a glyph's cell as the port's own glyphs (kOwnGlyphs) have them.
+constexpr int kOwnCapTop = 3;
+
+// The port's own glyphs in the game font's style, for the signs the font has not: strokes two
+// texels wide, rows 2 to 13 of a 16 x 16 cell (capitals on 3 to 12), 12 columns from the left; a
+// row's bit 11 is its leftmost texel. Signs "\x01".."\x04" are return, shift, backspace and
+// space; "\x05".."\x08" the arrow keys (up, right, down, left); "\x10".."\x14" the mouse (alone,
+// then its left, right, middle or side button lit); "\x18".."\x1B" the wheel's ways (up, right,
+// down, left).
+struct OwnGlyph {
+    char c;
+    std::uint16_t rows[12];
+};
+
+// clang-format off
+constexpr OwnGlyph kOwnGlyphs[] = {
+    {'-', {0x000, 0x000, 0x000, 0x000, 0x000, 0x3FC, 0x3FC, 0x000, 0x000, 0x000, 0x000, 0x000}},
+    {'=', {0x000, 0x000, 0x000, 0x3FC, 0x3FC, 0x000, 0x000, 0x3FC, 0x3FC, 0x000, 0x000, 0x000}},
+    {'[', {0x3F0, 0x3F0, 0x300, 0x300, 0x300, 0x300, 0x300, 0x300, 0x300, 0x300, 0x3F0, 0x3F0}},
+    {']', {0x3F0, 0x3F0, 0x030, 0x030, 0x030, 0x030, 0x030, 0x030, 0x030, 0x030, 0x3F0, 0x3F0}},
+    {'\\', {0x000, 0x600, 0x600, 0x300, 0x300, 0x180, 0x180, 0x0C0, 0x0C0, 0x060, 0x060, 0x000}},
+    {'/', {0x000, 0x060, 0x060, 0x0C0, 0x0C0, 0x180, 0x180, 0x300, 0x300, 0x600, 0x600, 0x000}},
+    {'#', {0x000, 0x198, 0x198, 0x7FE, 0x7FE, 0x198, 0x198, 0x7FE, 0x7FE, 0x198, 0x198, 0x000}},
+    {';', {0x000, 0x000, 0x000, 0x180, 0x180, 0x000, 0x000, 0x000, 0x180, 0x180, 0x180, 0x300}},
+    {'\'', {0x000, 0x180, 0x180, 0x180, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000}},
+    {'`', {0x000, 0x300, 0x180, 0x0C0, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000}},
+    {',', {0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x180, 0x180, 0x180, 0x300}},
+    {'.', {0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x180, 0x180, 0x000}},
+    {'*', {0x000, 0x000, 0x060, 0x666, 0x3FC, 0x0F0, 0x3FC, 0x666, 0x060, 0x000, 0x000, 0x000}},
+    {'+', {0x000, 0x000, 0x060, 0x060, 0x060, 0x7FE, 0x7FE, 0x060, 0x060, 0x060, 0x000, 0x000}},
+    {'\x01', {0x000, 0x003, 0x083, 0x183, 0x383, 0x7FF, 0x7FF, 0x380, 0x180, 0x080, 0x000, 0x000}},
+    {'\x02', {0x000, 0x060, 0x0F0, 0x198, 0x30C, 0x79E, 0x198, 0x198, 0x198, 0x1F8, 0x1F8, 0x000}},
+    {'\x03', {0x000, 0x0FF, 0x1FF, 0x37B, 0x7B7, 0xFCF, 0xFCF, 0x7B7, 0x37B, 0x1FF, 0x0FF, 0x000}},
+    {'\x04', {0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x000, 0x606, 0x606, 0x7FE, 0x7FE, 0x000}},
+    {'\x05', {0x000, 0x060, 0x0F0, 0x1F8, 0x3FC, 0x060, 0x060, 0x060, 0x060, 0x060, 0x060, 0x000}},
+    {'\x06', {0x000, 0x000, 0x010, 0x018, 0x01C, 0x7FE, 0x7FE, 0x01C, 0x018, 0x010, 0x000, 0x000}},
+    {'\x07', {0x000, 0x060, 0x060, 0x060, 0x060, 0x060, 0x060, 0x3FC, 0x1F8, 0x0F0, 0x060, 0x000}},
+    {'\x08', {0x000, 0x000, 0x080, 0x180, 0x380, 0x7FE, 0x7FE, 0x380, 0x180, 0x080, 0x000, 0x000}},
+    {'\x10', {0x1F8, 0x36C, 0x666, 0x666, 0x7FE, 0x7FE, 0x606, 0x606, 0x606, 0x606, 0x30C, 0x1F8}},
+    {'\x11', {0x1F8, 0x3EC, 0x7E6, 0x7E6, 0x7FE, 0x7FE, 0x606, 0x606, 0x606, 0x606, 0x30C, 0x1F8}},
+    {'\x12', {0x1F8, 0x37C, 0x67E, 0x67E, 0x7FE, 0x7FE, 0x606, 0x606, 0x606, 0x606, 0x30C, 0x1F8}},
+    {'\x13', {0x1F8, 0x3FC, 0x6F6, 0x6F6, 0x7FE, 0x7FE, 0x606, 0x606, 0x606, 0x606, 0x30C, 0x1F8}},
+    {'\x14', {0x1F8, 0x36C, 0x666, 0x666, 0x7FE, 0x7FE, 0x606, 0x786, 0x786, 0x606, 0x30C, 0x1F8}},
+    {'\x18', {0x000, 0x000, 0x000, 0x000, 0x060, 0x0F0, 0x1F8, 0x3FC, 0x000, 0x000, 0x000, 0x000}},
+    {'\x19', {0x000, 0x000, 0x080, 0x0C0, 0x0E0, 0x0F0, 0x0F0, 0x0E0, 0x0C0, 0x080, 0x000, 0x000}},
+    {'\x1a', {0x000, 0x000, 0x000, 0x000, 0x3FC, 0x1F8, 0x0F0, 0x060, 0x000, 0x000, 0x000, 0x000}},
+    {'\x1b', {0x000, 0x000, 0x010, 0x030, 0x070, 0x0F0, 0x0F0, 0x070, 0x030, 0x010, 0x000, 0x000}},
+};
+// clang-format on
+constexpr int kOwnCount = static_cast<int>(std::size(kOwnGlyphs));
+constexpr int kOwnWidth = 12, kOwnRows = 12, kOwnTop = kOwnCapTop - 1;
+constexpr int kGlyphs = kGameGlyphs + kOwnCount;
+
+// How many times as big the sharp picture of a cell is: enough for a 4K screen (2160 lines over the
+// game's 448).
+constexpr int kSharp = 6;
+
+// Sharp pixels a glyph texel may take, largest first: whole and half pixels only, so every
+// stroke of a glyph is as wide as every other.
+constexpr std::array<float, 6> kSteps = {4.0f, 3.5f, 3.0f, 2.5f, 2.0f, 1.5f};
+// The capitals' middle row on a key, as the 5 x 7 letters had it (rows 5 to 11) and the game has
+// its tab text.
+constexpr float kMiddle = 8.5f;
+// The capitals are at most as tall as the 5 x 7 letters (7 rows).
+constexpr int kCapRows = 7;
+// The step of every name of two glyphs or more, on one line or two, so that all names are one
+// size; a single glyph, a function key (F1) or a picture is as large as fits.
+constexpr float kNameStep = 2.0f;
+// Glyph texels between two glyphs: as the game's own text has them, or one for a long name.
+constexpr std::array<float, 2> kGlyphGaps = {2.0f, 1.0f};
+
+// Where a sign taken from the game's font goes on a key: where the font has it, centred on the
+// capitals' middle, or its top on theirs (the font keeps marks low or high for its text).
+enum class Place : std::uint8_t {
+    Keep,
+    Middle,
+    Top
+};
+
+// The signs the game's font has (cell column and row), in place of the port's own: a backslash is
+// '/' mirrored and '=' two '-' one above the other.
+struct FontSign {
+    char c;
+    int col, row;
+    Place place;
+    bool mirror;
+    bool twice;
+};
+
+constexpr std::array<FontSign, 10> kFontSigns = {{
+    {'-', 5, 5, Place::Middle, false, false},
+    {'=', 5, 5, Place::Middle, false, true},
+    {'+', 10, 5, Place::Middle, false, false},
+    {'/', 10, 4, Place::Keep, false, false},
+    {'\\', 10, 4, Place::Keep, true, false},
+    {';', 9, 5, Place::Keep, false, false},
+    {',', 1, 5, Place::Keep, false, false},
+    {'.', 0, 5, Place::Keep, false, false},
+    {'\'', 4, 5, Place::Top, false, false},
+    {'`', 1, 7, Place::Top, false, false},
+}};
+// Rows between the tops of the two '-' of '='.
+constexpr int kTwiceApart = 4;
+
+// A font sign as a key draws it: the rows its copies move down by (the second the same as the
+// first when there is one), and whether it is mirrored; not `found` when its cell has no ink.
+struct SignShift {
+    bool found = false;
+    bool mirror = false;
+    int first = 0, second = 0;
+};
+
+// The glyphs keys are drawn from: the game's capitals and digits from one of its fonts, then the
+// port's own (kOwnGlyphs), some of them then taken from the font (kFontSigns, `signs`). Each
+// glyph's opacity (0 to 1) in its cell, where its ink starts and ends across (glyph texels,
+// ink_edges), and the rows of the game's capitals' top and the one past their foot.
+struct GlyphSet {
+    std::array<std::array<float, kGlyphArea>, kGlyphs> alpha{};
+    std::array<float, kGlyphs> left{}, right{};
+    int cap_top = 0, cap_bottom = 0;
+    std::array<SignShift, kFontSigns.size()> signs{};
+};
+
+// A glyph drawn in a cell: its opacity, and where its cell's top left goes (cell texels), at
+// `scale` cell texels a glyph texel.
+struct Letter {
+    const std::array<float, kGlyphArea>* alpha = nullptr;
+    float x = 0.0f, y = 0.0f, scale = 1.0f;
+};
+
 // A cell's picture: 0 the key's face, 1 white, 2 the letters' grey edge; the face's left and right
 // end (x1 past it): a tab's, or a narrow key's; and the glyph atlas's parts drawn in it, in order.
+// The glyphs drawn in it (GlyphSet), and the texels they made white.
 struct Picture : std::array<std::array<std::uint8_t, kCellW>, kCellH> {
     int x0 = kFaceX0;
     int x1 = kFaceX1;
     std::vector<renderer::sharp_cells::Glyph> glyphs;
+    std::vector<Letter> letters;
+    std::array<std::array<bool, kCellW>, kCellH> lettered{};
 };
+
+// Which glyph of a GlyphSet a character is, or -1 for one it has not.
+int glyph_index(char c) {
+    // Key names are written in capitals.
+    if (c >= 'A' && c <= 'Z') {
+        return c - 'A';
+    }
+    if (c >= '0' && c <= '9') {
+        return kLetters + (c - '0');
+    }
+    for (int i = 0; i < kOwnCount; ++i) {
+        // One of the port's own signs.
+        if (kOwnGlyphs[i].c == c) {
+            return kGameGlyphs + i;
+        }
+    }
+    return -1;
+}
+
+// The opacity of letter `l` at the point `px`, `py` (cell texels, a texel's centre at whole
+// numbers), read linearly between its glyph's texels.
+float letter_alpha(const Letter& l, float px, float py) {
+    const float gx = (px + 0.5f - l.x) / l.scale - 0.5f, gy = (py + 0.5f - l.y) / l.scale - 0.5f;
+    const int x0 = static_cast<int>(std::floor(gx)), y0 = static_cast<int>(std::floor(gy));
+    const float fx = gx - static_cast<float>(x0), fy = gy - static_cast<float>(y0);
+    const auto at = [&](int x, int y) {
+        // Past the glyph's cell is clear.
+        if (x < 0 || y < 0 || x >= kGlyphCell || y >= kGlyphCell) {
+            return 0.0f;
+        }
+        return (*l.alpha)[static_cast<std::size_t>(y * kGlyphCell + x)];
+    };
+    const float top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * fx;
+    const float bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * fx;
+    return top + (bottom - top) * fy;
+}
+
+// A letter's opacity made sharp: its edge (opacity one half) as wide as one pixel of a picture
+// `pixels` times as big as the cell.
+float letter_cover(const Letter& l, float px, float py, int pixels) {
+    const float sharpness = std::max(l.scale * static_cast<float>(pixels), 1.0f);
+    return std::clamp((letter_alpha(l, px, py) - 0.5f) * sharpness + 0.5f, 0.0f, 1.0f);
+}
 
 // The mouse, 9 x 10: its outline, its two buttons and the wheel between them.
 constexpr std::array<std::uint16_t, 10> kMouse =
@@ -371,6 +555,159 @@ void draw_line(Picture& p, std::string_view text, bool big, int top) {
     }
 }
 
+// The width of glyph `g`'s ink (glyph texels).
+float ink_width(const GlyphSet& set, int g) {
+    const auto i = static_cast<std::size_t>(g);
+    return set.right[i] - set.left[i];
+}
+
+// Where glyph character `c` has its square in the glyph atlas.
+AtlasCell atlas_square(char c) {
+    const auto code = static_cast<unsigned char>(c);
+    // The arrow keys' arrows, on row 4 after the signs.
+    if (code >= 0x05 && code <= 0x08) {
+        return {kAtlasArrowCol + (code - 0x05), kAtlasArrowRow};
+    }
+    // The mouse, alone or with a button lit, at the start of row 5.
+    if (code >= 0x10 && code <= 0x14) {
+        return {code - 0x10, kAtlasMouseRow};
+    }
+    // The wheel's ways, after the mice.
+    if (code >= 0x18 && code <= 0x1B) {
+        return {kAtlasWheelCol + (code - 0x18), kAtlasMouseRow};
+    }
+    return *atlas_char(c);
+}
+
+// Glyph `l` drawn in the key's texels: white where it covers half a texel, and its atlas square
+// laid over it (the whole glyph cell: shown_atlas draws each glyph's cell in its square).
+void put_glyph(Picture& p, char c, const Letter& l) {
+    p.letters.push_back(l);
+    for (int ty = kFaceY0; ty < kFaceY1; ++ty) {
+        for (int tx = p.x0; tx < p.x1; ++tx) {
+            // A texel mostly outside the glyph stays the face.
+            if (letter_alpha(l, static_cast<float>(tx), static_cast<float>(ty)) < 0.5f) {
+                continue;
+            }
+            put(p, tx, ty, 1);
+            p.lettered[static_cast<std::size_t>(ty)][static_cast<std::size_t>(tx)] = true;
+        }
+    }
+    const AtlasCell at = atlas_square(c);
+    constexpr int s = kGlyphAtlasScale;
+    const float side = kGlyphCell * l.scale;
+    p.glyphs.push_back(
+        {at.col * kAtlasCell * s,
+         at.row * kAtlasCell * s,
+         kAtlasCell * s,
+         kAtlasCell * s,
+         l.x,
+         l.y,
+         side,
+         side}
+    );
+}
+
+// A line's size: sharp pixels a glyph texel, and glyph texels between two glyphs.
+struct Fit {
+    float step = 0.0f;
+    float gap = 0.0f;
+};
+
+// The ink of `text` across, in glyph texels, with `gap` between its glyphs.
+float line_width(const GlyphSet& set, std::string_view text, float gap) {
+    float width = gap * static_cast<float>(text.size() - 1);
+    for (const char c : text) {
+        width += ink_width(set, glyph_index(c));
+    }
+    return width;
+}
+
+// The largest step (kSteps), at most `most`, at which `text` fits `face` sharp pixels across, with
+// one glyph texel spare each side for the grey edge, and its capitals at most kCapRows tall, with
+// the game's gap or else a narrower one; step 0 when none fits.
+Fit line_fit(const GlyphSet& set, std::string_view text, float face, float most) {
+    const auto cap_rows = static_cast<float>(set.cap_bottom - set.cap_top);
+    for (const float step : kSteps) {
+        for (const float gap : kGlyphGaps) {
+            // The first size small enough both ways.
+            if (step <= most && (line_width(set, text, gap) + 2.0f) * step <= face
+                && cap_rows * step <= static_cast<float>(kCapRows * kSharp)) {
+                return {step, gap};
+            }
+        }
+    }
+    return {};
+}
+
+// One line of glyphs at `fit`, centred across the face, the capitals' middle on sharp row
+// `middle`; every glyph starts on a whole sharp pixel.
+void draw_glyph_line(
+    Picture& p, const GlyphSet& set, std::string_view text, float middle, Fit fit
+) {
+    const auto face = static_cast<float>((p.x1 - p.x0) * kSharp);
+    const auto cap_middle = static_cast<float>(set.cap_top + set.cap_bottom) / 2.0f;
+    const float y = std::round(middle - cap_middle * fit.step);
+    // The white centred on the face, as the game centres its own tab text.
+    float x = static_cast<float>(p.x0 * kSharp)
+              + std::round((face - line_width(set, text, fit.gap) * fit.step) / 2.0f);
+    for (const char c : text) {
+        const int g = glyph_index(c);
+        const float left = std::round(x - set.left[static_cast<std::size_t>(g)] * fit.step);
+        put_glyph(
+            p,
+            c,
+            {&set.alpha[static_cast<std::size_t>(g)], left / kSharp, y / kSharp, fit.step / kSharp}
+        );
+        x += (ink_width(set, g) + fit.gap) * fit.step;
+    }
+}
+
+// Whether every character of `text` has a glyph in a GlyphSet.
+bool all_glyphs(std::string_view text) {
+    return !text.empty()
+           && std::all_of(text.begin(), text.end(), [](char c) { return glyph_index(c) >= 0; });
+}
+
+// A picture (picture_glyphs), a single glyph, a name ("SPACE") or a name on two lines ("NUM\n4"),
+// centred on the face: false, and nothing drawn, when a character has no glyph or a line does not
+// fit.
+bool draw_glyph_text(Picture& p, const GlyphSet& set, std::string_view text, bool picture) {
+    const auto face = static_cast<float>((p.x1 - p.x0) * kSharp);
+    const float middle = kMiddle * kSharp;
+    const std::size_t split = text.find('\n');
+    if (split == std::string_view::npos) {
+        // A function key: F and its number.
+        const bool function_key = text.size() > 1 && text[0] == 'F'
+                                  && std::all_of(text.begin() + 1, text.end(), [](char c) {
+                                         return c >= '0' && c <= '9';
+                                     });
+        const float most = picture || function_key || text.size() == 1 ? kSteps[0] : kNameStep;
+        const Fit fit = all_glyphs(text) ? line_fit(set, text, face, most) : Fit{};
+        if (fit.step <= 0.0f) {
+            return false;
+        }
+        draw_glyph_line(p, set, text, middle, fit);
+        return true;
+    }
+    const std::string_view first = text.substr(0, split), second = text.substr(split + 1);
+    if (!all_glyphs(first) || !all_glyphs(second)) {
+        return false;
+    }
+    // Both lines at the step the longer one fits, one face row apart.
+    const float step = std::min(
+        line_fit(set, first, face, kNameStep).step, line_fit(set, second, face, kNameStep).step
+    );
+    if (step <= 0.0f) {
+        return false;
+    }
+    const Fit top = line_fit(set, first, face, step), bottom = line_fit(set, second, face, step);
+    const float apart = (static_cast<float>(set.cap_bottom - set.cap_top) * step + kSharp) / 2.0f;
+    draw_glyph_line(p, set, first, middle - apart, top);
+    draw_glyph_line(p, set, second, middle + apart, bottom);
+    return true;
+}
+
 // Few letters in the large font, more in the small one, two lines ("NUM\n4") in the small one
 // one above the other; what does not fit is left out.
 void draw_text(Picture& p, std::string_view text) {
@@ -385,11 +722,53 @@ void draw_text(Picture& p, std::string_view text) {
     draw_line(p, text, big, (kFaceY0 + kFaceY1 - (big ? 7 : 5)) / 2);
 }
 
-// What a cell shows for `label` (Labels), on a tab or a narrow key.
-Picture key_picture(const std::string& label, bool narrow) {
+// The glyphs that draw a mouse or arrow key's `label` (kOwnGlyphs); empty for any other key.
+std::string_view picture_glyphs(std::string_view label) {
+    // The mouse's buttons and wheel, and the arrow keys, by their glyphs.
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 14> kPictures = {{
+        {"Mouse", "\x10"},
+        {"MouseLeft", "\x11"},
+        {"MouseRight", "\x12"},
+        {"MouseMiddle", "\x13"},
+        {"WheelUp", "\x13\x18"},
+        {"WheelRight", "\x13\x19"},
+        {"WheelDown", "\x13\x1A"},
+        {"WheelLeft", "\x13\x1B"},
+        {"MouseBack", "\x14\x1B"},
+        {"MouseForward", "\x14\x19"},
+        {"ArrowUp", "\x05"},
+        {"ArrowRight", "\x06"},
+        {"ArrowDown", "\x07"},
+        {"ArrowLeft", "\x08"},
+    }};
+    for (const auto& [name, glyphs] : kPictures) {
+        // This key's picture.
+        if (name == label) {
+            return glyphs;
+        }
+    }
+    return {};
+}
+
+// The game letters' grey edge, one texel to the right of the white.
+void add_grey_edge(Picture& p) {
+    for (int y = kFaceY0; y < kFaceY1; ++y) {
+        for (int x = p.x1 - 1; x > p.x0; --x) {
+            auto& row = p[static_cast<std::size_t>(y)];
+            if (row[static_cast<std::size_t>(x)] == 0
+                && row[static_cast<std::size_t>(x - 1)] == 1) {
+                row[static_cast<std::size_t>(x)] = 2;
+            }
+        }
+    }
+}
+
+// What a cell shows for `label` (Labels), on a tab or a narrow key: drawn from `set` (the game's
+// letters and the port's own glyphs), or without one in the pixel letters.
+Picture key_picture(const std::string& label, bool narrow, const GlyphSet* set) {
     Picture p{};
     p.x1 = narrow ? kNarrowX1 : kFaceX1;
-    // The key's own picture first, then its glyphs.
+    // The key's own picture first, in place of the game's when a pack draws one, then its glyphs.
     p.glyphs.push_back(
         {(narrow ? kCellW : 0) * kGlyphAtlasScale,
          kAtlasKeysY * kGlyphAtlasScale,
@@ -398,8 +777,20 @@ Picture key_picture(const std::string& label, bool narrow) {
          0.0f,
          0.0f,
          static_cast<float>(kCellW),
-         static_cast<float>(kCellH)}
+         static_cast<float>(kCellH),
+         true}
     );
+    // Every key in the same glyphs, when there are glyphs for all of its label.
+    if (set != nullptr) {
+        const std::string_view glyphs = picture_glyphs(label);
+        const std::string text = !glyphs.empty() ? std::string(glyphs)
+                                 : narrow        ? openrac::keys::narrow_icon_label(label)
+                                                 : openrac::keys::icon_label(label);
+        if (draw_glyph_text(p, *set, text, !glyphs.empty())) {
+            add_grey_edge(p);
+            return p;
+        }
+    }
     const int top = (kFaceY0 + kFaceY1 - 10) / 2;
     // The mouse alone, or a button of it lit.
     const auto mouse_only = [&](MouseLit lit) {
@@ -463,16 +854,7 @@ Picture key_picture(const std::string& label, bool narrow) {
             p, narrow ? openrac::keys::narrow_icon_label(label) : openrac::keys::icon_label(label)
         );
     }
-    // The game's letters have a grey edge to their right.
-    for (int y = kFaceY0; y < kFaceY1; ++y) {
-        for (int x = p.x1 - 1; x > p.x0; --x) {
-            auto& row = p[static_cast<std::size_t>(y)];
-            if (row[static_cast<std::size_t>(x)] == 0
-                && row[static_cast<std::size_t>(x - 1)] == 1) {
-                row[static_cast<std::size_t>(x)] = 2;
-            }
-        }
-    }
+    add_grey_edge(p);
     return p;
 }
 
@@ -484,6 +866,266 @@ struct Rgb {
 Rgb rgb(const std::uint8_t* palette, std::uint8_t i) {
     const std::uint8_t* e = palette + csm1(i) * 4u;
     return {static_cast<double>(e[0]), static_cast<double>(e[1]), static_cast<double>(e[2])};
+}
+
+// Alpha 0x80 is opaque, as the GS reads it.
+constexpr std::uint8_t kOpaque = 0x80;
+
+// Whether palette entry `i` is drawn opaque.
+bool opaque(const std::uint8_t* palette, std::uint8_t i) {
+    return palette[csm1(i) * 4u + 3u] >= kOpaque;
+}
+
+// A letter has at least this many half-opaque texels, and covers at most half its cell.
+constexpr int kMinInk = 6;
+// The capitals are at least this many glyph texels tall.
+constexpr int kMinCap = 5;
+
+// The game glyph `g`'s cell in a font (texels): A-M, N-Z on the top two rows, digits on row 4.
+std::pair<int, int> glyph_cell(int g) {
+    // A-M, then N-Z, then the digits.
+    if (g < kLetters / 2) {
+        return {g * kGlyphCell, 0};
+    }
+    if (g < kLetters) {
+        return {(g - kLetters / 2) * kGlyphCell, kGlyphCell};
+    }
+    return {(g - kLetters) * kGlyphCell, kDigitsRow * kGlyphCell};
+}
+
+// Where a glyph's ink starts and ends across (glyph texels): where, on any row, its opacity read
+// between texel centres (as the sharp picture reads it) crosses one half.
+void ink_edges(const std::array<float, kGlyphArea>& alpha, float& left, float& right) {
+    left = static_cast<float>(kGlyphCell);
+    right = 0.0f;
+    for (int y = 0; y < kGlyphCell; ++y) {
+        for (int x = 0; x <= kGlyphCell; ++x) {
+            const auto at = [&](int c) {
+                return c < 0 || c >= kGlyphCell
+                           ? 0.0f
+                           : alpha[static_cast<std::size_t>(y * kGlyphCell + c)];
+            };
+            const float a = at(x - 1), b = at(x);
+            // The half crossed between texel x-1's centre and texel x's.
+            if ((a < 0.5f) != (b < 0.5f)) {
+                const float edge = static_cast<float>(x) - 0.5f + (0.5f - a) / (b - a);
+                left = a < 0.5f ? std::min(left, edge) : left;
+                right = a < 0.5f ? right : std::max(right, edge);
+            }
+        }
+    }
+}
+
+// The port's own glyphs (kOwnGlyphs) put in `set` after the game's, their capitals on the game's.
+void add_own_glyphs(GlyphSet& set) {
+    const int top = kOwnTop + set.cap_top - kOwnCapTop;
+    for (int i = 0; i < kOwnCount; ++i) {
+        const auto g = static_cast<std::size_t>(kGameGlyphs + i);
+        set.alpha[g].fill(0.0f);
+        for (int r = 0; r < kOwnRows; ++r) {
+            for (int x = 0; x < kOwnWidth; ++x) {
+                const int y = top + r;
+                // Ink, inside the cell.
+                if (((kOwnGlyphs[i].rows[r] >> (kOwnWidth - 1 - x)) & 1u) != 0 && y >= 0
+                    && y < kGlyphCell) {
+                    set.alpha[g][static_cast<std::size_t>(y * kGlyphCell + x)] = 1.0f;
+                }
+            }
+        }
+        ink_edges(set.alpha[g], set.left[g], set.right[g]);
+    }
+}
+
+// The signs the game's font has (kFontSigns) put in `set` in place of the port's own, placed on
+// the capitals as a key needs them.
+void add_font_signs(GlyphSet& set, const std::uint8_t* font, const std::uint8_t* palette) {
+    for (std::size_t i = 0; i < kFontSigns.size(); ++i) {
+        const FontSign& sign = kFontSigns[i];
+        std::array<float, kGlyphArea> cell{};
+        int top = kGlyphCell, bottom = -1;
+        for (int y = 0; y < kGlyphCell; ++y) {
+            for (int x = 0; x < kGlyphCell; ++x) {
+                const auto texel = static_cast<std::size_t>(
+                    (sign.row * kGlyphCell + y) * static_cast<int>(kFontWidth)
+                    + sign.col * kGlyphCell + x
+                );
+                const std::uint8_t a = palette[csm1(font[texel]) * 4u + 3u];
+                const float alpha = static_cast<float>(std::min(a, kOpaque)) / kOpaque;
+                const int to = sign.mirror ? kGlyphCell - 1 - x : x;
+                cell[static_cast<std::size_t>(y * kGlyphCell + to)] = alpha;
+                // The sign's body, not its soft rim.
+                if (alpha >= 0.5f) {
+                    top = std::min(top, y);
+                    bottom = std::max(bottom, y);
+                }
+            }
+        }
+        // A font without this sign keeps the port's.
+        if (bottom < 0) {
+            continue;
+        }
+        // Twice the rows from the sign's middle down to the capitals'.
+        const int down = set.cap_top + set.cap_bottom - (top + bottom + 1);
+        int first = sign.place == Place::Middle ? down / 2
+                    : sign.place == Place::Top  ? set.cap_top - top
+                                                : 0;
+        int second = first;
+        if (sign.twice) {
+            first = (down - kTwiceApart) / 2;
+            second = first + kTwiceApart;
+        }
+        set.signs[i] = {true, sign.mirror, first, second};
+        const auto g = static_cast<std::size_t>(glyph_index(sign.c));
+        set.alpha[g].fill(0.0f);
+        for (int y = 0; y < kGlyphCell; ++y) {
+            for (int x = 0; x < kGlyphCell; ++x) {
+                const float a = cell[static_cast<std::size_t>(y * kGlyphCell + x)];
+                for (const int to : {y + first, y + second}) {
+                    // Inside the cell.
+                    if (to >= 0 && to < kGlyphCell) {
+                        float& out = set.alpha[g][static_cast<std::size_t>(to * kGlyphCell + x)];
+                        out = std::max(out, a);
+                    }
+                }
+            }
+        }
+        ink_edges(set.alpha[g], set.left[g], set.right[g]);
+    }
+}
+
+// The capitals and digits of `font` with the port's own glyphs, and how flat its letters are
+// (`flat`: the share of their texels at full opacity); none when a cell holds no letter (a font
+// laid out otherwise).
+std::unique_ptr<GlyphSet> read_font(
+    const std::uint8_t* font, const std::uint8_t* palette, double& flat
+) {
+    auto set = std::make_unique<GlyphSet>();
+    GlyphSet& out = *set;
+    int ink = 0, full = 0;
+    for (int g = 0; g < kGameGlyphs; ++g) {
+        const auto [u, v] = glyph_cell(g);
+        int count = 0;
+        for (int y = 0; y < kGlyphCell; ++y) {
+            for (int x = 0; x < kGlyphCell; ++x) {
+                const auto texel =
+                    static_cast<std::size_t>((v + y) * static_cast<int>(kFontWidth) + u + x);
+                const std::uint8_t a = palette[csm1(font[texel]) * 4u + 3u];
+                const float alpha = static_cast<float>(std::min(a, kOpaque)) / kOpaque;
+                out.alpha[static_cast<std::size_t>(g)]
+                         [static_cast<std::size_t>(y * kGlyphCell + x)] = alpha;
+                ink += a > 0 ? 1 : 0;
+                full += a >= kOpaque ? 1 : 0;
+                count += alpha >= 0.5f ? 1 : 0;
+            }
+        }
+        // An empty cell, or one mostly filled, is not a letter.
+        if (count < kMinInk || count > kGlyphArea / 2) {
+            return nullptr;
+        }
+        const auto i = static_cast<std::size_t>(g);
+        ink_edges(out.alpha[i], out.left[i], out.right[i]);
+    }
+    // The capitals' top and foot: E's, which has neither a rim above nor a tail below.
+    const auto& e = out.alpha[static_cast<std::size_t>('E' - 'A')];
+    out.cap_top = kGlyphCell;
+    for (int y = 0; y < kGlyphCell; ++y) {
+        for (int x = 0; x < kGlyphCell; ++x) {
+            // A row with E's body in it.
+            if (e[static_cast<std::size_t>(y * kGlyphCell + x)] >= 0.5f) {
+                out.cap_top = std::min(out.cap_top, y);
+                out.cap_bottom = std::max(out.cap_bottom, y + 1);
+            }
+        }
+    }
+    flat = static_cast<double>(full) / static_cast<double>(std::max(ink, 1));
+    // Capitals too short to be the game's.
+    if (out.cap_bottom - out.cap_top < kMinCap) {
+        return nullptr;
+    }
+    add_own_glyphs(out);
+    add_font_signs(out, font, palette);
+    return set;
+}
+
+// The glyphs from the game's flattest font: the one whose letters have one opacity, without a
+// gradient (Ratchet & Clank's second font), and which font it is (`index`). None when no font has
+// the game's layout.
+std::unique_ptr<GlyphSet> game_font(const Fonts& f, int& index) {
+    std::unique_ptr<GlyphSet> best;
+    double best_flat = -1.0;
+    index = -1;
+    for (int i = 0; i < f.count; ++i) {
+        double flat = 0.0;
+        auto font = read_font(f.font[static_cast<std::size_t>(i)], f.palette, flat);
+        // A font with letters, flatter than the ones before.
+        if (font && flat > best_flat) {
+            best = std::move(font);
+            best_flat = flat;
+            index = i;
+        }
+    }
+    return best;
+}
+
+// The game font the glyph atlas's letters and digits come from, as the game made it, so a texture
+// pack's picture of that font draws them too; none without one.
+std::shared_ptr<const renderer::sharp_cells::GlyphFont> glyph_font(
+    const Fonts& f, int index, const GlyphSet* set
+) {
+    if (index < 0 || set == nullptr) {
+        return nullptr;
+    }
+    auto out = std::make_shared<renderer::sharp_cells::GlyphFont>();
+    out->width = static_cast<int>(kFontWidth);
+    out->height = static_cast<int>(kFontBytes / kFontWidth);
+    out->rgba.reserve(kFontBytes * 4u);
+    const std::uint8_t* font = f.font[static_cast<std::size_t>(index)];
+    for (std::uint32_t i = 0; i < kFontBytes; ++i) {
+        const std::uint8_t* e = f.palette + csm1(font[i]) * 4u;
+        out->rgba.insert(out->rgba.end(), e, e + 4);
+    }
+    constexpr int s = kGlyphAtlasScale;
+    for (int g = 0; g < kGameGlyphs; ++g) {
+        const auto [u, v] = glyph_cell(g);
+        const char c =
+            g < kLetters ? static_cast<char>('A' + g) : static_cast<char>('0' + g - kLetters);
+        const AtlasCell at = atlas_square(c);
+        out->glyphs.push_back(
+            {u,
+             v,
+             kGlyphCell,
+             kGlyphCell,
+             at.col * kAtlasCell * s,
+             at.row * kAtlasCell * s,
+             kAtlasCell * s,
+             kAtlasCell * s,
+             false,
+             0,
+             0}
+        );
+    }
+    // The signs from the font, moved and mirrored as on the keys.
+    for (std::size_t i = 0; i < kFontSigns.size(); ++i) {
+        const SignShift& shift = set->signs[i];
+        if (!shift.found) {
+            continue;
+        }
+        const AtlasCell at = atlas_square(kFontSigns[i].c);
+        out->glyphs.push_back(
+            {kFontSigns[i].col * kGlyphCell,
+             kFontSigns[i].row * kGlyphCell,
+             kGlyphCell,
+             kGlyphCell,
+             at.col * kAtlasCell * s,
+             at.row * kAtlasCell * s,
+             kAtlasCell * s,
+             kAtlasCell * s,
+             shift.mirror,
+             shift.first,
+             shift.second}
+        );
+    }
+    return out;
 }
 
 double distance(Rgb a, Rgb b) {
@@ -561,12 +1203,17 @@ bool blank_key(const std::uint8_t* font, const std::uint8_t* palette, Key& out) 
     }
     std::memcpy(out.plane, coef, sizeof coef);
     // The letters' white: the brightest entry of the L1 tab; their edge: the tab's entry nearest a
-    // middle grey.
+    // middle grey. Both opaque: the clear texels around the tab are grey too, and would leave a
+    // hole in the key.
     double brightest = -1.0, edge_off = 1e9;
     for (int y = 0; y < kCellH; ++y) {
         for (int x = 0; x < kCellW; ++x) {
             const std::uint8_t i = tab(0, x, y);
             out.cell[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)] = i;
+            // A clear texel is no colour of the key's.
+            if (!opaque(palette, i)) {
+                continue;
+            }
             const Rgb c = rgb(palette, i);
             if (c.r + c.g + c.b > brightest) {
                 brightest = c.r + c.g + c.b;
@@ -626,10 +1273,6 @@ Key narrow_key(const Key& wide, const std::uint8_t* own) {
     return k;
 }
 
-// How many times as big the sharp picture of a cell is: enough for a 4K screen (2160 lines over the
-// game's 448).
-constexpr int kSharp = 6;
-
 // How much of a sharp pixel at `px`, `py` (in texels, a texel's centre at whole numbers) the white
 // strokes of `white` cover: each white texel a dot one texel wide, joined to its white neighbours
 // by strokes as wide (across a corner only where no side joins them), and a square of four white
@@ -676,6 +1319,17 @@ float stroke_cover(const std::array<std::array<bool, kCellW>, kCellH>& white, fl
     return std::clamp((0.5f - d) * static_cast<float>(kSharp) + 0.5f, 0.0f, 1.0f);
 }
 
+// How much of the point `px`, `py` (cell texels) the glyphs of `p` cover, in a picture kSharp
+// times as big; with `edge`, their grey edge: each glyph one of its own texels to the right, so the
+// edge keeps to the glyph's size.
+float letters_cover(const Picture& p, float px, float py, bool edge = false) {
+    float cover = 0.0f;
+    for (const Letter& l : p.letters) {
+        cover = std::max(cover, letter_cover(l, edge ? px - l.scale : px, py, kSharp));
+    }
+    return cover;
+}
+
 // A cell's picture kSharp times as big (RGB): the key's face shaded smoothly, the tab around it
 // scaled up from its texels, and the strokes and their grey edge drawn sharp.
 std::vector<std::uint8_t> sharp_picture(
@@ -686,7 +1340,7 @@ std::vector<std::uint8_t> sharp_picture(
     for (int y = 0; y < kCellH; ++y) {
         for (int x = 0; x < kCellW; ++x) {
             const auto sy = static_cast<std::size_t>(y), sx = static_cast<std::size_t>(x);
-            white[sy][sx] = p[sy][sx] == 1;
+            white[sy][sx] = p[sy][sx] == 1 && !p.lettered[sy][sx];
             const bool face = x >= p.x0 && x < p.x1 && y >= kFaceY0 && y < kFaceY1;
             const auto plane = [&](int k) {
                 return std::clamp(
@@ -721,10 +1375,10 @@ std::vector<std::uint8_t> sharp_picture(
                 mix(mix(a.g, b.g, fx), mix(c.g, d.g, fx), fy),
                 mix(mix(a.b, b.b, fx), mix(c.b, d.b, fx), fy)
             };
-            // The grey edge: the strokes one texel to the right, under the strokes themselves.
-            const double strokes = stroke_cover(white, px, py);
+            // The grey edge: the strokes one texel to the right (glyphs one glyph texel), under them.
+            const double strokes = std::max(stroke_cover(white, px, py), letters_cover(p, px, py));
             const double shade = std::min<double>(
-                stroke_cover(white, px - 1.0f, py),
+                std::max(stroke_cover(white, px - 1.0f, py), letters_cover(p, px, py, true)),
                 px <= static_cast<float>(p.x1) - 0.5f ? 1.0 : 0.0
             );
             colour =
@@ -739,6 +1393,80 @@ std::vector<std::uint8_t> sharp_picture(
             o[0] = static_cast<std::uint8_t>(std::lround(std::clamp(colour.r, 0.0, 255.0)));
             o[1] = static_cast<std::uint8_t>(std::lround(std::clamp(colour.g, 0.0, 255.0)));
             o[2] = static_cast<std::uint8_t>(std::lround(std::clamp(colour.b, 0.0, 255.0)));
+        }
+    }
+    return out;
+}
+
+// Every glyph of `set` drawn in its atlas square over the pixel art, white with a grey edge on
+// clear: its whole cell, as put_glyph() lays the square over a key.
+void draw_atlas_glyphs(renderer::sharp_cells::Picture& out, const GlyphSet& set) {
+    constexpr int s = kGlyphAtlasScale;
+    // A glyph texel in square texels; the grey edge is one glyph texel to the right, as on a key.
+    constexpr float kScale = static_cast<float>(kAtlasCell) / kGlyphCell;
+    constexpr float kEdge = kScale;
+    for (int g = 0; g < kGlyphs; ++g) {
+        const char c = g < kLetters      ? static_cast<char>('A' + g)
+                       : g < kGameGlyphs ? static_cast<char>('0' + g - kLetters)
+                                         : kOwnGlyphs[g - kGameGlyphs].c;
+        const AtlasCell at = atlas_square(c);
+        const Letter l{&set.alpha[static_cast<std::size_t>(g)], 0.0f, 0.0f, kScale};
+        for (int y = 0; y < kAtlasCell * s; ++y) {
+            for (int x = 0; x < kAtlasCell * s; ++x) {
+                // The point in the square's texels, a texel's centre at whole numbers.
+                const float px = (static_cast<float>(x) + 0.5f) / s - 0.5f;
+                const float py = (static_cast<float>(y) + 0.5f) / s - 0.5f;
+                const float white = letter_cover(l, px, py, s);
+                const float edge = letter_cover(l, px - kEdge, py, s) * (1.0f - white);
+                const float alpha = white + edge;
+                std::uint8_t* o = out.pixels.data()
+                                  + (static_cast<std::size_t>(at.row * kAtlasCell * s + y)
+                                         * static_cast<std::size_t>(out.width)
+                                     + static_cast<std::size_t>(at.col * kAtlasCell * s + x))
+                                        * 4;
+                const float shade = alpha > 0.0f ? (255.0f * white + 128.0f * edge) / alpha : 0.0f;
+                o[0] = o[1] = o[2] = static_cast<std::uint8_t>(std::lround(shade));
+                o[3] = static_cast<std::uint8_t>(std::lround(alpha * kOpaque));
+            }
+        }
+    }
+}
+
+// The glyph atlas as a dump shows it: glyph_atlas() with the font's tab (`wide`) and narrow key
+// (`narrow`) drawn in the keys' boxes, and the glyphs keys are drawn from (`set`, none: the pixel
+// art) in their squares, so a pack maker sees the keys and can change them.
+std::shared_ptr<const renderer::sharp_cells::Picture> shown_atlas(
+    const Key& wide, const Key& narrow, const std::uint8_t* palette, const GlyphSet* set
+) {
+    auto out = std::make_shared<renderer::sharp_cells::Picture>(*glyph_atlas());
+    // The glyphs keys are drawn from, in place of the pixel art.
+    if (set != nullptr) {
+        draw_atlas_glyphs(*out, *set);
+    }
+    constexpr int s = kGlyphAtlasScale;
+    // The tab's box first, then the narrow key's beside it.
+    for (const bool is_narrow : {false, true}) {
+        const Key& key = is_narrow ? narrow : wide;
+        Picture blank{};
+        blank.x1 = is_narrow ? kNarrowX1 : kFaceX1;
+        const std::vector<std::uint8_t> sharp = sharp_picture(blank, key, palette);
+        const int left = (is_narrow ? kCellW : 0) * s, top = kAtlasKeysY * s;
+        for (int y = 0; y < kCellH * s; ++y) {
+            for (int x = 0; x < kCellW * s; ++x) {
+                // The sharp picture's pixel under this one's centre, and the texel's opacity.
+                const int sx = (2 * x + 1) * kSharp / (2 * s), sy = (2 * y + 1) * kSharp / (2 * s);
+                const std::uint8_t* from =
+                    sharp.data() + static_cast<std::size_t>(sy * kCellW * kSharp + sx) * 3;
+                const std::uint8_t texel =
+                    key.cell[static_cast<std::size_t>(y / s)][static_cast<std::size_t>(x / s)];
+                std::uint8_t* o =
+                    out->pixels.data()
+                    + (static_cast<std::size_t>(top + y) * static_cast<std::size_t>(out->width)
+                       + static_cast<std::size_t>(left + x))
+                          * 4;
+                std::copy_n(from, 3, o);
+                o[3] = palette[csm1(texel) * 4u + 3u];
+            }
         }
     }
     return out;
@@ -804,7 +1532,7 @@ std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas() {
                     std::uint8_t* o =
                         out->pixels.data() + static_cast<std::size_t>(y * out->width + x) * 4;
                     o[0] = o[1] = o[2] = shade;
-                    o[3] = 0x80;  // opaque, as the GS reads it (and as a dumped font is)
+                    o[3] = kOpaque;  // as a dumped font is
                 }
             }
         }
@@ -875,6 +1603,14 @@ bool paint(const Fonts& f, const Labels& labels) {
             return false;
         }
     }
+    // The keys' letters, from the game's flattest font when it has the game's layout.
+    int set_font = -1;
+    const std::unique_ptr<GlyphSet> set = game_font(f, set_font);
+    const auto font = glyph_font(f, set_font, set.get());
+    // The first font's keys, drawn in the atlas a dump shows (the narrow one as Cross has it).
+    const auto shown = shown_atlas(
+        keys[0], narrow_key(keys[0], row_of(f.font[0], 0) + kCellU[Cross]), f.palette, set.get()
+    );
     // Each font's new rows of cells, and the renderer's sharp pictures of them.
     std::array<std::vector<std::uint8_t>, kFontsMax> rows;
     std::vector<renderer::sharp_cells::Page> pages(static_cast<std::size_t>(f.count));
@@ -886,7 +1622,9 @@ bool paint(const Fonts& f, const Labels& labels) {
              static_cast<int>(kFontBytes / kFontWidth),
              kSharp,
              {},
-             glyph_atlas()};
+             glyph_atlas(),
+             shown,
+             font};
     }
     for (int c = 0; c < kCells; ++c) {
         const std::string& label = labels[static_cast<std::size_t>(c)];
@@ -896,7 +1634,7 @@ bool paint(const Fonts& f, const Labels& labels) {
         // The game's round buttons and sticks are narrower than its shoulder tabs, and its text
         // follows them closer: a narrow key there.
         const bool narrow = c < L1 || c > R2;
-        const Picture p = key_picture(label, narrow);
+        const Picture p = key_picture(label, narrow, set.get());
         const std::uint32_t u = kCellU[static_cast<std::size_t>(c)];
         for (int i = 0; i < f.count; ++i) {
             const Key key = narrow ? narrow_key(
