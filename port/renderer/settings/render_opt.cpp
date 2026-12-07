@@ -249,6 +249,9 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
     {Opt::VkPassTape, "vk-pass-tape",
      "a deferred Vulkan pass's commands are kept on the CPU and recorded into the frame's buffer at its end, not run from a secondary buffer (keeps Adreno's low-resolution Z on before Adreno 650)",
      true, Tolerance{}},
+    {Opt::VkDrawCheckReuse, "vk-draw-check-reuse",
+     "a Vulkan draw with the same pass, attachments and attachment use as the last checked one skips the check of the pass's declaration",
+     true, Tolerance{}},
 }};
 // clang-format on
 
