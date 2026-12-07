@@ -35,7 +35,7 @@ setting with Left / Right, change it with Up / Down, or drag its slider. Drag a 
 | Lens | Blur: tilt-shift, round or depth (tap to focus), blur strength, focus size, colour fringe |
 | Look | 14 film-style filters, exposure, contrast, colours, vignette, grain, sharpen, colour pop, 3 saved looks |
 | Light | Shade, light strength, light colour, a soft side light, glow |
-| Scene | Hide Ratchet, crop, slow motion, next tick, photo size 2-4x, long exposure, poses |
+| Scene | Hide Ratchet, crop, slow motion, next tick, photo size 2-4x, long exposure, poses, photo details |
 
 Notes:
 
@@ -70,6 +70,27 @@ them only when Game HUD is on. The gallery shows that folder, newest first. It n
 
 `Esc` stops a long exposure. If a photo cannot be saved, a note says so.
 
+## Photo details
+
+Each photo's PNG says how it was made, so the shot can be made again. It is on by default. Turn it
+off with Scene > Photo details (`photo_metadata` in the settings file).
+
+The text is in PNG text chunks. Most image viewers show it; so do `exiftool photo.png` and
+`magick identify -verbose photo.png`.
+
+| Chunk | Holds |
+|---|---|
+| `Software` | The OpenRAC version |
+| `Description` | Game, level and tick, in one line |
+| `OpenRAC photo` | Build, game, level, tick, picture size, how many times larger it was drawn (`drawn_at`), camera, focus point, and every bar setting that changes the photo |
+| `OpenRAC settings` | The settings that change the picture, as `settings.ini` writes them |
+
+The `camera` line has the same numbers as a saved view in `photo_mode.ini`: position, yaw, pitch,
+orbit distance and height, orbit (1) or free fly (0), zoom and roll. Choices are written by name,
+sliders by number.
+
+Nothing personal goes in: no names, no folders, no device.
+
 ## Code
 
 - `port/game/common/debug/photo_mode.cpp`: state, bar, input.
@@ -79,4 +100,5 @@ them only when Game HUD is on. The gallery shows that folder, newest first. It n
 - `port/game/common/frontend/photo_capture.cpp`: large photos.
 - `port/game/common/frontend/photo_pose.cpp`: poses.
 - `port/game/common/frontend/step_glide.h`: the step glide.
+- `port/common/png_text.cpp`: text chunks in a PNG.
 - `port/game/common/frontend/debug_camera.cpp` (`apply_photo`): the camera.

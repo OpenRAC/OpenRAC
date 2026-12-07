@@ -654,18 +654,27 @@ std::string shot_name(std::uint64_t tick, bool enhanced) {
 // Photos written on the writer's thread that could not be: told on the next frame.
 std::atomic<int> g_photo_write_failures{0};
 
-// Writes a photo on a thread of its own and shows it as the last photo; a failure is told later.
+// Writes a photo on a thread of its own, with its details (photo_details), and shows it as the
+// last photo; a failure is told later.
 void write_photo_later(
     const std::string& path, int width, int height, std::vector<std::uint8_t> rgba
 ) {
     photo_gallery_taken(path, width, height, rgba);
     s.message = "photo written to " + path;
-    scene::write_png_later(path, width, height, std::move(rgba), s.message, [](bool ok) {
-        // Only a failure is told; the last photo's print says it was taken.
-        if (!ok) {
-            g_photo_write_failures.fetch_add(1);
-        }
-    });
+    scene::write_png_later(
+        path,
+        width,
+        height,
+        std::move(rgba),
+        s.message,
+        [](bool ok) {
+            // Only a failure is told; the last photo's print says it was taken.
+            if (!ok) {
+                g_photo_write_failures.fetch_add(1);
+            }
+        },
+        std::exchange(s.photo.details, {})
+    );
 }
 
 // The window as it is now, overlay included (the back buffer, before the swap), top row first.
@@ -747,7 +756,8 @@ bool write_window(
     int width,
     int height,
     std::optional<std::array<int, 4>> crop = {},
-    const std::function<void(int, int, std::span<const std::uint8_t>)>& written = {}
+    const std::function<void(int, int, std::span<const std::uint8_t>)>& written = {},
+    std::span<const png_text::Entry> text = {}
 ) {
     if (width <= 0 || height <= 0) {
         return false;
@@ -772,7 +782,7 @@ bool write_window(
         width = w;
         height = h;
     }
-    if (scene::write_png(path, width, height, pixels)) {
+    if (scene::write_png(path, width, height, pixels, text)) {
         // Its pixels for whoever asked (photo mode's last photo).
         if (written) {
             written(width, height, pixels);
@@ -1330,6 +1340,7 @@ void finish_prepared_screenshot(const Shown& shown) {
     if (s.shot_tick) {
         const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
         const bool photo = s.photo.on;
+        const std::vector<png_text::Entry> details = std::exchange(s.photo.details, {});
         const bool saved = write_window(
             path,
             shown.window_width,
@@ -1340,7 +1351,8 @@ void finish_prepared_screenshot(const Shown& shown) {
                 if (photo) {
                     photo_gallery_taken(path, w, h, rgba);
                 }
-            }
+            },
+            details
         );
         // Photo mode's own print says a photo was saved; a failure is still told.
         if (!photo || !saved) {

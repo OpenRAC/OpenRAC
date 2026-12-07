@@ -118,6 +118,7 @@ add_library(openrac_common STATIC
   common/log.cpp
   common/parallel.cpp
   common/perf_capture.cpp
+  common/png_text.cpp
   common/precise_wait.cpp
   common/profiler.cpp
   common/process.cpp
@@ -167,6 +168,7 @@ openrac_add_test(env_at_exit LIBS openrac_common)
 openrac_add_test(stats LIBS openrac_common)
 openrac_add_test(perf_capture LIBS openrac_common)
 openrac_add_test(zip_writer LIBS openrac_common)
+openrac_add_test(png_text LIBS openrac_common)
 openrac_add_test(parallel LIBS openrac_common Threads::Threads)
 openrac_add_test(slow_cpu LIBS openrac_common)
 openrac_add_test(precise_wait LIBS openrac_common)
