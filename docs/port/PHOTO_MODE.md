@@ -82,12 +82,13 @@ The text is in PNG text chunks. Most image viewers show it; so do `exiftool phot
 |---|---|
 | `Software` | The OpenRAC version |
 | `Description` | Game, level and tick, in one line |
-| `OpenRAC photo` | Build, game, level, tick, picture size, how many times larger it was drawn (`drawn_at`), camera, focus point, and every bar setting that changes the photo |
+| `OpenRAC photo` | Build, game, level, tick, picture size, how many times larger it was drawn (`drawn_at`), camera, focus point, Ratchet's place, rotation and state (`hero`, `hero_state`), and every bar setting that changes the photo |
 | `OpenRAC settings` | The settings that change the picture, as `settings.ini` writes them |
 
 The `camera` line has the same numbers as a saved view in `photo_mode.ini`: position, yaw, pitch,
 orbit distance and height, orbit (1) or free fly (0), zoom and roll. Choices are written by name,
-sliders by number.
+sliders by number. `pose` and `pose_frame` are photo mode's pose (`0`: the game's own, set by
+`hero_state` and the tick).
 
 Nothing personal goes in: no names, no folders, no device.
 

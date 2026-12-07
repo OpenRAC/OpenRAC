@@ -2565,6 +2565,25 @@ std::string details_text(const Shown& shown) {
         );
     }
     out += std::format("focus = {} {}\n", s.photo.focus[0], s.photo.focus[1]);
+    float hero_at[3]{};
+    float hero_turn[3]{};
+    std::int32_t hero_state = 0;
+    // Ratchet where the game has him: his place, his rotation (game axes, z the yaw) and his
+    // state, which picks the animation the game shows; "pose" below is photo mode's own.
+    if (openrac_game_hero != nullptr && openrac_game_hero(hero_at, hero_turn, &hero_state) != 0) {
+        out += std::format(
+            "# hero = x y z rotation_x rotation_y rotation_z\n"
+            "hero = {} {} {} {} {} {}\n"
+            "hero_state = {}\n",
+            hero_at[0],
+            hero_at[1],
+            hero_at[2],
+            hero_turn[0],
+            hero_turn[1],
+            hero_turn[2],
+            hero_state
+        );
+    }
 
     // Each setting by its name in photo_mode.ini: a choice by its name, a slider by its number.
     for (int i = 0; i < kSettingCount; ++i) {
