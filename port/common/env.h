@@ -148,6 +148,7 @@ enum class Var : std::uint16_t {
     Overlay,
     OverlayShot,
     Pacing,
+    PassTape,
     PauseAt,
     Pcsx2TexturePack,
     PerfCapture,

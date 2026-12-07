@@ -111,6 +111,7 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `early-lighting-quarter` | on at Normal cache quality | 5% of pixels by at most 64 | Early lighting (GI and the near cascades' look-up) runs once per 4x4 pixels instead of 2x2, a quarter of the compute work; the colour passes pick the nearest of the cell's samples as before. Lighting edges are coarser. |
 | `blended-early-light` | on at Low detail | 25% of pixels, any value | The static blended passes (the soft fringes of leaves and bushes, glass) read the early lighting the opaque passes cached, from the cached surface they lie on, and that of the nearest cached surface where they lie on none (the original lighting only with no cached surface around). The fringes then match their opaque cores. Probe light per blended pixel costs about 2.5 ms at native 1080p on the Odin 3. |
 | `shadow-far-quarter` | on at Low detail | 25% of pixels, any value | With `shadow-far-alternate`, a frame draws one far sun cascade in turn (1, 2, 1, 3): cascade 1 every other frame, 2 and 3 every fourth, each kept while this frame's receivers fit inside it as drawn. On the Odin 3 at native 1080p cascades 2 and 3 together cost about 1.5 ms in the frames that draw them. |
+| `vk-pass-tape` | on, Adreno before 650 | none (exact) | A deferred pass's commands are kept on the CPU and recorded into the frame's own buffer at the pass's end, not into a secondary buffer. Adreno before 650 turns its low-resolution Z off for a pass run from a secondary buffer ([vk-pass-tape](#vk-pass-tape-lrz-on-older-adreno)). |
 
 Its tests are `render_opt` (the table, and the parsing of the variable: a name, a list, `all`, an
 unknown name kept apart; it runs in the headless preset too) and `render_opt_environment` (the
@@ -2110,6 +2111,21 @@ does. Should a prepass vertex shader round a depth a little farther than the col
 still draws that fragment where EQUAL would leave a hole. The passes that write depth (surface
 layers, blended passes) are unchanged. The Graphics sweep measures it on a device (its step with
 the entry off); the equivalence test compares frames with it on and off.
+
+## vk-pass-tape: LRZ on older Adreno
+
+A pass picks its load and store operations at its end, so its draws are first recorded into a
+secondary command buffer. Adreno before 650 (610 to 640, most low-end phones) turns its
+low-resolution Z (LRZ) off for a pass run from a secondary buffer
+([Qualcomm](https://docs.qualcomm.com/bundle/publicresource/80-78185-2/topics/mobile_best_practices.md),
+[Mesa's tu_lrz.cc](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/freedreno/vulkan/tu_lrz.cc)).
+
+With the entry on there, the pass's commands are kept on the CPU (`CommandTape`) and recorded
+into the frame's buffer when the pass ends. The commands and their order are the same, so the
+picture is the same. On Turnip's Adreno 630 (drm-shim, no GPU) the world pass gets LRZ: its
+first 16 draws write it, later ones are tested against it. Keeping the commands costs about
+0.1 ms of CPU a frame on a desktop CPU, so other GPUs keep secondary buffers.
+`OPENRAC_PASS_TAPE=1` or `0` forces it; `pass_tape_vulkan` compares frames with it on and off.
 
 ## vertex-position-stream: a tight buffer for positions
 

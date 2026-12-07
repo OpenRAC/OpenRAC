@@ -5,9 +5,35 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <vector>
 #include <volk.h>
 
 namespace openrac::vkgl {
+
+// The commands of one pass kept on the CPU and recorded into the frame's own buffer at the pass's
+// end (vk-pass-tape), in place of a secondary buffer: Adreno before 650 turns its low-resolution Z
+// off for a pass run from a secondary buffer. An encoder given handle() keeps the commands here.
+class CommandTape {
+public:
+    // The stand-in command buffer an encoder keeps commands for; never passed to Vulkan.
+    [[nodiscard]] VkCommandBuffer handle();
+
+    // The tape `buffer` stands in for, or null for a real command buffer.
+    [[nodiscard]] static CommandTape* of(VkCommandBuffer buffer);
+
+    // Keeps one command, run on the buffer replay() is given.
+    void keep(std::function<void(VkCommandBuffer)> command);
+
+    // Records the kept commands into `buffer` in their order, then forgets them.
+    void replay(VkCommandBuffer buffer);
+
+    // Forgets the kept commands unrun.
+    void clear();
+
+private:
+    std::vector<std::function<void(VkCommandBuffer)>> m_commands;
+};
 
 // Vulkan lowering for one already-open native command buffer. This is the boundary
 // for native backend commands; graph clients record renderer::graph::CommandBuffer.

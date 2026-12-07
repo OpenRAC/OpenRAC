@@ -408,6 +408,7 @@ struct Frame {
     // the first `secondary_at` are this recording's.
     std::vector<VkCommandBuffer> secondaries;
     std::size_t secondary_at = 0;
+    CommandTape tape;  // The open deferred pass's commands under vk-pass-tape.
 };
 
 // A Vulkan image, its memory, views and the layout it was last left in. Owned through ImagePtr.
@@ -765,9 +766,10 @@ struct Framebuffer {
 
 // What a pass of attachment-discard has to know when it ends, which is when its load and store
 // operations are chosen (vkgl_commands.cpp): its draws go into a secondary command buffer
-// meanwhile, and `main` points at it.
+// (or the frame's tape) meanwhile, and `main` points at it.
 struct OpenPass {
-    bool deferred = false;  // This pass is recorded into a secondary command buffer.
+    bool deferred = false;  // This pass is recorded into a secondary command buffer,
+    bool taped = false;     // or, under vk-pass-tape, kept on the frame's tape.
     VkCommandBuffer primary = VK_NULL_HANDLE;  // The frame's `main`, given back at the end.
     bool clear_colour = false;                 // The pass began with a clear of its colour,
     bool clear_depth = false;                  // of its depth,
@@ -1294,6 +1296,7 @@ struct Context {
     bool subgroup_extended_types = false;  // Subgroup operations on 16-bit values, enabled.
     bool shader_float16 = false;     // Actually enabled arithmetic, not 16-bit storage support.
     bool tile_based = false;         // tile_based(): the vendor's guess or OPENRAC_TILE_BASED.
+    bool pass_tape = false;          // guess_pass_tape(): Adreno before 650, or OPENRAC_PASS_TAPE.
     bool split_pass_timing = false;  // OPENRAC_GPU_PASS_TIMING: timed sections end their pass.
     // Pass sampling (stats::pass_sampling): the last frame asked about, whether it is split, and
     // the frames with timed sections counted so far.

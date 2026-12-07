@@ -365,19 +365,21 @@ void begin_direct(const Target& t, const Clear& clear) {
 // the barriers go into `main` now, and `main` points at a secondary buffer until end_rendering.
 // False when no secondary buffer can be had, and nothing is begun.
 bool begin_deferred(const Target& t, const Clear& clear) {
-    const VkCommandBuffer secondary = secondary_for(t);
+    Frame& f = frame();
+    const bool taped = g->pass_tape && render_opt::enabled(render_opt::Opt::VkPassTape);
+    const VkCommandBuffer secondary = taped ? f.tape.handle() : secondary_for(t);
 
     // No buffer to defer into: the pass is recorded directly.
     if (secondary == VK_NULL_HANDLE) {
         return false;
     }
 
-    Frame& f = frame();
     const State& s = g->state;
     attachment_barriers(f.main, t);
     OpenPass& pass = g->pass;
     pass = OpenPass{};
     pass.deferred = true;
+    pass.taped = taped;
     pass.primary = f.main;
     pass.clear_colour = clear.colour;
     pass.clear_depth = clear.depth;
@@ -404,19 +406,24 @@ VkAttachmentStoreOp store_op(VkImageAspectFlags dropped, VkImageAspectFlags aspe
 }
 
 // Ends the deferred pass into `t`: begins it in the frame's `main` with its operations chosen
-// now (a let-go aspect not stored, a discarded one not loaded), runs its secondary buffer and
-// ends it. The images then know which of their aspects hold nothing.
+// now (a let-go aspect not stored, a discarded one not loaded), runs its secondary buffer or
+// records its tape, and ends it. The images then know which of their aspects hold nothing.
 void end_deferred(const Target& t) {
     Frame& f = frame();
     OpenPass& pass = g->pass;
     const VkCommandBuffer secondary = f.main;
-    vkEndCommandBuffer(secondary);
+
+    // A secondary buffer is finished; a tape's commands are recorded below.
+    if (!pass.taped) {
+        vkEndCommandBuffer(secondary);
+    }
+
     f.main = pass.primary;
     VkRenderingAttachmentInfo colour{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo stencil{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    info.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+    info.flags = pass.taped ? 0 : VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
     info.renderArea =
         {{0, 0}, {static_cast<std::uint32_t>(t.width), static_cast<std::uint32_t>(t.height)}};
     info.layerCount = 1;
@@ -544,8 +551,15 @@ void end_deferred(const Target& t) {
 
     NativeCommandEncoder{f.main}.begin_rendering(&info);
     count_render_pass();
-    NativeCommandEncoder{f.main}.execute_commands(1, &secondary);
-    count_command(Command::Other);
+
+    // The pass's commands, from its tape or its secondary buffer.
+    if (pass.taped) {
+        f.tape.replay(f.main);
+    } else {
+        NativeCommandEncoder{f.main}.execute_commands(1, &secondary);
+        count_command(Command::Other);
+    }
+
     NativeCommandEncoder{f.main}.end_rendering();
     count_command(Command::RenderPass);
     const OpenPass ended = pass;
@@ -1318,7 +1332,14 @@ bool drop_clear_pass(VkClearColorValue& clear) {
     }
 
     Frame& f = frame();
-    vkEndCommandBuffer(f.main);
+
+    // The pass is dropped unrun: a tape forgets its commands, a secondary buffer is finished.
+    if (pass.taped) {
+        f.tape.clear();
+    } else {
+        vkEndCommandBuffer(f.main);
+    }
+
     f.main = pass.primary;
     clear = pass.colour_value;
     g->pass = OpenPass{};
