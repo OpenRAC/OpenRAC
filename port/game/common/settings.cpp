@@ -12,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <system_error>
 
 #include "common/log.h"
@@ -712,6 +713,8 @@ void load(const std::filesystem::path& file) {
             }
         } else if (key == "mute_unfocused") {
             known = parse_bool(value, s.mute_unfocused);
+        } else if (key == "photo_metadata") {
+            known = parse_bool(value, s.photo_metadata);
         } else if (key == "original_lod") {
             // Old "Scenery detail", merged into draw_distance: dropped.
         } else if (key == "draw_distance") {
@@ -887,54 +890,9 @@ bool first_start_graphics(std::string_view renderer, bool scripted) {
     return changed;
 }
 
-std::string summary() {
-    const Settings& s = g_settings;
-    const std::string window = s.window_width > 0 && s.window_height > 0
-                                   ? std::format("{}x{}", s.window_width, s.window_height)
-                                   : std::string("default size");
-    return std::format(
-        "{} ({}, display {}), picture {}, {}% scale, {} sample(s), anisotropy {}, frames {}, vsync "
-        "{}, "
-        "volume {}{}{}",
-        kDisplayMode[static_cast<int>(s.display_mode)],
-        window,
-        s.monitor,
-        kAspect[static_cast<int>(s.aspect)],
-        s.render_scale,
-        s.msaa,
-        s.anisotropy ? std::to_string(s.anisotropy) : "auto",
-        frame_rate_value(s),
-        kVSync[static_cast<int>(s.vsync)],
-        s.volume,
-        s.verbose_log ? ", detailed log" : "",
-        fixes_off()
-    );
-}
-
-void save() {
-    if (g_file.empty()) {
-        return;
-    }
-    std::error_code made;
-    std::filesystem::create_directories(g_file.parent_path(), made);
-    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
-    // the background) leaves the settings as they were, not an empty file.
-    std::filesystem::path written = g_file;
-    written += ".new";
-    std::ofstream out(written, std::ios::trunc);
-    if (!out) {
-        log::warn("the settings could not be written to {}", g_file.string());
-        return;
-    }
-    const Settings& s = g_settings;
-    out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
-           "them;\n"
-        << "# docs/port/SETTINGS.md says what each is)\n"
-        << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
-        << "monitor = " << s.monitor << "\n";
-    if (s.window_width > 0 && s.window_height > 0) {
-        out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
-    }
+// Writes the lines of the settings that change the picture, in the settings file's own form:
+// save() writes them in its run, and picture_lines() gives them to photo mode's notes.
+void write_picture(std::ostream& out, const Settings& s) {
     out << "aspect = " << kAspect[static_cast<int>(s.aspect)] << "\n"
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
@@ -1011,8 +969,68 @@ void save() {
         << "hdr_highlights = " << s.hdr_highlights << "\n"
         << "hdr_sdr_hue = " << s.hdr_sdr_hue << "\n"
         << "hdr_sdr_chroma = " << s.hdr_sdr_chroma << "\n"
-        << "hdr_blowout = " << s.hdr_blowout << "\n"
-        << "menu_size = " << s.menu_size << "\n"
+        << "hdr_blowout = " << s.hdr_blowout << "\n";
+}
+
+std::string summary() {
+    const Settings& s = g_settings;
+    const std::string window = s.window_width > 0 && s.window_height > 0
+                                   ? std::format("{}x{}", s.window_width, s.window_height)
+                                   : std::string("default size");
+    return std::format(
+        "{} ({}, display {}), picture {}, {}% scale, {} sample(s), anisotropy {}, frames {}, vsync "
+        "{}, "
+        "volume {}{}{}",
+        kDisplayMode[static_cast<int>(s.display_mode)],
+        window,
+        s.monitor,
+        kAspect[static_cast<int>(s.aspect)],
+        s.render_scale,
+        s.msaa,
+        s.anisotropy ? std::to_string(s.anisotropy) : "auto",
+        frame_rate_value(s),
+        kVSync[static_cast<int>(s.vsync)],
+        s.volume,
+        s.verbose_log ? ", detailed log" : "",
+        fixes_off()
+    );
+}
+
+std::string picture_lines() {
+    std::ostringstream out;
+    write_picture(out, g_settings);
+    out << "draw_distance = " << g_settings.draw_distance << "\n"
+        << "active_distance = " << (g_settings.original_active_distance ? "original" : "match")
+        << "\n";
+    return out.str();
+}
+
+void save() {
+    if (g_file.empty()) {
+        return;
+    }
+    std::error_code made;
+    std::filesystem::create_directories(g_file.parent_path(), made);
+    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
+    // the background) leaves the settings as they were, not an empty file.
+    std::filesystem::path written = g_file;
+    written += ".new";
+    std::ofstream out(written, std::ios::trunc);
+    if (!out) {
+        log::warn("the settings could not be written to {}", g_file.string());
+        return;
+    }
+    const Settings& s = g_settings;
+    out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
+           "them;\n"
+        << "# docs/port/SETTINGS.md says what each is)\n"
+        << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
+        << "monitor = " << s.monitor << "\n";
+    if (s.window_width > 0 && s.window_height > 0) {
+        out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
+    }
+    write_picture(out, s);
+    out << "menu_size = " << s.menu_size << "\n"
         << "vsync = " << kVSync[static_cast<int>(s.vsync)] << "\n"
         << "frame_rate = " << frame_rate_value(s) << "\n"
         << "show_fps = " << static_cast<int>(s.show_fps) << "\n"
@@ -1022,6 +1040,7 @@ void save() {
         << "texture_pack_key = " << s.texture_pack_key << "\n"
         << "menu_button = " << s.menu_bar_button << "\n"
         << "mute_unfocused = " << (s.mute_unfocused ? 1 : 0) << "\n"
+        << "photo_metadata = " << (s.photo_metadata ? 1 : 0) << "\n"
         << "draw_distance = " << s.draw_distance << "\n"
         << "active_distance = " << (s.original_active_distance ? "original" : "match") << "\n"
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"

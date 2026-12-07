@@ -37,6 +37,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "common/png_text.h"
 #include "debug/object_viewer.h"
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
@@ -109,6 +110,9 @@ bool photo_exposure_tick();
 void stop_exposure();
 // Photo mode is on, or still easing out of view (its bar, its look): the overlay keeps drawing.
 bool photo_mode_busy();
+// How a photo taken now was made, for its PNG (common/png_text.h): the build, the game, the level,
+// the camera, photo mode's settings and the picture's. Empty when the player turned it off.
+std::vector<png_text::Entry> photo_details(const Shown& shown);
 // A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
 // photo mode's.
 bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
@@ -288,6 +292,7 @@ struct PhotoMode {
     std::vector<float> exposure_sum;        // their pixels added up, RGB, top row first
     std::array<int, 4> exposure_crop{};     // the picture's part gathered: left, top, w, h
     std::array<int, 2> exposure_window{};   // the window's size when it began
+    std::vector<png_text::Entry> details;   // the photo being taken's details (photo_details)
 };
 
 // Everything the overlay keeps between frames: what the environment asked for, what the last
