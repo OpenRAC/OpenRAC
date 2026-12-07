@@ -2092,6 +2092,10 @@ Shader specialisation is unconditional: the former `shader-variants` registry sw
 generic shader reference paths have been retired. Other optimisation switches retain their
 independent on/off comparisons.
 
+Static colour shaders (`OPENRAC_STATIC_COLOUR`: terrain, ties, shrubs) leave out the mods'
+materials, which only mobys carry. On Adreno 630 (Turnip) the world fragment shaders drop
+from 834-900 to 115-193 instructions; the picture does not change.
+
 ## opaque-depth-gequal: LRZ over the reused depth
 
 With a depth prepass, the opaque colour passes draw over its depth with writes off. They tested

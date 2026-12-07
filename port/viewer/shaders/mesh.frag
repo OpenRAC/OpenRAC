@@ -365,6 +365,20 @@ vec3 paint_shine(vec3 rgb) {
 
 // A mod's material on the texel, the colour and the lit colour: platinum's, obsidian's, energy's
 // or paint's, the value as it is for a moby with none.
+#ifdef OPENRAC_STATIC_COLOUR
+// Only mobys carry a mod's material (frame.cpp's apply_mod_material), so static shaders skip it.
+vec4 mod_texel(vec4 texel) {
+    return texel;
+}
+
+vec4 mod_colour(vec4 c) {
+    return c;
+}
+
+vec3 mod_shine(vec3 rgb) {
+    return rgb;
+}
+#else
 vec4 mod_texel(vec4 texel) {
     return paint_texel(obsidian_texel(platinum_texel(texel)));
 }
@@ -376,6 +390,7 @@ vec4 mod_colour(vec4 c) {
 vec3 mod_shine(vec3 rgb) {
     return paint_shine(energy_shine(obsidian_shine(platinum_shine(rgb))));
 }
+#endif
 
 #ifdef OPENRAC_ENHANCED_RENDERING
 // Match bake_material: repeat wrapping, decode sRGB before bilinear filtering.
