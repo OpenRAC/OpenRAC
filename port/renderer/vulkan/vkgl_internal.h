@@ -368,10 +368,14 @@ struct Frame {
         int section;
         std::uint32_t first;
         bool split = false;  // its render pass ended around it (split_for)
+        bool counted = false;  // its fragments counted in `fragments`, at query first / 2
         bool complete = false, reported = false;
     };
 
     VkQueryPool timestamps = VK_NULL_HANDLE;
+    // Fragment shader invocations of each split timed section (pipelineStatisticsQuery), one
+    // query for each pair of timestamps; null where the device cannot count them.
+    VkQueryPool fragments = VK_NULL_HANDLE;
     std::uint32_t timestamp_used = 0;
     // The whole frame's two timestamps, the pool's last two (kFrameTimestamp): written at the start
     // of `upload` and after `main`'s last render pass, for the stats frame `frame_serial`.

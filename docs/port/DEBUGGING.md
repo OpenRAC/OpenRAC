@@ -338,7 +338,7 @@ frame is a tick and only the game's time and the wait are measured.
 | `game_ms` | the game's own code since the last tick; on `tick` frames only |
 | `gpu_ms` | the sum of the sections timed on the GPU, or `null` when none was (no window, no timer queries, or the result did not come back within 16 frames) |
 | `draw_calls` ... `framebuffer_binds` | the frame's counters ([stats.h](../../port/common/stats.h)) |
-| `sections` | the timed parts in order, `depth` 0 at the top: `scene`, `prepare`, `render` (its passes at depth 1, each with `gpu_ms` when timed), `present`, `overlay`, `swap`, `wait` |
+| `sections` | the timed parts in order, `depth` 0 at the top: `scene`, `prepare`, `render` (its passes at depth 1, each with `gpu_ms` when timed, and on Vulkan `gpu_fragments`, its fragment shader runs, when its pass was split out), `present`, `overlay`, `swap`, `wait` |
 | `gauges` | values of the tick by name: live and drawn mobys, native 2D quads, effect quads, the 2D path's bytes, the level |
 
 A frame is written once its GPU times are back, so the file runs up to 16
