@@ -174,6 +174,9 @@ openrac_add_test(sampler LIBS openrac_common)
 openrac_add_test(staged_file LIBS openrac_common)
 openrac_add_test(result INCLUDES .)
 openrac_add_test(c_boundary LIBS openrac_common)
+openrac_add_test(json LIBS openrac_common)
+openrac_add_test(wad LIBS openrac_common)
+openrac_add_test(crash_report LIBS openrac_common)
 
 # The native multiplayer screens (mpui/README.md): layout, navigation, the data model and the
 # servers' UI descriptions, knowing no game. The games reach them through openrac/mp_ui.h.
