@@ -5861,6 +5861,16 @@ class ResultGuard(unittest.TestCase):
         self.assertEqual(hostgen.result_guard(summary, allow),
                          {"results_zeroed_unallowed": ["func_A\tfunc_C"], "result_allow_unused": ["func_A\tfunc_Z"]})
 
+    def test_a_stub_left_to_its_assembly_stays_unjudged_with_its_signature(self):
+        # NTSC-U's func_003EF368: an "asm" "signatures" entry, its C left to its assembly. With no
+        # disc its stub is not the translation the disc's build judges.
+        from program import Function, Program, unbacked_results
+        program = Program()
+        for name in ("func_B", "func_C", "func_D"):
+            program.functions[name] = Function(name, None)
+        program.from_assembly = {"func_C"}
+        self.assertEqual(unbacked_results(program, {"func_B", "func_C"}), {"func_C", "func_D"})
+
 
 class CandidateTableTest(unittest.TestCase):
     def test_columns_after_the_file_are_ignored(self):
