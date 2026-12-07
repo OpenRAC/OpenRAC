@@ -161,7 +161,7 @@ phase 3 package owns keeps its layout and comment changes only.
 | C-02 | runtime: `port/runtime/` | C-01 | in progress | Lynder063 | |
 | C-03 | platform: `port/platform/` | C-02 | in progress | Lynder063 | |
 | C-04 | assets: `port/assets/` | C-03 | in progress | Lynder063 | |
-| C-05 | audio: `port/audio/` | C-04 | todo |  | |
+| C-05 | audio: `port/audio/` | C-04 | in progress | Lynder063 | |
 | C-06 | media: `port/media/` | C-05 | todo |  | |
 | C-07 | renderer: `port/renderer/` (with `gl/`, `vulkan/`, `world/`) | C-06 | todo |  | |
 | C-08 | scene: `port/scene/` | C-07 | todo |  | |
