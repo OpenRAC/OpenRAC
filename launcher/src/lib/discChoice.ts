@@ -1,15 +1,15 @@
-// For developers whose launcher knows more than one disc of a game (core/src/disc_choice.rs):
+// For a player whose launcher knows more than one disc of a game (core/src/disc_choice.rs):
 // which version the game's page plays. Without a choice (a player, or one disc), the launcher
 // picks as it always has: the disc set up, else the first found, else the first playable.
 import type { DiscChoice } from "./api";
 
-/** The disc choice offered for GAME, if any (only with developer tools on). */
+/** The disc choice offered for GAME, if any (two of its discs known). */
 export function choiceFor(choices: readonly DiscChoice[], game: string): DiscChoice | null {
   return choices.find((c) => c.game === game) ?? null;
 }
 
 /**
- * The version a player means by "this game": a developer's chosen disc, else the one set up
+ * The version a player means by "this game": the player's chosen disc, else the one set up
  * (OWN), else the first whose disc image was FOUND, else the first that can be played, else
  * the first.
  */

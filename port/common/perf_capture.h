@@ -36,6 +36,7 @@ namespace openrac::perf_capture {
 struct Context {
     std::string title;  // The report's first line after its heading: game, level, what was done.
     std::vector<std::pair<std::string, std::string>> lines;  // The "name: value" lines, in order.
+    double frame_pixels = 0.0;  // The frame buffer's pixels, for the passes' overdraw; 0: unknown.
 };
 
 // The frames of one capture, as rows and per-section series, and the report made from them.
@@ -101,6 +102,8 @@ private:
         std::vector<float> gpu;  // Its GPU time in each frame it was timed on the GPU.
         double cpu_sum = 0.0, gpu_sum = 0.0;          // The sums of `cpu` and `gpu`, in ms.
         std::uint64_t draw_calls = 0, triangles = 0;  // Its draws and triangles over every frame.
+        double fragment_sum = 0.0;  // Its fragment shader runs over the frames that counted them.
+        std::size_t fragment_frames = 0;  // The frames that counted them (split frames).
     };
 
     // A gauge's values over the frames.
@@ -181,10 +184,13 @@ private:
     ) const;
     // Appends the series under `parent` (-1 for the top) to `order`, each followed by its own.
     void section_order(int parent, std::vector<int>& order) const;
-    // Puts the sections' row for `s`: CPU means over `n` frames, GPU means over `pass_frames`.
-    static void put_section_row(std::string& out, const Series& s, double n, double pass_frames);
-    // Puts the sections' table, in their tree.
-    void put_sections(std::string& out) const;
+    // Puts the sections' row for `s`: CPU means over `n` frames, GPU means over `pass_frames`,
+    // overdraw over `frame_pixels` (0: unknown).
+    static void put_section_row(
+        std::string& out, const Series& s, double n, double pass_frames, double frame_pixels
+    );
+    // Puts the sections' table, in their tree; `frame_pixels` as for put_section_row.
+    void put_sections(std::string& out, double frame_pixels) const;
     // Puts each counter's mean and maximum a frame.
     void put_counters(std::string& out) const;
     // Puts each gauge's mean and maximum, when any gauge was set.

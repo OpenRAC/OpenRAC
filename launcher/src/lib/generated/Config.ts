@@ -130,13 +130,13 @@ playWithMods: boolean,
  */
 crashesSeen: { [key in string]: number }, 
 /**
- * For developers whose launcher knows more than one disc of a game: the version each
- * game's page plays (`rac1` -> `rac1/ntsc`). Used only with developer tools on
- * (disc_choice.rs); without one, the disc set up, as for a player.
+ * When the launcher knows more than one disc of a game: the version each game's page plays
+ * (`rac1` -> `rac1/ntsc`), picked with the region chip (disc_choice.rs); without one, the
+ * disc set up.
  */
 discChoice: { [key in string]: string }, 
 /**
- * For developers: the image each version was last set up from (`rac1/ntsc` -> the .iso), so
+ * The image each version was last set up from (`rac1/ntsc` -> the .iso), so
  * the disc switch offers that version without a games folder (disc_choice.rs). An image
  * moved, deleted or now another disc is not offered.
  */

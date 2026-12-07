@@ -1247,9 +1247,9 @@ fn install_game(app: AppHandle, state: State<'_, AppState>, game: String, image:
     let config = state.config.lock().unwrap().clone();
     let install_dir = config.install_dir.clone().ok_or("no install folder (Settings)")?;
     let plan = install::plan_extract(&config, &install_dir, &game, &image)?;
-    // A developer's other disc set up before is kept aside, not replaced, and the image is
-    // remembered as its version's, for the disc switch (disc_choice.rs).
-    if config.developer {
+    // The other region's disc set up before is kept aside, not replaced, and the image is
+    // remembered as its version's, for the region chip (disc_choice.rs).
+    {
         let catalog = openrac_launcher_core::catalog::load(config.root()?)?;
         disc_choice::before_set_up(&config, &catalog, &game, &image)?;
         let mut current = state.config.lock().unwrap();
@@ -1321,12 +1321,12 @@ fn scan(config: &Config) -> Result<(openrac_launcher_core::catalog::Catalog, Vec
 }
 
 /// The games OpenRAC knows among the images in the player's games folder (none when no folder
-/// is chosen), and the discs a developer can choose between: also without a games folder, from
-/// the images and set-ups of each version (disc_choice.rs).
+/// is chosen), and the discs the player can choose between (the region): also without a games
+/// folder, from the images and set-ups of each version (disc_choice.rs).
 #[tauri::command]
 async fn scan_discs(state: State<'_, AppState>) -> Result<DiscScan, String> {
     let config = state.config.lock().unwrap().clone();
-    if config.root.is_none() || (config.discs_dir.is_none() && !config.developer) {
+    if config.root.is_none() {
         return Ok(DiscScan { found: Vec::new(), choices: Vec::new() });
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -1338,7 +1338,7 @@ async fn scan_discs(state: State<'_, AppState>) -> Result<DiscScan, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Developers only: plays `version`'s disc of its game from now on. Its set-up is put in place
+/// Plays `version`'s disc of its game from now on (the region chip). Its set-up is put in place
 /// and the other kept aside (disc_choice.rs); the choice is saved in the settings.
 #[tauri::command]
 async fn choose_disc(state: State<'_, AppState>, version: String) -> Result<Config, String> {

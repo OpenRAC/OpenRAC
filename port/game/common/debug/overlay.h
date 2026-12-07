@@ -71,6 +71,48 @@ bool face_the_hero();
 void set_freecam_enabled(bool enabled);
 // Turns the freecam off and puts its fly settings back as they came (Exit Freecam).
 void exit_freecam();
+
+// ---- Photo mode (debug/photo_mode.cpp) ----
+
+// Holds the game and gives the player the freecam near the hero, with the bar. Needs a hero.
+void enter_photo_mode();
+// Gives the view back to the game and the pause as it was.
+void leave_photo_mode();
+// Photo mode's keys, buttons, wheel and left mouse button while the menu is shut. True when the
+// event was its own.
+bool photo_mode_event(const SDL_Event& e);
+// Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
+void photo_mode_frame(const Shown& shown);
+// Draws photo mode's look over the picture in the window (renderer/ui/photo_look.h), before the
+// overlay. Once photo mode is off it fades out, then draws nothing.
+void photo_mode_look(const Shown& shown);
+
+// Photo mode's last photo and gallery (debug/photo_gallery.cpp). taken: a photo was written to
+// `path`, its pixels `rgba` (top row first). event: true when the event was the gallery's (G
+// opens it; while open it takes every key). frame: draws the last photo's print and the gallery.
+// busy: something of them is on the screen. release: their textures, with the context current.
+void photo_gallery_taken(
+    const std::string& path, int width, int height, std::span<const std::uint8_t> rgba
+);
+bool photo_gallery_event(const SDL_Event& e);
+void photo_gallery_frame(const Shown& shown);
+bool photo_gallery_open();
+void photo_gallery_toggle();
+bool photo_gallery_busy();
+void photo_gallery_release();
+// Photo mode's slow motion: the seconds each tick is shown over, while it runs; none while the
+// game stands still (Time: Still) or photo mode is off.
+std::optional<double> photo_slow_seconds();
+// A long exposure lets one more tick through: true (and counted) while it has ticks left.
+bool photo_exposure_tick();
+// Stops a long exposure, its frames dropped.
+void stop_exposure();
+// Photo mode is on, or still easing out of view (its bar, its look): the overlay keeps drawing.
+bool photo_mode_busy();
+// A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
+// photo mode's.
+bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
+
 void meat_proxy_review_window(const Shown& shown);
 
 inline renderer::Vec3 camera_forward(const renderer::Camera& camera) {
@@ -188,6 +230,66 @@ struct ControlsMenu {
     bool confirm_reset = false;  // "Reset" asked once; asked again, it resets
 };
 
+// A finger on the picture in photo mode: where it came down and where it is now, in pixels.
+struct PhotoFinger {
+    SDL_FingerID id = 0;  // SDL's number for the finger
+    ImVec2 start;         // where it came down
+    ImVec2 at;            // where it is now
+    bool moved = false;   // it went further than a tap does
+};
+
+// The number of photo mode's settings its bar can hold (debug/photo_mode.cpp, Setting).
+constexpr std::size_t kPhotoSettings = 48;
+
+// A camera view kept in photo mode: the camera, its lens and its tilt.
+struct SavedPhotoView {
+    PhotoPose pose;
+    float zoom = 1.0f;
+    float roll = 0.0f;  // degrees
+};
+
+// Photo mode (debug/photo_mode.cpp): its settings and its bar's, kept while it is on and between
+// its starts in one run.
+struct PhotoMode {
+    bool on = false;                         // photo mode is on
+    bool paused_before = false;              // the pause it gives back when it ends
+    int tab = 0;                             // the bar's open tab: Camera, Lens, Look, Light, Scene
+    std::array<int, 5> chip{1, 0, 0, 0, 0};  // each tab's picked chip
+    bool hud = false;                        // the game's HUD is drawn
+    bool hud_off = false;     // the HUD's renderer was turned off for it (before_render)
+    bool hidden = false;      // the bar is hidden (H)
+    double hidden_at = 0.0;   // ImGui's time when it was hidden: the hint fades after it
+    bool values_set = false;  // `values` hold their defaults or the player's
+    std::array<float, kPhotoSettings> values{};  // each setting's value, by photo_mode.cpp's order
+    float zoom = 1.0f;                           // the game lens's focal length times this
+    std::array<float, 2> focus{0.5f, 0.5f};      // the lens blur's sharp point, picture units
+    scene::Vec3 pivot{};                         // the hero's chest when it began
+    int level = -1;                              // the level it began in
+    std::uint64_t serial = 0;  // counts its starts and resets: each aims the camera anew
+    bool shoot = false;        // the next frame is the photo
+    float nearer = 0.0f;       // game units a pinch moved the camera nearer since the last frame
+    std::vector<PhotoFinger> fingers;  // the fingers on the picture
+    ImVec2 box_at{}, box_size{};       // the picture in the window, in ImGui's units
+    std::optional<ImVec2> press;       // where the left button went down on the picture
+    // The kept views (Shift+1 to 4), by level.
+    std::unordered_map<int, std::array<std::optional<SavedPhotoView>, 4>> views;
+    std::optional<PhotoPose> go_to;  // the view the camera glides to
+    std::uint64_t go_serial = 0;     // counts the glides asked for
+    using Values = std::array<float, kPhotoSettings>;
+    std::array<std::optional<Values>, 3> looks;  // the player's own looks (Keep look)
+    bool kept_read = false;                      // views and looks were read from their file
+    int shot_scale = 1;  // the world is drawn this many times larger, for a large photo
+    std::optional<PhotoShot> pending_shot;  // a large photo for the next frame to take
+    std::uint64_t shot_serial = 0;          // counts the large photos
+    int shot_frames = 0;                    // frames a large photo has been waited for
+    bool exposing = false;                  // a long exposure is being gathered
+    int exposure_ticks = 0;                 // the ticks it still runs the game for
+    int exposure_frames = 0;                // the frames gathered so far
+    std::vector<float> exposure_sum;        // their pixels added up, RGB, top row first
+    std::array<int, 4> exposure_crop{};     // the picture's part gathered: left, top, w, h
+    std::array<int, 2> exposure_window{};   // the window's size when it began
+};
+
 // Everything the overlay keeps between frames: what the environment asked for, what the last
 // tick gave it, and what its panels, windows, menus and drawer were set to. One exists (s).
 struct State {
@@ -276,8 +378,12 @@ struct State {
     std::uint64_t scanned_at = ~0ull;         // the tick of that scan, divided by 25; ~0 never
     std::uint32_t used_pages = 0;             // the 4 KB pages holding data, in all the cells
 
+    PhotoMode photo;  // photo mode: the game held, the freecam framing a picture
+
     // Screenshots of the window, with the overlay.
     std::optional<std::uint64_t> shot_tick;  // write the next frame under this tick's name
+    // Only this part of it: left, top, width, height in pixels from the top left (a photo's crop).
+    std::optional<std::array<int, 4>> shot_crop;
     std::uint64_t shot_every = 0;            // OPENRAC_OVERLAY_SHOT=N:PREFIX
     std::string shot_prefix;                 // the start of their file names
     std::uint64_t shot_from = 0;             // OPENRAC_SHOT_FROM: the first tick written
@@ -559,6 +665,10 @@ void toggle_capture(bool after_drawer);
 // toggle_capture(true). Defined in debug/capture.cpp.
 void toggle_settings_sweep();
 double settings_sweep_seconds();
+
+// Whether Enhanced graphics are drawn now: built, started with Vulkan, the level's lighting
+// prepared and the main switch on. Defined in debug/menu_items.cpp.
+bool enhanced_graphics_on();
 
 // The capture's length as the drawer shows it ("30 s", "Until stopped"), and moved on by `by`.
 const char* capture_length_name();

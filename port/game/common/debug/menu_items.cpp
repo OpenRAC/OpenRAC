@@ -465,6 +465,12 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::GameFixes:
             it.shown = fixes::count() > 0;
             return it;
+        case Id::PhotoMode:
+            // The menu opened over photo mode ends it.
+            if (s.photo.on) {
+                it.label = "Leave photo mode";
+            }
+            return it;
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -577,8 +583,8 @@ Item own_item(Id id, std::uint8_t where) {
             it.value = capture_length_name();
             return it;
         case Id::RecordSweep:
-            // It measures the parts of Enhanced graphics, so it is offered only with them on.
-            it.shown = !capture_pending() && enhanced_on();
+            // With Enhanced graphics off it times the base game's options (capture.cpp).
+            it.shown = !capture_pending();
             it.label = std::format("Graphics sweep ({:.0f} s)", settings_sweep_seconds());
             return it;
         case Id::SlowCpu:
@@ -917,6 +923,14 @@ bool act(Id id, int by) {
             return false;
         case Id::GameFixes:
             return false;  // its switches, one a fix (draw_fixes)
+        case Id::PhotoMode:
+            // Photo mode starts or ends once the menu closes; it needs the picture free.
+            if (s.photo.on) {
+                leave_photo_mode();
+            } else {
+                enter_photo_mode();
+            }
+            return true;
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -1100,6 +1114,10 @@ void draw_fixes() {
 }
 
 }  // namespace
+
+bool enhanced_graphics_on() {
+    return enhanced_on();
+}
 
 void note_hover(int entry) {
     // The focus a controller or the keyboard moves wins over a pointer left over another row.

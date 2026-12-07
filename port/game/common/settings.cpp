@@ -830,16 +830,41 @@ bool low_end_gpu(std::string_view renderer) {
         }
         return number;
     };
+
+    // Whether the renderer string holds `text`; called right here, on this thread.
+    const auto has = [&](std::string_view text) {
+        return renderer.find(text) != std::string_view::npos;
+    };
+
     // Adreno below 640 (Snapdragon 685's 610), Mali-G below G71 (G31, G51, G52, G57, G68), every
     // Mali-T and Mali-400, every PowerVR.
     constexpr int kAdrenoMidRange = 640;
     constexpr int kMaliMidRange = 70;
     const int adreno = model("Adreno");
     const int mali_g = model("Mali-G");
-    return (adreno > 0 && adreno < kAdrenoMidRange) || (mali_g > 0 && mali_g < kMaliMidRange)
-           || renderer.find("Mali-T") != std::string_view::npos
-           || renderer.find("Mali-4") != std::string_view::npos
-           || renderer.find("PowerVR") != std::string_view::npos;
+    const bool weak_phone = (adreno > 0 && adreno < kAdrenoMidRange)
+                            || (mali_g > 0 && mali_g < kMaliMidRange) || has("Mali-T")
+                            || has("Mali-4") || has("PowerVR");
+
+    // Intel's integrated HD, UHD and Iris graphics share the processor's memory bandwidth; its Arc
+    // graphics are left out.
+    const bool intel_integrated =
+        has("Intel") && (has("HD Graphics") || has("Iris")) && !has("Arc");
+
+    // AMD's older integrated graphics: Vega 3 to 11 and the R2 to R7 of earlier APUs. A plain
+    // "Radeon(TM) Graphics" (or Mesa's "Radeon Graphics") is a Vega APU of 2020 to 2022; the newer
+    // 680M and 780M carry their number.
+    constexpr int kVegaMostUnits = 11;
+    constexpr int kRadeonRMost = 7;
+    const int vega = model("Vega");
+    const int radeon_r = model("Radeon R");
+    const bool amd_integrated = (vega > 0 && vega <= kVegaMostUnits)
+                                || (radeon_r > 0 && radeon_r <= kRadeonRMost && has(" Graphics"))
+                                || has("Radeon(TM) Graphics") || has("Radeon Graphics");
+
+    // NVIDIA's entry cards: GeForce MX (laptops) and GT (GT 710, 730, 1030).
+    const bool nvidia_entry = has("GeForce MX") || has("GeForce GT ");
+    return weak_phone || intel_integrated || amd_integrated || nvidia_entry;
 }
 
 bool first_start_graphics(std::string_view renderer, bool scripted) {

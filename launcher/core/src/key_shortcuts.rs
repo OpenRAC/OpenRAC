@@ -18,6 +18,7 @@ const ALL: &[(&str, &str, &str, &str)] = &[
     ("frame_counter", "Frame counter", "Game", "F2"),
     ("enhanced_graphics", "Enhanced graphics", "Game", "F4"),
     ("texture_pack", "Show or hide the texture pack", "Game", "Ctrl+F2"),
+    ("photo_mode", "Photo mode", "Game", "Ctrl+F12"),
     ("stats_panel", "Stats panel", "Developer", "F3"),
     ("record_diagnostics", "Record diagnostics", "Developer", "Ctrl+F3"),
     ("pause", "Pause and resume", "Developer", "F5"),
@@ -136,9 +137,9 @@ mod tests {
         assert_eq!(rows[0].keys, "Ctrl+Shift+KeyP,F12");
         let text = std::fs::read_to_string(home.path().join("controls/global.ini")).unwrap();
         assert!(text.contains("shortcut_screenshot = Ctrl+Shift+KeyP,F12"), "{text}");
-        assert_eq!(set(home.path(), "pause", Some("")).unwrap()[9].keys, "");
+        assert_eq!(set(home.path(), "pause", Some("")).unwrap()[10].keys, "");
         assert_eq!(set(home.path(), "screenshot", None).unwrap()[0].keys, "F12");
-        assert_eq!(reset(home.path()).unwrap()[9].keys, "F5");
+        assert_eq!(reset(home.path()).unwrap()[10].keys, "F5");
     }
 
     #[test]

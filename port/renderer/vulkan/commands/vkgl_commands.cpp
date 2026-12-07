@@ -365,19 +365,21 @@ void begin_direct(const Target& t, const Clear& clear) {
 // the barriers go into `main` now, and `main` points at a secondary buffer until end_rendering.
 // False when no secondary buffer can be had, and nothing is begun.
 bool begin_deferred(const Target& t, const Clear& clear) {
-    const VkCommandBuffer secondary = secondary_for(t);
+    Frame& f = frame();
+    const bool taped = g->pass_tape && render_opt::enabled(render_opt::Opt::VkPassTape);
+    const VkCommandBuffer secondary = taped ? f.tape.handle() : secondary_for(t);
 
     // No buffer to defer into: the pass is recorded directly.
     if (secondary == VK_NULL_HANDLE) {
         return false;
     }
 
-    Frame& f = frame();
     const State& s = g->state;
     attachment_barriers(f.main, t);
     OpenPass& pass = g->pass;
     pass = OpenPass{};
     pass.deferred = true;
+    pass.taped = taped;
     pass.primary = f.main;
     pass.clear_colour = clear.colour;
     pass.clear_depth = clear.depth;
@@ -404,19 +406,24 @@ VkAttachmentStoreOp store_op(VkImageAspectFlags dropped, VkImageAspectFlags aspe
 }
 
 // Ends the deferred pass into `t`: begins it in the frame's `main` with its operations chosen
-// now (a let-go aspect not stored, a discarded one not loaded), runs its secondary buffer and
-// ends it. The images then know which of their aspects hold nothing.
+// now (a let-go aspect not stored, a discarded one not loaded), runs its secondary buffer or
+// records its tape, and ends it. The images then know which of their aspects hold nothing.
 void end_deferred(const Target& t) {
     Frame& f = frame();
     OpenPass& pass = g->pass;
     const VkCommandBuffer secondary = f.main;
-    vkEndCommandBuffer(secondary);
+
+    // A secondary buffer is finished; a tape's commands are recorded below.
+    if (!pass.taped) {
+        vkEndCommandBuffer(secondary);
+    }
+
     f.main = pass.primary;
     VkRenderingAttachmentInfo colour{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo stencil{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    info.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+    info.flags = pass.taped ? 0 : VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
     info.renderArea =
         {{0, 0}, {static_cast<std::uint32_t>(t.width), static_cast<std::uint32_t>(t.height)}};
     info.layerCount = 1;
@@ -544,8 +551,15 @@ void end_deferred(const Target& t) {
 
     NativeCommandEncoder{f.main}.begin_rendering(&info);
     count_render_pass();
-    NativeCommandEncoder{f.main}.execute_commands(1, &secondary);
-    count_command(Command::Other);
+
+    // The pass's commands, from its tape or its secondary buffer.
+    if (pass.taped) {
+        f.tape.replay(f.main);
+    } else {
+        NativeCommandEncoder{f.main}.execute_commands(1, &secondary);
+        count_command(Command::Other);
+    }
+
     NativeCommandEncoder{f.main}.end_rendering();
     count_command(Command::RenderPass);
     const OpenPass ended = pass;
@@ -927,6 +941,13 @@ void begin_buffers() {
     if (reset) {
         NativeCommandEncoder{f.upload}.reset_query_pool(f.timestamps, 0, kTimestamps);
         count_command(Command::Query);
+
+        // The fragment counts go with the timestamps they pair with.
+        if (f.fragments != VK_NULL_HANDLE) {
+            NativeCommandEncoder{f.upload}.reset_query_pool(f.fragments, 0, kTimestamps / 2);
+            count_command(Command::Query);
+        }
+
         f.frame_timing = Frame::FrameTiming::None;  // a start the pool held is gone with it
     }
     // The whole frame's GPU time from here to the end of `main` (stats::gpu_frame_begin, and the
@@ -984,6 +1005,14 @@ bool timing_begin(std::uint64_t serial, int section) {
     }
     f.active_timing = static_cast<int>(f.timings.size());
     f.timings.push_back({serial, section, f.timestamp_used, split});
+
+    // Split, no pass is open around the section: its fragments can be counted, in `main`.
+    if (split && f.fragments != VK_NULL_HANDLE && !g->gpu.timing_upload) {
+        NativeCommandEncoder{f.main}.begin_query(f.fragments, f.timestamp_used / 2);
+        count_command(Command::Query);
+        f.timings.back().counted = true;
+    }
+
 #if defined(OPENRAC_GPU_MARKERS)
     if (env::flag(env::Var::GpuMarkers)
         && NativeCommandEncoder::supports_begin_debug_utils_label()) {
@@ -1024,6 +1053,13 @@ void timing_end() {
     if (timing.split) {
         end_rendering(PassEnd::Timing);
     }
+
+    // The fragment count ends where it began, between passes.
+    if (timing.counted) {
+        NativeCommandEncoder{f.main}.end_query(f.fragments, timing.first / 2);
+        count_command(Command::Query);
+    }
+
     NativeCommandEncoder{g->gpu.timing_upload ? f.upload : f.main}
         .write_timestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.timestamps, timing.first + 1);
     count_command(Command::Query);
@@ -1086,6 +1122,22 @@ void timing_results(Frame& f) {
             if (timing.split) {
                 stats::gpu_passes_split(timing.serial);
             }
+
+            // The section's fragment shader invocations, when they were counted.
+            std::uint64_t fragments = 0;
+            if (timing.counted
+                && vkGetQueryPoolResults(
+                       g->device,
+                       f.fragments,
+                       timing.first / 2,
+                       1,
+                       sizeof(fragments),
+                       &fragments,
+                       sizeof(fragments),
+                       VK_QUERY_RESULT_64_BIT
+                   ) == VK_SUCCESS) {
+                stats::gpu_fragments(timing.serial, timing.section, static_cast<double>(fragments));
+            }
             stats::gpu_result(
                 timing.serial, timing.section, ticks * g->properties.limits.timestampPeriod / 1e6
             );
@@ -1107,6 +1159,15 @@ void submit(
 
     end_rendering(PassEnd::Submit);
     Frame& f = frame();
+
+    // A query ends in the buffer it began in: a section still open loses its fragment count.
+    if (f.active_timing >= 0 && f.timings[static_cast<std::size_t>(f.active_timing)].counted) {
+        auto& timing = f.timings[static_cast<std::size_t>(f.active_timing)];
+        NativeCommandEncoder{f.main}.end_query(f.fragments, timing.first / 2);
+        count_command(Command::Query);
+        timing.counted = false;
+    }
+
     gpu_record();
     tracy_gpu_end_commands();
     const bool tight = render_opt::enabled(render_opt::Opt::VkTightSync);
@@ -1318,7 +1379,14 @@ bool drop_clear_pass(VkClearColorValue& clear) {
     }
 
     Frame& f = frame();
-    vkEndCommandBuffer(f.main);
+
+    // The pass is dropped unrun: a tape forgets its commands, a secondary buffer is finished.
+    if (pass.taped) {
+        f.tape.clear();
+    } else {
+        vkEndCommandBuffer(f.main);
+    }
+
     f.main = pass.primary;
     clear = pass.colour_value;
     g->pass = OpenPass{};

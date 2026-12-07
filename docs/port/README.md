@@ -38,6 +38,7 @@ in [port/](../../port/README.md).
 |---|---|
 | [SETTINGS.md](SETTINGS.md) | The settings file, frame pacing against the game's tick, graphics card checks, game fixes a player can switch off |
 | [CONTROLS.md](CONTROLS.md) | The controls files, bindings, sticks, triggers, players |
+| [PHOTO_MODE.md](PHOTO_MODE.md) | Photo mode: the game held, a free camera near Ratchet, the bar and its keys |
 | [FRAME_RECORDER.md](FRAME_RECORDER.md) | The native frame recorder (`openrac_frame_*`): host C hands the window its frame as ordered commands, no GS markers; the shared 2D layer and the per-game adapter |
 | [RAC1_COVERS.md](RAC1_COVERS.md) | Native cover helpers and tests; the state, target and timing blockers that keep retail RAC1 fade, letterbox and capture-clear sites residual |
 | [TEXTURES.md](TEXTURES.md) | Textures by the game's own data: images named by their game addresses and decoded once per content, images the game sends once kept as it sent them, texture packs re-keyed by content |

@@ -246,6 +246,9 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
     {Opt::BlurOnlySkipInputs, "blur-only-skip-inputs",
      "motion-blur-only frames omit float depth and unused pre-particle colour copies",
      true, Tolerance{}},
+    {Opt::VkPassTape, "vk-pass-tape",
+     "a deferred Vulkan pass's commands are kept on the CPU and recorded into the frame's buffer at its end, not run from a secondary buffer (keeps Adreno's low-resolution Z on before Adreno 650)",
+     true, Tolerance{}},
 }};
 // clang-format on
 

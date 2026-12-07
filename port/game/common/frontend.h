@@ -389,6 +389,16 @@ void set_view_source(const openrac_view_source* source);
 // window's events until the overlay lets a tick through. False once the window was closed.
 bool hold();
 
+// A step of one tick, shown as a glide (frontend/step_glide.h): the frames from now move from the
+// last tick's picture to the next tick's over `seconds`, evenly when `even` (slow motion, glides
+// in a row) or with a soft start and end. Call it as the step's tick is let through.
+void start_step_glide(double seconds, bool even);
+
+// A step's glide is still moving: the next step waits for it, so steps never jump.
+bool step_gliding();
+// Ends a step's glide at once: the frames show the tick as it is.
+void stop_step_glide();
+
 // A tick on which the game sent nothing to draw (program/vsync.cpp): the last tick drawn again
 // and the window's events read. False once the window was closed.
 bool keep_picture();

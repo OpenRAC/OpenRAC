@@ -267,6 +267,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/gl.cpp
   renderer/gl/gl_stats.cpp
   renderer/effects/haze.cpp
+  renderer/effects/photo_dof.cpp
   renderer/effects/strip_clip.cpp
   renderer/effects/screen_effect.cpp
   renderer/renderer.cpp
@@ -350,6 +351,8 @@ add_library(openrac_renderer_ui STATIC
   renderer/ui/menu_icons.cpp
   renderer/ui/overlay_draw.cpp
   renderer/ui/overlay_list.cpp
+  renderer/ui/photo_look.cpp
+  renderer/ui/photo_prints.cpp
   renderer/ui/picture_blit.cpp
   renderer/ui/touch_icons.cpp
   renderer/ui/touch_overlay.cpp
@@ -890,6 +893,7 @@ openrac_warnings(hero_shadow_test)
 add_test(NAME hero_shadow_cpu COMMAND hero_shadow_test)
 openrac_add_test(moby_shadow LIBS openrac_scene)
 openrac_add_test(moby_key_gap LIBS openrac_scene)
+openrac_add_test(moby_packed_frame LIBS openrac_scene)
 openrac_add_test(moby_port_memory LIBS openrac_scene)
 openrac_add_test(hero_attachments SOURCES tests/hero_attachments_test.cpp
   game/rac1/host/hero_attachments.c INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -972,6 +976,8 @@ openrac_add_test(overlay_draw LIBS openrac_renderer_ui openrac_platform)
 set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77)
 
 openrac_add_test(renderer_texture LIBS openrac_renderer)
+# The test works out PCSX2's texture names with XXH3 itself, apart from the code it checks.
+target_include_directories(renderer_texture_test SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 openrac_add_test(interface_run LIBS openrac_renderer)
 # Texture packs' KTX2 and SVG pictures, from small files made for the test (tests/data/pack_pictures).
 openrac_add_test(pack_pictures LIBS openrac_pack_pictures

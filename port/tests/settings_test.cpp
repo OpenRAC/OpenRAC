@@ -597,7 +597,7 @@ void test_first_start_display(const std::filesystem::path& file) {
     std::filesystem::remove(file);
 }
 
-// Weak phone GPUs by their renderer names; desktop and big phone GPUs are not.
+// Weak phone and desktop GPUs by their renderer names; mid-range and big ones are not.
 void test_low_end_gpu() {
     using openrac::settings::low_end_gpu;
     CHECK(low_end_gpu("Adreno (TM) 610"));
@@ -605,7 +605,20 @@ void test_low_end_gpu() {
     CHECK(low_end_gpu("Mali-G52 MC2"));
     CHECK(low_end_gpu("Mali-T830"));
     CHECK(low_end_gpu("PowerVR Rogue GE8320"));
+    CHECK(low_end_gpu("Intel(R) UHD Graphics 620"));
+    CHECK(low_end_gpu("Mesa Intel(R) HD Graphics 4600 (HSW GT2)"));
+    CHECK(low_end_gpu("Intel(R) Iris(R) Xe Graphics"));
+    CHECK(low_end_gpu("AMD Radeon(TM) Vega 8 Graphics"));
+    CHECK(low_end_gpu("AMD Radeon R7 Graphics"));
+    CHECK(low_end_gpu("AMD Radeon(TM) Graphics"));
+    CHECK(low_end_gpu("NVIDIA GeForce MX250"));
+    CHECK(low_end_gpu("NVIDIA GeForce GT 1030"));
     CHECK(!low_end_gpu("Adreno (TM) 830 (Vulkan)"));
+    CHECK(!low_end_gpu("Intel(R) Arc(TM) A770 Graphics"));
+    CHECK(!low_end_gpu("AMD Radeon 780M Graphics"));
+    CHECK(!low_end_gpu("AMD Radeon RX 580 Series"));
+    CHECK(!low_end_gpu("Radeon RX Vega 64"));
+    CHECK(!low_end_gpu("NVIDIA GeForce GTX 1060 6GB"));
     CHECK(!low_end_gpu("Adreno (TM) 740"));
     CHECK(!low_end_gpu("Mali-G710 MC10"));
     CHECK(!low_end_gpu("NVIDIA GeForce RTX 3060"));

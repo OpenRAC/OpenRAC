@@ -198,6 +198,7 @@ std::vector<std::pair<double, double>> Recorder::section_sums(
     std::vector<std::string_view> path;
     std::vector<int> parents;
     std::vector<std::pair<double, double>> in_frame(m_series.size(), {-1.0, -1.0});
+    std::vector<double> fragments_in_frame(m_series.size(), -1.0);
 
     // Sections come in order, each after its parent: the path is cut back to the section's depth.
     for (const stats::Section& section : f.sections) {
@@ -225,6 +226,7 @@ std::vector<std::pair<double, double>> Recorder::section_sums(
         // A series made for this section needs its place in this frame's sums.
         if (in_frame.size() < m_series.size()) {
             in_frame.resize(m_series.size(), {-1.0, -1.0});
+            fragments_in_frame.resize(m_series.size(), -1.0);
         }
 
         // Add the section's times; -1 (not in this frame yet) becomes 0 first.
@@ -236,10 +238,24 @@ std::vector<std::pair<double, double>> Recorder::section_sums(
             gpu = std::max(gpu, 0.0) + section.gpu_ms;
         }
 
+        // Its fragments, counted only where its pass was split out.
+        if (section.gpu_fragments >= 0.0) {
+            double& fragments = fragments_in_frame[static_cast<std::size_t>(index)];
+            fragments = std::max(fragments, 0.0) + section.gpu_fragments;
+        }
+
         Series& s = m_series[static_cast<std::size_t>(index)];
 
         s.draw_calls += section.draw_calls;
         s.triangles += section.triangles;
+    }
+
+    // Each series counted in this frame takes its fragments.
+    for (std::size_t i = 0; i < fragments_in_frame.size(); ++i) {
+        if (fragments_in_frame[i] >= 0.0) {
+            m_series[i].fragment_sum += fragments_in_frame[i];
+            ++m_series[i].fragment_frames;
+        }
     }
 
     return in_frame;
@@ -690,7 +706,9 @@ void Recorder::section_order(int parent, std::vector<int>& order) const {
     }
 }
 
-void Recorder::put_section_row(std::string& out, const Series& s, double n, double pass_frames) {
+void Recorder::put_section_row(
+    std::string& out, const Series& s, double n, double pass_frames, double frame_pixels
+) {
     // Two spaces of indent for each level of depth.
     std::string name(static_cast<std::size_t>(s.depth) * 2, ' ');
 
@@ -701,9 +719,17 @@ void Recorder::put_section_row(std::string& out, const Series& s, double n, doub
         name.resize(33);
     }
 
+    // Fragment shader runs a frame, and how many times that covers the frame buffer; "-" when
+    // not counted or the frame buffer's size is unknown.
+    const double fragments =
+        s.fragment_frames > 0 ? s.fragment_sum / static_cast<double>(s.fragment_frames) : -1.0;
+    const std::string overdraw = fragments >= 0.0 && frame_pixels > 0.0
+                                     ? std::format("{:.2f}", fragments / frame_pixels)
+                                     : std::string("-");
+
     // The p95 (0.95) and max of each side; a section never timed on the GPU shows "-".
     put(out,
-        "{:<34}{:>7.2f}{:>7.2f}{:>7.2f}{:>8}{:>7}{:>8}{:>8}\n",
+        "{:<34}{:>7.2f}{:>7.2f}{:>7.2f}{:>8}{:>7}{:>8}{:>8}{:>8}{:>6}\n",
         name,
         s.cpu_sum / n,
         percentile(s.cpu, 0.95),
@@ -711,10 +737,12 @@ void Recorder::put_section_row(std::string& out, const Series& s, double n, doub
         s.gpu.empty() ? "-" : ms(s.gpu_sum / pass_frames),
         s.gpu.empty() ? "-" : ms(percentile(s.gpu, 0.95)),
         amount(static_cast<double>(s.draw_calls) / n),
-        amount(static_cast<double>(s.triangles) / n));
+        amount(static_cast<double>(s.triangles) / n),
+        fragments >= 0.0 ? amount(fragments) : std::string("-"),
+        overdraw);
 }
 
-void Recorder::put_sections(std::string& out) const {
+void Recorder::put_sections(std::string& out, double frame_pixels) const {
     // In their tree: each after its parent, in the order they were first timed. The heading names
     // the GPU's frames only when some frames were split to time their passes.
     put(out,
@@ -722,7 +750,7 @@ void Recorder::put_sections(std::string& out) const {
         "in)\n\n```\n",
         m_split > 0 ? ", the GPU's over the frames that timed their passes" : "");
     put(out,
-        "{:<34}{:>7}{:>7}{:>7}{:>8}{:>7}{:>8}{:>8}\n",
+        "{:<34}{:>7}{:>7}{:>7}{:>8}{:>7}{:>8}{:>8}{:>8}{:>6}\n",
         "section",
         "cpu",
         "p95",
@@ -730,7 +758,9 @@ void Recorder::put_sections(std::string& out) const {
         "gpu",
         "p95",
         "draws",
-        "tris");
+        "tris",
+        "frags",
+        "over");
     // CPU means are over every frame, the GPU's over the frames whose pass times count.
     const double n = static_cast<double>(m_frames.size());
     const double pass_frames = static_cast<double>(std::max<std::size_t>(m_pass_frames, 1));
@@ -740,7 +770,7 @@ void Recorder::put_sections(std::string& out) const {
 
     // One row per section, in tree order.
     for (const int i : order) {
-        put_section_row(out, m_series[static_cast<std::size_t>(i)], n, pass_frames);
+        put_section_row(out, m_series[static_cast<std::size_t>(i)], n, pass_frames, frame_pixels);
     }
 
     put(out, "```\n");
@@ -973,7 +1003,7 @@ std::string Recorder::report(const Context& context) const {
 
     put(out, "\n## Verdict\n\n{}\n", verdict());
     put_frame_times(out, frame_ms, game_ms, ticks);
-    put_sections(out);
+    put_sections(out, context.frame_pixels);
     put_counters(out);
     put_gauges(out);
     put_time_line(out);

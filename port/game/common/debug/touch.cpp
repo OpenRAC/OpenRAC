@@ -187,12 +187,19 @@ bool drawer_event(const SDL_Event& e) {
             // The picker's and the object viewer's windows stay with the overlay hidden: they
             // take taps as the overlay's do.
             const bool windows = s.visible || picker_enabled() || s.object_viewer.open;
+            // Photo mode's bar (debug/photo_mode.cpp) takes taps as the overlay's windows do.
+            const bool photo = s.photo.on && !s.menu_open;
+            const bool on_photo_bar = photo && on_overlay_window(at);
             // The first finger on one of them acts as the mouse.
-            if (!s.pointer_down && (s.menu_open || windows || on_bar)) {
+            if (!s.pointer_down && (s.menu_open || windows || on_bar || on_photo_bar)) {
                 s.pointer = e.tfinger.fingerID;
                 s.pointer_down = true;
                 pointer_at(e.tfinger);
                 ImGui::GetIO().AddMouseButtonEvent(0, true);
+            }
+            // In photo mode a finger on the picture moves the camera.
+            if (photo && !on_photo_bar && !(windows && on_overlay_window(at))) {
+                return photo_mode_finger(e.tfinger, e.type);
             }
             // The game's on-screen pad has the finger unless the menu, the editor's bar or one of
             // the overlay's windows is under it.
@@ -206,6 +213,10 @@ bool drawer_event(const SDL_Event& e) {
             if (s.pointer_down && e.tfinger.fingerID == s.pointer && s.initialised) {
                 pointer_at(e.tfinger);
             }
+            // One of photo mode's fingers turns the view or pinches.
+            if (s.photo.on && photo_mode_finger(e.tfinger, e.type)) {
+                return true;
+            }
             return std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID) != s.taken.end();
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED: {
@@ -215,6 +226,10 @@ bool drawer_event(const SDL_Event& e) {
                 io.AddMouseButtonEvent(0, false);
                 io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);  // a lifted finger hovers nothing
                 s.pointer_down = false;
+            }
+            // One of photo mode's fingers lifted.
+            if (s.photo.on && photo_mode_finger(e.tfinger, e.type)) {
+                return true;
             }
             const auto it = std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID);
             if (it == s.taken.end()) {

@@ -348,6 +348,9 @@ there when it is added.
   half the column each (40 px, short names). No "Last played" line. On
   Android's Games tab the two switches also split the width of the buttons
   above them.
+- The year and region over a game's name (`RegionChip.svelte`, "2002 · PAL")
+  look the same on the desktop and Android. When two discs of the game are
+  known, it is a chip with a caret that opens the list of regions.
 - A state is a dot and a few words, or a tick; a pill only where a list of
   states has to be scanned (the developer pages, Tasks).
 - What only a contributor reads (serials, percentages, file names, paths) is

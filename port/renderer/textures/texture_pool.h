@@ -211,8 +211,12 @@ public:
     // is known at that base pointer, the placeholder (a checkerboard).
     // `dump_blend` is the active blend equation, or null for an unblended or unknown draw.
     // Only proven invisible empty-alpha uploads may be omitted from dumps; rendering is unchanged.
+    // `clamp` is the draw's CLAMP: a PCSX2 pack may name the region it limits the texture to.
     TextureHandle resolve(
-        const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend = nullptr
+        const gs::Tex0& tex0,
+        const gs::Texa& texa,
+        const gs::Alpha* dump_blend = nullptr,
+        const gs::Clamp& clamp = {}
     );
 
     TextureHandle placeholder() const { return m_placeholder; }
@@ -347,6 +351,7 @@ private:
         std::uint8_t psm, cpsm;
         gs::Texa texa;
         std::uint64_t pixels_hash, clut_hash, crop_border_hash;
+        std::uint64_t region;  // a PCSX2 pack's region of the texture (region_bits), else 0
         // Visible draws must not reuse a conversion that omitted its empty-alpha dump.
         bool skip_empty_alpha;
         bool generated;
@@ -459,7 +464,10 @@ private:
     void set_wrap(Entry& e, bool repeat_s, bool repeat_t);
     // Converts an uploaded image, applying texture packs only to reusable textures.
     TextureHandle convert_upload(
-        const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend
+        const gs::Tex0& tex0,
+        const gs::Texa& texa,
+        const gs::Alpha* dump_blend,
+        const gs::Clamp& clamp
     );
     std::vector<std::uint8_t> texture_raster(
         const Stored& stored, const gs::Tex0& tex0, int width, int height

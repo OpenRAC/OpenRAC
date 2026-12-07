@@ -338,7 +338,7 @@ frame is a tick and only the game's time and the wait are measured.
 | `game_ms` | the game's own code since the last tick; on `tick` frames only |
 | `gpu_ms` | the sum of the sections timed on the GPU, or `null` when none was (no window, no timer queries, or the result did not come back within 16 frames) |
 | `draw_calls` ... `framebuffer_binds` | the frame's counters ([stats.h](../../port/common/stats.h)) |
-| `sections` | the timed parts in order, `depth` 0 at the top: `scene`, `prepare`, `render` (its passes at depth 1, each with `gpu_ms` when timed), `present`, `overlay`, `swap`, `wait` |
+| `sections` | the timed parts in order, `depth` 0 at the top: `scene`, `prepare`, `render` (its passes at depth 1, each with `gpu_ms` when timed, and on Vulkan `gpu_fragments`, its fragment shader runs, when its pass was split out), `present`, `overlay`, `swap`, `wait` |
 | `gauges` | values of the tick by name: live and drawn mobys, native 2D quads, effect quads, the 2D path's bytes, the level |
 
 A frame is written once its GPU times are back, so the file runs up to 16
@@ -627,6 +627,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_SUN_INSTANCE_CULL_OFF` | any (set) | Profiling reference: every instance of a cascade group that survives culling is kept. | `port/scene/shadow_casters.cpp` |
 | `OPENRAC_SUN_TIMING_DETAIL` | any (set) | GPU timers per cascade and per layer for the sun's shadows, at a higher profiling cost; otherwise the four whole-map timers, which include the clears. | `port/scene/level_shadows.cpp`, `port/scene/shadow_casters.cpp` |
 | `OPENRAC_TEMPORAL_UPSCALER` | `asr` or `fsr3` | The temporal upscaler behind Enhanced temporal reconstruction: Arm Accuracy Super Resolution (fragment passes, made for phone GPUs; needs 16-bit shader arithmetic) or AMD FSR 3.1. Unset, ASR on a Qualcomm (Snapdragon) GPU and FSR 3.1 elsewhere; ASR falls back to FSR 3.1 when it cannot start. | `port/enhanced/asr/asr_context.cpp` |
+| `OPENRAC_PASS_TAPE` | `1` or `0` | Vulkan: whether a pass's commands are kept on the CPU and recorded into the frame's buffer at its end, not into a secondary buffer (`vk-pass-tape`); unset, only on Adreno before 650, which turns its low-resolution Z off for secondary buffers. | `port/renderer/vulkan/vkgl.cpp` |
 | `OPENRAC_TILE_BASED` | `1` or `0` | Vulkan: whether the device is treated as tile-based, where the optimisations that save attachment traffic and vertex binning default on; unset, Arm, Qualcomm, Apple and Imagination GPUs are. | `port/renderer/vulkan/vkgl.cpp` |
 | `OPENRAC_EARLY_LIGHTING_OFF` | any (set) | Reference: full-resolution GI and cascades; takes effect when the level is loaded again. | `port/enhanced/viewer/early_lighting.cpp` |
 | `OPENRAC_CLOUD_SHADOWS_OFF` | any (set) | Reference run with cloud shadows disabled. | `port/game/common/frontend/scene_frame.cpp` |
