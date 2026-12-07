@@ -6,7 +6,8 @@
 // contributors.
 //
 // The ISO 9660 reader on synthetic 2048- and 2352-byte images, SYSTEM.CNF,
-// ELF segment reads, and the hashes on their standard vectors.
+// ELF segment reads, and the hashes on their standard vectors. The test_ functions pin today's
+// behaviour for the conventions refactor (characterisation tests).
 
 #include "assets/disc/iso9660.h"
 
@@ -23,13 +24,16 @@ namespace {
 
 std::vector<u8> elf_bytes() {
     std::vector<u8> elf(3000);
+
     elf[0] = 0x7f;
     elf[1] = 'E';
     elf[2] = 'L';
     elf[3] = 'F';
+
     for (std::size_t i = 4; i < elf.size(); ++i) {
         elf[i] = static_cast<u8>(i * 7);
     }
+
     return elf;
 }
 
@@ -44,71 +48,91 @@ std::vector<u8> mini_iso() {
 
 void check_image(const IsoImage& iso) {
     const std::vector<u8> elf = elf_bytes();
+
     CHECK(iso.volume_id() == "RATCHETANDCLANK");
     CHECK(iso.volume_sectors() == 32);
     std::vector<std::string> paths;
+
     for (const IsoEntry& e : iso.entries()) {
         paths.push_back(e.path);
     }
-    CHECK((paths == std::vector<std::string>{"/DATA", "/DATA/A.BIN", "/SCUS_971.99", "/SYSTEM.CNF"})
+
+    CHECK(
+        (paths == std::vector<std::string>{"/DATA", "/DATA/A.BIN", "/SCUS_971.99", "/SYSTEM.CNF"})
     );
     const IsoEntry* boot = iso.find("/scus_971.99;1");
+
     CHECK(boot && iso.read_file(*boot) == elf);
     const IsoEntry* a = iso.find("data/a.bin");
+
     CHECK(a && iso.read_file(*a) == bytes_of("hello"));
     CHECK(iso.find("/DATA") && iso.find("/DATA")->is_directory);
     CHECK(iso.find("/NOPE") == nullptr);
+
     // An unaligned read across a sector boundary.
     if (boot) {
         const auto part = iso.read_bytes(u64{boot->lba} * 2048 + 2040, 20);
+
         CHECK(std::equal(part.begin(), part.end(), elf.begin() + 2040));
     }
+
     bool threw = false;
+
     try {
         iso.read_sectors(iso.sector_count(), 1);
     } catch (const AssetError&) {
         threw = true;
     }
+
     CHECK(threw);
 }
 
 void iso_images() {
     const std::vector<u8> img = mini_iso();
     const IsoImage plain(image_in_memory(img));
+
     CHECK(plain.raw_sector_size() == 2048);
     CHECK(plain.sector_count() == 32);
     check_image(plain);
 
     const IsoImage raw(image_in_memory(to_raw(img)));
+
     CHECK(raw.raw_sector_size() == 2352);
     CHECK(raw.sector_count() == 32);
     check_image(raw);
 
     for (const std::size_t size : {std::size_t{32 * 2048}, std::size_t{100}}) {
         bool threw = false;
+
         try {
             IsoImage bad(image_in_memory(std::vector<u8>(size, 0)));
         } catch (const AssetError&) {
             threw = true;
         }
+
         CHECK(threw);
     }
+
     bool io = false;
+
     try {
         IsoImage::open("/nonexistent/disc.iso");
     } catch (const IoError&) {
         io = true;
     }
+
     CHECK(io);
 }
 
 void system_cnf_lines() {
     const std::string cnf = "BOOT2 = cdrom0:\\SCUS_971.99;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n\r\n";
+
     CHECK(cnf_value(cnf, "BOOT2") == "cdrom0:\\SCUS_971.99");
     CHECK(cnf_value(cnf, "VER") == "1.00");
     CHECK(cnf_value(cnf, "VMODE") == "NTSC");
     CHECK(!cnf_value(cnf, "NOPE"));
     const auto parsed = SystemCnf::parse(cnf);
+
     CHECK(parsed && parsed->serial == "SCUS_971.99" && parsed->boot == "/SCUS_971.99");
     CHECK(!SystemCnf::parse("VER = 1.00\n"));
 }
@@ -116,6 +140,7 @@ void system_cnf_lines() {
 void elf_segments() {
     // An ELF32 with one PT_LOAD of 0x40 file bytes at 0x100000, file offset 0x80.
     ByteWriter w;
+
     w.resize(0xc0);
     w.put_at<u32>(0, 0x464c457f);
     w.put_at<u32>(0x1c, 0x34);
@@ -128,11 +153,13 @@ void elf_segments() {
     w.put_at<u32>(0x90, 0xdeadbeef);
     CHECK(elf_read(w.bytes(), 0x100010, 4).u32_at(0) == 0xdeadbeef);
     bool threw = false;
+
     try {
         elf_read(w.bytes(), 0x100030, 0x20);
     } catch (const AssetError&) {
         threw = true;
     }
+
     CHECK(threw);
 }
 
@@ -153,6 +180,7 @@ void hashes() {
         == "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12"
     );
     const std::vector<u8> million(1000000, 'a');
+
     CHECK(to_hex(sha1(million)) == "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
     CHECK(to_hex(sha256({})) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     CHECK(
@@ -165,21 +193,70 @@ void hashes() {
     );
     // Incremental updates agree with one-shot hashing across the padding boundaries.
     std::vector<u8> data(1000);
+
     for (std::size_t i = 0; i < data.size(); ++i) {
         data[i] = static_cast<u8>(i * 31 + 7);
     }
+
     for (const std::size_t len : {0, 1, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129, 1000}) {
         const auto whole = sha1(std::span<const u8>(data).first(len));
+
         for (const std::size_t split : {1, 3, 17, 63, 64, 65, 200}) {
             Sha1 s;
+
             for (std::size_t at = 0; at < len; at += split) {
                 s.update(std::span<const u8>(data).subspan(at, std::min(split, len - at)));
             }
+
             CHECK(s.finish() == whole);
         }
     }
+
     CHECK(parse_sha1("A9993E364706816ABA3E25717850C26C9CD0D89D") == sha1(bytes_of("abc")));
     CHECK(!parse_sha1("xyz"));
+}
+
+// Characterisation tests: they pin today's behaviour of the directory walk for the conventions
+// refactor.
+
+// A one-file image whose root directory also holds `extra`, after its three records.
+std::vector<u8> iso_with_record(const std::vector<u8>& extra) {
+    std::vector<u8> img = make_iso(32, {{"A.BIN", bytes_of("x")}});
+    const std::size_t after = 20 * kSs + 34 + 34 + 40;
+
+    std::copy(extra.begin(), extra.end(), img.begin() + static_cast<std::ptrdiff_t>(after));
+
+    return img;
+}
+
+// Whether opening `img` throws.
+bool open_throws(const std::vector<u8>& img) {
+    // Open the image; only an AssetError counts.
+    try {
+        const IsoImage iso(image_in_memory(img));
+    } catch (const AssetError&) {
+        return true;
+    }
+
+    return false;
+}
+
+// A record with an empty name is skipped like "." and "..".
+void test_a_record_with_no_name_is_skipped() {
+    const IsoImage iso(image_in_memory(iso_with_record(dir_record(25, 0, false, ""))));
+
+    CHECK(iso.find("A.BIN") != nullptr);
+    CHECK(iso.find("/") == nullptr);
+}
+
+// A directory that holds itself is refused once it nests too deep.
+void test_a_directory_loop_throws() {
+    CHECK(open_throws(iso_with_record(dir_record(20, kSs, true, "LOOP"))));
+}
+
+// A directory of more than 16 MiB is refused.
+void test_a_huge_directory_throws() {
+    CHECK(open_throws(iso_with_record(dir_record(21, (16u << 20) + 1, true, "BIG"))));
 }
 
 }  // namespace
@@ -189,5 +266,9 @@ int main() {
     system_cnf_lines();
     elf_segments();
     hashes();
+    test_a_record_with_no_name_is_skipped();
+    test_a_directory_loop_throws();
+    test_a_huge_directory_throws();
+
     return openrac::test::result();
 }
