@@ -948,9 +948,12 @@ bool event(const SDL_Event& e) {
     // The menu's controller button (menu_bar_button), on a desktop and a touch screen alike, while
     // the game's window has the focus. Not "...": a running Steam client opens its own panel on it.
     // Start+Select, the default, opens the menu from the game's pad (menu_pad_chord) and closes
-    // it here: the second of the pair pressed while the first is held, on one controller.
+    // it here: the second of the pair pressed while the first is held, on one controller. A press
+    // from before the menu opened is the one that opened it: the pad can be read before its event
+    // comes (responsive_controls reads it again just before a tick).
     MenuMotion& m = s.menu_motion;
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && s.menu_open && menu_bar_chord()
+        && e.gbutton.timestamp > s.menu_opened_ns
         && (e.gbutton.button == SDL_GAMEPAD_BUTTON_START
             || e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK)
         && SDL_GetKeyboardFocus() != nullptr && !s.pad_locked && !controls_capturing()) {
