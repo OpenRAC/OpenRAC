@@ -24,36 +24,42 @@
 
 namespace openrac::assets::disc {
 
+// A range of bytes of the data container, as its header stores it.
 struct ByteRange {
-    s32 offset;
-    s32 size;
+    s32 offset;  // First byte, from the container's start.
+    s32 size;    // Length in bytes.
 
+    // Returns whether the range has bytes in it.
     bool present() const { return offset >= 0 && size > 0; }
 };
 
-// The header at the start of a level's data container.
+// The header at the start of a level's data container: one range per member, in the record's
+// order (documented: wad_layouts_rac1.md section 2.3).
 struct LevelDataHeader {
-    ByteRange overlay;
-    ByteRange sound_bank;
-    ByteRange core_index;
-    ByteRange gs_ram;
-    ByteRange hud_header;
-    std::array<ByteRange, 5> hud_banks;
-    ByteRange core_data;
+    ByteRange overlay;                   // the level's program
+    ByteRange sound_bank;                // the level's sound bank
+    ByteRange core_index;                // the core header and its tables
+    ByteRange gs_ram;                    // the GS RAM image
+    ByteRange hud_header;                // the HUD's header
+    std::array<ByteRange, 5> hud_banks;  // the HUD's banks
+    ByteRange core_data;                 // WAD-compressed
 };
 
 static_assert(sizeof(LevelDataHeader) == 0x58);
 
+// Reads the header at the start of the data container `data`; throws when it is too short.
 LevelDataHeader parse_level_data_header(ByteView data);
 
-// {count, offset}.
+// A table as the core header points at it: {count, offset}.
 struct ArrayRange {
-    s32 count;
-    s32 offset;
+    s32 count;   // Entries in the table.
+    s32 offset;  // First byte of the table.
 };
 
 // The core header at byte 0 of the core index. "index" offsets are relative
-// to the core index, "data" offsets to the decompressed core data.
+// to the core index, "data" offsets to the decompressed core data. The fields are in the record's
+// order, named as ReRAC names them; `unknown_NN` is one whose meaning is not known, NN its offset
+// (documented: wad_layouts_rac1.md section 2.4).
 struct LevelCoreHeader {
     ArrayRange gs_ram;
     s32 tfrags;
@@ -96,96 +102,112 @@ struct LevelCoreHeader {
 
 static_assert(sizeof(LevelCoreHeader) == 0xbc);
 
+// One entry of the core index's GS RAM table: a pixel format (PSM), a size in pixels, a GS address
+// and an offset, in the record's order (documented: wad_layouts_rac1.md section 2.4).
 struct GsRamEntry {
-    s32 psm;
-    s16 width;
-    s16 height;
-    s32 address;
-    s32 offset;
+    s32 psm;      // the GS pixel format
+    s16 width;    // width in pixels
+    s16 height;   // height in pixels
+    s32 address;  // the GS address
+    s32 offset;   // offset in the GS RAM image
 };
 
+// One entry of a moby, tie or shrub class table: where the class lies in the asset data, its class
+// number and the indices of its textures. `unknown_N` fields are not known yet (documented:
+// wad_layouts_rac1.md section 2.4).
 struct ClassEntry {
-    s32 offset_in_asset_wad;
-    s32 o_class;
-    s32 unknown_8;
-    s32 unknown_c;
-    std::array<u8, 16> textures;
+    s32 offset_in_asset_wad;      // where the class lies in the core data
+    s32 o_class;                  // the class number
+    s32 unknown_8;                // not known yet
+    s32 unknown_c;                // not known yet
+    std::array<u8, 16> textures;  // the class's textures
 };
 
+// The far-away picture a shrub class is drawn as: its size, mip levels and where its palette and
+// texture lie (documented: wad_layouts_rac1.md section 2.4).
 struct ShrubBillboardInfo {
-    s16 width;
-    s16 height;
-    s16 max_mip;
-    s16 palette_offset;
-    s16 texture_offset;
-    s16 mip1;
-    s16 mip2;
-    s16 mip3;
+    s16 width;           // width in pixels
+    s16 height;          // height in pixels
+    s16 max_mip;         // the last mip level
+    s16 palette_offset;  // where the palette lies
+    s16 texture_offset;  // where the pixels lie
+    s16 mip1;            // where mip level 1 lies
+    s16 mip2;            // where mip level 2 lies
+    s16 mip3;            // where mip level 3 lies
 };
 
+// One entry of the shrub class table: a class entry with the shrub's billboard after it.
 struct ShrubClassEntry {
-    ClassEntry base;
-    ShrubBillboardInfo billboard;
+    ClassEntry base;               // The class entry every kind has.
+    ShrubBillboardInfo billboard;  // The shrub's billboard.
 };
 
 static_assert(sizeof(ShrubClassEntry) == 0x30);
 
+// One entry of a texture table: where the texture's pixels lie, its size in pixels, its type, its
+// palette and its mipmap (documented: wad_layouts_rac1.md section 2.4).
 struct TextureEntry {
-    s32 data_offset;
-    s16 width;
-    s16 height;
-    s16 type;
-    s16 palette;
-    s16 mipmap;
-    s16 pad;
+    s32 data_offset;  // where the pixels lie
+    s16 width;        // width in pixels
+    s16 height;       // height in pixels
+    s16 type;         // the texture's type
+    s16 palette;      // the palette
+    s16 mipmap;       // the mipmap
+    s16 pad;          // not used
 };
 
+// One entry of the gadget table: where a gadget's class lies in the asset data, its class number
+// and its compressed size (documented: wad_layouts_rac1.md section 2.4).
 struct GadgetEntry {
-    s32 offset_in_asset_wad;
-    s32 class_number;
-    s32 compressed_size;
-    s32 pad;
+    s32 offset_in_asset_wad;  // where the class lies in the core data
+    s32 class_number;         // the class number
+    s32 compressed_size;      // its compressed size in bytes
+    s32 pad;                  // not used
 };
 
 // A block of the decompressed core data.
 struct CoreBlock {
-    std::string name;  // tfrags, sky, moby_class/0042, ratchet_seq/007, ...
-    std::size_t offset;
-    std::size_t size;
+    std::string name;    // tfrags, sky, moby_class/0042, ratchet_seq/007, ...
+    std::size_t offset;  // First byte in the decompressed core data.
+    std::size_t size;    // Length in bytes.
 };
 
+// A level's core index read: the core header, the tables it points at and the blocks of the core
+// data they name.
 struct LevelCore {
-    LevelCoreHeader header;
-    std::vector<GsRamEntry> gs_ram;
-    std::vector<ClassEntry> moby_classes;
-    std::vector<ClassEntry> tie_classes;
-    std::vector<ShrubClassEntry> shrub_classes;
-    std::vector<TextureEntry> tfrag_textures;
-    std::vector<TextureEntry> moby_textures;
-    std::vector<TextureEntry> tie_textures;
-    std::vector<TextureEntry> shrub_textures;
-    std::vector<GadgetEntry> gadgets;
-    std::vector<s32> ratchet_seqs;
+    LevelCoreHeader header;                      // The core header.
+    std::vector<GsRamEntry> gs_ram;              // The GS RAM table.
+    std::vector<ClassEntry> moby_classes;        // The moby class table.
+    std::vector<ClassEntry> tie_classes;         // The tie class table.
+    std::vector<ShrubClassEntry> shrub_classes;  // The shrub class table.
+    std::vector<TextureEntry> tfrag_textures;    // The tfrags' texture table.
+    std::vector<TextureEntry> moby_textures;     // The mobys' texture table.
+    std::vector<TextureEntry> tie_textures;      // The ties' texture table.
+    std::vector<TextureEntry> shrub_textures;    // The shrubs' texture table.
+    std::vector<GadgetEntry> gadgets;            // The gadget table.
+    std::vector<s32> ratchet_seqs;               // Ratchet's 256 sequence offsets; empty when none.
     // Every block, sized by the boundary rule: a block runs to the next known
     // start offset.
     std::vector<CoreBlock> blocks;
 
-    // The bytes of the first block named `name` in the decompressed core data.
+    // The bytes of the first block named `name` in the decompressed core data `data`. Nothing when
+    // there is no such block or it runs past `data`.
     std::optional<ByteView> block(ByteView data, std::string_view name) const;
 };
 
-// The core index and the decompressed core data's size.
+// Reads the core index `index`; `data_size` is the decompressed core data's size, where the last
+// block ends. Throws when a table runs past the index.
 LevelCore parse_level_core(ByteView index, std::size_t data_size);
 
 // The level height grid (core header +0xa4, a data offset): s32 width, s32
 // rows, f32 low, f32 high, then u8 cells[rows][width]. ReRAC finds it on
 // levels 08, 12 and 14 of NTSC-U, whose weather reads it (NTSC-U 0x278020).
 struct HeightGrid {
-    s32 width;
-    s32 rows;
-    f32 low;   // the height of cell value 255
-    f32 high;  // the height of cell value 0
-    std::vector<u8> cells;
+    s32 width;              // cells in a row
+    s32 rows;               // rows of cells
+    f32 low;                // the height of cell value 255
+    f32 high;               // the height of cell value 0
+    std::vector<u8> cells;  // rows * width cells, row after row
 
     // Nothing when the offset is 0 or the grid does not fit the data.
     static std::optional<HeightGrid> parse(const LevelCoreHeader& header, ByteView data);

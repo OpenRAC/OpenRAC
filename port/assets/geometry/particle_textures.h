@@ -55,9 +55,10 @@ static_assert(sizeof(PartTextureEntry) == 0x10);
 struct FxTextureEntry {
     s32 palette = 0;  // palette byte offset in the FX bank
     s32 texture = 0;  // pixel byte offset in the FX bank
-    s32 width = 0;
-    s32 height = 0;
+    s32 width = 0;    // pixels
+    s32 height = 0;   // pixels
 
+    // True when the entry names a texture: a size and both offsets.
     bool present() const { return width > 0 && height > 0 && palette >= 0 && texture >= 0; }
 };
 
@@ -69,9 +70,9 @@ static_assert(sizeof(FxTextureEntry) == 0x10);
 // function knows how many frames its type animates through, and a spawner
 // takes the first.
 struct PartDefs {
-    std::array<s32, 4> header{};
-    std::vector<s32> offsets;  // per type, relative to part_defs; 0 = null
-    std::vector<u8> blob;      // the index blob the game copies whole
+    std::array<s32, 4> header{};  // count, texture count, data offset, data size
+    std::vector<s32> offsets;     // per type, relative to part_defs; 0 = null
+    std::vector<u8> blob;         // the index blob the game copies whole
 
     // The index in `blob` of a type's frame list, by the game's rule (a null
     // offset points at the blob's start).
@@ -89,10 +90,10 @@ struct PartDefs {
 // Everything parse_particle_textures reads for a level: the entries, their decoded images, the
 // frame lists and the FX textures.
 struct ParticleTextures {
-    std::vector<PartTextureEntry> entries;
-    std::vector<RgbaImage> textures;  // entries[i] decoded, side x side
-    PartDefs defs;
-    std::vector<FxTextureEntry> fx_entries;
+    std::vector<PartTextureEntry> entries;              // the part_textures table
+    std::vector<RgbaImage> textures;                    // entries[i] decoded, side x side
+    PartDefs defs;                                      // the frame lists
+    std::vector<FxTextureEntry> fx_entries;             // the fx_textures table
     std::vector<std::optional<RgbaImage>> fx_textures;  // empty for an absent entry
 };
 
@@ -101,16 +102,17 @@ PartDefs parse_part_defs(ByteView index, s32 offset);
 
 // The indices and palette of one bank image.
 IndexedImage bank_texture_image(ByteView bank, s32 palette, s32 texture, s32 width, s32 height);
+// The same image decoded to RGBA.
 RgbaImage decode_bank_texture(ByteView bank, s32 palette, s32 texture, s32 width, s32 height);
 
 // Where the particle tables of a level are: the core header's {count, offset}
-// pairs (index-relative) and the two banks sliced from the core data.
+// pairs (index-relative). The two banks are sliced from the core data and passed on their own.
 struct ParticleTableRefs {
-    s32 part_texture_count = 0;
-    s32 part_texture_offset = 0;
-    s32 fx_texture_count = 0;
-    s32 fx_texture_offset = 0;
-    s32 part_defs_offset = 0;
+    s32 part_texture_count = 0;   // part_textures entries
+    s32 part_texture_offset = 0;  // part_textures in the core index
+    s32 fx_texture_count = 0;     // fx_textures entries
+    s32 fx_texture_offset = 0;    // fx_textures in the core index
+    s32 part_defs_offset = 0;     // part_defs in the core index
 };
 
 // Reads the tables named by `refs` from the core index and decodes each texture from its bank.

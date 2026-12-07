@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The moby shadow readers (moby_shadow.h). A class's shadow is a block of records (spheres and
-// capsules) in the quadwords just before its skeleton, the last record carrying a flag. The block
+// capsules) in the quadwords right before its skeleton, the last record carrying a flag. The block
 // is parsed record by record, and each record's size and the block's total are checked so that a
 // corrupt class throws an AssetError instead of misreading its neighbours.
 
@@ -94,7 +94,7 @@ std::optional<ShadowBlock> moby_class_shadow(ByteView class_blob) {
 
     const s32 skeleton = class_blob.s32_at(0x14);
 
-    // The block sits just before the skeleton, so the skeleton must be far enough in to hold it.
+    // The block sits right before the skeleton, so the skeleton must be far enough in to hold it.
     if (skeleton < 0 || static_cast<std::size_t>(skeleton) < 16 * qw) {
         fail("moby shadow: {} quadwords before the skeleton at {:#x}", qw, skeleton);
     }
@@ -121,7 +121,7 @@ std::vector<LevelMobyShadow> parse_level_moby_shadows(
         try {
             const ByteView blob = core_data.tail(static_cast<std::size_t>(e.offset), "moby class");
 
-            // A class without a shadow block is not an error, it simply adds nothing.
+            // A class without a shadow block is not an error, it adds nothing.
             if (auto s = moby_class_shadow(blob)) {
                 out.push_back({e.o_class, blob.u8_at(8), std::move(*s)});
             }

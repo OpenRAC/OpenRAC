@@ -50,8 +50,8 @@ std::array<u8, 4> pack_color(const V4& v) {
 // The light set of one vertex as the VU registers hold it, with the back-face
 // factors taken out and the colour w lanes cleared.
 struct ActiveSet {
-    V4 ca, da, cb, db;
-    u32 wa, wb;
+    V4 ca, da, cb, db;  // Set A's colour and direction, then set B's.
+    u32 wa, wb;         // The back-face factors of A and B.
 };
 
 // A vertex's selector either names one set (high byte zero) or two sets to blend, with the blend

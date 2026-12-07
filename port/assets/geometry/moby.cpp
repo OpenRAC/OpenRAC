@@ -213,8 +213,8 @@ namespace {
 
 // The result of walking an index stream: the triangles and the texture current at its end.
 struct Walk {
-    std::vector<MobyTriangle> triangles;
-    s32 texture = -1;
+    std::vector<MobyTriangle> triangles;  // in index-stream order
+    s32 texture = -1;                     // the texture in effect at the end
 };
 
 // Turns a packet's index stream into triangles. The stream is a triangle strip whose entries
@@ -306,8 +306,11 @@ Walk walk_indices(const MobyPacket& sub) {
 
 // What carries across the packets of one LOD list.
 struct ListState {
+    // The vertex cache by 9-bit id; empty until a vertex is written to the slot.
     std::vector<std::optional<MobyVertex>> cache = std::vector<std::optional<MobyVertex>>(512);
+    // The VU0 matrix slots.
     Vu0Slots slots;
+    // The texture in effect at the end of the last packet.
     s32 texture = -1;
 };
 

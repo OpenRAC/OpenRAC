@@ -82,10 +82,12 @@ bool later_header(Game game) {
 
 // The byte position of a section's offset in `game`'s header, or none when it is not placed.
 std::optional<std::size_t> pointer_of(Game game, GameplaySection section) {
+    // Ratchet & Clank's header is one word per section, in GameplaySection's order.
     if (!later_header(game)) {
         return 4 * static_cast<std::size_t>(section);
     }
 
+    // The later games' headers have a different order; only these two sections are placed so far.
     switch (section) {
         case GameplaySection::DirectionalLights:
             return 0x04;
@@ -120,7 +122,8 @@ std::string_view gameplay_section_name(GameplaySection section) {
 
 // Borrows the bytes; the caller keeps them alive. Fails when the header does not fit.
 GameplayFile::GameplayFile(Game game, ByteView bytes) : m_game(game), m_bytes(bytes) {
-    // Going Commando's header (and Up Your Arsenal's) is known for the sections pointer_of() places.
+    // Going Commando's header (and Up Your Arsenal's) is known for the sections pointer_of()
+    // places, so only the other games' layouts are checked.
     if (!later_header(game)) {
         require_world_layout(game, "gameplay file");
     }
@@ -169,6 +172,8 @@ std::vector<GameplaySectionRange> GameplayFile::sections() const {
 
     // Each section runs to the start of the next one in the file, the last to the end.
     for (std::size_t k = 0; k < out.size(); ++k) {
+        // The later games' headers place only some sections, so the next placed section may not be
+        // the next one in the file; their ends come from every start the header names.
         if (later_header(m_game)) {
             // Going Commando and Up Your Arsenal: the next start of any section, placed or not.
             const auto next = std::upper_bound(starts.begin(), starts.end(), out[k].start);

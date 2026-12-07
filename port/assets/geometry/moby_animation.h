@@ -25,11 +25,14 @@
 //              scale and translation lists (with the game's post-scale list
 //              quirk), plain lerp or nlerp with a hemisphere flip, the
 //              parent chain, post-scale after the chain, then P S
+//   evaluate_keys  the same from two given keys, with pose layers and joint
+//              modifiers the caller supplies
+//   encode_snapshot  the blend snapshot of the current pose, as a keyframe
 //
 // The arithmetic is the PS2's (ps2_float.h), in the game's order, so the
 // palette is the game's to the last bit. Left out, being game behaviour the
-// decompilation supplies: blends between sequences and their pose snapshot,
-// sound triggers, pose layers and joint modifiers.
+// decompilation supplies: the blends between sequences themselves, sound
+// triggers, and finding the pose layers and joint modifiers in a moby.
 
 #pragma once
 
@@ -48,6 +51,7 @@ namespace openrac::assets::rac1 {
 // translation (M v = r0 x + r1 y + r2 z + r3).
 using JointMatrix = std::array<std::array<f32, 4>, 4>;
 
+// The identity joint matrix: no rotation, scale 1, no translation.
 inline constexpr JointMatrix kIdentityJoint = {{
     {1.0f, 0.0f, 0.0f, 0.0f},
     {0.0f, 1.0f, 0.0f, 0.0f},
@@ -59,25 +63,25 @@ inline constexpr JointMatrix kIdentityJoint = {{
 // pointer list at 0x48.
 struct MobySequenceHeader {
     std::array<f32, 4> sphere{};  // bounding sphere, packed model units
-    u8 frame_count = 0;
-    u8 loop_sound = 0;  // 0xff = none
-    u8 trigger_count = 0;
-    u8 pad = 0;
-    u32 trigger_data = 0;   // the gait record some walkers read (gait_records)
-    f32 rate_override = 0;  // when non-zero, replaces every frame's rate
+    u8 frame_count = 0;           // keyframes after the header
+    u8 loop_sound = 0;            // 0xff = none
+    u8 trigger_count = 0;         // trigger words after the frame pointers
+    u8 pad = 0;                   // padding
+    u32 trigger_data = 0;         // the gait record some walkers read (gait_records)
+    f32 rate_override = 0;        // when non-zero, replaces every frame's rate
 };
 
 static_assert(sizeof(MobySequenceHeader) == 0x1c);
 
 // A keyframe's header (16 bytes); its payload of `qwc` quadwords follows.
 struct MobyFrameHeader {
-    f32 rate = 0;        // t per tick from this key to the next (8 / delta time)
-    s16 time = 0;        // in 1/8 ticks
-    u16 qwc = 0;         // (trans_offset + 8 * trans_count + 15) >> 4
-    u16 quat_bytes = 0;  // 8 per joint: the scale records' offset
-    u16 scale_count = 0;
+    f32 rate = 0;          // t per tick from this key to the next (8 / delta time)
+    s16 time = 0;          // in 1/8 ticks
+    u16 qwc = 0;           // (trans_offset + 8 * trans_count + 15) >> 4
+    u16 quat_bytes = 0;    // 8 per joint: the scale records' offset
+    u16 scale_count = 0;   // MobyScaleRecord records
     u16 trans_offset = 0;  // quat_bytes + 8 * scale_count
-    u16 trans_count = 0;
+    u16 trans_count = 0;   // MobyTransRecord records
 };
 
 static_assert(sizeof(MobyFrameHeader) == 0x10);
@@ -86,10 +90,11 @@ static_assert(sizeof(MobyFrameHeader) == 0x10);
 // local matrix (children see it); otherwise it scales only this joint, after
 // the chain.
 struct MobyScaleRecord {
-    std::array<u16, 3> scale{};
-    u8 joint = 0;
-    u8 flags = 0;
+    std::array<u16, 3> scale{};  // sx, sy, sz in 4.12
+    u8 joint = 0;                // the joint it scales
+    u8 flags = 0;                // 0x80: inherited
 
+    // True when the scale enters the local matrix, so children see it.
     bool inherited() const { return (flags & 0x80) != 0; }
 
     bool operator==(const MobyScaleRecord&) const = default;
@@ -99,20 +104,21 @@ static_assert(sizeof(MobyScaleRecord) == 8);
 
 // s16 tx, ty, tz in packed model units, joint, pad.
 struct MobyTransRecord {
-    std::array<s16, 3> trans{};
-    u8 joint = 0;
-    u8 pad = 0;
+    std::array<s16, 3> trans{};  // tx, ty, tz in packed model units
+    u8 joint = 0;                // the joint it moves
+    u8 pad = 0;                  // padding
 
     bool operator==(const MobyTransRecord&) const = default;
 };
 
 static_assert(sizeof(MobyTransRecord) == 8);
 
+// One keyframe: its header, its records and the payload they were read from.
 struct MobyFrame {
-    MobyFrameHeader header;
+    MobyFrameHeader header;                 // the frame header
     std::vector<std::array<s16, 4>> quats;  // x, y, z, w in 1.15, one per joint
     std::vector<MobyScaleRecord> scales;    // in disc order (the order matters)
-    std::vector<MobyTransRecord> trans;
+    std::vector<MobyTransRecord> trans;     // in disc order
     // The payload as the game reads it: a class with more joints than the
     // frame reads its quaternions from the bytes that follow, as the game does.
     std::vector<u8> payload;
@@ -121,9 +127,10 @@ struct MobyFrame {
     std::array<s16, 4> quat_at(std::size_t j) const;
 };
 
+// One animation sequence: its header, keyframes and sound triggers.
 struct MobySequence {
-    MobySequenceHeader header;
-    std::vector<MobyFrame> frames;
+    MobySequenceHeader header;      // the sequence header
+    std::vector<MobyFrame> frames;  // frame_count keyframes, in order
     // After the frame pointers: lo16 the sound, hi16 the time in 1/16 of a
     // key interval.
     std::vector<u32> triggers;
@@ -150,31 +157,36 @@ std::vector<std::pair<u8, std::array<u32, 20>>> gait_records(
 
 // What the evaluator reads of a class.
 struct MobyAnimClass {
-    std::size_t joint_count = 0;
+    std::size_t joint_count = 0;           // the class header's joint count
     std::vector<JointMatrix> skeleton;     // inverse bind; identity when absent
     std::vector<std::array<f32, 3>> rest;  // common_trans xyz: rest local translation
     std::vector<u32> parent_word;          // 0 for the root, else 0x70000000 + 0x40 * parent
-    std::vector<std::optional<MobySequence>> sequences;
+    std::vector<std::optional<MobySequence>> sequences;  // by number; empty for an empty slot
 
     MobyAnimClass() = default;
+    // Gathers the skeleton, rest translations and parent words of `moby`, per joint, and keeps
+    // `sequences`. A joint past the skeleton's records takes the identity and no parent.
     MobyAnimClass(const MobyClass& moby, std::vector<std::optional<MobySequence>> sequences);
 
+    // Returns sequence `seq`, or null when there is none.
     const MobySequence* sequence(u8 seq) const;
+    // Returns frame `index` of sequence `seq`, or null when either does not exist.
     const MobyFrame* frame(u8 seq, u8 index) const;
+    // Returns the parent of `joint`, or nothing for a root.
     std::optional<std::size_t> parent(std::size_t joint) const;
 };
 
 // The animation fields of a moby (+0x50..+0x70).
 struct AnimState {
-    u8 seq_a = 0;  // key A's sequence and frame
-    u8 frame_a = 0;
-    u8 seq_b = 0;  // key B's
-    u8 frame_b = 0;
-    f32 t = 0;      // A to B
-    f32 speed = 1;  // 0 freezes, negative plays backwards
-    f32 rate = 1;   // t per tick for the current interval
-    u8 flags = 0;   // set each tick: bit 0 crossed a key, bit 1 wrapped
-    u8 trigger_count = 0;
+    u8 seq_a = 0;               // key A's sequence
+    u8 frame_a = 0;             // key A's frame
+    u8 seq_b = 0;               // key B's sequence
+    u8 frame_b = 0;             // key B's frame
+    f32 t = 0;                  // A to B
+    f32 speed = 1;              // 0 freezes, negative plays backwards
+    f32 rate = 1;               // t per tick for the current interval
+    u8 flags = 0;               // set each tick: bit 0 crossed a key, bit 1 wrapped
+    u8 trigger_count = 0;       // the current sequence's trigger count, copied on a sequence change
     bool skip_advance = false;  // mode 0x40: the game never advances it
 
     // As a new instance starts (0x20c5f0): sequence 0 at rest; a class with a
@@ -210,12 +222,12 @@ std::vector<JointMatrix> evaluate(const MobyAnimClass& anim, const AnimState& st
 // by weight (+0xC); quat (+0x10), scale (+0x20), trans (+0x30). After ReRAC's JointModifier and
 // apply_modifiers (moby_anim.rs; ISC License, Copyright (c) 2026 ReRAC contributors).
 struct JointModifier {
-    u8 joint = 0;
-    u8 mode = 0;
-    f32 weight = 0.0f;
-    std::array<f32, 4> quat{0.0f, 0.0f, 0.0f, 1.0f};
-    std::array<f32, 3> scale{1.0f, 1.0f, 1.0f};
-    std::array<f32, 3> trans{0.0f, 0.0f, 0.0f};
+    u8 joint = 0;                                     // +4: the joint it acts on
+    u8 mode = 0;                                      // +3: 0 composes, else blends
+    f32 weight = 0.0f;                                // +0xC: the blend weight
+    std::array<f32, 4> quat{0.0f, 0.0f, 0.0f, 1.0f};  // +0x10: the rotation, x y z w
+    std::array<f32, 3> scale{1.0f, 1.0f, 1.0f};       // +0x20: the scale
+    std::array<f32, 3> trans{0.0f, 0.0f, 0.0f};       // +0x30: the translation
 };
 
 // A pose layer of a moby's +0x60 list (the 0x40-byte nodes PAL func_L00_00250060 links in, through
@@ -227,23 +239,24 @@ struct JointModifier {
 // PoseLayer, layer_local and apply_layers (moby_anim.rs; ISC License, Copyright (c) 2026 ReRAC
 // contributors).
 struct PoseRecord {
-    std::array<u32, 4> quat{};
-    std::array<u32, 4> scale{};
-    std::array<u32, 4> trans{};
-    u8 joint = 0;
+    std::array<u32, 4> quat{};   // the joint's quaternion, as float bits
+    std::array<u32, 4> scale{};  // its scale, as float bits
+    std::array<u32, 4> trans{};  // its translation, as float bits
+    u8 joint = 0;                // the joint it blends into
 };
 
-// Going Commando's layer has no keys: the game keeps the pose evaluated in the node's buffer (+0x10,
-// +2 records of 0x30 bytes, a joint record's quaternion, scale and translation, the record it blends
-// into at +0x2C), and func_L00_00316F60 blends them by the weight. `records` then replaces the keys.
+// Going Commando's layer has no keys: the game keeps the pose evaluated in the node's buffer
+// (+0x10, +2 records of 0x30 bytes, a joint record's quaternion, scale and translation, the record
+// it blends into at +0x2C), and func_L00_00316F60 blends them by the weight. `records` then
+// replaces the keys.
 struct PoseLayer {
-    std::vector<u8> joints;
-    const MobyFrame* a = nullptr;
-    const MobyFrame* b = nullptr;
-    f32 t = 0.0f;
-    bool plain = false;
-    f32 weight = 0.0f;
-    std::vector<PoseRecord> records;
+    std::vector<u8> joints;           // the joints it covers
+    const MobyFrame* a = nullptr;     // key A; not owned, outlives the evaluation
+    const MobyFrame* b = nullptr;     // key B; not owned, outlives the evaluation
+    f32 t = 0.0f;                     // A to B
+    bool plain = false;               // true when A and B are consecutive keys of one sequence
+    f32 weight = 0.0f;                // how much of the layer is blended in
+    std::vector<PoseRecord> records;  // Going Commando's evaluated pose; replaces the keys
 };
 
 // The palette for two given keys, as MobyAnimEval takes them from the moby

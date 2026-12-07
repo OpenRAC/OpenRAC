@@ -107,8 +107,8 @@ public:
     }
 
 private:
-    std::array<std::array<u32, 4>, kShrubInputQwc> m_qw{};
-    std::array<bool, kShrubInputQwc> m_written{};
+    std::array<std::array<u32, 4>, kShrubInputQwc> m_qw{};  // The quadwords by address.
+    std::array<bool, kShrubInputQwc> m_written{};           // True once a quadword is written.
 };
 
 // Replays a packet's VIF list into an input buffer. A shrub packet is exactly three unpacks, all
@@ -186,6 +186,7 @@ InputBuffer run_vif(ByteView list) {
 // What a GS-packet quadword holds after VU1's writes: a GIF tag, a part of an ad-gif block, or a
 // part of a vertex (ST, RGBAQ or XYZF2), with the index of its owner.
 struct Slot {
+    // What kind of data the slot holds.
     enum class Kind : u8 {
         Unwritten,
         Tag,
@@ -193,9 +194,9 @@ struct Slot {
         Vertex,
     };
 
-    Kind kind = Kind::Unwritten;
-    u16 index = 0;
-    u8 part = 0;
+    Kind kind = Kind::Unwritten;  // what the slot holds
+    u16 index = 0;                // the owner: its GIF tag, ad-gif block or vertex
+    u8 part = 0;                  // which quadword of the owner
 
     bool operator==(const Slot&) const = default;
 };

@@ -19,8 +19,8 @@ using ps2::V4;
 
 // Float bit patterns of the constants the sine routine loads (1.5707963, pi, -pi).
 constexpr u32 kHalfPi = 0x3fc9'0fda;  // 1.57079625, the routine's first constant
-constexpr u32 kPi = 0x4049'0fda;
-constexpr u32 kNegPi = 0xc049'0fda;
+constexpr u32 kPi = 0x4049'0fda;      // pi
+constexpr u32 kNegPi = 0xc049'0fda;   // -pi
 // The sine polynomial's coefficients of x^3, x^5, x^7, x^9.
 constexpr std::array<u32, 4> kSinCoefficients =
     {0xbe2a'aaa4, 0x3c08'873e, 0xb94f'b21d, 0x362e'9c14};

@@ -36,9 +36,12 @@ enum class TextureTable : u8 {
     Billboard,
 };
 
-std::string_view texture_table_name(TextureTable table);  // "tfrag", ...
+// Returns the table's name as texture keys use it ("tfrag", ...).
+std::string_view texture_table_name(TextureTable table);
 
+// One decoded level texture and the table entry it came from.
 struct LevelTexture {
+    // The table the texture came from.
     TextureTable table = TextureTable::Tfrag;
     // The index in its table, what class texture slots and tfrag ad-gifs name;
     // for billboards, the index of the shrub class.
@@ -46,7 +49,7 @@ struct LevelTexture {
     CoreTextureEntry entry;                      // tables other than Billboard
     std::optional<CoreBillboardInfo> billboard;  // Billboard
     s32 billboard_class = 0;                     // Billboard: the shrub class number
-    RgbaImage image;
+    RgbaImage image;                             // the decoded level 0
 
     // A stable name: "tfrag/000_128x128_t4" or "billboard/0123_32x64".
     std::string key() const;
@@ -54,11 +57,11 @@ struct LevelTexture {
 
 // The tables decode_level_textures reads.
 struct TextureTables {
-    std::span<const CoreTextureEntry> tfrag;
-    std::span<const CoreTextureEntry> moby;
-    std::span<const CoreTextureEntry> tie;
-    std::span<const CoreTextureEntry> shrub;
-    std::span<const CoreShrubClassEntry> shrub_classes;
+    std::span<const CoreTextureEntry> tfrag;             // the tfrag texture table
+    std::span<const CoreTextureEntry> moby;              // the moby texture table
+    std::span<const CoreTextureEntry> tie;               // the tie texture table
+    std::span<const CoreTextureEntry> shrub;             // the shrub texture table
+    std::span<const CoreShrubClassEntry> shrub_classes;  // the billboards' source
 };
 
 // Level 0 of a table entry: pixels in `textures_block` (the core data's
@@ -85,6 +88,7 @@ std::vector<LevelTexture> decode_level_textures(
 std::vector<IndexedImage> tfrag_mip_images(
     ByteView textures_block, ByteView gs_ram, const CoreTextureEntry& entry
 );
+// The same mip chain decoded to RGBA.
 std::vector<RgbaImage> decode_tfrag_mip_levels(
     ByteView textures_block, ByteView gs_ram, const CoreTextureEntry& entry
 );
@@ -94,6 +98,7 @@ std::vector<RgbaImage> decode_tfrag_mip_levels(
 // = levels - 1, TEX0 TBP0 = texture_block and MIPTBP1 TBP1..3 = mip1..3, all
 // resident in gs_ram in the same linear layout as level 0.
 std::vector<IndexedImage> billboard_mip_images(ByteView gs_ram, const CoreBillboardInfo& info);
+// The same mip chain decoded to RGBA.
 std::vector<RgbaImage> decode_billboard_mip_levels(ByteView gs_ram, const CoreBillboardInfo& info);
 
 // The GS register words the level loader writes over a geometry ad-gif block
@@ -111,8 +116,11 @@ std::vector<RgbaImage> decode_billboard_mip_levels(ByteView gs_ram, const CoreBi
 //   MIPTBP1 = TBW1 max(1, w/128) << 14 | TBP2 (mip2 + base) << 20 | 1 << 34
 //             | TBP3 (mip3 + base) << 40 | 1 << 54
 u64 loaded_tex0(const CoreTextureEntry& texture, u32 gs_base);
+// Returns TEX1 from the block's stored words and the texture's level count.
 u64 loaded_tex1(s16 levels, s32 stored_lo, s32 stored_hi);
+// Returns CLAMP from the block's stored words and the texture index it names.
 u64 loaded_clamp(s32 stored_lo, s32 stored_hi, s32 texture_index);
+// Returns MIPTBP1 for `texture`.
 u64 loaded_miptbp1(const CoreTextureEntry& texture, u32 gs_base);
 
 }  // namespace openrac::assets::rac1

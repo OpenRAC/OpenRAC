@@ -43,16 +43,16 @@ constexpr u32 kNtscNormalTableAddress = 0x0016'5500;
 // becomes max(d, d * w).
 struct DirLightSet {
     std::array<f32, 4> color_a{};  // 1.0 adds 128 to a colour byte
-    std::array<f32, 4> dir_a{};
-    std::array<f32, 4> color_b{};
-    std::array<f32, 4> dir_b{};
+    std::array<f32, 4> dir_a{};    // the direction light A travels
+    std::array<f32, 4> color_b{};  // light B's colour, as color_a
+    std::array<f32, 4> dir_b{};    // the direction light B travels
 };
 
 static_assert(sizeof(DirLightSet) == 0x40);
 
 // The EE directional light bank; sets past the level's count are zero.
 struct LightBank {
-    std::array<DirLightSet, kLightBankSets> sets{};
+    std::array<DirLightSet, kLightBankSets> sets{};  // the sets, in gameplay file order
     std::size_t count = 0;  // sets the gameplay file provided, after the cap of 12
 };
 
@@ -70,10 +70,12 @@ struct PointLight {
 
 static_assert(sizeof(PointLight) == 0x20);
 
+// The EE's point light slots, in slot order; a light list names them by slot.
 using PointLightBank = std::array<PointLight, kPointLightSlots>;
 
 // 256 (cos, sin) pairs for angle i * 2 pi / 256 as raw float bits.
 struct NormalTable {
+    // Entry i is (cos, sin) of angle i, as float bits.
     std::array<std::array<u32, 2>, 256> entries{};
 
     // The table at `address` in a little-endian ELF32 (the boot ELF).
@@ -123,10 +125,12 @@ constexpr u32 kInstanceColorClamp = 0x4780'00f3;
 // over the lights in `list` (low nibble first, 0xf ends) whose radius reaches
 // `centre`, the direction renormalised only when at least two contributed.
 struct MergedPointLight {
-    ps2::V4 direction{};
-    ps2::V4 color{};
+    ps2::V4 direction{};  // the summed direction, renormalised as above
+    ps2::V4 color{};      // the summed colours
 };
 
+// Merges the point lights of `list` into one light as seen from `centre`. `list` is a nibble list
+// of slots in `bank`; no light that reaches `centre` gives a zero direction and colour.
 MergedPointLight merge_point_lights(const ps2::V4& centre, const PointLightBank& bank, u16 list);
 
 // The colour bytes as floats 65536 + c / 128 (pextlb / pextlh to words,

@@ -66,6 +66,8 @@ int CollisionFace::sound_class() const {
 
 // Header word, 4 bytes per vertex, 4 per face, 1 per quad's fourth index.
 std::size_t CollisionLeafHeader::payload_size() const {
+    // An extended (RLCX) leaf has a 16-byte header and 16 bytes per face, with each face's fourth
+    // index inside it (docs/engine/formats/COLLISION.md).
     if (extended) {
         return 16 + 4 * std::size_t{vertex_count} + 16 * std::size_t{face_count};
     }
@@ -202,9 +204,11 @@ CollisionCell read_leaf(
 ) {
     u32 leaf_offset = word >> 8;
 
+    // With an RLCI table the word's upper bits are a 1-based index into it, not an offset.
     if (indexed) {
         const u32 index = word >> 8;
 
+        // Index 0 is not a table entry, and one past the table's count points at nothing.
         if (index == 0 || index > extended_leaf_offsets.size()) {
             fail("collision: expanded leaf directory index is out of range");
         }
@@ -225,7 +229,10 @@ CollisionCell read_leaf(
     std::size_t face_at = 0;
     std::size_t leaf_bytes = 0;
 
+    // An extended leaf starts with its own header: the marker, its size, its vertex and face
+    // counts. A retail leaf has a 4-byte header of 8- and 16-bit counts.
     if (extended) {
+        // The leaf must start with "RLCX"; any other marker is a format not known here.
         if (mesh.u32_at(leaf) != 0x58434C52u) {
             fail("collision: cell ({}, {}, {}) has an unknown extended-leaf marker", x, y, z);
         }
@@ -239,6 +246,7 @@ CollisionCell read_leaf(
         face_at = vertex_at + 4 * std::size_t{cell.header.vertex_count};
         const std::size_t needed = face_at - leaf + 16 * std::size_t{cell.header.face_count};
 
+        // The size counts whole quadwords, at least the header, and holds every vertex and face.
         if (leaf_bytes < 16 || (leaf_bytes & 15) != 0 || needed > leaf_bytes) {
             fail("collision: cell ({}, {}, {}) has an invalid extended-leaf size", x, y, z);
         }
@@ -265,6 +273,7 @@ CollisionCell read_leaf(
         );
     }
 
+    // A retail leaf's size comes from its header; an extended one was checked above.
     if (!extended) {
         leaf_bytes = cell.header.size_qwords() * kLeafUnitBytes;
         mesh.check(leaf, leaf_bytes, "collision leaf");
@@ -284,6 +293,7 @@ CollisionCell read_leaf(
     for (std::size_t i = 0; i < faces; ++i) {
         const std::size_t at = face_at + (extended ? 16 : 4) * i;
 
+        // An extended face has 32-bit indices and its type at byte 12; a retail one is 4 bytes.
         if (extended) {
             cell.faces.push_back(
                 {{mesh.u32_at(at), mesh.u32_at(at + 4), mesh.u32_at(at + 8)}, mesh.u8_at(at + 12)}
@@ -295,11 +305,13 @@ CollisionCell read_leaf(
         }
     }
 
+    // A retail leaf keeps each quad's fourth index after the faces, one byte each.
     if (!extended) {
         const ByteView fourth = mesh.sub(face_at + 4 * faces, quads, "collision quad indices");
 
         cell.quad_v3.reserve(quads);
 
+        // Copy the fourth indices, one per quad.
         for (u8 index : fourth.to_vector()) {
             cell.quad_v3.push_back(index);
         }
@@ -413,12 +425,15 @@ CollisionMesh read_collision(Game game, ByteView block) {
     mesh.mesh_offset = block.s32_at(0);
     mesh.hero_offset = block.s32_at(4);
 
+    // An editor-written block may carry an RLCI table of 32-bit leaf offsets, for meshes too large
+    // for the retail 24-bit offsets (docs/engine/formats/COLLISION.md).
     if (block.u32_at(8) == 0x49434C52u) {  // "RLCI": 32-bit leaf offset table.
         mesh.has_extended_leaf_index = true;
         const std::size_t table_at = block.u32_at(12);
 
         block.check(table_at, 4, "expanded leaf offset table count");
 
+        // The table is appended after the mesh and the hero section, never inside them.
         if (table_at < static_cast<std::size_t>(
                 mesh.hero_offset > 0 ? mesh.hero_offset : mesh.mesh_offset
             )) {
@@ -427,6 +442,7 @@ CollisionMesh read_collision(Game game, ByteView block) {
 
         const u32 count = block.u32_at(table_at);
 
+        // A cell word has 24 bits for the index, so a larger table could not be reached.
         if (count > 0xffffff) {
             fail("collision: expanded leaf offset table count is too large");
         }
@@ -435,9 +451,11 @@ CollisionMesh read_collision(Game game, ByteView block) {
         const ByteView offsets =
             block.sub(table_at + 4, 4 * std::size_t{count}, "expanded leaf offsets");
 
+        // Read every offset, each mesh-relative.
         for (u32 i = 0; i < count; ++i) {
             const u32 offset = offsets.u32_at(4 * std::size_t{i});
 
+            // Leaves start on a quadword, as in the retail tree.
             if ((offset & 15) != 0) {
                 fail("collision: expanded leaf offset is not 16-byte aligned");
             }
@@ -446,12 +464,14 @@ CollisionMesh read_collision(Game game, ByteView block) {
         }
     }
 
+    // An RLCT table replaces the root's 16-bit slab offsets with 32-bit ones, one per root Z entry.
     if (block.u32_at(16) == 0x54434C52u) {  // "RLCT": root entries index 32-bit slab offsets.
         mesh.has_extended_slab_index = true;
         const std::size_t table_at = block.u32_at(20);
 
         block.check(table_at, 4, "expanded slab offset table count");
 
+        // The table is appended after the mesh and the hero section, never inside them.
         if (table_at < static_cast<std::size_t>(
                 mesh.hero_offset > 0 ? mesh.hero_offset : mesh.mesh_offset
             )) {
@@ -460,6 +480,7 @@ CollisionMesh read_collision(Game game, ByteView block) {
 
         const u32 count = block.u32_at(table_at);
 
+        // There is one offset per root entry; the root's count is the u16 at mesh +2.
         if (count != block.u16_at(static_cast<std::size_t>(mesh.mesh_offset) + 2)) {
             fail("collision: expanded slab offset table does not match the root count");
         }
@@ -468,9 +489,11 @@ CollisionMesh read_collision(Game game, ByteView block) {
         const ByteView offsets =
             block.sub(table_at + 4, 4 * std::size_t{count}, "expanded slab offsets");
 
+        // Read every offset, each mesh-relative.
         for (u32 i = 0; i < count; ++i) {
             const u32 offset = offsets.u32_at(4 * std::size_t{i});
 
+            // Zero is an empty Z; any other offset is word-aligned, as the retail offset * 4 is.
             if (offset != 0 && (offset & 3) != 0) {
                 fail("collision: expanded slab offset is not quadword aligned");
             }
@@ -509,6 +532,7 @@ CollisionMesh read_collision(Game game, ByteView block) {
         const u32 slab_offset = mesh.has_extended_slab_index ? mesh.extended_slab_offsets[zi]
                                                              : u32{mesh.root_entries[zi]} * 4;
 
+        // Nothing to read for an empty Z.
         if (slab_offset == 0) {
             continue;
         }
@@ -591,6 +615,7 @@ std::optional<u32> lookup_collision_leaf(
 
     const u16 root_entry = mesh.u16_at(4 + 2 * *zi);
 
+    // An RLCT table needs an entry for every Z the root covers.
     if (extended_slab_offsets != nullptr && *zi >= extended_slab_offsets->size()) {
         fail("collision: expanded slab directory index is out of range");
     }

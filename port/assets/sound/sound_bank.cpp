@@ -22,6 +22,7 @@ constexpr std::size_t kPackedGrainSize = 8;
 // The grains whose parameters a version 2 or 3 block keeps in its grain data, at the offset the
 // opcode's low 24 bits give: tones, LFO settings, child sounds, plugin messages and branches.
 bool has_grain_data(GrainType type) {
+    // Every other grain keeps all it needs in its opcode.
     switch (type) {
         case GrainType::Tone:
         case GrainType::Tone2:
@@ -54,7 +55,7 @@ Grain packed_grain(const ByteView& block, std::size_t at, u32 grain_data) {
     if (has_grain_data(grain.type)) {
         const std::size_t from = std::size_t{grain_data} + argument;
 
-        // A record at the block's very end is read as far as the block goes.
+        // A record at the block's end is read as far as the block goes.
         if (from < block.size()) {
             const std::size_t n = std::min(grain.data.size(), block.size() - from);
 

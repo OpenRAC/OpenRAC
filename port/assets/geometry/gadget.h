@@ -48,9 +48,9 @@ inline constexpr std::size_t kHandJointList = 0;
 
 // One gadget: its table entry, the unpacked class data and the class parsed from it.
 struct GadgetClass {
-    CoreGadgetEntry entry;
-    std::vector<u8> blob;  // the unpacked class (its pointers are relative to it)
-    LevelMobyClass moby;
+    CoreGadgetEntry entry;  // its gadget table entry
+    std::vector<u8> blob;   // the unpacked class (its pointers are relative to it)
+    LevelMobyClass moby;    // the class read from `blob`
 };
 
 // Every gadget class of a level, in gadget-table order. Throws when a stream

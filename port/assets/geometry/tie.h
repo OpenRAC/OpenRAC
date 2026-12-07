@@ -39,10 +39,10 @@ namespace openrac::assets::rac1 {
 
 // Per-LOD totals in the class header; they match the packets on every class.
 struct TieLodInfo {
-    u32 strip_vertex_count = 0;
-    u32 triangle_count = 0;
-    u32 strip_count = 0;
-    u32 pad = 0;
+    u32 strip_vertex_count = 0;  // vertices over all the LOD's strips
+    u32 triangle_count = 0;      // triangles the strips make
+    u32 strip_count = 0;         // strips over all the LOD's packets
+    u32 pad = 0;                 // fills the record to 0x10 bytes
 };
 
 static_assert(sizeof(TieLodInfo) == 0x10);
@@ -50,25 +50,25 @@ static_assert(sizeof(TieLodInfo) == 0x10);
 // The class header at byte 0 of a class blob (0x80 bytes); offsets are
 // blob-relative.
 struct TieClassHeader {
-    std::array<s32, 3> packets{};  // 0x00: packet-header tables of LOD 0 (most detail), 1, 2
-    u32 normals = 0;               // 0x0c: 64 light-slot normals ([s16; 4], 0x200 bytes)
-    f32 near_dist = 0;             // 0x10: LOD distances
-    f32 mid_dist = 0;
-    f32 far_dist = 0;
+    std::array<s32, 3> packets{};      // 0x00: packet-header tables of LOD 0 (most detail), 1, 2
+    u32 normals = 0;                   // 0x0c: 64 light-slot normals ([s16; 4], 0x200 bytes)
+    f32 near_dist = 0;                 // 0x10: LOD distances
+    f32 mid_dist = 0;                  // 0x14
+    f32 far_dist = 0;                  // 0x18
     f32 unknown_1c = 0;                // equals unknown_48; TieProc reuses it as counters
     std::array<u8, 3> packet_count{};  // 0x20: packets per LOD
     u8 texture_count = 0;              // 0x23: ad-gif blocks at ad_gif_ofs
     // 0x24: render mode bits (TieProc: & 9 skips the class, (& 6) >> 1 picks
     // the path).
     u16 flags_24 = 0;
-    u16 instance_count_26 = 0;     // run time
-    u32 instance_list_28 = 0;      // run time
-    u32 ad_gif_ofs = 0;            // 0x2c: texture_count x 0x50 bytes
-    std::array<f32, 4> bsphere{};  // 0x30: bounding sphere (xyz, radius)
-    f32 scale = 0;                 // 0x40: class units = packed s16 * scale / 1024
-    s32 o_class = 0;               // 0x44
-    f32 unknown_48 = 0;            // a distance-like float (5, 10, 20, ...)
-    u32 unknown_4c = 0;
+    u16 instance_count_26 = 0;             // run time
+    u32 instance_list_28 = 0;              // run time
+    u32 ad_gif_ofs = 0;                    // 0x2c: texture_count x 0x50 bytes
+    std::array<f32, 4> bsphere{};          // 0x30: bounding sphere (xyz, radius)
+    f32 scale = 0;                         // 0x40: class units = packed s16 * scale / 1024
+    s32 o_class = 0;                       // 0x44
+    f32 unknown_48 = 0;                    // a distance-like float (5, 10, 20, ...)
+    u32 unknown_4c = 0;                    // meaning unknown
     std::array<TieLodInfo, 3> lod_info{};  // 0x50
 };
 
@@ -99,18 +99,18 @@ static_assert(sizeof(TiePacketHeader) == 0x10);
 // The unpack header at packet data + 0x20 (12 bytes). The four *_end bytes are
 // GS slots at which VU1's vertex loops change phase.
 struct TieUnpackHeader {
-    u8 dinky_single_only = 0;  // non-zero: no double-write phase for dinky vertices
-    u8 no_fat = 0;             // non-zero: no fat vertices
-    u8 unknown_2 = 0;
-    u8 strip_count = 0;
-    u8 dinky_single_end = 0;  // the dinky vertex ending the single-write loop (3 more follow)
-    u8 dinky_double_end = 0;  // the dinky vertex ending the double-write loop (2 more follow)
-    u8 fat_single_end = 0;    // the last single-write fat vertex
-    u8 fat_double_end = 0;    // the last fat vertex
-    u8 dinky_qwc_plus_four = 0;
-    u8 fat_qwc_plus_six = 0;
-    u8 dinky_count = 0;
-    u8 fat_count = 0;
+    u8 dinky_single_only = 0;    // non-zero: no double-write phase for dinky vertices
+    u8 no_fat = 0;               // non-zero: no fat vertices
+    u8 unknown_2 = 0;            // meaning unknown
+    u8 strip_count = 0;          // strip records that follow the header
+    u8 dinky_single_end = 0;     // the dinky vertex ending the single-write loop (3 more follow)
+    u8 dinky_double_end = 0;     // the dinky vertex ending the double-write loop (2 more follow)
+    u8 fat_single_end = 0;       // the last single-write fat vertex
+    u8 fat_double_end = 0;       // the last fat vertex
+    u8 dinky_qwc_plus_four = 0;  // the dinky vertices' quadwords, plus 4
+    u8 fat_qwc_plus_six = 0;     // the fat vertices' quadwords, plus 6
+    u8 dinky_count = 0;          // stored dinky vertices
+    u8 fat_count = 0;            // stored fat vertices
 };
 
 static_assert(sizeof(TieUnpackHeader) == 12);
@@ -118,8 +118,8 @@ static_assert(sizeof(TieUnpackHeader) == 12);
 // A strip record of a packet's unpack header: how many vertices one GS strip has and where its
 // GIF tag sits in the GS packet.
 struct TieStrip {
-    u8 vertex_count = 0;  // the strip GIF tag's NLOOP
-    u8 pad = 0;
+    u8 vertex_count = 0;    // the strip GIF tag's NLOOP
+    u8 pad = 0;             // padding
     u8 gif_tag_offset = 0;  // GS-packet quadword of the strip's GIF tag
     u8 winding = 0;         // non-zero flips the triangle parity (0 on the disc)
 };
@@ -128,13 +128,13 @@ static_assert(sizeof(TieStrip) == 4);
 
 // A stored "dinky" vertex (0x10 bytes).
 struct TieDinkyVertex {
-    s16 x = 0;
-    s16 y = 0;
-    s16 z = 0;
-    u16 gs_slot = 0;
-    s16 s = 0;  // 1/4096
-    s16 t = 0;
-    u16 q = 0;
+    s16 x = 0;          // class space; x scale / 1024
+    s16 y = 0;          // as x
+    s16 z = 0;          // as x
+    u16 gs_slot = 0;    // the GS-packet slot VU1 writes the vertex to
+    s16 s = 0;          // 1/4096
+    s16 t = 0;          // 1/4096
+    u16 q = 0;          // 0x1000 = 1.0
     u16 gs_slot_2 = 0;  // used only in the double-write phase
 };
 
@@ -143,18 +143,18 @@ static_assert(sizeof(TieDinkyVertex) == 0x10);
 // A stored "fat" vertex (0x18 bytes) that morphs toward the next LOD: VU1
 // draws it at position + k * delta with a per-instance factor k.
 struct TieFatVertex {
-    s16 dx = 0;
-    s16 dy = 0;
-    s16 dz = 0;
-    u16 gs_slot = 0;
-    s16 x = 0;
-    s16 y = 0;
-    s16 z = 0;
-    u16 pad = 0;
-    s16 s = 0;
-    s16 t = 0;
-    u16 q = 0;
-    u16 gs_slot_2 = 0;
+    s16 dx = 0;         // the morph delta, in the position's units
+    s16 dy = 0;         // as dx
+    s16 dz = 0;         // as dx
+    u16 gs_slot = 0;    // the GS-packet slot VU1 writes the vertex to
+    s16 x = 0;          // the base position, class space; x scale / 1024
+    s16 y = 0;          // as x
+    s16 z = 0;          // as x
+    u16 pad = 0;        // padding
+    s16 s = 0;          // 1/4096
+    s16 t = 0;          // 1/4096
+    u16 q = 0;          // 0x1000 = 1.0
+    u16 gs_slot_2 = 0;  // used only in the double-write phase
 };
 
 static_assert(sizeof(TieFatVertex) == 0x18);
@@ -162,11 +162,11 @@ static_assert(sizeof(TieFatVertex) == 0x18);
 // A class's ad-gif block (0x50 bytes). TEX0's TBP/CBP are 0 on the disc
 // (filled in at run time).
 struct TieAdGifs {
-    AdGif tex0;
-    AdGif tex1;
-    AdGif miptbp1;
-    AdGif clamp;
-    AdGif miptbp2;
+    AdGif tex0;     // TEX0: the base level and palette
+    AdGif tex1;     // TEX1: LOD and filters
+    AdGif miptbp1;  // MIPTBP1: mip levels 1..3
+    AdGif clamp;    // CLAMP: wrap modes
+    AdGif miptbp2;  // MIPTBP2: mip levels 4..6
 };
 
 static_assert(sizeof(TieAdGifs) == 0x50);
@@ -177,17 +177,21 @@ struct TieVertex {
     std::array<s16, 3> morph_delta{};  // fat: drawn at position + k * delta; 0 for dinky
     std::array<s16, 2> st{};           // 1/4096
     u16 q = 0;                         // 0x1000 = 1.0 on the disc
-    u16 gs_slot = 0;
-    u16 gs_slot_2 = 0;  // the second slot in double-write phases, else 0
-    u8 color = 0;       // light slot 0..63
+    u16 gs_slot = 0;                   // the GS-packet slot VU1 writes it to
+    u16 gs_slot_2 = 0;                 // the second slot in double-write phases, else 0
+    u8 color = 0;                      // light slot 0..63
     // Fat: the two slots whose average VU1 blends in as the vertex morphs;
     // `color` twice for dinky.
     std::array<u8, 2> morph_colors{};
+    // True for a fat vertex, false for a dinky one.
     bool fat = false;
 
+    // Returns the position in class units, given the class header's scale.
     std::array<f32, 3> class_position(f32 class_scale) const;
+    // Returns the morph delta in class units, given the class header's scale.
     std::array<f32, 3> class_morph_delta(f32 class_scale) const;
 
+    // Returns the texture coordinates as floats (st / 4096).
     std::array<f32, 2> uv() const { return {st[0] / 4096.0f, st[1] / 4096.0f}; }
 
     bool operator==(const TieVertex&) const = default;
@@ -195,8 +199,8 @@ struct TieVertex {
 
 // One GS triangle strip in GS-packet order.
 struct TieDraw {
-    u8 ad_gif = 0;  // the class ad-gif block, also the class texture slot
-    u8 winding = 0;
+    u8 ad_gif = 0;              // the class ad-gif block, also the class texture slot
+    u8 winding = 0;             // the strip record's winding
     std::vector<u16> vertices;  // into TiePacket::vertices
 
     bool operator==(const TieDraw&) const = default;
@@ -204,45 +208,47 @@ struct TieDraw {
 
 // A triangle of packet vertex indices and the class ad-gif block (texture slot) in effect.
 struct TieTriangle {
-    u16 a = 0;
-    u16 b = 0;
-    u16 c = 0;
-    u16 ad_gif = 0;
+    u16 a = 0;       // first corner, an index into TiePacket::vertices
+    u16 b = 0;       // second corner
+    u16 c = 0;       // third corner
+    u16 ad_gif = 0;  // the class ad-gif block
 
     bool operator==(const TieTriangle&) const = default;
 };
 
 // One packet of a LOD.
 struct TiePacket {
+    // Its packet header.
     TiePacketHeader header;
     // GS-packet quadword of ad-gif block k+1 (block 0 is at 0); VU1 stops at
     // the first entry <= 0.
     std::array<s32, 4> ad_gif_dest{};
     // Byte offset of ad-gif block k in the class ad-gif table (/ 0x50 = index).
     std::array<s32, 4> ad_gif_src{};
-    TieUnpackHeader unpack;
-    std::vector<TieStrip> strips;
-    std::vector<TieDinkyVertex> dinky;
-    std::vector<TieFatVertex> fat;
+    TieUnpackHeader unpack;             // the unpack header at packet data + 0x20
+    std::vector<TieStrip> strips;       // strip_count records
+    std::vector<TieDinkyVertex> dinky;  // dinky_count stored dinky vertices
+    std::vector<TieFatVertex> fat;      // fat_count stored fat vertices
     // Colour indices for VU buffer A: one per dinky vertex, then (c0, c1, c2,
     // 0xff) per fat vertex from the next 4-byte boundary.
     std::vector<u8> colors;
-    std::vector<u8> colors_b;    // buffer B: every used index + 0x40
-    std::vector<u8> slot_table;  // raw, not decoded
-    std::vector<TieVertex> vertices;
-    std::vector<TieDraw> draws;
+    std::vector<u8> colors_b;         // buffer B: every used index + 0x40
+    std::vector<u8> slot_table;       // raw, not decoded
+    std::vector<TieVertex> vertices;  // resolved by resolve_tie_vertices
+    std::vector<TieDraw> draws;       // one per strip, in GS-packet order
 };
 
 // One parsed tie class: the header, the light-slot normals, the packets of each LOD (0 = most
 // detail) and the class's ad-gif blocks.
 struct TieClass {
+    // The header at byte 0.
     TieClassHeader header;
     // Bytes 0x80 up to the first packet table: bounding box min / max (w = 1)
     // then, when present, 8 corner points.
     std::vector<u8> header_ext;
-    std::vector<std::array<s16, 4>> normals;  // 64 light-slot normals, unit in 1/32767
-    std::array<std::vector<TiePacket>, 3> lods;
-    std::vector<TieAdGifs> ad_gifs;
+    std::vector<std::array<s16, 4>> normals;     // 64 light-slot normals, unit in 1/32767
+    std::array<std::vector<TiePacket>, 3> lods;  // each LOD's packets, in table order
+    std::vector<TieAdGifs> ad_gifs;              // texture_count blocks
 
     // The unit normal of a light slot.
     std::optional<std::array<f32, 3>> normal(u8 slot) const;
@@ -268,8 +274,8 @@ Mesh tie_mesh(const TieClass& tie, int lod);
 
 // A level tie class: its core table entry and the parsed blob.
 struct LevelTieClass {
-    CoreClassEntry entry;
-    TieClass tie;
+    CoreClassEntry entry;  // its tie class table entry
+    TieClass tie;          // the class read from its blob
 };
 
 // Every class of the tie class table that has a blob, in table order;
@@ -283,20 +289,21 @@ constexpr std::size_t kGameplayTieInstances = 0x34;
 
 // A gameplay tie instance (0xe0 bytes).
 struct TieInstance {
+    // The class number.
     s32 o_class = 0;
     // An s32 in world units, not a float as Wrench has it: TieProc converts it
     // with cvt.s.w and caps it at the loader's 720.0. 0 = never drawn.
     s32 draw_distance = 0;
-    s32 pad_8 = 0;
-    s32 occlusion_index = 0;
+    s32 pad_8 = 0;            // padding
+    s32 occlusion_index = 0;  // the instance's index in the occlusion data
     // Class to world, column-major (matrix[column][row]), translation in
     // column 3. [3][3] is 0.01 (or 0) on the disc and kept raw.
     std::array<std::array<f32, 4>, 4> matrix{};
     std::array<u16, 64> ambient_rgbas{};  // RGBA5551 per light slot
     s32 directional_lights = 0;           // light set select (0..8, 15, 0xff00 on the disc)
-    s32 uid = 0;
-    s32 pad_d8 = 0;
-    s32 pad_dc = 0;
+    s32 uid = 0;                          // the instance's unique id
+    s32 pad_d8 = 0;                       // padding
+    s32 pad_dc = 0;                       // padding
 
     // The matrix with [3][3] = 1.
     std::array<std::array<f32, 4>, 4> world_matrix() const;

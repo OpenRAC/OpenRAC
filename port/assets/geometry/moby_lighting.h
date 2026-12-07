@@ -39,6 +39,7 @@
 
 namespace openrac::assets::rac1 {
 
+// Three rows of a joint or rotation matrix, each a VU0 vector of float bits.
 using Rows = std::array<ps2::V4, 3>;
 
 // The identity joint matrix (rows 0..2): the bind pose.

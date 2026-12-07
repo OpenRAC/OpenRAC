@@ -45,11 +45,12 @@ constexpr u32 font_fx_texture(FontFace face) {
 // the pad icons 0x10..0x1f), drawn `rise` lower than the line, then the pen
 // moves by `advance`. A zero advance means the byte draws nothing.
 struct GlyphCell {
-    u8 u = 0;
-    u8 v = 0;
-    s8 rise = 0;
-    s8 advance = 0;
+    u8 u = 0;        // the cell's left texel
+    u8 v = 0;        // the cell's top texel
+    s8 rise = 0;     // how far below the line the cell is drawn
+    s8 advance = 0;  // how far the pen moves after it
 
+    // True when the byte draws something.
     bool present() const { return advance != 0; }
 
     bool operator==(const GlyphCell&) const = default;
@@ -64,9 +65,10 @@ using GlyphTable = std::array<GlyphCell, kGlyphCount>;
 
 // The three glyph tables of one level, read from its program.
 struct LevelFonts {
-    std::array<GlyphTable, 3> tables{};
-    std::array<u32, 3> addresses{};  // where each table is in the level program
+    std::array<GlyphTable, 3> tables{};  // one per FontFace
+    std::array<u32, 3> addresses{};      // where each table is in the level program
 
+    // Returns the table of `face`.
     const GlyphTable& operator[](FontFace face) const {
         return tables[static_cast<std::size_t>(face)];
     }

@@ -37,18 +37,24 @@
 
 namespace openrac::assets::disc {
 
+// The transition lump, decompressed, and the parts of it the flight reads. Copyable. Each getter
+// throws AssetError when its part is not in the lump.
 class TransitionLump {
 public:
     static constexpr std::size_t kVariants = 5;  // 0..3 random, 4 the planet approach
-    static constexpr std::size_t kLevels = 19;
+    static constexpr std::size_t kLevels = 19;   // the levels with a planet picture and a caption
 
-    // From the lump's bytes, WAD-compressed or not.
+    // Reads the lump from its bytes, WAD-compressed or not. Throws when its data base lies outside
+    // it.
     static TransitionLump parse(ByteView lump);
 
+    // Returns the decompressed lump.
     const std::vector<u8>& bytes() const { return m_bytes; }
 
+    // Returns where the data block starts: header word 1.
     std::size_t base() const { return m_base; }
 
+    // Returns header word `i`.
     std::size_t word(std::size_t i) const;
 
     // Flight variant v's chunk lump (to the next variant or the sound bank).
@@ -68,12 +74,13 @@ public:
 
     // One FX texture entry; negative fields mean an absent entry.
     struct FxEntry {
-        s32 palette;
-        s32 texture;
-        s32 width;
-        s32 height;
+        s32 palette;  // the palette's offset in the FX bank
+        s32 texture;  // the pixels' offset in the FX bank
+        s32 width;    // width in pixels
+        s32 height;   // height in pixels
     };
 
+    // Returns the FX texture entries, in table order.
     std::vector<FxEntry> fx_entries() const;
 
     // The FX bank the entries' offsets point into (to the end of the lump).
@@ -89,8 +96,8 @@ public:
     ByteView gs_image() const;
 
 private:
-    std::vector<u8> m_bytes;
-    std::size_t m_base = 0;
+    std::vector<u8> m_bytes;  // The lump, decompressed.
+    std::size_t m_base = 0;   // Where the data block starts.
 };
 
 }  // namespace openrac::assets::disc

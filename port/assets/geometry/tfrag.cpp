@@ -328,6 +328,7 @@ public:
         m_tfrag.vu = vu;
     }
 
+    // Returns the tfrag being read.
     Tfrag& tfrag() { return m_tfrag; }
 
     // True when a STROW row supplied the origin, so the quadword at light_ofs is not needed.
@@ -445,6 +446,7 @@ public:
     }
 
     // Moves the strips and indices gathered since the last call into LOD `l` and starts afresh.
+    // Moves the strips and index bytes read so far into LOD `l`, and starts the next LOD empty.
     void take_lod(int l) {
         m_tfrag.lod[static_cast<std::size_t>(l)].strips = std::move(m_strips);
         m_tfrag.lod[static_cast<std::size_t>(l)].indices = std::move(m_indices);
@@ -453,10 +455,10 @@ public:
     }
 
 private:
-    Tfrag m_tfrag;
-    bool m_have_origin = false;
-    std::vector<TfragStrip> m_strips;
-    std::vector<u8> m_indices;
+    Tfrag m_tfrag;                     // The tfrag being read.
+    bool m_have_origin = false;        // True once a STROW row gave the origin.
+    std::vector<TfragStrip> m_strips;  // The current LOD's strips.
+    std::vector<u8> m_indices;         // The current LOD's index bytes.
 };
 
 }  // namespace

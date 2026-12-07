@@ -170,7 +170,7 @@ std::vector<LevelTexture> decode_level_textures(
 std::vector<IndexedImage> tfrag_mip_images(
     ByteView textures_block, ByteView gs_ram, const CoreTextureEntry& e
 ) {
-    // Mip levels need the entry's pixels and palette just as the top level does.
+    // Mip levels need the entry's pixels and palette as the top level does.
     if (!has_pixels(e)) {
         fail("tfrag texture entry has no pixels");
     }

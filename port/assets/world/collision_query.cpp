@@ -34,14 +34,14 @@ namespace cf = ps2;
 
 // The kernels use these as raw float bit patterns, because ConsoleMath works on the bits.
 
-constexpr u32 kOneBits = 0x3f80'0000;
+constexpr u32 kOneBits = 0x3f80'0000;      // 1.0f
 constexpr u32 k1024Bits = 0x4480'0000;     // world -> x1024
 constexpr u32 k131072Bits = 0x4800'0000;   // expanded mod world bound
 constexpr u32 kInv1024Bits = 0x3a80'0000;  // x1024 -> world
 constexpr u32 k2048Bits = 0x4500'0000;     // half a cell, x1024
 constexpr u32 k4096Bits = 0x4580'0000;     // a cell, x1024
 constexpr u32 k64Bits = 0x4280'0000;       // the hero groups' x64
-constexpr u32 kInv64Bits = 0x3c80'0000;
+constexpr u32 kInv64Bits = 0x3c80'0000;    // x64 -> world
 // The end marker of the cell walk's per-axis lists (a float > 1): never
 // selected by the merge, which runs for the counted crossings only.
 constexpr u32 kWalkEndBits = 0x5000'0000;
@@ -52,30 +52,43 @@ constexpr u32 kWalkEndBits = 0x5000'0000;
 // console's vector unit does (common/ps2_float.h). Used when a query must match the game bit for
 // bit.
 struct ConsoleMath {
+    // A float is its bit pattern.
     using F = u32;
 
+    // Returns the float with these bits.
     static F lit(u32 bits) { return bits; }
 
+    // Returns a host float as its bits.
     static F in(float x) { return std::bit_cast<u32>(x); }
 
+    // Returns the host float the bits stand for, as the console reads them.
     static float out(F x) { return cf::to_host(x); }
 
+    // Returns a + b, rounded as the console rounds.
     static F add(F a, F b) { return cf::add(a, b); }
 
+    // Returns a - b, rounded as the console rounds.
     static F sub(F a, F b) { return cf::sub(a, b); }
 
+    // Returns a * b, rounded as the console rounds.
     static F mul(F a, F b) { return cf::mul(a, b); }
 
+    // Returns a / b, as the console's divide gives it.
     static F div(F a, F b) { return cf::div(a, b); }
 
+    // Returns the square root, as the console's sqrt gives it.
     static F sqrt(F x) { return cf::sqrt(x); }
 
+    // Returns the smaller, as the console's min compares.
     static F min(F a, F b) { return cf::min(a, b); }
 
+    // Returns the larger, as the console's max compares.
     static F max(F a, F b) { return cf::max(a, b); }
 
+    // Converts an integer to a float with no fraction bits (itof0).
     static F itof(s32 i) { return cf::itof0(i); }
 
+    // Converts to an integer, truncating and saturating (ftoi0).
     static s32 ftoi(F x) { return cf::ftoi(x, 0); }
 
     // The sign bit (-0 counts), what bltz tests.
@@ -84,11 +97,13 @@ struct ConsoleMath {
     // Above +0, what bgtz on the raw word tests.
     static bool pos(F x) { return static_cast<s32>(x) > 0; }
 
+    // True for +0 only.
     static bool pos_zero(F x) { return x == 0; }
 
     // Comparisons of non-negative floats done on their bits as integers.
     static bool less(F a, F b) { return static_cast<s32>(a) - static_cast<s32>(b) < 0; }
 
+    // As less, a <= b.
     static bool less_equal(F a, F b) { return static_cast<s32>(a) - static_cast<s32>(b) <= 0; }
 
     // pminw / pmaxw of the bits as integers: negatives become +0.
@@ -96,6 +111,7 @@ struct ConsoleMath {
         return static_cast<u32>(std::max(std::min(static_cast<s32>(t), s32{kOneBits}), 0));
     }
 
+    // True when the bits are equal.
     static bool equal(F a, F b) { return a == b; }
 
     // |x| < 1 on the bits.
@@ -107,18 +123,25 @@ struct ConsoleMath {
 // The host's arithmetic: plain IEEE floats, with the console's behaviour at the edges (a zero
 // divisor, NaN, saturating conversions) kept. Faster than ConsoleMath and not bit exact.
 struct NativeMath {
+    // A float is a host float.
     using F = float;
 
+    // Returns the float with these bits.
     static F lit(u32 bits) { return std::bit_cast<float>(bits); }
 
+    // Returns a host float unchanged.
     static F in(float x) { return x; }
 
+    // Returns the float unchanged.
     static float out(F x) { return x; }
 
+    // Returns a + b.
     static F add(F a, F b) { return a + b; }
 
+    // Returns a - b.
     static F sub(F a, F b) { return a - b; }
 
+    // Returns a * b.
     static F mul(F a, F b) { return a * b; }
 
     // As the console, a zero divisor gives the largest magnitude, which keeps
@@ -134,14 +157,19 @@ struct NativeMath {
         return a / b;
     }
 
+    // Returns the square root of |x|, as the console's sqrt ignores the sign.
     static F sqrt(F x) { return std::sqrt(std::fabs(x)); }
 
+    // Returns the smaller; a when either is NaN.
     static F min(F a, F b) { return b < a ? b : a; }
 
+    // Returns the larger; a when either is NaN.
     static F max(F a, F b) { return b > a ? b : a; }
 
+    // Converts an integer to a float.
     static F itof(s32 i) { return static_cast<float>(i); }
 
+    // Converts to an integer, truncating, with the console's results for NaN and overflow.
     static s32 ftoi(F x) {
         // A NaN converts to 0, which is what the console's conversion gives.
         if (std::isnan(x)) {
@@ -161,16 +189,22 @@ struct NativeMath {
         return static_cast<s32>(x);
     }
 
+    // True when the sign bit is set (-0 counts).
     static bool neg(F x) { return std::signbit(x); }
 
+    // True above +0.
     static bool pos(F x) { return x > 0.0f; }
 
+    // True for +0 only.
     static bool pos_zero(F x) { return x == 0.0f && !std::signbit(x); }
 
+    // True when a < b.
     static bool less(F a, F b) { return a < b; }
 
+    // True when a <= b.
     static bool less_equal(F a, F b) { return a <= b; }
 
+    // Clamps to [0, 1]; a NaN gives 1.
     static F clamp01(F t) {
         // A NaN or anything above 1 clamps to 1.
         if (std::isnan(t) || t > 1.0f) {
@@ -180,8 +214,10 @@ struct NativeMath {
         return t > 0.0f ? t : 0.0f;
     }
 
+    // True when a == b.
     static bool equal(F a, F b) { return a == b; }
 
+    // True when |x| < 1.
     static bool magnitude_below_one(F x) { return std::fabs(x) < 1.0f; }
 };
 
@@ -194,15 +230,21 @@ using Int3 = std::array<s32, 3>;
 // Values are in x1024 units relative to a cell centre wherever the game keeps them so.
 template <typename M>
 struct Kernels {
+    // The arithmetic's float.
     using F = typename M::F;
+    // A vector of three.
     using V3 = std::array<F, 3>;
 
+    // Returns 1.0f.
     static F one() { return M::lit(kOneBits); }
 
+    // Returns the zero vector.
     static V3 zero3() { return {M::lit(0), M::lit(0), M::lit(0)}; }
 
+    // Returns a host vector in the arithmetic.
     static V3 in3(const std::array<float, 3>& v) { return {M::in(v[0]), M::in(v[1]), M::in(v[2])}; }
 
+    // Returns a vector as host floats.
     static std::array<float, 3> out3(const V3& v) {
         return {M::out(v[0]), M::out(v[1]), M::out(v[2])};
     }
@@ -311,8 +353,8 @@ struct Kernels {
 
     // A triangle to test: three vertex indices and the face's type byte.
     struct Triangle {
-        std::array<u32, 3> v;
-        u8 type;
+        std::array<u32, 3> v;  // indices into the cell's vertices
+        u8 type;               // the face's collision type byte
     };
 
     // The triangles the kernels test, in order: every face record as (v0, v1,
@@ -361,10 +403,10 @@ struct Kernels {
 
     // The running best hit.
     struct Best {
-        s32 kind;
-        V3 point;
-        V3 normal;
-        std::array<V3, 3> tri;
+        s32 kind;               // as CollisionHit::kind
+        V3 point;               // as CollisionHit::point, in the kernel's units
+        V3 normal;              // as CollisionHit::normal
+        std::array<V3, 3> tri;  // the hit triangle, in the kernel's units
     };
 
     // A triangle hit: `point` is P - v0, the vertices relative to `centre`.
@@ -422,9 +464,10 @@ struct Kernels {
                 return false;
             }
 
-            // The larger end is not below 1024, so the segment leaves the grid.
+            // An expanded mesh's grid reaches 131072 on each axis instead of 1024.
             const F limit = M::lit(expanded ? k131072Bits : k1024Bits);
 
+            // The larger end is not below 1024, so the segment leaves the grid.
             if (!M::neg(M::sub(M::max(a[k], b[k]), limit))) {
                 return false;
             }
@@ -435,8 +478,8 @@ struct Kernels {
 
     // One cell the segment passes through, and the parameter t at which it enters it.
     struct WalkEntry {
-        F t;
-        Int3 cell;
+        F t;        // where the segment enters the cell
+        Int3 cell;  // the cell's coordinates
     };
 
     // The cell list of the segment (0x2119b0..0x211b38) in walk order,
@@ -564,11 +607,11 @@ struct Kernels {
 
     // A segment-triangle hit: the parameter, the point, the normal and the edges.
     struct LineTriangleHit {
-        F t;
-        V3 p;  // P - v0
-        V3 n;
-        V3 e1;
-        V3 e2;
+        F t;    // the segment parameter of the hit
+        V3 p;   // P - v0
+        V3 n;   // the face normal, (v2 - v0) x (v1 - v0)
+        V3 e1;  // the first edge from v0
+        V3 e2;  // the second edge from v0
     };
 
     // The segment against one triangle: a hit strictly before best_t.
@@ -631,9 +674,10 @@ struct Kernels {
         const V3 a = in3(p0);
         const V3 b = in3(p1);
 
-        // A segment outside the grid hits nothing.
+        // A mesh with either 32-bit offset table was written by the editor for a wider grid.
         const bool expanded = mesh.has_extended_leaf_index || mesh.has_extended_slab_index;
 
+        // A segment outside the grid hits nothing.
         if (!in_world(a, b, expanded)) {
             return std::nullopt;
         }
@@ -735,14 +779,14 @@ struct Kernels {
     // A sphere or capsule prepared for the cell walk: centre, box and radius in the units the
     // kernels use. The capsule is a sphere swept up by `h1024`.
     struct Volume {
-        V3 c1024;  // vf31: the centre, or the capsule's base
-        V3 lo;     // the query box in world units (vf19 / vf20 before scaling)
-        V3 hi;
-        V3 lo1024;
-        V3 hi1024;
-        F r1024;  // vf30.x
-        F h1024;  // vf30.z, the capsule only
-        F rr;     // (r * 1024)^2, vf24.x before the shrink
+        V3 c1024;   // vf31: the centre, or the capsule's base
+        V3 lo;      // the query box in world units (vf19 / vf20 before scaling)
+        V3 hi;      // the box's high corner, world units
+        V3 lo1024;  // lo in x1024 units
+        V3 hi1024;  // hi in x1024 units
+        F r1024;    // vf30.x
+        F h1024;    // vf30.z, the capsule only
+        F rr;       // (r * 1024)^2, vf24.x before the shrink
     };
 
     // The bounds checks: c - r >= 0 and hi - 1024 < 0 on every axis (MAC
@@ -785,9 +829,10 @@ struct Kernels {
 
         // The box must stay below 1024 on every axis.
         for (std::size_t k = 0; k < 3; ++k) {
-            // The high corner reaches 1024, so the volume leaves the grid.
+            // An expanded mesh's grid reaches 131072 on each axis instead of 1024.
             const F limit = M::lit(expanded ? k131072Bits : k1024Bits);
 
+            // The high corner reaches 1024, so the volume leaves the grid.
             if (!M::neg(M::sub(v.hi[k], limit))) {
                 return std::nullopt;
             }
@@ -860,11 +905,13 @@ struct Kernels {
         return out;
     }
 
+    // A volume seen from one cell: its centre and its box relative to the cell centre, in x1024
+    // units, the box truncated to the s16 the vertex test compares with.
     struct CellFrame {
-        V3 centre;  // vf23
-        V3 c_rel;   // vf22: the centre relative to the cell centre
-        std::array<s16, 3> lo;
-        std::array<s16, 3> hi;
+        V3 centre;              // vf23
+        V3 c_rel;               // vf22: the centre relative to the cell centre
+        std::array<s16, 3> lo;  // the box's low corner from the cell centre
+        std::array<s16, 3> hi;  // the box's high corner from the cell centre
     };
 
     // The outcode box: vftoi0 of the query box relative to the cell centre,
@@ -924,10 +971,10 @@ struct Kernels {
     // A sphere or capsule hit on a triangle: the nearest point and its squared distance.
     struct VolumeTriangleHit {
         V3 point;  // the nearest point - v0
-        F d2;
-        V3 n;
-        V3 e1;
-        V3 e2;
+        F d2;      // its squared distance from the centre
+        V3 n;      // the face normal, (v2 - v0) x (v1 - v0)
+        V3 e1;     // the first edge from v0
+        V3 e2;     // the second edge from v0
     };
 
     // The shared tail of the volume tests: p is the plane projection (relative
@@ -1281,6 +1328,7 @@ auto dispatch(FloatModel model, Args&&... args) {
 // Each Op adapts one kernel to the dispatch signature.
 template <typename M>
 struct LineOp {
+    // Runs the segment kernel.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh,
         const std::array<float, 3>& p0,
@@ -1291,8 +1339,10 @@ struct LineOp {
     }
 };
 
+// Adapts the sphere kernel.
 template <typename M>
 struct SphereOp {
+    // Runs the sphere kernel; nothing when the sphere is not a volume inside the grid.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh, const std::array<float, 3>& centre, float radius, u32 flags
     ) {
@@ -1307,8 +1357,10 @@ struct SphereOp {
     }
 };
 
+// Adapts the capsule kernel.
 template <typename M>
 struct CapsuleOp {
+    // Runs the capsule kernel; nothing when the capsule is not a volume inside the grid.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh,
         const std::array<float, 3>& base,
@@ -1323,8 +1375,10 @@ struct CapsuleOp {
     }
 };
 
+// Adapts the hero groups' kernel.
 template <typename M>
 struct HeroOp {
+    // Runs the hero groups' kernel.
     static std::optional<CollisionHit> run(
         const CollisionMesh& mesh, const std::array<float, 3>& centre, float radius
     ) {
@@ -1332,8 +1386,10 @@ struct HeroOp {
     }
 };
 
+// Adapts the segment's cell walk.
 template <typename M>
 struct LineCellsOp {
+    // Returns the cells the segment passes through.
     static std::optional<std::vector<CollisionLineCell>> run(
         const std::array<float, 3>& p0, const std::array<float, 3>& p1
     ) {
@@ -1341,8 +1397,10 @@ struct LineCellsOp {
     }
 };
 
+// Adapts the volumes' cell range.
 template <typename M>
 struct VolumeCellsOp {
+    // Returns the cells a sphere or capsule covers.
     static std::optional<std::vector<Int3>> run(
         const std::array<float, 3>& centre, float radius, std::optional<float> height
     ) {

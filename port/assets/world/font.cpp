@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
-
+//
 // Implements font.h: finds each face's glyph table in a level's program and measures text with it.
 // The tables have no fixed address, so the program's code is scanned for the call sites that load
 // them (a `li a0, face` in a call's delay slot, then a lui/addiu pair into t2 whose addiu sits in

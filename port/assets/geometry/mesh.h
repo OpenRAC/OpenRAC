@@ -20,23 +20,27 @@
 
 namespace openrac::assets {
 
+// One vertex of a Mesh.
 struct MeshVertex {
-    std::array<f32, 3> position{};  // world or class units, as the producer says
-    std::array<f32, 2> uv{};
+    std::array<f32, 3> position{};                   // world or class units, as the producer says
+    std::array<f32, 2> uv{};                         // texture coordinates, as the GS S and T
     std::array<u8, 4> rgba{0x80, 0x80, 0x80, 0x80};  // 0x80 = 1.0, as the GS modulates
     std::array<f32, 3> normal{};  // unit length, or zero when the format has none
 };
 
+// One triangle of a Mesh.
 struct MeshTriangle {
+    // The triangle's corners, as indices into the mesh's vertices.
     std::array<u32, 3> vertices{};
     // The texture the triangle is drawn with, in the producer's terms (a
     // level texture table index, a class texture slot, ...); -1 for none.
     s32 texture = -1;
 };
 
+// A triangle list over its own vertices; triangles may share vertices.
 struct Mesh {
-    std::vector<MeshVertex> vertices;
-    std::vector<MeshTriangle> triangles;
+    std::vector<MeshVertex> vertices;     // The vertices the triangles index.
+    std::vector<MeshTriangle> triangles;  // The triangles, in the order the producer read them.
 };
 
 // The unit normal of a packed (azimuth, elevation) pair, 2 pi / 256 per step:

@@ -42,6 +42,7 @@ struct TfragBlockHeader {
     // level-load tfrag init (boot 0x2040e0) sets the switch distances to 6L,
     // 4L and 2L.
     f32 lod_base = 0;
+    // 0x0c: meaning unknown.
     u32 unknown_c = 0;
 
     // [D0, D1, D2] = [6L, 4L, 2L] in world units.
@@ -104,35 +105,37 @@ static_assert(sizeof(TfragHeader) == 0x40);
 // (texture seams); the unk_* fields are the extra ranges' counts and
 // addresses.
 struct TfragVuHeader {
-    u16 positions_common_count = 0;
-    u16 unk_02 = 0;  // extra common vertex infos (never read by VU1)
-    u16 positions_lod_01_count = 0;
-    u16 unk_06 = 0;  // extra LOD-01 vertex infos: the length of unk_indices_2_lod01
-    u16 positions_lod_0_count = 0;
-    u16 unk_0a = 0;  // extra LOD-0 vertex infos: the length of unk_indices_2_lod0
-    u16 positions_common_addr = 0;
-    u16 vertex_info_common_addr = 0;
-    u16 unk_10 = 0;
-    u16 vertex_info_lod_01_addr = 0;
-    u16 unk_14 = 0;
-    u16 vertex_info_lod_0_addr = 0;
-    u16 unk_18 = 0;
-    u16 indices_addr = 0;
-    u16 parent_indices_lod_01_addr = 0;
-    u16 unk_indices_2_lod_01_addr = 0;
-    u16 parent_indices_lod_0_addr = 0;
-    u16 unk_indices_2_lod_0_addr = 0;
-    u16 strips_addr = 0;
-    u16 texture_ad_gifs_addr = 0;
+    // The tier sizes: each tier's positions, then the extra vertex infos that follow them.
+    u16 positions_common_count = 0;  // common positions
+    u16 unk_02 = 0;                  // extra common vertex infos (never read by VU1)
+    u16 positions_lod_01_count = 0;  // LOD-01 positions
+    u16 unk_06 = 0;                  // extra LOD-01 vertex infos: the length of unk_indices_2_lod01
+    u16 positions_lod_0_count = 0;   // LOD-0 positions
+    u16 unk_0a = 0;                  // extra LOD-0 vertex infos: the length of unk_indices_2_lod0
+    // The VU addresses of the arrays, in quadwords.
+    u16 positions_common_addr = 0;       // the common positions
+    u16 vertex_info_common_addr = 0;     // the common vertex infos
+    u16 unk_10 = 0;                      // an address; its array is not known yet
+    u16 vertex_info_lod_01_addr = 0;     // the LOD-01 vertex infos
+    u16 unk_14 = 0;                      // an address; its array is not known yet
+    u16 vertex_info_lod_0_addr = 0;      // the LOD-0 vertex infos
+    u16 unk_18 = 0;                      // an address; its array is not known yet
+    u16 indices_addr = 0;                // the strip index bytes
+    u16 parent_indices_lod_01_addr = 0;  // Tfrag::parent_indices_lod01
+    u16 unk_indices_2_lod_01_addr = 0;   // Tfrag::unk_indices_2_lod01
+    u16 parent_indices_lod_0_addr = 0;   // Tfrag::parent_indices_lod0
+    u16 unk_indices_2_lod_0_addr = 0;    // Tfrag::unk_indices_2_lod0
+    u16 strips_addr = 0;                 // the strip commands
+    u16 texture_ad_gifs_addr = 0;        // the ad-gif blocks
 };
 
 static_assert(sizeof(TfragVuHeader) == 0x28);
 
 // A position relative to Tfrag::origin, raw units (1024 per world unit), Z up.
 struct TfragPosition {
-    s16 x = 0;
-    s16 y = 0;
-    s16 z = 0;
+    s16 x = 0;  // raw units
+    s16 y = 0;  // raw units
+    s16 z = 0;  // raw units, up
 
     bool operator==(const TfragPosition&) const = default;
 };
@@ -158,17 +161,17 @@ struct TfragStrip {
     s8 vertex_count_and_flag = 0;  // count; biased by -128 when the record also acts; 0 ends
     s8 end_of_packet_flag = 0;     // >= 0: load an ad-gif; negative: kick the GS packet
     s8 ad_gif_offset = 0;          // quadword offset into the ad-gifs (index = z / 5); -1 = keep
-    s8 pad = 0;
+    s8 pad = 0;                    // padding
 };
 
 static_assert(sizeof(TfragStrip) == 4);
 
 // A vertex colour, by position index; 0x80 = 1.0.
 struct TfragRgba {
-    u8 r = 0;
-    u8 g = 0;
-    u8 b = 0;
-    u8 a = 0;
+    u8 r = 0;  // red
+    u8 g = 0;  // green
+    u8 b = 0;  // blue
+    u8 a = 0;  // alpha
 
     bool operator==(const TfragRgba&) const = default;
 };
@@ -191,11 +194,11 @@ static_assert(sizeof(TfragLight) == 8);
 
 // GS register values the load-time init writes over one ad-gif block.
 struct TfragGsRegisters {
-    u64 tex0 = 0;
-    u64 tex1 = 0;
-    u64 clamp = 0;
-    u64 miptbp1 = 0;
-    u64 miptbp2 = 0;
+    u64 tex0 = 0;     // TEX0_1: the base level and palette
+    u64 tex1 = 0;     // TEX1_1: LOD and filters
+    u64 clamp = 0;    // CLAMP_1: wrap modes
+    u64 miptbp1 = 0;  // MIPTBP1_1: mip levels 1..3
+    u64 miptbp2 = 0;  // MIPTBP2_1: mip levels 4..6, always 0
 
     bool operator==(const TfragGsRegisters&) const = default;
 };
@@ -212,14 +215,16 @@ struct TfragAdGifs {
     // Index into the level's tfrag texture table.
     std::size_t texture_index() const { return static_cast<u32>(tex0.data_lo); }
 
-    GsWrap wrap_s() const;
-    GsWrap wrap_t() const;
+    // The wrap modes and filters of the registers the init writes, not of the raw disc fields.
+    GsWrap wrap_s() const;        // the S wrap mode
+    GsWrap wrap_t() const;        // the T wrap mode
     GsFilter mag_filter() const;  // always Linear: the init sets MMAG
     GsFilter min_filter() const;  // LinearMipmapNearest on every disc ad-gif
 
     // TEX1 K, 1/16 mip levels (-137..-89 on the disc), and in mip levels.
     s16 lod_k_raw() const { return assets::lod_k_raw(tex1.data_lo); }
 
+    // Returns TEX1 K in mip levels.
     f32 lod_k() const { return static_cast<f32>(lod_k_raw()) / 16.0f; }
 
     // Mip levels including the base (the texture's level count).
@@ -281,14 +286,15 @@ f32 tfrag_collapse_distance(TfragMorphTier tier, const std::array<f32, 3>& lod_d
 
 // The LOD linkage of one LOD-01 or LOD-0 vertex info.
 struct TfragLodLink {
+    // The tier the vertex info is in.
     TfragMorphTier tier = TfragMorphTier::Lod01;
     // The first positions_lod_XX_count entries of a tier morph (into their own
     // position's slot); extra entries only collapse.
     bool morphs = false;
-    std::size_t own_position = 0;
-    std::size_t parent1_vinfo = 0;  // also the collapse replacement (UV and position)
-    std::size_t parent1_position = 0;
-    std::size_t parent2_position = 0;
+    std::size_t own_position = 0;      // the vertex info's own position index
+    std::size_t parent1_vinfo = 0;     // also the collapse replacement (UV and position)
+    std::size_t parent1_position = 0;  // the first parent's position index
+    std::size_t parent2_position = 0;  // the second parent's position index
 
     bool operator==(const TfragLodLink&) const = default;
 };
@@ -296,8 +302,8 @@ struct TfragLodLink {
 // One parsed tfrag: its headers and every array the VIF lists carry, kept as the game lays them
 // out so a renderer can draw any LOD and morph between them.
 struct Tfrag {
-    TfragHeader header;
-    TfragVuHeader vu;
+    TfragHeader header;  // the per-tfrag header
+    TfragVuHeader vu;    // the VU header at VU address 0
     // The integer origin added to every position: the last origin STROW row
     // of the lists, else the quadword at light_ofs.
     std::array<s32, 4> origin{};
@@ -306,12 +312,12 @@ struct Tfrag {
     std::vector<TfragPosition> positions;
     // The same tiers: the index space of strip and parent indices.
     std::vector<TfragVertexInfo> vertex_info;
-    u32 positions_common = 0;
-    u32 positions_lod01 = 0;
-    u32 positions_lod0 = 0;
-    u32 vinfo_common = 0;
-    u32 vinfo_lod01 = 0;
-    u32 vinfo_lod0 = 0;
+    u32 positions_common = 0;  // common positions in `positions`
+    u32 positions_lod01 = 0;   // LOD-01 positions
+    u32 positions_lod0 = 0;    // LOD-0 positions
+    u32 vinfo_common = 0;      // common entries in `vertex_info`
+    u32 vinfo_lod01 = 0;       // LOD-01 entries
+    u32 vinfo_lod0 = 0;        // LOD-0 entries
     // For LOD-01 vertex info i (i < positions_lod_01_count, padded to 4): the
     // vertex info of its first LOD parent, always a common one; the second
     // parent is the entry's parent / 2 position.
@@ -322,10 +328,10 @@ struct Tfrag {
     std::vector<u8> parent_indices_lod0;
     // Per extra LOD-0 vertex info: the collapse replacement (VU1 pass L47).
     std::vector<u8> unk_indices_2_lod0;
-    std::array<TfragLod, 3> lod;  // [0] = highest detail
-    std::vector<TfragAdGifs> ad_gifs;
-    std::vector<TfragRgba> rgba;     // rgba_size * 4 colours, by position index
-    std::vector<TfragLight> lights;  // vert_count records, by position index
+    std::array<TfragLod, 3> lod;       // [0] = highest detail
+    std::vector<TfragAdGifs> ad_gifs;  // texture_count blocks
+    std::vector<TfragRgba> rgba;       // rgba_size * 4 colours, by position index
+    std::vector<TfragLight> lights;    // vert_count records, by position index
     // Texture spheres as stored (lane w is packed, not a float): see
     // texture_spheres().
     std::vector<std::array<f32, 4>> mspheres;
@@ -335,6 +341,7 @@ struct Tfrag {
     // Vertex infos a LOD draws from (0..n): LOD 2 the common tier, LOD 1 plus
     // LOD-01, LOD 0 all.
     u32 lod_vertex_info_count(int lod) const;
+    // Positions a LOD draws from (0..n), by the same tier rule.
     u32 lod_position_count(int lod) const;
 
     // The position index of a vertex info (vertex / 2); out of range is 0.
@@ -343,6 +350,7 @@ struct Tfrag {
     // (origin + local) / 1024: world units.
     std::array<f32, 3> world_position(std::size_t vinfo) const;
 
+    // Returns the texture spheres with their w lanes unpacked.
     std::vector<TfragTextureSphere> texture_spheres() const;
 
     // TfragProc's draw path for a centre depth (view space, raw units),
@@ -361,10 +369,10 @@ struct Tfrag {
 
 // A triangle of vertex-info indices and the ad-gif block in effect.
 struct TfragTriangle {
-    u16 a = 0;
-    u16 b = 0;
-    u16 c = 0;
-    u16 ad_gif = 0;
+    u16 a = 0;       // first corner, an index into Tfrag::vertex_info
+    u16 b = 0;       // second corner
+    u16 c = 0;       // third corner
+    u16 ad_gif = 0;  // the ad-gif block
 
     bool operator==(const TfragTriangle&) const = default;
 };

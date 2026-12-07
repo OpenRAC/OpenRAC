@@ -125,7 +125,7 @@ std::vector<LevelMobyCollision> parse_level_moby_collisions(
 
         // A malformed class must be reported by class number, so wrap its errors.
         try {
-            // A class without collision data is not an error, it simply adds nothing.
+            // A class without collision data is not an error, it adds nothing.
             if (auto c = moby_class_collision(
                     core_data.tail(static_cast<std::size_t>(e.offset), "moby class")
                 )) {

@@ -29,6 +29,7 @@ struct AdGif {
     // shrubs: the block's GS-packet slot).
     std::array<u8, 7> pad{};
 
+    // Returns the 64-bit register value the two data words make.
     u64 value() const {
         return static_cast<u64>(static_cast<u32>(data_hi)) << 32 | static_cast<u32>(data_lo);
     }
@@ -51,6 +52,7 @@ enum class GsWrap : u8 {
     RegionRepeat,
 };
 
+// Returns the wrap mode in the low two bits of `bits` (a WMS or WMT field).
 inline GsWrap gs_wrap(u64 bits) {
     return static_cast<GsWrap>(bits & 3);
 }
@@ -65,9 +67,12 @@ enum class GsFilter : u8 {
     LinearMipmapLinear,
 };
 
+// Returns the filter in the low three bits of `bits` (an MMAG or MMIN field). The values 6 and 7
+// are not filters the GS names; they read as LinearMipmapLinear.
 inline GsFilter gs_filter(u64 bits) {
     const u64 v = bits & 7;
 
+    // 6 and 7 are past the last filter, so they take the last one.
     return static_cast<GsFilter>(v > 5 ? 5 : v);
 }
 

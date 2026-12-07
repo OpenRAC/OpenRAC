@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The 8-bit image decode that image.h declares: each index looked up in the CSM1 palette.
 
 #include "assets/image.h"
 

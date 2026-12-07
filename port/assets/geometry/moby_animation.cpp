@@ -23,14 +23,16 @@ namespace {
 
 using ps2::V4;
 
+// The float bits of 1 and -1.
 constexpr u32 kOne = ps2::kOne;
 constexpr u32 kNegOne = ps2::kNegOne;
 // The scratchpad the common_trans parent words point into (0x70000000 +
 // 0x40 * parent), and its joint records (at most 0x70 joints).
-// The scratchpad address the common_trans parent words point into.
 constexpr u32 kScratchpad = 0x7000'0000;
 constexpr std::size_t kRecords = 0x70;
+// A scale of 1 on each axis, w 0.
 constexpr V4 kUnitScale = {kOne, kOne, kOne, 0};
+// The identity matrix as four VU0 rows.
 constexpr std::array<V4, 4> kIdentity4 = {
     V4{kOne, 0, 0, 0},
     V4{0, kOne, 0, 0},
@@ -858,7 +860,7 @@ std::vector<JointMatrix> evaluate_keys(
         post_list = post_scale_list(post_a_order, post_b_order);
 
         // Inherited scale into [1] with w = 1; translation into [2], parent kept.
-        // Interpolate only what a key actually set, since the rest value is already in place.
+        // Interpolate only what a key set, since the rest value is already in place.
         for (std::size_t j = 0; j < n; ++j) {
             // Interpolate the inherited scale only if either key has one.
             if (inherited[j]) {
@@ -890,9 +892,11 @@ std::vector<JointMatrix> evaluate_keys(
             const u32 w = ps2::bits(l.weight);
             const u32 uw = ps2::sub(kOne, w);
 
+            // Each record names the joint it blends over.
             for (const PoseRecord& r : l.records) {
                 const std::size_t j = r.joint;
 
+                // A record for a joint past this skeleton's count has nothing to blend into.
                 if (j >= n) {
                     continue;
                 }
@@ -900,6 +904,8 @@ std::vector<JointMatrix> evaluate_keys(
                 rec[j][0] = nlerp_flip(rec[j][0], r.quat, uw, w);
                 const bool one = r.scale[0] == kOne && r.scale[1] == kOne && r.scale[2] == kOne;
 
+                // Blend the scale only when the joint already carries one (its w lane is set) or
+                // the record's scale is not 1; a unit scale over no scale leaves the joint alone.
                 if (rec[j][1][3] != 0 || !one) {
                     const V4 cur = rec[j][1][3] != 0 ? rec[j][1] : V4{kOne, kOne, kOne, kOne};
 

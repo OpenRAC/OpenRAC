@@ -118,6 +118,7 @@ IsoImage IsoImage::open(const std::filesystem::path& path) {
     // A set-up's folder (iso_data/<game>): the disc read through its sector map, not an image.
     std::error_code error;
 
+    // A folder is a set-up; anything else is an image file.
     if (std::filesystem::is_directory(path, error)) {
         return IsoImage(open_sector_map(path));
     }

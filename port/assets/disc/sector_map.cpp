@@ -21,6 +21,7 @@ constexpr std::size_t kOpenFiles = 8;
 
 // The next tab-separated field of `line` from `at`, `at` moved past it.
 std::string_view field(std::string_view line, std::size_t& at, bool last) {
+    // A field that starts past the line's end is empty.
     if (at > line.size()) {
         return {};
     }
@@ -34,12 +35,14 @@ std::string_view field(std::string_view line, std::size_t& at, bool last) {
     return out;
 }
 
+// Parses all of `text` as a decimal number into `out`; false when any of it is not one.
 template <typename T>
 bool number(std::string_view text, T& out) {
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), out);
     return error == std::errc{} && end == text.data() + text.size();
 }
 
+// An image source that reads the disc through a sector map.
 class MapSource final : public ImageSource {
 public:
     explicit MapSource(SectorMap map) : m_map(std::move(map)) {}
@@ -74,15 +77,18 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
     std::size_t number_of_line = 0;
     u64 next = 0;
 
+    // One run per line, to the end of the file.
     while (std::getline(input, line)) {
         ++number_of_line;
 
+        // A map written on Windows ends its lines with a carriage return too.
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
 
         // The first line says what the file is; later comments and blank lines are skipped.
         if (number_of_line == 1) {
+            // Another first line is another format or a later version of this one.
             if (line != kSectorMapHeader) {
                 throw IoError(std::format("{} is not a sector map of version 1", path.string()));
             }
@@ -90,6 +96,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
             continue;
         }
 
+        // A blank line or a "#" comment carries no run.
         if (line.empty() || line.front() == '#') {
             continue;
         }
@@ -114,6 +121,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
         // Paths are "/"-separated and relative to the folder; none climbs out of it.
         const std::filesystem::path relative = std::filesystem::path(file).lexically_normal();
 
+        // A path that is absolute or climbs out would read a file the set-up did not write.
         if (relative.is_absolute() || relative.empty() || *relative.begin() == "..") {
             throw IoError(
                 std::format("{}:{}: a file outside the folder", path.string(), number_of_line)
@@ -123,6 +131,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
         run.file = folder / relative;
         next = static_cast<u64>(run.first) + run.sectors;
 
+        // Sector numbers are 32-bit: the map may not run past sector 0xFFFFFFFF.
         if (next > 0xFFFFFFFFull) {
             throw IoError(
                 std::format("{}:{}: past the last sector", path.string(), number_of_line)
@@ -132,6 +141,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
         map.m_runs.push_back(std::move(run));
     }
 
+    // A map with no runs has no disc in it.
     if (map.m_runs.empty()) {
         throw IoError(std::format("{} has no runs", path.string()));
     }
@@ -156,19 +166,23 @@ void SectorMap::read_run(std::size_t run, u64 at, std::span<u8> dst) const {
     // The bytes of the file, then zeros: a file of the file system ends before its last sector.
     const u64 from_file = at < r.bytes ? std::min<u64>(dst.size(), r.bytes - at) : 0;
 
+    // A read wholly in the zeros past the file's bytes opens no file.
     if (from_file > 0) {
         std::lock_guard lock(*m_lock);
 
         auto found =
             std::find_if(m_open.begin(), m_open.end(), [&](const Open& o) { return o.run == run; });
 
+        // The run's file is opened on first use and kept among the last few.
         if (found == m_open.end()) {
+            // The file opened longest ago is closed to make room.
             if (m_open.size() == kOpenFiles) {
                 m_open.erase(m_open.begin());
             }
 
             auto file = std::make_unique<std::ifstream>(r.file, std::ios::binary);
 
+            // A file the map names but the folder lacks is an error, not zeros.
             if (!*file) {
                 throw IoError(std::format("cannot open {}", r.file.string()));
             }
@@ -183,6 +197,7 @@ void SectorMap::read_run(std::size_t run, u64 at, std::span<u8> dst) const {
         file.seekg(static_cast<std::streamoff>(at));
         file.read(reinterpret_cast<char*>(dst.data()), static_cast<std::streamsize>(from_file));
 
+        // A short read is a file shorter than the map says.
         if (!file || static_cast<u64>(file.gcount()) != from_file) {
             throw IoError(
                 std::format(
@@ -198,6 +213,7 @@ void SectorMap::read_run(std::size_t run, u64 at, std::span<u8> dst) const {
 std::size_t SectorMap::read_some(u64 offset, std::span<u8> dst) const {
     const u64 end = size();
 
+    // Nothing lies at or past the disc's end.
     if (offset >= end) {
         return 0;
     }
@@ -223,6 +239,7 @@ std::size_t SectorMap::read_some(u64 offset, std::span<u8> dst) const {
 }
 
 void SectorMap::read(u64 offset, std::span<u8> dst) const {
+    // A read must lie wholly inside the disc.
     if (offset > size() || dst.size() > size() - offset) {
         throw IoError(
             std::format("read of {:#x} bytes at {:#x} past the end of the disc", dst.size(), offset)

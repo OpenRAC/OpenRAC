@@ -41,8 +41,8 @@ inline constexpr float kCollisionWorldSize = 1024.0f;
 // on the node's axis (Z for the root, Y for a slab, X for a row) and the entry
 // count.
 struct CollisionNode {
-    s16 base = 0;
-    u16 count = 0;
+    s16 base = 0;   // the cell coordinate of entry 0
+    u16 count = 0;  // the number of entries
 };
 
 // A cell-relative vertex packed into a word. Signed fields: X in bits 0..9 at
@@ -50,6 +50,7 @@ struct CollisionNode {
 // the cell centre. The scales are Wrench's, confirmed on the disc by the
 // collision map lying on the terrain (ReRAC's spec, section 6b).
 struct PackedCollisionVertex {
+    // The packed word as the leaf stores it.
     u32 word = 0;
 
     // The raw fields {x, y, z}: x and y in -512..511, z in -2048..2047.
@@ -70,8 +71,8 @@ struct PackedCollisionVertex {
 // type byte. Bits 0-4 of the type are the surface id (0x1f: none), bits 5-6 the
 // footstep sound class, and bit 7 marks faces queries with flag 0x80 skip.
 struct CollisionFace {
-    std::array<u32, 3> v{};
-    u8 type = 0;
+    std::array<u32, 3> v{};  // indices into the cell's vertices
+    u8 type = 0;             // the collision type byte
 
     // The game's surface-id getter (NTSC-U level01 0x2151d8): type & 0x1f, -1
     // for 0x1f.
@@ -81,16 +82,17 @@ struct CollisionFace {
     // (type & 0x60) >> 5, with 3 read as 0.
     int sound_class() const;
 
+    // True when bit 7 of the type is set: queries with flag 0x80 skip the face.
     bool high_bit() const { return (type & 0x80) != 0; }
 };
 
 // Counts for either a retail leaf or an OpenRAC expanded leaf. In retail data
 // the on-disk widths are u16/u8/u8; expanded leaves store three u32 counts.
 struct CollisionLeafHeader {
-    u32 face_count = 0;
-    u32 vertex_count = 0;
-    u32 quad_count = 0;  // the first quad_count faces are quads
-    bool extended = false;
+    u32 face_count = 0;     // faces, quads included
+    u32 vertex_count = 0;   // packed vertices
+    u32 quad_count = 0;     // the first quad_count faces are quads
+    bool extended = false;  // true for an expanded (RLCX) leaf
 
     // Retail: 4 + 4V + 4F + Q. Expanded: 16 + 4V + 16F.
     std::size_t payload_size() const;
@@ -101,20 +103,22 @@ struct CollisionLeafHeader {
 
 // One non-empty cell, a tree leaf, with its payload.
 struct CollisionCell {
-    s16 x = 0;
-    s16 y = 0;
-    s16 z = 0;
+    s16 x = 0;  // the cell coordinate on X
+    s16 y = 0;  // the cell coordinate on Y
+    s16 z = 0;  // the cell coordinate on Z
     // Raw tree entry: leaf offset (or expanded-directory index) << 8 | size in quadwords.
     u32 leaf_word = 0;
     u32 resolved_leaf_offset = 0;  // Directory-resolved mesh offset, or the retail leaf offset.
-    CollisionLeafHeader header;
-    std::vector<PackedCollisionVertex> packed;
+    CollisionLeafHeader header;    // the leaf's counts
+    std::vector<PackedCollisionVertex> packed;   // the vertices as the leaf stores them
     std::vector<std::array<float, 3>> vertices;  // world positions of `packed`
     std::vector<CollisionFace> faces;            // quads first, then triangles
     std::vector<u32> quad_v3;                    // the fourth index of each quad
 
+    // Returns the leaf's offset from the mesh: the resolved one, else the tree word's upper bits.
     u32 leaf_offset() const { return resolved_leaf_offset ? resolved_leaf_offset : leaf_word >> 8; }
 
+    // Returns the leaf's size in quadwords from the tree word (0 for an expanded leaf).
     u32 leaf_qwords() const { return leaf_word & 0xff; }
 
     // 4c + 2 per axis.
@@ -125,6 +129,7 @@ struct CollisionCell {
     // overlaps it.
     std::array<float, 3> low_corner() const;
 
+    // True when `face` is a quad: quads come first in the face list.
     bool is_quad(std::size_t face) const { return face < header.quad_count; }
 
     // The face's four indices; a triangle repeats v0 as the fourth.
@@ -133,49 +138,53 @@ struct CollisionCell {
 
 // Hero collision: a flat list of groups with bounding spheres.
 struct HeroCollisionGroup {
-    std::array<u16, 4> sphere{};  // x, y, z, radius, unsigned at 1/64
-    u16 triangle_count = 0;
-    u16 vertex_count = 0;
+    std::array<u16, 4> sphere{};               // x, y, z, radius, unsigned at 1/64
+    u16 triangle_count = 0;                    // triangles in the group's data
+    u16 vertex_count = 0;                      // vertices in the group's data
     u32 data = 0;                              // offset of the data from the hero section
     std::vector<std::array<u16, 3>> vertices;  // absolute, unsigned at 1/64
     std::vector<std::array<u8, 3>> triangles;  // group-local indices; no surface type
 
+    // Returns the bounding sphere in world units: x, y, z, radius.
     std::array<float, 4> sphere_world() const;
 
+    // Returns vertex `i` in world units. Throws std::out_of_range past the list.
     std::array<float, 3> vertex_world(std::size_t i) const;
 };
 
+// A slab: the tree node for one Z, holding a row per Y.
 struct CollisionSlab {
-    u32 offset = 0;  // from the mesh (the root entry * 4)
-    s16 z = 0;
-    CollisionNode node;
+    u32 offset = 0;         // from the mesh (the root entry * 4)
+    s16 z = 0;              // the slab's Z cell coordinate
+    CollisionNode node;     // the Y range of its rows
     std::vector<u32> rows;  // row offsets from the mesh, 0 for none
 };
 
+// A row: the tree node for one Y in a slab, holding a leaf word per X.
 struct CollisionRow {
-    u32 offset = 0;  // from the mesh
-    s16 z = 0;
-    s16 y = 0;
-    CollisionNode node;
+    u32 offset = 0;           // from the mesh
+    s16 z = 0;                // the row's Z cell coordinate
+    s16 y = 0;                // the row's Y cell coordinate
+    CollisionNode node;       // the X range of its leaves
     std::vector<u32> leaves;  // leaf words, 0 for none
 };
 
 // A parsed collision block. Slabs, rows and cells are in tree order (Z, then
 // Y, then X ascending).
 struct CollisionMesh {
-    s32 mesh_offset = 0;  // from the block; 0x40 on every retail level
-    s32 hero_offset = 0;  // from the block, 0 for none
-    bool has_extended_leaf_index = false;
+    s32 mesh_offset = 0;                     // from the block; 0x40 on every retail level
+    s32 hero_offset = 0;                     // from the block, 0 for none
+    bool has_extended_leaf_index = false;    // true when the block has an RLCI table
     std::vector<u32> extended_leaf_offsets;  // mesh-relative offsets indexed by RLCI cell words
-    bool has_extended_slab_index = false;
+    bool has_extended_slab_index = false;    // true when the block has an RLCT table
     std::vector<u32> extended_slab_offsets;  // mesh-relative offsets indexed by root Z entry
-    CollisionNode root;
-    std::vector<u16> root_entries;  // retail slab offset / 4 or RLCT directory index per Z
-    std::vector<CollisionSlab> slabs;
-    std::vector<CollisionRow> rows;
-    std::vector<CollisionCell> cells;
-    s32 hero_group_count = 0;
-    std::vector<HeroCollisionGroup> hero_groups;
+    CollisionNode root;                      // the Z range of the slabs
+    std::vector<u16> root_entries;           // retail slab offset / 4 or RLCT directory index per Z
+    std::vector<CollisionSlab> slabs;        // every non-empty slab
+    std::vector<CollisionRow> rows;          // every non-empty row
+    std::vector<CollisionCell> cells;        // every non-empty cell
+    s32 hero_group_count = 0;                // the count the hero section starts with
+    std::vector<HeroCollisionGroup> hero_groups;  // the hero-only groups
 
     // The cell at these cell coordinates, or null. Needs `cells` in tree order.
     const CollisionCell* find_cell(s32 x, s32 y, s32 z) const;
@@ -199,15 +208,16 @@ std::optional<u32> lookup_collision_leaf(
 // are floor(p / 4) in range.
 std::optional<std::array<s32, 3>> collision_cell_of(const std::array<float, 3>& p);
 
-// One world-space triangle of the mesh.
+// One world-space triangle of the mesh. A quad gives two: part 1 is its (v0, v1, v2) half, part 2
+// its (v0, v2, v3) half.
 struct CollisionTriangle {
-    std::array<float, 3> a{};
-    std::array<float, 3> b{};
-    std::array<float, 3> c{};
-    u32 cell = 0;  // index into CollisionMesh::cells
-    u16 face = 0;  // index into CollisionCell::faces
-    u8 type = 0;
-    u8 part = 0;  // 0 a triangle, 1 the (v0, v1, v2) half of a quad, 2 the (v0, v2, v3) half
+    std::array<float, 3> a{};  // the first corner, in world units
+    std::array<float, 3> b{};  // the second corner
+    std::array<float, 3> c{};  // the third corner
+    u32 cell = 0;              // index into CollisionMesh::cells
+    u16 face = 0;              // index into CollisionCell::faces
+    u8 type = 0;               // the face's collision type byte
+    u8 part = 0;               // 0 a triangle, 1 or 2 a half of a quad
 };
 
 // Every face of every cell as triangles, in cell then face order. A quad splits

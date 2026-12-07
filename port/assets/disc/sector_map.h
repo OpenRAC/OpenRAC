@@ -36,17 +36,21 @@
 
 namespace openrac::assets::disc {
 
+// The map's file name in a set-up's folder, and the first line that names its format.
 inline constexpr std::string_view kSectorMapName = "sectors.tsv";
 inline constexpr std::string_view kSectorMapHeader =
     "# openrac sector map 1: first sector, sectors, bytes, file";
 
+// One line of the map: a run of sectors and the file that holds it.
 struct SectorRun {
-    u32 first = 0;
-    u32 sectors = 0;
-    u64 bytes = 0;
-    std::filesystem::path file;
+    u32 first = 0;               // first sector of the run
+    u32 sectors = 0;             // length in sectors
+    u64 bytes = 0;               // bytes the file holds; the rest of the run reads as zeros
+    std::filesystem::path file;  // the file, under the map's folder
 };
 
+// A set-up's sector map, read: the runs and a few of their files kept open. Move-only. Reads take
+// a lock, so any thread may call them.
 class SectorMap {
 public:
     // The map in `folder`. Throws IoError when it cannot be read, or is not a
@@ -56,11 +60,13 @@ public:
     // Whether `folder` has a map.
     static bool present(const std::filesystem::path& folder);
 
+    // Returns the runs, in sector order.
     const std::vector<SectorRun>& runs() const { return m_runs; }
 
     // The sectors the runs cover, from 0.
     u32 sector_count() const { return m_sectors; }
 
+    // Returns the disc's size in bytes.
     u64 size() const { return static_cast<u64>(m_sectors) * kSectorSize; }
 
     // Exactly dst.size() bytes from byte `offset` of the disc; throws IoError
@@ -74,16 +80,24 @@ public:
 private:
     // A file kept open, by its run: the last few read.
     struct Open {
-        std::size_t run = 0;
-        std::unique_ptr<std::ifstream> file;
+        std::size_t run = 0;                  // The run's index in `m_runs`.
+        std::unique_ptr<std::ifstream> file;  // Its file, open for reading.
     };
 
+    // Returns the index of the run that holds `sector`, which must be inside the map.
     std::size_t run_at(u32 sector) const;
+
+    // Reads `dst.size()` bytes at byte `at` of run `run`, which must lie inside it: the file's
+    // bytes, then zeros. Throws IoError when the file cannot be opened or is short.
     void read_run(std::size_t run, u64 at, std::span<u8> dst) const;
 
-    std::vector<SectorRun> m_runs;
-    u32 m_sectors = 0;
+    std::vector<SectorRun> m_runs;  // The runs, in sector order.
+    u32 m_sectors = 0;              // The sectors they cover.
+
+    // Guards `m_open` and the files in it. On the heap so the map can move.
     std::unique_ptr<std::mutex> m_lock = std::make_unique<std::mutex>();
+
+    // The files kept open, the one opened longest ago first. Guarded by `m_lock`.
     mutable std::vector<Open> m_open;
 };
 

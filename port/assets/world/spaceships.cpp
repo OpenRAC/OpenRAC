@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
-
+//
 // Implements spaceships.h: splits a `spaceships` file into its two classes and two textures. The
 // header's four offsets must be in the order the loader lays the blocks out, and each texture list
 // must hold one PIF of the expected size, or the read fails.

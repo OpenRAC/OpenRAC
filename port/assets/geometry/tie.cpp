@@ -137,7 +137,7 @@ void resolve_tie_vertices(TiePacket& pk) {
 
         f_single = *j6 + 1;
 
-        // The double-write marker must be the very last fat vertex.
+        // The double-write marker must be the last fat vertex.
         if (find_slot(pk.fat, f_single, u.fat_double_end) != std::optional<std::size_t>{f - 1}) {
             packet_fail("fat double-write marker is not the last fat vertex");
         }

@@ -211,12 +211,14 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
     };
     // A byte already written, counting back from the output's end into the memory before it.
     auto written = [&](std::size_t back) -> u8 {
+        // A distance within the output reads from it.
         if (back <= out.size()) {
             return out[out.size() - back];
         }
 
         const std::size_t into = back - out.size();
 
+        // A match may reach back into `before` but not past its start.
         if (into > before.size()) {
             fail("WAD: a match starts before the memory");
         }
@@ -230,6 +232,7 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
     auto put = [&](u8 byte) {
         out.push_back(byte);
 
+        // Each new byte covers the oldest of the bytes spilled past the output.
         if (!spill.empty()) {
             spill.erase(spill.begin());
         }
@@ -238,17 +241,20 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
     // The routine's own end check, between packets only.
     bool literal_last = false;
 
+    // One packet per pass, until the stream's end.
     while (ptr < end) {
         const u8 flag = next();
 
         // A flag below 0x10 starts a literal run, which the routine traps on after literals.
         if (flag < 0x10) {
+            // Two literal runs in a row is a stream the game cannot decode.
             if (literal_last) {
                 fail("WAD: a literal packet follows literal bytes, where the game's routine traps");
             }
 
             const std::size_t n = flag == 0 ? std::size_t{next()} + 18 : std::size_t{flag} + 3;
 
+            // The run's bytes are copied as they are.
             for (std::size_t i = 0; i < n; ++i) {
                 put(next());
             }
@@ -319,15 +325,18 @@ GameWadOutput wad_decompress_as_game(ByteView memory, ByteView before) {
         // The routine stores three little literal bytes and keeps as many as the packet has.
         const std::size_t n = little & 3;
 
+        // A packet with no little literals reads no more bytes.
         if (n != 0) {
             u8 three[3];
 
+            // Three bytes are read, then the read point steps back over those not kept.
             for (u8& byte : three) {
                 byte = next();
             }
 
             ptr -= 3 - n;
 
+            // Only the packet's own little literals join the output; the rest spill past it.
             for (std::size_t i = 0; i < n; ++i) {
                 put(three[i]);
             }

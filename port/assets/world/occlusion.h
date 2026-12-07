@@ -37,6 +37,8 @@
 
 namespace openrac::assets {
 
+// A visibility mask: one bit per occlusion index, 1024 bits (seen in game code:
+// BuildOcclVisibility).
 inline constexpr std::size_t kOcclusionMaskBytes = 0x80;
 // The mask's bit b is mask[b >> 3] & (1 << (b & 7)).
 using OcclusionMask = std::array<u8, kOcclusionMaskBytes>;
@@ -45,10 +47,11 @@ inline constexpr float kOcclusionCellSize = 4.0f;
 // Core header +0xa8's block: the centre (4 floats) and 8 masks.
 inline constexpr std::size_t kOcclusionOctantBlockSize = 0x10 + 8 * kOcclusionMaskBytes;
 
+// One populated cell of the grid and the mask it names.
 struct OcclusionCell {
-    u16 x = 0;
-    u16 y = 0;
-    u16 z = 0;
+    u16 x = 0;     // the cell coordinate on X
+    u16 y = 0;     // the cell coordinate on Y
+    u16 z = 0;     // the cell coordinate on Z
     u16 mask = 0;  // into OcclusionGrid::masks
 
     bool operator==(const OcclusionCell&) const = default;
@@ -57,9 +60,10 @@ struct OcclusionCell {
 // The octant override: BuildOcclVisibility picks mask (camera.x > c.x) * 4 +
 // (camera.y > c.y) * 2 + (camera.z > c.z), strictly.
 struct OcclusionOctants {
-    std::array<float, 4> centre{};  // x, y, z and a fourth word (0 in retail)
-    std::array<OcclusionMask, 8> masks{};
+    std::array<float, 4> centre{};         // x, y, z and a fourth word (0 in retail)
+    std::array<OcclusionMask, 8> masks{};  // one per octant, by the index above
 
+    // Returns the mask of the octant `camera` is in.
     const OcclusionMask& mask_for(const std::array<float, 3>& camera) const;
 };
 
@@ -102,14 +106,15 @@ OcclusionOctants read_occlusion_octants(Game game, ByteView block);
 // it by (tfrag: header byte 0x3d; tie: the instance's occlusion index; moby:
 // the instance's spawn id).
 struct OcclusionMapping {
-    s32 bit_index = 0;
-    s32 occlusion_id = 0;
+    s32 bit_index = 0;     // the mask bit the object tests
+    s32 occlusion_id = 0;  // the key the loader matches the object by
 };
 
+// The gameplay file's occlusion mappings, one list per kind of object.
 struct OcclusionMappings {
-    std::vector<OcclusionMapping> tfrag;
-    std::vector<OcclusionMapping> tie;
-    std::vector<OcclusionMapping> moby;
+    std::vector<OcclusionMapping> tfrag;  // the tfrags' records
+    std::vector<OcclusionMapping> tie;    // the tie instances' records
+    std::vector<OcclusionMapping> moby;   // the moby instances' records
 };
 
 // `s32 tfrag_count, tie_count, moby_count, pad`, then the records in that order.
@@ -123,6 +128,7 @@ std::optional<OcclusionMappings> read_gameplay_occlusion_mappings(const Gameplay
 // An object's load-time occlusion word: the high byte is the mask byte, the
 // low byte the bit in it.
 struct OcclusionBits {
+    // The word as the loader stores it.
     u16 word = 0;
 
     // Bit 1023, which every frame mask has set: the loader's "always visible".
@@ -131,10 +137,13 @@ struct OcclusionBits {
     // (bit >> 3) << 8 | 1 << (bit & 7), truncated to 16 bits as the loader's sh.
     static OcclusionBits from_bit(s32 bit);
 
+    // Returns the word that is always visible.
     static OcclusionBits always() { return {kAlways}; }
 
+    // Returns the index of the mask byte the object tests.
     u8 byte() const { return static_cast<u8>(word >> 8); }
 
+    // Returns the bit the object tests in that byte, as a one-bit mask.
     u8 bit() const { return static_cast<u8>(word); }
 
     // The renderers' test: mask[byte] & bit. A byte past 0x7f (a bit index of
@@ -154,9 +163,9 @@ struct LevelOcclusion {
     bool tfrag_out_of_date = false;
     // The ties took the positional path.
     bool ties_positional = false;
-    // Ties / culled mobys without a mapping ("occlusion out of date on
-    // ties/mobys").
+    // Ties without a mapping ("occlusion out of date on ties").
     std::size_t ties_not_found = 0;
+    // Culled mobys without a mapping ("occlusion out of date on mobys").
     std::size_t mobys_not_found = 0;
 };
 
@@ -210,20 +219,21 @@ enum class OcclusionMode : u8 {
 // 2 by UpdateModeFreeze for the frame that follows.
 enum class OcclusionFallback : u8 {
     Neighbours = 0,  // the 6 face neighbours (nearer side first), else the previous mask
-    AllVisible = 1,
-    Octants = 2,  // the octant override if the level has one, else the previous mask
+    AllVisible = 1,  // every object drawn
+    Octants = 2,     // the octant override if the level has one, else the previous mask
 };
 
 // Where the "previous mask" (0x15f610) points.
 enum class OcclusionPrevious : u8 {
-    None,
-    Grid,
-    Union,
+    None,   // no mask kept yet
+    Grid,   // the mask of a grid cell, m_previous_mask
+    Union,  // the neighbour cells' union, m_union
 };
 
 // The per-frame state of UpdateOcclusion / BuildOcclVisibility.
 class OcclusionState {
 public:
+    // Starts with every object visible and no previous mask.
     OcclusionState();
 
     // UpdateOcclusion (0x2193f8) for one frame: `camera` is the render
@@ -237,16 +247,20 @@ public:
         const std::array<float, 3>& camera
     );
 
+    // Returns the mask of the last frame.
     const OcclusionMask& mask() const { return m_mask; }
 
+    // Returns where the previous mask points.
     OcclusionPrevious previous() const { return m_previous; }
 
+    // Returns the grid mask index kept when previous() is Grid.
     u16 previous_grid_mask() const { return m_previous_mask; }
 
     // The camera's own cell was not in the grid (0x15f60c).
     bool missed() const { return m_missed; }
 
 private:
+    // BuildOcclVisibility for an Active frame: the camera cell's mask, else the fallback.
     void build(
         const OcclusionGrid& grid,
         OcclusionFallback fallback,
@@ -254,11 +268,11 @@ private:
         const std::array<float, 3>& camera
     );
 
-    OcclusionMask m_mask;
+    OcclusionMask m_mask;   // 0x174180: the frame's mask
     OcclusionMask m_union;  // 0x174200: the neighbour cells' masks or'd
-    OcclusionPrevious m_previous = OcclusionPrevious::None;
-    u16 m_previous_mask = 0;
-    bool m_missed = false;
+    OcclusionPrevious m_previous = OcclusionPrevious::None;  // 0x15f610
+    u16 m_previous_mask = 0;  // the grid mask index the previous mask came from
+    bool m_missed = false;    // 0x15f60c: the camera's cell was not in the grid
 };
 
 }  // namespace openrac::assets

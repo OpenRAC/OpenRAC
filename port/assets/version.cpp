@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The version table that version.h declares, with the names of the games and regions and the
+// lookups by id, key, boot executable and serial.
 
 #include "assets/version.h"
 

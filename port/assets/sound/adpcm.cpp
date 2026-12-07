@@ -142,6 +142,7 @@ std::vector<u8> encode_adpcm(std::span<const s16> samples, bool loop) {
 
         // The hardware's five filters, each with the shifts the disc's own samples use.
         for (int filter = 0; filter < filters; ++filter) {
+            // Each filter is tried with every shift; the smallest error wins.
             for (int shift = 0; shift <= 12; ++shift) {
                 FrameTry candidate = try_frame(frame, filter, shift, history);
 

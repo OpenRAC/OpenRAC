@@ -61,13 +61,13 @@ struct ShrubClassHeader {
     s16 o_class = 0;               // 0x24
     s16 s_class = 0;               // 0x26
     s16 packet_count = 0;          // 0x28: the packet table at 0x40
-    s16 pad_2a = 0;
-    s32 normals_offset = 0;  // 0x2c: 24 normals
-    s32 pad_30 = 0;
-    s16 drawn_count = 0;  // 0x34..: run-time counters
-    s16 scis_count = 0;
-    s16 billboard_count = 0;
-    std::array<s16, 3> pad_3a{};
+    s16 pad_2a = 0;                // 0x2a: padding
+    s32 normals_offset = 0;        // 0x2c: 24 normals
+    s32 pad_30 = 0;                // 0x30: padding
+    s16 drawn_count = 0;           // 0x34..: run-time counters
+    s16 scis_count = 0;            // 0x36: run time
+    s16 billboard_count = 0;       // 0x38: run time
+    std::array<s16, 3> pad_3a{};   // 0x3a: padding
 };
 
 static_assert(sizeof(ShrubClassHeader) == 0x40);
@@ -75,7 +75,7 @@ static_assert(sizeof(ShrubClassHeader) == 0x40);
 // A packet table entry (8 bytes) at blob + 0x40.
 struct ShrubPacketEntry {
     s32 offset = 0;  // the VIF list, blob-relative
-    s32 size = 0;
+    s32 size = 0;    // the VIF list's length in bytes
 
     bool operator==(const ShrubPacketEntry&) const = default;
 };
@@ -94,21 +94,26 @@ static_assert(sizeof(ShrubPacketHeader) == 0x10);
 
 // A vertex GIF tag: the GIFtag VU1 copies, and its GS slot in the fourth word.
 struct ShrubGifTag {
-    u64 tag = 0;     // NLOOP, EOP, PRE, PRIM, FLG, NREG
-    u32 tag_hi = 0;  // REGS bits 0..31 (0x412: ST, RGBAQ, XYZF2)
-    s32 gs_packet_offset = 0;
+    u64 tag = 0;               // NLOOP, EOP, PRE, PRIM, FLG, NREG
+    u32 tag_hi = 0;            // REGS bits 0..31 (0x412: ST, RGBAQ, XYZF2)
+    s32 gs_packet_offset = 0;  // the GS-packet slot VU1 copies the tag to
 
+    // Returns NLOOP: how many vertices the tag's draw has.
     u32 nloop() const { return static_cast<u32>(tag & 0x7fff); }
 
+    // Returns EOP: true on the last tag of the GS packet.
     bool eop() const { return ((tag >> 15) & 1) != 0; }
 
+    // Returns PRE: true when the tag's PRIM field is sent to the GS.
     bool pre() const { return ((tag >> 46) & 1) != 0; }
 
     // GS primitive: 3 = triangle list, 4 = triangle strip.
     u8 prim() const { return static_cast<u8>((tag >> 47) & 7); }
 
+    // Returns FLG: the GIF data format (0 = PACKED).
     u8 flg() const { return static_cast<u8>((tag >> 58) & 3); }
 
+    // Returns NREG: how many registers REGS names.
     u8 nreg() const { return static_cast<u8>(tag >> 60); }
 };
 
@@ -116,10 +121,10 @@ static_assert(sizeof(ShrubGifTag) == 0x10);
 
 // The four register values the class init writes over an ad-gif block.
 struct ShrubGsRegisters {
-    u64 tex1 = 0;
-    u64 clamp = 0;
-    u64 miptbp1 = 0;
-    u64 tex0 = 0;
+    u64 tex1 = 0;     // TEX1_1: LOD and filters
+    u64 clamp = 0;    // CLAMP_1: wrap modes
+    u64 miptbp1 = 0;  // MIPTBP1_1: mip levels 1..3
+    u64 tex0 = 0;     // TEX0_1: the base level and palette
 
     bool operator==(const ShrubGsRegisters&) const = default;
 };
@@ -127,10 +132,10 @@ struct ShrubGsRegisters {
 // An ad-gif block (4 A+D quadwords). VU1 writes its own A+D GIF tag in front,
 // so a block takes 5 GS-packet quadwords.
 struct ShrubAdGifs {
-    AdGif tex1;
-    AdGif clamp;
-    AdGif miptbp1;
-    AdGif tex0;  // data_lo = the class texture slot (patched to a real TEX0 at load)
+    AdGif tex1;     // TEX1; its w lane is the block's GS-packet slot
+    AdGif clamp;    // CLAMP
+    AdGif miptbp1;  // MIPTBP1
+    AdGif tex0;     // data_lo = the class texture slot (patched to a real TEX0 at load)
 
     // The block's GS-packet slot: the w lane of the TEX1 quadword.
     s32 gs_packet_offset() const { return tex1.w_lane(); }
@@ -138,6 +143,7 @@ struct ShrubAdGifs {
     // TEX1 K, 1/16 mip levels (-142..-110 on the disc), and in mip levels.
     s16 lod_k_raw() const { return assets::lod_k_raw(tex1.data_lo); }
 
+    // Returns TEX1 K in mip levels.
     f32 lod_k() const { return static_cast<f32>(lod_k_raw()) / 16.0f; }
 
     // CLAMP WMS / WMT: true = clamp, false = repeat.
@@ -157,18 +163,18 @@ static_assert(sizeof(ShrubAdGifs) == 0x40);
 
 // Vertex part 1 and part 2 as VU1 sees them (V4_16 signed).
 struct ShrubVertexPart1 {
-    s16 x = 0;
-    s16 y = 0;
-    s16 z = 0;
-    s16 gs_packet_offset = 0;
+    s16 x = 0;                 // class space; x scale / 1024
+    s16 y = 0;                 // as x
+    s16 z = 0;                 // as x
+    s16 gs_packet_offset = 0;  // the vertex's ST slot in the GS packet
 };
 
 // The second half of a vertex: texture coordinates, Q, and the normal index with the stop flag.
 struct ShrubVertexPart2 {
-    s16 s = 0;
-    s16 t = 0;
-    s16 q = 0;
-    u16 n_and_stop = 0;
+    s16 s = 0;           // S, 1/4096
+    s16 t = 0;           // T, 1/4096
+    s16 q = 0;           // multiplies the perspective Q
+    u16 n_and_stop = 0;  // the normal index and the stop flag, as ShrubVertex splits them
 };
 
 // One vertex as VU1 processes it.
@@ -180,8 +186,10 @@ struct ShrubVertex {
     u8 normal = 0;                  // 0..23: class normal and palette entry
     u8 stop = 0;                    // 1 on the vertex whose flag ends VU1's loop
 
+    // Returns the position in class units, given the class header's scale.
     std::array<f32, 3> class_position(f32 class_scale) const;
 
+    // Returns the texture coordinates as floats (st / 4096).
     std::array<f32, 2> uv() const { return {st[0] / 4096.0f, st[1] / 4096.0f}; }
 
     bool operator==(const ShrubVertex&) const = default;
@@ -200,10 +208,10 @@ struct ShrubDraw {
 
 // A triangle of packet vertex indices and the class texture slot in effect.
 struct ShrubTriangle {
-    u16 a = 0;
-    u16 b = 0;
-    u16 c = 0;
-    u16 texture = 0;
+    u16 a = 0;        // first corner, an index into ShrubPacket::vertices
+    u16 b = 0;        // second corner
+    u16 c = 0;        // third corner
+    u16 texture = 0;  // the class texture slot
 
     bool operator==(const ShrubTriangle&) const = default;
 };
@@ -211,24 +219,26 @@ struct ShrubTriangle {
 // One packet of a shrub class: the records VU1 reads from its input buffer and the draws that the
 // GIF makes of them.
 struct ShrubPacket {
-    ShrubPacketEntry entry;
-    ShrubPacketHeader header;
-    std::vector<ShrubGifTag> gif_tags;
-    std::vector<ShrubAdGifs> ad_gifs;
+    ShrubPacketEntry entry;               // its packet table entry
+    ShrubPacketHeader header;             // input-buffer quadword 0
+    std::vector<ShrubGifTag> gif_tags;    // gif_tag_count entries
+    std::vector<ShrubAdGifs> ad_gifs;     // texture_count entries
     std::vector<ShrubVertexPart1> part1;  // vertex_count entries
-    std::vector<ShrubVertexPart2> part2;
-    std::vector<ShrubVertex> vertices;  // the stop + 4 vertices VU1 writes
-    std::vector<ShrubDraw> draws;
+    std::vector<ShrubVertexPart2> part2;  // vertex_count entries
+    std::vector<ShrubVertex> vertices;    // the stop + 4 vertices VU1 writes
+    std::vector<ShrubDraw> draws;         // one per GIF tag, in GS order
 };
 
 // The billboard registers after the class init (see ShrubBillboard).
 struct ShrubBillboardRegisters {
-    u64 tex1 = 0;
-    u64 tex0 = 0;
-    u64 miptbp1 = 0;
+    u64 tex1 = 0;     // TEX1_1: LOD and filters
+    u64 tex0 = 0;     // TEX0_1: the base level and palette
+    u64 miptbp1 = 0;  // MIPTBP1_1: mip levels 1..3
 
+    // Returns TEX1 MXL: the highest mip level.
     u32 mxl() const { return static_cast<u32>((tex1 >> 2) & 7); }
 
+    // Returns TEX1 K in mip levels.
     f32 lod_k() const;
 };
 
@@ -257,10 +267,10 @@ static_assert(sizeof(ShrubBillboard) == 0x40);
 // One parsed shrub class: the header, its packets, the 24 light normals and the optional far-LOD
 // billboard.
 struct ShrubClass {
-    ShrubClassHeader header;
-    std::vector<ShrubPacket> packets;
+    ShrubClassHeader header;                  // the header at byte 0
+    std::vector<ShrubPacket> packets;         // in packet table order
     std::vector<std::array<s16, 4>> normals;  // 24, unit in 1/32767
-    std::optional<ShrubBillboard> billboard;
+    std::optional<ShrubBillboard> billboard;  // empty when billboard_offset is 0
 
     // The unit normal of a normal index; empty past the table.
     std::optional<std::array<f32, 3>> normal(u8 index) const;
@@ -286,8 +296,8 @@ Mesh shrub_mesh(const ShrubClass& shrub);
 
 // A level shrub class: its core table entry and the parsed blob.
 struct LevelShrubClass {
-    CoreShrubClassEntry entry;
-    ShrubClass shrub;
+    CoreShrubClassEntry entry;  // its shrub class table entry
+    ShrubClass shrub;           // the class read from its blob
 };
 
 // Every class of the shrub class table that has a blob, in table order; `core_data` is the whole
@@ -296,7 +306,9 @@ std::vector<LevelShrubClass> parse_level_shrub_classes(
     std::span<const CoreShrubClassEntry> table, ByteView core_data
 );
 
-// --- Billboards (ShrubProc, level01 0x29cdf0 = boot 0x228be8)
+// ---- Billboards ----
+
+// The billboard and fade arithmetic follows ShrubProc (level01 0x29cdf0 = boot 0x228be8).
 
 // The matrix block's column-2 w word the level loader builds (level01
 // 0x255958): lo | hi << 16 with lo = min(trunc((|c0| + |c1|) / 2 * 4096),
@@ -332,15 +344,18 @@ std::array<std::array<f32, 3>, 4> billboard_corners(
 // centre, d = the run-time draw distance, f = the class's billboard byte F
 // (empty: no billboard). A billboard alpha of 0 is listed but never drawn.
 struct ShrubFade {
-    std::optional<u8> mesh;
-    std::optional<u8> billboard;
+    std::optional<u8> mesh;       // the mesh's alpha; empty when the mesh is not drawn
+    std::optional<u8> billboard;  // the billboard's alpha; empty when it is not listed
 
     bool operator==(const ShrubFade&) const = default;
 };
 
+// Returns the mesh and billboard alphas for `z`, `d` and `f`, as described on ShrubFade.
 ShrubFade shrub_fade(f32 z, f32 d, std::optional<u8> f);
 
-// --- Wind sway (mode_bits & 6; level01 0x29d4f8..0x29d670)
+// ---- Wind sway ----
+
+// The sway is ShrubProc's path for mode_bits & 6 (level01 0x29d4f8..0x29d670).
 
 // ShrubProc's sway constants (its vf8 and vf9): gust scale, sway amplitude, x
 // and y lean weights; gust depth, range squared (world units), 1 / range
@@ -361,7 +376,7 @@ std::optional<std::array<f32, 2>> wind_sway(
     u16 mode, u32 block, u32 tick, const std::array<f32, 3>& rel
 );
 
-// --- Instances
+// ---- Instances ----
 
 // The gameplay file's shrub class list pointer (an s32 count, then count x s32).
 constexpr std::size_t kGameplayShrubClasses = 0x38;
@@ -371,19 +386,21 @@ constexpr std::size_t kGameplayShrubInstances = 0x3c;
 // A gameplay shrub instance (0x70 bytes). Field use from the level loader
 // (level01 0x255958). There is no uid: an instance is its section index.
 struct ShrubInstance {
-    s32 o_class = 0;
+    s32 o_class = 0;        // the class number
     f32 draw_distance = 0;  // world units; the loader clamps it to >= 16 (and F + 24)
-    s32 unused_08 = 0;
-    s32 unused_0c = 0;  // no occlusion index: shrubs are not occlusion-culled
+    s32 unused_08 = 0;      // not read by the loader
+    s32 unused_0c = 0;      // no occlusion index: shrubs are not occlusion-culled
     // Class to world, column-major, translation in column 3; [3][3] is 0.01
     // on the disc and kept raw.
     std::array<std::array<f32, 4>, 4> matrix{};
     // Base colour r, g, b 0..255; the loader packs r | g << 8 | b << 16 | 0x80 << 24.
     std::array<s32, 3> colour{};
+    // Not read by the loader.
     s32 unused_5c = 0;
     // Light set select (low 16 bits): bits 0..3 set A, 4..7 set B, 8..15 the
     // blend weight of B (0 = A only).
     s32 dir_lights = 0;
+    // Not read by the loader.
     std::array<s32, 3> unused_64{};
 
     // The matrix with [3][3] = 1.
@@ -397,8 +414,8 @@ struct ShrubInstance {
 
     // The light set selector split into its fields.
     struct LightSets {
-        u8 a = 0;
-        u8 b = 0;
+        u8 a = 0;            // set A's index
+        u8 b = 0;            // set B's index
         u8 weight_of_b = 0;  // 1/256
 
         bool operator==(const LightSets&) const = default;

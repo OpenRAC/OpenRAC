@@ -49,6 +49,7 @@ struct Code {
     std::size_t offset = 0;  // byte offset of the code word in the list
     ByteView data;           // inline payload
 
+    // True for an UNPACK command (bits 6 and 5 of cmd both set).
     bool is_unpack() const { return (cmd & 0x60) == 0x60; }
 
     // 0..3 for 1..4 components.
