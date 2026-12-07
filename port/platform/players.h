@@ -39,8 +39,10 @@ inline constexpr std::string_view kKeyboardFallback = "keyboard-fallback";
 // What each player reads from, as the file says it: "auto", ids, "keyboard", "keyboard-fallback" or
 // "none".
 struct Players {
+    // Each player's names, in the order the file gives them.
     std::array<std::vector<std::string>, kPlayers> wants;
 
+    // The same names for every player.
     bool operator==(const Players&) const = default;
 };
 
@@ -61,9 +63,10 @@ std::string player_value(const std::vector<std::string>& names);
 // Which controller, by its place in `connected` (the controllers' ids, in the order they were
 // connected), each player reads, -1 for none; and which player has the keyboard, -1 none.
 struct Assignment {
-    std::array<int, kPlayers> pad{-1, -1};
-    int keyboard = -1;
+    std::array<int, kPlayers> pad{-1, -1};  // each player's controller, -1 for none
+    int keyboard = -1;                      // the player with the keyboard, -1 for none
 
+    // The same controllers and keyboard for every player.
     bool operator==(const Assignment&) const = default;
 };
 

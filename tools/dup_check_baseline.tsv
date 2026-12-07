@@ -36,12 +36,11 @@ port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	17b64b2f9372483
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	6e5801d4bb92088894dfd805
 port/audio/ui_sounds.cpp	port/audio/ui_sounds.cpp	a3bed82b79599510e10c353d
 port/common/hdr.h	port/enhanced/lighting/environment_merge_policy.cpp	3445dc05defcf4ab146818af
-port/common/json.cpp	port/common/json.cpp	a68f461a6eca1f02f3a46fc1
 port/common/ps2_float.cpp	port/common/ps2_float.cpp	8dcc8e3c10b1f79f69b758f5
-port/common/result.h	port/common/result.h	57fe1f1bd3eadfca6c129ace
-port/common/result.h	port/common/result.h	a3cac395812b49947f0f8657
+port/common/result.h	port/common/result.h	394ed4a23fc62a16342526e0	Result<void, E> repeats Result<T, E>'s error side (a specialisation)
+port/common/result.h	port/common/result.h	5f09617f99b8d2e33e0ad6c0	Result<void, E> repeats Result<T, E>'s error side (a specialisation)
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	4520dd246af09a98b58f4e11
-port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	4797befe96c6bcadc253bd35	Two upscalers' contexts set up alike; each follows its own vendor SDK.
+port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	4797befe96c6bcadc253bd35	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	56b6cfe751f9eb37bc5c4277
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	a498cadbd454d83675d763d1
 port/enhanced/asr/asr_context.cpp	port/enhanced/fsr3/sdk_context.cpp	c6c5ca498cec2b4f141ace44
@@ -134,7 +133,7 @@ port/game/common/debug/capture.cpp	port/game/common/frontend/state.h	0319e1fe431
 port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/debug/capture.cpp	port/game/common/frontend/world.cpp	f4afb31f0b98a8bd609d789a
 port/game/common/debug/capture.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
-port/game/common/debug/capture.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	Include lists alike by accident: every path string is one placeholder.
+port/game/common/debug/capture.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug/drawer.cpp	port/game/common/debug/menu_window.cpp	883a1081b8543eb38ffecb64
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	06bfa4b6aa787afd1c81a0fb
 port/game/common/debug/material_presets.h	port/game/common/debug/material_presets.h	60f3d1ce526bfba6dc6f854f
@@ -147,8 +146,8 @@ port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cp
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_controls.cpp	435071c7048383f7ffe14d58
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_items.cpp	edda38ee7f90dd544ece23c6
 port/game/common/debug/menu_controls.cpp	port/game/common/debug/menu_keyboard_mouse.cpp	26008fbe260b00e3d13d3fd0
-port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b4dc89e9cf156d0badec80a6	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b6a62204deb30457c7616a50	Tables of string pairs alike by accident: every string is one placeholder.
+port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/debug/menu_controls.cpp	port/game/common/key_prompts.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	071c9720505f9534927137c6
 port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	435071c7048383f7ffe14d58
 port/game/common/debug/menu_controls.cpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6	two tables alike by accident: the keys' presets and the page's defaults, the debug menu's rows
@@ -175,7 +174,7 @@ port/game/common/debug_overlay.cpp	port/game/common/frontend/world.cpp	f4afb31f0
 port/game/common/debug_overlay.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/debug_overlay.cpp	port/game/common/mods.cpp	94cf0b9c6395169d9b389917
 port/game/common/debug_overlay.cpp	port/game/common/program/vsync.cpp	3de5cdbadd0c6736b5aec15d
-port/game/common/debug_overlay.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	Include lists alike by accident: every path string is one placeholder.
+port/game/common/debug_overlay.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/debug_overlay.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
 port/game/common/exit_menu.cpp	port/game/common/mod_ui.cpp	40f061f2c78cc733574c34e8
 port/game/common/frontend.cpp	port/game/common/frontend/input.cpp	fcbb9f97f3aa3ac05190e255
@@ -185,7 +184,7 @@ port/game/common/frontend.cpp	port/game/common/frontend/state.h	0319e1fe43159ed6
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	047f0b31fd78ad5a4bc49338
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/frontend.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
-port/game/common/frontend.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	Include lists alike by accident: every path string is one placeholder.
+port/game/common/frontend.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/camera_latch.cpp	port/game/common/frontend/camera_latch.cpp	99f140dad13e68c2305134a1
 port/game/common/frontend/camera_latch.cpp	port/game/rac2/host/weapon_shots.c	a3f4d26f32b345a8df18703b
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	0a98f3b090c5c4ba0be3117d
@@ -210,9 +209,9 @@ port/game/common/frontend/interpolation.cpp	port/game/common/main.cpp	177e51e8ee
 port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/state.h	166bbb66836d1229cc19b05c
 port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	a4ddc063cd3483775c49af84
 port/game/common/frontend/scene_frame.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
-port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	Include lists alike by accident: every path string is one placeholder.
+port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
-port/game/common/frontend/split_views.cpp	port/game/common/frontend/views.cpp	458269602b183dc6fe1af84f	Split screen and window views clear the same frame hand-offs; each list differs by a field.
+port/game/common/frontend/split_views.cpp	port/game/common/frontend/views.cpp	458269602b183dc6fe1af84f	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/state.h	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/frontend/state.h	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/frontend/state.h	port/game/common/mod_api/internal.h	8539b4ca142a4f5b9f7677b0
@@ -223,22 +222,22 @@ port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	d28a8e8b
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	e6ee9ee57e47c14d400b74f8
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	ed77b95583c51b6844c2f742
 port/game/common/frontend/world.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
-port/game/common/frontend/world.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	Include lists alike by accident: every path string is one placeholder.
+port/game/common/frontend/world.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/include/openrac/frame.h	port/game/common/include/openrac/frame.h	19921107443d1b8861124d5f
 port/game/common/include/openrac/game_host.h	sdk/include/openrac/openrac_mod.h	3b6e791344930210f43e348e
 port/game/common/key_labels.h	port/game/common/key_labels.h	5f5ca29efbae200e44011d77
 port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	d1eed3805711a282e4d6e094
 port/game/common/key_labels.h	port/game/rac3-pal/host/mp_net.c	e71fbeffdc7be7cd810789c9
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	526108a996026a6affa37618	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	635cc254acb10b27e9d1f513	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/renderer/textures/sharp_cells.cpp	17454afd0dddcb576d505496	The same glyph edge blend in float and double; one helper would change the rounding.
-port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b4dc89e9cf156d0badec80a6	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b6a62204deb30457c7616a50	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b4dc89e9cf156d0badec80a6	Tables of string pairs alike by accident: every string is one placeholder.
-port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b6a62204deb30457c7616a50	Tables of string pairs alike by accident: every string is one placeholder.
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	526108a996026a6affa37618	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	635cc254acb10b27e9d1f513	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/textures/sharp_cells.cpp	17454afd0dddcb576d505496	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/canvas.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b4dc89e9cf156d0badec80a6	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
+port/game/common/key_prompts.cpp	port/renderer/ui/fps_counter.cpp	b6a62204deb30457c7616a50	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	8e8c32ea00e923f2ae4001c1	two tables of setting values: the keys' presets and the page's defaults
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	b4dc89e9cf156d0badec80a6
 port/game/common/keyboard_mouse/controls.hpp	port/game/common/keyboard_mouse/controls.hpp	b6a62204deb30457c7616a50
@@ -1132,7 +1131,7 @@ port/game/rac1/host/world.c	port/game/rac2/host/play.c	179df857650c281c949fcad4
 port/game/rac1/host/world.c	port/game/rac3-pal/host/play.c	179df857650c281c949fcad4
 port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b85c33a8b4688649bb659
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	71e4bca24bc2fe01b008a898
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	Each game's own keyboard and mouse setup; the games' tables differ around it.
+port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	c297f794adafc8dd611411ee
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
@@ -1560,7 +1559,6 @@ port/media/vlc.cpp	sdk/include/openrac/keys.h	46ce714e2ffe334ce9b25fce
 port/platform/bindings.cpp	port/platform/bindings.cpp	5ca2ef1d1b5cb00b339fb1c9
 port/platform/bindings.cpp	port/platform/bindings.cpp	c9de0e9002a05003eccf0214
 port/platform/bindings.cpp	port/platform/players.cpp	4134a38f3b5aa91f2dc1903c
-port/platform/bindings.cpp	port/platform/players.cpp	6ce44e52084f21d149ba7b66
 port/platform/bindings.cpp	port/platform/shortcut_keys.cpp	1f4b155a151610761eac5312
 port/platform/players.cpp	port/platform/shortcut_keys.cpp	ec155e94340c01dd232ad5db
 port/platform/window.h	port/renderer/vulkan/vkgl.h	7c5676d9a39417d603868116
@@ -1605,13 +1603,7 @@ port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/resources
 port/renderer/vulkan/presentation/hdr_output.cpp	port/renderer/vulkan/presentation/vkgl_present.cpp	525770772be62f73424b7817
 port/renderer/vulkan/presentation/vkgl_present.cpp	port/renderer/vulkan/vkgl_internal.h	99a233af478f4287e7158ce9
 port/runtime/guest.cpp	port/runtime/guest.cpp	5057ac1853101ec046497160
-port/runtime/guest.cpp	port/runtime/guest.cpp	697698ac779722515a48cddc
-port/runtime/guest.cpp	port/runtime/guest.cpp	7f6d360ca859c3754a9c5330
 port/runtime/guest.cpp	port/runtime/guest.cpp	9c8ac6ff7e2463d6caae0817
-port/runtime/guest.cpp	port/runtime/guest.cpp	ad85b9ba13b9379770842e09
-port/runtime/guest.cpp	port/runtime/guest.cpp	bd431e280c0426ad49dab7d5
-port/runtime/guest.cpp	port/runtime/guest.cpp	cb7e4d7c5f5b5b8f40f5803b
-port/runtime/guest.cpp	port/runtime/guest.cpp	ef9ee8682fd3a3e89fb8d658
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	466af86269449fdd677594bf
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	91922415086069c78ec2b1b9
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	a5c2d9e6f5bb32497f24b521
