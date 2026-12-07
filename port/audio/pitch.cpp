@@ -17,6 +17,7 @@ double ps1_note_speed(std::int8_t center_note, std::int8_t center_fine, int note
     const bool ps1 = center_note >= 0;
     const int centre = ps1 ? center_note : -center_note;
     const double speed = note_speed(centre, static_cast<std::uint8_t>(center_fine), note, fine);
+
     return ps1 ? speed * 44100.0 / 48000.0 : speed;
 }
 
@@ -24,6 +25,7 @@ std::pair<std::int16_t, std::int16_t> pitch_bend(
     const assets::Tone& tone, int bend, int modulation, int note, int fine
 ) {
     const int base = (note << 7) + fine + modulation;
+
     const int v = bend >= 0 ? tone.bend_up * (bend << 7) / 0x7fff + base
                             : tone.bend_down * (bend << 7) / 0x8000 + base;
     return {static_cast<std::int16_t>(v / 128), static_cast<std::int16_t>(v % 128)};

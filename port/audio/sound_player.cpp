@@ -38,6 +38,7 @@ int wrap_degrees(int pan) {
 // truncated. The library keeps it as a table; it is computed here.
 std::array<std::int16_t, 2> pan_curve(int i) {
     const double a = i * 0.5 * std::numbers::pi / 180.0;
+
     return {
         static_cast<std::int16_t>(0x3fff * std::cos(a)),
         static_cast<std::int16_t>(0x3fff * std::sin(a)),
@@ -67,6 +68,7 @@ std::array<std::int16_t, 2> make_volume(
     int vol1, int pan1, int vol2, int pan2, int vol3, int pan3
 ) {
     int vol = vol1 * 258;
+
     vol = vol * vol2 / 0x7f;
     vol = vol * vol3 / 0x7f;
 
@@ -76,19 +78,23 @@ std::array<std::int16_t, 2> make_volume(
     }
 
     int pan = wrap_degrees(pan1 + pan2 + pan3);
+
     // 0 degrees is straight ahead: the curve starts a quarter turn left.
     pan = pan >= 270 ? pan - 270 : pan + 90;
     const bool mirrored = pan >= 180;
     const auto c = pan_curve(mirrored ? pan - 180 : pan);
     const auto a = static_cast<std::int16_t>(c[0] * vol / 0x3fff);
     const auto b = static_cast<std::int16_t>(c[1] * vol / 0x3fff);
+
     return mirrored ? std::array<std::int16_t, 2>{b, a} : std::array<std::int16_t, 2>{a, b};
 }
 
 std::int16_t group_volume(std::int16_t volume, std::int32_t master) {
     std::int32_t v = std::min<std::int32_t>(volume, 0x7ffe);
+
     v = v * master / 0x400;
     const int sign = v < 0 ? -1 : 1;
+
     return static_cast<std::int16_t>(v * v / 0x7ffe * sign);
 }
 
@@ -133,6 +139,7 @@ void replace_sound_sample(
         }
 
         const auto offset = static_cast<std::uint32_t>(at);
+
         g.data[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-60));
         g.data[3] = 0;
         std::memcpy(g.data.data() + 16, &offset, sizeof offset);
@@ -230,6 +237,7 @@ BankHandle SoundPlayer::load_bank_at(
     }
 
     auto b = std::make_unique<Bank>();
+
     b->bank = assets::parse_sound_bank(file);
 
     // New samples go in before the voices' copy of the samples is made.
@@ -265,6 +273,7 @@ BankHandle SoundPlayer::load_bank_at(
     b->grain_state.assign(b->bank.grains.size(), 0);
     m_banks.emplace(handle, std::move(b));
     m_next_bank = std::max(m_next_bank, handle + 1);
+
     return handle;
 }
 
@@ -312,6 +321,7 @@ void SoundPlayer::unload_bank(BankHandle bank) {
 
 const assets::SoundBank* SoundPlayer::bank(BankHandle bank) const {
     const auto it = m_banks.find(bank);
+
     return it == m_banks.end() ? nullptr : &it->second->bank;
 }
 
@@ -374,6 +384,7 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
     }
 
     auto s = std::make_unique<Script>();
+
     s->handle = m_next_sound++;
 
     // The handle counter wrapped around: skip 0, which means no sound.
@@ -404,7 +415,9 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
     }
 
     const SoundHandle handle = s->handle;
+
     m_scripts.emplace(handle, std::move(s));
+
     return handle;
 }
 
@@ -483,6 +496,7 @@ void SoundPlayer::set_master_volume(std::size_t group, std::int32_t volume) {
         // Each voice of the sound gets its volume again, scaled by the new master.
         for (const std::size_t v : voices_of(*s)) {
             const Slot& slot = m_slots[v];
+
             m_mixer.voice(v).set_gain(slot_gain(slot.base, volume));
         }
     }
@@ -522,6 +536,7 @@ void SoundPlayer::continue_groups(std::uint32_t mask) {
         // the pitch.
         for (const std::size_t v : voices_of(*s)) {
             const Slot& slot = m_slots[v];
+
             m_mixer.voice(v).set_gain(slot_gain(slot.base, master));
         }
 
@@ -542,6 +557,7 @@ void SoundPlayer::render(std::span<float> interleaved) {
 
         m_frame_in_tick = (m_frame_in_tick + 1) % kFramesPerTick;
         const auto out = m_mixer.mix();
+
         interleaved[i] = out[0];
         interleaved[i + 1] = out[1];
     }
@@ -602,6 +618,7 @@ std::size_t SoundPlayer::sounds_playing() const {
 bool SoundPlayer::owns(const Script& s, std::size_t v) const {
     const Slot& slot = m_slots[v];
     const Voice& voice = m_mixer.voices()[v];
+
     return slot.owner == s.handle && voice.generation() == slot.generation && voice.active();
 }
 
@@ -714,6 +731,7 @@ void SoundPlayer::start_tone(Script& s, const assets::Tone& tone) {
     }
 
     Slot& slot = m_slots[*v];
+
     slot.owner = s.handle;
     slot.started = m_ticks;
     slot.priority = tone.priority;
@@ -723,6 +741,7 @@ void SoundPlayer::start_tone(Script& s, const assets::Tone& tone) {
     slot.base = make_volume(127, 0, s.volume, s.pan, vol, pan);
     Voice& voice = m_mixer.voice(*v);
     const auto pcm = s.bank->pcm.find(tone.sample_offset);
+
     const auto shape =
         s.bank->envelopes.find(static_cast<std::uint32_t>(tone.adsr2) << 16 | tone.adsr1);
     voice.key_on(
@@ -774,6 +793,7 @@ void SoundPlayer::apply_volume(Script& s, std::int32_t volume, std::int32_t pan)
     // Every voice of the sound is recomputed from the new sound volume and pan.
     for (const std::size_t v : voices_of(s)) {
         Slot& slot = m_slots[v];
+
         slot.base = make_volume(127, 0, s.volume, s.pan, slot.tone_volume, slot.tone_pan);
 
         // Paused sounds stay silent: they get the volume when they continue.
@@ -811,6 +831,7 @@ void SoundPlayer::tick_lfos(Script& s) {
         }
 
         const std::int32_t step = l.next_step >> 16;
+
         l.next_step += static_cast<std::int32_t>(2 * l.step_size);
 
         // The phase is a 27-bit fixed-point number: wrap it at the end of a cycle.
@@ -999,11 +1020,13 @@ void SoundPlayer::run_grain(Script& s) {
             break;
         case GrainType::Stop:
             s.done = true;
+
             // An explicit Stop releases the sound's tones, including samples that loop. Merely
             // reaching the last grain still lets a tone play out naturally.
             for (const std::size_t v : voices_of(s)) {
                 m_mixer.voice(v).key_off();
             }
+
             break;
         case GrainType::RandPlay: {
             const std::int32_t options = std::max<std::int32_t>(p[0], 1);

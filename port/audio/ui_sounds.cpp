@@ -93,6 +93,7 @@ Shape shape_of(Sound s) {
         case Sound::Page:
             return {{{{Kind::Body, 0, 700, 1150, 40, 2, 18, 90, 0.08f}}}, 1};
     }
+
     return {{}, 0};
 }
 
@@ -139,11 +140,15 @@ struct Room {
             feedback[i] =
                 std::pow(10.0f, -3.0f * static_cast<float>(lengths[i]) / (kRoomSeconds * kRate));
         }
+
         float energy = 0.0f;
+
         for (int n = 0; n < kRate / 2; ++n) {
             const float y = step(n == 0 ? 1.0f : 0.0f);
+
             energy += y * y;
         }
+
         scale = 1.0f / std::sqrt(std::max(energy, 1e-9f));
         clear();
     }
@@ -151,16 +156,20 @@ struct Room {
     float step(float x) {
         std::array<float, 4> out{};
         float sum = 0.0f;
+
         for (std::size_t i = 0; i < 4; ++i) {
             out[i] = lines[i][static_cast<std::size_t>(at[i])];
             sum += out[i];
         }
+
         for (std::size_t i = 0; i < 4; ++i) {
             // Householder: each line takes the others' and gives back its own, inverted.
             const float mixed = out[i] - 0.5f * sum;
+
             lines[i][static_cast<std::size_t>(at[i])] = x + feedback[i] * mixed;
             at[i] = (at[i] + 1) % static_cast<int>(lines[i].size());
         }
+
         return 0.5f * sum * scale;
     }
 
@@ -168,6 +177,7 @@ struct Room {
         for (auto& line : lines) {
             std::fill(line.begin(), line.end(), 0.0f);
         }
+
         at = {};
     }
 };
@@ -193,6 +203,7 @@ struct State {
 
 State& state() {
     static State s;
+
     return s;
 }
 
@@ -220,47 +231,58 @@ void render(Voice& v, std::span<float> bus) {
     const float decay = std::max(1.0f, ms_to_samples(l.decay_ms));
     const float glide = ms_to_samples(l.glide_ms);
     const float tail_len = ms_to_samples(10.0f);
+
     for (float& out : bus) {
         if (v.at >= length || v.fade <= 0.0f) {
             v.sound = -1;
             return;
         }
+
         if (v.at < delay) {
             if (v.released) {
                 v.sound = -1;  // released before it began: it never sounds
                 return;
             }
+
             ++v.at;
             continue;
         }
+
         const float n = static_cast<float>(v.at - delay);
         const float k = glide > 0.0f ? std::min(n / glide, 1.0f) : 1.0f;
         const float ease = 1.0f - (1.0f - k) * (1.0f - k);
         // The pitch moves by ratio, as the ear hears it.
         const float hz = l.from_hz * std::pow(l.to_hz / l.from_hz, ease);
         float x = 0.0f;
+
         if (l.kind == Kind::Body) {
             v.phase += kTau * hz / kRate;
+
             if (v.phase > kTau) {
                 v.phase -= kTau;
             }
+
             x = static_cast<float>(std::sin(v.phase));
         } else {
             // A state-variable band-pass at `hz`, brought back to about a sine's level.
             const float g = 2.0f * std::sin(kPi * std::min(hz, 12000.0f) / kRate);
             const float damp = 1.0f / l.q;
             const float high = white(v.noise) - v.low - damp * v.band;
+
             v.band += g * high;
             v.low += g * v.band;
             x = v.band * damp * 2.5f;
         }
+
         // A raised-cosine start, then the fall; the last 10 ms brought to 0.
         const float env =
             n < attack ? 0.5f - 0.5f * std::cos(kPi * n / attack) : std::exp(-(n - attack) / decay);
         const float tail = std::min(1.0f, static_cast<float>(length - v.at) / tail_len);
+
         if (v.released) {
             v.fade -= release_step;
         }
+
         out += x * env * tail * std::max(v.fade, 0.0f) * l.gain;
         ++v.at;
     }
@@ -271,18 +293,25 @@ void render(Voice& v, std::span<float> bus) {
 void set_pickup_audio(int item, std::span<const std::int16_t> mono, unsigned rate) {
     State& s = state();
     std::lock_guard guard(s.lock);
+
     if (s.pickup_clip == item) {
         s.pickup_clip = -1;
         s.pickup_at = 0;
     }
+
     auto& clip = s.pickup_audio[item];
+
     clip.clear();
+
     if (!rate || mono.empty()) {
         return;
     }
+
     clip.resize(std::size_t(double(mono.size()) * kRate / rate));
+
     for (std::size_t i = 0; i < clip.size(); ++i) {
         const double at = double(i) * rate / kRate;
+
         const auto a = std::min(std::size_t(at), mono.size() - 1),
                    b = std::min(a + 1, mono.size() - 1);
         clip[i] = float((mono[a] + (mono[b] - mono[a]) * (at - a)) / 32768.0);
@@ -292,37 +321,50 @@ void set_pickup_audio(int item, std::span<const std::int16_t> mono, unsigned rat
 bool play_pickup_audio(int item) {
     State& s = state();
     std::lock_guard guard(s.lock);
+
     s.pickup_clip = -1;
     s.pickup_at = 0;
+
     if (item < 0) {
         return true;
     }
+
     const auto clip = s.pickup_audio.find(item);
+
     if (clip == s.pickup_audio.end() || clip->second.empty()) {
         return false;
     }
+
     s.pickup_clip = item;
     s.quiet = 0;
+
     return true;
 }
 
 void set_infobot_audio(std::span<const std::int16_t> mono, unsigned rate) {
     State& s = state();
     std::lock_guard guard(s.lock);
+
     s.infobot_audio = {};
     s.infobot_clip = -1;
     s.infobot_at = 0;
+
     if (!rate || mono.empty()) {
         return;
     }
+
     auto& clip = s.infobot_audio[0];
+
     clip.resize(std::size_t(double(mono.size()) * kRate / rate));
+
     for (std::size_t i = 0; i < clip.size(); ++i) {
         const double at = double(i) * rate / kRate;
+
         const auto a = std::min(std::size_t(at), mono.size() - 1),
                    b = std::min(a + 1, mono.size() - 1);
         clip[i] = float((mono[a] + (mono[b] - mono[a]) * (at - a)) / 32768.0);
     }
+
     s.infobot_audio[1].assign(clip.rbegin(), clip.rend());
 }
 
@@ -332,8 +374,10 @@ void play(Sound sound) {
     const int id = static_cast<int>(sound);
     const Clock::time_point now = Clock::now();
     std::lock_guard guard(s.lock);
+
     if (sound == Sound::InfobotOpen || sound == Sound::InfobotClose) {
         const int clip = sound == Sound::InfobotOpen ? 0 : 1;
+
         if (!s.infobot_audio[clip].empty()) {
             s.infobot_clip = clip;
             s.infobot_at = 0;
@@ -341,34 +385,42 @@ void play(Sound sound) {
             return;
         }
     }
+
     if (sound == Sound::Cursor) {
         if (s.cursor_played && now - s.cursor_at < kCursorGap) {
             return;
         }
+
         s.cursor_at = now;
         s.cursor_played = true;
     }
+
     // The same sound again: the one before it fades out under it, so they never stack.
     for (Voice& v : s.voices) {
         if (v.sound == id) {
             v.released = true;
         }
     }
+
     for (int i = 0; i < shape.count; ++i) {
         // A free voice, or else the oldest.
         Voice* slot = &s.voices[0];
+
         for (Voice& v : s.voices) {
             if (v.sound < 0) {
                 slot = &v;
                 break;
             }
+
             if (v.age < slot->age) {
                 slot = &v;
             }
         }
+
         *slot = Voice{shape.layers[static_cast<std::size_t>(i)], id, ++s.started};
         slot->noise += s.started * 0x6D2B79F5u;  // each burst its own grain
     }
+
     s.quiet = 0;
 }
 
@@ -376,48 +428,62 @@ void mix(std::span<float> interleaved) {
     State& s = state();
     std::lock_guard guard(s.lock);
     const std::size_t frames = interleaved.size() / 2;
+
     if (s.quiet >= kTailSamples) {
         return;  // nothing sounding, the room at rest
     }
+
     s.bus.assign(frames, 0.0f);
     s.pickup_bus.assign(frames, 0.0f);
+
     if (s.pickup_clip >= 0) {
         const auto& clip = s.pickup_audio[s.pickup_clip];
+
         for (std::size_t i = 0; i < frames && s.pickup_at < clip.size(); ++i) {
             s.pickup_bus[i] = clip[s.pickup_at++];
         }
+
         if (s.pickup_at >= clip.size()) {
             s.pickup_clip = -1;
         }
     }
+
     if (s.infobot_clip >= 0) {
         const auto& clip = s.infobot_audio[s.infobot_clip];
+
         for (std::size_t i = 0; i < frames && s.infobot_at < clip.size(); ++i) {
             s.bus[i] += clip[s.infobot_at++];
         }
+
         if (s.infobot_at >= clip.size()) {
             s.infobot_clip = -1;
         }
     }
+
     for (Voice& v : s.voices) {
         if (v.sound >= 0) {
             render(v, s.bus);
         }
     }
+
     const float a = std::exp(-2.0f * std::numbers::pi_v<float> * kLowPassHz / kRate);
+
     for (std::size_t f = 0; f < frames; ++f) {
         s.low_pass = (1.0f - a) * s.bus[f] + a * s.low_pass;
         const float dry = s.low_pass;
         const float sides[2] = {dry + kWet * s.left.step(dry), dry + kWet * s.right.step(dry)};
+
         for (std::size_t c = 0; c < 2; ++c) {
             interleaved[f * 2 + c] += sides[c] + s.pickup_bus[f];
         }
     }
+
     const bool still =
         std::any_of(s.voices.begin(), s.voices.end(), [](const Voice& v) { return v.sound >= 0; });
     s.quiet = (still || s.infobot_clip >= 0 || s.pickup_clip >= 0)
                   ? 0
                   : s.quiet + static_cast<int>(frames);
+
     if (s.quiet >= kTailSamples) {
         s.left.clear();
         s.right.clear();
@@ -446,12 +512,14 @@ void mix(std::span<std::int16_t> interleaved) {
 bool sounding() {
     State& s = state();
     std::lock_guard guard(s.lock);
+
     return s.quiet < kTailSamples;
 }
 
 void reset() {
     State& s = state();
     std::lock_guard guard(s.lock);
+
     s.voices = {};
     s.pickup_clip = -1;
     s.pickup_at = 0;

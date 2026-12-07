@@ -67,13 +67,16 @@ std::optional<SoundKey> parse_key(std::string_view text) {
 
 SoundKey stream_key(std::span<const std::uint8_t> start) {
     constexpr std::size_t kHeader = 0x30;
+
     // The body's size in the header, big-endian: without a header, only what there is.
     const std::size_t size = start.size() < kHeader
                                  ? 0
                                  : std::size_t{start[12]} << 24 | std::size_t{start[13]} << 16
                                        | std::size_t{start[14]} << 8 | start[15];
     assets::disc::Sha256 hash;
+
     hash.update(start.first(std::min({start.size(), kHeader + size, kStreamKeyBytes})));
+
     return make_key(hash);
 }
 
@@ -85,6 +88,7 @@ SoundKey sound_key(const assets::SoundBank& bank, std::size_t sound) {
     for (const assets::Grain& grain : bank.sound_grains(sound)) {
         const auto kind = static_cast<std::uint32_t>(grain.type);
         const auto delay = static_cast<std::uint32_t>(grain.delay);
+
         const std::array<std::uint8_t, 8> head{
             static_cast<std::uint8_t>(kind),
             static_cast<std::uint8_t>(kind >> 8),
@@ -115,6 +119,7 @@ SoundKey sound_key(const assets::SoundBank& bank, std::size_t sound) {
 
 SoundReplacements SoundReplacements::read(const std::filesystem::path& mods) {
     SoundReplacements out;
+
     out.m_folder = mods / "audio";
     std::error_code absent;
 
@@ -154,6 +159,7 @@ SampleData SoundReplacements::sample(SoundKey key, bool loop) const {
 
     try {
         std::ifstream input(file(key), std::ios::binary);
+
         const std::vector<std::uint8_t> bytes{
             std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()
         };
@@ -169,6 +175,7 @@ SampleData SoundReplacements::sample(SoundKey key, bool loop) const {
     }
 
     m_samples.emplace(std::pair{key, loop}, out);
+
     return out;
 }
 
@@ -193,6 +200,7 @@ BankReplacements SoundReplacements::bank(const assets::SoundBank& bank) const {
 
         // A new sample loops if the first tone's did, the one its file was exported from.
         const auto grains = bank.sound_grains(i);
+
         const auto first = std::find_if(grains.begin(), grains.end(), [](const assets::Grain& g) {
             return g.is_tone();
         });
@@ -210,6 +218,7 @@ BankReplacements SoundReplacements::bank(const assets::SoundBank& bank) const {
 
 std::filesystem::path SoundReplacements::stream(std::span<const std::uint8_t> start) const {
     const SoundKey key = stream_key(start);
+
     return m_keys.contains(key) ? file(key) : std::filesystem::path{};
 }
 
