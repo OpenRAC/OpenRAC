@@ -23,17 +23,22 @@ std::uint16_t MenuChord::filter(std::uint16_t buttons, std::uint64_t now_ns) {
         m_waiting = m_given = 0;
     } else {
         const auto down = static_cast<std::uint16_t>(held & ~(m_waiting | m_given));
+
         if (down != 0 && m_waiting == 0) {
             m_since = now_ns;
         }
+
         m_waiting |= down;
+
         // Let go while it waited: a tap, which the game still gets.
         if (const auto tapped = static_cast<std::uint16_t>(m_waiting & ~held); tapped != 0) {
             m_taps |= tapped;
             m_tap_reads = kTapReads;
         }
+
         m_waiting &= held;
         m_given &= held;
+
         if (m_waiting != 0 && now_ns - m_since >= kWindowNs) {
             m_given |= m_waiting;
             m_waiting = 0;
@@ -41,17 +46,21 @@ std::uint16_t MenuChord::filter(std::uint16_t buttons, std::uint64_t now_ns) {
     }
 
     std::uint16_t out = buttons;
+
     if (m_chord) {
         out |= kPair;
     } else {
         out |= m_waiting;
     }
+
     if (m_taps != 0) {
         out = static_cast<std::uint16_t>(out & ~m_taps);
+
         if (m_tap_reads == 0 || --m_tap_reads == 0) {
             m_taps = 0;
         }
     }
+
     return out;
 }
 

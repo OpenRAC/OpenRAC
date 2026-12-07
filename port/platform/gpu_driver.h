@@ -18,9 +18,9 @@
 namespace openrac::platform {
 
 struct GpuDriver {
-    bool custom = false;     // the player's package is loaded
-    std::string name;        // the Vulkan device and driver, as the driver says
-    std::string detail;      // why the system's driver is used, or what was loaded
+    bool custom = false;  // the player's package is loaded
+    std::string name;     // the Vulkan device and driver, as the driver says
+    std::string detail;   // why the system's driver is used, or what was loaded
 };
 
 // Load the driver the environment names, once; what happened is logged and returned.

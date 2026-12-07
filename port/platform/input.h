@@ -56,7 +56,7 @@ inline constexpr std::size_t kKeyCount = 512;  // SDL scancodes, which are USB H
 struct KeyboardMouse {
     std::uint32_t tick = 0;
     std::array<std::uint8_t, kKeyCount> keys{};  // bit 0 held, bit 1 went down since the last tick
-    std::uint32_t mouse_held = 0;                // SDL_BUTTON_*MASK: left 1, middle 2, right 4, x1 8, x2 16
+    std::uint32_t mouse_held = 0;  // SDL_BUTTON_*MASK: left 1, middle 2, right 4, x1 8, x2 16
     std::uint32_t mouse_pressed = 0;
     float mouse_dx = 0.0f, mouse_dy = 0.0f;
     float wheel_x = 0.0f, wheel_y = 0.0f;  // notches; y > 0 away from the player
@@ -235,6 +235,7 @@ private:
     void play_rumble();
     // The device's own vibrator (a phone's), opened the first time it is needed; null if none.
     SDL_Haptic* device_vibrator();
+
     struct Connected {
         SDL_Gamepad* gamepad = nullptr;
         std::uint64_t active_ns = 0;  // SDL's time of its last press or stick pushed well out

@@ -28,6 +28,7 @@ void refresh_key_layout() {
         // A printing ASCII character, as a capital; anything else is not the layout's to name.
         const bool printing = key > 0x20 && key < 0x7F;
         const char c = printing ? static_cast<char>(std::toupper(static_cast<int>(key))) : '\0';
+
         s_layout[static_cast<std::size_t>(usage)].store(c, std::memory_order_relaxed);
     }
 }

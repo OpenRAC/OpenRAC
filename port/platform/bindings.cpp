@@ -74,9 +74,11 @@ Binding binding_of(const PadName& pad) {
     if (pad.button != kNoButton) {
         return {Binding::Kind::PadButton, static_cast<int>(pad.button), 0};
     }
+
     if (pad.sign == 0) {
         return {Binding::Kind::PadTrigger, static_cast<int>(pad.axis), 0};
     }
+
     return {Binding::Kind::PadAxis, static_cast<int>(pad.axis), pad.sign};
 }
 
@@ -189,9 +191,11 @@ std::string_view trimmed(std::string_view s) {
     while (!s.empty() && s.front() == ' ') {
         s.remove_prefix(1);
     }
+
     while (!s.empty() && s.back() == ' ') {
         s.remove_suffix(1);
     }
+
     return s;
 }
 
@@ -204,8 +208,10 @@ bool is_pad(const Binding& b) {
 // that is not a key or pad input the port knows, or a chord that is not of two pad inputs.
 PadChord read_name(std::string_view key, std::string_view value, std::string_view name) {
     const std::size_t plus = name.find('+');
+
     if (plus == std::string_view::npos) {
         PadChord one{parse_binding(name), {}};
+
         if (one.input.kind == Binding::Kind::None) {
             log::warn(
                 "{} = {}: {} is not a key or pad input the port knows; the default is used",
@@ -214,10 +220,13 @@ PadChord read_name(std::string_view key, std::string_view value, std::string_vie
                 std::string(name)
             );
         }
+
         return one;
     }
+
     const Binding with = parse_binding(trimmed(name.substr(0, plus)));
     const Binding input = parse_binding(trimmed(name.substr(plus + 1)));
+
     if (!is_pad(with) || !is_pad(input) || with == input) {
         log::warn(
             "{} = {}: {} is not a chord of two pad inputs; it is left out",
@@ -227,11 +236,13 @@ PadChord read_name(std::string_view key, std::string_view value, std::string_vie
         );
         return {};
     }
+
     return {input, with};
 }
 
 bool key(std::span<const bool> keys, SDL_Scancode code) {
     const auto index = static_cast<std::size_t>(code);
+
     return index < keys.size() && keys[index];
 }
 
@@ -271,6 +282,7 @@ float amount(const Binding& b, const PadInputs& inputs, const Reading& reading) 
         case Binding::Kind::None:
             break;
     }
+
     return 0.0f;
 }
 
@@ -289,6 +301,7 @@ bool held(const Binding& b, const PadInputs& inputs, const Reading& reading) {
         case Binding::Kind::None:
             break;
     }
+
     return false;
 }
 
@@ -298,6 +311,7 @@ int pressure_of(const Binding& b, const PadInputs& inputs, const Reading& readin
     if (b.kind == Binding::Kind::PadButton) {
         return 0xFF;
     }
+
     return trigger_byte(
         static_cast<std::int16_t>(std::lround(amount(b, inputs, reading) * 32767.0f))
     );
@@ -330,26 +344,33 @@ constexpr TuningKey kStickKeys[] = {
 bool read_int(std::string_view value, int low, int high, int& out) {
     value = trimmed(value);
     int number = 0;
+
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
+
     if (error != std::errc{} || end != value.data() + value.size() || number < low
         || number > high) {
         return false;
     }
+
     out = number;
+
     return true;
 }
 
 // A switch: 1, 0, on, off, true, false, yes, no (as the settings file reads them).
 bool read_switch(std::string_view value, bool& out) {
     value = trimmed(value);
+
     if (value == "1" || value == "on" || value == "true" || value == "yes") {
         out = true;
         return true;
     }
+
     if (value == "0" || value == "off" || value == "false" || value == "no") {
         out = false;
         return true;
     }
+
     return false;
 }
 
@@ -363,15 +384,20 @@ int threshold_percent(std::uint8_t threshold) {
 bool read_tuning(std::string_view key, std::string_view value, PadTuning& tuning) {
     bool known = true;
     bool good = false;
+
     if (key == "pad_trigger_threshold") {
         int percent = 0;
+
         good = read_int(value, 1, 100, percent);
+
         if (good) {
             tuning.trigger_threshold = static_cast<std::uint8_t>((percent * 255 + 50) / 100);
         }
     } else if (key == "pad_face_buttons") {
         const std::string_view v = trimmed(value);
+
         good = v == "position" || v == "labels";
+
         if (good) {
             tuning.face_labels = v == "labels";
         }
@@ -381,7 +407,9 @@ bool read_tuning(std::string_view key, std::string_view value, PadTuning& tuning
         good = read_int(value, 0, 200, tuning.rumble.strength);
     } else if (key == "pad_rumble_style") {
         const std::string_view v = trimmed(value);
+
         good = v == "enhanced" || v == "classic";
+
         if (good) {
             tuning.rumble.style = v == "classic" ? RumbleStyle::Classic : RumbleStyle::Enhanced;
         }
@@ -391,31 +419,39 @@ bool read_tuning(std::string_view key, std::string_view value, PadTuning& tuning
         good = read_switch(value, tuning.rumble.phone);
     } else {
         known = false;
+
         for (const TuningKey& t : kStickKeys) {
             if (key != t.key) {
                 continue;
             }
+
             known = true;
             StickTuning& stick = tuning.sticks[static_cast<std::size_t>(t.stick)];
+
             good = t.stick_int != nullptr ? read_int(value, t.low, t.high, stick.*t.stick_int)
                                           : read_switch(value, stick.*t.stick_bool);
         }
     }
+
     if (!known) {
         log::warn("{} = {}: not a setting of the controllers'; it is left out", key, value);
     } else if (!good) {
         log::warn("{} = {}: not a value it takes; the one it had is kept", key, value);
     }
+
     return known && good;
 }
 
 std::map<std::string, std::string, std::less<>> tuning_values(const PadTuning& tuning) {
     std::map<std::string, std::string, std::less<>> out;
+
     for (const TuningKey& t : kStickKeys) {
         const StickTuning& stick = tuning.sticks[static_cast<std::size_t>(t.stick)];
+
         out[t.key] = t.stick_int != nullptr ? std::to_string(stick.*t.stick_int)
                                             : (stick.*t.stick_bool ? "1" : "0");
     }
+
     out["pad_trigger_threshold"] = std::to_string(threshold_percent(tuning.trigger_threshold));
     out["pad_face_buttons"] = tuning.face_labels ? "labels" : "position";
     out["pad_background"] = tuning.background ? "1" : "0";
@@ -423,6 +459,7 @@ std::map<std::string, std::string, std::less<>> tuning_values(const PadTuning& t
     out["pad_rumble_style"] = tuning.rumble.style == RumbleStyle::Classic ? "classic" : "enhanced";
     out["pad_rumble_triggers"] = tuning.rumble.triggers ? "1" : "0";
     out["pad_rumble_phone"] = tuning.rumble.phone ? "1" : "0";
+
     return out;
 }
 
@@ -430,9 +467,11 @@ float tune_stick(float& x, float& y, const StickTuning& tuning) {
     if (tuning.invert_x) {
         x = -x;
     }
+
     if (tuning.invert_y) {
         y = -y;
     }
+
     if (tuning.deadzone != 0 || tuning.outer != 100) {
         // Radial: the stick's direction stays, its length is measured from the dead zone's edge
         // to the outer one.
@@ -440,16 +479,21 @@ float tune_stick(float& x, float& y, const StickTuning& tuning) {
         const float inner = static_cast<float>(tuning.deadzone) / 100.0f;
         const float outer = std::max(static_cast<float>(tuning.outer) / 100.0f, inner + 0.01f);
         const float scale = length <= inner ? 0.0f : (length - inner) / (outer - inner) / length;
+
         x = std::clamp(x * scale, -1.0f, 1.0f);
         y = std::clamp(y * scale, -1.0f, 1.0f);
     }
+
     float past_full = 1.0f;
+
     if (tuning.sensitivity != 100) {
         const float scale = static_cast<float>(tuning.sensitivity) / 100.0f;
+
         past_full = std::max(1.0f, std::fabs(x * scale));
         x = std::clamp(x * scale, -1.0f, 1.0f);
         y = std::clamp(y * scale, -1.0f, 1.0f);
     }
+
     return past_full;
 }
 
@@ -462,6 +506,7 @@ void latch_held(const PadInputs& inputs, std::uint8_t threshold, Latch& latch) {
     for (std::size_t b = 0; b < inputs.buttons.size(); ++b) {
         latch.buttons[b] = latch.buttons[b] || inputs.buttons[b];
     }
+
     for (const auto axis : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER}) {
         latch.triggers[axis] = latch.triggers[axis] || trigger_byte(inputs.axes[axis]) >= threshold;
     }
@@ -472,8 +517,10 @@ void hold_back(PadInputs& inputs, std::uint8_t threshold, Latch& latch) {
         latch.buttons[b] = latch.buttons[b] && inputs.buttons[b];
         inputs.buttons[b] = inputs.buttons[b] && !latch.buttons[b];
     }
+
     for (const auto axis : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER}) {
         latch.triggers[axis] = latch.triggers[axis] && trigger_byte(inputs.axes[axis]) >= threshold;
+
         if (latch.triggers[axis]) {
             inputs.axes[axis] = 0;
         }
@@ -489,7 +536,9 @@ void latch_held_keys(std::span<const bool> keys, std::span<bool> latch) {
 void hold_back_keys(std::span<bool> keys, std::span<bool> latch) {
     for (std::size_t k = 0; k < latch.size(); ++k) {
         const bool held = k < keys.size() && keys[k];
+
         latch[k] = latch[k] && held;
+
         if (held && latch[k]) {
             keys[k] = false;
         }
@@ -500,15 +549,18 @@ bool differ(const Bindings& a, const Bindings& b) {
     if (!(a.tuning == b.tuning)) {
         return true;
     }
+
     for (std::size_t t = 0; t < a.slots.size(); ++t) {
         const Bindings::Slot& x = a.slots[t];
         const Bindings::Slot& y = b.slots[t];
+
         if (x.key_count != y.key_count || x.pad_count != y.pad_count
             || !std::equal(x.keys.begin(), x.keys.begin() + x.key_count, y.keys.begin())
             || !std::equal(x.pad.begin(), x.pad.begin() + x.pad_count, y.pad.begin())) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -520,30 +572,37 @@ Binding parse_binding(std::string_view name) {
     if (name.empty()) {
         return {};
     }
+
     for (const PadName& pad : kPadNames) {
         if (name == pad.name) {
             return binding_of(pad);
         }
     }
+
     // The SDK's table names every key, and a name's value there is its HID usage, which is what an
     // SDL scancode is (input.h).
     const int key = openrac_bind_from_name_n(name.data(), name.size());
+
     if (key > 0 && key < static_cast<int>(SDL_SCANCODE_COUNT)) {
         return {Binding::Kind::Key, key, 0};
     }
+
     return {};
 }
 
 const char* binding_name(const Binding& binding) {
     if (binding.kind == Binding::Kind::Key) {
         const char* name = openrac_bind_to_name(binding.value);
+
         return name != nullptr ? name : "";
     }
+
     for (const PadName& pad : kPadNames) {
         if (binding_of(pad) == binding) {
             return pad.name;
         }
     }
+
     return "";
 }
 
@@ -553,27 +612,34 @@ int target_of_key(std::string_view key) {
             return t.target;
         }
     }
+
     return -1;
 }
 
 bool button_of_key(std::string_view key, Button& button) {
     const int target = target_of_key(key);
+
     if (target < 0 || !is_button(target)) {
         return false;
     }
+
     button = static_cast<Button>(1u << target);
+
     return true;
 }
 
 const char* const* binding_keys() {
     static const auto keys = [] {
         std::array<const char*, kTargetCount + 1> all{};
+
         for (int i = 0; i < kTargetCount; ++i) {
             all[static_cast<std::size_t>(i)] = kTargetKeys[i].key;
         }
+
         all[kTargetCount] = nullptr;
         return all;
     }();
+
     return keys.data();
 }
 
@@ -583,19 +649,25 @@ const char* key_of_target(int target) {
             return t.key;
         }
     }
+
     return "";
 }
 
 Bindings default_bindings() {
     Bindings bindings;
+
     for (const DefaultKey& d : kDefaultKeys) {
         Bindings::Slot& slot = bindings.slots[static_cast<std::size_t>(button_target(d.button))];
+
         slot.keys[static_cast<std::size_t>(slot.key_count++)] = d.key;
     }
+
     for (const DefaultPad& d : kDefaultPads) {
         Bindings::Slot& slot = bindings.slots[static_cast<std::size_t>(d.target)];
+
         slot.pad[static_cast<std::size_t>(slot.pad_count++)] = PadChord{parse_binding(d.name), {}};
     }
+
     return bindings;
 }
 
@@ -604,18 +676,22 @@ void read_binding(std::string_view key, std::string_view value, int target, Bind
         slot = Bindings::Slot{};
         return;
     }
+
     std::array<SDL_Scancode, kMostOfAKind> keys{};
     std::array<PadChord, kMostOfAKind> pad{};
     int key_count = 0;
     int pad_count = 0;
     bool pad_named = false;  // "PadNone": the pad's kind named, with nothing in it
+
     for (std::size_t at = 0; at <= value.size();) {
         const std::size_t comma = value.find(',', at);
         const std::size_t end = comma == std::string_view::npos ? value.size() : comma;
         const std::string_view name = trimmed(value.substr(at, end - at));
+
         pad_named = pad_named || name == kPadNone;
         const PadChord read =
             name.empty() || name == kPadNone ? PadChord{} : read_name(key, value, name);
+
         if (read.input.kind == Binding::Kind::Key && !is_button(target)) {
             log::warn(
                 "{} = {}: a stick's direction takes pad inputs only; {} is left out",
@@ -626,26 +702,32 @@ void read_binding(std::string_view key, std::string_view value, int target, Bind
         } else if (read.input.kind == Binding::Kind::Key) {
             const auto code = static_cast<SDL_Scancode>(read.input.value);
             const auto end_keys = keys.begin() + key_count;
+
             if (std::find(keys.begin(), end_keys, code) == end_keys && key_count < kMostOfAKind) {
                 keys[static_cast<std::size_t>(key_count++)] = code;
             }
         } else if (read.input.kind != Binding::Kind::None) {
             const auto end_pad = pad.begin() + pad_count;
+
             if (std::find(pad.begin(), end_pad, read) == end_pad && pad_count < kMostOfAKind) {
                 pad[static_cast<std::size_t>(pad_count++)] = read;
             }
         }
+
         if (comma == std::string_view::npos) {
             break;
         }
+
         at = comma + 1;
     }
+
     // Nothing of a kind: that kind keeps what it had, so a cleared binding can never leave a
     // player unable to pause.
     if (key_count > 0) {
         slot.keys = keys;
         slot.key_count = key_count;
     }
+
     if (pad_count > 0 || pad_named) {
         slot.pad = pad;
         slot.pad_count = pad_count;
@@ -654,27 +736,36 @@ void read_binding(std::string_view key, std::string_view value, int target, Bind
 
 std::string binding_value(const Bindings::Slot& slot) {
     std::string out;
+
     const auto add = [&out](const std::string& name) {
         if (!out.empty()) {
             out += ',';
         }
+
         out += name;
     };
+
     for (int k = 0; k < slot.key_count; ++k) {
         const int code = static_cast<int>(slot.keys[static_cast<std::size_t>(k)]);
+
         add(binding_name({Binding::Kind::Key, code, 0}));
     }
+
     for (int p = 0; p < slot.pad_count; ++p) {
         const PadChord& chord = slot.pad[static_cast<std::size_t>(p)];
         std::string name = binding_name(chord.input);
+
         if (chord.with.kind != Binding::Kind::None) {
             name = std::string(binding_name(chord.with)) + "+" + name;
         }
+
         add(name);
     }
+
     if (slot.pad_count == 0 && slot.key_count > 0) {
         add(std::string(kPadNone));  // the keys stay; no pad input does
     }
+
     return out.empty() ? std::string(kUnbound) : out;
 }
 
@@ -701,32 +792,39 @@ Bindings compile_layers(
         {game, Layer::Game, false},
         {game, Layer::GamePlayer, true},
     };
+
     for (const auto& [values, layer, players] : layers) {
         if (values == nullptr || (players && own.empty())) {
             continue;
         }
+
         for (const auto& [full_key, value] : *values) {
             // Another player's key, or (in the player's layer) a key for every player: not this one.
             if (players != std::string_view(full_key).starts_with(own) && !own.empty()) {
                 continue;
             }
+
             const std::string_view key = players ? std::string_view(full_key).substr(own.size())
                                                  : std::string_view(full_key);
             const int target = target_of_key(key);
+
             if (target >= 0) {
                 // Read into an empty slot whose counts say "not named": what the value names comes
                 // back with a count, and replaces that kind.
                 Bindings::Slot read;
+
                 read.key_count = -1;
                 read.pad_count = -1;
                 read_binding(key, value, target, read);
                 Bindings::Slot& slot = out.slots[static_cast<std::size_t>(target)];
                 const auto t = static_cast<std::size_t>(target);
+
                 if (read.key_count >= 0) {
                     slot.keys = read.keys;
                     slot.key_count = read.key_count;
                     found.keys[t] = layer;
                 }
+
                 if (read.pad_count >= 0) {
                     slot.pad = read.pad;
                     slot.pad_count = read.pad_count;
@@ -737,9 +835,11 @@ Bindings compile_layers(
             }
         }
     }
+
     if (origins != nullptr) {
         *origins = std::move(found);
     }
+
     return out;
 }
 
@@ -750,6 +850,7 @@ Bindings compile_bindings(const BindingValues& bindings) {
 void apply_keys(const Bindings& bindings, std::span<const bool> keys, Pad& pad) {
     for (int target = 0; target < 16; ++target) {
         const Bindings::Slot& slot = bindings.slots[static_cast<std::size_t>(target)];
+
         for (int k = 0; k < slot.key_count; ++k) {
             if (key(keys, slot.keys[static_cast<std::size_t>(k)])) {
                 pad.set(static_cast<Button>(1u << target), true);
@@ -757,25 +858,31 @@ void apply_keys(const Bindings& bindings, std::span<const bool> keys, Pad& pad) 
             }
         }
     }
+
     // Escape pauses, as Start does, whatever Start is bound to: a player must always be able to
     // reach the menu, and never lose a level's progress to a key.
     if (key(keys, SDL_SCANCODE_ESCAPE)) {
         pad.set(Button::Start, true);
     }
+
     const int lx = key_axis(keys, SDL_SCANCODE_A, SDL_SCANCODE_D);
     const int ly = key_axis(keys, SDL_SCANCODE_W, SDL_SCANCODE_S);
     const int rx = key_axis(keys, SDL_SCANCODE_J, SDL_SCANCODE_L);
     const int ry = key_axis(keys, SDL_SCANCODE_I, SDL_SCANCODE_K);
+
     if (lx != 0) {
         pad.left_x = key_stick_byte(lx);
     }
+
     if (ly != 0) {
         pad.left_y = key_stick_byte(ly);
     }
+
     if (rx != 0) {
         pad.right_x = key_stick_byte(rx);
         pad.camera_speed = 1.0f;  // keys turn at normal speed
     }
+
     if (ry != 0) {
         pad.right_y = key_stick_byte(ry);
     }
@@ -792,17 +899,22 @@ void apply_pad(
     // diagonal runs. Everything below reads them from here.
     // Each is tuned first (the player's dead zone, sensitivity and inversion), then shaped.
     Reading reading;
+
     reading.threshold = bindings.tuning.trigger_threshold;
     float right_past_full = 1.0f;
+
     for (std::size_t s = 0; s < 2; ++s) {
         float& x = reading.sticks[2 * s];
         float& y = reading.sticks[2 * s + 1];
+
         x = static_cast<float>(inputs.axes[2 * s]) / 32768.0f;
         y = static_cast<float>(inputs.axes[2 * s + 1]) / 32768.0f;
         const float past_full = tune_stick(x, y, bindings.tuning.sticks[s]);
+
         if (s == 1) {
             right_past_full = past_full;
         }
+
         shape_stick(x, y, gates[s]);
     }
 
@@ -810,39 +922,50 @@ void apply_pad(
     // bound to Select, L1 and Cross pressed together are Select and L1, not Cross as well.
     std::array<Binding, static_cast<std::size_t>(kTargetCount * kMostOfAKind)> taken{};
     std::size_t taken_count = 0;
+
     for (const Bindings::Slot& slot : bindings.slots) {
         for (int p = 0; p < slot.pad_count; ++p) {
             const PadChord& chord = slot.pad[static_cast<std::size_t>(p)];
+
             if (chord.with.kind != Binding::Kind::None && held(chord.with, inputs, reading)
                 && held(chord.input, inputs, reading)) {
                 taken[taken_count++] = chord.input;
             }
         }
     }
+
     const auto taken_end = taken.begin() + static_cast<std::ptrdiff_t>(taken_count);
 
     // How far each target is pushed (0 to 1); a button held is pressed now.
     std::array<float, kTargetCount> push{};
+
     for (int target = 0; target < kTargetCount; ++target) {
         const Bindings::Slot& slot = bindings.slots[static_cast<std::size_t>(target)];
         float most = 0.0f;
         int pressure = -1;
+
         for (int p = 0; p < slot.pad_count; ++p) {
             const PadChord& chord = slot.pad[static_cast<std::size_t>(p)];
+
             const bool chord_off =
                 chord.with.kind != Binding::Kind::None && !held(chord.with, inputs, reading);
             const bool lone_taken =
                 chord.with.kind == Binding::Kind::None
                 && std::find(taken.begin(), taken_end, chord.input) != taken_end;
+
             if (chord_off || lone_taken) {
                 continue;
             }
+
             most = std::max(most, amount(chord.input, inputs, reading));
+
             if (held(chord.input, inputs, reading)) {
                 pressure = std::max(pressure, pressure_of(chord.input, inputs, reading));
             }
         }
+
         push[static_cast<std::size_t>(target)] = most;
+
         if (is_button(target) && pressure >= 0) {
             pad.set(static_cast<Button>(1u << target), true, static_cast<std::uint8_t>(pressure));
         }
@@ -876,10 +999,13 @@ void apply_pad(
         const Bindings::Slot& slot = bindings.slots[static_cast<std::size_t>(toward)];
         const Binding own{Binding::Kind::PadAxis, SDL_GAMEPAD_AXIS_RIGHTX, sign};
         bool bound = false;
+
         for (int p = 0; p < slot.pad_count; ++p) {
             const PadChord& chord = slot.pad[static_cast<std::size_t>(p)];
+
             bound = bound || (chord.input == own && chord.with.kind == Binding::Kind::None);
         }
+
         if (bound && std::fabs(x) >= 1.0f && push[static_cast<std::size_t>(away)] == 0.0f) {
             pad.camera_speed = right_past_full;
         }

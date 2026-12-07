@@ -31,13 +31,16 @@ public:
     void rate(std::uint64_t now_ns, float& vx, float& vy) const {
         float x = 0.0f;
         float y = 0.0f;
+
         for (const Sample& s : m_samples) {
             if (s.ns != 0 && s.ns <= now_ns && now_ns - s.ns < kWindowNs) {
                 x += s.dx;
                 y += s.dy;
             }
         }
+
         constexpr float kWindowSeconds = static_cast<float>(kWindowNs) * 1e-9f;
+
         vx = x / kWindowSeconds;
         vy = y / kWindowSeconds;
     }

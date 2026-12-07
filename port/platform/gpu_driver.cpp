@@ -12,6 +12,7 @@ namespace openrac::platform {
 
 const GpuDriver& prepare_gpu_driver() {
     static const GpuDriver system{false, {}, "the system's driver"};
+
     return system;
 }
 

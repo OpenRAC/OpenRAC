@@ -3,11 +3,11 @@
 //
 // macOS only: the program's name in the menu bar, and menus of its own there.
 
-#import <Cocoa/Cocoa.h>
-
 #include <SDL3/SDL.h>
 
 #include "platform/window.h"
+
+#import <Cocoa/Cocoa.h>
 
 // A menu item presses a key: its tag is the SDL keycode, which the port's loops read as they read
 // the keyboard's.
@@ -16,6 +16,7 @@
 @end
 
 @implementation OpenRACMenuTarget
+
 - (void)press:(id)sender {
     SDL_Event event;
     SDL_zero(event);
@@ -28,6 +29,7 @@
     event.key.down = false;
     SDL_PushEvent(&event);
 }
+
 @end
 
 namespace openrac::platform {
@@ -41,12 +43,16 @@ void macos_set_app_name(const char* name) {
         if ([[NSBundle mainBundle] bundleIdentifier] != nil) {
             return;
         }
+
         NSDictionary* info = [[NSBundle mainBundle] infoDictionary];
+
         if ([info isKindOfClass:[NSMutableDictionary class]]) {
             NSString* value = [NSString stringWithUTF8String:name];
+
             [(NSMutableDictionary*)info setObject:value forKey:@"CFBundleName"];
             [(NSMutableDictionary*)info setObject:value forKey:@"CFBundleDisplayName"];
         }
+
         [[NSProcessInfo processInfo] setProcessName:[NSString stringWithUTF8String:name]];
     }
 }
@@ -63,23 +69,32 @@ struct Item {
 
 void add_menu(NSString* title, const Item* items, int count) {
     NSMenu* menu = [[NSMenu alloc] initWithTitle:title];
+
     [menu setAutoenablesItems:NO];
+
     for (int i = 0; i < count; ++i) {
         if (items[i].title == nullptr) {
             [menu addItem:[NSMenuItem separatorItem]];
             continue;
         }
+
         NSString* text = [NSString stringWithFormat:@"%s\t%s", items[i].title, items[i].shown];
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:text action:@selector(press:) keyEquivalent:@""];
+
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:text
+                                                      action:@selector(press:)
+                                               keyEquivalent:@""];
         [item setTarget:g_target];
         [item setTag:static_cast<NSInteger>(items[i].key)];
         [menu addItem:item];
     }
+
     NSMenuItem* top = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+
     [top setSubmenu:menu];
     // Before the Window menu, which the system keeps last but one.
     NSMenu* bar = [NSApp mainMenu];
     const NSInteger at = [bar numberOfItems] > 1 ? [bar numberOfItems] - 1 : [bar numberOfItems];
+
     [bar insertItem:top atIndex:at];
 }
 
@@ -90,6 +105,7 @@ void install_app_menus(bool developer) {
         if (g_target != nil || [NSApp mainMenu] == nil) {
             return;
         }
+
         g_target = [[OpenRACMenuTarget alloc] init];
         const Item view[] = {
             {"Full Screen", SDLK_F11, "F11"},

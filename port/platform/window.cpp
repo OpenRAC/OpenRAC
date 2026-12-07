@@ -46,10 +46,13 @@ constexpr int kGlesMinor = 2;
 std::string gl_string(unsigned name) {
     using GetString = const unsigned char* (*)(unsigned);
     auto get = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString"));
+
     if (get == nullptr) {
         return {};
     }
+
     const unsigned char* text = get(name);
+
     return text != nullptr ? std::string(reinterpret_cast<const char*>(text)) : std::string();
 }
 
@@ -64,10 +67,13 @@ SDL_DisplayID display_id(int display) {
     int count = 0;
     SDL_DisplayID* ids = SDL_GetDisplays(&count);
     SDL_DisplayID id = 0;
+
     if (ids != nullptr && display >= 1 && display <= count) {
         id = ids[display - 1];
     }
+
     SDL_free(ids);
+
     return id;
 }
 
@@ -93,6 +99,7 @@ void prefer_discrete_gpu() {
     // NVIDIA's driver beside an integrated card (PRIME render offload): only when its kernel
     // driver is loaded, since naming a GLX vendor that is not installed leaves no OpenGL at all.
     std::error_code none;
+
     if (std::filesystem::exists("/proc/driver/nvidia/version", none)) {
         setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 0);
         setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 0);
@@ -117,45 +124,60 @@ void prefer_discrete_gpu() {
     };
 
     std::vector<GpuCard> cards;
+
     for (int i = 0; i < 8; ++i) {
         const std::string dev_path = std::format("/sys/class/drm/card{}/device", i);
+
         if (!std::filesystem::exists(dev_path, none)) {
             continue;
         }
+
         GpuCard card;
+
         card.index = i;
 
         const std::string boot_path = dev_path + "/boot_vga";
+
         if (std::FILE* f = std::fopen(boot_path.c_str(), "r")) {
             int val = 0;
+
             if (std::fscanf(f, "%d", &val) == 1) {
                 card.boot_vga = (val == 1);
             }
+
             std::fclose(f);
         }
 
         const std::string vram_path = dev_path + "/mem_info_vram_total";
+
         if (std::FILE* f = std::fopen(vram_path.c_str(), "r")) {
             unsigned long long vram = 0;
+
             if (std::fscanf(f, "%llu", &vram) == 1) {
                 card.vram_bytes = vram;
             }
+
             std::fclose(f);
         }
 
         const std::string uevent_path = dev_path + "/uevent";
+
         if (std::FILE* f = std::fopen(uevent_path.c_str(), "r")) {
             char line[256];
+
             while (std::fgets(line, sizeof(line), f) != nullptr) {
                 if (std::strncmp(line, "PCI_ID=", 7) == 0) {
                     std::string id = line + 7;
+
                     while (!id.empty() && (id.back() == '\n' || id.back() == '\r')) {
                         id.pop_back();
                     }
+
                     card.pci_id = id;
                     break;
                 }
             }
+
             std::fclose(f);
         }
 
@@ -165,10 +187,12 @@ void prefer_discrete_gpu() {
     if (cards.size() > 1) {
         const auto* boot_card = &cards[0];
         const auto* best_card = &cards[0];
+
         for (const auto& c : cards) {
             if (c.boot_vga) {
                 boot_card = &c;
             }
+
             if (c.vram_bytes > best_card->vram_bytes) {
                 best_card = &c;
             }
@@ -177,8 +201,11 @@ void prefer_discrete_gpu() {
         // If primary boot GPU is already discrete (>= 1 GB VRAM and greatest VRAM),
         // keep default: setting DRI_PRIME=1 would force the secondary (integrated) GPU.
         if (boot_card == best_card && boot_card->vram_bytes >= (1024ull * 1024 * 1024)) {
-            log::info("graphics card: primary GPU is discrete (card{}, {:.1f} GB VRAM); keeping default",
-                      boot_card->index, static_cast<double>(boot_card->vram_bytes) / (1024.0 * 1024.0 * 1024.0));
+            log::info(
+                "graphics card: primary GPU is discrete (card{}, {:.1f} GB VRAM); keeping default",
+                boot_card->index,
+                static_cast<double>(boot_card->vram_bytes) / (1024.0 * 1024.0 * 1024.0)
+            );
             return;
         }
 
@@ -189,8 +216,12 @@ void prefer_discrete_gpu() {
             } else {
                 setenv("DRI_PRIME", "1", 0);
             }
-            log::info("graphics card: preferring secondary discrete GPU (card{}, {:.1f} GB VRAM)",
-                      best_card->index, static_cast<double>(best_card->vram_bytes) / (1024.0 * 1024.0 * 1024.0));
+
+            log::info(
+                "graphics card: preferring secondary discrete GPU (card{}, {:.1f} GB VRAM)",
+                best_card->index,
+                static_cast<double>(best_card->vram_bytes) / (1024.0 * 1024.0 * 1024.0)
+            );
             return;
         }
     }
@@ -202,16 +233,27 @@ void prefer_discrete_gpu() {
 
 bool is_software_renderer(const std::string& renderer, const std::string& vendor) {
     std::string text = renderer + " " + vendor;
-    std::transform(text.begin(), text.end(), text.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+
     // Mesa's (llvmpipe, softpipe, swrast), Google's SwiftShader, Apple's software renderer,
     // Windows' OpenGL 1.1 without a driver and its WARP adapter (through Mesa's D3D12 driver).
-    for (const char* name : {"llvmpipe", "softpipe", "swrast", "swiftshader", "software rasterizer",
-                             "software renderer", "gdi generic", "microsoft basic render"}) {
+    for (const char* name :
+         {"llvmpipe",
+          "softpipe",
+          "swrast",
+          "swiftshader",
+          "software rasterizer",
+          "software renderer",
+          "gdi generic",
+          "microsoft basic render"}) {
         if (text.find(name) != std::string::npos) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -219,19 +261,25 @@ std::vector<DisplayInfo> displays() {
     std::vector<DisplayInfo> list;
     int count = 0;
     SDL_DisplayID* ids = SDL_GetDisplays(&count);
+
     for (int i = 0; ids != nullptr && i < count; ++i) {
         DisplayInfo info;
+
         if (const char* name = SDL_GetDisplayName(ids[i])) {
             info.name = name;
         }
+
         if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(ids[i])) {
             info.width = mode->w;
             info.height = mode->h;
             info.refresh_rate = mode->refresh_rate;
         }
+
         list.push_back(std::move(info));
     }
+
     SDL_free(ids);
+
     return list;
 }
 
@@ -243,9 +291,11 @@ void install_app_menus(bool) {}
 
 void set_app_metadata(const char* name, const char* id) {
     SDL_SetAppMetadata(name, nullptr, id);
+
     if (id != nullptr) {
         SDL_SetHint(SDL_HINT_APP_ID, id);
     }
+
     if (name != nullptr) {
         SDL_SetHint(SDL_HINT_APP_NAME, name);
     }
@@ -257,6 +307,7 @@ void set_app_metadata(const char* name, const char* id) {
 
 Platform::Platform(unsigned subsystems) {
     SDL_InitFlags flags = 0;
+
     if ((subsystems & kVideo) != 0) {
         flags |= SDL_INIT_VIDEO;
 #if defined(OPENRAC_IOS)
@@ -271,6 +322,7 @@ Platform::Platform(unsigned subsystems) {
         // the player uses another.
         SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
     }
+
     if ((subsystems & kGamepad) != 0) {
         flags |= SDL_INIT_GAMEPAD;
         // ...and the controller still plays it. The keyboard counts only while the window has the
@@ -285,9 +337,11 @@ Platform::Platform(unsigned subsystems) {
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
 #endif
     }
+
     if ((subsystems & kAudio) != 0) {
         flags |= SDL_INIT_AUDIO;
     }
+
     // The captured mouse as the hardware moves it (docs/port/KEYBOARD_MOUSE.md): the device's own
     // counts, with no pointer acceleration or speed of the system's on them (Windows' raw input,
     // X11's raw XInput2 values, Wayland's unaccelerated motion). These are SDL's defaults, said
@@ -295,6 +349,7 @@ Platform::Platform(unsigned subsystems) {
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "0");
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SPEED_SCALE, "1");
     m_ok = SDL_Init(flags);
+
     if (!m_ok) {
         m_error = std::format("SDL could not start: {}", SDL_GetError());
     }
@@ -312,6 +367,7 @@ bool Platform::display_available() {
 #if defined(__linux__) || defined(__FreeBSD__)
     const std::optional<std::string> x11 = env::system_variable("DISPLAY");
     const std::optional<std::string> wayland = env::system_variable("WAYLAND_DISPLAY");
+
     return (x11 && !x11->empty()) || (wayland && !wayland->empty());
 #else
     return true;
@@ -319,11 +375,14 @@ bool Platform::display_available() {
 }
 
 void Window::set_icon(const unsigned char* rgba, int width, int height) {
-    SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
-                                                 const_cast<unsigned char*>(rgba), width * 4);
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(
+        width, height, SDL_PIXELFORMAT_RGBA32, const_cast<unsigned char*>(rgba), width * 4
+    );
+
     if (surface == nullptr) {
         return;
     }
+
     SDL_SetWindowIcon(m_window, surface);
     SDL_DestroySurface(surface);
 }
@@ -333,12 +392,15 @@ GlApi default_gl_api() {
         if (value == "es" || value == "gles") {
             return GlApi::ES;
         }
+
         if (value == "desktop" || value == "gl") {
             return GlApi::Desktop;
         }
+
         if (value == "vulkan" || value == "vk" || value == "metal") {
             return GlApi::Vulkan;
         }
+
         log::warn("OPENRAC_GL_API={}: not es, desktop, vulkan or metal, ignored", value);
     }
 #if defined(OPENRAC_IOS)
@@ -357,14 +419,18 @@ namespace {
 // application bundle).
 std::filesystem::path program_folder() {
     std::uint32_t size = 0;
+
     _NSGetExecutablePath(nullptr, &size);
     std::string path(size, '\0');
+
     if (size == 0 || _NSGetExecutablePath(path.data(), &size) != 0) {
         return {};
     }
+
     path.resize(std::strlen(path.c_str()));
     std::error_code ec;
     const std::filesystem::path real = std::filesystem::canonical(path, ec);
+
     return ec ? std::filesystem::path(path).parent_path() : real.parent_path();
 }
 
@@ -378,6 +444,7 @@ std::filesystem::path program_folder() {
 bool load_vulkan_library(bool validation, std::string& error) {
     std::vector<std::string> paths;
     const std::string_view library = env::value(env::Var::VulkanLibrary).value_or("");
+
     if (!library.empty()) {
         paths.emplace_back(library);
     }
@@ -385,44 +452,60 @@ bool load_vulkan_library(bool validation, std::string& error) {
     const std::string bundled =
         (program_folder() / "Frameworks/MoltenVK.framework/MoltenVK").string();
 #else
-    const std::string bundled = (program_folder().parent_path() / "Frameworks" / "libMoltenVK.dylib").string();
+    const std::string bundled =
+        (program_folder().parent_path() / "Frameworks" / "libMoltenVK.dylib").string();
 #endif
     std::vector<std::string> folders;
     const std::string sdk = env::system_variable("VULKAN_SDK").value_or("");
+
     if (!sdk.empty()) {
         folders.push_back(sdk + "/lib");
     }
+
     folders.insert(folders.end(), {"/opt/homebrew/lib", "/usr/local/lib"});
+
     if (!validation) {
         paths.push_back(bundled);
     }
+
     for (const std::string& folder : folders) {
         paths.push_back(folder + "/libvulkan.1.dylib");
     }
+
     if (validation) {
         paths.push_back(bundled);
     }
+
     for (const std::string& folder : folders) {
         paths.push_back(folder + "/libMoltenVK.dylib");
     }
+
     std::string tried;
+
     for (const std::string& path : paths) {
         std::error_code ec;
+
         // OPENRAC_VULKAN_LIBRARY may be a bare name, for the system's own search.
         if (path.find('/') != std::string::npos && !std::filesystem::exists(path, ec)) {
             continue;
         }
+
         if (SDL_Vulkan_LoadLibrary(path.c_str())) {
             log::info("vulkan: {}", path);
             return true;
         }
+
         tried += std::format("{}{}: {}", tried.empty() ? "" : "; ", path, SDL_GetError());
     }
+
     if (SDL_Vulkan_LoadLibrary(nullptr)) {
         return true;
     }
-    error = tried.empty() ? "no MoltenVK or Vulkan loader found (the game's bundle carries none; brew install molten-vk)"
+
+    error = tried.empty() ? "no MoltenVK or Vulkan loader found (the game's bundle carries none; "
+                            "brew install molten-vk)"
                           : std::format("no Vulkan library could be opened ({})", tried);
+
     return false;
 }
 
@@ -434,9 +517,11 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
 #if defined(__APPLE__)
     if (custom_vulkan_get_instance_proc_addr() == nullptr) {
         const bool validation = config.debug_context || env::flag(env::Var::VulkanValidation);
+
         if (!load_vulkan_library(validation, error)) {
             return false;
         }
+
         m_vulkan_library = true;
     }
 #endif
@@ -448,7 +533,8 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
         }
     };
     // A hidden window (the headless checks) draws without a screen to show it on.
-    SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | (config.hidden ? SDL_WINDOW_HIDDEN : SDL_WINDOW_VULKAN);
+    SDL_WindowFlags flags =
+        SDL_WINDOW_HIGH_PIXEL_DENSITY | (config.hidden ? SDL_WINDOW_HIDDEN : SDL_WINDOW_VULKAN);
 #if defined(__APPLE__)
     // On macOS a window without a graphics flag is an OpenGL one, and SDL opens OpenGL for it
     // (which macOS 27 no longer has where SDL looks): a hidden window is a Vulkan one as well.
@@ -461,19 +547,24 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
     flags |= SDL_WINDOW_FULLSCREEN;
 #endif
     m_window = SDL_CreateWindow(config.title.c_str(), config.width, config.height, flags);
+
     if (m_window == nullptr) {
         error = std::format("no window for Vulkan: {}", SDL_GetError());
         fail();
         return false;
     }
+
     vkgl::Config vk;
+
     vk.window = config.hidden ? nullptr : m_window;
     SDL_GetWindowSizeInPixels(m_window, &vk.width, &vk.height);
     vk.vsync = config.vsync;
     vk.get_instance_proc_addr = custom_vulkan_get_instance_proc_addr();
+
     if (vk.get_instance_proc_addr == nullptr && m_vulkan_library) {
         vk.get_instance_proc_addr = reinterpret_cast<void*>(SDL_Vulkan_GetVkGetInstanceProcAddr());
     }
+
     vk.setup =
         {g_vulkan_setup.user,
          g_vulkan_setup.create_instance,
@@ -492,32 +583,51 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
     if (vk.setup.create_device == nullptr && vk.setup.physical_device == nullptr) {
         vk.device_work = config.vulkan_device_work;
     }
+
     if (!vkgl::open(vk, error)) {
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
         fail();
         return false;
     }
+
     m_vulkan = true;
     m_gl_api = GlApi::Vulkan;
     m_gl_version = std::format("Vulkan {}", vkgl::api_version());
     m_gl_renderer = vkgl::device_name();
     m_gl_vendor = vkgl::driver_version();
     m_software = vkgl::software();
-    log::info("graphics: {} ({}), Vulkan {}, the renderer's GL carried out with Vulkan", m_gl_renderer, m_gl_vendor,
-              vkgl::api_version());
-    log::header(std::format("graphics  {} ({}), Vulkan {}, {}", m_gl_renderer, m_gl_vendor, vkgl::api_version(),
-                            m_software ? "SOFTWARE" : "hardware"),
-                false);
+    log::info(
+        "graphics: {} ({}), Vulkan {}, the renderer's GL carried out with Vulkan",
+        m_gl_renderer,
+        m_gl_vendor,
+        vkgl::api_version()
+    );
+    log::header(
+        std::format(
+            "graphics  {} ({}), Vulkan {}, {}",
+            m_gl_renderer,
+            m_gl_vendor,
+            vkgl::api_version(),
+            m_software ? "SOFTWARE" : "hardware"
+        ),
+        false
+    );
+
     if (config.display > 0 && config.mode == DisplayMode::Windowed) {
         if (const SDL_DisplayID id = display_id(config.display)) {
-            SDL_SetWindowPosition(m_window, static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id)),
-                                  static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id)));
+            SDL_SetWindowPosition(
+                m_window,
+                static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id)),
+                static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id))
+            );
         }
     }
+
     if (config.mode != DisplayMode::Windowed) {
         set_display_mode(config.mode, config.display);
     }
+
     return true;
 #else
     (void)config;
@@ -528,9 +638,11 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
 
 std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& error) {
     WindowConfig config = asked;
+
     if (config.gl_api == GlApi::Vulkan) {
         std::unique_ptr<Window> window(new Window());
         std::string why;
+
         if (window->open_vulkan(config, why)) {
             return window;
         }
@@ -546,10 +658,12 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
         config.gl_api = GlApi::Desktop;
 #endif
     }
+
     const bool es = config.gl_api == GlApi::ES;
     const int major = es ? kGlesMajor : kGlMajor;
     const int minor = es ? kGlesMinor : kGlMinor;
     const char* api_name = es ? "OpenGL ES" : "OpenGL";
+
     // Context attributes must be set before the window exists. The same request everywhere: 4.1
     // core is the most macOS gives, and Mesa and Windows' drivers give a core context of that
     // version or a later one that runs it.
@@ -557,12 +671,17 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
         SDL_GL_ResetAttributes();
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, major);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, minor);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, es ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(
+            SDL_GL_CONTEXT_PROFILE_MASK,
+            es ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE
+        );
         // macOS only gives a core context to a forward-compatible request; ES has no such flag.
         int context_flags = es ? 0 : SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG;
+
         if (config.debug_context) {
             context_flags |= SDL_GL_CONTEXT_DEBUG_FLAG;
         }
+
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, context_flags);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
         SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
@@ -573,6 +692,7 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
         SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
         // No sRGB conversion on the way to the window (see below, where it is turned off as well).
         SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
+
         if (config.msaa_samples > 1) {
             SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
             SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, config.msaa_samples);
@@ -581,9 +701,11 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
     set_attributes();
 
     SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+
     if (config.resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
     }
+
     if (config.hidden) {
         flags |= SDL_WINDOW_HIDDEN;
     }
@@ -608,6 +730,7 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
             major,
             minor
         );
+
         if (!config.hidden) {
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRAC", error.c_str(), parent);
         }
@@ -618,6 +741,7 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
     // accelerated pixel formats); where the system cannot promise that, the context is made
     // without the condition and its strings say below what it is.
     SDL_GLContext context = nullptr;
+
     for (const int accelerated : {1, -1}) {
         if (accelerated > 0) {
             SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
@@ -625,33 +749,43 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
             // Back to "either": SDL has no call that clears one attribute.
             set_attributes();
         }
-        window->m_window = SDL_CreateWindow(config.title.c_str(), config.width, config.height, flags);
+
+        window->m_window =
+            SDL_CreateWindow(config.title.c_str(), config.width, config.height, flags);
+
         if (window->m_window != nullptr) {
             context = SDL_GL_CreateContext(window->m_window);
+
             if (context != nullptr) {
                 break;
             }
+
             if (accelerated > 0) {
                 SDL_DestroyWindow(window->m_window);
                 window->m_window = nullptr;
             }
         }
     }
+
     if (window->m_window == nullptr) {
         // SDL fails here when the video driver has no OpenGL at all.
         no_opengl(nullptr);
         return nullptr;
     }
+
     if (context == nullptr) {
         no_opengl(window->m_window);
         return nullptr;
     }
+
     window->m_context = context;
     window->m_gl_api = config.gl_api;
+
     if (!SDL_GL_MakeCurrent(window->m_window, context)) {
         error = std::format("could not use the OpenGL context: {}", SDL_GetError());
         return nullptr;
     }
+
     window->m_gl_version = gl_string(kGlVersion);
     window->m_gl_renderer = gl_string(kGlRenderer);
     window->m_gl_vendor = gl_string(kGlVendor);
@@ -668,65 +802,107 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
         const char* driver = SDL_GetCurrentVideoDriver();
         // GL_VERSION of an ES context starts "OpenGL ES" already.
         const char* prefix = es ? "" : "OpenGL ";
-        log::info("graphics: {} ({}), {}{}, GLSL {}", window->m_gl_renderer, window->m_gl_vendor, prefix,
-                  window->m_gl_version, gl_string(kGlShadingLanguageVersion));
+        log::info(
+            "graphics: {} ({}), {}{}, GLSL {}",
+            window->m_gl_renderer,
+            window->m_gl_vendor,
+            prefix,
+            window->m_gl_version,
+            gl_string(kGlShadingLanguageVersion)
+        );
         // The card and its driver in the session's header too, for a crash report (common/crash.h).
-        log::header(std::format("graphics  {} ({}), {}{}, {} through SDL's {} driver", window->m_gl_renderer,
-                                window->m_gl_vendor, prefix, window->m_gl_version,
-                                window->m_software ? "SOFTWARE" : "hardware", driver != nullptr ? driver : "?"),
-                    false);
-        log::info("graphics: {} context through SDL's {} driver; the window's buffer {} bits a channel, depth {}, "
-                  "stencil {}, {} samples, {}",
-                  window->m_software ? "SOFTWARE (drawn on the CPU)" : "hardware", driver != nullptr ? driver : "?",
-                  red, depth, stencil, samples, doublebuffer != 0 ? "double buffered" : "single buffered");
+        log::header(
+            std::format(
+                "graphics  {} ({}), {}{}, {} through SDL's {} driver",
+                window->m_gl_renderer,
+                window->m_gl_vendor,
+                prefix,
+                window->m_gl_version,
+                window->m_software ? "SOFTWARE" : "hardware",
+                driver != nullptr ? driver : "?"
+            ),
+            false
+        );
+        log::info(
+            "graphics: {} context through SDL's {} driver; the window's buffer {} bits a channel, "
+            "depth {}, "
+            "stencil {}, {} samples, {}",
+            window->m_software ? "SOFTWARE (drawn on the CPU)" : "hardware",
+            driver != nullptr ? driver : "?",
+            red,
+            depth,
+            stencil,
+            samples,
+            doublebuffer != 0 ? "double buffered" : "single buffered"
+        );
     }
+
     if (window->m_software) {
         const std::string what = std::format(
-            "OpenGL is being drawn on the CPU by a software rasteriser ({}), not by a graphics card: the game "
-            "would run at a few frames a second. Install or update the graphics driver; on a machine with two "
-            "graphics cards, check that the program is allowed the fast one. (OPENRAC_SOFTWARE_GL=1 in the "
+            "OpenGL is being drawn on the CPU by a software rasteriser ({}), not by a graphics "
+            "card: the game "
+            "would run at a few frames a second. Install or update the graphics driver; on a "
+            "machine with two "
+            "graphics cards, check that the program is allowed the fast one. "
+            "(OPENRAC_SOFTWARE_GL=1 in the "
             "environment runs it anyway.)",
             window->m_gl_renderer
         );
+
         if (config.software == SoftwareRenderer::Refuse) {
             error = what;
             log::error("{}", what);
+
             if (!config.hidden) {
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenRAC", what.c_str(), window->m_window);
+                SDL_ShowSimpleMessageBox(
+                    SDL_MESSAGEBOX_ERROR, "OpenRAC", what.c_str(), window->m_window
+                );
             }
+
             return nullptr;
         }
+
         log::warn("{}", what);
     }
+
     // The renderer blends and writes colours as the console's chip did, in the display's own
     // (gamma) space: the window's buffer must never convert them as if they were linear. Off is
     // OpenGL's default; some drivers start with it on for a buffer that can do sRGB.
     // ES has no such switch: an ES window's buffer is linear unless asked for in sRGB.
     if (!es) {
         using Disable = void (*)(unsigned);
+
         if (auto disable = reinterpret_cast<Disable>(SDL_GL_GetProcAddress("glDisable"))) {
             disable(kGlFramebufferSrgb);
         }
     }
 
     window->set_vsync(config.vsync);
+
     if (config.display > 0 && config.mode == DisplayMode::Windowed) {
         if (const SDL_DisplayID id = display_id(config.display)) {
-            SDL_SetWindowPosition(window->m_window, static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id)),
-                                  static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id)));
+            SDL_SetWindowPosition(
+                window->m_window,
+                static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id)),
+                static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(id))
+            );
         }
     }
+
     if (config.mode != DisplayMode::Windowed) {
         window->set_display_mode(config.mode, config.display);
     }
+
     return window;
 }
 
 Window::~Window() {
     close_vulkan();
+
     if (m_context != nullptr) {
         SDL_GL_DestroyContext(m_context);
     }
+
     if (m_window != nullptr) {
         SDL_DestroyWindow(m_window);
     }
@@ -754,15 +930,21 @@ bool Window::set_display_mode(DisplayMode mode, int display) {
 #endif
     // Onto the display asked for first: fullscreen covers the display the window is on.
     if (const SDL_DisplayID wanted = display_id(display);
-        wanted != 0 && mode != DisplayMode::Windowed && wanted != SDL_GetDisplayForWindow(m_window)) {
+        wanted != 0 && mode != DisplayMode::Windowed
+        && wanted != SDL_GetDisplayForWindow(m_window)) {
         if (m_mode != DisplayMode::Windowed) {
             SDL_SetWindowFullscreen(m_window, false);
             SDL_SyncWindow(m_window);
         }
-        SDL_SetWindowPosition(m_window, static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(wanted)),
-                              static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(wanted)));
+
+        SDL_SetWindowPosition(
+            m_window,
+            static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(wanted)),
+            static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(wanted))
+        );
         SDL_SyncWindow(m_window);
     }
+
     switch (mode) {
         case DisplayMode::Windowed:
             ok = SDL_SetWindowFullscreen(m_window, false);
@@ -774,12 +956,16 @@ bool Window::set_display_mode(DisplayMode mode, int display) {
                  && SDL_SetWindowFullscreen(m_window, true);
             break;
     }
+
     SDL_SyncWindow(m_window);
+
     if (!ok) {
         log::warn("could not change the display mode: {}", SDL_GetError());
         return false;
     }
+
     m_mode = mode;
+
     return true;
 }
 
@@ -793,30 +979,39 @@ bool Window::set_vsync(bool on) {
     if (!on) {
         return SDL_GL_SetSwapInterval(0);
     }
+
     if (SDL_GL_SetSwapInterval(-1)) {
         return true;
     }
+
     return SDL_GL_SetSwapInterval(1);
 }
 
 SwapInterval Window::set_swap_interval(SwapInterval interval) {
 #if defined(OPENRAC_VULKAN)
     if (m_vulkan) {
-        const int got = vkgl::set_swap_interval(interval == SwapInterval::Adaptive ? -1
-                                                : interval == SwapInterval::VSync  ? 1
-                                                                                   : 0);
-        return got < 0 ? SwapInterval::Adaptive : got > 0 ? SwapInterval::VSync : SwapInterval::Immediate;
+        const int got = vkgl::set_swap_interval(
+            interval == SwapInterval::Adaptive ? -1
+            : interval == SwapInterval::VSync  ? 1
+                                               : 0
+        );
+        return got < 0   ? SwapInterval::Adaptive
+               : got > 0 ? SwapInterval::VSync
+                         : SwapInterval::Immediate;
     }
 #endif
     if (interval == SwapInterval::Adaptive && SDL_GL_SetSwapInterval(-1)) {
         return SwapInterval::Adaptive;
     }
+
     if (interval != SwapInterval::Immediate && SDL_GL_SetSwapInterval(1)) {
         return SwapInterval::VSync;
     }
+
     if (!SDL_GL_SetSwapInterval(0)) {
         log::warn("the swap interval could not be set: {}", SDL_GetError());
     }
+
     return SwapInterval::Immediate;
 }
 
@@ -835,9 +1030,11 @@ bool Window::swap_shows_at_once() const {
 
 hdr::Display Window::hdr_display() const {
     hdr::Display display;
+
     if (m_window == nullptr) {
         return display;
     }
+
     // SDL says it on Windows, macOS and Wayland; Android is asked through its activity; X11 has
     // nothing to say.
 #if defined(_WIN32) || defined(__APPLE__)
@@ -848,14 +1045,18 @@ hdr::Display Window::hdr_display() const {
     return display;
 #else
     const char* driver = SDL_GetCurrentVideoDriver();
+
     display.known = driver != nullptr && std::strcmp(driver, "wayland") == 0;
 #endif
     if (!display.known) {
         return display;
     }
+
     const SDL_PropertiesID props = SDL_GetWindowProperties(m_window);
+
     display.hdr_enabled = SDL_GetBooleanProperty(props, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
     const float headroom = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f);
+
     // The white level is in scRGB's units (80 nits) on Windows; macOS's EDR puts the system's
     // white at 1.0, which scRGB's 80 nits then is; Wayland's headroom is over BT.2408's 203 nits.
     display.headroom = headroom;
@@ -865,11 +1066,13 @@ hdr::Display Window::hdr_display() const {
 #endif
 #if defined(_WIN32) || defined(__APPLE__)
     const float white = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
+
     display.sdr_white_nits = white * hdr::kScRgbUnitNits;
     display.peak_nits = display.sdr_white_nits * headroom;
 #else
     display.peak_nits = hdr::kReferenceWhiteNits * headroom;
 #endif
+
     return display;
 }
 
@@ -883,6 +1086,7 @@ void Window::set_hdr(
         // The window's colour mode follows what is asked, once a change.
         const bool hdr = wanted != hdr::Output::Sdr;
         const float headroom = hdr ? levels.peak / levels.paper_white : 0.0f;
+
         if (hdr != m_hdr_window || headroom != m_hdr_headroom) {
             m_hdr_window = hdr;
             m_hdr_headroom = headroom;
@@ -899,6 +1103,7 @@ hdr::Output Window::hdr_output() const {
         return vkgl::hdr_output();
     }
 #endif
+
     return hdr::Output::Sdr;
 }
 
@@ -908,6 +1113,7 @@ bool Window::hdr_offered() const {
         return vkgl::hdr_offered();
     }
 #endif
+
     return false;
 }
 
@@ -919,6 +1125,7 @@ void Window::set_low_latency(bool on) {
     }
 #endif
     m_low_latency = on;
+
     if (on && m_gl_finish == nullptr) {
         m_gl_finish = reinterpret_cast<void (*)()>(SDL_GL_GetProcAddress("glFinish"));
     }
@@ -930,6 +1137,7 @@ double Window::latency_sleep([[maybe_unused]] std::chrono::steady_clock::time_po
         return vkgl::latency_sleep(limit);
     }
 #endif
+
     return 0.0;
 }
 
@@ -943,6 +1151,7 @@ void Window::latency_begin([[maybe_unused]] double slept) {
 
 float Window::refresh_rate() const {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window));
+
     return mode != nullptr ? mode->refresh_rate : 0.0f;
 }
 
@@ -954,6 +1163,7 @@ void Window::swap() {
 #if defined(OPENRAC_VULKAN)
     if (m_vulkan) {
         int width = 0, height = 0;
+
         drawable_size(width, height);
         swap(width, height);
         return;
@@ -980,6 +1190,7 @@ void Window::swap([[maybe_unused]] int drawable_width, [[maybe_unused]] int draw
     }
 #endif
     SDL_GL_SwapWindow(m_window);
+
     if (m_low_latency && m_gl_finish != nullptr) {
         m_gl_finish();  // the next frame begins once this one is done, not queued behind it
     }
@@ -998,6 +1209,7 @@ GlLoader Window::gl_loader() {
         return vkgl::get_proc;
     }
 #endif
+
     return SDL_GL_GetProcAddress;
 }
 
@@ -1010,6 +1222,7 @@ VulkanNative vulkan_native() {
 #if defined(OPENRAC_VULKAN)
     if (vkgl::active()) {
         const vkgl::Native n = vkgl::native();
+
         native =
             {n.instance,
              n.physical_device,
@@ -1020,6 +1233,7 @@ VulkanNative vulkan_native() {
              n.get_instance_proc_addr};
     }
 #endif
+
     return native;
 }
 

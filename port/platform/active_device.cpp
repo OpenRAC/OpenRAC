@@ -13,11 +13,13 @@ bool plays_with_key(int scancode) {
     if (scancode >= 4 && scancode <= 56) {
         return true;
     }
+
     // Insert, Home, Page Up, Delete, End, Page Down, then the arrows (73 to 82), and the keypad
     // (83 Num Lock is not; 84 to 99 its keys).
     if ((scancode >= 73 && scancode <= 82) || (scancode >= 84 && scancode <= 99)) {
         return true;
     }
+
     // The modifiers: Ctrl and Shift on both sides (224, 225, 228, 229); not Alt (226, 230), held
     // for the system's window keys (Alt+Tab from a game on the gamepad), nor the system key (227,
     // 231).
@@ -29,6 +31,7 @@ void DeviceSwitch::use(ActiveDevice device) {
         m_active = device;
         m_changed = true;
     }
+
     m_motion = 0.0f;
 }
 
@@ -50,15 +53,20 @@ void DeviceSwitch::mouse_motion(float dx, float dy, std::uint64_t ns) {
     if (ns < m_settle_until) {
         return;
     }
+
     m_last_motion = ns;
+
     if (m_active == ActiveDevice::KeyboardMouse) {
         return;
     }
+
     if (ns - m_motion_from > kMotionNs) {
         m_motion = 0.0f;
         m_motion_from = ns;
     }
+
     m_motion += std::sqrt(dx * dx + dy * dy);
+
     if (m_motion >= kMotionPixels) {
         use(ActiveDevice::KeyboardMouse);
     }

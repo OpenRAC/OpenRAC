@@ -78,17 +78,22 @@ F look_up(void* library, const char* name) {
 
 void start(std::int64_t target_ns) {
     g_hints.tried = true;
+
     if (env::flag(env::Var::AdpfOff)) {
         g_hints.why_none = "off (OPENRAC_ADPF_OFF)";
         log::info("performance hints: off (OPENRAC_ADPF_OFF)");
         return;
     }
+
     void* android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+
     if (android == nullptr) {
         g_hints.why_none = "none (no libandroid.so)";
         return;
     }
+
     const auto get_manager = look_up<GetManager>(android, "APerformanceHint_getManager");
+
     g_hints.create = look_up<CreateSession>(android, "APerformanceHint_createSession");
     g_hints.update_target =
         look_up<UpdateTarget>(android, "APerformanceHint_updateTargetWorkDuration");
@@ -98,12 +103,14 @@ void start(std::int64_t target_ns) {
     g_hints.set_threads = look_up<SetThreads>(android, "APerformanceHint_setThreads");
     g_hints.workload_reset =
         look_up<WorkloadReset>(android, "APerformanceHint_notifyWorkloadReset");
+
     if (get_manager == nullptr || g_hints.create == nullptr || g_hints.update_target == nullptr
         || g_hints.report_actual == nullptr || g_hints.close == nullptr) {
         g_hints.why_none = "none (Android before 13, API 33)";
         log::info("performance hints: not on this Android (API 33 and later)");
         return;
     }
+
     g_hints.manager = get_manager();
     {
         const std::lock_guard lock(g_threads_mutex);
@@ -119,11 +126,13 @@ void start(std::int64_t target_ns) {
                 : nullptr;
         g_hints.threads_in_session = g_hints.threads.size();
     }
+
     if (g_hints.session == nullptr) {
         g_hints.why_none = "none (the system gave no session)";
         log::info("performance hints: the system gave no session");
         return;
     }
+
     g_hints.target_ns = target_ns;
     log::info(
         "performance hints: a session for {} thread(s), {:.2f} ms a frame",
@@ -136,9 +145,11 @@ void start(std::int64_t target_ns) {
 // on it): set the session's threads anew, or, before Android 14 (API 34), make it again with them.
 void take_in_threads() {
     const std::lock_guard lock(g_threads_mutex);
+
     if (g_hints.session == nullptr || g_hints.threads.size() == g_hints.threads_in_session) {
         return;
     }
+
     if (g_hints.set_threads != nullptr
         && g_hints.set_threads(g_hints.session, g_hints.threads.data(), g_hints.threads.size())
                == 0) {
@@ -149,12 +160,14 @@ void take_in_threads() {
             g_hints.manager, g_hints.threads.data(), g_hints.threads.size(), g_hints.target_ns
         );
         g_hints.threads_in_session = g_hints.threads.size();
+
         if (g_hints.session == nullptr) {
             g_hints.why_none = "none (the system gave no session for the render thread)";
             log::info("performance hints: no session for the render thread as well");
             return;
         }
     }
+
     log::info("performance hints: the session covers {} threads", g_hints.threads_in_session);
 }
 
@@ -162,14 +175,18 @@ void take_in_threads() {
 
 void set_frame_target(double seconds) {
     const std::int64_t target = nanoseconds(seconds * kHeadroom);
+
     if (target <= 0) {
         return;
     }
+
     if (!g_hints.tried) {
         start(target);
         return;
     }
+
     take_in_threads();
+
     if (g_hints.session != nullptr && target != g_hints.target_ns) {
         g_hints.update_target(g_hints.session, target);
         g_hints.target_ns = target;
@@ -179,6 +196,7 @@ void set_frame_target(double seconds) {
 void add_this_thread() {
     const std::lock_guard lock(g_threads_mutex);
     const auto self = static_cast<std::int32_t>(gettid());
+
     if (std::find(g_hints.threads.begin(), g_hints.threads.end(), self) == g_hints.threads.end()) {
         g_hints.threads.push_back(self);
     }
@@ -203,11 +221,14 @@ void frame_work_done() {
     if (g_hints.session == nullptr || g_hints.resumed.time_since_epoch().count() == 0) {
         return;
     }
+
     const auto since = std::chrono::steady_clock::now() - g_hints.resumed;
+
     const std::int64_t window = std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()
                                 - nanoseconds(g_hints.waited);
     // The render thread's frame was handed over this frame (finish_render), before this.
     const std::int64_t work = std::max(window, g_render_ns.exchange(0, std::memory_order_relaxed));
+
     if (work > 0) {
         g_hints.report_actual(g_hints.session, work);
     }
@@ -223,6 +244,7 @@ std::string hint_status() {
     if (g_hints.session == nullptr) {
         return g_hints.why_none;
     }
+
     return std::format(
         "active, {} thread(s), target {:.2f} ms",
         g_hints.threads_in_session,

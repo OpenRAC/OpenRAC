@@ -40,7 +40,9 @@ float direct_share(float speed, float threshold) {
     if (threshold <= 0.0f) {
         return 1.0f;
     }
+
     const float low = threshold * 0.5f;
+
     return std::clamp((speed - low) / (threshold - low), 0.0f, 1.0f);
 }
 
@@ -50,15 +52,19 @@ GyroSpace gyro_space_from(const char* text) {
     if (text == nullptr) {
         return GyroSpace::Player;
     }
+
     if (std::strcmp(text, "yaw") == 0) {
         return GyroSpace::Yaw;
     }
+
     if (std::strcmp(text, "roll") == 0) {
         return GyroSpace::Roll;
     }
+
     if (std::strcmp(text, "local") == 0) {
         return GyroSpace::Local;
     }
+
     return GyroSpace::Player;
 }
 
@@ -66,14 +72,17 @@ GyroButtonAction gyro_button_action_from(const char* text) {
     if (text != nullptr && std::strcmp(text, "pause") == 0) {
         return GyroButtonAction::Pause;
     }
+
     if (text != nullptr && std::strcmp(text, "toggle") == 0) {
         return GyroButtonAction::Toggle;
     }
+
     return GyroButtonAction::Enable;
 }
 
 void GyroAim::reset() {
     const GyroOptions options = m_options;
+
     *this = GyroAim{};
     m_options = options;
 }
@@ -84,7 +93,9 @@ void GyroAim::button(bool held) {
         m_button_was = held;
         return;
     }
+
     const bool was_on = m_button_on;
+
     switch (m_options.button_action) {
         case GyroButtonAction::Enable:
             m_button_on = held;
@@ -96,10 +107,13 @@ void GyroAim::button(bool held) {
             if (held && !m_button_was) {
                 m_toggled = !m_toggled;
             }
+
             m_button_on = m_toggled;
             break;
     }
+
     m_button_was = held;
+
     // Turned on or off: the smoothing starts afresh, no motion from before carries on.
     if (was_on != m_button_on) {
         m_smooth_yaw = m_smooth_pitch = 0.0f;
@@ -110,15 +124,19 @@ void GyroAim::accel(Vec3f a) {
     if (!finite(a)) {
         return;
     }
+
     m_last_accel = a;
+
     if (!m_has_gravity) {
         m_gravity = a;
         m_has_gravity = true;
         return;
     }
+
     // A plain low pass: the way up changes slowly, a shake of the hand quickly.
     constexpr float kStep = 1.0f / 250.0f;  // about a sample of a pad's 250 a second
     const float k = 1.0f - std::exp(-kStep / kGravitySeconds);
+
     m_gravity.x += (a.x - m_gravity.x) * k;
     m_gravity.y += (a.y - m_gravity.y) * k;
     m_gravity.z += (a.z - m_gravity.z) * k;
@@ -131,6 +149,7 @@ void GyroAim::learn_offset(Vec3f rate, Vec3f accel, float dt) {
         m_accel_min = m_accel_max = accel;
         m_still = 0.0f;
     }
+
     m_sum.x += rate.x;
     m_sum.y += rate.y;
     m_sum.z += rate.z;
@@ -144,19 +163,25 @@ void GyroAim::learn_offset(Vec3f rate, Vec3f accel, float dt) {
     const bool moved =
         largest(sub(m_max, m_min)) > kStillSpread
         || (m_has_gravity && largest(sub(m_accel_max, m_accel_min)) > kStillAccelSpread);
+
     if (moved) {
         m_count = 0;
         return;
     }
+
     if (m_still < kStillSeconds) {
         return;
     }
+
     const float n = static_cast<float>(m_count);
     const Vec3f mean{m_sum.x / n, m_sum.y / n, m_sum.z / n};
+
     m_count = 0;
+
     if (largest(mean) > kMaxOffset) {
         return;
     }
+
     // The first time, the mean; then halfway there, so one odd window does not throw it.
     if (!m_has_offset) {
         m_offset = mean;
@@ -173,12 +198,16 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
     if (!finite(rate)) {
         return;
     }
+
     float dt = 0.0f;
+
     if (m_has_last && ns > m_last_ns) {
         dt = static_cast<float>(static_cast<double>(ns - m_last_ns) * 1e-9);
     }
+
     m_last_ns = ns;
     m_has_last = true;
+
     if (dt <= 0.0f || dt > kMaxStep) {
         return;
     }
@@ -186,10 +215,12 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
     if (m_options.auto_calibrate) {
         learn_offset(rate, m_last_accel, dt);
     }
+
     const Vec3f v = sub(rate, m_offset);
 
     // The turn left (about the way up) and up.
     float yaw = v.y;
+
     switch (m_options.space) {
         case GyroSpace::Yaw:
             yaw = v.y;
@@ -202,10 +233,12 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
             break;
         case GyroSpace::Player: {
             const float g = length(m_gravity);
+
             if (!m_has_gravity || g < 1.0f) {
                 yaw = v.y;  // no accelerometer: as Yaw
                 break;
             }
+
             // The turn about the way up, in the controller's y-z plane, a little relaxed so that a
             // controller held tilted still turns fully (GyroWiki's player space).
             const float world = (v.y * m_gravity.y + v.z * m_gravity.z) / g;
@@ -214,6 +247,7 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
             break;
         }
     }
+
     float pitch = v.x;
 
     if (!aiming()) {
@@ -223,21 +257,26 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
 
     // The dead zone, by speed: what is over it is scaled down so the turn starts smoothly.
     float speed = std::sqrt(yaw * yaw + pitch * pitch);
+
     if (m_options.dead_zone > 0.0f) {
         if (speed <= m_options.dead_zone) {
             yaw = pitch = 0.0f;
         } else {
             const float k = (speed - m_options.dead_zone) / speed;
+
             yaw *= k;
             pitch *= k;
         }
+
         speed = std::sqrt(yaw * yaw + pitch * pitch);
     }
 
     // The smallest motion through a short average (hand shake), the rest straight through.
     const float direct = direct_share(speed, m_options.smoothing);
+
     if (direct < 1.0f) {
         const float k = 1.0f - std::exp(-dt / kSmoothingSeconds);
+
         m_smooth_yaw += (yaw * (1.0f - direct) - m_smooth_yaw) * k;
         m_smooth_pitch += (pitch * (1.0f - direct) - m_smooth_pitch) * k;
         yaw = yaw * direct + m_smooth_yaw;
@@ -248,6 +287,7 @@ void GyroAim::gyro(Vec3f rate, std::uint64_t ns) {
 
     const float sx = std::max(m_options.sensitivity_x, 0.0f) * (m_options.invert_x ? -1.0f : 1.0f);
     const float sy = std::max(m_options.sensitivity_y, 0.0f) * (m_options.invert_y ? -1.0f : 1.0f);
+
     m_yaw += yaw * sx * dt;
     m_pitch += pitch * sy * dt;
 }

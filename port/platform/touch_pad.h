@@ -253,7 +253,11 @@ private:
     // Where a group lives: its centre's distance from an edge (or from the middle), in window
     // heights, and its height down the window. Its controls are placed around it.
     struct Place {
-        enum class From { Left, Middle, Right };
+        enum class From {
+            Left,
+            Middle,
+            Right
+        };
         From from = From::Left;
         float offset = 0.0f;
         float y = 0.0f;
@@ -307,9 +311,11 @@ private:
 
     static constexpr std::array<float, kTouchGroups> filled_sizes() {
         std::array<float, kTouchGroups> sizes{};
+
         sizes.fill(1.0f);
         return sizes;
     }
+
     float m_safe_left = 0.0f;
     float m_safe_right = 0.0f;
     float m_scale = kDefaultScale;

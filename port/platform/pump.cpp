@@ -55,13 +55,14 @@ void CALLBACK program_entry(void*) {
 // SDL_PumpEvents is the system's loop (or an uncovered window) asking for a frame: the program
 // gets its turn, and comes back here when it next reads its events.
 bool SDLCALL on_event(void*, SDL_Event* event) {
-    if (event->type == SDL_EVENT_WINDOW_EXPOSED && pump.pumping && !pump.done && GetCurrentThreadId() == pump.thread
-        && GetCurrentFiber() == pump.pump_fiber) {
+    if (event->type == SDL_EVENT_WINDOW_EXPOSED && pump.pumping && !pump.done
+        && GetCurrentThreadId() == pump.thread && GetCurrentFiber() == pump.pump_fiber) {
         pump.held = true;
         pump.entered = SDL_GetTicksNS();
         SwitchToFiber(pump.program_fiber);
         pump.held = false;
     }
+
     return true;
 }
 
@@ -72,41 +73,57 @@ int run_pumped(int (*program)(void*), void* argument) {
     pump.program = program;
     pump.argument = argument;
     pump.thread = GetCurrentThreadId();
+
     // OPENRAC_NO_PUMP_FIBER: the program and the pump in one loop, as before (for comparing).
     if (env::flag(env::Var::NoPumpFiber)) {
         return program(argument);
     }
+
     // The floating-point state is each fiber's own: the game sets rounding modes.
-    pump.pump_fiber = IsThreadAFiber() ? GetCurrentFiber() : ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
+    pump.pump_fiber = IsThreadAFiber() ? GetCurrentFiber()
+                                       : ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
+
     if (pump.pump_fiber != nullptr) {
-        pump.program_fiber = CreateFiberEx(0, kProgramStack, FIBER_FLAG_FLOAT_SWITCH, program_entry, nullptr);
+        pump.program_fiber =
+            CreateFiberEx(0, kProgramStack, FIBER_FLAG_FLOAT_SWITCH, program_entry, nullptr);
     }
+
     if (pump.program_fiber == nullptr) {
-        log::warn("no fiber for the game (error {}): the picture will stand still while the window is dragged",
-                  static_cast<unsigned long>(GetLastError()));
+        log::warn(
+            "no fiber for the game (error {}): the picture will stand still while the window is "
+            "dragged",
+            static_cast<unsigned long>(GetLastError())
+        );
         pump.pump_fiber = nullptr;
         return program(argument);
     }
+
     SDL_AddEventWatch(on_event, nullptr);
+
     while (!pump.done) {
         pump.pumping = true;
         SDL_PumpEvents();
         pump.pumping = false;
+
         if (!pump.done) {
             SwitchToFiber(pump.program_fiber);
         }
     }
+
     SDL_RemoveEventWatch(on_event, nullptr);
     DeleteFiber(pump.program_fiber);
     pump.program_fiber = nullptr;
+
     return pump.result;
 }
 
 void pump_events() {
-    if (pump.program_fiber != nullptr && GetCurrentThreadId() == pump.thread && GetCurrentFiber() == pump.program_fiber) {
+    if (pump.program_fiber != nullptr && GetCurrentThreadId() == pump.thread
+        && GetCurrentFiber() == pump.program_fiber) {
         if (pump.held && SDL_GetTicksNS() - pump.entered < kHeldTurnNs) {
             return;  // the turn is not over: the pump reads the system's events after it
         }
+
         SwitchToFiber(pump.pump_fiber);  // the pump reads the system's events and hands back
     } else {
         SDL_PumpEvents();
@@ -117,7 +134,9 @@ bool poll_event(SDL_Event& event) {
     if (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0) {
         return true;
     }
+
     pump_events();
+
     return SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0;
 }
 
@@ -133,10 +152,12 @@ bool SDLCALL lifecycle(void*, SDL_Event* event) {
         if (background_handler != nullptr) {
             background_handler();
         }
+
         log::info("iOS: rendering suspended");
     } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND && backgrounded.exchange(false)) {
         log::info("iOS: rendering resumed");
     }
+
     return true;
 }
 }  // namespace
@@ -145,6 +166,7 @@ void set_background_handler(void (*handler)()) {
     SDL_RemoveEventWatch(lifecycle, nullptr);
     background_handler = handler;
     backgrounded = false;
+
     if (handler != nullptr) {
         SDL_AddEventWatch(lifecycle, nullptr);
     }
@@ -170,13 +192,16 @@ void pump_events() {
 bool poll_event(SDL_Event& event) {
 #if defined(OPENRAC_IOS)
     const bool found = SDL_PollEvent(&event);
+
     while (backgrounded) {
         SDL_Event pending;
+
         if (SDL_WaitEventTimeout(&pending, 100) && pending.type == SDL_EVENT_QUIT) {
             event = pending;
             return true;
         }
     }
+
     return found;
 #else
     return SDL_PollEvent(&event);

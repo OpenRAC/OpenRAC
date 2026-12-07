@@ -24,6 +24,7 @@ Rate field_rate(VideoStandard standard) {
         case VideoStandard::Ntsc:
             return {60000, 1001};
     }
+
     return {50, 1};
 }
 
@@ -46,25 +47,31 @@ Nanoseconds FramePacer::deadline(std::uint64_t index) const {
     // seconds are taken out first.
     const std::uint64_t whole = index / m_rate.numerator;
     const std::uint64_t part = index % m_rate.numerator;
+
     const std::uint64_t ns = whole * 1'000'000'000ull * m_rate.denominator
                              + part * 1'000'000'000ull * m_rate.denominator / m_rate.numerator;
+
     return m_start + ns;
 }
 
 int FramePacer::wait() {
     const Nanoseconds now = m_clock.now();
     std::uint64_t due = m_index + 1;
+
     if (deadline(due) > now) {
         m_clock.sleep(deadline(due) - now);
         m_index = due;
         return 1;
     }
+
     // Late: no sleep, and every deadline that has gone by counts, so the
     // game's field counter and the schedule agree.
     std::uint64_t passed = 1;
+
     while (deadline(due + 1) <= now) {
         ++due;
         ++passed;
+
         if (passed > kResyncFields) {
             // Far behind (a breakpoint, a slow load): forget the old schedule.
             m_start = now;
@@ -72,7 +79,9 @@ int FramePacer::wait() {
             return static_cast<int>(passed);
         }
     }
+
     m_index = due;
+
     return static_cast<int>(passed);
 }
 

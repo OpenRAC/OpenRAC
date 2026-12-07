@@ -56,6 +56,7 @@ public:
     // Whether the device changed since the last call.
     bool take_changed() {
         const bool changed = m_changed;
+
         m_changed = false;
         return changed;
     }
