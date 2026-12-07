@@ -48,6 +48,7 @@ public:
     // Reads the next `n` bits (1..32) and consumes them.
     std::uint32_t read(unsigned n) {
         const std::uint32_t v = peek(n);
+
         m_pos += n;
         return v;
     }

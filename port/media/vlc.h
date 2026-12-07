@@ -43,6 +43,7 @@ public:
         }
 
         reader.skip(e.length);
+
         return e.value;
     }
 

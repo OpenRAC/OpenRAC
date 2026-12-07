@@ -184,6 +184,7 @@ struct MacroblockSamples {
             // An intra block is stored as it is; any other is added to the prediction.
             for (std::size_t k = 0; k < 8; ++k) {
                 const int v = block[i * 8 + k] + (intra ? 0 : row[k]);
+
                 row[k] = static_cast<std::uint8_t>(std::clamp(v, 0, 255));
             }
         }
@@ -244,6 +245,7 @@ void predict(
     const std::ptrdiff_t iy = y + (mvy >> 1);
     const std::size_t hx = static_cast<std::size_t>(mvx & 1);
     const std::size_t hy = static_cast<std::size_t>(mvy & 1);
+
     // The block plus the extra sample that half-sample averaging reads must lie within the plane.
     const bool inside = ix >= 0 && iy >= 0 && static_cast<std::size_t>(ix) + w + hx <= pw
                         && static_cast<std::size_t>(iy) + h + hy <= ph;
@@ -329,10 +331,12 @@ void predict_direction(
     // Frame prediction: one 16x16 luma block and two 8x8 chroma blocks.
     if (!m.field) {
         const auto& mv = m.mv[0][s];
+
         predict(out.y.data(), 16, 16, 16, src.y.data(), 0, w, w, h, mx * 16, my * 16, mv[0], mv[1]);
         // Chroma vectors are the luma vectors halved toward zero (4:2:0).
         const int cx = mv[0] / 2;
         const int cy = mv[1] / 2;
+
         predict(out.cb.data(), 8, 8, 8, src.cb.data(), 0, cw, cw, ch, mx * 8, my * 8, cx, cy);
         predict(out.cr.data(), 8, 8, 8, src.cr.data(), 0, cw, cw, ch, mx * 8, my * 8, cx, cy);
         return;
@@ -344,6 +348,7 @@ void predict_direction(
         const auto& mv = m.mv[fr][s];
         // The reference field the lines are taken from: 0 is the top field, 1 the bottom.
         const std::size_t sel = m.sel[fr][s] ? 1 : 0;
+
         predict(
             out.y.data() + fr * 16,
             32,
@@ -361,6 +366,7 @@ void predict_direction(
         );
         const int cx = mv[0] / 2;
         const int cy = mv[1] / 2;
+
         predict(
             out.cb.data() + fr * 8,
             16,
@@ -412,6 +418,7 @@ void predict_macroblock(
     // Both references: average the two predictions.
     if (fwd && bwd) {
         MacroblockSamples back;
+
         predict_direction(pred, *fwd, m, 0, mx, my);
         predict_direction(back, *bwd, m, 1, mx, my);
         // Averages `s` into `d` sample by sample, rounding up.
@@ -483,6 +490,7 @@ std::array<int, 2> motion_vector(
         if (f != 1 && code != 0) {
             const int residual = static_cast<int>(r.read(r_size));
             const int d = (std::abs(code) - 1) * f + residual + 1;
+
             delta = code < 0 ? -d : d;
         }
 
@@ -547,6 +555,7 @@ std::optional<std::pair<std::size_t, int>> coefficient(
     // A table entry packs the run above the level; a sign bit follows the code.
     const std::size_t run = static_cast<std::size_t>(*v >> 8);
     const int level = *v & 0xff;
+
     return std::pair{run, r.bit() ? -level : level};
 }
 
@@ -574,6 +583,7 @@ void intra_block(
     const std::size_t at = r.byte_pos();
     // The colour component: 0 luma, 1 Cb, 2 Cr.
     const std::size_t comp = b < 4 ? 0 : static_cast<std::size_t>(b - 3);
+
     const auto size_code =
         comp == 0 ? t.dc_size_luminance.decode(r) : t.dc_size_chrominance.decode(r);
 
@@ -588,15 +598,18 @@ void intra_block(
     // A size of 0 means the difference is zero and no bits follow.
     if (size != 0) {
         const int v = static_cast<int>(r.read(size));
+
         // The difference is sent in `size` bits; a value below half the range is negative.
         diff = v < (1 << (size - 1)) ? v - (1 << size) + 1 : v;
     }
 
     // The DC value is the predictor plus the difference, then scaled by the DC precision.
     const int dc = st.dc_pred[comp] + diff;
+
     st.dc_pred[comp] = dc;
     // intra_dc_mult is 8, 4 or 2 for 8, 9 or 10 bits of precision (7.4.1).
     const int f0 = std::clamp(dc * (8 >> p.dc_precision), -2048, 2047);
+
     block[0] = f0;
     int sum = f0;
     const VlcTable& table = p.intra_vlc_format ? t.dct_one : t.dct_zero;
@@ -614,6 +627,7 @@ void intra_block(
         const std::size_t pos = (*p.scan)[i];
         // Dequantise: level * matrix * quantiser_scale / 16, saturated to 12 bits (7.4.2).
         const int v = std::clamp((c->second * q[pos] * st.qscale) / 16, -2048, 2047);
+
         block[pos] = v;
         sum += v;
         ++i;
@@ -625,6 +639,7 @@ void intra_block(
 // Dequantises a non-intra `level`: (2 * level + sign) * q * qscale / 32, saturated (7.4.2).
 int non_intra_value(int level, int q, int qscale) {
     const int sign = level > 0 ? 1 : (level < 0 ? -1 : 0);
+
     return std::clamp(((2 * level + sign) * q * qscale) / 32, -2048, 2047);
 }
 
@@ -647,6 +662,7 @@ void non_intra_block(
         r.skip(1);
         const int level = r.bit() ? -1 : 1;
         const int v = non_intra_value(level, q[0], qs);
+
         block[0] = v;
         sum += v;
         i = 1;
@@ -663,6 +679,7 @@ void non_intra_block(
 
         const std::size_t pos = scan[i];
         const int v = non_intra_value(c->second, q[pos], qs);
+
         block[pos] = v;
         sum += v;
         ++i;
@@ -680,6 +697,7 @@ void non_intra_block(
 void skipped_macroblock(SliceContext& ctx, SliceState& st, std::size_t addr, std::size_t at) {
     // The DC predictors go back to 2^(7 + dc_precision).
     const int dc_reset = 1 << (7 + ctx.p.dc_precision);
+
     st.dc_pred = {dc_reset, dc_reset, dc_reset};
     MacroblockSamples pred;
 
@@ -759,6 +777,7 @@ void macroblock(SliceContext& ctx, SliceState& st, BitReader& r, std::size_t add
 
     // dct_type is sent with the blocks, when frame_pred_frame_dct is 0; set means field DCT.
     const bool field_dct = (flags & (kMbIntra | kMbPattern)) && !p.frame_pred_frame_dct && r.bit();
+
     ctx.stats.field_motion_macroblocks += field_motion;
     ctx.stats.field_dct_macroblocks += field_dct;
 
@@ -786,6 +805,7 @@ void macroblock(SliceContext& ctx, SliceState& st, BitReader& r, std::size_t add
         // Six blocks: four luma, then Cb and Cr.
         for (int b = 0; b < 6; ++b) {
             Block block{};
+
             intra_block(r, p, ctx.intra_q, st, b, block);
             inverse_dct(block);
             ++ctx.stats.coded_blocks;
@@ -799,6 +819,7 @@ void macroblock(SliceContext& ctx, SliceState& st, BitReader& r, std::size_t add
     // An inter macroblock resets the DC predictors and reads the vectors of the directions it uses.
     st.dc_pred = {dc_reset, dc_reset, dc_reset};
     Motion motion;
+
     motion.field = field_motion;
 
     // Direction 0 is forward, 1 backward.
@@ -879,6 +900,7 @@ void macroblock(SliceContext& ctx, SliceState& st, BitReader& r, std::size_t add
         }
 
         Block block{};
+
         non_intra_block(r, *p.scan, ctx.non_intra_q, st.qscale, block, at);
         inverse_dct(block);
         ++ctx.stats.coded_blocks;
@@ -918,6 +940,7 @@ void decode_slice(SliceContext& ctx, Bytes data, std::size_t sc, std::size_t row
     // A slice starts with the DC predictors at 2^(7 + dc_precision).
     const int dc_reset = 1 << (7 + ctx.p.dc_precision);
     SliceState st;
+
     st.qscale = qscale(ctx.p, code);
     st.dc_pred = {dc_reset, dc_reset, dc_reset};
     // The address of the last macroblock decoded: one before the slice's first.
@@ -997,6 +1020,7 @@ std::shared_ptr<VideoFrame> new_frame(
     std::size_t w, std::size_t h, PictureType type, std::uint16_t tr, std::size_t index
 ) {
     auto f = std::make_shared<VideoFrame>();
+
     f->width = w;
     f->height = h;
     f->y.assign(w * h, 0);
@@ -1005,6 +1029,7 @@ std::shared_ptr<VideoFrame> new_frame(
     f->type = type;
     f->temporal_reference = tr;
     f->decode_index = index;
+
     return f;
 }
 
@@ -1027,9 +1052,11 @@ void read_picture_coding_extension(
     const bool top_field_first = e.bit();
     const bool frame_pred_frame_dct = e.bit();
     const bool concealment = e.bit();
+
     params.q_scale_type = e.bit();
     params.intra_vlc_format = e.bit();
     const bool alternate_scan = e.bit();
+
     e.skip(1);  // repeat_first_field
     e.skip(1);  // chroma_420_type
     const bool progressive_frame = e.bit();
@@ -1137,6 +1164,7 @@ std::shared_ptr<const VideoFrame> Mpeg2Decoder::next_frame() {
         // A frame is ready: hand it out.
         if (!m_out.empty()) {
             auto f = std::move(m_out.front());
+
             m_out.pop_front();
             ++m_stats.frames_out;
             return f;
@@ -1169,6 +1197,7 @@ bool Mpeg2Decoder::step() {
     }
 
     const int code = code_at(*sc);
+
     m_pos = *sc + 4;
 
     // One case for each start code the decoder acts on; user data and the rest are skipped.
@@ -1213,6 +1242,7 @@ bool Mpeg2Decoder::step() {
 void Mpeg2Decoder::sequence_header(std::size_t sc) {
     BitReader r(m_data, sc + 4);
     VideoSequence s;
+
     // Size, aspect ratio, frame rate code and bit rate (6.2.2.1).
     s.width = r.read(12);
     s.height = r.read(12);
@@ -1315,11 +1345,13 @@ void Mpeg2Decoder::extension(std::size_t sc) {
     }
 
     VideoSequence& s = *m_sequence;
+
     s.profile_level = static_cast<std::uint8_t>(r.read(8));
     s.progressive = r.bit();
     s.chroma_format = static_cast<std::uint8_t>(r.read(2));
     const std::uint32_t horizontal_ext = r.read(2);
     const std::uint32_t vertical_ext = r.read(2);
+
     // Skip bit_rate_extension (12 bits), a marker bit, vbv_buffer_size_extension (8) and low_delay.
     r.skip(12 + 1 + 8 + 1);
     const std::uint32_t n = r.read(2);
@@ -1390,6 +1422,7 @@ std::size_t Mpeg2Decoder::picture(std::size_t sc) {
         }
 
         const int code = code_at(*s);
+
         pos = *s + 4;
 
         // An extension: the picture coding extension or the quantiser matrix extension.
@@ -1445,6 +1478,7 @@ std::size_t Mpeg2Decoder::picture(std::size_t sc) {
     // to be stepped over.
     auto frame = new_frame(w, h, params.type, temporal_reference, decode_index);
     const bool skip = params.type == PictureType::B && (!fwd || !bwd);
+
     SliceContext ctx{
         *frame, params, m_intra_matrix, m_non_intra_matrix, fwd.get(), bwd.get(), m_stats
     };

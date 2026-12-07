@@ -464,6 +464,7 @@ namespace {
 // Returns the codes of `table` followed by the long codes B-14 and B-15 share.
 std::vector<VlcCode> with_long_codes(std::span<const VlcCode> table) {
     std::vector<VlcCode> all(table.begin(), table.end());
+
     all.insert(all.end(), std::begin(kDctLong), std::end(kDctLong));
     return all;
 }
@@ -483,6 +484,7 @@ const Mpeg2VlcTables& mpeg2_vlc_tables() {
         VlcTable(with_long_codes(kDctZero)),
         VlcTable(with_long_codes(kDctOne)),
     };
+
     return tables;
 }
 

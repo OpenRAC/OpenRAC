@@ -32,6 +32,7 @@ std::uint64_t BitReader::window() const {
     // Near the end of the data, the bytes past it read as zero.
     for (std::size_t k = 0; k < 8; ++k) {
         const std::uint64_t byte = b + k < m_data.size() ? m_data[b + k] : 0;
+
         w = w << 8 | byte;
     }
 
