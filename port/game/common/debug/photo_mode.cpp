@@ -1810,6 +1810,97 @@ void draw_bar(float appear, bool live) {
     ImGui::End();
 }
 
+// The panel's icons (draw_panel): the tabs', the actions' and Take photo's.
+enum class Icon {
+    Camera,
+    Lens,
+    Look,
+    Light,
+    Scene,
+    Hud,
+    Hide,
+    Leave
+};
+
+// Icon `icon` centred on `c`, `size` across, in strokes of `ink`; drawn as lines, so it stays
+// sharp at any scale.
+void draw_icon(ImDrawList* list, Icon icon, ImVec2 c, float size, ImU32 ink) {
+    const float u = size / 20.0f;  // one unit of the 20-unit square the icons are drawn in
+    const float line = std::max(1.0f, 1.8f * u);
+    const auto p = [&](float x, float y) {
+        return ImVec2(c.x + x * u, c.y + y * u);
+    };
+    // Each icon's strokes.
+    switch (icon) {
+        case Icon::Camera:  // a camera: its body, the top and the lens
+            list->AddRect(p(-9.0f, -5.0f), p(9.0f, 7.0f), ink, 2.5f * u, 0, line);
+            list->PathLineTo(p(-4.0f, -5.0f));
+            list->PathLineTo(p(-2.5f, -8.0f));
+            list->PathLineTo(p(2.5f, -8.0f));
+            list->PathLineTo(p(4.0f, -5.0f));
+            list->PathStroke(ink, 0, line);
+            list->AddCircle(p(0.0f, 1.0f), 3.6f * u, ink, 0, line);
+            break;
+        case Icon::Lens:  // a lens: its ring and the aperture's blades
+            list->AddCircle(c, 9.0f * u, ink, 0, line);
+            list->AddNgon(c, 4.4f * u, ink, 6, line);
+            break;
+        case Icon::Look:  // a filter: three overlapping colours
+            list->AddCircle(p(0.0f, -3.2f), 5.0f * u, ink, 0, line);
+            list->AddCircle(p(-3.6f, 3.0f), 5.0f * u, ink, 0, line);
+            list->AddCircle(p(3.6f, 3.0f), 5.0f * u, ink, 0, line);
+            break;
+        case Icon::Light:  // a sun: its disc and eight rays
+            list->AddCircle(c, 4.0f * u, ink, 0, line);
+            // Each ray.
+            for (int i = 0; i < 8; ++i) {
+                const float t = static_cast<float>(i) * 0.785398f;
+                list->AddLine(
+                    p(std::cos(t) * 6.8f, std::sin(t) * 6.8f),
+                    p(std::cos(t) * 9.2f, std::sin(t) * 9.2f),
+                    ink,
+                    line
+                );
+            }
+            break;
+        case Icon::Scene:  // a landscape: two peaks and a sun
+            list->PathLineTo(p(-9.0f, 7.0f));
+            list->PathLineTo(p(-3.0f, -2.0f));
+            list->PathLineTo(p(1.0f, 3.0f));
+            list->PathLineTo(p(4.0f, -1.0f));
+            list->PathLineTo(p(9.0f, 7.0f));
+            list->PathStroke(ink, ImDrawFlags_Closed, line);
+            list->AddCircle(p(4.5f, -6.5f), 2.0f * u, ink, 0, line);
+            break;
+        case Icon::Hud:  // the screen with the game's bars on it
+            list->AddRect(p(-9.0f, -7.0f), p(9.0f, 7.0f), ink, 2.5f * u, 0, line);
+            list->AddLine(p(-5.5f, -3.0f), p(-0.5f, -3.0f), ink, line);
+            list->AddLine(p(-5.5f, 0.0f), p(-2.5f, 0.0f), ink, line);
+            list->AddCircleFilled(p(4.5f, 3.0f), 1.6f * u, ink);
+            break;
+        case Icon::Hide:  // an eye, struck out: the panel goes
+            list->PathLineTo(p(-9.0f, 0.0f));
+            list->PathBezierQuadraticCurveTo(p(0.0f, -9.0f), p(9.0f, 0.0f));
+            list->PathBezierQuadraticCurveTo(p(0.0f, 9.0f), p(-9.0f, 0.0f));
+            list->PathStroke(ink, 0, line);
+            list->AddCircle(c, 2.6f * u, ink, 0, line);
+            list->AddLine(p(-7.5f, -7.5f), p(7.5f, 7.5f), ink, line);
+            break;
+        case Icon::Leave:  // out through a door
+            list->PathLineTo(p(-1.0f, -8.0f));
+            list->PathLineTo(p(-8.0f, -8.0f));
+            list->PathLineTo(p(-8.0f, 8.0f));
+            list->PathLineTo(p(-1.0f, 8.0f));
+            list->PathStroke(ink, 0, line);
+            list->AddLine(p(-3.0f, 0.0f), p(8.5f, 0.0f), ink, line);
+            list->PathLineTo(p(4.5f, -4.0f));
+            list->PathLineTo(p(8.5f, 0.0f));
+            list->PathLineTo(p(4.5f, 4.0f));
+            list->PathStroke(ink, 0, line);
+            break;
+    }
+}
+
 // A touch screen's bar: a panel on the right (user), so the picture keeps its foot. The tabs at
 // its top, the open tab's chips one to a line (the picked slider's track under it), the picked
 // chip's tip, then the actions and Take photo. `appear` slides it in from the right; `live`: it
@@ -1853,45 +1944,57 @@ void draw_panel(float appear, bool live) {
         a, ImVec2(a.x + width, a.y + height), ui_colors::fade(ui().panel, 0.94f * alpha), dp(12.0f)
     );
 
-    // The tabs: one width each, the open one's gold glides to it.
-    const float tab_w = inner / static_cast<float>(kTabs.size());
+    // The tabs: an icon each; the open one grows to show its name on the gold, the others
+    // share what is left.
+    constexpr std::array<Icon, kTabs.size()> kTabIcons =
+        {Icon::Camera, Icon::Lens, Icon::Look, Icon::Light, Icon::Scene};
     const auto open = static_cast<std::size_t>(s.photo.tab);
-    // The first frame: the highlight starts on the open tab.
-    if (motion.tab_x < 0.0f) {
-        motion.tab_x = tab_w * static_cast<float>(open);
-    }
-    ease(motion.tab_x, tab_w * static_cast<float>(open), kUiRate);
-    const float tabs_y = a.y + pad;
-    list->AddRectFilled(
-        ImVec2(a.x + pad + motion.tab_x, tabs_y),
-        ImVec2(a.x + pad + motion.tab_x + tab_w, tabs_y + tab_h),
-        ui_colors::fade(ui().amber, alpha),
-        round
-    );
-    // Each tab: pressable, its name dark on the gold and light elsewhere.
+    const float icon = dp(20.0f);
+    std::array<float, kTabs.size()> grown{};
+    float named = 0.0f;
+    // How far each tab has grown to show its name.
     for (std::size_t i = 0; i < kTabs.size(); ++i) {
-        const float x = a.x + pad + tab_w * static_cast<float>(i);
+        grown[i] = lit(ImGui::GetID(std::format("##photo_tab_on{}", i).c_str()), i == open);
+        named += grown[i] * (text_width(strong, kTabs[i]) + dp(8.0f));
+    }
+    const float plain_w = (inner - named - gap * static_cast<float>(kTabs.size() - 1))
+                          / static_cast<float>(kTabs.size());
+    const float tabs_y = a.y + pad;
+    float tab_x = a.x + pad;
+    // Each tab: pressable; the icon dark on the gold, light elsewhere.
+    for (std::size_t i = 0; i < kTabs.size(); ++i) {
+        const float name_w = grown[i] * (text_width(strong, kTabs[i]) + dp(8.0f));
+        const float w = plain_w + name_w;
         // A press opens it.
         if (live) {
-            ImGui::SetCursorScreenPos(ImVec2(x, tabs_y));
+            ImGui::SetCursorScreenPos(ImVec2(tab_x, tabs_y));
             // Pressed: that tab opens.
-            if (ImGui::InvisibleButton(
-                    std::format("##photo_tab{}", i).c_str(), ImVec2(tab_w, tab_h)
-                )) {
+            if (ImGui::InvisibleButton(std::format("##photo_tab{}", i).c_str(), ImVec2(w, tab_h))) {
                 s.photo.tab = static_cast<int>(i);
             }
         }
-        const float on = lit(ImGui::GetID(std::format("##photo_tab_on{}", i).c_str()), i == open);
-        list->AddText(
-            strong,
-            strong->FontSize,
-            ImVec2(
-                x + (tab_w - text_width(strong, kTabs[i])) * 0.5f,
-                beside_caps(strong, tabs_y + tab_h * 0.5f)
-            ),
-            ui_colors::fade(ui_colors::mix(ui().text, ui().bar_ink, on), alpha),
-            kTabs[i]
+        list->AddRectFilled(
+            ImVec2(tab_x, tabs_y),
+            ImVec2(tab_x + w, tabs_y + tab_h),
+            ui_colors::fade(ui_colors::mix(ui().control_card, ui().amber, grown[i]), alpha),
+            round
         );
+        const ImU32 ink = ui_colors::fade(ui_colors::mix(ui().text, ui().bar_ink, grown[i]), alpha);
+        const float left = tab_x + (w - icon - name_w) * 0.5f;
+        draw_icon(list, kTabIcons[i], ImVec2(left + icon * 0.5f, tabs_y + tab_h * 0.5f), icon, ink);
+        // The open tab's name, fading in as it grows.
+        if (grown[i] > 0.01f) {
+            list->PushClipRect(ImVec2(tab_x, tabs_y), ImVec2(tab_x + w, tabs_y + tab_h), true);
+            list->AddText(
+                strong,
+                strong->FontSize,
+                ImVec2(left + icon + dp(8.0f), beside_caps(strong, tabs_y + tab_h * 0.5f)),
+                ui_colors::fade(ui().bar_ink, alpha * grown[i]),
+                kTabs[i]
+            );
+            list->PopClipRect();
+        }
+        tab_x += w + gap;
     }
 
     // The foot: the actions, then Take photo under the thumb, in one line; the tip above.
@@ -2095,11 +2198,12 @@ void draw_panel(float appear, bool live) {
         inner - dp(8.0f)
     );
 
-    // The actions: the HUD's switch (lit while the HUD shows), Hide, Leave.
-    const std::array<const char*, 3> labels = {"HUD", "Hide", "Leave"};
-    const float action_w = dp(54.0f);
+    // The actions as icons, one size each: the HUD's switch (lit while the HUD shows), Hide,
+    // Leave.
+    constexpr std::array<Icon, 3> kActions = {Icon::Hud, Icon::Hide, Icon::Leave};
+    const float action_w = shoot_h;
     // Each action.
-    for (std::size_t n = 0; n < labels.size(); ++n) {
+    for (std::size_t n = 0; n < kActions.size(); ++n) {
         const float x = a.x + pad + (action_w + gap) * static_cast<float>(n);
         bool hovered = false;
         // Only a live panel takes presses.
@@ -2129,20 +2233,17 @@ void draw_panel(float appear, bool live) {
             ),
             round
         );
-        list->AddText(
-            body,
-            body->FontSize,
-            ImVec2(
-                x + (action_w - text_width(body, labels[n])) * 0.5f,
-                beside_caps(body, shoot_y + shoot_h * 0.5f)
-            ),
-            ui_colors::fade(ui_colors::mix(ui().text, ui().gold, on), alpha),
-            labels[n]
+        draw_icon(
+            list,
+            kActions[n],
+            ImVec2(x + action_w * 0.5f, shoot_y + shoot_h * 0.5f),
+            dp(22.0f),
+            ui_colors::fade(ui_colors::mix(ui().text, ui().gold, on), alpha)
         );
     }
 
-    // Take photo: the main button after them, flat gold with dark text; it dips as the shutter
-    // fires.
+    // Take photo: the main button after them, flat gold with a dark camera; it dips as the
+    // shutter fires.
     const float shoot_x = a.x + pad + (action_w + gap) * 3.0f;
     const float shoot_w = a.x + pad + inner - shoot_x;
     bool held = false;
@@ -2164,15 +2265,12 @@ void draw_panel(float appear, bool live) {
         ui_colors::fade(ui_colors::mix(ui().amber, ui().ink_deep, 0.18f * press), alpha),
         round
     );
-    list->AddText(
-        strong,
-        strong->FontSize,
-        ImVec2(
-            shoot_x + (shoot_w - text_width(strong, "Take photo")) * 0.5f,
-            beside_caps(strong, shoot_y + shoot_h * 0.5f)
-        ),
-        ui_colors::fade(ui().bar_ink, alpha),
-        "Take photo"
+    draw_icon(
+        list,
+        Icon::Camera,
+        ImVec2(shoot_x + shoot_w * 0.5f, shoot_y + shoot_h * 0.5f),
+        dp(26.0f) - inset,
+        ui_colors::fade(ui().bar_ink, alpha)
     );
     ImGui::End();
 }
