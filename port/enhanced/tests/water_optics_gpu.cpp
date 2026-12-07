@@ -315,7 +315,7 @@ void main() {
     CHECK(curl_at(8, 10) > .5f);
     CHECK(curl_at(8, 5) < -.5f);
     // Fine detail: analytic slope, disable, minification, seamless flow-phase
-    // resets, mirrored-UV orientation, unit normals and time variation.
+    // resets, a direction shared across the water body, unit normals and time variation.
     const auto fine_start = material.find("// Fine ripples");
     const auto fine_end = material.find("vec3 effect_material");
     CHECK(fine_start != std::string::npos && fine_end > fine_start);
@@ -328,7 +328,7 @@ layout(location=0) out vec4 result;
 void main() {
     int test=int(gl_FragCoord.x)%11;
     vec2 p=vec2(.13,.27),axis=vec2(1,0),velocity=vec2(.8,-.2);
-    vec2 g=water_fine_gradient(p,vec2(0),axis,0.,vec2(0),vec2(0),1.);
+    vec2 g=water_fine_gradient(p,vec2(0),vec2(0),0.,vec2(0),vec2(0),1.);
     float value=0.;
     if(test==0) value=g.x;
     if(test==1) value=g.y;
@@ -339,7 +339,13 @@ void main() {
                           -water_fine_gradient(p,velocity,axis,1.5001,vec2(0),vec2(0),1.));
     if(test==6) value=length(water_fine_gradient(p,velocity,axis,.7499,vec2(0),vec2(0),1.)
                           -water_fine_gradient(p,velocity,axis,.7501,vec2(0),vec2(0),1.));
-    if(test==7) value=dot(water_art_direction(vec2(1,0),vec2(0,1),vec2(1,0),vec2(0,-1),axis),axis);
+    if(test==7) {
+        vec2 flow=vec2(-3,4);
+        vec2 a=water_fine_gradient(p,velocity,flow,.4,vec2(0),vec2(0),1.);
+        vec2 b=water_fine_gradient(p,velocity,flow*2.,.4,vec2(0),vec2(0),1.);
+        vec2 c=water_fine_gradient(p,velocity,axis,.4,vec2(0),vec2(0),1.);
+        value=length(a-b)<1e-5 && length(a-c)>.001?1.:0.;
+    }
     if(test==8) value=length(water_smooth_normal(vec3(0,0,1),vec2(.2,-.1)+g));
     if(test==9) value=length(g-water_fine_gradient(p,velocity,axis,.3,vec2(0),vec2(0),1.))>.001?1.:0.;
     if(test==10) value=length(g-water_fine_gradient(p,vec2(0),axis,.3,vec2(0),vec2(0),1.))>.001?1.:0.;
