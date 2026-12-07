@@ -39,9 +39,14 @@ Result<SnapshotImages> snapshot_images(
     // Colour and depth are independent allocations even on multisampled targets.
     for (unsigned index = result.first; index < result.end; ++index) {
         const auto aspect = index == 0 ? graph::Aspect::Colour : graph::Aspect::Depth;
-        const auto from = execution.import_attachment("refraction source", source, aspect);
+        const auto from = execution.import_attachment(
+            index == 0 ? "world colour" : "world depth", source, aspect
+        );
         const auto to = execution.import_attachment(
-            "refraction background", destination, aspect, vkgl::InitialContents::Discard
+            index == 0 ? "pre-effects colour snapshot" : "pre-effects depth snapshot",
+            destination,
+            aspect,
+            vkgl::InitialContents::Discard
         );
 
         // Refraction must never read an aliased or incomplete snapshot.

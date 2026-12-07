@@ -100,6 +100,14 @@ struct EffectMesh {
         0;  // Zero suppresses the original strip without drawing replacement work.
 };
 
+// Sampled background captured before this draw, at the world target's extent.
+struct EffectSceneSnapshot {
+    unsigned colour = 0;
+    unsigned depth = 0;
+    int width = 0;
+    int height = 0;
+};
+
 // Optional material extension supplied by enhanced rendering. Core owns no Vulkan dependency.
 class EffectMaterial {
 public:
@@ -115,8 +123,10 @@ public:
     // The same specialisation is exact for surface-zero strips with UV animation disabled.
     virtual bool plain_strips_supported() const { return false; }
 
-    virtual void bind_quads(const Shader& shader, const FrameInput& input) {
-        bind(shader, 0, input, {});
+    virtual void bind_quads(
+        const Shader& shader, const FrameInput& input, const EffectSceneSnapshot& scene
+    ) {
+        bind(shader, 0, input, {}, scene);
     }
 
     // Return a mesh handle when the material replaces this strip's triangle stream.
@@ -128,13 +138,12 @@ public:
     virtual void upload_meshes() {}
 
     // Snapshot the scene before any effects draw, only when a replacement mesh is visible.
-    virtual void prepare_scene(const FrameInput&, const RenderTarget&, unsigned) {}
+    virtual EffectSceneSnapshot prepare_scene(const FrameInput&, const RenderTarget&, unsigned) {
+        return {};
+    }
 
     // Opts into deferred snapshot/draw recording after material simulation and geometry preparation.
     virtual bool prepares_colour_chain() const { return false; }
-
-    // Returns current colour/depth snapshot textures, or zeros when this pass has no snapshot.
-    virtual std::array<unsigned, 2> scene_textures() const { return {}; }
 
     // Publish per-pass counters after drawing, avoiding work on every material bind.
     virtual void finish_pass() {}
@@ -148,7 +157,8 @@ public:
         const Shader& shader,
         std::uint32_t surface,
         const FrameInput& input,
-        const EffectUvMotion& motion
+        const EffectUvMotion& motion,
+        const EffectSceneSnapshot& scene
     ) = 0;
     virtual void release() = 0;
 };
@@ -202,6 +212,12 @@ private:
         std::vector<QuadPair> quad_pairs;
     };
 
+    struct EffectDrawInputs {
+        RenderTarget target;
+        EffectSceneSnapshot scene;
+        unsigned frame_copy = 0;  // Background for the game's frame-copy strips and quads.
+    };
+
     // The texture unit of a pair run's second texture (tex_T2 in m_shader).
     static constexpr unsigned kPairUnit = 2;
 
@@ -231,6 +247,7 @@ private:
         const FrameInput& input,
         RenderState& state,
         const PreparedEffects& prepared,
+        const EffectDrawInputs& reads,
         bool has_colour_pass
     );
     // Orders shared material inputs once per selected effect shader, after provider bindings are
@@ -246,12 +263,10 @@ private:
     bool cut_strip(const EffectStrip& strip, const FrameInput& input);
     // Whether this pass draws a strip that samples the frame copy (EffectStrip::frame_copy).
     bool draws_frame_copy(const FrameInput& input) const;
-    // Copies the target's colour as drawn so far into m_frame_copy (the game's frame copy, made
-    // natively), for the frame-copy strips that follow; m_frame_copy_texture is then its texture,
-    // else 0. Records into the colour graph where it is on.
-    void snapshot_frame_copy(const RenderTarget& target);
+    // Copies the target as drawn so far and returns the sampled texture, or zero on failure.
+    unsigned snapshot_frame_copy(const RenderTarget& target);
     // Binds TEX0's texture with TEX1's filtering and CLAMP's wrapping, and sets ALPHA's blend.
-    // False when the pool has nothing at TEX0's block (the draw is left out, not the placeholder).
+    // A present frame copy with texture zero skips the draw. Otherwise TEX0 supplies the texture.
     bool apply(
         std::uint64_t tex0,
         std::uint64_t tex1,
@@ -260,7 +275,7 @@ private:
         RenderState& state,
         std::uint32_t tbp = 0,
         std::uint32_t cbp = 0,
-        bool frame_copy = false
+        std::optional<unsigned> frame_copy = std::nullopt
     );
 
     // The rest of apply, once the texture is bound: TEX0's TCC and TFX, the texture's alpha scale
@@ -311,7 +326,6 @@ private:
     EffectPart m_part = EffectPart::All;
     // The pass's snapshot of the target for the frame-copy strips (snapshot_frame_copy).
     FrameBuffer m_frame_copy;
-    unsigned m_frame_copy_texture = 0;
     Shader m_shader;
     // m_shader was built with the pair runs' second texture (OPENRAC_EFFECT_PAIR).
     bool m_pair_shader = false;

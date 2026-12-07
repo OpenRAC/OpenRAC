@@ -80,6 +80,8 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `spirv-disk-cache` | on | none (exact) | What glslang made of each program and stage is kept beside the pipeline cache, so a warm start and a level load run no glslang ([R-12](#r-12-spir-v-kept-between-runs)). |
 | `vk-persistent-descriptors` | on | none (exact) | On the path without bindless materials, a descriptor set binding only textures, samplers and the frame's ring is kept across frames instead of made each frame ([R-14](#r-14-descriptor-sets-kept-across-frames)). |
 | `vk-last-pipeline` | on | none (exact) | Each program keeps its last graphics pipeline and the whole key it was found by; a draw with the same key takes it back before hashing the key or looking it up ([vk-last-pipeline](#vk-last-pipeline-a-programs-last-pipeline)). |
+| `vk-sampled-image-reuse` | on | none (exact) | Graphics draws reuse the resolved view and sampler for a texture unit when its image allocation, mip range and sampler parameters match. Layout checks and image read tracking still run for each draw. |
+| `vk-material-record-fast-path` | on | none (exact) | Native material pages skip texture capacity lookups when all sampler roles fit. Packed records hash two 32-bit words at a time while retaining exact record comparison and one index per indirect draw. |
 | `fsr-motion-batch` | on | none (exact) | Enhanced Vulkan with FSR only: the object-motion pass instances consecutive objects of one geometry and material from one pose buffer instead of one draw per object ([fsr-motion-batch](#fsr-motion-batch-object-motion-in-batches)). |
 | `gtao-direct-depth` | on | none (exact) | GTAO's colour composite (levels without an active probe bake) samples the prepass's own depth instead of a copy of it ([gtao-direct-depth](#gtao-direct-depth-the-composite-without-a-depth-copy)). |
 | `vk-buffer-direct-fill` | on | none (exact) | Supplied buffer data replaces the CPU mirror without a preceding zero fill; complete subdata replacements do not recover obsolete bytes. |
@@ -1862,6 +1864,15 @@ it directly; before, it blitted depth and stencil into a copy of its own. Radeon
 1920x1080, Enhanced on, `openrac_render_bench --level`: `GTAO depth copy` 0.96 ms gone, the
 picture 32.58 against 31.22 ms. Frames identical in `render_equivalence_vulkan`.
 
+`probe-selection-direct-depth` lets the Vulkan probe selector sample the world attachment
+after a depth-only prepass when it is already a single-sample texture. MSAA and external
+depth hooks retain the copy or resolve. `surface_normals` compares colour and depth pixels
+and checks the sampled texture for both paths.
+
+`blur-only-skip-inputs` omits the float-depth pass when motion blur runs without
+reconstruction. It also skips the pre-particle colour copy when water cannot use it.
+Motion blur still reads the raw world depth, and the HUD receives reconstructed display
+depth. `fsr3_frame` compares output with the option disabled and checks the captured passes.
 
 ## Buffer uploads and motion history
 

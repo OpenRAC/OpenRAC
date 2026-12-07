@@ -242,7 +242,9 @@ bool AsrContext::float16_active() const {
 }
 
 bool AsrContext::dispatch(
-    std::array<unsigned, 5> textures, const fsr3_detail::Dispatch& frame, std::string& error
+    fsr3_detail::ReconstructionImages textures,
+    const fsr3_detail::Dispatch& frame,
+    std::string& error
 ) {
     if (!m_state->live) {
         error = "Arm ASR context is not configured";
@@ -250,7 +252,11 @@ bool AsrContext::dispatch(
     }
 
     const std::array<vkgl::NativeImageUse, 5> uses{
-        {{textures[0]}, {textures[1]}, {textures[2]}, {textures[3]}, {textures[4], true}}
+        {{textures.world_colour, false, "completed world colour"},
+         {textures.float_depth, false, "temporal float depth"},
+         {textures.motion_vectors, false, "temporal motion vectors"},
+         {textures.reactive_mask, false, "temporal reactive mask"},
+         {textures.output_colour, true, "reconstructed colour"}}
     };
     arm::FfxmErrorCode result = arm::FFXM_OK;
     // The renderer lends the command buffer and images only for this synchronous dispatch.

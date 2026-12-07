@@ -5,9 +5,13 @@
  */
 export type MapAdded = { 
 /**
+ * The map's id (its `map.json`'s, the editor's planet id).
+ */
+id: string, 
+/**
  * Its pack's id in the overrides folder.
  */
-id: string, name: string, author: string, credits: Array<string>, 
+pack: string, name: string, author: string, credits: Array<string>, 
 /**
  * Whether it took the place of an earlier copy of the same map.
  */

@@ -18,6 +18,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,6 +33,8 @@
 #include "renderer/math.h"
 #include "renderer/renderer.h"
 #include "scene/object_picker.h"
+
+struct ImDrawData;
 
 namespace openrac::frontend::debug_overlay {
 
@@ -133,6 +136,15 @@ struct Shown {
 };
 
 void draw(const Shown& shown);
+
+// Screen-space diagnostics may be built before queuing a scene, while the frontend still owns
+// the last completed renderer state. A null result leaves the overlay on the presentation path.
+std::shared_ptr<const ImDrawData> prepare(const Shown& shown);
+// True when the frame still needs window-thread UI or capture work after scene recording.
+bool needs_present(SDL_Window* window, const ImDrawData* prepared);
+void draw_prepared(const ImDrawData* data);
+bool prepared_screenshot_pending();
+void finish_prepared_screenshot(const Shown& shown);
 
 // Pad 0 as the game is about to read it (buttons active low, right then left stick).
 void pad(std::uint16_t buttons, const std::uint8_t analog[4]);

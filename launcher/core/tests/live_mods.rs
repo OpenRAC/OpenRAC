@@ -20,6 +20,7 @@ fn context(dir: &Path) -> Context<'_> {
         platform: plugins::platform_key(),
         fetch: &Curl,
         hosts: Hosts::default(),
+        maps: None,
     }
 }
 

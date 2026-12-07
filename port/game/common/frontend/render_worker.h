@@ -16,6 +16,10 @@
 
 #include "common/joining_thread.h"
 
+namespace openrac::stats {
+struct FrameContext;
+}
+
 namespace openrac::frontend {
 
 // A persistent worker with one slot, including the running job. The producer owns this object.
@@ -37,7 +41,8 @@ public:
         std::function<void()> job,
         std::string& error,
         std::int64_t frame = -1,
-        std::source_location submitted_at = std::source_location::current()
+        std::source_location submitted_at = std::source_location::current(),
+        stats::FrameContext* profile = nullptr
     );
     // Waits for completion, returning false with a diagnostic on failure.
     [[nodiscard]] bool finish(std::string& error);
@@ -50,6 +55,7 @@ private:
     std::mutex m_mutex;                 // Guards every handoff field below.
     std::condition_variable m_changed;  // Job arrival, completion or shutdown.
     std::function<void()> m_job;        // The queued job owns its snapshot.
+    stats::FrameContext* m_profile = nullptr;  // The producer keeps it alive until completion.
     std::int64_t m_frame = -1;          // Frame of the queued job, guarded by m_mutex.
     std::source_location m_submitted_at;
     bool m_busy = false;                // Includes queued and executing work.

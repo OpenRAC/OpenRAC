@@ -9,8 +9,8 @@
 // OPENRAC_SLOW_FRAME). The pacing's pure arithmetic is frontend/pacing.h's; frame() in
 // frontend.cpp reads each tick from the game and keeps it (Kept) for what is drawn here.
 //
-// Pacing and input stay on the window thread. The Vulkan worker records an owned world snapshot,
-// then handles window copies and presentation after the window thread has composed the UI.
+// Pacing and input stay on the window thread. On threaded Vulkan the worker records an owned
+// world snapshot and can present it in the same job, including queued debug draw lists.
 
 #include <algorithm>
 #include <chrono>
@@ -230,28 +230,42 @@ float alpha_at(std::chrono::steady_clock::time_point display) {
     return tick_alpha(display, pacing.tick, pacing.period, lag_ticks());
 }
 
-// Swaps the window's buffers for the frame begun at `started`, and keeps what the swap tells the
-// pacing: what a frame costs, the display's refresh interval when it is to be read again, the
-// last swap that waited for a refresh, and when the frame cap lets the next frame start.
-void swapped(std::chrono::steady_clock::time_point started, std::int64_t frame) {
-    using namespace std::chrono;
-    const auto before = steady_clock::now();
+void swap_with_overlay(std::int64_t frame, const ImDrawData* overlay) {
+    int width = 0, height = 0;
+    g->window->drawable_size(width, height);
+#if defined(OPENRAC_IOS)
+    if (width > 0 && height > 0 && threaded_rendering()) {
+        g->window->restore_vulkan_surface();
+    }
+#endif
+    run_graphics(
+        [=] {
+            if (overlay) {
+                debug_overlay::draw_prepared(overlay);
+            }
+            g->window->swap(width, height);
+        },
+        frame
+    );
+}
+
+void measure_frame_work(
+    std::chrono::steady_clock::time_point started, std::chrono::steady_clock::time_point before
+) {
     platform::frame_work_done();
-    const double cost = duration<double>(before - started).count();
+    const double cost = std::chrono::duration<double>(before - started).count();
     pacing.cost_spread = 0.8 * pacing.cost_spread + 0.2 * std::abs(cost - pacing.cost);
     pacing.cost = 0.8 * pacing.cost + 0.2 * cost;
-    // Held by its showing, the frame waits here for its time (never longer than the next tick may
-    // wait for it, tick_slip): drawn early, it is shown on time all the same.
-    const bool held_to_show = cap_edge() == CapEdge::Present;
-    if (held_to_show && pacing.due > before) {
-        const stats::Scope wait("frame cap wait");
-        const auto next_tick =
-            pacing.tick + duration_cast<steady_clock::duration>(pacing.period) + slip();
-        precise_wait::until(std::min(pacing.due, next_tick));
-        platform::work_waited(duration<double>(steady_clock::now() - before).count());
-    }
-    const auto swap_started = steady_clock::now();
-    swap_rendered_frame(frame);
+}
+
+void complete_swap(
+    std::chrono::steady_clock::time_point started,
+    std::chrono::steady_clock::time_point before,
+    FramePresentation::SwapTimes swap,
+    bool held_to_show
+) {
+    using namespace std::chrono;
+    auto after = swap.finished;
     // In the background (another window has the focus, or the game is minimised), Windows'
     // compositor stops pacing the swap: it returns at once, the frames run unbounded and take the
     // whole machine's GPU and CPU with them. There the frames are held to the game's tick by a real
@@ -264,6 +278,7 @@ void swapped(std::chrono::steady_clock::time_point started, std::int64_t frame) 
             const auto due = last_background + duration_cast<steady_clock::duration>(pacing.period);
             if (due > steady_clock::now()) {
                 std::this_thread::sleep_until(due);
+                after = steady_clock::now();
             }
             last_background = steady_clock::now();
         } else {
@@ -271,9 +286,9 @@ void swapped(std::chrono::steady_clock::time_point started, std::int64_t frame) 
         }
     }
     profiling::frame();
-    const auto after = steady_clock::now();
+
     renderer::ui::fps_counter::frame_drawn(
-        after, duration<double>(after - swap_started).count(), settings::get().show_fps
+        after, duration<double>(after - swap.started).count(), settings::get().show_fps
     );
     if (pacing.interval_stale) {
         const float rate = g->window->refresh_rate();
@@ -305,12 +320,36 @@ void swapped(std::chrono::steady_clock::time_point started, std::int64_t frame) 
         const auto step = duration_cast<steady_clock::duration>(duration<double>(1.0 / cap));
         const auto now = steady_clock::now();
         pacing.due =
-            frame_pacing::next_due(pacing.due, held_to_show ? swap_started : started, now, step);
+            frame_pacing::next_due(pacing.due, held_to_show ? swap.started : started, now, step);
     } else {
         pacing.due = {};
     }
     // The next frame's work counts from here: the swap, and any wait in it, is the display's.
     platform::work_resumed();
+}
+
+// Swaps the window's buffers for the frame begun at `started`, and keeps what the swap tells the
+// pacing: what a frame costs, the display's refresh interval when it is to be read again, the
+// last swap that waited for a refresh, and when the frame cap lets the next frame start.
+void swapped(
+    std::chrono::steady_clock::time_point started, std::int64_t frame, const ImDrawData* overlay
+) {
+    using namespace std::chrono;
+    const auto before = steady_clock::now();
+    measure_frame_work(started, before);
+    // Held by its showing, the frame waits here for its time (never longer than the next tick may
+    // wait for it, tick_slip): drawn early, it is shown on time all the same.
+    const bool held_to_show = cap_edge() == CapEdge::Present;
+    if (held_to_show && pacing.due > before) {
+        const stats::Scope wait("frame cap wait");
+        const auto next_tick =
+            pacing.tick + duration_cast<steady_clock::duration>(pacing.period) + slip();
+        precise_wait::until(std::min(pacing.due, next_tick));
+        platform::work_waited(duration<double>(steady_clock::now() - before).count());
+    }
+    const auto swap_started = steady_clock::now();
+    swap_with_overlay(frame, overlay);
+    complete_swap(started, before, {swap_started, steady_clock::now()}, held_to_show);
 }
 
 // OPENRAC_SLOW_FRAME=MS: every frame drawn takes that much longer, as on a graphics card too slow
@@ -746,14 +785,119 @@ void wait_for_graphics(RenderWorker& worker) {
     }
 }
 
+debug_overlay::Shown overlay_shown(const FramePresentation& output) {
+    const Box box = output.box;
+    return {
+        .window = g->window->sdl(),
+        .window_width = output.window_width,
+        .window_height = output.window_height,
+        .box_x = box.x,
+        .box_y = box.y,
+        .box_width = box.width,
+        .box_height = box.height,
+        .renderer = g->render.renderer.get(),
+        .camera = &output.camera,
+        .frame_width = g->render.frame.width(),
+        .frame_height = g->render.frame.height(),
+        .last_world_width = g->render.last_world.width(),
+        .last_world_height = g->render.last_world.height(),
+        .vsync = g->swap != platform::SwapInterval::Immediate,
+        .interpolating = interpolating(),
+        .refresh_interval = pacing.interval,
+        .cost = pacing.cost,
+        .tick_period = pacing.period.count(),
+        .picker = &g->picker,
+        .picker_level = &g->render.level,
+        .picker_live = output.picker_live,
+        .picker_palette = output.picker_palette,
+        .picker_level_number = output.picker_level,
+        .picker_tick = output.tick,
+        .picker_layers = output.picker_layers,
+        .freecam = output.freecam,
+        .camera_level = output.camera_level,
+        .enhanced_graphics = output.enhanced_graphics,
+        .default_light_directions = output.default_light_directions,
+    };
+}
+
+bool can_present_on_worker(
+    [[maybe_unused]] const FramePresentation& output, [[maybe_unused]] bool views_begun
+) {
+#if defined(OPENRAC_IOS)
+    // Recovering an iOS Vulkan surface requires the window thread after the frame records.
+    return false;
+#else
+    // Overlay callbacks run on the game thread after the rendered camera is known.
+    return !views_begun && !g_held && !output.measure_cost && !g->movie_playing
+           && output.window_width > 0 && output.window_height > 0
+           && !mods::overlay_wanted(output.overlay_phase) && !debug_menu::is_open()
+           && !mod_menu::is_open() && !g->input.touch_pad().visible()
+           && !debug_overlay::drawer_available() && shots().every == 0
+           && !env::flag(env::Var::ShotBetween)
+           && !debug_overlay::needs_present(g->window->sdl(), output.debug_draw_data.get());
+#endif
+}
+
+void draw_frame_counter(
+    const FramePresentation& output, settings::FrameCounter mode, settings::FrameCounterPlace place
+) {
+    if (mode != settings::FrameCounter::Off) {
+        const ui_colors::Colors& colors = ui_colors::launcher();
+        renderer::ui::fps_counter::draw(
+            output.shown, output.width, output.height, colors.amber, colors.ink_deep, place
+        );
+    }
+}
+
+void present_on_worker(
+    FramePresentation& output,
+    platform::Window& window,
+    settings::FrameCounter frame_counter,
+    settings::FrameCounterPlace frame_counter_place
+) {
+    const stats::Scope scope("worker presentation");
+    draw_frame_counter(output, frame_counter, frame_counter_place);
+    slow_frame();
+    present(
+        output.shown,
+        output.width,
+        output.height,
+        output.window_width,
+        output.window_height,
+        false,
+        output.aspect
+    );
+    if (output.debug_draw_data) {
+        debug_overlay::draw_prepared(output.debug_draw_data.get());
+    }
+    const auto started = std::chrono::steady_clock::now();
+    window.swap(output.window_width, output.window_height);
+    output.worker_swap = FramePresentation::SwapTimes{started, std::chrono::steady_clock::now()};
+}
+
 // Pins the immutable captured scene and transfers graphics ownership to its persistent worker.
 void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_begun) {
     auto& worker = graphics_worker();
+    if (!views_begun) {
+        auto overlay = overlay_shown(*output);
+        overlay.camera = g->presented_free_camera ? &*g->presented_free_camera : nullptr;
+        overlay.freecam = g->presented_free_camera.has_value();
+        output->debug_draw_data = debug_overlay::prepare(overlay);
+    }
+    const bool worker_presents = can_present_on_worker(*output, views_begun);
+    if (worker_presents) {
+        // Update the hidden pad's input and layout on the window thread. A visible pad uses
+        // the presentation path that can draw it over the completed scene.
+        draw_touch_pad(output->window_width, output->window_height);
+    }
+
     const auto snapshot_started = std::chrono::steady_clock::now();
     std::function<void()> job = [owner = &g->render,
+                                 window = g->window.get(),
                                  scene = std::shared_ptr<const Kept>(g->kept),
                                  graphics = settings::get(),
                                  output,
+                                 worker_presents,
                                  views_begun] {
         // The render thread's share of the frame, for the system's CPU clocks.
         const auto job_started = std::chrono::steady_clock::now();
@@ -765,8 +909,13 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
             const stats::Scope slow("simulated slow cpu");
             slow_cpu::pad();
         }
+        if (worker_presents) {
+            present_on_worker(*output, *window, graphics.show_fps, graphics.fps_place);
+        }
+        const auto work_finished =
+            output->worker_swap ? output->worker_swap->started : std::chrono::steady_clock::now();
         platform::render_work_done(
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - job_started).count()
+            std::chrono::duration<double>(work_finished - job_started).count()
         );
     };
     stats::gauge(
@@ -777,51 +926,20 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
             .count()
     );
     g->pending_frame = output;
+    output->profile = stats::take_frame();
     std::string error;
-    if (!worker.submit(std::move(job), error, output->source_frame)) {
+    if (!worker.submit(
+            std::move(job),
+            error,
+            output->source_frame,
+            std::source_location::current(),
+            &output->profile
+        )) {
+        stats::restore_frame(output->profile);
         g->pending_frame.reset();
         g->render_failed = true;
         log::error("render thread: {}", error);
     }
-}
-
-// Builds the debug UI on the window thread after the world snapshot is complete.
-void draw_overlay(const FramePresentation& output) {
-    const int window_width = output.window_width;
-    const int window_height = output.window_height;
-    const Box box = output.box;
-    // [debug tools] The overlay, over the frame in the window.
-    debug_overlay::draw(
-        {g->window->sdl(),
-         window_width,
-         window_height,
-         box.x,
-         box.y,
-         box.width,
-         box.height,
-         g->render.renderer.get(),
-         &output.camera,
-         g->render.frame.width(),
-         g->render.frame.height(),
-         g->render.last_world.width(),
-         g->render.last_world.height(),
-         g->swap != platform::SwapInterval::Immediate,
-         interpolating(),
-         pacing.interval,
-         pacing.cost,
-         pacing.period.count(),
-         &g->picker,
-         &g->render.level,
-         output.picker_live,
-         output.picker_palette,
-         output.picker_level,
-         output.tick,
-         output.picker_layers,
-         output.freecam,
-         output.camera_level,
-         output.enhanced_graphics,
-         output.default_light_directions}
-    );
 }
 
 // Orders the window-thread UI and render-thread presentation for a completed world snapshot.
@@ -867,17 +985,7 @@ void present_frame(FramePresentation& output) {
         run_graphics(
             [&] {
                 mod_menu::draw(shown, width, height);
-                if (settings::get().show_fps != settings::FrameCounter::Off) {
-                    const ui_colors::Colors& colors = ui_colors::launcher();
-                    renderer::ui::fps_counter::draw(
-                        shown,
-                        width,
-                        height,
-                        colors.amber,
-                        colors.ink_deep,
-                        settings::get().fps_place
-                    );
-                }
+                draw_frame_counter(output, settings::get().show_fps, settings::get().fps_place);
             },
             output.source_frame
         );
@@ -897,9 +1005,21 @@ void present_frame(FramePresentation& output) {
         const stats::Scope touch("touch pad");
         draw_touch_pad(window_width, window_height);
     }
-    draw_overlay(output);
+    const auto overlay_state = overlay_shown(output);
+    const ImDrawData* overlay = output.debug_draw_data.get();
+    if (!overlay) {
+        debug_overlay::draw(overlay_state);
+    } else {
+        stats::lap("present");
+        if (debug_overlay::prepared_screenshot_pending()) {
+            run_graphics([overlay] { debug_overlay::draw_prepared(overlay); }, output.source_frame);
+            debug_overlay::finish_prepared_screenshot(overlay_state);
+            overlay = nullptr;
+        }
+    }
+    g->presented_free_camera = output.freecam ? std::optional(output.camera) : std::nullopt;
     const stats::Scope swap_scope("swap");
-    swapped(started, output.source_frame);
+    swapped(started, output.source_frame, overlay);
     input_latency::shown(output.tick);  // [debug tools] OPENRAC_INPUT_LATENCY
     // A mod's views were submitted with the frame: the mod may hand them on (nothing without one).
     finish_views();
@@ -927,11 +1047,17 @@ void run_vulkan_graphics(
     }
     auto& worker = graphics_worker();
     std::string error;
-    if (worker.submit(std::move(job), error, frame, submitted_at)) {
+    auto profile = stats::take_frame();
+    if (worker.submit(std::move(job), error, frame, submitted_at, &profile)) {
         wait_for_graphics(worker);
-        if (worker.finish(error)) {
+        const bool finished = worker.finish(error);
+        stats::restore_frame(profile);
+        stats::collect_gpu_results();
+        if (finished) {
             return;
         }
+    } else {
+        stats::restore_frame(profile);
     }
     // Movie and image callbacks can catch this before finish_render sees it.
     g->render_failed = true;
@@ -939,14 +1065,7 @@ void run_vulkan_graphics(
 }
 
 void swap_rendered_frame(std::int64_t frame) {
-    int width = 0, height = 0;
-    g->window->drawable_size(width, height);
-#if defined(OPENRAC_IOS)
-    if (width > 0 && height > 0 && threaded_rendering()) {
-        g->window->restore_vulkan_surface();
-    }
-#endif
-    run_graphics([=] { g->window->swap(width, height); }, frame);
+    swap_with_overlay(frame, nullptr);
 }
 
 #if defined(OPENRAC_IOS)
@@ -984,8 +1103,8 @@ bool finish_render() try {
     // [debug tools] A simulated slow processor (common/slow_cpu.h): the window thread's work since
     // it last waited (the game's tick, the next frame's preparation, the frame it hands over),
     // padded before it waits for the render thread, as a slower processor would still be busy
-    // while the render thread draws. Measured only when no render job holds the profiler's
-    // section stack.
+    // while the render thread draws. Only charge this interval to the current frame when
+    // there is no pending frame whose completion we are about to collect.
     {
         std::optional<stats::Scope> slow;
         if (!render_pending()) {
@@ -1002,16 +1121,28 @@ bool finish_render() try {
     std::string error;
     const bool complete = g->render_worker->finish(error);
     auto output = std::move(g->pending_frame);
+    stats::FrameBinding profile(output->profile);
+    stats::collect_gpu_results();
     // A worker failure has already relinquished all graphics resources.
     if (!complete) {
         log::error("render thread: {}", error);
         g->render_failed = true;
+        profile.complete();
         return false;
     }
     const std::chrono::duration<double> waited = std::chrono::steady_clock::now() - started;
     stats::gauge("render thread wait ms", waited.count() * 1000.0);
     platform::work_waited(waited.count());  // the render thread's work, reported as its own
-    present_frame(*output);
+    if (output->worker_swap) {
+        const auto& swap = *output->worker_swap;
+        g->presented_free_camera = output->freecam ? std::optional(output->camera) : std::nullopt;
+        measure_frame_work(output->started, swap.started);
+        complete_swap(output->started, swap.started, swap, false);
+        input_latency::shown(output->tick, swap.finished);
+    } else {
+        present_frame(*output);
+    }
+    profile.complete();
     return true;
 } catch (const std::exception& failure) {
     g->render_failed = true;

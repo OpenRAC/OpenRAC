@@ -23,6 +23,7 @@
 
 #include "game/common/keyboard_mouse/controls.hpp"
 #include "game/common/keyboard_mouse/core.hpp"
+#include "game/common/mods.h"
 #include "game/rac2/host/follow_mouse.h"
 #include "game/rac2/host/gui_texts.h"
 #include "game/rac2/host/ui_quads.h"
@@ -583,16 +584,19 @@ void swing_behind(std::array<kbm::Vec3, 2>& offsets, kbm::Vec3 up, bool turn_loc
     --s_reset_ticks;
 }
 
+bool aim_overlay_active() {
+    return s_vignette && s_aim_blend > 0.0f;
+}
+
 // The aim on the picture, once a frame while Aim is held or its look fades (openrac_api.on_overlay):
 // the picture's edges darkened in bands, deeper as the look comes in (aim_vignette). The crosshair is
 // the game's own, in first person.
 void draw_aim(const openrac_overlay* o) {
-    const float b = s_aim_blend;
-
-    if (o == nullptr || !s_vignette || !(b > 0.0f)) {
+    if (o == nullptr || !aim_overlay_active()) {
         return;
     }
 
+    const float b = s_aim_blend;
     const float eased = b * b * (3.0f - 2.0f * b);
     const float sx = kPictureWidth * kVignetteReach / static_cast<float>(kVignetteBands);
     const float sy = kPictureHeight * kVignetteReach / static_cast<float>(kVignetteBands);
@@ -1608,7 +1612,11 @@ void query(openrac_mod_info* info) {
 }
 
 int load(const openrac_api* api, openrac_mod* mod) {
-    return openrac::detail::load_built_in(api, mod, "keyboard-mouse", ::load);
+    const int result = openrac::detail::load_built_in(api, mod, "keyboard-mouse", ::load);
+    if (result == 0) {
+        mods::set_builtin_overlay_activity(mod, aim_overlay_active);
+    }
+    return result;
 }
 
 }  // namespace openrac::keyboard_mouse

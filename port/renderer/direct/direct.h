@@ -621,6 +621,9 @@ public:
     void set_world_split() { m_world_split = true; }
 
 private:
+    // Every vertex of the draw nearer than any world surface, so a test against the world's depth
+    // passes everywhere (kNearestWorldDepth in direct.cpp).
+    bool nearer_than_world(const DirectDraw& d) const;
     const FrameInput* m_frame = nullptr;
     bool m_world_split = false;  // set_world_split, for the next render()
     bool m_prepared = false;     // prepare() read this frame's packets; render() only draws
@@ -629,6 +632,8 @@ private:
     std::array<unsigned, 2> apply(const DirectState& state, RenderState& render_state);
     void draw(const DirectDraw& draw, RenderState& render_state);
     bool m_background = false;  // flush(): the part before the world
+    // flush(): no draw has changed the frame's depth yet, so it holds only the world's.
+    bool m_world_depth = true;
     // flush(), on a target wider than the picture: the triangles being drawn are the whole
     // target's (what covered the whole screen), not the picture's in its middle.
     bool m_whole_target = true;

@@ -852,11 +852,9 @@ bool EffectRenderer::draws_frame_copy(const FrameInput& input) const {
            || std::ranges::any_of(input.effects, quad_copy);
 }
 
-void EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
-    m_frame_copy_texture = 0;
-
+unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
     if (target.width <= 0 || target.height <= 0) {
-        return;
+        return 0;
     }
 
     // The chip copied the frame as drawn when the first strip asked for it (GetEffectTex -1),
@@ -867,7 +865,7 @@ void EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
         if (!m_frame_copy.create_colour(target.width, target.height, error)) {
             log::warn("Effect frame copy unavailable: {}", error);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-            return;
+            return 0;
         }
     }
 
@@ -895,10 +893,10 @@ void EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
 
     if (!copied) {
         log::warn("Effect frame copy failed: {}", copied.error().message);
-        return;
+        return 0;
     }
 
-    m_frame_copy_texture = m_frame_copy.colour_texture();
+    return m_frame_copy.colour_texture();
 }
 
 bool EffectRenderer::apply(
@@ -909,7 +907,7 @@ bool EffectRenderer::apply(
     RenderState& state,
     std::uint32_t tbp,
     std::uint32_t cbp,
-    bool frame_copy
+    std::optional<unsigned> frame_copy
 ) {
     const profiling::Zone trace("Effects state setup");
     const gs::Texa texa{0, false, 0x80};
@@ -921,7 +919,7 @@ bool EffectRenderer::apply(
     // The game's frame copy: the pass's native snapshot of the target (snapshot_frame_copy), or,
     // without one, nothing (the strip is left out rather than drawn from the chip's copy).
     // Otherwise an off-screen target the 2D path drew, sampled from the texture it was drawn in.
-    const unsigned target = frame_copy ? m_frame_copy_texture : offscreen_texture(tex0_bits, tbp);
+    const unsigned target = frame_copy ? *frame_copy : offscreen_texture(tex0_bits, tbp);
     if (frame_copy && target == 0) {
         return false;
     }
@@ -1250,7 +1248,6 @@ void EffectRenderer::release() {
         m_material->release();
     }
     m_frame_copy.release();
-    m_frame_copy_texture = 0;
     m_shader.release();
     m_depth_shader.release();
     m_quad_shader.release();

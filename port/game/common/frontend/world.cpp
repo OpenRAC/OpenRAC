@@ -275,6 +275,30 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
     return read;
 }
 
+// A PCSX2 pack's picture of an effect's or a particle's indexed texture `image`: its blocks go to
+// `drawn` (drawn in place of the image, which keeps the game's texels), its texels replace the
+// image. `pending`, when not null, lets it load in the background (pcsx2_pack::find_drawn).
+bool pcsx2_picture(
+    renderer::Rgba8Image& image,
+    std::span<const std::uint8_t> indices,
+    std::span<const std::uint32_t> palette,
+    std::shared_ptr<const renderer::CompressedImage>& drawn,
+    bool* pending
+) {
+    const auto tex0 = renderer::pcsx2_pack::indexed8_tex0(image.width, image.height, false);
+    // A size PCSX2 never names, or no pack.
+    if (!tex0) {
+        return false;
+    }
+    return renderer::pcsx2_pack::take(
+        image,
+        renderer::pcsx2_pack::find_drawn(
+            *tex0, indices, palette, renderer::AlphaScale::Gs, pending
+        ),
+        drawn
+    );
+}
+
 // Marks renderer initialisation without changing the existing caller's fallback handling.
 void init_level_renderer(int level, std::string& error) {
     crash::level_breadcrumb("level renderer init", level);
@@ -1132,14 +1156,12 @@ void effect_textures() {
             );
             // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
             renderer::texture_pack::Replacement replaced;
+            std::shared_ptr<const renderer::CompressedImage> drawn;
             if (!renderer::texture_pack::replace(texture, {}, &replaced)) {
                 // Read in the background when it is not ready: the original is drawn, and the
                 // texture is made again once the picture is there.
                 bool pending = false;
-                if (!renderer::pcsx2_pack::replace_indexed8(
-                        texture, image.data, colours, renderer::AlphaScale::Gs, false, &pending
-                    )
-                    && pending) {
+                if (!pcsx2_picture(texture, image.data, colours, drawn, &pending) && pending) {
                     g->effect_textures_pending.push_back(id);
                 }
             }
@@ -1150,6 +1172,10 @@ void effect_textures() {
             );
             g->render.renderer->textures()
                 .set_replacement(h, std::move(replaced), e.pixels, e.clut);
+            // After set_replacement, which sets the pack's blocks and would clear these.
+            if (drawn != nullptr) {
+                g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
+            }
             key = kEffectTextureKey + static_cast<std::uint32_t>(g->effect_textures.size() - 1);
             g->render.renderer->textures().place(key, h);
         }
@@ -1385,8 +1411,9 @@ std::uint32_t particle_texture(
     );
     // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
     renderer::texture_pack::Replacement replaced;
+    std::shared_ptr<const renderer::CompressedImage> drawn;
     if (!renderer::texture_pack::replace(image, {}, &replaced)) {
-        renderer::pcsx2_pack::replace_indexed8(image, indices, palette, renderer::AlphaScale::Gs);
+        pcsx2_picture(image, indices, palette, drawn, nullptr);
     }
     const renderer::TextureHandle h = g->render.renderer->textures().add(
         std::move(image),
@@ -1394,6 +1421,10 @@ std::uint32_t particle_texture(
         std::format("particle {:#x}/{:#x}", pixels, clut)
     );
     g->render.renderer->textures().set_replacement(h, std::move(replaced));
+    // After set_replacement, which sets the pack's blocks and would clear these.
+    if (drawn != nullptr) {
+        g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
+    }
     const std::uint32_t key =
         kParticleTextureKey + static_cast<std::uint32_t>(g->particle_textures.size());
     g->render.renderer->textures().place(key, h);

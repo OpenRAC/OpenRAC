@@ -8,6 +8,10 @@ export type ApplyResult = {
  */
 done: Array<string>, packs: Array<AppliedPack>, 
 /**
+ * The overrides' packs made from maps.
+ */
+maps: Array<string>, 
+/**
  * The mod that failed and why; the rest were not tried.
  */
 failed: ModError | null, 

@@ -1979,7 +1979,13 @@ Texture* sampled_texture(const Program& p, std::size_t i) {
     return g->textures.find(state.unit_2d[static_cast<std::size_t>(unit)]);
 }
 
-Sampled sampled(const Program& p, std::size_t i, bool fallback_only) {
+Sampled sampled(
+    const Program& p,
+    std::size_t i,
+    bool fallback_only,
+    bool reuse_image,
+    DrawSubmissionProfile* profile
+) {
     const ProgramUniform& u = p.compiled.uniforms[i];
     const int unit = std::clamp(p.units[i], 0, kUnits - 1);
     const State& s = g->state;
@@ -2007,12 +2013,32 @@ Sampled sampled(const Program& p, std::size_t i, bool fallback_only) {
     if (params.min != GL_NEAREST && params.min != GL_LINEAR && !integer) {
         params.lod_bias = g->texture_lod_bias;
     }
-    out.image = image;
     const int base = t != nullptr ? t->base_level : 0;
     const int top = t != nullptr ? t->max_level : 0;
+    SampledImageLookup* lookup = nullptr;
+    if ((reuse_image || profile) && image->serial != 0) {
+        lookup = &g->scratch.sampled_images[static_cast<std::size_t>(unit)];
+        const bool same = lookup->image_serial == image->serial && lookup->base == base
+                          && lookup->top == top && lookup->params == params;
+        if (profile) {
+            ++profile->image_lookups;
+            profile->image_lookup_matches += same;
+        }
+        if (same) {
+            if (reuse_image) {
+                return lookup->resolved;
+            }
+            // The audit reference still resolves the image, without rewriting an unchanged key.
+            lookup = nullptr;
+        }
+    }
+    out.image = image;
     out.view = sample_view(*image, base, top);
     out.range = sampled_range(*image, base, top);
     out.sampler = sampler_for(params, integer);
+    if (lookup) {
+        *lookup = {image->serial, base, top, params, out};
+    }
     return out;
 }
 

@@ -10,6 +10,15 @@
 #include "renderer/vulkan/passes/native_compute.h"
 
 namespace openrac::enhanced::fsr3_detail {
+// Prepared single-sample resources shared by both temporal backends.
+struct ReconstructionImages {
+    unsigned world_colour;
+    unsigned float_depth;
+    unsigned motion_vectors;
+    unsigned reactive_mask;
+    unsigned output_colour;
+};
+
 // Per-displayed-frame inputs; motion is unjittered, current-to-previous in render-pixel units.
 struct Dispatch {
     std::array<float, 2> jitter{};    // Raster offset in render pixels.
@@ -37,7 +46,7 @@ public:
     );
     // Records colour, depth, motion, reactive mask and output in that order on the renderer's queue.
     [[nodiscard]] bool dispatch(
-        std::array<unsigned, 5> textures, const Dispatch& frame, std::string& error
+        ReconstructionImages images, const Dispatch& frame, std::string& error
     );
     // Reports actual SDK pipeline selection, not merely hardware capability.
     [[nodiscard]] bool float16_active() const;

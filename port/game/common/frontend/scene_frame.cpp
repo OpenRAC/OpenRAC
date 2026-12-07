@@ -502,12 +502,11 @@ void set_camera(SceneFrame& frame) {
     input.prepares_world_depth = true;
     input.after_world_depth =
         owner.scene.compute_probe_selection()
-            ? std::function<void(unsigned, int, int)>(
-                  [&owner, &input](unsigned depth, int width, int height) {
-                      owner.scene.select_visible_probe_regions(depth, input.camera, width, height);
-                  }
-              )
-            : std::function<void(unsigned, int, int)>{};
+            ? std::function<void(renderer::WorldDepth)>([&owner,
+                                                         &input](renderer::WorldDepth world_depth) {
+                  owner.scene.select_visible_probe_regions(world_depth, input.camera);
+              })
+            : std::function<void(renderer::WorldDepth)>{};
 }
 
 // ---- World recording ----
@@ -608,12 +607,17 @@ bool draw_world(SceneFrame& frame) {
         // (the world kept for the menus is taken without it), and under the heat haze's wrap.
         if (!frame.output.under_hud.vertices().empty()) {
             auto before_hud = std::move(input.before_hud);
-            input.before_hud = [&owner, &frame, width, height, before_hud = std::move(before_hud)] {
+            input.before_hud = [&frame, before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
                 mod_overlay::draw_under_hud(
-                    frame.output.under_hud, owner.frame.id(), width, height
+                    frame.output.under_hud,
+                    hud_target.framebuffer,
+                    hud_target.width,
+                    hud_target.height
                 );
             };
         }
@@ -643,7 +647,9 @@ bool draw_world(SceneFrame& frame) {
                                 &scene,
                                 view_projection =
                                     renderer::multiply(input.camera.projection, input.camera.view),
-                                before_hud = std::move(before_hud)] {
+                                before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 owner.haze.apply(
                     owner.frame,
                     view_projection,
@@ -651,19 +657,20 @@ bool draw_world(SceneFrame& frame) {
                     static_cast<float>(static_cast<double>(scene.frame) / program::tick_rate())
                 );
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
             };
         }
         if (finish_world_colour && !colour_finished_by_temporal) {
             auto before_hud = std::move(input.before_hud);
-            input.before_hud = [finish_colour = std::move(finish_colour),
-                                before_hud = std::move(before_hud)] {
-                finish_colour();
-                if (before_hud) {
-                    before_hud();
-                }
-            };
+            input.before_hud =
+                [finish_colour = std::move(finish_colour),
+                 before_hud = std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+                    finish_colour();
+                    if (before_hud) {
+                        before_hud(hud_target);
+                    }
+                };
         }
         const auto& photo = frame.output.camera_debug.photo;
         // Photo mode's depth blur: over all of the world above, under the HUD.
@@ -674,9 +681,11 @@ bool draw_world(SceneFrame& frame) {
                                 view = *photo,
                                 projection = input.camera.projection,
                                 seconds = frame.output.camera_debug.seconds,
-                                before_hud = std::move(before_hud)] {
+                                before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
                 owner.photo_dof.apply(
                     owner.frame, projection, view.depth_blur, view.depth_range, view.focus, seconds
@@ -698,10 +707,14 @@ bool draw_world(SceneFrame& frame) {
         std::uint32_t in_stream = 0;
         input.view_pictures = stream_view_pictures(owner, scene, in_stream);
         auto before_hud = std::move(input.before_hud);
-        input.before_hud = [&owner, width, height, in_stream, before_hud = std::move(before_hud)] {
-            put_split_views(owner, owner.frame.id(), width, height, in_stream);
+        input.before_hud = [&owner, in_stream, before_hud = std::move(before_hud)](
+                               const renderer::RenderTarget& hud_target
+                           ) {
+            put_split_views(
+                owner, hud_target.framebuffer, hud_target.width, hud_target.height, in_stream
+            );
             if (before_hud) {
-                before_hud();
+                before_hud(hud_target);
             }
         };
         std::vector<std::pair<renderer::BucketRenderer*, bool>> world_buckets;

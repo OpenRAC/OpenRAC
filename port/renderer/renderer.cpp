@@ -257,85 +257,9 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
         "Profiling reference: discard GTAO prepass depth before world colour"
     );
     const auto world_prepass = [&] {
-        crash::breadcrumb("world depth prepass");
-        // Early background/UI and sky have already drawn. Depth now belongs
-        // exclusively to the world and remains intact through its colour passes.
-        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-        glViewport(0, 0, target.width, target.height);
-        const bool surface_prepass = (early_lighting || gtao) && begin_surface_prepass(state);
-        render_surface_prepass(input, state, surface_prepass);
-        // Reuse the prepass depth without overwriting previously drawn sky or background.
-        if (surface_prepass) {
-            finish_surface_prepass(target);
-        }
-        glClearColor(
-            input.clear_colour[0],
-            input.clear_colour[1],
-            input.clear_colour[2],
-            input.clear_colour[3]
+        prepare_world_lighting(
+            input, target, state, early_lighting, gtao, gtao && needs_indirect_ao, discard_prepass
         );
-        state.reuse_prepass_depth = true;
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        unsigned resolved_depth =
-            surface_prepass && m_surface_prepass.samples() == 1 ? state.target.depth_texture : 0;
-        if (gtao && needs_indirect_ao
-            && m_ambient_occlusion->render(input, state.target, false, early_lighting)) {
-            if (early_lighting) {
-                state.gtao_raw = m_ambient_occlusion->raw_texture();
-                state.gtao_scale = input.gtao_settings.half_resolution ? 2 : 1;
-                state.gtao_strength = input.gtao_settings.strength;
-            } else {
-                state.gtao_visibility = m_ambient_occlusion->visibility_texture();
-            }
-            state.stats.draw_calls += early_lighting ? 0 : 1;
-            state.stats.triangles += early_lighting ? 0 : 1;
-            resolved_depth = m_ambient_occlusion->depth_texture();
-        }
-        if (input.after_world_depth || early_lighting) {
-            crash::breadcrumb("probe coverage selection");
-            const stats::Scope selection("probe coverage selection", stats::kGpu);
-            std::string error;
-            if (!resolved_depth
-                && ((m_selection_depth.width() == target.width
-                     && m_selection_depth.height() == target.height)
-                    || m_selection_depth.create(target.width, target.height, error, 1, true))) {
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_selection_depth.id());
-                glBlitFramebuffer(
-                    0,
-                    0,
-                    target.width,
-                    target.height,
-                    0,
-                    0,
-                    target.width,
-                    target.height,
-                    GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
-                    GL_NEAREST
-                );
-                resolved_depth = m_selection_depth.depth_texture();
-            }
-            if (resolved_depth && input.after_world_depth) {
-                input.after_world_depth(resolved_depth, target.width, target.height);
-            }
-        }
-        if (resolved_depth && early_lighting) {
-            crash::breadcrumb("early lighting");
-            for (const auto& r : m_renderers) {
-                if (r->enabled && r->needs_early_lighting(input)) {
-                    r->render_early_lighting(resolved_depth, input, state);
-                }
-            }
-        }
-        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-        glViewport(0, 0, target.width, target.height);
-        glDepthMask(GL_TRUE);
-        if (discard_prepass) {
-            glClearDepth(0);
-            glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-            state.reuse_prepass_depth = false;
-        }
-        stats::gauge("world depth reused", state.reuse_prepass_depth ? 1 : 0);
     };
     // The HUD's renderer is the last of its bucket (the part of the 2D path before the world is
     // drawn by one ahead of the world's).
@@ -357,7 +281,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
     bool ao_applied = false;
     bool prepass_done = false;
     bool particles_started = false;
-    bool world_resolved = false;
+    std::optional<RenderTarget> resolved_world;
     std::array<std::uint8_t, 32> local_flags{};
     std::vector<std::uint8_t> extra_flags;
     std::span<std::uint8_t> opaque_prepared;
@@ -379,13 +303,20 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
                                     && input.gtao_settings.strength > 0 && !discard_prepass
                                     && can_prepare_surface_chain(input, state);
         std::size_t colour_end = i;
-        bool resolves_world = false;
         const auto prepare_colour = [&] {
-            resolves_world = can_prepare_world_tail(i, hud, input);
-            colour_end = resolves_world ? hud : world_colour_end(i);
-            const auto recorded =
-                resolves_world ? record_world_tail(i, hud, input, state, opaque_prepared)
-                               : record_world_colour(i, colour_end, input, state, opaque_prepared);
+            if (can_prepare_world_tail(i, hud, input)) {
+                colour_end = hud;
+                const auto recorded =
+                    record_world_tail(i, hud, input, target, state, opaque_prepared);
+                if (!recorded) {
+                    throw std::runtime_error(recorded.error().message);
+                }
+                resolved_world = *recorded;
+                return;
+            }
+
+            colour_end = world_colour_end(i);
+            const auto recorded = record_world_colour(i, colour_end, input, state, opaque_prepared);
             if (!recorded) {
                 throw std::runtime_error(recorded.error().message);
             }
@@ -444,9 +375,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             }
         }
         if (colour_end != i) {
-            if (resolves_world) {
-                target = state.target;
-                world_resolved = true;
+            if (resolved_world) {
                 ao_applied = true;
             }
             i = colour_end - 1;
@@ -471,21 +400,22 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             ao_applied = true;
         }
         // Opaque colour is retained once, even when the particle bucket is empty or disabled.
-        if (!particles_started && bucket == Bucket::Particles && input.on_before_particles) {
-            input.on_before_particles(target);
-            state.pre_particle_colour_texture =
-                m_renderers[i]->enabled ? input.pre_particle_colour_texture : 0;
-            particles_started = true;
-            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-            glViewport(0, 0, target.width, target.height);
+        if (!particles_started && bucket == Bucket::Particles) {
+            particles_started = capture_particle_background(input, state, m_renderers[i]->enabled);
+            if (particles_started) {
+                glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+                glViewport(0, 0, target.width, target.height);
+            }
         }
 
         // Temporal reconstruction finishes before any HUD geometry uses display-resolution coordinates.
-        if (i == hud && input.on_resolve_world) {
-            crash::breadcrumb("temporal resolve");
+        if (i == hud && input.world_resolve.record) {
             // Joined colour/temporal sections have already resolved before this HUD boundary.
-            if (!world_resolved) {
-                input.on_resolve_world(target);
+            if (resolved_world) {
+                target = *resolved_world;
+            } else {
+                crash::breadcrumb("temporal resolve");
+                target = input.world_resolve.record(target);
             }
             state.target = target;
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
@@ -514,7 +444,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             glDisable(GL_DEPTH_CLAMP);
         }
         if (i == hud && input.before_hud) {
-            input.before_hud();
+            input.before_hud(target);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
             glViewport(0, 0, target.width, target.height);
         }

@@ -1216,26 +1216,9 @@ void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
     stats::lap("prepare");
 }
 
-void draw(const Shown& shown) {
-    using namespace openrac::gl;
-    if (s.wireframe_set) {
-        run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
-        s.wireframe_set = false;
-    }
-    stats::lap("present");
-    s.window = shown.window;
-    const bool badge = s.paused || s.stretch != 1.0 || notifications_pending() || capture_busy()
-                       || !mods::play_notice().empty();
-    const bool menu_out = s.menu_open || s.menu_at > 0.0f || s.shot_when_shut || s.touch_editing;
-    const bool control_shot_wanted = !program::control::take_shot().empty();
-    if (!(visible() || picker_enabled() || badge || menu_out || s.shot_tick || control_shot_wanted
-          || photo_mode_busy())
-        || shown.window == nullptr || !initialise(shown.window)) {
-        s.drew_last_frame = false;
-        return;
-    }
-    const stats::Scope scope("overlay");
-    capture_frame(shown);
+namespace {
+
+void begin_ui_frame(const Shown& shown) {
     // The processor's load, each half second.
     if (const stats::Frame* f = stats::history(0);
         s.visible && f != nullptr && f->start_s - s.cpu_wall >= 0.5) {
@@ -1244,12 +1227,6 @@ void draw(const Shown& shown) {
         s.cpu_seconds = seconds;
         s.cpu_wall = f->start_s;
     }
-    run_graphics([&] {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, shown.window_width, shown.window_height);
-    });
-    // Photo mode's look goes on the game's picture, under everything the port draws.
-    photo_mode_look(shown);
     {
         // A gamepad and the keyboard move through the menu's rows while it is open (and on a
         // touch screen through the panel while the game stands still under it); they are the
@@ -1275,14 +1252,157 @@ void draw(const Shown& shown) {
     feed_gamepads();
     refresh_scripted_pointer();
     ImGui::NewFrame();
-    enhanced_settings_window(shown);
-    meat_proxy_review_window(shown);
-    material_settings_window(shown);
-    controls_frame();
+}
+
+void draw_panel(const Shown& shown) {
     if (s.visible) {
         panel(shown);
         inspector_window();
         memory_viewer_window();
+    }
+}
+
+void render_ui(const ImDrawData* data) {
+#if defined(OPENRAC_VULKAN)
+    // The overlay needs no depth. Adreno could not draw it with the default depth image at 2x MSAA.
+    if (gl::is_vulkan()) {
+        vkgl::default_framebuffer_depth(false);
+    }
+#endif
+    renderer::ui::imgui_gl::render(data);
+#if defined(OPENRAC_VULKAN)
+    if (gl::is_vulkan()) {
+        vkgl::default_framebuffer_depth(true);
+    }
+#endif
+    renderer::gl_stats::reset_binds();
+}
+
+}  // namespace
+
+std::shared_ptr<const ImDrawData> prepare(const Shown& shown) {
+    // These tools require the current picture, scene geometry, a readback, or live GPU work.
+    if (!s.visible || !s.initialised || shown.window == nullptr || shown.window_width <= 0
+        || shown.window_height <= 0 || s.menu_open || s.menu_at > 0.0f || s.shot_when_shut
+        || s.touch_editing || drawer_possible() || s.enhanced_settings || s.material_settings
+        || s.meat_proxy_review || s.object_viewer.open || picker_enabled() || s.labels
+        || s.selected != 0 || s.shot_tick || s.shot_every > 0 || capture_busy()
+        || !program::control::take_shot().empty() || photo_mode_busy()) {
+        return {};
+    }
+    const stats::Scope scope("overlay");
+    s.window = shown.window;
+    begin_ui_frame(shown);
+    controls_frame();
+    draw_panel(shown);
+    menu_sounds_frame();
+    status_notifications();
+    if (!s.shot_tick) {
+        draw_notifications();
+    }
+    ImGui::Render();
+
+    // The panel uses the overlay's font atlas, which stays live until the queued frame is drained.
+    return renderer::ui::imgui_gl::copy_draw_data(*ImGui::GetDrawData());
+}
+
+void draw_prepared(const ImDrawData* data) {
+    using namespace openrac::gl;
+    if (s.wireframe_set) {
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        s.wireframe_set = false;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(
+        0,
+        0,
+        static_cast<int>(data->DisplaySize.x * data->FramebufferScale.x),
+        static_cast<int>(data->DisplaySize.y * data->FramebufferScale.y)
+    );
+    render_ui(data);
+}
+
+bool prepared_screenshot_pending() {
+    return s.shot_tick.has_value();
+}
+
+void finish_prepared_screenshot(const Shown& shown) {
+    if (s.shot_tick) {
+        const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
+        const bool photo = s.photo.on;
+        const bool saved = write_window(
+            path,
+            shown.window_width,
+            shown.window_height,
+            std::exchange(s.shot_crop, {}),
+            [&](int w, int h, std::span<const std::uint8_t> rgba) {
+                // Photo mode shows it as its last photo.
+                if (photo) {
+                    photo_gallery_taken(path, w, h, rgba);
+                }
+            }
+        );
+        // Photo mode's own print says a photo was saved; a failure is still told.
+        if (!photo || !saved) {
+            notify({
+                .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
+                .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
+                .where = saved ? program::kFilesHint : std::string(),
+                .tone = saved ? Tone::Done : Tone::Error,
+                .seconds = saved ? 3.0 : 8.0,
+            });
+        }
+        s.shot_tick.reset();
+    }
+}
+
+bool needs_present(SDL_Window* window, const ImDrawData* prepared) {
+    s.window = window;
+    const bool capture = capture_busy() || s.shot_tick || !program::control::take_shot().empty();
+    const bool scene_tools = s.enhanced_settings || s.material_settings || s.meat_proxy_review
+                             || s.object_viewer.open || picker_enabled() || s.labels
+                             || s.selected != 0;
+    const bool menu = s.menu_open || s.menu_at > 0.0f || s.shot_when_shut || s.touch_editing;
+    if (prepared) {
+        return capture || scene_tools || menu || s.shot_every > 0;
+    }
+    const bool badge =
+        s.paused || s.stretch != 1.0 || notifications_pending() || !mods::play_notice().empty();
+    const bool wanted =
+        visible() || picker_enabled() || badge || menu || capture || photo_mode_busy();
+    if (!wanted) {
+        s.drew_last_frame = false;
+    }
+    return wanted;
+}
+
+void draw(const Shown& shown) {
+    using namespace openrac::gl;
+    if (s.wireframe_set) {
+        run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
+        s.wireframe_set = false;
+    }
+    stats::lap("present");
+    if (!needs_present(shown.window, nullptr) || shown.window == nullptr
+        || !initialise(shown.window)) {
+        s.drew_last_frame = false;
+        return;
+    }
+    const stats::Scope scope("overlay");
+    capture_frame(shown);
+    run_graphics([&] {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, shown.window_width, shown.window_height);
+    });
+    // Photo mode's look goes on the game's picture, under everything the port draws.
+    photo_mode_look(shown);
+    begin_ui_frame(shown);
+    enhanced_settings_window(shown);
+    meat_proxy_review_window(shown);
+    material_settings_window(shown);
+    controls_frame();
+    draw_panel(shown);
+    if (s.visible) {
         picture_marks(shown);
     }
     if (drawer_possible()) {
@@ -1333,21 +1453,7 @@ void draw(const Shown& shown) {
         draw_notifications();
     }
     ImGui::Render();
-    run_graphics([] {
-#if defined(OPENRAC_VULKAN)
-        // The panel needs no depth. With the default depth image, Adreno broke it at 2x MSAA.
-        if (gl::is_vulkan()) {
-            vkgl::default_framebuffer_depth(false);
-        }
-#endif
-        renderer::ui::imgui_gl::render(ImGui::GetDrawData());
-#if defined(OPENRAC_VULKAN)
-        if (gl::is_vulkan()) {
-            vkgl::default_framebuffer_depth(true);
-        }
-#endif
-        renderer::gl_stats::reset_binds();
-    });
+    run_graphics([] { render_ui(ImGui::GetDrawData()); });
 
     if (!scripted_shot.empty()) {
         s.message = "window written to " + scripted_shot;
@@ -1387,33 +1493,7 @@ void draw(const Shown& shown) {
             .seconds = 8.0,
         });
     }
-    if (s.shot_tick) {
-        const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
-        const bool photo = s.photo.on;
-        const bool saved = write_window(
-            path,
-            shown.window_width,
-            shown.window_height,
-            std::exchange(s.shot_crop, {}),
-            [&](int w, int h, std::span<const std::uint8_t> rgba) {
-                // Photo mode shows it as its last photo.
-                if (photo) {
-                    photo_gallery_taken(path, w, h, rgba);
-                }
-            }
-        );
-        // Photo mode's own print says a photo was saved; a failure is still told.
-        if (!photo || !saved) {
-            notify({
-                .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
-                .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
-                .where = saved ? program::kFilesHint : std::string(),
-                .tone = saved ? Tone::Done : Tone::Error,
-                .seconds = saved ? 3.0 : 8.0,
-            });
-        }
-        s.shot_tick.reset();
-    }
+    finish_prepared_screenshot(shown);
 }
 
 void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {

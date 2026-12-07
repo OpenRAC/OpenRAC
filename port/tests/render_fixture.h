@@ -698,7 +698,7 @@ public:
         input.frame = frame;
         // A synchronous readback splits the recording between depth and colour, expiring batches.
         if (readback_after_depth) {
-            input.after_world_depth = [&](unsigned, int, int) {
+            input.after_world_depth = [&](renderer::WorldDepth) {
                 (void)m_frame.read_rgba();
             };
         }

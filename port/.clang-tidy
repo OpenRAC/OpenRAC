@@ -7,26 +7,33 @@
 # It reads the compile commands of a configured build (CMAKE_EXPORT_COMPILE_COMMANDS is on).
 # Existing code has findings; new code and the lines you change have none. CI does not run it:
 # it needs a full build. tools/conventions/check_conventions.py is what CI runs.
+# tools/conventions/test_clang_tidy.py checks each rule below on small made-up files.
 ---
 Checks: >
   -*,
   bugprone-*,
+  clang-diagnostic-switch-enum,
   -bugprone-easily-swappable-parameters,
   -bugprone-narrowing-conversions,
   cppcoreguidelines-avoid-goto,
+  cppcoreguidelines-avoid-non-const-global-variables,
+  cppcoreguidelines-init-variables,
   cppcoreguidelines-no-malloc,
   cppcoreguidelines-owning-memory,
+  cppcoreguidelines-pro-type-const-cast,
   cppcoreguidelines-pro-type-cstyle-cast,
   cppcoreguidelines-special-member-functions,
   cppcoreguidelines-virtual-class-destructor,
   google-explicit-constructor,
   google-global-names-in-headers,
+  misc-const-correctness,
   misc-definitions-in-headers,
   misc-unused-using-decls,
   misc-use-anonymous-namespace,
   modernize-make-unique,
   modernize-use-equals-default,
   modernize-use-equals-delete,
+  modernize-use-nodiscard,
   modernize-use-nullptr,
   modernize-use-override,
   modernize-use-using,
@@ -37,20 +44,31 @@ Checks: >
   readability-else-after-return,
   readability-function-size,
   readability-identifier-naming,
+  readability-isolate-declaration,
   readability-misleading-indentation,
   readability-static-definition-in-anonymous-namespace
 
-# Only the port's own headers; a game's hand C and build trees are not the port's C++.
+# Only the port's own headers; a game's hand C and build trees are not the port's C++, and neither
+# are the C contracts (section 14.1: they stay C, and section 2 holds C to the C rules alone).
+# memory.h and elf.h, beside them, are C++.
 HeaderFilterRegex: '.*/port/.*'
-ExcludeHeaderFilterRegex: '.*/(hand|build|_deps)/.*'
+ExcludeHeaderFilterRegex: '.*/((hand|build|_deps)/.*|runtime/include/openrac/(ee|ee_ops|foreign|guest|host_env|ps2float)\.h|game/common/include/openrac/[^/]*\.h)$'
 FormatStyle: file
 
+# 12.8: a switch on an enumeration names every enumerator; a default does not hide a missing one.
+ExtraArgs: ['-Wswitch-enum']
+
 CheckOptions:
+  # 6.5 (a number other than 0 and 1 is named or commented) is not checked here: clang-tidy cannot
+  # see the comment that makes a literal right, so review holds it.
+
   # A special member defaulted or deleted on its own is fine: the rule of zero is the aim.
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
   cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
 
-  # Function size (CODING_CONVENTIONS.md, "Functions"): 60 lines, 5 parameters, 3 nested levels.
+  # Function size (CODING_CONVENTIONS.md, 12.2): 60 lines, 5 parameters, 3 nested levels. The
+  # function's body is nesting level 1, so the threshold 4 lets three levels inside it pass and
+  # flags the fourth (tested with clang-tidy 21).
   readability-function-size.LineThreshold: 60
   readability-function-size.ParameterThreshold: 5
   readability-function-size.NestingThreshold: 4
@@ -82,12 +100,18 @@ CheckOptions:
   readability-identifier-naming.GlobalConstantPrefix: k
   readability-identifier-naming.ClassConstantCase: CamelCase
   readability-identifier-naming.ClassConstantPrefix: k
-  # A function's `static const` is worked out at run time: a variable, not a constant.
-  readability-identifier-naming.StaticConstantCase: lower_case
   readability-identifier-naming.EnumConstantCase: CamelCase
   readability-identifier-naming.EnumConstantPrefix: k
   readability-identifier-naming.ScopedEnumConstantCase: CamelCase
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionPrefix: OPENRAC_
+  # 11.4: the one namespace-scope pointer a C callback needs is g_; it also carries
+  # NOLINT(cppcoreguidelines-avoid-non-const-global-variables) with the callback's name. clang-tidy has no kind for
+  # thread_local, so tls_ is not checked here.
+  readability-identifier-naming.GlobalVariableCase: lower_case
+  readability-identifier-naming.GlobalVariablePrefix: g_
+  readability-identifier-naming.GlobalPointerCase: lower_case
+  readability-identifier-naming.GlobalPointerPrefix: g_
   # A name taken from an outside API or format keeps its spelling: the C contracts'
   # openrac_*, OpenGL's GL_* and gl*, the console's formats and registers (PSMCT32, a register's
   # context suffix as in kTex0_1) and the byte aliases.
