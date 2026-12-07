@@ -1,9 +1,9 @@
-//! For developers only: when the launcher knows more than one disc of a game (PAL and NTSC-U),
-//! which of them the game's page plays. A player never sees this: without developer tools on, or
-//! with one known disc of a game, nothing here applies and the launcher picks the disc as it
-//! always has (the one set up, else the first found; `playerVersion` in `src/lib/player.svelte.ts`).
+//! When the launcher knows more than one disc of a game (PAL and NTSC-U), which of them the
+//! game's page plays (the region switch). With one known disc of a game nothing here applies and
+//! the launcher picks the disc as it always has (the one set up, else the first found;
+//! `playerVersion` in `src/lib/player.svelte.ts`).
 //!
-//! The discs a developer's launcher knows ([`known`]) are those in the games folder, the images
+//! The discs the launcher knows ([`known`]) are those in the games folder, the images
 //! each version was set up from (`disc_images` in the settings, [`remember`]) while they are still
 //! there and still that disc, and every version with a set-up in the install folder, the one in
 //! place or one kept aside. So the switch works without a games folder, for discs picked one at
@@ -35,7 +35,7 @@ use crate::install;
 /// The folders of a game's set-up that hold one version at a time (OpenGOAL's layout).
 const SET_UP: [&str; 3] = ["iso_data", "decompiler_out", "out"];
 
-/// A game the launcher knows more than one disc of, for a developer to pick from.
+/// A game the launcher knows more than one disc of, for the player to pick from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscChoice {
@@ -57,11 +57,11 @@ fn set_up_version(config: &Config, game: &str) -> Option<String> {
 }
 
 /// The version of `game` the launcher plays (a start by the game's name, `--rac1`): the
-/// developer's choice of disc, else the one set up, else the game's first. None: no such game.
+/// player's choice of disc, else the one set up, else the game's first. None: no such game.
 pub fn played_version(config: &Config, catalog: &Catalog, game: &str) -> Option<String> {
     let versions = &catalog.games.iter().find(|g| g.id == game)?.versions;
     let known = |key: Option<String>| key.filter(|k| versions.iter().any(|v| &v.key == k));
-    let chosen = config.developer.then(|| config.disc_choice.get(game).cloned()).flatten();
+    let chosen = config.disc_choice.get(game).cloned();
     known(chosen).or_else(|| known(set_up_version(config, game))).or_else(|| versions.first().map(|v| v.key.clone()))
 }
 
@@ -100,14 +100,10 @@ pub fn known(config: &Config, catalog: &Catalog, found: &[FoundDisc], game: &str
     out
 }
 
-/// The games a developer can switch discs for: developer tools on, and at least two versions of
-/// the game among the discs known ([`known`]). The choice remembered in the settings when it is
+/// The games whose disc can be switched: at least two versions of the game among the discs known ([`known`]). The choice remembered in the settings when it is
 /// still known, else the disc set up, else the first known: what the launcher plays without a
 /// choice.
 pub fn choices(config: &Config, catalog: &Catalog, found: &[FoundDisc]) -> Vec<DiscChoice> {
-    if !config.developer {
-        return Vec::new();
-    }
     let mut out = Vec::new();
     for game in &catalog.games {
         let discs = known(config, catalog, found, &game.id);
@@ -125,13 +121,10 @@ pub fn choices(config: &Config, catalog: &Catalog, found: &[FoundDisc]) -> Vec<D
     out
 }
 
-/// A developer set `game` up from `image`: remembers it as the image of the version it is, so the
-/// disc switch knows that disc without a games folder. Off for players. Returns whether `config`
+/// `game` was set up from `image`: remembers it as the image of the version it is, so the disc
+/// switch knows that disc without a games folder. Returns whether `config`
 /// changed (the caller saves it).
 pub fn remember(config: &mut Config, catalog: &Catalog, game: &str, image: &Path) -> bool {
-    if !config.developer {
-        return false;
-    }
     let Some(version) = version_of_image(catalog, game, image) else { return false };
     let image = std::fs::canonicalize(image).unwrap_or_else(|_| image.to_path_buf());
     config.disc_images.insert(version, image.clone()) != Some(image)
@@ -144,7 +137,7 @@ pub fn choose(config: &mut Config, catalog: &Catalog, found: &[FoundDisc], versi
     let v = catalog.version(version).ok_or_else(|| format!("no version {version}"))?;
     let offered = choices(config, catalog, found);
     if !offered.iter().any(|c| c.game == v.game && c.versions.iter().any(|k| k == version)) {
-        return Err(format!("{version} cannot be chosen: developer tools are off or its disc is not known"));
+        return Err(format!("{version} cannot be chosen: its disc is not known"));
     }
     if let Some(install) = config.install_dir.as_deref() {
         switch(install, &v.game, version)?;
@@ -195,11 +188,10 @@ pub fn switch(install: &Path, game: &str, version: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Before a developer sets `game` up from `image`: when another version's disc is set up, it is
-/// kept aside ([`switch`]) instead of being replaced by the extractor. Off for players: their
-/// set-up replaces the one before, as it always has.
+/// Before `game` is set up from `image`: when another version's disc is set up, it is kept aside
+/// ([`switch`]) instead of being replaced by the extractor, so both regions stay playable.
 pub fn before_set_up(config: &Config, catalog: &Catalog, game: &str, image: &Path) -> Result<(), String> {
-    let Some(install) = config.install_dir.as_deref().filter(|_| config.developer) else { return Ok(()) };
+    let Some(install) = config.install_dir.as_deref() else { return Ok(()) };
     let Some(id) = discs::identity_of(image) else { return Ok(()) };
     let Some(version) = catalog.version_of_disc(Some(game), &id.serial, id.version.as_deref()) else {
         return Ok(());
@@ -293,21 +285,18 @@ mod tests {
         assert_eq!(choices(&config, &catalog, &other)[0].chosen, "rac1/pal");
     }
 
+    /// The region switch is for every player, not only with developer tools on.
     #[test]
-    fn players_get_no_choice_and_nothing_moves() {
+    fn players_can_switch_the_region_too() {
         let catalog = crate::catalog::load(&checkout()).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let install = dir.path();
         set_up(install, "rac1/pal", "SCES_509.16");
         let mut config = Config { developer: false, install_dir: Some(install.into()), ..Config::default() };
-        assert!(choices(&config, &catalog, &both()).is_empty());
-        assert!(choose(&mut config, &catalog, &both(), "rac1/ntsc").is_err());
-        assert!(config.disc_choice.is_empty());
-        assert_eq!(played(install), "rac1/pal");
-
-        // A choice left from developer mode does nothing once it is off.
-        config.disc_choice.insert("rac1".into(), "rac1/ntsc".into());
-        assert!(choices(&config, &catalog, &both()).is_empty());
+        assert_eq!(choices(&config, &catalog, &both()).len(), 1);
+        choose(&mut config, &catalog, &both(), "rac1/ntsc").unwrap();
+        assert_eq!(config.disc_choice.get("rac1").map(String::as_str), Some("rac1/ntsc"));
+        assert_eq!(played_version(&config, &catalog, "rac1").as_deref(), Some("rac1/ntsc"));
     }
 
     #[test]
@@ -323,10 +312,9 @@ mod tests {
         assert!(choices(&config, &catalog, &same).is_empty());
     }
 
-    /// A developer setting the other disc up by hand keeps the first one aside; a player's set-up
-    /// replaces it, as it always has.
+    /// Setting the other disc up keeps the first one aside, so both regions stay playable.
     #[test]
-    fn a_developers_second_set_up_keeps_the_first() {
+    fn a_second_set_up_keeps_the_first() {
         let catalog = crate::catalog::load(&checkout()).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let install = dir.path().join("install");
@@ -336,10 +324,6 @@ mod tests {
 
         let player = Config { install_dir: Some(install.clone()), ..Config::default() };
         before_set_up(&player, &catalog, "rac1", &image).unwrap();
-        assert_eq!(played(&install), "rac1/pal", "a player's set-up is left to the extractor");
-
-        let developer = Config { developer: true, ..player };
-        before_set_up(&developer, &catalog, "rac1", &image).unwrap();
         assert!(install::state(&install, "rac1").extracted.is_none());
         assert!(kept(&install, "iso_data", "rac1", "rac1/pal").join("disc.iso").is_file());
     }
@@ -376,8 +360,8 @@ mod tests {
         assert!(choices(&one, &catalog, &[]).is_empty());
     }
 
-    /// The image a developer picked to set a second version up is known while it is there and is
-    /// still that disc; a player's pick is not remembered.
+    /// The image picked to set a second version up is known while it is there and is still that
+    /// disc.
     #[test]
     fn a_picked_image_is_a_known_disc_while_it_is_there() {
         let catalog = crate::catalog::load(&checkout()).unwrap();
@@ -387,11 +371,7 @@ mod tests {
         crate::discs::tests::image(&image, "BOOT2 = cdrom0:\\SCUS_971.99;1\r\nVER = 1.00\r\n");
         set_up(&install, "rac1/pal", "SCES_509.16");
 
-        let mut player = Config { install_dir: Some(install.clone()), ..Config::default() };
-        assert!(!remember(&mut player, &catalog, "rac1", &image));
-        assert!(player.disc_images.is_empty());
-
-        let mut config = Config { developer: true, ..player };
+        let mut config = Config { install_dir: Some(install.clone()), ..Config::default() };
         assert!(remember(&mut config, &catalog, "rac1", &image));
         assert!(!remember(&mut config, &catalog, "rac1", &image), "already remembered");
         let offered = choices(&config, &catalog, &[]);

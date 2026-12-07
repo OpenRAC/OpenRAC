@@ -93,7 +93,10 @@ void picture_marks(const Shown& shown) {
 void status_notifications() {
     // With the drawer, without the keys: its rows change them.
     const bool keys = !drawer_possible();
-    if (s.paused) {
+    // Photo mode holds the game on purpose and has its own bar: no card about it.
+    if (s.photo.on) {
+        dismiss("status.speed");
+    } else if (s.paused) {
         notify({
             .id = "status.speed",
             .title = "Paused",

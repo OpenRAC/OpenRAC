@@ -78,6 +78,8 @@ enum class GpuResultKind : std::uint8_t {
     Section,  // one section (gpu_result)
     Frame,    // the whole frame (gpu_frame_result)
     Split,    // not a time: the frame's render passes were split (gpu_passes_split)
+    // Not a time: a section's fragment shader runs (gpu_fragments).
+    Fragments,
 };
 
 // A GPU result the render worker got, queued until the window thread delivers it.
@@ -85,7 +87,7 @@ struct GpuResult {
     GpuResultKind kind;    // what it times
     std::uint64_t serial;  // its frame
     int section;           // its section (Section only)
-    double ms;             // its time (not Split)
+    double ms;             // its time (not Split), or its count (Fragments)
 };
 
 // The GPU results the render worker queued, a fixed array so queuing never allocates. Guarded by
@@ -244,6 +246,7 @@ Section& append_section(Recording& r, std::string_view name) {
     section.depth = 0;
     section.cpu_ms = 0.0;
     section.gpu_ms = -1.0;
+    section.gpu_fragments = -1.0;
     section.draw_calls = 0;
     section.triangles = 0;
     ++r.section_count;
@@ -334,6 +337,11 @@ void write_sections(std::string& line, const Frame& f) {
         // A section not timed on the GPU leaves gpu_ms out.
         if (s.gpu_ms >= 0.0) {
             std::format_to(add, ",\"gpu_ms\":{:.3f}", s.gpu_ms);
+        }
+
+        // A section whose fragments were not counted leaves gpu_fragments out.
+        if (s.gpu_fragments >= 0.0) {
+            std::format_to(add, ",\"gpu_fragments\":{:.0f}", s.gpu_fragments);
         }
 
         std::format_to(add, ",\"draw_calls\":{},\"triangles\":{}}}", s.draw_calls, s.triangles);
@@ -561,6 +569,13 @@ void apply_gpu_result(const GpuResult& result) {
     switch (result.kind) {
         case GpuResultKind::Split:
             f->passes_split = true;
+            return;
+        case GpuResultKind::Fragments:
+            // Not waited for: it comes with the section's time, which is.
+            if (result.section >= 0
+                && static_cast<std::size_t>(result.section) < section_count(*f)) {
+                f->sections[static_cast<std::size_t>(result.section)].gpu_fragments = result.ms;
+            }
             return;
         case GpuResultKind::Frame:
             f->gpu_frame_ms = result.ms;
@@ -1037,6 +1052,10 @@ int pass_sampling() {
 
 void gpu_passes_split(std::uint64_t serial) {
     deliver_gpu_result({GpuResultKind::Split, serial, 0, 0.0});
+}
+
+void gpu_fragments(std::uint64_t serial, int section, double count) {
+    deliver_gpu_result({GpuResultKind::Fragments, serial, section, count});
 }
 
 void gpu_result(std::uint64_t serial, int section, double ms) {

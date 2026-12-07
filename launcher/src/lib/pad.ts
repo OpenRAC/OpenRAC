@@ -30,7 +30,7 @@ const REPEAT_MS = 90;
 // and moved through with the arrows; the controller reaches each of them, and A takes the one it
 // is on.
 const ROVING =
-  '[role="tablist"] [role="tab"], [role="radiogroup"] [role="radio"], [role="menu"] [role="menuitem"]';
+  '[role="tablist"] [role="tab"], [role="radiogroup"] [role="radio"], [role="menu"] [role^="menuitem"]';
 const FOCUSABLE = `button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), ${ROVING}`;
 
 /** What B and Android's Back do once nothing is open; true when they did something. */
@@ -568,7 +568,7 @@ function accept() {
   if (!el.dispatchEvent(new CustomEvent("padpress", { cancelable: true }))) return;
   el.click();
   // A choice in a menu closes it: back to the button that opened it.
-  if (el.getAttribute("role") === "menuitem") restoreOpener();
+  if (el.getAttribute("role")?.startsWith("menuitem")) restoreOpener();
 }
 
 /** Y: what the focused control offers besides A, as `padmore`; it bubbles, so a page can answer

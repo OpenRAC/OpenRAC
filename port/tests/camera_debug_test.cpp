@@ -639,6 +639,79 @@ void test_face_hero() {
     CHECK(distance(position, {0, 2, .5f}) < 1e-5f);
     CHECK(distance(forward, {0, -1, 0}) < 1e-5f);
 }
+
+// Photo mode's orbit aims at the pivot, turns round it at one distance and keeps the limit; the
+// lens zoom and the roll change the picture, not the eye.
+void test_photo_orbit() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    const auto game = camera();
+    frame.settings.enabled = true;
+    frame.settings.speed = 10;
+    frame.photo = frontend::PhotoView{.orbit = true, .pivot = {10, 9, 3}, .limit = 6, .serial = 1};
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(distance(input.camera.position, game.position) < 1e-4f);
+    // The view looks at the pivot: +X from the game camera's place.
+    CHECK(std::abs(input.camera.view[2] + 1) < 1e-4f);
+
+    // A sideways push turns the eye round the pivot at the same distance.
+    frame.controls.right = true;
+    frame.seconds = .1f;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(std::abs(distance(input.camera.position, frame.photo->pivot) - 3) < 1e-3f);
+    CHECK(input.camera.position[1] != game.position[1]);
+
+    // Pulling back stops at the limit.
+    frame.controls = {};
+    frame.controls.back = true;
+    // Two seconds of pulling back: far past the limit.
+    for (int i = 0; i < 20; ++i) {
+        input.camera = game;
+        tools.apply(input, frame, 1);
+    }
+    CHECK(std::abs(distance(input.camera.position, frame.photo->pivot) - 6) < 1e-3f);
+
+    // Zoom narrows the lens and roll turns the picture; the eye stays put.
+    frame.controls = {};
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    const auto eye = input.camera.position;
+    const auto level = input.camera.view;
+    frame.photo->zoom = 2;
+    frame.photo->roll = .3f;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(distance(input.camera.position, eye) < 1e-4f);
+    CHECK(std::abs(input.camera.projection[0] - game.projection[0] * 2) < 1e-4f);
+    CHECK(std::abs(input.camera.projection[5] - game.projection[5] * 2) < 1e-4f);
+    // Rolled, the view looks the same way (its third row) but its up turns.
+    for (int column = 0; column < 3; ++column) {
+        CHECK(std::abs(input.camera.view[column * 4 + 2] - level[column * 4 + 2]) < 1e-5f);
+    }
+    CHECK(input.camera.view != level);
+}
+
+// Photo mode's free flight stays inside the limit's sphere round the pivot.
+void test_photo_free_flight_limit() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    frame.settings.enabled = true;
+    frame.settings.speed = 25;
+    frame.photo = frontend::PhotoView{.orbit = false, .pivot = {10, 9, 3}, .limit = 6, .serial = 1};
+    frame.controls.back = true;
+    frame.seconds = .1f;
+    // Two seconds of flying back: far past the limit.
+    for (int i = 0; i < 20; ++i) {
+        input.camera = camera();
+        tools.apply(input, frame, 1);
+    }
+    CHECK(distance(input.camera.position, frame.photo->pivot) <= 6 + 1e-3f);
+    CHECK(distance(input.camera.position, frame.photo->pivot) > 5);
+}
 }  // namespace
 
 int main() {
@@ -661,5 +734,7 @@ int main() {
     test_glide_hero_runs_past();
     test_glide_walls();
     test_face_hero();
+    test_photo_orbit();
+    test_photo_free_flight_limit();
     return openrac::test::result();
 }

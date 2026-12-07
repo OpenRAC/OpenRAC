@@ -192,6 +192,7 @@ struct Instance {
     std::uint16_t occlusion = Pvs::always;
     std::uint64_t temporal_id = 0;    // Stable live-object identity; zero has no temporal history.
     bool hero_shadow_anchor = false;  // Body transform centres the shared map, never an attachment.
+    bool hero = false;                // The hero or what he holds: photo mode can leave them out.
     bool ship_shadow_anchor = false;  // The player hull centres both local directional maps.
     bool ship_shadow_part = false;    // Hull or attached equipment casts into both local maps.
     bool floats_on_water = false;     // Visual rigid attachment to the local water height.

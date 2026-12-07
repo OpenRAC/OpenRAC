@@ -2521,8 +2521,8 @@ function samplePack(name: string): PackView {
 /** What a picked PCSX2 pack holds, as the preview pretends. */
 const mockPcsx2Check: Pcsx2PackCheck = {
   usable: 1840,
-  skipped: 212,
-  warning: "212 of 2052 pictures can't be used yet (212 4-bit).",
+  skipped: 12,
+  warning: "12 of 1852 pictures can't be used yet (12 other formats).",
 };
 
 /** A PCSX2 pack's row, as the preview pretends. */
@@ -3436,7 +3436,7 @@ export async function mockCall(
 
     case "scan_discs": {
       // ?discs: the games folder holds the first game's PAL disc; ?discs=both, its NTSC-U disc too,
-      // which with developer tools on offers the disc switch (core/src/disc_choice.rs).
+      // which offers the region switch (core/src/disc_choice.rs).
       const asked = new URLSearchParams(location.search).get("discs");
       const disc = (version: string, serial: string, region: string, file: string) => ({
         path: `${config.discsDir}/${file}`,
@@ -3465,7 +3465,7 @@ export async function mockCall(
       const versions = found.map((d) => d.version);
       const remembered = config.discChoice.rac1 ?? "";
       const choices =
-        config.developer && versions.length > 1
+        versions.length > 1
           ? [
               {
                 game: "rac1",

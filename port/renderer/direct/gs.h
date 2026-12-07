@@ -287,9 +287,20 @@ enum class Wrap : std::uint8_t {
 struct Clamp {
     Wrap wms;
     Wrap wmt;
+    std::uint32_t minu;  // REGION_CLAMP: first column; REGION_REPEAT: the column mask
+    std::uint32_t maxu;  // REGION_CLAMP: last column; REGION_REPEAT: the fixed column bits
+    std::uint32_t minv;  // the same for rows
+    std::uint32_t maxv;
 
     static Clamp decode(u64 v) {
-        return {static_cast<Wrap>(bits(v, 0, 2)), static_cast<Wrap>(bits(v, 2, 2))};
+        return {
+            static_cast<Wrap>(bits(v, 0, 2)),
+            static_cast<Wrap>(bits(v, 2, 2)),
+            bits(v, 4, 10),
+            bits(v, 14, 10),
+            bits(v, 24, 10),
+            bits(v, 34, 10)
+        };
     }
 };
 

@@ -81,6 +81,21 @@ void upload_rgba8(unsigned texture, int width, int height, std::span<const std::
     record_gl_transfer(graph, {"RGBA8 upload", {{target, {}, kWrite}}}, emit);
 }
 
+void upload_rgba8_smooth(
+    unsigned texture, int width, int height, std::span<const std::uint8_t> rgba
+) {
+    upload_rgba8(texture, width, height, rgba);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(
+        GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_LINEAR_MIPMAP_LINEAR)
+    );
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_LINEAR));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(GL_CLAMP_TO_EDGE));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(GL_CLAMP_TO_EDGE));
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void blit_colour(
     std::string_view name,
     unsigned source,
