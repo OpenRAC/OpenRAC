@@ -18,16 +18,22 @@ std::optional<renderer::Mat4> LevelScene::inspection_clip(const renderer::FrameI
     if (!input.culling_inspection) {
         return std::nullopt;
     }
+
     const unsigned target = *input.culling_inspection;
+
     if (target == 0) {
         const auto& camera = input.culling_camera ? *input.culling_camera : input.camera;
+
         return renderer::multiply(camera.projection, camera.view);
     }
+
     // A missing or invalid cascade cannot provide a matching visibility volume.
     const unsigned sun_count = m_space_shadows ? kSpaceSunCascades : kSunCascades;
+
     if (!m_sun_ready || target > sun_count) {
         return std::nullopt;
     }
+
     return m_sun_cascades.matrices[target - 1];
 }
 
@@ -39,26 +45,34 @@ void LevelScene::draw_culling_debug(
     if (m_culling_lines_failed || !input.culling_inspection) {
         return;
     }
+
     const auto clip = inspection_clip(input);
+
     if (!clip) {
         return;
     }
+
     // Main camera yellow; four shadow cascades run red, green, blue, purple from near to far.
     constexpr std::array<renderer::Vec3, kSunCascades + 1> kColours{
         renderer::Vec3{1, .85f, .1f}, {1, .25f, .2f}, {.2f, 1, .3f}, {.2f, .6f, 1}, {.9f, .3f, 1}
     };
     std::vector<renderer::DebugLineVertex> vertices;
+
     const bool added =
         renderer::append_debug_frustum(vertices, *clip, kColours[*input.culling_inspection]);
+
     // Invalid clip geometry must not upload an incomplete wireframe.
     if (!added) {
         return;
     }
+
     if (!m_culling_lines) {
         m_culling_lines = std::make_unique<renderer::DebugLines>();
     }
+
     m_culling_lines->set_vertices(std::move(vertices));
     std::string error;
+
     if (!m_culling_lines->draw(input, state, error)) {
         log::warn("culling debug: {}", error);
         m_culling_lines_failed = true;

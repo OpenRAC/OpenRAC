@@ -21,11 +21,13 @@ namespace {
 // Returns the authored affine shell transform, or identity without a supplied override.
 renderer::Mat4 sky_shell_matrix(const renderer::FrameInput& input, int shell) {
     renderer::Mat4 result = renderer::identity();
+
     // Negative and absent slots retain exported geometry without a live transform.
     if (shell < 0 || shell >= static_cast<int>(input.sky_shells.size())
         || (input.sky_shell_mask & (1u << shell)) == 0) {
         return result;
     }
+
     // The shell's matrix as the game drew it this tick; its translation is in the game's
     // sky units, the vertices were exported in 1/1024ths of them (extractor/sky.py).
     result = input.sky_shells[static_cast<std::size_t>(shell)];
@@ -34,6 +36,7 @@ renderer::Mat4 sky_shell_matrix(const renderer::FrameInput& input, int shell) {
     result[13] /= 1024.0f;
     result[14] /= 1024.0f;
     result[15] = 1.0f;
+
     return result;
 }
 }  // namespace
@@ -51,11 +54,13 @@ void LevelScene::prepare_atmosphere_inputs(
     if (!m_lighting || state.depth_prepass || state.atmosphere_prepared) {
         return;
     }
+
     // Atmosphere samples the same current-frame shadow maps as later early lighting.
     if (m_lighting->atmosphere_wanted(input) && !state.world_shadows_prepared) {
         prepare_shadows(input, state);
         state.world_shadows_prepared = true;
     }
+
     m_lighting->prepare_atmosphere(*this, input, state.target, m_fog_colour, m_fog_params);
     state.atmosphere_prepared = true;
 }
@@ -68,12 +73,15 @@ void LevelScene::prepare_atmosphere(
         const auto result = renderer::run_surface_chain([this, &input, &state] {
             prepare_atmosphere_inputs(input, state);
         });
+
         // Terrain cannot sample a transport buffer whose shared plan was rejected.
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
+
         return;
     }
+
     prepare_atmosphere_inputs(input, state);
 }
 
@@ -107,6 +115,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
     auto& draws = batch->draws;
     auto& geometry = batch->geometry;
     auto& textures = batch->textures;
+
     draws.clear();
     geometry.clear();
     textures.clear();
@@ -114,20 +123,27 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
     // Resolve any texture uploads or upscale cache misses before collecting atmosphere work.
     for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Sky)]) {
         const auto& primitives = m_models[group.model].primitives;
+
         if (group.count == 0 || primitives.empty()) {
             continue;
         }
+
         const auto buffers = buffers_of(group.model);
+
         geometry.push_back({buffers.vertices, buffers.vertex_count * sizeof(Vertex)});
         geometry.push_back({buffers.indices, buffers.index_count * sizeof(std::uint32_t)});
+
         if (m_position_stream && buffers.positions) {
             geometry.push_back({buffers.positions, buffers.vertex_count * 3 * sizeof(float)});
         }
+
         geometry.push_back(
             {group.instances, static_cast<std::size_t>(group.count) * sizeof(InstanceData), true}
         );
+
         for (const Primitive& primitive : primitives) {
             const Material& material = m_materials[static_cast<std::size_t>(primitive.material)];
+
             const renderer::TextureHandle texture =
                 material.image >= 0 ? m_textures[static_cast<std::size_t>(material.image)]
                                     : m_white;
@@ -135,9 +151,11 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
                 texture, input.texture_filter, !material.clamp_s, !material.clamp_t
             );
             textures.push_back(colours.source);
+
             if (colours.upscaled) {
                 textures.push_back(colours.upscaled);
             }
+
             const auto tint = m_lighting ? m_lighting->sky_tint(group.model, primitive.material)
                                          : std::array<float, 3>{1, 1, 1};
             draws.push_back(
@@ -151,17 +169,22 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
             );
         }
     }
+
     std::ranges::sort(geometry, {}, &renderer::RasterBuffer::name);
     const auto distinct_buffers = std::ranges::unique(geometry, {}, &renderer::RasterBuffer::name);
+
     geometry.erase(distinct_buffers.begin(), distinct_buffers.end());
     std::ranges::sort(textures);
     const auto distinct_images = std::ranges::unique(textures);
+
     textures.erase(distinct_images.begin(), distinct_images.end());
 
     prepare_atmosphere_inputs(input, state);
+
     if (!draws.empty()) {
         // The shells follow camera rotation. Blend them in their original order.
         renderer::Mat4 rotation = input.camera.view;
+
         rotation[12] = rotation[13] = rotation[14] = 0.0f;
         batch->view_projection = renderer::multiply(input.camera.projection, rotation);
         batch->target = state.target;
@@ -188,6 +211,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
                 );
                 const int tint_uniform = m_sky.uniform("sky_tint");
                 const int shell_uniform = m_sky.uniform("shell");
+
                 for (const auto& draw : batch->draws) {
                     glBindVertexArray(draw.vao);
                     state.textures.bind_texture_colours(draw.colours, m_sky);
@@ -211,10 +235,12 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
             renderer::ColourAttachments::Colour,
             {.textures = textures, .geometry = geometry}
         );
+
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
     }
+
     // The fog overlay composites over the authored sky.
     if (m_lighting) {
         m_lighting->draw_atmosphere_sky(state.target);
@@ -226,8 +252,10 @@ void LevelScene::render_sky(const renderer::FrameInput& input, renderer::RenderS
         record_sky(input, state);
         return;
     }
+
     const auto result =
         renderer::run_surface_chain([this, &input, &state] { record_sky(input, state); });
+
     if (!result) {
         throw std::runtime_error(result.error().message);
     }

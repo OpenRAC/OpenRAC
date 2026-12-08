@@ -11,6 +11,7 @@
 namespace openrac::scene {
 inline std::string object_preview_fragment(std::string_view lighting) {
     std::string source = shaders::object_preview_frag;
+
     source.insert(source.find("// PREVIEW_LIGHTING"), lighting);
     source.insert(source.find("// PREVIEW_LIGHTING"), shaders::glass_composite_glsl);
     return source;

@@ -67,6 +67,7 @@ scene::Vertex pose_vertex(
     }
 
     auto matrix = instance.matrix;
+
     matrix[12] = matrix[13] = matrix[14] = 0;  // Moving objects stay at the studio origin.
     p = renderer::transform_point(matrix, p);
     n = normal_transform(matrix, n);
@@ -78,6 +79,7 @@ scene::Vertex pose_vertex(
 
     std::copy(p.begin(), p.end(), out.position);
     std::copy(n.begin(), n.end(), out.normal);
+
     return out;
 }
 
@@ -122,6 +124,7 @@ bool valid_palette(const PreviewMesh& mesh, const scene::Instance& instance, std
 // Frame the first displayed pose once; later animation keeps that stable studio scale and pivot.
 void centre_mesh(PreviewMesh& mesh) {
     renderer::Vec3 low{}, high{};
+
     std::copy_n(mesh.vertices.front().position, 3, low.begin());
     high = low;
 
@@ -221,6 +224,7 @@ Result<PreviewMesh> preview_mesh(
     }
 
     PreviewMesh mesh;
+
     mesh.bones = level.models[hit.model].bones;
     std::map<int, int> images;
     const auto& primitives = level.models[hit.model].primitives;
@@ -240,11 +244,14 @@ Result<PreviewMesh> preview_mesh(
 
         const auto& original = level.materials[std::size_t(p.material)];
         const bool original_type = materials && materials->original(hit.model, p.appearance_slot());
+
         if (!material_pass_visible(p, original, materials != nullptr, original_type)) {
             continue;
         }
+
         const auto* binding = materials ? materials->find(hit.model, p.material) : nullptr;
         PreviewPart part;
+
         part.material = binding && !is_retail_chrome(original.metal, original.name)
                             ? binding->surface()
                             : original;
@@ -292,6 +299,7 @@ PreviewMesh preview_uv_sphere(
     const LevelData& level, int source_material, const Material& material
 ) {
     constexpr int rings = 24, segments = 48;
+
     const auto vertex = [](int ring, int segment) {
         const float u = float(segment) / segments;
         const float v = float(ring) / rings;
@@ -309,24 +317,31 @@ PreviewMesh preview_uv_sphere(
         return out;
     };
     PreviewMesh mesh;
+
     mesh.vertices.reserve(rings * segments * 6);
+
     for (int ring = 0; ring < rings; ++ring) {
         for (int segment = 0; segment < segments; ++segment) {
             const auto a = vertex(ring, segment), b = vertex(ring + 1, segment);
             const auto c = vertex(ring + 1, segment + 1), d = vertex(ring, segment + 1);
+
             mesh.vertices.insert(mesh.vertices.end(), {a, b, c, a, c, d});
         }
     }
+
     PreviewPart part;
+
     part.material = material;
     part.count = unsigned(mesh.vertices.size());
     part.source_material = source_material;
     part.source_image = material.image;
     part.source_emission = material.emission_image;
     std::map<int, int> images;
+
     copy_image(part.material.image, level, mesh, images);
     copy_image(part.material.emission_image, level, mesh, images);
     mesh.parts.push_back(std::move(part));
+
     return mesh;
 }
 
@@ -338,6 +353,7 @@ void PreviewOrbit::move(float x, float y, float wheel) {
 
 renderer::Camera PreviewOrbit::camera(float aspect) const {
     renderer::Camera result;
+
     const renderer::Vec3 toward{
         std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)
     };
@@ -352,11 +368,13 @@ renderer::Camera PreviewOrbit::camera(float aspect) const {
     result.view = renderer::look_along(eye, forward, {0, 0, 1});
     result.projection =
         renderer::perspective_reversed(1.0471976f, std::max(aspect, .01f), .01f, 100.f);
+
     return result;
 }
 
 void PreviewOrbit::navigate(float x, float y, bool fly) {
     const auto before = camera(1).position;
+
     move(x, y, 0);
 
     // Free look turns about the eye, while Alt+left orbit turns about the inspected focus.
@@ -386,6 +404,7 @@ void PreviewOrbit::travel(const renderer::Vec3& movement) {
 
 std::optional<renderer::Mat4> preview_attachment(const PreviewMesh& mesh, int joint) {
     auto frame = mesh.instance.matrix;
+
     frame[12] = frame[13] = frame[14] = 0;
 
     if (joint >= 0) {

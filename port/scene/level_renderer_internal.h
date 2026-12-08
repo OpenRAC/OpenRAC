@@ -65,12 +65,14 @@ inline std::array<std::array<float, 4>, 4> frustum_sides(const renderer::Mat4& m
     };
     const auto x = row(0), y = row(1), w = row(3);
     std::array<std::array<float, 4>, 4> planes{};
+
     for (int k = 0; k < 4; ++k) {
         planes[0][k] = w[k] + x[k];
         planes[1][k] = w[k] - x[k];
         planes[2][k] = w[k] + y[k];
         planes[3][k] = w[k] - y[k];
     }
+
     return planes;
 }
 
@@ -88,10 +90,12 @@ bool outside(
         const float x = p[0] >= 0.0f ? high[0] : low[0];
         const float y = p[1] >= 0.0f ? high[1] : low[1];
         const float z = p[2] >= 0.0f ? high[2] : low[2];
+
         if (p[0] * x + p[1] * y + p[2] * z + p[3] < 0.0f) {
             return true;
         }
     }
+
     return false;
 }
 

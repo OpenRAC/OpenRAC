@@ -49,12 +49,14 @@ graph::Pass depth_write(
     vkgl::GraphExecution& execution, std::string_view name, graph::ImageHandle depth, bool clear
 ) {
     auto pass = execution.make_pass(name);
+
     pass.images.push_back(
         {depth,
          {graph::Aspect::Depth},
          {graph::Stage::DepthTests, graph::Access::ReadWrite, graph::Layout::DepthAttachment},
          clear ? graph::Load::Clear : graph::Load::Preserve}
     );
+
     return pass;
 }
 
@@ -95,6 +97,7 @@ Result<void> shadow_depth_pass(
     if (graph_enabled()) {
         const bool clear = contents == ShadowDepthContents::Clear;
         vkgl::GraphExecution execution;
+
         const auto depth = execution.import_attachment(
             name,
             framebuffer,
@@ -108,9 +111,11 @@ Result<void> shadow_depth_pass(
         }
 
         auto write = depth_write(execution, name, *depth, clear);
+
         write.separate = contents == ShadowDepthContents::PreserveSeparate;
         execution.add_pass(std::move(write));
         auto boundary = execution.make_pass(name);
+
         boundary.name.append(" consumers");
         boundary.images.push_back({*depth, {graph::Aspect::Depth}, consumer_state(consumer)});
         boundary.kind = graph::PassKind::Export;
@@ -125,6 +130,7 @@ Result<void> shadow_depth_pass(
     (void)contents;
     (void)consumer;
 #endif
+
     return compatibility_pass(record);
 }
 
@@ -135,6 +141,7 @@ Result<void> shadow_depth_copy(
     // The copy stays a legacy GL-shaped command, bounded by explicit transfer dependencies.
     if (graph_enabled()) {
         vkgl::GraphExecution execution;
+
         const auto from =
             execution.import_attachment("static shadow copy source", source, graph::Aspect::Depth);
         const auto to = execution.import_attachment(
@@ -166,6 +173,7 @@ Result<void> shadow_depth_copy(
     (void)source;
     (void)destination;
 #endif
+
     return compatibility_pass(record);
 }
 
@@ -174,14 +182,18 @@ Result<void> shadow_depth_ready(unsigned framebuffer, const std::function<void()
     // Final cleanup follows shadow writers and composition without declaring another depth writer.
     if (graph_enabled()) {
         vkgl::GraphExecution execution;
+
         const auto depth = execution.import_attachment(
             "completed shadow atlas", framebuffer, graph::Aspect::Depth
         );
+
         // A completion callback cannot advertise an unavailable atlas to lighting.
         if (!depth) {
             return unexpected(depth.error());
         }
+
         auto completion = execution.make_pass("shadow atlas completion");
+
         completion.images.push_back(
             {*depth,
              {graph::Aspect::Depth},
@@ -194,6 +206,7 @@ Result<void> shadow_depth_ready(unsigned framebuffer, const std::function<void()
 #else
     (void)framebuffer;
 #endif
+
     return compatibility_pass(record);
 }
 }  // namespace openrac::scene

@@ -22,28 +22,36 @@ inline renderer::Mat4 facing_preview(
 ) {
     up = renderer::normalize(up);
     renderer::Vec3 front{eye[0] - source[12], eye[1] - source[13], eye[2] - source[14]};
+
     const auto flatten = [&](renderer::Vec3 direction) {
         const float height = renderer::dot(direction, up);
+
         for (int axis = 0; axis < 3; ++axis) {
             direction[axis] -= up[axis] * height;
         }
+
         return direction;
     };
     front = flatten(front);
+
     if (renderer::dot(front, front) < 0.000001f) {
         front = flatten({-camera_forward[0], -camera_forward[1], -camera_forward[2]});
     }
+
     front = renderer::normalize(front);
     const auto left = renderer::normalize(renderer::cross(up, front));
+
     const float scale =
         std::sqrt(source[8] * source[8] + source[9] * source[9] + source[10] * source[10]);
     auto result = renderer::identity();
+
     for (int axis = 0; axis < 3; ++axis) {
         result[axis] = front[axis] * scale;
         result[4 + axis] = left[axis] * scale;
         result[8 + axis] = up[axis] * scale;
         result[12 + axis] = source[12 + axis];
     }
+
     return result;
 }
 

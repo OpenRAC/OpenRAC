@@ -23,9 +23,11 @@ void LevelScene::draw_motion(
     MotionSubmission submission
 ) {
     shader.use();
+
     if (m_lighting) {
         m_lighting->bind_surface_layer(shader, 0);
     }
+
     glUniformMatrix4fv(shader.uniform("raster"), 1, GL_FALSE, view.raster.data());
     glUniformMatrix4fv(shader.uniform("current_view"), 1, GL_FALSE, view.current.data());
     glUniformMatrix4fv(shader.uniform("previous_view"), 1, GL_FALSE, view.previous.data());
@@ -47,6 +49,7 @@ void LevelScene::draw_motion(
     }
 
     GLint texels = 0;
+
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &texels);
     // Nine RGBA texels hold a pose; an oversized input retains the individual path.
     const bool batched = submission == MotionSubmission::Batched
@@ -62,14 +65,17 @@ void LevelScene::draw_motion(
 
     m_motion_records.bind(3);
     glActiveTexture(GL_TEXTURE0);
+
     // Prime descriptor-safe deformation inputs; each group still selects its own enable flag before
     // drawing.
     if (m_lighting) {
         m_lighting->bind_deformation(shader, false);
     }
+
     // Material alpha textures bind per draw; shared capture must not retain the previous depth sampler.
     glBindTexture(GL_TEXTURE_2D, 0);
     const auto reads = renderer::graphics_shader_reads("object motion inputs");
+
     if (!reads) {
         throw std::runtime_error(reads.error().message);
     }
@@ -91,12 +97,14 @@ void LevelScene::draw_motion(
     if (view.raster_zero_to_one) {
         glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
     }
+
     glBindVertexArray(0);
 }
 
 void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instances) {
     const auto& groups = m_groups[static_cast<std::size_t>(Layer::Mobys)];
     constexpr unsigned kMissing = std::numeric_limits<unsigned>::max();
+
     m_motion_groups.assign(m_models.size(), kMissing);
     m_motion_batches.clear();
     m_motion_words.data().clear();
@@ -104,6 +112,7 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
     // Keep the first geometry VAO for each model, matching individual-draw lookup.
     for (std::size_t n = 0; n < groups.size(); ++n) {
         const std::uint32_t model = groups[n].model;
+
         if (model < m_motion_groups.size() && m_motion_groups[model] == kMissing) {
             m_motion_groups[model] = static_cast<unsigned>(n);
         }
@@ -115,6 +124,7 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
             || m_motion_groups[instance.model] == kMissing) {
             continue;
         }
+
         // Multiple materials retain instance-major order, including equal-depth alpha coverage.
         if (m_motion_batches.empty() || m_motion_batches.back().model != instance.model
             || m_motion_batches.back().floats_on_water != instance.floats_on_water
@@ -127,6 +137,7 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
                  instance.floats_on_water}
             );
         }
+
         ++m_motion_batches.back().count;
         // Two matrices plus palettes, opacity and the reactive/glow bits occupy 36 words.
         m_motion_words.mat(instance.current)
@@ -138,6 +149,7 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
     }
 
     const std::size_t instance_count = m_motion_words.size() / 36;
+
     stats::gauge("FSR motion instances", static_cast<double>(instance_count));
     stats::gauge("FSR motion batches", static_cast<double>(m_motion_batches.size()));
 }
@@ -159,6 +171,7 @@ void LevelScene::draw_motion_instance(
     const renderer::Shader& shader, const MotionInstance& instance, renderer::TexturePool& textures
 ) {
     const auto& groups = m_groups[static_cast<std::size_t>(Layer::Mobys)];
+
     const auto group = std::find_if(groups.begin(), groups.end(), [&](const Group& candidate) {
         return candidate.model == instance.model;
     });
@@ -193,6 +206,7 @@ void LevelScene::draw_motion_materials(
         m_lighting->bind_deformation(shader, floats_on_water);
         m_lighting->bind_moby_model(shader, model);
     }
+
     // Material runs use their original alpha texture, matching world depth coverage.
     for (const auto& primitive : m_models[model].primitives) {
         const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
@@ -233,10 +247,12 @@ void LevelScene::draw_motion_materials(
             m_lighting
                 ? m_lighting->surface_layers(model, primitive.first_index, primitive.index_count)
                 : 0;
+
         for (int layer = 1; layer <= layers; ++layer) {
             m_lighting->bind_surface_layer(shader, layer);
             draw();
         }
+
         if (layers > 0) {
             m_lighting->bind_surface_layer(shader, 0);
         }

@@ -49,14 +49,17 @@ std::span<const unsigned> LevelScene::opaque_colour_buffers(
 
 void LevelScene::bind_shadow_atlas(const renderer::Shader& shader) const {
     glUniform1i(shader.uniform("shadow_atlas_enabled"), m_shadow_atlas_active ? 1 : 0);
+
     if (m_shadow_atlas_active) {
         const auto packed = [this] {
             std::array<float, 20> result{};
+
             for (unsigned i = 0; i < 5; ++i) {
                 for (unsigned j = 0; j < 4; ++j) {
                     result[4 * i + j] = static_cast<float>(m_shadow_layout.rects[i][j]);
                 }
             }
+
             return result;
         }();
         glUniform4fv(shader.uniform("shadow_atlas_rects"), 5, packed.data());
@@ -67,12 +70,14 @@ void LevelScene::bind_hero_shadow(const renderer::Shader& shader) const {
     if (!enhanced_rendering_available()) {
         return;
     }
+
     glUniform1i(shader.uniform("hero_shadow_enabled"), m_hero_ready ? 1 : 0);
     bind_shadow_atlas(shader);
     glUniform1i(shader.uniform("hero_shadow_airborne"), m_hero_airborne ? 1 : 0);
     glUniform1f(shader.uniform("hero_shadow_air_blend"), m_hero_transition.value);
     glUniform1i(shader.uniform("hero_shadow_map"), 6);
     glUniformMatrix4fv(shader.uniform("hero_shadow_matrix"), 1, GL_FALSE, m_hero_matrix.data());
+
     if (m_hero_ready) {
         glActiveTexture(GL_TEXTURE0 + 6);
         glBindTexture(
@@ -95,38 +100,48 @@ void LevelScene::bind_atmosphere(const renderer::Shader& shader) const {
 
 std::optional<renderer::Vec3> LevelScene::authored_light_direction(bool fill) const {
     renderer::Vec3 direction;
+
     std::copy_n(
         m_level_directional_lights.data() + (fill ? 12 : 4), direction.size(), direction.begin()
     );
     const float squared = renderer::dot(direction, direction);
+
     return std::isfinite(squared) && squared > 1e-8f ? std::optional{direction} : std::nullopt;
 }
 
 void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
     const auto classic = shader.uniform("light_sets");
+
     if (classic >= 0 && m_light_sets.size() == 16 * 16) {
         glUniform4fv(classic, 64, m_light_sets.data());
     }
+
     const auto enhanced = shader.uniform("level_directional_lights");
+
     if (enhanced < 0) {
         return;
     }
+
     const auto colour = m_lighting ? m_lighting->sunlight_colour() : std::nullopt;
     const auto gains = m_lighting ? m_lighting->directional_light_gains() : std::nullopt;
     const auto scales = gains.value_or(std::array{1.f, 1.f});
     auto lights = m_level_directional_lights;
+
     if (m_fill_direction_override) {
         std::ranges::copy(*m_fill_direction_override, lights.begin() + 12);
     }
+
     // Explicit RGB replaces the profiled colour. Intensity applies to either colour source.
     for (std::size_t channel = 0; channel < 3; ++channel) {
         lights[channel] = m_directional_intensity[0]
                           * (colour ? (*colour)[channel] : lights[channel] * scales[0]);
         const auto fill = channel + 8;
+
         const float fill_colour =
             m_fill_colour_override ? (*m_fill_colour_override)[channel] : lights[fill] * scales[1];
         lights[fill] = m_fill_light_enabled ? fill_colour * m_directional_intensity[1] : 0.f;
     }
+
     glUniform4fv(enhanced, 4, lights.data());
 }
 
@@ -135,15 +150,19 @@ void LevelScene::bind_surface_lighting(
 ) const {
     bind_light_sets(shader);
     std::array<float, 32> positions{}, colours{};
+
     for (std::size_t i = 0; i < 8; ++i) {
         std::copy_n(m_point_lights.data() + i * 8, 4, colours.data() + i * 4);
         std::copy_n(m_point_lights.data() + i * 8 + 4, 4, positions.data() + i * 4);
     }
+
     glUniform4fv(shader.uniform("probe_point_position"), 8, positions.data());
     glUniform4fv(shader.uniform("probe_point_colour"), 8, colours.data());
+
     if (m_lighting) {
         m_lighting->bind(shader, Layer::Terrain, true, &camera, false);
     }
+
     bind_sun_shadow(shader, camera);
 }
 
@@ -153,6 +172,7 @@ void LevelScene::bind_sun_shadow(
     if (!enhanced_rendering_available()) {
         return;
     }
+
     glUniform1i(shader.uniform("sun_shadow_enabled"), m_sun_ready ? 1 : 0);
     glUniform1i(
         shader.uniform("sun_shadow_count"), m_space_shadows ? kSpaceSunCascades : kSunCascades
@@ -167,17 +187,20 @@ void LevelScene::bind_sun_shadow(
     );
     glUniform1i(shader.uniform("sun_shadow_fast"), filter == renderer::ShadowFilter::Fast ? 1 : 0);
     int separate = 0;
+
     for (unsigned i = 0; i < kSunCascades; ++i) {
         if (m_scroll_shadows[i].active) {
             separate |= 1 << i;
         }
     }
+
     glUniform1i(shader.uniform("sun_shadow_separate_maps"), separate);
     bind_shadow_atlas(shader);
     glUniform4fv(shader.uniform("sun_shadow_ends"), 1, m_sun_cascades.ends.data());
     glUniform1f(shader.uniform("sun_shadow_near"), m_sun_cascades.near_distance);
     // Cascade selection follows the gameplay view during inspection, independently of the observer.
     const auto& shadow_camera = m_sun_ready ? m_sun_camera : camera;
+
     glUniformMatrix4fv(shader.uniform("sun_shadow_view"), 1, GL_FALSE, shadow_camera.view.data());
     const char* map_names[] =
         {"sun_shadow_map0", "sun_shadow_map1", "sun_shadow_map2", "sun_shadow_map3"};
@@ -186,22 +209,27 @@ void LevelScene::bind_sun_shadow(
          "sun_shadow_matrix[1]",
          "sun_shadow_matrix[2]",
          "sun_shadow_matrix[3]"};
+
     for (unsigned i = 0; i < kSunCascades; ++i) {
         glUniform1i(shader.uniform(map_names[i]), static_cast<GLint>(7 + i));
         glUniformMatrix4fv(
             shader.uniform(matrix_names[i]), 1, GL_FALSE, m_sun_cascades.matrices[i].data()
         );
+
         if (m_sun_ready) {
             glActiveTexture(GL_TEXTURE0 + 7 + i);
             unsigned texture = m_scroll_shadows[i].combined;
+
             if (!m_scroll_shadows[i].active) {
                 texture = m_shadow_atlas_active ? m_shadow_atlas->depth_texture()
                           : m_sun_maps[i]       ? m_sun_maps[i]->depth_texture()
                                                 : 0;
             }
+
             glBindTexture(GL_TEXTURE_2D, texture);
         }
     }
+
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -216,8 +244,10 @@ void LevelScene::render_early_lighting(
         || !renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowFrameReuse)) {
         prepare_shadows(input, state);
     }
+
     state.world_shadows_prepared = true;
     std::string error;
+
     const auto bind_lighting = [&](const renderer::Shader& shader) {
         m_lighting->bind(shader, Layer::Terrain, true, &input.camera, true);
         bind_sun_shadow(shader, input.camera, input.shadow_filter);
@@ -237,6 +267,7 @@ void LevelScene::render_early_lighting(
     };
     // Drawn only where it is needed (needs_early_lighting), which takes registered lighting.
     auto target = state.target;
+
     target.normal_texture = surface.normals;
     state.early_lighting = m_lighting
                                ? m_lighting->render_early(
@@ -244,6 +275,7 @@ void LevelScene::render_early_lighting(
                                  )
                                : renderer::EarlyLightingCache{};
     stats::gauge("early lighting active", state.early_lighting ? 1 : 0);
+
     if (!error.empty()) {
         log::warn("early lighting: {}", error);
     }
@@ -253,14 +285,18 @@ void LevelScene::bind_cloud_shadows(
     const renderer::Shader& shader, const renderer::FrameInput& input, bool world_view
 ) const {
     const GLint shape = shader.uniform("cloud_shadow_shape");
+
     if (shape < 0) {
         return;
     }
+
     const auto& clouds = input.cloud_shadows;
     const auto& travel = m_sun_cascades.travel_direction;
+
     const float strength =
         world_view && m_sun_ready && travel[2] <= 0.f ? clouds.effective_strength() : 0.f;
     glUniform4f(shape, clouds.minimum, clouds.maximum, clouds.scale, strength);
+
     if (strength <= 0.f) {
         return;
     }
@@ -268,6 +304,7 @@ void LevelScene::bind_cloud_shadows(
     const float angle = clouds.direction * 0.01745329252f;
     const auto seconds = static_cast<float>(input.cloud_seconds);
     const float drift = seconds * clouds.speed;
+
     glUniform3f(
         shader.uniform("cloud_shadow_motion"),
         std::cos(angle) * drift,

@@ -21,6 +21,7 @@ using namespace gl;
 
 LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
     StaticShadowUpdate update;
+
     update.fresh = !m_static_shadow || !m_static_shadow->id();
 
     unsigned matrix_changes = 0, volume_changes = 0, generation_changes = 0;
@@ -29,6 +30,7 @@ LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
     for (unsigned i = 0; i < kSunCascades; ++i) {
         const auto& volume = m_sun_cascades.casters[i];
         auto& key = update.keys[i];
+
         key.valid = true;
         key.matrix = m_sun_cascades.matrices[i];
         key.planes = volume.planes;
@@ -36,6 +38,7 @@ LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
         key.separate_hero = m_hero_ready;
         key.generation = m_static_generation;
         const auto& previous = m_static_keys[i];
+
         matrix_changes += key.matrix != previous.matrix;
         volume_changes += key.planes != previous.planes || key.plane_count != previous.plane_count;
         generation_changes += key.generation != previous.generation;
@@ -52,6 +55,7 @@ LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
     stats::gauge("shadow static volume changes", volume_changes);
     stats::gauge("shadow static generation changes", generation_changes);
     stats::gauge("shadow static fresh target", update.fresh ? 1 : 0);
+
     return update;
 }
 
@@ -94,6 +98,7 @@ void LevelScene::clear_static_shadow_updates(const StaticShadowUpdate& update) {
         }
 
         const auto& rect = m_shadow_layout.rects[i];
+
         glScissor(rect[0], rect[1], rect[2], rect[3]);
         glClear(GL_DEPTH_BUFFER_BIT);
     }

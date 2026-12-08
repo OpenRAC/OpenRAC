@@ -30,6 +30,7 @@ inline int key(int id, bool middle) {
 
 inline int normal_weapon_class(int id) {
     constexpr int bases[] = {192, 176, 168, 229, 190, 157, 562, 177, 849, 185};
+
     return id >= 1456 && id < 1466 ? bases[id - 1456] : id;
 }
 
@@ -582,9 +583,11 @@ inline renderer::Mat4 orient(
     if (a.pitch == 0 && a.yaw == 0 && a.roll == 0 && (!scale || a.size == 1)) {
         return source;
     }
+
     constexpr float radians = 3.14159265359f / 180;
     auto rx = renderer::identity(), ry = rx, rz = rx;
     float c = std::cos(a.pitch * radians), s = std::sin(a.pitch * radians);
+
     rx[5] = rx[10] = c;
     rx[6] = s;
     rx[9] = -s;
@@ -599,13 +602,16 @@ inline renderer::Mat4 orient(
     rz[1] = s;
     rz[4] = -s;
     auto change = renderer::multiply(rz, renderer::multiply(ry, rx));
+
     if (scale) {
         change = renderer::multiply(change, renderer::scale(a.size));
     }
+
     change = renderer::multiply(
         renderer::translation(pivot),
         renderer::multiply(change, renderer::translation({-pivot[0], -pivot[1], -pivot[2]}))
     );
+
     return renderer::multiply(source, change);
 }
 
@@ -615,12 +621,15 @@ inline renderer::Mat4 can_hologram_basis(renderer::Mat4 source, int id) {
     if (id != 645 && id != 1433) {
         return source;
     }
+
     const float tilt = std::atan2(source[6], std::hypot(source[4], source[5]));
     const float c = std::cos(-tilt), s = std::sin(-tilt);
     auto correction = renderer::identity();
+
     correction[5] = correction[10] = c;
     correction[6] = s;
     correction[9] = -s;
+
     return renderer::multiply(source, correction);
 }
 
@@ -628,14 +637,18 @@ inline renderer::Mat4 freeze_spin(renderer::Mat4 source, float native_angle, boo
     if (spin || !std::isfinite(native_angle)) {
         return source;
     }
+
     // Undo the game's Z spin, rather than freezing a random frame. Saved
     // orientation therefore starts from the same pose after reopening a vendor.
     const float c = std::cos(-native_angle), s = std::sin(-native_angle);
+
     for (int col = 0; col < 3; ++col) {
         const float x = source[col * 4], y = source[col * 4 + 1];
+
         source[col * 4] = c * x - s * y;
         source[col * 4 + 1] = s * x + c * y;
     }
+
     return source;
 }
 
@@ -646,13 +659,16 @@ inline constexpr renderer::Vec3 reference_right{.803219854f, -.595682740f, 0};
 
 inline renderer::Vec3 pivot_anchor(renderer::Vec3 offset, renderer::Vec3 right) {
     const float length = std::hypot(right[0], right[1]);
+
     if (length < .0001f) {
         return offset;
     }
+
     right[0] /= length;
     right[1] /= length;
     const float c = reference_right[0] * right[0] + reference_right[1] * right[1];
     const float s = reference_right[0] * right[1] - reference_right[1] * right[0];
+
     return {c * offset[0] - s * offset[1], s * offset[0] + c * offset[1], offset[2]};
 }
 
@@ -665,23 +681,29 @@ inline renderer::Mat4 spin_pivot(
     if (!a.pivot_enabled) {
         return source;
     }
+
     const renderer::Vec3 p{a.pivot_x, a.pivot_y, a.pivot_z};
     // Keep the chosen local point at its zero-spin location. Rotation changes
     // its axes, but no longer swings that point around the old origin.
     const auto neutral = freeze_spin(source, angle, false);
     renderer::Vec3 anchor{};
+
     for (int axis = 0; axis < 3; ++axis) {
         for (int col = 0; col < 3; ++col) {
             anchor[axis] += neutral[col * 4 + axis] * p[col];
         }
     }
+
     anchor = pivot_anchor(anchor, right);
+
     for (int axis = 0; axis < 3; ++axis) {
         source[12 + axis] += anchor[axis];
+
         for (int col = 0; col < 3; ++col) {
             source[12 + axis] -= source[col * 4 + axis] * p[col];
         }
     }
+
     return source;
 }
 
@@ -689,9 +711,11 @@ inline renderer::Mat4 spin_pivot(
 inline renderer::Mat4 projection(const renderer::Mat4& source, const Adjustment& a) {
     constexpr float half = 256;
     auto transform = renderer::identity();
+
     transform[0] = transform[5] = a.size;
     transform[12] = (1 - a.size) * (64 / half - 1) + a.x / half;
     transform[13] = (1 - a.size) * (1 - 64 / half) - a.y / half;
+
     return renderer::multiply(transform, source);
 }
 }  // namespace openrac::scene::vendor_preview

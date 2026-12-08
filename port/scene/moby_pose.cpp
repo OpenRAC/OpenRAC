@@ -30,15 +30,19 @@ std::unordered_map<std::uint32_t, std::vector<rac1::JointModifier>> g_extra_mods
 std::uint32_t ram_address(std::uint32_t address, std::size_t size) {
     constexpr std::uint32_t uncached = 0x20000000u;
     constexpr std::uint32_t uncached_accel = 0x30000000u;
+
     if (address < size) {
         return address;
     }
+
     if (address >= uncached && address - uncached < size) {
         return address - uncached;
     }
+
     if (address >= uncached_accel && address - uncached_accel < size) {
         return address - uncached_accel;
     }
+
     return address & 0x01FFFFFFu;
 }
 
@@ -60,37 +64,48 @@ std::optional<std::pair<std::span<const std::uint8_t>, std::uint32_t>> locate(
 ) {
     if (!g_region.empty() && address >= g_region_at && address - g_region_at < g_region.size()) {
         const std::uint32_t offset = address - g_region_at;
+
         if (bytes > g_region.size() - offset) {
             return std::nullopt;
         }
+
         return std::pair{g_region, offset};
     }
+
     if (!g_port.empty() && address >= g_port_base && address - g_port_base < g_port.size()) {
         const std::uint32_t offset = address - g_port_base;
+
         if (bytes > g_port.size() - offset) {
             return std::nullopt;
         }
+
         return std::pair{g_port, offset};
     }
+
     address = ram_address(address, ram.size());
+
     if (address > ram.size() || bytes > ram.size() - address) {
         return std::nullopt;
     }
+
     return std::pair{ram, address};
 }
 
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
+
     if (const auto where = locate(ram, address, sizeof(T))) {
         std::memcpy(&value, where->first.data() + where->second, sizeof(T));
     }
+
     return value;
 }
 
 // Whether the bytes at `address` can be read: no null pointer, nor one that is RAM's first byte.
 bool inside(std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t bytes) {
     const auto where = locate(ram, address, bytes);
+
     return address != 0 && where && (where->first.data() != ram.data() || where->second != 0);
 }
 
@@ -102,12 +117,16 @@ std::optional<rac1::MobyFrame> key_at(
     if (!inside(ram, address, 0x10)) {
         return std::nullopt;
     }
+
     const auto where = locate(ram, address, 0x10);
+
     try {
         rac1::MobyFrame f = rac1::parse_frame(assets::ByteView(where->first), where->second);
+
         if (f.header.quat_bytes == 0 || f.header.quat_bytes > 8 * kMaxJoints || joints == 0) {
             return std::nullopt;
         }
+
         return f;
     } catch (const assets::AssetError&) {
         return std::nullopt;
@@ -121,10 +140,12 @@ std::optional<rac1::MobyFrame> key_from(
     // Bytes that do not parse are none.
     try {
         rac1::MobyFrame f = rac1::parse_frame(assets::ByteView(bytes), 0);
+
         // No quaternions, or more than a class holds.
         if (f.header.quat_bytes == 0 || f.header.quat_bytes > 8 * kMaxJoints || joints == 0) {
             return std::nullopt;
         }
+
         return f;
     } catch (const assets::AssetError&) {
         return std::nullopt;
@@ -152,18 +173,22 @@ std::vector<std::uint8_t> unpack(
     const std::uint32_t counts = table + static_cast<std::uint32_t>(6 * joints);
     const std::size_t scales = rd_u8(counts + 4);
     const std::size_t moves = rd_u8(counts + 5);
+
     // Its table or its frame cannot be read.
     if (!inside(ram, counts, 6 + 8 * (scales + moves)) || !inside(ram, frame, 4)) {
         return {};
     }
+
     const std::size_t records = joints + scales + moves;
     std::vector<std::uint8_t> out(0x10 + 16 * ((records + 1) / 2), 0);
+
     const auto put16 = [&](std::size_t o, std::int32_t v) {
         const auto h = static_cast<std::uint16_t>(v);
         std::memcpy(out.data() + o, &h, 2);
     };
     const std::uint16_t ticks = at<std::uint16_t>(ram, frame);
     const float rate = ticks == 0 ? 0.0f : 1.0f / static_cast<float>(ticks);
+
     std::memcpy(out.data(), &rate, 4);
     put16(4, at<std::uint16_t>(ram, frame + 2));
     put16(6, static_cast<std::int32_t>((records + 1) >> 1));
@@ -180,19 +205,23 @@ std::vector<std::uint8_t> unpack(
     std::uint32_t small = stream + ((places >> 10) & 0x7FF);
     std::uint32_t packed = stream;
     int shift = 22;
+
     // Each joint's three values.
     for (std::size_t j = 0; j < joints; ++j) {
         // x, y, z.
         for (std::uint32_t k = 0; k < 3; ++k) {
             std::int32_t v = rd_s16(table + 4 + static_cast<std::uint32_t>(6 * j) + 2 * k);
             const int mode = v & 3;
+
             // How it changes.
             if (mode == 1) {
                 v += rd_s8(small++) * 4;
             } else if (mode == 2) {
                 const auto word = at<std::uint32_t>(ram, packed) << shift;
+
                 v += (static_cast<std::int32_t>(word) >> 22) * 4;
                 shift -= 10;
+
                 // The word's three values are used up.
                 if (shift <= 0) {
                     shift = 22;
@@ -202,6 +231,7 @@ std::vector<std::uint8_t> unpack(
                 v = rd_s16(wide);
                 wide += 2;
             }
+
             put16(0x10 + 8 * j + 2 * k, v);
         }
     }
@@ -210,28 +240,37 @@ std::vector<std::uint8_t> unpack(
     std::uint32_t signs = stream + (places >> 21);
     std::uint8_t bits = 0;
     int left = 0;
+
     // Each joint's w.
     for (std::size_t j = 0; j < joints; ++j) {
         float rest = 1.0f;
+
         // Less the squares of x, y and z.
         for (std::size_t k = 0; k < 3; ++k) {
             std::int16_t c = 0;
+
             std::memcpy(&c, out.data() + 0x10 + 8 * j + 2 * k, 2);
             const float f = static_cast<float>(c) / 32768.0f;
+
             rest -= f * f;
         }
+
         auto w =
             std::min(static_cast<std::int32_t>(std::sqrt(std::max(rest, 0.0f)) * 32768.0f), 0x7FFF);
+
         // A new byte of signs.
         if (left <= 0) {
             bits = rd_u8(signs++);
             left = 8;
         }
+
         --left;
+
         // Its sign.
         if ((bits & 1) != 0) {
             w = -w;
         }
+
         bits = static_cast<std::uint8_t>(bits >> 1);
         put16(0x10 + 8 * j + 6, w);
     }
@@ -240,14 +279,18 @@ std::vector<std::uint8_t> unpack(
     // signs, a control byte each.
     std::uint32_t from = signs;
     std::uint32_t rec = counts + 6;
+
     // Each record.
     for (std::size_t r = 0; r < scales + moves; ++r, rec += 8) {
         const std::size_t o = 0x10 + 8 * (joints + r);
         std::uint8_t control = rd_u8(from++);
+
         put16(o + 6, rd_s16(rec + 6));
+
         // Its three values.
         for (std::uint32_t k = 0; k < 3; ++k, control = static_cast<std::uint8_t>(control >> 2)) {
             std::int32_t v = rd_s16(rec + 2 * k);
+
             // How it changes.
             if ((control & 3) == 1) {
                 v += rd_s8(from++) * 4;
@@ -255,9 +298,11 @@ std::vector<std::uint8_t> unpack(
                 v = static_cast<std::int16_t>((rd_s8(from + 1) << 8) | rd_u8(from));
                 from += 2;
             }
+
             put16(o + 2 * k, v);
         }
     }
+
     return out;
 }
 
@@ -304,7 +349,9 @@ std::vector<rac1::JointMatrix> moby_palette(
     return evaluate_moby(ram, moby, true, &keys);
 }
 
-std::vector<rac1::JointMatrix> moby_pose_matrices(std::span<const std::uint8_t> ram, std::uint32_t moby) {
+std::vector<rac1::JointMatrix> moby_pose_matrices(
+    std::span<const std::uint8_t> ram, std::uint32_t moby
+) {
     return evaluate_moby(ram, moby, false, nullptr);
 }
 
@@ -318,31 +365,40 @@ std::vector<std::uint8_t> sequence_frame(
     std::span<const std::uint8_t> ram, std::uint32_t sequence, int index, std::size_t joints
 ) {
     const int count = at<std::uint8_t>(ram, sequence + 0x10);
+
     // Not a frame of it.
     if (!inside(ram, sequence, 0x1C) || index < 0 || index >= count || joints == 0
         || joints > kMaxJoints) {
         return {};
     }
+
     const std::uint32_t frames = sequence + 0x1C;
+
     const std::uint32_t word =
         at<std::uint32_t>(ram, frames + 4u * static_cast<std::uint32_t>(index));
     const std::uint8_t packing = at<std::uint8_t>(ram, sequence + 0x13);
+
     // Packed: unpacked from the table after the frame list.
     if (packing != 0xFF && (word >> 28) != 0) {
         const std::uint32_t table = frames + 4u * static_cast<std::uint32_t>(count) + 4u * packing;
         auto out = unpack(ram, table, word & 0x0FFFFFFFu, joints);
+
         return key_from(out, joints) ? out : std::vector<std::uint8_t>{};
     }
+
     const std::uint16_t qwc = at<std::uint16_t>(ram, word + 6);
     const std::size_t size = 0x10 + 16u * qwc;
     const auto where = locate(ram, word, size);
+
     // Plain: the frame's own bytes.
     if (!inside(ram, word, size) || !where) {
         return {};
     }
+
     std::vector<std::uint8_t> out(
         where->first.begin() + where->second, where->first.begin() + where->second + size
     );
+
     return key_from(out, joints) ? out : std::vector<std::uint8_t>{};
 }
 
@@ -352,67 +408,87 @@ std::optional<KeyGap> key_gap(
     if (!inside(ram, cls, 0x48)) {
         return std::nullopt;
     }
+
     const std::size_t joints = at<std::uint8_t>(ram, cls + 0x08);
+
     if (joints == 0 || joints > kMaxJoints) {
         return std::nullopt;
     }
+
     const auto ka = key_at(ram, a, joints);
     const auto kb = key_at(ram, b, joints);
+
     if (!ka || !kb) {
         return std::nullopt;
     }
+
     KeyGap gap;
+
     for (std::size_t j = 0; j < joints; ++j) {
         const auto qa = ka->quat_at(j);
         const auto qb = kb->quat_at(j);
         double dot = 0.0, na = 0.0, nb = 0.0;
+
         for (std::size_t k = 0; k < 4; ++k) {
             dot += double(qa[k]) * qb[k];
             na += double(qa[k]) * qa[k];
             nb += double(qb[k]) * qb[k];
         }
+
         if (na == 0.0 || nb == 0.0) {
             if (na != nb) {
                 gap.turn = std::numeric_limits<float>::infinity();
             }
+
             continue;
         }
+
         // q and -q are one turn.
         const double cos_half = std::min(1.0, std::abs(dot) / std::sqrt(na * nb));
+
         gap.turn = std::max(gap.turn, static_cast<float>(2.0 * std::acos(cos_half)));
     }
+
     // A joint's translation in a frame: its record's, else its rest translation (common_trans),
     // as the evaluator sets it.
     const auto common_trans = at<std::uint32_t>(ram, cls + 0x18);
+
     if (!inside(ram, common_trans, 0x10 * joints)) {
         return std::nullopt;
     }
+
     std::vector<std::array<float, 3>> ta(joints), tb(joints);
     std::vector<bool> moved(joints, false);
+
     for (std::size_t j = 0; j < joints; ++j) {
         for (std::size_t k = 0; k < 3; ++k) {
             ta[j][k] = tb[j][k] =
                 at<float>(ram, common_trans + static_cast<std::uint32_t>(0x10 * j + 4 * k));
         }
     }
+
     const auto apply = [&](const rac1::MobyFrame& f, std::vector<std::array<float, 3>>& out) {
         for (const rac1::MobyTransRecord& r : f.trans) {
             const auto j = static_cast<std::int8_t>(r.joint);
+
             if (j >= 0 && static_cast<std::size_t>(j) < joints) {
                 for (std::size_t k = 0; k < 3; ++k) {
                     out[j][k] = static_cast<float>(r.trans[k]);
                 }
+
                 moved[j] = true;
             }
         }
     };
     apply(*ka, ta);
     apply(*kb, tb);
+
     for (std::size_t j = 0; j < joints; ++j) {
         for (std::size_t k = 0; moved[j] && k < 3; ++k) {
             gap.move = std::max(gap.move, std::fabs(ta[j][k] - tb[j][k]));
         }
     }
+
     return gap;
 }
 
@@ -422,12 +498,15 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys
 ) {
     const auto cls = at<std::uint32_t>(ram, moby + 0x24);
+
     if (!inside(ram, cls, 0x48)) {
         return {};
     }
+
     const std::size_t joints = at<std::uint8_t>(ram, cls + 0x08);
     const auto skeleton = at<std::uint32_t>(ram, cls + 0x14);
     const auto common_trans = at<std::uint32_t>(ram, cls + 0x18);
+
     if (joints == 0 || joints > kMaxJoints || !inside(ram, skeleton, 0x40 * joints)
         || !inside(ram, common_trans, 0x10 * joints)) {
         return {};
@@ -440,6 +519,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     const auto seq_a = at<std::uint8_t>(ram, fields + 2);
     const auto seq_b = at<std::uint8_t>(ram, fields + 3);
     float t = at<float>(ram, fields + 4);
+
     std::optional<rac1::MobyFrame> a =
         keys && !keys->a_frame.empty()
             ? key_from(keys->a_frame, joints)
@@ -449,9 +529,11 @@ std::vector<rac1::JointMatrix> evaluate_moby(
             ? key_from(keys->b_frame, joints)
             : key_at(ram, keys ? keys->b : at<std::uint32_t>(ram, fields + 0x1C), joints);
     bool plain = keys ? keys->plain : seq_a == seq_b && frame_b == frame_a + 1;
+
     if (keys) {
         t = keys->t;
     }
+
     if (!a && b) {
         // Key A missing (a snapshot the port has not written): the target key alone.
         a = std::move(b);
@@ -460,9 +542,11 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     } else if (a && !b) {
         t = 0.0f;
     }
+
     if (!a) {
         return {};
     }
+
     if (!(t > 0.0f && t <= 1.0f)) {
         t = 0.0f;
     }
@@ -470,117 +554,158 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     // The class as MobyAnimEval reads it: the inverse bind matrices, the rest translations and
     // the parent words (0x70000000 + 0x40 * parent, the scratchpad record of the parent).
     rac1::MobyAnimClass anim;
+
     anim.joint_count = joints;
     anim.skeleton.resize(joints);
     anim.rest.resize(joints);
     anim.parent_word.resize(joints);
+
     for (std::size_t j = 0; j < joints; ++j) {
         for (std::size_t r = 0; r < 4; ++r) {
             for (std::size_t c = 0; c < 4; ++c) {
-                anim.skeleton[j][r][c] = bind ? at<float>(
-                    ram, skeleton + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c)
-                ) : rac1::kIdentityJoint[r][c];
+                anim.skeleton[j][r][c] =
+                    bind ? at<float>(
+                               ram,
+                               skeleton + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c)
+                           )
+                         : rac1::kIdentityJoint[r][c];
             }
         }
+
         const auto rec = common_trans + static_cast<std::uint32_t>(0x10 * j);
+
         anim.rest[j] = {at<float>(ram, rec), at<float>(ram, rec + 4), at<float>(ram, rec + 8)};
         anim.parent_word[j] = at<std::uint32_t>(ram, rec + 0xC);
     }
+
     // The joint-modifier list (moby +0x64, each node's next at +8): what spins a vendor's
     // hologram and its logo's text, turns an NPC's head. Its order is the game's, head first.
     // The walk is bounded by its steps as well: a list that loops back (a node linked twice) is
     // drawn with what it gave, never walked for ever.
     std::vector<rac1::JointModifier> mods;
     std::size_t steps = 0;
+
     for (std::uint32_t node = at<std::uint32_t>(ram, fields + 0x14);
          inside(ram, node, 0x40) && mods.size() < 32 && steps++ < kMaxListSteps;
          node = at<std::uint32_t>(ram, node + 8)) {
         const std::uint32_t record = at<std::uint32_t>(ram, node + 4);
+
         if (record < 0x70000000u || ((record - 0x70000000u) & 0x3F) != 0) {
             continue;
         }
+
         rac1::JointModifier m;
+
         m.joint = static_cast<std::uint8_t>((record - 0x70000000u) / 0x40);
         m.mode = at<std::uint8_t>(ram, node + 3);
         m.weight = at<float>(ram, node + 0xC);
+
         for (std::size_t k = 0; k < 4; ++k) {
             m.quat[k] = at<float>(ram, node + 0x10 + static_cast<std::uint32_t>(4 * k));
         }
+
         for (std::size_t k = 0; k < 3; ++k) {
             m.scale[k] = at<float>(ram, node + 0x20 + static_cast<std::uint32_t>(4 * k));
             m.trans[k] = at<float>(ram, node + 0x30 + static_cast<std::uint32_t>(4 * k));
         }
+
         mods.push_back(m);
     }
+
     // The pose layers (moby +0x60, each node's next at +0x1C, PAL func_L00_00250060 links them in
     // front): Ratchet's weapon arm, its keys at +0x38 / +0x3C ready in his joint layout. Without them
     // his arms kept the unarmed idle and a gun hung from his lowered hand.
     std::vector<rac1::MobyFrame> layer_keys;
+
     layer_keys.reserve(16);
     std::vector<rac1::PoseLayer> layers;
+
     steps = 0;
+
     for (std::uint32_t node = at<std::uint32_t>(ram, fields + 0x10);
          inside(ram, node, 0x40) && layers.size() < 6 && steps++ < kMaxListSteps;
          node = at<std::uint32_t>(ram, node + 0x1C)) {
         const auto count = at<std::uint16_t>(ram, node + 2);
         const auto list = at<std::uint32_t>(ram, node + 0x0C);
+
         if (count == 0 || count > kMaxJoints || !inside(ram, list, count)) {
             continue;
         }
+
         rac1::PoseLayer l;
         const auto joints_at = locate(ram, list, count);
+
         l.joints.assign(
             joints_at->first.begin() + joints_at->second,
             joints_at->first.begin() + joints_at->second + count
         );
         l.weight = at<float>(ram, node + 0x08);
+
         if (g_layer_records) {
             const auto buffer = at<std::uint32_t>(ram, node + 0x10);
+
             if (!inside(ram, buffer, 0x30u * count)) {
                 continue;
             }
+
             l.records.resize(count);
+
             for (std::uint32_t i = 0; i < count; ++i) {
                 rac1::PoseRecord& r = l.records[i];
                 const std::uint32_t record = buffer + 0x30 * i;
+
                 for (std::uint32_t k = 0; k < 4; ++k) {
                     r.quat[k] = at<std::uint32_t>(ram, record + 4 * k);
                     r.scale[k] = at<std::uint32_t>(ram, record + 0x10 + 4 * k);
                     r.trans[k] = at<std::uint32_t>(ram, record + 0x20 + 4 * k);
                 }
+
                 r.joint = l.joints[i];
             }
+
             layers.push_back(std::move(l));
             continue;
         }
+
         l.t = at<float>(ram, node + 0x24);
+
         if (!(l.t > 0.0f && l.t <= 1.0f)) {
             l.t = 0.0f;
         }
+
         l.plain = at<std::uint8_t>(ram, node + 0x22) == at<std::uint8_t>(ram, node + 0x23)
                   && at<std::uint8_t>(ram, node + 0x21) == at<std::uint8_t>(ram, node + 0x20) + 1;
         auto ka = key_at(ram, at<std::uint32_t>(ram, node + 0x38), joints);
-        auto kb = l.t != 0.0f ? key_at(ram, at<std::uint32_t>(ram, node + 0x3C), joints) : std::nullopt;
+
+        auto kb =
+            l.t != 0.0f ? key_at(ram, at<std::uint32_t>(ram, node + 0x3C), joints) : std::nullopt;
+
         if (!ka || (l.t != 0.0f && !kb)) {
             continue;
         }
+
         layer_keys.push_back(std::move(*ka));
         l.a = &layer_keys.back();
+
         if (kb) {
             layer_keys.push_back(std::move(*kb));
             l.b = &layer_keys.back();
         }
+
         layers.push_back(std::move(l));
     }
+
     {
         const std::lock_guard<std::mutex> lock(g_extra_lock);
         const auto extra = g_extra_mods.find(moby);
+
         if (extra != g_extra_mods.end()) {
             mods.insert(mods.end(), extra->second.begin(), extra->second.end());
         }
     }
     std::vector<rac1::JointMatrix> pose =
         rac1::evaluate_keys(anim, &*a, b ? &*b : nullptr, t, plain, mods, layers);
+
     // A joint the console would have sent to infinity or NaN (whatever its data held): the moby is
     // drawn as stored rather than as triangles across the screen.
     for (const rac1::JointMatrix& joint : pose) {
@@ -592,6 +717,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
             }
         }
     }
+
     return pose;
 }
 
@@ -599,6 +725,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 
 void set_extra_joint_modifiers(std::uint32_t moby, std::vector<rac1::JointModifier> mods) {
     const std::lock_guard<std::mutex> lock(g_extra_lock);
+
     if (moby == 0) {
         g_extra_mods.clear();
     } else if (mods.empty()) {
@@ -611,9 +738,11 @@ void set_extra_joint_modifiers(std::uint32_t moby, std::vector<rac1::JointModifi
 std::vector<rac1::JointModifier> extra_joint_modifiers(std::uint32_t moby) {
     const std::lock_guard<std::mutex> lock(g_extra_lock);
     const auto extra = g_extra_mods.find(moby);
+
     if (moby == 0 || extra == g_extra_mods.end()) {
         return {};
     }
+
     return extra->second;
 }
 

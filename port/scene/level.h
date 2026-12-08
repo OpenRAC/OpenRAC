@@ -228,6 +228,7 @@ constexpr std::uint16_t paint_material(
     const std::uint32_t green = accent_rgb >> 13 & 7u;
     const std::uint32_t blue = accent_rgb >> 5 & 7u;
     const std::uint32_t accent_code = accent ? 1u + (red << 6 | green << 3 | blue) : 0u;
+
     return static_cast<std::uint16_t>(kModMaterialPaint + (level & 15u) + 16u * accent_code);
 }
 

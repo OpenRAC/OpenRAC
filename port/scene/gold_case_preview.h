@@ -26,6 +26,7 @@ inline Adjustment defaults(int id = 0) {
 #include "gold_case_defaults.inc"
         default:
             Adjustment a;
+
             a.model.spin = false;
             return a;
     }

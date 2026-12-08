@@ -48,7 +48,7 @@ struct MaterialBinding {
 // Cached scene bindings; no JSON, texture hashing or selector matching occurs during drawing.
 struct MaterialBindings {
     materials::Catalog source_catalog;  // Source rules before material-definition expansion.
-    materials::Catalog catalog;  // Resolved source layers used by the material inspector.
+    materials::Catalog catalog;         // Resolved source layers used by the material inspector.
     std::shared_ptr<const MaterialAssets> assets;  // Immutable original identities and surfaces.
     std::vector<MaterialBinding> bindings;         // Parallel to assets->sources.
     std::vector<std::shared_ptr<const MaterialRecord>> records;   // Unique render records.

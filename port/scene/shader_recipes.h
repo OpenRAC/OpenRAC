@@ -42,9 +42,11 @@ bool base_recipes(
 
     if (input.lighting) {
         std::string coverage(fragment), coverage_solid(solid);
+
         coverage.insert(coverage.find('\n') + 1, "#define OPENRAC_PROBE_COVERAGE 1\n");
         coverage_solid.insert(coverage_solid.find('\n') + 1, "#define OPENRAC_PROBE_COVERAGE 1\n");
         std::string coverage_vertex(mesh_vertex);
+
         if (input.bake_probe_modes) {
             coverage_vertex =
                 renderer::shader_constants(std::move(coverage_vertex), {{"probe_mode", 4}});
@@ -54,6 +56,7 @@ bool base_recipes(
 
             const auto fallback_vertex =
                 renderer::shader_constants(mesh_vertex, {{"probe_mode", 0}});
+
             if (!emit(
                     23,
                     "mesh (probe fallback)",
@@ -71,7 +74,9 @@ bool base_recipes(
                 return false;
             }
         }
+
         std::string fast(fragment);
+
         fast.insert(fast.find('\n') + 1, "#define OPENRAC_PROBE_FAST 1\n");
 
         if (!emit(3, "mesh (cheaper probe light)", mesh_vertex, fast, error)
@@ -83,6 +88,7 @@ bool base_recipes(
 
     if (input.early) {
         std::string early = input.early_fragment, early_solid(early);
+
         early_solid.insert(early_solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
 
         if (!emit(6, "early lit mesh", mesh_vertex, early, error)
@@ -163,6 +169,7 @@ bool colour_recipes(const SceneShaderInputs& input, Emit& emit, std::string& err
     // geometry must not inherit the alpha shader's discard instructions.
     for (unsigned variant = 0; variant < 3u; ++variant) {
         std::string vertex(mesh_vertex);
+
         vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
         vertex = renderer::shader_constants(vertex, {{"metal_pass", 0}});
 
@@ -219,6 +226,7 @@ bool translucent_recipes(const SceneShaderInputs& input, Emit& emit, std::string
     const auto& mesh_vertex = input.vertex;
     const auto& fragment = input.fragment;
     std::string static_vertex(mesh_vertex), static_translucent(fragment);
+
     static_vertex.insert(static_vertex.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
     static_translucent
         .insert(static_translucent.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
@@ -237,6 +245,7 @@ bool translucent_recipes(const SceneShaderInputs& input, Emit& emit, std::string
     // The default blended static pass reads cheaper probe light and shadows (Enhanced is
     // allowed to be lossy, probe-fast-blended); the full one stays as the reference.
     std::string static_fast(static_translucent);
+
     static_fast.insert(static_fast.find('\n') + 1, "#define OPENRAC_PROBE_FAST 1\n");
 
     if (!emit(16, "static translucent colour", static_vertex, static_fast, error)
@@ -266,6 +275,7 @@ template <class Emit>
 bool depth_recipes(const SceneShaderInputs& input, Emit& emit, std::string& error) {
     const std::string depth_source = input.depth_vertex;
     std::string depth_vertex(depth_source), depth_fragment(shaders::mesh_depth_frag);
+
     depth_vertex.insert(depth_vertex.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");
     depth_fragment.insert(depth_fragment.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");
 
@@ -279,6 +289,7 @@ bool depth_recipes(const SceneShaderInputs& input, Emit& emit, std::string& erro
         const std::string define = "#define OPENRAC_DEPTH_NORMALS 1\n";
         std::string vertex(depth_source);
         std::string normal_fragment(shaders::mesh_depth_frag);
+
         normal_fragment
             .insert(normal_fragment.find('\n') + 1, renderer::shaders::shading_normal_glsl);
         depth_fragment
@@ -305,6 +316,7 @@ bool scene_shader_recipes(const SceneShaderInputs& input, Emit emit, std::string
     // The registered lighting puts its GLSL into the mesh shader; without it the scene's own.
     const std::string fragment = input.fragment;
     std::string solid(fragment);
+
     solid.insert(solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
 
     return shader_recipe_detail::base_recipes(input, solid, emit, error)

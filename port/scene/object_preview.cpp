@@ -51,6 +51,7 @@ Result<void> ObjectPreview::select(PreviewMesh mesh, std::unique_ptr<PreviewLigh
     glGenBuffers(1, &m_vertices);
     upload_vertices();
     upload_images();
+
     return {};
 }
 
@@ -64,6 +65,7 @@ void ObjectPreview::upload_vertices() {
         GL_DYNAMIC_DRAW
     );
     constexpr std::array<int, 4> kSizes{3, 3, 2, 4};
+
     constexpr std::array<std::size_t, 4> kOffsets{
         offsetof(scene::Vertex, position),
         offsetof(scene::Vertex, normal),
@@ -90,17 +92,21 @@ void ObjectPreview::upload_vertices() {
 void ObjectPreview::upload_images() {
     m_images.resize(m_mesh.images.size() + 1);
     const std::array<std::uint8_t, 4> white{255, 255, 255, 255};
+
     glActiveTexture(GL_TEXTURE0);
 
     for (std::size_t i = 0; i < m_images.size(); ++i) {
         auto& image = m_images[i];
+
         glGenTextures(1, &image.name);
         glBindTexture(GL_TEXTURE_2D, image.name);
         const bool fallback = i == m_mesh.images.size();
         const int width = fallback ? 1 : m_mesh.images[i].width;
         const int height = fallback ? 1 : m_mesh.images[i].height;
+
         image.mip_levels = std::bit_width(static_cast<unsigned>(std::max(width, height)));
         const void* pixels = fallback ? white.data() : m_mesh.images[i].pixels.data();
+
         glTexImage2D(
             GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels
         );
@@ -126,6 +132,7 @@ Result<void> ObjectPreview::pose(
 
 Result<void> ObjectPreview::bind_pose() {
     auto instance = m_mesh.instance;
+
     instance.palette =
         -1;  // Unskinned source vertices and bind frames describe the original rest pose.
     return pose(instance, {});
@@ -135,14 +142,18 @@ bool ObjectPreview::update_material(
     std::size_t index, const Material& material, const PreviewOptics& optics
 ) {
     auto& part = m_mesh.parts[index];
+
     if (part.source_image != material.image || part.source_emission != material.emission_image) {
         return false;
     }
+
     const int image = part.material.image, emission = part.material.emission_image;
+
     part.material = material;
     part.material.image = image;
     part.material.emission_image = emission;
     part.optics = optics;
+
     return true;
 }
 
@@ -161,6 +172,7 @@ void ObjectPreview::draw_parts(bool transparent) {
         for (unsigned unit = 0; unit < 2; ++unit) {
             const int image = unit == 0 ? material.image : material.emission_image;
             const auto index = image >= 0 ? std::size_t(image) : m_images.size() - 1;
+
             glActiveTexture(GL_TEXTURE0 + unit);
             glBindTexture(GL_TEXTURE_2D, m_images[index].name);
             glTexParameteri(
@@ -186,8 +198,10 @@ void ObjectPreview::draw_parts(bool transparent) {
         glUniform1i(m_shader.uniform("material_cutout"), material.cutout);
         glUniform1i(m_shader.uniform("studio_material"), part.optics.has_value());
         glUniform1i(m_shader.uniform("studio_glass"), glass);
+
         if (part.optics) {
             const auto& optics = *part.optics;
+
             glUniform3f(
                 m_shader.uniform("studio_optics"),
                 optics.roughness,
@@ -201,8 +215,10 @@ void ObjectPreview::draw_parts(bool transparent) {
                 optics.tint[2],
                 optics.strength
             );
+
             if (optics.glass) {
                 const auto& pane = *optics.glass;
+
                 glUniform4f(
                     m_shader.uniform("studio_transmission"),
                     pane.tint[0],
@@ -218,6 +234,7 @@ void ObjectPreview::draw_parts(bool transparent) {
                 );
             }
         }
+
         glDrawArrays(GL_TRIANGLES, GLint(part.first), GLsizei(part.count));
     }
 }
@@ -260,6 +277,7 @@ void ObjectPreview::bind_target(const renderer::Camera& camera, int width, int h
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     m_shader.use();
     const auto clip = renderer::multiply(camera.projection, camera.view);
+
     glUniformMatrix4fv(m_shader.uniform("clip"), 1, GL_FALSE, clip.data());
     glUniform3f(
         m_shader.uniform("eye"), camera.position[0], camera.position[1], camera.position[2]
@@ -313,6 +331,7 @@ Result<void> ObjectPreview::draw(int width, int height, const PreviewOrbit& orbi
     std::string error;
     // Cap memory without changing aspect ratio on high-DPI displays.
     const float resize = std::min(1.f, 1024.f / float(std::max({width, height, 1})));
+
     width = std::max(64, int(float(width) * resize));
     height = std::max(64, int(float(height) * resize));
 
@@ -330,6 +349,7 @@ Result<void> ObjectPreview::draw(int width, int height, const PreviewOrbit& orbi
 
     bind_target(camera, width, height);
     Result<void> result;
+
     try {
         draw_surfaces(camera, width, height);
     } catch (const std::exception& failure) {
@@ -337,9 +357,11 @@ Result<void> ObjectPreview::draw(int width, int height, const PreviewOrbit& orbi
         glDepthMask(GL_TRUE);
         result = unexpected(Error{failure.what()});
     }
+
     glBindVertexArray(0);
     glActiveTexture(GL_TEXTURE0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
     return result;
 }
 
@@ -354,9 +376,11 @@ void ObjectPreview::release() {
         }
 
         m_lighting.reset();
+
         for (const auto& image : m_images) {
             glDeleteTextures(1, &image.name);
         }
+
         glDeleteBuffers(1, &m_vertices);
         glDeleteVertexArrays(1, &m_vao);
     }

@@ -348,7 +348,9 @@ public:
         if (!probes_active() || m_lighting->mode() == 0) {
             return renderer::AoLighting::Legacy;
         }
+
         const int mode = m_lighting->mode();
+
         return mode == 1 || mode == 2 ? renderer::AoLighting::Indirect
                                       : renderer::AoLighting::Unoccluded;
     }
@@ -437,6 +439,7 @@ private:
     [[nodiscard]] std::optional<renderer::Mat4> inspection_clip(
         const renderer::FrameInput& input
     ) const;
+
     // One consecutive run of compatible motion instances, preserving draw order.
     struct MotionBatch {
         std::uint32_t model = 0;       // Shared geometry and material runs.
@@ -808,7 +811,7 @@ private:
     );
     std::array<MovedScenery, kSceneryLayers.size()> m_moved;
     std::vector<int> m_mod_hidden_ties;  // GameScenery::mod_hidden_ties, sorted
-    std::size_t m_moved_count = 0;  // instances moved now, over both layers
+    std::size_t m_moved_count = 0;       // instances moved now, over both layers
     // A layer's instances as the scene draws them: its chosen ones (choose_scenery) or all of
     // them, without the ones the game moved or removed.
     std::vector<Instance> resident_scenery(std::size_t k) const;
@@ -1076,9 +1079,9 @@ private:
     };
 
     DrawnCascades m_drawn_cascades;
-    unsigned m_kept_cascades = 0;  // the cascades this frame keeps from the last, one bit each
-    unsigned m_far_phase = 0;      // shadow-far-quarter: which far cascade this frame draws
-    renderer::Camera m_sun_camera;        // View whose splits produced the current shadow maps.
+    unsigned m_kept_cascades = 0;   // the cascades this frame keeps from the last, one bit each
+    unsigned m_far_phase = 0;       // shadow-far-quarter: which far cascade this frame draws
+    renderer::Camera m_sun_camera;  // View whose splits produced the current shadow maps.
     bool m_culling_lines_failed = false;  // Retry failed diagnostic shaders after scene release.
     std::unique_ptr<renderer::DebugLines>
         m_culling_lines;  // Allocated only for inspection; the scene retains move ownership.

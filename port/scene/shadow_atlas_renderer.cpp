@@ -32,56 +32,73 @@ using namespace render_detail;
 bool LevelScene::make_shadow_atlas(std::string& error) {
     if (!m_atlas_depth.id()) {
         std::string vertex(deformation_vertex(shaders::shadow_depth_vert));
+
         vertex.insert(
             vertex.find('\n') + 1,
             "#extension GL_ARB_shader_viewport_layer_array : require\n"
             "#define OPENRAC_SHADOW_ATLAS 1\n"
         );
+
         if (!m_atlas_depth.build("atlas shadow depth", vertex, shaders::hero_shadow_frag, error)) {
             return false;
         }
+
         std::string fragment(shaders::hero_shadow_frag);
+
         vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
         fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
+
         if (!m_atlas_solid.build("atlas opaque shadow depth", vertex, fragment, error)) {
             m_atlas_depth.release();
             return false;
         }
     }
+
     std::string dry_error;
+
     if (!make_dry_shadow_programs(true, dry_error)) {
         log::warn("Dry atlas shadow variants unavailable: {}", dry_error);
     }
+
     if (!m_shadow_atlas) {
         m_shadow_atlas = std::make_unique<renderer::FrameBuffer>();
     }
+
     if (!m_shadow_atlas->id()
         && !create_shadow_target(*m_shadow_atlas, m_shadow_layout.size, error)) {
         return false;
     }
+
     // The reference targets are recreated on demand if the user switches
     // paths; retaining both sets would waste shadow-map storage every frame.
     release_target(m_hero_map);
+
     for (auto& map : m_sun_maps) {
         release_target(map);
     }
+
     return true;
 }
 
 void LevelScene::prepare_shadow_atlas_draws() {
     // Shader bindings reserve unit six for the hero and the next four for sun cascades.
     constexpr unsigned kFirstShadowUnit = 6;
+
     // Avoid sampling feedback while depth attachments are written again.
     for (unsigned i = 0; i < m_shadow_view_projection.size(); ++i) {
         glActiveTexture(GL_TEXTURE0 + kFirstShadowUnit + i);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
+
     glActiveTexture(GL_TEXTURE0);
+
     // Indexed viewports share one matrix table for the sun cascades and the hero.
     for (unsigned i = 0; i < kSunCascades; ++i) {
         m_shadow_view_projection[i] = m_sun_cascades.matrices[i];
     }
+
     m_shadow_view_projection[kSunCascades] = m_hero_matrix;
+
     // Pending commands belong only to this frame's matrices and target allocation.
     for (auto& bucket : m_shadow_draws) {
         bucket.clear();
@@ -90,11 +107,14 @@ void LevelScene::prepare_shadow_atlas_draws() {
 
 void LevelScene::clear_shadow_atlas(bool discard) {
     glClearDepth(0);
+
     // Colour has no shadow consumers, so tiled GPUs need not load it.
     if (discard) {
         const GLenum unread = GL_COLOR_ATTACHMENT0;
+
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &unread);
     }
+
     // Shadow casters have stencil testing disabled and only declare a depth write.
     glClear(GL_DEPTH_BUFFER_BIT);
 }
@@ -104,22 +124,28 @@ void LevelScene::record_shadow_atlas(
 ) {
 #if defined(OPENRAC_VULKAN)
     begin_shadow_target(m_shadow_atlas->id());
+
     // A copied cache already defines depth; all other paths initialise the entire atlas here.
     if (!cache) {
         clear_shadow_atlas(discard);
     }
+
     vkgl::indexed_viewports(m_shadow_layout.rects);
+
     // World views share draw buckets until the final world or local map flushes them.
     if (m_sun_ready) {
         // Each indexed viewport keeps the original cascade-specific caster selection.
         const unsigned world_count =
             m_space_shadows ? kSpaceSunCascades + (m_fill_shadow_end > 0 ? 1u : 0u) : kSunCascades;
+
         for (unsigned i = 0; i < world_count; ++i) {
             auto casters = cache ? ShadowCasters::Dynamic : ShadowCasters::All;
+
             // Scrolling caches contain only static opaque casters; alpha coverage stays dynamic.
             if (scrolling & (1u << i)) {
                 casters = ShadowCasters::DynamicAlpha;
             }
+
             draw_shadow_map(
                 m_shadow_atlas->id(),
                 m_shadow_layout.rects[i][2],
@@ -133,6 +159,7 @@ void LevelScene::record_shadow_atlas(
                 casters
             );
         }
+
         if (m_ship_fill_ready) {
             draw_shadow_map(
                 m_shadow_atlas->id(),
@@ -147,6 +174,7 @@ void LevelScene::record_shadow_atlas(
             );
         }
     }
+
     // Hero casters stay isolated from the sun maps under the existing shadow system.
     if (m_hero_ready) {
         draw_shadow_map(
@@ -185,6 +213,7 @@ void LevelScene::record_shadow_atlas_views(
         }
 
         const auto& r = rects[static_cast<std::size_t>(i)];
+
         if (first < 0) {
             first = i;
             low_x = r[0];
@@ -192,6 +221,7 @@ void LevelScene::record_shadow_atlas_views(
             high_x = r[0] + r[2];
             high_y = r[1] + r[3];
         }
+
         low_x = std::min(low_x, r[0]);
         low_y = std::min(low_y, r[1]);
         high_x = std::max(high_x, r[0] + r[2]);
@@ -216,8 +246,10 @@ void LevelScene::record_shadow_atlas_views(
     // go and the stencil cleared with the depth, or they would be loaded.
     if (discard) {
         const GLenum unread = GL_COLOR_ATTACHMENT0;
+
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &unread);
     }
+
     glEnable(GL_SCISSOR_TEST);
     glScissor(low_x, low_y, high_x - low_x, high_y - low_y);
     glClearDepth(0);
@@ -270,11 +302,14 @@ void LevelScene::finish_shadow_atlas(bool discard, const renderer::RenderState& 
 #endif
     glBindVertexArray(0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
     // Only depth feeds lighting; dropping colour/stencil does not invalidate exported depth.
     if (discard) {
         const GLenum unread[] = {GL_COLOR_ATTACHMENT0, GL_STENCIL_ATTACHMENT};
+
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, unread);
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
     glViewport(0, 0, state.target.width, state.target.height);
 }
@@ -283,6 +318,7 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
 #if defined(OPENRAC_VULKAN)
     const stats::Scope pass("shadow atlas", stats::kGpu);
     const auto before = state.stats;
+
     prepare_shadow_atlas_draws();
     const unsigned scrolling =
         m_sun_ready && m_scroll_requested ? update_scrolling_shadows(state) : 0;
@@ -291,22 +327,26 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
     const unsigned world_count =
         m_space_shadows ? kSpaceSunCascades + (m_fill_shadow_end > 0 ? 1u : 0u) : kSunCascades;
     unsigned rerendered = m_sun_ready ? world_count : 0;
+
     // Allocation failure must draw all casters rather than treating missing cached depth as valid.
     if (cache) {
         rerendered = draw_cached_cascades(state);
         cache = m_static_shadow && m_static_shadow->id();
     }
+
     // Scrolling, disabled and failed caches cannot lend stale keys or depth to this frame.
     if (!cache) {
         release_target(m_static_shadow);
         m_static_keys = {};
     }
+
     const bool discard =
         glInvalidateFramebuffer != nullptr
         && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowAtlasDiscard);
     // Kept far cascades (shadow-far-alternate) are neither cleared nor drawn: the nearest cascade
     // with the hero's map, then each adjacent run of far cascades due this frame in its own pass.
     const unsigned kept = m_sun_ready && !cache && !scrolling ? m_kept_cascades : 0;
+
     if (kept) {
         rerendered = kSunCascades - static_cast<unsigned>(std::popcount(kept));
 
@@ -321,6 +361,7 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
                 ShadowDepthContents::PreserveSeparate,
                 [this, &state, views, discard] { record_shadow_atlas_views(views, discard, state); }
             );
+
             // A rejected graph must not advertise an atlas ready for lighting.
             if (!drawn) {
                 throw std::runtime_error(drawn.error().message);
@@ -336,25 +377,31 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
                 record_shadow_atlas(scrolling, cache, discard, state);
             }
         );
+
         // A rejected graph must not advertise an atlas ready for lighting.
         if (!drawn) {
             throw std::runtime_error(drawn.error().message);
         }
     }
+
     stats::gauge("shadow_far_kept", static_cast<double>(std::popcount(kept)));
+
     // Compute imports the actual sampled depth exported by the completed atlas phase.
     if (scrolling) {
         combine_scrolling_shadows(scrolling, state);
     }
+
     // Completion runs after every deferred caster, cache copy and composition fallback.
     const auto finished =
         shadow_depth_ready(m_shadow_atlas->id(), [this, &state, discard, before, rerendered] {
             complete_shadow_atlas(state, discard, before, rerendered);
         });
+
     // An incomplete final phase cannot expose the atlas as ready.
     if (!finished) {
         throw std::runtime_error(finished.error().message);
     }
+
     // Publish the same final bindings during preparation; attachment invalidation stays deferred.
     glBindVertexArray(0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
