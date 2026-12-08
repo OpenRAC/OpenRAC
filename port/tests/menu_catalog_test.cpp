@@ -47,16 +47,21 @@ constexpr Old kOld[] = {
     {kDesktop, "Volume up", Id::Volume},
     {kDesktop, "Volume down", Id::Volume},
     // Developer
-    {kDesktop, "Freecam: Enable Freecam", Id::Freecam},
-    {kDesktop, "Freecam: Mode", Id::FreecamMode},
-    {kDesktop, "Freecam: Inspect", Id::FreecamInspect},
-    {kDesktop, "Freecam: Fly speed", Id::FreecamSpeed},
-    {kDesktop, "Freecam: Reset to game camera", Id::FreecamReset},
-    {kDesktop, "Freecam: Exit Freecam", Id::FreecamExit},
-    {kDesktop, "Freecam: keys", Id::FreecamHelp},
+    // The freecam is photo mode's camera now: its settings are in photo mode's Camera tab.
+    {kDesktop, "Freecam: Enable Freecam", Id::PhotoMode},
+    {kDesktop, "Freecam: Mode", Id::PhotoMode},
+    {kDesktop, "Freecam: Inspect", Id::PhotoMode},
+    {kDesktop, "Freecam: Fly speed", Id::PhotoMode},
+    {kDesktop, "Freecam: Reset to game camera", Id::PhotoMode},
+    {kDesktop, "Freecam: Exit Freecam", Id::PhotoMode},
+    // Its keys are in the Controls tab, with every other key.
+    {kDesktop, "Freecam: keys", Id::PhotoModeKeys},
     {kDesktop, "Debug overlay", Id::DebugOverlay},
     {kDesktop, "Moby picker", Id::MobyPicker},
     {kDesktop, "Object Viewer", Id::ObjectViewer},
+    {kDesktop, "Texture pack", Id::TexturePack},
+    // The texture pack's key is a hotkey now (Controls, Hotkeys), with every other key.
+    {kDesktop, "Texture pack key", Id::Shortcuts},
     // "Pause" (F5, which still works): the menu pauses the game; Keep paused keeps it so.
     {kDesktop, "Pause", Id::KeepPaused},
     {kDesktop, "Step one tick", Id::StepTick},
@@ -67,7 +72,9 @@ constexpr Old kOld[] = {
     {kDesktop, "Record diagnostics: Gameplay recording", Id::RecordGameplay},
     {kDesktop, "Record diagnostics: Recording length", Id::RecordLength},
     {kDesktop, "Record diagnostics: Graphics sweep", Id::RecordSweep},
-    {kDesktop, "Record diagnostics: Open recordings folder", Id::RecordFolder},
+    // The recordings' folder is a row of the Files tab, with every other folder.
+    {kDesktop, "Record diagnostics: Open recordings folder", Id::FilePlaces},
+    {kTouch, "Recordings folder", Id::FilePlaces},
     {kDesktop, "Simulate slow CPU", Id::SlowCpu},
     {kDesktop, "Level select", Id::LevelSelect},
     // The mods' own menus (mods::developer_menus) are tabs of their own, not entries.
@@ -110,7 +117,6 @@ constexpr Old kOld[] = {
     {kTouch, "Button size", Id::TouchButtonSize},
     {kTouch, "Camera speed", Id::TouchCameraSpeed},
     {kTouch, "Move the controls", Id::TouchMoveControls},
-    {kTouch, "Game fixes", Id::GameFixes},
     {kTouch, "Debug overlay", Id::DebugOverlay},
     {kTouch, "Keep paused", Id::KeepPaused},
     {kTouch, "Step one tick", Id::StepTick},

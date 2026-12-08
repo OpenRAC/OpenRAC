@@ -15,6 +15,8 @@ bool material_enabled() {
     return g->bindless_supported && !off;
 }
 
+// Makes the material pages' set layout once: the bindless textures and the records' buffer.
+// False when it cannot be made.
 bool material_layout() {
     if (g->material_layout) {
         return true;
@@ -78,7 +80,10 @@ bool material_program(Program& p, const std::string& vertex, const std::string& 
         return false;
     }
 
-    std::string vs, fs;
+    std::string vs;
+    std::string fs;
+
+    // A vertex source with no main has no material version.
     if (!shader_transforms::material_sources(original, vertex, fragment, vs, fs, p.log)) {
         return false;
     }
@@ -124,6 +129,7 @@ void material_reset(Frame& f) {
     }
 }
 
+// Returns the key of a texture slot: its view and its sampler.
 std::array<std::uint64_t, 2> material_texture_key(const Sampled& sample) {
     return {
         reinterpret_cast<std::uint64_t>(sample.view),
@@ -135,8 +141,15 @@ namespace {
 
 // Checks page capacity without counting a repeated sampler/image pair more than once.
 bool material_page_fits(
-    const MaterialPage& page, std::span<const Sampled> textures, unsigned draws
+    const MaterialPage& page, std::span<const Sampled> textures, unsigned draws, bool fast_path
 ) {
+    if (draws > kMaterialDraws - page.draws) {
+        return false;
+    }
+    // With room for every role, duplicates and already interned textures cannot affect the result.
+    if (fast_path && page.textures.size() + textures.size() <= g->material_texture_capacity) {
+        return true;
+    }
     unsigned additional = 0;
 
     // Several material roles can use the same image and sampler.
@@ -157,17 +170,18 @@ bool material_page_fits(
         additional += repeated ? 0u : 1u;
     }
 
-    return draws <= kMaterialDraws - page.draws
-           && page.textures.size() + additional <= g->material_texture_capacity;
+    return page.textures.size() + additional <= g->material_texture_capacity;
 }
 
 }  // namespace
 
 // Returns a fence-owned page with room for the draw and its distinct material textures.
-MaterialPage& material_page(std::span<const Sampled> textures, unsigned draws) {
+MaterialPage& material_page(std::span<const Sampled> textures, unsigned draws, bool fast_path) {
     auto& f = frame();
     if (!f.material_pages_used
-        || !material_page_fits(f.material_pages[f.material_pages_used - 1], textures, draws)) {
+        || !material_page_fits(
+            f.material_pages[f.material_pages_used - 1], textures, draws, fast_path
+        )) {
         if (f.material_pages_used == f.material_pages.size()) {
             auto& page = f.material_pages.emplace_back();
             page.data = gpu_buffer(
@@ -210,9 +224,15 @@ MaterialPage& material_page(std::span<const Sampled> textures, unsigned draws) {
         }
         ++f.material_pages_used;
     }
-    return f.material_pages[f.material_pages_used - 1];
+    auto& page = f.material_pages[f.material_pages_used - 1];
+    // A mid-frame option change cannot mix hashes in a page that already has records.
+    if (!page.draws) {
+        page.materials.set_packed_hash(fast_path);
+    }
+    return page;
 }
 
+// Returns the slot of `sample` in `page`, writing its descriptor the first time it is seen.
 unsigned material_texture(MaterialPage& page, const Sampled& sample) {
     validate_material_sampler(sample);
     const auto key = material_texture_key(sample);
@@ -235,13 +255,20 @@ unsigned material_texture(MaterialPage& page, const Sampled& sample) {
     return index;
 }
 
+// What a draw binds for its material: the page's set and its record's draw index.
 struct MaterialBinding {
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    unsigned draw = 0;
+    VkDescriptorSet set = VK_NULL_HANDLE;  // The page's set; null without one.
+    unsigned draw = 0;  // The draw's index in the page.
 };
 
 // Resolves material textures and retains an immutable record for this draw.
-MaterialBinding material_binding(Program& p, const Target& target, unsigned draws) {
+MaterialBinding material_binding(
+    Program& p,
+    const Target& target,
+    unsigned draws,
+    bool reuse_sampled_images,
+    DrawSubmissionProfile* profile
+) {
     if (!p.gpu_materials) {
         return {};
     }
@@ -252,7 +279,7 @@ MaterialBinding material_binding(Program& p, const Target& target, unsigned draw
         if (!u.sampler || u.binding != -2) {
             continue;
         }
-        auto sample = sampled(p, i);
+        auto sample = sampled(p, i, false, reuse_sampled_images, profile);
         if (sample.image == target.colour || sample.image == target.depth) {
             sample.image = g->dummy_image.get();
             sample.view = sample_view(*sample.image, 0, 0);
@@ -262,7 +289,10 @@ MaterialBinding material_binding(Program& p, const Target& target, unsigned draw
         textures[static_cast<std::size_t>(slot - kMaterialSamplers.begin())] = sample;
     }
     GraphImmediateWork::prepare_material_reads(textures);
-    auto& page = material_page(textures, draws);
+    const auto record_start = profile ? Clock::now() : Clock::time_point{};
+    const bool fast_path =
+        renderer::render_opt::enabled(renderer::render_opt::Opt::VkMaterialRecordFastPath);
+    auto& page = material_page(textures, draws, fast_path);
     std::array<std::uint32_t, kMaterialWords> record;
     std::memcpy(record.data(), p.uniforms.data() + p.material_start, kMaterialBytes);
     // Depth/shadow programs can omit emission and upscaled colour sampling.
@@ -271,9 +301,12 @@ MaterialBinding material_binding(Program& p, const Target& target, unsigned draw
             textures[n].image ? material_texture(page, textures[n]) : 0;
     }
     const auto [index, added] = page.materials.intern(record);
+
+    // A record new to the page is written into it.
     if (added) {
         std::memcpy(
-            page.data.mapped + kMaterialDraws * 4 + index * kMaterialBytes,
+            page.data.mapped + std::size_t{kMaterialDraws} * 4
+                + static_cast<std::size_t>(index) * kMaterialBytes,
             record.data(),
             kMaterialBytes
         );
@@ -281,11 +314,18 @@ MaterialBinding material_binding(Program& p, const Target& target, unsigned draw
     }
     // Each indirect command advances gl_DrawID, even when all ranges share one material.
     const unsigned draw = page.draws;
+
+    // Each draw's slot holds the record's index.
     for (unsigned i = 0; i < draws; ++i) {
-        std::memcpy(page.data.mapped + (draw + i) * 4, &index, 4);
+        std::memcpy(page.data.mapped + static_cast<std::size_t>(draw + i) * 4, &index, 4);
     }
     page.draws += draws;
     g->material_draws += draws;
+    if (profile) {
+        ++profile->material_bindings;
+        profile->material_record_reuses += !added;
+        profile->material_records += Clock::now() - record_start;
+    }
     return {page.set, draw};
 }
 

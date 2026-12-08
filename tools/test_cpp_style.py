@@ -78,6 +78,11 @@ class SpaceBlocksTests(unittest.TestCase):
         self.assertEqual(cpp_style.space_blocks(once), once)
 
 
+    def test_a_c_comment_stays_with_its_block(self):
+        text = lines("void f() {", "    h();", "    /* The reason,", "     * on two lines. */", "    if (a) {", "        g();", "    }", "}")
+        self.assertEqual(cpp_style.space_blocks(text), lines("void f() {", "    h();", "", "    /* The reason,", "     * on two lines. */", "    if (a) {", "        g();", "    }", "}"))
+
+
 class CommentsTests(unittest.TestCase):
     def test_a_block_without_a_comment_is_listed(self):
         text = lines("void f() {", "    h();", "", "    if (a) {", "        g();", "    }", "}")
@@ -86,6 +91,14 @@ class CommentsTests(unittest.TestCase):
     def test_a_block_with_a_comment_is_not(self):
         text = lines("void f() {", "    h();", "", "    // The reason.", "    if (a) {", "        g();", "    }", "}")
         self.assertEqual(cpp_style.uncommented(text), [])
+
+    def test_a_block_with_a_c_comment_is_not(self):
+        text = lines("void f() {", "    /* The reason,", "     * on two lines. */", "    if (a) {", "        g();", "    }", "}")
+        self.assertEqual(cpp_style.uncommented(text), [])
+
+    def test_a_wrapped_product_is_not_a_comment(self):
+        text = lines("void f() {", "    x = a", "        * b;", "    if (a) {", "        g();", "    }", "}")
+        self.assertEqual(cpp_style.uncommented(text), [4])
 
     def test_a_null_check_of_what_the_line_before_fetched_is_not(self):
         text = lines("void f() {", "    Thing* t = find();", "    if (!t) {", "        return;", "    }", "}")
@@ -100,6 +113,32 @@ class CommentsTests(unittest.TestCase):
         self.assertEqual(cpp_style.uncommented(text), [])
 
 
+class StepTests(unittest.TestCase):
+    def test_a_run_of_declarations_gets_a_blank_line_after_it(self):
+        text = "int f(int x) {\n    const int y = x + 2;\n    // Add it.\n    x += y;\n    return x;\n}\n"
+        self.assertEqual(cpp_style.space_steps(text),
+                         "int f(int x) {\n    const int y = x + 2;\n\n    // Add it.\n    x += y;\n    return x;\n}\n")
+
+    def test_a_final_return_after_more_than_three_lines_gets_one_before_it(self):
+        text = "int f(int x) {\n    x += 1;\n    x += 2;\n    x += 3;\n    x += 4;\n    return x;\n}\n"
+        self.assertEqual(cpp_style.space_steps(text), text.replace("    return", "\n    return"))
+        short = "int f(int x) {\n    x += 1;\n    x += 2;\n    return x;\n}\n"
+        self.assertEqual(cpp_style.space_steps(short), short)
+
+    def test_members_lambdas_and_statements_are_left_alone(self):
+        text = ("struct S {\n    int m;\n    int g() const {\n        auto l = [&](int q) {\n            int w = q;\n"
+                "            return w;\n        };\n        return l(m);\n    }\n};\n")
+        spaced = cpp_style.space_steps(text)
+        self.assertIn("    int m;\n    int g()", spaced)
+        self.assertIn("int w = q;\n            return w;", spaced)
+        self.assertEqual(cpp_style.space_steps("void f() {\n    return g();\n}\n"), "void f() {\n    return g();\n}\n")
+
+    def test_the_pass_is_stable(self):
+        text = "int f(int x) {\n    int y = x;\n    y += 1;\n    y += 2;\n    y += 3;\n    return y;\n}\n"
+        once = cpp_style.space_steps(text)
+        self.assertEqual(cpp_style.space_steps(once), once)
+
+
 class ScopeTests(unittest.TestCase):
     def test_port_and_sdk_cpp_are_covered(self):
         self.assertTrue(cpp_style.in_scope(cpp_style.ROOT / "port" / "media" / "idct.cpp"))
@@ -109,11 +148,17 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "games" / "rac1" / "src" / "x.cpp"))
         self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "launcher" / "x.cpp"))
 
-    def test_hand_c_build_output_c_and_objective_cpp_are_not(self):
+    def test_hand_c_build_output_and_other_c_are_not(self):
         self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "port" / "game" / "rac1" / "hand" / "x.h"))
         self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "port" / "build" / "release" / "x.cpp"))
-        self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "port" / "game" / "common" / "lib" / "x.c"))
-        self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "port" / "platform" / "x.mm"))
+        self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "port" / "game" / "rac1" / "hand" / "x.c"))
+        self.assertFalse(cpp_style.in_scope(cpp_style.ROOT / "port" / "viewer" / "x.c"))
+
+    def test_objective_cpp_and_the_ports_own_c_are(self):
+        self.assertTrue(cpp_style.in_scope(cpp_style.ROOT / "port" / "platform" / "x.mm"))
+        self.assertTrue(cpp_style.in_scope(cpp_style.ROOT / "port" / "game" / "common" / "lib" / "x.c"))
+        self.assertTrue(cpp_style.in_scope(cpp_style.ROOT / "port" / "game" / "rac2" / "host" / "x.c"))
+        self.assertTrue(cpp_style.in_scope(cpp_style.ROOT / "port" / "tests" / "x.c"))
 
     def test_a_generated_file_is_recognised_by_its_first_lines(self):
         self.assertTrue(cpp_style.is_generated("// Generated.\n// Do not edit.\nint x;\n"))

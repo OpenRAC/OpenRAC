@@ -5,6 +5,7 @@
 import copy
 import contextlib
 import glob
+import importlib.util
 import io
 import ntpath
 import os
@@ -80,10 +81,17 @@ def cache_paths(step, preset):
     return block.replace("${{ inputs.preset }}", preset).replace("${{ env.OPENRAC_PBC_PRESET }}", preset)
 
 
-# Pull requests and master's queue never write; develop's queue hands its caches on
+# Pull requests and tags never write; a merge queue hands its caches on to develop
 # (.github/actions/cache-out).
-WRITERS_ONLY = ('if [ "$EVENT" = pull_request ] || '
-                '{ [ "$EVENT" = merge_group ] && [ "$BASE" != refs/heads/develop ]; }')
+WRITERS_ONLY = 'if [ "$EVENT" = pull_request ] || [ "$REF_TYPE" = tag ]'
+
+
+def load_handoff():
+    """The hand-off script as a module."""
+    spec = importlib.util.spec_from_file_location("handoff", ROOT / ".github/actions/cache-out/handoff.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class CachePolicy(unittest.TestCase):
@@ -149,6 +157,95 @@ class CachePolicy(unittest.TestCase):
             self.assertIn(f"path: {path}\n", restore, marker)
             key = re.search(r"key: (.+)", outs[0]).group(1)
             self.assertTrue(key in restore or f"steps.{restore_id}.outputs.cache-primary-key" in key, marker)
+
+    def test_launcher_caches_are_restored_and_handed_on_like_a_push_saves_them(self):
+        """launcher.yml restores its own caches; the end of the job saves each one on a branch and
+        hands it on in a queue, under the restore's key and paths, and never writes in a queue."""
+        text = (ROOT / ".github/workflows/launcher.yml").read_text()
+        steps = re.split(r"(?m)^      - ", text)
+        self.assertNotIn("uses: actions/cache@", text)
+        self.assertNotIn("cache: gradle", text)
+        for restore_id in ("port-cache", "apt-cache", "gradle-cache"):
+            restore = next(step for step in steps if step.startswith(f"id: {restore_id}\n"))
+            self.assertIn("uses: actions/cache/restore@", restore)
+            outputs = f"steps.{restore_id}.outputs"
+            saves = [step for step in steps if "actions/cache/save@" in step and outputs in step]
+            outs = [step for step in steps if "uses: ./.github/actions/cache-out" in step and outputs in step]
+            self.assertEqual(1, len(saves), restore_id)
+            self.assertEqual(1, len(outs), restore_id)
+            self.assertIn("github.event_name != 'merge_group'", saves[0])
+            self.assertIn("github.ref_type != 'tag'", saves[0])
+            self.assertIn("github.event_name == 'merge_group'", outs[0])
+            for step in (saves[0], outs[0]):
+                self.assertIn(f"key: ${{{{ {outputs}.cache-primary-key }}}}", step)
+                path = step.split("path:")[1].split("key:")[0].strip()
+                restore_path = restore.split("path:")[1].split("key:")[0].strip()
+                self.assertTrue(path == restore_path or (path.startswith("*") and
+                                                         restore_path.startswith("&" + path[1:])), restore_id)
+
+    def test_every_queue_starts_the_hand_off_on_develop(self):
+        """master's queue hands its caches on too: its runs start cache_handoff on develop, even
+        after a failure, and cache-out packs on every system."""
+        for name in ("checks.yml", "launcher.yml"):
+            job = (ROOT / ".github/workflows" / name).read_text().split("\n  hand_off:\n")[1]
+            self.assertIn("if: always() && github.event_name == 'merge_group'", job, name)
+            self.assertIn("actions: write", job, name)
+            self.assertIn('gh workflow run cache-handoff.yml --ref develop -f run="$GITHUB_RUN_ID"', job, name)
+        out = (ROOT / ".github/actions/cache-out/action.yml").read_text()
+        self.assertIn("if: github.event_name == 'merge_group'\n", out)
+        self.assertNotIn("runner.os == 'Linux'", out)
+        handoff = (ROOT / ".github/workflows/cache-handoff.yml").read_text()
+        self.assertIn("workflow_dispatch:", handoff)
+        self.assertIn("runs-on: ${{ matrix.runner }}", handoff)
+        self.assertIn("handoff.py prune", handoff)
+
+    def test_hand_off_saves_on_the_packing_system_and_keeps_one_copy(self):
+        """An artifact is saved on its own system; a family keeps only its newest copy."""
+        handoff = load_handoff()
+        self.assertEqual("windows-latest", handoff.runner("cache-Windows-X64-ccache-x-1"))
+        self.assertEqual("ubuntu-24.04-arm", handoff.runner("cache-Linux-ARM64-ccache-x-1"))
+        self.assertEqual("macos-latest", handoff.runner("cache-macOS-ARM64-port-macos-habc"))
+        self.assertEqual("ubuntu-26.04", handoff.runner("cache-ccache-checks-port-enhanced-success-1-1-abc"))
+        self.assertEqual([{"artifact": "cache-Linux-X64-a", "runner": "ubuntu-26.04"}],
+                         handoff.plan(["cache-Linux-X64-a", "cache-Linux-X64-a"]))
+        family = handoff.family
+        self.assertEqual("ccache-linux-game-success-", family("ccache-linux-game-success-47529331044-2"))
+        self.assertNotEqual(family("ccache-checks-port-windows-success-1-1"),
+                            family("ccache-checks-port-windows-rac3-ntsc-success-1-1"))
+        self.assertEqual("port-linux-h", family("port-linux-h" + "0a" * 32))
+        self.assertEqual("port-linux-arm64-h", family("port-linux-arm64-h" + "0a" * 32))
+        self.assertEqual("hostgen-v2-v-release-Linux-X64-fp-", family("hostgen-v2-v-release-Linux-X64-fp-" + "1f" * 20))
+        for exact in ("port-sources-v1-ubuntu-release-Linux-X64-" + "0a" * 32, "apt-linux-ubuntu-22.04-llvm19",
+                      "mesa-ubuntu-release-X64-cpu-hash"):
+            self.assertIsNone(family(exact), exact)
+        caches = [
+            {"id": 1, "key": "ccache-a-success-1-1", "created_at": "2026-12-01T00:00:00Z"},
+            {"id": 2, "key": "ccache-a-success-2-1", "created_at": "2026-12-02T00:00:00Z"},
+            {"id": 3, "key": "ccache-a-success-3-1", "created_at": "2026-12-03T00:00:00Z"},
+            {"id": 4, "key": "ccache-a-b-success-1-1", "created_at": "2026-11-01T00:00:00Z"},
+        ]
+        self.assertEqual([1], handoff.older(caches, "ccache-a-success-2-1"))
+        self.assertEqual([], handoff.older(caches, "ccache-a-success-9-1"))
+
+    def test_installer_cargo_cache_is_handed_on(self):
+        """The installers' Cargo cache uses a key of our own (rust-cache's cannot be handed on):
+        restored by launcher-toolchain, saved or handed on by launcher-toolchain/save, same paths."""
+        restore = next(step for step in action_steps("launcher-toolchain") if "id: cargo-handed-on" in step)
+        rust_cache = next(step for step in action_steps("launcher-toolchain") if "Swatinem/rust-cache@" in step)
+        self.assertIn("if: inputs.hand-on != 'true'", rust_cache)
+        paths = restore.split("path: |\n")[1].split("        key:")[0].split()
+        save = action_steps("launcher-toolchain/save")
+        writes = [step for step in save if "actions/cache/save@" in step or "./.github/actions/cache-out" in step]
+        self.assertEqual(2, len(writes))
+        for step in writes:
+            self.assertEqual(paths, step.split("path: |\n")[1].split("        key:")[0].split())
+            self.assertIn("key: ${{ env.OPENRAC_CARGO_SAVE_KEY }}", step)
+        self.assertIn('[ "$REF_TYPE" = tag ]', "".join(save))
+        launcher = (ROOT / ".github/workflows/launcher.yml").read_text()
+        self.assertIn('hand-on: "true"', launcher)
+        self.assertIn("uses: ./.github/actions/launcher-toolchain/save", launcher)
+        self.assertEqual("cargo-v1-linux-Linux-X64-rustc_1.92.0_-",
+                         load_handoff().family("cargo-v1-linux-Linux-X64-rustc_1.92.0_-" + "ab" * 32))
 
     def test_cargo_hand_off_builds_with_the_launcher_jobs_key(self):
         """rust-cache keys hash the toolchain inputs and some variables: cache_handoff's launcher

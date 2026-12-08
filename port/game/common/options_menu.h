@@ -33,13 +33,10 @@ enum Row {
     kShowFps,
     kMuteUnfocused,
     kSkipCutscenes,
+    kCutsceneWidescreen,
     kResponsiveControls,
     kRows
 };
-
-// After the rows above, when the program's disc has game fixes (fixes.h): a row for each, On (the
-// port's fix) or Original (the console's behaviour), at kRows + 1 + its index.
-int fix_of_row(int row);  // the fix's index (fixes.h), or -1 for any other row
 
 // A setting's name and its value now, as the player reads them.
 const char* label(int row);
@@ -50,9 +47,9 @@ std::string value(int row);
 void step(int row, int by);
 
 // The rows of the game's own Video pages: the in-game menu's entries marked for them
-// (menu::kGamePage) that this screen offers and that do something now. Game fixes stay in the
-// in-game menu. The same entries, values and steps as the in-game menu, in English
-// (shown() puts them in the game's language). A step is saved and applied at once.
+// (menu::kGamePage) that this screen offers and that do something now. The same entries, values
+// and steps as the in-game menu, in English (shown() puts them in the game's language). A step is
+// saved and applied at once.
 int page_rows();
 std::string page_label(int row);
 std::string page_value(int row);

@@ -40,6 +40,7 @@ using namespace openrac;
 scene::LevelData smooth_level(float sign, bool skinned, bool cutout) {
     scene::LevelData level;
     level.light_sets.resize(256);
+    level.fill_light = true;
     // Red arrives from +X, blue from -X, so a flat +Z normal receives neither.
     level.light_sets[0] = 1;
     level.light_sets[10] = 1;
@@ -334,14 +335,20 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
         input.camera.view = renderer::translation({0, 0, -8});
         input.camera.projection = renderer::perspective_reversed(1, 67.f / 53.f, .1f, 100);
         input.camera.projection[8] = .13f;
-        input.after_world_depth = [](unsigned depth, int, int) {
-            CHECK(depth != 0);
+        input.prepares_world_depth = true;
+        input.after_world_depth = [&target](renderer::WorldDepth world_depth) {
+            CHECK(world_depth.texture != 0);
+            CHECK(world_depth.width == target.width && world_depth.height == target.height);
+            const bool direct =
+                renderer::render_opt::enabled(renderer::render_opt::Opt::ProbeSelectionDirectDepth);
+            CHECK((world_depth.texture == target.depth_texture) == (direct && gl::is_vulkan()));
         };
         input.on_before_particles = [capture](const renderer::RenderTarget& target) {
             capture->capture(target);
         };
         std::vector<std::uint8_t> pixels, depths;
         for (bool rigid : {false, true}) {
+            renderer::render_opt::set(renderer::render_opt::Opt::ProbeSelectionDirectDepth, rigid);
             renderer::render_opt::set(renderer::render_opt::Opt::PrepassRigid, rigid);
             stats::begin_frame(stats::FrameKind::Tick, ++stamp);
 #if defined(OPENRAC_VULKAN)

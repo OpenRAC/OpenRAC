@@ -37,7 +37,7 @@
 #include "openrac/game_host.h"
 #include "options_menu.h"
 #include "platform/performance_hint.h"
-#include "platform/show_folder.h"
+#include "program/file_places.h"
 #include "program/options.h"
 #include "renderer/gl/gl.h"
 #include "renderer/gl/gl_stats.h"
@@ -107,6 +107,15 @@ void effects_off(settings::Settings& g) {
     g.texture_filter = renderer::TextureFilter::Normal;
 }
 
+// Half and a quarter of the render scale, steps of both sweeps.
+void render_scale_half(settings::Settings& g) {
+    g.render_scale = 50;
+}
+
+void render_scale_quarter(settings::Settings& g) {
+    g.render_scale = 25;
+}
+
 // The steps measure Enhanced graphics as the player set it, one part at a time. The pairs at full
 // and half render scale tell a cost that follows the pixels (shading, bandwidth) from one that does
 // not (vertices, binning, fixed passes): on an Adreno 830 most of the probe lighting's cost did not.
@@ -118,9 +127,9 @@ constexpr SweepStep kSweep[] = {
          g.enhanced_graphics = false;
          g.render_scale = 50;
      }},
-    {"as set, render scale 50%", [](settings::Settings& g) { g.render_scale = 50; }},
+    {"as set, render scale 50%", render_scale_half},
     // A sixteenth of the pixels: nearly all that is left does not follow the pixels.
-    {"as set, render scale 25%", [](settings::Settings& g) { g.render_scale = 25; }},
+    {"as set, render scale 25%", render_scale_quarter},
     // The same draws with no triangles to speak of: what a draw costs by itself.
     {"as set, every world draw cut to one triangle",
      [](settings::Settings& g) { g.sweep_one_triangle = true; }},
@@ -208,7 +217,27 @@ constexpr SweepStep kSweep[] = {
      [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Low); }},
     {"as set (again)", [](settings::Settings&) {}},
 };
-constexpr int kSweepSteps = static_cast<int>(std::size(kSweep));
+
+// The steps with Enhanced graphics off or not running: the base game's own costly options.
+constexpr SweepStep kBaseSweep[] = {
+    {"as set", [](settings::Settings&) {}},
+    {"anti-aliasing off", [](settings::Settings& g) { g.msaa = 1; }},
+    {"anti-aliasing 4x", [](settings::Settings& g) { g.msaa = 4; }},
+    {"render scale 50%", render_scale_half},
+    {"render scale 25%", render_scale_quarter},
+    {"anisotropic filtering off", [](settings::Settings& g) { g.anisotropy = 1; }},
+    {"anisotropic filtering 16x", [](settings::Settings& g) { g.anisotropy = 16; }},
+    {"draw distance original", [](settings::Settings& g) { g.draw_distance = 100; }},
+    {"draw distance 400%", [](settings::Settings& g) { g.draw_distance = 400; }},
+    {"as set (again)", [](settings::Settings&) {}},
+};
+
+// The steps a sweep started now runs: Enhanced graphics' parts only while they are drawn.
+std::span<const SweepStep> sweep_steps() {
+    return enhanced_graphics_on() ? std::span<const SweepStep>(kSweep)
+                                  : std::span<const SweepStep>(kBaseSweep);
+}
+
 constexpr double kSweepStepS = 4.0;    // each step's length
 constexpr double kSweepSettleS = 1.5;  // its first part not counted: targets and history renewed
 // Nor the frames up to this long after the workers made a pipeline: drawn with a stand-in.
@@ -220,13 +249,15 @@ constexpr double kSweepHoldS = 90.0;
 struct Sweep {
     bool asked = false;    // the next capture is a sweep
     bool running = false;  // settings changed and not yet given back
+    // The running sweep's steps.
+    std::span<const SweepStep> steps;
     settings::Settings saved;
     int step = -1;
 
     struct Boundary {
         std::uint64_t serial;
         double start_s;
-        int step;  // which of kSweep: a step a long frame ran over is left out
+        int step;  // which of steps: a step a long frame ran over is left out
     };
 
     std::vector<Boundary> starts;  // where each step's frames begin
@@ -260,10 +291,10 @@ void sweep_apply(int step) {
     settings::Settings next = sweep.saved;
     next.vsync = settings::VSync::Off;
     next.frame_rate = settings::FrameRate::Unlimited;
-    kSweep[step].apply(next);
+    sweep.steps[step].apply(next);
     settings::get() = next;
     sweep_restore_opt();
-    const renderer::render_opt::Opt off = kSweep[step].opt_off;
+    const renderer::render_opt::Opt off = sweep.steps[step].opt_off;
     if (off != renderer::render_opt::Opt::RegistrySelftest) {
         sweep.opt_was_on = renderer::render_opt::enabled(off);
         sweep.opt_off = off;
@@ -340,7 +371,7 @@ void sweep_end() {
                 "{:2} {:<58} {:6.2f} ms a picture ({:5.1f} fps), median {:6.2f}, p90 {:6.2f}; gpu "
                 "median {:6.2f}; {} pictures",
                 sweep.starts[i].step,
-                kSweep[sweep.starts[i].step].name,
+                sweep.steps[sweep.starts[i].step].name,
                 mean,
                 mean > 0.0 ? 1000.0 / mean : 0.0,
                 percentile(frames, 0.5),
@@ -383,23 +414,9 @@ void configure_capture() {
     }
 }
 
-// The folder the captures go to: perf/ in OpenRAC's data folder, beside the cards and settings
-// (%LOCALAPPDATA%\openrac\perf on Windows); on Android the app's own files (HOME), which the
-// Files app shows as "Diagnostics recordings". Absolute, so the notification says where it is.
+// The folder the captures go to (program::recordings_dir), absolute so the report says where.
 std::filesystem::path capture_dir() {
-#if defined(__ANDROID__)
-    std::filesystem::path dir = "perf";
-    if (const std::optional<std::string> home = env::system_variable("HOME");
-        home && !home->empty()) {
-        dir = std::filesystem::path(*home) / "perf";
-    }
-#else
-    std::filesystem::path dir = program::data_home() / "perf";
-#endif
-    std::error_code ignored;
-    std::filesystem::create_directories(dir, ignored);
-    const std::filesystem::path absolute = std::filesystem::absolute(dir, ignored);
-    return absolute.empty() ? dir : absolute;
+    return program::recordings_dir();
 }
 
 std::string level_name(int level) {
@@ -516,6 +533,7 @@ perf_capture::Context context(const Shown& shown) {
             shown.frame_width,
             shown.frame_height
         ));
+    ctx.frame_pixels = static_cast<double>(shown.frame_width) * shown.frame_height;
     add("pacing",
         std::format(
             "tick {:.2f} ms, vsync {}, frames between ticks {}, refresh {}",
@@ -728,7 +746,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
                 ? std::format("Diagnostics report {}", copied ? "copied to the clipboard" : "ready")
                 : std::string("The diagnostics report could not be saved"),
         .text = (written ? "Saved to " : "Not written to ") + where,
-        .folder = written ? where : std::string(),
+        .where = written ? program::kFilesHint : std::string(),
         .tone = written ? Tone::Done : Tone::Error,
         .seconds = written ? 8.0 : 15.0,
     };
@@ -797,19 +815,9 @@ void toggle_settings_sweep() {
 }
 
 double settings_sweep_seconds() {
-    return kSweepSteps * kSweepStepS;
-}
-
-void open_capture_folder() {
-    if (!platform::show_folder(capture_dir())) {
-        const std::u8string path8 = capture_dir().u8string();
-        notify({
-            .title = "The folder could not be opened",
-            .text = std::string(path8.begin(), path8.end()),
-            .tone = Tone::Error,
-            .seconds = 6.0,
-        });
-    }
+    // The running sweep keeps its steps: its own steps switch Enhanced graphics off and on.
+    const std::size_t steps = sweep.running ? sweep.steps.size() : sweep_steps().size();
+    return static_cast<double>(steps) * kSweepStepS;
 }
 
 bool capture_busy() {
@@ -839,7 +847,7 @@ std::string capture_badge() {
     }
     if (sweep.running && sweep.step >= 0) {
         return std::format(
-            "REC {:.0f} s, step {} of {}: stand still", elapsed, sweep.step + 1, kSweepSteps
+            "REC {:.0f} s, step {} of {}: stand still", elapsed, sweep.step + 1, sweep.steps.size()
         );
     }
     return length > 0.0 ? std::format("REC {:.0f} / {:.0f} s", elapsed, length)
@@ -850,6 +858,7 @@ namespace {
 
 // The graphics settings sweep: one capture as long as all its steps, the first step applied.
 void begin_sweep(const Shown& shown, const std::string& path) {
+    const std::span<const SweepStep> steps = sweep_steps();
     begin_capture(shown, settings_sweep_seconds() + kSweepHoldS, path);
 
     if (!perf_capture::active()) {
@@ -857,6 +866,7 @@ void begin_sweep(const Shown& shown, const std::string& path) {
     }
 
     sweep.running = true;
+    sweep.steps = steps;
     sweep.saved = settings::get();
     sweep.step = -1;
     sweep.starts.clear();
@@ -864,8 +874,8 @@ void begin_sweep(const Shown& shown, const std::string& path) {
     sweep.held_s = 0.0;
     sweep.seen_s = 0.0;
     sweep.done_serial = 0;
-    sweep.picture_s.assign(kSweepSteps, {});
-    sweep.gpu_ms.assign(kSweepSteps, {});
+    sweep.picture_s.assign(steps.size(), {});
+    sweep.gpu_ms.assign(steps.size(), {});
     sweep_apply(0);
 }
 
@@ -918,7 +928,8 @@ void capture_frame(const Shown& shown) {
             perf_capture::stop();
         }
 
-        const int step = std::min(static_cast<int>(at / kSweepStepS), kSweepSteps - 1);
+        const int last_step = static_cast<int>(sweep.steps.size()) - 1;
+        const int step = std::min(static_cast<int>(at / kSweepStepS), last_step);
         if (step != sweep.step) {
             sweep_apply(step);
         }

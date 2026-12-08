@@ -3,14 +3,16 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Gameplay regression runs of the native port (docs/port/REGRESSION.md).
 
-    regress.py run --game rac1-pal|rac1-ntsc|rac2-ntsc|rac3-pal [--set wide|rac2-tour|rac3-tour]
-                   [--levels 0-18] [--only KEY,...] [--build DIR] [--jobs N]
+    regress.py run --game rac1-pal|rac1-ntsc|rac1-pal1|rac1-jp|rac2-ntsc|rac3-pal [--set wide|rac2-tour|rac3-tour]
+                   [--levels 0-18] [--only KEY,...] [--build DIR] [--jobs N] [--oracle EVERY[:FROM]]
     regress.py compare A B [--fields cam,fw] [--tol position=0.1]
     regress.py baseline save NAME [RUN ...] [--set wide]   (the latest run of each version by default)
     regress.py check NAME [RUN ...] [--set wide]           (the latest runs against the baseline)
     regress.py reach RUN [RUN ...] [--top N] [--json FILE]
     regress.py coverage RUN [RUN ...] [--top N] [--json FILE]  (what the game drew and the port did not)
-    regress.py card --game rac1-pal|rac1-ntsc [--from DIR]  (the prepared memory card, a copy)
+    regress.py oracle RUN [RUN ...] [--gsref BIN]            (shots of a run --oracle against the PS2 model)
+    regress.py native NATIVE_RUN REPLAY_RUN                  (the port's own 2D layer against the game's packets)
+    regress.py card --game rac1-pal|rac1-ntsc|rac1-pal1|rac1-jp [--from DIR]  (the prepared memory card, a copy)
     regress.py sets                                          (the route sets and their routes)
 
 A run is a folder (build/regress/runs/<game>[-<set>]-<time>/), latest:<game> (the last run of
@@ -30,6 +32,7 @@ from pathlib import Path
 import card as card_mod
 import compare as compare_mod
 import coverage as coverage_mod
+import oracle as oracle_mod
 import reach as reach_mod
 import routes as routes_mod
 import runner
@@ -79,10 +82,16 @@ def cmd_run(args) -> int:
     what = f"{len(levels)} levels" if levels is not None else "all routes"
     print(f"{args.game}: {args.set or 'standard'} set, {what}{' ' + args.only if only else ''} from {build}, "
           f"{args.jobs} at once")
+    env, settings = dict(args.env or []), dict(args.setting or [])
+    if args.oracle:
+        # The lists and the shots `regress.py oracle` compares (oracle.py): the PS2's picture shape.
+        env = {**oracle_mod.run_env(*oracle_mod.parse_every(args.oracle), native_2d=args.native_2d,
+                                     game=args.game), **env}
+        settings = {**oracle_mod.SETTINGS, **settings}
     out = runner.run(args.game, levels, build, Path(args.out) if args.out else None, args.jobs,
                      Path(args.data) if args.data else None, Path(args.level_data) if args.level_data else None,
                      Path(args.routes) if args.routes else None, route_set=args.set, only=only,
-                     env=dict(args.env or []), settings=dict(args.setting or []))
+                     env=env, settings=settings)
     meta = json.loads((out / "run.json").read_text())
     counts = {}
     for r in meta["levels"].values():
@@ -299,10 +308,41 @@ def cmd_coverage(args) -> int:
     merged = coverage_mod.merge(files)
     for game, (programs, particles) in merged.items():
         print(coverage_mod.table(game, programs, particles, args.top))
+    for game, n in coverage_mod.states(files).items():
+        print(f"{game}: {n['states']} GS states on {n['levels']} levels, {n['never_drawn']} never drawn by the port")
     if args.json:
         Path(args.json).write_text(json.dumps(
             {g: {"programs": [r.as_dict() for r in ps], "particles": [r.as_dict() for r in qs]}
              for g, (ps, qs) in merged.items()}, indent=1))
+    return 0
+
+
+def cmd_oracle(args) -> int:
+    gsref = Path(args.gsref) if args.gsref else runner.REPO / "build" / "interpreter" / "openrac-gsref"
+    if not gsref.exists():
+        raise SystemExit(f"no {gsref}: build tools/interpreter (docs/port/RENDER_ORACLE.md) or pass --gsref")
+    every = {}
+    for r in args.runs:
+        run = resolve(r)
+        for route_dir in sorted(p for p in run.iterdir() if (p / oracle_mod.STREAM).exists()):
+            results = oracle_mod.compare_route(route_dir, gsref, args.threads)
+            print(oracle_mod.table(f"{run.name}/{route_dir.name}", results))
+            every[f"{run.name}/{route_dir.name}"] = results
+    if args.json:
+        Path(args.json).write_text(json.dumps(every, indent=1))
+    return 0
+
+
+def cmd_native(args) -> int:
+    native, replay = resolve(args.native), resolve(args.replay)
+    every = {}
+    for route_dir in sorted(p for p in native.iterdir() if (replay / p.name).is_dir()):
+        results = oracle_mod.compare_native(route_dir, replay / route_dir.name)
+        if results:
+            print(oracle_mod.native_table(route_dir.name, results))
+            every[route_dir.name] = results
+    if args.json:
+        Path(args.json).write_text(json.dumps(every, indent=1))
     return 0
 
 
@@ -333,6 +373,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="a switch every run gets, after the run's own (OPENRAC_SOFTWARE_GL=1 without a graphics card)")
     r.add_argument("--setting", action="append", type=key_value, metavar="KEY=VALUE",
                    help="a settings.ini line every run starts from (render_scale=25: a quicker picture)")
+    r.add_argument("--oracle", metavar="EVERY[:FROM]",
+                   help="write each tick's display list and a shot every EVERY frames from FROM, "
+                        "for `regress.py oracle` (docs/port/RENDER_ORACLE.md)")
+    r.add_argument("--native-2d", action="store_true",
+                   help="with --oracle: shots only, with the port's own 2D layer, for `regress.py native`")
     r.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("compare", help="two runs, aligned on control")
@@ -381,6 +426,17 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--game", required=True, choices=routes_mod.GAMES)
     d.add_argument("--from", dest="source", help="the card to copy (default: the player's, read only)")
     d.set_defaults(fn=cmd_card)
+    q = sub.add_parser("oracle", help="the shots of runs made with --oracle against the PS2 model")
+    q.add_argument("runs", nargs="+")
+    q.add_argument("--gsref", help="openrac-gsref (default build/interpreter/openrac-gsref)")
+    q.add_argument("--threads", type=int, default=4, help="the model's drawing threads (default 4)")
+    q.add_argument("--json", help="every tick's numbers, to this file")
+    q.set_defaults(fn=cmd_oracle)
+    n = sub.add_parser("native", help="the port's own 2D layer (run --oracle --native-2d) against the game's packets (run --oracle)")
+    n.add_argument("native")
+    n.add_argument("replay")
+    n.add_argument("--json", help="every tick's boxes, to this file")
+    n.set_defaults(fn=cmd_native)
 
     t = sub.add_parser("sets", help="the route sets and their routes")
     t.add_argument("--routes", help="another routes file")

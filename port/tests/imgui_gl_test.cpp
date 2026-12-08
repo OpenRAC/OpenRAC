@@ -91,7 +91,11 @@ int main() {
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::Render();
-    renderer::ui::imgui_gl::render(ImGui::GetDrawData());
+    const auto draw_data = renderer::ui::imgui_gl::copy_draw_data(*ImGui::GetDrawData());
+    // Building the next UI frame invalidates ImGui's original draw data, but not the render job's.
+    ImGui::NewFrame();
+    ImGui::Render();
+    renderer::ui::imgui_gl::render(draw_data.get());
 
     unsigned char inside[4] = {};
     unsigned char outside[4] = {};

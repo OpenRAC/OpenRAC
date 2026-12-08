@@ -17,6 +17,7 @@
 #include "enhanced/tests/water_test_bake.h"
 #include "enhanced/viewer/scene_lighting.h"
 #include "renderer/effects/effects.h"
+#include "renderer/frame/colour_graph.h"
 #include "renderer/frame/raster_pass.h"
 #include "renderer/frame/surface_chain.h"
 #include "renderer/gl/framebuffer.h"
@@ -70,7 +71,8 @@ public:
         const renderer::Shader&,
         std::uint32_t,
         const renderer::FrameInput&,
-        const renderer::EffectUvMotion&
+        const renderer::EffectUvMotion&,
+        const renderer::EffectSceneSnapshot&
     ) override {}
 
     void release() override {
@@ -444,6 +446,31 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
         effects.render(input, state);
         return target.read_rgba();
     };
+    // Pokitaru first updates its ocean from floating objects while the sky pass records: the FFT
+    // work must stay out of that pass, or the graph rejects the dispatch and the game stops.
+    settings.coastal_correction = false;
+    enhanced::set_water_debug_settings(settings);
+    ++input.frame;
+    glBindFramebuffer(GL_FRAMEBUFFER, target.id());
+    glViewport(0, 0, 64, 64);
+    glDepthMask(GL_TRUE);
+    glClearDepth(0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    std::string inside_error;
+    try {
+        const auto recorded = renderer::colour_pass("sky", state.target, [&] {
+            enhanced::prepare_water_deformation(input);
+        });
+        if (!recorded) {
+            inside_error = recorded.error().message;
+        }
+    } catch (const std::exception& error) {
+        inside_error = error.what();
+    }
+    CHECK(inside_error.empty());
+    if (!inside_error.empty()) {
+        std::fprintf(stderr, "ocean inside the sky pass: %s\n", inside_error.c_str());
+    }
     const auto offshore = draw(false);
     CHECK(draw(true) != offshore);
     CHECK(draw(false) == offshore);
@@ -524,6 +551,8 @@ int main(int argc, char** argv) {
         CHECK(test::shadow_probe_fixture(scene, error));
         scene.set_probe_lighting(true, 1);
         scene.set_probe_view(1);
+        lighting::scene_lighting(scene)->set_sunlight_colour(renderer::Vec3{.3f, .4f, .2f});
+        lighting::scene_lighting(scene)->set_sunlight_direction(renderer::Vec3{.2f, .1f, -1});
 
         test::WaterTestBake water;
         renderer::EffectRenderer effects(
@@ -643,14 +672,6 @@ int main(int argc, char** argv) {
                 lights[15] = .1f;
             }
             scene.set_point_lights(lights);
-            std::vector<float> sunlight(256, 0);
-            sunlight[0] = .3f;
-            sunlight[1] = .4f;
-            sunlight[2] = .2f;
-            sunlight[4] = .2f;
-            sunlight[5] = .1f;
-            sunlight[6] = -1;
-            scene.set_light_sets(sunlight);
             input.texture_filter =
                 frame % 2 ? renderer::TextureFilter::Normal : renderer::TextureFilter::EdgeAware;
             input.volumetric_quality =

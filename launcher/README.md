@@ -82,8 +82,8 @@ the game you used last.
   folder: `%LOCALAPPDATA%\openrac` on Windows,
   `~/Library/Application Support/OpenRAC` on macOS, `$XDG_DATA_HOME/openrac`
   or `~/.local/share/openrac` on Linux. Each slot shows its planet, bolts and
-  save time, with backups you can restore. **Open folder** opens that
-  folder. **Edit** opens a slot in the save editor: planet, bolts, health
+  save time, with backups you can restore. Its folder is in Settings,
+  **Files**. **Edit** opens a slot in the save editor: planet, bolts, health
   upgrades, weapons, gadgets, ammo, gold weapons, gold bolts, planets and
   skill points. **Advanced save editing** adds every field and the raw bytes.
   The editor will not write while the game runs, backs up the card before
@@ -97,7 +97,15 @@ the game you used last.
   **Import saves from PCSX2**, in the game's menu, copies the game's saves
   from a PCSX2 memory card (a `.ps2` file, or a folder card's
   `_pcsx2_superblock`) onto the card, after a backup of what was there.
-  **Export** and **Import**, on the Saves panel, carry saves to another
+  Ratchet & Clank and Going Commando also offer **PCSX2 folder card (.zip)**
+  in the Export dialog. It includes all save slots and the PS2 card files
+  while keeping OpenRAC metadata on the source card. Close both games, back up
+  the existing PCSX2 folder card, and extract the game's folder into it. Replace
+  that game's old folder with
+  the exported folder rather than merging files, which can leave old metadata.
+  This is a one-time copy, not live synchronization, a `.ps2` image, or an
+  OpenRAC import file. Keep the source card and its mod data in OpenRAC.
+  Normal **Export** and **Import** carry saves and their mod data to another
   computer or phone: Export puts all saves, or one slot, in one `.zip` where
   you choose; Import on the other device shows the file's slots, planets and
   bolts first, then brings in the slots you tick (the others stay) or
@@ -121,9 +129,11 @@ the game you used last.
   `.zip` or replaces it. Add a shared pack with **Add a mod**. **Make your
   own** saves the game's pictures while you play, so you can edit them
   ([docs/port/TEXTURE_PACKS.md](../docs/port/TEXTURE_PACKS.md)).
-- **Differences from the original**: for a game with a port, what it does
-  differently and why. **Game fixes** can be switched (some are always on); **Kept from crashing**
-  and **Playing on a PC** are listed for the record. The list is
+- **Fixes and changes**: for a game with a port, what it does
+  differently and why. The game fixes are grouped (**Widescreen fixes**, **HUD and menu fixes**,
+  **Gameplay fixes**, **Engine limits**) and can be switched (some are always on). They are
+  switched here only, not in the game's menus. **Kept from crashing** and **Playing on a PC** are
+  listed for the record. The list is
   `port/game/<game>/differences.json`
   ([docs/port/SETTINGS.md](../docs/port/SETTINGS.md#8-game-fixes-and-the-differences-from-the-original)).
 - **Two discs of a game**: with developer tools on and both the PAL and
@@ -131,6 +141,14 @@ the game you used last.
   the one the page uses. Each disc keeps its own set-up, levels and build.
   Switching moves the other aside as `iso_data/<game>@<version>` and never
   deletes it ([core/src/disc_choice.rs](core/src/disc_choice.rs)).
+- **Files**: Settings, Files lists every folder OpenRAC keeps your files in
+  (screenshots, saves, settings, controls, mod files, recordings, and the
+  picked game's texture packs, mods, exports and logs), each with an Open
+  button. No other page opens a folder; the game menu's Files tab has the
+  same list.
+- **Controls**: Settings, Controls changes the game's shortcuts (F12 for a
+  screenshot, F11 for full screen...) and opens the picked game's Keyboard and
+  mouse page (keys, mouse, gyro).
 - **Layout**: Settings → Launcher switches between Compact (the default) and
   Classic. Compact puts the game's name and its main button side by side
   (`src/layouts/compact.css`).

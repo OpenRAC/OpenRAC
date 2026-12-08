@@ -5,12 +5,11 @@
 // ISC License, Copyright (c) 2026 ReRAC contributors.
 //
 // MPEG-2 video decoding (ISO/IEC 13818-2, the public standard), scoped to
-// what the games' movies use. ReRAC surveyed all 84 RAC1 (NTSC-U) movies:
-// Main Profile at Main Level, 4:2:0, frame pictures only, I, P and B
-// pictures, intra_dc_precision 8 to 10 bits, both q_scale_types, both intra
-// VLC tables, loaded or default quantiser matrices. 82 files are progressive
-// (frame DCT and frame prediction, zig-zag scan); two are interlaced and also
-// use field prediction in frame pictures, field DCT and the alternate scan.
+// what the games' movies use. ReRAC surveyed all 84 RAC1 (NTSC-U) movies (measured): Main Profile
+// at Main Level, 4:2:0, frame pictures only, I, P and B pictures, intra_dc_precision 8 to 10 bits,
+// both q_scale_types, both intra VLC tables, loaded or default quantiser matrices. 82 files are
+// progressive (frame DCT and frame prediction, zig-zag scan); two are interlaced and also use field
+// prediction in frame pictures, field DCT and the alternate scan.
 // Anything else (field pictures, dual-prime prediction, 4:2:2, concealment
 // vectors, D pictures) is a VideoError, never a guess. The later games'
 // movies are the same Sony container and decoder chip, but nobody has
@@ -43,7 +42,7 @@ public:
     VideoError(std::size_t offset, const std::string& message);
 
     // The byte offset in the elementary stream where the problem was found.
-    std::size_t offset() const { return m_offset; }
+    [[nodiscard]] std::size_t offset() const { return m_offset; }
 
 private:
     // The offset the error carries.
@@ -63,18 +62,17 @@ struct VideoSequence {
     std::uint32_t height = 0;          // Luma height in samples; a multiple of 16.
     std::uint8_t aspect_ratio = 0;     // The aspect_ratio_information code.
     std::uint8_t frame_rate_code = 0;  // The frame_rate_code (Table 6-4).
-    // Frames per second as a fraction (frame_rate_code with the extension's factor).
-    std::uint32_t fps_num = 0;
-    std::uint32_t fps_den = 1;
-    std::uint32_t bit_rate = 0;      // bit_rate_value, in units of 400 bits per second.
-    std::uint8_t profile_level = 0;  // The profile_and_level_indication.
-    bool progressive = false;        // progressive_sequence.
-    std::uint8_t chroma_format = 0;  // 1 is 4:2:0, the only one supported.
-    bool load_intra = false;         // The header carried an intra quantiser matrix.
-    bool load_non_intra = false;     // The header carried a non-intra quantiser matrix.
+    std::uint32_t fps_num = 0;         // Frames per second, numerator, with the extension's factor.
+    std::uint32_t fps_den = 1;         // Frames per second, denominator.
+    std::uint32_t bit_rate = 0;        // bit_rate_value, in units of 400 bits per second.
+    std::uint8_t profile_level = 0;    // The profile_and_level_indication.
+    bool progressive = false;          // progressive_sequence.
+    std::uint8_t chroma_format = 0;    // 1 is 4:2:0, the only one supported.
+    bool load_intra = false;           // The header carried an intra quantiser matrix.
+    bool load_non_intra = false;       // The header carried a non-intra quantiser matrix.
 
     // The frame rate as a number.
-    double fps() const { return static_cast<double>(fps_num) / fps_den; }
+    [[nodiscard]] double fps() const { return static_cast<double>(fps_num) / fps_den; }
 };
 
 // A decoded picture: 8-bit Y, Cb, Cr planes, 4:2:0 (strides width, width / 2).
@@ -94,11 +92,9 @@ struct VideoStats {
     std::size_t sequences = 0;              // Sequence headers read.
     std::size_t gops = 0;                   // Groups of pictures read.
     std::size_t closed_gops = 0;            // Of those, the closed ones.
-    std::array<std::size_t, 3> pictures{};  // decoded, by type (I, P, B)
-    // B pictures without both references (the leading B pictures of an open
-    // GOP at the start): skipped.
-    std::size_t skipped_b = 0;
-    std::size_t frames_out = 0;                         // Frames handed out by next_frame().
+    std::array<std::size_t, 3> pictures{};  // Pictures decoded, by type (I, P, B).
+    std::size_t skipped_b = 0;   // B pictures skipped for want of both references (open GOP start).
+    std::size_t frames_out = 0;  // Frames handed out by next_frame().
     std::array<std::size_t, 4> dc_precision{};          // Pictures by intra_dc_precision.
     std::array<std::size_t, 2> q_scale_type{};          // Pictures by q_scale_type.
     std::array<std::size_t, 2> intra_vlc_format{};      // Pictures by intra_vlc_format.
@@ -113,14 +109,17 @@ struct VideoStats {
     std::size_t coded_blocks = 0;         // Blocks with coefficients.
 };
 
-// Zig-zag scan: coefficient i in transmission order is at raster position kZigZag[i].
+// Zig-zag scan: coefficient i in transmission order is at raster position kZigZag[i] (documented).
 extern const std::array<std::uint8_t, 64> kZigZag;
-// The alternate (vertical) scan.
+// The alternate (vertical) scan, in the same form as kZigZag (documented).
 extern const std::array<std::uint8_t, 64> kAlternateScan;
-// The default intra quantiser matrix, raster order.
+// The default intra quantiser matrix, raster order (documented).
 extern const std::array<std::uint8_t, 64> kDefaultIntraMatrix;
 
 // The decoder over one elementary stream.
+//
+// Owns the stream, the reference frames and the frames waiting to be handed out. It holds no lock:
+// one thread calls it at a time.
 class Mpeg2Decoder {
 public:
     // Takes the whole stream. Nothing is decoded until the sequence or a frame is asked for.
@@ -134,7 +133,7 @@ public:
     std::shared_ptr<const VideoFrame> next_frame();
 
     // What has been counted so far.
-    const VideoStats& stats() const { return m_stats; }
+    [[nodiscard]] const VideoStats& stats() const { return m_stats; }
 
 private:
     // Reads the next start code and what it introduces. False when the stream has run out.
@@ -146,8 +145,18 @@ private:
     // Decodes the picture whose header starts at `sc`; returns the offset of the start code
     // after its slices.
     std::size_t picture(std::size_t sc);
+    // Queues a decoded picture for output: a B picture at once, a reference frame held back
+    // until the next reference arrives, which it then replaces as the newer reference.
+    void output_picture(std::shared_ptr<const VideoFrame> frame);
+    // The forward and backward references of a picture of type `type` whose header is at `sc`;
+    // null where the picture has none. Throws VideoError for a P picture before any reference.
+    [[nodiscard]] std::array<std::shared_ptr<const VideoFrame>, 2> references(
+        PictureType type, std::size_t sc
+    ) const;
+    // Queues the held reference frame for output, if there is one.
+    void release_held();
     // The start code value (the byte after `00 00 01`) at `sc`, or -1 past the end of the data.
-    int code_at(std::size_t sc) const;
+    [[nodiscard]] int code_at(std::size_t sc) const;
 
     // The elementary stream.
     std::vector<std::uint8_t> m_data;

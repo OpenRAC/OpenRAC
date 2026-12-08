@@ -27,6 +27,7 @@ using openrac::platform::Layer;
 std::string read_file(const fs::path& path) {
     std::ifstream in(path);
     std::ostringstream text;
+
     text << in.rdbuf();
     return text.str();
 }
@@ -52,6 +53,7 @@ void test_lines_are_kept() {
 
     // A new file gets its format line first.
     ControlsFile fresh;
+
     CHECK(fresh.empty());
     fresh.set("bind_cross", "PadEast");
     CHECK(fresh.format() == openrac::platform::kControlsFormat);
@@ -64,9 +66,11 @@ void test_lines_are_kept() {
 // A newer build's file is read for what this build knows, and never written.
 void test_newer_format_is_read_only() {
     ControlsFile file = ControlsFile::parse("format = 9\nbind_cross = PadEast\nfuture = x\n");
+
     CHECK(file.read_only());
     CHECK(file.get("bind_cross") == "PadEast");
     const std::string before = file.text();
+
     file.set("bind_cross", "PadWest");
     CHECK(!file.erase("future"));
     CHECK(file.text() == before);
@@ -81,6 +85,7 @@ void test_layers_and_resets(const fs::path& dir) {
     std::ofstream(dir / "rac1.ini") << "format = 1\nbind_cross = PadNorth\nbind_select = none\n";
     Store store;
     int applied = 0;
+
     store.open(
         dir, "rac1", [&applied](const Store::PlayerBindings&, const openrac::platform::Players&) {
             ++applied;
@@ -89,12 +94,15 @@ void test_layers_and_resets(const fs::path& dir) {
     CHECK(applied == 1);
 
     const auto& cross = store.bindings().of(Button::Cross);
+
     CHECK(cross.key_count == 1 && cross.keys[0] == SDL_SCANCODE_J);  // the global's key
     CHECK(cross.pad_count == 1 && cross.pad[0].input.value == SDL_GAMEPAD_BUTTON_NORTH);
     const int c = openrac::platform::target_of(Button::Cross);
+
     CHECK(store.origins().keys[static_cast<std::size_t>(c)] == Layer::Global);
     CHECK(store.origins().pad[static_cast<std::size_t>(c)] == Layer::Game);
     const int sq = openrac::platform::target_of(Button::Square);
+
     CHECK(store.origins().pad[static_cast<std::size_t>(sq)] == Layer::Default);
     CHECK(store.bindings().of(Button::Select).pad_count == 0);  // unbound in the game
     CHECK(store.bindings().tuning.sticks[0].deadzone == 10);
@@ -119,6 +127,7 @@ void test_layers_and_resets(const fs::path& dir) {
     // The global back to the defaults: its bindings and settings go, the players stay.
     CHECK(store.reset(Scope::Global));
     const std::string global = read_file(dir / "global.ini");
+
     CHECK(global.find("bind_cross") == std::string::npos);
     CHECK(global.find("pad_left_deadzone") == std::string::npos);
     CHECK(global.find("player2 = auto") != std::string::npos);
@@ -138,6 +147,7 @@ void test_players_own_controls(const fs::path& dir) {
                                        "p1.bind_r1 = PadRightPaddle1\n";
     Store store;
     Store::PlayerBindings applied{};
+
     store.open(
         dir, "rac1", [&applied](const Store::PlayerBindings& b, const openrac::platform::Players&) {
             applied = b;
@@ -157,6 +167,7 @@ void test_players_own_controls(const fs::path& dir) {
     CHECK(pad0(1, Button::R1) == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     CHECK(store.bindings(1).tuning.sticks[1].invert_y);
     const int cross = openrac::platform::target_of(Button::Cross);
+
     CHECK(store.origins(1).pad[static_cast<std::size_t>(cross)] == Layer::GlobalPlayer);
     CHECK(store.origins(1).keys[static_cast<std::size_t>(cross)] == Layer::Global);
     CHECK(
@@ -184,6 +195,7 @@ void test_adopt(const fs::path& dir) {
     fs::create_directories(dir);
     std::ofstream(dir / "rac2.ini") << "format = 1\nbind_cross = PadEast\n";
     Store store;
+
     store.open(dir, "rac2", {});
     const int moved = store.adopt({
         {"bind_cross", "PadWest"},  // the game's file has it: it stays as the file says
@@ -202,6 +214,7 @@ void test_adopt(const fs::path& dir) {
 void test_poll(const fs::path& dir) {
     fs::create_directories(dir);
     Store store;
+
     store.open(dir, "rac3", {});
     CHECK(!store.poll(10.0));  // nothing changed
     std::ofstream(dir / "rac3.ini") << "format = 1\nbind_cross = PadEast\n";
@@ -220,6 +233,7 @@ void test_store_keeps_a_newer_file(const fs::path& dir) {
     fs::create_directories(dir);
     std::ofstream(dir / "rac4.ini") << "format = 7\nbind_cross = PadEast\n";
     Store store;
+
     store.open(dir, "rac4", {});
     CHECK(store.bindings().of(Button::Cross).pad[0].input.value == SDL_GAMEPAD_BUTTON_EAST);
     CHECK(!store.set(Scope::Game, "bind_cross", "PadWest"));
@@ -235,21 +249,27 @@ using openrac::platform::Players;
 // keyboard is player 1's only while no controller is.
 void test_default_players() {
     const Players players = openrac::platform::default_players();
+
     CHECK(openrac::platform::assign(players, {}) == (Assignment{{-1, -1}, 0}));
     const std::string one[] = {"a"};
+
     CHECK(openrac::platform::assign(players, one) == (Assignment{{0, -1}, -1}));
     const std::string three[] = {"a", "b", "c"};
+
     CHECK(openrac::platform::assign(players, three) == (Assignment{{0, 1}, -1}));
     // "keyboard" keeps the keyboard alongside the controller.
     Players always = players;
+
     always.wants[0] = openrac::platform::read_player("auto, keyboard");
     CHECK(openrac::platform::assign(always, one) == (Assignment{{0, -1}, 0}));
     // A fallback for player 2: theirs while only player 1 has a controller.
     Players second;
+
     second.wants[0] = openrac::platform::read_player("auto");
     second.wants[1] = openrac::platform::read_player("auto, keyboard-fallback");
     CHECK(openrac::platform::assign(second, one) == (Assignment{{0, -1}, 1}));
     const std::string two[] = {"a", "b"};
+
     CHECK(openrac::platform::assign(second, two) == (Assignment{{0, 1}, -1}));
 }
 
@@ -257,15 +277,19 @@ void test_default_players() {
 // "auto" takes what is left; the keyboard goes where it is named.
 void test_named_players() {
     Players players;
+
     players.wants[0] = openrac::platform::read_player("keyboard, pad-b, auto");
     players.wants[1] = openrac::platform::read_player("pad-a");
     const std::string both[] = {"pad-a", "pad-b"};
+
     CHECK(openrac::platform::assign(players, both) == (Assignment{{1, 0}, 0}));
     // Player 2's controller gone: player 2 has none (no "auto"), player 1 keeps theirs.
     const std::string b_only[] = {"pad-b"};
+
     CHECK(openrac::platform::assign(players, b_only) == (Assignment{{0, -1}, 0}));
     // Player 1's gone: their "auto" takes the one left, unless player 2 named it.
     const std::string a_c[] = {"pad-a", "pad-c"};
+
     CHECK(openrac::platform::assign(players, a_c) == (Assignment{{1, 0}, 0}));
 
     players.wants[0] = openrac::platform::read_player("none");
@@ -275,16 +299,31 @@ void test_named_players() {
     CHECK(openrac::platform::player_value(players.wants[1]) == "keyboard, auto");
 }
 
+// Pins today's behaviour of assign before a refactor splits it: two players naming one controller,
+// the first has it and the second none.
+void test_a_controller_two_players_name_is_the_first_ones() {
+    Players players;
+
+    players.wants[0] = openrac::platform::read_player("pad-a");
+    players.wants[1] = openrac::platform::read_player("pad-a");
+    const std::string one[] = {"pad-a"};
+
+    CHECK(openrac::platform::assign(players, one) == (Assignment{{0, -1}, -1}));
+}
+
 // The same model twice without serials is told apart by order; a serial is part of the id.
 void test_controller_ids() {
     CHECK(openrac::platform::controller_id("0300abcd", "", {}) == "0300abcd");
     const std::string one[] = {"0300abcd"};
+
     CHECK(openrac::platform::controller_id("0300abcd", "", one) == "0300abcd#2");
     const std::string two[] = {"0300abcd", "0300abcd#2"};
+
     CHECK(openrac::platform::controller_id("0300abcd", "", two) == "0300abcd#3");
     CHECK(openrac::platform::controller_id("0300abcd", "SN1", one) == "0300abcd-SN1");
     // The first gone, the next of the model takes its id back.
     const std::string second[] = {"0300abcd#2"};
+
     CHECK(openrac::platform::controller_id("0300abcd", "", second) == "0300abcd");
 }
 
@@ -295,6 +334,7 @@ void test_store_players(const fs::path& dir) {
     std::ofstream(dir / "rac1.ini") << "format = 1\nplayer1 = none\n";
     Store store;
     Players applied;
+
     store.open(dir, "rac1", [&applied](const Store::PlayerBindings&, const Players& players) {
         applied = players;
     });
@@ -303,6 +343,7 @@ void test_store_players(const fs::path& dir) {
     store.remember({{"pad-x", "Pad X", 1}, {"pad-y", "Pad Y", -1}});
     store.remember({{"pad-y", "Pad Y", 0}});
     const std::string devices = read_file(dir / "devices.ini");
+
     CHECK(devices.find("pad-x = Pad X") != std::string::npos);
     CHECK(devices.find("pad-y = Pad Y") != std::string::npos);
 }
@@ -312,6 +353,7 @@ void test_store_players(const fs::path& dir) {
 int main() {
     const fs::path dir = fs::temp_directory_path() / "openrac_controls_test";
     std::error_code error;
+
     fs::remove_all(dir, error);
     test_lines_are_kept();
     test_newer_format_is_read_only();
@@ -321,9 +363,11 @@ int main() {
     test_store_keeps_a_newer_file(dir / "newer");
     test_default_players();
     test_named_players();
+    test_a_controller_two_players_name_is_the_first_ones();
     test_controller_ids();
     test_store_players(dir / "players");
     test_players_own_controls(dir / "own");
     fs::remove_all(dir, error);
+
     return openrac::test::result();
 }

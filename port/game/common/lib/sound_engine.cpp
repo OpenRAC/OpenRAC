@@ -257,6 +257,8 @@ struct ReverbSetting {
 ReverbSetting g_reverb;
 std::uint32_t g_next_stream = 1;
 bool g_music_held = false;
+// openrac_sound_hold: the game is held by the port's menu.
+std::atomic<bool> g_sound_held = false;
 
 Stream* find_stream(std::uint32_t handle) {
     if ((handle & 0xFF000000u) != OPENRAC_STREAM_TAG) {
@@ -1034,6 +1036,17 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
             }
 
             return 0;
+        // snd_SetReverbEx: the reverb a level, a reverb box or a cutscene asks for (RAC1 sends it
+        // only through the batch).
+        case OPENRAC_SND_SET_REVERB_EX:  // core, type, depth, delay, feedback
+            // Five words, or the request is not whole and sets nothing.
+            if (size >= 20) {
+                openrac_sound_set_reverb(
+                    word(d, 0), word(d, 1), word(d, 2), word(d, 3), word(d, 4)
+                );
+            }
+
+            return 0;
         default:
             return 0;
     }
@@ -1277,9 +1290,18 @@ void openrac_stream_set_volume(uint32_t stream, int32_t volume) {
     }
 }
 
+void openrac_sound_hold(int held) {
+    g_sound_held = held != 0;
+}
+
 void openrac_sound_render_float(float* interleaved, size_t frames) {
     std::lock_guard lock(g_lock);
     const std::span out(interleaved, frames * 2);
+    // While the port's menu holds the game, the device plays silence.
+    if (g_sound_held) {
+        std::fill(out.begin(), out.end(), 0.0f);
+        return;
+    }
     player().render(out);
     mix_streams(out);
     mix_mod_voices(out);

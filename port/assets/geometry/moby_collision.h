@@ -44,50 +44,55 @@ namespace openrac::assets::rac1 {
 
 // One primitive, kept as its eight words so floats keep their bits.
 struct MobyCollisionPrimitive {
-    std::array<u32, 8> raw{};
+    std::array<u32, 8> raw{};  // the primitive's words as stored
 
-    s8 kind() const { return static_cast<s8>(raw[0] & 0xff); }
+    // Returns the kind at +0 (1..4, as the file comment lists).
+    [[nodiscard]] s8 kind() const { return static_cast<s8>(raw[0] & 0xff); }
 
-    u8 byte1() const { return static_cast<u8>(raw[0] >> 8); }
+    // Returns the byte at +1 (4 on every retail primitive, not read).
+    [[nodiscard]] u8 byte1() const { return static_cast<u8>(raw[0] >> 8); }
 
-    s16 mask() const { return static_cast<s16>(raw[0] >> 16); }
+    // Returns the mask at +2: bits 0 and 1 choose the queries; negative on the last primitive.
+    [[nodiscard]] s16 mask() const { return static_cast<s16>(raw[0] >> 16); }
 
     // +4 as s32: kind 2's joint.
-    s32 word4() const { return static_cast<s32>(raw[1]); }
+    [[nodiscard]] s32 word4() const { return static_cast<s32>(raw[1]); }
 
     // +4 and +6 as s16: kind 4's joints.
-    std::array<s16, 2> joints() const {
+    [[nodiscard]] std::array<s16, 2> joints() const {
         return {static_cast<s16>(raw[1] & 0xffff), static_cast<s16>(raw[1] >> 16)};
     }
 
     // The float at word i (+4 * i).
-    f32 f(std::size_t i) const;
+    [[nodiscard]] f32 f(std::size_t i) const;
 
     bool operator==(const MobyCollisionPrimitive&) const = default;
 };
 
+// A class's collision blob, read.
 struct MobyCollision {
-    std::array<u16, 2> joint_counts{};  // posed for flag-0x4 queries, for the others
-    std::vector<MobyCollisionPrimitive> primitives;
-    std::vector<std::array<s16, 4>> vertices;  // x, y, z, pad
-    std::vector<std::array<u8, 4>> faces;      // v0, v1, v2, type
+    std::array<u16, 2> joint_counts{};               // posed for flag-0x4 queries, for the others
+    std::vector<MobyCollisionPrimitive> primitives;  // in blob order; the last has a negative mask
+    std::vector<std::array<s16, 4>> vertices;        // x, y, z, pad
+    std::vector<std::array<u8, 4>> faces;            // v0, v1, v2, type
 
     // The blob's size in bytes.
-    std::size_t size() const;
+    [[nodiscard]] std::size_t size() const;
 
     bool operator==(const MobyCollision&) const = default;
 };
 
-// Throws on section sizes that are not whole records, a primitive list
+// Reads a collision blob. Throws on section sizes that are not whole records, a primitive list
 // without its end bit (or with an early one), or a face past the vertices.
 MobyCollision parse_moby_collision(ByteView blob);
 
 // The collision of a class blob, or nothing when class +0x10 is 0.
 std::optional<MobyCollision> moby_class_collision(ByteView class_blob);
 
+// One class's collision.
 struct LevelMobyCollision {
-    s32 o_class = 0;
-    MobyCollision collision;
+    s32 o_class = 0;          // the class number
+    MobyCollision collision;  // its collision blob
 };
 
 // Every class of a level that has a collision blob, in table order.

@@ -58,12 +58,14 @@ inline void report(std::string_view where, std::string_view what, Reporter repor
     if (reporter == nullptr) {
         reporter = report_to_log;
     }
+
     reporter(message.data());
 }
 
 // Reports the exception being handled as report() does: its what() for a std::exception,
 // `unknown exception` for anything else thrown. Called only from inside a catch block.
 inline void report_current_exception(std::string_view where, Reporter reporter) noexcept {
+    // Rethrowing the exception being handled is the way to learn its type.
     try {
         throw;
     } catch (const std::exception& exception) {
@@ -87,11 +89,13 @@ std::invoke_result_t<Body> call(
     Body&& body,
     Reporter reporter = report_to_log
 ) noexcept {
+    // Every exception stops here: none may reach the C caller.
     try {
         return std::invoke(std::forward<Body>(body));
     } catch (...) {
         report_current_exception(where, reporter);
     }
+
     return failure;
 }
 
@@ -100,6 +104,7 @@ std::invoke_result_t<Body> call(
 template <typename Body>
     requires std::invocable<Body> && std::is_void_v<std::invoke_result_t<Body>>
 void call(std::string_view where, Body&& body, Reporter reporter = report_to_log) noexcept {
+    // Every exception stops here: none may reach the C caller.
     try {
         std::invoke(std::forward<Body>(body));
     } catch (...) {

@@ -415,6 +415,10 @@ static int file_fate[MAX_FILES];
 static long file_read[MAX_FILES];
 /* Whether each open file is another game's (read only, "The other games' saves"). */
 static int file_foreign[MAX_FILES];
+/* The save each file held when the game opened it to write, while it held a player's game; NULL
+ * otherwise ("A save the game clears"). */
+static uint8_t* file_before[MAX_FILES];
+static long file_before_size[MAX_FILES];
 
 /* The save the game in progress came from or last went to (game_host.h). */
 int openrac_game_save_in_use = -1;
@@ -460,6 +464,37 @@ static void mark_path(const char* save_path, char* out, size_t size) {
     }
 }
 
+/* The whole file at `path` in a buffer the caller frees, its length in `size_out`; NULL for a file
+ * that is missing, empty or cannot be read whole. */
+static uint8_t* read_whole(const char* path, long* size_out) {
+    FILE* f = fopen(path, "rb");
+    if (f == NULL) {
+        return NULL;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    const long size = ftell(f);
+    if (size <= 0 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    uint8_t* bytes = (uint8_t*)malloc((size_t)size);
+    if (bytes == NULL) {
+        fclose(f);
+        return NULL;
+    }
+    const size_t read = fread(bytes, 1, (size_t)size, f);
+    fclose(f);
+    if (read != (size_t)size) {
+        free(bytes);
+        return NULL;
+    }
+    *size_out = size;
+    return bytes;
+}
+
 /* Whether the file at `path` holds a game the player saved, rather than one of the blank slots the
  * game writes when it makes its folder on a fresh card. The host answers it: save_info reads the
  * save and says whether it is one the game would load (game_host.h, rac1/host/play.c). Without a
@@ -468,31 +503,15 @@ static int players_save(const char* path, long* size_out, int32_t* seconds_out) 
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_info == NULL) {
         return 0;
     }
-    FILE* f = fopen(path, "rb");
-    if (f == NULL) {
-        return 0;
-    }
-    if (fseek(f, 0, SEEK_END) != 0) {
-        fclose(f);
-        return 0;
-    }
-    const long size = ftell(f);
-    if (size <= 0 || fseek(f, 0, SEEK_SET) != 0) {
-        fclose(f);
-        return 0;
-    }
-    uint8_t* bytes = (uint8_t*)malloc((size_t)size);
+    long size = 0;
+    uint8_t* bytes = read_whole(path, &size);
     if (bytes == NULL) {
-        fclose(f);
         return 0;
     }
-    const size_t read = fread(bytes, 1, (size_t)size, f);
-    fclose(f);
     int32_t level = 0, bolts = 0, gold_bolts = 0, seconds = 0;
-    const int real = read == (size_t)size
-                     && openrac_game_play_host->save_info(
-                            bytes, (uint32_t)size, &level, &bolts, &gold_bolts, &seconds
-                        ) != 0;
+    const int real = openrac_game_play_host
+                         ->save_info(bytes, (uint32_t)size, &level, &bolts, &gold_bolts, &seconds)
+                     != 0;
     free(bytes);
     if (size_out != NULL) {
         *size_out = size;
@@ -742,6 +761,146 @@ static int is_there(const char* path) {
     return 1;
 }
 
+/* ---- A save the game clears ----
+ *
+ * The game can empty a slot that holds a player's game: its card page's "create a new save" writes
+ * every slot blank (Going Commando offers it when its folder lists a file it does not know), and it
+ * deletes a folder it takes for damaged. Before the first such loss of a run, the game's folder is
+ * copied into `.backup_<seconds>_before_the_game_cleared_a_save` on its card, the form the
+ * launcher's save manager lists and restores (launcher/core/src/saves.rs, backup_card). The game
+ * still does what it asked; the backup only keeps a way back. */
+
+/* This run's backup folder, "" until the game first clears a save. */
+static char backup_dir[1024];
+
+/* The part of `path` after its last separator. */
+static const char* base_name(const char* path) {
+    const char* slash = strrchr(path, '/');
+    const char* back = strrchr(path, '\\');
+    if (back != NULL && (slash == NULL || back > slash)) {
+        slash = back;
+    }
+    return slash != NULL ? slash + 1 : path;
+}
+
+/* The folder `path` is in: `path` up to the separator before its last part; 0 when it has no
+ * folder or the folder does not fit `out`. */
+static int folder_of(const char* path, char* out, size_t size) {
+    const size_t length = (size_t)(base_name(path) - path);
+    /* A separator and at least one character before it. */
+    if (length < 2 || length > size) {
+        return 0;
+    }
+    memcpy(out, path, length - 1);
+    out[length - 1] = '\0';
+    return 1;
+}
+
+/* Copies each file of the folder `dir` into the folder `data` names. */
+static void copy_into_backup(const char* dir, const char* name, void* data) {
+    char from[1100], to[1100];
+    if (snprintf(from, sizeof from, "%s/%s", dir, name) >= (int)sizeof from
+        || snprintf(to, sizeof to, "%s/%s", (const char*)data, name) >= (int)sizeof to) {
+        return;
+    }
+    /* Only files: "." and ".." and any folder inside are no part of a save. */
+    if (!is_dir(from)) {
+        copy_file(from, to);
+    }
+}
+
+/* Makes this run's backup of the game's folder `folder` (the folder of the save being cleared, as
+ * it is now); 0 when it cannot be made. */
+static int start_backup(const char* folder) {
+    char card[1024], copy[1100];
+    /* The card is the folder the game's folder is in. */
+    if (!folder_of(folder, card, sizeof card)
+        || snprintf(
+               backup_dir,
+               sizeof backup_dir,
+               "%s/.backup_%lld_before_the_game_cleared_a_save",
+               card,
+               (long long)time(NULL)
+           ) >= (int)sizeof backup_dir
+        || snprintf(copy, sizeof copy, "%s/%s", backup_dir, base_name(folder))
+               >= (int)sizeof copy) {
+        backup_dir[0] = '\0';
+        return 0;
+    }
+    make_dir(backup_dir);
+    make_dir(copy);
+    /* A folder that cannot be listed leaves no backup to restore from. */
+    if (!is_dir(copy) || !each_name(folder, copy_into_backup, copy)) {
+        backup_dir[0] = '\0';
+        return 0;
+    }
+    fprintf(stderr, "[info] the game cleared a save; the card before it is in %s\n", backup_dir);
+    return 1;
+}
+
+/* Puts `bytes`, the player's save the game is clearing at `path`, into this run's backup. */
+static void keep_cleared_save(const char* path, const uint8_t* bytes, long size) {
+    char folder[1024], kept[1300];
+    if (!folder_of(path, folder, sizeof folder)) {
+        return;
+    }
+    /* One backup a run: a new game written over all slots is one loss, not four. */
+    if (backup_dir[0] == '\0' && !start_backup(folder)) {
+        return;
+    }
+    if (snprintf(kept, sizeof kept, "%s/%s/%s", backup_dir, base_name(folder), base_name(path))
+        >= (int)sizeof kept) {
+        return;
+    }
+    FILE* f = fopen(kept, "wb");
+    if (f == NULL) {
+        return;
+    }
+    fwrite(bytes, 1, (size_t)size, f);
+    fclose(f);
+}
+
+/* The player's save at `path` in a buffer the caller frees, before the game writes over it; NULL
+ * for a slot that holds no game. */
+static uint8_t* players_save_bytes(const char* path, long* size_out) {
+    if (openrac_game_play_host == NULL || openrac_game_play_host->save_info == NULL
+        || save_slot_of(base_name(path)) < 0) {
+        return NULL;
+    }
+    uint8_t* bytes = read_whole(path, size_out);
+    int32_t level = 0, bolts = 0, gold_bolts = 0, seconds = 0;
+    /* A blank slot has nothing to lose. */
+    if (bytes != NULL
+        && openrac_game_play_host->save_info(
+               bytes, (uint32_t)*size_out, &level, &bolts, &gold_bolts, &seconds
+           ) == 0) {
+        free(bytes);
+        return NULL;
+    }
+    return bytes;
+}
+
+/* Starts this run's backup before the game deletes the file at `path`, when a save beside it
+ * holds a player's game. */
+static void keep_folder_before_delete(const char* path) {
+    char folder[1024], save[1300], name[64];
+    /* Without the host's save names no slot can be read. */
+    if (openrac_game_play_host == NULL || openrac_game_play_host->save_file == NULL
+        || !folder_of(path, folder, sizeof folder)) {
+        return;
+    }
+
+    /* Any slot with a game in it is worth the copy. */
+    for (int slot = 0; slot < openrac_game_play_host->save_slots; slot++) {
+        if (snprintf(name, sizeof name, openrac_game_play_host->save_file, slot) < (int)sizeof name
+            && snprintf(save, sizeof save, "%s/%s", folder, name) < (int)sizeof save
+            && is_a_players_save(save)) {
+            start_backup(folder);
+            return;
+        }
+    }
+}
+
 /* What the filter makes of opening `path` with `mode`. */
 static int fate_of(const char* path, int mode) {
     if (card_mode == CARD_PASS || (mode & (2 | 0x200)) == 0) {
@@ -822,6 +981,11 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
     }
     files[fd] = f;
     snprintf(file_paths[fd], sizeof file_paths[fd], "%s", path);
+    file_before[fd] = NULL;
+    /* A player's save opened to be written as asked: kept until the close shows what it became. */
+    if (fate == FATE_ASKED && !foreign && (mode & (2 | 0x200)) != 0) {
+        file_before[fd] = players_save_bytes(path, &file_before_size[fd]);
+    }
     file_written[fd] = 0;
     file_fate[fd] = fate;
     file_read[fd] = 0;
@@ -840,6 +1004,15 @@ int openrac_lib_sceMcClose(int fd) {
     }
     fclose(files[fd]);
     files[fd] = NULL;
+
+    /* A player's game the write left a blank slot: the card page's new save. */
+    if (file_before[fd] != NULL && file_written[fd] && !is_a_players_save(file_paths[fd])) {
+        keep_cleared_save(file_paths[fd], file_before[fd], file_before_size[fd]);
+    }
+
+    free(file_before[fd]);
+    file_before[fd] = NULL;
+
     /* Another game's save read: nothing of this game's to mark or take as the game in progress. */
     if (file_foreign[fd]) {
         file_foreign[fd] = 0;
@@ -971,6 +1144,25 @@ int openrac_lib_sceMcDelete(int port, int slot, gaddr name) {
     if (card_mode != CARD_PASS) {
         return finish(MC_DELETE, MC_OK);
     }
+
+    /* A file of a folder that holds a player's game: the card, and the file if it is a game, are
+     * kept before it goes. */
+    if (!is_dir(path)) {
+        long size = 0;
+        uint8_t* bytes = players_save_bytes(path, &size);
+
+        /* The first file the game deletes may be its icon: the whole folder is copied then. */
+        if (backup_dir[0] == '\0') {
+            keep_folder_before_delete(path);
+        }
+
+        /* A game deleted after the run's backup was made is added to it. */
+        if (bytes != NULL) {
+            keep_cleared_save(path, bytes, size);
+            free(bytes);
+        }
+    }
+
     if (remove(path) == 0) {
         return finish(MC_DELETE, MC_OK);
     }

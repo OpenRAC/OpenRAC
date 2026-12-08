@@ -57,13 +57,15 @@ namespace openrac::renderer::world {
 
 // The GS TEST_1 register's fields (public GS documentation, register 0x47).
 struct Test1 {
-    bool ate = false;
-    std::uint8_t atst = 0;  // 0 NEVER, 1 ALWAYS, 2 LESS, 3 LEQUAL, 4 EQUAL, 5 GEQUAL, 6 GREATER, 7 NOTEQUAL
-    std::uint8_t aref = 0;
+    bool ate = false;  // alpha test on
+    std::uint8_t atst =
+        0;  // 0 NEVER, 1 ALWAYS, 2 LESS, 3 LEQUAL, 4 EQUAL, 5 GEQUAL, 6 GREATER, 7 NOTEQUAL
+    std::uint8_t aref = 0;   // alpha reference
     std::uint8_t afail = 0;  // 0 KEEP, 1 FB_ONLY, 2 ZB_ONLY, 3 RGB_ONLY
-    bool zte = false;
-    std::uint8_t ztst = 0;  // 0 NEVER, 1 ALWAYS, 2 GEQUAL, 3 GREATER
+    bool zte = false;        // depth test on
+    std::uint8_t ztst = 0;   // 0 NEVER, 1 ALWAYS, 2 GEQUAL, 3 GREATER
 
+    // Splits a TEST_1 value into its fields.
     static constexpr Test1 decode(std::uint64_t v) {
         return Test1{
             (v & 1) != 0,
@@ -77,11 +79,12 @@ struct Test1 {
 
     // True for "As >= AREF writes Z, else colour only" (ATE, GEQUAL,
     // RGB_ONLY, ZTE, ZTST GEQUAL): the form of every world pass.
-    constexpr bool is_z_write_split() const {
+    [[nodiscard]] constexpr bool is_z_write_split() const {
         return ate && atst == 5 && afail == 3 && zte && ztst == 2;
     }
 };
 
+// The TEST_1 values the world's draws set (documented: ReRAC gs_state.rs).
 namespace test1 {
 inline constexpr std::uint64_t kWorld = 0x5360b;
 inline constexpr std::uint64_t kTieSecondList = 0x5340b;
@@ -94,6 +97,7 @@ inline constexpr std::uint64_t kSkyTextured = 0x3180b;
 inline constexpr std::uint64_t kHud = 0x5380b;
 }  // namespace test1
 
+// The alpha references of those values.
 inline constexpr std::uint8_t kArefWorld = Test1::decode(test1::kWorld).aref;
 inline constexpr std::uint8_t kArefShrubOpaque = Test1::decode(test1::kShrubOpaqueList).aref;
 inline constexpr std::uint8_t kArefShrubFading = Test1::decode(test1::kShrubFadingList).aref;
@@ -102,18 +106,22 @@ inline constexpr std::uint8_t kArefMobyFading = Test1::decode(test1::kMobyFading
 // The range of the chip's alpha values (0..0xff, 0x80 = 1.0) a texture or a
 // set of vertex colours can produce.
 struct AlphaRange {
-    std::uint8_t min = 0x80;
-    std::uint8_t max = 0x80;
+    std::uint8_t min = 0x80;  // lowest alpha
+    std::uint8_t max = 0x80;  // highest alpha
 
+    // Returns the range of a fully opaque source (0x80 alone).
     static constexpr AlphaRange opaque() { return {0x80, 0x80}; }
 
     // The range of `values`; opaque() when empty.
     static AlphaRange of(std::span<const std::uint8_t> values);
+    // The same for a list of values.
     static AlphaRange of(std::initializer_list<std::uint8_t> values);
 
-    AlphaRange united(AlphaRange other) const;
+    // Returns the smallest range that holds both.
+    [[nodiscard]] AlphaRange united(AlphaRange other) const;
 
-    bool is_opaque() const { return min == 0x80 && max == 0x80; }
+    // True when every value is 0x80.
+    [[nodiscard]] bool is_opaque() const { return min == 0x80 && max == 0x80; }
 
     bool operator==(const AlphaRange&) const = default;
 };
@@ -133,31 +141,34 @@ enum class GsPass : std::uint8_t {
 
 // What a fragment shader discards for its half of the alpha-test split.
 enum class AlphaDiscard : std::uint8_t {
-    None,
+    None,       // no discard
     Below,      // As < AREF: the passing half
     AtOrAbove,  // As >= AREF: the failing half
 };
 
+// The GS blend a pass needs, as a GL blend set-up.
 enum class BlendEquation : std::uint8_t {
-    None,
+    None,      // no blending
     Mix,       // ALPHA_1 0x44, premultiplied: ONE, ONE_MINUS_SRC_ALPHA
     Add,       // ALPHA_1 0x48, premultiplied with alpha 0: the same function
     Subtract,  // reverse subtract, ONE, ONE
 };
 
+// A pass's GL state: blend, Z write, depth test and alpha discard.
 struct GsState {
-    BlendEquation blend = BlendEquation::None;
-    bool depth_write = true;
-    bool depth_test = true;  // GEQUAL when on, ALWAYS when off
-    AlphaDiscard discard = AlphaDiscard::None;
+    BlendEquation blend = BlendEquation::None;  // the blend
+    bool depth_write = true;                    // Z written
+    bool depth_test = true;                     // GEQUAL when on, ALWAYS when off
+    AlphaDiscard discard = AlphaDiscard::None;  // the alpha-test half kept
 };
 
+// Returns the GL state for `pass`.
 GsState state_of(GsPass pass);
 
 // One draw: the pass and the AREF its alpha-test half uses.
 struct GsDraw {
-    GsPass pass = GsPass::Opaque;
-    std::uint8_t aref = 0;
+    GsPass pass = GsPass::Opaque;  // the pass
+    std::uint8_t aref = 0;         // its AREF
 
     bool operator==(const GsDraw&) const = default;
 };

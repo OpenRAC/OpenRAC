@@ -26,6 +26,9 @@ pub const INDEX: &str = "openrac-mods.json";
 pub const SUMS: &str = "SHA256SUMS";
 /// The tag of the release a mods repository publishes its index in (index.rs).
 pub const INDEX_TAG: &str = "index";
+/// The kind of a shared map (a level made in OpenRAC Editor, maps.rs), in a manifest and in
+/// sources.json.
+pub const MAP: &str = "map";
 /// The largest file fetched (a mod's archive, a repository's).
 pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// The most of a manifest read out of an archive.
@@ -429,9 +432,9 @@ pub struct RemoteMod {
     pub homepage: String,
     /// Its folder in the repository, "" for the top.
     pub path: String,
-    /// "native" (a library the game loads: code), "script" (Luau the game runs sandboxed) or "pack"
-    /// (textures, models, levels).
-    #[ts(type = "\"native\" | \"script\" | \"pack\"")]
+    /// "native" (a library the game loads: code), "script" (Luau the game runs sandboxed), "pack"
+    /// (textures, models, levels) or "map" (a level made in OpenRAC Editor, data only).
+    #[ts(type = "\"native\" | \"script\" | \"pack\" | \"map\"")]
     pub kind: String,
     pub games: BTreeMap<String, Vec<String>>,
     pub api: Option<String>,
@@ -519,6 +522,11 @@ pub fn asset_name(id: &str, version: &str, platform: &str) -> String {
     format!("{id}-{version}-{platform}.zip")
 }
 
+/// A map's release file for one disc: `<id>-<version>-<disc>.openrac-map`.
+pub fn map_name(id: &str, version: &str, disc: &str) -> String {
+    format!("{id}-{version}-{disc}{}", crate::maps::SUFFIX)
+}
+
 /// `SHA256SUMS`: file name → hash (lower case). A `*` before the name (binary mode) is allowed.
 pub fn parse_sums(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
@@ -598,6 +606,40 @@ fn describe(
     let text = |k: &str| raw.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let format = raw.get("format").and_then(Value::as_u64).unwrap_or(0);
     let folder = folder_of(path);
+    if text("type") == MAP {
+        // A shared map (openrac-mods docs/MAPS.md): one .openrac-map per disc on its release.
+        let id = text("id");
+        if !plugins::valid_id(&id) || plugins::parse_version(&text("version")).is_none() {
+            return Err(format!("{path}: a map needs an id and a version."));
+        }
+        let games: BTreeMap<String, Vec<String>> =
+            serde_json::from_value(raw.get("games").cloned().unwrap_or(Value::Null))
+                .map_err(|_| format!("{path}: a map must name its discs."))?;
+        let why = if !games.contains_key(game) {
+            Some("Not for this game.".to_string())
+        } else if !games.get(game).is_some_and(|d| d.iter().any(|d| d == version)) {
+            Some(format!("This map is not for this disc ({version})."))
+        } else {
+            None
+        };
+        return Ok(RemoteMod {
+            installed: installed.get(&id).cloned(),
+            id,
+            name: text("name"),
+            version: text("version"),
+            author: text("author"),
+            description: text("description"),
+            homepage: text("homepage"),
+            path: folder,
+            kind: MAP.into(),
+            games,
+            api: None,
+            compatible: why.is_none(),
+            why,
+            asset: None,
+            tag: None,
+        });
+    }
     if format == 1 || format == 5 {
         // A data pack (extractor/MODDING.md): named after its folder, or the repository.
         let id = if format == 5 {
@@ -625,7 +667,7 @@ fn describe(
             (
                 false,
                 Some(if pack_game != game {
-                    format!("It is a pack for {pack_game}, not this game.")
+                    "Not for this game.".to_string()
                 } else {
                     format!("This audio recipe is not for this disc ({version}).")
                 }),
@@ -655,7 +697,7 @@ fn describe(
             m.games
                 .get(game)
                 .filter(|d| d.iter().any(|d| d == version))
-                .ok_or_else(|| format!("Not for this game's disc ({game}, {version})."))?;
+                .ok_or_else(|| format!("Not for this disc ({version})."))?;
             if m.api.is_some() {
                 m.check_api_compatibility()
             } else {
@@ -859,6 +901,20 @@ fn read_github(
                     }
                 }
             }
+        } else if m.kind == MAP {
+            // A map: its file for this disc, from a release, checked by digest or SHA256SUMS.
+            let name = map_name(&m.id, &m.version, version);
+            match eligible.iter().find(|r| r.asset(&name).is_some() && r.checkable(&name)) {
+                Some(r) => {
+                    m.asset = Some(name);
+                    m.tag = Some(r.tag_name.clone());
+                }
+                None if m.compatible => {
+                    m.compatible = false;
+                    m.why = Some(format!("No release has this map for your disc, checked by a SHA-256 ({name})."));
+                }
+                None => {}
+            }
         } else {
             // A script mod or a data pack: its joined archive from a release when there is one
             // (checked against GitHub's digest or SHA256SUMS), else the repository's own files.
@@ -968,10 +1024,12 @@ fn read_git(url: &str, ctx: (&str, &str, Option<&str>, &Path)) -> Result<(Previe
     for path in discover(&paths, index.as_ref())? {
         let raw: Value = json(&std::fs::read(root.join(&path)).map_err(|e| e.to_string())?, &path)?;
         let mut m = describe(&raw, &path, &name, game, version, platform, &installed)?;
-        if m.kind == "native" && m.compatible {
+        if (m.kind == "native" || m.kind == MAP) && m.compatible {
             m.compatible = false;
-            m.why =
-                Some("A native mod is installed built, from a release, which only GitHub's are read for yet.".into());
+            m.why = Some(format!(
+                "A {} is installed from a release, which only GitHub's are read for yet.",
+                if m.kind == MAP { "map" } else { "native mod" }
+            ));
         }
         mods.push(m);
     }
@@ -1005,9 +1063,13 @@ pub struct ModSource {
     pub tag: Option<String>,
     #[serde(default)]
     pub commit: Option<String>,
-    /// "native", "script" or "pack".
+    /// "native", "script", "pack" or "map".
     #[serde(default)]
     pub kind: String,
+    /// A map's packs, by disc: each disc's copy is made from that disc, at the version added.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, MapPack>>", optional)]
+    pub maps: BTreeMap<String, MapPack>,
     /// Kept at this version: no update is offered.
     #[serde(default)]
     pub pin: bool,
@@ -1038,6 +1100,31 @@ pub struct ModSource {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, type = "Record<string, Record<string, unknown>>")]
     pub settings: BTreeMap<String, serde_json::Map<String, Value>>,
+}
+
+/// One disc's copy of a map installed from a repository: its pack in the overrides.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MapPack {
+    pub pack: String,
+    pub version: String,
+}
+
+/// Forgets the disc of a map whose pack `pack` was removed from the overrides, and the map when no
+/// disc is left: it shows as not installed again. Other packs are not a map's: nothing changes.
+pub fn forget_map_pack(dir: &Path, pack: &str) -> Result<(), String> {
+    let mut sources = read_sources(dir);
+    let mut changed = false;
+    for s in sources.mods.values_mut().filter(|s| s.kind == MAP) {
+        let before = s.maps.len();
+        s.maps.retain(|_, m| m.pack != pack);
+        changed |= s.maps.len() != before;
+    }
+    if !changed {
+        return Ok(());
+    }
+    sources.mods.retain(|_, s| s.kind != MAP || !s.maps.is_empty());
+    write_sources(dir, &sources)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -1104,6 +1191,16 @@ pub struct Context<'a> {
     pub platform: Option<&'a str>,
     pub fetch: &'a dyn Fetch,
     pub hosts: Hosts,
+    /// Where a map is made into a pack (maps.rs); None where the game is not set up for maps.
+    pub maps: Option<MapTarget<'a>>,
+}
+
+/// The folders a map needs: the game's overrides, the extracted levels and the disc's files.
+#[derive(Debug, Clone, Copy)]
+pub struct MapTarget<'a> {
+    pub overrides: &'a Path,
+    pub levels: &'a Path,
+    pub disc: &'a Path,
 }
 
 impl Context<'_> {
@@ -1131,6 +1228,8 @@ pub enum RemoteInstalled {
     Plugin { id: String, name: String, version: String, replaced: bool, enabled: bool },
     /// A data pack, its files in `path`: the overrides' to add (actions.json `overrides-add`).
     Pack { id: String, version: String, path: String },
+    /// A shared map, made into the overrides' pack `pack` from the player's disc (maps.rs).
+    Map { id: String, name: String, version: String, pack: String, replaced: bool },
 }
 
 /// Installs mod `id` of the repository at `url`: a native mod's built archive for this computer,
@@ -1187,7 +1286,11 @@ pub fn install_checked(
             None => Ok(None),
         }
     };
-    let result = if m.kind == "native" {
+    let result = if m.kind == MAP {
+        let r = release(&m.tag).ok_or("the release went away while it was read")?;
+        let sums = sums_of(&r)?;
+        install_map(ctx, &m, &r, sums.as_deref(), expected)?
+    } else if m.kind == "native" {
         let r = release(&m.tag).ok_or("the release went away while it was read")?;
         let name = m.asset.clone().ok_or("no asset")?;
         let asset = r.asset(&name).ok_or("no asset")?;
@@ -1286,6 +1389,11 @@ pub fn install_checked(
     let mut sources = read_sources(ctx.dir);
     let pin = sources.mods.get(&m.id).is_some_and(|s| s.pin);
     let auto = sources.mods.get(&m.id).is_some_and(|s| s.auto);
+    // A map keeps the other discs' packs it made; this disc's is the one just made.
+    let mut maps = sources.mods.get(&m.id).filter(|s| s.kind == MAP).map(|s| s.maps.clone()).unwrap_or_default();
+    if let RemoteInstalled::Map { pack, version, .. } = &result {
+        maps.insert(ctx.version.to_string(), MapPack { pack: pack.clone(), version: version.clone() });
+    }
     let (pin_reason, skip) =
         sources.mods.get(&m.id).filter(|s| s.pin).map_or((None, None), |s| (s.pin_reason.clone(), s.skip.clone()));
     sources.mods.insert(
@@ -1297,6 +1405,7 @@ pub fn install_checked(
             tag: m.tag.clone(),
             commit: preview.commit.clone(),
             kind: m.kind.clone(),
+            maps,
             pin,
             sums: None,
             auto,
@@ -1308,6 +1417,56 @@ pub fn install_checked(
     );
     write_sources(ctx.dir, &sources)?;
     Ok(result)
+}
+
+/// Installs map `m` for this disc from release `r`: its file downloaded, checked against the
+/// release's hashes and the mod index's (`expected`, with the map id it names), then made into a pack
+/// from the player's own disc (maps.rs). A pack this mod made for the disc before under another id
+/// is removed, so an update never leaves the old planet behind.
+fn install_map(
+    ctx: &Context,
+    m: &RemoteMod,
+    r: &Release,
+    sums: Option<&str>,
+    expected: Option<&crate::index::Asset>,
+) -> Result<RemoteInstalled, String> {
+    let target = ctx.maps.ok_or("Maps need this game set up for them: run Setup first.")?;
+    let name = m.asset.clone().ok_or("no map file for this disc")?;
+    if expected.is_some_and(|want| want.size > MAX_BYTES) {
+        return Err(format!("{name} is too large to be a map."));
+    }
+    let asset = r.asset(&name).ok_or("no map file for this disc")?;
+    let bytes = ctx.fetch.get(&asset.browser_download_url, false)?;
+    verify(&bytes, &name, asset.sha256().as_deref(), sums)?;
+    check_expected(&bytes, &name, expected)?;
+    let scratch = plugins::Scratch::new(ctx.dir, "map")?;
+    let file = scratch.0.join(&name);
+    std::fs::write(&file, &bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+    let about = crate::maps::about(&file)?;
+    let text = |k: &str| about.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    if let Some(want) = expected.and_then(|e| e.map_id.as_deref()) {
+        if text("id") != want {
+            return Err(format!("{name} is another map than the mod list names: it is not installed."));
+        }
+    }
+    if text("disc") != ctx.version {
+        return Err(format!("{name} is not made from your disc ({}): it is not installed.", ctx.version));
+    }
+    let before = read_sources(ctx.dir).mods.get(&m.id).and_then(|s| s.maps.get(ctx.version).cloned());
+    let game = crate::maps::Game { levels: target.levels, disc: target.disc, version: ctx.version };
+    let added = crate::maps::add(&file, target.overrides, &game)?;
+    if let Some(old) = before.filter(|old| old.pack != added.pack) {
+        if let Err(e) = crate::overrides::remove(target.overrides, &old.pack) {
+            crate::launcher_log::line(&format!("map {}: the old pack {} stays: {e}", m.id, old.pack));
+        }
+    }
+    Ok(RemoteInstalled::Map {
+        id: m.id.clone(),
+        name: if added.name.is_empty() { m.name.clone() } else { added.name },
+        version: m.version.clone(),
+        pack: added.pack,
+        replaced: added.replaced,
+    })
 }
 
 /// A newer version of an installed mod.
@@ -1337,20 +1496,29 @@ pub fn check_updates(ctx: &Context) -> (Vec<Update>, Vec<String>) {
         if s.pin {
             continue;
         }
+        // A map is updated per disc: only where it was added, from that copy's version.
+        let have = if s.kind == MAP {
+            match s.maps.get(ctx.version) {
+                Some(copy) => copy.version.clone(),
+                None => continue,
+            }
+        } else {
+            s.version.clone()
+        };
         let got = read.entry(s.url.clone()).or_insert_with(|| preview(ctx, &s.url));
         match got {
             Err(_) => failed.entry(s.url.clone()).or_default().push(id),
             Ok(p) => {
                 let Some(m) = p.mods.iter().find(|m| m.id == id && m.compatible) else { continue };
-                let newer = match (plugins::parse_version(&m.version), plugins::parse_version(&s.version)) {
+                let newer = match (plugins::parse_version(&m.version), plugins::parse_version(&have)) {
                     (Some(a), Some(b)) => plugins::compare_versions(a, b).is_gt(),
                     _ => false,
                 };
                 let moved = m.tag.is_none() && m.kind != "native" && p.commit.is_some() && p.commit != s.commit;
-                if newer || (moved && m.version == s.version) {
+                if newer || (moved && m.version == have) {
                     updates.push(Update {
                         id,
-                        installed: s.version.clone(),
+                        installed: have,
                         available: m.version.clone(),
                         tag: m.tag.clone(),
                         commit: if moved { p.commit.clone() } else { None },
@@ -1808,7 +1976,172 @@ mod tests {
     }
 
     fn ctx<'a>(dir: &'a Path, fetch: &'a dyn Fetch) -> Context<'a> {
-        Context { dir, game: "rac1", version: "pal", platform: Some(PLATFORM), fetch, hosts: hosts() }
+        Context { dir, game: "rac1", version: "pal", platform: Some(PLATFORM), fetch, hosts: hosts(), maps: None }
+    }
+
+    /// A shared map's world: extracted levels, an overrides folder, and a map file for `disc`
+    /// with map id `map_id` that copies one level file into level 11.
+    struct MapWorld {
+        root: tempfile::TempDir,
+    }
+
+    impl MapWorld {
+        fn new() -> MapWorld {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(root.path().join("levels/level_02")).unwrap();
+            std::fs::write(root.path().join("levels/level_02/a.bin"), b"the player's own bytes").unwrap();
+            std::fs::create_dir_all(root.path().join("iso")).unwrap();
+            MapWorld { root }
+        }
+
+        fn target(&self) -> MapTarget<'_> {
+            let leak = |p: PathBuf| -> &Path { Box::leak(p.into_boxed_path()) };
+            MapTarget {
+                overrides: leak(self.root.path().join("overrides")),
+                levels: leak(self.root.path().join("levels")),
+                disc: leak(self.root.path().join("iso")),
+            }
+        }
+
+        fn file(map_id: &str, disc: &str) -> Vec<u8> {
+            let pack = br#"{"format": 4, "name": "Museum"}"#.to_vec();
+            let level = b"the player's own bytes".to_vec();
+            let manifest = serde_json::json!({
+                "format": "openrac-map", "version": 2, "id": map_id, "name": "Museum", "author": "Maker",
+                "game": "rac1", "disc": disc,
+                "sources": [{"port": "level_02/a.bin", "sha256": sha(&level)}],
+                "files": [
+                    {"path": "openrac-mod.json", "sha256": sha(&pack), "parts": [["data", 0, pack.len()]]},
+                    {"path": "level_11/a.bin", "sha256": sha(&level), "parts": [["copy", 0, 0, level.len()]]}
+                ]
+            });
+            let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default();
+            w.start_file("map.json", o).unwrap();
+            w.write_all(manifest.to_string().as_bytes()).unwrap();
+            w.start_file("data/0.bin", o).unwrap();
+            w.write_all(&pack).unwrap();
+            w.finish().unwrap().into_inner()
+        }
+    }
+
+    /// Repository o/r holding map `museum` 1.0.0 for PAL and NTSC, its release with the files given.
+    fn map_repo(fx: &mut Fixture, files: &[(&str, Vec<u8>)]) {
+        let assets: Vec<Value> = files
+            .iter()
+            .map(|(disc, bytes)| {
+                let name = map_name("museum", "1.0.0", disc);
+                fx.put(&format!("{DL}/v1.0.0/{name}"), bytes.clone());
+                serde_json::json!({"name": name, "browser_download_url": format!("{DL}/v1.0.0/{name}"),
+                                   "digest": format!("sha256:{}", sha(bytes))})
+            })
+            .collect();
+        let manifest = r#"{"id": "museum", "name": "Museum", "version": "1.0.0", "type": "map", "author": "Maker",
+            "games": {"rac1": ["pal", "ntsc"]}}"#;
+        repo(
+            fx,
+            &[("openrac-mod.json", manifest.to_string())],
+            serde_json::json!([{"tag_name": "v1.0.0", "draft": false, "prerelease": false, "assets": assets}]),
+            "c1",
+        );
+    }
+
+    #[test]
+    fn a_map_from_a_release_is_made_into_a_pack() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = MapWorld::new();
+        let mut fx = Fixture::default();
+        let file = MapWorld::file("museum.0a1b2c3d", "pal");
+        map_repo(&mut fx, &[("pal", file.clone())]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        let p = preview(&c, "https://github.com/o/r").unwrap();
+        assert_eq!((p.mods[0].kind.as_str(), p.mods[0].compatible), ("map", true));
+        assert_eq!(p.mods[0].asset.as_deref(), Some("museum-1.0.0-pal.openrac-map"));
+        let expected = crate::index::Asset {
+            asset: "museum-1.0.0-pal.openrac-map".into(),
+            sha256: sha(&file),
+            size: file.len() as u64,
+            map_id: Some("museum.0a1b2c3d".into()),
+        };
+        let done = install_checked(&c, "https://github.com/o/r", "museum", Some(&expected)).unwrap();
+        let RemoteInstalled::Map { pack, version, replaced, .. } = done else { panic!("{done:?}") };
+        assert_eq!((pack.as_str(), version.as_str(), replaced), ("museum-0a1b2c3d-pal", "1.0.0", false));
+        let made = world.root.path().join("overrides/packs/museum-0a1b2c3d-pal/level_11/a.bin");
+        assert_eq!(std::fs::read(made).unwrap(), b"the player's own bytes");
+        let s = &read_sources(dir.path()).mods["museum"];
+        assert_eq!((s.kind.as_str(), s.maps["pal"].pack.as_str()), ("map", "museum-0a1b2c3d-pal"));
+        // Installed for PAL only: the NTSC disc has no copy of it.
+        let on = |disc| crate::resolver::installed_mods(dir.path(), "rac1", disc).iter().any(|m| m.id == "museum");
+        assert!(on("pal") && !on("ntsc"));
+        // No file for NTSC on the release: not offered there.
+        let ntsc = preview(&Context { version: "ntsc", ..c }, "https://github.com/o/r").unwrap();
+        assert!(!ntsc.mods[0].compatible);
+        // The pack removed from the overrides: the map is not installed any more.
+        crate::overrides::remove(world.target().overrides, "museum-0a1b2c3d-pal").unwrap();
+        forget_map_pack(dir.path(), "museum-0a1b2c3d-pal").unwrap();
+        assert!(!read_sources(dir.path()).mods.contains_key("museum"));
+    }
+
+    #[test]
+    fn a_map_that_is_not_the_one_listed_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = MapWorld::new();
+        let gone = || !world.root.path().join("overrides/packs").exists() && read_sources(dir.path()).mods.is_empty();
+        let cases: [(Vec<u8>, Option<&str>, &str); 3] = [
+            // Another map than the index names.
+            (MapWorld::file("other.00000000", "pal"), Some("museum.0a1b2c3d"), "another map"),
+            // Made from another disc than its name says.
+            (MapWorld::file("museum.0a1b2c3d", "ntsc"), None, "not made from your disc"),
+            // Not a map at all.
+            (mod_zip("museum", "1.0.0"), None, "not an OpenRAC map"),
+        ];
+        for (file, map_id, why) in cases {
+            let mut fx = Fixture::default();
+            map_repo(&mut fx, &[("pal", file.clone())]);
+            let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+            let expected = map_id.map(|id| crate::index::Asset {
+                asset: "museum-1.0.0-pal.openrac-map".into(),
+                sha256: sha(&file),
+                size: file.len() as u64,
+                map_id: Some(id.into()),
+            });
+            let e = install_checked(&c, "https://github.com/o/r", "museum", expected.as_ref()).unwrap_err();
+            assert!(e.contains(why), "{e}");
+            assert!(gone());
+        }
+        // A file changed after it was listed.
+        let mut fx = Fixture::default();
+        let file = MapWorld::file("museum.0a1b2c3d", "pal");
+        map_repo(&mut fx, &[("pal", file)]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        let listed = crate::index::Asset {
+            asset: "museum-1.0.0-pal.openrac-map".into(),
+            sha256: "0".repeat(64),
+            ..Default::default()
+        };
+        let e = install_checked(&c, "https://github.com/o/r", "museum", Some(&listed)).unwrap_err();
+        assert!(e.contains("SHA-256 differs"), "{e}");
+        // No folders for maps (the game not set up): nothing is downloaded.
+        let e = install_checked(&ctx(dir.path(), &fx), "https://github.com/o/r", "museum", None).unwrap_err();
+        assert!(e.contains("run Setup"), "{e}");
+        assert!(gone());
+    }
+
+    #[test]
+    fn a_map_update_with_a_new_id_leaves_no_old_planet() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = MapWorld::new();
+        let mut fx = Fixture::default();
+        map_repo(&mut fx, &[("pal", MapWorld::file("museum.11111111", "pal"))]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        install(&c, "https://github.com/o/r", "museum").unwrap();
+        let mut fx = Fixture::default();
+        map_repo(&mut fx, &[("pal", MapWorld::file("museum.22222222", "pal"))]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        install(&c, "https://github.com/o/r", "museum").unwrap();
+        let packs: Vec<String> =
+            crate::overrides::list(world.target().overrides).unwrap().into_iter().map(|p| p.id).collect();
+        assert_eq!(packs, ["museum-22222222-pal"]);
     }
 
     #[test]
@@ -2658,6 +2991,7 @@ mod tests {
             platform: plugins::platform_key(),
             fetch: &Curl,
             hosts: Hosts::default(),
+            maps: None,
         };
         // A public repository with releases (the SDK's) and no mod at its top: the API's shapes
         // (releases, commits, trees) read, and discovery says there is none.

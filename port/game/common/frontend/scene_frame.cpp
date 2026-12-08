@@ -24,7 +24,9 @@
 #include "debug_overlay.h"
 #include "frontend.h"
 #include "game/common/frontend/camera_latch.h"
+#include "game/common/frontend/geometry.h"
 #include "game/common/frontend/pacing.h"
+#include "game/common/frontend/photo_capture.h"
 #include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/mod_play.h"
 #include "mod_overlay.h"
@@ -82,7 +84,8 @@ bool prepare_temporal(SceneFrame& frame) {
 
 // Whether the frame is drawn in half floats: while HDR is shown (docs/port/HDR.md), so that the
 // game's blending may add up above white. Each draw's own colour is still clamped to 0..1 as the
-// 8-bit frame clamps it (vkgl::clamp_colour_writes); in SDR the frame is 8-bit, as always.
+// 8-bit frame clamps it (vkgl::clamp_colour_writes), except solid surfaces lit past white
+// (mesh.frag); in SDR the frame is 8-bit, as always.
 bool hdr_frame() {
 #if defined(OPENRAC_VULKAN)
     // OPENRAC_HDR_FRAME: also without an HDR screen, shown clamped, to compare with the 8-bit one.
@@ -98,9 +101,13 @@ void resize_target(SceneFrame& frame) {
     auto& target = frame.owner.frame;
     const auto& output = frame.output;
     const bool float_colour = hdr_frame();
-    // Enhanced passes require single-sample depth, including while probe data loads.
+    // Enhanced passes need single-sample depth, but only run with probe data. Without it (no bake,
+    // or one stopped) the frame keeps the player's anti-aliasing, as the base game does.
+    // Photo mode's depth blur reads the depth too.
+    const auto& photo = frame.output.camera_debug.photo;
     const bool sampleable_depth =
-        gl::enhanced_rendering_available() && frame.graphics.enhanced_graphics;
+        (frame.owner.enhanced_graphics_available() && frame.graphics.enhanced_graphics)
+        || (photo && photo->depth_blur > 0.0f);
 
     // Minimized pictures keep their last target until a drawable size returns.
     if (output.box.width <= 0 || output.box.height <= 0) {
@@ -170,6 +177,13 @@ float prepare_target(SceneFrame& frame) {
         render_scale = std::min(render_scale, kNativeRenderScale);
     }
     frame_size(output.box.width, output.box.height, render_scale, output.width, output.height);
+
+    // Photo mode's photo: the world drawn at the size the photo needs for its frames.
+    if (const auto& photo = frame.output.camera_debug.photo; photo && photo->shot_width > 0) {
+        output.width = photo->shot_width;
+        output.height = photo->shot_height;
+    }
+
     resize_target(frame);
 
     // A wider picture preserves the central television framing; a movie's fills the width.
@@ -214,6 +228,7 @@ void set_lighting(SceneFrame& frame) {
     }
     owner.scene.set_point_emitters(std::move(emitters));
     input.texture_filter = enhanced ? graphics.texture_filter : renderer::TextureFilter::Normal;
+    input.transparent_back_faces_first = enhanced && graphics.transparent_back_faces_first;
     // The lossy render shortcuts follow the setting; High (and the base game) draws in full.
     renderer::render_opt::set_effects_detail(
         enhanced ? graphics.effects_detail : renderer::render_opt::EffectsDetail::High
@@ -234,20 +249,56 @@ void set_lighting(SceneFrame& frame) {
     owner.scene.set_gameplay_rim(enhanced && !graphics.sweep_rim_light_off, 0.30f, 6.46f);
     owner.scene.set_gameplay_rim_lift(enhanced, 0.09f, 7.1f);
     owner.scene.set_probe_bias(graphics.probe_normal_bias, graphics.probe_view_bias);
+    const auto& level_lights = owner.level.directional_lights;
+    const auto main = graphics.sun_light.resolve(level_lights[0]);
+    const auto fill = graphics.fill_light.resolve(level_lights[1]);
     if (auto* lighting = owner.scene.level_lighting()) {
-        lighting->set_sunlight_direction(enhanced ? graphics.sunlight_direction() : std::nullopt);
+        auto level_sun = level_lights[0].direction;
+        if (!level_sun) {
+            level_sun = owner.profile->sunlight_direction_default(scene.level);
+        }
+        const auto authored_sun = owner.scene.authored_light_direction(false);
+        frame.output.default_light_directions[0] = level_sun;
+        if (!level_sun && authored_sun) {
+            frame.output.default_light_directions[0] =
+                lighting->default_sunlight_direction(*authored_sun);
+        }
+        auto sunlight_direction = enhanced ? main.direction : std::nullopt;
+        if (enhanced && !sunlight_direction) {
+            sunlight_direction = level_sun;
+        }
+        lighting->set_sunlight_direction(sunlight_direction);
+        lighting->set_sunlight_colour(enhanced ? main.colour : std::nullopt);
+        lighting->set_coverage_view(enhanced ? graphics.probe_coverage : std::nullopt);
+        lighting->set_review_view(frame.output.camera_debug.review_lighting_for(scene.level));
     }
-    owner.scene.set_probe_spheres(graphics.probe_spheres);
+    const bool level_fill = owner.level.fill_light;
+    if (level_fill) {
+        frame.output.default_light_directions[1] = level_lights[1].direction;
+        if (!frame.output.default_light_directions[1]) {
+            frame.output.default_light_directions[1] = owner.scene.authored_light_direction(true);
+        }
+    }
+    owner.scene.set_directional_light_controls(
+        enhanced && level_fill,
+        enhanced ? fill.direction : std::nullopt,
+        enhanced ? fill.colour : std::nullopt,
+        enhanced ? std::array{main.intensity, fill.intensity} : std::array{1.f, 1.f}
+    );
+    owner.scene.set_probe_spheres(graphics.probe_spheres, graphics.invalid_probe_slots);
     owner.scene.set_area_lights(graphics.ceiling_area_lights);
     owner.scene.set_medial_axis_debug(graphics.medial_axis_debug);
     owner.scene.set_environment_probe_debug(graphics.environment_probe_debug);
     input.shadow_quality = graphics.shadow_quality;
+    input.sun_shadow_distance = main.shadow_distance.value_or(renderer::kSunShadowDistance);
+    input.fill_shadow_distance = fill.shadow_distance.value_or(renderer::kFillShadowDistance);
     input.shadow_filter = graphics.shadow_filter;
     input.early_lighting_quality = graphics.early_lighting_quality;
     input.volumetric_quality = graphics.volumetric_quality;
     input.sun_pixel_shadow = enhanced && graphics.enhanced_shadows
                              && owner.scene.sun_shadow_enabled() && scene.has_camera
                              && openrac_game_has_level(scene.level);
+    input.space_shadows = input.sun_pixel_shadow && level_fill;
     input.cloud_shadows =
         graphics.cloud_shadow_override.value_or(owner.profile->cloud_shadow_defaults(scene.level));
     static const bool& clouds_off =
@@ -259,8 +310,8 @@ void set_lighting(SceneFrame& frame) {
     input.cloud_seconds = static_cast<double>(cloud_tick) / program::tick_rate();
     input.hero_pixel_shadow = enhanced && graphics.enhanced_shadows
                               && owner.scene.hero_shadow_enabled()
-                              && scene.hero_airborne.has_value() && scene.has_camera
-                              && openrac_game_has_level(scene.level);
+                              && (input.space_shadows || scene.hero_airborne.has_value())
+                              && scene.has_camera && openrac_game_has_level(scene.level);
     input.hero_airborne = scene.hero_airborne.value_or(false);
     input.shadow_extrusion = scene.shadow_state.extrusion;
 
@@ -370,7 +421,12 @@ void set_camera(SceneFrame& frame) {
     // the TV's 4:3, which they were made for), not the window's shape. A wider picture keeps the
     // vertical one and opens the horizontal one by as much as the picture is wider: the game's
     // view is its middle.
-    camera.projection = state.projection(
+    // The scene crop (Kept::scene_crop) zooms both tangents in: the 4:3 view across the width.
+    const float crop =
+        scene.prev_scene_crop + (scene.scene_crop - scene.prev_scene_crop) * frame.output.alpha;
+    const float zoom = scene_crop_zoom(crop, picture_scale);
+    camera.projection = renderer::perspective_reversed(
+        2.0f * std::atan(state.tan_half_fov_y * zoom),
         (state.tan_half_fov_y > 0.0f ? state.tan_half_fov_x / state.tan_half_fov_y : 4.0f / 3.0f)
             / picture_scale,
         near_z,
@@ -394,7 +450,10 @@ void set_camera(SceneFrame& frame) {
             background[i] += (air->background[i] - background[i]) * air->weight;
         }
     }
-    input.clear_colour = has_camera && (scene.draws & kLevelLayers) != 0
+
+    // OPENRAC_BLACK_CLEAR: black under the world, as the PS2 model starts (regress.py oracle).
+    static const bool black_clear = env::flag(env::Var::BlackClear);
+    input.clear_colour = !black_clear && has_camera && (scene.draws & kLevelLayers) != 0
                              ? std::array<float, 4>{background[0], background[1], background[2], 1}
                              : std::array<float, 4>{0, 0, 0, 1};
     set_buckets(frame);
@@ -432,7 +491,7 @@ void set_camera(SceneFrame& frame) {
     set_view_opened(opened);
     if (has_camera) {
         owner.debug_camera.apply(input, frame.output.camera_debug, scene.level);
-        frame.output.freecam = frame.output.camera_debug.settings.enabled;
+        frame.output.freecam = owner.debug_camera.drawn();
         frame.output.camera_level = scene.level;
     }
     const auto& visibility_camera = input.culling_camera ? *input.culling_camera : input.camera;
@@ -452,12 +511,11 @@ void set_camera(SceneFrame& frame) {
     input.prepares_world_depth = true;
     input.after_world_depth =
         owner.scene.compute_probe_selection()
-            ? std::function<void(unsigned, int, int)>(
-                  [&owner, &input](unsigned depth, int width, int height) {
-                      owner.scene.select_visible_probe_regions(depth, input.camera, width, height);
-                  }
-              )
-            : std::function<void(unsigned, int, int)>{};
+            ? std::function<void(renderer::WorldDepth)>([&owner,
+                                                         &input](renderer::WorldDepth world_depth) {
+                  owner.scene.select_visible_probe_regions(world_depth, input.camera);
+              })
+            : std::function<void(renderer::WorldDepth)>{};
 }
 
 // ---- World recording ----
@@ -558,12 +616,17 @@ bool draw_world(SceneFrame& frame) {
         // (the world kept for the menus is taken without it), and under the heat haze's wrap.
         if (!frame.output.under_hud.vertices().empty()) {
             auto before_hud = std::move(input.before_hud);
-            input.before_hud = [&owner, &frame, width, height, before_hud = std::move(before_hud)] {
+            input.before_hud = [&frame, before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
                 mod_overlay::draw_under_hud(
-                    frame.output.under_hud, owner.frame.id(), width, height
+                    frame.output.under_hud,
+                    hud_target.framebuffer,
+                    hud_target.width,
+                    hud_target.height
                 );
             };
         }
@@ -593,7 +656,9 @@ bool draw_world(SceneFrame& frame) {
                                 &scene,
                                 view_projection =
                                     renderer::multiply(input.camera.projection, input.camera.view),
-                                before_hud = std::move(before_hud)] {
+                                before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 owner.haze.apply(
                     owner.frame,
                     view_projection,
@@ -601,22 +666,47 @@ bool draw_world(SceneFrame& frame) {
                     static_cast<float>(static_cast<double>(scene.frame) / program::tick_rate())
                 );
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
             };
         }
         if (finish_world_colour && !colour_finished_by_temporal) {
             auto before_hud = std::move(input.before_hud);
-            input.before_hud = [finish_colour = std::move(finish_colour),
-                                before_hud = std::move(before_hud)] {
-                finish_colour();
+            input.before_hud =
+                [finish_colour = std::move(finish_colour),
+                 before_hud = std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+                    finish_colour();
+                    if (before_hud) {
+                        before_hud(hud_target);
+                    }
+                };
+        }
+        const auto& photo = frame.output.camera_debug.photo;
+        // Photo mode's depth blur: over all of the world above, under the HUD.
+        if (photo && photo->depth_blur > 0.0f && scene.has_camera && !input.keep_colour
+            && !scene.world_under_menu && !split) {
+            auto before_hud = std::move(input.before_hud);
+            input.before_hud = [&owner,
+                                view = *photo,
+                                projection = input.camera.projection,
+                                seconds = frame.output.camera_debug.seconds,
+                                before_hud = std::move(before_hud)](
+                                   const renderer::RenderTarget& hud_target
+                               ) {
                 if (before_hud) {
-                    before_hud();
+                    before_hud(hud_target);
                 }
+                owner.photo_dof.apply(
+                    owner.frame, projection, view.depth_blur, view.depth_range, view.focus, seconds
+                );
             };
         }
         if (!split) {
             owner.renderer->render(input, target);
+            // Photo mode's large photo, from the frame as drawn.
+            if (photo && photo->shot) {
+                capture_photo(owner.frame, *photo->shot);
+            }
             return true;
         }
         // Split screen: the views' pictures are the frame's world. Each view whose World the 2D
@@ -626,10 +716,14 @@ bool draw_world(SceneFrame& frame) {
         std::uint32_t in_stream = 0;
         input.view_pictures = stream_view_pictures(owner, scene, in_stream);
         auto before_hud = std::move(input.before_hud);
-        input.before_hud = [&owner, width, height, in_stream, before_hud = std::move(before_hud)] {
-            put_split_views(owner, owner.frame.id(), width, height, in_stream);
+        input.before_hud = [&owner, in_stream, before_hud = std::move(before_hud)](
+                               const renderer::RenderTarget& hud_target
+                           ) {
+            put_split_views(
+                owner, hud_target.framebuffer, hud_target.width, hud_target.height, in_stream
+            );
             if (before_hud) {
-                before_hud();
+                before_hud(hud_target);
             }
         };
         std::vector<std::pair<renderer::BucketRenderer*, bool>> world_buckets;
@@ -684,6 +778,9 @@ void render_scene(
     set_camera(frame);
     set_packets(frame);
     set_target_mobys(frame);
+    if (frame.input.transparent_back_faces_first) {
+        owner.scene.prepare_transparent_winding(owner.level);
+    }
     retain_background(frame);
     const bool world = draw_world(frame);
 

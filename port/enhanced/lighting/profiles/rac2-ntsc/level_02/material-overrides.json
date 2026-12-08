@@ -1,5 +1,25 @@
 {
   "version": 1,
+  "presets": {
+    "maktar-tie-2780-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 4.0,
+        "bake_intensity": 40.0,
+        "bake_mode": "texture",
+        "vertex_colour": false
+      }
+    },
+    "maktar-amber-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 1.0,
+        "bake_intensity": 20.0,
+        "bake_mode": "texture",
+        "vertex_colour": false
+      }
+    }
+  },
   "overrides": [
     {
       "id": "mesh-emission-shrub_1104.glb-0",
@@ -169,6 +189,219 @@
             0.0149018476
           ],
           "bake_mode": "mesh"
+        }
+      }
+    },
+    {
+      "id": "maktar-arena-scripted-scoreboard",
+      "match": {
+        "model": "tie_4154.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0053.png",
+        "pass": "colour"
+      },
+      "set": {
+        "type": "original"
+      }
+    },
+    {
+      "id": "maktar-arena-screen-terrain",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 86,
+        "texture_path": "textures/terrain_0032.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 0.1,
+          "bake_intensity": 1.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-arena-ring-panel",
+      "match": {
+        "model": "tie_2685.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0049.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 0.045,
+          "bake_intensity": 0.18,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-arena-ring-tile",
+      "match": {
+        "model": "tie_2685.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0047.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 0.072,
+          "bake_intensity": 0.288,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-arena-ring-inlay",
+      "match": {
+        "model": "tie_2685.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0048.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 0.055,
+          "bake_intensity": 0.22,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-ceiling-fixture-amber",
+      "match": {
+        "model": "tie_2779.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0066.png",
+        "pass": "colour"
+      },
+      "preset": "maktar-amber-emission"
+    },
+    {
+      "id": "maktar-ceiling-fixture-amber-panel",
+      "match": {
+        "model": "tie_2779.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0065.png",
+        "pass": "colour"
+      },
+      "preset": "maktar-amber-emission"
+    },
+    {
+      "id": "maktar-tie-2780-emission",
+      "match": {
+        "model": "tie_2780.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0106.png",
+        "pass": "colour"
+      },
+      "preset": "maktar-tie-2780-emission"
+    },
+    {
+      "id": "maktar-tie-2780-panel-emission",
+      "match": {
+        "model": "tie_2780.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0065.png",
+        "pass": "colour"
+      },
+      "preset": "maktar-tie-2780-emission"
+    },
+    {
+      "id": "maktar-tie-2823-emission",
+      "match": {
+        "model": "tie_2823.glb",
+        "material_slot": 6,
+        "texture_path": "textures/tie_0117.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 4.0,
+          "bake_intensity": 40.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-orange-tie-2909",
+      "match": {
+        "model": "tie_2909.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0096.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 1.0,
+          "bake_intensity": 10.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-orange-tie-2909-trim",
+      "match": {
+        "model": "tie_2909.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0043.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "textures/tie_0096.png",
+          "runtime_intensity": 1.0,
+          "bake_intensity": 10.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-green-moby-3261",
+      "match": {
+        "model": "moby_3261.glb",
+        "material_slot": 1,
+        "texture_path": "textures/moby_0141.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "maktar-landing-pad-marker",
+      "match": {
+        "model": "shrub_1103.glb",
+        "material_slot": 0,
+        "texture_path": "textures/shrub_0000.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 0.55,
+          "bake_intensity": 1.1,
+          "bake_mode": "texture",
+          "vertex_colour": false
         }
       }
     }

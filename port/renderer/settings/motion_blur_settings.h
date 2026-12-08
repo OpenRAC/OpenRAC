@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The motion blur's settings, shared by gameplay and real-time cutscenes, with their defaults: the
+// player's settings keep them (game/common/settings.h) and the FSR motion blur
+// (enhanced/fsr3/motion_blur.h) draws with them.
+
 #pragma once
 
 namespace openrac::renderer {

@@ -48,7 +48,7 @@ public:
         std::span<const char> bytes, std::string_view fingerprint, std::string& error
     );
     // Returns decoded owned bytes, or an empty result for a missing or damaged entry.
-    std::vector<char> find(ShaderKey key) const;
+    [[nodiscard]] std::vector<char> find(ShaderKey key) const;
 
 private:
     // Reads sorted source keys and validates every referenced chunk index.

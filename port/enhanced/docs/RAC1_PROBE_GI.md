@@ -167,20 +167,23 @@ Sources without a frame use world up. Floor inference stays in world coordinates
 
 #### Repeatable lighting review
 
-1. Save the original and enhanced reference views. Record camera position,
-   forward vector, aspect ratio, graphics settings, and the capture tick.
-2. Keep a verified baseline bake and a separate copy of the level export.
-   Run `lighting_review.py suggest BASELINE_LEVEL_BAKE` for low-sky rooms
-   with missing or conflicting labels and their nearby original moods.
-   Add `--near X Y Z` to review a picked location, including labelled rooms.
-   Use `lighting_review.py draft BASELINE_LEVEL_BAKE lighting-environments.json --region ID`
-   to start a sidecar. Review the coordinates, adjust the colour, and triangulate
-   any doorway barriers before putting the sidecar beside the export manifest.
-3. Rebake into a new output directory. Run
-   `lighting_review.py compare BASELINE_LEVEL_BAKE CANDIDATE_LEVEL_BAKE --authoring lighting-environments.json`.
-   The report compares matching floor positions, nominal dense bounds, emitter
-   counts, and nearby ceiling light radiance. A bounds hit does not establish
-   runtime selection or valid visibility at a receiver.
-4. Recapture the saved views with the same build and settings. Walk the route
-   with probe coverage enabled to check doorways and places where a bake falls
-   back to sparse probes. Keep the sidecar and the reports with the local bake.
+Follow the shared [whole-game lighting review](../tools/baker/README.md#whole-game-lighting-review)
+for RAC1 and RAC2. Review the final registered grids, production watershed basins and portals;
+capture fixed views at representative locations and reported failures before authoring fixes.
+Preserve baseline exports and bakes separately from candidate data.
+
+`lighting_review.py suggest BASELINE_LEVEL_BAKE` still helps find low-sky rooms
+with missing or conflicting lighting labels. Add `--near X Y Z` to include labelled
+rooms near a picked location. Use
+`lighting_review.py draft BASELINE_LEVEL_BAKE lighting-environments.json --region ID`
+to draft sources for explicitly selected inference regions. These region IDs are
+lighting-label regions, not watershed basin IDs. Review coordinates and colours,
+and triangulate doorway barriers before installing the sidecar.
+
+Use `lighting_review.py audit BASELINE_LEVEL_BAKE --baker BAKER` to inspect the
+final registry and grid headers. `compare` includes these audits for watershed
+bakes and suppresses preliminary-bounds coverage verdicts. Older formats retain
+an explicitly nominal bounds comparison. Add `--gi-receivers RECEIVERS.json` to
+`audit` to run native GI support sampling at explicit positions and normals.
+Confirm those bounded offline measurements with runtime coverage views;
+registered grids alone do not establish usable lighting.

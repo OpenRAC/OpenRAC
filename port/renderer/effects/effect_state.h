@@ -21,18 +21,18 @@ namespace openrac::renderer {
 // test, depth test against the world (reversed depth) and depth write, the channels it writes,
 // its texture function and whether the texel's alpha counts, and its image's filter and wrap.
 struct EffectState {
-    Blend blend = Blend::of(BlendMode::Mix);
-    AlphaTest alpha_test{};
-    DepthTest depth{true, DepthCompare::GreaterEqual};
-    bool depth_write = false;
-    std::uint8_t colour_writes = kWriteColour;
-    TextureCombine combine = TextureCombine::Modulate;
-    bool texture_alpha = true;
-    bool linear_mag = false;
-    bool linear_min = false;
-    bool repeat_s = true;
-    bool repeat_t = true;
-    bool mipmap = false;  // minified through a mip chain made from the image
+    Blend blend = Blend::of(BlendMode::Mix);  // How the colour is blended over the target.
+    AlphaTest alpha_test{};                   // The alpha test and what its failing pixels write.
+    DepthTest depth{true, DepthCompare::GreaterEqual};  // The depth test against the world.
+    bool depth_write = false;                           // True when the quad writes depth.
+    std::uint8_t colour_writes = kWriteColour;          // The channels it writes, kWrite* bits.
+    TextureCombine combine = TextureCombine::Modulate;  // The texture function.
+    bool texture_alpha = true;                          // True when the texel's alpha counts.
+    bool linear_mag = false;                            // True for a linear filter when magnified.
+    bool linear_min = false;                            // True for a linear filter when minified.
+    bool repeat_s = true;  // True when the image repeats across s, else it is clamped.
+    bool repeat_t = true;  // True when the image repeats across t, else it is clamped.
+    bool mipmap = false;   // True when minified through a mip chain made from the image.
 
     bool operator==(const EffectState&) const = default;
 };
@@ -41,24 +41,24 @@ struct EffectState {
 // whether it keeps the pixels that fail it rather than those that pass, what it writes (kWrite*
 // bits) and whether it writes depth.
 struct EffectPass {
-    std::uint8_t alpha_test = 0;
-    bool keep_failing = false;
-    std::uint8_t colour_writes = kWriteColour;
-    bool depth_write = false;
+    std::uint8_t alpha_test = 0;                // The shader's test: 0 none, else a Compare.
+    bool keep_failing = false;                  // True to keep the pixels that fail the test.
+    std::uint8_t colour_writes = kWriteColour;  // The channels it writes, kWrite* bits.
+    bool depth_write = false;                   // True when this draw writes depth.
 
     bool operator==(const EffectPass&) const = default;
 };
 
 // The draws of one batch, in order (none, one or two).
 struct EffectPasses {
-    std::array<EffectPass, 2> pass{};
-    std::size_t count = 0;
+    std::array<EffectPass, 2> pass{};  // The draws; only the first `count` are used.
+    std::size_t count = 0;             // How many draws the batch needs, 0 to 2.
 };
 
 // The draws a batch with alpha test `test` needs, as the chip writes it: the pixels that pass with
 // every write (depth with `depth_write`), then those that fail with what `test.fail` still writes.
 // `colour_writes` limits every draw's channels. Without `tested_shader` (no shader that keeps the
-// test) every covered pixel is drawn once, as the effects drew before; NEVER needs no shader.
+// test) every covered pixel is drawn once; NEVER needs no shader.
 EffectPasses effect_passes(
     const AlphaTest& test, bool depth_write, std::uint8_t colour_writes, bool tested_shader
 );
@@ -71,18 +71,19 @@ bool source_over(const Blend& blend);
 // translate_blend(state.blend)), in-scattering, the shader's tcc and tfx, the image's filters
 // (GL_LINEAR or GL_NEAREST) and wrap, and the depth comparison (reversed depth).
 struct EffectGlState {
-    bool blend = false;
-    bool inscatter = false;
-    int tcc = 0;
-    int tfx = 0;
-    unsigned mag_filter = 0;
-    unsigned min_filter = 0;
-    bool repeat_s = true;
-    bool repeat_t = true;
-    bool mipmap = false;
-    unsigned depth_function = 0;
+    bool blend = false;           // True when blending is on.
+    bool inscatter = false;       // True when the draw adds the medium's in-scattering.
+    int tcc = 0;                  // The shader's tcc: 1 when the texel's alpha counts.
+    int tfx = 0;                  // The shader's tfx, the texture function.
+    unsigned mag_filter = 0;      // GL_LINEAR or GL_NEAREST when magnified.
+    unsigned min_filter = 0;      // GL_LINEAR or GL_NEAREST when minified.
+    bool repeat_s = true;         // True when the image repeats across s.
+    bool repeat_t = true;         // True when the image repeats across t.
+    bool mipmap = false;          // True when minified through a mip chain.
+    unsigned depth_function = 0;  // The GL depth comparison (reversed depth).
 };
 
+// Returns the GL values a batch of native quads in `state` is drawn with. CPU only.
 EffectGlState effect_gl_state(const EffectState& state);
 
 }  // namespace openrac::renderer

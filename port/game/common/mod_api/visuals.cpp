@@ -90,7 +90,7 @@ int api_moby_visuals(openrac_mod* mod, const openrac_moby_visual* visuals, int c
     }
     for (int i = 0; i < count; ++i) {
         const auto& v = visuals[i];
-        if (!v.moby || v.moby > UINT32_MAX - 0x100u || v.oclass < -1 || v.oclass >= 0x800
+        if (!v.moby || v.moby > UINT32_MAX - 0x100u || v.oclass < -1 || v.oclass > 0xFFFF
             || !std::isfinite(v.height) || v.height < 0 || v.height > 100) {
             return OPENRAC_HOOK_UNKNOWN;
         }
@@ -860,7 +860,7 @@ bool sharp_page(const openrac_sharp_page& p, renderer::sharp_cells::Page& out, s
     if (stride == 0) {
         return false;
     }
-    out = {p.width, p.height, p.scale, {}};
+    out = {p.width, p.height, p.scale, {}, nullptr, nullptr, nullptr};
     out.cells.reserve(static_cast<std::size_t>(p.count));
     for (int i = 0; i < p.count; ++i) {
         const openrac_sharp_cell& c = sized_element(p.cells, stride, i);
@@ -876,7 +876,7 @@ bool sharp_page(const openrac_sharp_page& p, renderer::sharp_cells::Page& out, s
             return false;
         }
         out.cells.push_back(
-            {c.x, c.y, c.w, c.h, {c.rgb, c.rgb + colours}, {c.sharp, c.sharp + sharp}}
+            {c.x, c.y, c.w, c.h, {c.rgb, c.rgb + colours}, {c.sharp, c.sharp + sharp}, {}, {}, {}}
         );
     }
     return true;

@@ -14,6 +14,22 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 
+/* A marker of the direct renderer at the list's write pointer `at`, which the caller has checked is
+ * in game memory with 48 bytes free: DMA cnt and VIF DIRECT of two quadwords, a PACKED GIF tag of
+ * one A+D register, and the A+D write of `value` to the GS NOP register (0x7F), which draws nothing.
+ * Returns the write pointer after it. */
+static inline gaddr openrac_list_marker(gaddr at, uint64_t value) {
+    GREF(uint32_t, at + 0) = 0x10000002u;
+    GREF(uint32_t, at + 4) = 0;
+    GREF(uint32_t, at + 8) = 0;
+    GREF(uint32_t, at + 12) = 0x50000002u;
+    GREF(uint64_t, at + 16) = 1ull | (1ull << 15) | (1ull << 60);
+    GREF(uint64_t, at + 24) = 0xEull;
+    GREF(uint64_t, at + 32) = value;
+    GREF(uint64_t, at + 40) = 0x7Full;
+    return at + 48;
+}
+
 /* The quad to the window and its marker into the display list whose cursor is the word at
  * `cursor` (DMA cnt and VIF DIRECT of two quadwords, a PACKED GIF tag of one A+D register, the A+D
  * write to NOP carrying the index); false when the 2D layer is replayed, and the caller sends the
@@ -24,15 +40,7 @@ static inline int openrac_ui_send(const openrac_game_ui_rect* q, gaddr cursor) {
         return 0;
     }
     const gaddr at = GREF(gaddr, cursor);
-    GREF(uint32_t, at + 0) = 0x10000002u;
-    GREF(uint32_t, at + 4) = 0;
-    GREF(uint32_t, at + 8) = 0;
-    GREF(uint32_t, at + 12) = 0x50000002u;
-    GREF(uint64_t, at + 16) = 1ull | (1ull << 15) | (1ull << 60);
-    GREF(uint64_t, at + 24) = 0xEull;
-    GREF(uint64_t, at + 32) = (0x4E55ull << 48) | (uint32_t)index;
-    GREF(uint64_t, at + 40) = 0x7Full;
-    GREF(gaddr, cursor) = at + 48;
+    GREF(gaddr, cursor) = openrac_list_marker(at, (0x4E55ull << 48) | (uint32_t)index);
     return 1;
 }
 

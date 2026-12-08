@@ -263,6 +263,13 @@ void openrac_game_select_destination(int index) {
                                                      : campaign_mount.c_str();
     ++openrac_game_mods_generation;
 }
+
+const char* openrac_game_destination_dir(int index) {
+    return index >= 0 && static_cast<std::size_t>(index) < destination_mounts.size()
+               ? destination_mounts[index].c_str()
+               : nullptr;
+}
+
 int openrac_game_language = 1;
 int openrac_game_no_card = 0;
 int openrac_game_start_level = -1;
@@ -292,6 +299,13 @@ const openrac_game_tools* openrac_game_tools_host = nullptr;
 extern const openrac::mods::HookPoint openrac_game_hook_points[];
 extern const int openrac_game_hook_point_count;
 }
+
+// The menu's typefaces (cmake/Games.cmake, openrac_menu_fonts), also used for texture packs' SVG
+// text.
+extern const unsigned char openrac_font_inter[];
+extern const unsigned int openrac_font_inter_size;
+extern const unsigned char openrac_font_orbitron[];
+extern const unsigned int openrac_font_orbitron_size;
 
 namespace {
 
@@ -896,18 +910,36 @@ int main(int argc, char** argv) {
             log::info("enhanced rendering on (Vulkan only); probe bakes from {}",
                       g_options.probes.empty() ? std::string("nowhere") : g_options.probes.string());
         }
-        // A texture pack (docs/port/TEXTURE_PACKS.md): <data>/texture_packs/<game id>/, a mod like
-        // the others, so --no-mods leaves it out; OPENRAC_DUMP_TEXTURES=DIR writes every texture
-        // under the names a pack uses.
+        // A texture pack (docs/port/TEXTURE_PACKS.md): <data>/texture_packs/<game id>/ and a PCSX2
+        // pack. They follow the texture_pack setting (the launcher's Textures switch), not
+        // --no-mods: pictures never change game logic. OPENRAC_DUMP_TEXTURES=DIR writes every
+        // texture under the names a pack uses.
         {
             const auto dump = env::value(env::Var::DumpTextures);
-            const bool use_packs = settings::get().texture_pack && !g_options.no_mods;
+            const bool use_packs = settings::get().texture_pack;
+            // SVG text is drawn in the menu's typefaces: Inter, or Orbitron when an SVG names it.
+            renderer::pack_pictures::add_svg_font(
+                "Inter", {openrac_font_inter, openrac_font_inter_size}
+            );
+            renderer::pack_pictures::add_svg_font(
+                "Orbitron", {openrac_font_orbitron, openrac_font_orbitron_size}
+            );
+            if (use_packs && settings::get().own_texture_pack) {
+                renderer::pack_pictures::add_svg_fonts(
+                    g_options.data / "texture_packs" / openrac_game.id / "fonts"
+                );
+            }
             const auto pcsx2 = env::path(env::Var::Pcsx2TexturePack);
+            renderer::pcsx2_pack::set_loading(
+                settings::get().pcsx2_pack_background, settings::get().pcsx2_pack_precache
+            );
             renderer::pcsx2_pack::configure(
                 use_packs && pcsx2 ? *pcsx2 : fs::path{}, texture_pack_load<true>
             );
             renderer::texture_pack::configure(
-                use_packs ? g_options.data / "texture_packs" / openrac_game.id : fs::path{},
+                use_packs && settings::get().own_texture_pack
+                    ? g_options.data / "texture_packs" / openrac_game.id
+                    : fs::path{},
                 dump ? fs::path(std::string(*dump)) : fs::path{},
                 {texture_pack_load<false>,
                  texture_pack_save,
@@ -956,6 +988,10 @@ int main(int argc, char** argv) {
         }
     }
 #endif
+
+    if (!g_window) {
+        log::info("display startup: headless (no SDL window)");
+    }
 
     // [debug tools] --debug-dump FILE (or OPENRAC_DEBUG_DUMP=FILE): each frame's measurements, with
     // or without a window.

@@ -264,6 +264,12 @@ public:
     // Only quads with an id move (rac1_effect_quad_id: the ship's glass).
     bool interpolates_effect_quads() const override { return true; }
 
+    // The liquids' strip program: entry 0 loads the clip matrix, entry 0xE cuts each triangle at
+    // the clip planes before the GS draws it. Its VU1 code is the same in SCUS-97199 and SCES-50916.
+    std::optional<StripCutProgram> strip_cut_program() const override {
+        return StripCutProgram{0x0, 0xE};
+    }
+
     bool gameplay_essential(int class_id) const override { return essential_moby(class_id); }
 
     // The classes in game/rac1/draw_distance.tsv (Pokitaru's class 1161) keep the game's draw

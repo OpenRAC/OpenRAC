@@ -26,6 +26,7 @@ namespace {
 // A mask with every bit set: nothing is culled.
 OcclusionMask all_visible() {
     OcclusionMask m;
+
     m.fill(0xff);
     return m;
 }
@@ -38,6 +39,105 @@ std::optional<u16> u16_if(ByteView b, std::size_t at) {
     }
 
     return b.u16_at(at);
+}
+
+// The slot for `coord` in the tree node at `node`: a node is {u16 base, u16 count} followed by
+// `count` u16 slots. Nothing when the node is cut off by the end of the block or `coord` is
+// outside its range.
+std::optional<u16> node_slot(ByteView block, std::size_t node, s32 coord) {
+    const auto base = u16_if(block, node);
+    const auto count = u16_if(block, node + 2);
+
+    // A node cut off by the end of the block is a miss.
+    if (!base || !count) {
+        return std::nullopt;
+    }
+
+    coord -= *base;
+
+    // A coordinate outside the node's range has no cells.
+    if (coord < 0 || coord >= *count) {
+        return std::nullopt;
+    }
+
+    return u16_if(block, node + 4 + static_cast<std::size_t>(coord) * 2);
+}
+
+// Appends to `cells` each cell of the X row that `y_slot` points to and that has a mask; `y` and
+// `z` are the row's cell coordinates.
+void collect_row_cells(
+    ByteView block, u16 y_slot, u16 y, u16 z, std::vector<OcclusionCell>& cells
+) {
+    const std::size_t x_node = std::size_t{y_slot} * 4;
+    const u16 x_base = block.u16_at(x_node);
+    const u16 x_count = block.u16_at(x_node + 2);
+
+    // Each X entry of the row.
+    for (u16 xi = 0; xi < x_count; ++xi) {
+        const u16 mask = block.u16_at(x_node + 4 + std::size_t{xi} * 2);
+
+        // 0xffff marks a cell with no mask.
+        if (mask == 0xffff) {
+            continue;
+        }
+
+        cells.push_back({static_cast<u16>(x_base + xi), y, z, mask});
+    }
+}
+
+// Appends to `cells` each cell with a mask in the Y slab that `z_slot` points to; `z` is the
+// slab's cell coordinate.
+void collect_slab_cells(ByteView block, u16 z_slot, u16 z, std::vector<OcclusionCell>& cells) {
+    const std::size_t y_node = std::size_t{z_slot} * 4;
+    const u16 y_base = block.u16_at(y_node);
+    const u16 y_count = block.u16_at(y_node + 2);
+
+    // Each Y entry of the slab.
+    for (u16 yi = 0; yi < y_count; ++yi) {
+        const u16 y_slot = block.u16_at(y_node + 4 + std::size_t{yi} * 2);
+
+        // A zero slot is a Y with no cells.
+        if (y_slot == 0) {
+            continue;
+        }
+
+        collect_row_cells(block, y_slot, static_cast<u16>(y_base + yi), z, cells);
+    }
+}
+
+// The length of the mask table: the highest mask index in use, plus one.
+std::size_t mask_table_length(const std::vector<OcclusionCell>& cells) {
+    std::size_t count = 0;
+
+    // Keep the largest index seen.
+    for (const OcclusionCell& c : cells) {
+        count = std::max(count, std::size_t{c.mask} + 1);
+    }
+
+    return count;
+}
+
+// GetOcclGridFromPair (0x218f50) on each axis: the masks of the cells next to the camera's cell
+// (x, y, z), one per axis. The fraction p * 0.25 - cell below 0.5 tries the -1 side first.
+std::array<std::optional<u16>, 3> neighbour_masks(
+    const OcclusionGrid& grid, const std::array<float, 3>& camera, s32 x, s32 y, s32 z
+) {
+    auto pair = [&](float fraction, std::array<s32, 3> lo, std::array<s32, 3> hi) {
+        // A fraction of 0.5 or more means the camera is in the upper half, so try the +1 side
+        // first.
+        if (!(fraction < 0.5f)) {
+            std::swap(lo, hi);
+        }
+
+        auto first = grid.lookup(lo[0], lo[1], lo[2]);
+        return first ? first : grid.lookup(hi[0], hi[1], hi[2]);
+    };
+
+    return {
+        pair(camera[0] * 0.25f - static_cast<float>(x), {x - 1, y, z}, {x + 1, y, z}),
+        pair(camera[1] * 0.25f - static_cast<float>(y), {x, y - 1, z}, {x, y + 1, z}),
+        pair(camera[2] * 0.25f - static_cast<float>(z), {x, y, z - 1}, {x, y, z + 1}),
+    };
 }
 
 }  // namespace
@@ -80,68 +180,22 @@ std::array<s32, 3> occlusion_cell_coords(const std::array<float, 3>& position) {
 // count} followed by u16 slots, and slot offsets are in 4-byte units. Every read is bounds
 // checked.
 std::optional<u16> lookup_occlusion_mask(ByteView block, s32 x, s32 y, s32 z) {
-    const auto z_base = u16_if(block, 4);
-    const auto z_count = u16_if(block, 6);
-
-    // A block too short for its header has no cells.
-    if (!z_base || !z_count) {
-        return std::nullopt;
-    }
-
-    z -= *z_base;
-
-    // A Z outside the root's range has no cells.
-    if (z < 0 || z >= *z_count) {
-        return std::nullopt;
-    }
-
-    const auto z_slot = u16_if(block, 8 + static_cast<std::size_t>(z) * 2);
+    // The header at 4 is the root node, over Z.
+    const auto z_slot = node_slot(block, 4, z);
 
     // A missing or zero Z slot has no cells at this Z.
     if (!z_slot || *z_slot == 0) {
         return std::nullopt;
     }
 
-    const std::size_t y_node = std::size_t{*z_slot} * 4;
-    const auto y_base = u16_if(block, y_node);
-    const auto y_count = u16_if(block, y_node + 2);
-
-    // A node cut off by the end of the block is a miss.
-    if (!y_base || !y_count) {
-        return std::nullopt;
-    }
-
-    y -= *y_base;
-
-    // A Y outside the slab's range has no cells.
-    if (y < 0 || y >= *y_count) {
-        return std::nullopt;
-    }
-
-    const auto y_slot = u16_if(block, y_node + 4 + static_cast<std::size_t>(y) * 2);
+    const auto y_slot = node_slot(block, std::size_t{*z_slot} * 4, y);
 
     // A missing or zero Y slot has no cells at this Y.
     if (!y_slot || *y_slot == 0) {
         return std::nullopt;
     }
 
-    const std::size_t x_node = std::size_t{*y_slot} * 4;
-    const auto x_base = u16_if(block, x_node);
-    const auto x_count = u16_if(block, x_node + 2);
-
-    // A node cut off by the end of the block is a miss.
-    if (!x_base || !x_count) {
-        return std::nullopt;
-    }
-
-    x -= *x_base;
-
-    // An X outside the row's range has no cell.
-    if (x < 0 || x >= *x_count) {
-        return std::nullopt;
-    }
-
-    const auto mask = u16_if(block, x_node + 4 + static_cast<std::size_t>(x) * 2);
+    const auto mask = node_slot(block, std::size_t{*y_slot} * 4, x);
 
     // A mask index of 0xffff is the file's "no mask here".
     if (!mask || *mask == 0xffff) {
@@ -176,6 +230,7 @@ std::optional<OcclusionCell> OcclusionGrid::cell_for(const std::array<float, 3>&
 OcclusionGrid read_occlusion_grid(Game game, ByteView block) {
     require_world_layout(game, "occlusion grid");
     OcclusionGrid grid;
+
     grid.masks_offset = block.s32_at(0);
     grid.z_base = block.u16_at(4);
     grid.z_count = block.u16_at(6);
@@ -194,53 +249,16 @@ OcclusionGrid read_occlusion_grid(Game game, ByteView block) {
             continue;
         }
 
-        const std::size_t y_node = std::size_t{z_slot} * 4;
-        const u16 y_base = block.u16_at(y_node);
-        const u16 y_count = block.u16_at(y_node + 2);
-
-        // Each Y entry of the slab.
-        for (u16 yi = 0; yi < y_count; ++yi) {
-            const u16 y_slot = block.u16_at(y_node + 4 + std::size_t{yi} * 2);
-
-            // A zero slot is a Y with no cells.
-            if (y_slot == 0) {
-                continue;
-            }
-
-            const std::size_t x_node = std::size_t{y_slot} * 4;
-            const u16 x_base = block.u16_at(x_node);
-            const u16 x_count = block.u16_at(x_node + 2);
-
-            // Each X entry of the row.
-            for (u16 xi = 0; xi < x_count; ++xi) {
-                const u16 mask = block.u16_at(x_node + 4 + std::size_t{xi} * 2);
-
-                // 0xffff marks a cell with no mask.
-                if (mask == 0xffff) {
-                    continue;
-                }
-
-                grid.cells.push_back({
-                    static_cast<u16>(x_base + xi),
-                    static_cast<u16>(y_base + yi),
-                    static_cast<u16>(grid.z_base + zi),
-                    mask,
-                });
-            }
-        }
+        collect_slab_cells(block, z_slot, static_cast<u16>(grid.z_base + zi), grid.cells);
     }
 
-    std::size_t count = 0;
-
-    // The mask table is as long as the highest mask index in use, plus one.
-    for (const OcclusionCell& c : grid.cells) {
-        count = std::max(count, std::size_t{c.mask} + 1);
-    }
+    const std::size_t count = mask_table_length(grid.cells);
 
     grid.masks = block.read_array<OcclusionMask>(
         static_cast<std::size_t>(grid.masks_offset), count, "occlusion masks"
     );
     grid.raw = block.to_vector();
+
     return grid;
 }
 
@@ -280,6 +298,7 @@ OcclusionMappings read_occlusion_mappings(Game game, ByteView section) {
     const auto ni = static_cast<std::size_t>(ties);
     const auto nm = static_cast<std::size_t>(mobys);
     OcclusionMappings out;
+
     // Reads `n` mappings at `at` into one table.
     auto read = [&](std::size_t at, std::size_t n, std::vector<OcclusionMapping>& into) {
         section.check(at, n * 8, "occlusion mappings");
@@ -292,6 +311,7 @@ OcclusionMappings read_occlusion_mappings(Game game, ByteView section) {
     read(0x10, nt, out.tfrag);
     read(0x10 + nt * 8, ni, out.tie);
     read(0x10 + (nt + ni) * 8, nm, out.moby);
+
     return out;
 }
 
@@ -366,6 +386,7 @@ void resolve_tie_occlusion(
         }
 
         const u32 key = static_cast<u16>(tie_occlusion_index[i]);
+
         const auto it = std::find_if(mappings.tie.begin(), mappings.tie.end(), [&](const auto& m) {
             return static_cast<u32>(m.occlusion_id) == key;
         });
@@ -398,6 +419,7 @@ void resolve_moby_occlusion(
         }
 
         const s32 key = static_cast<s16>(m.spawn_id);
+
         const auto it =
             std::find_if(mappings.moby.begin(), mappings.moby.end(), [&](const auto& r) {
                 return r.occlusion_id == key;
@@ -435,6 +457,7 @@ LevelOcclusion resolve_level_occlusion(
     resolve_tfrag_occlusion(*mappings, tfrag_keys, out);
     resolve_tie_occlusion(*mappings, tie_occlusion_index, out);
     resolve_moby_occlusion(*mappings, mobys, out);
+
     return out;
 }
 
@@ -508,74 +531,74 @@ void OcclusionState::build(
 
         // The camera is outside the grid's cells: try the cells next to it first.
         if (fallback == OcclusionFallback::Neighbours) {
-            // GetOcclGridFromPair (0x218f50): the fraction p * 0.25 - cell
-            // below 0.5 tries the -1 side first.
-            auto pair = [&](float fraction, std::array<s32, 3> lo, std::array<s32, 3> hi) {
-                // A fraction of 0.5 or more means the camera is in the upper half, so try the +1
-                // side first.
-                if (!(fraction < 0.5f)) {
-                    std::swap(lo, hi);
-                }
-
-                auto first = grid.lookup(lo[0], lo[1], lo[2]);
-                return first ? first : grid.lookup(hi[0], hi[1], hi[2]);
-            };
-            const std::array<std::optional<u16>, 3> neighbours{
-                pair(camera[0] * 0.25f - static_cast<float>(x), {x - 1, y, z}, {x + 1, y, z}),
-                pair(camera[1] * 0.25f - static_cast<float>(y), {x, y - 1, z}, {x, y + 1, z}),
-                pair(camera[2] * 0.25f - static_cast<float>(z), {x, y, z - 1}, {x, y, z + 1}),
-            };
+            const auto neighbours = neighbour_masks(grid, camera, x, y, z);
 
             // At least one neighbour has a mask.
             if (std::any_of(neighbours.begin(), neighbours.end(), [](const auto& n) {
                     return n.has_value();
                 })) {
-                m_union.fill(0);
-
-                // OR together the masks of the neighbours that have one.
-                for (const auto& n : neighbours) {
-                    // Only neighbours that were found contribute.
-                    if (n) {
-                        const OcclusionMask& mask = grid.masks.at(*n);
-
-                        // OR byte by byte.
-                        for (std::size_t i = 0; i < kOcclusionMaskBytes; ++i) {
-                            m_union[i] |= mask[i];
-                        }
-                    }
-                }
-
-                m_previous = OcclusionPrevious::Union;
-                m_mask = m_union;
+                use_neighbour_union(grid, neighbours);
                 done = true;
             }
         }
 
         // No neighbour mask was used, so fall back as the mode says.
         if (!done) {
-            // The fallback is to show everything.
-            if (fallback == OcclusionFallback::AllVisible) {
-                m_mask = all_visible();
-            } else if (fallback == OcclusionFallback::Octants && grid.octants) {
-                // The level has octant masks: use the camera's octant.
-                m_mask = grid.octants->mask_for(camera);
-            } else if (debug_camera) {
-                // A detached debug camera must not inherit the game camera's mask.
-                m_mask = all_visible();
-            } else if (m_previous == OcclusionPrevious::Grid) {
-                // Keep showing what the last cell-based mask showed.
-                m_mask = grid.masks.at(m_previous_mask);
-            } else if (m_previous == OcclusionPrevious::Union) {
-                // Keep showing the last neighbour union.
-                m_mask = m_union;
-            } else {
-                // Nothing was used before: show everything.
-                m_mask = all_visible();
-            }
+            use_fallback(grid, fallback, debug_camera, camera);
         }
     }
 
     m_mask[0x7f] |= 0x80;
+}
+
+// ORs the masks of the neighbours that were found into m_union, and shows that.
+void OcclusionState::use_neighbour_union(
+    const OcclusionGrid& grid, const std::array<std::optional<u16>, 3>& neighbours
+) {
+    m_union.fill(0);
+
+    // OR together the masks of the neighbours that have one.
+    for (const auto& n : neighbours) {
+        // Only neighbours that were found contribute.
+        if (n) {
+            const OcclusionMask& mask = grid.masks.at(*n);
+
+            // OR byte by byte.
+            for (std::size_t i = 0; i < kOcclusionMaskBytes; ++i) {
+                m_union[i] |= mask[i];
+            }
+        }
+    }
+
+    m_previous = OcclusionPrevious::Union;
+    m_mask = m_union;
+}
+
+// The octants when `fallback` asks for them and the level has them; else everything when
+// `fallback` says so or the camera is a detached debug camera (which must not inherit the game
+// camera's mask); else the last mask that was used, or everything when there was none.
+void OcclusionState::use_fallback(
+    const OcclusionGrid& grid,
+    OcclusionFallback fallback,
+    bool debug_camera,
+    const std::array<float, 3>& camera
+) {
+    const bool keep_previous = fallback != OcclusionFallback::AllVisible && !debug_camera;
+
+    // The level has octant masks: use the camera's octant.
+    if (fallback == OcclusionFallback::Octants && grid.octants) {
+        m_mask = grid.octants->mask_for(camera);
+    } else if (keep_previous && m_previous == OcclusionPrevious::Grid) {
+        // Keep showing what the last cell-based mask showed.
+        m_mask = grid.masks.at(m_previous_mask);
+    } else if (keep_previous && m_previous == OcclusionPrevious::Union) {
+        // Keep showing the last neighbour union.
+        m_mask = m_union;
+    } else {
+        // Everything is shown: the fallback says so, the camera is a debug one, or no mask was
+        // used before.
+        m_mask = all_visible();
+    }
 }
 
 }  // namespace openrac::assets

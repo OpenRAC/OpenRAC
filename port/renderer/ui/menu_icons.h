@@ -20,12 +20,14 @@ namespace openrac::renderer::ui::menu_icons {
 
 // Where one ink of an icon is in texture(), in texture coordinates.
 struct Cell {
+    // The top left (u0, v0) and the bottom right (u1, v1).
     float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
 };
 
+// An icon's two inks in texture(), each drawn in its own colour.
 struct Icon {
-    Cell white;   // drawn in the label's colour
-    Cell accent;  // what is #ff8000 in the SVG, drawn in the accent's
+    Cell white;   // Drawn in the label's colour.
+    Cell accent;  // What is #ff8000 in the SVG, drawn in the accent's.
 };
 
 // The icons the menu can draw (name, SVG), all of them, the last of a name winning. No GL needed:

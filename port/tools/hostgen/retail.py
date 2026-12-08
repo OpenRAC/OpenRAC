@@ -32,6 +32,7 @@ import bisect
 import json
 import struct
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,7 +67,7 @@ class Retail:
 
     def __init__(self, exe: bytes | None, levels: dict[int, list[Part]], low: int, label: str = "retail",
                  named: dict[str, list[Part]] | None = None):
-        # A loader that carries the game packed (Up Your Arsenal's) is read as the game it unpacks.
+        # A loader that carries the game packed is read as the game it unpacks.
         packed = packed_program(exe) if exe else None
         self.exe: list[Part] = packed[0] if packed else elf_parts(exe) if exe else []
         self.entry = packed[1] if packed else struct.unpack_from("<I", exe, 0x18)[0] if exe else None
@@ -100,10 +101,17 @@ class Retail:
         inside a function, and some follow a return. Nor is an address inside a function that starts
         before it (`known`, the entries its calls found): one whose code branches past it, or code
         after it that branches back before it (a switch's case, reached through a table the scan
-        did not see)."""
+        did not see). Only a word-aligned address in `known` is a start: called() also gives the
+        values a lui and an addiu or ori form that happen to fall in code (constants, such as level
+        39's 0x005A523E), and one of those taken for a start read the words from there unaligned as
+        branches past the next entries, so level 39's state handlers 0x005A5920 and 0x005A5990
+        (D_004992B8) were left out of the multiplayer program and its online play stopped on a black
+        screen."""
         out: set[tuple[int, int]] = set()
         starts: dict[int, list[int]] = {}
         for h, a in known:
+            if a % 4:
+                continue
             starts.setdefault(h, []).append(a)
         for h in starts:
             starts[h].sort()
@@ -224,9 +232,23 @@ class Retail:
 
     def called(self, *, include_jumps: bool = True) -> set[tuple[int, int]]:
         """(program, address) every jal and j of each program's own code goes to, and every code
-        address it forms with a lui and an addiu or ori (a callback it hands on)."""
-        out = set()
-        for home in [-1] + sorted(self.levels):
+        address it forms with a lui and an addiu or ori (a callback it hands on). Without
+        INCLUDE_JUMPS, the j's targets are left out. Both are read in one pass over the code, and
+        kept for the same code (asmc.run asks for both, and a second translation in the same run
+        again)."""
+        homes = [-1] + sorted(self.levels)
+        key = (self.low, [(home, [(p.base, p.data) for p in self.code_parts(home)]) for home in homes])
+        for k, both in _CALLED:
+            if k == key:
+                return set(both[include_jumps])
+        both = self._called_both(homes)
+        _CALLED[:] = [(key, both)]
+        return set(both[include_jumps])
+
+    def _called_both(self, homes: list[int]) -> dict[bool, set[tuple[int, int]]]:
+        """called's answers, without and with the j's targets."""
+        calls, jumps = set(), set()
+        for home in homes:
             parts = self.code_parts(home)
             in_code = lambda t: any(q.holds(t) for q in parts) or any(q.holds(t) for q in self.code_parts(-1))
             for p in parts:
@@ -235,8 +257,11 @@ class Retail:
                 for k, w in enumerate(struct.unpack_from(f"<{n}I", p.data)):
                     op = w >> 26
                     t = None
-                    if op == 3 or (op == 2 and include_jumps):
+                    into = calls
+                    if op == 3 or op == 2:
                         t = ((p.base + 4 * k) & 0xF0000000) | ((w & 0x3FFFFFF) << 2)
+                        if op == 2:
+                            into = jumps
                     elif op == 0x0F:
                         hi[(w >> 16) & 31] = ((w & 0xFFFF) << 16, k)
                     elif op in (0x09, 0x0D) and ((w >> 21) & 31) in hi and k - hi[(w >> 21) & 31][1] <= 8:
@@ -247,8 +272,8 @@ class Retail:
                             t = None
                     if t is not None:
                         # Below `low` is the executable's code whatever program is loaded.
-                        out.add((home if t >= self.low else -1, t))
-        return out
+                        into.add((home if t >= self.low else -1, t))
+        return {False: calls, True: calls | jumps}
 
     def word(self, level: int, addr: int) -> int | None:
         for p in self.program(level):
@@ -288,6 +313,18 @@ PACKED_SECTIONS = (
     ("patch.data", 0x6), ("legal.data", 0x3), ("mc1.data", 0x3), ("mc1.data", 0x3))
 
 
+# Deadlocked shares the layout through .text. Its patch.data is non-executable and
+# the remaining sections are for the network code and data.
+PACKED_SECTIONS_RAC4 = PACKED_SECTIONS[:14] + (
+    ("patch.data", 0x2), ("net.text", 0x7), ("net.nostomp", 0x3))
+
+# Packed records have no section names. Select a known layout by record count alone.
+PACKED_LAYOUTS = {
+    len(PACKED_SECTIONS): PACKED_SECTIONS,
+    len(PACKED_SECTIONS_RAC4): PACKED_SECTIONS_RAC4,
+}
+
+
 def editor_modules() -> None:
     """The extractor's readers (extractor/disc.py, formats.py, level.py, wads.py) on the import
     path."""
@@ -298,11 +335,10 @@ def editor_modules() -> None:
 
 def packed_program(b: bytes) -> tuple[list[Part], int] | None:
     """The game a loader executable carries WAD-compressed in its data, unpacked, with its entry:
-    Up Your Arsenal's SCES_524.56 and SCUS_973.53 (i5bootn's loader at 0x00800000) hold the whole
-    game as the records level programs are made of (address, size, type, entry; then the bytes),
-    which the loader copies to their addresses before it jumps to the entry. The parts are the
-    sections elf_parts gives for the ELF rac3-decomp's setup writes from it (boot_elf.elf): loaded,
-    with contents, the VU microcode left out. None for any other executable."""
+    Up Your Arsenal and Deadlocked carry the game as section records (address, size, type,
+    entry, then the bytes). The loader copies them to their addresses before jumping to the
+    entry. The returned parts hold the loaded EE code and data with file contents. None if no
+    packed program is found."""
     editor_modules()
     from formats import FormatError, overlay_sections, wad  # noqa: E402
     at = b.find(b"WAD")
@@ -322,10 +358,10 @@ def packed_program(b: bytes) -> tuple[list[Part], int] | None:
 
 def packed_parts(payload: bytes, sections: dict) -> list[Part]:
     recs = sections["sections"]
-    named = len(recs) == len(PACKED_SECTIONS)
+    layout = PACKED_LAYOUTS.get(len(recs))
     out = []
     for k, rec in enumerate(recs):
-        name, flags = PACKED_SECTIONS[k] if named else (f"record{k}", 0x6 if rec["address"] <= sections[
+        name, flags = layout[k] if layout is not None else (f"record{k}", 0x6 if rec["address"] <= sections[
             "entry_point"] < rec["address"] + rec["bytes"] else 0x3)
         if rec["address"] and rec["bytes"] and rec["type"] != 8 and flags & 2 and name != ".vutext":
             out.append(Part(name, rec["address"], payload[rec["offset"]:rec["offset"] + rec["bytes"]],
@@ -510,6 +546,35 @@ class RetailCode:
 
     def __contains__(self, key) -> bool:
         return self.get(key) is not None
+
+    def read_pairs(self, jobs: int = 1) -> None:
+        """Every program's pairs (pairs) at once, in JOBS processes, rather than one program at a
+        time as its code is first read: Up Your Arsenal's 55 programs took nearly a minute of the
+        assembly stage on one core. The answers are the same: pairs reads only the program's
+        words, the starts its symbols come from and the options. One worked out before in this
+        run for the same (hostgen.py's second translation, when the VU0 inline assembly moves
+        functions to their assembly) is not worked out again."""
+        todo = []
+        for home in [-1] + sorted(self.retail.levels):
+            for part in self.retail.code_parts(home):
+                key = (home, part.base)
+                if key in self._pairs:
+                    continue
+                job = (home, part.base, part.data, {h: self.starts.get(h, {}) for h in {home, -1}},
+                       self.low, self.follow_far, self.pair_moves)
+                done = _PAIRS_DONE.get(key)
+                if done is not None and done[0] == job:
+                    self._pairs[key] = done[1]
+                else:
+                    todo.append((key, job))
+        if jobs > 1 and len(todo) > 1:
+            with ProcessPoolExecutor(min(jobs, len(todo))) as ex:
+                results = list(ex.map(_pairs_of, [job for _key, job in todo]))
+        else:
+            results = [_pairs_of(job) for _key, job in todo]
+        for (key, job), result in zip(todo, results):
+            self._pairs[key] = result
+            _PAIRS_DONE[key] = (job, result)
 
     def get(self, key, default=None):
         hit = self._lines.get(key)
@@ -751,6 +816,23 @@ class RetailCode:
                 continue
             todo.append((i + 1, n + 1))
         return None
+
+
+# Retail.called's last answers in this process: the code they were read from, and both answers.
+_CALLED: list = []
+
+# The pairs RetailCode.read_pairs worked out in this process, by (program, base): the job they were
+# worked out for and the answer.
+_PAIRS_DONE: dict[tuple[int, int], tuple[tuple, tuple[dict, dict]]] = {}
+
+
+def _pairs_of(job: tuple) -> tuple[dict, dict]:
+    """RetailCode.pairs over one program's code part, in a worker process (read_pairs)."""
+    home, base, data, starts, low, follow_far, pair_moves = job
+    code = RetailCode.__new__(RetailCode)
+    code.starts, code.low, code.follow_far, code.pair_moves = starts, low, follow_far, pair_moves
+    n = len(data) // 4
+    return code.pairs(home, base, list(struct.unpack_from(f"<{n}I", data)))
 
 
 class CombinedCode:

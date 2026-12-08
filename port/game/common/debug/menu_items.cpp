@@ -22,13 +22,14 @@
 #include "common/slow_cpu.h"
 #include "debug/menu_ui.h"
 #include "enhanced/fsr3/fsr3.h"
-#include "fixes.h"
 #include "frontend.h"
 #include "game/common/frontend/active_input.h"
 #include "mod_touch.h"
 #include "mods.h"
 #include "options_menu.h"
 #include "renderer/gl/gl.h"
+#include "renderer/textures/pcsx2_pack.h"
+#include "renderer/textures/texture_pack.h"
 #include "renderer/ui/menu_icons.h"
 #include "settings.h"
 
@@ -91,22 +92,6 @@ std::string percent(float v) {
 float stepped(float v, float step, int by, float lo, float hi) {
     return std::clamp(std::round((v + step * static_cast<float>(by)) / step) * step, lo, hi);
 }
-
-// The freecam's fly speeds, in the game's units a second (its slider's range, 1 to 200).
-constexpr std::array<float, 13> kFlySpeeds = {1, 2, 5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200};
-
-int fly_speed_index(float speed) {
-    int best = 0;
-    for (int i = 1; i < static_cast<int>(kFlySpeeds.size()); ++i) {
-        if (std::abs(kFlySpeeds[i] - speed) < std::abs(kFlySpeeds[best] - speed)) {
-            best = i;
-        }
-    }
-    return best;
-}
-
-constexpr std::array<const char*, 5> kInspectNames =
-    {"Main camera", "Shadow cascade 1", "Shadow cascade 2", "Shadow cascade 3", "Shadow cascade 4"};
 
 // HDR's paper whites: 0 is the system's SDR white.
 constexpr std::array<int, 13> kWhites =
@@ -240,12 +225,7 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::RenderScale:
             return row_choice(kRenderScale);
         case Id::Msaa:
-            it = row_choice(kMsaa);
-            // Enhanced Graphics keeps the saved choice for standard rendering.
-            if (set.msaa > 1 && gl::enhanced_rendering_available() && set.enhanced_graphics) {
-                it.value += " (standard graphics)";
-            }
-            return it;
+            return row_choice(kMsaa);
         case Id::Anisotropy:
             return row_choice(kAnisotropy);
         case Id::DrawDistance:
@@ -264,6 +244,10 @@ Item own_item(Id id, std::uint8_t where) {
             return row_choice(kVSync);
         case Id::FrameCounter:
             it.value = settings::name(set.show_fps);
+            return it;
+        case Id::FrameCounterPlace:
+            it.value = settings::name(set.fps_place);
+            it.shown = set.show_fps != settings::FrameCounter::Off;
             return it;
         case Id::Hdr:
             it.value = hdr::kModeNames[static_cast<int>(set.hdr)];
@@ -452,8 +436,15 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::SkipCutscenes:
             it.on = set.skip_cutscenes;
             return it;
-        case Id::GameFixes:
-            it.shown = fixes::count() > 0;
+        case Id::CutsceneWidescreen:
+            it.on = set.cutscene_widescreen;
+            it.shown = set.aspect != settings::Aspect::Standard;
+            return it;
+        case Id::PhotoMode:
+            // The menu opened over photo mode ends it.
+            if (s.photo.on) {
+                it.label = "Leave photo mode";
+            }
             return it;
 
         // ---- Controls ----
@@ -491,6 +482,8 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::KeyboardMouse:
             it.shown = keyboard_mouse_shown();
             return it;
+        case Id::Shortcuts:
+            return it;  // its panel (debug/menu_controls.cpp)
         case Id::TouchActionButtons:
             it.on = set.touch_style == 0;
             return it;
@@ -525,6 +518,18 @@ Item own_item(Id id, std::uint8_t where) {
             it.shown = s.developer;
             it.on = s.meat_proxy_review;
             return it;
+        case Id::TexturePack:
+            it.shown = renderer::texture_pack::has_pictures();
+            it.on = renderer::texture_pack::shown();
+            return it;
+        case Id::TexturePackBackground:
+            it.shown = renderer::pcsx2_pack::enabled();
+            it.on = set.pcsx2_pack_background;
+            return it;
+        case Id::TexturePackPrecache:
+            it.shown = renderer::pcsx2_pack::enabled();
+            it.on = set.pcsx2_pack_precache;
+            return it;
         case Id::LevelSelect:
             it.shown = s.developer;
             return it;
@@ -553,49 +558,26 @@ Item own_item(Id id, std::uint8_t where) {
             it.value = capture_length_name();
             return it;
         case Id::RecordSweep:
-            // It measures the parts of Enhanced graphics, so it is offered only with them on.
-            it.shown = !capture_pending() && enhanced_on();
+            // With Enhanced graphics off it times the base game's options (capture.cpp).
+            it.shown = !capture_pending();
             it.label = std::format("Graphics sweep ({:.0f} s)", settings_sweep_seconds());
-            return it;
-        case Id::RecordFolder:
             return it;
         case Id::SlowCpu:
             it.shown = slow_cpu::available();
             it.value = slow_cpu_name();
             return it;
-        case Id::Freecam:
-            it.on = s.camera_tools.enabled;
-            return it;
-        case Id::FreecamMode:
-            it.value = s.camera_tools.mode == CameraDebugMode::FreeLook ? "Free look"
-                                                                        : "Culling inspection";
-            return it;
-        case Id::FreecamInspect: {
-            it.shown = s.camera_tools.mode == CameraDebugMode::CullingInspection;
-            const int target = std::clamp(s.camera_tools.culling_target, 0, 4);
-            it.value = kInspectNames[static_cast<std::size_t>(target)];
-            it.can_lower = target > 0;
-            it.can_raise = target < 4;
-            return it;
-        }
-        case Id::FreecamSpeed: {
-            const int at = fly_speed_index(s.camera_tools.speed);
-            it.value = std::format("{:.0f} units/s", s.camera_tools.speed);
-            it.can_lower = at > 0;
-            it.can_raise = at < static_cast<int>(kFlySpeeds.size()) - 1;
-            return it;
-        }
-        case Id::FreecamReset:
-        case Id::FreecamExit:
-            return it;
-        case Id::FreecamHelp:
-            // The keys are drawn as a list (freecam_help); the words are only for culling.
+        case Id::PhotoModeKeys:
+            // The keys are drawn as a list (photo_mode_keys); the words are only for culling.
             it.value = "";
             if (s.camera_tools.mode == CameraDebugMode::CullingInspection) {
                 it.value = "Yellow: culling frustum. Shadow maps: red, green, blue, purple (near "
                            "to far). Objects not submitted by the game cannot be revealed here.";
             }
             return it;
+
+        // ---- Files ----
+        case Id::FilePlaces:
+            return it;  // its panel (debug/menu_files.cpp)
 
         // ---- Program ----
         case Id::Quit:
@@ -653,7 +635,7 @@ bool act(Id id, int by) {
     switch (id) {
         // ---- Graphics ----
         case Id::FullScreen:
-            press(SDLK_F11);
+            press(shortcuts::Id::FullScreen);
             return false;
         case Id::DisplayMode:
             change_setting(kDisplayMode, by);
@@ -702,6 +684,14 @@ bool act(Id id, int by) {
         case Id::FrameCounter:
             change_setting(kShowFps, by);
             return false;
+        case Id::FrameCounterPlace: {
+            constexpr int count = static_cast<int>(settings::FrameCounterPlace::Count);
+            set.fps_place = static_cast<settings::FrameCounterPlace>(
+                (static_cast<int>(set.fps_place) + by % count + count) % count
+            );
+            changed();
+            return false;
+        }
         case Id::Hdr: {
             // From Off, it counts from the next start (frontend's apply_hdr says so).
             const int count = static_cast<int>(hdr::Mode::Count);
@@ -858,8 +848,17 @@ bool act(Id id, int by) {
         case Id::SkipCutscenes:
             change_setting(kSkipCutscenes, 1);
             return false;
-        case Id::GameFixes:
-            return false;  // its switches, one a fix (draw_fixes)
+        case Id::CutsceneWidescreen:
+            change_setting(kCutsceneWidescreen, 1);
+            return false;
+        case Id::PhotoMode:
+            // Photo mode starts or ends once the menu closes; it needs the picture free.
+            if (s.photo.on) {
+                leave_photo_mode();
+            } else {
+                enter_photo_mode();
+            }
+            return true;
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -886,6 +885,8 @@ bool act(Id id, int by) {
             return false;
         case Id::KeyboardMouse:
             return false;  // its rows (debug/menu_keyboard_mouse.cpp)
+        case Id::Shortcuts:
+            return false;  // its panel (debug/menu_controls.cpp)
         case Id::TouchActionButtons:
             set.touch_style = set.touch_style == 0 ? 1 : 0;
             settings::save();
@@ -919,8 +920,19 @@ bool act(Id id, int by) {
         case Id::MeatProxyReview:
             s.meat_proxy_review = !s.meat_proxy_review;
             return s.meat_proxy_review;
+        case Id::TexturePack:
+            renderer::texture_pack::set_shown(!renderer::texture_pack::shown());
+            return false;
+        case Id::TexturePackBackground:
+            set.pcsx2_pack_background = !set.pcsx2_pack_background;
+            settings::save();
+            return false;
+        case Id::TexturePackPrecache:
+            set.pcsx2_pack_precache = !set.pcsx2_pack_precache;
+            settings::save();
+            return false;
         case Id::LevelSelect:
-            press(SDLK_F1);
+            press(shortcuts::Id::LevelSelect);
             return true;
         case Id::KeepPaused:
             s.keep_paused = !s.keep_paused;
@@ -953,40 +965,15 @@ bool act(Id id, int by) {
         case Id::RecordSweep:
             toggle_settings_sweep();
             return true;
-        case Id::RecordFolder:
-            open_capture_folder();
-            return false;
         case Id::SlowCpu:
             step_slow_cpu(by);
             return false;
-        case Id::Freecam:
-            s.camera_tools.enabled = !s.camera_tools.enabled;
+        case Id::PhotoModeKeys:
             return false;
-        case Id::FreecamMode:
-            s.camera_tools.mode = s.camera_tools.mode == CameraDebugMode::FreeLook
-                                      ? CameraDebugMode::CullingInspection
-                                      : CameraDebugMode::FreeLook;
-            return false;
-        case Id::FreecamInspect:
-            s.camera_tools.culling_target = std::clamp(s.camera_tools.culling_target + by, 0, 4);
-            return false;
-        case Id::FreecamSpeed:
-            s.camera_tools.speed = kFlySpeeds[static_cast<std::size_t>(std::clamp(
-                fly_speed_index(s.camera_tools.speed) + by,
-                0,
-                static_cast<int>(kFlySpeeds.size()) - 1
-            ))];
-            return false;
-        case Id::FreecamReset:
-            s.camera_reset = true;
-            return false;
-        case Id::FreecamExit:
-            s.camera_tools = {};
-            s.camera_alt = 0;
-            s.camera_right_mouse = false;
-            return false;
-        case Id::FreecamHelp:
-            return false;
+
+        // ---- Files ----
+        case Id::FilePlaces:
+            return false;  // its panel (debug/menu_files.cpp)
 
         // ---- Program ----
         case Id::Quit:
@@ -1000,17 +987,11 @@ bool act(Id id, int by) {
     return false;
 }
 
-// The game fixes (fixes.h): a switch each. On is the port's fix, off the console's behaviour.
-void draw_fixes() {
-    for (int i = 0; i < fixes::count(); ++i) {
-        if (menu_switch(fixes::fix(i).name, fixes::on(i))) {
-            change_setting(options_menu::kRows + 1 + i, 1);
-        }
-        note_hover(static_cast<int>(Id::GameFixes));
-    }
-}
-
 }  // namespace
+
+bool enhanced_graphics_on() {
+    return enhanced_on();
+}
 
 void note_hover(int entry) {
     // The focus a controller or the keyboard moves wins over a pointer left over another row.
@@ -1144,10 +1125,13 @@ void quit_confirm_rows(bool note) {
 
 namespace {
 
-// The freecam's keys, for the device in hand: the controller's (on Android always, it has no
-// keys of its own) or the keyboard and mouse.
-void freecam_help(std::uint8_t where) {
-    if (where == menu::kTouch || s.menu_motion.pad) {
+// Photo mode's keys, for the device in hand: the controller's (on Android always, it has no keys
+// of its own) or the keyboard and mouse.
+void photo_mode_keys(std::uint8_t where) {
+    // The Controls tab's sub tab says which, when it has a Keyboard and mouse one; else the device
+    // used last.
+    const bool sub_tabs = where == menu::kDesktop && keyboard_mouse_shown();
+    if (where == menu::kTouch || (sub_tabs ? s.controls_sub_tab == 0 : s.menu_motion.pad)) {
         const SDL_GamepadType type = pad_type();
         const bool sony = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4
                           || type == SDL_GAMEPAD_TYPE_PS5;
@@ -1157,21 +1141,42 @@ void freecam_help(std::uint8_t where) {
         const std::string r2 = sony ? "R2" : nintendo ? "ZR" : "RT";
         const std::string l3 = sony ? "L3" : "LS";
         const std::string r3 = sony ? "R3" : "RS";
+        const auto name = [type](SDL_GamepadButton b) {
+            return pad_name(type, b);
+        };
         menu_key_rows({
             {{l3}, "Move"},
             {{r3}, "Look"},
             {{r2, l2}, "Up, down"},
-            {{pad_name(type, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER),
-              pad_name(type, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
-             "Faster, slower"},
-            {{l3, r3}, s.developer ? "Both: freecam on and off" : "Both: freecam off"},
+            {{name(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER), name(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
+             "Tabs"},
+            {{name(SDL_GAMEPAD_BUTTON_DPAD_UP), name(SDL_GAMEPAD_BUTTON_DPAD_DOWN)}, "Pick a line"},
+            {{name(SDL_GAMEPAD_BUTTON_DPAD_LEFT), name(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)},
+             "Change it"},
+            {{name(SDL_GAMEPAD_BUTTON_SOUTH)}, "Take photo"},
+            {{name(SDL_GAMEPAD_BUTTON_WEST)}, "Hide the panel"},
+            {{name(SDL_GAMEPAD_BUTTON_NORTH)}, "Game HUD"},
+            {{name(SDL_GAMEPAD_BUTTON_EAST)}, "Leave"},
+            {{l3, r3}, "Both: photo mode on and off"},
         });
     } else {
         menu_key_rows({
             {{"W", "A", "S", "D"}, "Move"},
-            {{"Alt"}, "Hold to look (or RMB)"},
+            {{"Mouse"}, "Drag to look (or hold Alt)"},
             {{"E", "Q"}, "Up, down"},
             {{"Shift", "Ctrl"}, "Faster, slower"},
+            {{"Wheel"}, "Zoom"},
+            {{"Z", "C"}, "Roll"},
+            {{"Tab"}, "Next tab (Shift: last)"},
+            {{"Up", "Down"}, "Pick a line"},
+            {{"Left", "Right"}, "Change it"},
+            {{"Enter"}, "Take photo"},
+            {{"H"}, "Hide the panel"},
+            {{"U"}, "Game HUD"},
+            {{"N"}, "Next tick"},
+            {{"G"}, "Your photos"},
+            {{"1", "4"}, "Go to a view (Shift: save)"},
+            {{"Esc"}, "Leave"},
         });
     }
 }
@@ -1241,16 +1246,13 @@ void draw_entry(Id id, std::uint8_t where) {
             break;
         }
         case menu::Kind::Note:
-            if (id == Id::FreecamHelp) {
-                freecam_help(where);
+            if (id == Id::PhotoModeKeys) {
+                photo_mode_keys(where);
                 if (it.value.empty()) {
                     return;
                 }
             }
             menu_note(it.value.c_str());
-            return;
-        case menu::Kind::Fixes:
-            draw_fixes();
             return;
         case menu::Kind::Panel:
             draw_controls_panel(id);
@@ -1277,6 +1279,17 @@ bool tab_shown(menu::Tab tab, std::uint8_t where) {
         }
     }
     return false;
+}
+
+std::vector<std::string_view> shown_sections(menu::Tab tab, std::uint8_t where) {
+    std::vector<std::string_view> sections;
+    for (const menu::Entry& e : menu::entries()) {
+        if (e.tab == tab && shown_now(e, where)
+            && (sections.empty() || sections.back() != std::string_view(e.section))) {
+            sections.emplace_back(e.section);
+        }
+    }
+    return sections;
 }
 
 bool controller_section(std::string_view section) {
@@ -1316,53 +1329,120 @@ bool draw_tab(menu::Tab tab, std::uint8_t where, const SectionFilter& only) {
 
 namespace {
 
+// The Hotkeys sub tab's sections: the keys of OpenRAC's own actions (a screenshot, full screen,
+// the texture pack...) and the key and button that open this menu, none of them a game action.
+constexpr std::string_view kPortKeys = "Hotkeys";
+constexpr std::string_view kMenu = "Menu";
+// Photo mode's keys: the Keyboard and mouse sub tab shows the keyboard's, the Gamepad one the
+// controller's.
+constexpr std::string_view kPhotoKeys = "Photo mode";
+
+bool hotkeys(std::string_view section) {
+    return section == kPortKeys || section == kMenu;
+}
+
 // The Gamepad sub tab's sections before the gyro's: the controller's own, its sticks and vibration.
-// The players, the menu's button and Reset come after it.
+// The players and Reset come after it.
 bool before_gyro(std::string_view section) {
     return section == "Controller" || section == "Buttons" || section == "Left stick"
            || section == "Right stick" || section == "Triggers and buttons"
            || section == "Vibration";
 }
 
+// The Controls tab's sub tabs, by what they hold (overlay.h's controls_sub_tab).
+enum SubTab : int {
+    kGamepad = 0,
+    kKeyboardMouse = 1,
+    kHotkeys = 2
+};
+
 }  // namespace
 
 bool draw_controls_tab(std::uint8_t where) {
-    if (where != menu::kDesktop || !keyboard_mouse_shown()) {
+    if (where != menu::kDesktop) {
         return draw_tab(menu::Tab::Controls, where);
     }
-    static constexpr const char* kNames[] = {"Gamepad", "Keyboard and mouse"};
-    static constexpr const char* kHelps[] = {
-        "The controller's buttons, sticks, vibration and gyro, and the players.",
-        "The mouse's feel and the key for each action. The tab opens on the device you used last."
+    const bool kbm_shown = keyboard_mouse_shown();
+
+    struct Sub {
+        SubTab id;
+        const char* name;
+        const char* help;
     };
-    // Opened, or come to from another tab: the device in use picks.
-    if (s.menu_focus || s.controls_sub_tab < 0) {
-        s.controls_sub_tab = frontend::keyboard_mouse_in_use() ? 1 : 0;
+
+    static constexpr const char* kGamepadHelp =
+        "The controller's buttons, sticks, vibration and gyro, and the players.";
+    static constexpr const char* kKeyboardMouseHelp =
+        "The mouse's feel and the key for each action. The tab opens on the device you used last.";
+    static constexpr const char* kHotkeysHelp =
+        "Keys for OpenRAC itself, not the game: the menu, a screenshot, full screen, the texture "
+        "pack and the developer's tools.";
+    static constexpr Sub kAll[] = {
+        {kGamepad, "Gamepad", kGamepadHelp},
+        {kKeyboardMouse, "Keyboard and mouse", kKeyboardMouseHelp},
+        {kHotkeys, "Hotkeys", kHotkeysHelp},
+    };
+    const char* names[3];
+    const char* helps[3];
+    SubTab ids[3];
+    int count = 0;
+    for (const Sub& sub : kAll) {
+        if (sub.id == kKeyboardMouse && !kbm_shown) {
+            continue;
+        }
+        names[count] = sub.name;
+        helps[count] = sub.help;
+        ids[count] = sub.id;
+        ++count;
     }
-    const menu::Entry& panel = menu::entry(menu::Id::KeyboardMouse);
-    const int picked = menu_sub_tabs(
-        kNames, kHelps, 2, s.controls_sub_tab, static_cast<int>(menu::Id::KeyboardMouse)
-    );
-    if (picked != s.controls_sub_tab) {
-        s.controls_sub_tab = picked;
+    // Opened, or come to from another tab: the device in use picks.
+    if (s.menu_focus || s.controls_sub_tab < 0
+        || (s.controls_sub_tab == kKeyboardMouse && !kbm_shown)) {
+        s.controls_sub_tab =
+            kbm_shown && frontend::keyboard_mouse_in_use() ? kKeyboardMouse : kGamepad;
+    }
+    int current = 0;
+    for (int i = 0; i < count; ++i) {
+        if (ids[i] == s.controls_sub_tab) {
+            current = i;
+        }
+    }
+    const int picked =
+        menu_sub_tabs(names, helps, count, current, static_cast<int>(menu::Id::KeyboardMouse));
+    if (picked != current) {
+        s.controls_sub_tab = ids[picked];
         s.menu_motion.scroll_target = 0.0f;  // the other page from its top
     }
-    if (s.controls_sub_tab == 1) {
+    if (s.controls_sub_tab == kHotkeys) {
+        draw_tab(menu::Tab::Controls, where, hotkeys);
+        return true;
+    }
+    if (s.controls_sub_tab == kKeyboardMouse) {
         // Its panel's first card (the presets, the reset) right under the sub tabs, as the
         // launcher's page has them; its own sections follow with their headings.
         ImGui::Dummy(ImVec2(0.0f, dp(16.0f)));
         card_begin();
         draw_entry(menu::Id::KeyboardMouse, where);
         card_end();
+        // Photo mode's keys, after the game's.
+        draw_tab(menu::Tab::Controls, where, [](std::string_view section) {
+            return section == kPhotoKeys;
+        });
         return true;
     }
-    const std::string_view kbm = panel.section;
+    if (!kbm_shown) {
+        draw_tab(menu::Tab::Controls, where, [](std::string_view section) {
+            return !hotkeys(section);
+        });
+        return true;
+    }
+    const std::string_view kbm = menu::entry(menu::Id::KeyboardMouse).section;
     draw_tab(menu::Tab::Controls, where, [kbm](std::string_view section) {
         return before_gyro(section) && section != kbm;
     });
     keyboard_mouse_gyro();
     draw_tab(menu::Tab::Controls, where, [kbm](std::string_view section) {
-        return !before_gyro(section) && section != kbm;
+        return !before_gyro(section) && section != kbm && !hotkeys(section);
     });
     return true;
 }

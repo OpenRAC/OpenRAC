@@ -79,6 +79,11 @@ uniform float hero_wetness_f0;
 
 layout(location = 0) out vec4 out_colour;
 
+// In an HDR frame the opaque surfaces keep the light above white that the GS's colour clamp cuts:
+// Going Commando and later light snow, fur and metal past 0x80 (docs/port/HDR.md). The clamped
+// stage defines OPENRAC_FLOAT_FRAME and, seeing this, clamps only below 0.
+#define OPENRAC_LIGHT_ABOVE_WHITE 1
+
 // From above and to one side, in game axes (Z up).
 const vec3 kSun = vec3(0.36, 0.48, 0.80);
 
@@ -365,6 +370,20 @@ vec3 paint_shine(vec3 rgb) {
 
 // A mod's material on the texel, the colour and the lit colour: platinum's, obsidian's, energy's
 // or paint's, the value as it is for a moby with none.
+#ifdef OPENRAC_STATIC_COLOUR
+// Only mobys carry a mod's material (frame.cpp's apply_mod_material), so static shaders skip it.
+vec4 mod_texel(vec4 texel) {
+    return texel;
+}
+
+vec4 mod_colour(vec4 c) {
+    return c;
+}
+
+vec3 mod_shine(vec3 rgb) {
+    return rgb;
+}
+#else
 vec4 mod_texel(vec4 texel) {
     return paint_texel(obsidian_texel(platinum_texel(texel)));
 }
@@ -376,6 +395,7 @@ vec4 mod_colour(vec4 c) {
 vec3 mod_shine(vec3 rgb) {
     return paint_shine(energy_shine(obsidian_shine(platinum_shine(rgb))));
 }
+#endif
 
 #ifdef OPENRAC_ENHANCED_RENDERING
 // Match bake_material: repeat wrapping, decode sRGB before bilinear filtering.
@@ -441,7 +461,6 @@ uniform vec3 material_dielectric; // Roughness (zero disables), F0, specular str
 uniform vec3 material_dielectric_tint;
 uniform float material_metallic; // Zero inherits original optics; authored metallic is stored plus one.
 vec4 thin_glass_surface();
-float thin_glass_coverage();
 
 // probes.glsl is inserted after the version line by probe_mesh_fragment().
 #ifdef OPENRAC_EARLY_LIGHTING
@@ -449,7 +468,7 @@ uniform int gameplay_rim_enabled;
 vec3 gameplay_rim(vec3 indirect, vec3 normal_view, vec3 toward_camera);
 bool early_surface(
     vec3 eye_position, vec3 normal_view, out vec4 result,
-    out float hero_visibility, out float cloudy_sun
+    out float hero_visibility, out float cloudy_sun, out float fill_visibility
 );
 #endif
 // This replaces RGB only. Alpha tests, fading and blend equations stay in
@@ -459,15 +478,12 @@ bool early_surface(
 vec3 wet_coat(vec3 linear_colour, vec3 n, vec3 toward_camera, float visibility) {
     float wet = clamp(v_hero_wetness, 0., 1.);
     if (hero_wetness_enabled == 0 || wet <= 0.) return linear_colour;
-    int a = (int(v_probe_selector.x + .5) & 15) * 4;
-    int b = (int(v_probe_selector.y + .5) & 15) * 4;
-    float blend = clamp(v_probe_selector.z, 0., 1.);
-    vec3 travel = probe_sunlight_direction.w != 0. ? probe_sunlight_direction.xyz
-        : mix(light_sets[a + 1].xyz, light_sets[b + 1].xyz, blend);
+    vec4 colour;
+    vec3 travel;
+    probe_directional_light(0, v_probe_selector, colour, travel);
     vec3 light = probe_unit(-travel), eye = probe_unit(toward_camera);
     float roughness = mix(hero_wetness_material.z, hero_wetness_material.w, wet);
-    vec3 radiance = max(mix(light_sets[a].rgb, light_sets[b].rgb, blend), vec3(0.))
-        * probe_sunlight_scale;
+    vec3 radiance = max(colour.rgb, vec3(0.)) * probe_sunlight_scale;
 #ifdef OPENRAC_CLOUD_SHADOWS
     radiance *= cloud_sun_attenuation;
 #endif
@@ -512,7 +528,7 @@ vec3 retail_ambient_floor(vec3 indirect, vec3 ambient) {
 }
 
 vec3 standard_surface(vec3 diffuse, vec3 albedo, vec3 indirect, vec3 n, vec3 toward_camera,
-                      vec4 selector, float visibility, vec3 receiver_normal) {
+                      vec4 selector, float visibility, float fill_visibility, vec3 receiver_normal) {
     bool metal_packet = metal_pass != 0;
     vec3 optics = metal_packet ? object_reflection_material : material_dielectric;
     if ((!metal_packet && probe_mode != 1) || translucent_pass != 0 || effect_pass != 0
@@ -531,7 +547,8 @@ vec3 standard_surface(vec3 diffuse, vec3 albedo, vec3 indirect, vec3 n, vec3 tow
     }
     vec3 broad = max(indirect, vec3(0.)) / 3.14159265359 * surface_fresnel(nv, f0);
     vec3 specular = environment_specular_surface_frame(v_world_position, v_world_position + receiver_normal * .5, receiver_normal, n, eye, nv, roughness, f0, broad)
-        + surface_specular_direct(v_world_position, n, eye, selector, visibility, roughness, f0);
+        + surface_specular_direct(v_world_position, n, eye, selector, visibility,
+                                  fill_visibility, roughness, f0);
     float grazing_tint = .5 * dielectric_fresnel(nv, 0.)
         * smoothstep(.35, .65, roughness) * (1. - metallic);
     vec3 reflection_colour = mix(vec3(1.), clamp(albedo, 0., 1.), grazing_tint);
@@ -617,11 +634,12 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #endif
     bool cached_surface = false;
     float cloudy_sun = 1.0;
+    float fill_visibility;
 #ifdef OPENRAC_EARLY_LIGHTING
     vec4 cached_lighting;
     float hero_visibility;
     cached_surface = early_surface(
-        eye_position, mat3(view) * n, cached_lighting, hero_visibility, cloudy_sun
+        eye_position, mat3(view) * n, cached_lighting, hero_visibility, cloudy_sun, fill_visibility
     );
     if (!hero_shadow_applies(n)) {
         hero_visibility = 1.0;
@@ -630,6 +648,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #else
     float sun_visibility = sun_shadow_visibility(v_world_position, n, n);
     float hero_visibility = hero_shadow_visibility(v_world_position, n);
+    fill_visibility = fill_shadow_visibility(v_world_position, n);
 #endif
 #ifdef OPENRAC_CLOUD_SHADOWS
     if (cloud_shadow_shape.w > 0.0 && effect_pass == 0) {
@@ -644,6 +663,9 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #endif
     // Either projection casts a normal shadow in sunlight, including beyond cascade coverage.
     float visibility = min(sun_visibility, hero_visibility);
+    if (fill_shadow_end <= 0.0) {
+        fill_visibility = visibility;
+    }
     // Only the airborne footprint adds a platforming cue inside existing cascade shade.
     float hero_cue = 1.0;
     if (hero_shadow_receiver == 0) {
@@ -663,8 +685,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
         fur_direct = fur_direct_lighting(fur_surface, v_world_position, fur_selector, visibility, albedo);
     }
 #endif
-    // Without a probe asset, retain the original authored lighting and apply
-    // the same shadow floor. This also covers holes in probe coverage.
+    // Classic or unavailable Enhanced lighting retains the authored diffuse and shadow floor.
     // Legacy prelighting may already contain authored brightness. Preserve that
     // component while shadowing the remaining diffuse, without adding it twice.
     vec3 fallback_diffuse = max(probe_linear(original) - emitted, vec3(0.0))
@@ -690,7 +711,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     if (!covered && probe_mode == 2) {
         return vec3(0.);
     }
-    bool fallback = !covered && probe_mode != 3;
+    bool directional_terrain = !original_lighting && probe_terrain_directional_only != 0;
+    bool fallback = original_lighting;
     bool original_metal = original_lighting && metal_pass != 0;
     vec3 diffuse = fallback_diffuse;
     vec3 rim = vec3(0.);
@@ -719,7 +741,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
     if (shade_foliage) {
         vec4 foliage_selector = fallback && probe_receiver != 2 ? vec4(0.) : selector;
         foliage_colour = foliage_surface(v_world_position, n, toward_camera,
-            albedo, fallback ? vec3(0.) : indirect, foliage_selector, visibility, leaf, v_uv);
+            albedo, fallback ? vec3(0.) : indirect, foliage_selector, visibility, leaf, v_uv,
+            directional_terrain);
         if (!fallback) {
             return probe_display(probe_mode == 1 && foliage_debug == 0
                                      ? apply_probe_look(foliage_colour, emitted) : foliage_colour);
@@ -728,9 +751,11 @@ vec3 probe_surface(vec4 texel, vec3 original) {
 #endif
     if (!fallback) {
         // Fine fur changes material response; shadow tests, probe lookup bias and cached GI keep smooth normals.
-        vec3 directional, local, cloud_loss;
-        probe_direct_parts(v_world_position, surface_n, selector, directional, local, cloud_loss);
-        vec3 direct = probe_shadowed_directional(directional, cloud_loss, visibility, 0.1) + local;
+        vec3 directional, local, cloud_loss, fill;
+        probe_direct_parts(v_world_position, surface_n, selector, directional, local, cloud_loss, fill);
+        vec3 direct = probe_shadowed_directional_pair(
+            directional, fill, cloud_loss, visibility, fill_visibility, 0.1
+        ) + local;
         vec3 illumination = probe_mode == 2
                                 ? indirect / 3.14159265359
                                 : (probe_mode == 3 ? direct : direct + indirect / 3.14159265359);
@@ -744,8 +769,8 @@ vec3 probe_surface(vec4 texel, vec3 original) {
             && probe_mode == 1) {
             // The same lights at two visibilities, from the one loop above.
             vec3 open = directional + local + open_indirect / 3.14159265359;
-            vec3 shaded = probe_shadowed_directional(
-                directional, cloud_loss, visibility, mix(0.1, 1.0, 0.28)
+            vec3 shaded = probe_shadowed_directional_pair(
+                directional, fill, cloud_loss, visibility, fill_visibility, mix(0.1, 1.0, 0.28)
             ) + local + indirect / 3.14159265359;
             illumination = (shaded + 0.02) / (open + 0.02);
         }
@@ -772,7 +797,7 @@ vec3 probe_surface(vec4 texel, vec3 original) {
                               : vec3(0.))
             : indirect;
         surface = standard_surface(diffuse, albedo, irradiance, surface_n, toward_camera,
-                                   selector, visibility, receiver_normal);
+                                   selector, visibility, fill_visibility, receiver_normal);
     }
     if (original_metal) {
         return probe_display(surface + emitted);
@@ -824,7 +849,16 @@ void main() {
         light = float(mp_float(0.55) + mp_float(0.45) * abs(dot(mp_vec3(normalize(v_normal)), mp_vec3(kSun))));
     }
     vec3 rgb = min(c.rgb * light, vec3(1.0));
+#ifdef OPENRAC_FLOAT_FRAME
+    vec3 kept = rgb;
+#endif
     rgb = mod_shine(probe_surface(texel, rgb));
+#ifdef OPENRAC_FLOAT_FRAME
+    // Only where nothing replaced the game's colour (a mod's material, the probe lighting).
+    if (rgb == kept) {
+        rgb = c.rgb * light;
+    }
+#endif
 #ifdef OPENRAC_ATMOSPHERE
     if (atmosphere_enabled != 0 && v_probe_selector.w < 1.5) {
         rgb = atmosphere_apply(rgb, v_world_position, true);
@@ -841,7 +875,6 @@ void main() {
     vec4 glass = vec4(0.);
     if (object_thin_glass == 1) {
         glass = thin_glass_surface();
-        glass.a *= thin_glass_coverage();
         if (metal_pass == 0) {
             out_colour = glass;
             return;
@@ -852,6 +885,10 @@ void main() {
     vec3 rgb;
     float alpha;
     bool shade_surface = true;
+#ifdef OPENRAC_FLOAT_FRAME
+    // The colour before the clamp at white, where an HDR frame keeps it (opaque and metal faces).
+    vec3 unclamped = vec3(-1.0);
+#endif
 #ifndef OPENRAC_COLOUR_SPECIALISED
     bool additive_effect = false;
 #ifdef OPENRAC_ENHANCED_RENDERING
@@ -872,6 +909,9 @@ void main() {
             texel = sample_upscaled_texture_colours(v_uv);
             rgb = min(vec3(mp_vec3(texel.rgb) * mp_vec3(v_colour.rgb)), vec3(1.0));
             alpha = texel.a * v_colour.a;
+#ifdef OPENRAC_FLOAT_FRAME
+            unclamped = vec3(mp_vec3(texel.rgb) * mp_vec3(v_colour.rgb));
+#endif
 #ifdef OPENRAC_ENHANCED_RENDERING
             shade_surface = probe_receiver == 2 && v_probe_selector.w < 1.5
                 && object_reflection_enabled != 0
@@ -888,7 +928,9 @@ void main() {
                 vec4 cached;
                 float hero_visibility;
                 float cloudy_sun;
-                if (early_surface(eye_position, normal_view, cached, hero_visibility, cloudy_sun)) {
+                float fill_visibility;
+                if (early_surface(eye_position, normal_view, cached, hero_visibility,
+                                  cloudy_sun, fill_visibility)) {
                     vec3 rim = gameplay_rim(cached.rgb * probe_gi_multiplier, normal_view, -eye_position);
                     rgb = probe_display(probe_linear(rgb) + rim);
                 }
@@ -939,8 +981,17 @@ void main() {
             }
             rgb = min(c.rgb * light, vec3(1.0));
             alpha = v_glow != 0 || translucent_pass != 0 ? c.a : 1.0;
+#ifdef OPENRAC_FLOAT_FRAME
+            // Glow and translucent texels blend at their own alpha: they keep the SDR clamp.
+            if (v_glow == 0 && translucent_pass == 0) {
+                unclamped = c.rgb * light;
+            }
+#endif
         }
     }
+#ifdef OPENRAC_FLOAT_FRAME
+    vec3 kept = rgb;
+#endif
 
     // Rejoin after preparing the pass-specific inputs so the inliner only expands lighting once.
     if (shade_surface) {
@@ -952,6 +1003,12 @@ void main() {
     {
         rgb = mod_shine(rgb);
     }
+#ifdef OPENRAC_FLOAT_FRAME
+    // Only where nothing replaced the game's colour (a mod's material, the probe lighting).
+    if (unclamped.r >= 0.0 && rgb == kept) {
+        rgb = unclamped;
+    }
+#endif
     // The GS's fog, after the texture: RGB only.
 #ifdef OPENRAC_ATMOSPHERE
     if (atmosphere_enabled != 0 && v_probe_selector.w < 1.5) {

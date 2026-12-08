@@ -41,26 +41,32 @@ public:
     // A sleep asked to end at a time ended `late` seconds after it (an early end counts as 0).
     void woke(double late) {
         late = std::max(late, 0.0);
+
+        // The first wake seen starts the mean, with half of it as the spread until more come.
         if (m_mean < 0.0) {
             m_mean = late;
             m_spread = late * 0.5;
             return;
         }
+
+        // Each later wake moves the mean and the spread a `kWeight` share toward itself.
         m_mean += kWeight * (late - m_mean);
         m_spread += kWeight * (std::abs(late - m_mean) - m_spread);
     }
 
     // How early to ask the system to wake, in seconds.
-    double seconds() const {
+    [[nodiscard]] double seconds() const {
+        // No wake seen yet: there is nothing learned to go by.
         if (m_mean < 0.0) {
             return kStart;
         }
+
         return std::clamp(m_mean + kSpread * m_spread, kMin, kMax);
     }
 
 private:
-    double m_mean = -1.0;
-    double m_spread = 0.0;
+    double m_mean = -1.0;   // Smoothed lateness in seconds; below 0 until the first wake.
+    double m_spread = 0.0;  // Smoothed distance of a wake's lateness from the mean, in seconds.
 };
 
 // Waits until `deadline` on `now()`'s clock: `sleep(time)` to `margin` before it, then `relax()`
@@ -68,18 +74,25 @@ private:
 template <class Now, class Sleep, class Relax>
 void hybrid_wait(Clock::time_point deadline, Margin& margin, Now now, Sleep sleep, Relax relax) {
     Clock::time_point t = now();
+
+    // A deadline already past needs no wait.
     if (t >= deadline) {
         return;
     }
+
     const auto wake = deadline
                       - std::chrono::duration_cast<Clock::duration>(
                           std::chrono::duration<double>(margin.seconds())
                       );
+
+    // Sleep only when the deadline is further off than the margin; otherwise it is all spun.
     if (wake > t) {
         sleep(wake);
         t = now();
         margin.woke(std::chrono::duration<double>(t - wake).count());
     }
+
+    // Spin the rest of the way to the deadline.
     while (t < deadline) {
         relax();
         t = now();

@@ -963,6 +963,42 @@ void test_view_effect_context_contract() {
     CHECK(recorder.open().validate_view_effect_context({false, true, true}));
 }
 
+void test_early_capture_preserves_recorder_boundaries() {
+    FrameRecorder recorder;
+    recorder.set_anchor(0x1000);
+    recorder.push(op(FrameOp::Fill));
+    CHECK(recorder.prepare_capture());
+    CHECK(recorder.latest() == nullptr);
+    const std::uint32_t tags[] = {0x1000};
+    const auto preview = recorder.capture(0x1000, tags, true);
+    CHECK(preview.matched != nullptr && preview.matched == preview.pending);
+    CHECK(preview.serial == recorder.latest_serial() + 1);
+    const auto revision = recorder.capture_revision();
+    recorder.set_anchor(0x1000);
+    recorder.push(op(FrameOp::Fill));
+    CHECK(recorder.capture_revision() != revision);
+    recorder.close();
+    const auto* committed = recorder.match(0x1000, tags);
+    CHECK(committed != nullptr && committed->commands.size() == 2);
+    CHECK(recorder.latest_serial() == preview.serial);
+    const auto legacy_serial = recorder.latest_serial();
+    CHECK(recorder.prepare_capture());
+    CHECK(recorder.latest_serial() == legacy_serial);
+
+    recorder.begin_list(0x1000);
+    recorder.set_anchor(0x1000);
+    recorder.view_begin(0, {0, 0, 512, 224});
+    CHECK(!recorder.prepare_capture());
+    recorder.view_end();
+    CHECK(recorder.prepare_capture());
+    const auto serial = recorder.latest_serial();
+    const auto owned_revision = recorder.capture_revision();
+    recorder.close();
+    CHECK(recorder.latest_serial() == serial);
+    recorder.reset();
+    CHECK(recorder.capture_revision() != owned_revision);
+}
+
 }  // namespace
 
 int main() {
@@ -999,5 +1035,6 @@ int main() {
     test_view_effect_rejects_orphans_and_interleaved_drawing();
     test_view_effect_rollover_preserves_owner();
     test_view_effect_context_contract();
+    test_early_capture_preserves_recorder_boundaries();
     return openrac::test::result();
 }

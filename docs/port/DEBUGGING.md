@@ -20,6 +20,9 @@ from the start. It is a panel in the window's top left corner, drawn with
 the window's own resolution. Until it is first shown nothing of it exists
 (no ImGui context, no measurements beyond a few counters).
 
+The keys below are the defaults; each is a shortcut changed in Controls, Hotkeys
+([CONTROLS.md](CONTROLS.md#8-shortcuts)).
+
 | Key | |
 |---|---|
 | F3 | show or hide the overlay |
@@ -27,7 +30,7 @@ the window's own resolution. Until it is first shown nothing of it exists
 | F5 | pause or resume the game |
 | F6 | run one tick, then pause again |
 | F7 / F8 | slower / faster: the game at 1/2, 1/4, 1/8, 1/16 of its speed |
-| F12 | write the window without notification cards to `openrac_window_<tick>.png` in the working directory |
+| F12 | write the window without notification cards to `openrac_window_<tick>.png` in the Screenshots folder (the menu's Files tab) |
 
 Screenshots taken with Enhanced graphics enabled add `_enhanced` before `.png`. This applies
 to F12, menu screenshots, `OPENRAC_SHOT`, and `OPENRAC_OVERLAY_SHOT`.
@@ -259,6 +262,11 @@ unmapped accesses by routes and hits, each by function: the list for the backfil
 
 ## Real rendered frames on a Linux machine with a GPU, no screen
 
+The `display startup` log line reports headless, offscreen, hidden, windowed or borderless
+fullscreen mode. For an SDL window it also reports the display and drawable size, keyboard focus,
+and whether SDL reports it minimized or occluded at startup. The SDL Windows driver leaves
+occlusion unknown.
+
 A hidden run (`OPENRAC_HIDDEN=1`) draws real frames on a Linux box with an NVIDIA GPU, through the
 logged-in desktop session's SDL Wayland (or Xwayland) driver: the log says `graphics: hardware
 context through SDL's wayland driver` and `OpenGL 4.1.0 NVIDIA`. What makes the pictures show the
@@ -330,7 +338,7 @@ frame is a tick and only the game's time and the wait are measured.
 | `game_ms` | the game's own code since the last tick; on `tick` frames only |
 | `gpu_ms` | the sum of the sections timed on the GPU, or `null` when none was (no window, no timer queries, or the result did not come back within 16 frames) |
 | `draw_calls` ... `framebuffer_binds` | the frame's counters ([stats.h](../../port/common/stats.h)) |
-| `sections` | the timed parts in order, `depth` 0 at the top: `scene`, `prepare`, `render` (its passes at depth 1, each with `gpu_ms` when timed), `present`, `overlay`, `swap`, `wait` |
+| `sections` | the timed parts in order, `depth` 0 at the top: `scene`, `prepare`, `render` (its passes at depth 1, each with `gpu_ms` when timed, and on Vulkan `gpu_fragments`, its fragment shader runs, when its pass was split out), `present`, `overlay`, `swap`, `wait` |
 | `gauges` | values of the tick by name: live and drawn mobys, native 2D quads, effect quads, the 2D path's bytes, the level |
 
 A frame is written once its GPU times are back, so the file runs up to 16
@@ -459,7 +467,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_CLOCK` | `YYYY-MM-DD hh:mm:ss` | The time the game's clock (`sceCdReadClock`) reads, in place of the host's. Runs with `OPENRAC_RECORD` or `OPENRAC_REPLAY` read 2000-01-01 00:00:00 unless this is set, so two runs of the same pad hold the same memory (rac2 stamps `g_saveClock`, 0x1A7360, at each level load). | `port/game/common/lib/cdvd.c` |
 | `OPENRAC_WALK` | `FILE` | The hero walks through the `p` points of such a file, steering the left stick. | `port/game/common/frontend/record.cpp` |
 | `OPENRAC_HIDDEN` | any (set) | With `--window`: the window is made and drawn as always but never shown, so scripted runs open nothing on the screen and several can run at once. Screenshots still work. Without `--window` the game has no pad, terrain collision or disc movies, so it cannot be played by script. | `port/game/common/frontend.cpp` |
-| `OPENRAC_NO_RENDER` | any (set) | No frame is built, drawn or presented: the game's tick, the network and the scripted pad (`OPENRAC_PRESS`, counted in window frames) run as always, with no renderer cost. For the extra clients of a many-player online test; screenshots and the HUD do not exist in such a client, so keep one or two rendering clients for them. | `port/game/common/frontend/interpolation.cpp` (`draw_kept`) |
+| `OPENRAC_NO_RENDER` | any (set) | No frame is drawn or presented, and no mobys are posed for one: the game's tick, the network and the scripted pad (`OPENRAC_PRESS`, counted in window frames) run as always, with no renderer cost. The display list is still walked, so `OPENRAC_DRAW_COVERAGE` and `OPENRAC_LIST_STREAM` work. For the extra clients of a many-player online test; screenshots and the HUD do not exist in such a client, so keep one or two rendering clients for them. | `port/game/common/frontend/interpolation.cpp` (`draw_kept`), `port/game/common/frontend/frame.cpp` (`frame`) |
 | `OPENRAC_SOFTWARE_GL` | any (set) | Runs on a software OpenGL rasteriser instead of refusing it. Such a renderer shows a level at a few frames a second, which looks like a broken port, so without this the game stops with a message. | `port/game/common/frontend.cpp` |
 | `OPENRAC_ASR_QUALITY` | `quality`, `balanced` or `performance` | Arm ASR's shader quality mode (`FFXM_FSR2_SHADER_QUALITY_MODE_*`); unset is `quality` everywhere: `balanced` saves about 0.4 ms a frame on an Adreno 830 but leaves a fine checker on edges and in the sky, and `performance` a two-pixel grid. | `port/enhanced/asr/asr_context.cpp` |
 | `OPENRAC_AUDIO_BUFFER_MS` | milliseconds, `0` to `200` | How much sound is mixed ahead of the device, on a mixer thread of the output's own (`platform/audio.h`); `20` on Windows, Linux and macOS, `0` on Android. The device's requests (every 10 ms on Windows) are then answered from what is ready, so a mix that waits for the game's lock or for the processor no longer leaves a gap; the sound is heard that much later, and the game reads it back as it is heard (`openrac_sound_set_unheard`), so nothing the game does with it changes. `0` mixes on each request, as before. Gaps the device still got are logged as `audio: ... ms of silence` (at most every 10 s) and are the `audio short frames` gauge of a performance capture, beside `audio mix ms` and `audio request gap ms`. | `port/game/common/program/sound.cpp` |
@@ -467,6 +475,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_AUDIO_REVERB` | flag (on) | The reverb the game sets for its tones (`snd_SetReverbEx`, `snd_AutoReverb`); `0` leaves it out, for comparison. | `port/game/common/lib/sound_engine.cpp` |
 | `OPENRAC_AUDIO_STATS` | flag | The sound mix's levels every 10 s of sound, in the log: peak and RMS of the float mix before the limiter, the share of frames the limiter turned down and its lowest gain, the most voices and streams sounding at once. Works in a muted run (SDL's dummy device, or `OPENRAC_AUDIO_TICKED`). | `port/game/common/lib/sound_engine.cpp` |
 | `OPENRAC_AUDIO_TICKED` | any (set) | No sound device: the game's sounds advance by one tick's samples each tick (rendered and dropped) and streams are read when they start, so what the game gets back from the sound engine lands on the same tick however fast the run goes, and `port/tools/regress`'s runs repeat. | `port/game/common/main.cpp` |
+| `OPENRAC_BLACK_CLEAR` | any (set) | The world's picture is cleared to black, not the level's background, as the PS2 model's empty memory starts. For `regress.py oracle`. | `port/game/common/frontend/scene_frame.cpp` |
 | `OPENRAC_CONTROL_FRAMES` | `N` (decimal) | The run ends `N` window frames after the player gets control (a route's length in `port/tools/regress`). Unset means never. | `port/game/common/frontend/frame.cpp` |
 | `OPENRAC_DEBUG_MENU` | `N` (decimal frame) | Opens the developer menu by script at window frame `N` (or later), if the menu is available: `OPENRAC_DEVELOPER` on, and the boot program (title and main menu) loaded. Unset means never. | `port/game/common/debug_menu.cpp` |
 | `OPENRAC_MEAT_PROXY_REVIEW` | path | JSON queue for the Meat Proxy Review window. Defaults to `meat-proxy-review.json` in the system temp folder. | `port/game/common/debug/review_queue.cpp` |
@@ -482,6 +491,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_DUMP_SNAPSHOT` | `FILE.png` | Writes the frame as read back for the game's own screen capture (the snapshot the game requests) to that PNG. | `port/game/common/frontend/images.cpp` |
 | `OPENRAC_DUMP_RAM` | `FRAME` (decimal) | At that frame, writes the game's 32 MB of main memory to `ram_FRAME.bin` in the working directory. | `port/game/common/frontend.cpp` |
 | `OPENRAC_DUMP_VIF` | `FILE` | Writes the VIF data collected from the frame's display list (the 2D path's DMA chain) to that file, each time the chain is followed. | `port/game/common/frontend/frame.cpp` |
+| `OPENRAC_LIST_STREAM` | `FILE` | Appends every tick's display list (the same VIF data as `OPENRAC_DUMP_VIF`) to one file, with the tick and level, for the PS2 model `openrac-gsref` ([RENDER_ORACLE.md](RENDER_ORACLE.md)). Works with `OPENRAC_NO_RENDER`. | `port/game/common/frontend/list_stream.cpp` |
 | `OPENRAC_DUMP_TEXTURE` | `BLOCK` (hexadecimal) | Each conversion of a texture whose `TBP0` is that block is written to the working directory as `texture_<block>_<n>.ppm` (RGB) and `.pgm` (alpha). | `port/renderer/textures/texture_pool.cpp` |
 | `OPENRAC_DUMP_TEXTURES` | `DIR` | Every texture, the levels' and the 2D layer's, written once to that folder as `<hash>.png`, the names a texture pack uses, sorted into `Interface/` (the 2D layer), `Planets/<planet>/` and `Shared/` ([TEXTURE_PACKS.md](TEXTURE_PACKS.md)). | `port/game/common/main.cpp` |
 | `OPENRAC_PCSX2_TEXTURE_PACK` | `DIR` | The external PCSX2 `replacements` folder selected in the launcher, used when texture packs are enabled. | `port/game/common/main.cpp` |
@@ -561,8 +571,10 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_VK_EFFECT_UPLOAD_REUSE_OFF` | any (set) | Reference (Vulkan): every effect texture upload is copied and hashed, and identical ones are not reused. | `port/renderer/effects/effects_draw.cpp` |
 | `OPENRAC_SHADOW_SCISSOR_OFF` | any (set) | Reference: the hero shadow's stencil clear and composite cover the whole target, not only the area its volumes can reach. | `port/renderer/effects/shadows.cpp` |
 | `OPENRAC_EFFECT_PAIRS_OFF` | any (set) | Reference: effect quads that take turns with two textures are drawn one texture a draw, not as one draw with both textures. | `port/renderer/effects/effects.cpp` |
+| `OPENRAC_EFFECT_QUADS_OFF` | any (set) | The effect quads (glows, beams, particles) are not drawn. The display list does not hold them, so `regress.py oracle` leaves them out of the port's picture too. | `port/game/common/frontend/scene_effects.cpp` |
 | `OPENRAC_HAZE_LOG` | any (set) | Logs, for the first 12 frames that draw frame-copy strips, every strip near them (TEX0, ALPHA, TEST, whether it samples the frame copy, its first vertex) and the heat haze patches `renderer::frame_copy_haze` makes of them, then whether the haze pass draws them. | `port/game/common/frontend/frame.cpp`, `scene_frame.cpp` |
 | `OPENRAC_STRIP_FOG_OFF` | any (set) | Reference: draws the effect strips (the seas, Oltanis's ice) without their GS fog. | `port/game/common/frontend/frame.cpp` |
+| `OPENRAC_STRIP_ONLY` | TBP,... | Only the effect strips whose texture starts at those GS blocks are drawn: one layer alone, to compare with `openrac-gsref --only "tex TBP/"`. | `port/renderer/effects/effects_draw.cpp` |
 | `OPENRAC_STRIP_TRACE` | any (set) | Going Commando: every 500 effect strips the water and sea sheets draw (the draw callbacks before the mobys), a `[strips]` line on stderr with how many went to the window as native strip records and how many went the game's way, by the first thing missing (the list, the proven GS state, the fog line, the count, the material, the image, a refusal such as `OPENRAC_UI_REPLAY`). | `port/game/rac2/host/strips.c` |
 | `OPENRAC_VK_PARTICLE_TEXTURE_REUSE_OFF` | any (set) | Reference (Vulkan): the texture of every visible particle is hashed, and none is reused. | `port/game/common/frontend/world.cpp` |
 | `OPENRAC_VK_PALETTE_PARTIAL_OFF` | any (set) | Uploads the full Vulkan joint palette whenever any row changes. | `port/scene/level_instances.cpp` |
@@ -573,13 +585,14 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_VK_SURFACE_SCRATCH_STATS` | any (set) | Adds scratch lease counts and device-local allocator bytes to frame statistics. | `port/renderer/vulkan/vkgl.cpp` |
 | `OPENRAC_RENDER_OPT_OFF` | `NAME,...` or `all` | Switches the listed render optimisations of the registry off (`all`: every one), so their reference paths draw; an unknown name is warned of and ignored. Read once, at the first question the draw code asks. The names, what each lowers and how its frames are compared are in [RENDER_PERF.md](RENDER_PERF.md). | `port/renderer/settings/render_opt.cpp` |
 | `OPENRAC_PVS_OFF` | any (set) | Profiling reference: no baked camera visibility (rooms the game hides then show); the F3 overlay has the switch too. See [Baked camera PVS](#baked-camera-pvs). | `port/scene/level_renderer.cpp` |
+| `OPENRAC_PROFILE_MOBY_COLOUR` | any (set) | Adds CPU timings for moby material preparation, graph setup and draw recording to frame profiling. Subtract recording time from the combined graph and recording scope to measure graph overhead. The recording gauges split bindings from submission and show adjacent opaque indirect draws merged by Vulkan or separated by state changes. More than one state change can separate the same pair. | `port/scene/level_renderer.cpp` |
 | `OPENRAC_RAC3_CHAINS` | N | Up Your Arsenal: the VIF codes of the first N display lists sent to VIF1, and the front end's state words, on stderr. | `port/game/rac3-pal/host/chain_census.c` |
 | `OPENRAC_RAC3_NEXT` | `FRAME:LEVEL` | Up Your Arsenal, a development probe until its menus can be read: at the boot program's FRAME-th display list, writes what a menu's choice does (the front end's exit word and the level to go to), so the game loads that level's program itself, or frontbin for a LEVEL below zero. | `port/game/rac3-pal/host/program.c` |
 | `OPENRAC_RAC3_HERO` | path | Up Your Arsenal: in a level, a line for each frame the hero's state words changed (and every 60th): level mode, state and its type, health, the combo's swing, the held item and gun with their ammunition, bolts, area, deaths, the last checkpoint, the level's progress flags, then the frames in the state, frames off the ground, position and the pad; `-` writes to stderr. The same file gets a `scene` line whenever the first flight's scene picker changes (`count`, `excl`, `playing`, the table and its used flags), outside levels too. | `port/game/rac3-pal/host/hero_log.c` |
 | `OPENRAC_RAC3_FLIGHT_LOG` | any but empty or 0 | Up Your Arsenal: a line on stderr for each pass of the boot program's loading flight (`0x003BCE00`): the pass, whether the files count as read, the loader's state, the scene playing and its tick against its last, the approach flag, the tick stretch, the scene pack's parts (`0x001D8CD4`) and the flight's way (`0x001D8CE8` to `0x001D8CEC`). | `port/game/rac3-pal/host/loading.c` |
 | `OPENRAC_RAC3_LOAD_SECONDS` | seconds, `0` for instant | Up Your Arsenal: how long the boot program's loading flight treats the files as still being read (default 10, about a retail disc load), so the flight plays its laps and then the approach at normal speed. | `port/game/rac3-pal/host/loading.c` |
 | `OPENRAC_RAC3_MAX_PLAYERS` | `9`-`24` | Up Your Arsenal online play (PAL): the players a game this console hosts takes, past the CREATE page's 8 (the room's per-player tables grow to it, `mp_wide.c`). | `port/game/rac3-pal/host/mp_net.c` |
-| `OPENRAC_RAC3_MENU_LOG` | path | Up Your Arsenal: one line a frame of the front end's state words (mode, boot state, boot screen, the pad's held and pressed buttons) and every string the font printed, with its place; read by the scripted menu walk (`port/game/rac3-pal/menus.py`). | `port/game/rac3-pal/host/menu_log.c` |
+| `OPENRAC_RAC3_MENU_LOG` | path | Up Your Arsenal: one line a frame of the front end's state words (mode, boot state, boot screen, the pad's held and pressed buttons) and every string the font printed, with its place; read by the scripted menu walk (`port/tools/game_checks/rac3/menus.py`). | `port/game/rac3-pal/host/menu_log.c` |
 | `OPENRAC_RAC3_MOBYS` | `FRAME,...` | Up Your Arsenal, with `OPENRAC_RAC3_HERO`: at those frames, a line for each live moby within 500 units of the hero, in its log. | `port/game/rac3-pal/host/hero_log.c` |
 | `OPENRAC_RAC3_MP_FIXES_LOG` | any but empty or 0 | Up Your Arsenal multiplayer maps: each stock-bug fix (a gadget moby with no class, kill stealing, dead shooting, the flux light, the net clock's stalls...) the first times it acts, in the log. | `port/game/rac3-pal/host/mp_fixes.c` |
 | `OPENRAC_RAC3_MP_STOCK` | any but empty or 0 | Up Your Arsenal multiplayer maps: runs the game's own code with none of the port's stock-bug fixes, to compare. | `port/game/rac3-pal/host/mp_fixes.c` |
@@ -591,7 +604,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_DEPTH_REUSE_OFF` | any (set) | Profiling reference: the GTAO prepass's depth is discarded before the world's colour pass instead of being reused. | `port/renderer/renderer.cpp` |
 | `OPENRAC_RENDER_THREAD` | `0` disables | Vulkan worker for world recording, movie uploads, overlay draws and presentation, enabled by default with one world snapshot in flight. Mods that declare native Vulkan access or use legacy mod views force the game-thread path. Set to `0` to use the game thread for any Vulkan session. | `port/game/common/frontend/interpolation.cpp` |
 | `OPENRAC_ADPF_OFF` | any (set) | Android: turns off the performance hint (ADPF) so a diagnostics recording can be compared with and without it. | `port/platform/performance_hint.cpp` |
-| `OPENRAC_CAMERA` | `X,Y,Z,FX,FY,FZ` | Forces the camera's eye and forward (as the debug drawer shows them) before every view build. No roll. Debugging only: the game's logic reads the camera too. Routes: a step's `camera`. | `port/game/rac1/host/camera_override.c` |
+| `OPENRAC_CAMERA` | `X,Y,Z,FX,FY,FZ`, or `cN@X,...;cN@X,...` | Forces the camera's eye and forward (as the debug drawer shows them) before every view build. No roll. The list form holds each view from N window frames after control. Debugging only: the game's logic reads the camera too. Routes: a step's `camera`. | `port/game/rac1/host/camera_override.c` |
 | `OPENRAC_CAMERA_INSTANCE_CULL_OFF` | any (set) | Profiling reference: camera culling of aggregate groups only, with no per-instance frustum planes. | `port/scene/level_renderer.cpp` |
 | `OPENRAC_CAMERA_LATCH_LOG` | any (set) | Logs each tick's camera turn and the camera latch's guess for it ([SETTINGS.md](SETTINGS.md#the-camera-between-ticks)). | `port/game/common/frontend/camera_latch.cpp` |
 | `OPENRAC_PROBE_TILED_REFERENCE` | `1` | Evaluates every resident volume per fragment instead of tile masks, retaining the same ranking and two-sample GI limit. Correctness reference for tiled culling. | `port/enhanced/viewer/probe_selection.cpp` |
@@ -610,9 +623,11 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_SHADOW_LAYER_REFERENCE` | any (set; unset for default) | Uses per-layer shadow buckets and separate targets. Detailed sun timing also uses separate targets. | `port/scene/level_shadows.cpp`, `port/scene/shadow_casters.cpp` |
 | `OPENRAC_SHADOW_GATHER_OFF` | any (set) | Reference: 16 individual shadow texel fetches in place of gathers; takes effect when the level is loaded again. | `port/enhanced/viewer/probe_lighting.cpp` |
 | `OPENRAC_SUN_RECEIVER_CULL_OFF` | any (set) | Reference: square shadow-map caster bounds for the sun's cascades. | `port/scene/shadow_casters.cpp` |
+| `OPENRAC_SUN_DEPTH_CLAMP` | `1` | Tests hardware depth clamp on Vulkan directional shadow maps where supported. | `port/scene/shadow_casters.cpp` |
 | `OPENRAC_SUN_INSTANCE_CULL_OFF` | any (set) | Profiling reference: every instance of a cascade group that survives culling is kept. | `port/scene/shadow_casters.cpp` |
 | `OPENRAC_SUN_TIMING_DETAIL` | any (set) | GPU timers per cascade and per layer for the sun's shadows, at a higher profiling cost; otherwise the four whole-map timers, which include the clears. | `port/scene/level_shadows.cpp`, `port/scene/shadow_casters.cpp` |
 | `OPENRAC_TEMPORAL_UPSCALER` | `asr` or `fsr3` | The temporal upscaler behind Enhanced temporal reconstruction: Arm Accuracy Super Resolution (fragment passes, made for phone GPUs; needs 16-bit shader arithmetic) or AMD FSR 3.1. Unset, ASR on a Qualcomm (Snapdragon) GPU and FSR 3.1 elsewhere; ASR falls back to FSR 3.1 when it cannot start. | `port/enhanced/asr/asr_context.cpp` |
+| `OPENRAC_PASS_TAPE` | `1` or `0` | Vulkan: whether a pass's commands are kept on the CPU and recorded into the frame's buffer at its end, not into a secondary buffer (`vk-pass-tape`); unset, only on Adreno before 650, which turns its low-resolution Z off for secondary buffers. | `port/renderer/vulkan/vkgl.cpp` |
 | `OPENRAC_TILE_BASED` | `1` or `0` | Vulkan: whether the device is treated as tile-based, where the optimisations that save attachment traffic and vertex binning default on; unset, Arm, Qualcomm, Apple and Imagination GPUs are. | `port/renderer/vulkan/vkgl.cpp` |
 | `OPENRAC_EARLY_LIGHTING_OFF` | any (set) | Reference: full-resolution GI and cascades; takes effect when the level is loaded again. | `port/enhanced/viewer/early_lighting.cpp` |
 | `OPENRAC_CLOUD_SHADOWS_OFF` | any (set) | Reference run with cloud shadows disabled. | `port/game/common/frontend/scene_frame.cpp` |
@@ -620,7 +635,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_PROBE_RAYS` | integer, default `1024` | Expected bake ray budget for activation. Must match the ray budget used by the bake. | `port/enhanced/viewer/probe_lighting.cpp` |
 | `OPENRAC_PROBE_VIEW` | `original`, `combined`, `indirect`, `direct`, `coverage` | Comparison view (default combined). Coverage uses green for dense probes, blue for coarse probes, and magenta where neither can be sampled. Mixed coverage blends green and blue. Requires a valid bake. | `port/enhanced/viewer/probe_lighting.cpp` |
 | `OPENRAC_PROBE_BACKLIGHT` | `1` | Adds original artistic back-light factors to experimental direct lighting. Default off to match the Lambertian bake. | `port/enhanced/viewer/probe_lighting.cpp` |
-| `OPENRAC_PROBE_SPHERES` | `1` or `xray` | Actual probe positions: cyan valid, gold relocated valid, magenta invalid. `1` is depth-tested within five grid spacings; `xray` shows hidden portions translucently within ten spacings. Status colours, independent of irradiance. | `port/enhanced/viewer/probe_lighting.cpp` |
+| `OPENRAC_PROBE_SPHERES` | `1`, `xray`, or `all` | Usable probes are cyan (sparse), green (dense), or gold (relocated). `1` is depth-tested within five grid spacings. `xray` shows hidden portions within ten spacings. `all` shows every resident region's bounds and includes magenta invalid slots in range. | `port/enhanced/viewer/probe_lighting.cpp` |
 | `OPENRAC_UI_REPLAY` | any (set) | Replays the game's own GS packets for the 2D layer instead of drawing its quads natively, for comparing. | `port/game/common/frontend/world.cpp` |
 | `OPENRAC_UI_SKIP` | `NAME,...` | The listed 2D routines (matched by substring against the list, for example `func_001F5800`; `func_001F5148` for the letterbox bars) send the game's own packets instead of native quads, for bisecting. `rac3_effect_masks`: Up Your Arsenal's alpha-fail mask quads (the refraction masks, TEXTURES.md section 4) keep their older draw, `openrac_game_effect_quad` and its marker, instead of a native material; the draw state capture runs on, so one program compares the two (PAL and NTSC-U alike). | `port/game/rac1/host/ui2d.c`, `port/game/rac3-pal/host/render.c` |
 | `OPENRAC_UI_RESIDUAL` | any (set) | Logs, once each, the kinds of 2D primitive still drawn from the game's GS packets rather than as native quads (`ui residual:`), where each lands (`ui residual at:` the draw's number, primitive, texture block, corner in the game's 2D pixels, colour, texture size and blend words), and each fixed packet the display list refers to (`ui residual ref:` the tag's address and the packet's address and size, which names the game's routine that sent it). | `port/renderer/direct/direct.cpp`, `port/game/common/frontend/frame.cpp` |
@@ -760,51 +775,21 @@ and resource lifetime, see [GPU rendering](RAC1_GPU_DRIVEN.md).
 
 ## Freecam
 
-Open **Developer > Freecam**, or the **Freecam** section under **Renderer** in F3,
-and select **Enable Freecam**. **Free look** is the default mode: renderer culling,
-PVS, scenery draw distances and sun cascades follow the free camera.
-Outside the baked PVS grid, Free Look uses frustum culling without reusing
-the gameplay camera's last visibility mask.
+The free camera is photo mode's (Game tab, [PHOTO_MODE.md](PHOTO_MODE.md)). For a live view set
+Scene > Time to **Live**. In developer mode, L3+R3 starts it, and the Camera tab has **Culling**.
 
-Use W/S to move along the view direction, A/D to strafe, E up, Q down, and Shift
-for four times the selected speed. Ctrl reduces speed to one-quarter and takes
-precedence over Shift. Hold Alt or right-click to look with the mouse:
-the cursor stays hidden while either is held.
-Alt does not open the menu while freecam is enabled. The game receives
-neutral controller input; F5 pauses gameplay while freecam still moves.
+**Culling** shows what the game's camera (or a shadow cascade) would draw while you fly aside.
+**Main camera** draws its frustum in yellow. Red, green, blue and purple are the shadow maps,
+nearest to farthest, when enhanced shadows are on. Cascade views skip the camera's PVS. Hidden
+edges are faint and do not write depth.
 
-A gamepad flies it too (any connected one, the built-in pad of a handheld
-included): the left stick moves along the view and strafes, the right stick
-looks, R2 rises and L2 sinks (both analog), R1 held is four times faster and L1
-held one-quarter, as Shift and Ctrl. A partly pushed stick flies slower. L3+R3
-pressed together turns freecam off; in developer mode (`OPENRAC_DEVELOPER=1`) it
-also turns it on, so a player's stray press never does. The chord's press is
-held back from the game until both are let go, so it does not open the map
-(R3) and closes the menu if L3 (its default button) opened it. R3 alone still
-reaches the game at once: press L3 first or both together, as an R3 a frame
-ahead opens the map. The gamepad moves the menu's rows instead while the menu or the Android drawer is open, where
-**Developer > Freecam** is offered too.
+While the free camera or its glide back is drawn, culling follows the drawn camera and the
+level's baked visibility (PVS) is skipped. The glide swings round Ratchet and keeps out of the
+level's walls (`collision.glb`). The free camera shows only what the game submitted: it cannot
+revive mobys or effects the game culled.
 
-**Culling inspection** is an alternative mode. Renderer visibility and sun cascades
-follow the live gameplay or cutscene camera while you fly aside to inspect the
-result. Choose **Inspect > Main camera** for the yellow camera frustum, or select
-one of the four shadow cascades. Red, green, blue and purple identify the actual
-shadow maps from nearest to farthest when enhanced shadows are active.
-The preview hides mesh instances outside the selected frustum, including blended
-and chrome passes. Cascade previews skip camera PVS so off-camera casters remain
-inspectable; they show frustum inclusion, not every shadow material or receiver rejection.
-Hidden edges are faint and neither overlay writes scene depth.
-These are shadow-map bounds, not the unbounded sun caster extrusion. Switching
-back to **Free look** makes culling follow the camera again.
-
-**Reset to game camera** reseeds the freecam. **Exit Freecam**
-restores ordinary camera behavior. Poses reset on level travel and these developer
-settings are not saved. Freecam can show only geometry the game has submitted;
-it cannot revive inactive mobys or effects already culled by the game.
-
-While freecam is active, the F3 **Game** section shows the camera used for the
-rendered picture. **Copy freecam JSON** copies the position and forward vector
-for a review task's `camera` field.
+While it is on, the F3 **Game** section shows the drawn camera. **Copy freecam JSON** copies its
+position and forward vector for a review task's `camera` field.
 
 ## Meat Proxy Review
 
@@ -832,8 +817,14 @@ field limits the queue to the named game build.
 ```
 
 **Open view** uses the current level if it is already playable, or travels to the
-requested level, skips the ship flight and landing, then enables freecam. The review window stays open so you can
-record a verdict while looking at the scene.
+requested level and skips the ship flight and landing. A task with a `camera`
+opens in freecam. Omit `camera` to use the native gameplay camera and controls.
+An optional `hero_anchor` gives the hero's world XYZ position when the stop opens.
+Use it for a verified playable location or a gameplay trigger.
+**Next view** and **Previous view** move through the task order and open that
+stop. A top-level `"open_first": true` opens the first stop once the game is
+playable after the window first loads the queue. **Return to gameplay** releases
+freecam so you can walk or play from the hero's current position.
 **Save current camera** replaces the selected task's position and facing with
 the rendered camera in that task's level, including freecam when it is active.
 **Yay**, **Nay**, and **Save feedback** write the selected task's feedback and

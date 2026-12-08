@@ -24,9 +24,14 @@ using openrac::frontend::Box;
 using openrac::frontend::CameraPose;
 using openrac::frontend::frame_box;
 using openrac::frontend::frame_size;
+using openrac::frontend::kSceneCropTicks;
+using openrac::frontend::kSceneCropWaitTicks;
 using openrac::frontend::kTvAspect;
 using openrac::frontend::moby_sphere_envelope;
 using openrac::frontend::same_moby;
+using openrac::frontend::scene_crop_step;
+using openrac::frontend::scene_crop_zoom;
+using openrac::frontend::SceneCrop;
 using openrac::frontend::usable_camera;
 using openrac::frontend::usable_view;
 using openrac::renderer::Mat4;
@@ -73,6 +78,41 @@ CameraPose camera(Vec3 position, Vec3 forward) {
     pose.up = {0.0f, 0.0f, 1.0f};
     pose.left = openrac::renderer::cross(pose.up, forward);
     return pose;
+}
+
+// The scene crop waits for a cut, then eases in over kSceneCropTicks ticks and out as fast.
+void test_the_scene_crop_waits_then_eases() {
+    SceneCrop crop;
+    for (int i = 0; i < kSceneCropWaitTicks; ++i) {
+        crop = scene_crop_step(crop, true, false);
+    }
+    CHECK(near(crop.value, 0.0f));
+    for (int i = 0; i < kSceneCropTicks; ++i) {
+        crop = scene_crop_step(crop, true, false);
+    }
+    CHECK(near(crop.value, 1.0f));
+    CHECK(near(scene_crop_step(crop, true, false).value, 1.0f));
+    for (int i = 0; i < kSceneCropWaitTicks + kSceneCropTicks; ++i) {
+        crop = scene_crop_step(crop, false, false);
+    }
+    CHECK(near(crop.value, 0.0f));
+}
+
+// A camera cut takes the scene crop to its target at once, also part way through an ease.
+void test_the_scene_crop_jumps_at_a_cut() {
+    CHECK(near(scene_crop_step({}, true, true).value, 1.0f));
+    CHECK(near(scene_crop_step({0.5f, kSceneCropWaitTicks}, false, true).value, 0.0f));
+    // A cut with nothing to change moves nothing.
+    CHECK(near(scene_crop_step({}, false, true).value, 0.0f));
+}
+
+// The crop's zoom: the wide view at 0, the 4:3 view's width at 1, half way at a half, none on 4:3.
+void test_the_scene_crop_zooms_to_the_four_by_three_width() {
+    // A 16:9 picture: its 4:3 part is 0.75 of its width.
+    CHECK(near(scene_crop_zoom(0.0f, 0.75f), 1.0f));
+    CHECK(near(scene_crop_zoom(1.0f, 0.75f), 0.75f));
+    CHECK(near(scene_crop_zoom(0.5f, 0.75f), 0.875f));
+    CHECK(near(scene_crop_zoom(1.0f, 1.0f), 1.0f));
 }
 
 // A window the TV's shape is filled by its 4:3 box.
@@ -204,6 +244,19 @@ void test_blend_pose_moves_and_turns_part_way() {
     CHECK(near(half.left[0], -std::sin(angle)) && near(half.left[1], std::cos(angle)));
 }
 
+// The Mirrored Levels cheat reverses the game's left row; the blended pose keeps it reversed.
+void test_blend_pose_keeps_a_mirrored_left() {
+    CameraPose from = camera({0, 0, 0}, {1, 0, 0});
+    CameraPose to = camera({4, 2, 0}, {std::sqrt(0.5f), std::sqrt(0.5f), 0});
+    for (auto* pose : {&from, &to}) {
+        pose->left = {-pose->left[0], -pose->left[1], -pose->left[2]};
+    }
+    const CameraPose half = blend_pose(from, to, 0.5f);
+    const float angle = std::atan2(1.0f, 1.0f) / 2.0f;
+    CHECK(near(half.left[0], std::sin(angle)) && near(half.left[1], -std::cos(angle)));
+    CHECK(near(half.up[2], 1.0f));
+}
+
 // A camera that moved more than 8 units, or turned so its forwards' cosine is below 0.7, is a cut.
 void test_blend_pose_takes_a_cut_whole() {
     const CameraPose from = camera({0, 0, 0}, {1, 0, 0});
@@ -330,12 +383,12 @@ void test_usable_view_refuses_broken_matrices() {
     CHECK(!usable_view(view, inf));
     // look_along with forward along up: a side axis of zero, the world squashed onto a line.
     CHECK(!usable_view(openrac::renderer::look_along({0, 0, 0}, {0, 0, 1}, {0, 0, 1}), projection));
-    // A mirrored view and a projection that looks backwards.
+    // A mirrored view is the Mirrored Levels cheat's: drawn. A projection that looks backwards is not.
     Mat4 mirrored = view;
     mirrored[0] = -mirrored[0];
     mirrored[4] = -mirrored[4];
     mirrored[8] = -mirrored[8];
-    CHECK(!usable_view(mirrored, projection));
+    CHECK(usable_view(mirrored, projection));
     Mat4 backwards = projection;
     backwards[5] = -backwards[5];
     CHECK(!usable_view(view, backwards));
@@ -411,6 +464,9 @@ int main() {
     test_attached_effects_agree_across_source_ticks();
     test_attached_effects_follow_rotating_parents();
     test_attached_effects_allow_singular_parents();
+    test_the_scene_crop_waits_then_eases();
+    test_the_scene_crop_jumps_at_a_cut();
+    test_the_scene_crop_zooms_to_the_four_by_three_width();
     test_a_four_by_three_window_is_filled();
     test_a_wide_window_centres_a_full_height_box();
     test_a_portrait_window_centres_a_full_width_box();
@@ -422,6 +478,7 @@ int main() {
     test_blend_matrix_moves_part_way();
     test_blend_matrix_takes_a_jump_or_a_turn_whole();
     test_blend_pose_moves_and_turns_part_way();
+    test_blend_pose_keeps_a_mirrored_left();
     test_blend_pose_takes_a_cut_whole();
     test_a_kept_pace_is_blended();
     test_a_shell_turns_part_way();

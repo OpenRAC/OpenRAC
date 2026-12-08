@@ -112,6 +112,8 @@ extern int
     openrac_game_active_destination; /* -1: the campaign; otherwise an index in that registry */
 extern unsigned openrac_game_mods_generation;
 void openrac_game_select_destination(int index);
+/* The folder destination `index`'s files are read from, or NULL for none. */
+const char* openrac_game_destination_dir(int index);
 
 /* The first memory card's folder (the second is beside it, <folder>.slot2). */
 extern const char* openrac_game_card_dir;
@@ -364,7 +366,8 @@ extern const openrac_mod_pages_host* openrac_game_mod_pages;
 
 /* The mods' items: of the title's main menu (`pause` 0) or of the pause menu (1). Their count, and
  * item `index`'s label in the game's letters (at most `size` bytes with the end), and for a
- * main-menu item the game's item it goes after (0 New Game, 1 Load Game, 2 Options). */
+ * main-menu item the game's item it goes after (0 New Game, 1 Load Game, 2 Options). `pause` 2
+ * gives a pause item's page title instead of its label (the label when the page has none). */
 int openrac_mod_pages_items(int pause);
 int openrac_mod_pages_label(int pause, int index, char* out, int size);
 int openrac_mod_pages_after(int index);
@@ -982,6 +985,40 @@ typedef struct openrac_game_image {
 
 void openrac_game_load_image(const openrac_game_image* image);
 
+/* For the renderer tests (OPENRAC_LIST_STREAM, docs/port/RENDER_ORACLE.md): whether calls are
+ * recorded now. The calls below do nothing otherwise. */
+int openrac_game_list_armed(void);
+/* Window frames since the player got control (as OPENRAC_PRESS's c entries count), -1 before. */
+long openrac_game_since_control(void);
+
+/* A game routine the port draws natively, as a call the PS2 model can run from the retail
+ * program. */
+typedef struct openrac_game_list_routine {
+    unsigned entry, a0, a1, a2; /* The routine and its arguments. */
+    unsigned gp;                /* The program's gp. */
+    unsigned list_pointer;      /* The word holding the list's write pointer, in the model. */
+    unsigned place;             /* The same word here: its value is where the output goes. */
+} openrac_game_list_routine;
+
+/* How the model writes the texture uploads a routine queues (rac1's PartProc): the routine that
+ * writes the queue to the list, the queue's count and the VRAM cursor (both in the model), and
+ * how far past the cursor the model puts the textures, clear of the port's later uploads. */
+typedef struct openrac_game_list_uploads {
+    unsigned routine, queue, cursor, lead;
+} openrac_game_list_uploads;
+
+/* Records a call. ranges holds count triples (address in the model, address read here, bytes)
+ * of game memory the routine reads: a level's copy of the routine reads its own copy of the
+ * globals, which the model puts at the executable's addresses. count 0: the routine reads more
+ * than can be named, and the model gets the whole game memory on the ticks it pictures. */
+void openrac_game_list_call(
+    const openrac_game_list_routine* call, const unsigned* ranges, int count
+);
+/* Records a call that reads the whole game memory and queues texture uploads. */
+void openrac_game_list_call_uploads(
+    const openrac_game_list_routine* call, const openrac_game_list_uploads* uploads
+);
+
 /* The game reading a rectangle of the GS's memory back (sceGsExecStoreImage):
  * the source, and the game address the pixels go to. The renderer answers
  * reads of the frame buffer with the frame it drew. */
@@ -1096,6 +1133,13 @@ int openrac_game_material_effect_quad(const openrac_game_material_quad* quad);
  * the game's own data; nothing about where the console kept it. */
 void openrac_game_image_keep(gaddr data, uint32_t bytes);
 
+/* The game is about to make a picture of two others: each of its `bytes` bytes is the byte of
+ * `set` where its bit of `mask` is on (lowest bit first), else the byte of `clear` (rac1's and
+ * rac2's map: explored parts from the yellow map, the rest from the gray one). A texture pack then
+ * dumps and replaces the two pictures, not each picture made of them, and the window puts the
+ * pack's two together by the mask. A copy of the game's data; nothing in game memory changes. */
+void openrac_game_masked_picture(gaddr set, gaddr clear, gaddr mask, uint32_t bytes);
+
 /* Another program has replaced the game's memory (a game that starts another executable over it):
  * every image openrac_game_image_keep kept was the old program's and is let go, so images are read
  * from game memory again until the new program hands its own over. Game thread only. */
@@ -1187,6 +1231,15 @@ int openrac_game_hud_hidden(void);
 /* How many times wider than the game's 4:3 the picture is (the player's aspect setting): its
  * horizontal tangent is the game's times this. 1 for a 4:3 picture, and without a window. */
 float openrac_game_picture_wider(void);
+
+/* Whether the player asked for cutscenes filling a wide picture (the cutscene_widescreen setting)
+ * and the picture is wider than 4:3: 1 or 0. */
+int openrac_game_cutscene_widescreen(void);
+
+/* Whether this tick wants the scene crop (Going Commando's cutscenes in 16:9, wanted 1): the frame
+ * then zooms the game's 4:3 view to the picture's width, easing in and out over a few ticks. The
+ * picture only. Called each tick; 0 eases back to the wide view. */
+void openrac_game_scene_crop(int wanted);
 
 /* How many times the player's Field of View opens the gameplay camera's tangents (both of them),
  * at least 1: the frame's view tests open by as much, so that what the wider view shows is not
@@ -1294,7 +1347,7 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]);
 
 /* The game's DualShock 2 motor values: small on (nonzero) or off, large speed 0..255. Sent by the
  * pad library replacements each time the game reads the pad; the window plays them. */
-void openrac_game_set_motors(int port, int small, int large);
+void openrac_game_set_motors(int port, int small_motor, int large_motor);
 
 /* The mods' pad callbacks (game/common/mods.h, docs/port/MODS.md): each report scePad2Read fills,
  * `size` bytes at `report`, before the game reads it. Null while no mod asked for one. */

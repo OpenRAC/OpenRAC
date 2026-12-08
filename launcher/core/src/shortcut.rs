@@ -176,11 +176,9 @@ mod tests {
         std::fs::write(info.join("disc.iso"), b"image").unwrap();
         let set_up = crate::config::Config { install_dir: Some(install.path().into()), ..config.clone() };
         assert_eq!(version_to_play(&set_up, &catalog, &game.id), Some(second.clone()));
-        // A developer's choice of disc is the one played.
+        // The region the player chose is the one played.
         let mut chose = config.clone();
         chose.disc_choice.insert(game.id.clone(), second.clone());
-        assert_eq!(version_to_play(&chose, &catalog, &game.id), Some(first), "only with developer tools on");
-        chose.developer = true;
         assert_eq!(version_to_play(&chose, &catalog, &game.id), Some(second));
     }
 

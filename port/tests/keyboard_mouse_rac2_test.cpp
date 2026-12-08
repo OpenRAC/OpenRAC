@@ -21,6 +21,7 @@
 #include "game/common/key_prompts.h"
 #include "game/common/keyboard_mouse/core.hpp"
 #include "game/common/keyboard_mouse/kbm.hpp"
+#include "game/common/mods.h"
 #include "game/rac2/host/follow_mouse.h"
 #include "game/rac2/host/gui_texts.h"
 #include "game/rac2/host/ui_quads.h"
@@ -40,6 +41,21 @@
     } while (0)
 
 bool g_keyboard_mouse_in_use = false;
+
+namespace {
+
+// The standalone host retains the vignette's activity predicate as the mod loader would.
+bool (*g_aim_overlay_active)() = nullptr;
+
+}  // namespace
+
+namespace openrac::mods {
+
+void set_builtin_overlay_activity(openrac_mod*, bool (*active)()) {
+    g_aim_overlay_active = active;
+}
+
+}  // namespace openrac::mods
 
 namespace openrac::frontend {
 bool keyboard_mouse_in_use() {
@@ -520,9 +536,11 @@ openrac_api g_api{};
 
 void load_ok() {
     g_pages.clear();
+    g_aim_overlay_active = nullptr;
     g_api = make_api();
     CHECK(openrac::keyboard_mouse::load(&g_api, reinterpret_cast<openrac_mod*>(1)) == 0);
     CHECK(g_taken == (OPENRAC_INPUT_KEYBOARD | OPENRAC_INPUT_MOUSE));
+    CHECK(g_aim_overlay_active != nullptr);
 }
 
 void contexts() {
@@ -1040,6 +1058,7 @@ void camera_reset_and_aim() {
     run(10, aim);
     CHECK(mem_float(kData + 0x164u) == before);
     CHECK(g_overlay != nullptr);
+    CHECK(g_aim_overlay_active());
     draw_overlay(256.0f, 224.0f);
     CHECK(g_rects == 4 * 12 && g_nearest > 100.0f);
 
@@ -1054,6 +1073,7 @@ void camera_reset_and_aim() {
     run(10, none);
     draw_overlay(256.0f, 224.0f);
     CHECK(g_rects == 0);
+    CHECK(!g_aim_overlay_active());
     tick();
     CHECK(!read_pad().held(kbm::kL1));
 
@@ -1173,7 +1193,7 @@ void controls_page() {
     g_context = "menu";
     g_written.clear();
     load_ok();
-    CHECK(g_pause_item == "Keyboard and mouse" && g_pause_page >= 0);
+    CHECK(g_pause_item == "Keyb. and Mouse" && g_pause_page >= 0);
     const int main_page = g_pause_page;
     page_event(main_page, OPENRAC_UI_SHOW);
     const Page& m = g_pages[static_cast<std::size_t>(main_page)];
@@ -1243,7 +1263,7 @@ void controls_page() {
     g_input.keys[kKeyW] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
     page_event(moving, OPENRAC_UI_FRAME);
     CHECK(g_written["jump"] == "KeyW" && g_written["move_forward"].empty());
-    CHECK(k.labels[0] == "Move forward: none");
+    CHECK(k.labels[0] == "Move forward: None");
 
     // Escape (Triangle, the page's own back) while a key is being taken keeps it, and stays.
     page_event(moving, OPENRAC_UI_CHOOSE, 5);

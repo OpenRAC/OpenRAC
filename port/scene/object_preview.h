@@ -13,9 +13,16 @@
 #include "scene/object_picker.h"
 
 namespace openrac::scene {
+struct PreviewGlass {
+    renderer::Vec3 tint{};
+    float transmission = 0, reflection_opacity = 1, texture_colour = 0;
+    bool texture_alpha = false;
+};
+
 struct PreviewOptics {
     renderer::Vec3 tint{1, 1, 1};
     float roughness = 1, reflectivity = 0, strength = 0, metallic = 0;
+    std::optional<PreviewGlass> glass;
 };
 
 // One selected material run, with a private texture index and compact vertex range.

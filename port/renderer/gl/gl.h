@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <string>
 
+// The calling convention of GL entry points: __stdcall on 32-bit Windows, the default elsewhere.
 #if defined(_WIN32) && !defined(_WIN64)
 #define OPENRAC_GLAPI __stdcall
 #else
@@ -27,6 +28,7 @@
 
 namespace openrac::gl {
 
+// The GL scalar types, with the widths the GL specification gives them (documented).
 using GLenum = unsigned int;
 using GLboolean = unsigned char;
 using GLbitfield = unsigned int;
@@ -40,6 +42,8 @@ using GLubyte = unsigned char;
 using GLsizeiptr = std::ptrdiff_t;
 using GLintptr = std::ptrdiff_t;
 
+// The GL constants the renderer passes, with the values the GL and extension registries give
+// them (documented). Blank lines group them by use.
 // clang-format off
 inline constexpr GLboolean GL_FALSE = 0;
 inline constexpr GLboolean GL_TRUE = 1;
@@ -114,10 +118,16 @@ inline constexpr GLenum GL_RGBA16F = 0x881A;
 inline constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
 // HDR block formats used by prefiltered enhanced probe assets.
 inline constexpr GLenum GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT = 0x8E8F;
+// NOLINTNEXTLINE(readability-identifier-naming): GL's own name for the format
 inline constexpr GLenum GL_COMPRESSED_RGBA_ASTC_8x8_KHR = 0x93B7;
+// NOLINTNEXTLINE(readability-identifier-naming): GL's own name for the format
 inline constexpr GLenum GL_COMPRESSED_RGBA_ASTC_4x4_KHR = 0x93B0;
 // BC7, the block format a texture pack's KTX2 is transcoded to on desktop GPUs.
 inline constexpr GLenum GL_COMPRESSED_RGBA_BPTC_UNORM = 0x8E8C;
+// BC1 to BC3 (S3TC), the block formats a PCSX2 texture pack's DDS files are in.
+inline constexpr GLenum GL_COMPRESSED_RGBA_S3TC_DXT1_EXT = 0x83F1;
+inline constexpr GLenum GL_COMPRESSED_RGBA_S3TC_DXT3_EXT = 0x83F2;
+inline constexpr GLenum GL_COMPRESSED_RGBA_S3TC_DXT5_EXT = 0x83F3;
 inline constexpr GLenum GL_RGBA32F = 0x8814;
 inline constexpr GLenum GL_HALF_FLOAT = 0x140B;
 inline constexpr GLenum GL_UNSIGNED_INT_10F_11F_11F_REV = 0x8C3B;
@@ -217,9 +227,9 @@ inline constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
     X(void, glDispatchCompute, (GLuint x, GLuint y, GLuint z))                                     \
     X(void, glMemoryBarrier, (GLbitfield barriers))
 
-// Program binaries (OpenGL 4.1, OpenGL ES 3.0): renderer/gl/program_cache.h keeps the driver's compiled
-// programs with them. Loaded on OpenGL and OpenGL ES, not on the Vulkan backend, which has caches of
-// its own; a context without them keeps no binaries.
+// Program binaries (OpenGL 4.1, OpenGL ES 3.0): renderer/gl/program_cache.h keeps the driver's
+// compiled programs with them. Loaded on OpenGL and OpenGL ES, not on the Vulkan backend, which has
+// caches of its own; a context without them keeps no binaries.
 // clang-format off
 #define OPENRAC_GL_PROGRAM_BINARY_FUNCTIONS(X)                                                     \
     X(void, glGetProgramBinary, (GLuint program, GLsizei size, GLsizei *length, GLenum *format,    \
@@ -374,6 +384,8 @@ inline constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
                                                   GLsizei w, GLsizei h))
 // clang-format on
 
+// Declares each listed function as a pointer `name` of type `PFN_name`; load() fills them in.
+// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,bugprone-macro-parentheses): the GL function table under GL's own names, filled by load() from the context's loader; `params` is a parameter list, not an expression
 #define OPENRAC_GL_DECLARE(ret, name, params)                                                      \
     using PFN_##name = ret(OPENRAC_GLAPI*) params;                                                 \
     extern PFN_##name name;
@@ -383,6 +395,7 @@ OPENRAC_GL_ES_OPTIONAL_FUNCTIONS(OPENRAC_GL_DECLARE)
 OPENRAC_GL_COMPUTE_FUNCTIONS(OPENRAC_GL_DECLARE)
 OPENRAC_GL_PROGRAM_BINARY_FUNCTIONS(OPENRAC_GL_DECLARE)
 #undef OPENRAC_GL_DECLARE
+// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,bugprone-macro-parentheses)
 
 // The context's loader, in SDL_GL_GetProcAddress's shape.
 using Proc = void (*)();
@@ -405,6 +418,8 @@ bool is_vulkan();
 // off by default, and then nothing of it is created: the game draws exactly as a build without it.
 // Choose before the first shader or level is made; it does not change during a session.
 bool enhanced_rendering_enabled();
+
+// Sets the choice enhanced_rendering_enabled() returns.
 void set_enhanced_rendering(bool on);
 
 // Enhanced rendering is chosen at start and supported only by Vulkan.
@@ -418,10 +433,17 @@ inline bool enhanced_rendering_available() {
 }
 
 // Which OpenGL the context is, as load() read it from GL_VERSION: the desktop's 4.1 core, or
-// OpenGL ES 3.2 (Android's, or a desktop driver's ES context: OPENRAC_GL_API=es, platform/window.h).
-enum class Api { Desktop, ES };
+// OpenGL ES 3.2 (Android's, or a desktop driver's ES context: OPENRAC_GL_API=es,
+// platform/window.h).
+enum class Api {
+    Desktop,
+    ES
+};
+
+// Returns the API load() found.
 Api api();
 
+// True when the context is OpenGL ES.
 inline bool is_es() {
     return api() == Api::ES;
 }
@@ -431,17 +453,26 @@ bool has_extension(const char* name);
 
 // Clip control from the active backend, if available. The world uses GL_ZERO_TO_ONE
 // to avoid losing far-depth precision in the usual (z + w) / 2 conversion.
+// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): GL's own name for the function, filled by load()
 using PFN_glClipControl = void(OPENRAC_GLAPI*)(GLenum origin, GLenum depth);
 extern PFN_glClipControl glClipControl;
+
+// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables)
 
 // Whether the active OpenGL or Vulkan device can clamp depth.
 inline bool depth_clamp_available() {
     return (!is_es() && !is_vulkan()) || has_extension("GL_EXT_depth_clamp");
 }
 
-// True when the context compiles shaders on threads of its own (KHR_ or ARB_parallel_shader_compile,
-// told by load() to use as many as it likes): a shader's compile then runs while the next one is
-// handed over, until its status is asked for.
+// Whether glEnable(GL_CLIP_DISTANCEi) applies: desktop GL, or ES with EXT_clip_cull_distance
+// (Vulkan uses the distances a shader writes without it).
+inline bool clip_distance_available() {
+    return (!is_es() && !is_vulkan()) || has_extension("GL_EXT_clip_cull_distance");
+}
+
+// True when the context compiles shaders on threads of its own (KHR_ or
+// ARB_parallel_shader_compile, told by load() to use as many as it likes): a shader's compile then
+// runs while the next one is handed over, until its status is asked for.
 bool parallel_shader_compile();
 
 }  // namespace openrac::gl

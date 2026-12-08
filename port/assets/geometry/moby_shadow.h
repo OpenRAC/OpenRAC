@@ -39,32 +39,37 @@
 
 namespace openrac::assets::rac1 {
 
+// A sphere record: a round shadow around a point in a joint's space.
 struct ShadowSphere {
-    s32 joint = 0;
-    s32 segments = 0;
+    s32 joint = 0;                // the joint the centre is in
+    s32 segments = 0;             // outline segments
     std::array<f32, 4> centre{};  // w = radius
 
     bool operator==(const ShadowSphere&) const = default;
 };
 
+// A capsule record: a shadow between two ends, each in its own joint's space.
 struct ShadowCapsule {
-    std::array<u16, 2> joints{};
-    std::array<s32, 2> segments{};
-    std::array<f32, 4> a{};  // w = radius at a
-    std::array<f32, 4> b{};
+    std::array<u16, 2> joints{};    // the joints of end A and end B
+    std::array<s32, 2> segments{};  // segments at end A and end B; 0 or less is flat
+    std::array<f32, 4> a{};         // w = radius at a
+    std::array<f32, 4> b{};         // w = radius at b
 
     bool operator==(const ShadowCapsule&) const = default;
 };
 
+// One shadow record, by its type byte.
 using ShadowPrimitive = std::variant<ShadowSphere, ShadowCapsule>;
 
+// A class's shadow block.
 struct ShadowBlock {
+    // The records in block order.
     std::vector<ShadowPrimitive> primitives;
 
     bool operator==(const ShadowBlock&) const = default;
 };
 
-// Throws on a type other than 0 and 1, a size word that disagrees with the
+// Reads a shadow block. Throws on a type other than 0 and 1, a size word that disagrees with the
 // type, a record past the block, or a block that does not end on its last
 // record.
 ShadowBlock parse_shadow_block(ByteView block);
@@ -72,10 +77,11 @@ ShadowBlock parse_shadow_block(ByteView block);
 // The block of a class blob, or nothing when class byte 0x0f is 0.
 std::optional<ShadowBlock> moby_class_shadow(ByteView class_blob);
 
+// One class's shadow, with what a caller needs to pose it.
 struct LevelMobyShadow {
-    s32 o_class = 0;
-    u8 joint_count = 0;
-    ShadowBlock block;
+    s32 o_class = 0;     // the class number
+    u8 joint_count = 0;  // the class's joints
+    ShadowBlock block;   // the shadow block
 };
 
 // Every class of a level that casts a shadow, in table order.

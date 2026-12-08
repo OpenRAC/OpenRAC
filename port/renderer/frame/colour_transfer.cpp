@@ -33,10 +33,12 @@ graph::ImageHandle borrow_image(
     const auto image = graph.import_image(
         label, {.key = {identity}, .initial = defined ? kRead : graph::State{}, .defined = defined}
     );
+
     // An invalid import cannot be used by a transfer.
     if (!image) {
         throw std::runtime_error(image.error().message);
     }
+
     return *image;
 }
 
@@ -44,17 +46,22 @@ graph::ImageHandle borrow_image(
 void record_gl_transfer(graph::Graph& graph, graph::Pass pass, const std::function<void()>& emit) {
     graph.add_pass(std::move(pass));
     const auto plan = graph.compile();
+
     // An invalid plan must leave the original contents intact.
     if (!plan) {
         throw std::runtime_error(plan.error().message);
     }
+
     const graph::RecordingScope scope{plan->passes.front()};
+
     emit();
 }
 
 // Checks the CPU buffer before allowing a driver read or write.
 void check_pixels(int width, int height, std::size_t bytes) {
     constexpr std::size_t kChannels = 4;
+
+    // The buffer must hold at least width x height RGBA8 pixels.
     if (width <= 0 || height <= 0
         || bytes / kChannels / static_cast<std::size_t>(width) < static_cast<std::size_t>(height)) {
         throw std::invalid_argument("invalid RGBA8 transfer extent or pixel buffer");
@@ -72,13 +79,32 @@ void upload_rgba8(unsigned texture, int width, int height, std::span<const std::
             GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data()
         );
     };
+
+    // Vulkan runs the upload as it is; GL records it as a graph transfer.
     if (gl::is_vulkan()) {
         emit();
         return;
     }
+
     graph::Graph graph;
     const auto target = borrow_image(graph, "RGBA8 texture", texture, false);
+
     record_gl_transfer(graph, {"RGBA8 upload", {{target, {}, kWrite}}}, emit);
+}
+
+void upload_rgba8_smooth(
+    unsigned texture, int width, int height, std::span<const std::uint8_t> rgba
+) {
+    upload_rgba8(texture, width, height, rgba);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(
+        GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_LINEAR_MIPMAP_LINEAR)
+    );
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_LINEAR));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, static_cast<GLint>(GL_CLAMP_TO_EDGE));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(GL_CLAMP_TO_EDGE));
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void blit_colour(
@@ -93,12 +119,15 @@ void blit_colour(
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
         // Letterboxing clears the whole output, including areas outside the copied rectangle.
         if (region.clear) {
             const auto& colour = *region.clear;
+
             glClearColor(colour[0], colour[1], colour[2], colour[3]);
             glClear(GL_COLOR_BUFFER_BIT);
         }
+
         glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
         glBlitFramebuffer(
             region.source_begin[0],
@@ -115,19 +144,24 @@ void blit_colour(
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     };
+
     // The Vulkan blit declares real attachment ranges and can defer the window copy to acquisition.
     if (gl::is_vulkan()) {
         emit();
         return;
     }
+
     graph::Graph graph;
     const auto from = borrow_image(graph, "colour source", kFramebufferNamespace + source, true);
     const bool partial = !overwrite && !region.clear;
+
     const auto to =
         borrow_image(graph, "colour target", kFramebufferNamespace + destination, partial);
     graph::CommandBuffer commands;
+
     commands.blit(from, to, region);
     auto pass = commands.declarations(std::string(name));
+
     // A copy without a preceding clear keeps pixels outside its destination rectangle.
     pass.images.back().partial_write = partial;
     record_gl_transfer(graph, std::move(pass), emit);
@@ -142,11 +176,15 @@ void read_colour(unsigned framebuffer, int width, int height, std::span<std::uin
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     };
+
+    // Vulkan runs the read as it is; GL records it as a graph transfer.
     if (gl::is_vulkan()) {
         emit();
         return;
     }
+
     graph::Graph graph;
+
     const auto from =
         borrow_image(graph, "readback colour", kFramebufferNamespace + framebuffer, true);
     record_gl_transfer(graph, {"RGBA8 readback", {{from, {}, kRead}}}, emit);

@@ -1502,8 +1502,10 @@ bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::str
     }
     mod->base = reinterpret_cast<const void*>(b.load);
     g_loading = mod.get();
+    play_loading(mod.get());
     const int result = b.load(&g_api, mod.get());
     g_loading = nullptr;
+    play_loading(nullptr);
     if (result != 0 || mod->hook_refused) {
         undo(mod.get());
         why = !mod->failure.empty() ? mod->failure : std::format("its load returned {}", result);
@@ -1858,6 +1860,7 @@ int rac1_weapon_hud_icon(int native_icon) {
 }
 
 void run_frame_callbacks() {
+    follow_built_in_level();
     restore_weapon_grid_if_left();
     // The game in progress first (1.16): a mod's frame callback then sees its new data.
     follow_saves();
@@ -1903,13 +1906,23 @@ std::uint32_t overlay_phase() {
 
 bool overlay_wanted(std::uint32_t phase) {
     return phase != 0 && std::any_of(g_overlays.begin(), g_overlays.end(), [&](const auto& c) {
-               return (c.phases & phase) != 0;
+               return c.wanted(phase);
            });
+}
+
+void set_builtin_overlay_activity(openrac_mod* mod, bool (*active)()) {
+    if (!mod || mod != g_loading || !mod->built_in) {
+        return;
+    }
+    const auto callback = std::ranges::find(g_overlays, mod, &OverlayCallback::mod);
+    if (callback != g_overlays.end()) {
+        callback->active = active;
+    }
 }
 
 bool overlay_wanted_under_hud(std::uint32_t phase) {
     return phase != 0 && std::any_of(g_overlays.begin(), g_overlays.end(), [&](const auto& c) {
-               return (c.phases & phase) != 0 && (c.phases & OPENRAC_OVERLAY_UNDER_HUD) != 0;
+               return (c.phases & OPENRAC_OVERLAY_UNDER_HUD) != 0 && c.wanted(phase);
            });
 }
 
@@ -1921,8 +1934,8 @@ void run_overlays(const openrac_overlay& overlay) {
     // The call under the game's 2D (interface 1.41) is only for the mods that asked for it.
     const bool under_hud = overlay.layer == OPENRAC_OVERLAY_LAYER_UNDER_HUD;
     for (const OverlayCallback& c : g_overlays) {
-        if ((c.phases & overlay.phase) != 0
-            && (!under_hud || (c.phases & OPENRAC_OVERLAY_UNDER_HUD) != 0)) {
+        if ((!under_hud || (c.phases & OPENRAC_OVERLAY_UNDER_HUD) != 0)
+            && c.wanted(overlay.phase)) {
             g_overlay_mod = c.mod;
             c.fn(c.user, &overlay);
         }

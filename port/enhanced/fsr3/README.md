@@ -102,8 +102,10 @@ reference is the registry's `fsr-motion-batch` switched off (`OPENRAC_RENDER_OPT
 
 After temporal resolve clears HUD depth, `late_world_depth.frag` restores display-resolution
 world depth for late effects such as pickup glimmers, compensating raster jitter. HUD packets
-retain their GS depth state; `before_hud` runs after restoration. `fsr3_frame` checks behind-wall
-occlusion, front visibility and exact HUD coverage in Quality, Performance and Native AA.
+retain their GS depth state. The renderer passes the resolved display target to `before_hud`
+after restoration. Both upscalers receive the prepared world colour, float depth, motion
+vectors and reactive mask from the temporal passes. `fsr3_frame` checks behind-wall occlusion,
+front visibility and exact HUD coverage in Quality, Performance and Native AA.
 
 ## Further reading
 

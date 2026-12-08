@@ -24,6 +24,7 @@ std::vector<Code> parse(ByteView list) {
     while (pos + 4 <= list.size()) {
         const u32 word = list.u32_at(pos);
         Code code;
+
         code.cmd = static_cast<u8>((word >> 24) & 0x7f);
         code.num = static_cast<u8>((word >> 16) & 0xff);
         code.imm = static_cast<u16>(word & 0xffff);

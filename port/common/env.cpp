@@ -52,9 +52,13 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::AudioTicked, "OPENRAC_AUDIO_TICKED",
      Kind::Flag, Truth::Set, "off",
      "no sound device: sounds advance by one tick's samples each tick, so runs repeat"},
+    {Var::BlackClear, "OPENRAC_BLACK_CLEAR",
+     Kind::Flag, Truth::Set, "off",
+     "the world's picture is cleared to black, not the level's background, as the PS2 model's empty memory (regress.py oracle)"},
     {Var::Camera, "OPENRAC_CAMERA",
      Kind::Text, Truth::NotAFlag, "the game's",
-     "X,Y,Z,FX,FY,FZ: the camera's eye and forward written over the game's before each view build"},
+     "X,Y,Z,FX,FY,FZ: the camera's eye and forward written over the game's before each view build; "
+     "or cN@X,...;cN@X,...: each view held from N window frames after control (rac1)"},
     {Var::CameraInstanceCullOff, "OPENRAC_CAMERA_INSTANCE_CULL_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: aggregate-group camera culling"},
@@ -140,6 +144,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::EffectPairsOff, "OPENRAC_EFFECT_PAIRS_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: effect quads that take turns with two textures are drawn one texture a draw"},
+    {Var::EffectQuadsOff, "OPENRAC_EFFECT_QUADS_OFF",
+     Kind::Flag, Truth::Set, "off",
+     "the effect quads (glows, beams, particles) are not drawn: the display list does not hold them, for regress.py oracle"},
     {Var::Enhanced, "OPENRAC_ENHANCED",
      Kind::Flag, Truth::One, "on when OPENRAC_PROBE_GI names a bake",
      "enhanced rendering: 1 turns it on, any other value off"},
@@ -253,6 +260,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::LauncherVersion, "OPENRAC_LAUNCHER_VERSION",
      Kind::Text, Truth::NotAFlag, "unknown (CLI)",
      "running launcher's version for enhanced bake diagnostics"},
+    {Var::ListStream, "OPENRAC_LIST_STREAM",
+     Kind::Path, Truth::NotAFlag, "none",
+     "appends every tick's display list to that file, for the PS2 model (openrac-gsref)"},
     {Var::Log, "OPENRAC_LOG",
      Kind::Text, Truth::NotAFlag, "info",
      "the log's level: verbose or debug"},
@@ -308,6 +318,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Pacing, "OPENRAC_PACING",
      Kind::Flag, Truth::Set, "off",
      "each frame shown and when, in the log"},
+    {Var::PassTape, "OPENRAC_PASS_TAPE",
+     Kind::Text, Truth::NotAFlag, "Adreno before 650",
+     "1 or 0: whether Vulkan passes are kept on the CPU, not in secondary buffers (vk-pass-tape)"},
     {Var::PauseAt, "OPENRAC_PAUSE_AT",
      Kind::Text, Truth::NotAFlag, "none",
      "TICK[:FRAMES]: pauses the game at that window frame"},
@@ -372,6 +385,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::ProbeZeroWeightReference, "OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: probe atlas reads for zero-weight valid corners"},
+    {Var::ProfileMobyColour, "OPENRAC_PROFILE_MOBY_COLOUR",
+     Kind::Flag, Truth::Set, "off",
+     "profile CPU material preparation, graph setup and draw recording for moby colour"},
     {Var::PvsOff, "OPENRAC_PVS_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: no baked camera visibility (Vulkan)"},
@@ -522,12 +538,18 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::StripFogOff, "OPENRAC_STRIP_FOG_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: the effect strips drawn without the GS fog"},
+    {Var::StripOnly, "OPENRAC_STRIP_ONLY",
+     Kind::Text, Truth::NotAFlag, "all",
+     "TBP,...: only the effect strips whose texture starts at those GS blocks are drawn: one layer alone, for comparing with the PS2 model"},
     {Var::StripTrace, "OPENRAC_STRIP_TRACE",
      Kind::Flag, Truth::Set, "off",
      "Going Commando: every 500 water and sea strips, how many went to the window natively and why not"},
     {Var::Stuck, "OPENRAC_STUCK",
      Kind::Text, Truth::NotAFlag, "none",
      "SECONDS[:FRAMES]: a report and the end when no tick comes for SECONDS, or no control or new level for FRAMES"},
+    {Var::SunDepthClamp, "OPENRAC_SUN_DEPTH_CLAMP",
+     Kind::Flag, Truth::One, "off",
+     "enables hardware depth clamp on Vulkan directional shadow maps"},
     {Var::SunInstanceCullOff, "OPENRAC_SUN_INSTANCE_CULL_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: every instance kept in a surviving cascade group"},
@@ -655,12 +677,14 @@ constexpr std::size_t index(Var var) {
 
 // Returns whether every row is at the place of its enumerator, which variable() relies on.
 constexpr bool rows_in_order() {
+    // Every row is checked at compile time; the first out of place fails the static_assert below.
     for (std::size_t n = 0; n < kVariables.size(); ++n) {
         // A row added out of place would answer for another variable.
         if (index(kVariables[n].var) != n) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -668,8 +692,8 @@ static_assert(rows_in_order(), "each row of kVariables is at the place of its Va
 
 // The value of each variable as the program found it, in the table's order; nothing when unset.
 struct StoredValue {
-    std::optional<std::string> text;
-    std::optional<std::filesystem::path> path;
+    std::optional<std::string> text;            // The value as the C library gives it.
+    std::optional<std::filesystem::path> path;  // For a Kind::Path, the value in native encoding.
 };
 
 using Snapshot = std::array<StoredValue, kVariableCount>;
@@ -677,6 +701,8 @@ using Snapshot = std::array<StoredValue, kVariableCount>;
 // Reads every variable of the table from the environment.
 Snapshot read_environment() {
     Snapshot values;
+
+    // Each row is read once, here, and never again.
     for (const Variable& row : kVariables) {
         // std::getenv wants the name ending in a NUL, which a view need not have.
         const std::string name(row.name);
@@ -687,19 +713,27 @@ Snapshot read_environment() {
         if (found != nullptr) {
             stored.text = std::string(found);
         }
+
+        // A path is also kept as the filesystem names it, in the same snapshot as its text.
         if (row.kind == Kind::Path) {
 #if defined(_WIN32)
+            // Windows reads the value again as wide characters, which keep the characters the
+            // narrow code page cannot hold. The names are ASCII, so they widen byte by byte.
             const std::wstring wide_name(name.begin(), name.end());
+
+            // An unset variable keeps no path.
             if (const wchar_t* wide = _wgetenv(wide_name.c_str())) {
                 stored.path = std::filesystem::path(wide);
             }
 #else
+            // Elsewhere the narrow value is already the filesystem's own bytes.
             if (found != nullptr) {
                 stored.path = std::filesystem::path(found);
             }
 #endif
         }
     }
+
     return values;
 }
 
@@ -710,6 +744,7 @@ Snapshot read_environment() {
 // registered before the first read (program::finish, which writes OPENRAC_STATE_DUMP) runs after
 // the destructors of statics made later, and read their freed strings on the Mac.
 const Snapshot& snapshot() {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): never freed, it outlives the exit handlers
     static const Snapshot* const values = new Snapshot(read_environment());
     return *values;
 }
@@ -725,11 +760,14 @@ const Variable& variable(Var var) {
 }
 
 std::optional<Var> find(std::string_view name) {
+    // Names are compared whole, OPENRAC_ included, as the table writes them.
     for (const Variable& row : kVariables) {
+        // Each name has one row, so the first match is the variable.
         if (row.name == name) {
             return row.var;
         }
     }
+
     return std::nullopt;
 }
 
@@ -745,7 +783,6 @@ std::optional<std::string_view> value(Var var) {
     return std::string_view(*found);
 }
 
-// Preserve the filesystem's encoding while retaining the common startup snapshot.
 std::optional<std::filesystem::path> path(Var var) {
     assert(variable(var).kind == Kind::Path);
     return snapshot()[index(var)].path;
@@ -753,12 +790,14 @@ std::optional<std::filesystem::path> path(Var var) {
 
 bool flag(Var var) {
     const Variable& row = variable(var);
+
     assert(row.kind == Kind::Flag);
     return reads_as_on(row.truth, value(var));
 }
 
 std::int64_t integer(Var var, std::int64_t fallback) {
     const Variable& row = variable(var);
+
     assert(row.kind == Kind::Integer || row.kind == Kind::Hex);
 
     // A Kind::Hex is the one integer written in hexadecimal.
@@ -784,6 +823,7 @@ std::optional<std::string> system_variable(const char* name) {
 }
 
 bool reads_as_on(Truth truth, std::optional<std::string_view> value) {
+    // Each Truth is one flag reading; the labels name variables that read their flag that way.
     switch (truth) {
         case Truth::NotAFlag:  // asked of a variable that is not a flag
             return false;
@@ -800,6 +840,7 @@ bool reads_as_on(Truth truth, std::optional<std::string_view> value) {
         case Truth::UnlessZero:  // OPENRAC_ANIM, OPENRAC_SUN_SHADOWS
             return !value.has_value() || *value != "0";
     }
+
     return false;
 }
 

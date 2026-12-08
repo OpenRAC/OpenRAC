@@ -127,7 +127,8 @@ bool EarlyLighting::render(
     const int s = normal ? 4 : 2;
     const std::size_t cells = std::size_t((width + s - 1) / s) * ((height + s - 1) / s);
     const bool cloud_guides = input.cloud_shadows.effective_strength() > 0.f;
-    const std::size_t guide_words = cells * (cloud_guides ? 3 : 2);
+    const bool extra_guides = cloud_guides || input.space_shadows;
+    const std::size_t guide_words = cells * (extra_guides ? 3 : 2);
     GLint limit = 0;
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
     if (guide_words > std::size_t(limit)) {
@@ -159,7 +160,7 @@ bool EarlyLighting::render(
     for (unsigned i = 0; i < 2; ++i) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[i]);
         if (width != m_width || height != m_height || s != m_scale
-            || (i == 1 && cloud_guides != m_cloud_guides)) {
+            || (i == 1 && extra_guides != m_extra_guides)) {
             glBufferData(
                 GL_SHADER_STORAGE_BUFFER, (i ? guide_words : cells) * 4, nullptr, GL_DYNAMIC_DRAW
             );
@@ -173,6 +174,7 @@ bool EarlyLighting::render(
     m_height = height;
     m_scale = s;
     m_cloud_guides = cloud_guides;
+    m_extra_guides = extra_guides;
     prepare_cloud_noise(input);
     compute.use();
     bind_lighting(compute);
@@ -241,7 +243,7 @@ void EarlyLighting::bind(
     glUniform1i(shader.uniform("early_guides"), 17);
     for (unsigned i = 0; i < 2; ++i) {
         glActiveTexture(GL_TEXTURE0 + 16 + i);
-        glBindTexture(wgl::GL_TEXTURE_BUFFER, m_textures[i]);
+        glBindTexture(wgl::GL_TEXTURE_BUFFER, state.early_lighting.views[i]);
     }
     glActiveTexture(GL_TEXTURE0);
 }
@@ -251,10 +253,10 @@ bool EarlyLighting::matches(
 ) const {
     GLint viewport[4]{};
     glGetIntegerv(GL_VIEWPORT, viewport);
-    return state.early_lighting && m_ready && m_frame == input.frame
-           && m_target == state.target.framebuffer && viewport[0] == 0 && viewport[1] == 0
-           && viewport[2] == m_width && viewport[3] == m_height && m_width == state.target.width
-           && m_height == state.target.height
+    return state.early_lighting && state.early_lighting.buffers == m_buffers && m_ready
+           && m_frame == input.frame && m_target == state.target.framebuffer && viewport[0] == 0
+           && viewport[1] == 0 && viewport[2] == m_width && viewport[3] == m_height
+           && m_width == state.target.width && m_height == state.target.height
            && m_clip == renderer::multiply(input.camera.projection, input.camera.view);
 }
 
@@ -266,7 +268,7 @@ std::span<const unsigned> EarlyLighting::buffers(
         return {};
     }
 
-    return m_buffers;
+    return state.early_lighting.buffers;
 }
 
 void EarlyLighting::release() {

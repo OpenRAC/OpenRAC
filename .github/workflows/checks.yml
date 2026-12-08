@@ -20,14 +20,16 @@ run-name: >-
 # pull request (release/dev to master, .github/workflows/dev-release.yml starts this on
 # release/dev by hand). The merge queue runs everything else and no lint. develop's queue builds
 # the port's shared part and runs its tests, the enhanced Vulkan build, the launcher and the unit
-# tests (tools/ci_scope.py picks what the change can affect). master's queue (a dev release) runs
+# tests (tools/ci_scope.py picks what the change can affect), and Up Your Arsenal on Windows when
+# the change touches that game, hostgen or the games' build. master's queue (a dev release) runs
 # everything: hostgen, every game in every version and Windows; launcher.yml builds the installers
 # and publishes them in the same queue run. A game that breaks there is fixed on develop. A job a
 # run does not need reports skipped, which passes a required check. A push to master runs only the
 # repository checks. A push to develop starts no checks: only a run on develop can write the
-# caches every run reads, so develop's queue hands its new caches on as artifacts
-# (.github/actions/cache-out) and cache-handoff.yml saves them after the merge, with no build. A
-# manual run runs everything.
+# caches every run reads, so each queue hands its new caches on as artifacts
+# (.github/actions/cache-out) and cache-handoff.yml saves them on develop, with no build: after the
+# merge for develop's queue, at the end of the run for master's (hand_off). A manual run runs
+# everything.
 on:
   # develop is pushed only by its merge queue, which checked the commit already:
   # cache-handoff.yml saves that run's caches instead.
@@ -73,6 +75,8 @@ jobs:
       port: ${{ github.event.pull_request.draft && 'false' || steps.scope.outputs.port }}
       enhanced: ${{ github.event.pull_request.draft && 'false' || steps.scope.outputs.enhanced }}
       windows: ${{ github.event.pull_request.draft && 'false' || steps.scope.outputs.windows || 'true' }}
+      windows_parts: ${{ steps.scope.outputs.windows_parts || steps.parts.outputs.windows_parts }}
+      windows_part_names: ${{ steps.parts.outputs.windows_part_names }}
       launcher_systems: ${{ steps.scope.outputs.launcher_systems || '["Linux", "Windows"]' }}
       port_programs: ${{ steps.parts.outputs.port_programs }}
       port_part_names: ${{ steps.parts.outputs.port_part_names }}
@@ -93,6 +97,13 @@ jobs:
           # Check names: port_linux_common, port_linux_rac1_ntsc, ...
           print("port_part_names=" + json.dumps({part: "port_linux_" + part.replace("-", "_")
                                                  for part in ["common", *programs]}))
+          # The Windows parts when everything is checked (tools/ci_scope.py WINDOWS_PARTS).
+          import sys
+          sys.path.insert(0, "tools")
+          from ci_scope import WINDOWS_PARTS
+          print("windows_parts=" + json.dumps(list(WINDOWS_PARTS)))
+          print("windows_part_names=" + json.dumps({part: "port_windows_" + part.replace("-", "_")
+                                                    for part in WINDOWS_PARTS}))
           PY
       - id: scope
         env:
@@ -233,11 +244,28 @@ jobs:
         if: github.event_name == 'push'
         run: python tools/cpp_style.py --report-only
 
-      # Repeated code in the port's C and C++ (docs/CODING_CONVENTIONS.md, section 22.6): runs of
-      # 60 tokens found twice that tools/dup_check_baseline.tsv does not accept. Report only for now.
-      - name: Repeated code (report only)
-        if: github.event_name == 'push'
-        run: python tools/dup_check.py --report-only
+      # Repeated code in the port's C and C++ (docs/CODING_CONVENTIONS.md, section 22.6): a run of
+      # 60 tokens found twice that tools/dup_check_baseline.tsv does not accept fails a pull request
+      # and the merge queue, and so does a baseline line added without its reason (--since the base).
+      # A release to master skips --since: its lines were checked on develop, and master's older
+      # baseline would flag them all. Stale lines and lines without a reason are listed as
+      # advisories. A push to master (a dev release) only reports.
+      - name: Repeated code
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          TO_MASTER: ${{ github.event.pull_request.base.ref == 'master' || endsWith(github.event.merge_group.base_ref, '/master') }}
+        run: |
+          base="${PR_BASE:-$QUEUE_BASE}"
+          if [ "$EVENT" = push ]; then
+            python tools/dup_check.py --report-only
+          elif [ -n "$base" ] && [ "$TO_MASTER" != true ]; then
+            git fetch --no-tags --depth=1 origin "$base"
+            python tools/dup_check.py --since "$base"
+          else
+            python tools/dup_check.py
+          fi
 
       # The port's includes against the module layering (docs/CODING_CONVENTIONS.md, section
       # 18): a new include of a higher layer fails; today's violations are the exceptions listed in
@@ -370,7 +398,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/decomp-sources
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.13.0"
           package-manager-cache: false
@@ -469,7 +497,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/decomp-sources
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.13.0"
           package-manager-cache: false
@@ -485,8 +513,8 @@ jobs:
       # library is really missing, and is cut short.
       - id: playwright
         run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
-      # Written by pushes only, as every cache here (.github/actions/compiler-cache/save); develop's
-      # queue hands it on below.
+      # Written by pushes only, as every cache here (.github/actions/compiler-cache/save); a queue
+      # hands it on below.
       - if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -737,7 +765,7 @@ jobs:
             -DOPENRAC_VULKAN_TEST_SEED_CACHE=ON
           cmake --build --preset enhanced
 
-      # Only a push writes it (develop's queue hands it on), and only when the compiler added or
+      # Only a push writes it (a queue hands it on), and only when the compiler added or
       # dropped an entry.
       - name: Check the shader compiler cache
         id: shader-cache-new
@@ -816,19 +844,27 @@ jobs:
           if [ "$NEEDED" = false ]; then test "$RESULT" = skipped; exit; fi
           test "$RESULT" = success
 
-  # The native port on Windows: rac1/pal's program built as the launcher's
-  # "Build the game" builds it (tools/build_port.py: Visual Studio's C++
-  # libraries and the Windows SDK, Clang, Ninja), then the runtime's tests and
-  # those of hostgen's that need no POSIX host. The port is written on Linux
-  # and macOS, and what only builds there (execinfo.h, fseeko) stops here.
-  port_windows:
-    name: port_windows
+  # The native port on Windows, as the launcher's "Build the game" builds it (tools/build_port.py:
+  # Visual Studio's C++ libraries and the Windows SDK, Clang, Ninja), in parts, each on its own
+  # runner (as port_linux): rac1-pal's with the runtime's tests and those of hostgen's that need no
+  # POSIX host, and each of Up Your Arsenal's programs (rac3-pal, rac3-ntsc) with its game tests,
+  # hostgen's translation of its ~34,000 files included. The port is written on Linux and macOS,
+  # and what only builds there (execinfo.h, fseeko, POSIX calls in host C, a path or a file name
+  # only POSIX takes) stops here. tools/ci_scope.py says which parts a run needs: every part when
+  # everything is checked (master's queue, a manual run), Up Your Arsenal's in develop's queue
+  # when the change touches that game, hostgen or how the games build.
+  port_windows_part:
+    name: "${{ fromJSON(needs.plan.outputs.windows_part_names || '{}')[matrix.part] || format('port_windows_{0}', matrix.part) }}"
     needs: plan
-    # Only when everything is checked (master's queue, a manual run).
-    if: ${{ !cancelled() && !(github.event_name == 'pull_request' || github.ref == 'refs/heads/release/dev') && needs.plan.outputs.docs_only != 'true' && needs.plan.outputs.windows == 'true' }}
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' || github.ref == 'refs/heads/release/dev') && needs.plan.outputs.docs_only != 'true' && needs.plan.outputs.windows == 'true' && needs.plan.outputs.windows_parts != '[]' }}
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.windows_parts) }}
     env:
+      PART: ${{ matrix.part }}
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
@@ -840,27 +876,42 @@ jobs:
         with:
           python-version: "3.12"
 
+      # rac1-pal keeps the key it had before the parts, so its objects carry over.
       - uses: ./.github/actions/compiler-cache
         with:
-          key: checks-port-windows
-          max-size: 1G
+          key: ${{ matrix.part == 'rac1-pal' && 'checks-port-windows' || format('checks-port-windows-{0}', matrix.part) }}
+          max-size: ${{ matrix.part == 'rac1-pal' && '1G' || '2G' }}
       - uses: ./.github/actions/clang-windows
 
       - uses: ./.github/actions/port-build-cache
         with:
-          variant: windows-release
+          variant: ${{ matrix.part == 'rac1-pal' && 'windows-release' || format('windows-release-{0}', matrix.part) }}
           preset: release
 
       - name: Build openrac-rac1-pal and the runtime and diagnostic tests
+        if: matrix.part == 'rac1-pal'
         run: python tools/build_port.py rac1-pal --target runtime_test --target log_test --target crash_symbols_test --target breadcrumbs_test --target breadcrumbs_no_alloc_test --target render_worker_test
 
+      - name: Build openrac-${{ matrix.part }}
+        if: matrix.part != 'rac1-pal'
+        run: python tools/build_port.py "$env:PART"
+
       - name: Windows build environment tests
+        if: matrix.part == 'rac1-pal'
         run: python -m unittest discover -s tools -p test_build_port.py -v
 
       - name: The runtime and Windows diagnostic tests
+        if: matrix.part == 'rac1-pal'
         run: ctest --test-dir port/build/release -R "^(runtime|log|crash_symbols|crash_symbols_local|breadcrumbs|breadcrumbs_no_alloc|render_worker)$" --output-on-failure
 
+      - name: The game's tests
+        if: matrix.part != 'rac1-pal'
+        env:
+          SDL_VIDEO_DRIVER: offscreen
+        run: ctest --test-dir port/build/release --output-on-failure --no-tests=error -L "^game-$env:PART`$"
+
       - name: hostgen's tests
+        if: matrix.part == 'rac1-pal'
         run: python -m unittest discover -s port/tools/hostgen -v
 
       # What compiled before a failure still saves the next run the time.
@@ -869,3 +920,39 @@ jobs:
       - uses: ./.github/actions/port-build-cache/save
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/mesa-cache/save
+
+  # One check for every Windows part (master's ruleset requires port_windows by name). Skipped
+  # (which passes) on a pull request to develop: the merge queue runs it.
+  port_windows:
+    name: port_windows
+    needs: [plan, port_windows_part]
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' || github.ref == 'refs/heads/release/dev') && needs.plan.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every part
+        env:
+          RESULT: ${{ needs.port_windows_part.result }}
+          NEEDED: ${{ needs.plan.outputs.windows == 'true' && needs.plan.outputs.windows_parts != '[]' }}
+        # Skipped only when the change needs no Windows part.
+        run: |
+          if [ "$NEEDED" = false ]; then test "$RESULT" = skipped; exit; fi
+          test "$RESULT" = success
+
+  # master's queue (a dev release) builds every game and Windows part: hand its caches on to develop
+  # (cache-handoff.yml, started on develop), where every queue and tag build can read them. Also
+  # after a failure or a cancel: what compiled before it still saves the next run the time.
+  hand_off:
+    name: hand_off
+    needs: [port_linux, enhanced_vulkan, port_windows_part, launcher_pages]
+    if: always() && github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the cache hand-off on develop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run cache-handoff.yml --ref develop -f run="$GITHUB_RUN_ID"

@@ -4,11 +4,30 @@ Enhanced Vulkan rendering uses one camera-aligned transport grid for authored ae
 height fog and up to eight spherical local fog volumes. Original graphics, OpenGL, unbaked
 lighting, shader failures and grids exceeding device buffer limits retain the original fog path.
 Selecting a smaller supported tier can restore volumetrics without a reload. Enhanced Settings
-exposes quality and tuning controls and a reset button; quality is saved as `volumetric_quality`, while other tuning is
-session-only. No new level assets or probe bake format are required.
+exposes quality and tuning controls and a reset button. The global quality is saved as
+`volumetric_quality`. Level profiles and session tuning use the same controls. No new probe bake
+format is required.
 
 Surfaces, water and particles share medium integration and depth-addressable transport. A
 separate fog-only result composes height and local fog over the already shaded sky.
+
+**Use skybox colour for fog** in **Enhanced Settings > Experimental > Atmosphere and fog**
+samples a Gaussian-blurred copy of the exported sky panorama in each view direction. It tints
+authored aerial haze and height fog while preserving their density and each local volume's colour.
+The toggle is off by default and applies for the current session. Levels without a panorama use
+their authored fog colour.
+
+**Depth falloff** tapers haze and height fog along the view ray. At 0 they accumulate as usual.
+Higher values reduce extinction and scattering progressively across the configured fog range.
+Height falloff still controls altitude, and local volumes keep their own density.
+
+A level export can include a version 1 `atmosphere.json` alongside `manifest.json` to supply
+its fog defaults. The optional `quality` field accepts `off`, `medium` or `high`. Omitting it
+uses the saved graphics quality. The profile accepts `skybox_colour`, `haze`, `distance`,
+`depth_falloff`, `height_density`, `base_height`, `height_falloff`, `sun_strength`,
+`jitter_size` and `anisotropy`. The developer panel edits the active profile for the session,
+and **Reset atmosphere** restores its JSON defaults. Editing this runtime file requires a level
+reload and leaves the probe cache valid.
 
 ## Rendering
 
@@ -23,16 +42,15 @@ within each froxel to break up bands. The default of 1 uses all three axes, and 
 uses the centre. The pattern is stable across frames and the setting is session-only.
 
 Quality changes sample density in all three dimensions, preserving medium coefficients.
-Off is the default while the feature is experimental. Medium retains the previous
-implementation's sample density when explicitly enabled. The launcher does not expose
-atmosphere controls; tuning remains available in the in-game enhanced developer panel.
+Off is the default while the feature is experimental. Medium uses the former High grid.
+High increases both screen and depth sampling. Saved `low` settings load as Medium and
+are saved as `medium`. Tuning is available in the in-game enhanced developer panel.
 
 | Quality | Pixels per column | Maximum columns | Depth slices | Maximum grid allocation |
 | --- | --- | --- | --- | --- |
 | Off | No dispatch | None | None | Dummy descriptor only; original fog |
-| Low | 64 | 48 x 27 | 24 | 1.9 MiB |
-| Medium | 32 | 96 x 54 | 48 | 15.2 MiB |
-| High | 16 | 160 x 90 | 96 | 84.4 MiB |
+| Medium | 16 | 160 x 90 | 96 | 84.4 MiB |
+| High | 12 | 176 x 99 | 120 | 127.6 MiB |
 
 Depth segments are logarithmically distributed. Each cell stores combined and fog-only
 accumulated light/transmission, plus source/extinction, as four RGBA32F records.
@@ -79,7 +97,7 @@ shadow paths. The existing enhanced-rendering and water tests cover affected sha
 uniform/storage layouts. GPU colour checks cover ordinary, HDR and very dim lights. The same
 tests run with `OPENRAC_RENDER_OPT_OFF=shader-float16` to exercise the runtime FP32 fallback.
 
-GPU tests switch High -> Low -> Off -> Medium and verify unchanged homogeneous-medium
+GPU tests switch High -> Medium -> Off -> High and verify unchanged homogeneous-medium
 attenuation. Settings tests cover every tier, invalid/missing values, save/load and reset.
 
 ## Performance
@@ -98,7 +116,8 @@ rewrite to share its depth calculations did not improve the initial GPU measurem
 On an AMD Radeon 780M, Tracy GPU timestamps at 1920x1080 measured the specialised sky lookup
 53-58% faster than the original lookup. Two captures alternated both paths within the same
 frame to reduce clock and cache bias, with 600 frames per tier and the first 100 excluded.
-For example, Medium in the first capture fell from 0.215 ms to 0.093 ms; the second measured
+For example, the former 32-pixel, 48-slice tier fell from 0.215 ms to 0.093 ms in the first
+capture. The second measured
 0.337 ms to 0.144 ms. Absolute timings varied, while the paired improvement remained consistent.
 The volume-compute changes were much smaller than the sky improvement and are not assigned
 a reliable percentage gain.

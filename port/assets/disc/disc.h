@@ -32,18 +32,19 @@
 
 namespace openrac::assets::disc {
 
+// One level the table of contents names, with its header read.
 struct TocLevel {
     std::size_t table_index;  // slot in the level table
-    u32 header_sector;
-    LevelHeader header;
+    u32 header_sector;        // first sector of the level's header
+    LevelHeader header;       // the header, parsed
 };
 
 // One file of the lump plan: `bytes` bytes of the image at byte `offset`,
 // written as `path` (relative, "/"-separated).
 struct DiscFile {
-    std::string path;
-    u64 offset;
-    u64 bytes;
+    std::string path;  // where it is written, under the archive's root
+    u64 offset;        // first byte in the image
+    u64 bytes;         // length in bytes
 
     bool operator==(const DiscFile&) const = default;
 };
@@ -51,89 +52,111 @@ struct DiscFile {
 // The raw lumps of one level's "level group", as on the disc. A member is
 // absent when its range is empty.
 struct LevelFiles {
-    u32 id = 0;
-    LevelHeader header{};
+    u32 id = 0;                              // the level's id, NN of levels/NN
+    LevelHeader header{};                    // the level's header, parsed
     std::vector<u8> level_header;            // the header's sectors' first 0x2434 bytes
     std::optional<std::vector<u8>> overlay;  // the level's program
-    std::optional<std::vector<u8>> sound_bank;
-    std::optional<std::vector<u8>> core_index;
-    std::optional<std::vector<u8>> gs_ram;
-    std::optional<std::vector<u8>> hud_header;
-    std::array<std::optional<std::vector<u8>>, 5> hud_banks;
-    std::optional<std::vector<u8>> core_data;      // still WAD-compressed
-    std::optional<std::vector<u8>> gameplay_ntsc;  // whole sectors
-    std::optional<std::vector<u8>> gameplay_pal;
-    std::optional<std::vector<u8>> occlusion;
 
-    // (file name under levels/NN/, bytes) of every present member, in plan order.
-    std::vector<std::pair<std::string, ByteView>> files() const;
-    std::optional<ByteView> file(std::string_view name) const;
+    std::optional<std::vector<u8>> sound_bank;  // the level's sound bank
+    std::optional<std::vector<u8>> core_index;  // the core header and its tables (level.h)
+    std::optional<std::vector<u8>> gs_ram;      // the GS RAM image
+    std::optional<std::vector<u8>> hud_header;  // the HUD's header
+    std::array<std::optional<std::vector<u8>>, 5> hud_banks;  // the HUD's banks
+    std::optional<std::vector<u8>> core_data;                 // still WAD-compressed
+
+    std::optional<std::vector<u8>> gameplay_ntsc;  // whole sectors
+    std::optional<std::vector<u8>> gameplay_pal;   // whole sectors
+    std::optional<std::vector<u8>> occlusion;      // whole sectors
+
+    // (file name under levels/NN/, bytes) of every present member, in plan order. The views point
+    // into this LevelFiles.
+    [[nodiscard]] std::vector<std::pair<std::string, ByteView>> files() const;
+
+    // Returns the present member called `name` (as files() names it), or nothing.
+    [[nodiscard]] std::optional<ByteView> file(std::string_view name) const;
 };
 
+// An opened game disc: the image, its layout and its table of contents with the level headers.
+// Move-only, as the image is. Reads go to the image as they are asked for.
 class Disc {
 public:
     // Reads the table of contents and every level header it names. Throws
     // AssetError when the layout is not known or the table is not there.
     Disc(IsoImage iso, const DiscLayout& layout);
+
+    // Opens the image or set-up folder at `image` (IsoImage::open) and reads it as `layout` says.
     static Disc open(const std::filesystem::path& image, const DiscLayout& layout);
 
-    const IsoImage& iso() const { return m_iso; }
+    // Returns the disc's file system.
+    [[nodiscard]] const IsoImage& iso() const { return m_iso; }
 
-    const DiscLayout& layout() const { return *m_layout; }
+    // Returns the layout the disc was opened with.
+    [[nodiscard]] const DiscLayout& layout() const { return *m_layout; }
 
     // The table of contents as the game keeps it.
-    const std::vector<u8>& toc() const { return m_toc; }
+    [[nodiscard]] const std::vector<u8>& toc() const { return m_toc; }
 
-    const std::vector<TocLevel>& levels() const { return m_levels; }
+    // Returns the levels the table names, in table order.
+    [[nodiscard]] const std::vector<TocLevel>& levels() const { return m_levels; }
 
     // Level ids (= NN of levels/NN) in table order.
-    std::vector<u32> level_ids() const;
+    [[nodiscard]] std::vector<u32> level_ids() const;
 
     // The boot executable's disc path, from SYSTEM.CNF's BOOT2.
-    std::string boot_executable_path() const;
+    [[nodiscard]] std::string boot_executable_path() const;
 
     // The boot executable; falls back to the first root file starting with
     // "\x7fELF" when SYSTEM.CNF names no existing file.
-    std::vector<u8> boot_executable() const;
+    [[nodiscard]] std::vector<u8> boot_executable() const;
 
     // The level group of level `id`.
-    LevelFiles level(u32 id) const;
+    [[nodiscard]] LevelFiles level(u32 id) const;
 
     // The level group's files in plan order (levels/NN/level_header.bin, the
     // data container's members, gameplay and occlusion), without reading them.
-    std::vector<DiscFile> level_group_files(u32 id) const;
+    [[nodiscard]] std::vector<DiscFile> level_group_files(u32 id) const;
 
     // Every global lump in table order; `name` is the path under global/
     // without ".bin". Empty entries are skipped; a repeated name gets ".2", ".3".
-    std::vector<StreamLump> global_lumps() const;
+    [[nodiscard]] std::vector<StreamLump> global_lumps() const;
 
     // The audio and scene lumps of level `id`.
-    std::vector<StreamLump> level_stream_lumps(u32 id) const;
+    [[nodiscard]] std::vector<StreamLump> level_stream_lumps(u32 id) const;
 
-    std::vector<u8> read_lump(const StreamLump& lump) const;
+    // Reads the bytes of `lump`.
+    [[nodiscard]] std::vector<u8> read_lump(const StreamLump& lump) const;
 
     // The whole lump plan (header comment), each range checked to lie inside
     // the image.
-    std::vector<DiscFile> archive_files() const;
+    [[nodiscard]] std::vector<DiscFile> archive_files() const;
 
     // The global save_game lump (whole sectors).
-    std::vector<u8> save_game_lump() const;
+    [[nodiscard]] std::vector<u8> save_game_lump() const;
 
     // Scene k's region file of level `id` (chunks and sentinel), or nothing.
-    std::optional<std::vector<u8>> scene_region(u32 id, std::size_t k, bool pal) const;
+    [[nodiscard]] std::optional<std::vector<u8>> scene_region(
+        u32 id, std::size_t k, bool pal
+    ) const;
 
     // Scene k's speech VAG of level `id` in language `lang`, or nothing.
-    std::optional<std::vector<u8>> scene_speech(u32 id, std::size_t k, std::size_t lang) const;
+    [[nodiscard]] std::optional<std::vector<u8>> scene_speech(
+        u32 id, std::size_t k, std::size_t lang
+    ) const;
 
 private:
-    const TocLevel& toc_level(u32 id) const;
-    std::optional<std::vector<u8>> sector_range(SectorRange r) const;
-    u64 probe(u32 sector) const;
+    // Returns the level `id` of the table; throws when the table has none.
+    [[nodiscard]] const TocLevel& toc_level(u32 id) const;
 
-    IsoImage m_iso;
-    const DiscLayout* m_layout;
-    std::vector<u8> m_toc;
-    std::vector<TocLevel> m_levels;
+    // Reads the sectors of `r`; nothing when it is empty, a throw when it is negative.
+    [[nodiscard]] std::optional<std::vector<u8>> sector_range(SectorRange r) const;
+
+    // Returns the byte length of the lump that starts at `sector`, from its first sector.
+    [[nodiscard]] u64 probe(u32 sector) const;
+
+    IsoImage m_iso;                  // The image's file system.
+    const DiscLayout* m_layout;      // The layout; one of toc.h's tables, which outlive the disc.
+    std::vector<u8> m_toc;           // The table of contents' bytes.
+    std::vector<TocLevel> m_levels;  // The levels it names, in table order.
 };
 
 }  // namespace openrac::assets::disc

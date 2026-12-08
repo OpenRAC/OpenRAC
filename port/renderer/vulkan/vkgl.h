@@ -50,20 +50,21 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// How open() makes the context: the window, the size, and the device's options.
 struct Config {
     // The window to present to (made with SDL_WINDOW_VULKAN), or null: drawing without a screen,
     // for the tests (glReadPixels reads the default framebuffer).
     SDL_Window* window = nullptr;
-    int width = 0;  // the default framebuffer without a window
-    int height = 0;
-    bool vsync = true;
+    int width = 0;      // the default framebuffer without a window
+    int height = 0;     // the default framebuffer's height without a window
+    bool vsync = true;  // wait for the display at each present
     // A Vulkan driver of the player's (platform/gpu_driver.h): its vkGetInstanceProcAddr; null for
     // the system's loader.
     void* get_instance_proc_addr = nullptr;
     bool validation = false;  // the Khronos validation layer, where it is installed
     // Explicit opt-in for tools with custom GLSL; normal package misses draw the error shader.
     bool compile_missing_shaders = false;
-    bool gpu_breadcrumbs = true;
+    bool gpu_breadcrumbs = true;  // marks in GPU memory that name the pass a lost device was in
     // For the tests: each presentation extension the backend asks of the device where it is
     // offered (VK_KHR_present_id, VK_KHR_present_wait, the FIFO latest-ready present mode), so a
     // test can open the device without it.
@@ -74,6 +75,8 @@ struct Config {
     // and the device VK_EXT_hdr_metadata where offered. Off (the player's `hdr = off` at start),
     // the instance, the device and the swapchain are made as they always were.
     bool hdr_colour_spaces = false;
+    // Runs the device and frame creation it is given, on a thread of its choice; null runs it on
+    // the calling thread.
     void (*device_work)(std::function<void()>) = nullptr;
 
     // An outside maker of the instance and the device, which then shares them (a mod's OpenXR
@@ -81,6 +84,7 @@ struct Config {
     // own step, from the create info the backend built; a null one leaves that step the
     // backend's. Pointers stand for the Vulkan types, int for VkResult.
     struct DeviceSetup {
+        // Passed back as the first argument of each function below.
         void* user = nullptr;
         int (*create_instance)(
             void* user, void* get_instance_proc_addr, const void* create_info, void** instance
@@ -108,7 +112,23 @@ struct Native {
     void* get_instance_proc_addr = nullptr;
 };
 
+// Returns the open context's Vulkan objects; all null and 0 with no context.
 Native native();
+
+// Temporarily changes the depth clamp state for draws recorded by the current context owner.
+class ScopedDepthClamp {
+public:
+    // Turns depth clamping on for draws recorded until the destructor.
+    ScopedDepthClamp();
+    // Puts back the depth clamp state the constructor found.
+    ~ScopedDepthClamp();
+    ScopedDepthClamp(const ScopedDepthClamp&) = delete;
+    ScopedDepthClamp& operator=(const ScopedDepthClamp&) = delete;
+
+private:
+    // The depth clamp state before this scope.
+    bool m_previous;
+};
 
 // Copies the colour of GL texture `texture` (RGBA8, width by height) into `image`, a VkImage of
 // the device made outside the backend (VK_FORMAT_R8G8B8A8_UNORM or _SRGB, the same size, a
@@ -120,13 +140,18 @@ bool copy_to_image(unsigned texture, void* image, std::uint32_t layout, int widt
 // Opens the device and the context. False, with why in `error`, when Vulkan cannot be used: the
 // caller falls back to OpenGL.
 bool open(const Config& config, std::string& error);
+// Takes down the context and the device; does nothing with no context open.
 void close();
+// True while a context is open and ready to record.
 bool active();
 
 // Batches texture copies during a level bake upload on the render thread.
 class BulkTextureUpload {
 public:
+    // Starts batching when `estimated_bytes` is over kBulkTextureBatchBytes, no batch runs already
+    // and OPENRAC_VK_BULK_TEXTURE_UPLOAD_OFF is not set; else uploads go the ordinary way.
     explicit BulkTextureUpload(std::size_t estimated_bytes);
+    // Ends the batch this object started, if it started one.
     ~BulkTextureUpload();
     BulkTextureUpload(const BulkTextureUpload&) = delete;
     BulkTextureUpload& operator=(const BulkTextureUpload&) = delete;
@@ -135,6 +160,7 @@ public:
     void finish();
 
 private:
+    // True when this object started the batch and must end it.
     bool m_enabled = false;
 };
 
@@ -142,6 +168,7 @@ private:
 // readback participates in visibility decisions. Handles last one recording
 // (including readback flush boundaries), not merely one displayed frame.
 bool gpu_driven_active();
+// True when a context is open and the native material path is on.
 bool gpu_materials_active();
 // Starts a recording if needed and returns its identity; zero without GPU instance rendering.
 // Cached instance batches must be rebuilt after the identity changes, including readback flushes.
@@ -149,13 +176,20 @@ std::uint64_t gpu_instance_recording();
 // Indexed viewports route shadow draws to atlas rectangles from the vertex
 // shader. Empty rectangles restore the ordinary single-viewport path.
 bool indexed_viewports_supported(unsigned count);
+// True when the device has extended dynamic state.
 bool extended_dynamic_state_supported();
+// Sets the rectangles that indexed draws route to. Throws std::runtime_error when there are more
+// than indexed_viewports_supported allows.
 void indexed_viewports(std::span<const std::array<int, 4>> rectangles);
+// Makes a culled instance batch of `instance_buffer` with one bound per instance, for `view`.
+// Throws std::runtime_error when the view has more than six planes.
 renderer::GpuInstanceBatch gpu_instances(
     unsigned instance_buffer,
     std::span<const renderer::GpuCullBounds> bounds,
     const renderer::GpuCullView& view
 );
+// Draws `index_count` indices from `first_index` for each visible instance of `batch`. False
+// with no context, or when the draw cannot be recorded.
 bool draw_gpu_instances(
     renderer::GpuInstanceBatch batch, unsigned first_index, unsigned index_count
 );
@@ -165,8 +199,9 @@ bool draw_gpu_instance_ranges(
     renderer::GpuInstanceBatch batch, std::span<const renderer::GpuIndexRange> ranges
 );
 
-// Draws triangles with uint32 indices from the current vertex array using a compute-written command.
-// `arguments` is a storage buffer beginning with VkDrawIndexedIndirectCommand; false for invalid inputs.
+// Draws triangles with uint32 indices from the current vertex array using a compute-written
+// command. `arguments` is a storage buffer beginning with VkDrawIndexedIndirectCommand; false for
+// invalid inputs.
 [[nodiscard]] bool draw_indexed_indirect(unsigned arguments, unsigned index_count);
 
 // Registers the instances of a static instance buffer once, with their culling bounds: while the
@@ -182,21 +217,54 @@ bool gpu_register_instances(
 // reads it has retired.
 void gpu_release_instances();
 
+// The GPU-driven draws' counts, as the GPU wrote them for one recording.
 struct GpuDrawCounters {
     std::uint64_t recording = 0, draws = 0, triangles = 0, visible_instances = 0;
-    std::uint64_t readback_bytes = 0;
+    std::uint64_t readback_bytes = 0;  // Bytes of counters read back to the host.
 };
 
 // Last completed collected recording, read after its existing frame-slot fence.
 // Counters are collected only while stats are enabled; otherwise returns zero.
 GpuDrawCounters gpu_completed_draws();
 
+// The native material path's counts for the open context.
 struct GpuMaterialCounters {
-    bool supported = false;
+    bool supported = false;  // True when the device can bind the material textures bindlessly.
     std::uint64_t draws = 0, records = 0, textures = 0, native_draws = 0;
 };
 
+// Returns the native material path's counts; all zero with no context.
 GpuMaterialCounters gpu_material_counters();
+
+// Where a draw callback's submission time went, and why batches of draws were split. Filled
+// while a ScopedDrawSubmissionProfile borrows it.
+struct DrawSubmissionProfile {
+    std::chrono::steady_clock::duration samples{}, geometry{}, pipelines{}, descriptors{};
+    std::chrono::steady_clock::duration material_records{}, descriptor_lookup{};
+    std::uint64_t image_lookups = 0, image_lookup_matches = 0;
+    std::uint64_t material_bindings = 0, material_record_reuses = 0;
+    std::uint64_t draws = 0, indirect_neighbors = 0, merged = 0;
+    std::uint64_t pipeline_breaks = 0, descriptor_breaks = 0, uniform_breaks = 0;
+    std::uint64_t geometry_breaks = 0, material_breaks = 0, argument_breaks = 0;
+    std::uint64_t descriptor_sets = 0, descriptor_reuses = 0;
+};
+
+// Borrows a result for the synchronous draw callback on the recording thread.
+class ScopedDrawSubmissionProfile {
+public:
+    // Sends the profile of draws recorded until the destructor to `profile`.
+    explicit ScopedDrawSubmissionProfile(DrawSubmissionProfile& profile);
+    // Puts back the profile the constructor found.
+    ~ScopedDrawSubmissionProfile();
+    ScopedDrawSubmissionProfile(const ScopedDrawSubmissionProfile&) = delete;
+    ScopedDrawSubmissionProfile& operator=(const ScopedDrawSubmissionProfile&) = delete;
+
+private:
+    // The profile before this scope, or null.
+    DrawSubmissionProfile* m_previous;
+    // The draw flag before this scope.
+    bool m_previous_draw;
+};
 
 // Copy RGBA8, RG32F or RGBA32F compute output to an allocated 2D texture without a readback.
 // Includes compute-write -> transfer-read and image-sampling dependencies.
@@ -217,6 +285,7 @@ bool combine_shadow_depth(
 
 // renderer/gl/gl.h's loader: the GL functions by name, null for one this does not carry out.
 using Proc = void (*)();
+// Returns the GL function named `name`, or null.
 Proc get_proc(const char* name);
 
 // The kinds of Vulkan command the backend records, as SubmissionCounters::commands splits them
@@ -248,7 +317,9 @@ inline constexpr std::size_t kCommandKinds = static_cast<std::size_t>(Command::O
 struct SubmissionCounters {
     std::uint64_t surface_chains =
         0;  // Successfully executed shared surface, colour or temporal sections.
+    // Messages the validation layer reported as errors.
     std::uint64_t validation_errors = 0;
+    // Uniform and descriptor work, and the GPU counter work of the GPU-driven path.
     std::uint64_t uniform_writes = 0, uniform_writes_skipped = 0;
     std::uint64_t uniform_uploads = 0, uniform_upload_bytes = 0;
     std::uint64_t descriptor_sets = 0, descriptor_reuses = 0;
@@ -292,22 +363,26 @@ struct SubmissionCounters {
     std::uint64_t shader_fp16_ops = 0, shader_fp32_ops = 0, shader_fp16_modules = 0;
     std::uint64_t shader_compiles = 0;  // glslang runs: shaders checked, programs compiled.
     std::uint64_t shader_package_hits = 0, shader_package_misses = 0;
-    double shader_compile_s = 0.0;      // The seconds those compiles took.
+    double shader_compile_s = 0.0;          // The seconds those compiles took.
     std::uint64_t test_program_reuses = 0;  // Immutable driver object reuse in an opted-in test.
     std::uint64_t program_reuses = 0;       // Links that took a kept program's objects.
-    double pipeline_compile_s = 0.0;    // Driver pipeline creation, including prewarm workers.
+    double pipeline_compile_s = 0.0;        // Driver pipeline creation, including prewarm workers.
     std::uint64_t pipeline_creation_calls =
         0;  // Driver calls, including speculative and failed ones.
 };
 
+// Returns the counters so far; zero with no context.
 SubmissionCounters submission_counters();
 
 // Returns the commands of `counters` added up over every kind: vk_cmds_recorded.
 inline std::uint64_t commands_recorded(const SubmissionCounters& counters) {
     std::uint64_t total = 0;
+
+    // Each kind's count adds to the total.
     for (const std::uint64_t kind : counters.commands) {
         total += kind;
     }
+
     return total;
 }
 
@@ -414,12 +489,13 @@ void set_low_latency(bool on);
 // where the surface offers it (the swapchain made again when it changes); else, and always for
 // Output::Sdr, the picture's bytes as before. Needs Config::hdr_colour_spaces for any HDR.
 struct HdrRequest {
-    hdr::Output wanted = hdr::Output::Sdr;
-    hdr::Levels levels;
+    hdr::Output wanted = hdr::Output::Sdr;  // What the screen is to be sent.
+    hdr::Levels levels;                     // The brightness levels HDR is shown at.
 
     bool operator==(const HdrRequest&) const = default;
 };
 
+// Asks for `request` from the next present on; does nothing with no context.
 void set_hdr(const HdrRequest& request);
 
 // What the screen is sent now (SDR before the first present), and whether the surface offers an
@@ -435,7 +511,9 @@ bool hdr_frame();
 
 // Draws into `framebuffer`'s colour image are given each fragment's colour clamped to 0..1 (the
 // stage made again with a clamp at its end), as an 8-bit target clamps what it is given before
-// blending: in a float frame only blending's sums go above 1. Until the image is made again.
+// blending: in a float frame only blending's sums go above 1. A stage that defines
+// OPENRAC_LIGHT_ABOVE_WHITE keeps its RGB above 1 (it sees OPENRAC_FLOAT_FRAME defined). Until the
+// image is made again.
 void clamp_colour_writes(unsigned framebuffer);
 
 // Draws into the default framebuffer leave its depth and stencil image out of their pass while
@@ -460,7 +538,7 @@ bool test_hdr_encode(
 );
 
 // With low-latency frames, called by the window's thread before a frame begins, before it reads
-// the time it is drawn for and the input: sleeps until the frame, begun then, would be queued just
+// the time it is drawn for and the input: sleeps until the frame, begun then, would be queued right
 // as the GPU is free for it (latency_sleep.h), never past `limit`. Returns the seconds slept.
 double latency_sleep(std::chrono::steady_clock::time_point limit);
 
@@ -472,8 +550,11 @@ void latency_begin(double slept);
 
 // The device and driver, for the log: "Adreno (TM) 740", "Qualcomm 512.744.0", "1.3.284".
 const std::string& device_name();
+// Returns the driver's version, for the log.
 const std::string& driver_version();
+// Returns the Vulkan version the device offers, for the log.
 const std::string& api_version();
+// True when the device is a CPU (lavapipe and the like); false with no context.
 bool software();
 
 // True when the open device has memory that is device-local and not host-visible, where a static

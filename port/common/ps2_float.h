@@ -71,10 +71,13 @@ inline std::array<f32, 4> to_floats(const V4& v) {
 // lighting) can inline them.
 namespace detail {
 
+// Returns the biased exponent of a float's bit pattern: bits 23 to 30.
 inline int exponent(u32 x) {
     return static_cast<int>((x >> 23) & 0xff);
 }
 
+// Returns the 24-bit significand of a float's bit pattern: its 23 stored bits with the hidden
+// leading bit (bit 23) set.
 inline u64 mantissa(u32 x) {
     return (x & 0x7f'ffff) | 0x80'0000;
 }
@@ -82,12 +85,19 @@ inline u64 mantissa(u32 x) {
 // Packs sign * mag * 2^lsb_exp (mag > 0; lsb_exp is the biased exponent of
 // mag's bit 23), truncating to 24 significant bits.
 inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
+    // `k` is the index of mag's top set bit; the result's exponent and mantissa shift it to bit 23.
     const int k = 63 - std::countl_zero(mag);
     const int e = lsb_exp + (k - 23);
+    // A wide magnitude shifts right, dropping its low bits (truncation); a narrow one shifts left.
     const u64 m = k >= 23 ? mag >> (k - 23) : mag << (23 - k);
+
+    // Past the largest exponent the result clamps to the largest magnitude (documented).
     if (e > 255) {
         return sign | kMax;
     }
+
+    // Below the smallest exponent the result flushes to zero of its sign: no denormals
+    // (documented).
     if (e < 1) {
         return sign;
     }
@@ -100,6 +110,9 @@ inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
 inline u32 mul(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const u32 sign = (a ^ b) & kSign;
+
+    // Exponent 0 is zero on the console, whatever the mantissa, so the product is a signed zero
+    // (documented).
     if (exponent(a) == 0 || exponent(b) == 0) {
         return sign;
     }
@@ -114,31 +127,48 @@ inline u32 add(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const int ea = exponent(a);
     const int eb = exponent(b);
+
+    // Exponent 0 is zero (documented): the sum is the other operand.
     if (ea == 0 || eb == 0) {
+        // `b` is the zero.
         if (ea != 0) {
             return a;
         }
+
+        // `a` is the zero.
         if (eb != 0) {
             return b;
         }
+        // Two zeros sum to -0 only when both are -0.
         return (a & b & kSign) != 0 ? kSign : 0;
     }
+    // `hi` is the operand with the larger exponent, `lo` the other.
     const u32 hi = ea >= eb ? a : b;
     u32 lo = ea >= eb ? b : a;
     const int d = exponent(hi) - exponent(lo);
+
+    // A smaller operand 25 or more binary places down does not change the larger (documented).
     if (d >= 25) {
         return hi;
     }
+
+    // The adder drops the smaller operand's bits more than one place below the larger one's last
+    // bit (documented).
     if (d >= 1) {
         lo &= ~u32{0} << (d - 1);
     }
+    // Gives magnitude `m` the sign of `x`; called on this thread by the sum below.
     auto signed_value = [](u32 x, u64 m) {
         return (x & kSign) != 0 ? -static_cast<s64>(m) : static_cast<s64>(m);
     };
+    // The sum, exact, in units of lo's last mantissa bit: hi's significand shifts up by `d`.
     const s64 sum = signed_value(hi, mantissa(hi) << d) + signed_value(lo, mantissa(lo));
+
+    // Equal and opposite operands cancel to +0.
     if (sum == 0) {
         return 0;
     }
+    // The sum's sign and magnitude are packed apart, truncating the magnitude toward zero.
     const u64 magnitude = sum < 0 ? static_cast<u64>(-sum) : static_cast<u64>(sum);
     return detail::pack(sum < 0 ? kSign : 0, magnitude, exponent(lo));
 }

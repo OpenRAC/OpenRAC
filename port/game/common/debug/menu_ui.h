@@ -45,6 +45,10 @@ ImGuiID item_part(const char* part);
 constexpr float kFast = 0.15f;    // the launcher's --fast
 constexpr float kMedium = 0.28f;  // --medium
 
+// The tab a press of LB or RB (Page Up or Page Down on a keyboard) steps to: -1 back, 1 on, 0 none.
+// Held, it steps again after a short wait and then at a steady pace, so a far tab is one hold away.
+int tab_step();
+
 // The launcher's --ease, near enough: fast at first, then settling. `t` from 0 to 1.
 float ease_out(float t);
 
@@ -235,6 +239,9 @@ void menu_key_rows(const std::vector<KeyRow>& rows);
 using SectionFilter = std::function<bool(std::string_view section)>;
 bool draw_tab(menu::Tab tab, std::uint8_t where, const SectionFilter& only = {});
 
+// The headings of `tab`'s sections with anything shown on `where`, in the menu's order.
+std::vector<std::string_view> shown_sections(menu::Tab tab, std::uint8_t where);
+
 // True for the Controls tab's controller sections (bindings, sticks, players); a touch screen
 // shows them in their own panel next to the drawer.
 bool controller_section(std::string_view section);
@@ -280,7 +287,7 @@ void note_hover_row(int entry, std::string section, std::string title, std::stri
 struct ControlsRow {
     bool shown = true;
     bool enabled = true;  // false: drawn greyed out, takes no press
-    std::string label;  // empty: the catalog's
+    std::string label;    // empty: the catalog's
     bool on = false;
     std::string value;
     bool can_lower = true;
@@ -300,6 +307,9 @@ void draw_controls_panel(menu::Id id);
 // (true: the event is used up).
 bool keyboard_mouse_shown();
 void keyboard_mouse_panel();
+
+// The Files tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.
+void file_places_panel();
 // The built-in's gyro settings, a heading and a card of their own (the Gamepad sub tab).
 void keyboard_mouse_gyro();
 bool keyboard_mouse_capture_event(const SDL_Event& e);

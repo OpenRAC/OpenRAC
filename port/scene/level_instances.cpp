@@ -87,7 +87,7 @@ LevelScene::MeshBuffers LevelScene::buffers_of(std::uint32_t model) const {
         return m_chunks[m_model_chunk[model] - 1];
     }
 
-    return {m_vertices, m_positions, m_indices};
+    return {m_vertices, m_positions, m_indices, 0, m_vertex_count, m_cpu_indices.size()};
 }
 
 // The compact vertex array shadow casting fills with a group's surviving instances, one for the
@@ -235,6 +235,32 @@ std::uint32_t LevelScene::group_key(const Instance& instance) {
            | (instance.gameplay_essential ? 16u : 0u)
            | (static_cast<std::uint32_t>(instance.blend & 7) << 1)
            | (instance.hero_shadow_caster ? 1u : 0u);
+}
+
+const std::vector<Instance>& LevelScene::with_fade_depth(
+    const std::vector<Instance>& instances, std::vector<Instance>& out
+) {
+    // No copy to add: the caller's list as it is, with nothing copied.
+    if (std::ranges::none_of(instances, [](const Instance& i) { return i.fades_whole; })) {
+        return instances;
+    }
+    out.clear();
+    out.reserve(instances.size() + 1);
+    for (const Instance& instance : instances) {
+        // Its depth copy plays no other role: no shadow, rim or motion history.
+        if (instance.fades_whole) {
+            Instance& depth = out.emplace_back(instance);
+            depth.blend = 6;
+            depth.tint[3] = 1.0f;
+            depth.fades_whole = false;
+            depth.hero_shadow_caster = false;
+            depth.hero_shadow_anchor = false;
+            depth.gameplay_essential = false;
+            depth.temporal_id = 0;
+        }
+        out.push_back(instance);
+    }
+    return out;
 }
 
 // Returns `instance` as the vertex shader's per-instance attributes take it.
@@ -526,10 +552,12 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
             return !i.lighting_only;
         });
     }
-    const auto& instances = has_emitters ? drawable : source;
+    const auto& kept = has_emitters ? drawable : source;
 #else
-    const auto& instances = source;
+    const auto& kept = source;
 #endif
+    std::vector<Instance> with_depth;
+    const auto& instances = layer == Layer::Mobys ? with_fade_depth(kept, with_depth) : kept;
     // The animated-scenery pass submits an empty layer even in levels without
     // animated scenery. No casters changed when that layer was already empty.
     // Removing a nonempty layer must still rebuild it and invalidate cached depth.
@@ -542,6 +570,40 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
     m_camera_visibility[static_cast<std::size_t>(layer)].recording = 0;
     if (layer == Layer::Mobys) {
         m_wetness_hero.reset();
+        m_ship_shadow_sphere.reset();
+        bool has_hull = false;
+        renderer::Vec3 ship_low{3e38f, 3e38f, 3e38f}, ship_high{-3e38f, -3e38f, -3e38f};
+
+        for (const auto& instance : instances) {
+            if (!instance.ship_shadow_part || !instance.hero_shadow_caster
+                || instance.model >= m_models.size()) {
+                continue;
+            }
+
+            auto data = instance_data(instance);
+            data.palette = -1;  // The hull parts require their own transformed model bounds.
+            const auto bounds = instance_bounds(m_models[instance.model], data, {}, true, false);
+            if (!bounds.valid) {
+                continue;
+            }
+
+            has_hull |= instance.ship_shadow_anchor;
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                ship_low[axis] = std::min(ship_low[axis], bounds.low[axis]);
+                ship_high[axis] = std::max(ship_high[axis], bounds.high[axis]);
+            }
+        }
+
+        if (has_hull) {
+            renderer::Vec3 centre, half;
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                centre[axis] = (ship_low[axis] + ship_high[axis]) * .5f;
+                half[axis] = (ship_high[axis] - ship_low[axis]) * .5f;
+            }
+            m_ship_shadow_sphere =
+                std::array{centre[0], centre[1], centre[2], std::sqrt(renderer::dot(half, half))};
+        }
+
         for (const auto& instance : instances) {
             if (instance.hero_shadow_anchor) {
                 m_wetness_hero = instance;
@@ -550,8 +612,8 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
         }
         m_hero_centre.reset();
         for (const auto& instance : instances) {
-            if (instance.hero_shadow_caster && instance.moby_light[3] < 1.5f
-                && instance.tint[3] > 0) {
+            if (instance.hero_shadow_caster && !instance.ship_shadow_part
+                && instance.moby_light[3] < 1.5f && instance.tint[3] > 0) {
                 m_hero_centre =
                     renderer::Vec3{instance.matrix[12], instance.matrix[13], instance.matrix[14]};
                 break;

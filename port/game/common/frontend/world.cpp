@@ -75,6 +75,7 @@
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
 #include "renderer/textures/texture_pool.h"
+#include "scene/camera_walls.h"
 #include "scene/gold_case_preview.h"
 #include "scene/level.h"
 #include "scene/level_renderer.h"
@@ -274,6 +275,30 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
     return read;
 }
 
+// A PCSX2 pack's picture of an effect's or a particle's indexed texture `image`: its blocks go to
+// `drawn` (drawn in place of the image, which keeps the game's texels), its texels replace the
+// image. `pending`, when not null, lets it load in the background (pcsx2_pack::find_drawn).
+bool pcsx2_picture(
+    renderer::Rgba8Image& image,
+    std::span<const std::uint8_t> indices,
+    std::span<const std::uint32_t> palette,
+    std::shared_ptr<const renderer::CompressedImage>& drawn,
+    bool* pending
+) {
+    const auto tex0 = renderer::pcsx2_pack::indexed8_tex0(image.width, image.height, false);
+    // A size PCSX2 never names, or no pack.
+    if (!tex0) {
+        return false;
+    }
+    return renderer::pcsx2_pack::take(
+        image,
+        renderer::pcsx2_pack::find_drawn(
+            *tex0, indices, palette, renderer::AlphaScale::Gs, pending
+        ),
+        drawn
+    );
+}
+
 // Marks renderer initialisation without changing the existing caller's fallback handling.
 void init_level_renderer(int level, std::string& error) {
     crash::level_breadcrumb("level renderer init", level);
@@ -332,6 +357,38 @@ void preload_level(int number) {
         return read;
     });
     crash::level_breadcrumb("level preload queued", number);
+}
+
+std::shared_ptr<const scene::CameraWalls> camera_walls(int level) {
+    struct Walls {
+        int level = -1;
+        std::future<std::shared_ptr<const scene::CameraWalls>> reading;
+        std::shared_ptr<const scene::CameraWalls> ready;
+    };
+
+    static Walls walls;
+    if (!g || level < 0) {
+        return nullptr;
+    }
+    if (level != walls.level) {
+        walls.level = level;
+        walls.ready.reset();
+        const auto path = g->levels / std::format("level_{:02d}", level) / "collision.glb";
+        // A read still under way for another level is waited for here (its future ends with it).
+        walls.reading = std::async(std::launch::async, [path, level] {
+            std::string error;
+            auto read = scene::load_camera_walls(path, error);
+            if (!read) {
+                log::info("freecam: level {} has no walls for the glide back: {}", level, error);
+            }
+            return read;
+        });
+    }
+    if (walls.reading.valid()
+        && walls.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        walls.ready = walls.reading.get();
+    }
+    return walls.ready;
 }
 
 // The directional light bank, in the executable's terms (relocated to the loaded program's copy).
@@ -412,6 +469,7 @@ void use_level(int number) {
             g->render.renderer->textures().clear_upscaled_texture_colours();
         }
         crash::level_breadcrumb("level scene reset", wanted);
+        g->render.scene.release_textures(g->render.renderer->textures());
         g->render.scene.release();
         g->render.scene = scene::LevelScene();
         lighting::use_scene_lighting(g->render.scene);
@@ -531,26 +589,6 @@ void use_level(int number) {
             }
         }
     }
-    // What the editor packs for its mod beside the placements (cutscenes, behaviours) plays only
-    // with that mod on: said in the picture, or the level looks broken.
-    if (!sources.edited.empty() && !mods::loaded("editor-runtime")) {
-        const std::filesystem::path dir = sources.edited.parent_path();
-        std::error_code missing;
-        if (std::filesystem::is_directory(dir / "cutscenes", missing)
-            || std::filesystem::is_regular_file(dir / "behaviours.json", missing)) {
-            log::warn(
-                "level {}: made in OpenRAC Editor, and the editor-runtime mod is off", wanted
-            );
-            debug_overlay::notify({
-                .id = "editor-runtime",
-                .title = "This level needs the editor-runtime mod",
-                .text =
-                    "Turn it on in Mods: without it, its cutscenes and moving objects do not play.",
-                .tone = debug_overlay::Tone::Warning,
-                .seconds = 10.0,
-            });
-        }
-    }
     // Portable Infobot presentations use a render-only skeleton, never a local scene's actors.
     if (g->render.level.game == "rac1" && openrac_game_play_host
         && openrac_game_play_host->infobot_presentation) {
@@ -567,6 +605,17 @@ void use_level(int number) {
     // Reward displays may need a class absent from this level. Import only extracted meshes;
     // game resource tables and the two weapon decode buffers remain untouched.
     auto visual_classes = mods::visual_classes();
+    // Every extracted level, in order: Going Commando's go past 19 (20 to 30, 95 to 98).
+    std::vector<std::filesystem::path> visual_sources;
+    if (!visual_classes.empty()) {
+        std::error_code listed;
+        for (const auto& entry : std::filesystem::directory_iterator(g->levels, listed)) {
+            if (entry.is_directory() && entry.path().filename().string().starts_with("level_")) {
+                visual_sources.push_back(entry.path());
+            }
+        }
+        std::sort(visual_sources.begin(), visual_sources.end());
+    }
     for (const int id : visual_classes) {
         const int mesh_class =
             g->render.level.game == "rac1" ? scene::vendor_preview::model_class(id) : id;
@@ -620,9 +669,8 @@ void use_level(int number) {
             && !found->second.second) {
             continue;
         }
-        for (int source = 0; source < 20; ++source) {
-            const auto mesh =
-                g->levels / std::format("level_{:02d}/mobys/moby_{}.glb", source, mesh_class);
+        for (const auto& source : visual_sources) {
+            const auto mesh = source / std::format("mobys/moby_{}.glb", mesh_class);
             if (!std::filesystem::is_regular_file(mesh)) {
                 continue;
             }
@@ -742,12 +790,16 @@ void use_level(int number) {
         crash::level_breadcrumb("level sky upload", wanted);
         const auto sky = scene::load_sky_textures(dir, g->render.level.overrides);
         for (std::size_t i = 0; i < sky.size(); ++i) {
+            const auto key = kSkyTextureKey + static_cast<std::uint32_t>(i);
+            // The last level's sky picture at this key is not drawn again: freed, not kept.
+            if (const auto old = g->render.renderer->textures().placed(key)) {
+                g->render.renderer->textures().remove(*old);
+            }
             if (sky[i].width > 0) {
                 const renderer::TextureHandle h = g->render.renderer->textures().add(
                     sky[i], renderer::AlphaScale::Full, std::format("sky {} of level {}", i, wanted)
                 );
-                g->render.renderer->textures()
-                    .place(kSkyTextureKey + static_cast<std::uint32_t>(i), h);
+                g->render.renderer->textures().place(key, h);
             }
         }
         // Build shader work from earlier runs now, behind the loading screen (docs/port/RENDER_PERF.md).
@@ -892,6 +944,8 @@ void savestate_restored(std::uint64_t tick) {
     g->particle_textures.clear();
     g->particle_textures_for = nullptr;
     g->effect_textures.clear();
+    g->effect_textures_pending.clear();
+    g->effect_textures_to_check = 0;
     g->effect_textures_for = nullptr;
     g->effect_texture_ids.clear();
     g->effect_hashed.clear();
@@ -904,6 +958,7 @@ void savestate_restored(std::uint64_t tick) {
     g->tick_pictures = TickPictures{};
     g->render.repeat_frame = false;
     g->render.overdraw = false;
+    release_photo_targets(g->render.photo_dof);
     g->skipped = 0;
     g->render.bloom.release();
     g->render.agx.release();
@@ -1055,7 +1110,21 @@ void effect_textures() {
     // A new renderer (a level loaded): a new pool.
     if (g->effect_textures_for != g->render.renderer.get()) {
         g->effect_textures.clear();
+        g->effect_textures_pending.clear();
+        g->effect_textures_to_check = 0;
         g->effect_textures_for = g->render.renderer.get();
+    }
+    // Pictures read in the background since: the effect textures drawn as the original meanwhile
+    // are made again, a few a frame (each is an upload of a big picture to the GPU).
+    if (const std::uint64_t ready = renderer::pcsx2_pack::ready_version();
+        ready != g->effect_textures_pcsx2_version) {
+        g->effect_textures_pcsx2_version = ready;
+        g->effect_textures_to_check = g->effect_textures_pending.size();
+    }
+    for (int remade = 0; remade < 4 && g->effect_textures_to_check > 0; ++remade) {
+        --g->effect_textures_to_check;
+        g->effect_textures.erase(g->effect_textures_pending.front());
+        g->effect_textures_pending.erase(g->effect_textures_pending.begin());
     }
     const renderer::gs::Texa texa{0, false, 0x80};
     for (const State::EffectTextureId& e : g->effect_texture_ids) {
@@ -1096,10 +1165,14 @@ void effect_textures() {
             );
             // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
             renderer::texture_pack::Replacement replaced;
+            std::shared_ptr<const renderer::CompressedImage> drawn;
             if (!renderer::texture_pack::replace(texture, {}, &replaced)) {
-                renderer::pcsx2_pack::replace_indexed8(
-                    texture, image.data, colours, renderer::AlphaScale::Gs
-                );
+                // Read in the background when it is not ready: the original is drawn, and the
+                // texture is made again once the picture is there.
+                bool pending = false;
+                if (!pcsx2_picture(texture, image.data, colours, drawn, &pending) && pending) {
+                    g->effect_textures_pending.push_back(id);
+                }
             }
             const renderer::TextureHandle h = g->render.renderer->textures().add(
                 std::move(texture),
@@ -1108,6 +1181,10 @@ void effect_textures() {
             );
             g->render.renderer->textures()
                 .set_replacement(h, std::move(replaced), e.pixels, e.clut);
+            // After set_replacement, which sets the pack's blocks and would clear these.
+            if (drawn != nullptr) {
+                g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
+            }
             key = kEffectTextureKey + static_cast<std::uint32_t>(g->effect_textures.size() - 1);
             g->render.renderer->textures().place(key, h);
         }
@@ -1343,8 +1420,9 @@ std::uint32_t particle_texture(
     );
     // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
     renderer::texture_pack::Replacement replaced;
+    std::shared_ptr<const renderer::CompressedImage> drawn;
     if (!renderer::texture_pack::replace(image, {}, &replaced)) {
-        renderer::pcsx2_pack::replace_indexed8(image, indices, palette, renderer::AlphaScale::Gs);
+        pcsx2_picture(image, indices, palette, drawn, nullptr);
     }
     const renderer::TextureHandle h = g->render.renderer->textures().add(
         std::move(image),
@@ -1352,6 +1430,10 @@ std::uint32_t particle_texture(
         std::format("particle {:#x}/{:#x}", pixels, clut)
     );
     g->render.renderer->textures().set_replacement(h, std::move(replaced));
+    // After set_replacement, which sets the pack's blocks and would clear these.
+    if (drawn != nullptr) {
+        g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
+    }
     const std::uint32_t key =
         kParticleTextureKey + static_cast<std::uint32_t>(g->particle_textures.size());
     g->render.renderer->textures().place(key, h);

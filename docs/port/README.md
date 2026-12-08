@@ -38,6 +38,7 @@ in [port/](../../port/README.md).
 |---|---|
 | [SETTINGS.md](SETTINGS.md) | The settings file, frame pacing against the game's tick, graphics card checks, game fixes a player can switch off |
 | [CONTROLS.md](CONTROLS.md) | The controls files, bindings, sticks, triggers, players |
+| [PHOTO_MODE.md](PHOTO_MODE.md) | Photo mode: the game held, a free camera near Ratchet, the bar and its keys |
 | [FRAME_RECORDER.md](FRAME_RECORDER.md) | The native frame recorder (`openrac_frame_*`): host C hands the window its frame as ordered commands, no GS markers; the shared 2D layer and the per-game adapter |
 | [RAC1_COVERS.md](RAC1_COVERS.md) | Native cover helpers and tests; the state, target and timing blockers that keep retail RAC1 fade, letterbox and capture-clear sites residual |
 | [TEXTURES.md](TEXTURES.md) | Textures by the game's own data: images named by their game addresses and decoded once per content, images the game sends once kept as it sent them, texture packs re-keyed by content |
@@ -46,6 +47,7 @@ in [port/](../../port/README.md).
 | [MODS.md](MODS.md) | Native and script mods, their manifest, hook points, purist mode, the [SDK](../../sdk/README.md) |
 | [MOD_API.md](MOD_API.md) | Adding a call to the mods' interface: where each part goes, naming, tests, the version |
 | [TEXTURE_PACKS.md](TEXTURE_PACKS.md) | Replacing the game's textures with your own pictures |
+| [SHARED_MAPS.md](SHARED_MAPS.md) | Maps made in OpenRAC Editor: adding one in the launcher, the file, the built-in player of their cutscenes ([CUTSCENE_FORMAT.md](CUTSCENE_FORMAT.md)) and moving objects ([BEHAVIOUR_FORMAT.md](BEHAVIOUR_FORMAT.md)) |
 | [HDR.md](HDR.md) | HDR output |
 | [SPEEDRUN.md](SPEEDRUN.md) | Timing, LiveSplit, practice tools, save states, the game's speedrun meta |
 | [ANDROID.md](ANDROID.md) | The port and the launcher on Android; building and device tests in [port/android](../../port/android/README.md) |
@@ -63,6 +65,7 @@ in [port/](../../port/README.md).
 | [BACKFILL.md](BACKFILL.md) | Functions with no matching C yet: which to fill in, and the fcheck gate that checks them |
 | [DECOMP_STATUS.md](DECOMP_STATUS.md) | How much of Ratchet & Clank (PAL) is C a PC can build |
 | [RAC2_IDENTIFIED.tsv](RAC2_IDENTIFIED.tsv) | Going Commando: functions and data identified during bring-up, for naming later |
+| [RAC2_WIDE_SCENES.md](RAC2_WIDE_SCENES.md) | Going Commando: cutscenes in 16:9, how the console frames them and how the port crops its view |
 
 ## Rendering and performance
 

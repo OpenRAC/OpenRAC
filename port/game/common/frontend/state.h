@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/stats.h"
 #include "enhanced/fsr3/fsr3.h"
 #include "enhanced/game/scripted_moby_colour.h"
 #include "enhanced/renderer/agx.h"
@@ -40,6 +41,7 @@
 #include "platform/input.h"
 #include "platform/window.h"
 #include "renderer/effects/haze.h"
+#include "renderer/effects/photo_dof.h"
 #include "renderer/effects/screen_effect.h"
 #include "renderer/effects/shadows.h"
 #include "renderer/gl/framebuffer.h"
@@ -55,6 +57,7 @@
 #include "settings.h"
 
 union SDL_Event;
+struct ImDrawData;
 
 namespace openrac::renderer {
 class DirectRenderer;
@@ -171,6 +174,10 @@ struct Kept {
     bool world_under_menu = false;
     // A movie's tick (frontend::set_movie_playing).
     bool movie = false;
+    // The scene crop this tick and the tick before (frontend::set_scene_crop, 0-1): frames between
+    // them blend the two.
+    float scene_crop = 0.0f;
+    float prev_scene_crop = 0.0f;
     // What the mods' overlays are drawn over (mods::overlay_phase, an OPENRAC_OVERLAY_* bit), read
     // on the game's thread when the tick was captured: not asked again when the frame is shown, as
     // a queued frame of play can be shown just after the game opened a menu.
@@ -202,17 +209,68 @@ struct TickMobys {
     std::vector<std::uint8_t> live_views;
 };
 
+// The picture's DMA lists copied from guest RAM and scratchpad in execution order.
+struct TickDisplayList {
+    std::uint32_t root = 0;
+    std::vector<std::uint8_t> vif;
+    std::vector<std::uint32_t> tag_addresses;
+    std::vector<std::size_t> tag_offsets;
+    std::vector<std::pair<std::size_t, std::uint32_t>> origins;
+};
+
+// Mobys drawn by a list with its own camera, possibly into a narrow texture target.
+struct MarkedMobys {
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    bool narrow = false;
+};
+
+struct DecodedDisplayList {
+    struct QuadMark {
+        std::uint32_t marker;
+        std::uint64_t test, zbuf;
+        bool zbuf_seen;
+    };
+
+    std::vector<std::uint8_t> packets;
+    std::vector<renderer::EffectVertex> strip_vertices;
+    std::vector<renderer::EffectStrip> strips;
+    std::vector<renderer::ImageUpload> uploads;
+    std::vector<renderer::UiImage> images;
+    std::vector<QuadMark> quad_marks;
+    std::vector<MarkedMobys> texture_mobys;
+    std::vector<std::size_t> placements;
+    std::size_t before_world = SIZE_MAX;
+    std::size_t first_offscreen = SIZE_MAX;
+    std::size_t world_marker = SIZE_MAX;
+    std::size_t moby_marker = SIZE_MAX;
+    renderer::FrameRecording recording;
+    std::vector<renderer::FrameSplice> splices;
+    std::vector<renderer::FrameView> views;
+    std::uint64_t recorder_serial = 0;
+    std::uint64_t recorder_revision = 0;
+    std::optional<std::uint32_t> quad_generation;
+    bool matched_recording = false;
+};
+
 // The producer's next scene while the worker owns the previous rendered snapshot.
 // Only the game thread touches this single optional slot; frame() consumes it after finish_render().
 struct PreparedTick {
     host::GameState state;  // Owned camera, visibility and game-object values.
-    TickMobys mobys;        // Owned instances and poses for that camera.
+    std::optional<TickMobys> mobys;  // Owned instances and poses for that camera.
+    TickDisplayList display_list;
+    std::optional<DecodedDisplayList> decoded;
     int level = -1;         // Pins the interpretation to the loaded level's immutable models.
     double seconds = 0;     // CPU capture wall time, measured before the graphics handoff.
 };
 
 // Presentation metadata produced with a snapshot and consumed on the window thread after finish().
 struct FramePresentation {
+    struct SwapTimes {
+        std::chrono::steady_clock::time_point started;
+        std::chrono::steady_clock::time_point finished;
+    };
+
     std::int64_t source_frame =
         -1;  // Captured render snapshot, correlating handoff and presentation breadcrumbs.
     std::chrono::steady_clock::time_point started{};  // Beginning of this displayed frame's work.
@@ -228,6 +286,10 @@ struct FramePresentation {
     // What the mods draw under the game's 2D in this frame (OPENRAC_OVERLAY_UNDER_HUD, interface
     // 1.41), recorded on the window thread at submission and drawn before the HUD.
     renderer::ui::OverlayList under_hud;
+    // Window-thread ImGui output recorded at queue time, drawn above the finished picture.
+    std::shared_ptr<const ImDrawData> debug_draw_data;
+    std::optional<SwapTimes> worker_swap;  // Completed by the worker when it owns presentation.
+    stats::FrameContext profile;
     CameraDebugFrame
         camera_debug;  // Window-thread inputs fixed before handing the scene to the worker.
     std::vector<scene::Instance> picker_live;
@@ -236,6 +298,7 @@ struct FramePresentation {
     unsigned picker_layers = 0;
     bool freecam = false;    // Set by the renderer when it applies freecam to this frame.
     int camera_level = -1;   // Level that supplied the rendered camera.
+    std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
     std::uint64_t tick = 0;  // Submitted window-frame number, including interpolation metadata.
 
     int window_width = 0;   // Drawable window extent, read on the window thread.
@@ -270,6 +333,7 @@ struct SceneRenderState {
     enhanced::Bloom bloom;
     enhanced::AgxPreview agx;
     renderer::Haze haze;
+    renderer::PhotoDof photo_dof;
     renderer::FrameBuffer frame;
     // The last frame the game drew its world in, for menus and background readbacks.
     renderer::FrameBuffer last_world;
@@ -365,16 +429,6 @@ struct State {
     // (recorder::view_camera), for MobyProc's test from each view's camera (pose_mobys).
     std::array<std::optional<host::GameState>, renderer::kFrameViews> view_states{};
 
-    // The mobys the last 2D path read drew with a list of their own, by their markers (frame.cpp,
-    // direct_packets): first moby, count, and whether the frame was a buffer narrower than the
-    // picture then (a texture).
-    struct MarkedMobys {
-        std::uint32_t first = 0;
-        std::uint32_t count = 0;
-        bool narrow = false;
-    };
-
-    std::vector<MarkedMobys> texture_mobys;
     // One-shot blasts captured since the last displayed tick; projectiles are added at capture.
     std::vector<renderer::WaterImpulse> water_impulses;
     // The world effect quads the game drew since the last frame (effect_quad).
@@ -406,6 +460,12 @@ struct State {
     // source in game memory: its index in `effects` and that hash (effect_quad).
     std::unordered_map<std::uint64_t, std::uint32_t> effect_textures;
     const void* effect_textures_for = nullptr;
+    // Effect textures whose PCSX2 picture is still being read in the background: their ids in
+    // effect_textures, and pcsx2_pack::ready_version() when last checked. They are converted
+    // again once the picture is ready.
+    std::vector<std::uint64_t> effect_textures_pending;
+    std::size_t effect_textures_to_check = 0;  // of those, still to make again (a few a frame)
+    std::uint64_t effect_textures_pcsx2_version = 0;
 
     struct EffectTextureId {
         std::size_t effect;
@@ -451,6 +511,8 @@ struct State {
     // (a level's tick without a world: the vendor's darkening), else a cleared frame.
     TickPictures tick_pictures;
     bool movie_playing = false;  // set_movie_playing
+    bool scene_crop_wanted = false;  // set_scene_crop
+    SceneCrop scene_crop;            // The scene crop, tick by tick (geometry.h)
     // What the window is in now of the player's settings (apply_settings): the display mode, the
     // display; the picture's shape; the swap's wait as asked and as the
     // driver took it; whether the sound is held silent (the window lost the keyboard).
@@ -475,6 +537,7 @@ struct State {
     std::unique_ptr<RenderWorker> render_worker;  // Single-slot Vulkan world renderer, or none.
     std::shared_ptr<FramePresentation>
         pending_frame;  // Window-thread owned; worker writes its result.
+    std::optional<renderer::Camera> presented_free_camera;  // For the queued debug readouts.
     std::vector<renderer::ImageUpload>
         pending_images;  // Game-thread uploads held until the worker finishes.
     std::vector<renderer::ImageUpload>

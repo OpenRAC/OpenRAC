@@ -130,10 +130,34 @@ void openrac_lib_sceGsSetDefLoadImage(
     /* IMAGE, with the rectangle's size in quadwords as NLOOP: the game also sends a transfer
      * built here in its own display list (the pause menu's frame snapshot, 64 x 64 strips), and
      * the GS then takes exactly that much image data after the tag. */
-    const int bpp = psm == 0x00 ? 32 : psm == 0x01 ? 24 : (psm == 0x02 || psm == 0x0A) ? 16
-                    : psm == 0x13 ? 8 : psm == 0x14 ? 4 : 32;
+    /* Bits a pixel by format, as the library's own table, the high-alpha and Z formats too. */
+    int bpp = 32; /* CT32, Z32 */
+    switch (psm) {
+        case 0x01: /* CT24 */
+        case 0x31: /* Z24 */
+            bpp = 24;
+            break;
+        case 0x02: /* CT16 */
+        case 0x0A: /* CT16S */
+        case 0x32: /* Z16 */
+        case 0x3A: /* Z16S */
+            bpp = 16;
+            break;
+        case 0x13: /* T8 */
+        case 0x1B: /* T8H */
+            bpp = 8;
+            break;
+        case 0x14: /* T4 */
+        case 0x24: /* T4HL */
+        case 0x2C: /* T4HH */
+            bpp = 4;
+            break;
+        default:
+            break;
+    }
     const uint64_t qwords = ((uint64_t)w * (uint64_t)h * (uint64_t)bpp / 8 + 15) / 16;
-    t->image_tag[0] = bits(qwords > 0x7FFF ? 0x7FFF : qwords, 0, 15) | bits(1, 15, 1) | bits(2, 58, 2);
+    t->image_tag[0] =
+        bits(qwords > 0x7FFF ? 0x7FFF : qwords, 0, 15) | bits(1, 15, 1) | bits(2, 58, 2);
     t->image_tag[1] = 0;
 }
 

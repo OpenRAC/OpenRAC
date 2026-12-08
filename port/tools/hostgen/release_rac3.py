@@ -33,7 +33,11 @@ From them this writes port/game/rac3-ntsc/release/release_names.json, the releas
   executable's ("units");
 - the names that state no address of their own (aliases, short names) as values;
 - a name the C uses that neither table places (only C the NTSC-U build leaves as assembly
-  uses it) gets the `PAL` mark, so what uses it becomes a stub instead of reading PAL's address.
+  uses it) gets the `PAL` mark, so what uses it becomes a stub instead of reading PAL's address;
+- the levels: src/levels' functions by map.tsv's levels rows, frontbin's names in a level's file
+  as frontbin's NTSC-U names (hostgen gives them the level's own copy), a level function with no
+  row marked; src/us/levels keeps its own (NTSC-U) function names; each level's globals get the
+  values config/us/levels/names.tsv gives ("level_data"), as the level's NTSC-U build links them.
 
     python3 port/tools/hostgen/release_rac3.py --game port/game/rac3-ntsc/hostgen.json \\
         --source games/rac3/decomp
@@ -53,6 +57,10 @@ import release  # noqa: E402
 
 PROGRAMS = ("boot_elf", "i5bootn", "frontbin")  # the executable's names first; frontbin's per unit
 FRONT = ("src/frontbin", "src/us/frontbin", "nonmatching/frontbin")
+LEVELS = ("src/levels", "nonmatching/levels")
+# NTSC-U's own level C: its functions go by NTSC-U's names already (and its globals by PAL's, as the
+# level's NTSC-U build links them), except the PAL front-end names some of it uses.
+US_LEVELS = "src/us/levels/"
 # The resident engine core: the same addresses on both discs (rac3-decomp docs/versions.md).
 RESIDENT = 0x1D5680
 PLAIN = re.compile(r"^(func|D)_(?:([A-Z][A-Z0-9]{0,3})_)?([0-9A-F]{8})$")
@@ -62,7 +70,7 @@ def read_map(source: Path) -> list[list[str]]:
     rows = []
     for line in (source / "config/us/map.tsv").read_text().splitlines():
         cols = line.split("\t")
-        if line.startswith("#") or len(cols) < 7 or cols[1] not in PROGRAMS:
+        if line.startswith("#") or len(cols) < 7 or cols[1] not in (*PROGRAMS, "levels"):
             continue
         rows.append(cols)
     return rows
@@ -75,6 +83,35 @@ def read_names(source: Path) -> dict[str, dict[str, int]]:
         if line.startswith("#") or len(cols) < 3:
             continue
         out[cols[0]][cols[1]] = int(cols[2], 16)
+    return out
+
+
+def read_level_names(source: Path) -> dict[int, dict[str, int]]:
+    """config/us/levels/names.tsv: each level's NTSC-U value of every global its C uses, as
+    rac3-decomp's NTSC-U build of that level read it from the disc (tools/us_names.py --levels)."""
+    out: dict[int, dict[str, int]] = {}
+    path = source / "config/us/levels/names.tsv"
+    if not path.is_file():
+        return out
+    for line in path.read_text().splitlines():
+        cols = line.split("\t")
+        if line.startswith("#") or len(cols) < 3:
+            continue
+        out.setdefault(int(cols[0]), {})[cols[1]] = int(cols[2], 16)
+    return out
+
+
+def first_places(path: Path) -> dict[str, str]:
+    """A level catalogue's "frontbin" rows: frontbin's name -> the levels' copy's name, after its
+    first place (hostgen's place_kinds_as_levels)."""
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else []:
+        cols = line.split("\t")
+        if line.startswith("#") or len(cols) < 7 or cols[1] != "frontbin":
+            continue
+        level, _, address = cols[6].split(",")[0].partition(":")
+        if address:
+            out[cols[0]] = f"func_L{int(level):02d}_{int(address, 16):08X}"
     return out
 
 
@@ -95,7 +132,9 @@ def units_of(source: Path, roots: list[str], skip: list[str]) -> dict[str, str]:
             rel = path.relative_to(source).as_posix()
             if any(rel == s or rel.startswith(s.rstrip("/") + "/") for s in skip):
                 continue
-            out[rel] = "frontbin" if rel.startswith(tuple(f + "/" for f in FRONT)) else "boot_elf"
+            out[rel] = ("frontbin" if rel.startswith(tuple(f + "/" for f in FRONT))
+                        else "us_levels" if rel.startswith(US_LEVELS)
+                        else "levels" if rel.startswith(tuple(f + "/" for f in LEVELS)) else "boot_elf")
     return out
 
 
@@ -110,13 +149,15 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     def leave_out(pal: str, program: str) -> None:
         if pal not in gone:
             gone.append(pal)
-        gone_in.setdefault(pal, []).extend(f"{root}/{program}/" for root in ("src", "src/us", "nonmatching"))
+        # (src/us/levels/ is NTSC-U's own names: a PAL level name there is another function.)
+        roots = ("src", "nonmatching") if program == "levels" else ("src", "src/us", "nonmatching")
+        gone_in.setdefault(pal, []).extend(f"{root}/{program}/" for root in roots)
     rows = read_map(source)
     # The pairs checked by hand (release/release.json "pairs", each with its evidence; frontbin's
     # with its __frontbin suffix): functions map.tsv does not pair yet, taken as `match`.
     pairs = pairs or {}
     def paired(r: list[str]) -> str | None:
-        return pairs.get(f"{r[0]}__frontbin" if r[1] == "frontbin" else r[0]) if r[1] in ("boot_elf", "frontbin") else None
+        return pairs.get(f"{r[0]}__frontbin" if r[1] == "frontbin" else r[0]) if r[1] in ("boot_elf", "frontbin", "levels") else None
     rows = [[*r[:2], paired(r), *r[3:6], "match", *r[7:]] if paired(r) else r for r in rows]
     for pal, program, us, _place, _size, state, status, *_ in rows:
         k = key(pal)
@@ -206,22 +247,63 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     if cfg.get("candidates"):
         roots += ["nonmatching/boot_elf", "nonmatching/frontbin"]  # the candidates' files
     units = units_of(source, roots, cfg.get("skip", []))
-    used: dict[str, set[str]] = {"boot_elf": set(), "frontbin": set()}
+    used: dict[str, set[str]] = {"boot_elf": set(), "frontbin": set(), "levels": set(), "us_levels": set()}
+    level_values = read_level_names(source)
+    in_levels = {name for names_of in level_values.values() for name in names_of}
     gone_set = set(gone)  # (a name gone in one program only is still placed in the other)
     for rel, program in units.items():
         if not rel.endswith(".c"):
             continue  # a header's declarations are read only where a C file uses them
         for m in release.NAME.finditer((source / rel).read_text(errors="replace")):
             used[program].add(m.group(0))
+    # A level's C calls the front end's functions by frontbin's names: the levels carry their own
+    # copies (the catalogue's "frontbin" rows, hostgen's place_kinds_as_levels), named in NTSC-U's
+    # catalogue after frontbin's NTSC-U twin. func_00382498 is the executable's func_003824B8 and
+    # frontbin's func_0037E208, and the level's call means the second.
+    level_front = {k: v for k, v in front.items() if k.startswith("func_")}
+    pal_first = {v: k for k, v in first_places(source / "config/levels/functions.tsv").items()}
+    us_first = first_places(source / "config/us/levels/functions.tsv")
+    pal_front = {r[0] for r in rows if r[1] == "frontbin"}
+
+    def us_level_own(word: str) -> str | None:
+        """src/us/levels' name for WORD: its own (an NTSC-U name), or frontbin's NTSC-U name for a
+        PAL front-end name no NTSC-U level copy has; None for a global or a marked name. A level
+        calls only level copies, so a PAL front-end name whose NTSC-U spelling has no copy in the
+        levels is PAL's even where an NTSC-U front-end function has that spelling: func_0038CAD0
+        there is PAL's (NTSC-U's func_00388398, the level copy at 01:0040BA90 the disc calls), not
+        NTSC-U's func_0038CAD0, which no level has."""
+        m = release.NAME.fullmatch(word)
+        if m is None or m.group(1) != "func" or m.group(2):
+            return None
+        if word in pal_front and word not in us_first:
+            return level_front.get(key(word))
+        return word
     for program, words in used.items():
-        mine = front if program == "frontbin" else {}
+        mine = front if program == "frontbin" else level_front if program == "levels" else {}
         for word in sorted(words):
-            if word in gone_set:
+            if program == "us_levels" and us_level_own(word) is not None:
+                continue
+            if word in gone_set and program != "us_levels":
                 continue
             k = key(word)
             if k is None or k in mine or k in names:
                 continue
+            if program in ("levels", "us_levels") and word in in_levels:
+                continue  # each level's own value (level_data below)
             m = release.NAME.fullmatch(word)
+            if program in ("levels", "us_levels") and m.group(1) == "func" and m.group(3) and not m.group(2):
+                # A level function map.tsv has no row for: a level's copy of a frontbin function
+                # (named after its first place) takes the NTSC-U copy's name; any other is PAL's
+                # alone and is marked, since its PAL name can be another NTSC-U function's
+                # (func_L39_004F7690 is PAL's func_L39_004F7890 on NTSC-U).
+                twin = front.get(key(pal_first.get(word, "")) or "")
+                if twin in us_first:
+                    names[k] = us_first[twin]
+                    evidence["level copy of a frontbin function: NTSC-U's copy"] += 1
+                else:
+                    names[k] = word.replace("_", "_PAL_", 1)
+                    evidence["level function with no NTSC-U row (marked)"] += 1
+                continue
             if m.group(2) or m.group(3) or int(m.group(4), 16) < RESIDENT:
                 continue  # a tag or a level of its own, or the resident core: the same on both discs
             names[k] = word.replace("_", "_PAL_", 1)
@@ -230,14 +312,18 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
     table = release.Release({"names": names})
     unit_names = {}
     for rel, program in units.items():
-        if program != "frontbin":
+        if program not in ("frontbin", "levels", "us_levels"):
             continue
+        mine = front if program == "frontbin" else level_front
         own = {}
         text = (source / rel).read_text(errors="replace")
         for word in sorted({m.group(0) for m in release.NAME.finditer(text)}):
             k = key(word)
-            if k in front:
-                own[word] = front[k]
+            if program == "us_levels":
+                if us_level_own(word) is not None:
+                    own[word] = us_level_own(word)
+            elif k in mine:
+                own[word] = mine[k]
         if own:
             unit_names[rel] = own
     table.units = unit_names
@@ -257,7 +343,23 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
                     continue
             derived[renamed] = text
             evidence["value: a name with no address of its own"] += 1
-    return {"names": names, "units": unit_names, "gone": sorted(gone),
+    # Each level's globals where NTSC-U's value is not the one the name states (the C's names are
+    # PAL's places), as release.py writes a Going Commando release's: lower.py reads a level
+    # function's datum there (level_data), in the release's names.
+    level_data: dict[str, dict[str, str]] = {}
+    for level, vals in sorted(level_values.items()):
+        moved = {}
+        for name, value in vals.items():
+            renamed = table.text(name)
+            m = release.NAME.fullmatch(renamed)
+            if m is not None and m.group(1) != "D":
+                continue
+            if m is None or int(m.group(4), 16) != value:
+                moved[renamed] = f"0x{value:08X}"
+        if moved:
+            level_data[str(level)] = dict(sorted(moved.items()))
+            evidence["level datum: NTSC-U's own value"] += len(moved)
+    return {"names": names, "units": unit_names, "gone": sorted(gone), "level_data": level_data,
             "gone_in": {k: sorted(set(v)) for k, v in sorted(gone_in.items())}, "values": derived,
             "evidence": dict(sorted(evidence.items()))}
 
@@ -292,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
                  "their own. Written by port/tools/hostgen/release_rac3.py from config/us/map.tsv and "
                  "config/us/names.tsv; do not edit.",
         "source": {"commit": commit, "version": "us", "table": "config/us/map.tsv, config/us/names.tsv"},
-        **{k: parts[k] for k in ("evidence", "names", "units", "gone", "gone_in", "values")},
+        **{k: parts[k] for k in ("evidence", "names", "units", "gone", "gone_in", "values", "level_data")},
     }
     path = args.game.parent / cfg["release"]["table"]
     path.write_text(json.dumps(out, indent=1, sort_keys=False) + "\n")

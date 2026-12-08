@@ -24,19 +24,22 @@
 
 namespace openrac::assets {
 
-inline constexpr u32 kPifFormatPsmt8 = 0x13;
-inline constexpr std::size_t kPifPaletteOffset = 0x20;
-inline constexpr std::size_t kPifPixelsOffset = 0x420;
+// The one format PIFs use, and where the palette and pixels start in one (seen in game code: the
+// texture setup at NTSC-U 0x259a38).
+inline constexpr u32 kPifFormatPsmt8 = 0x13;            // PSMT8 with a CT32 palette
+inline constexpr std::size_t kPifPaletteOffset = 0x20;  // the 0x400-byte palette
+inline constexpr std::size_t kPifPixelsOffset = 0x420;  // the 8-bit pixels
 
 // One PIF, borrowed from its file.
 struct PifImage {
-    u32 width = 0;
-    u32 height = 0;
-    u32 format = 0;
+    u32 width = 0;     // in pixels
+    u32 height = 0;    // in pixels
+    u32 format = 0;    // always kPifFormatPsmt8 once read
     ByteView palette;  // 0x400 bytes
     ByteView pixels;   // width * height indices
 
-    IndexedImage image() const { return {width, height, pixels, palette}; }
+    // Returns the picture as indices and palette, borrowed from the file.
+    [[nodiscard]] IndexedImage image() const { return {width, height, pixels, palette}; }
 };
 
 // The PIF at byte `at` of a decompressed lump.

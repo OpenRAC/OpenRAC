@@ -68,6 +68,8 @@ pub struct ApplyResult {
     /// The ids installed (or turned on), in order.
     pub done: Vec<String>,
     pub packs: Vec<AppliedPack>,
+    /// The overrides' packs made from maps.
+    pub maps: Vec<String>,
     /// The mod that failed and why; the rest were not tried.
     pub failed: Option<ModError>,
     /// Not tried after the failure.
@@ -185,7 +187,9 @@ pub fn apply(
             let installed =
                 remote::install_checked(ctx, &source_url(m), &m.id, m.asset.as_ref()).map_err(ModError::from)?;
             let version = match &installed {
-                RemoteInstalled::Plugin { version, .. } | RemoteInstalled::Pack { version, .. } => version,
+                RemoteInstalled::Plugin { version, .. }
+                | RemoteInstalled::Pack { version, .. }
+                | RemoteInstalled::Map { version, .. } => version,
             };
             if *version != m.version {
                 return Err(ModError::new(
@@ -235,6 +239,8 @@ pub fn apply(
             }
             RemoteInstalled::Plugin { .. } => {}
             RemoteInstalled::Pack { id, version, path } => result.packs.push(AppliedPack { id, version, path }),
+            // A map is in the packs already (remote::install_map): the page only shows them again.
+            RemoteInstalled::Map { pack, .. } => result.maps.push(pack),
         }
         result.done.push(m.id.clone());
         progress(ApplyProgress { id: m.id.clone(), step: "done".into(), at, total });
@@ -268,6 +274,10 @@ pub fn apply(
             result.done.push(p.id.clone());
         }
         remote::write_sources(ctx.dir, &sources).map_err(|e| ModError::new(ModErrorKind::Bug, e))?;
+        // Reading the pack's own file counts its download. It is only a count: a failure is ignored.
+        for url in plan.packs.iter().filter_map(|p| p.counter.as_ref()) {
+            let _ = ctx.fetch.get(url, false);
+        }
     }
     Ok(result)
 }
@@ -301,8 +311,19 @@ type Settings = std::collections::BTreeMap<String, serde_json::Map<String, serde
 /// Puts back what an update set changed before it failed: each replaced mod rolled back to the
 /// version kept in `.previous`, each new one removed.
 fn undo(ctx: &remote::Context, had: &[String], result: &mut ApplyResult) {
+    let sources = remote::read_sources(ctx.dir);
     for id in result.done.iter().rev() {
-        let back = if had.contains(id) {
+        let map = sources.mods.get(id).filter(|s| s.kind == remote::MAP).and_then(|s| s.maps.get(ctx.version));
+        let back = if let (Some(map), false) = (map, had.contains(id)) {
+            // A new map: its pack goes, and the map is forgotten.
+            ctx.maps
+                .ok_or_else(|| "no overrides folder".to_string())
+                .and_then(|t| crate::overrides::remove(t.overrides, &map.pack))
+                .and_then(|_| remote::forget_map_pack(ctx.dir, &map.pack))
+        } else if map.is_some() {
+            // An updated map has no earlier copy kept: it stays at the new version.
+            Err("a map is not rolled back".to_string())
+        } else if had.contains(id) {
             plugins::roll_back(ctx.dir, ctx.game, ctx.version, id).map(|_| ())
         } else {
             plugins::remove(ctx.dir, ctx.game, ctx.version, id).and_then(|_| remote::forget(ctx.dir, id))
@@ -415,11 +436,11 @@ mod tests {
             repo: format!("https://github.com/{OWNER_REPO}"),
             path: id.into(),
             tag,
-            asset: Some(Asset { asset, sha256: sha(&zip), size: zip.len() as u64 }),
+            asset: Some(Asset { asset, sha256: sha(&zip), size: zip.len() as u64, ..Default::default() }),
             impact: vec![],
             hooks: vec![],
             enable: false,
-            settings: Default::default(),
+            ..Default::default()
         }
     }
 
@@ -431,6 +452,7 @@ mod tests {
             platform: Some("linux-x86_64"),
             fetch: hub,
             hosts: remote::Hosts { api: API.into(), raw: RAW.into(), ..Default::default() },
+            maps: None,
         }
     }
 
@@ -455,7 +477,7 @@ mod tests {
             impact: vec![],
             hooks: vec![],
             enable: false,
-            settings: Default::default(),
+            ..Default::default()
         };
         assert_eq!(source_url(&m), "https://github.com/o/r/releases/tag/x-v1.0.0");
         m.kind = "data".into();
@@ -552,9 +574,12 @@ mod tests {
         let inner = release(&mut hub, "inner-mod", "1.0.0", &[], false);
         let mut pack = inner.clone();
         (pack.id, pack.kind, pack.asset, pack.tag) = ("the-pack".into(), "pack".into(), None, String::new());
+        pack.counter = Some("https://index.test/pack-the-pack-1.0.0.json".into());
         let plan = InstallPlan { install: vec![inner], packs: vec![pack], ..Default::default() };
         let result = apply(&ctx(dir.path(), &hub), &plan, &opts(dir.path(), None), |_| {}).unwrap();
         assert_eq!(result.done, ["inner-mod", "the-pack"]);
+        // Its own file is read once, for the count; it is not there here, and that is no failure.
+        assert!(hub.asked.borrow().iter().any(|u| u == "https://index.test/pack-the-pack-1.0.0.json"));
         let s = remote::read_sources(dir.path());
         assert_eq!((s.mods["the-pack"].kind.as_str(), s.mods["the-pack"].version.as_str()), ("modpack", "1.0.0"));
         let installed = crate::resolver::installed_mods(dir.path(), "rac1", "pal");

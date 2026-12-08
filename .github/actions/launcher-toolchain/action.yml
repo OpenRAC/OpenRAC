@@ -13,6 +13,11 @@ inputs:
   components:
     description: Rust components, comma separated
     default: ""
+  hand-on:
+    description: >-
+      "true" for a job whose Cargo cache a merge queue hands on to develop: Cargo's cache is
+      restored here under a key of our own, and launcher-toolchain/save writes it at the job's end
+    default: "false"
 outputs:
   cache-hit:
     description: '"true" when the Cargo cache had this exact key'
@@ -20,7 +25,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: "26.13.0"
         package-manager-cache: false
@@ -39,6 +44,7 @@ runs:
     # Saved only by a job that succeeded: one that failed before Cargo ran kept an empty target/
     # under the key, which every later run then restored and built every dependency again.
     - id: cargo
+      if: inputs.hand-on != 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: launcher -> target
@@ -46,3 +52,48 @@ runs:
         cache-on-failure: false
         # PR- and merge-queue-private snapshots cannot warm other branches and evict the shared caches.
         save-if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    # The same for a job whose cache a merge queue hands on (hand-on): rust-cache makes its key
+    # itself, so a queue's copy could not be saved for develop under it. Our own key: the job's
+    # cache-key, the system, the Rust version and Cargo.lock. The paths match
+    # launcher-toolchain/save's.
+    - id: cargo-key
+      if: inputs.hand-on == 'true'
+      shell: bash
+      env:
+        CACHE_KEY: ${{ inputs.cache-key }}
+        LOCK: ${{ hashFiles('launcher/Cargo.lock') }}
+      run: |
+        rust=$(rustc -V | tr -c 'A-Za-z0-9.\n' '_' | tr -d '\n')
+        echo "prefix=cargo-v1-$CACHE_KEY-$RUNNER_OS-$RUNNER_ARCH-$rust-" >> "$GITHUB_OUTPUT"
+        echo "key=cargo-v1-$CACHE_KEY-$RUNNER_OS-$RUNNER_ARCH-$rust-$LOCK" >> "$GITHUB_OUTPUT"
+    - id: cargo-handed-on
+      if: inputs.hand-on == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          launcher/target/release/deps
+          launcher/target/release/build
+          launcher/target/release/.fingerprint
+          launcher/target/debug/deps
+          launcher/target/debug/build
+          launcher/target/debug/.fingerprint
+          launcher/target/*/release/deps
+          launcher/target/*/release/build
+          launcher/target/*/release/.fingerprint
+          launcher/target/*/debug/deps
+          launcher/target/*/debug/build
+          launcher/target/*/debug/.fingerprint
+        key: ${{ steps.cargo-key.outputs.key }}
+        restore-keys: ${{ steps.cargo-key.outputs.prefix }}
+    # What launcher-toolchain/save needs.
+    - if: inputs.hand-on == 'true'
+      shell: bash
+      env:
+        KEY: ${{ steps.cargo-handed-on.outputs.cache-primary-key }}
+        HIT: ${{ steps.cargo-handed-on.outputs.cache-hit }}
+      run: |
+        echo "OPENRAC_CARGO_SAVE_KEY=$KEY" >> "$GITHUB_ENV"
+        echo "OPENRAC_CARGO_HIT=$HIT" >> "$GITHUB_ENV"

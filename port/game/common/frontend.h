@@ -43,6 +43,10 @@ namespace openrac::renderer {
 struct CloudShadowSettings;
 }
 
+namespace openrac::scene {
+class CameraWalls;
+}
+
 namespace openrac::frontend {
 
 // HDR output's state for the settings (docs/port/HDR.md): what the screen is sent, and what the
@@ -198,7 +202,7 @@ void particle(
 );
 
 // `draws`: the layers the game's renderers drew this frame (bit n = renderer::Bucket n; all bits
-// when the game does not report them).
+// when the game does not report them). Called after the previous render has been drained.
 bool frame(
     std::span<const std::uint8_t> ram,
     std::uint32_t chain,
@@ -206,9 +210,11 @@ bool frame(
     std::uint32_t draws
 );
 
-// Captures the next tick's owned CPU scene while an earlier Vulkan snapshot renders.
+// Captures the next tick's CPU scene and decodes its display list while an earlier Vulkan job runs.
 // The game thread calls this with stable RAM before finish_render(); false on capture failure.
-[[nodiscard]] bool prepare_frame(std::span<const std::uint8_t> ram);
+[[nodiscard]] bool prepare_frame(
+    std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
+);
 
 // Completes a pending render and presents it on the window thread. False on render failure.
 [[nodiscard]] bool finish_render();
@@ -294,6 +300,11 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 // stretches the game's 16:9 picture (the movies are anamorphic).
 void set_movie_playing(bool on);
 
+// Whether this tick wants the scene crop (Going Commando's cutscenes in 16:9,
+// openrac_game_scene_crop): the frame zooms the game's 4:3 view to the picture's width, eased over
+// kSceneCropTicks ticks (frontend/geometry.h). Kept until the game says otherwise.
+void set_scene_crop(bool wanted);
+
 // Window frames since the player got control in a scripted run (OPENRAC_PRESS's and OPENRAC_WRITE's
 // c entries), -1 before.
 std::int64_t since_control();
@@ -314,7 +325,7 @@ void set_mod_motors(const void* owner, int port, bool small_motor, std::uint8_t 
 void drop_mod_motors(const void* owner);
 
 // With the player's responsive_controls setting, reads the pads again just before the game's next
-// tick runs (the end of program::vsync, after its wait): the tick reads the sticks and buttons as
+// tick runs (the end of program::end_game_tick, after its wait): the tick reads the sticks and buttons as
 // they are when it starts, not as they were when the last tick ended. Nothing else of the input
 // changes (the window's events stay queued for the next frame), and the tick still reads one state
 // of the pad. Off (the default), the tick reads the pad as the last tick's end left it.
@@ -357,6 +368,10 @@ void open_controls(const std::filesystem::path& dir, const std::string& game);
 controls::Store* controls_store();
 platform::Input* input();
 
+// The walls of level `level` (its collision export) for the freecam's glide back: read on another
+// thread on the first ask, null until they are there or when they cannot be read.
+std::shared_ptr<const scene::CameraWalls> camera_walls(int level);
+
 // A mod asks for the cursor captured (relative mouse mode) or let go. Applied each frame, and let
 // go anyway while the window is not focused or the overlay or the debug menu is open.
 void capture_mouse(bool capture);
@@ -373,6 +388,16 @@ void set_view_source(const openrac_view_source* source);
 // While the debug overlay holds the game (its pause): draws the last tick again and reads the
 // window's events until the overlay lets a tick through. False once the window was closed.
 bool hold();
+
+// A step of one tick, shown as a glide (frontend/step_glide.h): the frames from now move from the
+// last tick's picture to the next tick's over `seconds`, evenly when `even` (slow motion, glides
+// in a row) or with a soft start and end. Call it as the step's tick is let through.
+void start_step_glide(double seconds, bool even);
+
+// A step's glide is still moving: the next step waits for it, so steps never jump.
+bool step_gliding();
+// Ends a step's glide at once: the frames show the tick as it is.
+void stop_step_glide();
 
 // A tick on which the game sent nothing to draw (program/vsync.cpp): the last tick drawn again
 // and the window's events read. False once the window was closed.

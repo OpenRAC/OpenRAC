@@ -3,11 +3,13 @@
 //
 // Enumerates world, effects and overlay sources using the same assembly as their renderers.
 
+#include "renderer/effects/photo_dof_sources.h"
 #include "renderer/gl/shader.h"
 #include "renderer/gl/shader_recipe.h"
 #include "renderer/ui/backdrop_blur_sources.h"
 #include "renderer/ui/imgui_gl_sources.h"
 #include "renderer/ui/overlay_draw_sources.h"
+#include "renderer/ui/photo_look_sources.h"
 #include "renderer/ui/touch_overlay_sources.h"
 #include "renderer/world/shader_sources.h"
 #include "renderer_shaders.h"
@@ -41,6 +43,7 @@ void renderer_shader_recipes(ShaderRecipes& recipes, bool /*enhanced*/) {
     recipes.graphics("shadow volumes", shaders::shadow_vert, shaders::shadow_frag);
     recipes.graphics("shadow composite", shaders::shadow_composite_vert, shaders::shadow_frag);
     recipes.graphics("Heat haze", shaders::haze_vert, shaders::haze_frag);
+    recipes.graphics("Screen effects", shaders::screen_effect_vert, shaders::screen_effect_frag);
     recipes.graphics("opaque effects depth", shaders::effect_vert, shaders::effect_depth_frag);
     const auto effect = define(
         shaders::direct_frag,
@@ -75,6 +78,18 @@ void renderer_shader_recipes(ShaderRecipes& recipes, bool /*enhanced*/) {
     );
     recipes.graphics(
         "Backdrop blur", renderer_ui_backdrop_blur::kVertex, renderer_ui_backdrop_blur::kFragment
+    );
+    recipes
+        .graphics("Photo look", renderer_ui_photo_look::kVertex, renderer_ui_photo_look::kFragment);
+    recipes.graphics(
+        "Photo depth blur",
+        renderer_effects_photo_dof::kVertex,
+        renderer_effects_photo_dof::kFragment
+    );
+    recipes.graphics(
+        "Photo focus",
+        renderer_effects_photo_dof::kVertex,
+        renderer_effects_photo_dof::kFocusFragment
     );
     recipes.graphics(
         "mod overlay", renderer_ui_overlay_draw::kVertex, renderer_ui_overlay_draw::kFragment

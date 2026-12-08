@@ -82,6 +82,12 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
     {Opt::VkLastPipeline, "vk-last-pipeline",
      "a program's last pipeline taken again when its whole key is the same, before any hashing",
      true, Tolerance{}},
+    {Opt::VkSampledImageReuse, "vk-sampled-image-reuse",
+     "graphics draws reuse resolved sampled images when the allocation, mip levels and sampler match",
+     true, Tolerance{}},
+    {Opt::VkMaterialRecordFastPath, "vk-material-record-fast-path",
+     "native material pages skip unnecessary capacity probes and hash packed record words in pairs",
+     true, Tolerance{}},
     {Opt::ShadowDrawCache, "shadow-draw-cache",
      "static shadow geometry and material ranges prepared once, with live visibility and instances",
      true, Tolerance{}},
@@ -234,6 +240,18 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
     {Opt::ShadowFarQuarter, "shadow-far-quarter",
      "with shadow-far-alternate, one far sun cascade a frame: 1 every other frame, 2 and 3 every fourth",
      true, Tolerance{0.25, 255}, EffectsDetail::Low},
+    {Opt::ProbeSelectionDirectDepth, "probe-selection-direct-depth",
+     "probe selection samples the single-sample depth-only prepass without a copy",
+     true, Tolerance{}},
+    {Opt::BlurOnlySkipInputs, "blur-only-skip-inputs",
+     "motion-blur-only frames omit float depth and unused pre-particle colour copies",
+     true, Tolerance{}},
+    {Opt::VkPassTape, "vk-pass-tape",
+     "a deferred Vulkan pass's commands are kept on the CPU and recorded into the frame's buffer at its end, not run from a secondary buffer (keeps Adreno's low-resolution Z on before Adreno 650)",
+     true, Tolerance{}},
+    {Opt::VkDrawCheckReuse, "vk-draw-check-reuse",
+     "a Vulkan draw with the same pass, attachments and attachment use as the last checked one skips the check of the pass's declaration",
+     true, Tolerance{}},
 }};
 // clang-format on
 
@@ -268,6 +286,7 @@ std::string_view trimmed(std::string_view text) {
     }
 
     const std::size_t last = text.find_last_not_of(kBlank);
+
     return text.substr(first, last - first + 1);
 }
 
@@ -296,12 +315,16 @@ public:
     // Makes the switches with `environment` applied over the defaults.
     explicit Registry(OffList environment) : m_environment(std::move(environment)) { reset(); }
 
+    ~Registry() = default;
     Registry(const Registry&) = delete;
     Registry& operator=(const Registry&) = delete;
+    Registry(Registry&&) = delete;
+    Registry& operator=(Registry&&) = delete;
 
     // Returns whether `opt` is on: its switch, and for a lossy entry the effects detail.
     [[nodiscard]] bool enabled(Opt opt) const {
         const std::size_t n = index(opt);
+
         return m_on[n].load(std::memory_order_relaxed)
                && (m_forced[n].load(std::memory_order_relaxed)
                    || m_detail.load(std::memory_order_relaxed) <= kEntries[n].highest);
@@ -335,12 +358,13 @@ private:
     std::array<std::atomic<bool>, kOptCount> m_on{};      // Each entry's switch, by its place.
     std::array<std::atomic<bool>, kOptCount> m_forced{};  // set() switched it on: any detail.
     std::atomic<EffectsDetail> m_detail{EffectsDetail::High};
-    OffList m_environment;                            // OPENRAC_RENDER_OPT_OFF, parsed.
+    OffList m_environment;  // OPENRAC_RENDER_OPT_OFF, parsed.
 };
 
 // Returns the registry, made at the first call with the environment read.
 Registry& registry() {
     static Registry state(read_environment());
+
     return state;
 }
 
@@ -367,6 +391,7 @@ OffList parse_off_list(std::string_view text) {
     while (!text.empty()) {
         const std::size_t comma = text.find(',');
         const std::string_view item = trimmed(text.substr(0, comma));
+
         text = comma == std::string_view::npos ? std::string_view{} : text.substr(comma + 1);
 
         // Two commas in a row, or one at an end: nothing named.

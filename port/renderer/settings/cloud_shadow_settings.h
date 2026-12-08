@@ -7,16 +7,18 @@
 
 namespace openrac::renderer {
 
+// The cloud shadows' tuning.
 struct CloudShadowSettings {
-    bool enabled = false;
-    float speed = .16f;      // Noise-space units per second.
-    float direction = 35.f;  // Degrees from +X towards +Y in the ground plane.
-    float undulation = .08f;
-    float scale = .035f;  // Inverse world units.
-    float minimum = 0.f;
-    float maximum = 1.f;
-    float strength = .9f;
+    bool enabled = false;     // Whether cloud shadows are drawn.
+    float speed = .16f;       // Noise-space units per second.
+    float direction = 35.f;   // Degrees from +X towards +Y in the ground plane.
+    float undulation = .08f;  // Undulation speed, 0 to 1.
+    float scale = .035f;      // Inverse world units.
+    float minimum = 0.f;      // Least light let through, 0 to 1.
+    float maximum = 1.f;      // Most light let through, 0 to 1.
+    float strength = .9f;     // Shadow strength when enabled.
 
-    float effective_strength() const { return enabled ? strength : 0.f; }
+    // Returns the strength, or 0 when the shadows are off.
+    [[nodiscard]] float effective_strength() const { return enabled ? strength : 0.f; }
 };
 }  // namespace openrac::renderer

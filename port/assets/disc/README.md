@@ -1,11 +1,14 @@
 # assets/disc
 
 The disc, read straight from the player's image: library
-`openrac_assets_disc`, namespace `openrac::assets`. It is what the extractor
+`openrac_assets_disc`, namespace `openrac::assets::disc`. It is what the extractor
 copies and checks, and what the other readers get their bytes from. Converted
 from [ReRAC](https://github.com/re-rac/rerac)'s `rc-formats` (ISC License,
 Copyright (c) 2026 ReRAC contributors), re-organised for every game. Each
-file names its source and the spec it follows.
+file names its source and the spec it follows. It reads and writes the formats;
+drawing, playing and running what it reads is other modules' work.
+
+## Interface
 
 | File | |
 |---|---|
@@ -25,7 +28,7 @@ file names its source and the spec it follows.
 | `save_game.h` | the saved game on the memory card: chunk descriptors, the file, its CRC-16, the disc's template |
 | `volumes.h` | the gameplay file's volumes: cuboids, spheres, cylinders, pills, paths, grind paths |
 
-## Games
+### Games
 
 | Version | Layout |
 |---|---|
@@ -35,9 +38,46 @@ file names its source and the spec it follows.
 
 Addresses in the comments are NTSC-U (SCUS_971.99) unless they say PAL.
 
+## Depends on
+
+`openrac_assets_core` (`assets/bytes.h`, the checked byte reader, and `assets/version.h`, the
+table of versions), in the `assets` layer (section 18 of
+[CODING_CONVENTIONS.md](../../../docs/CODING_CONVENTIONS.md)). No third-party library: SHA-1 and
+SHA-256 are written here.
+
+## State and threads
+
+Readers are functions of the bytes they are given and keep nothing. An `IsoImage` owns its
+`ImageSource` and takes a lock around each read; a `SectorMap` keeps a few files open behind its own
+lock. So a `Disc`, read-only once opened, may be read from any thread: the music is streamed on
+threads of its own.
+
+## Errors
+
+Every public function throws. A damaged or unexpected image or lump throws `AssetError`
+(`assets/bytes.h`), with what was being read and where; a file that cannot be read (missing,
+permissions, an I/O error, a short read) throws `IoError` (`iso9660.h`). A lookup that may find
+nothing returns `std::optional` or null instead. Nothing is logged.
+
+## Configuration
+
+None: nothing here reads a setting or an `OPENRAC_*` variable.
+
 ## Tests
 
-`tests/disc/`: synthetic images built in memory (`synthetic_disc.h`): the
-file system, `SYSTEM.CNF`, the table of contents, level and global lumps, the
-extracted tree's plan, WAD round trips, and every format above. Nothing is
-read from a disc; nothing from a disc is in the tests.
+`tests/disc/`: synthetic images built in memory (`synthetic_disc.h`). Nothing is read from a disc;
+nothing from a disc is in the tests.
+
+| ctest | Proves |
+|---|---|
+| `disc_iso9660` | the ISO 9660 reader on 2048- and 2352-byte images, `SYSTEM.CNF`, ELF segment reads, and the hashes on their standard vectors |
+| `disc_sector_map` | a set-up's folder read through its sector map gives the image's bytes, byte for byte |
+| `disc_disc` | the table of contents, the per-version layouts and the lump plan |
+| `disc_wad` | WAD decompression on hand-made packets, and compression round trips |
+| `disc_formats` | the lump readers: messages, volumes, saves, scenes, the overlay's code masking, the core index, the transition and boot lumps |
+
+## Further reading
+
+[docs/engine/formats](../../../docs/engine/formats/): [DISC.md](../../../docs/engine/formats/DISC.md),
+[WAD.md](../../../docs/engine/formats/WAD.md), [LEVEL.md](../../../docs/engine/formats/LEVEL.md) and
+[LATER_GAMES.md](../../../docs/engine/formats/LATER_GAMES.md).

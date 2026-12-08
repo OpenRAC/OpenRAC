@@ -12,7 +12,7 @@ export interface Rac3Prompt {
 
 export const RAC3_SWITCH = {
   title: "Up Your Arsenal (development)",
-  hint: "Lets the launcher build, set up and play Ratchet & Clank: Up Your Arsenal. It is not finished. Turning it on asks you a few questions first.",
+  hint: "Turns on Setup, build and play for UYA. It is not finished. Turning it on asks you a few questions first.",
 };
 
 /** As core/src/actions.rs (RAC3_GATE): why rac3's actions are blocked while the switch is off. */

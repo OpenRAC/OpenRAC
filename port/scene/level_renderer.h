@@ -91,6 +91,9 @@ public:
     // Upload a level; the GL context must be current.
     bool upload(const LevelData& level, renderer::TexturePool& textures, std::string& error);
     void release();
+    // Frees the level's textures in `textures`, the pool upload() made them in. The pool outlives
+    // the level, so without this each level load would keep every texture of the last one.
+    void release_textures(renderer::TexturePool& textures);
 
     // Models loaded into `level` (load_model) after upload, drawn without uploading the level
     // again. Call from the thread that owns the graphics, with no frame in flight: it extends
@@ -114,6 +117,7 @@ public:
     bool add_loaded_models(
         const LevelData& level, renderer::TexturePool& textures, std::string& error
     );
+    void prepare_transparent_winding(const LevelData& level);
 
     void draw_layer(
         Layer layer,
@@ -138,7 +142,9 @@ public:
     bool probe_data_available() const { return m_lighting && m_lighting->has_data(); }
 
     void render_early_lighting(
-        unsigned depth, const renderer::FrameInput& input, renderer::RenderState& state
+        const renderer::SurfaceLightingInputs& surface,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state
     );
     bool enable_hero_shadow(bool enabled, std::string& error);
 
@@ -255,12 +261,10 @@ public:
 
     bool compute_probe_selection() const { return m_lighting && m_lighting->compute_selection(); }
 
-    void select_visible_probe_regions(
-        unsigned depth, const renderer::Camera& camera, int width, int height
-    ) {
+    void select_visible_probe_regions(renderer::WorldDepth depth, const renderer::Camera& camera) {
         // Without registered lighting there are no probe regions to choose.
         if (m_lighting) {
-            m_lighting->select_visible_regions(depth, camera, width, height);
+            m_lighting->select_visible_regions(depth.texture, camera, depth.width, depth.height);
         }
     }
 
@@ -305,10 +309,10 @@ public:
         }
     }
 
-    void set_probe_spheres(bool shown) {
+    void set_probe_spheres(bool shown, bool show_invalid = false) {
         // Without registered lighting there are no probes to show.
         if (m_lighting) {
-            m_lighting->set_spheres(shown);
+            m_lighting->set_spheres(shown, show_invalid);
         }
     }
 
@@ -414,6 +418,20 @@ public:
         }
     }
 
+    std::optional<renderer::Vec3> authored_light_direction(bool fill) const;
+
+    void set_directional_light_controls(
+        bool fill_enabled,
+        std::optional<renderer::Vec3> fill_direction,
+        std::optional<renderer::Vec3> fill_colour,
+        std::array<float, 2> intensity
+    ) {
+        m_fill_light_enabled = fill_enabled;
+        m_fill_direction_override = fill_direction;
+        m_fill_colour_override = fill_colour;
+        m_directional_intensity = intensity;
+    }
+
 private:
     // Returns the selected preview clip matrix, or no value when its shadow maps are unavailable.
     [[nodiscard]] std::optional<renderer::Mat4> inspection_clip(
@@ -509,14 +527,47 @@ private:
     void record_sky(const renderer::FrameInput& input, renderer::RenderState& state);
     // Executes eligible shadows, transport and sky from one shared plan; references stay immediate.
     void render_sky(const renderer::FrameInput& input, renderer::RenderState& state);
-    // Draws authored sky shells with the original material blending and camera-relative transforms.
-    void draw_sky(const renderer::FrameInput& input, renderer::RenderState& state);
     // Declares the prepared level streams and possible material reads before classic colour draws.
     renderer::RasterInputs classic_colour_inputs(
         Layer layer,
         renderer::RenderState& state,
-        const renderer::GpuCullView& view = {},
-        bool inspection = false
+        const renderer::GpuCullView& view,
+        bool inspection
+    );
+
+    struct PreparedMaterialDraw {
+        int slot;
+        const Material* material;
+        std::uint64_t variant;
+        renderer::TexturePool::PreparedTextureColours colours;
+        unsigned emission;
+        bool glass;
+    };
+
+    struct PreparedLayerColour {
+        renderer::RasterInputs inputs;
+        renderer::RasterInputs effect_inputs;
+        renderer::RasterInputs overlay_inputs;
+        unsigned passes = 0;
+        std::uint64_t rejected_primitives = 0;
+    };
+
+    struct PreparedDrawGroup {
+        std::size_t first_material;
+        unsigned passes = 0;
+    };
+
+    bool colour_material_visible(
+        const Primitive& primitive, const Material& material, std::uint32_t model, bool authored
+    ) const;
+    // Prepares visible static and moby streams and sampled images for the colour round.
+    PreparedLayerColour prepare_layer_colour(
+        Layer layer,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state,
+        const renderer::GpuCullView& view,
+        bool inspection,
+        bool colour_batch
     );
     // Draws existing material runs using visibility and instance streams prepared by draw_layer.
     void draw_visible_layer(
@@ -528,7 +579,8 @@ private:
         bool colour_batch,
         bool pvs_enabled,
         std::uint64_t pvs_rejected,
-        bool world_view
+        bool world_view,
+        const PreparedLayerColour* prepared_colour
     );
     // Updates the hero projection and renders its separate map when the atlas is unavailable.
     void prepare_hero_shadow(const renderer::FrameInput& input, renderer::RenderState& state);
@@ -634,6 +686,9 @@ private:
         unsigned vertices = 0;
         unsigned positions = 0;  // the vertices' positions alone (vertex-position-stream)
         unsigned indices = 0;
+        std::size_t first_vertex = 0;
+        std::size_t vertex_count = 0;
+        std::size_t index_count = 0;
     };
 
     MeshBuffers buffers_of(std::uint32_t model) const;
@@ -644,6 +699,11 @@ private:
     void sync_position_stream();
     void fill_group(Group& g, const std::vector<InstanceData>& list, unsigned usage);
     void build_groups(Layer layer, const std::vector<Instance>& instances, bool live);
+    // Returns `instances`, or `out` filled with them and a depth-only copy (blend 6) before each one
+    // that fades whole (Instance::fades_whole). Seen first, the copy's group draws first.
+    static const std::vector<Instance>& with_fade_depth(
+        const std::vector<Instance>& instances, std::vector<Instance>& out
+    );
     // build_groups' parts, also for set_instances' in-place path (level_renderer.cpp says more).
     static std::uint32_t group_key(const Instance& instance);
     static InstanceData instance_data(const Instance& instance);
@@ -799,10 +859,20 @@ private:
 
     // Prepares the original or material-sorted index stream for this frame's terrain mask.
     const PvsModel& prepare_terrain_indices(std::uint32_t model, const Pvs::Mask& mask);
+    bool terrain_primitive_visible(const Primitive& primitive, const Pvs::Mask& mask) const;
 
     // Terrain filtering must preserve material runs instead of leaving holes
     // in the sorted index buffer and turning each fragment into another draw.
     std::vector<std::uint32_t> m_cpu_indices;
+
+    struct RepairedWinding {
+        unsigned buffer = 0;
+        std::uint32_t first_index = 0;
+        std::size_t bytes = 0;
+        bool checked = false;
+    };
+
+    std::vector<RepairedWinding> m_repaired_winding;
     std::vector<PvsModel> m_pvs_models;
     // The terrain fragments past the game's far cull this tick (GameScenery::terrain_far).
     std::vector<std::uint8_t> m_terrain_far;
@@ -853,9 +923,18 @@ private:
     std::size_t m_palette_rows = 0;  // the palette texture's height now
     unsigned m_vertices = 0;
     std::size_t m_vertex_count = 0;
+    struct SkyDrawBatch;
+    std::vector<std::shared_ptr<SkyDrawBatch>> m_sky_draw_batches;
     std::vector<renderer::RasterBuffer> m_classic_geometry;
     std::vector<renderer::RasterTexture> m_classic_textures;
+    std::vector<renderer::RasterBuffer> m_moby_effect_geometry;
+    std::vector<renderer::RasterTexture> m_moby_effect_textures;
+    std::vector<renderer::RasterBuffer> m_moby_overlay_geometry;
+    std::vector<renderer::RasterTexture> m_moby_overlay_textures;
     std::vector<renderer::TextureHandle> m_classic_material_images;
+    std::vector<PreparedMaterialDraw> m_prepared_materials;
+    std::vector<PreparedDrawGroup> m_prepared_draw_groups;
+    std::vector<int> m_prepared_material_slots;
     unsigned m_positions = 0;        // the vertices' positions alone (vertex-position-stream)
     bool m_position_stream = false;  // the vertex arrays read positions from m_positions
     unsigned m_indices = 0;
@@ -883,6 +962,11 @@ private:
     unsigned m_palette = 0;           // RGBA32F texture, four texels per matrix
     unsigned m_lights = 0;            // RGBA8 texture, the ties' lit colours
     std::vector<float> m_light_sets;  // the level's 16 directional light sets (LevelData)
+    std::array<float, 16>
+        m_level_directional_lights{};  // Level defaults for Enhanced direct light.
+    bool m_fill_light_enabled = false;
+    std::optional<renderer::Vec3> m_fill_direction_override, m_fill_colour_override;
+    std::array<float, 2> m_directional_intensity{1.f, 1.f};
     std::array<float, 64> m_point_lights{};
     std::vector<renderer::PointEmitter> m_point_emitters;
     std::vector<std::array<float, 8>> m_moby_point_lights;
@@ -897,6 +981,7 @@ private:
     std::unique_ptr<LevelLighting> m_lighting;  // The probe and early lighting; null: none.
     bool m_early_capable = false;
     void bind_hero_shadow(const renderer::Shader& shader) const;
+    void bind_light_sets(const renderer::Shader& shader) const;
     void bind_shadow_atlas(const renderer::Shader& shader) const;
     void bind_sun_shadow(
         const renderer::Shader& shader,
@@ -970,6 +1055,7 @@ private:
     std::vector<renderer::GpuIndexRange> m_shadow_ranges;
     renderer::Mat4 m_hero_matrix = renderer::identity();
     std::optional<renderer::Vec3> m_hero_centre;
+    std::optional<std::array<float, 4>> m_ship_shadow_sphere;
     std::optional<Instance> m_wetness_hero;
     bool m_hero_enabled = false, m_hero_ready = false, m_hero_airborne = false;
     ShadowTransition m_hero_transition;  // Shared ease-out for projection and overlap darkening.
@@ -997,6 +1083,10 @@ private:
     std::unique_ptr<renderer::DebugLines>
         m_culling_lines;  // Allocated only for inspection; the scene retains move ownership.
     bool m_sun_enabled = false, m_sun_ready = false;
+    bool m_space_shadows = false;
+    bool m_ship_fill_ready = false;
+    float m_fill_shadow_end = 0;
+    renderer::Vec3 m_fill_direction{};
 };
 
 // One layer of a LevelScene, as a bucket of the renderer.
@@ -1018,6 +1108,8 @@ public:
     }
 
     bool opaque_colour_barrier() const override { return m_scene.colour_blend_barrier(m_layer); }
+
+    bool prepares_own_opaque_colour() const override;
 
     bool prepares_colour_chain() const override;
 
@@ -1049,9 +1141,11 @@ public:
     }
 
     void render_early_lighting(
-        unsigned depth, const renderer::FrameInput& input, renderer::RenderState& state
+        const renderer::SurfaceLightingInputs& surface,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state
     ) override {
-        m_scene.render_early_lighting(depth, input, state);
+        m_scene.render_early_lighting(surface, input, state);
     }
 
     bool owns_gpu_timing() const override { return true; }

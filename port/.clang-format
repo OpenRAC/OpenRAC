@@ -97,14 +97,21 @@ AlwaysBreakTemplateDeclarations: Yes
 # A lambda's body is indented from the line its signature starts on.
 LambdaBodyIndentation: Signature
 
-# Includes: the file's own header first, then the standard library, then
-# third-party headers, then this project's, one blank line between groups and
-# alphabetical inside each.
+# Includes (CODING_CONVENTIONS.md, 9.5): the file's own header first, then the standard and system
+# library, then SDL3, then this project's, then other third-party headers, one blank line between
+# groups and alphabetical inside each. The operating systems' headers with a directory
+# (<sys/mman.h>, <mach/mach.h>, <android/log.h>) are system headers: group 2, not last.
 SortIncludes: CaseSensitive
 IncludeBlocks: Regroup
 IncludeCategories:
+  # <windows.h> leads its group: <psapi.h> and <dbghelp.h> use its types without including it.
+  - Regex: '^<windows\.h>$'
+    Priority: 2
+    SortPriority: 1
   - Regex: '^<SDL3/'
     Priority: 3
+  - Regex: '^<(sys|mach|mach-o|android|linux|arpa|netinet)/'
+    Priority: 2
   - Regex: '^<[a-z_0-9]+(\.h)?>$'
     Priority: 2
   - Regex: '^"'

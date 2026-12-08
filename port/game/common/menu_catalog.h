@@ -25,7 +25,6 @@ enum class Kind : std::uint8_t {
     Slider,  // a value adjusted along a bounded range
     Action,  // pressed: does something (opens a window, takes a screenshot, quits)
     Note,    // a line of text, nothing to press
-    Fixes,   // the program's game fixes (fixes.h): a switch each, as many as the disc has
     Panel,   // rows of its own, as many as it has now (the controller's buttons, a stick, a player)
 };
 
@@ -48,6 +47,7 @@ enum class Tab : std::uint8_t {
     Game,
     Controls,
     Developer,
+    Files,
     Program,
     Count
 };
@@ -72,6 +72,7 @@ enum class Id : std::uint8_t {
     FrameCap,
     VSync,
     FrameCounter,
+    FrameCounterPlace,
     Hdr,
     HdrPaperWhite,
     HdrPeak,
@@ -106,10 +107,11 @@ enum class Id : std::uint8_t {
     EnhancedAdvanced,
     EnhancedMaterials,
     // Game
+    PhotoMode,
     Volume,
     MuteInBackground,
     SkipCutscenes,
-    GameFixes,
+    CutsceneWidescreen,
     // Controls
     ControlsFile,
     ControlsPlayer,
@@ -131,6 +133,8 @@ enum class Id : std::uint8_t {
     PlayerTwo,
     MenuOpen,
     KeyboardMouse,
+    Shortcuts,
+    PhotoModeKeys,
     TouchActionButtons,
     TouchButtonSize,
     TouchCameraSpeed,
@@ -141,6 +145,9 @@ enum class Id : std::uint8_t {
     MobyPicker,
     ObjectViewer,
     MeatProxyReview,
+    TexturePack,
+    TexturePackBackground,
+    TexturePackPrecache,
     LevelSelect,
     KeepPaused,
     StepTick,
@@ -149,15 +156,9 @@ enum class Id : std::uint8_t {
     RecordGameplay,
     RecordLength,
     RecordSweep,
-    RecordFolder,
     SlowCpu,
-    Freecam,
-    FreecamMode,
-    FreecamInspect,
-    FreecamSpeed,
-    FreecamReset,
-    FreecamExit,
-    FreecamHelp,
+    // Files
+    FilePlaces,
     // Program
     Quit,
     Count

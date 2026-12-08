@@ -7,6 +7,7 @@
 #include <iterator>
 #include <stdexcept>
 
+#include "common/env.h"
 #include "common/log.h"
 #include "common/stats.h"
 #include "renderer/gl/gl.h"
@@ -47,7 +48,13 @@ void LevelScene::draw_shadow_map(
     static constexpr const char* kMapNames[] = {"sun0 map", "sun1 map", "sun2 map", "sun3 map"};
     const char* pass_name = cascade < kSunCascades ? kMapNames[cascade] : "sun shadow map";
     if (hero) {
-        pass_name = "Ratchet shadow";
+        const bool fill =
+            cascade == kSpaceShipFill || atlas_view == static_cast<int>(kSpaceShipFill);
+        pass_name = m_space_shadows && m_ship_shadow_sphere
+                        ? (fill ? "ship fill shadow" : "ship sun shadow")
+                        : "Ratchet shadow";
+    } else if (m_space_shadows && cascade == kSpaceFillCascade) {
+        pass_name = "space fill shadow";
     }
     const stats::Scope pass(
         pass_name, atlas_view < 0 && (hero || !detailed_timing) ? stats::kGpu : 0
@@ -136,6 +143,23 @@ void LevelScene::draw_shadow_map(
     auto& shadow_draws = m_shadow_draws;
     const auto submit = [&](const ShadowDraw& draw,
                             std::span<const renderer::GpuIndexRange> ranges = {}) {
+#if defined(OPENRAC_VULKAN)
+        static const bool clamp_requested = env::flag(env::Var::SunDepthClamp);
+        // Atlas batches can mix directional and hero draws. Apply state at submission.
+        const bool directional =
+            draw.view < 0
+                ? !hero
+                : draw.view < static_cast<int>(m_space_shadows ? kSpaceShipFill : kSunCascades);
+        std::optional<vkgl::ScopedDepthClamp> depth_clamp;
+        if (clamp_requested && directional && gl::is_vulkan() && gl::depth_clamp_available()) {
+            depth_clamp.emplace();
+            static const bool logged = [] {
+                log::info("Directional shadow depth clamp enabled");
+                return true;
+            }();
+            (void)logged;
+        }
+#endif
         const bool dry =
             !draw.skinning && !draw.floats_on_water
             && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowDryShaders);

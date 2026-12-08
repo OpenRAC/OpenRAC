@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <imgui.h>
 #include <string_view>
 
+#include "common/env.h"
 #include "debug/overlay.h"
 #include "enhanced/fsr3/fsr3.h"
 #include "enhanced/renderer/atmosphere.h"
@@ -19,6 +21,7 @@
 #include "enhanced/renderer/wetness.h"
 #include "frontend.h"
 #include "options_menu.h"
+#include "scene/level.h"
 #include "settings.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -415,7 +418,7 @@ void reset_enhanced() {
     enhanced::set_fur_debug_view(enhanced::FurDebug::Off);
     enhanced::set_fur_material_settings({});
     enhanced::set_water_debug_settings({});
-    enhanced::set_atmosphere_settings({});
+    enhanced::reset_atmosphere_settings();
     enhanced::reset_water_simulation();
 }
 
@@ -456,7 +459,85 @@ void cloud_shadow_controls(settings::Settings& graphics) {
     control_tip("Restore this level's defaults. Cloud tuning applies live for this session.");
 }
 
-void enhanced_settings_window() {
+static bool directional_light_controls(
+    const char* name,
+    settings::DirectionalLightSettings& light,
+    std::optional<renderer::Vec3> default_direction,
+    const scene::DirectionalLightDefaults& level_light,
+    float default_shadow_distance
+) {
+    if (!ImGui::TreeNode(name)) {
+        return false;
+    }
+    auto defaults = settings::DirectionalLightSettings{};
+    if (default_direction) {
+        constexpr float degrees = 180.f / 3.14159265358979323846f;
+        const auto [x, y, z] = *default_direction;
+        defaults.azimuth = std::atan2(-y, -x) * degrees;
+        defaults.elevation = std::atan2(-z, std::hypot(x, y)) * degrees;
+    }
+
+    bool changed = checkbox("Override light direction", &light.direction_override);
+    ImGui::BeginDisabled(!light.direction_override);
+    auto& angles = light.direction_override ? light : defaults;
+    changed |= slider_float(
+        "Azimuth", &angles.azimuth, -180, 180, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
+    );
+    changed |= slider_float(
+        "Elevation", &angles.elevation, -90, 90, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
+    );
+    ImGui::EndDisabled();
+    if (ImGui::Button("Restore level light direction")) {
+        light.direction_override = false;
+        light.azimuth = defaults.azimuth;
+        light.elevation = defaults.elevation;
+        changed = true;
+    }
+    changed |= checkbox("Override light colour", &light.colour_override);
+    ImGui::BeginDisabled(!light.colour_override);
+    auto default_colour = level_light.colour.value_or(light.colour);
+    changed |= colour_edit(
+        "Light colour (linear RGB)",
+        light.colour_override ? light.colour.data() : default_colour.data()
+    );
+    ImGui::EndDisabled();
+    changed |= slider_float(
+        "Intensity",
+        &light.intensity,
+        0.f,
+        settings::DirectionalLightSettings::kMaxIntensity,
+        "%.2fx",
+        ImGuiSliderFlags_AlwaysClamp
+    );
+    control_tip("Applies to direct lighting. Bounce light still uses the bake.");
+    if (!light.colour_override && level_light.intensity != 1.f) {
+        ImGui::TextDisabled("Level intensity %.2fx", level_light.intensity);
+    }
+    const float level_distance = level_light.shadow_distance.value_or(default_shadow_distance);
+    bool override_distance = light.shadow_distance.has_value();
+    if (checkbox("Override shadow distance", &override_distance)) {
+        light.shadow_distance = override_distance ? std::optional{level_distance} : std::nullopt;
+        changed = true;
+    }
+    float distance = light.shadow_distance.value_or(level_distance);
+    ImGui::BeginDisabled(!override_distance);
+    if (slider_float(
+            "Shadow distance",
+            &distance,
+            renderer::kMinDirectionalShadowDistance,
+            renderer::kMaxDirectionalShadowDistance,
+            "%.0f units",
+            ImGuiSliderFlags_AlwaysClamp
+        )) {
+        light.shadow_distance = distance;
+        changed = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::TreePop();
+    return changed;
+}
+
+void enhanced_settings_window(const Shown& shown) {
     if (!s.enhanced_settings) {
         return;
     }
@@ -599,37 +680,30 @@ void enhanced_settings_window() {
             "%.2fx",
             ImGuiSliderFlags_AlwaysClamp
         );
-        if (ImGui::TreeNode("Main light direction")) {
-            changed |= checkbox("Override light direction", &graphics.sun_direction_override);
-            ImGui::BeginDisabled(!graphics.sun_direction_override);
-            changed |= slider_float(
-                "Azimuth",
-                &graphics.sun_azimuth,
-                -180,
-                180,
-                "%.1f degrees",
-                ImGuiSliderFlags_AlwaysClamp
+        const std::array<scene::DirectionalLightDefaults, 2> empty_lights{};
+        const auto& level_lights =
+            shown.picker_level ? shown.picker_level->directional_lights : empty_lights;
+        changed |= directional_light_controls(
+            "Main directional light",
+            graphics.sun_light,
+            shown.default_light_directions[0],
+            level_lights[0],
+            renderer::kSunShadowDistance
+        );
+        if (shown.default_light_directions[1]) {
+            changed |= directional_light_controls(
+                "Fill directional light",
+                graphics.fill_light,
+                shown.default_light_directions[1],
+                level_lights[1],
+                renderer::kFillShadowDistance
             );
-            changed |= slider_float(
-                "Elevation",
-                &graphics.sun_elevation,
-                -90,
-                90,
-                "%.1f degrees",
-                ImGuiSliderFlags_AlwaysClamp
+        }
+        if (shown.picker_level && ImGui::Button("Copy directional lights JSON")) {
+            const auto json = settings::directional_lights_json(
+                *shown.picker_level, graphics.sun_light, graphics.fill_light
             );
-            ImGui::EndDisabled();
-            if (ImGui::Button("Restore level light direction")) {
-                graphics.sun_direction_override = false;
-                graphics.sun_azimuth = 0;
-                graphics.sun_elevation = 45;
-                changed = true;
-            }
-            control_tip(
-                "Updates direct lighting and shadows. Baked bounce lighting keeps its baked "
-                "direction."
-            );
-            ImGui::TreePop();
+            ImGui::SetClipboardText(json.c_str());
         }
         if (ImGui::TreeNode("Nanotech orb lights (Ratchet & Clank 1)")) {
             auto& light = graphics.nanotech_light;
@@ -654,9 +728,8 @@ void enhanced_settings_window() {
             graphics.gtao_settings = defaults.gtao_settings;
             graphics.probe_gi_multiplier = defaults.probe_gi_multiplier;
             graphics.nanotech_light = defaults.nanotech_light;
-            graphics.sun_direction_override = defaults.sun_direction_override;
-            graphics.sun_azimuth = defaults.sun_azimuth;
-            graphics.sun_elevation = defaults.sun_elevation;
+            graphics.sun_light = defaults.sun_light;
+            graphics.fill_light = defaults.fill_light;
             changed = true;
         }
     }
@@ -793,6 +866,14 @@ void enhanced_settings_window() {
         if (wetness_view) {
             ImGui::TextDisabled("Blue: wet. Grey: dry. Session only; dries in 20 seconds.");
         }
+        bool coverage =
+            graphics.probe_coverage.value_or(env::value(env::Var::ProbeView) == "coverage");
+        if (checkbox("Probe coverage", &coverage)) {
+            graphics.probe_coverage = coverage;
+        }
+        if (coverage) {
+            ImGui::TextDisabled("Cyan: sparse. Green: dense. Magenta: uncovered.");
+        }
         changed |= checkbox("Probe spheres", &graphics.probe_spheres);
         changed |= checkbox("Ceiling area lights", &graphics.ceiling_area_lights);
         changed |= checkbox("Medial axis", &graphics.medial_axis_debug);
@@ -809,8 +890,12 @@ void enhanced_settings_window() {
             ImGui::TextDisabled("Hidden edges are faintly visible through geometry.");
         }
         if (graphics.probe_spheres) {
+            checkbox("Show invalid probe slots", &graphics.invalid_probe_slots);
             ImGui::TextDisabled("Cyan: sparse   Green: dense");
-            ImGui::TextDisabled("Gold: relocated   Magenta: invalid");
+            ImGui::TextDisabled("Gold: relocated");
+            if (graphics.invalid_probe_slots) {
+                ImGui::TextDisabled("Magenta: unused or rejected slots");
+            }
             ImGui::TextDisabled("Boxes at player: yellow dense, cyan sparse");
         }
         if (ImGui::TreeNode("Advanced##probe_bias")) {
@@ -834,7 +919,9 @@ void enhanced_settings_window() {
         }
         if (ImGui::Button("Reset diagnostics")) {
             const settings::Settings defaults;
+            graphics.probe_coverage = false;
             graphics.probe_spheres = defaults.probe_spheres;
+            graphics.invalid_probe_slots = defaults.invalid_probe_slots;
             graphics.ceiling_area_lights = defaults.ceiling_area_lights;
             graphics.medial_axis_debug = defaults.medial_axis_debug;
             graphics.environment_probe_debug = defaults.environment_probe_debug;
@@ -848,23 +935,50 @@ void enhanced_settings_window() {
     cloud_shadow_controls(graphics);
     if (ImGui::CollapsingHeader("Experimental")) {
         ImGui::TextDisabled("Work in progress. Disabled by default.");
+        changed |= checkbox("Transparent back faces first", &graphics.transparent_back_faces_first);
+        control_tip(
+            "Repairs winding where topology or authored normals establish the face direction, "
+            "then draws transparent mesh backs before fronts."
+        );
         if (ImGui::TreeNode("Atmosphere and fog")) {
-            ImGui::TextDisabled("Quality is saved; other controls are session only.");
-            auto atmosphere = enhanced::atmosphere_settings();
-            int quality = static_cast<int>(graphics.volumetric_quality);
-            if (combo("Volumetrics", &quality, "Off\0Low\0Medium\0High\0")) {
-                graphics.volumetric_quality = static_cast<renderer::VolumetricQuality>(quality);
-                changed = true;
+            const auto profile = shown.picker_level ? shown.picker_level->atmosphere : nullptr;
+            ImGui::TextDisabled(
+                "%s",
+                profile ? "This level defines the defaults. Edits are session only."
+                        : "Quality is saved; other controls are session only."
+            );
+            auto atmosphere = enhanced::atmosphere_settings(profile);
+            int quality =
+                static_cast<int>(atmosphere.quality.value_or(graphics.volumetric_quality));
+            bool edited = false;
+            if (combo("Volumetrics", &quality, "Off\0Medium\0High\0")) {
+                const auto selected = static_cast<renderer::VolumetricQuality>(quality);
+                if (profile) {
+                    atmosphere.quality = selected;
+                    edited = true;
+                } else {
+                    graphics.volumetric_quality = selected;
+                    changed = true;
+                }
             }
             control_tip(
                 "Higher quality uses a denser volume grid. Fog thickness stays the same. "
                 "Shared haze and fog affect surfaces, water and particles; authored skies stay "
                 "intact."
             );
-            ImGui::BeginDisabled(graphics.volumetric_quality == renderer::VolumetricQuality::Off);
-            bool edited = false;
+            ImGui::BeginDisabled(quality == static_cast<int>(renderer::VolumetricQuality::Off));
+            edited |= checkbox("Use skybox colour for fog", &atmosphere.skybox_colour);
+            control_tip(
+                "Samples a blurred sky panorama in each direction for haze and height fog. "
+                "Levels without a panorama use their authored fog colour."
+            );
             edited |= slider_float("Authored haze", &atmosphere.haze, 0, 4);
             edited |= slider_float("Fog range", &atmosphere.distance, 10, 2000, "%.0f units");
+            edited |= slider_float("Depth falloff", &atmosphere.depth_falloff, 0, 8, "%.2f");
+            control_tip(
+                "Thins distant haze and height fog along the view ray. "
+                "0 gives the original buildup. Scattered sunlight has its own strength."
+            );
             edited |=
                 slider_float("Height fog density", &atmosphere.height_density, 0, .1f, "%.4f");
             edited |=
@@ -892,13 +1006,15 @@ void enhanced_settings_window() {
             }
             ImGui::EndDisabled();
             if (ImGui::Button("Reset atmosphere")) {
-                atmosphere = enhanced::AtmosphereSettings{};
-                graphics.volumetric_quality = settings::Settings{}.volumetric_quality;
-                changed = true;
+                atmosphere = profile ? *profile : enhanced::AtmosphereSettings{};
+                if (!profile) {
+                    graphics.volumetric_quality = settings::Settings{}.volumetric_quality;
+                    changed = true;
+                }
                 edited = true;
             }
             if (edited) {
-                enhanced::set_atmosphere_settings(atmosphere);
+                enhanced::set_atmosphere_settings(atmosphere, profile);
             }
             ImGui::TreePop();
         }

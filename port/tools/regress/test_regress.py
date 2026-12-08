@@ -246,6 +246,14 @@ class Coverage(unittest.TestCase):
         files = [("g", 14, {"levels": {"14": {"programs": [setup]}}})]
         self.assertNotIn("g", coverage.merge(files))
 
+    def test_states_count_each_level_once(self):
+        def st(alpha, drawn):
+            return {"entry": "0x10", "code": "c", "alpha": alpha, "test": "0x0", "tex": "0x0",
+                    "calls": 3, "drawn": drawn}
+        files = [("g", 14, {"levels": {"14": {"states": [st("0x44", 3), st("0x48", 0)]}}}),
+                 ("g", 15, {"levels": {"14": {"states": [st("0x44", 1)]}, "15": {"states": [st("0x44", 0)]}}})]
+        self.assertEqual(coverage.states(files)["g"], {"states": 3, "never_drawn": 2, "levels": 2})
+
     def test_a_set_route_names_its_level(self):
         files = [("g", "14-fire", {"levels": {"14": {"programs": [self.program("0x10", 1, 0)]}}})]
         self.assertEqual(coverage.merge(files)["g"][0][0].routes, {"14-fire@14"})
@@ -377,6 +385,36 @@ class RouteSets(unittest.TestCase):
             self.assertIn("04-tour", res["04-tour"].line())
             rows = reach.merge(reach.load_run(runs[0]))["rac1-pal"]
             self.assertEqual(rows[0].levels, {"04-tour", "title-menu"})
+
+
+class OtherRac1Versions(unittest.TestCase):
+    """Europe v1.00 (rac1-pal1) and Japan (rac1-jp): their data, card and addresses."""
+
+    def test_each_has_its_data_and_card(self):
+        import card
+        self.assertEqual(runner.DATA["rac1-pal1"], ("build/pal1-data", "build/pal1-levels"))
+        self.assertEqual(runner.DATA["rac1-jp"], ("build/jp-data", "build/jp-levels"))
+        self.assertEqual(card.SERIALS["rac1-pal1"], "SCES_509.16")
+        self.assertEqual(card.SERIALS["rac1-jp"], "SCPS_150.37")
+        for game in routes.GAMES:
+            self.assertIn(game, runner.DATA)
+
+    def test_the_addresses_are_the_version_maps(self):
+        # build/versionmap/rac1-pal--rac1-pal1.json and rac1-pal--rac1-jp.json pair every word
+        # "exact": Europe v1.00 has the US addresses, Japan the Europe v2.00 ones.
+        addresses = routes.load()["addresses"]
+        self.assertEqual(addresses["rac1-pal1"], addresses["rac1-ntsc"])
+        self.assertEqual(addresses["rac1-jp"], addresses["rac1-pal"])
+        self.assertEqual(set(addresses["rac1-jp"]), {"hero", "owned", "acquired", "ammo", "bolts", "planets", "quick"})
+
+    def test_the_save_prompt_takes_circle(self):
+        def presses(game):
+            new = next(r for r in routes.set_routes("wide", game) if r.key == "title-new")
+            return {b["buttons"] for b in new.boot}
+        self.assertEqual(presses("rac1-jp"), {"circle", "start"})
+        self.assertEqual(presses("rac1-pal"), {"cross", "start"})
+        pal1 = next(r for r in routes.set_routes("wide", "rac1-pal1") if r.key == "title-new")
+        self.assertEqual([b["at"] for b in pal1.boot if b["buttons"] == "circle"], [900])
 
 
 class Card(unittest.TestCase):

@@ -1,0 +1,66 @@
+# The end of a job that used ./.github/actions/launcher-toolchain with hand-on: "true". Writes
+# Cargo's cache when its key missed: on a branch push or manual run itself, in a merge queue
+# through .github/actions/cache-out (cache_handoff saves it on develop). A pull request or a tag
+# saves nothing. The launcher's own crates go first: every build compiles them anyway, and their
+# old copies would only grow the cache.
+name: Save the Cargo cache
+description: Save the launcher's Cargo cache that launcher-toolchain restored with hand-on
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        REF_TYPE: ${{ github.ref_type }}
+      run: |
+        if [ -z "$OPENRAC_CARGO_SAVE_KEY" ] || [ "$OPENRAC_CARGO_HIT" = true ] ||
+           [ "$EVENT" = pull_request ] || [ "$REF_TYPE" = tag ]; then
+          exit 0
+        fi
+        shopt -s nullglob
+        for dir in launcher/target/{release,debug} launcher/target/*/{release,debug}; do
+          rm -rf "$dir"/deps/*openrac* "$dir"/build/openrac* "$dir"/.fingerprint/openrac*
+        done
+        echo "save=true" >> "$GITHUB_OUTPUT"
+    - if: steps.plan.outputs.save == 'true' && github.event_name != 'merge_group'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          launcher/target/release/deps
+          launcher/target/release/build
+          launcher/target/release/.fingerprint
+          launcher/target/debug/deps
+          launcher/target/debug/build
+          launcher/target/debug/.fingerprint
+          launcher/target/*/release/deps
+          launcher/target/*/release/build
+          launcher/target/*/release/.fingerprint
+          launcher/target/*/debug/deps
+          launcher/target/*/debug/build
+          launcher/target/*/debug/.fingerprint
+        key: ${{ env.OPENRAC_CARGO_SAVE_KEY }}
+    - if: steps.plan.outputs.save == 'true' && github.event_name == 'merge_group'
+      uses: ./.github/actions/cache-out
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          launcher/target/release/deps
+          launcher/target/release/build
+          launcher/target/release/.fingerprint
+          launcher/target/debug/deps
+          launcher/target/debug/build
+          launcher/target/debug/.fingerprint
+          launcher/target/*/release/deps
+          launcher/target/*/release/build
+          launcher/target/*/release/.fingerprint
+          launcher/target/*/debug/deps
+          launcher/target/*/debug/build
+          launcher/target/*/debug/.fingerprint
+        key: ${{ env.OPENRAC_CARGO_SAVE_KEY }}

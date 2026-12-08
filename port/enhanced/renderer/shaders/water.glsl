@@ -3,7 +3,6 @@
 in vec3 v_world;
 #endif
 in vec3 v_water_rest;
-flat in vec2 v_water_art_axis;
 uniform samplerBuffer water_bodies;
 uniform sampler2D water_coast_map;
 uniform sampler2D water_wave_map;
@@ -94,10 +93,11 @@ vec3 water_direct_specular(vec3 p,vec3 n,vec3 eye,float roughness,float shadow,o
     vec3 result=vec3(0);
     irradiance=vec3(0);
     for(int light=0;light<2;++light) {
-        vec3 direction=light_sets[light*2+1].xyz;
-        if(light==0 && probe_sunlight_direction.w!=0.) direction=probe_sunlight_direction.xyz;
+        vec4 colour;
+        vec3 direction;
+        probe_directional_light(light, vec4(0.0), colour, direction);
         if(dot(direction,direction)<1e-8) continue;
-        vec3 radiance=max(light_sets[light*2].rgb,vec3(0));
+        vec3 radiance=max(colour.rgb,vec3(0));
         if(light==0) radiance*=probe_sunlight_scale*shadow;
         vec3 light_direction=-normalize(direction);
         irradiance+=radiance*float(max(dot(mp_vec3(n),mp_vec3(light_direction)),mp_float(0)));
@@ -115,15 +115,6 @@ vec3 water_direct_specular(vec3 p,vec3 n,vec3 eye,float roughness,float shadow,o
 }
 // Fine ripples are stylised optical detail independent of simulation resolution.
 // Inputs are explicit so the same production helpers can be checked on the GPU.
-vec2 water_art_direction(vec2 dpdx,vec2 dpdy,vec2 dtdx,vec2 dtdy,vec2 fallback) {
-    vec2 axis=dpdx*dtdy.y-dpdy*dtdx.y;
-    if(dot(axis,axis)<1e-14) axis=fallback;
-    if(dot(axis,axis)<1e-8) axis=vec2(1,0);
-    axis=normalize(axis);
-    // Mirrored UVs must not flip the fine pattern at otherwise identical seams.
-    if(axis.x<0. || (abs(axis.x)<1e-5 && axis.y<0.)) axis=-axis;
-    return axis;
-}
 float water_ripple_band(vec2 k,vec2 dpdx,vec2 dpdy) {
     float footprint=max(dot(abs(k),abs(dpdx)),dot(abs(k),abs(dpdy)));
     // Fade wavelengths approaching two pixels, avoiding distant sparkling.
@@ -153,8 +144,10 @@ vec2 water_stylised_gradient(vec2 p,vec2 axis,float time,vec2 dpdx,vec2 dpdy) {
               +a2*(k2-1.1*bend_gradient)*cos(phase2);
     return envelope*slope+envelope_gradient*height;
 }
-vec2 water_fine_gradient(vec2 p,vec2 velocity,vec2 axis,float time,vec2 dpdx,vec2 dpdy,float strength) {
+vec2 water_fine_gradient(vec2 p,vec2 velocity,vec2 body_flow,float time,vec2 dpdx,vec2 dpdy,float strength) {
     if(strength<=0.) return vec2(0);
+    // One basis per water body keeps the world-space phase continuous across triangles.
+    vec2 axis=dot(body_flow,body_flow)>1e-8?normalize(body_flow):vec2(1,0);
     // Two overlapping flow phases reset distortion invisibly at zero weight.
     // The pattern also moves at zero velocity, including the still pond.
     float phase=fract(time/1.5);
@@ -255,22 +248,15 @@ vec3 effect_material(vec3 painted) {
     // eddies visible without inventing extra mesh displacement.
     vec2 gradient=gradients.xy+gradients.zw*.045;
 #ifndef OPENRAC_OCEAN_SPECTRUM
-    // The FFT ocean already supplies fine normals. The legacy art-aligned
+    // The FFT ocean already supplies fine normals. The pool and stream
     // ripple trains would otherwise repeat across the whole surface.
     if(water_fine_strength>0.) {
         vec2 dpdx=dFdx(v_water_rest.xy),dpdy=dFdy(v_water_rest.xy);
-        vec2 texture_uv=v_stq.xy/v_stq.z;
-        // Still pools share a ripple direction and phase across their authored triangles.
-        vec2 axis=vec2(1,0);
-        if(dot(flow.xy,flow.xy)>1e-8) {
-            axis=dot(v_water_art_axis,v_water_art_axis)>.5?v_water_art_axis
-                :water_art_direction(dpdx,dpdy,dFdx(texture_uv),dFdy(texture_uv),flow.xy);
-        }
         float painted_weight=.9+.1*clamp(dot(painted,vec3(.2126,.7152,.0722)),0.,1.);
         // Include the maximum flow-phase stretch in the filter footprint.
         vec2 filter_dx=abs(dpdx)+1.5*abs(dFdx(wave.yz));
         vec2 filter_dy=abs(dpdy)+1.5*abs(dFdy(wave.yz));
-        gradient+=water_fine_gradient(v_water_rest.xy,wave.yz,axis,water_time,filter_dx,filter_dy,
+        gradient+=water_fine_gradient(v_water_rest.xy,wave.yz,flow.xy,water_time,filter_dx,filter_dy,
                                       water_fine_strength*painted_weight);
     }
 #endif

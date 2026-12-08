@@ -30,7 +30,7 @@ const REPEAT_MS = 90;
 // and moved through with the arrows; the controller reaches each of them, and A takes the one it
 // is on.
 const ROVING =
-  '[role="tablist"] [role="tab"], [role="radiogroup"] [role="radio"], [role="menu"] [role="menuitem"]';
+  '[role="tablist"] [role="tab"], [role="radiogroup"] [role="radio"], [role="menu"] [role^="menuitem"]';
 const FOCUSABLE = `button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), ${ROVING}`;
 
 /** What B and Android's Back do once nothing is open; true when they did something. */
@@ -380,7 +380,20 @@ function move(dir: Direction) {
       (inAside ? null : nearest(box, candidates(reachable.filter(aside)), dir)),
     dir,
     items,
-    (part) => nearest(box, candidates(reachable.filter((el) => part.contains(el))), dir),
+    // Sideways, only a control in this one's row counts as "inside": the one on the row below is
+    // not to the left, however much further left it begins.
+    (part) =>
+      nearest(
+        box,
+        candidates(
+          reachable.filter(
+            (el) =>
+              part.contains(el) &&
+              (dir === "up" || dir === "down" || inLine(box, el.getBoundingClientRect(), dir)),
+          ),
+        ),
+        dir,
+      ),
   );
 
   if (!next && from !== document.activeElement && usable(from) && !textEntry(from)) {
@@ -555,7 +568,7 @@ function accept() {
   if (!el.dispatchEvent(new CustomEvent("padpress", { cancelable: true }))) return;
   el.click();
   // A choice in a menu closes it: back to the button that opened it.
-  if (el.getAttribute("role") === "menuitem") restoreOpener();
+  if (el.getAttribute("role")?.startsWith("menuitem")) restoreOpener();
 }
 
 /** Y: what the focused control offers besides A, as `padmore`; it bubbles, so a page can answer

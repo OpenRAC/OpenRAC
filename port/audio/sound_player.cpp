@@ -38,10 +38,17 @@ int wrap_degrees(int pan) {
 // truncated. The library keeps it as a table; it is computed here.
 std::array<std::int16_t, 2> pan_curve(int i) {
     const double a = i * 0.5 * std::numbers::pi / 180.0;
+
     return {
         static_cast<std::int16_t>(0x3fff * std::cos(a)),
         static_cast<std::int16_t>(0x3fff * std::sin(a)),
     };
+}
+
+// The library's 8-bit fields and registers are signed by design (negative volumes and pans select
+// registers): widens one, keeping its sign.
+constexpr int widen(std::int8_t v) {
+    return v;  // NOLINT(bugprone-signed-char-misuse): signed by design, the sign is kept
 }
 
 // The LFO sine: 2048 steps of 32767 cos.
@@ -63,10 +70,28 @@ std::array<float, 2> slot_gain(const std::array<std::int16_t, 2>& base, std::int
 
 // ---- Volume and pan ----
 
+namespace {
+
+// Places a volume (0..0x7ffe) at a pan in degrees (0..359) on the constant-power curve.
+std::array<std::int16_t, 2> place_on_curve(int vol, int pan) {
+    // 0 degrees is straight ahead: the curve starts a quarter turn left.
+    pan = pan >= 270 ? pan - 270 : pan + 90;
+    const bool mirrored = pan >= 180;
+    const auto c = pan_curve(mirrored ? pan - 180 : pan);
+    const auto a = static_cast<std::int16_t>(c[0] * vol / 0x3fff);
+    const auto b = static_cast<std::int16_t>(c[1] * vol / 0x3fff);
+
+    return mirrored ? std::array<std::int16_t, 2>{b, a} : std::array<std::int16_t, 2>{a, b};
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): six inputs, 989snd's MakeVolume, a public API
 std::array<std::int16_t, 2> make_volume(
     int vol1, int pan1, int vol2, int pan2, int vol3, int pan3
 ) {
     int vol = vol1 * 258;
+
     vol = vol * vol2 / 0x7f;
     vol = vol * vol3 / 0x7f;
 
@@ -75,20 +100,15 @@ std::array<std::int16_t, 2> make_volume(
         return {0, 0};
     }
 
-    int pan = wrap_degrees(pan1 + pan2 + pan3);
-    // 0 degrees is straight ahead: the curve starts a quarter turn left.
-    pan = pan >= 270 ? pan - 270 : pan + 90;
-    const bool mirrored = pan >= 180;
-    const auto c = pan_curve(mirrored ? pan - 180 : pan);
-    const auto a = static_cast<std::int16_t>(c[0] * vol / 0x3fff);
-    const auto b = static_cast<std::int16_t>(c[1] * vol / 0x3fff);
-    return mirrored ? std::array<std::int16_t, 2>{b, a} : std::array<std::int16_t, 2>{a, b};
+    return place_on_curve(vol, wrap_degrees(pan1 + pan2 + pan3));
 }
 
 std::int16_t group_volume(std::int16_t volume, std::int32_t master) {
     std::int32_t v = std::min<std::int32_t>(volume, 0x7ffe);
+
     v = v * master / 0x400;
     const int sign = v < 0 ? -1 : 1;
+
     return static_cast<std::int16_t>(v * v / 0x7ffe * sign);
 }
 
@@ -118,6 +138,7 @@ void replace_sound_sample(
 
         // Other grains have no sample. After these two the tones before are over, whatever the time.
         if (!g.is_tone()) {
+            // A key-off of the voices or the stop marker ends every tone before it.
             if (g.type == GrainType::KeyOffVoices || g.type == GrainType::OnStopMarker) {
                 last_tone = -1;
             }
@@ -133,6 +154,7 @@ void replace_sound_sample(
         }
 
         const auto offset = static_cast<std::uint32_t>(at);
+
         g.data[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-60));
         g.data[3] = 0;
         std::memcpy(g.data.data() + 16, &offset, sizeof offset);
@@ -170,7 +192,7 @@ struct SoundPlayer::Slot {
 
 // One LFO of a sound: its state while the sound plays. The shape and target numbers are the
 // library's.
-struct Lfo {
+struct SoundPlayer::Lfo {
     std::uint8_t target = 0;  // 0 none, 1 volume, 2 pan, 3 pitch modulation, 4 pitch bend
     std::uint8_t shape = 0;   // 1 sine, 2 square, 3 triangle, 4 saw, 5 random
     std::uint16_t flags = 0;  // 1 inverted
@@ -224,12 +246,14 @@ BankHandle SoundPlayer::load_bank(
 BankHandle SoundPlayer::load_bank_at(
     BankHandle handle, std::span<const std::uint8_t> file, const BankReplacements& replaced
 ) {
+    // 0 means no bank, the largest handle leaves no next one, and a handle in use is refused.
     if (handle == 0 || handle == std::numeric_limits<BankHandle>::max()
         || m_banks.contains(handle)) {
         throw assets::AssetError("invalid or duplicate sound bank handle");
     }
 
     auto b = std::make_unique<Bank>();
+
     b->bank = assets::parse_sound_bank(file);
 
     // New samples go in before the voices' copy of the samples is made.
@@ -265,6 +289,7 @@ BankHandle SoundPlayer::load_bank_at(
     b->grain_state.assign(b->bank.grains.size(), 0);
     m_banks.emplace(handle, std::move(b));
     m_next_bank = std::max(m_next_bank, handle + 1);
+
     return handle;
 }
 
@@ -312,6 +337,7 @@ void SoundPlayer::unload_bank(BankHandle bank) {
 
 const assets::SoundBank* SoundPlayer::bank(BankHandle bank) const {
     const auto it = m_banks.find(bank);
+
     return it == m_banks.end() ? nullptr : &it->second->bank;
 }
 
@@ -334,46 +360,72 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
 
     const std::int32_t volume = r.volume == kVolumeKeep ? 1024 : r.volume;
 
-    // The instance limit (flag 8): when the sound already plays that many
-    // times, the quietest (flag 0x10) or the oldest (flag 0x20) one gives way,
-    // or the new one does not start.
-    if (sfx.instance_limit > 0 && (sfx.flags & 8)) {
-        Script* weakest = nullptr;
-        int count = 0;
+    // The instance limit (flag 8): at the limit, an older play may give way, or the new one does
+    // not start.
+    if (sfx.instance_limit > 0 && (sfx.flags & 8) && !make_room(bank_handle, sound, sfx, volume)) {
+        return 0;
+    }
 
-        // Count the plays of this sound already running, and find which one would give way.
-        for (auto& [h, s] : m_scripts) {
-            // Only plays of this very sound count towards its instance limit.
-            if (s->bank_handle != bank_handle || s->sound != sound) {
-                continue;
-            }
+    auto s = new_script(b, bank_handle, sound, r, volume);
 
-            ++count;
+    // Grains due at once run before play returns.
+    while (s->countdown <= 0 && !s->done) {
+        run_grain(*s);
+    }
 
-            // The weakest play is the first, or the quieter one with flag 0x10, or the older one
-            // with flag 0x20.
-            if (!weakest || ((sfx.flags & 0x10) && s->asked_volume < weakest->asked_volume)
-                || ((sfx.flags & 0x20) && s->started < weakest->started)) {
-                weakest = s.get();
-            }
+    const SoundHandle handle = s->handle;
+
+    m_scripts.emplace(handle, std::move(s));
+
+    return handle;
+}
+
+bool SoundPlayer::make_room(
+    BankHandle bank_handle, std::uint32_t sound, const assets::SfxSound& sfx, std::int32_t volume
+) {
+    const Script* weakest = nullptr;
+    int count = 0;
+
+    // Count the plays of this sound already running, and find which one would give way.
+    for (const auto& [h, s] : m_scripts) {
+        // Only plays of this very sound count towards its instance limit.
+        if (s->bank_handle != bank_handle || s->sound != sound) {
+            continue;
         }
 
-        // At the limit: the new play replaces the weakest one only when the flags say it may.
-        if (count >= sfx.instance_limit) {
-            const bool replace =
-                weakest
-                && (((sfx.flags & 0x10) && weakest->asked_volume < volume) || (sfx.flags & 0x20));
+        ++count;
 
-            // Neither flag allows the replacement, so the new sound does not start.
-            if (!replace) {
-                return 0;
-            }
-
-            stop(weakest->handle);
+        // The weakest play is the first, or the quieter one with flag 0x10, or the older one
+        // with flag 0x20.
+        if (!weakest || ((sfx.flags & 0x10) && s->asked_volume < weakest->asked_volume)
+            || ((sfx.flags & 0x20) && s->started < weakest->started)) {
+            weakest = s.get();
         }
     }
 
+    // Under the limit there is room already.
+    if (count < sfx.instance_limit) {
+        return true;
+    }
+
+    const bool replace =
+        weakest && (((sfx.flags & 0x10) && weakest->asked_volume < volume) || (sfx.flags & 0x20));
+
+    // Only the quieter (flag 0x10) or the older (flag 0x20) play gives way.
+    if (replace) {
+        stop(weakest->handle);
+    }
+
+    return replace;
+}
+
+std::unique_ptr<SoundPlayer::Script> SoundPlayer::new_script(
+    Bank& b, BankHandle bank_handle, std::uint32_t sound, const PlayRequest& r, std::int32_t volume
+) {
+    const assets::SfxSound& sfx = b.bank.sounds[sound];
+    const auto grains = b.bank.sound_grains(sound);
     auto s = std::make_unique<Script>();
+
     s->handle = m_next_sound++;
 
     // The handle counter wrapped around: skip 0, which means no sound.
@@ -386,10 +438,10 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
     s->sound = sound;
     s->grains = grains;
     s->first_grain = static_cast<std::size_t>(grains.data() - b.bank.grains.data());
-    s->group = sfx.volume_group;
+    s->group = widen(sfx.volume_group);
     s->started = m_ticks;
-    s->own_volume = sfx.volume;
-    s->volume = std::min((sfx.volume * volume) >> 10, 127);
+    s->own_volume = widen(sfx.volume);
+    s->volume = std::min((widen(sfx.volume) * volume) >> 10, 127);
     s->pan = r.pan == kPanReset || r.pan == kPanKeep ? sfx.pan : r.pan;
     s->asked_volume = volume;
     s->asked_pan = s->pan;
@@ -398,14 +450,7 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
     s->registers = r.registers;
     s->countdown = grains[0].delay;
 
-    // Grains due at once run before play returns.
-    while (s->countdown <= 0 && !s->done) {
-        run_grain(*s);
-    }
-
-    const SoundHandle handle = s->handle;
-    m_scripts.emplace(handle, std::move(s));
-    return handle;
+    return s;
 }
 
 bool SoundPlayer::playing(SoundHandle sound) const {
@@ -420,12 +465,8 @@ void SoundPlayer::stop(SoundHandle sound) {
         return;
     }
 
-    it->second->done = true;
-
     // Release the voices rather than cutting them, so the tone's envelope can fade out.
-    for (const std::size_t v : voices_of(*it->second)) {
-        m_mixer.voice(v).key_off();
-    }
+    finish(*it->second);
 }
 
 void SoundPlayer::stop_all() {
@@ -483,6 +524,7 @@ void SoundPlayer::set_master_volume(std::size_t group, std::int32_t volume) {
         // Each voice of the sound gets its volume again, scaled by the new master.
         for (const std::size_t v : voices_of(*s)) {
             const Slot& slot = m_slots[v];
+
             m_mixer.voice(v).set_gain(slot_gain(slot.base, volume));
         }
     }
@@ -522,6 +564,7 @@ void SoundPlayer::continue_groups(std::uint32_t mask) {
         // the pitch.
         for (const std::size_t v : voices_of(*s)) {
             const Slot& slot = m_slots[v];
+
             m_mixer.voice(v).set_gain(slot_gain(slot.base, master));
         }
 
@@ -542,6 +585,7 @@ void SoundPlayer::render(std::span<float> interleaved) {
 
         m_frame_in_tick = (m_frame_in_tick + 1) % kFramesPerTick;
         const auto out = m_mixer.mix();
+
         interleaved[i] = out[0];
         interleaved[i + 1] = out[1];
     }
@@ -552,40 +596,56 @@ void SoundPlayer::tick() {
 
     // Each playing sound is advanced once per tick; finished ones are removed on the way.
     for (auto it = m_scripts.begin(); it != m_scripts.end();) {
-        Script& s = *it->second;
-
-        // Paused sounds keep their LFO where it is.
-        if (!s.paused) {
-            tick_lfos(s);
-        }
-
-        // A finished sound is removed once all its voices have faded out.
-        if (s.done) {
-            // Voices are still releasing: keep the sound until they are done.
-            if (voices_of(s).empty()) {
-                if (m_keep_ended) {
-                    m_ended.push_back(s.handle);
-                }
-
-                it = m_scripts.erase(it);
-                continue;
-            }
-        } else if (!s.paused) {
-            --s.countdown;
-
-            // Run every grain that is due now; delays of zero make several grains run in one tick.
-            while (s.countdown <= 0 && !s.done) {
-                run_grain(s);
-            }
+        // A finished sound whose voices have all faded out is removed.
+        if (tick_script(*it->second)) {
+            it = m_scripts.erase(it);
+            continue;
         }
 
         ++it;
     }
 }
 
+bool SoundPlayer::tick_script(Script& s) {
+    // Paused sounds keep their LFO where it is.
+    if (!s.paused) {
+        tick_lfos(s);
+    }
+
+    // A finished sound is removed once all its voices have faded out.
+    if (s.done) {
+        // Voices are still releasing: keep the sound until they are done.
+        if (!voices_of(s).empty()) {
+            return false;
+        }
+
+        // Asked for by keep_ended(): the finished sound's handle waits for take_ended().
+        if (m_keep_ended) {
+            m_ended.push_back(s.handle);
+        }
+
+        return true;
+    }
+
+    // A paused sound runs no grains.
+    if (s.paused) {
+        return false;
+    }
+
+    --s.countdown;
+
+    // Run every grain that is due now; delays of zero make several grains run in one tick.
+    while (s.countdown <= 0 && !s.done) {
+        run_grain(s);
+    }
+
+    return false;
+}
+
 void SoundPlayer::keep_ended(bool on) {
     m_keep_ended = on;
 
+    // Turned off, the handles not yet taken are dropped.
     if (!on) {
         m_ended.clear();
     }
@@ -602,6 +662,7 @@ std::size_t SoundPlayer::sounds_playing() const {
 bool SoundPlayer::owns(const Script& s, std::size_t v) const {
     const Slot& slot = m_slots[v];
     const Voice& voice = m_mixer.voices()[v];
+
     return slot.owner == s.handle && voice.generation() == slot.generation && voice.active();
 }
 
@@ -665,19 +726,16 @@ std::int8_t& SoundPlayer::reg(Script& s, std::int32_t which) {
     return s.registers[static_cast<std::size_t>(std::min(which, 3))];
 }
 
-// A tone's volume or pan selector: -1..-4 a sound register, -5 random,
-// below that a global register. `scale` 0 gives the register as it is,
-// otherwise register * scale / 127.
 std::int32_t SoundPlayer::register_value(const Script& s, std::int32_t selector, int scale) {
     std::int32_t raw = 0;
 
     // -1..-4 are the sound's own registers; others are random or global ones.
     if (selector >= -4) {
-        raw = s.registers[static_cast<std::size_t>(-selector - 1)];
+        raw = widen(s.registers[static_cast<std::size_t>(-selector - 1)]);
     } else if (selector == -5) {
         return random() % (scale == 0 ? 0x7f : scale);
     } else {
-        raw = m_global_registers[static_cast<std::size_t>(std::min(-selector - 6, 31))];
+        raw = widen(m_global_registers[static_cast<std::size_t>(std::min(-selector - 6, 31))]);
     }
 
     return scale == 0 ? raw : scale * raw / 127;
@@ -703,7 +761,8 @@ void SoundPlayer::start_tone(Script& s, const assets::Tone& tone) {
         return;
     }
 
-    const int vol = std::max(tone.volume < 0 ? register_value(s, tone.volume, 0) : tone.volume, 0);
+    const int vol =
+        std::max(tone.volume < 0 ? register_value(s, tone.volume, 0) : widen(tone.volume), 0);
     const int pan = wrap_degrees(tone.pan < 0 ? register_value(s, tone.pan, 360) : tone.pan);
     const auto v = allocate_voice(tone.priority);
 
@@ -714,15 +773,17 @@ void SoundPlayer::start_tone(Script& s, const assets::Tone& tone) {
     }
 
     Slot& slot = m_slots[*v];
+
     slot.owner = s.handle;
     slot.started = m_ticks;
-    slot.priority = tone.priority;
+    slot.priority = widen(tone.priority);
     slot.tone = tone;
     slot.tone_volume = vol;
     slot.tone_pan = pan;
     slot.base = make_volume(127, 0, s.volume, s.pan, vol, pan);
     Voice& voice = m_mixer.voice(*v);
     const auto pcm = s.bank->pcm.find(tone.sample_offset);
+
     const auto shape =
         s.bank->envelopes.find(static_cast<std::uint32_t>(tone.adsr2) << 16 | tone.adsr1);
     voice.key_on(
@@ -774,6 +835,7 @@ void SoundPlayer::apply_volume(Script& s, std::int32_t volume, std::int32_t pan)
     // Every voice of the sound is recomputed from the new sound volume and pan.
     for (const std::size_t v : voices_of(s)) {
         Slot& slot = m_slots[v];
+
         slot.base = make_volume(127, 0, s.volume, s.pan, slot.tone_volume, slot.tone_pan);
 
         // Paused sounds stay silent: they get the volume when they continue.
@@ -800,6 +862,105 @@ void SoundPlayer::apply_pitch(Script& s) {
 
 // ---- LFOs and grains ----
 
+namespace {
+
+// The triangle LFO at `step` of 2048: up from 0 to the top, down to the bottom, back up to 0.
+int triangle_wave(int step) {
+    // The first quarter rises from 0 to the top.
+    if (step < 512) {
+        return 0x7fff * step / 512;
+    }
+
+    // The last quarter rises from the bottom back to 0; the half between falls.
+    if (step >= 1536) {
+        return 0x7fff * (step - 1536) / 512 - 0x7fff;
+    }
+
+    return 0x7fff - 65'534 * (step - 512) / 1024;
+}
+
+// The value of a fixed LFO shape (sine, square, triangle or saw) at `step` of 2048; `duty` is where
+// the square falls. Other shapes give 0.
+int fixed_wave(std::uint8_t shape, int step, int duty) {
+    // The library's shape numbers.
+    switch (shape) {
+        case 1:
+            return lfo_sine(step);
+        case 2:
+            return step >= duty ? -32'767 : 32'767;
+        case 3:
+            return triangle_wave(step);
+        case 4:
+            return step >= 1024 ? 0x7fff * (step - 1024) / 1024 - 0x7fff : 0x7fff * step / 1023;
+        default:
+            return 0;
+    }
+}
+
+// The LFO's range: its depth scaled by what the target can move (volume, degrees, or pitch
+// units); 0 for an unknown target.
+std::int32_t lfo_range(std::uint8_t target, std::int32_t depth, std::int32_t own_volume) {
+    // The library's target numbers.
+    switch (target) {
+        case 1:
+            return (own_volume * depth) >> 10;
+        case 2:
+            return (180 * depth) >> 10;
+        case 3:
+            return (6096 * depth) >> 10;
+        case 4:
+            return (0x7fff * depth) >> 10;
+        default:
+            return 0;
+    }
+}
+
+// Searches `grains` from `from` in one direction for a grain of `type` (and marker number `mark`,
+// if given); returns its index.
+std::optional<std::int32_t> find_grain(
+    std::span<const assets::Grain> grains,
+    GrainType type,
+    std::int32_t from,
+    std::int32_t direction,
+    std::optional<std::int16_t> mark = {}
+) {
+    const auto count = static_cast<std::int32_t>(grains.size());
+
+    // Step through the grains until one matches or the list ends.
+    for (std::int32_t i = from; i >= 0 && i < count; i += direction) {
+        const assets::Grain& g = grains[static_cast<std::size_t>(i)];
+
+        // A match of the type, and of the marker's number when one is asked for.
+        if (g.type == type && (!mark || g.params()[0] == *mark)) {
+            return i;
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::int8_t clamp8(std::int32_t v) {
+    return static_cast<std::int8_t>(std::clamp(v, -128, 127));
+}
+
+// Whether TestRegister skips the next grain: `mode` 0 when value >= against, 1 when they differ,
+// else when against >= value.
+bool register_test_skips(std::int32_t value, std::int32_t mode, std::int32_t against) {
+    // Mode 0: at least `against`.
+    if (mode == 0) {
+        return value >= against;
+    }
+
+    // Mode 1: other than `against`; any other mode: at most `against`.
+    if (mode == 1) {
+        return value != against;
+    }
+
+    return against >= value;
+}
+
+}  // namespace
+
 void SoundPlayer::tick_lfos(Script& s) {
     // Each of the sound's four LFOs moves on.
     for (Lfo& l : s.lfos) {
@@ -811,6 +972,7 @@ void SoundPlayer::tick_lfos(Script& s) {
         }
 
         const std::int32_t step = l.next_step >> 16;
+
         l.next_step += static_cast<std::int32_t>(2 * l.step_size);
 
         // The phase is a 27-bit fixed-point number: wrap it at the end of a cycle.
@@ -818,324 +980,79 @@ void SoundPlayer::tick_lfos(Script& s) {
             l.next_step -= 0x8000000;
         }
 
-        std::int32_t wave = 0;
-
-        // The wave shape is one of the library's five; each gives a value in -0x7fff..0x7fff.
-        switch (l.shape) {
-            case 1:
-                wave = lfo_sine(step);
-                break;
-            case 2:
-                wave = step >= l.hold1 ? -32767 : 32767;
-                break;
-            case 3:
-                wave = step < 512     ? 0x7fff * step / 512
-                       : step >= 1536 ? 0x7fff * (step - 1536) / 512 - 0x7fff
-                                      : 0x7fff - 65534 * (step - 512) / 1024;
-                break;
-            case 4:
-                wave = step >= 1024 ? 0x7fff * (step - 1024) / 1024 - 0x7fff : 0x7fff * step / 1023;
-                break;
-            case 5:
-                // Random shape: a new random value is drawn once per half cycle, when the phase
-                // crosses 1024.
-                if (step >= 1024 && l.hold2 == 1) {
-                    l.hold2 = 0;
-                    l.hold1 = 2 * ((random() & 0x7fff) - 0x3fff);
-                } else if (step < 1024 && l.hold2 == 0) {
-                    l.hold2 = 1;
-                    l.hold1 = -(random() & 0x7fff) * (random() & 1);
-                }
-
-                wave = l.hold1;
-                break;
-            default:
-                break;
-        }
+        std::int32_t wave = lfo_wave(l, step);
 
         // An inverted LFO flips the wave upside down.
         if (l.flags & 1) {
             wave = -wave;
         }
 
-        // The LFO's target decides which of the sound's four controls the wave moves.
-        switch (l.target) {
-            case 1:
-                // Volume: only recompute the voices when the LFO's value actually changed.
-                if (const std::int32_t v = (l.range * (wave - 0x7fff)) >> 16; v != s.lfo_volume) {
-                    s.lfo_volume = v;
-                    apply_volume(s, kVolumeKeep, kPanKeep);
-                }
+        apply_lfo(s, l, wave);
+    }
+}
 
-                break;
-            case 2:
-                // Pan: only recompute the voices when the LFO's value actually changed.
-                if (const std::int32_t p = (l.range * wave) >> 15; p != s.lfo_pan) {
-                    s.lfo_pan = p;
-                    apply_volume(s, kVolumeKeep, kPanKeep);
-                }
+std::int32_t SoundPlayer::lfo_wave(Lfo& l, std::int32_t step) {
+    // The fixed shapes need no state; the random one keeps its value for half a cycle.
+    if (l.shape != 5) {
+        return fixed_wave(l.shape, step, l.hold1);
+    }
 
-                break;
-            case 3:
-                // Pitch modulation: only update the pitch when the LFO's value actually changed.
-                if (const std::int32_t m = (wave * l.range) >> 15; m != s.lfo_mod) {
-                    s.lfo_mod = m;
-                    apply_pitch(s);
-                }
+    // A new random value is drawn once per half cycle, when the phase crosses 1024.
+    if (step >= 1024 && l.hold2 == 1) {
+        l.hold2 = 0;
+        l.hold1 = 2 * ((random() & 0x7fff) - 0x3fff);
+    } else if (step < 1024 && l.hold2 == 0) {
+        l.hold2 = 1;
+        l.hold1 = -(random() & 0x7fff) * (random() & 1);
+    }
 
-                break;
-            case 4:
-                // Pitch bend: only update the pitch when the LFO's value actually changed.
-                if (const std::int32_t b = (wave * l.range) >> 15; b != s.lfo_bend) {
-                    s.lfo_bend = b;
-                    apply_pitch(s);
-                }
+    return l.hold1;
+}
 
-                break;
-            default:
-                break;
-        }
+void SoundPlayer::apply_lfo(Script& s, const Lfo& l, std::int32_t wave) {
+    // The LFO's target decides which of the sound's four controls the wave moves.
+    switch (l.target) {
+        case 1:
+            // Volume: only recompute the voices when the LFO's value actually changed.
+            if (const std::int32_t v = (l.range * (wave - 0x7fff)) >> 16; v != s.lfo_volume) {
+                s.lfo_volume = v;
+                apply_volume(s, kVolumeKeep, kPanKeep);
+            }
+
+            break;
+        case 2:
+            // Pan: only recompute the voices when the LFO's value actually changed.
+            if (const std::int32_t p = (l.range * wave) >> 15; p != s.lfo_pan) {
+                s.lfo_pan = p;
+                apply_volume(s, kVolumeKeep, kPanKeep);
+            }
+
+            break;
+        case 3:
+            // Pitch modulation: only update the pitch when the LFO's value actually changed.
+            if (const std::int32_t m = (wave * l.range) >> 15; m != s.lfo_mod) {
+                s.lfo_mod = m;
+                apply_pitch(s);
+            }
+
+            break;
+        case 4:
+            // Pitch bend: only update the pitch when the LFO's value actually changed.
+            if (const std::int32_t b = (wave * l.range) >> 15; b != s.lfo_bend) {
+                s.lfo_bend = b;
+                apply_pitch(s);
+            }
+
+            break;
+        default:
+            break;
     }
 }
 
 void SoundPlayer::run_grain(Script& s) {
     const auto at = static_cast<std::size_t>(s.next);
-    const assets::Grain& g = s.grains[at];
-    std::int32_t extra_delay = 0;
-    const auto p = g.params();
-    auto count = static_cast<std::int32_t>(s.grains.size());
-
-    // Sets up RAND_PLAY / PLAY_CYCLE: play `run` grains from `offset`, then
-    // skip `skip`.
-    auto choose = [&](std::int32_t offset, std::uint32_t run, std::uint32_t skip) {
-        s.next += offset;
-        s.to_play = run;
-        s.to_skip = skip;
-        s.skipping = true;
-    };
-    auto find = [&](GrainType type,
-                    std::int32_t from,
-                    std::int32_t direction,
-                    std::optional<std::int16_t> mark = {}) {
-        // Search in one direction from a grain for one of the given type (and marker number, if
-        // given).
-        for (std::int32_t i = from; i >= 0 && i < count; i += direction) {
-            // A match of the type, and of the marker's number when one is asked for.
-            if (s.grains[static_cast<std::size_t>(i)].type == type
-                && (!mark || s.grains[static_cast<std::size_t>(i)].params()[0] == *mark)) {
-                return std::optional<std::int32_t>(i);
-            }
-        }
-
-        return std::optional<std::int32_t>();
-    };
-    auto clamp8 = [](std::int32_t v) {
-        return static_cast<std::int8_t>(std::clamp(v, -128, 127));
-    };
-
-    // Each type of grain does one thing of its own; the control grains move s.next.
-    switch (g.type) {
-        case GrainType::Tone:
-        case GrainType::Tone2:
-            start_tone(s, g.tone());
-            break;
-        case GrainType::LfoSettings: {
-            const assets::LfoSettings set = g.lfo();
-            Lfo& l = s.lfos[set.which & 3];
-            l = Lfo{};
-            l.target = set.target;
-
-            // A target of 0 switches the LFO off, so nothing else is set.
-            if (l.target != 0) {
-                l.shape = set.shape;
-                l.flags = set.flags;
-                l.depth = set.depth;
-                l.step_size = set.step_size;
-                l.hold1 = l.shape == 2 ? set.duty_cycle : 0;
-                l.next_step = (set.flags & 2) ? (random() & 0x7ff) << 16 : set.start_offset << 16;
-
-                // Random LFOs start with a random hold value, and say that the next half cycle gets
-                // a new one.
-                if (l.shape == 5) {
-                    l.hold1 = -(random() & 0x7fff) * (random() & 1);
-                    l.hold2 = 1;
-                }
-
-                // The LFO's range scales its depth by what the target can move: volume, degrees, or
-                // pitch units.
-                switch (l.target) {
-                    case 1:
-                        l.range = (s.own_volume * l.depth) >> 10;
-                        break;
-                    case 2:
-                        l.range = (180 * l.depth) >> 10;
-                        break;
-                    case 3:
-                        l.range = (6096 * l.depth) >> 10;
-                        break;
-                    case 4:
-                        l.range = (0x7fff * l.depth) >> 10;
-                        break;
-                    default:
-                        break;
-                }
-            }
-
-            break;
-        }
-        case GrainType::LoopEnd:
-            // A loop end jumps back to the loop start before it; without one the sound goes on.
-            if (const auto start = find(GrainType::LoopStart, s.next - 1, -1)) {
-                s.next = *start - 1;
-            }
-
-            break;
-        case GrainType::LoopContinue:
-            // A loop continue skips to the loop end after it; without one the sound goes on.
-            if (const auto end = find(GrainType::LoopEnd, s.next + 1, 1)) {
-                s.next = *end;
-            }
-
-            break;
-        case GrainType::Stop:
-            s.done = true;
-            break;
-        case GrainType::RandPlay: {
-            const std::int32_t options = std::max<std::int32_t>(p[0], 1);
-            std::int16_t& previous = s.bank->grain_state[s.first_grain + at];
-            std::int32_t pick = random() % options;
-
-            // Avoid picking the same option twice in a row: step to the next one (wrapping).
-            if (pick == previous && ++pick >= options) {
-                pick = 0;
-            }
-
-            previous = static_cast<std::int16_t>(pick);
-            choose(
-                pick * p[1],
-                static_cast<std::uint32_t>(p[1] + 1),
-                static_cast<std::uint32_t>((options - 1 - pick) * p[1])
-            );
-            break;
-        }
-        case GrainType::PlayCycle: {
-            std::int16_t& position = s.bank->grain_state[s.first_grain + at];
-            const std::int32_t current = position;
-            position = static_cast<std::int16_t>(current + 1 == p[0] ? 0 : current + 1);
-            choose(
-                p[1] * current,
-                static_cast<std::uint32_t>(p[1] + 1),
-                static_cast<std::uint32_t>((p[0] - 1 - current) * p[1])
-            );
-            break;
-        }
-        case GrainType::RandDelay:
-            extra_delay = random() % std::max(g.rand_delay_amount(), 1);
-            break;
-        case GrainType::RandPitchBend:
-            s.asked_bend = p[0] * ((0xffff * (random() % 0x7fff)) / 0x7fff - 0x8000) / 100;
-            apply_pitch(s);
-            break;
-        case GrainType::AddPitchBend:
-            s.asked_bend =
-                std::clamp<std::int32_t>(s.pitch_bend + 0x7fff * p[0] / 127, -0x8000, 0x7fff);
-            apply_pitch(s);
-            break;
-        case GrainType::PitchBend:
-            s.asked_bend = p[0] >= 0 ? 0x7fff * p[0] / 127 : -0x8000 * p[0] / -128;
-            apply_pitch(s);
-            break;
-        case GrainType::SetRegister:
-            reg(s, p[0]) = static_cast<std::int8_t>(p[1]);
-            break;
-        case GrainType::SetRegisterRand:
-            reg(s, p[0]) = static_cast<std::int8_t>(random() % std::max(p[2] - p[1] + 1, 1) + p[1]);
-            break;
-        case GrainType::IncRegister:
-            reg(s, p[0]) = clamp8(reg(s, p[0]) + 1);
-            break;
-        case GrainType::DecRegister:
-            reg(s, p[0]) = clamp8(reg(s, p[0]) - 1);
-            break;
-        case GrainType::AddRegister:
-            reg(s, p[1]) = clamp8(reg(s, p[1]) + p[0]);
-            break;
-        case GrainType::CopyRegister:
-            reg(s, p[1]) = reg(s, p[0]);
-            break;
-        case GrainType::TestRegister: {
-            // Skips the next grain unless the test holds.
-            const std::int32_t value = reg(s, p[0]);
-            const bool skip = p[1] == 0 ? value >= p[2] : p[1] == 1 ? value != p[2] : p[2] >= value;
-
-            // The comparison picked by p[1] decides whether the next grain is skipped.
-            if (skip) {
-                ++s.next;
-            }
-
-            break;
-        }
-        case GrainType::GotoMarker:
-            // The marker must exist in this sound; without it the jump is ignored.
-            if (const auto m = find(GrainType::Marker, 0, 1, p[0])) {
-                s.next = *m - 1;
-            }
-
-            break;
-        case GrainType::GotoRandomMarker: {
-            const std::int32_t mark = random() % std::max(p[1] - p[0] + 1, 1) + p[0];
-
-            // The marker must exist in this sound; without it the jump is ignored.
-            if (const auto m = find(GrainType::Marker, 0, 1, static_cast<std::int16_t>(mark))) {
-                s.next = *m - 1;
-            }
-
-            break;
-        }
-        case GrainType::WaitForAllVoices:
-            // Wait by running this grain again next tick while the sound's voices still play.
-            if (!voices_of(s).empty()) {
-                --s.next;
-                extra_delay = 1;
-            }
-
-            break;
-        case GrainType::KeyOffVoices:
-            // Release every voice of the sound; envelopes fade out.
-            for (const std::size_t v : voices_of(s)) {
-                m_mixer.voice(v).key_off();
-            }
-
-            break;
-        case GrainType::KillVoices:
-            // Cut every voice of the sound: release and mute.
-            for (const std::size_t v : voices_of(s)) {
-                m_mixer.voice(v).key_off();
-                m_mixer.voice(v).set_gain({0.0f, 0.0f});
-            }
-
-            break;
-        case GrainType::OnStopMarker:
-            s.next = count - 1;
-            break;
-        case GrainType::Null:
-        case GrainType::ControlNull:
-        case GrainType::LoopStart:
-        case GrainType::Marker:
-            break;
-        case GrainType::XrefId:
-        case GrainType::XrefNum:
-            unsupported("cross-bank reference grain");
-            break;
-        case GrainType::StartChildSound:
-        case GrainType::StopChildSound:
-        case GrainType::Branch:
-            unsupported("child sound or branch grain");
-            break;
-        case GrainType::PluginMessage:
-            unsupported("plugin message grain");
-            break;
-    }
+    const std::int32_t extra_delay = apply_grain(s, at);
+    const auto count = static_cast<std::int32_t>(s.grains.size());
 
     // A random or cycle choice counts the grains it has run, and then skips the rest of the
     // options.
@@ -1153,6 +1070,240 @@ void SoundPlayer::run_grain(Script& s) {
     }
 
     s.countdown = s.grains[static_cast<std::size_t>(s.next)].delay + extra_delay;
+}
+
+// NOLINTNEXTLINE(readability-function-size): a dispatch, one statement a case
+std::int32_t SoundPlayer::apply_grain(Script& s, std::size_t at) {
+    const assets::Grain& g = s.grains[at];
+    const auto p = g.params();
+
+    // Each type of grain does one thing of its own; the control grains move s.next.
+    switch (g.type) {
+        case GrainType::Tone:
+        case GrainType::Tone2:
+            start_tone(s, g.tone());
+            return 0;
+        case GrainType::LfoSettings:
+            set_lfo(s, g.lfo());
+            return 0;
+        case GrainType::LoopEnd:
+            loop_back(s);
+            return 0;
+        case GrainType::LoopContinue:
+            leave_loop(s);
+            return 0;
+        case GrainType::Stop:
+            finish(s);
+            return 0;
+        case GrainType::RandPlay:
+            rand_play(s, at, p);
+            return 0;
+        case GrainType::PlayCycle:
+            play_cycle(s, at, p);
+            return 0;
+        case GrainType::RandDelay:
+            return random() % std::max(g.rand_delay_amount(), 1);
+        case GrainType::RandPitchBend:
+            bend_to(s, p[0] * ((0xffff * (random() % 0x7fff)) / 0x7fff - 0x8000) / 100);
+            return 0;
+        case GrainType::AddPitchBend:
+            bend_to(
+                s, std::clamp<std::int32_t>(s.pitch_bend + 0x7fff * p[0] / 127, -0x8000, 0x7fff)
+            );
+            return 0;
+        case GrainType::PitchBend:
+            bend_to(s, p[0] >= 0 ? 0x7fff * p[0] / 127 : -0x8000 * p[0] / -128);
+            return 0;
+        case GrainType::SetRegister:
+            reg(s, p[0]) = static_cast<std::int8_t>(p[1]);
+            return 0;
+        case GrainType::SetRegisterRand:
+            reg(s, p[0]) = static_cast<std::int8_t>(random() % std::max(p[2] - p[1] + 1, 1) + p[1]);
+            return 0;
+        case GrainType::IncRegister:
+            reg(s, p[0]) = clamp8(reg(s, p[0]) + 1);
+            return 0;
+        case GrainType::DecRegister:
+            reg(s, p[0]) = clamp8(reg(s, p[0]) - 1);
+            return 0;
+        case GrainType::AddRegister:
+            reg(s, p[1]) = clamp8(reg(s, p[1]) + p[0]);
+            return 0;
+        case GrainType::CopyRegister:
+            reg(s, p[1]) = reg(s, p[0]);
+            return 0;
+        case GrainType::TestRegister:
+            test_register(s, p);
+            return 0;
+        case GrainType::GotoMarker:
+            go_to_marker(s, p[0]);
+            return 0;
+        case GrainType::GotoRandomMarker:
+            go_to_marker(
+                s, static_cast<std::int16_t>(random() % std::max(p[1] - p[0] + 1, 1) + p[0])
+            );
+            return 0;
+        case GrainType::WaitForAllVoices:
+            return wait_for_voices(s);
+        case GrainType::KeyOffVoices:
+            key_off_voices(s);
+            return 0;
+        case GrainType::KillVoices:
+            kill_voices(s);
+            return 0;
+        case GrainType::OnStopMarker:
+            s.next = static_cast<std::int32_t>(s.grains.size()) - 1;
+            return 0;
+        case GrainType::Null:
+        case GrainType::ControlNull:
+        case GrainType::LoopStart:
+        case GrainType::Marker:
+            return 0;
+        case GrainType::XrefId:
+        case GrainType::XrefNum:
+            unsupported("cross-bank reference grain");
+            return 0;
+        case GrainType::StartChildSound:
+        case GrainType::StopChildSound:
+        case GrainType::Branch:
+            unsupported("child sound or branch grain");
+            return 0;
+        case GrainType::PluginMessage:
+            unsupported("plugin message grain");
+            return 0;
+    }
+
+    return 0;
+}
+
+void SoundPlayer::set_lfo(Script& s, const assets::LfoSettings& set) {
+    Lfo& l = s.lfos[set.which & 3];
+
+    l = Lfo{};
+    l.target = set.target;
+
+    // A target of 0 switches the LFO off, so nothing else is set.
+    if (l.target == 0) {
+        return;
+    }
+
+    l.shape = set.shape;
+    l.flags = set.flags;
+    l.depth = set.depth;
+    l.step_size = set.step_size;
+    l.hold1 = l.shape == 2 ? set.duty_cycle : 0;
+    l.next_step = (set.flags & 2) ? (random() & 0x7ff) << 16 : set.start_offset << 16;
+
+    // Random LFOs start with a random hold value, and say that the next half cycle gets a new one.
+    if (l.shape == 5) {
+        l.hold1 = -(random() & 0x7fff) * (random() & 1);
+        l.hold2 = 1;
+    }
+
+    l.range = lfo_range(l.target, l.depth, s.own_volume);
+}
+
+void SoundPlayer::loop_back(Script& s) {
+    // A loop end jumps back to the loop start before it; without one the sound goes on.
+    if (const auto start = find_grain(s.grains, GrainType::LoopStart, s.next - 1, -1)) {
+        s.next = *start - 1;
+    }
+}
+
+void SoundPlayer::leave_loop(Script& s) {
+    // A loop continue skips to the loop end after it; without one the sound goes on.
+    if (const auto end = find_grain(s.grains, GrainType::LoopEnd, s.next + 1, 1)) {
+        s.next = *end;
+    }
+}
+
+void SoundPlayer::finish(Script& s) {
+    s.done = true;
+    key_off_voices(s);
+}
+
+void SoundPlayer::choose(Script& s, std::int32_t offset, std::uint32_t run, std::uint32_t skip) {
+    s.next += offset;
+    s.to_play = run;
+    s.to_skip = skip;
+    s.skipping = true;
+}
+
+void SoundPlayer::rand_play(Script& s, std::size_t at, const std::array<std::int16_t, 4>& p) {
+    const std::int32_t options = std::max<std::int32_t>(p[0], 1);
+    std::int16_t& previous = s.bank->grain_state[s.first_grain + at];
+    std::int32_t pick = random() % options;
+
+    // Avoid picking the same option twice in a row: step to the next one (wrapping).
+    if (pick == previous) {
+        pick = (pick + 1) % options;
+    }
+
+    previous = static_cast<std::int16_t>(pick);
+    choose(
+        s,
+        pick * p[1],
+        static_cast<std::uint32_t>(p[1] + 1),
+        static_cast<std::uint32_t>((options - 1 - pick) * p[1])
+    );
+}
+
+void SoundPlayer::play_cycle(Script& s, std::size_t at, const std::array<std::int16_t, 4>& p) {
+    std::int16_t& position = s.bank->grain_state[s.first_grain + at];
+    const std::int32_t current = position;
+
+    position = static_cast<std::int16_t>(current + 1 == p[0] ? 0 : current + 1);
+    choose(
+        s,
+        p[1] * current,
+        static_cast<std::uint32_t>(p[1] + 1),
+        static_cast<std::uint32_t>((p[0] - 1 - current) * p[1])
+    );
+}
+
+void SoundPlayer::bend_to(Script& s, std::int32_t bend) {
+    s.asked_bend = bend;
+    apply_pitch(s);
+}
+
+void SoundPlayer::test_register(Script& s, const std::array<std::int16_t, 4>& p) {
+    // Skips the next grain unless the test holds.
+    if (register_test_skips(widen(reg(s, p[0])), p[1], p[2])) {
+        ++s.next;
+    }
+}
+
+void SoundPlayer::go_to_marker(Script& s, std::int16_t mark) {
+    // The marker must exist in this sound; without it the jump is ignored.
+    if (const auto m = find_grain(s.grains, GrainType::Marker, 0, 1, mark)) {
+        s.next = *m - 1;
+    }
+}
+
+std::int32_t SoundPlayer::wait_for_voices(Script& s) {
+    // While the sound's voices still play, run this grain again next tick.
+    if (voices_of(s).empty()) {
+        return 0;
+    }
+
+    --s.next;
+
+    return 1;
+}
+
+void SoundPlayer::key_off_voices(Script& s) {
+    // Release every voice of the sound; envelopes fade out.
+    for (const std::size_t v : voices_of(s)) {
+        m_mixer.voice(v).key_off();
+    }
+}
+
+void SoundPlayer::kill_voices(Script& s) {
+    // Cut every voice of the sound: release and mute.
+    for (const std::size_t v : voices_of(s)) {
+        m_mixer.voice(v).key_off();
+        m_mixer.voice(v).set_gain({0.0f, 0.0f});
+    }
 }
 
 }  // namespace openrac::audio

@@ -109,7 +109,7 @@ export const TOOL_ERRORS: Record<string, ToolError> = {
   },
   "disc-data": {
     title: "Your disc image could not be read",
-    line: "Part of it is not what OpenRAC expects. Make sure it is a full, unmodified copy of the game, then set it up again.",
+    line: "Part of it is not what OpenRAC expects. Make sure it is a full, unmodified copy of the game, then run Setup again.",
     next: "set-up",
   },
   "disk-full": {

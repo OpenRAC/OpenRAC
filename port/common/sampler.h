@@ -15,14 +15,16 @@
 
 namespace openrac::sampler {
 
-// Whether this system can sample.
+// Returns whether this system can sample.
 bool available();
 
 // Starts sampling the threads that call note_thread from now on. Does nothing when it runs.
 void start();
 
-// Called by a thread once a frame: sampled from then on while sampling runs. `name` ("window",
-// "render") must outlive the sampling (a literal).
+// Arms sampling for the calling thread, the first time it is called after start(); later calls
+// return at once. Called by a thread once a frame: sampled from then on while sampling runs.
+// `name` ("window", "render") must outlive the sampling (a literal). A thread is not sampled when
+// every slot is taken.
 void note_thread(const char* name);
 
 // Leaves the calling thread's samples out while `out` is set: the simulated slow processor's spin

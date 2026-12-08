@@ -39,6 +39,8 @@ public:
     std::span<const unsigned> buffers(
         const renderer::FrameInput& input, const renderer::RenderState& state
     ) const;
+
+    renderer::EarlyLightingCache cache() const { return {m_buffers, m_textures}; }
     void release();
 
 private:
@@ -56,5 +58,6 @@ private:
     bool m_ready = false;
     bool m_failed = false;
     bool m_cloud_guides = false;
+    bool m_extra_guides = false;
 };
 }  // namespace openrac::lighting

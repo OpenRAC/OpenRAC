@@ -269,6 +269,10 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_ADDR_0x001D9A70u 0x001D9870u
 #define RAC1_ADDR_0x001DE0C0u 0x001DDEC0u
 #define RAC1_ADDR_0x001DF3D0u 0x001DFCB0u
+/* The large font's texture for an added planet's flight caption (flight_pictures.c):
+ * level_texture_payload_address and effect_texture_definitions. */
+#define RAC1_ADDR_0x0015F560u 0x0015F560u
+#define RAC1_ADDR_0x0018D540u 0x0018D540u
 #define RAC1_ADDR_0x001DF770u 0x001DFCB0u
 #define RAC1_ADDR_0x001DFB10u 0x001DFCB0u
 #define RAC1_ADDR_0x001E8F00u 0x001E9280u

@@ -32,6 +32,10 @@ HeroShadowProjection hero_shadow_projection(
     renderer::Vec3 centre, renderer::Vec3 main_direction, float airborne_blend
 );
 
+renderer::Mat4 ship_shadow_projection(
+    renderer::Vec3 centre, float radius, renderer::Vec3 direction
+);
+
 // Advances a cubic ease-out from the current value to either target over 0.2 seconds.
 // The scene retains `transition`; its value drives both direction and receiver darkening.
 // Invalid clocks, missing history and long gaps initialise directly at the target.

@@ -116,8 +116,7 @@ bool SceneLighting::deformation_active() const {
 }
 
 bool SceneLighting::atmosphere_wanted(const renderer::FrameInput& input) const {
-    return active() && input.volumetric_quality != renderer::VolumetricQuality::Off
-           && enhanced::atmosphere_settings().enabled;
+    return active() && m_atmosphere.wanted(input.volumetric_quality);
 }
 
 void SceneLighting::prepare_atmosphere(
@@ -252,15 +251,19 @@ void SceneLighting::bind_material(
     const int class_id = found != m_reflection_classes.end() ? found->second : -1;
     const auto material =
         response ? response->reflection : enhanced::reflection_material_for(source.name, class_id);
-    // Only the generated pane reads the transmission parameters.
     if (glass_surface) {
-        const auto glass = response ? response->glass : enhanced::ThinGlassSettings{};
+        const auto& glass = response->glass;
         gl::glUniform4f(
             shader.uniform("object_glass_transmission"),
             glass.tint[0],
             glass.tint[1],
             glass.tint[2],
             glass.transmission
+        );
+        gl::glUniform2f(
+            shader.uniform("object_glass_texture"),
+            glass.texture_colour,
+            glass.texture_alpha ? 1.f : 0.f
         );
     }
     gl::glUniform3f(
@@ -326,6 +329,18 @@ renderer::Vec3 SceneLighting::sunlight_direction(renderer::Vec3 authored) const 
     return m_probes.sunlight_direction(authored);
 }
 
+renderer::Vec3 SceneLighting::default_sunlight_direction(renderer::Vec3 authored) const {
+    return m_probes.default_sunlight_direction(authored);
+}
+
+std::optional<renderer::Vec3> SceneLighting::sunlight_colour() const {
+    return m_probes.runtime_sunlight_colour;
+}
+
+std::optional<std::array<float, 2>> SceneLighting::directional_light_gains() const {
+    return m_probes.directional_light_gains();
+}
+
 bool SceneLighting::early_supported() const {
     return EarlyLighting::supported();
 }
@@ -384,7 +399,7 @@ void SceneLighting::load(const scene::LevelData& level) {
     m_wetness.load(level);
     m_fur.load(level, enhanced::fur_profile(level.game));
     m_water_float.load();
-    m_atmosphere.load();
+    m_atmosphere.load(level.sky_panorama, level.atmosphere);
 }
 
 void SceneLighting::release() {
@@ -416,11 +431,19 @@ bool SceneLighting::active() const {
 }
 
 int SceneLighting::mode() const {
-    return m_probes.mode;
+    return m_probes.view_mode();
 }
 
 void SceneLighting::set_mode(int mode) {
     m_probes.mode = mode;
+}
+
+void SceneLighting::set_review_view(std::optional<int> view) {
+    m_probes.review_view = view;
+}
+
+void SceneLighting::set_coverage_view(std::optional<bool> shown) {
+    m_probes.coverage_override = shown;
 }
 
 void SceneLighting::set_lighting(bool enabled, float multiplier) {
@@ -430,6 +453,10 @@ void SceneLighting::set_lighting(bool enabled, float multiplier) {
 
 void SceneLighting::set_sunlight_direction(std::optional<renderer::Vec3> direction) {
     m_probes.runtime_sunlight_direction = direction;
+}
+
+void SceneLighting::set_sunlight_colour(std::optional<renderer::Vec3> colour) {
+    m_probes.runtime_sunlight_colour = colour;
 }
 
 // A missing bake changes lighting, while this switch follows the submitted graphics settings.
@@ -442,8 +469,9 @@ void SceneLighting::set_bias(float normal, float view) {
     m_probes.view_bias = view;
 }
 
-void SceneLighting::set_spheres(bool shown) {
+void SceneLighting::set_spheres(bool shown, bool show_invalid) {
     m_probes.show_spheres = shown || m_probes.environment_spheres;
+    m_probes.show_invalid_slots = show_invalid;
 }
 
 void SceneLighting::set_area_lights(bool shown) {
@@ -494,14 +522,16 @@ void SceneLighting::bind(
     m_atmosphere.bind(shader);
 }
 
-bool SceneLighting::render_early(
+renderer::EarlyLightingCache SceneLighting::render_early(
     unsigned depth,
     const renderer::FrameInput& input,
     const renderer::RenderTarget& target,
     const std::function<void(const renderer::Shader&)>& bind_lighting,
     std::string& error
 ) {
-    return m_early_lighting.render(depth, input, target, bind_lighting, error);
+    return m_early_lighting.render(depth, input, target, bind_lighting, error)
+               ? m_early_lighting.cache()
+               : renderer::EarlyLightingCache{};
 }
 
 void SceneLighting::bind_early(

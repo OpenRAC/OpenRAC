@@ -169,6 +169,46 @@ class NewCppTest(unittest.TestCase):
         self.assertEqual(self.check('log::info("printf(x)");\n'), [])
 
 
+class LiteralAndLogTest(unittest.TestCase):
+    def check(self, body):
+        return rules(cc.check_new_cpp("port/common/thing.cpp", LICENCE + body, frozenset()))
+
+    def test_a_get_prefix_is_reported_on_a_declaration_only(self):
+        self.assertEqual(self.check("int get_width();\n"), ["get-prefix"])
+        self.assertEqual(self.check("int Box::get_width() const {\n}\n"), ["get-prefix"])
+        self.assertEqual(self.check("auto v = std::get_if<int>(&x);\nreturn get_width();\n"), [])
+
+    def test_auto_never_holds_a_number(self):
+        self.assertEqual(self.check("auto count = 3;\n"), ["auto-number"])
+        self.assertEqual(self.check("auto scale{1.5f};\n"), ["auto-number"])
+        self.assertEqual(self.check("auto box = std::make_unique<Box>();\n"), [])
+
+    def test_hex_digits_upper_and_prefix_and_suffix_lower(self):
+        self.assertEqual(self.check("constexpr u32 kMask = 0x7fffffffu;\n"), ["hex-case"])
+        self.assertEqual(self.check("constexpr u32 kMask = 0X7FFFFFFFu;\n"), ["hex-case"])
+        self.assertEqual(self.check("constexpr u32 kMask = 0x7FFFFFFFU;\n"), ["hex-case"])
+        self.assertEqual(self.check("constexpr u32 kMask = 0x7FFF'FFFFu;\n"), [])
+
+    def test_a_long_decimal_has_separators(self):
+        self.assertEqual(self.check("constexpr int kRate = 44100;\n"), ["digit-separator"])
+        self.assertEqual(self.check("constexpr int kRate = 44'100;\nconstexpr int kSmall = 4410;\n"), [])
+        self.assertEqual(self.check('constexpr char kText[] = "44100";\n'), [])
+
+    def test_a_log_message_starts_lower_case_with_no_full_stop(self):
+        self.assertEqual(self.check('log::warn("Cannot read {}", path);\n'), ["log-message"])
+        self.assertEqual(self.check('log::info("level loaded.");\n'), ["log-message"])
+        self.assertEqual(self.check('log::info("GPU {} chosen", name);\nlog::info("{} loaded", n);\n'), [])
+        self.assertEqual(self.check('log::info("cannot read {}...", path);\n'), [])
+
+
+class AllocationExceptionsTest(unittest.TestCase):
+    def test_an_entry_whose_file_allocates_nothing_or_is_gone_is_stale(self):
+        texts = {"port/a.cpp": "void* operator new(std::size_t n);\n", "port/b.cpp": "int x;\n"}
+        exceptions = {"port/a.cpp": "counts", "port/b.cpp": "old", "port/c.cpp": "gone"}
+        found = cc.check_allocation_exceptions(texts, exceptions)
+        self.assertEqual([(f.path, f.gating) for f in found], [("port/b.cpp", False), ("port/c.cpp", False)])
+
+
 class GetenvTest(unittest.TestCase):
     """The rule of section 16: the port's variables are read through the table, never getenv."""
 
@@ -302,14 +342,14 @@ class RunTest(unittest.TestCase):
 
     def test_without_since_only_the_every_file_rules_run(self):
         self.write("port/new.cpp", LICENCE + "static int count;\n")
-        self.assertEqual(cc.run(self.root, getenv_exceptions={}), [])
+        self.assertEqual(cc.run(self.root, getenv_exceptions={}, allocation_exceptions={}), [])
 
     def test_the_getenv_rule_holds_on_every_file_with_its_exceptions(self):
         self.write("port/old.cpp", LICENCE + 'auto a = std::getenv("OPENRAC_A");\n')
         c_licence = "/* SPDX-License-Identifier: MIT */\n"
         self.write("port/listed.c", c_licence + 'char* b = getenv("OPENRAC_B");\n')
         exceptions = {"port/listed.c": "P9-99", "port/gone.c": "P9-98"}
-        found = cc.run(self.root, getenv_exceptions=exceptions)
+        found = cc.run(self.root, getenv_exceptions=exceptions, allocation_exceptions={})
         self.assertEqual(
             [(f.path, f.line, f.rule, f.gating) for f in found],
             [("port/old.cpp", 3, "getenv", True), ("port/gone.c", 1, "getenv", False)],
@@ -325,6 +365,62 @@ class RunTest(unittest.TestCase):
         failed = [finding for finding in found if finding.gating]
         self.assertEqual([(f.path, f.rule) for f in failed if f.rule != "format"], [("port/new.cpp", "static")])
         self.assertNotIn("port/old.cpp", {finding.path for finding in found})
+
+    def test_changed_line_ranges_collects_modified_and_added_hunks(self):
+        self.write("port/old.cpp", LICENCE + "static int old_count;\nint extra = 1;\nint more = 2;\n")
+        self.assertEqual(
+            cc.changed_line_ranges(self.root, "HEAD", ["port/old.cpp"]),
+            {"port/old.cpp": [(4, 5)]},
+        )
+
+    def test_a_dash_added_to_prose_is_reported_and_an_old_one_is_not(self):
+        self.write("docs/old.md", "# Old\n\nA line \u2014 kept.\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "docs")
+        self.write("docs/old.md", "# Old\n\nA line \u2014 kept.\nA new line \u2013 added.\n")
+        self.write("tools/new.py", "# A tool \u2014 new.\n")
+        found = cc.check_prose_dashes(self.root, "HEAD")
+        self.assertEqual([(f.path, f.line) for f in found], [("docs/old.md", 4)])
+        self.git("add", "-A")
+        found = cc.check_prose_dashes(self.root, "HEAD")
+        self.assertEqual([(f.path, f.line) for f in found], [("docs/old.md", 4), ("tools/new.py", 1)])
+
+    def test_changed_line_ranges_skips_pure_deletion_hunks(self):
+        self.write("port/old.cpp", LICENCE)
+        self.assertEqual(cc.changed_line_ranges(self.root, "HEAD", ["port/old.cpp"]), {})
+
+    def test_touched_line_findings_falls_back_to_clang_format_lines(self):
+        from unittest import mock
+
+        self.write("port/old.cpp", LICENCE + "static int old_count;\nint  bad=1;\n")
+        seen_commands = []
+        real_run = subprocess.run
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd and cmd[0] == "/fake/clang-format":
+                seen_commands.append(cmd)
+                return subprocess.CompletedProcess(
+                    cmd,
+                    1,
+                    stdout="",
+                    stderr="port/old.cpp:4:5: error: code should be clang-formatted [-Wclang-format-violations]\n",
+                )
+            return real_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(cc.shutil, "which", return_value=None):
+            with mock.patch.object(cc.subprocess, "run", side_effect=fake_run):
+                found = cc.touched_line_findings(
+                    self.root, ["/fake/clang-format"], "HEAD", ["port/old.cpp"], gating=True
+                )
+
+        self.assertEqual(
+            seen_commands,
+            [["/fake/clang-format", "--dry-run", "-Werror", "--lines=4:4", "port/old.cpp"]],
+        )
+        self.assertEqual(
+            [(f.path, f.line, f.rule, f.gating) for f in found],
+            [("port/old.cpp", 4, "format", True)],
+        )
 
 
 if __name__ == "__main__":

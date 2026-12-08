@@ -31,10 +31,17 @@
 #include "renderer/textures/texture_filter.h"
 #include "renderer/ui/fps_counter.h"
 
+namespace openrac::scene {
+struct DirectionalLightDefaults;
+struct LevelData;
+}  // namespace openrac::scene
+
 namespace openrac::settings {
 
 // The F2 cycle: hidden, the existing frame counter, or separate CPU/GPU measurements.
 using FrameCounter = renderer::ui::fps_counter::Mode;
+// The picture's corner the frame counter sits in.
+using FrameCounterPlace = renderer::ui::fps_counter::Corner;
 
 // The window. Borderless covers the desktop at the desktop's mode (no exclusive full screen; an
 // old file's `fullscreen` reads as borderless).
@@ -106,6 +113,30 @@ inline constexpr bool kHandheldDefaults = true;
 inline constexpr bool kHandheldDefaults = false;
 #endif
 
+struct DirectionalLightSettings {
+    static constexpr float kMaxIntensity = 8.f;
+    bool direction_override = false;
+    float azimuth = 0, elevation = 45;  // Light-source angles in degrees, Z up.
+    bool colour_override = false;
+    std::array<float, 3> colour{1, 1, 1};  // Linear RGB.
+    float intensity = 1.f;
+    std::optional<float> shadow_distance;
+
+    std::optional<std::array<float, 3>> travel_direction() const;
+
+    std::optional<std::array<float, 3>> direct_colour() const {
+        return colour_override ? std::optional{colour} : std::nullopt;
+    }
+
+    scene::DirectionalLightDefaults resolve(const scene::DirectionalLightDefaults& defaults) const;
+};
+
+std::string directional_lights_json(
+    const scene::LevelData& level,
+    const DirectionalLightSettings& main,
+    const DirectionalLightSettings& fill
+);
+
 struct Settings {
     DisplayMode display_mode = DisplayMode::Windowed;
     int monitor = 0;  // 0: the display the window is on; n: the nth display, counted from 1
@@ -118,7 +149,7 @@ struct Settings {
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
-    int msaa = 1;            // samples a pixel: 1 (off), 2, 4, 8, 16
+    int msaa = 4;            // samples a pixel: 1 (off), 2, 4, 8, 16
     renderer::GtaoSettings gtao_settings;
     // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
     // only. Off, nothing of it is made and the game draws as a build without it.
@@ -153,12 +184,21 @@ struct Settings {
     // A texture pack from <data>/texture_packs/<game id>/ (docs/port/TEXTURE_PACKS.md); takes
     // effect at the next start.
     bool texture_pack = true;
+    // The player's own pack in that folder; off leaves only the PCSX2 pack and mods.
+    bool own_texture_pack = true;
+    // A PCSX2 pack's pictures are read on another thread (the original shows until then), and
+    // optionally the whole pack at the start. Both take effect at the next start.
+    bool pcsx2_pack_background = true;
+    bool pcsx2_pack_precache = false;
     bool probe_spheres = false;        // diagnostic placement/fade overlay
+    bool invalid_probe_slots = false;  // Session-only placement diagnostics.
+    std::optional<bool> probe_coverage;  // Session override of the launch-time view.
     bool medial_axis_debug = false;    // Baked centre paths and junctions.
     bool ceiling_area_lights = false;  // Baked source rectangles and emitting-direction arrows.
     bool environment_probe_debug =
         false;  // Baked reflection capture positions and influence boxes.
     float probe_gi_multiplier = 1.0f;
+    bool transparent_back_faces_first = false;
     // The settings sweep's experiments alone (debug/capture.cpp); never saved.
     bool sweep_rim_light_off = false;
     bool sweep_probe_lighting_off = false;
@@ -169,9 +209,7 @@ struct Settings {
     bool sweep_one_triangle = false;
     float probe_normal_bias = 0.5f;  // receiver offsets in world units
     float probe_view_bias = 0.5f;
-    bool sun_direction_override = false;
-    float sun_azimuth = 0, sun_elevation = 45;  // Light-source angles, degrees; Z is up.
-    std::optional<std::array<float, 3>> sunlight_direction() const;
+    DirectionalLightSettings sun_light, fill_light;
     // Restore this window's preferences without changing general graphics/audio or startup enablement.
     void reset_enhanced();
     // Sets the options a preset covers (upscaling, shadow quality and filtering, occlusion
@@ -257,16 +295,29 @@ struct Settings {
     FrameRate frame_rate = FrameRate::Display;
     int frame_cap = 60;                         // FrameRate::Capped's frames a second
     FrameCounter show_fps = FrameCounter::Off;  // Counter mode in the picture's corner.
+    FrameCounterPlace fps_place = FrameCounterPlace::TopLeft;
     bool gpu_breadcrumbs = true;
     // The key that opens and closes the menu, by its place on the keyboard: an SDL scancode name
     // ("`", the key under Escape; "F4", "M"), or "Alt" (either Alt pressed and let go by itself).
     std::string menu_bar_key = "`";
+    // The key that shows and hides the texture pack: an SDL scancode name, with "Ctrl+" before it
+    // when Ctrl is held ("Ctrl+F2").
+    std::string texture_pack_key = "Ctrl+F2";
     // The controller button that does the same (settings.ini's menu_button): "start+back", Start and
     // Select pressed together, which the game never sees (platform/menu_chord.h); an SDL gamepad
     // button name ("paddle1", the Steam Controller's R4; "misc1"); or "none".
     std::string menu_bar_button = "start+back";
     bool mute_unfocused = false;  // silence while another window has the keyboard
+    // Photo mode writes how each photo was made into its PNG (docs/port/PHOTO_MODE.md).
+    bool photo_metadata = true;
+    // Photo mode's photo, by the names on its panel: size, shape and file type.
+    std::string photo_size = "Window";
+    std::string photo_shape = "Picture";
+    std::string photo_file = "PNG";
     bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
+    // Going Commando's cutscenes fill a wide picture: the 4:3 view zoomed to its width, no bars
+    // (docs/port/RAC2_WIDE_SCENES.md); off keeps the 4:3 bars with the wider view.
+    bool cutscene_widescreen = false;
     // Lower input latency, off by default (the timing players know). Reads the pad again just
     // before each tick (frontend.h refresh_pads), and turns the camera in the frames between ticks
     // with the right stick as it is now (frontend/camera_latch.h, the picture only). The game's
@@ -316,8 +367,24 @@ void load(const std::filesystem::path& file);
 // video driver: checks and tools) keeps the window. Returns whether the mode changed.
 bool first_start_display(bool scripted);
 
+// True for a GPU too weak for the port's default picture (multisampling 4x, four times the draw
+// distance): phone GPUs (Adreno below 640, Mali-G below G71's line, Mali-T and Mali-400, PowerVR)
+// and desktop ones (Intel HD, UHD and Iris, AMD's older integrated Radeon, NVIDIA's GeForce MX and
+// GT). `renderer` is the GL renderer string ("Adreno (TM) 610", "Intel(R) UHD Graphics 620").
+bool low_end_gpu(std::string_view renderer);
+
+// A start on a low-end GPU (low_end_gpu): the keys the file load() read does not name draw as the
+// console does, without multisampling (msaa 1) and at the game's own draw distance (Original). A
+// file that names them keeps them, and `scripted` (checks and tools) changes nothing. Returns
+// whether a setting changed.
+bool first_start_graphics(std::string_view renderer, bool scripted);
+
 // The settings in one line, for the log and its header.
 std::string summary();
+
+// The settings that change the picture, one `key = value` line each, as the settings file writes
+// them. Photo mode puts them in each photo.
+std::string picture_lines();
 
 // Writes the settings to the file load() was given; nothing without one.
 void save();
@@ -333,6 +400,9 @@ void set_volume(int volume);
 // false, with nothing changed, for another word.
 bool set_hdr_mode(std::string_view name);
 void set_muted(bool muted);
+// Holds output_gain() at 0 too while `quiet`, for a reason apart from set_muted's: photo mode runs
+// the game's ticks one by one or slowly, and their sound would only stutter.
+void set_quiet(bool quiet);
 float output_gain();
 
 // The start of every key of Settings::game_options in the file.
@@ -383,6 +453,7 @@ void step_frame_counter(int by);
 
 // What the options page shows for a value.
 const char* name(FrameCounter mode);
+const char* name(FrameCounterPlace place);
 const char* name(DisplayMode mode);
 const char* name(Aspect aspect);
 const char* name(Hud hud);

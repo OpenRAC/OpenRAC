@@ -26,29 +26,35 @@
 
 namespace openrac::renderer {
 
+// An RGBA8 picture on the CPU, four bytes a texel.
 struct Rgba8Image {
-    int width = 0;
-    int height = 0;
+    int width = 0;                     // Width in texels.
+    int height = 0;                    // Height in texels.
     std::vector<std::uint8_t> pixels;  // 4 bytes per texel, top row first
 
     Rgba8Image() = default;
 
-    // A negative side is an empty image. The size is reckoned in std::size_t: w * h * 4 in int
-    // overflows for sizes a garbage TEX0 can claim (up to 32768 x 32768): in 0.8.0 one such as
-    // 32768 x 16384 came out as -2^31, asked operator new for 2^64 - 2^31 bytes and threw
-    // bad_alloc (Kerwan, crash report 2026-10-19).
+    // Makes a clear image of `w` x `h` texels; a negative side is an empty image. The size is
+    // reckoned in std::size_t: w * h * 4 in int overflows for sizes a garbage TEX0 can claim (up to
+    // 32768 x 32768).
     Rgba8Image(int w, int h)
         : width(std::max(w, 0)),
           height(std::max(h, 0)),
-          pixels(static_cast<std::size_t>(std::max(w, 0)) * static_cast<std::size_t>(std::max(h, 0)) * 4) {}
+          pixels(
+              static_cast<std::size_t>(std::max(w, 0)) * static_cast<std::size_t>(std::max(h, 0))
+              * 4
+          ) {}
 
-    std::uint32_t texel(int x, int y) const;  // R in the low byte
+    // Returns the texel at `x`, `y` as an RGBA word, R in the low byte.
+    [[nodiscard]] std::uint32_t texel(int x, int y) const;
+    // Sets the texel at `x`, `y` from an RGBA word, R in the low byte.
     void set_texel(int x, int y, std::uint32_t rgba);
 };
 
+// The scale a picture's alpha is in.
 enum class AlphaScale {
-    Gs,
-    Full
+    Gs,   // 0x80 is opaque, as the chip reads it
+    Full  // 0xFF is opaque
 };
 
 // RGBA as a little-endian word: R in bits 0-7, A in bits 24-31 (the order
@@ -57,15 +63,20 @@ constexpr std::uint32_t rgba(std::uint32_t r, std::uint32_t g, std::uint32_t b, 
     return r | (g << 8) | (b << 16) | (a << 24);
 }
 
+// Returns `colour` (GS scale) in `scale`: unchanged for Gs, its alpha doubled and capped at 255 for
+// Full.
 std::uint32_t scale_alpha(std::uint32_t colour, AlphaScale scale);
 
 // One 16-bit pixel (A1 B5 G5 R5) to RGBA, its alpha from TEXA.
 std::uint32_t ct16_to_rgba(std::uint16_t pixel, const gs::Texa& texa);
 
 // ---- Direct colour textures ----
+
+// Converts 32-bit RGBA texels, in raster order, to an image at `scale`.
 Rgba8Image convert_ct32(
     std::span<const std::uint8_t> data, int width, int height, AlphaScale scale
 );
+// Converts 24-bit RGB texels (three bytes each), their alpha TEXA's TA0 (or 0 for black with AEM).
 Rgba8Image convert_ct24(
     std::span<const std::uint8_t> data,
     int width,
@@ -73,6 +84,7 @@ Rgba8Image convert_ct24(
     const gs::Texa& texa,
     AlphaScale scale
 );
+// Converts 16-bit texels (A1 B5 G5 R5), their alpha from TEXA (ct16_to_rgba).
 Rgba8Image convert_ct16(
     std::span<const std::uint8_t> data,
     int width,
@@ -147,6 +159,7 @@ Rgba8Image convert_t4(
 // start of block `bp`, for a buffer `bw` 64-pixel units wide. They exist only
 // for reinterpret(): the renderer keeps no image of the chip's memory.
 namespace swizzle {
+// Returns the nibble of chip memory where pixel `x`, `y` of a `psm` buffer lies.
 std::uint64_t nibble_address(std::uint8_t psm, int x, int y, std::uint32_t bp, std::uint32_t bw);
 }  // namespace swizzle
 
@@ -192,39 +205,58 @@ int raster_bits(std::uint8_t psm);
 // Bytes of a width x height rectangle in a format (rounded up for 4-bit).
 std::size_t image_bytes(std::uint8_t psm, int width, int height);
 
-// ---- Block-compressed pictures (a texture pack's KTX2, docs/port/TEXTURE_PACKS.md) ----
+// ---- Block-compressed pictures (a texture pack's KTX2 or DDS, docs/port/TEXTURE_PACKS.md) ----
 
-// The GPU block formats a pack's Basis Universal KTX2 is transcoded to: 16 bytes a 4x4 block,
-// UNORM (the bytes as they are), alpha included. None: the texture is uploaded as RGBA8.
+// The GPU block formats a pack's picture is kept in: 4x4 blocks, UNORM (the bytes as they are),
+// alpha included. A Basis Universal KTX2 is transcoded to BC7 or ASTC 4x4; a PCSX2 pack's DDS
+// keeps its own BC1 to BC3 blocks. None: the texture is uploaded as RGBA8.
 enum class BlockFormat : std::uint8_t {
     None,
     Bc7,      // GL_COMPRESSED_RGBA_BPTC_UNORM: desktop GPUs, some phones
     Astc4x4,  // GL_COMPRESSED_RGBA_ASTC_4x4_KHR: phones, Apple
+    Bc1,      // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT: a DDS's DXT1, 8 bytes a block
+    Bc2,      // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT: a DDS's DXT3
+    Bc3,      // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT: a DDS's DXT5
 };
 
-// The bytes of one level of `width` x `height` texels in a 4x4 block format.
-inline std::size_t block_bytes(int width, int height) {
-    constexpr std::size_t kBlockBytes = 16;
+// The bytes of one 4x4 block of `format`: 8 for BC1, 16 for the others.
+inline std::size_t bytes_per_block(BlockFormat format) {
+    constexpr std::size_t kHalfBlock = 8;
+    constexpr std::size_t kFullBlock = 16;
+
+    return format == BlockFormat::Bc1 ? kHalfBlock : kFullBlock;
+}
+
+// The bytes of one level of `width` x `height` texels in 4x4 blocks of `format`.
+inline std::size_t block_bytes(BlockFormat format, int width, int height) {
     const auto blocks = [](int side) {
         return (static_cast<std::size_t>(std::max(side, 1)) + 3) / 4;
     };
-    return blocks(width) * blocks(height) * kBlockBytes;
+    return blocks(width) * blocks(height) * bytes_per_block(format);
+}
+
+// The same for a 16-byte block format (BC7, ASTC 4x4).
+inline std::size_t block_bytes(int width, int height) {
+    return block_bytes(BlockFormat::Bc7, width, height);
 }
 
 // A picture in a block format: its mip levels, the first at width x height, each next one half
 // the one before (at least a texel), as many as the file had.
 struct CompressedImage {
-    BlockFormat format = BlockFormat::None;
-    int width = 0;
-    int height = 0;
-    std::vector<std::vector<std::uint8_t>> levels;
+    BlockFormat format = BlockFormat::None;         // The block format of every level.
+    int width = 0;                                  // The first level's width in texels.
+    int height = 0;                                 // The first level's height in texels.
+    std::vector<std::vector<std::uint8_t>> levels;  // Each level's blocks, the first first.
 
     // The bytes of all its levels.
-    std::size_t bytes() const {
+    [[nodiscard]] std::size_t bytes() const {
         std::size_t total = 0;
+
+        // Sum every mip level, the base included.
         for (const auto& level : levels) {
             total += level.size();
         }
+
         return total;
     }
 };

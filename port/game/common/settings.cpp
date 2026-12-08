@@ -12,10 +12,12 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <system_error>
 
 #include "common/log.h"
 #include "fixes.h"
+#include "scene/level.h"
 
 namespace openrac::settings {
 
@@ -30,13 +32,14 @@ void Settings::reset_enhanced() {
     volumetric_quality = defaults.volumetric_quality;
     nanotech_light = defaults.nanotech_light;
     probe_spheres = defaults.probe_spheres;
+    invalid_probe_slots = defaults.invalid_probe_slots;
+    probe_coverage.reset();
     ceiling_area_lights = defaults.ceiling_area_lights;
     probe_gi_multiplier = defaults.probe_gi_multiplier;
     probe_normal_bias = defaults.probe_normal_bias;
     probe_view_bias = defaults.probe_view_bias;
-    sun_direction_override = defaults.sun_direction_override;
-    sun_azimuth = defaults.sun_azimuth;
-    sun_elevation = defaults.sun_elevation;
+    sun_light = defaults.sun_light;
+    fill_light = defaults.fill_light;
     gtao = defaults.gtao;
     gtao_settings = defaults.gtao_settings;
     temporal_quality = defaults.temporal_quality;
@@ -51,6 +54,7 @@ void Settings::reset_enhanced() {
     temporal_sharpness = defaults.temporal_sharpness;
     texture_filter = defaults.texture_filter;
     effects_detail = defaults.effects_detail;
+    transparent_back_faces_first = defaults.transparent_back_faces_first;
 }
 
 namespace {
@@ -133,18 +137,66 @@ EnhancedPreset Settings::enhanced_preset() const {
     return EnhancedPreset::Custom;
 }
 
-std::optional<std::array<float, 3>> Settings::sunlight_direction() const {
-    if (!sun_direction_override) {
+std::optional<std::array<float, 3>> DirectionalLightSettings::travel_direction() const {
+    if (!direction_override) {
         return std::nullopt;
     }
     constexpr float radians = 3.14159265358979323846f / 180.f;
-    const float azimuth = sun_azimuth * radians, elevation = sun_elevation * radians;
+    const float az = azimuth * radians, el = elevation * radians;
     // The shader and shadow renderer use ray travel, opposite the source direction.
     return std::array<float, 3>{
-        -std::cos(elevation) * std::cos(azimuth),
-        -std::cos(elevation) * std::sin(azimuth),
-        -std::sin(elevation)
+        -std::cos(el) * std::cos(az), -std::cos(el) * std::sin(az), -std::sin(el)
     };
+}
+
+scene::DirectionalLightDefaults DirectionalLightSettings::resolve(
+    const scene::DirectionalLightDefaults& defaults
+) const {
+    auto result = defaults;
+    if (auto direction = travel_direction()) {
+        result.direction = direction;
+    }
+    if (shadow_distance) {
+        result.shadow_distance = shadow_distance;
+    }
+    if (colour_override) {
+        result.colour = colour;
+        result.intensity = intensity;
+    } else {
+        result.intensity = std::min(
+            intensity * defaults.intensity, scene::DirectionalLightDefaults::kMaxIntensity
+        );
+    }
+    return result;
+}
+
+std::string directional_lights_json(
+    const scene::LevelData& level,
+    const DirectionalLightSettings& main,
+    const DirectionalLightSettings& fill
+) {
+    auto result = std::format("{{\n  \"version\": 1,\n  \"fill_light\": {},", level.fill_light);
+    const auto append = [&](std::string_view name, const scene::DirectionalLightDefaults& light) {
+        result += std::format("\n  \"{}\": {{\n    \"intensity\": {}", name, light.intensity);
+        const auto append_vector = [&](std::string_view key, const auto& vector) {
+            if (vector) {
+                const auto& [x, y, z] = *vector;
+                result += std::format(",\n    \"{}\": [{}, {}, {}]", key, x, y, z);
+            }
+        };
+        append_vector("colour", light.colour);
+        append_vector("direction", light.direction);
+        if (light.shadow_distance) {
+            result += std::format(",\n    \"shadow_distance\": {}", *light.shadow_distance);
+        }
+        result += "\n  }";
+    };
+    append("main", main.resolve(level.directional_lights[0]));
+    if (level.fill_light) {
+        result += ',';
+        append("fill", fill.resolve(level.directional_lights[1]));
+    }
+    return result + "\n}\n";
 }
 
 namespace {
@@ -152,6 +204,7 @@ namespace {
 Settings g_settings;
 std::atomic<float> g_gain{1.0f};  // g_settings.volume, read by the sound's thread
 std::atomic<bool> g_muted{false};
+std::atomic<bool> g_quiet{false};  // set_quiet: photo mode's ticks
 std::filesystem::path g_file;
 // The file's time when the port last read or wrote it (reread_keyboard_mouse).
 std::optional<std::filesystem::file_time_type> g_file_seen;
@@ -162,7 +215,9 @@ std::optional<std::filesystem::file_time_type> file_time() {
     return e ? std::nullopt : std::optional(t);
 }
 
-bool g_display_mode_in_file = false;  // the file load() read said display_mode or fullscreen
+bool g_display_mode_in_file = false;   // the file load() read said display_mode or fullscreen
+bool g_msaa_in_file = false;           // the file load() read said msaa
+bool g_draw_distance_in_file = false;  // the file load() read said draw_distance
 
 // How far from 0 a game's option in the file may be (game_option): no option a game keeps comes
 // near it (rac1's volumes go to 0x400), and a hand-edited number past it is reported.
@@ -177,6 +232,7 @@ constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
 constexpr const char* kEffectsDetail[] = {"low", "medium", "high"};
 constexpr const char* kVSync[] = {"off", "on", "adaptive"};
+constexpr const char* kFpsPlaces[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
 
 std::string trimmed(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
@@ -229,6 +285,70 @@ bool parse_float(const std::string& value, float low, float high, float& out) {
     }
     out = number;
     return true;
+}
+
+bool parse_directional_light(
+    std::string_view key, const std::string& value, DirectionalLightSettings& light
+) {
+    if (key == "direction_override") {
+        return parse_bool(value, light.direction_override);
+    }
+    if (key == "azimuth") {
+        return parse_float(value, -180.f, 180.f, light.azimuth);
+    }
+    if (key == "elevation") {
+        return parse_float(value, -90.f, 90.f, light.elevation);
+    }
+    if (key == "colour_override") {
+        return parse_bool(value, light.colour_override);
+    }
+    if (key == "intensity") {
+        return parse_float(value, 0.f, DirectionalLightSettings::kMaxIntensity, light.intensity);
+    }
+    if (key == "shadow_distance") {
+        if (value == "level") {
+            light.shadow_distance.reset();
+            return true;
+        }
+        float distance;
+        if (!parse_float(
+                value,
+                renderer::kMinDirectionalShadowDistance,
+                renderer::kMaxDirectionalShadowDistance,
+                distance
+            )) {
+            return false;
+        }
+        light.shadow_distance = distance;
+        return true;
+    }
+    constexpr std::array channels{"colour_r", "colour_g", "colour_b"};
+    for (std::size_t i = 0; i < channels.size(); ++i) {
+        if (key == channels[i]) {
+            return parse_float(value, 0.f, 1.f, light.colour[i]);
+        }
+    }
+    return false;
+}
+
+void write_directional_light(
+    std::ostream& out, std::string_view prefix, const DirectionalLightSettings& light
+) {
+    out << prefix << "_direction_override = " << (light.direction_override ? 1 : 0) << "\n"
+        << prefix << "_azimuth = " << light.azimuth << "\n"
+        << prefix << "_elevation = " << light.elevation << "\n"
+        << prefix << "_colour_override = " << (light.colour_override ? 1 : 0) << "\n"
+        << prefix << "_colour_r = " << light.colour[0] << "\n"
+        << prefix << "_colour_g = " << light.colour[1] << "\n"
+        << prefix << "_colour_b = " << light.colour[2] << "\n"
+        << prefix << "_intensity = " << light.intensity << "\n";
+    out << prefix << "_shadow_distance = ";
+    if (light.shadow_distance) {
+        out << *light.shadow_distance;
+    } else {
+        out << "level";
+    }
+    out << '\n';
 }
 
 // Two whole numbers with `between` between them ("1920x1080", "64:27"), each at least 1.
@@ -315,7 +435,7 @@ std::string fixes_off() {
 }
 
 float gain_now() {
-    return g_muted ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
+    return g_muted || g_quiet ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
 }
 
 }  // namespace
@@ -328,6 +448,8 @@ void load(const std::filesystem::path& file) {
     g_file = file;
     g_file_seen = file_time();
     g_display_mode_in_file = false;
+    g_msaa_in_file = false;
+    g_draw_distance_in_file = false;
     g_settings = Settings{};
     fixes::reset();
     Settings& s = g_settings;
@@ -373,6 +495,8 @@ void load(const std::filesystem::path& file) {
             known = parse_int(value, 0, 64, s.monitor);
         } else if (key == "resolution") {
             // Exclusive full screen's display mode, which the port no longer has: read, unused.
+        } else if (key == "movie_standard_aspect") {
+            // Movies in 4:3, which the port no longer has (movies fill the picture): read, unused.
         } else if (key == "window_size") {
             known = parse_pair(value, 'x', s.window_width, s.window_height);
         } else if (key == "aspect") {
@@ -389,13 +513,18 @@ void load(const std::filesystem::path& file) {
         } else if (key == "render_scale") {
             known = parse_int(value, 25, 400, s.render_scale);
         } else if (key == "msaa") {
+            g_msaa_in_file = true;
             known = parse_listed(value, kSampleCounts, s.msaa);
         } else if (key == "enhanced_rendering") {
             known = parse_bool(value, s.enhanced_rendering);
         } else if (key == "enhanced_graphics") {
             known = parse_bool(value, s.enhanced_graphics);
         } else if (key == "volumetric_quality") {
-            known = parse(value, renderer::kVolumetricQualityKeys, s.volumetric_quality);
+            known = parse(
+                value == "low" ? "medium" : value,
+                renderer::kVolumetricQualityKeys,
+                s.volumetric_quality
+            );
         } else if (key == "shadow_quality") {
             known = parse(value, renderer::kShadowQualityKeys, s.shadow_quality);
         } else if (key == "shadow_filter") {
@@ -404,6 +533,12 @@ void load(const std::filesystem::path& file) {
             known = parse_bool(value, s.enhanced_shadows);
         } else if (key == "texture_pack") {
             known = parse_bool(value, s.texture_pack);
+        } else if (key == "own_texture_pack") {
+            known = parse_bool(value, s.own_texture_pack);
+        } else if (key == "pcsx2_pack_background") {
+            known = parse_bool(value, s.pcsx2_pack_background);
+        } else if (key == "pcsx2_pack_precache") {
+            known = parse_bool(value, s.pcsx2_pack_precache);
         } else if (key == "rim_light" || key == "rim_shadow_lift" || key == "rim_lift_exponent"
                    || key == "rim_lift_max_gain" || key == "rim_light_strength"
                    || key == "rim_light_falloff") {
@@ -439,12 +574,11 @@ void load(const std::filesystem::path& file) {
             known = parse_float(value, 0.1f, 12.0f, s.nanotech_light.range);
         } else if (key == "probe_gi_multiplier") {
             known = parse_float(value, 0.0f, 5.0f, s.probe_gi_multiplier);
-        } else if (key == "sun_direction_override") {
-            known = parse_bool(value, s.sun_direction_override);
-        } else if (key == "sun_azimuth") {
-            known = parse_float(value, -180.f, 180.f, s.sun_azimuth);
-        } else if (key == "sun_elevation") {
-            known = parse_float(value, -90.f, 90.f, s.sun_elevation);
+        } else if (key.starts_with("sun_") || key.starts_with("fill_")) {
+            const bool sun = key.starts_with("sun_");
+            known = parse_directional_light(
+                std::string_view(key).substr(sun ? 4 : 5), value, sun ? s.sun_light : s.fill_light
+            );
         } else if (key == "gtao") {
             known = parse_bool(value, s.gtao);
         } else if (key == "gtao_quality") {
@@ -506,6 +640,8 @@ void load(const std::filesystem::path& file) {
         } else if (key == "effects_detail") {
             has_effects_detail = true;
             known = parse(value, kEffectsDetail, s.effects_detail);
+        } else if (key == "transparent_back_faces_first") {
+            known = parse_bool(value, s.transparent_back_faces_first);
         } else if (key == "early_lighting_quality") {
             known = parse(value, renderer::kEarlyLightingQualityKeys, s.early_lighting_quality);
         } else if (key == "anisotropy") {
@@ -548,6 +684,8 @@ void load(const std::filesystem::path& file) {
             } else {
                 known = false;
             }
+        } else if (key == "fps_place") {
+            known = parse(value, kFpsPlaces, s.fps_place);
         } else if (key == "menu_bar") {
             // An older port's switch for the menu bar, which is always there now: read and dropped.
         } else if (key == "menu_bar_key") {
@@ -555,6 +693,11 @@ void load(const std::filesystem::path& file) {
             known = !value.empty();
             if (known) {
                 s.menu_bar_key = value;
+            }
+        } else if (key == "texture_pack_key") {
+            known = !value.empty();
+            if (known) {
+                s.texture_pack_key = value;
             }
         } else if (key == "menu_button") {
             // Any button name SDL knows, or "none"; the overlay uses the default for another.
@@ -571,9 +714,18 @@ void load(const std::filesystem::path& file) {
             }
         } else if (key == "mute_unfocused") {
             known = parse_bool(value, s.mute_unfocused);
+        } else if (key == "photo_metadata") {
+            known = parse_bool(value, s.photo_metadata);
+        } else if (key == "photo_size") {
+            s.photo_size = value;
+        } else if (key == "photo_shape") {
+            s.photo_shape = value;
+        } else if (key == "photo_file") {
+            s.photo_file = value;
         } else if (key == "original_lod") {
             // Old "Scenery detail", merged into draw_distance: dropped.
         } else if (key == "draw_distance") {
+            g_draw_distance_in_file = true;
             known = parse_listed(value, kDrawDistances, s.draw_distance);
         } else if (key == "active_distance") {
             known = value == "match" || value == "original";
@@ -588,6 +740,8 @@ void load(const std::filesystem::path& file) {
             // Old switches merged into responsive_controls: dropped, so it starts off.
         } else if (key == "skip_cutscenes") {
             known = parse_bool(value, s.skip_cutscenes);
+        } else if (key == "cutscene_widescreen") {
+            known = parse_bool(value, s.cutscene_widescreen);
         } else if (key == "strafe" || key == "lock_strafe") {
             old_strafe = true;
         } else if (key == "volume") {
@@ -666,54 +820,86 @@ bool first_start_display(bool scripted) {
     return true;
 }
 
-std::string summary() {
-    const Settings& s = g_settings;
-    const std::string window = s.window_width > 0 && s.window_height > 0
-                                   ? std::format("{}x{}", s.window_width, s.window_height)
-                                   : std::string("default size");
-    return std::format(
-        "{} ({}, display {}), picture {}, {}% scale, {} sample(s), anisotropy {}, frames {}, vsync "
-        "{}, "
-        "volume {}{}{}",
-        kDisplayMode[static_cast<int>(s.display_mode)],
-        window,
-        s.monitor,
-        kAspect[static_cast<int>(s.aspect)],
-        s.render_scale,
-        s.msaa,
-        s.anisotropy ? std::to_string(s.anisotropy) : "auto",
-        frame_rate_value(s),
-        kVSync[static_cast<int>(s.vsync)],
-        s.volume,
-        s.verbose_log ? ", detailed log" : "",
-        fixes_off()
-    );
+bool low_end_gpu(std::string_view renderer) {
+    // The model number after a family's name, "Adreno (TM) 610" or "Mali-G52 MC2"; 0 when none.
+    const auto model = [&](std::string_view family) {
+        const std::size_t at = renderer.find(family);
+        // A renderer of another family has no such number.
+        if (at == std::string_view::npos) {
+            return 0;
+        }
+        int number = 0;
+        for (std::size_t i = at + family.size(); i < renderer.size(); ++i) {
+            const char c = renderer[i];
+            // The digits end the number; text before them ("(TM) ") is skipped.
+            if (c >= '0' && c <= '9') {
+                number = number * 10 + (c - '0');
+            } else if (number != 0) {
+                break;
+            }
+        }
+        return number;
+    };
+
+    // Whether the renderer string holds `text`; called right here, on this thread.
+    const auto has = [&](std::string_view text) {
+        return renderer.find(text) != std::string_view::npos;
+    };
+
+    // Adreno below 640 (Snapdragon 685's 610), Mali-G below G71 (G31, G51, G52, G57, G68), every
+    // Mali-T and Mali-400, every PowerVR.
+    constexpr int kAdrenoMidRange = 640;
+    constexpr int kMaliMidRange = 70;
+    const int adreno = model("Adreno");
+    const int mali_g = model("Mali-G");
+    const bool weak_phone = (adreno > 0 && adreno < kAdrenoMidRange)
+                            || (mali_g > 0 && mali_g < kMaliMidRange) || has("Mali-T")
+                            || has("Mali-4") || has("PowerVR");
+
+    // Intel's integrated HD, UHD and Iris graphics share the processor's memory bandwidth; its Arc
+    // graphics are left out.
+    const bool intel_integrated =
+        has("Intel") && (has("HD Graphics") || has("Iris")) && !has("Arc");
+
+    // AMD's older integrated graphics: Vega 3 to 11 and the R2 to R7 of earlier APUs. A plain
+    // "Radeon(TM) Graphics" (or Mesa's "Radeon Graphics") is a Vega APU of 2020 to 2022; the newer
+    // 680M and 780M carry their number.
+    constexpr int kVegaMostUnits = 11;
+    constexpr int kRadeonRMost = 7;
+    const int vega = model("Vega");
+    const int radeon_r = model("Radeon R");
+    const bool amd_integrated = (vega > 0 && vega <= kVegaMostUnits)
+                                || (radeon_r > 0 && radeon_r <= kRadeonRMost && has(" Graphics"))
+                                || has("Radeon(TM) Graphics") || has("Radeon Graphics");
+
+    // NVIDIA's entry cards: GeForce MX (laptops) and GT (GT 710, 730, 1030).
+    const bool nvidia_entry = has("GeForce MX") || has("GeForce GT ");
+    return weak_phone || intel_integrated || amd_integrated || nvidia_entry;
 }
 
-void save() {
-    if (g_file.empty()) {
-        return;
+bool first_start_graphics(std::string_view renderer, bool scripted) {
+    if (scripted || !low_end_gpu(renderer)) {
+        return false;
     }
-    std::error_code made;
-    std::filesystem::create_directories(g_file.parent_path(), made);
-    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
-    // the background) leaves the settings as they were, not an empty file.
-    std::filesystem::path written = g_file;
-    written += ".new";
-    std::ofstream out(written, std::ios::trunc);
-    if (!out) {
-        log::warn("the settings could not be written to {}", g_file.string());
-        return;
+    bool changed = false;
+
+    // No multisampling, as the console drew, unless the file chose a count.
+    if (!g_msaa_in_file && g_settings.msaa != 1) {
+        g_settings.msaa = 1;
+        changed = true;
     }
-    const Settings& s = g_settings;
-    out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
-           "them;\n"
-        << "# docs/port/SETTINGS.md says what each is)\n"
-        << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
-        << "monitor = " << s.monitor << "\n";
-    if (s.window_width > 0 && s.window_height > 0) {
-        out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
+
+    // The game's own draw distance (Original), unless the file chose one.
+    if (!g_draw_distance_in_file && !g_settings.original_draw_distance()) {
+        g_settings.draw_distance = 100;
+        changed = true;
     }
+    return changed;
+}
+
+// Writes the lines of the settings that change the picture, in the settings file's own form:
+// save() writes them in its run, and picture_lines() gives them to photo mode's notes.
+void write_picture(std::ostream& out, const Settings& s) {
     out << "aspect = " << kAspect[static_cast<int>(s.aspect)] << "\n"
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
@@ -730,6 +916,9 @@ void save() {
         << "\n"
         << "enhanced_shadows = " << (s.enhanced_shadows ? 1 : 0) << "\n"
         << "texture_pack = " << (s.texture_pack ? 1 : 0) << "\n"
+        << "own_texture_pack = " << (s.own_texture_pack ? 1 : 0) << "\n"
+        << "pcsx2_pack_background = " << (s.pcsx2_pack_background ? 1 : 0) << "\n"
+        << "pcsx2_pack_precache = " << (s.pcsx2_pack_precache ? 1 : 0) << "\n"
         << "probe_spheres = " << (s.probe_spheres ? 1 : 0) << "\n"
         << "medial_axis_debug = " << (s.medial_axis_debug ? 1 : 0) << "\n"
         << "ceiling_area_lights = " << (s.ceiling_area_lights ? 1 : 0) << "\n"
@@ -742,11 +931,10 @@ void save() {
         << "nanotech_light_brightness = " << s.nanotech_light.brightness << "\n"
         << "nanotech_light_range = " << s.nanotech_light.range << "\n"
         << "probe_normal_bias = " << s.probe_normal_bias << "\n"
-        << "probe_view_bias = " << s.probe_view_bias << "\n"
-        << "sun_direction_override = " << (s.sun_direction_override ? 1 : 0) << "\n"
-        << "sun_azimuth = " << s.sun_azimuth << "\n"
-        << "sun_elevation = " << s.sun_elevation << "\n"
-        << "gtao = " << (s.gtao ? 1 : 0) << "\n"
+        << "probe_view_bias = " << s.probe_view_bias << "\n";
+    write_directional_light(out, "sun", s.sun_light);
+    write_directional_light(out, "fill", s.fill_light);
+    out << "gtao = " << (s.gtao ? 1 : 0) << "\n"
         << "gtao_quality = " << kGtaoQuality[static_cast<int>(s.gtao_settings.quality)] << "\n"
         << "gtao_slices = " << s.gtao_settings.slices << "\n"
         << "gtao_steps = " << s.gtao_settings.steps << "\n"
@@ -756,6 +944,7 @@ void save() {
         << "gtao_strength = " << s.gtao_settings.strength << "\n"
         << "texture_filter = " << kTextureFilter[static_cast<int>(s.texture_filter)] << "\n"
         << "effects_detail = " << kEffectsDetail[static_cast<int>(s.effects_detail)] << "\n"
+        << "transparent_back_faces_first = " << (s.transparent_back_faces_first ? 1 : 0) << "\n"
         << "early_lighting_quality = "
         << renderer::kEarlyLightingQualityKeys[static_cast<int>(s.early_lighting_quality)] << "\n"
         << "temporal_quality = " << renderer::kTemporalKeys[static_cast<int>(s.temporal_quality)]
@@ -787,20 +976,87 @@ void save() {
         << "hdr_highlights = " << s.hdr_highlights << "\n"
         << "hdr_sdr_hue = " << s.hdr_sdr_hue << "\n"
         << "hdr_sdr_chroma = " << s.hdr_sdr_chroma << "\n"
-        << "hdr_blowout = " << s.hdr_blowout << "\n"
-        << "menu_size = " << s.menu_size << "\n"
+        << "hdr_blowout = " << s.hdr_blowout << "\n";
+}
+
+std::string summary() {
+    const Settings& s = g_settings;
+    const std::string window = s.window_width > 0 && s.window_height > 0
+                                   ? std::format("{}x{}", s.window_width, s.window_height)
+                                   : std::string("default size");
+    return std::format(
+        "{} ({}, display {}), picture {}, {}% scale, {} sample(s), anisotropy {}, frames {}, vsync "
+        "{}, "
+        "volume {}{}{}",
+        kDisplayMode[static_cast<int>(s.display_mode)],
+        window,
+        s.monitor,
+        kAspect[static_cast<int>(s.aspect)],
+        s.render_scale,
+        s.msaa,
+        s.anisotropy ? std::to_string(s.anisotropy) : "auto",
+        frame_rate_value(s),
+        kVSync[static_cast<int>(s.vsync)],
+        s.volume,
+        s.verbose_log ? ", detailed log" : "",
+        fixes_off()
+    );
+}
+
+std::string picture_lines() {
+    std::ostringstream out;
+    write_picture(out, g_settings);
+    out << "draw_distance = " << g_settings.draw_distance << "\n"
+        << "active_distance = " << (g_settings.original_active_distance ? "original" : "match")
+        << "\n";
+    return out.str();
+}
+
+void save() {
+    if (g_file.empty()) {
+        return;
+    }
+    std::error_code made;
+    std::filesystem::create_directories(g_file.parent_path(), made);
+    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
+    // the background) leaves the settings as they were, not an empty file.
+    std::filesystem::path written = g_file;
+    written += ".new";
+    std::ofstream out(written, std::ios::trunc);
+    if (!out) {
+        log::warn("the settings could not be written to {}", g_file.string());
+        return;
+    }
+    const Settings& s = g_settings;
+    out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
+           "them;\n"
+        << "# docs/port/SETTINGS.md says what each is)\n"
+        << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
+        << "monitor = " << s.monitor << "\n";
+    if (s.window_width > 0 && s.window_height > 0) {
+        out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
+    }
+    write_picture(out, s);
+    out << "menu_size = " << s.menu_size << "\n"
         << "vsync = " << kVSync[static_cast<int>(s.vsync)] << "\n"
         << "frame_rate = " << frame_rate_value(s) << "\n"
         << "show_fps = " << static_cast<int>(s.show_fps) << "\n"
+        << "fps_place = " << kFpsPlaces[static_cast<int>(s.fps_place)] << "\n"
         << "gpu_breadcrumbs = " << (s.gpu_breadcrumbs ? 1 : 0) << "\n"
         << "menu_bar_key = " << s.menu_bar_key << "\n"
+        << "texture_pack_key = " << s.texture_pack_key << "\n"
         << "menu_button = " << s.menu_bar_button << "\n"
         << "mute_unfocused = " << (s.mute_unfocused ? 1 : 0) << "\n"
+        << "photo_metadata = " << (s.photo_metadata ? 1 : 0) << "\n"
+        << "photo_size = " << s.photo_size << "\n"
+        << "photo_shape = " << s.photo_shape << "\n"
+        << "photo_file = " << s.photo_file << "\n"
         << "draw_distance = " << s.draw_distance << "\n"
         << "active_distance = " << (s.original_active_distance ? "original" : "match") << "\n"
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"
         << "low_latency_frames = " << (s.low_latency_frames ? 1 : 0) << "\n"
         << "skip_cutscenes = " << (s.skip_cutscenes ? 1 : 0) << "\n"
+        << "cutscene_widescreen = " << (s.cutscene_widescreen ? 1 : 0) << "\n"
         << "volume = " << s.volume << "\n"
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"
@@ -831,7 +1087,7 @@ void save() {
         }
     }
     if (fixes::count() > 0) {
-        out << "# Game fixes: 1 the port's, 0 the console's behaviour (Options, Game fixes)\n";
+        out << "# Game fixes: 1 the port's, 0 the console's behaviour (set in the launcher)\n";
         for (int i = 0; i < fixes::count(); ++i) {
             out << fixes::fix(i).key << " = " << (fixes::on(i) ? 1 : 0) << "\n";
         }
@@ -891,6 +1147,11 @@ void set_muted(bool muted) {
     g_gain = gain_now();
 }
 
+void set_quiet(bool quiet) {
+    g_quiet = quiet;
+    g_gain = gain_now();
+}
+
 float output_gain() {
     return g_gain;
 }
@@ -945,6 +1206,12 @@ void step_frame_counter(int by) {
 const char* name(FrameCounter mode) {
     constexpr const char* kNames[] = {"Off", "On", "CPU / GPU"};
     return kNames[std::clamp(static_cast<int>(mode), 0, static_cast<int>(FrameCounter::Count) - 1)];
+}
+
+const char* name(FrameCounterPlace place) {
+    constexpr const char* kNames[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+    return kNames
+        [std::clamp(static_cast<int>(place), 0, static_cast<int>(FrameCounterPlace::Count) - 1)];
 }
 
 const char* name(DisplayMode mode) {

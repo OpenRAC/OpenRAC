@@ -16,8 +16,8 @@ claude mcp add openrac-game -- python3 tools/game_mcp.py \
 ```
 
 `--game`, `--data` and `--levels` (or `OPENRAC_GAME`, `OPENRAC_DATA`, `OPENRAC_LEVELS`) are the
-defaults `game_start` uses; `--plugins` names a `plugins.json` with the mods to run (OpenRAC
-Editor's `editor-runtime` plays its cutscenes and behaviours). On Linux without a display the game
+defaults `game_start` uses; `--plugins` names a `plugins.json` with the mods to run (a map's cutscenes and behaviours
+play without one: the game has their player built in). On Linux without a display the game
 draws off screen (`SDL_VIDEODRIVER=offscreen`).
 
 ## Tools
@@ -61,6 +61,7 @@ asks for ticks.
 | `travel` | `level` | asked |
 | `scene` | `number` | asked: it starts once the player has control |
 | `camera` | `eye` and `look_at`, or `release` | |
+| `review_view` | `eye`, `look_at`, optional `hero_anchor`, optional `lighting`, or `release: true` | Queue the renderer's saved-review freecam in a playable level. Works in a windowed build without the game's camera hook. The explicit anchor uses the developer teleport tool without ground snapping. `lighting` selects `combined`, `coverage` or `original` for the session. Use `release: true` to restore gameplay input, the game camera and the usual lighting mode before advancing the game. |
 | `line` | `from`, `to` | `blocked` |
 | `ground` | `position`, `above`, `depth` | `found`, `position`, `normal`, `surface`, `moby` |
 | `quit` | | the program ends |

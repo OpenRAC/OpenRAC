@@ -153,7 +153,9 @@ void func_0034AD10(gaddr panel) {
 #define SHIP_HUD_(name)                                                                            \
     int name(void) {                                                                               \
         const int side = openrac_game_hud_side();                                                  \
-        side_marker(side);                                                                         \
+        if (side != 0) {                                                                           \
+            hud_side(side, OPENRAC_HUD_STRETCH);                                                   \
+        }                                                                                          \
         const int result = name##__game();                                                         \
         if (side != 0) {                                                                           \
             hud_side(0, 0);                                                                        \
@@ -193,9 +195,14 @@ static inline void openrac_race_hud_end(const int* side) {
     }
 
 RACE_HUD(func_L04_0040AD28)
-RACE_HUD(func_L04_00411298)
 RACE_HUD(func_L04_00417308)
 RACE_HUD(func_L03_003C7018)
+
+/* The results panel at a race's end is one framed window, as a menu is: stretched, its frames and
+ * banners came apart. It stays in the middle, as on the PS2. */
+__typeof__(func_L04_00411298__game()) func_L04_00411298(void) {
+    return func_L04_00411298__game();
+}
 
 /* Tabora's own HUD while driving the Mining Vehicle, from a callback: its radar, and at the bottom
  * its health bar beside the distance to the raritanium. The two bars are drawn side by side and

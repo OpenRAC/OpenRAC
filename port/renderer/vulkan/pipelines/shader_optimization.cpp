@@ -31,13 +31,19 @@ void register_performance_passes(spvtools::Optimizer& optimizer, EShLanguage sta
     // draw, and expression simplification changes pixels between paths that should match.
     // Both failures are isolated to fragment shaders.
     const bool fragment = stage == EShLangFragment;
+
+    // Local store elimination runs on every stage except fragment, for the reason above.
     if (!fragment) {
         optimizer.RegisterPass(spvtools::CreateLocalMultiStoreElimPass());
     }
+
     optimizer.RegisterPass(spvtools::CreateCCPPass());
+
+    // Expression simplification also stays off for fragment shaders, for the reason above.
     if (!fragment) {
         optimizer.RegisterPass(spvtools::CreateSimplificationPass());
     }
+
     optimizer.RegisterPass(spvtools::CreateAggressiveDCEPass(true))
         .RegisterPass(spvtools::CreateVectorDCEPass())
         .RegisterPass(spvtools::CreateDeadInsertElimPass())
@@ -61,6 +67,7 @@ bool optimize_spirv(std::vector<std::uint32_t>& code, std::string& log, EShLangu
 
     const auto environment = code[1] >= kSpirv15 ? SPV_ENV_VULKAN_1_2 : SPV_ENV_VULKAN_1_1;
     spvtools::Optimizer optimizer(environment);
+
     // The synchronous optimizer reports validation and pass failures into the caller's diagnostic.
     const auto diagnostic =
         [&log](
@@ -71,6 +78,7 @@ bool optimize_spirv(std::vector<std::uint32_t>& code, std::string& log, EShLangu
     optimizer.SetMessageConsumer(diagnostic);
     register_performance_passes(optimizer, stage);
     spvtools::OptimizerOptions options;
+
     options.set_preserve_bindings(true);
     options.set_preserve_spec_constants(true);
     std::vector<std::uint32_t> optimized;
@@ -81,6 +89,7 @@ bool optimize_spirv(std::vector<std::uint32_t>& code, std::string& log, EShLangu
     }
 
     spvtools::SpirvTools validator(environment);
+
     validator.SetMessageConsumer(diagnostic);
 
     // Validate the transformed module as well as the optimizer's original input.
@@ -89,6 +98,7 @@ bool optimize_spirv(std::vector<std::uint32_t>& code, std::string& log, EShLangu
     }
 
     code = std::move(optimized);
+
     return true;
 }
 }  // namespace
@@ -97,20 +107,29 @@ bool compile_spirv_for_analysis(
     const glslang::TIntermediate& intermediate, std::vector<std::uint32_t>& code, std::string& log
 ) {
     glslang::SpvOptions options;
+
     options.generateDebugInfo = false;
     // glslang's optional optimizer selects size passes; performance passes run explicitly below.
     options.disableOptimizer = true;
     spv::SpvBuildLogger logger;
+
     glslang::GlslangToSpv(intermediate, code, &logger, &options);
     log += logger.getAllMessages();
+
     return !code.empty();
 }
 
 bool compile_spirv(
     const glslang::TIntermediate& intermediate, std::vector<std::uint32_t>& code, std::string& log
 ) {
-    return compile_spirv_for_analysis(intermediate, code, log)
-           && optimize_spirv(code, log, intermediate.getStage());
+    // Compile to SPIR-V first; the optimiser runs on the result.
+    if (!compile_spirv_for_analysis(intermediate, code, log)) {
+        return false;
+    }
+
+    // Desktop drivers optimize SPIR-V themselves, and AMD's lost glow faces on optimized modules.
+    // Phones' weaker drivers keep the passes.
+    return !OPENRAC_SHADER_OPTIMIZE || optimize_spirv(code, log, intermediate.getStage());
 }
 
 }  // namespace openrac::vkgl::compiler_detail

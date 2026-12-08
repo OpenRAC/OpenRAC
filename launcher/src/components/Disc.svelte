@@ -15,7 +15,7 @@
     small = false,
   }: { game: string; version: string; title: string; idle?: boolean; small?: boolean } = $props();
 
-  const print = $derived(discPrint(game, version));
+  const print = $derived(discPrint(game, version, small));
   /** The print could not be loaded: the label shows instead. */
   let failed = $state(false);
   const name = $derived(titleLines(title));

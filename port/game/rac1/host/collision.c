@@ -536,6 +536,29 @@ static int unbounded(gaddr m) {
            || !isfinite(F32(m + 0xC));
 }
 
+/* Logs the first deleted moby (state 0x80 and up) a query meets on the grid. DeleteMoby takes a
+ * moby off the grid at once, so this should never happen; once it did in expanded RAM, and dead
+ * enemies stayed solid. Like retail, the query still reads the moby. */
+static void warn_if_deleted(gaddr m) {
+    static int warned;
+
+    /* A live moby, or one warning a session is already out. */
+    if (U8(m + 0x20) < 0x80 || warned) {
+        return;
+    }
+
+    char line[128];
+    warned = 1;
+    snprintf(
+        line,
+        sizeof line,
+        "deleted moby left on the collision grid: class %d, state 0x%02x",
+        GREF(int16_t, m + 0xA6),
+        U8(m + 0x20)
+    );
+    openrac_game_warn(line);
+}
+
 /* Query flags 0x80 (type bit 7) and 0x20 (surface id == (flags >> 8) & 0x1F) leave a face out. */
 static inline int face_excluded(uint32_t fl, int ty) {
     return (fl & 0x80 & (uint32_t)ty) != 0
@@ -1517,6 +1540,7 @@ static void line_mobys(
             if (U32(m + 0x94) == 0 || gtz(v) || U32(m + 0x9C) == stamp || unbounded(m)) {
                 continue;
             }
+            warn_if_deleted(m);
             U32(m + 0x9C) = stamp;
             MobyColl c;
             if (!moby_head(m, fl, &c)) {
@@ -1766,6 +1790,7 @@ static void volume_mobys(
                 if (m == ignore || U32(m + 0x9C) == stamp || U32(m + 0x94) == 0 || unbounded(m)) {
                     continue;
                 }
+                warn_if_deleted(m);
                 const V3 bs = vld(m);
                 const float rr = fadd(r, F32(m + 0xC));
                 if (!vol->capsule) {
@@ -2313,6 +2338,7 @@ static int host_sphere_mobys(float a0, gaddr a1, int a2, gaddr a3, gaddr a4) {
                         || unbounded(m)) {
                         continue;
                     }
+                    warn_if_deleted(m);
                     const V3 bs = vld(m);
                     const float rr = fadd(r, F32(m + 0xC));
                     const V3 e = vsub(bs, c);

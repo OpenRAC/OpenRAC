@@ -43,11 +43,14 @@ constexpr Glyph kFont[] = {
 };
 
 const char* glyph(char c) {
+    // The font is short, so a straight search finds a character.
     for (const Glyph& g : kFont) {
+        // The first glyph for the character wins.
         if (g.c == c) {
             return g.rows;
         }
     }
+
     return nullptr;
 }
 
@@ -68,62 +71,99 @@ struct State {
     std::string drawn;            // the text the texture holds
     std::uint32_t drawn_ink = 0;  // and its colours
     std::uint32_t drawn_paper = 0;
-    int width = 0;
+    int width = 0;     // the text's width in the texture
+    int capacity = 0;  // the texture's width: it only grows, so a new text rarely makes a new image
     unsigned texture = 0;
     unsigned framebuffer = 0;
 };
-State s;
 
-// The text as a picture: `ink` glyphs on a `paper` box, top row first.
-std::vector<std::uint8_t> picture(
-    const std::string& text, std::uint32_t ink, std::uint32_t paper, int& width, int& height
+// Returns the counter's state; only the window thread uses it.
+State& state() {
+    static State s;
+
+    return s;
+}
+
+// The text's width in pixels, its box included.
+int text_width(const std::string& text) {
+    return static_cast<int>(text.size()) * kCell - 1 + 2 * kMargin;
+}
+
+// Puts `ink` on the lit pixels of glyph `rows` from column `x` of `rgba`, a picture `width`
+// pixels wide, below its top margin.
+void ink_glyph(
+    const char* rows, int x, int width, std::uint32_t ink, std::vector<std::uint8_t>& rgba
 ) {
-    width = static_cast<int>(text.size()) * kCell - 1 + 2 * kMargin;
-    height = kRows + 2 * kMargin;
+    // Each row of the glyph, top to bottom.
+    for (int r = 0; r < kRows; ++r) {
+        // Each of the glyph's five columns.
+        for (int col = 0; col < 5; ++col) {
+            // Only the glyph's lit pixels take the ink.
+            if (rows[r * 5 + col] == '#') {
+                std::memcpy(
+                    &rgba[(static_cast<std::size_t>(kMargin + r) * width + x + col) * 4], &ink, 4
+                );
+            }
+        }
+    }
+}
+
+// The text as a picture `stride` pixels wide (at least the text's width): `ink` glyphs on a
+// `paper` box, top row first.
+std::vector<std::uint8_t> picture(
+    const std::string& text, std::uint32_t ink, std::uint32_t paper, int stride, int height
+) {
+    const int width = stride;
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height * 4);
+
+    // Every pixel starts as the paper colour.
     for (std::size_t i = 0; i < rgba.size(); i += 4) {
         std::memcpy(&rgba[i], &paper, 4);
     }
+
     int x = kMargin;
-    for (char c : text) {
+
+    // Each character takes one cell, left to right.
+    for (const char c : text) {
+        // A character the font lacks leaves its cell blank.
         if (const char* rows = glyph(c)) {
-            for (int r = 0; r < kRows; ++r) {
-                for (int col = 0; col < 5; ++col) {
-                    if (rows[r * 5 + col] == '#') {
-                        std::memcpy(
-                            &rgba[(static_cast<std::size_t>(kMargin + r) * width + x + col) * 4],
-                            &ink,
-                            4
-                        );
-                    }
-                }
-            }
+            ink_glyph(rows, x, width, ink, rgba);
         }
+
         x += kCell;
     }
+
     return rgba;
 }
 
 // Consumes completed frames once; pending GPU queries remain asynchronous.
 void sample_timings() {
+    State& s = state();
+
     std::size_t back = 0;
 
     // Find the unread suffix, then consume it in frame order.
     while (const stats::Frame* frame = stats::history(back)) {
+        // A frame already read ends the unread run.
         if (frame->serial < s.next_serial) {
             break;
         }
+
         ++back;
     }
 
+    // The unread frames are taken oldest first.
     while (back > 0) {
         const stats::Frame& frame = *stats::history(--back);
+
         // An unfinished query is retried next frame without blocking the GPU.
         if (frame.pending_gpu != 0) {
             break;
         }
+
         s.next_serial = frame.serial + 1;
         const double gpu_ms = frame.gpu_ms();
+
         // Unsupported timers display a dash rather than inventing a zero GPU cost.
         if (gpu_ms >= 0) {
             s.gpu_ms += gpu_ms;
@@ -134,7 +174,10 @@ void sample_timings() {
 
 // Formats each quarter-second sample and starts the next averaging window.
 void update_text() {
+    State& s = state();
+
     const double fps = s.sample.fps();
+
     // FPS and whole-frame milliseconds come from the same displayed intervals.
     if (s.mode == Mode::Basic) {
         s.text = std::format("{:.0f} FPS {:.1f} MS", fps, s.sample.frame_ms());
@@ -143,6 +186,7 @@ void update_text() {
             s.gpu_frames > 0 ? std::format("{:.1f}", s.gpu_ms / s.gpu_frames) : "--";
         s.text = std::format("{:.0f} FPS CPU {:.1f} MS GPU {} MS", fps, s.sample.cpu_ms(), gpu);
     }
+
     s.sample = {};
     s.gpu_ms = 0;
     s.gpu_frames = 0;
@@ -151,8 +195,11 @@ void update_text() {
 }  // namespace
 
 void frame_drawn(std::chrono::steady_clock::time_point now, double swap_seconds, Mode mode) {
+    State& s = state();
+
     using namespace std::chrono;
     stats::set_enabled(stats::Client::FrameCounter, mode == Mode::Timings);
+
     // Changing mode starts a fresh sample without destroying the display texture.
     if (mode != s.mode) {
         s.mode = mode;
@@ -162,52 +209,102 @@ void frame_drawn(std::chrono::steady_clock::time_point now, double swap_seconds,
         s.gpu_frames = 0;
         s.text.clear();
         const stats::Frame* latest = stats::history(0);
+
         s.next_serial = latest ? latest->serial + 1 : 0;
     }
+
     // Hidden counters need no samples or profiler history.
     if (mode == Mode::Off) {
         return;
     }
+
+    // Only the timings mode reads the frame stats.
     if (mode == Mode::Timings) {
         sample_timings();
     }
+
     s.sample.add(duration<double>(now - s.last_shown).count(), swap_seconds);
     s.last_shown = now;
+
     // Four times a second keeps the text responsive and readable.
     if (s.sample.seconds >= 0.25) {
         update_text();
     }
 }
 
-void draw(unsigned framebuffer, int width, int height, std::uint32_t ink, std::uint32_t paper) {
-    if (s.text.empty() || width <= 0 || height <= 0) {
-        return;
-    }
+namespace {
+
+// Makes the texture and its framebuffer on the first draw, binds the framebuffer for reading and
+// sends the text again when it or its colours changed. Returns the text's width in the texture.
+int refresh_texture(std::uint32_t ink, std::uint32_t paper, int h) {
+    State& s = state();
     int w = s.width;
-    int h = kRows + 2 * kMargin;
+
+    // The texture and framebuffer are made on the first draw.
     if (s.texture == 0) {
         glGenTextures(1, &s.texture);
         glGenFramebuffers(1, &s.framebuffer);
     }
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, s.framebuffer);
+
     // The texture is sent again only when the text or its colours changed.
     if (s.text != s.drawn || ink != s.drawn_ink || paper != s.drawn_paper) {
-        const std::vector<std::uint8_t> rgba = picture(s.text, ink, paper, w, h);
-        upload_rgba8(s.texture, w, h, rgba);
+        w = text_width(s.text);
+
+        // A texture of a new size is a new image (and framebuffer) on Vulkan: up to 2 ms on
+        // Adreno when the text's length changed. The width is kept and only grows.
+        if (w > s.capacity) {
+            s.capacity = (w + 63) / 64 * 64;
+        }
+
+        const std::vector<std::uint8_t> rgba = picture(s.text, ink, paper, s.capacity, h);
+
+        upload_rgba8(s.texture, s.capacity, h, rgba);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_NEAREST));
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_NEAREST));
-        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.texture, 0);
+        glFramebufferTexture2D(
+            GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.texture, 0
+        );
         glBindTexture(GL_TEXTURE_2D, 0);
         s.drawn = s.text;
         s.drawn_ink = ink;
         s.drawn_paper = paper;
         s.width = w;
     }
+
+    return w;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
+void draw(
+    unsigned framebuffer,
+    int width,
+    int height,
+    std::uint32_t ink,
+    std::uint32_t paper,
+    Corner corner
+) {
+    const State& s = state();
+
+    // No text or no window has nothing to draw.
+    if (s.text.empty() || width <= 0 || height <= 0) {
+        return;
+    }
+
+    const int h = kRows + 2 * kMargin;
+    const int w = refresh_texture(ink, paper, h);
+
     // Whole pixels of the picture, two to a 448-line frame's line, so the glyphs stay sharp.
     // Include both four-pixel outer margins when fitting the longer timing line.
     const int scale = std::max(1, std::min((height + 224) / 448 * 2, width / (w + 8)));
-    const int x0 = 4 * scale;
-    const int y1 = height - 4 * scale;
+    const bool right = corner == Corner::TopRight || corner == Corner::BottomRight;
+    const bool bottom = corner == Corner::BottomLeft || corner == Corner::BottomRight;
+    const int x0 = right ? width - 4 * scale - w * scale : 4 * scale;
+    const int y1 = bottom ? 4 * scale + h * scale : height - 4 * scale;
+
     // The picture's first row is its top; GL's framebuffer counts rows from the bottom.
     blit_colour(
         "frame counter",
@@ -218,11 +315,16 @@ void draw(unsigned framebuffer, int width, int height, std::uint32_t ink, std::u
 }
 
 void release() {
+    State& s = state();
+
     stats::set_enabled(stats::Client::FrameCounter, false);
+
+    // Nothing was made when the counter never drew.
     if (s.texture != 0) {
         glDeleteTextures(1, &s.texture);
         glDeleteFramebuffers(1, &s.framebuffer);
     }
+
     s = State{};
 }
 

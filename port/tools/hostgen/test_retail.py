@@ -91,6 +91,15 @@ class Pairs(unittest.TestCase):
         self.assertNotIn((-1, 0x100200), r.called(include_jumps=False))
         self.assertIn((-1, 0x100200), r.called())
 
+    def test_pointed_entries_ignore_unaligned_known_starts(self):
+        # A: move v0, zero; mfhi zero; jr ra; nop. B, which a data word names: jr ra; nop. Read
+        # from 0x100001, A's words are a beq past B: an unaligned value called() formed must not
+        # count as a function start that B would be inside (rac3's level 39 state handlers).
+        r = program({0x100000: [0x00001025, 0x00000010, 0x03E00008, 0, 0x03E00008, 0]})
+        r.exe.append(retail.Part("data", 0x00180000, struct.pack("<I", 0x00100010), False))
+        self.assertIn((-1, 0x100010), r.pointed(set(), {(-1, 0x100000)}))
+        self.assertIn((-1, 0x100010), r.pointed(set(), {(-1, 0x100000), (-1, 0x100001)}))
+
     def code(self, r: retail.Retail, starts: dict[int, str]) -> retail.RetailCode:
         return retail.RetailCode(r, {-1: starts}, r.low)
 
@@ -109,6 +118,44 @@ class Pairs(unittest.TestCase):
         self.assertEqual([rel[1] for _, rel in sorted(lui.items())], ["jtbl_00300000", "D_00300010"])
         block = code.get((-1, 0x00100000))[1]
         self.assertEqual(list(block.tables.values()), [table])
+
+    def test_pairs_read_at_once_are_those_read_as_the_code_is_asked_for(self):
+        text = assembler.assemble("func_00100000", 0x00100000, JUMP_TABLE, SYMBOLS)
+        labels = assembler.label_addresses(0x00100000, JUMP_TABLE)
+        words = words_of(text)
+        table = [labels["case0"], labels["case1"], labels["case2"]]
+        r = program({0x00100000: words, 0x00300000: table + [0, 41]})
+        r.levels = {3: [retail.Part("text", 0x00400000, struct.pack(f"<{len(words)}I", *words), True)]}
+        starts = {-1: {0x00100000: "func_00100000"}, 3: {0x00400000: "func_L03_00400000"}}
+        lazy = retail.RetailCode(r, starts, r.low)
+        lines = [(home, a) for home, base in ((-1, 0x00100000), (3, 0x00400000))
+                 for a in range(base, base + 4 * len(words), 4)]
+        expected = [(lazy.get(k)[0].word, lazy.get(k)[0].reloc) for k in lines]
+        for jobs in (1, 2):
+            with self.subTest(jobs=jobs):
+                retail._PAIRS_DONE.clear()
+                early = retail.RetailCode(r, starts, r.low)
+                early.read_pairs(jobs)
+                self.assertEqual(sorted(early._pairs), [(-1, 0x00100000), (-1, 0x00300000), (3, 0x00400000)])
+                self.assertEqual([(early.get(k)[0].word, early.get(k)[0].reloc) for k in lines], expected)
+        # A second reading of the same code with the same starts takes the answers worked out.
+        again = retail.RetailCode(r, starts, r.low)
+        again.read_pairs(2)
+        self.assertIs(again._pairs[(-1, 0x00100000)], early._pairs[(-1, 0x00100000)])
+        moved = retail.RetailCode(r, {**starts, 3: {0x00400004: "func_L03_00400004"}}, r.low)
+        moved.read_pairs(1)
+        self.assertIsNot(moved._pairs[(3, 0x00400000)], early._pairs[(3, 0x00400000)])
+
+    def test_called_is_read_again_for_other_code(self):
+        r = program({0x100000: [0x0C040040, 0, 0x08040080, 0],
+                     0x100100: [0x03E00008, 0], 0x100200: [0x03E00008, 0]})
+        first = r.called()
+        first.clear()
+        self.assertIn((-1, 0x100200), r.called())
+        other = program({0x100000: [0x0C040080, 0, 0, 0],
+                         0x100100: [0x03E00008, 0], 0x100200: [0x03E00008, 0]})
+        self.assertNotIn((-1, 0x100100), other.called())
+        self.assertIn((-1, 0x100200), other.called(include_jumps=False))
 
     def test_a_levels_six_digit_name_starts_nothing_in_the_executable(self):
         # Going Commando's level 2 C calls func_316150, level 2's function at that address. In
@@ -209,6 +256,26 @@ class Pairs(unittest.TestCase):
         # Any other executable is read as it is.
         plain = retail.Retail(elf([(0x00800000, struct.pack("<2I", 0x03E00008, 0) + b"WAD!")]), {}, 0x00200000)
         self.assertEqual((plain.entry, [p.base for p in plain.exe]), (0x00800000, [0x00800000]))
+
+    def test_deadlocked_packed_sections(self):
+        # Synthetic records in the 17-section boot layout, including metadata, VU code and BSS.
+        payload = b"".join(struct.pack("<I", index) for index in range(17))
+        sections = [{"offset": index * 4, "address": 0x00100000 + index * 4,
+                     "bytes": 4, "type": 8 if index in (5, 8) else 1}
+                    for index in range(17)]
+        entry = sections[2]["address"]
+        parts = retail.packed_parts(payload, {"sections": sections, "entry_point": entry})
+        expected = [
+            (2, "core.text", True), (3, "core.data", False), (4, "core.rdata", False),
+            (6, "core.lit", False), (7, ".lit", False), (9, ".data", False),
+            (10, "lvl.vtbl", False), (11, "lvl.camvtbl", False), (12, "lvl.sndvtbl", False),
+            (13, ".text", True), (14, "patch.data", False), (15, "net.text", True),
+            (16, "net.nostomp", False),
+        ]
+        self.assertEqual(parts, [
+            retail.Part(name, sections[index]["address"], struct.pack("<I", index), code)
+            for index, name, code in expected
+        ])
 
     def _file(self, text: str) -> Path:
         d = Path(tempfile.mkdtemp())

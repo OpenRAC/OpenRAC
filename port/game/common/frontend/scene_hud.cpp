@@ -281,6 +281,7 @@ void retain_background(SceneFrame& frame) {
     if (owner.overdraw) {
         owner.hold_last_world = false;
         input.keep_colour = true;
+        input.over_last_picture = true;
         return;
     }
 
@@ -309,11 +310,12 @@ void retain_background(SceneFrame& frame) {
     // its whole length: every pose it had shown stayed on the screen, over the level's last frame.
     if (first && has_camera && (scene.draws & kLevelLayers) != 0 && width > 0 && height > 0) {
         const bool temporal = frame.temporal;
-        input.before_hud = [&owner, &scene, width, height, temporal]() {
+        input.before_hud = [&owner, &scene, temporal](const renderer::RenderTarget& target) {
             // Size changes invalidate the retained world attachment.
-            if (owner.last_world.width() != width || owner.last_world.height() != height) {
+            if (owner.last_world.width() != target.width
+                || owner.last_world.height() != target.height) {
                 std::string error;
-                if (!owner.last_world.create_colour(width, height, error)) {
+                if (!owner.last_world.create_colour(target.width, target.height, error)) {
                     log::warn("world snapshot unavailable: {}", error);
                     return;
                 }
@@ -325,7 +327,7 @@ void retain_background(SceneFrame& frame) {
             if (!temporal && !owner.renderer->hud_reads_depth()
                 && gl::glInvalidateFramebuffer != nullptr) {
                 const gl::GLenum dropped[] = {gl::GL_DEPTH_ATTACHMENT, gl::GL_STENCIL_ATTACHMENT};
-                gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, owner.frame.id());
+                gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.framebuffer);
                 gl::glInvalidateFramebuffer(gl::GL_FRAMEBUFFER, 2, dropped);
             }
 #if defined(OPENRAC_VULKAN)
@@ -334,11 +336,11 @@ void retain_background(SceneFrame& frame) {
             if (!temporal && !owner.renderer->hud_draws() && gl::is_vulkan()
                 && owner.frame.samples() > 1 && !owner.frame.resolves_itself()
                 && !owner.frame.samples_let_go()
-                && vkgl::resolve_dropping_samples(owner.frame.id(), owner.frame.resolve_target())) {
+                && vkgl::resolve_dropping_samples(target.framebuffer, target.resolve_framebuffer)) {
                 owner.frame.samples_dropped();
             }
 #endif
-            owner.frame.blit_to(owner.last_world.id(), width, height);
+            owner.frame.blit_to(owner.last_world.id(), target.width, target.height);
             owner.last_world_tick = scene.frame;
             // A world under a menu: the menu's picture of the frame (read back once as it opened)
             // is drawn from this one, so the world goes on behind it.

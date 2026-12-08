@@ -18,6 +18,7 @@
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/coordinator_protocol.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
+#include "enhanced/tools/baker/planning/coverage_hints.h"
 #include "enhanced/tools/baker/planning/region_plan.h"
 #include "enhanced/tools/baker/sources/activation.h"
 
@@ -91,7 +92,7 @@ json::Value seed_plan(const ProbeBatchOptions& options, const json::Value& reque
     const auto environment =
         load_level_bake_profile(options.level_directory, options.level_overrides).environment;
     const bool reflections =
-        environment.enabled
+        environment.uses_floor_placement()
         && (environment.require_full_coverage
             || std::filesystem::is_regular_file(request["whitelist"].string()));
 
@@ -356,6 +357,9 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
     }
 
     fields["region_settings"] = settings;
+    if (!settings["coverage_hints"].items().empty()) {
+        fields["gi_hint_fit_version"] = parsed(std::to_string(kGiHintFitVersion));
+    }
     fields["placement_algorithm"] = parsed("5");
     fields["bake_profile"] = request["profile"];
     fields["scene_hash"] = request["scene_hash"];
@@ -370,6 +374,7 @@ Result<std::string> prepare_final_plan(
     // Source, protocol and filesystem failures cross the public boundary as one error.
     try {
         const profiling::Zone timing("Assemble final bake plan");
+        validate_gi_hints(request["region_settings"]["coverage_hints"]);
         const auto report = complete_report(options, request);
         const auto& settings = request["region_settings"];
         const auto& regions = report["regions"];
@@ -400,6 +405,13 @@ Result<std::string> prepare_final_plan(
              )},
             {"coarse", request["coarse"]}
         };
+
+        if (!settings["coverage_hints"].items().empty()) {
+            if (!settings["enabled"].boolean()) {
+                throw std::runtime_error("GI coverage hints require enabled dense regions");
+            }
+            fields["coverage_hints"] = settings["coverage_hints"];
+        }
 
         // Coarse bounds are optional, preserving the scene-wide fallback for empty local plans.
         if (!bounds.empty()) {

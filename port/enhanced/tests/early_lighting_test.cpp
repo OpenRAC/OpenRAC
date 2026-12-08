@@ -68,6 +68,7 @@ uniform int use_cache;
 uniform int show_hits;
 uniform int show_hero;
 uniform int show_cloud_edge;
+uniform int show_fill_shadow;
 uniform int empty_guides;
 uniform sampler2D source_depth;
 uniform mat4 view;
@@ -110,8 +111,9 @@ void main() {
     vec4 light = vec4(0);
     float hero_visibility = 1.0;
     float cloudy_sun = 1.0;
+    float fill_visibility = 1.0;
     bool hit = use_cache != 0
-        && early_surface(eye, normal_view, light, hero_visibility, cloudy_sun);
+        && early_surface(eye, normal_view, light, hero_visibility, cloudy_sun, fill_visibility);
     bool covered = hit;
     if (show_hits != 0) {
         colour = vec4(hit ? 1 : 0, covered ? 1 : 0, 0, 1);
@@ -126,6 +128,11 @@ void main() {
     }
     if (hit && !hero_shadow_applies(normal)) {
         hero_visibility = 1.0;
+    }
+    if (show_fill_shadow != 0) {
+        float fill = hit ? fill_visibility : fill_shadow_visibility(world, normal);
+        colour = vec4(light.a, fill, 0, 1);
+        return;
     }
     if (empty_guides != 0 && !hit) {
         cloud_sun_attenuation = cloud_shadow_visibility(world, light.a);
@@ -213,6 +220,7 @@ void check() {
     glActiveTexture(GL_TEXTURE0);
     float ao_strength = 0;
     int hero_mode = 0;
+    int fill_mode = 0;
     lighting::EarlyLighting early;
     renderer::TexturePool textures;
     unsigned vao = 0;
@@ -270,6 +278,22 @@ void check() {
         glActiveTexture(GL_TEXTURE0 + 7);
         glBindTexture(GL_TEXTURE_2D, shadow.depth_texture());
         glActiveTexture(GL_TEXTURE0);
+        glUniform1f(
+            shader.uniform("fill_shadow_end"),
+            fill_mode == 1   ? 128.f
+            : fill_mode == 2 ? 1.f
+                             : 0.f
+        );
+        glUniform1i(shader.uniform("ship_fill_shadow_enabled"), fill_mode == 2 ? 1 : 0);
+        if (fill_mode != 0) {
+            glUniformMatrix4fv(shader.uniform("sun_shadow_matrix[2]"), 1, GL_FALSE, matrix.data());
+            glUniformMatrix4fv(shader.uniform("sun_shadow_matrix[3]"), 1, GL_FALSE, matrix.data());
+            glUniform1i(shader.uniform("sun_shadow_map2"), 9);
+            glUniform1i(shader.uniform("sun_shadow_map3"), 9);
+            glActiveTexture(GL_TEXTURE0 + 9);
+            glBindTexture(GL_TEXTURE_2D, shadow.depth_texture());
+            glActiveTexture(GL_TEXTURE0);
+        }
     };
     for (const auto size : {std::array{37, 23}, std::array{19, 17}}) {
         const auto [width, height] = size;
@@ -316,7 +340,7 @@ void check() {
                     ));
                 };
                 render_cache();
-                state.early_lighting = true;
+                state.early_lighting = early.cache();
                 const auto draw = [&](bool cache,
                                       int hits,
                                       int translucent = 0,
@@ -334,6 +358,7 @@ void check() {
                     glUniform1i(sample.uniform("show_hits"), hits);
                     glUniform1i(sample.uniform("show_hero"), hero_view ? 1 : 0);
                     glUniform1i(sample.uniform("show_cloud_edge"), cloud_edge ? 1 : 0);
+                    glUniform1i(sample.uniform("show_fill_shadow"), fill_mode != 0 ? 1 : 0);
                     glUniform1i(sample.uniform("empty_guides"), fixture == 4 ? 1 : 0);
                     glUniform1i(sample.uniform("hero_shadow_receiver"), self ? 1 : 0);
                     glUniform1i(sample.uniform("translucent_pass"), translucent);
@@ -492,6 +517,26 @@ void check() {
                     input.cloud_shadows.enabled = false;
                     CHECK(draw_cached() == actual);
                     if (!shadows) {
+                        // Check both fill projections independently of the sun in the cache.
+                        glBindFramebuffer(GL_FRAMEBUFFER, shadow.id());
+                        glDepthMask(GL_TRUE);
+                        glClearDepth(1.0);
+                        glClear(GL_DEPTH_BUFFER_BIT);
+                        input.space_shadows = true;
+                        for (int mode : {1, 2}) {
+                            fill_mode = mode;
+                            const auto cached = draw_cached();
+                            const auto direct = draw(false, false);
+                            CHECK(cached[0] == 255 && cached[1] <= 1);
+                            CHECK(std::abs(int(cached[1]) - int(direct[1])) <= 1);
+                        }
+                        fill_mode = 0;
+                        input.space_shadows = false;
+                        glBindFramebuffer(GL_FRAMEBUFFER, shadow.id());
+                        glDepthMask(GL_TRUE);
+                        glClearDepth(.75);
+                        glClear(GL_DEPTH_BUFFER_BIT);
+                        CHECK(draw_cached() == actual);
                         CHECK(draw(true, 2)[0] == 128);
                         input.early_lighting_quality = renderer::EarlyLightingQuality::Normal;
                         const auto normal = draw_cached();

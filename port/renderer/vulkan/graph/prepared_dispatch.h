@@ -12,13 +12,13 @@
 namespace openrac::vkgl::detail {
 // Descriptors and offsets borrow frame storage; graph bindings pin sampled image allocations.
 struct PreparedDispatch {
-    VkPipeline pipeline =
-        VK_NULL_HANDLE;  // Program-owned pipeline, stable through scoped execution.
+    // Program-owned pipeline, stable through scoped execution.
+    VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;      // Matching immutable program layout.
     VkDescriptorSet descriptors = VK_NULL_HANDLE;  // Frame-pool descriptor allocation.
-    std::uint32_t uniform_offset = 0;  // Frozen offset of the frame's loose uniform upload.
-    bool dynamic_uniforms = false;     // Whether the layout takes the frozen dynamic offset.
-    renderer::graph::Dispatch command{};
+    std::uint32_t uniform_offset = 0;     // Frozen offset of the frame's loose uniform upload.
+    bool dynamic_uniforms = false;        // Whether the layout takes the frozen dynamic offset.
+    renderer::graph::Dispatch command{};  // The group counts.
 };
 
 // Records only the frozen bindings and dispatch; graph entry barriers already establish visibility.

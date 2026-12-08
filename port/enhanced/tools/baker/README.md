@@ -14,6 +14,247 @@ and replaces stale data only after a successful bake. `--dry-run` lists validate
 override transport or encoding. Source inputs are retained by level export. Missing inputs or a
 required water profile need a fresh export.
 
+## Whole-game lighting review
+
+Use this workflow for RAC1 and RAC2. The current baker owns automatic probe placement; review
+the completed placement and rendered lighting before adding authored coverage. A successful
+bake establishes valid assets, not that every gameplay view looks good.
+
+### 1. Establish a reproducible baseline
+
+Build the game and baker from the revision under review. Prepare current exports with the
+matching game/disc profiles, then bake into a new baseline directory. Keep that export and bake
+together: preparation can write lighting inputs beside the exported manifest. Use a separate
+export copy and output directory for candidates so the baseline remains reproducible.
+
+Record the game/disc, source commit, exporter format, baker identity, profile changes, quality
+options and graphics settings. Keep the batch result and per-level verification records.
+Distinguish verified scenes with no geometry or disabled features from missing or failed bakes.
+After a baker or profile change, revalidate caches before using them as the current baseline.
+
+### 2. Audit final placement, not preliminary bounds
+
+Use the following evidence for each level:
+
+| Evidence | What to inspect |
+|---|---|
+| `bake-all-result.json`, `openrac-bake.json`, `bake-result.json` | Completion, identity and registered assets. Check scene-specific feature availability. |
+| `sparse.orpg.regions.json` and its registered `.orpg` files | Actual final dense grids, including their orientation, dimensions and valid probes. Decode compressed assets through the native readers. |
+| `spatial-watershed.json` and its connection chunks | Reachable layered basins, portals, rejected spans and fitted volumes. Check that the report describes production placement rather than an experimental preview. |
+| `placement-islands.json` | Sample positions, basin ownership and the association between basins and final grids. |
+| `environment-placement-report.json` | Reflection receiver misses, ownership conflicts, tolerated misses, and the separate area-weighted surface audit. |
+| `gi-coverage-hints.json`, when produced | Verified support at samples used to fit authored GI hints. |
+| Interior inference, emission and density reports, when produced | Lighting-label ambiguity, emitter candidates and adaptive-density decisions. Missing optional reports mean unavailable evidence, not zero defects. |
+
+`seed-plan.json` remains useful for inputs and planning diagnostics. Its `regions` list is not
+the authoritative list of final watershed grids: it can be empty while the verified bake
+registers dense grids. Axis-aligned bounds also do not describe rotated grids or establish
+usable probe support. Do not treat preliminary region counts or bounds hits as GI coverage.
+
+Run the read-only report reader against one completed level:
+
+```sh
+python3 port/enhanced/tools/baker/lighting_review.py audit <bake>/level_02 \
+  --baker port/build/enhanced/openrac-enhanced-baker --output build/maktar-audit.json
+```
+
+On Windows, add `.exe` to the baker path. `--output` writes a new UTF-8 report and refuses to
+overwrite an existing file. The optional `--baker` enables grid header inspection, including
+native decompression of LZ4 assets and all three rotation components. Without it, only registered
+file presence and report metadata are inspected. Neither mode reruns payload verification,
+checks current cache compatibility or measures usable GI support; those results remain explicit
+unknowns. Registration, report versions and cross-report game/level identities are checked.
+
+Generate a bounded receiver set from the matching export and production watershed reports:
+
+```sh
+python3 port/enhanced/tools/baker/lighting_review.py receivers \
+  <exports>/level_02 <bake>/level_02 build/maktar-receivers.json
+python3 port/enhanced/tools/baker/lighting_review.py audit <bake>/level_02 \
+  --baker port/build/enhanced/openrac-enhanced-baker \
+  --gi-receivers build/maktar-receivers.json --output build/maktar-support.json
+```
+
+`receivers` selects up to 32 collision triangle centres per basin near ownership floors. Geometric
+normals face the nearest floor plus one unit. For basins without such candidates, it projects
+watershed **span floors**, rather than air-cell heights, onto walkable collision triangles and
+uses upward-facing geometric normals. `--per-basin N` changes the budget. Selection is deterministic
+for unchanged inputs and budgets; exceeding the native 16,384-receiver limit fails with a request
+to lower the budget rather than silently dropping basins.
+
+The JSON records per-basin supplements, unvisited basin IDs, the scene identity and SHA-256 hashes
+of the manifest, collision and placement reports. It requires a verified bake with matching
+game, disc version, level and manifest hash, and rejects modded bakes whose collision overrides
+are unavailable to this command. This checks manifest identity, not full source/cache freshness;
+keep the original export/bake pair unchanged. No collision match leaves a basin explicitly
+unvisited. No matches anywhere is an error, not a successful coverage audit. Output files are
+created exclusively and existing files are preserved. Generation does not measure GI support,
+create authored volumes or change lighting.
+
+For a verified `scene` strategy whose resolved settings explicitly disable dense regions,
+`receivers` instead samples exported terrain and static tie instances. It applies each instance's
+world transform, then uses a fixed-hash reservoir weighted by triangle area. Each selected
+triangle contributes both geometric face normals. `--scene-samples N` sets the total budget
+(default 1,024; even values from 2 through 16,384). Geometry and placement hashes accompany the
+selection. This handles RAC2's Feltzin, Hrugis, Gorn and Wupash scenes without inventing walkable
+basins or relying on Wupash's minimal collision mesh. Missing watershed reports in ordinary
+gameplay bakes still fail; they do not automatically activate scene sampling.
+
+These samples include hidden faces and do not test alpha cutouts, visibility, moving ships or
+flight paths. Basin counts are `null`, meaning not applicable, rather than zero visited basins.
+Sparse-only support is expected for this explicit strategy; missing support remains a finding.
+Per-view counts still retain the actual sparse classification. Appearance needs runtime review.
+
+Run generation and native support auditing across an export/bake pair with:
+
+```sh
+python3 port/enhanced/tools/baker/lighting_review.py batch <exports> <bakes> build/rac2-review \
+  --baker port/build/enhanced/openrac-enhanced-baker
+```
+
+Use `--level N` repeatedly to select levels, or omit it to discover the union of exported scenes,
+baked scenes and entries in `bake-all-result.json`. Explicitly selected or scheduled missing
+levels remain failures. `--per-basin N` controls receiver budgets for every level. The output
+must be a new directory separate from both inputs; an existing directory is never overwritten.
+
+The runner processes levels sequentially and continues after individual failures. It saves
+`summary.json` before starting and after each level using a temporary file and replacement.
+Pending entries remain visible if interrupted; start a new output directory for another run.
+Per-level `receivers.json`, `audit.json` and `findings.json` retain the full evidence, including
+geometry and view results for missing/sparse-only receivers. The summary records the native
+baker's SHA-256, aggregate receiver/view counts, unsampled basins and separate reflection metrics.
+
+Statuses are `pending`, `audited`, `empty` or `failed`. `empty` requires a verified empty bake,
+a matching manifest hash and an export with zero geometry triangles; it does not mean missing GI.
+Scenes with disabled GI or unavailable required placement evidence fail rather than silently
+receiving a successful coverage result. Explicit scene-wide sparse GI uses the static-surface
+sampler above even when authored hints add dense grids. The expected support and sampling method
+appear in each summary entry. When the bake registers a structure placement report, `findings.json`
+includes its interior and exterior receiver coverage and sampled miss positions. The native
+scene-wide sample treats sparse as sufficient, while structure coverage measures local dense support.
+Aggregate `gi_counts_by_expected_support` separates scene-wide sparse GI from levels that expect
+dense coverage, while `gi_counts` retains the combined raw measurements.
+`complete` means all scheduled levels were attempted.
+Exit status is 1 if any level failed and 0 otherwise; coverage findings remain in the reports
+and do not change the exit status. **Audited does not mean visually approved**. As with individual
+audits, this command does not rebake or establish current source/cache compatibility.
+
+To measure GI support, supply explicit surface receivers to the native command, or pass the same
+file to `lighting_review.py audit` with `--baker BAKER --gi-receivers RECEIVERS.json`:
+
+```sh
+openrac-enhanced-baker --audit-gi <bake>/level_02 --receivers receivers.json
+```
+
+```json
+{
+  "version": 1,
+  "game_version": "rac2-ntsc",
+  "level": 2,
+  "normal_bias": 0.5,
+  "view_bias": 0.5,
+  "receivers": [{"position": [10, 20, 30], "normal": [0, 0, 1]}]
+}
+```
+
+The command decodes the final registered GPU assets, including LZ4 and compressed texture planes,
+and samples each receiver with the existing CPU capture reference. It preserves the three-grid
+limit, valid-support ranking, rotated grids, visibility and sparse fallback. Normals are normalized;
+positions must be finite world coordinates. Supply 1 through 16,384 receivers. The two optional
+biases default to 0.5 world units and accept values from 0 through 16; match runtime settings when
+comparing captures. An optional `selection` object is copied to the report to retain sampling
+budget, input hashes and domain limitations.
+
+JSON output includes per-receiver results for five reference view directions, contribution
+weights, linear irradiance, confidence and coverage. Counts are **receiver/view pairs**, classified
+as dense-only, mixed dense/sparse, sparse-only or missing. Classification follows actual blending,
+not brightness: valid black or occluded dense light does not become a sparse fallback or a missing
+sample. Inspect confidence and irradiance separately when judging darkness. The command writes
+only stdout, rejects inconsistent registry/asset identities, and does not rebake or alter sources.
+
+This is an offline CPU reference, not proof of runtime camera residency, temporal region fades or
+GPU pixel coverage. A bounded collision-surface sample is a proxy for rendered surfaces; record
+unvisited basins and excluded geometry. Follow up missing or sparse-only results with runtime
+coverage views before adding authored grids.
+
+Keep GI support, reflection receiver coverage and reflection surface coverage separate. Zero
+uncovered reflection receivers does not imply that every visible wall or object is strongly
+covered. Likewise, reflection placement reports do not establish diffuse GI coverage.
+
+### 3. Select representative views from the completed layout
+
+Build a review queue with views inside reachable basins and on both sides of important portals.
+Include distinct elevations, indoor/outdoor transitions, narrow passages, shafts, water/shore
+boundaries and gameplay paths outside ordinary floor coverage. Add views near reported failures,
+weak reflection surfaces and lighting-label conflicts. Space arenas and level-wide reflection
+profiles need ship routes and views of distant geometry rather than floor-only sampling.
+
+Choose camera positions in collision-checked free space; a basin centroid can lie inside geometry.
+Use basin IDs as references within one bake, not as stable identities across rebakes. Retain world
+positions, camera facing, relevant surface normals and a stable review-task ID for comparisons.
+Record a sampling budget and unvisited areas so a short route is not reported as full coverage.
+
+Today these views can be selected in the offline inspector and stored in the
+[Meat Proxy Review queue](../../../../docs/port/DEBUGGING.md#meat-proxy-review).
+Automated watershed-based camera selection is a tooling follow-up, not an existing command.
+
+### 4. Capture and classify problems
+
+Capture Enhanced combined lighting and its GI coverage diagnostic from the saved cameras. Use
+direct/indirect views to investigate suspect lighting, and Classic captures as references for
+mood and readability. Keep camera, aspect, output resolution, settings and capture timing fixed;
+allow loading and temporal history to settle. Flag animation or gameplay differences separately.
+
+Classify each issue before changing profiles:
+
+- **Missing usable GI:** inspect final grids, probe validity, selection and visibility. A dark
+  surface with valid coverage may instead have insufficient light sources.
+- **Reflection support:** distinguish receiver misses, weak surface coverage and material response.
+- **Lighting mood or leakage:** inspect environment labels, actual emitters, doorway connectivity
+  and directional lights.
+- **Material response:** check emission, glass/transmission and roughness separately from GI.
+
+For a numerical GI audit, use `--audit-gi` with representative surface positions and normals.
+The existing hint checks cover only their fitted samples. Whole-level receiver selection and
+automatic camera-route generation remain follow-ups. Confirm offline findings with runtime
+coverage views rather than recreating shader selection in Python.
+
+### 5. Make targeted corrections and compare
+
+Let watershed placement handle ordinary reachable spaces. Add authored coverage or shaft hints
+only for demonstrated gaps visible from playable space. A collision receiver, watershed floor,
+or unobstructed close-up camera is not evidence that the player can see the surface. Before
+authoring a fix, save a standing-height view on a confirmed gameplay route (for example near a
+crate, vendor or spawn), check the continuous ground path and sightline, and confirm the floor
+in the running game. Compare Enhanced, coverage and Classic from that same view. Inside-prop,
+buried and other inaccessible views are diagnostic only; do not add coverage or fill lights
+just to improve them. Neighbor checks must also use gameplay-visible views.
+
+Change interior environments, emitters, directional lights or
+materials when the defect is lighting rather than allocation. Do not blend Classic diffuse
+lighting into Enhanced to match the reference.
+
+Rebake affected candidate levels and recapture the saved views. Compare support at the same
+world-space receivers, reflection metrics, memory cost and adjacent surfaces for leaks or spill.
+When placement samples change, report unmatched samples instead of comparing basin IDs or
+silently dropping them. Keep numerical verification and visual verdicts separate.
+
+`lighting_review.py suggest` and `draft` can assist with interior lighting labels. `compare`
+reports final registry audits for watershed bakes and suppresses preliminary-bounds coverage
+verdicts. It also reports unmatched floor positions when sampling changes. Its older-format
+bounds comparison is labelled as nominal containment. Attach native receiver measurements with
+`audit --gi-receivers`; neither comparison alone approves the appearance or usable GI coverage
+of an entire level.
+
+For RAC2, the existing [26-level tours](../../../../docs/port/REGRESSION.md#the-tours-of-going-commando-and-up-your-arsenal)
+provide loading/gameplay regression checks. They are not comprehensive lighting routes.
+The older `port/tools/regress/survey.py` is RAC1-only and surveys pass visibility; extending it
+for RAC2 should use the production watershed evidence above, not just scattered floor triangles.
+Retain unresolved cases in the review queue, and commit accepted corrections to the matching
+tracked profiles rather than only to local exports.
+
+## Bake outputs and inspection
+
 Lossless LZ4 storage compression defaults on in the baker and launcher. Each published
 `.orpg` or `.orpe` file uses a checksummed LZ4 frame when it reduces the file size.
 Filenames and GPU payloads are preserved, and readers accept both plain and wrapped assets.
@@ -46,17 +287,74 @@ To inspect reflection captures, influence boxes and linked receivers over the co
 openrac-enhanced-baker --debug-preview-from /cache/ntsc/level_01 --level-dir /exports/ntsc/level_01
 ```
 
-Open `bake-preview.html` in the bake directory. **View** switches between **Reflection**, **GI**
-and **Layered watershed**. The page works offline and includes exported collision geometry,
+Open `bake-preview.html` in the bake directory. Switch between **Reflections**, **GI probes** and
+**Watershed** at the top. The page works offline and includes exported collision geometry,
 so keep the preview and its data local. Use `--no-prototypes` to skip regenerating experimental
 placement overlays. A native `--batch-output` run can generate the page with `--debug-preview`.
 
-Use **Pick** to select captures, GI grids, watershed islands, collision pieces, area routes,
-cells or portals. **F** frames the selection. The JSON copy controls export the selected record,
+Use **Pick** above the scene to select captures, GI grids, watershed islands, collision pieces,
+area routes, cells or portals. **F** frames the selection. The **Inspector** copies the selected record,
 including probe dimensions and classification counts for GI, and influence and projection bounds
-for reflection. **Config** adjusts overlay opacity and restores the default camera. The camera
-and movement speed are remembered per preview path. Hold the right mouse button and scroll to
-adjust fly speed. Ordinary scrolling zooms.
+for reflection. **Display** groups overlays and opacity sliders. Use **Reset camera** above the
+scene to restore the default camera. The selected view, camera and movement speed are remembered
+per preview path.
+Hold the right mouse button and scroll to adjust fly speed. Ordinary scrolling zooms.
+
+In **GI probes**, open **Structure hints** to author a group of collision pieces. Use **Pick
+pieces** to add surfaces to the selected group, choose its viewport colour, and place interior
+or exterior seeds at the perspective camera position. Seed coordinates are editable. **Frame
+structure** centres the grouped pieces and seeds. Drafts can be imported or downloaded as
+`structure-hints.json`, and previews load that file from the level export when present.
+Set **Interior probe spacing** and **Exterior probe spacing** independently in world units.
+Smaller spacing means denser probes. The JSON fields are `interior_spacing` and
+`exterior_spacing`. Both are optional. A legacy `spacing` value supplies the previous defaults
+and the analysis voxel pitch. With no legacy value, the default probe spacings are 3 inside
+and 8 outside. Clearing either control restores its default.
+Run `openrac-enhanced-baker --structure-preview PREVIEW_DIR --level-dir LEVEL_DIR` to check
+seed clearance, enclosure, direct contacts and the proposed probes before baking. Generate a
+debugger page for that output with `--debug-preview-from PREVIEW_DIR --level-dir LEVEL_DIR
+--no-prototypes`. Contact additions are coral, rejected seeds are red, and the structure's
+planned interior and exterior probes can be shown separately from baked grids.
+
+Scene-strategy bakes retain their coarse grid and add the fitted structure boxes. Exterior seeds
+identify nearby air and visible exterior faces. Interior seeds flood connected air cells near
+the structure through collision-checked links. The exterior band limits exterior candidates.
+Modded bakes use the prepared `bake-inputs/collision.glb` when present. If it changes a picked
+triangle's index, piece ID or vertices, update the pick against the replacement collision before baking.
+Interior candidates use an independent eight-unit distance to selected surfaces. Interior faces
+need a clear path from the reachable air, so connected corridors can be lit around corners.
+The voxel pitch is finer than the output probe spacing. Interior links require player clearance.
+The baker uses the shared 3D clearance watershed, refines basins by surface visibility,
+and fits each region with the shared GI box fitter. The debugger
+shows the fitted boxes and probe positions. Interior boxes retain one probe step of padding
+around the supported lattice and drop empty outer planes beyond it. Probes require collision-clear
+support from their assigned cells, and relocations must stay on the approved side. `structure-placement.json` records
+the cells, basins, boxes and same-side support sampled after transport.
+
+For a straight vertical shaft, open **GI probes** → **GI coverage hints**.
+
+1. Set two points inside the openings and choose horizontal and vertical spacing in world units.
+   **Pick start** and **Pick end** use collision. In top view, enter Z first to pick XY in that
+   plane. **Move start**, **Move end**, or a click on an endpoint shows its handles. Drag an arrow
+   along one axis or a square within a plane.
+2. **Preview fit** estimates the grid and probe count in the background. **Frame preview** brings
+   the grid into view. **Individual probes** shows both baked and preview positions. Red marks
+   show a failed fit or a gap measured by the last bake.
+3. **Link level folder** selects the export containing `manifest.json`. The editor checks its
+   game, version and level. **Save hints** updates `probe-bake.json` and preserves its other
+   settings. The browser remembers the folder and may ask for permission again on **Load profile**.
+   With a browser that lacks folder access, use **Load profile** and **Download probe-bake.json**
+   to edit the copy beside the manifest. Rebake after saving.
+
+Each `regions.coverage_hints` entry stores `start` and `end` XYZ coordinates plus
+`horizontal_spacing` and `vertical_spacing`. The baker searches up to 32 world units sideways
+for walls, bridges isolated openings backed by neighbouring hits, and checks the finished grid
+at the requested spacing. `gi-coverage-hints.json` records fit failures, budget limits and
+measured gaps.
+
+Automatic dense GI grids can grow by one probe layer per face when nearby visible surfaces
+sample mainly coarse GI in a grid's fade band. The planner targets a 90% dense blend and checks
+the per-grid probe budget before growing a volume. The bake log reports the added probes.
 
 **Geometry** switches between solid shading, feature edges, wireframe and hidden geometry.
 Overlays behind collision fade by default. **Playable evidence** shows gameplay anchors,

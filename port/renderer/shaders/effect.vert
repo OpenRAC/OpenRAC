@@ -18,10 +18,16 @@ uniform mat4 view;
 // A fogged strip's F line (EffectStrip::fog: slope per integer unit of depth, offset, lower and
 // upper clamp), as the world programs compute F (world_common.glsl, fog_coefficient).
 uniform vec4 fog_line;
+// 1: cut at the near plane (quads, as the game's quad clipper cuts). 0: cut only just in front of
+// the camera (strips): the game's strip programs keep geometry nearer than the port's near plane.
+uniform int near_cut;
 
 out vec3 v_world;
 out vec3 v_stq;
 out vec4 v_colour;  // the chip's units: 0..255, 0x80 = 1.0 when modulating
+// The GS shades linearly on the screen, GL in the world: v_colour goes out times w and this holds
+// w, so v_colour / v_colour_w (direct.frag) is linear on the screen, also where GL cuts a triangle.
+out float v_colour_w;
 out float v_fog;
 
 void main() {
@@ -39,6 +45,12 @@ void main() {
     // a strip the game lays on a surface it drew before, a few millimetres apart (Kalebo III's dome
     // glass over its fading panes), passes there as on the GS instead of tearing in and out of it.
     gl_Position.z += 6.0e-7 * gl_Position.w;
+    // Drawn with depth clamp, which drops the near and far planes: without a cut, a quad or strip
+    // passing the camera stretches over the screen. Quads are cut at the near plane (z = w here),
+    // strips just in front of the camera, so a liquid near it reaches the screen's edge.
+    gl_ClipDistance[0] = near_cut != 0 ? gl_Position.w - gl_Position.z : gl_Position.w - 1.0e-3;
+    v_colour *= gl_Position.w;
+    v_colour_w = gl_Position.w;
 #ifdef OPENRAC_OCEAN_SPECTRUM
     // The ocean extends beyond the world camera's far plane at clear depth.
     if (water_mesh != 0 && gl_Position.w > 0.)

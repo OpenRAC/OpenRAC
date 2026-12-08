@@ -68,12 +68,18 @@ void func_0027D900(void) {
     const gaddr cursor = RAC2_LIST_CURSOR;
     const gaddr before = GREF(gaddr, cursor);
     func_0027D900__game();
+    const gaddr after = GREF(gaddr, cursor);
+    /* With cutscenes in 16:9 (cutscene_wide.c) the bars still slide, but their packet is taken
+     * back: the frame's zoom cuts their rows off. */
+    if (openrac_game_cutscene_widescreen() && after == before + BARS_PACKET) {
+        GREF(gaddr, cursor) = before;
+        return;
+    }
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
     if (!openrac_frame_native()
         || (list != NULL && strstr(list, RAC2_NAME(func_0027D900)) != NULL)) {
         return;
     }
-    const gaddr after = GREF(gaddr, cursor);
     const gaddr anchor = openrac_frame_ram_cursor(before);
     if (anchor == UINT32_MAX || after != before + BARS_PACKET || before < REGISTER_PACKET) {
         return; /* no bars this frame, or not the packet read from the C */

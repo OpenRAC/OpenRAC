@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Implements attachment_copy.h using the native commands and accounting shared with framebuffer blits.
+// Implements attachment_copy.h using the native commands and accounting shared with framebuffer
+// blits.
 #include "renderer/vulkan/graph/attachment_copy.h"
 
 #include "renderer/vulkan/graph/graph_immediate_work.h"

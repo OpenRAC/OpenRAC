@@ -292,8 +292,11 @@ def levels_stamp_name(game: str = "rac1") -> str:
 
 
 def port(iso: Path, survey: dict, levels: list[int], lod: int, jobs: int, out: Path, game: str = "rac1") -> None:
-    """OUT/level_NN/ per level (port.py), written in parallel. A later game's levels
-    have no title world to add; Going Commando's flights are its own."""
+    """OUT/level_NN/ per level (port.py), plus the game's front-end and loading assets."""
+    # Deadlocked's front end uses the ordinary level_00 layout. Keep it in
+    # filtered exports just as Up Your Arsenal keeps its separate loading scene.
+    if game == "rac4" and 0 not in levels:
+        levels = [0, *levels]
     out.mkdir(parents=True, exist_ok=True)
     with worker_pool(min(jobs, len(levels))) as pool:
         if game == "rac1":
@@ -405,7 +408,7 @@ def main() -> None:
     native.add_argument("iso", type=Path)
     native.add_argument("out", type=Path)
     native.add_argument("--level", type=int, action="append",
-                        help="a level to export (repeatable; default: all)")
+                        help="a level to export (repeatable; default: all). Deadlocked always includes level 0")
     native.add_argument("--jobs", type=int, default=default_jobs(),
                         help="levels to export at once (default: all but a few CPU threads, or OPENRAC_EXTRACT_JOBS)")
     native.add_argument("--terrain-lod", type=int, choices=(0, 2), default=0,

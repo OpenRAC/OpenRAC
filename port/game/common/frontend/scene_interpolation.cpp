@@ -14,6 +14,12 @@
 namespace openrac::frontend {
 namespace {
 
+// Photo mode is on and leaves the hero out of the picture.
+bool hides_hero(const SceneFrame& frame) {
+    const auto& photo = frame.output.camera_debug.photo;
+    return photo && photo->hide_hero;
+}
+
 // Interpolates owned moby transforms and preserves stable game identities.
 std::vector<scene::Instance> blend_instances(const Kept& scene, float alpha) {
     std::vector<scene::Instance> live = scene.live;
@@ -142,6 +148,27 @@ void blend_shadow_state(const Kept& scene, float alpha, renderer::FrameInput& in
     input.shadow_heights = heights;
 }
 
+// Photo mode's hidden enemies: each moby it names, by address, drawn at no size.
+void hide_photo_mobys(const SceneFrame& frame, std::vector<scene::Instance>& live) {
+    const auto& photo = frame.output.camera_debug.photo;
+
+    // Nothing hidden.
+    if (!photo || photo->hidden_mobys.empty()) {
+        return;
+    }
+
+    const std::vector<std::uint32_t>& hidden = photo->hidden_mobys;
+    const auto& addresses = frame.scene.addresses;
+
+    // Each instance with an address photo mode hides.
+    for (std::size_t n = 0; n < live.size() && n < addresses.size(); ++n) {
+        // A hidden one: no size.
+        if (std::binary_search(hidden.begin(), hidden.end(), addresses[n])) {
+            live[n].matrix = {};
+        }
+    }
+}
+
 }  // namespace
 
 host::GameState blend_camera(
@@ -173,7 +200,17 @@ void upload_instances(SceneFrame& frame) {
         return;
     }
 
-    const auto live = blend_instances(frame.scene, frame.output.alpha);
+    auto live = blend_instances(frame.scene, frame.output.alpha);
+    // Photo mode's hidden hero: his instances drawn at no size, so nothing of him shows.
+    if (hides_hero(frame)) {
+        for (scene::Instance& instance : live) {
+            // Only the hero and what he holds.
+            if (instance.hero) {
+                instance.matrix = {};
+            }
+        }
+    }
+    hide_photo_mobys(frame, live);
     std::vector<scene::LevelScene::JointColumns> blended;
     const bool blend = frame.output.alpha < 1.0f && !frame.scene.prev_poses.empty();
 
@@ -306,6 +343,10 @@ void blend_shadow_sets(SceneFrame& frame, float alpha) {
 void blend_shadows(SceneFrame& frame) {
     const Kept& scene = frame.scene;
     frame.shadows = scene.shadows;
+    // Photo mode's hidden hero casts no shadow either.
+    if (hides_hero(frame)) {
+        frame.shadows.clear();
+    }
     frame.input.shadow_capsules = frame.shadows;
     const float alpha = frame.output.alpha;
     frame.shadow_sets = scene.shadow_sets;

@@ -495,6 +495,7 @@ func_L00_0025BA20	moby	record_moby_hit	wrap	a hit copied from a record to a moby
 func_0020E560	moby	DeleteMoby	wrap	a moby deleted: its slot's deletion noted first (whose update deleted it, or a mod), then the game's C (rac1/host/world.c, interface 1.9: moby_deletion)	void (unsigned int)
 func_0020F5A0	game	build_resident_visibility_list	wrap	a tick's run list: run by the host, whose target list (the scratchpad's, copied to the pointer table D_001C7C80) holds at most 511 mobys where retail writes past both with more, which the bigger moby pool makes reachable (rac1/host/moby_pool.c)	unsigned int (void)
 func_00206198	game	select_world_object_resource_tables	wrap	a weapon's or gadget's class decoded into one of the two buffers they share: the figures' pieces drawn from the buffer decoded over go first, and the class each buffer holds is noted (rac1/host/figure_items.c, interface 1.9)	void (int, int)
+func_00206B30	draw	compose_bitmap_from_mask	wrap	the map's picture of the gray map and the yellow one: both are handed to the window first, so a texture pack dumps and replaces those two, not each explored map (rac1/host/map_picture.c)
 func_L00_002CCF78	moby	spawn_homing_shot	wrap	a Blaster shot: one of the hero's is noted for the mods (hero_shots); a figure's is made with it (rac1/host/figure_shots.c, interface 1.9)	unsigned int (unsigned int, unsigned int, unsigned int, float, float, float, float)
 func_L00_002AEE30	moby	launch_bomb	wrap	a bomb thrown from the Bomb Glove: one of the hero's is noted for the mods (hero_shots); a figure's is thrown with it (rac1/host/figure_shots.c, interface 1.9)	void (unsigned int, unsigned int, unsigned int)
 func_L00_0025C9B0	moby	SendRadialMessageToMobys	wrap	a blast's hits on the mobys around it: none for a figure's bomb, which hits nothing in this game (rac1/host/figure_shots.c, interface 1.9)	void (unsigned int, unsigned int, unsigned int, int, unsigned int, int, int, int, float, float, float)
@@ -1142,6 +1143,7 @@ func_L00_0029B6D8	mpeg	prepare_movie_playback	wrap	a movie in a level: the RAM t
 func_L00_0029B8D0	mpeg	unpark_movie_memory	wrap	after a movie in a level: the parked RAM read back from the GS's memory; run with the image transfers off, as the park was (rac1/host/movie.c)	void (void)
 func_00223638	port	ship_destination_menu	wrap	Append a host-owned ship destination without extending retail arrays	int (gaddr)
 func_0021CA48	port	ship_destination_selection	wrap	Track logical destinations while the native list keeps template IDs	int (gaddr)
+func_002217B8	port	ship_destination_picture	wrap	A destination's own picture on the ship's planet list	int (gaddr)
 func_L00_00290E08	port	ship_destination_travel	wrap	Mount the selected map and request a real level load, including template aliases	void (int)
 func_L01_002FF048	render	NovalisWater_002FE498	wrap	Tag authored Novalis water for optional enhanced materials (rac1-pal/host/water.c); NTSC FUN_L01_002fd0c0	void(void)
 func_L01_002F8080	render	NovalisWater_002F74D0	wrap	Tag authored Novalis water for optional enhanced materials; NTSC FUN_L01_002f60f8	void(gaddr)
@@ -1183,6 +1185,7 @@ func_L00_002430B8	world	print_moby_class_sizes	wrap	after a level registers its 
 func_0020E328	game	InitMobyInstance	wrap	sets a new moby's defaults; in an imported class's call, a class this level lacks becomes an inert moby, as the game does for a class with no data (rac1/host/foreign_class.c)	void (gaddr, int)
 
 func_L01_003043C0	draw	DrawVisibombStatic	wrap	The out-of-range static tiles cover the whole widescreen target; retain the retail draw and scope the whole-target marker to it.
+func_L06_0030DEF0	draw	DrawTimedProjectedSprite	wrap	The timed sprite effect's glow (class 1898; Veldin's Deplanetizer blast, larger than the screen) keeps its place and shape in the picture's middle but goes out to a wider target's sides, where the television's edge cut it; retain the retail draw and scope the unclipped marker to it.
 func_0023A5F8	mods	Vendor_DrawIconStrip	hook	Draws the vendor carousel icons; mods may change reward icons without changing purchase rows.	void (void)
 func_0023A8F0	mods	Vendor_DrawDetails	hook	Draws the vendor selected-item name and price panel.	void (void)
 func_00201318	mods	UI_IconFrame	hook	Resolves an icon and animation frame to its HUD sprite frame.	int (int, int)
@@ -1191,3 +1194,7 @@ func_002015E8	mods	UI_DrawSprite	hook	Draws one HUD sprite packet.	void (int, in
 func_L00_0029B098	cutscene	Pickup_InfobotSceneUpdate	wrap	relocates an item acquisition capture scene around the actual pickup	void (void)
 func_L00_0029A900	cutscene	Pickup_StartScene	hook	scene start intercepted only while a randomized world pickup update is running	void (int)
 func_L01_002B09E0	cutscene	GoldCase_StartDemo	hook	Gold weapon case purchase presentation.	void (unsigned int, int)
+func_001F4DC8	draw	GetEffectTex	wrap	an effect texture's GS register: asked for the ship reticle's (0x11), it ends the ship HUD's side for HUD: Edges (rac1/host/hud.c)	unsigned long long (int)
+func_L11_00313DC8	hud	draw_ship_hud	wrap	Pokitaru's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c)	void (unsigned int)
+func_L17_002EE050	hud	draw_fighter_jet_hud	wrap	Drek's Fleet's ship HUD: with HUD: Edges the radar and missile pips go out to the picture's sides, up to the reticle (rac1/host/hud.c)	void (unsigned int)
+func_L17_002ECAC0	hud	draw_fighter_jet_lock_marker	wrap	Drek's Fleet's lock marker: it follows the world, so the ship HUD's side pauses while it is drawn (rac1/host/hud.c)	void (unsigned char, unsigned char, unsigned char, unsigned char, float, float, float, float)

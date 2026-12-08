@@ -30,20 +30,30 @@ void store_be32(u8* p, u32 v) {
     p[3] = static_cast<u8>(v);
 }
 
+// Sets the first 16 schedule words `w` to the 64-byte block `block`, read big-endian.
+template <std::size_t N>
+void load_block_words(std::array<u32, N>& w, const u8* block) {
+    // Each word is 4 bytes of the block.
+    for (std::size_t i = 0; i < 16; ++i) {
+        w[i] = load_be32(block + (4 * i));
+    }
+}
+
 void sha1_block(std::array<u32, 5>& h, const u8* block) {
     std::array<u32, 80> w{};
 
-    // The first 16 schedule words are the block itself, read big-endian.
-    for (int i = 0; i < 16; ++i) {
-        w[i] = load_be32(block + 4 * i);
-    }
+    load_block_words(w, block);
 
     // The other 64 words expand the block by the SHA-1 message schedule.
     for (int i = 16; i < 80; ++i) {
         w[i] = std::rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
     }
 
-    u32 a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+    u32 a = h[0];
+    u32 b = h[1];
+    u32 c = h[2];
+    u32 d = h[3];
+    u32 e = h[4];
 
     // Eighty rounds, each with the boolean function and constant of its group of 20.
     for (int i = 0; i < 80; ++i) {
@@ -66,6 +76,7 @@ void sha1_block(std::array<u32, 5>& h, const u8* block) {
         }
 
         const u32 t = std::rotl(a, 5) + f + e + k + w[i];
+
         e = d;
         d = c;
         c = std::rotl(b, 30);
@@ -94,19 +105,24 @@ constexpr std::array<u32, 64> kSha256K = {
 void sha256_block(std::array<u32, 8>& h, const u8* block) {
     std::array<u32, 64> w{};
 
-    // The first 16 schedule words are the block itself, read big-endian.
-    for (int i = 0; i < 16; ++i) {
-        w[i] = load_be32(block + 4 * i);
-    }
+    load_block_words(w, block);
 
     // The other 48 words expand the block by the SHA-256 message schedule.
     for (int i = 16; i < 64; ++i) {
         const u32 s0 = std::rotr(w[i - 15], 7) ^ std::rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         const u32 s1 = std::rotr(w[i - 2], 17) ^ std::rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+
         w[i] = w[i - 16] + s0 + w[i - 7] + s1;
     }
 
-    u32 a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    u32 a = h[0];
+    u32 b = h[1];
+    u32 c = h[2];
+    u32 d = h[3];
+    u32 e = h[4];
+    u32 f = h[5];
+    u32 g = h[6];
+    u32 hh = h[7];
 
     // Sixty-four rounds, each with its own constant from the standard's table.
     for (int i = 0; i < 64; ++i) {
@@ -116,6 +132,7 @@ void sha256_block(std::array<u32, 8>& h, const u8* block) {
         const u32 s0 = std::rotr(a, 2) ^ std::rotr(a, 13) ^ std::rotr(a, 22);
         const u32 maj = (a & b) ^ (a & c) ^ (b & c);
         const u32 t2 = s0 + maj;
+
         hh = g;
         g = f;
         f = e;
@@ -136,15 +153,10 @@ void sha256_block(std::array<u32, 8>& h, const u8* block) {
     h[7] += hh;
 }
 
-// Feeds `data` through 64-byte blocks; both hashes share this framing.
-template <typename State, typename Block>
+// Feeds `data` through 64-byte blocks of `Block`; both hashes share this framing.
+template <typename State, void (*Block)(State&, const u8*)>
 void feed(
-    State& h,
-    std::array<u8, 64>& buffer,
-    std::size_t& fill,
-    u64& length,
-    std::span<const u8> data,
-    Block block
+    State& h, std::array<u8, 64>& buffer, std::size_t& fill, u64& length, std::span<const u8> data
 ) {
     length += data.size();
     std::size_t at = 0;
@@ -152,6 +164,7 @@ void feed(
     // A partly filled buffer from the last call is topped up before whole blocks are taken.
     if (fill > 0) {
         const std::size_t n = std::min(64 - fill, data.size());
+
         std::memcpy(buffer.data() + fill, data.data(), n);
         fill += n;
         at = n;
@@ -161,13 +174,13 @@ void feed(
             return;
         }
 
-        block(h, buffer.data());
+        Block(h, buffer.data());
         fill = 0;
     }
 
     // Hash whole 64-byte blocks straight from the input, with no copy.
     while (data.size() - at >= 64) {
-        block(h, data.data() + at);
+        Block(h, data.data() + at);
         at += 64;
     }
 
@@ -190,20 +203,24 @@ State pad(State h, std::array<u8, 64> buffer, std::size_t fill, u64 length, Bloc
 
     std::memset(buffer.data() + fill, 0, 56 - fill);
     const u64 bits = length * 8;
+
     store_be32(buffer.data() + 56, static_cast<u32>(bits >> 32));
     store_be32(buffer.data() + 60, static_cast<u32>(bits));
     block(h, buffer.data());
+
     return h;
 }
 
+// Returns the bytes of `text`, viewed in place.
 std::span<const u8> bytes_of(std::string_view text) {
+    // A char and a byte may alias, so the text is read as bytes without a copy.
     return {reinterpret_cast<const u8*>(text.data()), text.size()};
 }
 
 }  // namespace
 
 void Sha1::update(std::span<const u8> data) {
-    feed(m_h, m_block, m_fill, m_length, data, sha1_block);
+    feed<std::array<u32, 5>, sha1_block>(m_h, m_block, m_fill, m_length, data);
 }
 
 void Sha1::update(std::string_view text) {
@@ -223,7 +240,7 @@ Sha1Digest Sha1::finish() const {
 }
 
 void Sha256::update(std::span<const u8> data) {
-    feed(m_h, m_block, m_fill, m_length, data, sha256_block);
+    feed<std::array<u32, 8>, sha256_block>(m_h, m_block, m_fill, m_length, data);
 }
 
 void Sha256::update(std::string_view text) {
@@ -244,12 +261,14 @@ Sha256Digest Sha256::finish() const {
 
 Sha1Digest sha1(std::span<const u8> data) {
     Sha1 s;
+
     s.update(data);
     return s.finish();
 }
 
 Sha256Digest sha256(std::span<const u8> data) {
     Sha256 s;
+
     s.update(data);
     return s.finish();
 }
@@ -257,6 +276,7 @@ Sha256Digest sha256(std::span<const u8> data) {
 std::string to_hex(std::span<const u8> bytes) {
     static constexpr char kDigits[] = "0123456789abcdef";
     std::string out;
+
     out.reserve(bytes.size() * 2);
 
     // Each byte becomes two lowercase hex digits, high nibble first.

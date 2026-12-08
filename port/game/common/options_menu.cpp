@@ -14,7 +14,6 @@
 
 #include "common/log.h"
 #include "debug_overlay.h"
-#include "fixes.h"
 #include "menu_catalog.h"
 #include "mod_ui.h"
 #include "mods.h"
@@ -52,9 +51,6 @@ constexpr const char* kLabels[kRows] = {
     "Responsive controls",
 
 };
-
-// The "Game fixes" group, after the settings' own rows: its heading, then a row a fix.
-constexpr int kFixesHeading = kRows;
 
 // The page's texts in the game's other languages: English, then French, German, Spanish and
 // Italian, the PAL disc's five. Draft translations, to be checked by native speakers.
@@ -128,36 +124,6 @@ constexpr Words kWords[] = {
       "Reaktive Steuerung",
       "Controles reactivos",
       "Controlli reattivi"}},
-    {{"Game fixes",
-      "Corrections du jeu",
-      "Spielkorrekturen",
-      "Correcciones del juego",
-      "Correzioni del gioco"}},
-    {{"Wide-screen effects",
-      "Effets écran large",
-      "Breitbild-Effekte",
-      "Efectos panorámicos",
-      "Effetti widescreen"}},
-    {{"Wide-screen crate orbs",
-      "Orbes de caisse écran large",
-      "Breitbild-Kistenkugeln",
-      "Orbes de caja panorámicos",
-      "Sfere casse widescreen"}},
-    {{"Wide-screen seas, lava",
-      "Mers et lave écran large",
-      "Breitbild-Meere, Lava",
-      "Mares y lava panorámicos",
-      "Mari e lava widescreen"}},
-    {{"Wide-screen traffic",
-      "Trafic écran large",
-      "Breitbild-Verkehr",
-      "Tráfico panorámico",
-      "Traffico widescreen"}},
-    {{"Wide-screen fires",
-      "Feux écran large",
-      "Breitbild-Feuer",
-      "Fuegos panorámicos",
-      "Fuochi widescreen"}},
     {{"On", "Activé", "An", "Sí", "Sì"}},
     {{"Off", "Désactivé", "Aus", "No", "No"}},
     {{"Original", "Original", "Original", "Original", "Originale"}},
@@ -180,6 +146,7 @@ constexpr Words kWords[] = {
     {{"Unlimited", "Illimitée", "Unbegrenzt", "Ilimitada", "Illimitata"}},
     {{"Display", "Écran", "Bildschirm", "Pantalla", "Schermo"}},
     {{"Video", "Vidéo", "Video", "Vídeo", "Video"}},
+    {{"Controller", "Manette", "Controller", "Mando", "Controller"}},
     {{"Video Options", "Options vidéo", "Videooptionen", "Opciones de vídeo", "Opzioni video"}},
     {{"Change the display, picture and frame rate",
       "Changer l'affichage, l'image et la fréquence",
@@ -188,17 +155,19 @@ constexpr Words kWords[] = {
       "Cambia schermo, immagine e fotogrammi"}},
 };
 // Texts with a number in them: the words around it.
-constexpr Words kCustom = {{"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}};
-constexpr Words kAnisotropic = {{"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}};
-constexpr Words kStandardGraphics = {
-    {" (standard graphics)",
-     " (graphismes standard)",
-     " (Standardgrafik)",
-     " (gráficos estándar)",
-     " (grafica standard)"}
+constexpr Words kCustom = {
+    {"Custom ", "Personnalisé ", "Eigenes ", "Personalizado ", "Personalizzato "}
 };
-constexpr Words kNotConnected =
-    {{" (not connected)", " (non connecté)", " (nicht verbunden)", " (no conectado)", " (non collegato)"}};
+constexpr Words kAnisotropic = {
+    {"Anisotropic ", "Anisotrope ", "Anisotrop ", "Anisotrópico ", "Anisotropico "}
+};
+constexpr Words kNotConnected = {
+    {" (not connected)",
+     " (non connecté)",
+     " (nicht verbunden)",
+     " (no conectado)",
+     " (non collegato)"}
+};
 
 }  // namespace
 
@@ -235,10 +204,9 @@ std::string translated(const std::string& text, int lang) {
             return w->text[lang] + text.substr(std::strlen(w->text[0]));
         }
     }
-    for (const Words* w : {&kNotConnected, &kStandardGraphics}) {
-        if (text.ends_with(w->text[0])) {
-            return text.substr(0, text.size() - std::strlen(w->text[0])) + w->text[lang];
-        }
+    if (text.ends_with(kNotConnected.text[0])) {
+        return text.substr(0, text.size() - std::strlen(kNotConnected.text[0]))
+               + kNotConnected.text[lang];
     }
     return text;
 }
@@ -318,10 +286,6 @@ std::size_t offered(const int (&list)[N], int most) {
 
 std::string value_of(int row) {
     const settings::Settings& s = settings::get();
-    if (row >= kRows) {
-        const int fix = fix_of_row(row);
-        return fix < 0 ? std::string() : fixes::on(fix) ? std::string("On") : std::string("Original");
-    }
     switch (row) {
         case kDisplayMode:
             return settings::name(s.display_mode);
@@ -378,6 +342,8 @@ std::string value_of(int row) {
             return s.mute_unfocused ? "On" : "Off";
         case kSkipCutscenes:
             return s.skip_cutscenes ? "Start" : "Off";
+        case kCutsceneWidescreen:
+            return s.cutscene_widescreen ? "On" : "Off";
         case kResponsiveControls:
             return s.responsive_controls ? "On" : "Off";
         default:
@@ -388,13 +354,6 @@ std::string value_of(int row) {
 // A row moved to its next value (by = 1: Cross or Right) or its last one (by = -1: Left).
 void step_value(int row, int by) {
     settings::Settings& s = settings::get();
-    if (row >= kRows) {
-        // A fix: on or off either way. The heading changes nothing.
-        if (const int fix = fix_of_row(row); fix >= 0) {
-            fixes::set(fix, !fixes::on(fix));
-        }
-        return;
-    }
     switch (row) {
         case kDisplayMode:
             s.display_mode = stepped_enum(s.display_mode, by);
@@ -497,6 +456,9 @@ void step_value(int row, int by) {
             break;
         case kSkipCutscenes:
             s.skip_cutscenes = !s.skip_cutscenes;
+            break;
+        case kCutsceneWidescreen:
+            s.cutscene_widescreen = !s.cutscene_widescreen;
             break;
         case kResponsiveControls:
             s.responsive_controls = !s.responsive_controls;
@@ -1058,11 +1020,6 @@ void savestate_restored() {
     page::pause_texts = 0;
     page::pause_rows_text = 0;
     pause_page::m = {};
-}
-
-int fix_of_row(int row) {
-    const int fix = row - kFixesHeading - 1;
-    return fix >= 0 && fix < fixes::count() ? fix : -1;
 }
 
 const char* label(int row) {

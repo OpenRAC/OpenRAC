@@ -15,6 +15,7 @@
 #include "debug_preview_html.h"
 #include "enhanced/lighting/probes.h"
 #include "enhanced/tools/baker/output/environment_stage.h"
+#include "enhanced/tools/baker/output/gi_hint_report.h"
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 #include "enhanced/tools/baker/sources/activation.h"
@@ -200,6 +201,11 @@ std::filesystem::path write_debug_preview(
     page << ']';
     page << ",\"projection_bounds_are_regions\":"
          << (report["projection_bounds_are_regions"].boolean() ? "true" : "false");
+    page << ",\"global_capture\":"
+         << (report["global_capture"].is_number() ? bake_json::json_text(report["global_capture"])
+             : report["placement_source"].string() == "global_probe" ? "0"
+                                                                     : "null");
+    page << ",\"authored_reflection_count\":" << report["authored_volumes"].number();
     for (const auto& [key, source] :
          {std::pair{"captures", "capture_positions"},
           std::pair{"owners", "owners"},
@@ -240,7 +246,8 @@ std::filesystem::path write_debug_preview(
     if (std::filesystem::exists(bake / "interior-inference.json")
         && std::filesystem::exists(bake / "seed-plan.json")) {
         const auto profile = load_level_bake_profile(level);
-        const auto floors = read_environment_floors(bake, level, profile.activation.bake.traversal);
+        const auto floors =
+            read_environment_floors(bake, level, profile.activation.bake.traversal, false);
         std::vector<bool> gameplay_reached(floors.size());
         std::vector<unsigned> pending;
         for (unsigned i = 0; i < floors.size(); ++i) {
@@ -294,6 +301,37 @@ std::filesystem::path write_debug_preview(
          << (report["surface_coverage"].is_object()
                  ? bake_json::json_text(report["surface_coverage"])
                  : "null");
+    const auto embed_profile_data = [&](std::string_view name, const bake_json::Object& fields) {
+        auto json = bake_json::json_text(bake_json::object_value(fields));
+        // Keep free text from terminating the embedded script.
+        for (std::size_t pos = 0; (pos = json.find('<', pos)) != std::string::npos; pos += 6) {
+            json.replace(pos, 1, "\\u003c");
+        }
+        page << ",\"" << name << "\":" << json;
+    };
+    embed_profile_data("bake_profile", bake_json::optional_object(level / "probe-bake.json"));
+    embed_profile_data(
+        "structure_hints", bake_json::optional_object(level / "structure-hints.json")
+    );
+    const auto structure = bake_json::optional_object(bake / "structure-placement.json");
+    if (const auto hash = structure.find("source_sha256");
+        hash != structure.end() && std::filesystem::is_regular_file(level / "structure-hints.json")
+        && hash->second.string() == bake_json::file_hash(level / "structure-hints.json")) {
+        embed_profile_data("structure_placement", structure);
+    }
+    const auto manifest = bake_json::optional_object(level / "manifest.json");
+    if (manifest.contains("game") && manifest.contains("version") && manifest.contains("level")) {
+        embed_profile_data(
+            "bake_profile_target",
+            {{"game", manifest.at("game")},
+             {"version", manifest.at("version")},
+             {"level", manifest.at("level")}}
+        );
+    }
+    page << ",\"gi_hint_report\":"
+         << bake_json::json_text(
+                bake_json::object_value(bake_json::optional_object(bake / kGiHintReportName))
+            );
     page << ",\"mesh\":\"";
     const auto water_triangles = write_mesh(page, level);
     page << "\",\"water_triangles\":[";

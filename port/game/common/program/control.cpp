@@ -4,6 +4,7 @@
 #include "program/control.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -18,6 +19,10 @@
 #include <vector>
 
 #include "openrac/game_host.h"
+
+#ifdef OPENRAC_FRONTEND
+#include "review_camera.h"
+#endif
 
 namespace openrac::program::control {
 namespace {
@@ -628,6 +633,60 @@ void stick(const Value& v, std::uint8_t& x, std::uint8_t& y) {
 }
 
 // One command: answered now (false), or started as a run of ticks (true).
+std::string review_view(const Value& command) {
+#ifdef OPENRAC_FRONTEND
+    namespace overlay = frontend::debug_overlay;
+    const auto rejected = [](const char* reason) {
+        return "\"ok\": false, \"error\": " + quoted(reason);
+    };
+    std::array<float, 3> eye{}, look{};
+    int32_t level = -1;
+    if (phase(&level) != OPENRAC_GAME_PHASE_PLAYING || !command["eye"].vec3(eye.data())
+        || !command["look_at"].vec3(look.data())) {
+        return rejected("review_view requires a playable level, eye and look_at");
+    }
+    std::array<float, 3> forward{look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]};
+    const float length =
+        std::sqrt(forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]);
+    const auto bounded_position = [](const std::array<float, 3>& position) {
+        return std::all_of(position.begin(), position.end(), [](float value) {
+            return std::isfinite(value) && std::abs(value) <= 1e7f;
+        });
+    };
+    if (!bounded_position(eye) || !std::isfinite(length) || length < 1e-4f) {
+        return rejected("review_view requires finite positions and a nonzero direction");
+    }
+
+    const auto lighting = command["lighting"].str();
+    const int lighting_mode = lighting == "original"   ? 0
+                              : lighting == "combined" ? 1
+                              : lighting == "coverage" ? 4
+                                                       : -1;
+    if (command.has("lighting") && lighting_mode < 0) {
+        return rejected("review_view lighting must be original, combined or coverage");
+    }
+    if (command.has("hero_anchor")) {
+        std::array<float, 3> anchor{};
+        const auto* tools = openrac_game_tools_host;
+        if (!command["hero_anchor"].vec3(anchor.data()) || !bounded_position(anchor) || !tools
+            || !tools->teleport || !tools->teleport(anchor.data())) {
+            return rejected("review_view could not place the hero at its explicit anchor");
+        }
+    }
+
+    for (float& value : forward) {
+        value /= length;
+    }
+    overlay::place_review_camera(
+        level, eye, forward, lighting_mode >= 0 ? std::optional(lighting_mode) : std::nullopt
+    );
+    return "\"ok\": true, \"note\": \"review freecam queued for the next frame\"";
+#else
+    (void)command;
+    return "\"ok\": false, \"error\": \"review_view requires a windowed build\"";
+#endif
+}
+
 bool handle(const std::string& line) {
     Reader read{line};
     const Value c = read.value();
@@ -738,6 +797,15 @@ bool handle(const std::string& line) {
                     : "\"ok\": false, \"error\": \"refused: no level\""
             );
         }
+    } else if (cmd == "review_view") {
+#ifdef OPENRAC_FRONTEND
+        if (c["release"].boolean) {
+            frontend::debug_overlay::release_review_camera();
+            answer(id, "\"ok\": true");
+            return true;
+        }
+#endif
+        answer(id, review_view(c));
     } else if (cmd == "camera") {
         answer(id, camera(c));
     } else if (cmd == "line") {
@@ -762,7 +830,8 @@ bool handle(const std::string& line) {
         fail(
             id,
             "unknown command " + cmd
-                + " (status, step, wait, shot, mobys, hero_place, travel, scene, camera, line, "
+                + " (status, step, wait, shot, mobys, hero_place, travel, scene, camera, "
+                  "review_view, line, "
                   "ground, quit)"
         );
     }

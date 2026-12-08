@@ -83,6 +83,10 @@
    "value": "5",
    "why": "v2.00's effect_spawn_owned_moby (func_US2_L00_003AB8F8, src/us2/levels/shared/L00_003AB8F8-effects-g.c) takes a fifth argument, the 5 v1.01 stores at pvars +0x78, which its caller passes"
   },
+  "MEGATURRET_PAL": {
+   "value": "0",
+   "why": "v2.00's Mega Turret steps 1.0 a tick and reaches the unfold's 6.5: no fix"
+  },
   "MAP_MARKERS": {
    "value": "0",
    "why": "v2.00's map (func_US2_00296810) draws the Mapper's markers itself (map_draw_class_markers_us2, func_US2_00298AA8): the port adds none"
@@ -145,6 +149,9 @@
   "more_places": {
    "func_0029E308": "01:00305170,04:003300A0,06:0034ED98,08:0031BD50,18:00329D50,20:00323CB0",
    "#": "the WAD decompressor's level copies, which this release's catalogue names apart (func_PAL_/func_US2_L01_...): the same 720 bytes as func_0029D4D0's, and a tail"
-  }
+  },
+  "libraries": [
+   "func_L00_00376D40\tvendor\tVendor_DrawList\thook\tThe levels' copy of the vendor's list draw (func_002FAB0C): v2.00 names it apart, and the level's vendor screen calls it. One hook point with func_002FAB0C."
+  ]
  }
 }

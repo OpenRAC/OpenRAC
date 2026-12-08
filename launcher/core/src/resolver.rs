@@ -56,7 +56,7 @@ pub struct Request<'a> {
 }
 
 /// One mod of the change set.
-#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Default, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedMod {
     pub id: String,
@@ -64,7 +64,7 @@ pub struct PlannedMod {
     pub version: String,
     /// The version installed now, if any (different: an update).
     pub installed: Option<String>,
-    #[ts(type = "\"script\" | \"native\" | \"data\" | \"pack\"")]
+    #[ts(type = "\"script\" | \"native\" | \"data\" | \"pack\" | \"map\"")]
     pub kind: String,
     /// A dependency the player did not ask for (sources.json `auto`).
     pub auto: bool,
@@ -79,10 +79,24 @@ pub struct PlannedMod {
     pub hooks: Vec<String>,
     /// Installed but off: turned on.
     pub enable: bool,
+    pub author: String,
+    /// The index's label: "openrac", "verified", "trusted", "unchecked", or "" (an older index).
+    #[ts(type = "\"openrac\" | \"verified\" | \"trusted\" | \"unchecked\" | \"\"")]
+    pub trust: String,
+    /// Who the player trusts by installing it when it is Not checked (IndexMod::trust_key).
+    pub trust_key: String,
+    /// What the scan found this version can reach.
+    pub reach: Vec<String>,
+    /// "ci", "hand", or "" when the index does not say.
+    pub built: String,
     /// A pack's values for its mods' settings, by mod id, then by key (the index's `requires`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, type = "Record<string, Record<string, unknown>>")]
     pub settings: BTreeMap<String, Map<String, Value>>,
+    /// Packs only: the address of the pack's own file, read once on install so the download counts.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub counter: Option<String>,
 }
 
 /// A mod offered beside the change set: recommended (ticked) or suggested (not).
@@ -160,6 +174,11 @@ pub enum Why {
     },
     /// Only pre-release versions, and they are not allowed.
     OnlyPrerelease,
+    /// Its newest version is held for a person to look at (the scan found something): it is not
+    /// offered until then.
+    Held {
+        version: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
@@ -220,6 +239,16 @@ enum Pick {
     Installed(String),
 }
 
+/// The mods of a plan the player must say they trust the author of first: Not checked mods that
+/// run code (native), whose author is not in `trusted` (lower-case logins, Config::trusted_authors).
+pub fn needs_trust<'p>(plan: &'p InstallPlan, trusted: &[String]) -> Vec<&'p PlannedMod> {
+    plan.install
+        .iter()
+        .filter(|m| m.kind == "native" && m.trust == "unchecked")
+        .filter(|m| !trusted.iter().any(|t| t.eq_ignore_ascii_case(&m.trust_key)))
+        .collect()
+}
+
 /// Whether `api` (`MAJOR.MINOR`, or none) loads on a launcher with `have`.
 pub fn api_fits(api: Option<&str>, have: (u32, u32)) -> bool {
     match api {
@@ -265,6 +294,10 @@ impl<'a> Resolver<'a> {
                 return Err(Why::NotForPlatform { platform: platform.into() });
             }
         }
+        // A map is one file per disc: none for this one, no map here.
+        if m.kind == "map" && !v.maps.contains_key(self.req.disc) {
+            return Err(Why::NotForDisc { disc: self.req.disc.into() });
+        }
         Ok(())
     }
 
@@ -294,6 +327,9 @@ impl<'a> Resolver<'a> {
             if fits && index.revoked(&m.id, &have.version).is_none() && Self::meets_all(&have.version, wants) {
                 return Ok(Pick::Installed(have.version.clone()));
             }
+        }
+        if let Some(held) = m.held.as_ref().filter(|_| self.installed(&m.id).is_none()) {
+            return Err((Why::Held { version: held.version.clone() }, None));
         }
         let mut order: Vec<usize> = (0..m.versions.len()).collect();
         order.sort_by(|&a, &b| newer(&m.versions[b].version, &m.versions[a].version));
@@ -594,6 +630,7 @@ fn build(r: &Resolver, round: Round) -> InstallPlan {
         let kind = m.map_or("script".to_string(), |m| m.kind.clone());
         let asset = v.and_then(|v| match kind.as_str() {
             "native" => req.platform.and_then(|p| v.platforms.get(p)).cloned(),
+            "map" => v.maps.get(req.disc).cloned(),
             _ => v.platforms.get("any").cloned(),
         });
         // A pack's values for its mods' settings: a mod's own requires carry none.
@@ -623,7 +660,16 @@ fn build(r: &Resolver, round: Round) -> InstallPlan {
             impact: m.map(|m| m.impact.clone()).unwrap_or_default(),
             hooks: v.map(|v| v.hooks.clone()).unwrap_or_default(),
             enable: have.is_some_and(|h| !h.enabled),
+            author: m.map(|m| m.author.clone()).unwrap_or_default(),
+            trust: m.map(|m| m.trust.clone()).unwrap_or_default(),
+            trust_key: m.map(IndexMod::trust_key).unwrap_or_default(),
+            reach: v.and_then(|v| v.scan.as_ref()).map(|s| s.labels.clone()).unwrap_or_default(),
+            built: v.and_then(|v| v.built.clone()).unwrap_or_default(),
             settings,
+            counter: v
+                .and_then(|v| v.file.as_ref())
+                .zip(m.filter(|m| m.kind == "pack" && !m.index_base.is_empty()))
+                .map(|(file, m)| format!("{}{file}", m.index_base)),
         };
         if planned.kind == "pack" {
             let mods: Vec<String> = v.map(|v| v.requires.iter().map(|q| q.id.clone()).collect()).unwrap_or_default();
@@ -754,6 +800,11 @@ pub fn installed_mods(dir: &std::path::Path, game: &str, disc: &str) -> Vec<Inst
         // Data packs (overrides) and mod packs live outside the plugins' list.
         if (s.kind == "pack" || s.kind == MODPACK) && !out.iter().any(|m| m.id == id) {
             out.push(InstalledMod { id, version: s.version, enabled: true });
+        } else if s.kind == crate::remote::MAP && !out.iter().any(|m| m.id == id) {
+            // A map is in the packs of the discs it was added for, each at its own version.
+            if let Some(added) = s.maps.get(disc) {
+                out.push(InstalledMod { id, version: added.version.clone(), enabled: true });
+            }
         }
     }
     out
@@ -800,6 +851,45 @@ mod tests {
     }
 
     #[test]
+    fn a_map_takes_its_file_for_this_disc() {
+        let mut index = fixture();
+        let file = |disc: &str| crate::index::Asset {
+            asset: format!("museum-1.0.0-{disc}.openrac-map"),
+            sha256: "a".repeat(64),
+            size: 10,
+            map_id: Some("museum.0a1b2c3d".into()),
+        };
+        let mut m = index.mods[0].clone();
+        m.id = "museum".into();
+        m.kind = "map".into();
+        let mut v = m.versions[0].clone();
+        v.version = "1.0.0".into();
+        v.requires.clear();
+        v.conflicts.clear();
+        v.api = None;
+        v.platforms.clear();
+        v.games = BTreeMap::from([("rac1".to_string(), vec!["pal".to_string(), "ntsc".to_string()])]);
+        v.maps = BTreeMap::from([("pal".to_string(), file("pal"))]);
+        m.versions = vec![v];
+        index.mods.push(m);
+        let plan = plan_with(&index, &[], STABLE, false, &[want("museum")]);
+        assert!(!plan.blocked, "{plan:#?}");
+        assert_eq!(plan.install[0].asset, Some(file("pal")));
+        // Listed for NTSC but with no file for it: not for that disc.
+        let ntsc = resolve(&Request {
+            index: &index,
+            installed: &[],
+            game: "rac1",
+            disc: "ntsc",
+            platform: Some("linux-x86_64"),
+            api: STABLE,
+            allow_prerelease: false,
+            wanted: &[want("museum")],
+        });
+        assert_eq!(ntsc.incompatible[0].why, Why::NotForDisc { disc: "ntsc".into() });
+    }
+
+    #[test]
     fn a_chain_installs_dependencies_first() {
         let index = fixture();
         let plan = plan_with(&index, &[], STABLE, false, &[want("lock-strafe")]);
@@ -814,6 +904,36 @@ mod tests {
         let asset = plan.install[2].asset.as_ref().unwrap();
         assert_eq!(asset.asset, "lock-strafe-1.2.0-linux-x86_64.zip");
         assert_eq!(asset.sha256.len(), 64);
+    }
+
+    #[test]
+    fn a_held_mod_is_not_offered_but_an_installed_one_stays() {
+        let mut index = fixture();
+        index.mods.iter_mut().find(|m| m.id == "xbox-icons").unwrap().held =
+            Some(crate::index::Held { version: "1.0.4".into(), reasons: vec!["reaches other processes".into()] });
+        let plan = plan_with(&index, &[], STABLE, false, &[want("xbox-icons")]);
+        assert!(plan.blocked);
+        assert_eq!(plan.incompatible[0].why, Why::Held { version: "1.0.4".into() });
+        let plan = plan_with(&index, &[have("xbox-icons", "1.0.3", true)], STABLE, false, &[want("xbox-icons")]);
+        assert!(!plan.blocked, "{plan:#?}");
+    }
+
+    #[test]
+    fn a_not_checked_native_mod_needs_its_author_trusted() {
+        let mut index = fixture();
+        let lock = index.mods.iter_mut().find(|m| m.id == "lock-strafe").unwrap();
+        lock.trust = "unchecked".into();
+        lock.author = "Someone".into();
+        lock.owner = Some(crate::index::Owner { login: "New-Modder".into(), id: Some(7) });
+        lock.versions[0].scan = Some(crate::index::Scan { labels: vec!["Network".into()], new: vec![] });
+        let plan = plan_with(&index, &[], STABLE, false, &[want("lock-strafe")]);
+        let lock = plan.install.iter().find(|m| m.id == "lock-strafe").unwrap();
+        assert_eq!((lock.trust.as_str(), lock.trust_key.as_str()), ("unchecked", "new-modder"));
+        assert_eq!(lock.reach, ["Network"]);
+        assert_eq!(needs_trust(&plan, &[]).len(), 1);
+        assert!(needs_trust(&plan, &["new-modder".into()]).is_empty());
+        // Script mods run in the sandbox: no question.
+        assert!(needs_trust(&plan, &[]).iter().all(|m| m.kind == "native"));
     }
 
     #[test]
@@ -1122,9 +1242,15 @@ mod tests {
 
     #[test]
     fn a_pack_is_its_requires() {
-        let index = fixture();
+        let mut index = fixture();
+        let pack = index.mods.iter_mut().find(|m| m.id == "randomizer-pack").unwrap();
+        pack.index_base = "https://index.test/".into();
+        pack.versions[0].file = Some("pack-randomizer-pack-1.0.0.json".into());
         let plan = plan_with(&index, &[], DEV, false, &[want("randomizer-pack")]);
         assert!(!plan.blocked, "{plan:#?}");
+        // Its own file, read on install for the download count.
+        assert_eq!(plan.packs[0].counter.as_deref(), Some("https://index.test/pack-randomizer-pack-1.0.0.json"));
+        assert!(plan.install.iter().all(|m| m.counter.is_none()));
         let got: BTreeSet<&str> = plan.install.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(got, ["camera-base", "camera-tweaks", "item-randomizer", "xbox-icons"].into());
         assert!(plan.install.iter().all(|m| m.auto && m.kind != "pack"));

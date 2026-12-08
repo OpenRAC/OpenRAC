@@ -23,6 +23,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "openrac/host_env.h"
@@ -42,7 +43,7 @@ static struct {
     float eye[3], rows[12];
 } mod_camera;
 
-/* The developer camera (OPENRAC_CAMERA) is on: its eye and rows are written over the game's. */
+/* A developer camera (OPENRAC_CAMERA) is held now: its eye and rows are written over the game's. */
 static int debug_camera_on = 0;
 
 /* Whether the view build writes a camera other than the game's (a mod's camera_set, or the debug
@@ -115,33 +116,82 @@ int rac1_camera_shake(int channel, float amplitude, int frames) {
 }
 #endif
 
+/* OPENRAC_CAMERA's views: one for the whole run (X,Y,Z,FX,FY,FZ), or a list "cN@view;cN@view..."
+ * where each holds from N window frames after control till the next (the renderer tests' routes
+ * look at one thing after another). */
+#define CAMERA_VIEWS 512
+
+static struct {
+    long from;
+    float eye[3], rows[12];
+} camera_views[CAMERA_VIEWS];
+
+static int camera_view_count = 0;
+
+/* Adds the view "X,Y,Z,FX,FY,FZ" in `text`, held from `from` frames after control (0: always).
+ * Returns 0 when the list is full or the text is not a view with a level forward. */
+static int read_view(const char* text, long from) {
+    float eye[3], f[3];
+    /* Six numbers: the eye and the forward. */
+    if (camera_view_count >= CAMERA_VIEWS
+        || sscanf(text, "%f,%f,%f,%f,%f,%f", &eye[0], &eye[1], &eye[2], &f[0], &f[1], &f[2]) != 6) {
+        return 0;
+    }
+    const float n = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    const float h = sqrtf(f[0] * f[0] + f[1] * f[1]);
+    /* A forward straight up or down leaves left undefined, as it does for the game's camera. */
+    if (!(n > 0.0f && h > 0.0f)) {
+        return 0;
+    }
+    const float fw[3] = {f[0] / n, f[1] / n, f[2] / n};
+    const float l[3] = {-f[1] / h, f[0] / h, 0.0f};
+    const float u[3] =
+        {fw[1] * l[2] - fw[2] * l[1], fw[2] * l[0] - fw[0] * l[2], fw[0] * l[1] - fw[1] * l[0]};
+    float* rows = camera_views[camera_view_count].rows;
+    memset(rows, 0, sizeof(camera_views[0].rows));
+    /* Three rows of four floats: forward, left, up (the fourth of each 0). */
+    memcpy(rows + 0, fw, sizeof(fw));
+    memcpy(rows + 4, l, sizeof(l));
+    memcpy(rows + 8, u, sizeof(u));
+    memcpy(camera_views[camera_view_count].eye, eye, sizeof(eye));
+    camera_views[camera_view_count].from = from;
+    camera_view_count++;
+    return 1;
+}
+
 void func_001F2608(void) {
-    static int read = 0, on = 0;
-    static float rows[12], eye[3];
+    static int read = 0;
     if (!read) {
         read = 1;
         const char* v = openrac_env_string("OPENRAC_CAMERA");
-        float f[3];
-        if (v
-            && sscanf(v, "%f,%f,%f,%f,%f,%f", &eye[0], &eye[1], &eye[2], &f[0], &f[1], &f[2])
-                   == 6) {
-            const float n = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
-            const float h = sqrtf(f[0] * f[0] + f[1] * f[1]);
-            if (n > 0.0f && h > 0.0f) {
-                const float fw[3] = {f[0] / n, f[1] / n, f[2] / n};
-                const float l[3] = {-f[1] / h, f[0] / h, 0.0f};
-                const float u[3] =
-                    {fw[1] * l[2] - fw[2] * l[1],
-                     fw[2] * l[0] - fw[0] * l[2],
-                     fw[0] * l[1] - fw[1] * l[0]};
-                memcpy(rows + 0, fw, sizeof(fw));
-                memcpy(rows + 4, l, sizeof(l));
-                memcpy(rows + 8, u, sizeof(u));
-                on = 1;
-                debug_camera_on = 1;
+        /* One view per ';'-separated entry; the loop ends after the last. */
+        for (const char* at = v; at && *at;) {
+            long from = 0;
+            const char* view = at;
+            /* "cN@": the frame after control from which the view holds. */
+            if (*at == 'c') {
+                char* end = NULL;
+                from = strtol(at + 1, &end, 10);
+                view = (end && *end == '@') ? end + 1 : at;
             }
+            read_view(view, from);
+            at = strchr(at, ';');
+            at = at ? at + 1 : NULL;
         }
     }
+    /* The view held now: the last whose frame has come. */
+    const long since = camera_view_count > 0 ? openrac_game_since_control() : -1;
+    int on = 0;
+    float eye[3], rows[12];
+    for (int i = 0; i < camera_view_count; ++i) {
+        /* Views are in frame order, so the last one that has started wins. */
+        if (camera_views[i].from == 0 || (since >= 0 && since >= camera_views[i].from)) {
+            memcpy(eye, camera_views[i].eye, sizeof(eye));
+            memcpy(rows, camera_views[i].rows, sizeof(rows));
+            on = 1;
+        }
+    }
+    debug_camera_on = on;
     /* The level's own camera (not the pause menu's), as the game made it; then a mod's over it. */
     if (openrac_guest_overlay() >= 0 && rac1_level_running() && GREF(int, CONTEXT) == 0) {
         const float* pos = (const float*)G(OPENRAC_DATA(CAMERA_POS));

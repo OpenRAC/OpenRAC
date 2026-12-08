@@ -567,3 +567,27 @@ void func_0027EA28(gaddr xyz, gaddr colours) {
         func_0027EA28__game(xyz, colours);
     }
 }
+
+void rac2_ui_box(float left, float top, float right, float bottom, uint32_t colour) {
+    openrac_game_ui_rect q;
+    memset(&q, 0, sizeof(q));
+    openrac_ui_rect(
+        &q,
+        to_screen_x((int)(left * 16.0f + 0.5f)),
+        to_screen_y((int)(top * 16.0f + 0.5f)),
+        to_screen_x((int)(right * 16.0f + 0.5f)),
+        to_screen_y((int)(bottom * 16.0f + 0.5f)),
+        0,
+        0,
+        0,
+        0
+    );
+    q.z = 0xFFFFF0u;
+    q.rgba = colour;
+    q.flags = 8u;
+    if (!send(&q)) {
+        func_0027DE50__game(
+            (int)(top + 0.5f), (int)(bottom + 0.5f), (int)(left + 0.5f), (int)(right + 0.5f), colour
+        );
+    }
+}
