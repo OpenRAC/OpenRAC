@@ -46,7 +46,7 @@ struct Rgba8Image {
           ) {}
 
     // Returns the texel at `x`, `y` as an RGBA word, R in the low byte.
-    std::uint32_t texel(int x, int y) const;
+    [[nodiscard]] std::uint32_t texel(int x, int y) const;
     // Sets the texel at `x`, `y` from an RGBA word, R in the low byte.
     void set_texel(int x, int y, std::uint32_t rgba);
 };
@@ -249,7 +249,7 @@ struct CompressedImage {
     std::vector<std::vector<std::uint8_t>> levels;  // Each level's blocks, the first first.
 
     // The bytes of all its levels.
-    std::size_t bytes() const {
+    [[nodiscard]] std::size_t bytes() const {
         std::size_t total = 0;
 
         // Sum every mip level, the base included.

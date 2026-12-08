@@ -10,16 +10,25 @@
 #include <cstring>
 
 namespace openrac::renderer {
+namespace {
+
+// The index of texel (x, y) in a raster `width` texels wide.
+std::size_t texel_index(int x, int y, int width) {
+    return static_cast<std::size_t>(y) * static_cast<std::size_t>(width)
+           + static_cast<std::size_t>(x);
+}
+
+}  // namespace
 
 std::uint32_t Rgba8Image::texel(int x, int y) const {
     std::uint32_t v = 0;
 
-    std::memcpy(&v, &pixels[static_cast<std::size_t>((y * width + x) * 4)], 4);
+    std::memcpy(&v, &pixels[texel_index(x, y, width) * 4], 4);
     return v;
 }
 
 void Rgba8Image::set_texel(int x, int y, std::uint32_t v) {
-    std::memcpy(&pixels[static_cast<std::size_t>((y * width + x) * 4)], &v, 4);
+    std::memcpy(&pixels[texel_index(x, y, width) * 4], &v, 4);
 }
 
 std::uint32_t scale_alpha(std::uint32_t colour, AlphaScale scale) {
@@ -84,22 +93,33 @@ std::uint8_t read4(std::span<const std::uint8_t> data, std::size_t index) {
 
 }  // namespace
 
-Rgba8Image convert_ct32(
-    std::span<const std::uint8_t> data, int width, int height, AlphaScale scale
-) {
+namespace {
+
+// An image `width` x `height` whose texel (x, y) is `texel(i)`, `i` its index in raster order.
+template <class Texel>
+Rgba8Image convert_each(int width, int height, Texel texel) {
     Rgba8Image out(width, height);
 
-    // Copy every texel, row by row.
+    // Convert every texel, row by row.
     for (int y = 0; y < height; ++y) {
         // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
-            const auto i = static_cast<std::size_t>(y * width + x);
-
-            out.set_texel(x, y, scale_alpha(read32(data, i * 4), scale));
+            out.set_texel(x, y, texel(texel_index(x, y, width)));
         }
     }
 
     return out;
+}
+
+}  // namespace
+
+Rgba8Image convert_ct32(
+    std::span<const std::uint8_t> data, int width, int height, AlphaScale scale
+) {
+    // Each texel copied as it is, its alpha scaled.
+    return convert_each(width, height, [&](std::size_t i) {
+        return scale_alpha(read32(data, i * 4), scale);
+    });
 }
 
 Rgba8Image convert_ct24(
@@ -109,23 +129,16 @@ Rgba8Image convert_ct24(
     const gs::Texa& texa,
     AlphaScale scale
 ) {
-    Rgba8Image out(width, height);
+    // Each 3-byte texel widened, with TEXA's alpha.
+    return convert_each(width, height, [&](std::size_t texel) {
+        const auto i = texel * 3;
+        const std::uint32_t r = read8(data, i);
+        const std::uint32_t g = read8(data, i + 1);
+        const std::uint32_t b = read8(data, i + 2);
+        const std::uint32_t a = (texa.aem && r == 0 && g == 0 && b == 0) ? 0 : texa.ta0;
 
-    // Widen every 3-byte texel, row by row.
-    for (int y = 0; y < height; ++y) {
-        // Walk the texels of this row.
-        for (int x = 0; x < width; ++x) {
-            const auto i = static_cast<std::size_t>(y * width + x) * 3;
-            const std::uint32_t r = read8(data, i);
-            const std::uint32_t g = read8(data, i + 1);
-            const std::uint32_t b = read8(data, i + 2);
-            const std::uint32_t a = (texa.aem && r == 0 && g == 0 && b == 0) ? 0 : texa.ta0;
-
-            out.set_texel(x, y, scale_alpha(rgba(r, g, b, a), scale));
-        }
-    }
-
-    return out;
+        return scale_alpha(rgba(r, g, b, a), scale);
+    });
 }
 
 Rgba8Image convert_ct16(
@@ -135,19 +148,10 @@ Rgba8Image convert_ct16(
     const gs::Texa& texa,
     AlphaScale scale
 ) {
-    Rgba8Image out(width, height);
-
-    // Widen every 16-bit texel, row by row.
-    for (int y = 0; y < height; ++y) {
-        // Walk the texels of this row.
-        for (int x = 0; x < width; ++x) {
-            const auto i = static_cast<std::size_t>(y * width + x) * 2;
-
-            out.set_texel(x, y, scale_alpha(ct16_to_rgba(read16(data, i), texa), scale));
-        }
-    }
-
-    return out;
+    // Each 16-bit texel widened, with TEXA's alpha.
+    return convert_each(width, height, [&](std::size_t i) {
+        return scale_alpha(ct16_to_rgba(read16(data, i * 2), texa), scale);
+    });
 }
 
 std::vector<std::uint32_t> clut_csm1(
@@ -189,7 +193,7 @@ Rgba8Image convert_t8(
     for (int y = 0; y < height; ++y) {
         // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
-            const std::uint8_t index = read8(indices, static_cast<std::size_t>(y * width + x));
+            const std::uint8_t index = read8(indices, texel_index(x, y, width));
             const std::uint32_t colour = index < palette.size() ? palette[index] : 0;
 
             out.set_texel(x, y, scale_alpha(colour, scale));
@@ -212,7 +216,7 @@ Rgba8Image convert_t4(
     for (int y = 0; y < height; ++y) {
         // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
-            const std::uint8_t index = read4(indices, static_cast<std::size_t>(y * width + x));
+            const std::uint8_t index = read4(indices, texel_index(x, y, width));
             const std::uint32_t colour = index < palette.size() ? palette[index] : 0;
 
             out.set_texel(x, y, scale_alpha(colour, scale));
@@ -237,6 +241,7 @@ int palette_entries(std::uint8_t psm) {
     }
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
 Rgba8Image convert(
     std::span<const std::uint8_t> data,
     std::uint8_t psm,
@@ -445,9 +450,8 @@ std::uint32_t high_offset(std::uint8_t psm) {
     // Each "H" format's index sits at its own place in the 32-bit pixel.
     switch (psm) {
         case gs::kPsmt8h:
-            return 6;
         case gs::kPsmt4hl:
-            return 6;
+            return 6;  // the 8-bit index and the low 4-bit one both start at bit 24
         case gs::kPsmt4hh:
             return 7;
         default:
@@ -503,6 +507,108 @@ void put_nibble(std::vector<std::uint8_t>& data, std::uint64_t index, std::uint8
 
 }  // namespace
 
+namespace {
+
+// One side of a reinterpretation: a rectangle of a format at a place in the chip's memory.
+struct Side {
+    std::uint8_t psm;     // its format
+    int x;                // its first column in the buffer
+    int y;                // its first row in the buffer
+    int width;            // its width in pixels
+    int height;           // its height in pixels
+    std::uint32_t bw;     // the buffer's width, in 64-pixel units
+    std::uint32_t block;  // the buffer's first block
+};
+
+// The nibble past the furthest one `side`'s rectangle touches.
+std::uint64_t side_end(const Side& side) {
+    const std::uint8_t layout = layout_of(side.psm);
+    std::uint64_t end = 0;
+
+    // Every texel of the rectangle, at its place in memory.
+    for (int y = 0; y < side.height; ++y) {
+        // Walk the texels of this row.
+        for (int x = 0; x < side.width; ++x) {
+            end = std::max(
+                end,
+                swizzle::nibble_address(layout, x + side.x, y + side.y, side.block, side.bw) + 8
+            );
+        }
+    }
+
+    return end;
+}
+
+// Calls `copy(at, place)` for each texel of `side`, row by row: `at` is its first nibble in memory,
+// `place` its first nibble in a raster of its format.
+template <class Copy>
+void walk_side(const Side& side, Copy copy) {
+    const std::uint8_t layout = layout_of(side.psm);
+    const std::uint32_t high = high_offset(side.psm);
+    const int raster = raster_nibbles(side.psm);
+
+    // Walk the side's rows.
+    for (int y = 0; y < side.height; ++y) {
+        // Walk the texels of this row.
+        for (int x = 0; x < side.width; ++x) {
+            const std::uint64_t at =
+                swizzle::nibble_address(layout, x + side.x, y + side.y, side.block, side.bw) + high;
+            const std::uint64_t place =
+                (static_cast<std::uint64_t>(y) * static_cast<std::uint64_t>(side.width)
+                 + static_cast<std::uint64_t>(x))
+                * static_cast<std::uint64_t>(raster);
+
+            copy(at, place);
+        }
+    }
+}
+
+// Writes the raster `data` of `side` into `memory` at its texels' swizzled places.
+void store_side(
+    std::span<const std::uint8_t> data, const Side& side, std::vector<std::uint8_t>& memory
+) {
+    const int nibbles = stored_nibbles(side.psm);
+
+    walk_side(side, [&](std::uint64_t at, std::uint64_t source) {
+        // Copy the nibbles the source format stores.
+        for (int n = 0; n < nibbles; ++n) {
+            put_nibble(
+                memory,
+                at + static_cast<std::uint64_t>(n),
+                get_nibble(data, source + static_cast<std::uint64_t>(n))
+            );
+        }
+    });
+}
+
+// Reads `side`'s texels out of `memory` as a raster of its format.
+std::vector<std::uint8_t> load_side(std::span<const std::uint8_t> memory, const Side& side) {
+    const int nibbles = stored_nibbles(side.psm);
+
+    std::vector<std::uint8_t> out(
+        (static_cast<std::size_t>(side.width) * static_cast<std::size_t>(side.height)
+             * static_cast<std::size_t>(raster_nibbles(side.psm))
+         + 1)
+        / 2
+    );
+
+    walk_side(side, [&](std::uint64_t at, std::uint64_t dest) {
+        // Copy the nibbles the destination format stores.
+        for (int n = 0; n < nibbles; ++n) {
+            put_nibble(
+                out,
+                dest + static_cast<std::uint64_t>(n),
+                get_nibble(memory, at + static_cast<std::uint64_t>(n))
+            );
+        }
+    });
+
+    return out;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): public API with nine inputs, kept for its callers
 std::vector<std::uint8_t> reinterpret(
     std::span<const std::uint8_t> data,
     std::uint8_t from_psm,
@@ -530,6 +636,7 @@ std::vector<std::uint8_t> reinterpret(
     );
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with twelve inputs, kept for its callers
 std::vector<std::uint8_t> reinterpret_at(
     std::span<const std::uint8_t> data,
     std::uint8_t from_psm,
@@ -544,89 +651,17 @@ std::vector<std::uint8_t> reinterpret_at(
     int to_height,
     std::uint32_t to_bw
 ) {
-    const std::uint8_t from_layout = layout_of(from_psm);
-    const std::uint8_t to_layout = layout_of(to_psm);
-    const int from_nibbles = stored_nibbles(from_psm);
-    const int to_nibbles = stored_nibbles(to_psm);
-    const std::uint32_t from_high = high_offset(from_psm);
-    const std::uint32_t to_high = high_offset(to_psm);
+    const Side from{from_psm, from_x, from_y, from_width, from_height, from_bw, 0};
+    const Side to{to_psm, 0, 0, to_width, to_height, to_bw, to_block};
 
     // Only the span both rectangles touch is held, for this one texture.
-    std::uint64_t end = 0;
-
-    // Find the furthest nibble the source rectangle touches.
-    for (int y = 0; y < from_height; ++y) {
-        // Walk the texels of this row.
-        for (int x = 0; x < from_width; ++x) {
-            end = std::max(
-                end, swizzle::nibble_address(from_layout, x + from_x, y + from_y, 0, from_bw) + 8
-            );
-        }
-    }
-
-    // And the furthest nibble the destination rectangle touches.
-    for (int y = 0; y < to_height; ++y) {
-        // Walk the texels of this row.
-        for (int x = 0; x < to_width; ++x) {
-            end = std::max(end, swizzle::nibble_address(to_layout, x, y, to_block, to_bw) + 8);
-        }
-    }
-
-    std::vector<std::uint8_t> scratch(static_cast<std::size_t>((end + 1) / 2));
-
-    const int from_raster = raster_nibbles(from_psm);
-
-    // Write the source texels into the scratch memory at their swizzled places.
-    for (int y = 0; y < from_height; ++y) {
-        // Walk the texels of this row.
-        for (int x = 0; x < from_width; ++x) {
-            const std::uint64_t at =
-                swizzle::nibble_address(from_layout, x + from_x, y + from_y, 0, from_bw)
-                + from_high;
-            const auto source = static_cast<std::uint64_t>(y * from_width + x)
-                                * static_cast<std::uint64_t>(from_raster);
-
-            // Copy the nibbles the source format stores.
-            for (int n = 0; n < from_nibbles; ++n) {
-                put_nibble(
-                    scratch,
-                    at + static_cast<std::uint64_t>(n),
-                    get_nibble(data, source + static_cast<std::uint64_t>(n))
-                );
-            }
-        }
-    }
-
-    const int to_raster = raster_nibbles(to_psm);
-
-    std::vector<std::uint8_t> out(
-        (static_cast<std::size_t>(to_width) * static_cast<std::size_t>(to_height)
-             * static_cast<std::size_t>(to_raster)
-         + 1)
-        / 2
+    std::vector<std::uint8_t> scratch(
+        static_cast<std::size_t>((std::max(side_end(from), side_end(to)) + 1) / 2)
     );
 
-    // Read the destination texels back out of the scratch memory in the new format.
-    for (int y = 0; y < to_height; ++y) {
-        // Walk the texels of this row.
-        for (int x = 0; x < to_width; ++x) {
-            const std::uint64_t at =
-                swizzle::nibble_address(to_layout, x, y, to_block, to_bw) + to_high;
-            const auto dest = static_cast<std::uint64_t>(y * to_width + x)
-                              * static_cast<std::uint64_t>(to_raster);
+    store_side(data, from, scratch);
 
-            // Copy the nibbles the destination format stores.
-            for (int n = 0; n < to_nibbles; ++n) {
-                put_nibble(
-                    out,
-                    dest + static_cast<std::uint64_t>(n),
-                    get_nibble(scratch, at + static_cast<std::uint64_t>(n))
-                );
-            }
-        }
-    }
-
-    return out;
+    return load_side(scratch, to);
 }
 
 }  // namespace openrac::renderer

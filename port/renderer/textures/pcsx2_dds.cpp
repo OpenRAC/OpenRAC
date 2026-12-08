@@ -381,60 +381,73 @@ Rgba8Image decode_blocks(const CompressedImage& blocks) {
     return image;
 }
 
-bool double_block_alpha(CompressedImage& blocks) {
-    constexpr std::uint8_t kMostDoubled = 128;  // doubled and clamped, 255
-    constexpr std::size_t kBc3Block = 16;
+namespace {
+
+// A BC2 or BC3 block's bytes.
+constexpr std::size_t kBc3Block = 16;
+
+// BC2: each four-bit alpha doubled and clamped to 15, the same as doubling its 0-255 value.
+void double_bc2_alpha(CompressedImage& blocks) {
     constexpr std::size_t kBc2AlphaBytes = 8;
 
+    // Every BC2 block of every mip level.
+    for (auto& level : blocks.levels) {
+        // Step over the picture's blocks; a short tail is left as it is.
+        for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
+            // The first eight bytes of a BC2 block are its sixteen 4-bit alphas.
+            for (std::size_t n = 0; n < kBc2AlphaBytes; ++n) {
+                const unsigned low = std::min(15u, (level[at + n] & 15u) * 2u);
+                const unsigned high = std::min(15u, (level[at + n] >> 4u) * 2u);
+
+                level[at + n] = static_cast<std::uint8_t>(low | (high << 4));
+            }
+        }
+    }
+}
+
+// BC3: both end values doubled (one at 128 becomes 255), which keeps their order and so the
+// block's mode; the steps between them land within 2 of the doubled decode. An end value above
+// 128 cannot be doubled in the block, so the picture is refused (false) and decoded instead.
+bool double_bc3_ends(CompressedImage& blocks) {
+    constexpr std::uint8_t kMostDoubled = 128;  // doubled and clamped, 255
+
+    // Every end value is checked before any is changed, so a refused picture stays as it was.
+    for (const auto& level : blocks.levels) {
+        // Every BC3 block of every mip level.
+        for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
+            // An end value past kMostDoubled cannot be doubled within a byte, so the picture is
+            // refused.
+            if (level[at] > kMostDoubled || level[at + 1] > kMostDoubled) {
+                return false;
+            }
+        }
+    }
+
+    // The first two bytes of each block are its end values.
+    for (auto& level : blocks.levels) {
+        // Every BC3 block of every mip level.
+        for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
+            level[at] = static_cast<std::uint8_t>(std::min(255, level[at] * 2));
+            level[at + 1] = static_cast<std::uint8_t>(std::min(255, level[at + 1] * 2));
+        }
+    }
+
+    return true;
+}
+
+}  // namespace
+
+bool double_block_alpha(CompressedImage& blocks) {
     // Each format keeps its alpha in its own form, so each is doubled its own way.
     switch (blocks.format) {
         // BC1's alpha is 0 or 255, which doubling and clamping leave as they are.
         case BlockFormat::Bc1:
             return true;
-        // BC2: each four-bit alpha doubled and clamped to 15, the same as doubling its 0-255 value.
         case BlockFormat::Bc2:
-            // Every BC2 block of every mip level.
-            for (auto& level : blocks.levels) {
-                // Step over the picture's blocks; a short tail is left as it is.
-                for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
-                    // The first eight bytes of a BC2 block are its sixteen 4-bit alphas.
-                    for (std::size_t n = 0; n < kBc2AlphaBytes; ++n) {
-                        const unsigned low = std::min(15u, (level[at + n] & 15u) * 2u);
-                        const unsigned high = std::min(15u, (level[at + n] >> 4u) * 2u);
-
-                        level[at + n] = static_cast<std::uint8_t>(low | (high << 4));
-                    }
-                }
-            }
-
+            double_bc2_alpha(blocks);
             return true;
-        // BC3: both end values doubled (one at 128 becomes 255), which keeps their order and so the
-        // block's mode; the steps between them land within 2 of the doubled decode. An end value
-        // above 128 cannot be doubled in the block, so the picture is decoded instead.
         case BlockFormat::Bc3:
-            // Every end value is checked before any is changed, so a refused picture stays as it
-            // was.
-            for (const auto& level : blocks.levels) {
-                // Every BC3 block of every mip level.
-                for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
-                    // An end value past kMostDoubled cannot be doubled within a byte, so the
-                    // picture is refused.
-                    if (level[at] > kMostDoubled || level[at + 1] > kMostDoubled) {
-                        return false;
-                    }
-                }
-            }
-
-            // The first two bytes of each block are its end values.
-            for (auto& level : blocks.levels) {
-                // Every BC3 block of every mip level.
-                for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
-                    level[at] = static_cast<std::uint8_t>(std::min(255, level[at] * 2));
-                    level[at + 1] = static_cast<std::uint8_t>(std::min(255, level[at + 1] * 2));
-                }
-            }
-
-            return true;
+            return double_bc3_ends(blocks);
         // KTX2's formats are never read from a DDS.
         case BlockFormat::None:
         case BlockFormat::Bc7:
