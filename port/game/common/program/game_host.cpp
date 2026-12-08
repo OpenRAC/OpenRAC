@@ -739,11 +739,11 @@ float openrac_game_picture_wider(void) {
     });
 }
 
-void openrac_game_full_width_view(void) {
-    c_boundary::call("openrac_game_full_width_view", [&] {
+void openrac_game_scene_crop(int wanted) {
+    c_boundary::call("openrac_game_scene_crop", [&] {
 #ifdef OPENRAC_FRONTEND
         if (g_window) {
-            frontend::set_full_width_view();
+            frontend::set_scene_crop(wanted != 0);
         }
 #endif
     });

@@ -40,6 +40,19 @@ struct CameraPose {
 // setting, settings.h), which shows more of the world to the sides.
 Box frame_box(int window_width, int window_height, float aspect = kTvAspect);
 
+// Ticks the scene crop takes to come in or go out (Going Commando's cutscenes in 16:9).
+constexpr int kSceneCropTicks = 15;
+
+// The scene crop one tick later: one kSceneCropTicks step from `crop` toward 1 when `wanted`, toward
+// 0 when not, held to 0-1.
+float scene_crop_step(float crop, bool wanted);
+
+// The world view's zoom for a scene crop of `crop` (0-1) on a picture whose 4:3 part is
+// `picture_scale` of its width: 1 (the wide view) at 0, `picture_scale` (the 4:3 view's width
+// across the picture, its top and bottom cut) at 1, eased between. Both tangents are multiplied by
+// it. A picture no wider than 4:3 (`picture_scale` 1 or more) keeps 1.
+float scene_crop_zoom(float crop, float picture_scale);
+
 // The size the frame is drawn at for a picture of box_width x box_height window pixels: the
 // player's render scale of it, held to what a texture can be on any card the port runs on.
 // `render_scale`: the player's render scale in percent (settings.h), held to 25-400. The size goes

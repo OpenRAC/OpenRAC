@@ -65,7 +65,7 @@ in [port/](../../port/README.md).
 | [BACKFILL.md](BACKFILL.md) | Functions with no matching C yet: which to fill in, and the fcheck gate that checks them |
 | [DECOMP_STATUS.md](DECOMP_STATUS.md) | How much of Ratchet & Clank (PAL) is C a PC can build |
 | [RAC2_IDENTIFIED.tsv](RAC2_IDENTIFIED.tsv) | Going Commando: functions and data identified during bring-up, for naming later |
-| [RAC2_WIDE_SCENES.md](RAC2_WIDE_SCENES.md) | Going Commando: cutscenes in 16:9, its bugs and a proposed new design |
+| [RAC2_WIDE_SCENES.md](RAC2_WIDE_SCENES.md) | Going Commando: cutscenes in 16:9, how the console frames them and how the port crops its view |
 
 ## Rendering and performance
 

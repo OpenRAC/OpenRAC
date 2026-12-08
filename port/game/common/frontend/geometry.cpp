@@ -57,6 +57,23 @@ Box frame_box(int window_width, int window_height, float aspect) {
     return {(window_width - width) / 2, (window_height - height) / 2, width, height};
 }
 
+float scene_crop_step(float crop, bool wanted) {
+    const float step = 1.0f / static_cast<float>(kSceneCropTicks);
+    // Wanted: toward the cropped view; not: back toward the wide one.
+    return std::clamp(crop + (wanted ? step : -step), 0.0f, 1.0f);
+}
+
+float scene_crop_zoom(float crop, float picture_scale) {
+    // A 4:3 picture has no sides to cut.
+    if (!(picture_scale < 1.0f) || !(crop > 0.0f)) {
+        return 1.0f;
+    }
+    // Smoothstep: no jump where the zoom starts or stops.
+    const float t = std::min(crop, 1.0f);
+    const float eased = t * t * (3.0f - 2.0f * t);
+    return 1.0f + (picture_scale - 1.0f) * eased;
+}
+
 void frame_size(int box_width, int box_height, int render_scale, int& width, int& height) {
     // A percentage, as a factor.
     const float scale =
