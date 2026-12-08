@@ -1803,6 +1803,23 @@ class Translate(unittest.TestCase):
         """})
         self.assertEqual(out, ["10", "7"])
 
+    def test_a_one_line_helper_reads_through_a_cast_macro(self):
+        # Up Your Arsenal's Aquatos boss reads its record through rec_of, written on one line.
+        out = self.run_program({"a.c": """
+            #define AT(p, o) (((struct { char _p[o]; int v; } *)(p))->v)
+            static inline int *after(int *t) { return t + AT(t, 4) + 1; }
+            int test_main(void) {
+                int table[8];
+                int i;
+                for (i = 0; i < 8; i++)
+                    table[i] = 10 * i;
+                table[1] = 2;
+                test_print(*after(table));
+                return 0;
+            }
+        """})
+        self.assertEqual(out, ["30"])
+
     def test_cast_macros_keep_lines_and_skip_other_directives(self):
         src = ("#define AT(p, o) (((struct { char _p[o]; int v; } *)(p))->v)\n"
                "int f(char *s) { return AT(s, 8) + AT(s,\n"
@@ -3926,6 +3943,19 @@ class Preparation(unittest.TestCase):
         self.assertEqual(lines[5].strip(), "*)&g)->v[i] = -1;")
         self.assertEqual(lines[7], "#define PEEK(p) ((struct { int x; } *)(p))")  # no function: as it was
         self.assertEqual(prep.name_cast_records("int a;\n"), "int a;\n")
+
+    def test_a_record_defined_in_a_cast_in_a_one_line_function_is_named_before_it(self):
+        # Up Your Arsenal's Aquatos boss (L08_003A4E60.c, rec_of) and Kerwan's (L16_003C9768.c,
+        # path_of, path2_of) read through helpers written on one line; left unnamed, Clang's JSON
+        # has no layout for them and the helpers were stubs that returned 0.
+        src = ("int g;\n"
+               "static inline int *at(char *s) { return &((struct { char _p[4]; int v; } *)s)->v; }\n"
+               "int f(void) { return *at((char *)&g); }\n")
+        lines = prep.name_cast_records(src).split("\n")
+        self.assertEqual(len(lines), len(src.split("\n")))
+        self.assertEqual(lines[1], "struct openrac_cast_2_0 { char _p[4]; int v; }; "
+                                   "static inline int *at(char *s) { return &((struct openrac_cast_2_0 *)s)->v; }")
+        self.assertEqual(lines[2], "int f(void) { return *at((char *)&g); }")
 
     def test_nested_cast_macros_are_written_out(self):
         src = ("#define FLD(p, T, o) (((struct { char pad[o]; T v; } *)(p))->v)\n"
