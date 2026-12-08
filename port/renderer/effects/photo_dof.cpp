@@ -111,6 +111,15 @@ void PhotoDof::apply(
     const FrameBuffer& last = m_focus[m_focus_now];
     FrameBuffer& next = m_focus[1 - m_focus_now];
 
+    // The first frame reads a target nothing has written yet: it is cleared first, since Vulkan
+    // refuses to sample undefined contents.
+    if (!m_focus_known) {
+        glBindFramebuffer(GL_FRAMEBUFFER, last.id());
+        glViewport(0, 0, 1, 1);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+
     const float follow =
         m_focus_known ? 1.0f - std::exp(-kFocusRate * std::max(seconds, 0.0f)) : 1.0f;
     m_focus_shader.use();
@@ -126,9 +135,13 @@ void PhotoDof::apply(
     glViewport(0, 0, 1, 1);
     const RasterTexture focus_reads[2] = {{output.depth_texture()}, {last.colour_texture()}};
 
-    raster_pass("photo focus", {next.id(), 1, 1}, {{}, focus_reads}, [] {
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    });
+    // The pass writes every pixel of its target, so it keeps nothing of what was there.
+    raster_pass(
+        "photo focus",
+        {next.id(), 1, 1},
+        {{}, focus_reads, ColourAttachments::ColourOverwrite},
+        [] { glDrawArrays(GL_TRIANGLES, 0, 3); }
+    );
     m_focus_now = 1 - m_focus_now;
     m_focus_known = true;
 
@@ -152,9 +165,13 @@ void PhotoDof::apply(
     glViewport(0, 0, output.width(), output.height());
     const RasterTexture reads[3] =
         {{m_copy.colour_texture()}, {output.depth_texture()}, {next.colour_texture()}};
-    raster_pass("photo depth blur", {m_out.id(), output.width(), output.height()}, {{}, reads}, [] {
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    });
+    // The blur also writes every pixel of its own target.
+    raster_pass(
+        "photo depth blur",
+        {m_out.id(), output.width(), output.height()},
+        {{}, reads, ColourAttachments::ColourOverwrite},
+        [] { glDrawArrays(GL_TRIANGLES, 0, 3); }
+    );
     m_out.blit_to(output.id(), output.width(), output.height());
     glActiveTexture(GL_TEXTURE0 + 2);
     glBindTexture(GL_TEXTURE_2D, 0);

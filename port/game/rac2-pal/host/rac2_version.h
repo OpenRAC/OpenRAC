@@ -77,7 +77,6 @@
 #define RAC2_ADDR_0x001B1598u 0x001B1598u /* versionmap: exact */
 #define RAC2_ADDR_0x001B15A0u 0x001B15A0u /* versionmap: exact */
 #define RAC2_ADDR_0x001B15A8u 0x001B15A8u /* versionmap: exact */
-#define RAC2_ADDR_0x001B15ACu 0x001B15ACu /* versionmap: exact */
 #define RAC2_ADDR_0x001B15FCu 0x001B15FCu /* versionmap: exact */
 #define RAC2_ADDR_0x001B1608u 0x001B1608u /* versionmap: exact */
 #define RAC2_ADDR_0x001B160Cu 0x001B160Cu /* versionmap: exact */

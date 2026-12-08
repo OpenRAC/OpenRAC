@@ -90,7 +90,7 @@ int api_moby_visuals(openrac_mod* mod, const openrac_moby_visual* visuals, int c
     }
     for (int i = 0; i < count; ++i) {
         const auto& v = visuals[i];
-        if (!v.moby || v.moby > UINT32_MAX - 0x100u || v.oclass < -1 || v.oclass >= 0x800
+        if (!v.moby || v.moby > UINT32_MAX - 0x100u || v.oclass < -1 || v.oclass > 0xFFFF
             || !std::isfinite(v.height) || v.height < 0 || v.height > 100) {
             return OPENRAC_HOOK_UNKNOWN;
         }

@@ -242,13 +242,10 @@ void draw_last(const ImGuiViewport* viewport) {
                         : w * 9.0f / 16.0f;
     const float plate = dp(8.0f);
     const float line = menu_fonts.small->FontSize + dp(10.0f);
-    // Bottom right over the bar; bottom left beside a touch screen's panel (photo_mode.cpp).
-    const float right = drawer_possible() ? viewport->Pos.x + dp(24.0f) + w + plate * 2.0f
-                                          : viewport->Pos.x + viewport->Size.x - dp(24.0f);
+    // Bottom left, beside photo mode's panel on the right (photo_mode.cpp).
     const ImVec2 b(
-        right,
-        viewport->Pos.y + viewport->Size.y - (drawer_possible() ? dp(24.0f) : dp(96.0f))
-            + (1.0f - alpha) * dp(24.0f)
+        viewport->Pos.x + dp(24.0f) + w + plate * 2.0f,
+        viewport->Pos.y + viewport->Size.y - dp(24.0f) + (1.0f - alpha) * dp(24.0f)
     );
     const ImVec2 a(b.x - w - plate * 2.0f, b.y - h - plate * 2.0f - line);
     ImDrawList* list = ImGui::GetForegroundDrawList();

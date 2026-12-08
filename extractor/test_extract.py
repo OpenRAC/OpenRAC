@@ -8,7 +8,7 @@ import pickle
 import sys
 import tempfile
 import unittest
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from unittest import mock
 
 import extract
@@ -45,6 +45,30 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(list(Path(temp).iterdir()), [])
             publish(dest, lambda directory: (directory / "done").write_text("x"))
             self.assertEqual([p.name for p in dest.iterdir()], ["done"])
+
+
+class PortSelectionTests(unittest.TestCase):
+    def test_deadlocked_always_exports_front_end_once(self):
+        def write_level(iso, number, out, lod):
+            directory = out / f"level_{number:02d}"
+            directory.mkdir()
+            (directory / "manifest.json").write_text(json.dumps({"level": number}), encoding="utf-8")
+            return {"level": number, "mesh_instances": 0, "triangles": 0, "textures": 0}
+
+        for requested, expected in (([1], [0, 1]), ([0, 1], [0, 1]), ([0], [0])):
+            with (
+                self.subTest(requested=requested),
+                tempfile.TemporaryDirectory() as temp,
+                mock.patch.object(extract, "worker_pool", side_effect=ThreadPoolExecutor),
+                mock.patch.object(extract, "export_port_wad_level", side_effect=write_level) as export,
+                mock.patch.object(sys, "stdout", io.StringIO()),
+                mock.patch.object(extract.progress_line, "say"),
+            ):
+                out = Path(temp)
+                extract.port(Path("synthetic.iso"), {}, requested, 0, 1, out, "rac4")
+                self.assertEqual([call.args[1] for call in export.call_args_list], expected)
+                manifests = sorted(out.glob("level_*/manifest.json"))
+                self.assertEqual([json.loads(p.read_text(encoding="utf-8"))["level"] for p in manifests], expected)
 
 
 class PoolTests(unittest.TestCase):

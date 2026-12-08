@@ -311,8 +311,8 @@ struct Settings {
     // Photo mode writes how each photo was made into its PNG (docs/port/PHOTO_MODE.md).
     bool photo_metadata = true;
     bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
-    // Going Commando's cutscenes in a wide picture as the console's own 16:9 mode frames them (no
-    // bars, the 4:3 side view); off keeps the 4:3 bars with the wider view.
+    // Going Commando's cutscenes fill a wide picture: the 4:3 view zoomed to its width, no bars
+    // (docs/port/RAC2_WIDE_SCENES.md); off keeps the 4:3 bars with the wider view.
     bool cutscene_widescreen = false;
     // Lower input latency, off by default (the timing players know). Reads the pad again just
     // before each tick (frontend.h refresh_pads), and turns the camera in the frames between ticks
@@ -396,6 +396,9 @@ void set_volume(int volume);
 // false, with nothing changed, for another word.
 bool set_hdr_mode(std::string_view name);
 void set_muted(bool muted);
+// Holds output_gain() at 0 too while `quiet`, for a reason apart from set_muted's: photo mode runs
+// the game's ticks one by one or slowly, and their sound would only stutter.
+void set_quiet(bool quiet);
 float output_gain();
 
 // The start of every key of Settings::game_options in the file.
