@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <imgui.h>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -38,6 +39,12 @@ struct State {
 };
 
 struct DrawDataCopy : ImDrawData {
+    DrawDataCopy() = default;
+    DrawDataCopy(const DrawDataCopy&) = delete;
+    DrawDataCopy& operator=(const DrawDataCopy&) = delete;
+    DrawDataCopy(DrawDataCopy&&) = delete;
+    DrawDataCopy& operator=(DrawDataCopy&&) = delete;
+
     ~DrawDataCopy() {
         // The copy owns its cloned lists and frees them with it.
         for (auto* list : CmdLists) {
@@ -46,11 +53,17 @@ struct DrawDataCopy : ImDrawData {
     }
 };
 
-State* s = nullptr;
+// The overlay's GL objects, made by init() and freed by shutdown(); null outside them. Only the
+// render thread uses it.
+std::unique_ptr<State>& state() {
+    static std::unique_ptr<State> s;
+
+    return s;
+}
 
 // ImGui can start a new 16-bit index range within the same vertex buffer.
 void set_vertex_offset(unsigned first) {
-    constexpr auto stride = static_cast<GLsizei>(sizeof(ImDrawVert));
+    constexpr auto kStride = static_cast<GLsizei>(sizeof(ImDrawVert));
     const auto base = static_cast<std::uintptr_t>(first) * sizeof(ImDrawVert);
 
     glVertexAttribPointer(
@@ -58,7 +71,8 @@ void set_vertex_offset(unsigned first) {
         2,
         GL_FLOAT,
         GL_FALSE,
-        stride,
+        kStride,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a buffer offset as a pointer
         reinterpret_cast<const void*>(base + offsetof(ImDrawVert, pos))
     );
     glVertexAttribPointer(
@@ -66,7 +80,8 @@ void set_vertex_offset(unsigned first) {
         2,
         GL_FLOAT,
         GL_FALSE,
-        stride,
+        kStride,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a buffer offset as a pointer
         reinterpret_cast<const void*>(base + offsetof(ImDrawVert, uv))
     );
     glVertexAttribPointer(
@@ -74,12 +89,15 @@ void set_vertex_offset(unsigned first) {
         4,
         GL_UNSIGNED_BYTE,
         GL_TRUE,
-        stride,
+        kStride,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a buffer offset as a pointer
         reinterpret_cast<const void*>(base + offsetof(ImDrawVert, col))
     );
 }
 
 void set_state(const ImDrawData* data, int width, int height) {
+    auto& s = state();
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, width, height);
     glEnable(GL_BLEND);
@@ -129,6 +147,8 @@ void set_state(const ImDrawData* data, int width, int height) {
 
 // The font atlas as ImGui has it now, into a texture of its own.
 void upload_font() {
+    auto& s = state();
+
     ImGuiIO& io = ImGui::GetIO();
     unsigned char* pixels = nullptr;
     int width = 0;
@@ -150,18 +170,8 @@ void upload_font() {
     io.Fonts->SetTexID(static_cast<ImTextureID>(s->font));
 }
 
-// Records a consecutive run of draw commands from the uploaded ImGui list.
-void draw_commands(
-    std::span<const ImDrawCmd> commands,
-    const ImDrawData& data,
-    const RenderTarget& target,
-    std::span<const RasterBuffer> geometry
-) {
-    // A run of empty commands draws nothing, so no pass is opened.
-    if (std::ranges::none_of(commands, [](const ImDrawCmd& cmd) { return cmd.ElemCount != 0; })) {
-        return;
-    }
-
+// Returns each texture `commands` sample, once, for the pass to bind.
+std::vector<RasterTexture> sampled_textures(std::span<const ImDrawCmd> commands) {
     std::vector<RasterTexture> textures;
 
     // The pass binds each texture the run samples, once.
@@ -174,6 +184,22 @@ void draw_commands(
         }
     }
 
+    return textures;
+}
+
+// Records a consecutive run of draw commands from the uploaded ImGui list.
+void draw_commands(
+    std::span<const ImDrawCmd> commands,
+    const ImDrawData& data,
+    const RenderTarget& target,
+    std::span<const RasterBuffer> geometry
+) {
+    // A run of empty commands draws nothing, so no pass is opened.
+    if (std::ranges::none_of(commands, [](const ImDrawCmd& cmd) { return cmd.ElemCount != 0; })) {
+        return;
+    }
+
+    const std::vector<RasterTexture> textures = sampled_textures(commands);
     const ImVec2 origin = data.DisplayPos;
     const ImVec2 scale = data.FramebufferScale;
     constexpr GLenum kIndexType = sizeof(ImDrawIdx) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
@@ -210,6 +236,7 @@ void draw_commands(
                 GL_TRIANGLES,
                 static_cast<GLsizei>(command.ElemCount),
                 kIndexType,
+                // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a buffer offset as a pointer
                 reinterpret_cast<const void*>(
                     static_cast<std::uintptr_t>(command.IdxOffset) * sizeof(ImDrawIdx)
                 )
@@ -218,20 +245,68 @@ void draw_commands(
     });
 }
 
+// Uploads `list`'s vertices and indices and draws its commands into `target`, running its callbacks
+// between runs of drawn commands.
+void draw_list(const ImDrawList* list, const ImDrawData* data, const RenderTarget& target) {
+    const auto& s = state();
+
+    const std::size_t vertex_bytes =
+        static_cast<std::size_t>(list->VtxBuffer.Size) * sizeof(ImDrawVert);
+    const std::size_t index_bytes =
+        static_cast<std::size_t>(list->IdxBuffer.Size) * sizeof(ImDrawIdx);
+    glBufferData(
+        GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertex_bytes), list->VtxBuffer.Data, GL_STREAM_DRAW
+    );
+    glBufferData(
+        GL_ELEMENT_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(index_bytes),
+        list->IdxBuffer.Data,
+        GL_STREAM_DRAW
+    );
+    const RasterBuffer geometry[]{{s->vertices, vertex_bytes}, {s->indices, index_bytes}};
+
+    const std::span commands(list->CmdBuffer.Data, static_cast<std::size_t>(list->CmdBuffer.Size));
+    std::size_t first = 0;
+
+    // User callbacks may change bindings or issue external GPU work between owned draws.
+    for (std::size_t index = 0; index < commands.size(); ++index) {
+        const ImDrawCmd& command = commands[index];
+
+        // Commands without a callback are drawn in runs.
+        if (!command.UserCallback) {
+            continue;
+        }
+
+        draw_commands(commands.subspan(first, index - first), *data, target, geometry);
+
+        // ImGui's reset marker restores the overlay's state; any other callback is run.
+        if (command.UserCallback == ImDrawCallback_ResetRenderState) {
+            set_state(data, target.width, target.height);
+        } else {
+            command.UserCallback(list, &command);
+        }
+
+        first = index + 1;
+    }
+
+    draw_commands(commands.subspan(first), *data, target, geometry);
+}
+
 }  // namespace
 
 bool init(std::string& error) {
+    auto& s = state();
+
     // A second init keeps the state it has.
     if (s != nullptr) {
         return true;
     }
 
-    s = new State;
+    s = std::make_unique<State>();
 
     // A shader that fails to build leaves the overlay uninitialised.
     if (!s->shader.build("imgui", kVertex, kFragment, error)) {
-        delete s;
-        s = nullptr;
+        s.reset();
         return false;
     }
 
@@ -249,6 +324,8 @@ bool init(std::string& error) {
 }
 
 void reload_font() {
+    auto& s = state();
+
     // Before init there is no font texture to rebuild.
     if (s == nullptr) {
         return;
@@ -277,6 +354,8 @@ std::shared_ptr<const ImDrawData> copy_draw_data(const ImDrawData& data) {
 }
 
 void render(const ImDrawData* data) {
+    auto& s = state();
+
     // Before init, or with nothing to draw, the overlay is skipped.
     if (s == nullptr || data == nullptr) {
         return;
@@ -295,51 +374,7 @@ void render(const ImDrawData* data) {
 
     // Each draw list uploads its vertices and indices, then draws its commands.
     for (const ImDrawList* list : data->CmdLists) {
-        const std::size_t vertex_bytes =
-            static_cast<std::size_t>(list->VtxBuffer.Size) * sizeof(ImDrawVert);
-        const std::size_t index_bytes =
-            static_cast<std::size_t>(list->IdxBuffer.Size) * sizeof(ImDrawIdx);
-        glBufferData(
-            GL_ARRAY_BUFFER,
-            static_cast<GLsizeiptr>(vertex_bytes),
-            list->VtxBuffer.Data,
-            GL_STREAM_DRAW
-        );
-        glBufferData(
-            GL_ELEMENT_ARRAY_BUFFER,
-            static_cast<GLsizeiptr>(index_bytes),
-            list->IdxBuffer.Data,
-            GL_STREAM_DRAW
-        );
-        const RasterBuffer geometry[]{{s->vertices, vertex_bytes}, {s->indices, index_bytes}};
-
-        const std::span commands(
-            list->CmdBuffer.Data, static_cast<std::size_t>(list->CmdBuffer.Size)
-        );
-        std::size_t first = 0;
-
-        // User callbacks may change bindings or issue external GPU work between owned draws.
-        for (std::size_t index = 0; index < commands.size(); ++index) {
-            const ImDrawCmd& command = commands[index];
-
-            // Commands without a callback are drawn in runs.
-            if (!command.UserCallback) {
-                continue;
-            }
-
-            draw_commands(commands.subspan(first, index - first), *data, target, geometry);
-
-            // ImGui's reset marker restores the overlay's state; any other callback is run.
-            if (command.UserCallback == ImDrawCallback_ResetRenderState) {
-                set_state(data, width, height);
-            } else {
-                command.UserCallback(list, &command);
-            }
-
-            first = index + 1;
-        }
-
-        draw_commands(commands.subspan(first), *data, target, geometry);
+        draw_list(list, data, target);
     }
 
     glDisable(GL_SCISSOR_TEST);
@@ -348,6 +383,8 @@ void render(const ImDrawData* data) {
 }
 
 void shutdown() {
+    auto& s = state();
+
     // Nothing to free before init.
     if (s == nullptr) {
         return;
@@ -363,8 +400,7 @@ void shutdown() {
     io.Fonts->SetTexID(0);
     io.BackendFlags &= ~ImGuiBackendFlags_RendererHasVtxOffset;
     io.BackendRendererName = nullptr;
-    delete s;
-    s = nullptr;
+    s.reset();
 }
 
 }  // namespace openrac::renderer::ui::imgui_gl

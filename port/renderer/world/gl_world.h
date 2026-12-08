@@ -67,11 +67,13 @@ inline constexpr GLenum GL_TEXTURE_BASE_LEVEL = 0x813C;
 // clang-format on
 
 // Declares a function pointer for each entry of the list.
+// NOLINTBEGIN(readability-identifier-naming, cppcoreguidelines-avoid-non-const-global-variables, bugprone-macro-parentheses): GL's own function names, filled by load(); `params` is a parameter list, not an expression
 #define OPENRAC_WORLD_GL_DECLARE(ret, name, params)                                                \
     using PFN_##name = ret(OPENRAC_GLAPI*) params;                                                 \
     extern PFN_##name name;
 OPENRAC_WORLD_GL_FUNCTIONS(OPENRAC_WORLD_GL_DECLARE)
 #undef OPENRAC_WORLD_GL_DECLARE
+// NOLINTEND(readability-identifier-naming, cppcoreguidelines-avoid-non-const-global-variables, bugprone-macro-parentheses)
 
 // Loads the functions above from the current context. Returns false, and
 // lists what is missing in `missing`, if any of them is absent.

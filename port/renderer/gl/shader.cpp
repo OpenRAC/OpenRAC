@@ -147,6 +147,16 @@ ShaderStage create_stage(GLenum type, const std::string& source) {
     return {shader, type};
 }
 
+// The name a compile error gives the stage of `type`.
+const char* stage_label(GLenum type) {
+    // Vertex and fragment by name; anything else is the compute stage.
+    if (type == GL_VERTEX_SHADER) {
+        return "vertex shader";
+    }
+
+    return type == GL_FRAGMENT_SHADER ? "fragment shader" : "compute shader";
+}
+
 // Waits for the stage and reports its compiler diagnostics on failure.
 bool check_stage(ShaderStage stage, std::string_view name, std::string& error) {
     GLint ok = 0;
@@ -164,12 +174,85 @@ bool check_stage(ShaderStage stage, std::string_view name, std::string& error) {
     std::string log(static_cast<std::size_t>(std::max(size, 1)), '\0');
 
     glGetShaderInfoLog(stage.object, size, nullptr, log.data());
-    const char* label = stage.type == GL_VERTEX_SHADER     ? "vertex shader"
-                        : stage.type == GL_FRAGMENT_SHADER ? "fragment shader"
-                                                           : "compute shader";
-    error = std::format("{}: {}: {}", name, label, log);
+    error = std::format("{}: {}: {}", name, stage_label(stage.type), log);
 
     return false;
+}
+
+// Deletes the stages' shader objects when it goes out of scope, on every way out of
+// build_stages, once linking has used them.
+class StageRelease {
+public:
+    explicit StageRelease(std::span<const ShaderStage> stages) : m_stages(stages) {}
+
+    StageRelease(const StageRelease&) = delete;
+    StageRelease& operator=(const StageRelease&) = delete;
+    StageRelease(StageRelease&&) = delete;
+    StageRelease& operator=(StageRelease&&) = delete;
+
+    // Deletes each stage's shader object.
+    ~StageRelease() {
+        // Every stage, whether it compiled or not.
+        for (const auto& stage : m_stages) {
+            glDeleteShader(stage.object);
+        }
+    }
+
+private:
+    std::span<const ShaderStage> m_stages;  // The stages to delete.
+};
+
+// Logs the diagnosis a substituted Vulkan program keeps after linking successfully (a missing
+// variant).
+void log_vulkan_diagnostic(GLuint program, std::string_view name) {
+    GLint size = 0;
+
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
+
+    // A log of one byte holds only its terminator, so there is nothing to print.
+    if (size > 1) {
+        std::string diagnostic(static_cast<std::size_t>(size), '\0');
+        GLsizei length = 0;
+
+        glGetProgramInfoLog(program, size, &length, diagnostic.data());
+        diagnostic.resize(static_cast<std::size_t>(std::max(length, 0)));
+        log::error("{}: {}", name, diagnostic);
+    }
+}
+
+// Frees a program whose link failed and puts the driver's log, labelled `step`, in `error`. On
+// Vulkan, where a link failure stands for a source that did not parse, compiles each stage now to
+// put the first failing stage's own diagnostics there instead.
+void report_link_failure(
+    GLuint program,
+    std::string_view name,
+    std::string_view step,
+    std::span<const ShaderStage> stages,
+    std::string& error
+) {
+    GLint size = 0;
+
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
+    std::string log(static_cast<std::size_t>(std::max(size, 1)), '\0');
+
+    glGetProgramInfoLog(program, size, nullptr, log.data());
+    glDeleteProgram(program);
+    error = std::format("{}: {}: {}", name, step, log);
+
+    // GL already checked each stage before linking.
+    if (!is_vulkan()) {
+        return;
+    }
+
+    // Compile each stage now to find the one that fails.
+    for (const auto& stage : stages) {
+        glCompileShader(stage.object);
+
+        // The first stage that fails has its own diagnostics in `error`.
+        if (!check_stage(stage, name, error)) {
+            break;
+        }
+    }
 }
 
 // Links `stages` into a program and returns it, or 0 with the error (labelled `step`) in `error`.
@@ -180,19 +263,7 @@ GLuint build_stages(
     std::span<const ShaderStage> stages,
     std::string& error
 ) {
-    // Deletes the stages when build_stages returns.
-    struct ReleaseStages {
-        std::span<const ShaderStage> stages;  // The stages to delete.
-
-        // Deletes each stage's shader object.
-        ~ReleaseStages() {
-            // The stages are deleted on every way out of build_stages, once linking has used them.
-            for (const auto& stage : stages) {
-                glDeleteShader(stage.object);
-            }
-        }
-    } release{stages};
-
+    const StageRelease release{stages};
     const bool vulkan = is_vulkan();
 
     // On GL each stage is checked first, so a compile error names its stage.
@@ -219,47 +290,16 @@ GLuint build_stages(
 
     // A substituted Vulkan program links successfully but retains its missing-variant diagnosis.
     if (vulkan && ok != 0) {
-        GLint size = 0;
-
-        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
-
-        // A log of one byte holds only its terminator, so there is nothing to print.
-        if (size > 1) {
-            std::string diagnostic(static_cast<std::size_t>(size), '\0');
-            GLsizei length = 0;
-
-            glGetProgramInfoLog(program, size, &length, diagnostic.data());
-            diagnostic.resize(static_cast<std::size_t>(std::max(length, 0)));
-            log::error("{}: {}", name, diagnostic);
-        }
+        log_vulkan_diagnostic(program, name);
     }
 
     // A failed link frees the program and puts the driver's log in `error`.
     if (ok == 0) {
-        GLint size = 0;
-
-        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
-        std::string log(static_cast<std::size_t>(std::max(size, 1)), '\0');
-
-        glGetProgramInfoLog(program, size, nullptr, log.data());
-        glDeleteProgram(program);
-        error = std::format("{}: {}: {}", name, step, log);
-
-        // Recover the stage-specific error when a Vulkan link failed to parse its source.
-        if (vulkan) {
-            // Compile each stage now to find the one that fails.
-            for (const auto& stage : stages) {
-                glCompileShader(stage.object);
-
-                // The first stage that fails has its own diagnostics in `error`.
-                if (!check_stage(stage, name, error)) {
-                    break;
-                }
-            }
-        }
+        report_link_failure(program, name, step, stages, error);
+        return 0;
     }
 
-    return ok != 0 ? program : 0;
+    return program;
 }
 
 // Compiles and links a graphics program from final stage sources, or returns 0 with an error.
@@ -391,10 +431,9 @@ void initialise_samplers(GLuint program) {
 
 }  // namespace
 
-Shader::~Shader() {
-    // The program belongs to a context that may be gone by now; release()
-    // frees it while the context is current.
-}
+// The program belongs to a context that may be gone by now; release() frees it while the context
+// is current.
+Shader::~Shader() = default;
 
 Shader::Shader(Shader&& other) noexcept
     : m_program(std::exchange(other.m_program, 0)),

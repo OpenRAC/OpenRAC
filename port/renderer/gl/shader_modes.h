@@ -61,17 +61,17 @@ inline void append_names(const std::string& source, std::vector<std::string>& na
 inline std::pair<std::size_t, std::size_t> declaration(
     const std::string& source, std::string_view name
 ) {
-    constexpr std::string_view keyword = "uniform";
-    constexpr std::string_view integer = "int";
+    constexpr std::string_view kKeyword = "uniform";
+    constexpr std::string_view kInteger = "int";
 
     const auto space = [&](std::size_t i) {
         return i < source.size() && std::isspace(static_cast<unsigned char>(source[i])) != 0;
     };
 
     // Every "uniform" in the source is a candidate until a part of the pattern fails.
-    for (std::size_t at = source.find(keyword); at != std::string::npos;
-         at = source.find(keyword, at + 1)) {
-        std::size_t i = at + keyword.size();
+    for (std::size_t at = source.find(kKeyword); at != std::string::npos;
+         at = source.find(kKeyword, at + 1)) {
+        std::size_t i = at + kKeyword.size();
 
         // A "uniform" inside a longer name, or not followed by space, is not the keyword.
         if ((at > 0 && glsl_name_char(source[at - 1])) || !space(i)) {
@@ -84,11 +84,11 @@ inline std::pair<std::size_t, std::size_t> declaration(
         }
 
         // Only an `int` uniform can be a mode.
-        if (source.compare(i, integer.size(), integer) != 0 || !space(i + integer.size())) {
+        if (source.compare(i, kInteger.size(), kInteger) != 0 || !space(i + kInteger.size())) {
             continue;
         }
 
-        i += integer.size();
+        i += kInteger.size();
 
         // Any whitespace may sit between the type and the name.
         while (space(i)) {

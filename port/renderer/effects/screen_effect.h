@@ -49,18 +49,27 @@ private:
         std::size_t current = 0;             // Index of the last buffer written, always 0 or 1.
 
         // Returns the colour texture of the buffer last written.
-        unsigned texture() const { return buffers[current].colour_texture(); }
+        [[nodiscard]] unsigned texture() const { return buffers[current].colour_texture(); }
 
         // Returns the size's width in pixels.
-        int width() const { return buffers[0].width(); }
+        [[nodiscard]] int width() const { return buffers[0].width(); }
 
         // Returns the size's height in pixels.
-        int height() const { return buffers[0].height(); }
+        [[nodiscard]] int height() const { return buffers[0].height(); }
     };
 
     // Builds the program and vertex array if needed and sizes the frame's copy and the three
     // levels to a `width` x `height` target. False, with the effects off, when one fails.
     bool prepare(int width, int height);
+    // Sizes the frame's copy to a `width` x `height` target.
+    void size_frame(int width, int height);
+    // Sizes the three levels to a `width` x `height` target; false, with the effects off and the
+    // reason in `error`, when a buffer cannot be made.
+    bool size_levels(int width, int height, std::string& error);
+    // Sets the passes' GL state, program and `effect`'s tint and threshold.
+    void bind_state(const ScreenEffect& effect);
+    // Draws `effect`'s passes from the frame's copy and puts the result back in `target`.
+    void draw_effect(const ScreenEffect& effect, const RenderTarget& target);
     // Draws `mode` from `source` (width x height) into `into`'s other buffer, which then holds it.
     void pass(int mode, unsigned source, int width, int height, Level& into);
     // Blurs `level` in place `times` times.

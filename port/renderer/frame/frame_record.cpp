@@ -252,6 +252,7 @@ const char* frame_op_name(FrameOp op) {
     return "Unknown";
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with nine inputs, kept for the recorder and its tests
 std::optional<FrameCommand> depth_fill_command(
     const float* rect,
     std::uint32_t rgba,
@@ -265,7 +266,9 @@ std::optional<FrameCommand> depth_fill_command(
 ) {
     // The games' depth buffers are 16, 24 or 32 bits; a depth past the buffer's largest value
     // would be clamped where the producer asked for an exact one.
-    constexpr int kDepth16 = 16, kDepth24 = 24, kDepth32 = 32;
+    constexpr int kDepth16 = 16;
+    constexpr int kDepth24 = 24;
+    constexpr int kDepth32 = 32;
 
     const bool known_bits =
         depth_bits == kDepth16 || depth_bits == kDepth24 || depth_bits == kDepth32;

@@ -77,7 +77,7 @@ public:
     void text(float x, float y, float height, std::uint32_t colour, std::string_view line);
 
     // How wide `line` is at `height`, in the picture's units.
-    float text_width(float height, std::string_view line) const;
+    [[nodiscard]] float text_width(float height, std::string_view line) const;
 
     // Picture `image` centred on (x, y), `w` by `h` in the picture's units down (so that it keeps
     // its shape on any aspect: w == h is square as shown), turned `angle` radians counter-clockwise
@@ -96,17 +96,23 @@ public:
     );
 
     // The aspect begin() was given (the frame's width to its height, as shown).
-    float aspect() const { return m_aspect; }
+    [[nodiscard]] float aspect() const { return m_aspect; }
 
     // Returns the frame's vertices so far.
-    std::span<const OverlayVertex> vertices() const { return m_vertices; }
+    [[nodiscard]] std::span<const OverlayVertex> vertices() const { return m_vertices; }
 
     // Returns the frame's runs so far, in the order drawn.
-    std::span<const OverlayBatch> batches() const { return m_batches; }
+    [[nodiscard]] std::span<const OverlayBatch> batches() const { return m_batches; }
 
 private:
     // Appends the quad's two triangles to the batch of `blend` and `image`.
     void quad(OverlayBlend blend, int image, const std::array<OverlayVertex, 4>& corners);
+
+    // Appends one glyph of canvas.h's font from (x, y), its top left, each of its pixels `pixel`
+    // wide and tall: a rectangle per run of lit pixels in a row.
+    void glyph(
+        const char* rows, float x, float y, std::array<float, 2> pixel, std::uint32_t colour
+    );
 
     float m_aspect = 4.0f / 3.0f;                // The frame's width to its height, as shown.
     OverlayBlend m_blend = OverlayBlend::Alpha;  // The blend of what is asked next.

@@ -26,6 +26,52 @@ constexpr std::uint32_t tier_code(TfragTier tier) {
     return static_cast<std::uint32_t>(tier);
 }
 
+// Returns the slot buffer's words: each vertex slot packed, a slot without a normal given a zero
+// word.
+Words pack_slots(std::span<const TfragSlot> slots) {
+    Words words;
+
+    // Pack each vertex slot for the slot buffer; a slot without a normal gets a zero word.
+    for (const TfragSlot& s : slots) {
+        const std::uint32_t normal =
+            s.has_normal ? (s.azimuth | (std::uint32_t{s.elevation} << 8) | (1u << 16)) : 0u;
+        words.f({s.position[0], s.position[1], s.position[2]})
+            .u(s.rgba)
+            .u({s.parent1, s.parent2, tier_code(s.tier), normal});
+    }
+
+    return words;
+}
+
+// Returns the info buffer's words: each vertex info record, padded to whole texels.
+Words pack_infos(std::span<const TfragVertexInfo> infos) {
+    Words words;
+
+    // Pack each vertex info record for the info buffer, padded to whole texels.
+    for (const TfragVertexInfo& e : infos) {
+        words.f({e.s, e.t}).u({e.slot, tier_code(e.tier), e.parent1_info, e.parent2_slot, 0, 0});
+    }
+
+    return words;
+}
+
+// Returns a batch's vertices as the mesh holds them.
+std::vector<GpuVertex> pack_vertices(std::span<const TfragVertex> batch) {
+    std::vector<GpuVertex> vertices;
+
+    vertices.reserve(batch.size());
+
+    // Pack each vertex's tfrag, strip list and 12-bit TEX1 K into one word.
+    for (const TfragVertex& v : batch) {
+        const auto k12 = static_cast<std::uint32_t>(static_cast<std::uint16_t>(v.lod_k)) & 0xfffu;
+
+        vertices.push_back(
+            {v.info, std::uint32_t{v.tfrag} | (std::uint32_t{v.list & 3u} << 16) | (k12 << 18)}
+        );
+    }
+
+    return vertices;
+}
 }  // namespace
 
 bool TfragRenderer::init(RenderState& state, std::string& error) {
@@ -38,10 +84,10 @@ bool TfragRenderer::init(RenderState& state, std::string& error) {
 
     return build_world_shader(
         m_shader,
-        "tfrag",
-        shaders::tfrag_vert,
-        shaders::tfrag_frag,
-        {shaders::world_common_glsl, shaders::world_lights_glsl, shaders::display_blend_glsl},
+        {"tfrag",
+         shaders::tfrag_vert,
+         shaders::tfrag_frag,
+         {shaders::world_common_glsl, shaders::world_lights_glsl, shaders::display_blend_glsl}},
         error
     );
 }
@@ -53,27 +99,8 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
     m_tfrags = data.tfrags;
     m_textures = data.textures;
 
-    Words slots;
-
-    // Pack each vertex slot for the slot buffer; a slot without a normal gets a zero word.
-    for (const TfragSlot& s : data.slots) {
-        const std::uint32_t normal =
-            s.has_normal ? (s.azimuth | (std::uint32_t{s.elevation} << 8) | (1u << 16)) : 0u;
-        slots.f({s.position[0], s.position[1], s.position[2]})
-            .u(s.rgba)
-            .u({s.parent1, s.parent2, tier_code(s.tier), normal});
-    }
-
-    m_slots.upload(slots.data(), RecordBuffer::Format::Rgba32ui, false);
-
-    Words infos;
-
-    // Pack each vertex info record for the info buffer, padded to whole texels.
-    for (const TfragVertexInfo& e : data.infos) {
-        infos.f({e.s, e.t}).u({e.slot, tier_code(e.tier), e.parent1_info, e.parent2_slot, 0, 0});
-    }
-
-    m_infos.upload(infos.data(), RecordBuffer::Format::Rgba32ui, false);
+    m_slots.upload(pack_slots(data.slots).data(), RecordBuffer::Format::Rgba32ui, false);
+    m_infos.upload(pack_infos(data.infos).data(), RecordBuffer::Format::Rgba32ui, false);
 
     static constexpr std::array<Mesh::Attribute, 1> kAttributes{{{0, 2, GL_UNSIGNED_INT, true, 0}}};
 
@@ -86,19 +113,7 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
             return false;
         }
 
-        std::vector<GpuVertex> vertices;
-
-        vertices.reserve(b.vertices.size());
-
-        // Pack each vertex's tfrag, strip list and 12-bit TEX1 K into one word.
-        for (const TfragVertex& v : b.vertices) {
-            const auto k12 =
-                static_cast<std::uint32_t>(static_cast<std::uint16_t>(v.lod_k)) & 0xfffu;
-            vertices.push_back(
-                {v.info, std::uint32_t{v.tfrag} | (std::uint32_t{v.list & 3u} << 16) | (k12 << 18)}
-            );
-        }
-
+        const std::vector<GpuVertex> vertices = pack_vertices(b.vertices);
         Batch batch;
 
         batch.mesh.create(bytes_of(vertices), sizeof(GpuVertex), kAttributes, b.indices);

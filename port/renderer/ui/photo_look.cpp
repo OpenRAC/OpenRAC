@@ -37,7 +37,13 @@ struct State {
     bool failed = false;
 };
 
-std::unique_ptr<State> s;
+// The look's GL objects, made by the first apply (ready()) and freed by release(); null before.
+// Only the render thread uses it.
+std::unique_ptr<State>& state() {
+    static std::unique_ptr<State> s;
+
+    return s;
+}
 
 // Makes the copy `width` x `height`; false, with `error`, when its framebuffer cannot be made.
 bool fit(FrameBuffer& copy, int width, int height, std::string& error) {
@@ -52,21 +58,21 @@ bool fit(FrameBuffer& copy, int width, int height, std::string& error) {
 // Builds the shader once; false when it failed, now or before.
 bool ready() {
     // Built before, or failed before.
-    if (s != nullptr) {
-        return !s->failed;
+    if (state() != nullptr) {
+        return !state()->failed;
     }
 
-    s = std::make_unique<State>();
+    state() = std::make_unique<State>();
     std::string error;
 
     // Without the shader there is no look: the picture stays as the game drew it.
-    if (!s->shader.build("Photo look", kVertex, kFragment, error)) {
+    if (!state()->shader.build("Photo look", kVertex, kFragment, error)) {
         log::error("photo mode: the look is off: {}", error);
-        s->failed = true;
+        state()->failed = true;
         return false;
     }
 
-    glGenVertexArrays(1, &s->vao);
+    glGenVertexArrays(1, &state()->vao);
 
     return true;
 }
@@ -95,7 +101,7 @@ T lerp_all(const T& a, const T& b, float t) {
 // Sets the shader's uniforms from `look` for a picture `width` x `height`.
 void set_uniforms(const Look& look, int width, int height) {
     const auto at = [](const char* name) {
-        return s->shader.uniform(name);
+        return state()->shader.uniform(name);
     };
     const Grade& g = look.grade;
 
@@ -191,12 +197,14 @@ bool neutral(const Look& look) {
     return distance(amounts, none) < 1e-3f;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
 void apply(
     int window_width, int window_height, int x, int y, int width, int height, const Look& look
 ) {
     apply_to(0, window_width, window_height, x, y, width, height, look);
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with eight inputs, kept for its callers
 void apply_to(
     unsigned framebuffer,
     int target_width,
@@ -213,8 +221,8 @@ void apply_to(
     }
 
     // Without a copy to read, the picture stays as the game drew it.
-    if (std::string error; !fit(s->copy, width, height, error)) {
-        s->failed = true;
+    if (std::string error; !fit(state()->copy, width, height, error)) {
+        state()->failed = true;
         log::error("photo mode: the look is off: {}", error);
         return;
     }
@@ -222,7 +230,7 @@ void apply_to(
     blit_colour(
         "photo look copy",
         framebuffer,
-        s->copy.id(),
+        state()->copy.id(),
         {{x, y}, {x + width, y + height}, {0, 0}, {width, height}, false},
         true
     );
@@ -232,14 +240,14 @@ void apply_to(
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glBindVertexArray(s->vao);
-    s->shader.use();
+    glBindVertexArray(state()->vao);
+    state()->shader.use();
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, s->copy.colour_texture());
+    glBindTexture(GL_TEXTURE_2D, state()->copy.colour_texture());
     set_uniforms(look, width, height);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(x, y, width, height);
-    const RasterTexture input{s->copy.colour_texture()};
+    const RasterTexture input{state()->copy.colour_texture()};
 
     raster_pass(
         "photo look",
@@ -257,14 +265,14 @@ void apply_to(
 
 void release() {
     // Never made: nothing to free.
-    if (s == nullptr) {
+    if (state() == nullptr) {
         return;
     }
 
-    s->shader.release();
-    glDeleteVertexArrays(1, &s->vao);
-    s->copy.release();
-    s.reset();
+    state()->shader.release();
+    glDeleteVertexArrays(1, &state()->vao);
+    state()->copy.release();
+    state().reset();
 }
 
 }  // namespace openrac::renderer::ui::photo_look

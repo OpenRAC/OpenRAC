@@ -67,6 +67,7 @@ port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_dista
 port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	e3e0a458a54570dc863d00f0
 port/enhanced/lighting/room_grid.cpp	port/enhanced/lighting/room_grid.cpp	674b315723d1dec1d0c69c68
 port/enhanced/lighting/surface_coverage_queries.cpp	port/enhanced/tools/baker/planning/region_seeds.cpp	66eabf907c23f75659a2e869
+port/enhanced/renderer/agx.cpp	port/renderer/effects/haze.cpp	770be103df7a86bd8b9ef157	a full-screen pass sets the GL state it draws with; haze keeps depth writes off
 port/enhanced/renderer/compute_graph.cpp	port/enhanced/renderer/water_graph.cpp	dd642b691ee64bfc4a51d006
 port/enhanced/renderer/gtao.cpp	port/renderer/renderer.cpp	3baf6fdd7eddfbda52f16711
 port/enhanced/renderer/shader_recipe_sources.h	port/enhanced/renderer/shader_recipe_sources.h	6d766ccca887f8a683596e55

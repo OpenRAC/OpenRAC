@@ -18,8 +18,14 @@ namespace openrac::renderer {
 // depth, so the frame must have a depth texture (one sample a pixel) while it is on.
 class PhotoDof {
 public:
+    PhotoDof() = default;
     // Frees its GL objects; the context must be current.
     ~PhotoDof();
+    // Owns GL objects: neither copied nor moved.
+    PhotoDof(const PhotoDof&) = delete;
+    PhotoDof& operator=(const PhotoDof&) = delete;
+    PhotoDof(PhotoDof&&) = delete;
+    PhotoDof& operator=(PhotoDof&&) = delete;
     // Blurs `output` in place by each pixel's distance from the focus. `amount` 0 to 1 sizes the
     // widest blur; `range` is the sharp part's depth as a share of the focus distance; `focus` the
     // focus point in texture units; `seconds` the frame's time, for the focus pull.
@@ -35,6 +41,29 @@ public:
     void release();
 
 private:
+    // Builds the shaders and sizes the targets to `output`; false, and off until release(), when
+    // one fails.
+    bool prepare(const FrameBuffer& output);
+    // Sets the passes' GL state and vertex array.
+    void bind_state();
+    // Moves the focus distance toward the focus point's depth in `output` (`lens` the
+    // projection's depth terms, `texel` a pixel's size), into the other focus target.
+    void pull_focus(
+        const FrameBuffer& output,
+        const std::array<float, 4>& lens,
+        std::array<float, 2> focus,
+        std::array<float, 2> texel,
+        float seconds
+    );
+    // Blurs `output` by each pixel's distance from the focus just pulled.
+    void blur(
+        FrameBuffer& output,
+        const std::array<float, 4>& lens,
+        std::array<float, 2> texel,
+        float amount,
+        float range
+    );
+
     FrameBuffer m_copy;                  // The picture as drawn, read by the blur.
     FrameBuffer m_out;                   // The blurred picture, before it goes back.
     std::array<FrameBuffer, 2> m_focus;  // The focus pull, read from one and written to the other.
