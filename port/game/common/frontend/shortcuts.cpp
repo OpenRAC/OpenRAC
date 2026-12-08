@@ -24,7 +24,7 @@ constexpr std::array<Shortcut, static_cast<std::size_t>(Id::Count)> kAll = {{
     {Id::FrameCounter, "frame_counter", "Frame counter", "Game", "F2"},
     {Id::EnhancedGraphics, "enhanced_graphics", "Enhanced graphics", "Game", "F4"},
     {Id::TexturePack, "texture_pack", "Show or hide the texture pack", "Game", "Ctrl+F2"},
-    {Id::PhotoMode, "photo_mode", "Photo mode", "Game", "Ctrl+F12"},
+    // {Id::PhotoMode, "photo_mode", "Photo mode", "Game", "Ctrl+F12"},
     {Id::StatsPanel, "stats_panel", "Stats panel", "Developer", "F3"},
     {Id::RecordDiagnostics, "record_diagnostics", "Record diagnostics", "Developer", "Ctrl+F3"},
     {Id::Pause, "pause", "Pause and resume", "Developer", "F5"},

@@ -1010,16 +1010,15 @@ bool event(const SDL_Event& e) {
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         using shortcuts::hit;
         using SId = shortcuts::Id;
-        // Photo mode's key starts it, or ends it when it is on.
-        if (hit(SId::PhotoMode, e.key)) {
-            // On: the key leaves, as Esc does.
-            if (s.photo.on) {
-                leave_photo_mode();
-            } else if (!option_off(menu::Id::PhotoMode)) {
-                enter_photo_mode();
-            }
-            return true;
-        }
+        // Photo mode is hidden for now: its key does nothing.
+        // if (hit(SId::PhotoMode, e.key)) {
+        //     if (s.photo.on) {
+        //         leave_photo_mode();
+        //     } else if (!option_off(menu::Id::PhotoMode)) {
+        //         enter_photo_mode();
+        //     }
+        //     return true;
+        // }
         if (hit(SId::RecordDiagnostics, e.key)) {
             if (!option_off(menu::Id::RecordGameplay)) {
                 toggle_capture(false);

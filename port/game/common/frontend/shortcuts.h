@@ -27,7 +27,7 @@ enum class Id : std::uint8_t {
     FrameCounter,
     EnhancedGraphics,
     TexturePack,
-    PhotoMode,
+    // PhotoMode,  (photo mode is hidden for now)
     StatsPanel,
     RecordDiagnostics,
     Pause,

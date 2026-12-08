@@ -200,8 +200,8 @@ void release_review_camera() {
     exit_freecam();
 }
 
-// L3+R3 on a gamepad starts photo mode (developer mode only, so a player's stray press does
-// not), or ends a freecam a tool left on. Checked where the window samples the freecam and before the game reads its pad,
+// L3+R3 on a gamepad turns freecam on (developer mode only, so a player's stray press does
+// not) and off. Checked where the window samples the freecam and before the game reads its pad,
 // so whichever comes first in a frame sees it. What is held then (L3 and R3 too) is held back from
 // the game until let go: R3 opens the map, L3 shows the health and bolts. R3 alone reaches
 // the game as before, with no wait, so an R3 pressed a frame before L3 still opens the map.
@@ -222,16 +222,23 @@ void camera_pad_chord() {
         if (s.menu_open) {
             set_menu(false);  // holds back what is held, as below
         }
-        // A freecam a tool left on (a review) goes; otherwise photo mode starts.
-        if (s.camera_tools.enabled) {
-            exit_freecam();
-        } else {
-            enter_photo_mode();
-        }
+        // Photo mode is hidden for now: the chord turns the freecam on and off again.
+        // if (s.camera_tools.enabled) {
+        //     exit_freecam();
+        // } else {
+        //     enter_photo_mode();
+        // }
+        set_freecam_enabled(!s.camera_tools.enabled);
         if (platform::Input* input = frontend::input()) {
             input->hold_back_held();
             input->refresh_pads();  // the pads already read this frame held the chord
         }
+        notify({
+            .id = "freecam",
+            .title = s.camera_tools.enabled ? "Freecam on" : "Freecam off",
+            .text = s.camera_tools.enabled ? "L3+R3 gives the view back to the game." : "",
+            .seconds = 2.0,
+        });
     }
     s.camera_pad_chord = chord;
 }
@@ -307,4 +314,62 @@ CameraDebugFrame camera_debug_frame() {
     return result;
 }
 
+// Shares transient developer switches between the menu and renderer panel.
+void camera_tools_controls() {
+    auto& tools = s.camera_tools;
+    bool on = tools.enabled;
+    if (ImGui::Checkbox("Enable Freecam", &on)) {
+        set_freecam_enabled(on);
+    }
+    int mode = static_cast<int>(tools.mode);
+    if (ImGui::Combo("Mode", &mode, "Free look\0Culling inspection\0")) {
+        tools.mode = static_cast<CameraDebugMode>(mode);
+    }
+    if (tools.mode == CameraDebugMode::CullingInspection) {
+        ImGui::Combo(
+            "Inspect",
+            &tools.culling_target,
+            "Main camera\0Shadow cascade 1 (nearest)\0Shadow cascade 2\0Shadow cascade 3\0Shadow "
+            "cascade 4 (farthest)\0"
+        );
+        ImGui::TextWrapped(
+            "Culling follows the gameplay or cutscene camera. Fly aside to inspect it."
+        );
+        ImGui::TextWrapped("Shadow cascades require active enhanced shadows.");
+    }
+    ImGui::SliderFloat("Fly speed", &tools.speed, 1, 200, "%.0f units/s");
+    if (ImGui::Button("Reset to game camera")) {
+        s.camera_reset = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Exit Freecam")) {
+        exit_freecam();
+    }
+    int back = static_cast<int>(tools.return_mode);
+    if (ImGui::Combo("Return", &back, "Glide\0Jump\0")) {
+        tools.return_mode = static_cast<CameraReturn>(back);
+    }
+    if (tools.return_mode == CameraReturn::Glide) {
+        ImGui::SliderFloat("Return time", &tools.return_seconds, .5f, 5, "%.1f s");
+    }
+    if (ImGui::Button("Face the hero")) {
+        face_the_hero();
+    }
+    ImGui::SliderFloat("Face distance", &tools.face_distance, 1, 10, "%.1f units");
+    ImGui::SliderFloat("Face height", &tools.face_height, 0, 3, "%.2f units");
+    ImGui::TextWrapped(
+        "W/S follow the view, A/D strafe, E up, Q down, Shift faster, Ctrl slower. Hold Alt or "
+        "right-click to look (cursor hidden). F5 pauses the game; freecam still moves."
+    );
+    ImGui::TextWrapped(
+        "Gamepad: left stick moves, right stick looks, R2 up, L2 down, R1 faster, L1 slower. "
+        "L3+R3 turns freecam off (and on, in developer mode)."
+    );
+    if (tools.mode == CameraDebugMode::CullingInspection) {
+        ImGui::TextWrapped(
+            "Yellow: culling frustum. Shadow maps: red, green, blue, purple (near to far). Objects "
+            "not submitted by the game cannot be revealed here."
+        );
+    }
+}
 }  // namespace openrac::frontend::debug_overlay
