@@ -162,8 +162,8 @@ constexpr Entry kEntries[] = {
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
     {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
-     "Going Commando, in a wide picture: cutscenes framed as the console's own 16:9 mode frames "
-     "them, with no bars. Off keeps the 4:3 bars."},
+     "Going Commando, in a wide picture: cutscenes fill the picture, with no bars. Off keeps "
+     "the 4:3 bars."},
     {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
      "Holds the game and gives you a free camera round Ratchet, to take a picture. Esc or B "
      "leaves. Its key is in Controls, Hotkeys."},

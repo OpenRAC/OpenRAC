@@ -1225,13 +1225,14 @@ int openrac_game_hud_hidden(void);
  * horizontal tangent is the game's times this. 1 for a 4:3 picture, and without a window. */
 float openrac_game_picture_wider(void);
 
-/* Whether the player asked for cutscenes in the console's own 16:9 framing (the
- * cutscene_widescreen setting) and the picture is wider than 4:3: 1 or 0. */
+/* Whether the player asked for cutscenes filling a wide picture (the cutscene_widescreen setting)
+ * and the picture is wider than 4:3: 1 or 0. */
 int openrac_game_cutscene_widescreen(void);
 
-/* This tick's view is framed for a wide picture by the game itself (its 16:9 mode's tangents):
- * the frame fills the width with the game's horizontal tangent, not widened. */
-void openrac_game_full_width_view(void);
+/* Whether this tick wants the scene crop (Going Commando's cutscenes in 16:9, wanted 1): the frame
+ * then zooms the game's 4:3 view to the picture's width, easing in and out over a few ticks. The
+ * picture only. Called each tick; 0 eases back to the wide view. */
+void openrac_game_scene_crop(int wanted);
 
 /* How many times the player's Field of View opens the gameplay camera's tangents (both of them),
  * at least 1: the frame's view tests open by as much, so that what the wider view shows is not
