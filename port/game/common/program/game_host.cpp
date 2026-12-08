@@ -52,6 +52,7 @@
 #include "game/common/frontend/list_stream.h"
 #include "options_menu.h"
 #include "renderer/direct/direct.h"
+#include "renderer/textures/masked_pictures.h"
 #include "renderer/textures/texture.h"
 #include "scene/moby_pose.h"
 #include "settings.h"
@@ -1221,6 +1222,29 @@ void openrac_game_image_keep(gaddr data, uint32_t bytes) {
         }
 #endif
         (void)data;
+        (void)bytes;
+    });
+}
+
+void openrac_game_masked_picture(gaddr set, gaddr clear, gaddr mask, uint32_t bytes) {
+    c_boundary::call("openrac_game_masked_picture", [&] {
+#ifdef OPENRAC_FRONTEND
+        const std::span<const std::uint8_t> ram = game_ram();
+        const std::size_t mask_bytes = bytes / 8;
+
+        // Only pictures wholly inside game memory are kept.
+        if (bytes == 0 || bytes > ram.size() || set > ram.size() - bytes
+            || clear > ram.size() - bytes || mask > ram.size() - mask_bytes) {
+            return;
+        }
+
+        renderer::masked_pictures::add(
+            ram.subspan(set, bytes), ram.subspan(clear, bytes), ram.subspan(mask, mask_bytes)
+        );
+#endif
+        (void)set;
+        (void)clear;
+        (void)mask;
         (void)bytes;
     });
 }

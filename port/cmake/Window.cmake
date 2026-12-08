@@ -288,6 +288,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/shader_variants.cpp
   renderer/frame/subsystems.cpp
   renderer/textures/texture.cpp
+  renderer/textures/masked_pictures.cpp
   renderer/textures/texture_pack.cpp
   renderer/textures/pcsx2_pack.cpp
   renderer/textures/pcsx2_dds.cpp

@@ -215,6 +215,9 @@ openrac_add_test(settings SOURCES tests/settings_test.cpp game/common/settings.c
 # Texture packs: names by hash, replacement, the dump (renderer/textures/texture_pack.h).
 openrac_add_test(texture_pack SOURCES tests/texture_pack_test.cpp renderer/textures/texture_pack.cpp
                               INCLUDES . LIBS openrac_common)
+# Pictures the game makes of two others and a mask (renderer/textures/masked_pictures.h).
+openrac_add_test(masked_pictures
+  SOURCES tests/masked_pictures_test.cpp renderer/textures/masked_pictures.cpp INCLUDES .)
 # The launcher's colours for the options drawer (game/common/ui_colors.h).
 openrac_add_test(ui_colors SOURCES tests/ui_colors_test.cpp game/common/ui_colors.cpp
                            INCLUDES . LIBS openrac_common)
