@@ -5,7 +5,7 @@
 // that meet knock and bounce back, with a soft glass sound (baubleSound.ts).
 
 import { clink } from "./baubleSound";
-import { BULB_COLORS, glowSprite } from "./snow";
+import { BULB_COLORS, glowSprite, later } from "./snow";
 
 /** One light: where its string is tied on the disc (u, v: the disc's own frame, in radii, v down),
  *  how long the string is (px), its angle (rad, 0 straight down) and how fast that turns, and the
@@ -141,40 +141,88 @@ function clamp(x: number, most: number): number {
   return Math.max(-most, Math.min(most, x));
 }
 
-/** How many lights hang on the disc, their strings' length (in radii) and the slowest frame step. */
+/** How many lights hang on the disc, their strings' length (in radii) and the slowest frame step
+ *  when nothing moves. */
 const LIGHTS = 10;
 const HANG = 0.16;
-const FRAME_MS = 1000 / 30;
+const IDLE_MS = 1000 / 30;
 
-/** The disc's turn now (rad), as its twist shows it on screen (its easing included). */
-function turnOf(twist: Element | null): number {
-  const rotate = twist ? getComputedStyle(twist).rotate : "none";
-  const deg = Number.parseFloat(rotate);
+/** What may start the disc moving. */
+const WAKERS = ["pointerdown", "pointermove", "keydown", "wheel", "gamepadconnected"] as const;
+
+/** How far the wheel turns a disc's slot (rad) before its lights are gone: two thirds of the way
+ *  to the next disc's place (30° a disc). */
+const FADE_TURN = (20 * Math.PI) / 180;
+
+/** How much of the lights shows on a disc the wheel turns `wheel` rad from the middle: all of them
+ *  there, none from FADE_TURN on, eased between. */
+export function settled(wheel: number): number {
+  const t = Math.max(0, 1 - Math.abs(wheel) / FADE_TURN);
+
+  return t * t * (3 - 2 * t);
+}
+
+/** An angle CSS gives in degrees ("12deg", "none"), in radians. */
+function radians(css: string): number {
+  const deg = Number.parseFloat(css);
 
   return Number.isFinite(deg) ? (deg * Math.PI) / 180 : 0;
 }
 
-/** Starts the lights on `canvas`, over the wheel of discs in `stage`; the returned function stops
- *  them. `still`: they hang straight and do not swing. */
-export function startGarland(
-  canvas: HTMLCanvasElement,
-  stage: HTMLElement,
-  still: boolean,
-): () => void {
-  const ctx = canvas.getContext("2d");
+/** A CSS `scale` ("0.97", "0.97 0.97", "none") as one number. */
+function scaleOf(css: string): number {
+  const k = Number.parseFloat(css);
 
-  if (!ctx) return () => undefined;
+  return Number.isFinite(k) && k > 0 ? k : 1;
+}
+
+/** How the disc sits on screen: its twist (the finger's turn, rad), and the turn and scale the
+ *  wheel and the press give its slot and roll on top of that. */
+function pose(slot: Element | null, roll: Element, twist: Element | null) {
+  let turn = 0;
+  let k = 1;
+
+  if (slot) {
+    const m = new DOMMatrixReadOnly(getComputedStyle(slot).transform);
+
+    turn = Math.atan2(m.b, m.a);
+    k = Math.hypot(m.a, m.b) || 1;
+  }
+
+  const style = getComputedStyle(roll);
+
+  return {
+    twist: twist ? radians(getComputedStyle(twist).rotate) : 0,
+    turn: turn + radians(style.rotate),
+    k: k * scaleOf(style.scale),
+    wheel: turn,
+  };
+}
+
+/** Starts the lights on `canvas`, which lies in the picked disc's `.roll`, so it moves with the disc
+ *  exactly (the wheel's motion included); the returned function stops them. `still`: they hang
+ *  straight and do not swing. */
+export function startGarland(canvas: HTMLCanvasElement, still: boolean): () => void {
+  const ctx = canvas.getContext("2d");
+  const roll = canvas.parentElement;
+
+  if (!ctx || !roll) return () => undefined;
+  const twist = roll.querySelector(".twist");
+  const slot = roll.parentElement;
   let lights: Hanger[] = [];
   let sprites = new Map<string, HTMLCanvasElement>();
-  let disc: Element | null = null;
-  // The strings' tops one and two frames ago, to tell how they speed up.
+  // The strings' tops on screen one and two frames ago, to tell how they speed up.
   let before: [number, number][] = [];
   let earlier: [number, number][] = [];
   let shown = 0;
-  let frame = 0;
+  let frame: (() => void) | null = null;
   let last = 0;
   let time = 0;
   let focused = true;
+  let moved = "";
+  let near = 1;
+  // Whether to go on after this frame: not while the window is away.
+  const awake = () => focused && !document.hidden;
 
   const size = () => {
     const scale = Math.min(2, window.devicePixelRatio || 1);
@@ -183,12 +231,18 @@ export function startGarland(
     canvas.height = Math.round(canvas.clientHeight * scale);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     sprites = new Map(BULB_COLORS.map((c) => [c, glowSprite(c, scale)]));
+    lights = garland(LIGHTS, HANG * (roll.offsetWidth / 2));
   };
 
-  const draw = (cx: number, cy: number, r: number, turn: number, tops: [number, number][]) => {
+  /** Draws in the canvas's own frame, which the wheel turns by `turn`: the wire turns with the
+   *  disc, the strings hang down on screen. */
+  const draw = (c: number, r: number, spin: number, turn: number, tops: [number, number][]) => {
     ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    const seen = shown * near;
+
+    if (!(r > 0) || !(seen > 0)) return;
     ctx.save();
-    ctx.globalAlpha = 0.75 * shown;
+    ctx.globalAlpha = 0.75 * seen;
     // The wire: from rim to rim, sagging a little, turning with the disc.
     const end = Math.sqrt(1 - WIRE_HEIGHT * WIRE_HEIGHT);
 
@@ -196,33 +250,42 @@ export function startGarland(
     ctx.lineWidth = 1.4;
     ctx.beginPath();
 
-    for (let k = 0; k <= 24; k++) {
-      const u = -end + (2 * end * k) / 24;
-      const [x, y] = onScreen(u, wireV(u), cx, cy, r, turn);
+    for (let n = 0; n <= 24; n++) {
+      const u = -end + (2 * end * n) / 24;
+      const [x, y] = onScreen(u, wireV(u), c, c, r, spin);
 
-      if (k === 0) ctx.moveTo(x, y);
+      if (n === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
 
     ctx.stroke();
+    // The strings in one path, then the lights.
+    ctx.globalAlpha = 0.8 * seen;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    const ends = lights.map((h, i): [number, number] => {
+      const [tx, ty] = tops[i] ?? [c, c];
+      const a = h.angle - turn;
+      const x = tx + h.hang * Math.sin(a);
+      const y = ty + h.hang * Math.cos(a);
 
-    lights.forEach((h, i) => {
-      const [tx, ty] = tops[i] ?? [0, 0];
-      const x = tx + h.hang * Math.sin(h.angle);
-      const y = ty + h.hang * Math.cos(h.angle);
-      const sprite = sprites.get(h.color);
-
-      ctx.globalAlpha = 0.8 * shown;
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
       ctx.moveTo(tx, ty);
       ctx.lineTo(x, y);
-      ctx.stroke();
-      ctx.globalAlpha = (still ? 0.9 : 0.775 + 0.225 * Math.sin(time * 0.9 + h.phase)) * shown;
+
+      return [x, y];
+    });
+
+    ctx.stroke();
+
+    lights.forEach((h, i) => {
+      const [x, y] = ends[i] ?? [c, c];
+      const sprite = sprites.get(h.color);
+
+      ctx.globalAlpha = (still ? 0.9 : 0.775 + 0.225 * Math.sin(time * 0.9 + h.phase)) * seen;
       if (sprite) ctx.drawImage(sprite, x - 11, y - 11, 22, 22);
       ctx.fillStyle = h.color;
       ctx.beginPath();
-      ctx.ellipse(x, y, 2.6, 3.6, -h.angle, 0, Math.PI * 2);
+      ctx.ellipse(x, y, 2.6, 3.6, turn - h.angle, 0, Math.PI * 2);
       ctx.fill();
     });
 
@@ -230,86 +293,90 @@ export function startGarland(
   };
 
   const step = (now: number) => {
-    frame = requestAnimationFrame(step);
-
-    if (last && now - last < FRAME_MS) return;
     const seconds = last ? Math.min(0.1, (now - last) / 1000) : 0;
+    const at = roll.getBoundingClientRect();
+    const { twist: spin, turn, k, wheel } = pose(slot, roll, twist);
+    const where = `${at.left},${at.top},${spin},${turn},${k}`;
 
+    moved = where === moved ? "" : where;
     last = now;
     time += seconds;
-    const slot = stage.querySelector(".slot.on:not(.away)");
-    const roll = slot?.querySelector(".roll");
+    shown = Math.min(1, shown + seconds / 0.6);
+    // As the wheel brings the disc to the middle the lights come up with it, and go as it leaves:
+    // no pop when the picked disc changes.
+    near = settled(wheel);
+    // In the disc's own (unscaled, unturned) pixels: its middle is the canvas's.
+    const r = roll.offsetWidth / 2;
+    const c = canvas.clientWidth / 2;
+    const tops = lights.map((h) => onScreen(h.u, h.v, c, c, r, spin));
 
-    if (!slot || !roll) {
-      ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-      disc = null;
+    if (!still && seconds > 0 && r > 0) {
+      // The tops as the screen sees them, turned by the wheel, in the disc's pixels about its middle.
+      const cos = Math.cos(turn);
+      const sin = Math.sin(turn);
+      const mx = (at.left + at.width / 2) / k;
+      const my = (at.top + at.height / 2) / k;
+      const seen = tops.map(([x, y]): [number, number] => [
+        mx + (x - c) * cos - (y - c) * sin,
+        my + (x - c) * sin + (y - c) * cos,
+      ]);
 
-      return;
+      if (before.length === seen.length && earlier.length === seen.length) {
+        const pull = seen.map(([x, y], i): [number, number] => {
+          const [x1, y1] = before[i] ?? [x, y];
+          const [x2, y2] = earlier[i] ?? [x1, y1];
+
+          return [(x - 2 * x1 + x2) / (seconds * seconds), (y - 2 * y1 + y2) / (seconds * seconds)];
+        });
+
+        swing(lights, pull, seen, seconds, clink);
+      }
+
+      earlier = before;
+      before = seen;
     }
 
-    const box = canvas.getBoundingClientRect();
-    const at = roll.getBoundingClientRect();
-    const r = at.width / 2;
-    const cx = at.left - box.left + r;
-    const cy = at.top - box.top + at.height / 2;
-    const turn = turnOf(slot.querySelector(".twist"));
+    draw(c, r, spin, turn, tops);
+    // Every screen frame while the disc moves or a light swings (so they keep up with the disc);
+    // else a slow beat for the twinkle, and the page sleeps between.
+    const swinging = lights.some((h) => Math.abs(h.speed) > 0.01);
 
-    // Another disc: new lights on it, faded in, with nothing to swing them yet.
-    if (slot !== disc || lights.length === 0) {
-      disc = slot;
-      lights = garland(LIGHTS, HANG * r);
-      before = [];
-      earlier = [];
-      shown = 0;
-    }
-
-    shown = Math.min(1, shown + seconds / 0.3);
-    const tops = lights.map((h) => onScreen(h.u, h.v, cx, cy, r, turn));
-
-    if (!still && seconds > 0 && before.length && earlier.length) {
-      const pull = tops.map(([x, y], i): [number, number] => {
-        const [x1, y1] = before[i] ?? [x, y];
-        const [x2, y2] = earlier[i] ?? [x1, y1];
-
-        return [(x - 2 * x1 + x2) / (seconds * seconds), (y - 2 * y1 + y2) / (seconds * seconds)];
-      });
-
-      swing(lights, pull, tops, seconds, clink);
-    }
-
-    earlier = before;
-    before = tops;
-    draw(cx, cy, r, turn, tops);
+    frame = awake() ? later(step, moved || swinging || shown < 1 ? 0 : IDLE_MS) : null;
   };
 
   const run = (event?: Event) => {
     if (event?.type === "blur") focused = false;
     if (event?.type === "focus") focused = true;
-    cancelAnimationFrame(frame);
+    frame?.();
     last = 0;
     before = [];
     earlier = [];
-    // One frame even when not running, so the lights are there.
-    frame = requestAnimationFrame((now) => {
-      step(now);
-      if (!focused || document.hidden) cancelAnimationFrame(frame);
-    });
+    // One frame even when the window is away, so the lights are there.
+    frame = later(step, 0);
   };
 
+  // A touch, key or wheel may start the disc moving: the next screen frame then, not the slow beat.
+  const wake = () => {
+    if (!awake()) return;
+    frame?.();
+    frame = later(step, 0);
+  };
   const resized = new ResizeObserver(size);
 
   resized.observe(canvas);
   document.addEventListener("visibilitychange", run);
   window.addEventListener("focus", run);
   window.addEventListener("blur", run);
+  for (const kind of WAKERS) window.addEventListener(kind, wake, { passive: true });
   size();
   run();
 
   return () => {
-    cancelAnimationFrame(frame);
+    frame?.();
     resized.disconnect();
     document.removeEventListener("visibilitychange", run);
     window.removeEventListener("focus", run);
     window.removeEventListener("blur", run);
+    for (const kind of WAKERS) window.removeEventListener(kind, wake);
   };
 }

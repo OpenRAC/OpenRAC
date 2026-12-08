@@ -26,6 +26,11 @@
 
 <script lang="ts">
   // Drawn in the current colour.
+  import { backOut, cubicIn } from "svelte/easing";
+  import { fly } from "svelte/transition";
+
+  import { reduced } from "$lib/motion";
+
   let {
     mark = false,
     height = 32,
@@ -56,10 +61,16 @@
     {/if}
   </g>
   {#if hat}
-    <g class="hat" transform="translate(268 292) rotate(-14) scale(-1.35 1.35)">
-      <path d={HAT} />
-      <rect class="fur" x="-58" y="-13" width="116" height="25" rx="12.5" />
-      <circle class="fur" cx="67" cy="-58" r="15" />
+    <!-- It drops softly onto the head, and lifts off as Christmas mode turns off. -->
+    <g
+      in:fly={{ y: -90, duration: reduced ? 0 : 700, easing: backOut }}
+      out:fly={{ y: -60, duration: reduced ? 0 : 450, easing: cubicIn }}
+    >
+      <g class="hat" transform="translate(268 292) rotate(-14) scale(-1.35 1.35)">
+        <path d={HAT} />
+        <rect class="fur" x="-58" y="-13" width="116" height="25" rx="12.5" />
+        <circle class="fur" cx="67" cy="-58" r="15" />
+      </g>
     </g>
   {/if}
 </svg>

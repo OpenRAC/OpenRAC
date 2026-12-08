@@ -1,7 +1,8 @@
-// The Christmas theme (Snowfall.svelte): snow falling behind the pages and a string of lights along
-// the top (on Android they hang on the disc instead, DiscGarland.svelte). One canvas, one fill per snow layer and frame, at most
-// 30 frames a second. When the window loses focus the snow slows to a stop, and nothing is drawn
-// until it comes back. With reduced motion the snow stands still and the lights do not twinkle.
+// Christmas mode (Snowfall.svelte): snow falling behind the pages and a string of lights along the
+// top (on Android they hang on the disc instead, DiscGarland.svelte). One canvas, one path per snow
+// layer and frame, at most 30 frames a second, and the page wakes only for the frames it draws.
+// When the window loses focus the snow slows to a stop, and nothing is drawn until it comes back.
+// A device that cannot keep up gets fewer flakes. With reduced motion the snow stands still.
 
 /** A stretch along the wire, [start, end] in CSS pixels. */
 export type Span = readonly [number, number];
@@ -36,6 +37,16 @@ const MOST_FLAKES = 700;
 /** The slowest frame step: 30 frames a second is smooth enough for slow snow and saves battery. */
 const FRAME_MS = 1000 / 30;
 
+/** The most device pixels the snow's canvas has (a 4K window at 2x would be 33 million): soft snow
+ *  looks the same a little less sharp, and each frame clears and fills far less. */
+const MOST_PIXELS = 3_000_000;
+
+/** A weak device: when a frame's drawing takes longer than this (ms, on average), or frames come
+ *  this late, the snow thins out by a quarter, down to FEWEST_FLAKES. */
+const SLOW_DRAW_MS = 6;
+const LATE_MS = 60;
+const FEWEST_FLAKES = 60;
+
 /** The lights: three soft golds, the launcher's own, so they glow without glare. */
 export const BULB_COLORS = ["#e8b54a", "#f0c870", "#d9a03a"] as const;
 
@@ -59,6 +70,61 @@ export function flakeCount(width: number, height: number): number {
   return Math.min(MOST_FLAKES, Math.round((width * height) / AREA_PER_FLAKE));
 }
 
+/** The canvas's pixels per CSS pixel: sharp on high-density screens, at most 2, and fewer on a
+ *  huge window so that it stays under MOST_PIXELS. */
+export function canvasScale(width: number, height: number, ratio: number): number {
+  const most = Math.sqrt(MOST_PIXELS / Math.max(1, width * height));
+
+  return Math.max(0.5, Math.min(2, ratio || 1, most));
+}
+
+/** Fits `flakes` from a `from` window to a `to` one ([width, height]): each keeps its place in
+ *  the window (no jump as it is resized), and there are `count`, the new ones spread at random. */
+export function refit(
+  flakes: Flake[],
+  from: readonly [number, number],
+  to: readonly [number, number],
+  count: number,
+  random: () => number = Math.random,
+): Flake[] {
+  const sx = from[0] > 0 ? to[0] / from[0] : 1;
+  const sy = from[1] > 0 ? to[1] / from[1] : 1;
+  const kept = flakes.slice(0, count);
+
+  for (const f of kept) {
+    f.x *= sx;
+    f.y *= sy;
+  }
+
+  return byLayer([...kept, ...makeFlakes(count - kept.length, to[0], to[1], random)]);
+}
+
+/** Calls `step` on the first screen frame at least about `ms` from now; the returned function
+ *  cancels it. A timer waits first, so that the page wakes only for the frames it draws, not for
+ *  every frame the screen shows. */
+export function later(step: FrameRequestCallback, ms: number): () => void {
+  // Up to half a 60 Hz frame early: the screen frame after the timer is the one wanted.
+  const wait = ms - 10;
+  let frame = 0;
+  let timer = 0;
+
+  if (wait > 0)
+    timer = window.setTimeout(() => {
+      frame = requestAnimationFrame(step);
+    }, wait);
+  else frame = requestAnimationFrame(step);
+
+  return () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+  };
+}
+
+/** Flakes far to near, so a frame draws each layer in one run. */
+function byLayer(flakes: Flake[]): Flake[] {
+  return flakes.sort((a, b) => a.layer - b.layer);
+}
+
 /** The layer of a flake from one random number: most far away, few crystals. */
 function layerOf(n: number): Layer {
   if (n < 0.45) return 0;
@@ -75,7 +141,7 @@ export function makeFlakes(
   height: number,
   random: () => number = Math.random,
 ): Flake[] {
-  return Array.from({ length: count }, () => {
+  return Array.from({ length: Math.max(0, count) }, () => {
     const layer = layerOf(random());
     const [small, big] = LAYERS[layer].size;
 
@@ -230,16 +296,20 @@ const NO_WIRE: Wire = {
   step: BULB_STEP,
 };
 
+/** The header's logo, tabs and buttons, which no light may hang behind. */
+function headerParts(): Element[] {
+  return [...document.querySelectorAll(".site-header :is(.brand, a, button, .end > *)")];
+}
+
 /** Along the top, the wire leaves out the header's logo, tabs and buttons, so that no light hangs
  *  behind them. None on Android, where the lights hang on the disc. */
 function hangWire(canvas: HTMLCanvasElement, rail: boolean): Wire {
-  const box = canvas.getBoundingClientRect();
-  const parts = [...document.querySelectorAll(".site-header :is(.brand, a, button, .end > *)")]
-    .map((part) => part.getBoundingClientRect())
-    .filter((at) => at.width > 0);
-
   // Android: the lights hang on the picked disc instead (DiscGarland.svelte).
   if (rail) return NO_WIRE;
+  const box = canvas.getBoundingClientRect();
+  const parts = headerParts()
+    .map((part) => part.getBoundingClientRect())
+    .filter((at) => at.width > 0);
 
   const taken = parts
     .filter((at) => at.top - box.top < 80)
@@ -281,13 +351,21 @@ export function startSnow(
   let sprites = new Map<string, HTMLCanvasElement>();
   // What stays the same between frames, made once a size: the wire.
   let stillLayer: HTMLCanvasElement | null = null;
-  let frame = 0;
+  // The next frame asked for, to cancel it; null when none is.
+  let frame: (() => void) | null = null;
   let last = 0;
   let time = 0;
   // 1 while the window has the focus; eases to 0 when it loses it, and the drawing stops.
   let pace = 1;
   let goal = 1;
   let focused = true;
+  let scale = 1;
+  // How long a frame's drawing takes and how far apart frames come (ms, on average), and the most
+  // flakes this device keeps up with.
+  let cost = 0;
+  let late = FRAME_MS;
+  let frames = 0;
+  let most = MOST_FLAKES;
 
   const drawFlakes = (ctx: CanvasRenderingContext2D, deepOnes: boolean) => {
     ctx.fillStyle = snow;
@@ -295,12 +373,18 @@ export function startSnow(
     ctx.lineWidth = 0.8;
     ctx.lineCap = "round";
 
+    // The flakes are far to near (byLayer): one path a layer, in one run through them.
+    let n = 0;
+
     for (const [layer, { alpha }] of LAYERS.entries()) {
       ctx.globalAlpha = alpha;
       ctx.beginPath();
 
-      for (const f of flakes) {
-        if (f.layer !== layer || Boolean(f.deep) !== deepOnes) continue;
+      for (; n < flakes.length; n++) {
+        const f = flakes[n];
+
+        if (f?.layer !== layer) break;
+        if (Boolean(f.deep) !== deepOnes) continue;
         const x = swayed(f, time);
 
         if (layer === 3) {
@@ -403,12 +487,22 @@ export function startSnow(
     }
   };
 
+  /** Hangs the wire again where the header's parts are now. */
+  const hang = () => {
+    wire = hangWire(canvas, rail);
+    lights = bulbs(wire.spans, wire.sag, wire.loop, wire.step);
+    stillLayer = makeStill(scale);
+    if (still || !frame) draw();
+  };
+
+  /** Fits the snow to the canvas's size. The flakes keep their places (no jump while the window is
+   *  resized). */
   const size = () => {
-    // Sharp on high-density screens, but no more than twice the CSS pixels.
-    const scale = Math.min(2, window.devicePixelRatio || 1);
+    const was: [number, number] = [width, height];
 
     width = canvas.clientWidth;
     height = canvas.clientHeight;
+    scale = canvasScale(width, height, window.devicePixelRatio);
     canvas.width = Math.round(width * scale);
     canvas.height = Math.round(height * scale);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -420,13 +514,12 @@ export function startSnow(
     }
 
     snow = getComputedStyle(canvas).color || snow;
-    flakes = makeFlakes(flakeCount(width, height), width, height);
+    watchHeader();
+    flakes = refit(flakes, was, [width, height], Math.min(most, flakeCount(width, height)));
     // With a canvas behind the wave, about two in five flakes fall behind it.
-    if (far) for (const f of flakes) f.deep = Math.random() < 0.4;
-    wire = hangWire(canvas, rail);
-    lights = bulbs(wire.spans, wire.sag, wire.loop, wire.step);
+    if (far) for (const f of flakes) f.deep ??= Math.random() < 0.4;
     sprites = new Map(BULB_COLORS.map((c) => [c, glowSprite(c, scale)]));
-    stillLayer = makeStill(scale);
+    hang();
     draw();
   };
 
@@ -434,12 +527,7 @@ export function startSnow(
     // A long gap does not make the snow jump.
     const seconds = last ? Math.min(0.1, (now - last) / 1000) : 0;
 
-    if (last && now - last < FRAME_MS) {
-      frame = requestAnimationFrame(step);
-
-      return;
-    }
-
+    if (last) late = late * 0.9 + (now - last) * 0.1;
     last = now;
     pace = easePace(pace, goal, seconds);
     // The wheel turning: the snow follows it at the wave's pace and falls up to three times faster.
@@ -451,11 +539,27 @@ export function startSnow(
     time += seconds * pace;
     fall(flakes, seconds * pace * rush, width, height);
     drift(flakes, (before - slide) * DRIFT, width);
+    const start = performance.now();
+
     draw();
+    cost = cost * 0.9 + (performance.now() - start) * 0.1;
+    frames++;
+
+    // Now and then: the text's colour (a theme may change it), and whether the device keeps up.
+    if (frames % 60 === 0) {
+      snow = getComputedStyle(canvas).color || snow;
+
+      if ((cost > SLOW_DRAW_MS || late > LATE_MS) && flakes.length > FEWEST_FLAKES) {
+        most = Math.max(FEWEST_FLAKES, Math.round(flakes.length * 0.75));
+        flakes = byLayer(flakes.slice(0, most));
+        cost = 0;
+        late = FRAME_MS;
+      }
+    }
 
     // Stopped: no more frames until the window has the focus again.
-    if (pace === 0 && goal === 0) frame = 0;
-    else frame = requestAnimationFrame(step);
+    if (pace === 0 && goal === 0) frame = null;
+    else frame = later(step, FRAME_MS);
   };
 
   const run = (event?: Event) => {
@@ -469,17 +573,33 @@ export function startSnow(
     if (!shown) pace = 0;
     if (still || !shown || frame || (pace === 0 && goal === 0)) return;
     last = 0;
-    frame = requestAnimationFrame(step);
+    frame = later(step, 0);
   };
 
   const halt = () => {
-    cancelAnimationFrame(frame);
-    frame = 0;
+    frame?.();
+    frame = null;
   };
 
   const resized = new ResizeObserver(size);
+  // The header's parts change size as fonts load or the page changes them: the wire moves with them.
+  const header = new ResizeObserver(() => {
+    if (width) hang();
+  });
+  const watchHeader = () => {
+    header.disconnect();
+    if (rail) return;
+    const bar = document.querySelector(".site-header");
+
+    if (bar) header.observe(bar);
+    for (const part of headerParts()) header.observe(part);
+  };
 
   resized.observe(canvas);
+  // Late fonts change the header's widths after the first look.
+  void document.fonts.ready.then(() => {
+    if (width) hang();
+  });
   document.addEventListener("visibilitychange", run);
   window.addEventListener("focus", run);
   window.addEventListener("blur", run);
@@ -489,6 +609,7 @@ export function startSnow(
   return () => {
     halt();
     resized.disconnect();
+    header.disconnect();
     document.removeEventListener("visibilitychange", run);
     window.removeEventListener("focus", run);
     window.removeEventListener("blur", run);

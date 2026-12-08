@@ -291,7 +291,7 @@ disc); its band has a "‹ Games" button.
 
 ## Christmas theme
 
-Settings, General, **Christmas theme** (on by default): snow falls behind the
+Settings, General, **Christmas mode** (on by default): snow falls behind the
 pages and a string of soft gold lights hangs along the top
 (`Snowfall.svelte`, `lib/snow.ts`). On Android the lights hang instead on a
 short wire across the picked disc that turns with it (`DiscGarland.svelte`,
@@ -311,8 +311,19 @@ the UI were rejected). It must never get in the way:
   between 55 and 100 %. Never a blink.
 - As the wheel of discs turns, the snow drifts with it and falls faster, as the
   wave does.
-- At most 30 frames a second. When the window loses focus the snow slows to a
-  stop in about a second and nothing is drawn; hidden, it stops at once.
+- Turning it on or off never pops: the snow fades (1.2 s in, 0.7 s out), the
+  hat drops onto the logo and lifts off. The disc's lights come up as the
+  wheel brings a disc to the middle and go as it leaves.
+- The disc's lights lie inside the disc, so they move with it exactly. Their
+  strings always hang down on screen, even while the wheel tilts the disc.
+- Light on weak devices: the snow draws at most 30 frames a second and the
+  page sleeps between them (a timer, not a frame loop that skips). Its canvas
+  has at most 3 million pixels. If drawing gets slow or frames come late, the
+  snow thins out, down to 60 flakes. The disc's lights draw every frame only
+  while the disc moves or a light swings, else 30 a second. Resizing keeps
+  the flakes where they are.
+- When the window loses focus the snow slows to a stop in about a second and
+  nothing is drawn; hidden, it stops at once.
 - With the system's reduced motion on, the snow and the lights stand still.
 
 Each game has three pictures in `public/img/`, under the site's names (`rac1`,

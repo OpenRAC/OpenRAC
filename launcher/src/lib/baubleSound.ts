@@ -47,7 +47,9 @@ export function clink(strength: number, pitch: number): void {
   lastAt = now;
   const sound = output();
 
-  if (!sound) return;
+  // Not allowed to play yet (no touch has started the page's sound): skip it, or the knocks would
+  // pile up and all ring at once when it starts.
+  if (sound?.audio.state !== "running") return;
   const { audio, out } = sound;
   const at = audio.currentTime;
   // Louder with a harder knock, but gently (a square root, not a straight line).

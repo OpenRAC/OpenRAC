@@ -627,10 +627,10 @@
           </label>
           <label class="setting">
             <span class="text">
-              <strong>Christmas theme</strong>
+              <strong>Christmas mode</strong>
               <small
-                >Gentle snow falls behind the pages. It stands still when your system asks for less
-                motion.</small
+                >Gentle snow, gold lights and a Santa hat. The snow stands still when your system
+                asks for less motion.</small
               >
             </span>
             <input

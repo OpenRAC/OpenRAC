@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { garland, onScreen, swing, WIRE_HEIGHT, wireV } from "./discGarland";
+import { garland, onScreen, settled, swing, WIRE_HEIGHT, wireV } from "./discGarland";
 
 describe("disc garland", () => {
   it("hangs the lights evenly across the disc, inside its rim", () => {
@@ -10,6 +10,14 @@ describe("disc garland", () => {
     for (const h of row) expect(Math.hypot(h.u, h.v)).toBeLessThan(1);
     expect(wireV(0)).toBeGreaterThan(WIRE_HEIGHT);
     expect((row[0]?.u ?? 0) + (row[6]?.u ?? 0)).toBeCloseTo(0);
+  });
+
+  it("fades the lights in as the wheel brings the disc to the middle", () => {
+    expect(settled(0)).toBe(1);
+    expect(settled(-1)).toBe(0);
+    expect(settled(0.1)).toBeGreaterThan(settled(0.2));
+    expect(settled(0.2)).toBeGreaterThan(0);
+    expect(settled(-0.1)).toBe(settled(0.1));
   });
 
   it("turns the wire with the disc", () => {

@@ -617,11 +617,11 @@
                   idle={Math.abs(i - at) <= 2}
                 />
               </span>
+              {#if i === at && app.config?.christmasTheme}<DiscGarland still={reduced} />{/if}
             </span>
           </button>
         {/each}
       </div>
-      {#if app.config?.christmasTheme && stage}<DiscGarland {stage} still={reduced} />{/if}
 
       {#key game.id}
         <!-- A controller leaves the words only left, to the disc, or up, to what changed. -->
@@ -873,6 +873,8 @@
   }
 
   .roll {
+    /* The Christmas lights' canvas lies in it (DiscGarland.svelte). */
+    position: relative;
     display: block;
     width: 100%;
     height: 100%;

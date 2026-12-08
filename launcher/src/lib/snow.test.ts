@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BULB_COLORS,
   bulbs,
+  canvasScale,
   drift,
   easePace,
   fall,
@@ -12,6 +13,7 @@ import {
   glow,
   LAYERS,
   makeFlakes,
+  refit,
   swayed,
   wireY,
   withAlpha,
@@ -127,6 +129,29 @@ describe("snow", () => {
       expect(glow(b, t)).toBeGreaterThanOrEqual(0.55);
       expect(glow(b, t)).toBeLessThanOrEqual(1);
     }
+  });
+
+  it("keeps a huge window's canvas small", () => {
+    expect(canvasScale(1280, 800, 2)).toBe(Math.sqrt(3_000_000 / (1280 * 800)));
+    expect(canvasScale(800, 600, 2)).toBe(2);
+    expect(canvasScale(800, 600, 1)).toBe(1);
+    expect(canvasScale(3840, 2160, 2)).toBeLessThan(1);
+    expect(canvasScale(0, 0, 0)).toBe(1);
+  });
+
+  it("keeps each flake's place as the window is resized", () => {
+    const flakes = makeFlakes(10, 100, 100);
+    const [x, y] = [flakes[0]?.x ?? 0, flakes[0]?.y ?? 0];
+    const fitted = refit(flakes, [100, 100], [200, 50], 10);
+
+    expect(fitted).toHaveLength(10);
+    expect(fitted.some((f) => f.x === x * 2 && f.y === y / 2)).toBe(true);
+    expect(refit(fitted, [200, 50], [200, 50], 4)).toHaveLength(4);
+    expect(refit([], [0, 0], [200, 50], 6)).toHaveLength(6);
+    // Far to near, for one run a layer.
+    const more = refit(fitted, [200, 50], [200, 50], 40);
+
+    expect(more.every((f, i) => i === 0 || (more[i - 1]?.layer ?? 0) <= f.layer)).toBe(true);
   });
 
   it("gives the snow's colour an alpha for the bank", () => {
