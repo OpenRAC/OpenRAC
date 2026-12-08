@@ -18,10 +18,10 @@ export interface Flake {
 /** The depth layers, far to near: far flakes are smaller, fainter and slower. The nearest are few
  *  six-armed crystals that turn slowly. */
 export const LAYERS = [
-  { size: [0.7, 1.2], alpha: 0.5, fall: 10, sway: 5 },
-  { size: [1.1, 1.8], alpha: 0.7, fall: 16, sway: 9 },
-  { size: [1.8, 2.8], alpha: 0.85, fall: 24, sway: 14 },
-  { size: [3.5, 5.5], alpha: 0.75, fall: 30, sway: 18 },
+  { size: [0.7, 1.2], alpha: 0.4, fall: 10, sway: 5 },
+  { size: [1.1, 1.8], alpha: 0.55, fall: 16, sway: 9 },
+  { size: [1.8, 2.8], alpha: 0.7, fall: 24, sway: 14 },
+  { size: [3.5, 5.5], alpha: 0.55, fall: 30, sway: 18 },
 ] as const;
 
 /** Window area (CSS pixels) for each flake, and the most flakes there are. */
@@ -95,10 +95,10 @@ export function swayed(f: Flake, time: number): number {
 }
 
 /** How low the wire hangs at `x`: a row of loops from the window's top. */
-export function wireY(x: number): number {
+export function wireY(x: number, sag = SAG): number {
   const t = (x % LOOP) / LOOP;
 
-  return 3 + SAG * 4 * t * (1 - t);
+  return 3 + sag * 4 * t * (1 - t);
 }
 
 /** One light on the wire. */
@@ -109,14 +109,14 @@ export interface Bulb {
   phase: number;
 }
 
-/** The lights along a window `width` wide, the colours in turn. */
-export function bulbs(width: number): Bulb[] {
+/** The lights along a window `width` wide from `from` on, the colours in turn. */
+export function bulbs(width: number, from = 0, sag = SAG): Bulb[] {
   const out: Bulb[] = [];
 
-  for (let i = 0, x = BULB_STEP / 2; x < width; i++, x += BULB_STEP) {
+  for (let i = 0, x = from + BULB_STEP / 2; x < width; i++, x += BULB_STEP) {
     out.push({
       x,
-      y: wireY(x) + 5,
+      y: wireY(x, sag) + 5,
       color: BULB_COLORS[i % BULB_COLORS.length] ?? BULB_COLORS[0],
       phase: (i * 2.39996) % (Math.PI * 2),
     });
@@ -158,8 +158,21 @@ function glowSprite(color: string, scale: number): HTMLCanvasElement {
   return sprite;
 }
 
-/** Starts the theme on `canvas`; the returned function stops it. */
-export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void {
+/** Where the logo (with the version beside it) ends along the wire: from the canvas's left on a
+ *  wire along the top, from its top on one down the left side. 0 when the logo is not there. */
+function logoEnd(canvas: HTMLCanvasElement, side: boolean): number {
+  const brand = document.querySelector(".brand")?.getBoundingClientRect();
+  const box = canvas.getBoundingClientRect();
+
+  if (!brand || brand.width === 0) return 0;
+  if (side) return brand.left - box.left > 80 ? 0 : Math.max(0, brand.bottom - box.top + 12);
+
+  return brand.top - box.top > 80 ? 0 : Math.max(0, brand.right - box.left + 12);
+}
+
+/** Starts the theme on `canvas`; the returned function stops it. `side`: the lights hang down the
+ *  left side (Android's rail) instead of along the top. */
+export function startSnow(canvas: HTMLCanvasElement, still: boolean, side = false): () => void {
   const ctx = canvas.getContext("2d");
 
   // No 2D canvas here: no snow, and nothing to stop.
@@ -167,6 +180,10 @@ export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void
 
   let width = 0;
   let height = 0;
+  // Where the wire starts: after the logo, so the lights never run through its letters.
+  let from = 0;
+  // Down the side the wire hangs tighter, clear of the rail's buttons.
+  const sag = side ? 5 : SAG;
   let snow = "rgb(243, 236, 224)";
   let flakes: Flake[] = [];
   let lights: Bulb[] = [];
@@ -213,14 +230,23 @@ export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void
   };
 
   const drawLights = () => {
+    ctx.save();
+    // Down the side: the same wire with x and y swapped.
+    if (side) ctx.transform(0, 1, 1, 0, 0, 0);
     // The wire: thin and dark, so the lights carry the colour.
     ctx.globalAlpha = 0.5;
-    ctx.strokeStyle = "#0b0b0b";
+    const fade = ctx.createLinearGradient(from, 0, from + 48, 0);
+
+    fade.addColorStop(0, "rgba(11, 11, 11, 0)");
+    fade.addColorStop(1, "rgb(11, 11, 11)");
+    ctx.strokeStyle = fade;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(0, wireY(0));
+    ctx.moveTo(from, wireY(from, sag));
 
-    for (let x = 4; x <= width + 4; x += 4) ctx.lineTo(x, wireY(x));
+    const length = side ? height : width;
+
+    for (let x = from + 4; x <= length + 4; x += 4) ctx.lineTo(x, wireY(x, sag));
     ctx.stroke();
 
     for (const b of lights) {
@@ -234,6 +260,8 @@ export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void
       ctx.ellipse(b.x, b.y, 2.4, 3.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    ctx.restore();
   };
 
   const drawBank = () => {
@@ -276,7 +304,8 @@ export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     snow = getComputedStyle(canvas).color || snow;
     flakes = makeFlakes(flakeCount(width, height), width, height);
-    lights = bulbs(width);
+    from = logoEnd(canvas, side);
+    lights = bulbs(side ? height : width, from, sag);
     sprites = new Map(BULB_COLORS.map((c) => [c, glowSprite(c, scale)]));
     draw();
   };

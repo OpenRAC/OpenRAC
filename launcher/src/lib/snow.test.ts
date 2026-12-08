@@ -77,6 +77,10 @@ describe("snow", () => {
     }
   });
 
+  it("starts the lights after the logo", () => {
+    for (const b of bulbs(1000, 300)) expect(b.x).toBeGreaterThan(300);
+  });
+
   it("twinkles the lights gently, never off", () => {
     const [b] = bulbs(100);
 
