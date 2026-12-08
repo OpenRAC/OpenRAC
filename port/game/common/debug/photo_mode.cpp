@@ -2512,12 +2512,15 @@ void enter_photo_mode() {
         has_eye = true;
     }
 
-    // The game's camera far from Ratchet (a cutscene's, a wide shot): free flight with no limit,
-    // from that camera, so the scene's own framing is where the photo starts.
-    if (has_eye
-        && std::hypot(
-               eye[0] - s.photo.pivot[0], eye[1] - s.photo.pivot[1], eye[2] - s.photo.pivot[2]
-           ) > kFarLimit) {
+    // A scene plays (a cutscene, a landing: the game offers its skip), or the game's camera is far
+    // from Ratchet (a wide shot): free flight with no limit, from that camera, so the scene's own
+    // framing is where the photo starts. Ratchet may be hidden or elsewhere in a scene.
+    const bool scene = openrac_game_skip_buttons != nullptr && openrac_game_skip_buttons() != 0;
+    const float reach =
+        std::hypot(eye[0] - s.photo.pivot[0], eye[1] - s.photo.pivot[1], eye[2] - s.photo.pivot[2]);
+
+    // Free flight from the game's view.
+    if (scene || (has_eye && reach > kFarLimit)) {
         value(kMode) = 1.0f;
         value(kLimit) = 2.0f;
     }
