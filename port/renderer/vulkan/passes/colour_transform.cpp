@@ -210,7 +210,7 @@ Result<void> graph_transform(unsigned texture, VkDescriptorSet set, float parame
         return unexpected(image.error());
     }
 
-    graph::Pass pass{
+    const graph::Pass pass{
         "colour transform",
         {{*image,
           {},

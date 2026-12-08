@@ -1167,6 +1167,10 @@ if(OPENRAC_VULKAN)
   set_tests_properties(vulkan_failure PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(vulkan_uniform LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
+  # The Vulkan renderer pinned for its refactor; its first part needs no GPU.
+  openrac_add_test(renderer_vulkan_pin LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
+  set_tests_properties(renderer_vulkan_pin PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   # The pipeline cache's file, saved by writers in parallel; no GPU needed.
   find_package(Threads REQUIRED)
   openrac_add_test(pipeline_cache_file LIBS openrac_renderer_vulkan Threads::Threads)

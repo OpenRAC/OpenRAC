@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <source_location>
+#include <span>
 #include <string_view>
 
 #include "renderer/graph/command_buffer.h"
@@ -166,6 +167,48 @@ private:
         const renderer::graph::Plan& plan,
         const std::function<void(unsigned)>& record,
         bool coupled_layouts
+    );
+    // Keeps alive each image `plan` uses until the frame ends, and marks it used on the main
+    // stream when `main_stream`.
+    void retain_plan_images(const renderer::graph::Plan& plan, bool main_stream);
+    // Discards the contents of each image of `images` marked for discard, at its first use.
+    void discard_first_uses(std::span<const renderer::graph::ImageUse> images, bool main_stream);
+    // Moves each depth-stencil image of `images` to its use's layout, both aspects together.
+    void move_coupled_layouts(std::span<const renderer::graph::ImageUse> images, bool main_stream);
+    // Discards first uses, records the entry barriers of `pass` and, with `coupled_layouts`, moves
+    // its depth-stencil images to their layouts.
+    void enter_pass(
+        const renderer::graph::PlannedPass& pass,
+        std::span<const renderer::graph::ImageUse> images,
+        bool main_stream,
+        bool coupled_layouts
+    );
+    // Notes the buffer writes of the pass `declared`, dropping the reads they make stale.
+    void note_buffer_writes(const renderer::graph::Pass& declared);
+    // Records each image use of `images` as done (`completed`) or not.
+    void track_accesses(std::span<const renderer::graph::ImageUse> images, bool completed);
+    // Records work pass `index`; a failure marks the writes it may have made.
+    [[nodiscard]] Result<void> record_work_pass(
+        unsigned index,
+        const renderer::graph::PlannedPass& pass,
+        const std::function<void(unsigned)>& record,
+        std::span<const renderer::graph::ImageUse> images
+    );
+    // An error when `plan` cannot run: no live context, a pass with no work and no callback, or
+    // transient images in a graph that is not the main stream's own.
+    [[nodiscard]] Result<void> plan_can_run(
+        const renderer::graph::Plan& plan, const std::function<void(unsigned)>& record
+    ) const;
+    // Allocates the transient images and records `plan`, which may run; a callback's exception
+    // becomes an error, a RecordingFailure is thrown on.
+    [[nodiscard]] Result<void> record_checked_plan(
+        const renderer::graph::Plan& plan,
+        const std::function<void(unsigned)>& record,
+        bool coupled_layouts
+    );
+    // Checks and records the compiled `plan` of this recording.
+    [[nodiscard]] Result<void> execute_plan(
+        const renderer::graph::Plan& plan, const std::function<void(unsigned)>& record
     );
     // Checks each transfer command without recording it.
     [[nodiscard]] Result<void> validate_commands(const renderer::graph::CommandBuffer& commands);

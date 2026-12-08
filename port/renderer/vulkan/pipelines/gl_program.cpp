@@ -38,10 +38,8 @@ namespace openrac::vkgl::detail {
 
 using namespace openrac::gl;
 
-#define VKGL OPENRAC_GLAPI
-
 // Creates an owned stage whose source is supplied through the GL table.
-GLuint VKGL create_shader(GLenum type) {
+GLuint OPENRAC_GLAPI create_shader(GLenum type) {
     const GLuint name = g->shaders.add();
 
     g->shaders.find(name)->type = type;
@@ -49,7 +47,7 @@ GLuint VKGL create_shader(GLenum type) {
 }
 
 // Keeps stage text until program linking compiles the complete interface.
-void VKGL
+void OPENRAC_GLAPI
 shader_source(GLuint name, GLsizei count, const GLchar* const* strings, const GLint* lengths) {
     Shader* sh = g->shaders.find(name);
 
@@ -72,7 +70,7 @@ shader_source(GLuint name, GLsizei count, const GLchar* const* strings, const GL
 }
 
 // Checks one stage and retains diagnostics for GL shader queries.
-void VKGL compile_shader(GLuint name) {
+void OPENRAC_GLAPI compile_shader(GLuint name) {
     // An unknown name compiles nothing.
     if (Shader* sh = g->shaders.find(name)) {
         sh->log.clear();
@@ -103,8 +101,8 @@ void write_log(const std::string& log, GLsizei size, GLsizei* length, GLchar* ou
 }  // namespace
 
 // Reports stage compilation status and diagnostic length.
-void VKGL get_shader_iv(GLuint name, GLenum what, GLint* out) {
-    Shader* sh = g->shaders.find(name);
+void OPENRAC_GLAPI get_shader_iv(GLuint name, GLenum what, GLint* out) {
+    const Shader* sh = g->shaders.find(name);
 
     *out = 0;
 
@@ -122,24 +120,24 @@ void VKGL get_shader_iv(GLuint name, GLenum what, GLint* out) {
 }
 
 // Copies stage diagnostics into the caller's bounded GL buffer.
-void VKGL get_shader_info_log(GLuint name, GLsizei size, GLsizei* length, GLchar* log) {
-    Shader* sh = g->shaders.find(name);
+void OPENRAC_GLAPI get_shader_info_log(GLuint name, GLsizei size, GLsizei* length, GLchar* log) {
+    const Shader* sh = g->shaders.find(name);
 
     write_log(sh != nullptr ? sh->log : std::string(), size, length, log);
 }
 
 // Releases the stage text after its owning program has linked.
-void VKGL delete_shader(GLuint name) {
+void OPENRAC_GLAPI delete_shader(GLuint name) {
     g->shaders.objects.erase(name);
 }
 
 // Creates an owned program before attaching its stages.
-GLuint VKGL create_program() {
+GLuint OPENRAC_GLAPI create_program() {
     return g->programs.add();
 }
 
 // Associates an existing stage with the program that will link it.
-void VKGL attach_shader(GLuint program, GLuint shader) {
+void OPENRAC_GLAPI attach_shader(GLuint program, GLuint shader) {
     // Attaching to a name that is not a program does nothing.
     if (Program* p = g->programs.find(program)) {
         p->shaders.push_back(shader);
@@ -147,7 +145,7 @@ void VKGL attach_shader(GLuint program, GLuint shader) {
 }
 
 // Accepts GL attribute bindings; shaders supply explicit locations.
-void VKGL bind_attrib_location(GLuint, GLuint, const GLchar*) {
+void OPENRAC_GLAPI bind_attrib_location(GLuint, GLuint, const GLchar*) {
     // The renderer's shaders give their inputs locations of their own.
 }
 
@@ -203,24 +201,22 @@ void place_modes(Program& p, const std::vector<std::string>& names) {
     }
 }
 
-// An explicit source marker opts one scalar int into the ordinary graphics draw's push constant.
-// No shader arithmetic changes; unmarked, compute and native material programs keep their layouts.
-void separate_draw_uniform(Program& p, const std::string& vertex, const std::string& fragment) {
-    p.draw_uniform_offset = -1;
-
+// The loose int uniform an ordinary graphics program marks for the draw's push constant; null
+// when the program, the option or the uniform does not allow it.
+const ProgramUniform* marked_draw_uniform(const Program& p, const std::string& vertex) {
     // Only ordinary graphics programs with the marker and the option on take the push constant.
     if (p.gpu_materials || p.compiled.fallback != GraphicsFallback::None
         || !p.compiled.compute.empty()
         || vertex.find("#define OPENRAC_DRAW_INT") == std::string::npos
         || !renderer::render_opt::enabled(renderer::render_opt::Opt::VkDrawUniform)) {
-        return;
+        return nullptr;
     }
 
     const std::string name = shader_transforms::draw_uniform_name(vertex);
 
     // A marker with no name names no uniform.
     if (name.empty()) {
-        return;
+        return nullptr;
     }
 
     const auto uniform =
@@ -231,10 +227,41 @@ void separate_draw_uniform(Program& p, const std::string& vertex, const std::str
     // Only a single loose int uniform fits the 4-byte push constant.
     if (uniform == p.compiled.uniforms.end() || uniform->sampler || uniform->gl_type != GL_INT
         || uniform->array_size != 1) {
+        return nullptr;
+    }
+
+    return &*uniform;
+}
+
+// Takes `compiled`, the program compiled with `uniform` moved out of its default block, into `p`
+// with the uniform at the end of the default block, unless another stage still reads it loose.
+void adopt_draw_uniform(Program& p, CompiledProgram& compiled, ProgramUniform draw) {
+    // The uniform must be gone from the default block once moved to the push constant.
+    if (std::any_of(compiled.uniforms.begin(), compiled.uniforms.end(), [&](const auto& u) {
+            return u.name == draw.name;
+        })) {
+        return;  // A surviving loose uniform means another stage also uses this name.
+    }
+
+    draw.offset = std::max(compiled.default_size, 0);
+    p.draw_uniform_offset = draw.offset;
+    compiled.uniforms.push_back(std::move(draw));
+    std::erase_if(compiled.blocks, [](const auto& b) { return b.name == "OpenracDrawInt"; });
+    p.compiled = std::move(compiled);
+}
+
+// An explicit source marker opts one scalar int into the ordinary graphics draw's push constant.
+// No shader arithmetic changes; unmarked, compute and native material programs keep their layouts.
+void separate_draw_uniform(Program& p, const std::string& vertex, const std::string& fragment) {
+    p.draw_uniform_offset = -1;
+    const ProgramUniform* uniform = marked_draw_uniform(p, vertex);
+
+    // No uniform to move.
+    if (uniform == nullptr) {
         return;
     }
 
-    const auto source = shader_transforms::draw_uniform_source(vertex, fragment, name);
+    const auto source = shader_transforms::draw_uniform_source(vertex, fragment, uniform->name);
 
     // The shaders do not meet the conditions for moving the uniform.
     if (!source) {
@@ -260,20 +287,7 @@ void separate_draw_uniform(Program& p, const std::string& vertex, const std::str
         return;
     }
 
-    // The uniform must be gone from the default block once moved to the push constant.
-    if (std::any_of(compiled.uniforms.begin(), compiled.uniforms.end(), [&](const auto& u) {
-            return u.name == name;
-        })) {
-        return;  // A surviving loose uniform means another stage also uses this name.
-    }
-
-    auto draw = *uniform;
-
-    draw.offset = std::max(compiled.default_size, 0);
-    p.draw_uniform_offset = draw.offset;
-    compiled.uniforms.push_back(std::move(draw));
-    std::erase_if(compiled.blocks, [](const auto& b) { return b.name == "OpenracDrawInt"; });
-    p.compiled = std::move(compiled);
+    adopt_draw_uniform(p, compiled, *uniform);
 }
 
 // Keeps successfully created modules owned by the program until deletion or relinking.
@@ -442,8 +456,9 @@ bool make_program_layouts(Program& program) {
     return true;
 }
 
-// Initialises GL uniforms and creates the compute pipeline after every prerequisite exists.
-bool finish_program_link(Program& program) {
+// Sets the program's GL uniforms to zero, as GL's start, and forgets its descriptor sets: a relink
+// keeps nothing, as GL's does.
+void reset_program_uniforms(Program& program) {
     const auto& c = program.compiled;
 
     const auto upscaled_ready =
@@ -466,43 +481,61 @@ bool finish_program_link(Program& program) {
     program.last_set = VK_NULL_HANDLE;
     program.last_key.clear();
     program.descriptor_sets.clear();
+}
 
-    // A compute program's pipeline is made once, at link time.
-    if (program.compute && !program.compute_pipeline) {
-        VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+// Makes a compute program's pipeline, once, at link time. False, with the link log written, when
+// the pipeline cannot be made.
+bool make_compute_pipeline(Program& program) {
+    // Only a compute program without its pipeline yet needs one.
+    if (!program.compute || program.compute_pipeline) {
+        return true;
+    }
 
-        info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-        info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        info.stage.module = program.compute;
-        info.stage.pName = "main";
-        info.layout = program.layout;
+    VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 
-        // With pipeline stats on, the driver keeps the statistics for the log.
-        if (g->pipeline_stats) {
-            info.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
-        }
+    info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    info.stage.module = program.compute;
+    info.stage.pName = "main";
+    info.layout = program.layout;
 
-        // A pipeline that fails to create is reported in the program's link log.
-        if (!link_step(
-                program,
-                timed_pipeline_creation([&] {
-                    return vkCreateComputePipelines(
-                        g->device, g->pipeline_cache, 1, &info, nullptr, &program.compute_pipeline
-                    );
-                }),
-                "a compute pipeline"
-            )) {
-            return false;
-        }
+    // With pipeline stats on, the driver keeps the statistics for the log.
+    if (g->pipeline_stats) {
+        info.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+    }
 
-        count_pipeline();
+    // A pipeline that fails to create is reported in the program's link log.
+    if (!link_step(
+            program,
+            timed_pipeline_creation([&] {
+                return vkCreateComputePipelines(
+                    g->device, g->pipeline_cache, 1, &info, nullptr, &program.compute_pipeline
+                );
+            }),
+            "a compute pipeline"
+        )) {
+        return false;
+    }
 
-        // With pipeline stats on, the new pipeline's statistics are logged.
-        if (g->pipeline_stats) {
-            log_executable_statistics(
-                program.compute_pipeline, std::format("compute program {}", program.serial)
-            );
-        }
+    count_pipeline();
+
+    // With pipeline stats on, the new pipeline's statistics are logged.
+    if (g->pipeline_stats) {
+        log_executable_statistics(
+            program.compute_pipeline, std::format("compute program {}", program.serial)
+        );
+    }
+
+    return true;
+}
+
+// Initialises GL uniforms and creates the compute pipeline after every prerequisite exists.
+bool finish_program_link(Program& program) {
+    reset_program_uniforms(program);
+
+    // A pipeline that fails to create leaves the program unlinked.
+    if (!make_compute_pipeline(program)) {
+        return false;
     }
 
     program.linked =
@@ -603,48 +636,51 @@ VkShaderModule clamped_fragment(Program& p) {
     return p.fragment_clamped;
 }
 
-// Builds the executable only after every driver prerequisite succeeds.
-void VKGL link_program(GLuint name) {
-    Program* p = g->programs.find(name);
+namespace {
 
-    // Linking a name that is not a program does nothing.
-    if (p == nullptr) {
-        return;
-    }
+// The sources of a program's attached stages; a stage not attached is empty.
+struct AttachedSources {
+    std::string vertex;    // The vertex stage's source.
+    std::string fragment;  // The fragment stage's source.
+    std::string compute;   // The compute stage's source.
+};
 
-    std::string vs, fs, cs;
+// Returns the sources of the stages attached to `p`; a later stage of a kind replaces an earlier.
+AttachedSources attached_sources(const Program& p) {
+    AttachedSources out;
 
     // Collect the source of each attached stage.
-    for (GLuint s : p->shaders) {
+    for (const GLuint s : p.shaders) {
         // Names of deleted shaders are skipped.
-        if (Shader* sh = g->shaders.find(s)) {
+        if (const Shader* sh = g->shaders.find(s)) {
             // The attached stage determines which source the compiler receives.
             switch (sh->type) {
                 case GL_VERTEX_SHADER:
-                    vs = sh->source;
+                    out.vertex = sh->source;
                     break;
                 case GL_COMPUTE_SHADER:
-                    cs = sh->source;
+                    out.compute = sh->source;
                     break;
                 default:
-                    fs = sh->source;
+                    out.fragment = sh->source;
                     break;
             }
         }
     }
 
-    // Relinking frees the objects of the program's last link first.
-    if (p->serial != 0) {
-        release_program(*p);
-    }
+    return out;
+}
 
-    p->log.clear();
-    p->linked = false;
-    p->serial = ++g->program_serial;
-    p->modes.clear();
-    // Feature modes are mandatory variants; a compile error is reported through the link log.
-    std::vector<std::string> modes;
-
+// Compiles the program's stages into `p->compiled`, a graphics program's with its feature modes
+// made specialisation constants: `vs` and `fs` then hold the specialised sources and `modes` the
+// modes' names. False, with the link log written, when it does not compile.
+bool compile_stages(
+    Program* p,
+    std::string& vs,
+    std::string& fs,
+    const std::string& cs,
+    std::vector<std::string>& modes
+) {
     // Feature modes apply to graphics programs only.
     if (cs.empty()) {
         auto with_modes = shader_transforms::mode_sources(vs, fs, material_enabled());
@@ -652,14 +688,14 @@ void VKGL link_program(GLuint name) {
         // Invalid declarations have no generic shader fallback.
         if (!with_modes.error.empty()) {
             p->log = std::move(with_modes.error);
-            return;
+            return false;
         }
 
         // Programs without feature modes have one concrete shader variant.
         if (!with_modes.names.empty()) {
             // A driver must never receive an unspecialised replacement after a link error.
             if (!compile_program(with_modes.vertex, with_modes.fragment, p->compiled, p->log)) {
-                return;
+                return false;
             }
 
             vs = std::move(with_modes.vertex);
@@ -670,6 +706,117 @@ void VKGL link_program(GLuint name) {
 
     // A program with no modes compiles its sources as they are.
     if (modes.empty() && !compile_program(vs, fs, p->compiled, p->log, cs)) {
+        return false;
+    }
+
+    return true;
+}
+
+// Logs a compute program for the pipeline statistics' lines (OPENRAC_VK_PIPELINE_STATS), named by
+// its first comment line past the licence header.
+void log_compute_program(const Program* p, const std::string& cs) {
+    // A compute program by its first comment line past the licence header.
+    auto comment = cs.find("\n//");
+
+    // Skip the licence header's comment lines.
+    while (comment != std::string::npos
+           && (cs.compare(comment + 1, 7, "// SPDX") == 0
+               || cs.compare(comment + 1, 12, "// Copyright") == 0)) {
+        comment = cs.find("\n//", comment + 1);
+    }
+
+    const auto line_end = comment == std::string::npos ? comment : cs.find('\n', comment + 1);
+
+    log::info(
+        "vulkan: pipeline stats compute program {} {} bytes: {}",
+        p->serial,
+        cs.size(),
+        comment == std::string::npos
+            ? std::string_view()
+            : std::string_view(cs).substr(comment + 1, line_end - comment - 1)
+    );
+}
+
+// Logs a graphics program for the pipeline statistics' lines, named by its defines and modes.
+void log_graphics_program(
+    const Program* p, const std::string& fs, const std::vector<std::string>& modes
+) {
+    std::string defines;
+
+    // List each OPENRAC_ define of the fragment source by name.
+    for (std::size_t at = fs.find("#define OPENRAC_"); at != std::string::npos;
+         at = fs.find("#define OPENRAC_", at + 1)) {
+        defines += ' ';
+        defines += fs.substr(at + 8, fs.find_first_of(" \n", at + 8) - (at + 8));
+    }
+
+    std::string names;
+
+    // Join the mode names with commas.
+    for (const auto& mode_name : modes) {
+        names += names.empty() ? mode_name : "," + mode_name;
+    }
+
+    log::info(
+        "vulkan: pipeline stats program {} fragment {} bytes, modes [{}], defines:{}",
+        p->serial,
+        fs.size(),
+        names,
+        defines
+    );
+}
+
+// Logs the program for the pipeline statistics' lines, by its compute or fragment source.
+void log_program(
+    const Program* p,
+    const std::string& fs,
+    const std::string& cs,
+    const std::vector<std::string>& modes
+) {
+    // A compute program by its comment, a graphics program by its defines and modes.
+    if (!cs.empty()) {
+        log_compute_program(p, cs);
+    } else {
+        log_graphics_program(p, fs, modes);
+    }
+}
+
+// Starts a link of `p`: a relink frees the objects of its last link first, and the program gets
+// a new serial with no log and no modes.
+void start_link(Program& p) {
+    // Relinking frees the objects of the program's last link first.
+    if (p.serial != 0) {
+        release_program(p);
+    }
+
+    p.log.clear();
+    p.linked = false;
+    p.serial = ++g->program_serial;
+    p.modes.clear();
+}
+
+}  // namespace
+
+// Builds the executable only after every driver prerequisite succeeds.
+void OPENRAC_GLAPI link_program(GLuint name) {
+    Program* p = g->programs.find(name);
+
+    // Linking a name that is not a program does nothing.
+    if (p == nullptr) {
+        return;
+    }
+
+    AttachedSources sources = attached_sources(*p);
+    std::string& vs = sources.vertex;
+    std::string& fs = sources.fragment;
+    const std::string& cs = sources.compute;
+
+    start_link(*p);
+    // Feature modes are mandatory variants; a compile error is reported through the link log.
+    std::vector<std::string> modes;
+
+    // A program that does not compile stays unlinked.
+    if (!compile_stages(p, vs, fs, cs, modes)) {
         return;
     }
 
@@ -701,55 +848,9 @@ void VKGL link_program(GLuint name) {
         return;
     }
 
-    // Names the program for the pipeline statistics' lines (OPENRAC_VK_PIPELINE_STATS).
-    if (g->pipeline_stats && !cs.empty()) {
-        // A compute program by its first comment line past the licence header.
-        auto comment = cs.find("\n//");
-
-        // Skip the licence header's comment lines.
-        while (comment != std::string::npos
-               && (cs.compare(comment + 1, 7, "// SPDX") == 0
-                   || cs.compare(comment + 1, 12, "// Copyright") == 0)) {
-            comment = cs.find("\n//", comment + 1);
-        }
-
-        const auto line_end = comment == std::string::npos ? comment : cs.find('\n', comment + 1);
-
-        log::info(
-            "vulkan: pipeline stats compute program {} {} bytes: {}",
-            p->serial,
-            cs.size(),
-            comment == std::string::npos
-                ? std::string_view()
-                : std::string_view(cs).substr(comment + 1, line_end - comment - 1)
-        );
-    }
-
-    // With pipeline stats on, a graphics program is named by its defines and modes.
-    if (g->pipeline_stats && cs.empty()) {
-        std::string defines;
-
-        // List each OPENRAC_ define of the fragment source by name.
-        for (std::size_t at = fs.find("#define OPENRAC_"); at != std::string::npos;
-             at = fs.find("#define OPENRAC_", at + 1)) {
-            defines += ' ';
-            defines += fs.substr(at + 8, fs.find_first_of(" \n", at + 8) - (at + 8));
-        }
-
-        std::string names;
-
-        // Join the mode names with commas.
-        for (const auto& mode_name : modes) {
-            names += names.empty() ? mode_name : "," + mode_name;
-        }
-
-        log::info(
-            "vulkan: pipeline stats program {} fragment {} bytes, modes [{}], defines:{}",
-            p->serial,
-            fs.size(),
-            names,
-            defines
-        );
+    // With pipeline stats on, the program is named for their lines (OPENRAC_VK_PIPELINE_STATS).
+    if (g->pipeline_stats) {
+        log_program(p, fs, cs, modes);
     }
 
     // A test's retained objects already own the graphics pipelines; fresh links keep normal
@@ -760,8 +861,8 @@ void VKGL link_program(GLuint name) {
 }
 
 // Reports link status and diagnostic length through the GL table.
-void VKGL get_program_iv(GLuint name, GLenum what, GLint* out) {
-    Program* p = g->programs.find(name);
+void OPENRAC_GLAPI get_program_iv(GLuint name, GLenum what, GLint* out) {
+    const Program* p = g->programs.find(name);
 
     *out = 0;
 
@@ -781,14 +882,14 @@ void VKGL get_program_iv(GLuint name, GLenum what, GLint* out) {
 }
 
 // Copies link diagnostics into the caller's bounded GL buffer.
-void VKGL get_program_info_log(GLuint name, GLsizei size, GLsizei* length, GLchar* log) {
-    Program* p = g->programs.find(name);
+void OPENRAC_GLAPI get_program_info_log(GLuint name, GLsizei size, GLsizei* length, GLchar* log) {
+    const Program* p = g->programs.find(name);
 
     write_log(p != nullptr ? p->log : std::string(), size, length, log);
 }
 
 // Retires linked resources after the frames that can reference them.
-void VKGL delete_program(GLuint name) {
+void OPENRAC_GLAPI delete_program(GLuint name) {
     auto it = g->programs.objects.find(name);
 
     // GL ignores deleting a name that is not a program.
@@ -810,7 +911,7 @@ void VKGL delete_program(GLuint name) {
 }
 
 // Selects the program that subsequent draws and uniform writes consume.
-void VKGL use_program(GLuint name) {
+void OPENRAC_GLAPI use_program(GLuint name) {
     g->state.program = name;
 }
 
@@ -822,8 +923,8 @@ constexpr int kElementBits = 12;
 }  // namespace
 
 // Encodes the reflected uniform and array element in a GL location.
-GLint VKGL get_uniform_location(GLuint program, const GLchar* name) {
-    Program* p = g->programs.find(program);
+GLint OPENRAC_GLAPI get_uniform_location(GLuint program, const GLchar* name) {
+    const Program* p = g->programs.find(program);
 
     // Only a linked program has uniform locations.
     if (p == nullptr || !p->linked || name == nullptr) {
@@ -938,7 +1039,7 @@ void write_uniform(std::uint8_t* destination, const void* source, std::size_t by
 }  // namespace
 
 // Writes an integer uniform or selects a sampler's texture unit.
-void VKGL uniform_1i(GLint location, GLint v) {
+void OPENRAC_GLAPI uniform_1i(GLint location, GLint v) {
     const ProgramUniform* u = nullptr;
     int index = -1;
 
@@ -951,7 +1052,7 @@ void VKGL uniform_1i(GLint location, GLint v) {
 }
 
 // Writes an unsigned integer into the reflected default block.
-void VKGL uniform_1ui(GLint location, GLuint v) {
+void OPENRAC_GLAPI uniform_1ui(GLint location, GLuint v) {
     // Writes to a location with no bytes are ignored.
     if (std::uint8_t* at = uniform_at(location, 4)) {
         write_uniform(at, &v, 4);
@@ -959,7 +1060,7 @@ void VKGL uniform_1ui(GLint location, GLuint v) {
 }
 
 // Writes one float into the reflected default block.
-void VKGL uniform_1f(GLint location, GLfloat v) {
+void OPENRAC_GLAPI uniform_1f(GLint location, GLfloat v) {
     // Writes to a location with no bytes are ignored.
     if (std::uint8_t* at = uniform_at(location, 4)) {
         write_uniform(at, &v, 4);
@@ -967,7 +1068,7 @@ void VKGL uniform_1f(GLint location, GLfloat v) {
 }
 
 // Writes two floats into the reflected default block.
-void VKGL uniform_2f(GLint location, GLfloat a, GLfloat b) {
+void OPENRAC_GLAPI uniform_2f(GLint location, GLfloat a, GLfloat b) {
     const float v[] = {a, b};
 
     // Writes to a location with no bytes are ignored.
@@ -977,7 +1078,7 @@ void VKGL uniform_2f(GLint location, GLfloat a, GLfloat b) {
 }
 
 // Writes three floats into the reflected default block.
-void VKGL uniform_3f(GLint location, GLfloat a, GLfloat b, GLfloat c) {
+void OPENRAC_GLAPI uniform_3f(GLint location, GLfloat a, GLfloat b, GLfloat c) {
     const float v[] = {a, b, c};
 
     // Writes to a location with no bytes are ignored.
@@ -987,7 +1088,7 @@ void VKGL uniform_3f(GLint location, GLfloat a, GLfloat b, GLfloat c) {
 }
 
 // Writes four floats into the reflected default block.
-void VKGL uniform_4f(GLint location, GLfloat a, GLfloat b, GLfloat c, GLfloat d) {
+void OPENRAC_GLAPI uniform_4f(GLint location, GLfloat a, GLfloat b, GLfloat c, GLfloat d) {
     const float v[] = {a, b, c, d};
 
     // Writes to a location with no bytes are ignored.
@@ -997,7 +1098,7 @@ void VKGL uniform_4f(GLint location, GLfloat a, GLfloat b, GLfloat c, GLfloat d)
 }
 
 // Writes vector array elements using the reflected stride.
-void VKGL uniform_4fv(GLint location, GLsizei count, const GLfloat* v) {
+void OPENRAC_GLAPI uniform_4fv(GLint location, GLsizei count, const GLfloat* v) {
     // An empty or invalid array write does nothing.
     if (location < 0 || count <= 0 || !v) {
         return;
@@ -1038,7 +1139,8 @@ void write_matrix(std::uint8_t* destination, const GLfloat* matrix, GLboolean tr
 }  // namespace
 
 // Writes matrix array elements, transposing when requested by GL.
-void VKGL uniform_matrix_4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* v) {
+void OPENRAC_GLAPI
+uniform_matrix_4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* v) {
     // An empty or invalid array write does nothing.
     if (location < 0 || count <= 0 || !v) {
         return;
@@ -1058,7 +1160,7 @@ void VKGL uniform_matrix_4fv(GLint location, GLsizei count, GLboolean transpose,
 }
 
 // Finds a named reflected block or returns the GL invalid index.
-GLuint VKGL get_uniform_block_index(GLuint program, const GLchar* name) {
+GLuint OPENRAC_GLAPI get_uniform_block_index(GLuint program, const GLchar* name) {
     Program* p = g->programs.find(program);
 
     // Only a linked program has blocks.
@@ -1078,7 +1180,7 @@ GLuint VKGL get_uniform_block_index(GLuint program, const GLchar* name) {
 }
 
 // Assigns the GL buffer binding consumed by a reflected block.
-void VKGL uniform_block_binding(GLuint program, GLuint block, GLuint binding) {
+void OPENRAC_GLAPI uniform_block_binding(GLuint program, GLuint block, GLuint binding) {
     Program* p = g->programs.find(program);
 
     // A block index the program does not have is ignored.
@@ -1087,7 +1189,7 @@ void VKGL uniform_block_binding(GLuint program, GLuint block, GLuint binding) {
     }
 }
 
-#undef VKGL
+#undef OPENRAC_GLAPI
 
 // Retires a program's driver objects after all referencing frames finish.
 void release_program(Program& p) {

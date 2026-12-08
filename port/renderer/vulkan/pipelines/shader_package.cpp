@@ -21,7 +21,7 @@ bool ShaderPackage::load_index(Reader& input, std::uint64_t count, std::uint64_t
 
     // Each index entry is a key, its full size and the list of chunks that make it up.
     for (std::uint64_t n = 0; n < count; ++n) {
-        ShaderKey key{input.number(), input.number(), input.number()};
+        const ShaderKey key{input.number(), input.number(), input.number()};
         const std::uint64_t size = input.number();
         const std::uint64_t parts = input.number();
         const auto minimum_parts = size / kChunkBytes + (size % kChunkBytes != 0);

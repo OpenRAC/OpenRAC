@@ -59,7 +59,7 @@ bool write_pipeline_cache(
 }
 
 SavedManifest read_pipeline_manifest(const std::filesystem::path& path, std::size_t key_bytes) {
-    CacheFile file = read_cache_file(path, kManifestMagic);
+    const CacheFile file = read_cache_file(path, kManifestMagic);
 
     // No file, or not a whole one.
     if (file.state != CacheFileState::Intact) {

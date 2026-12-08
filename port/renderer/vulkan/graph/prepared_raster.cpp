@@ -68,11 +68,13 @@ void PreparedRaster::exchange_targets() {
 
     // Every named target remains owned by its temporal pass through this scope.
     for (std::size_t n = 0; n < m_targets.size(); ++n) {
+        auto& attachment = m_attachments[n];
+
         // Default targets have no mutable named attachment description.
-        if (m_attachments[n]) {
+        if (attachment) {
             auto* target = g->framebuffers.find(m_targets[n]);
 
-            std::swap(*target, *m_attachments[n]);
+            std::swap(*target, *attachment);
         }
     }
 }

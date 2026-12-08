@@ -48,6 +48,38 @@ void require(Result<void> result) {
     }
 }
 
+// Waits for the save in `scratch` and copies it back into `region` of `destination`.
+void copy_back_saved_aspect(
+    NativeCommandEncoder& encoder,
+    VkBuffer scratch,
+    const Image& destination,
+    const VkBufferImageCopy& region
+) {
+    VkBufferMemoryBarrier saved{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+
+    saved.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    saved.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    saved.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    saved.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    saved.buffer = scratch;
+    saved.size = VK_WHOLE_SIZE;
+    encoder.pipeline_barrier(
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0,
+        0,
+        nullptr,
+        1,
+        &saved,
+        0,
+        nullptr
+    );
+    count_barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    encoder.copy_buffer_to_image(
+        scratch, destination.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region
+    );
+}
+
 // Lavapipe can overwrite the sibling aspect of a packed attachment during copies
 // and resolves. Save only the affected destination region on the same command stream.
 void preserve_packed_aspect(
@@ -95,68 +127,71 @@ void preserve_packed_aspect(
     barrier(command, destination, layout);
     record();
     barrier(command, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkBufferMemoryBarrier saved{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
-
-    saved.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    saved.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    saved.srcQueueFamilyIndex = saved.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    saved.buffer = scratch;
-    saved.size = VK_WHOLE_SIZE;
-    encoder.pipeline_barrier(
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0,
-        0,
-        nullptr,
-        1,
-        &saved,
-        0,
-        nullptr
-    );
-    count_barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    encoder.copy_buffer_to_image(
-        scratch, destination.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region
-    );
+    copy_back_saved_aspect(encoder, scratch, destination, region);
     barrier(command, destination, layout);
 }
-}  // namespace
 
-void GraphImmediateWork::transfer(
-    std::string_view name,
-    VkCommandBuffer command,
-    std::span<const ImageAccess> images,
-    std::span<const BufferAccess> buffers,
-    const std::function<void()>& record,
-    bool host_readback,
-    std::source_location site
-) {
-    // A current-pass operation must match its resource contract. Independent
-    // upload/readback streams still compile their own graph below.
-    if (graph_pipeline_records(command)) {
-        // A readback to the host needs its own graph, so it cannot join the current pass.
-        if (host_readback) {
-            throw std::runtime_error("host readback requires a separate graph scope");
-        }
+// Returns the export pass that hands the buffers `pass` declares to the host.
+graph::Pass host_readback_pass(GraphExecution& execution, const graph::Pass& pass) {
+    graph::Pass host = execution.make_pass("host readback");
 
-        // Each image access must be declared by the current pass.
-        for (const auto& use : images) {
-            validate_graph_image_access(*use.image, use.range, use.state, use.partial_write);
-        }
+    host.kind = graph::PassKind::Export;
+    host.buffers = pass.buffers;
 
-        // Each buffer access must be declared by the current pass.
-        for (const auto& use : buffers) {
-            validate_graph_buffer_access(use.buffer.buffer, use.range, use.state);
-        }
-
-        record();
-        return;
+    // Each buffer is read by the host after the transfer.
+    for (auto& use : host.buffers) {
+        use.state = {graph::Stage::Host, graph::Access::Read, graph::Layout::Buffer};
     }
 
-    GraphExecution execution(site);
-    auto& recording = *execution.m_recording;
+    return host;
+}
 
-    recording.target = command;
-    auto pass = execution.make_pass(name);
+}  // namespace
+
+void GraphImmediateWork::validate_in_pass(
+    std::span<const ImageAccess> images, std::span<const BufferAccess> buffers, bool host_readback
+) {
+    // A readback to the host needs its own graph, so it cannot join the current pass.
+    if (host_readback) {
+        throw std::runtime_error("host readback requires a separate graph scope");
+    }
+
+    // Each image access must be declared by the current pass.
+    for (const auto& use : images) {
+        validate_graph_image_access(*use.image, use.range, use.state, use.partial_write);
+    }
+
+    // Each buffer access must be declared by the current pass.
+    for (const auto& use : buffers) {
+        validate_graph_buffer_access(use.buffer.buffer, use.range, use.state);
+    }
+}
+
+void GraphImmediateWork::copy_back_states(std::span<const ImageAccess> images) {
+    // Copy the final state back to images the graph does not own.
+    for (const auto& use : images) {
+        // Owned images have already been updated by the graph. Copy the state back for the
+        // borrowed external metadata as well.
+        if (tracks_subresources(*use.image) || !use.image->owner.expired()) {
+            continue;
+        }
+
+        use.image->layout = layout_of(use.state.layout);
+
+        // A full write makes the aspects defined again.
+        if (use.state.access == graph::Access::Write && !use.partial_write) {
+            use.image->discarded &= ~static_cast<VkImageAspectFlags>(use.range.aspects);
+        }
+    }
+}
+
+void GraphImmediateWork::import_accesses(
+    GraphExecution& execution,
+    graph::Pass& pass,
+    std::span<const ImageAccess> images,
+    std::span<const BufferAccess> buffers
+) {
+    auto& recording = *execution.m_recording;
 
     pass.images.reserve(images.size());
     pass.buffers.reserve(buffers.size());
@@ -200,19 +235,37 @@ void GraphImmediateWork::transfer(
 
         pass.buffers.push_back({*handle, use.range, use.state});
     }
+}
 
+// NOLINTNEXTLINE(readability-function-size): the call site must stay a default argument
+void GraphImmediateWork::transfer(
+    std::string_view name,
+    VkCommandBuffer command,
+    std::span<const ImageAccess> images,
+    std::span<const BufferAccess> buffers,
+    const std::function<void()>& record,
+    bool host_readback,
+    std::source_location site
+) {
+    // A current-pass operation must match its resource contract. Independent
+    // upload/readback streams still compile their own graph below.
+    if (graph_pipeline_records(command)) {
+        validate_in_pass(images, buffers, host_readback);
+        record();
+        return;
+    }
+
+    GraphExecution execution(site);
+
+    execution.m_recording->target = command;
+    auto pass = execution.make_pass(name);
+
+    import_accesses(execution, pass, images, buffers);
     graph::Pass host;
 
     // A host readback adds an export pass that hands the buffers to the host.
     if (host_readback) {
-        host = execution.make_pass("host readback");
-        host.kind = graph::PassKind::Export;
-        host.buffers = pass.buffers;
-
-        // Each buffer is read by the host after the transfer.
-        for (auto& use : host.buffers) {
-            use.state = {graph::Stage::Host, graph::Access::Read, graph::Layout::Buffer};
-        }
+        host = host_readback_pass(execution, pass);
     }
 
     execution.add_pass(std::move(pass));
@@ -223,22 +276,7 @@ void GraphImmediateWork::transfer(
     }
 
     require(execution.run([&](unsigned) { record(); }));
-
-    // Copy the final state back to images the graph does not own.
-    for (const auto& use : images) {
-        // Owned images have already been updated by the graph. Copy the state back for the
-        // borrowed external metadata as well.
-        if (tracks_subresources(*use.image) || !use.image->owner.expired()) {
-            continue;
-        }
-
-        use.image->layout = layout_of(use.state.layout);
-
-        // A full write makes the aspects defined again.
-        if (use.state.access == graph::Access::Write && !use.partial_write) {
-            use.image->discarded &= ~static_cast<VkImageAspectFlags>(use.range.aspects);
-        }
-    }
+    copy_back_states(images);
 }
 
 void GraphImmediateWork::copy_image(
@@ -400,6 +438,34 @@ void GraphImmediateWork::read_image(
     );
 }
 
+namespace {
+
+// The blits that make each mip of `image` from the one above, at half the size, at least 1 texel.
+std::vector<VkImageBlit> mip_blits(const Image& image) {
+    std::vector<VkImageBlit> blits;
+    int width = image.width;
+    int height = image.height;
+
+    // Each mip is blitted from the one above at half the size, at least 1 texel.
+    for (int mip = 1; mip < image.levels; ++mip) {
+        const int next_width = std::max(width / 2, 1);
+        const int next_height = std::max(height / 2, 1);
+        VkImageBlit blit{};
+
+        blit.srcSubresource = {image.aspect, static_cast<unsigned>(mip - 1), 0, image.layers};
+        blit.srcOffsets[1] = {width, height, 1};
+        blit.dstSubresource = {image.aspect, static_cast<unsigned>(mip), 0, image.layers};
+        blit.dstOffsets[1] = {next_width, next_height, 1};
+        blits.push_back(blit);
+        width = next_width;
+        height = next_height;
+    }
+
+    return blits;
+}
+
+}  // namespace
+
 void GraphImmediateWork::generate_mipmaps(VkCommandBuffer command, const ImagePtr& image) {
     GraphExecution execution;
     auto& recording = *execution.m_recording;
@@ -412,26 +478,17 @@ void GraphImmediateWork::generate_mipmaps(VkCommandBuffer command, const ImagePt
         throw std::runtime_error(handle.error().message);
     }
 
-    std::vector<VkImageBlit> blits;
-    int width = image->width, height = image->height;
+    const std::vector<VkImageBlit> blits = mip_blits(*image);
 
-    // Each mip is blitted from the one above at half the size, at least 1 texel.
-    for (int mip = 1; mip < image->levels; ++mip) {
-        const int next_width = std::max(width / 2, 1), next_height = std::max(height / 2, 1);
-        VkImageBlit blit{};
+    // Each mip is blitted from the one above.
+    for (std::size_t index = 0; index < blits.size(); ++index) {
+        const VkImageBlit& blit = blits[index];
 
-        blit.srcSubresource = {image->aspect, static_cast<unsigned>(mip - 1), 0, image->layers};
-        blit.srcOffsets[1] = {width, height, 1};
-        blit.dstSubresource = {image->aspect, static_cast<unsigned>(mip), 0, image->layers};
-        blit.dstOffsets[1] = {next_width, next_height, 1};
-        blits.push_back(blit);
         execution.add_pass(
-            {"generate mip " + std::to_string(mip),
+            {"generate mip " + std::to_string(index + 1),
              {{*handle, range_of(blit.srcSubresource), kRead},
               {*handle, range_of(blit.dstSubresource), kWrite}}}
         );
-        width = next_width;
-        height = next_height;
     }
 
     execution.add_pass(
@@ -549,8 +606,9 @@ void GraphImmediateWork::resolve_depth(
              {area.extent.width, area.extent.height, 1}
          )}
     };
-    const auto source_view = attachment_view(source),
-               destination_view = attachment_view(destination);
+    const auto source_view = attachment_view(source);
+    const auto destination_view = attachment_view(destination);
+
     const auto resolve = [&] {
         NativeCommandEncoder::note_image_work();
         VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};

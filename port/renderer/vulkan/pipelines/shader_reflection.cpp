@@ -107,7 +107,7 @@ int reflect_blocks(glslang::TProgram& program, CompiledProgram& out) {
             out.default_binding = b.getBinding();
             out.default_size = b.size;
         } else {
-            std::string name = b.name;
+            const std::string name = b.name;
 
             out.blocks.push_back(ProgramBlock{name, b.getBinding(), b.size});
         }

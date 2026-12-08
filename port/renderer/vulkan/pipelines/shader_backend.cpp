@@ -93,7 +93,7 @@ struct Stage {
 
     glslang::TShader& operator*() const { return *shader; }
 
-    glslang::TShader* get() const { return shader.get(); }
+    [[nodiscard]] glslang::TShader* get() const { return shader.get(); }
 };
 
 Stage make_shader(EShLanguage stage, std::string source) {
@@ -227,7 +227,9 @@ bool compile_program_fresh(
     std::string_view compute
 ) {
     compiler_detail::initialise();
-    Stage vs, fs, cs;
+    Stage vs;
+    Stage fs;
+    Stage cs;
     glslang::TProgram program;
 
     // With no compute source, this is a vertex and fragment program.

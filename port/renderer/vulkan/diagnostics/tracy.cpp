@@ -150,6 +150,8 @@ TracyPresentZone::TracyPresentZone(
     );
 }
 
+// clang-tidy reads this file without Tracy, which the build never compiles it without.
+// NOLINTNEXTLINE(modernize-use-equals-default): it frees the Tracy scope
 TracyPresentZone::~TracyPresentZone() {
     delete static_cast<tracy::VkCtxScope*>(m_scope);
 }

@@ -113,6 +113,21 @@ private:
         bool host_readback = false,
         std::source_location site = std::source_location::current()
     );
+    // Checks each access against the graph pass open on the stream; host readbacks cannot join it.
+    static void validate_in_pass(
+        std::span<const ImageAccess> images,
+        std::span<const BufferAccess> buffers,
+        bool host_readback
+    );
+    // Copies the final state of each image the graph does not own back to its metadata.
+    static void copy_back_states(std::span<const ImageAccess> images);
+    // Imports the images and buffers of a transfer into `execution` and declares them on `pass`.
+    static void import_accesses(
+        GraphExecution& execution,
+        renderer::graph::Pass& pass,
+        std::span<const ImageAccess> images,
+        std::span<const BufferAccess> buffers
+    );
 };
 
 }  // namespace openrac::vkgl::detail
