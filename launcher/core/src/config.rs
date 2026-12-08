@@ -69,6 +69,8 @@ pub struct Config {
     /// The picked game's own bar, gold and coal (palettes.json game_colors) instead of the
     /// launcher's, in the launcher and the game's menu. On by default; off, every game wears the gold.
     pub game_colors: bool,
+    /// The Christmas theme: gentle snow falling behind the launcher's pages. On by default.
+    pub christmas_theme: bool,
     /// The game writes a detailed log (OPENRAC_LOG=verbose): level loads, controller changes,
     /// what the port is missing. Off by default, so a log stays small.
     pub detailed_game_log: bool,
@@ -166,6 +168,7 @@ impl Default for Config {
             discord_client_id: None,
             theme: "openrac".into(),
             game_colors: true,
+            christmas_theme: true,
             detailed_game_log: false,
             renderer: "vulkan".into(),
             safe_rendering: false,

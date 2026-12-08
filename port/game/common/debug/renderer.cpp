@@ -22,9 +22,13 @@
 namespace openrac::frontend::debug_overlay {
 
 void renderer_section(const Shown& shown) {
-    // The free camera is photo mode's: its speed and culling view are in its Camera tab.
-    if (ImGui::Button(s.photo.on ? "Leave photo mode" : "Photo mode")) {
-        s.photo.on ? leave_photo_mode() : enter_photo_mode();
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // if (ImGui::Button(s.photo.on ? "Leave photo mode" : "Photo mode")) {
+    //     s.photo.on ? leave_photo_mode() : enter_photo_mode();
+    // }
+    // hidden end
+    if (ImGui::CollapsingHeader("Freecam")) {
+        camera_tools_controls();
     }
     const renderer::gl_stats::Info& info = renderer::gl_stats::info();
     text("{}", info.renderer);

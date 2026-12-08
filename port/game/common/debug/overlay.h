@@ -64,7 +64,9 @@ enum Section : std::size_t {
 constexpr std::array<const char*, kSectionCount> kSectionNames =
     {"frame", "renderer", "memory", "mobys", "game", "shaders"};
 
-// Puts the freecam in front of the hero, looking at him (a review's start; photo mode has its own).
+// Developer menu and renderer-panel controls share the same opt-in camera settings.
+void camera_tools_controls();
+// Puts the freecam in front of the hero, looking at him (Developer > Freecam > Face the hero).
 // False with no hero now.
 bool face_the_hero();
 // Where an eye `distance` in front of the hero and `height` above his feet is, and the way it

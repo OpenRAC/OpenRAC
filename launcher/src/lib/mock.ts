@@ -385,6 +385,10 @@ let config: Config = {
   gameColors: !new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
     "gold",
   ),
+  // ?nosnow: the Christmas theme off.
+  christmasTheme: !new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
+    "nosnow",
+  ),
   detailedGameLog: false,
   // ?vulkan: the desktop's Vulkan renderer is chosen (Settings, Advanced).
   renderer: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
