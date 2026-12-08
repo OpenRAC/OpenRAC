@@ -193,6 +193,7 @@ switched off with `OPENRAC_RENDER_OPT_OFF`): `texture-prepare`, `gpu-resident-in
 | `object_picker` | click hit testing, BVH traversal, nearest geometry, animated poses, stable selection and JSON reports |
 | `geometry_moby_animation` | the pose arithmetic `moby_pose.h` runs, against the game's own (in `assets/geometry`) |
 | `moby_key_gap`, `moby_shadow` | `key_gap` on frames laid out as the game keeps them; Going Commando's shadow state against retail's values |
+| `scene_pin` | what the loader, the camera walls, the winding repair, the moby shadows, the preview mesh, the screenshot writer and the vendor displays give today, pinned for the scene's refactor (`tests/scene_pin_test.cpp`) |
 
 Beyond these, what `moby_pose.h` and `moby_shadow.h` read of game memory is
 checked by the maintainers' regression comparison of the game programs
