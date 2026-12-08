@@ -35,6 +35,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Programs find the shared libraries built here (libopenrac-shaders) by a path relative to
 # themselves, so a copied build folder (an installer's copy) still finds them.
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+# macOS has no $ORIGIN, so CMake writes the build folder's full path there, which no other Mac has.
+# @loader_path is the program's own folder, where the copy keeps the libraries
+# (tools/check_macos_rpaths.py checks it).
+if(APPLE)
+  list(APPEND CMAKE_BUILD_RPATH "@loader_path")
+endif()
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
