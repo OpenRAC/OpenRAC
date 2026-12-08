@@ -37,9 +37,9 @@ Result<graph::BufferUse> GraphExecution::read_buffer(
     prepare_frame();
     const BufferRef region = resolve(*found, !instanced || found->storage);
 
-    constexpr auto shaders =
+    constexpr auto kShaders =
         graph::Stage::VertexShader | graph::Stage::FragmentShader | graph::Stage::ComputeShader;
-    const bool shader_read = stages != graph::Stage::None && (stages | shaders) == shaders;
+    const bool shader_read = stages != graph::Stage::None && (stages | kShaders) == kShaders;
     const auto handle = m_recording->import_buffer(name, region, true, shader_read);
 
     // Conflicting aliases or invalid allocation ranges cannot be sampled.
@@ -223,7 +223,7 @@ Result<void> GraphExecution::capture_shader_reads(
     reads.images.clear();
     reads.buffers.clear();
 
-    const auto uniforms = capture_uniform_reads(reads, *program, stages);
+    auto uniforms = capture_uniform_reads(reads, *program, stages);
 
     // Uniform reads that cannot be captured stop the capture.
     if (!uniforms) {

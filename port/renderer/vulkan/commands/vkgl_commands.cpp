@@ -90,6 +90,7 @@ LayoutScope scope_of(VkImageLayout layout) {
         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 
     // Each layout the backend uses has its own scope; the rest fall back to everything.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the layouts the backend never uses share the default
     switch (layout) {
         // Nothing to wait for: the contents are not kept.
         case VK_IMAGE_LAYOUT_UNDEFINED:
@@ -181,12 +182,12 @@ bool new_chunk(Frame& f, VkDeviceSize size) {
 // Returns the image of `texture`, else of `renderbuffer`, else null.
 Image* image_of(GLuint texture, GLuint renderbuffer) {
     // A texture with an image wins over a renderbuffer.
-    if (Texture* t = g->textures.find(texture); t != nullptr && t->image) {
+    if (const Texture* t = g->textures.find(texture); t != nullptr && t->image) {
         return t->image.get();
     }
 
     // Then a renderbuffer with an image.
-    if (Renderbuffer* r = g->renderbuffers.find(renderbuffer); r != nullptr && r->image) {
+    if (const Renderbuffer* r = g->renderbuffers.find(renderbuffer); r != nullptr && r->image) {
         return r->image.get();
     }
 
@@ -353,6 +354,37 @@ void attachment_barriers(VkCommandBuffer cmd, const Target& t) {
     }
 }
 
+// Sets `depth`, and `stencil` where the format has stencil, to `t`'s depth image, loaded unless
+// `clear` clears it, and names them in `info`.
+void direct_depth_attachment(
+    const Target& t,
+    const Clear& clear,
+    VkRenderingAttachmentInfo& depth,
+    VkRenderingAttachmentInfo& stencil,
+    VkRenderingInfo& info
+) {
+    const State& s = g->state;
+
+    depth.imageView = attachment_view(*t.depth);
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.loadOp = clear.depth ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    depth.clearValue.depthStencil = {s.clear_depth, static_cast<std::uint32_t>(s.clear_stencil)};
+    info.pDepthAttachment = &depth;
+
+    // A depth format with stencil gets a stencil attachment on the same view.
+    if (has_stencil(t.depth->format)) {
+        stencil = depth;
+        stencil.loadOp = clear.stencil ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+        info.pStencilAttachment = &stencil;
+    }
+
+    // One image holds both aspects: read in when either is kept.
+    const bool kept = !clear.depth || (has_stencil(t.depth->format) && !clear.stencil);
+
+    count_attachment(*t.depth, info.renderArea.extent, kept, true);
+}
+
 // Begins rendering into `t` as recording goes, the reference path: every attachment stored, and
 // loaded unless `clear` clears it.
 void begin_direct(const Target& t, const Clear& clear) {
@@ -384,26 +416,7 @@ void begin_direct(const Target& t, const Clear& clear) {
 
     // The depth attachment, loaded unless the pass clears it.
     if (t.depth != nullptr) {
-        depth.imageView = attachment_view(*t.depth);
-        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        depth.loadOp = clear.depth ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-        depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        depth.clearValue
-            .depthStencil = {s.clear_depth, static_cast<std::uint32_t>(s.clear_stencil)};
-        info.pDepthAttachment = &depth;
-
-        // A depth format with stencil gets a stencil attachment on the same view.
-        if (has_stencil(t.depth->format)) {
-            stencil = depth;
-            stencil.loadOp =
-                clear.stencil ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
-            info.pStencilAttachment = &stencil;
-        }
-
-        // One image holds both aspects: read in when either is kept.
-        const bool kept = !clear.depth || (has_stencil(t.depth->format) && !clear.stencil);
-
-        count_attachment(*t.depth, area, kept, true);
+        direct_depth_attachment(t, clear, depth, stencil, info);
     }
 
     NativeCommandEncoder{cmd}.begin_rendering(&info);
@@ -465,6 +478,191 @@ VkAttachmentStoreOp store_op(VkImageAspectFlags dropped, VkImageAspectFlags aspe
                                    : VK_ATTACHMENT_STORE_OP_STORE;
 }
 
+// The attachments and rendering info a deferred pass begins with, and the aspects it begins
+// cleared. The info points into the attachments, so this stays where it was made.
+struct DeferredBegin {
+    VkRenderingAttachmentInfo colour{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    VkRenderingAttachmentInfo stencil{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    bool clear_colour = false;   // The colour begins cleared.
+    bool clear_depth = false;    // The depth begins cleared.
+    bool clear_stencil = false;  // The stencil begins cleared.
+};
+
+// Narrows `d`'s render area to the rectangle the pass's draws and clears touched
+// (pass-render-area); a clear that came first and covers all of it makes the pass begin cleared
+// instead of loading. That clear is still in the pass's buffer, so the value the pass begins
+// with is not seen.
+void deferred_render_area(const OpenPass& pass, DeferredBegin& d) {
+    d.info.renderArea =
+        {{pass.x0, pass.y0},
+         {static_cast<std::uint32_t>(pass.x1 - pass.x0),
+          static_cast<std::uint32_t>(pass.y1 - pass.y0)}};
+    const VkRect2D& r = pass.first_rect;
+
+    const bool covers = pass.first_clear && r.offset.x == pass.x0 && r.offset.y == pass.y0
+                        && r.extent.width == d.info.renderArea.extent.width
+                        && r.extent.height == d.info.renderArea.extent.height;
+
+    // The aspects that first clear cleared.
+    if (covers) {
+        d.clear_colour = d.clear_colour || pass.first_colour_cleared;
+        d.clear_depth = d.clear_depth || pass.first_depth_cleared;
+        d.clear_stencil = d.clear_stencil || pass.first_stencil_cleared;
+    }
+}
+
+// Sets `d`'s colour attachment to `t`'s colour image: cleared, not loaded or loaded; stored
+// unless let go; resolved into the image a blit asked for. `untouched` keeps what it held.
+void deferred_colour(
+    const Target& t, const OpenPass& pass, DeferredBegin& d, bool untouched, VkCommandBuffer main
+) {
+    VkRenderingAttachmentInfo& colour = d.colour;
+    const VkExtent2D area = d.info.renderArea.extent;
+
+    colour.imageView = attachment_view(*t.colour);
+    colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    d.info.colorAttachmentCount = 1;
+    d.info.pColorAttachments = &colour;
+
+    // Untouched: neither loaded nor stored.
+    if (untouched) {
+        colour.loadOp = VK_ATTACHMENT_LOAD_OP_NONE_EXT;
+        colour.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+        return;
+    }
+
+    colour.loadOp = load_op(*t.colour, VK_IMAGE_ASPECT_COLOR_BIT, d.clear_colour);
+    colour.storeOp = store_op(pass.drop_colour, VK_IMAGE_ASPECT_COLOR_BIT);
+    // A pass's own clear keeps its value; a load of let-go data under test is the poison.
+    colour.clearValue.color =
+        d.clear_colour || !g->poison_discards ? pass.colour_value : kPoisonColour;
+    count_attachment(
+        *t.colour,
+        area,
+        colour.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD,
+        colour.storeOp == VK_ATTACHMENT_STORE_OP_STORE
+    );
+
+    // The samples averaged into the image a blit asked for, as each tile is written out.
+    if (Image* resolved = pass.resolve_colour; resolved != nullptr) {
+        barrier(main, *resolved, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+        colour.resolveImageView = attachment_view(*resolved);
+        colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        count_attachment(*resolved, area, false, true);
+        resolved->discarded = 0;
+        resolved->touched = g->recording;
+    }
+}
+
+// Sets `d`'s depth, and stencil where the format has it, to `t`'s depth image as the pass left
+// it: each aspect's operations of its own, counted once.
+void deferred_depth_used(const Target& t, const OpenPass& pass, DeferredBegin& d) {
+    VkRenderingAttachmentInfo& depth = d.depth;
+    VkRenderingAttachmentInfo& stencil = d.stencil;
+
+    depth.loadOp = load_op(*t.depth, VK_IMAGE_ASPECT_DEPTH_BIT, d.clear_depth);
+    depth.storeOp = store_op(pass.drop_depth, VK_IMAGE_ASPECT_DEPTH_BIT);
+    depth.clearValue.depthStencil = pass.depth_value;
+
+    // A load of let-go depth under test is cleared to the poison rather than to the value.
+    if (g->poison_discards && !d.clear_depth) {
+        depth.clearValue.depthStencil.depth = kPoisonDepth.depth;
+    }
+
+    bool loaded = depth.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD;
+    bool stored = depth.storeOp == VK_ATTACHMENT_STORE_OP_STORE;
+
+    // The stencil aspect of the same image.
+    if (has_stencil(t.depth->format)) {
+        stencil = depth;
+        stencil.loadOp = load_op(*t.depth, VK_IMAGE_ASPECT_STENCIL_BIT, d.clear_stencil);
+        stencil.storeOp = store_op(pass.drop_depth, VK_IMAGE_ASPECT_STENCIL_BIT);
+
+        // The same for let-go stencil.
+        if (g->poison_discards && !d.clear_stencil) {
+            stencil.clearValue.depthStencil.stencil = kPoisonDepth.stencil;
+        }
+
+        d.info.pStencilAttachment = &stencil;
+        loaded = loaded || stencil.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD;
+        stored = stored || stencil.storeOp == VK_ATTACHMENT_STORE_OP_STORE;
+    }
+
+    // One image holds both aspects: read in when either is loaded, written when either is.
+    count_attachment(*t.depth, d.info.renderArea.extent, loaded, stored);
+}
+
+// Sets `d`'s depth and stencil attachments to `t`'s depth image. `untouched` keeps what it held.
+void deferred_depth(const Target& t, const OpenPass& pass, DeferredBegin& d, bool untouched) {
+    d.depth.imageView = attachment_view(*t.depth);
+    d.depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    d.info.pDepthAttachment = &d.depth;
+
+    // Used: the operations the pass's draws and clears call for.
+    if (!untouched) {
+        deferred_depth_used(t, pass, d);
+        return;
+    }
+
+    d.depth.loadOp = VK_ATTACHMENT_LOAD_OP_NONE_EXT;
+    d.depth.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+
+    // The stencil aspect of the same image, alike.
+    if (has_stencil(t.depth->format)) {
+        d.stencil = d.depth;
+        d.info.pStencilAttachment = &d.stencil;
+    }
+}
+
+// Marks what the ended pass `ended` into `t` wrote as whole again, and what it let go as holding
+// nothing (or the poison).
+void mark_deferred_written(const Target& t, const OpenPass& ended, const DeferredBegin& d) {
+    // The colour image.
+    if (t.colour != nullptr) {
+        // A colour the pass cleared or drew into holds data again.
+        if (d.clear_colour || ended.used_colour) {
+            t.colour->discarded &= ~VK_IMAGE_ASPECT_COLOR_BIT;
+        }
+
+        mark_discarded(*t.colour, ended.drop_colour);
+    }
+
+    // The same for the depth and stencil image.
+    if (t.depth != nullptr) {
+        const auto written = ended.written_depth | depth_aspects(d.clear_depth, d.clear_stencil);
+
+        t.depth->discarded &= ~written;
+        mark_discarded(*t.depth, ended.drop_depth);
+    }
+}
+
+// Sets `d`'s attachments for the pass ending into `t`: an attachment no draw or clear of the pass
+// touched keeps what it held, unread and unwritten (attachment-untouched; it stays as let go as it
+// was).
+void deferred_attachments(
+    const Target& t, const OpenPass& pass, DeferredBegin& d, VkCommandBuffer main
+) {
+    const bool untouched_ops =
+        g->load_store_none && render_opt::enabled(render_opt::Opt::AttachmentUntouched);
+    const bool colour_untouched =
+        untouched_ops && !d.clear_colour && !pass.used_colour && pass.resolve_colour == nullptr;
+    const bool depth_untouched =
+        untouched_ops && !d.clear_depth && !d.clear_stencil && !pass.used_depth;
+
+    // The colour attachment.
+    if (t.colour != nullptr) {
+        deferred_colour(t, pass, d, colour_untouched, main);
+    }
+
+    // The depth and stencil image.
+    if (t.depth != nullptr) {
+        deferred_depth(t, pass, d, depth_untouched);
+    }
+}
+
 // Ends the deferred pass into `t`: begins it in the frame's `main` with its operations chosen
 // now (a let-go aspect not stored, a discarded one not loaded), runs its secondary buffer or
 // records its tape, and ends it. The images then know which of their aspects hold nothing.
@@ -479,139 +677,23 @@ void end_deferred(const Target& t) {
     }
 
     f.main = pass.primary;
-    VkRenderingAttachmentInfo colour{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    VkRenderingAttachmentInfo stencil{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    DeferredBegin d;
 
-    info.flags = pass.taped ? 0 : VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
-    info.renderArea =
+    d.info.flags = pass.taped ? 0 : VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
+    d.info.renderArea =
         {{0, 0}, {static_cast<std::uint32_t>(t.width), static_cast<std::uint32_t>(t.height)}};
-    info.layerCount = 1;
-    bool clear_colour = pass.clear_colour;
-    bool clear_depth = pass.clear_depth;
-    bool clear_stencil = pass.clear_stencil;
+    d.info.layerCount = 1;
+    d.clear_colour = pass.clear_colour;
+    d.clear_depth = pass.clear_depth;
+    d.clear_stencil = pass.clear_stencil;
 
-    // Only the rectangle the draws and clears touched is loaded and stored (pass-render-area); a
-    // clear that came first and covers all of it makes the pass begin cleared instead of loading.
-    // That clear is still in the pass's buffer, so the value the pass begins with is not seen.
+    // Only the rectangle the draws and clears touched is loaded and stored (pass-render-area).
     if (pass.touched && render_opt::enabled(render_opt::Opt::PassRenderArea)) {
-        info.renderArea =
-            {{pass.x0, pass.y0},
-             {static_cast<std::uint32_t>(pass.x1 - pass.x0),
-              static_cast<std::uint32_t>(pass.y1 - pass.y0)}};
-        const VkRect2D& r = pass.first_rect;
-
-        const bool covers = pass.first_clear && r.offset.x == pass.x0 && r.offset.y == pass.y0
-                            && r.extent.width == info.renderArea.extent.width
-                            && r.extent.height == info.renderArea.extent.height;
-
-        // The aspects that first clear cleared.
-        if (covers) {
-            clear_colour = clear_colour || pass.first_colour_cleared;
-            clear_depth = clear_depth || pass.first_depth_cleared;
-            clear_stencil = clear_stencil || pass.first_stencil_cleared;
-        }
+        deferred_render_area(pass, d);
     }
 
-    const VkExtent2D area = info.renderArea.extent;
-
-    // An attachment no draw or clear of the pass touched keeps what it held, unread and unwritten
-    // (attachment-untouched; it stays as let go as it was).
-    const bool untouched_ops =
-        g->load_store_none && render_opt::enabled(render_opt::Opt::AttachmentUntouched);
-    const bool colour_untouched =
-        untouched_ops && !clear_colour && !pass.used_colour && pass.resolve_colour == nullptr;
-    const bool depth_untouched =
-        untouched_ops && !clear_depth && !clear_stencil && !pass.used_depth;
-
-    // The colour attachment: cleared, not loaded or loaded; stored unless let go.
-    if (t.colour != nullptr && colour_untouched) {
-        colour.imageView = attachment_view(*t.colour);
-        colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        colour.loadOp = VK_ATTACHMENT_LOAD_OP_NONE_EXT;
-        colour.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
-        info.colorAttachmentCount = 1;
-        info.pColorAttachments = &colour;
-    } else if (t.colour != nullptr) {
-        colour.imageView = attachment_view(*t.colour);
-        colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        colour.loadOp = load_op(*t.colour, VK_IMAGE_ASPECT_COLOR_BIT, clear_colour);
-        colour.storeOp = store_op(pass.drop_colour, VK_IMAGE_ASPECT_COLOR_BIT);
-        // A pass's own clear keeps its value; a load of let-go data under test is the poison.
-        colour.clearValue.color =
-            clear_colour || !g->poison_discards ? pass.colour_value : kPoisonColour;
-        info.colorAttachmentCount = 1;
-        info.pColorAttachments = &colour;
-        count_attachment(
-            *t.colour,
-            area,
-            colour.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD,
-            colour.storeOp == VK_ATTACHMENT_STORE_OP_STORE
-        );
-
-        // The samples averaged into the image a blit asked for, as each tile is written out.
-        if (Image* resolved = pass.resolve_colour; resolved != nullptr) {
-            barrier(f.main, *resolved, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-            colour.resolveImageView = attachment_view(*resolved);
-            colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-            count_attachment(*resolved, area, false, true);
-            resolved->discarded = 0;
-            resolved->touched = g->recording;
-        }
-    }
-
-    // The depth and stencil image: each aspect's operations of its own, counted once.
-    if (t.depth != nullptr && depth_untouched) {
-        depth.imageView = attachment_view(*t.depth);
-        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        depth.loadOp = VK_ATTACHMENT_LOAD_OP_NONE_EXT;
-        depth.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
-        info.pDepthAttachment = &depth;
-
-        // The stencil aspect of the same image, alike.
-        if (has_stencil(t.depth->format)) {
-            stencil = depth;
-            info.pStencilAttachment = &stencil;
-        }
-    } else if (t.depth != nullptr) {
-        depth.imageView = attachment_view(*t.depth);
-        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        depth.loadOp = load_op(*t.depth, VK_IMAGE_ASPECT_DEPTH_BIT, clear_depth);
-        depth.storeOp = store_op(pass.drop_depth, VK_IMAGE_ASPECT_DEPTH_BIT);
-        depth.clearValue.depthStencil = pass.depth_value;
-
-        // A load of let-go depth under test is cleared to the poison rather than to the value.
-        if (g->poison_discards && !clear_depth) {
-            depth.clearValue.depthStencil.depth = kPoisonDepth.depth;
-        }
-
-        info.pDepthAttachment = &depth;
-        bool loaded = depth.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD;
-        bool stored = depth.storeOp == VK_ATTACHMENT_STORE_OP_STORE;
-
-        // The stencil aspect of the same image.
-        if (has_stencil(t.depth->format)) {
-            stencil = depth;
-            stencil.loadOp = load_op(*t.depth, VK_IMAGE_ASPECT_STENCIL_BIT, clear_stencil);
-            stencil.storeOp = store_op(pass.drop_depth, VK_IMAGE_ASPECT_STENCIL_BIT);
-
-            // The same for let-go stencil.
-            if (g->poison_discards && !clear_stencil) {
-                stencil.clearValue.depthStencil.stencil = kPoisonDepth.stencil;
-            }
-
-            info.pStencilAttachment = &stencil;
-            loaded = loaded || stencil.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD;
-            stored = stored || stencil.storeOp == VK_ATTACHMENT_STORE_OP_STORE;
-        }
-
-        // One image holds both aspects: read in when either is loaded, written when either is.
-        count_attachment(*t.depth, area, loaded, stored);
-    }
-
-    NativeCommandEncoder{f.main}.begin_rendering(&info);
+    deferred_attachments(t, pass, d, f.main);
+    NativeCommandEncoder{f.main}.begin_rendering(&d.info);
     count_render_pass();
 
     // The pass's commands, from its tape or its secondary buffer.
@@ -627,24 +709,7 @@ void end_deferred(const Target& t) {
     const OpenPass ended = pass;
 
     pass = OpenPass{};
-
-    // What the pass wrote is whole again; what it let go holds nothing (or the poison).
-    if (t.colour != nullptr) {
-        // A colour the pass cleared or drew into holds data again.
-        if (clear_colour || ended.used_colour) {
-            t.colour->discarded &= ~VK_IMAGE_ASPECT_COLOR_BIT;
-        }
-
-        mark_discarded(*t.colour, ended.drop_colour);
-    }
-
-    // The same for the depth and stencil image.
-    if (t.depth != nullptr) {
-        const auto written = ended.written_depth | depth_aspects(clear_depth, clear_stencil);
-
-        t.depth->discarded &= ~written;
-        mark_discarded(*t.depth, ended.drop_depth);
-    }
+    mark_deferred_written(t, ended, d);
 }
 
 // Ends any open pass and begins one into `t`, clearing the aspects `clear` names.
@@ -885,7 +950,7 @@ Slice ring_copy(const void* data, VkDeviceSize size) {
 // ---- Command buffers and the order of things ----
 
 VkCommandBuffer upload_cmd() {
-    Frame& f = frame();
+    const Frame& f = frame();
 
     g->upload_used = true;
     return f.upload;
@@ -972,7 +1037,7 @@ void end_rendering_for(const Image* image) {
 }
 
 VkCommandBuffer cmd_for(Image* image, bool force_main) {
-    Frame& f = frame();
+    const Frame& f = frame();
 
     // An image this recording has not touched yet can be written in the upload buffer, ahead of
     // `main`.
@@ -989,6 +1054,55 @@ VkCommandBuffer cmd_for(Image* image, bool force_main) {
 
     return f.main;
 }
+
+namespace {
+
+// Calls `transition(old, first mip, mip count, layer, 1)` for each run of `image`'s mips, layer by
+// layer, that share one layout.
+template <class Transition>
+void transition_runs(const Image& image, const Transition& transition) {
+    namespace graph = renderer::graph;
+
+    const auto aspect =
+        image.aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? graph::Aspect::Depth : graph::Aspect::Colour;
+    const auto levels = static_cast<unsigned>(image.levels);
+
+    // Walk each layer's mips in runs that share one layout.
+    for (unsigned layer = 0; layer < image.layers; ++layer) {
+        // The loop's step is inside: each pass takes one run of mips.
+        for (unsigned mip = 0; mip < levels;) {
+            const auto old = image_contents(image, aspect, mip, layer).state.layout;
+            const unsigned first = mip++;
+
+            // Extend the run while the next mip has the same layout.
+            while (mip < levels && image_contents(image, aspect, mip, layer).state.layout == old) {
+                ++mip;
+            }
+
+            transition(layout_of(old), first, mip - first, layer, 1);
+        }
+    }
+}
+
+// Records that `image` is now in layout `to`: an image with more than one mip or layer keeps its
+// state per subresource; others keep one layout.
+void keep_layout(Image& image, VkImageLayout to) {
+    // Per subresource, through the graph's state.
+    if (tracks_subresources(image)) {
+        const auto state = imported_state(to);
+
+        // A layout with no graph state cannot be tracked.
+        if (!state) {
+            throw std::runtime_error(state.error().message);
+        }
+
+        set_whole_image_state(image, *state);
+    } else {
+        image.layout = to;
+    }
+}
+
+}  // namespace
 
 void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to) {
     const PendingPresent& waiting = g->present_copy;
@@ -1029,44 +1143,10 @@ void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to) {
     if (image.layout != VK_IMAGE_LAYOUT_MAX_ENUM) {
         transition(image.layout, 0, VK_REMAINING_MIP_LEVELS, 0, image.layers);
     } else {
-        namespace graph = renderer::graph;
-
-        const auto aspect =
-            image.aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? graph::Aspect::Depth : graph::Aspect::Colour;
-        const auto levels = static_cast<unsigned>(image.levels);
-
-        // Walk each layer's mips in runs that share one layout.
-        for (unsigned layer = 0; layer < image.layers; ++layer) {
-            // The loop's step is inside: each pass takes one run of mips.
-            for (unsigned mip = 0; mip < levels;) {
-                const auto old = image_contents(image, aspect, mip, layer).state.layout;
-                const unsigned first = mip++;
-
-                // Extend the run while the next mip has the same layout.
-                while (mip < levels
-                       && image_contents(image, aspect, mip, layer).state.layout == old) {
-                    ++mip;
-                }
-
-                transition(layout_of(old), first, mip - first, layer, 1);
-            }
-        }
+        transition_runs(image, transition);
     }
 
-    // An image with more than one mip or layer keeps its state per subresource; others keep one
-    // layout.
-    if (tracks_subresources(image)) {
-        const auto state = imported_state(to);
-
-        // A layout with no graph state cannot be tracked.
-        if (!state) {
-            throw std::runtime_error(state.error().message);
-        }
-
-        set_whole_image_state(image, *state);
-    } else {
-        image.layout = to;
-    }
+    keep_layout(image, to);
 }
 
 void begin_buffers() {
@@ -1146,6 +1226,33 @@ bool split_for(std::uint64_t serial) {
     return g->split_now;
 }
 
+#if defined(OPENRAC_GPU_MARKERS)
+namespace {
+
+// Labels the commands of section `section` of frame `serial` in a GPU debugger, when markers are
+// asked for.
+void begin_timing_label(Frame& f, std::uint64_t serial, int section) {
+    // Only when markers are asked for and the device can label.
+    if (!env::flag(env::Var::GpuMarkers)
+        || !NativeCommandEncoder::supports_begin_debug_utils_label()) {
+        return;
+    }
+
+    const auto name = stats::gpu_section_name(serial, section);
+    VkDebugUtilsLabelEXT label{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};
+
+    label.pLabelName = name.c_str();
+    label.color[0] = 0.25f;
+    label.color[1] = 0.6f;
+    label.color[2] = 0.9f;
+    label.color[3] = 1;
+    NativeCommandEncoder{g->gpu.timing_upload ? f.upload : f.main}.begin_debug_utils_label(&label);
+    count_command(Command::Other);
+}
+
+}  // namespace
+#endif
+
 bool timing_begin(std::uint64_t serial, int section) {
     // Deferred passes receive GPU timestamps when the shared plan executes.
     if (collecting_surface_chain()) {
@@ -1185,22 +1292,7 @@ bool timing_begin(std::uint64_t serial, int section) {
     }
 
 #if defined(OPENRAC_GPU_MARKERS)
-    // The section's name labels its commands in a GPU debugger when markers are asked for.
-    if (env::flag(env::Var::GpuMarkers)
-        && NativeCommandEncoder::supports_begin_debug_utils_label()) {
-        const auto name = stats::gpu_section_name(serial, section);
-        VkDebugUtilsLabelEXT label{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};
-
-        label.pLabelName = name.c_str();
-        label.color[0] = 0.25f;
-        label.color[1] = 0.6f;
-        label.color[2] = 0.9f;
-        label.color[3] = 1;
-        NativeCommandEncoder{g->gpu.timing_upload ? f.upload : f.main}.begin_debug_utils_label(
-            &label
-        );
-        count_command(Command::Other);
-    }
+    begin_timing_label(f, serial, section);
 #endif
     // Bound both ends at command completion. A TOP start followed by a
     // BOTTOM end includes earlier in-flight work, so adjacent scopes can
@@ -1255,6 +1347,91 @@ void timing_end() {
     f.active_timing = -1;
 }
 
+namespace {
+
+// Reads the two timestamps from `first` in `f`'s query pool into `values`; false when the results
+// are not ready yet.
+bool read_timestamps(const Frame& f, std::uint32_t first, std::array<std::uint64_t, 2>& values) {
+    return vkGetQueryPoolResults(
+               g->device,
+               f.timestamps,
+               first,
+               2,
+               sizeof(values),
+               values.data(),
+               sizeof(std::uint64_t),
+               VK_QUERY_RESULT_64_BIT
+           )
+           == VK_SUCCESS;
+}
+
+// Reports the whole frame's time from its two timestamps, ticks masked by `mask`; nothing when
+// the results are not ready yet.
+void report_frame_time(const Frame& f, std::uint64_t mask) {
+    std::array<std::uint64_t, 2> values{};
+
+    // Results not ready yet leave the frame's time unreported.
+    if (!read_timestamps(f, kFrameTimestamp, values)) {
+        return;
+    }
+
+    const double ticks = static_cast<double>((values[1] - values[0]) & mask);
+    const double ms = ticks * g->properties.limits.timestampPeriod / 1e6;
+
+    // Only a frame stats knows of gets its time.
+    if (f.frame_serial != stats::kNoFrame) {
+        stats::gpu_frame_result(f.frame_serial, ms);
+    }
+
+    // The low-latency frames' sleep is worked out from it (latency_sleep.h).
+    if (g->low_latency) {
+        g->latency.sleep.gpu_frame(ms / 1000.0);
+    }
+}
+
+// Reports section `timing`'s time and, when counted, its fragments; it stays unreported for a
+// later frame when the results are not ready yet.
+void report_section(const Frame& f, Frame::Timing& timing, std::uint64_t mask) {
+    std::array<std::uint64_t, 2> values{};
+
+    // Results not ready yet leave the section for a later frame.
+    if (!read_timestamps(f, timing.first, values)) {
+        return;
+    }
+
+    const double ticks = static_cast<double>((values[1] - values[0]) & mask);
+
+    // Tell stats this section was timed with its pass split.
+    if (timing.split) {
+        stats::gpu_passes_split(timing.serial);
+    }
+
+    // The section's fragment shader invocations, when they were counted.
+    std::uint64_t fragments = 0;
+
+    // The fragment count is read only for sections that counted it.
+    if (timing.counted
+        && vkGetQueryPoolResults(
+               g->device,
+               f.fragments,
+               timing.first / 2,
+               1,
+               sizeof(fragments),
+               &fragments,
+               sizeof(fragments),
+               VK_QUERY_RESULT_64_BIT
+           ) == VK_SUCCESS) {
+        stats::gpu_fragments(timing.serial, timing.section, static_cast<double>(fragments));
+    }
+
+    stats::gpu_result(
+        timing.serial, timing.section, ticks * g->properties.limits.timestampPeriod / 1e6
+    );
+    timing.reported = true;
+}
+
+}  // namespace
+
 void timing_results(Frame& f) {
     gpu_results(f);
     const auto mask =
@@ -1262,33 +1439,7 @@ void timing_results(Frame& f) {
 
     // The whole frame's two timestamps are read back once its end was written.
     if (f.frame_timing == Frame::FrameTiming::Ended) {
-        std::uint64_t values[2]{};
-
-        // Results not ready yet leave the frame's time unreported.
-        if (vkGetQueryPoolResults(
-                g->device,
-                f.timestamps,
-                kFrameTimestamp,
-                2,
-                sizeof(values),
-                values,
-                sizeof(std::uint64_t),
-                VK_QUERY_RESULT_64_BIT
-            )
-            == VK_SUCCESS) {
-            const double ticks = static_cast<double>((values[1] - values[0]) & mask);
-            const double ms = ticks * g->properties.limits.timestampPeriod / 1e6;
-
-            // Only a frame stats knows of gets its time.
-            if (f.frame_serial != stats::kNoFrame) {
-                stats::gpu_frame_result(f.frame_serial, ms);
-            }
-
-            // The low-latency frames' sleep is worked out from it (latency_sleep.h).
-            if (g->low_latency) {
-                g->latency.sleep.gpu_frame(ms / 1000.0);
-            }
-        }
+        report_frame_time(f, mask);
     }
 
     f.frame_timing = Frame::FrameTiming::None;
@@ -1300,80 +1451,30 @@ void timing_results(Frame& f) {
             continue;
         }
 
-        std::uint64_t values[2]{};
-
-        // Results not ready yet leave the section for a later frame.
-        if (vkGetQueryPoolResults(
-                g->device,
-                f.timestamps,
-                timing.first,
-                2,
-                sizeof(values),
-                values,
-                sizeof(std::uint64_t),
-                VK_QUERY_RESULT_64_BIT
-            )
-            == VK_SUCCESS) {
-            const double ticks = static_cast<double>((values[1] - values[0]) & mask);
-
-            // Tell stats this section was timed with its pass split.
-            if (timing.split) {
-                stats::gpu_passes_split(timing.serial);
-            }
-
-            // The section's fragment shader invocations, when they were counted.
-            std::uint64_t fragments = 0;
-
-            // The fragment count is read only for sections that counted it.
-            if (timing.counted
-                && vkGetQueryPoolResults(
-                       g->device,
-                       f.fragments,
-                       timing.first / 2,
-                       1,
-                       sizeof(fragments),
-                       &fragments,
-                       sizeof(fragments),
-                       VK_QUERY_RESULT_64_BIT
-                   ) == VK_SUCCESS) {
-                stats::gpu_fragments(timing.serial, timing.section, static_cast<double>(fragments));
-            }
-
-            stats::gpu_result(
-                timing.serial, timing.section, ticks * g->properties.limits.timestampPeriod / 1e6
-            );
-            timing.reported = true;
-        }
+        report_section(f, timing, mask);
     }
 }
 
-void submit(
-    VkSemaphore wait_semaphore,
-    VkSemaphore signal,
-    bool wait,
-    VkCommandBuffer present,
-    const std::optional<renderer::graph::PresentImage>& presentation
-) {
-    crash::breadcrumb("Vulkan prepare frame submission");
-    require_surface_execution();
-    const profiling::Zone trace("Vulkan submit");
+namespace {
 
-    end_rendering(PassEnd::Submit);
-    Frame& f = frame();
-
-    // A query ends in the buffer it began in: a section still open loses its fragment count.
-    if (f.active_timing >= 0 && f.timings[static_cast<std::size_t>(f.active_timing)].counted) {
-        auto& timing = f.timings[static_cast<std::size_t>(f.active_timing)];
-
-        NativeCommandEncoder{f.main}.end_query(f.fragments, timing.first / 2);
-        count_command(Command::Query);
-        timing.counted = false;
+// Ends the fragment query of a section still open: a query ends in the buffer it began in, so the
+// section loses its fragment count.
+void end_open_query(Frame& f) {
+    // Only an open section that counts.
+    if (f.active_timing < 0 || !f.timings[static_cast<std::size_t>(f.active_timing)].counted) {
+        return;
     }
 
-    gpu_record();
-    tracy_gpu_end_commands();
+    auto& timing = f.timings[static_cast<std::size_t>(f.active_timing)];
+
+    NativeCommandEncoder{f.main}.end_query(f.fragments, timing.first / 2);
+    count_command(Command::Query);
+    timing.counted = false;
+}
+
+// Orders the upload copies before main. GPU culling exports its own indirect and vertex ranges.
+void record_upload_order(const Frame& f) {
     const bool tight = render_opt::enabled(render_opt::Opt::VkTightSync);
-    // Order the upload copies before main. GPU culling exports its own indirect and vertex ranges.
     VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     VkPipelineStageFlags source = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkPipelineStageFlags destination = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -1397,7 +1498,11 @@ void submit(
     NativeCommandEncoder{f.upload}
         .pipeline_barrier(source, destination, 0, 1, &m, 0, nullptr, 0, nullptr);
     count_barrier(source, destination, "upload order");
+}
 
+// Ends the frame's upload, main and (when it has one) present buffers, after the frame's end
+// timestamp and the device-loss report's marks.
+void end_frame_buffers(Frame& f, VkCommandBuffer present) {
     // The frame's work ends here, outside any render pass (end_rendering above).
     if (f.frame_timing == Frame::FrameTiming::Started) {
         NativeCommandEncoder{f.main}.write_timestamp(
@@ -1426,7 +1531,47 @@ void submit(
 
         require_success(vkEndCommandBuffer(present), "end present commands");
     }
+}
 
+// Submits the frame's buffers in the order `schedule` gives, signalling its fence.
+void queue_frame(Frame& f, const renderer::graph::FrameSubmissionPlan& schedule) {
+    require_success(vkResetFences(g->device, 1, &f.fence), "reset frame fence");
+
+    // The submission, traced on its own.
+    {
+        const profiling::Zone queue_trace("Queue submit");
+        crash::breadcrumb("Vulkan submit frame");
+        require_success(submit_graph_queue(g->queue, schedule, f.fence), "submit frame");
+        crash::breadcrumb("Vulkan frame submission accepted");
+    }
+
+    f.submitted = true;
+    f.lifetime.submitted();
+    g->last_submitted_recording = g->recording;
+    ++g->submission.submits;
+}
+
+}  // namespace
+
+void submit(
+    VkSemaphore wait_semaphore,
+    VkSemaphore signal,
+    bool wait,
+    VkCommandBuffer present,
+    const std::optional<renderer::graph::PresentImage>& presentation
+) {
+    crash::breadcrumb("Vulkan prepare frame submission");
+    require_surface_execution();
+    const profiling::Zone trace("Vulkan submit");
+
+    end_rendering(PassEnd::Submit);
+    Frame& f = frame();
+
+    end_open_query(f);
+    gpu_record();
+    tracy_gpu_end_commands();
+    record_upload_order(f);
+    end_frame_buffers(f, present);
     const auto schedule = [&] {
         const profiling::Zone schedule_trace("Compile frame submission");
         return renderer::graph::FrameSubmissionPlan::compile(
@@ -1444,17 +1589,7 @@ void submit(
         throw RecordingFailure(schedule.error().message);
     }
 
-    require_success(vkResetFences(g->device, 1, &f.fence), "reset frame fence");
-    {
-        const profiling::Zone queue_trace("Queue submit");
-        crash::breadcrumb("Vulkan submit frame");
-        require_success(submit_graph_queue(g->queue, *schedule, f.fence), "submit frame");
-        crash::breadcrumb("Vulkan frame submission accepted");
-    }
-    f.submitted = true;
-    f.lifetime.submitted();
-    g->last_submitted_recording = g->recording;
-    ++g->submission.submits;
+    queue_frame(f, *schedule);
 
     // A caller that waits gets the frame's results and its buffers begun again for more work.
     if (wait) {
@@ -1515,13 +1650,13 @@ Target target_of(GLuint name) {
     if (name == 0) {
         t.colour = g->default_colour.get();
         t.depth = g->default_depth_detached ? nullptr : g->default_depth.get();
-    } else if (Framebuffer* fb = g->framebuffers.find(name)) {
+    } else if (const Framebuffer* fb = g->framebuffers.find(name)) {
         t.colour = image_of(fb->colour_texture, fb->colour_renderbuffer);
         t.depth = image_of(fb->depth_texture, fb->depth_renderbuffer);
     }
 
     // The size and samples come from the colour image, else from the depth one.
-    if (Image* any = t.colour != nullptr ? t.colour : t.depth) {
+    if (const Image* any = t.colour != nullptr ? t.colour : t.depth) {
         t.width = any->width;
         t.height = any->height;
         t.samples = any->samples;
@@ -1659,7 +1794,10 @@ void discard_attachments(const Target& t, bool colour, VkImageAspectFlags depth)
 
 VkRect2D scissor_rect(const Target& t) {
     const State& s = g->state;
-    int x0 = 0, y0 = 0, x1 = t.width, y1 = t.height;
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = t.width;
+    int y1 = t.height;
 
     // The scissor, when on, narrows the area to its rectangle inside the target.
     if (s.scissor_test) {
@@ -1672,10 +1810,10 @@ VkRect2D scissor_rect(const Target& t) {
     return {{x0, y0}, {static_cast<std::uint32_t>(x1 - x0), static_cast<std::uint32_t>(y1 - y0)}};
 }
 
-void clear(GLbitfield mask) {
-    require_surface_execution();
-    gpu_flush_draws();
-    const Target t = target_of(g->state.draw_framebuffer);
+namespace {
+
+// The buffers glClear's `mask` clears in `t`: those the write masks leave writable.
+Clear clear_of(const Target& t, GLbitfield mask) {
     const State& s = g->state;
     Clear c;
 
@@ -1684,6 +1822,71 @@ void clear(GLbitfield mask) {
     c.depth = t.depth != nullptr && (mask & GL_DEPTH_BUFFER_BIT) != 0 && s.depth_mask;
     c.stencil = t.depth != nullptr && has_stencil(t.depth->format)
                 && (mask & GL_STENCIL_BUFFER_BIT) != 0 && (s.stencil_write_mask & 0xFF) != 0;
+
+    return c;
+}
+
+// Records the clear `c` of `rect` in `t` inside the open pass, noting it for the pass.
+void clear_in_pass(const Target& t, const Clear& c, const VkRect2D& rect) {
+    const State& s = g->state;
+    // Nothing drawn or cleared in the pass yet: this clear may stand for loading the area.
+    const bool first = !g->rendering || !(g->rendering_target == t) || !g->pass.touched;
+
+    ensure_rendering(t, false);
+
+    // Kept for end_deferred, which knows the pass's area only at its end.
+    if (first && g->pass.deferred) {
+        OpenPass& pass = g->pass;
+
+        pass.first_clear = true;
+        pass.first_colour_cleared = c.colour;
+        pass.first_depth_cleared = c.depth;
+        pass.first_stencil_cleared = c.stencil;
+        pass.first_rect = rect;
+    }
+
+    touch_area(t, rect);
+
+    // A colour clear counts as a colour write for the pass.
+    if (c.colour) {
+        note_colour_write(t);
+    }
+
+    g->pass.used_depth |= c.depth || c.stencil;
+    note_depth_write(t, depth_aspects(c.depth, c.stencil));
+    std::array<VkClearAttachment, 2> attachments{};
+    std::uint32_t n = 0;
+
+    // The colour attachment's clear value, when colour is cleared.
+    if (c.colour) {
+        attachments[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        attachments[n].colorAttachment = 0;
+        std::memcpy(attachments[n].clearValue.color.float32, s.clear_colour, sizeof s.clear_colour);
+        ++n;
+    }
+
+    // One entry clears depth and stencil together, with the aspects asked.
+    if (c.depth || c.stencil) {
+        attachments[n].aspectMask = (c.depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u)
+                                    | (c.stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+        attachments[n]
+            .clearValue.depthStencil = {s.clear_depth, static_cast<std::uint32_t>(s.clear_stencil)};
+        ++n;
+    }
+
+    const VkClearRect r{rect, 0, 1};
+
+    NativeCommandEncoder{frame().main}.clear_attachments(n, attachments.data(), 1, &r);
+    count_command(Command::Other);
+}
+
+}  // namespace
+
+void clear(GLbitfield mask) {
+    require_surface_execution();
+    gpu_flush_draws();
+    const Target t = target_of(g->state.draw_framebuffer);
+    const Clear c = clear_of(t, mask);
 
     // Nothing the masks let through is cleared.
     if (!c.colour && !c.depth && !c.stencil) {
@@ -1719,55 +1922,7 @@ void clear(GLbitfield mask) {
         return;
     }
 
-    // Nothing drawn or cleared in the pass yet: this clear may stand for loading the area.
-    const bool first = !g->rendering || !(g->rendering_target == t) || !g->pass.touched;
-
-    ensure_rendering(t, false);
-
-    // Kept for end_deferred, which knows the pass's area only at its end.
-    if (first && g->pass.deferred) {
-        OpenPass& pass = g->pass;
-
-        pass.first_clear = true;
-        pass.first_colour_cleared = c.colour;
-        pass.first_depth_cleared = c.depth;
-        pass.first_stencil_cleared = c.stencil;
-        pass.first_rect = rect;
-    }
-
-    touch_area(t, rect);
-
-    // A colour clear counts as a colour write for the pass.
-    if (c.colour) {
-        note_colour_write(t);
-    }
-
-    g->pass.used_depth |= c.depth || c.stencil;
-    note_depth_write(t, depth_aspects(c.depth, c.stencil));
-    VkClearAttachment attachments[2]{};
-    std::uint32_t n = 0;
-
-    // The colour attachment's clear value, when colour is cleared.
-    if (c.colour) {
-        attachments[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        attachments[n].colorAttachment = 0;
-        std::memcpy(attachments[n].clearValue.color.float32, s.clear_colour, sizeof s.clear_colour);
-        ++n;
-    }
-
-    // One entry clears depth and stencil together, with the aspects asked.
-    if (c.depth || c.stencil) {
-        attachments[n].aspectMask = (c.depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u)
-                                    | (c.stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
-        attachments[n]
-            .clearValue.depthStencil = {s.clear_depth, static_cast<std::uint32_t>(s.clear_stencil)};
-        ++n;
-    }
-
-    VkClearRect r{rect, 0, 1};
-
-    NativeCommandEncoder{frame().main}.clear_attachments(n, attachments, 1, &r);
-    count_command(Command::Other);
+    clear_in_pass(t, c, rect);
 }
 
 }  // namespace openrac::vkgl::detail

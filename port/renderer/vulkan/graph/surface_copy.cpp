@@ -63,12 +63,12 @@ Result<CopyImages> copy_images(
     }
 
     using Kind = graph::ImageTransferKind;
+    const Kind resolve_kind = depth ? Kind::ResolveDepth : Kind::ResolveColour;
+
     return CopyImages{
         *input,
         *output,
-        !resolve ? Kind::Copy
-        : depth  ? Kind::ResolveDepth
-                 : Kind::ResolveColour,
+        resolve ? resolve_kind : Kind::Copy,
         static_cast<graph::Aspect>(from->aspect)
     };
 }
@@ -118,9 +118,8 @@ void scratch_stats(unsigned texture, bool reused, const char* bytes, const char*
         stats::gauge(allocations, reused ? 0 : 1);
     }
 }
-}  // namespace
 
-static SurfaceDepthScratch lease_depth(unsigned source, std::array<int, 2> size, bool refraction) {
+SurfaceDepthScratch lease_depth(unsigned source, std::array<int, 2> size, bool refraction) {
     using namespace vkgl::detail;
     static const bool off = env::flag(env::Var::VkSurfaceScratchOff);
 
@@ -172,6 +171,7 @@ static SurfaceDepthScratch lease_depth(unsigned source, std::array<int, 2> size,
 
     return {framebuffer, texture};
 }
+}  // namespace
 
 SurfaceDepthScratch lease_surface_depth(unsigned source, std::array<int, 2> size) {
     const auto depth = lease_depth(source, size, false);

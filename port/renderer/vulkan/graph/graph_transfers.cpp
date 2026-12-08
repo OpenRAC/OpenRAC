@@ -60,26 +60,26 @@ void record_graph_blit(
         VkClearColorValue clear{};
 
         std::ranges::copy(*region.clear, clear.float32);
-        constexpr VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        constexpr VkImageSubresourceRange kRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 
         NativeCommandEncoder{command}.clear_color_image(
-            destination.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range
+            destination.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &kRange
         );
         count_command(Command::Copy);
         // The blit can overwrite pixels initialized by the clear in the same command.
-        constexpr graph::State write{
+        constexpr graph::State kWrite{
             graph::Stage::Transfer, graph::Access::Write, graph::Layout::TransferDestination
         };
-        record_graph_image_barrier(command, {0, graph::ImageRange{}, write, write}, destination);
+        record_graph_image_barrier(command, {0, graph::ImageRange{}, kWrite, kWrite}, destination);
     }
 
-    constexpr VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    constexpr VkImageSubresourceLayers kLayer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 
     const VkImageBlit blit{
-        layer,
+        kLayer,
         {{region.source_begin[0], region.source_begin[1], 0},
          {region.source_end[0], region.source_end[1], 1}},
-        layer,
+        kLayer,
         {{region.destination_begin[0], region.destination_begin[1], 0},
          {region.destination_end[0], region.destination_end[1], 1}},
     };
@@ -193,6 +193,106 @@ Result<void> GraphExecution::transfer_buffer(const graph::BufferCopy& copy, bool
     return {};
 }
 
+namespace detail {
+namespace {
+
+// An error unless the aspects of `transfer` exist in both images, a copy's images have equal
+// samples, and a resolve goes from a multisampled image of its kind to a single-sample one.
+Result<void> check_full_transfer(
+    const renderer::graph::FullImageTransfer& transfer,
+    const Image& source,
+    const Image& destination
+) {
+    using Kind = renderer::graph::ImageTransferKind;
+    const bool depth = (source.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
+    const bool copy = transfer.kind == Kind::Copy;
+    const bool depth_resolve = transfer.kind == Kind::ResolveDepth;
+    const auto aspects = static_cast<VkImageAspectFlags>(transfer.aspect);
+
+    // The aspects must exist in both images; copies need equal samples and resolves a single-sample
+    // target.
+    if (!aspects || (aspects & source.aspect) != aspects
+        || (aspects & destination.aspect) != aspects
+        || (copy && source.samples != destination.samples)
+        || (!copy
+            && (depth != depth_resolve || source.samples == VK_SAMPLE_COUNT_1_BIT
+                || destination.samples != VK_SAMPLE_COUNT_1_BIT))) {
+        return unexpected(Error{"surface transfer has incompatible aspects or sample counts"});
+    }
+
+    return {};
+}
+
+// Records a whole-image copy of `aspects`, one region per aspect: layouts are coupled, but copies
+// must touch only the declared aspects.
+void record_full_copy(
+    VkCommandBuffer command,
+    Image& source,
+    Image& destination,
+    VkImageAspectFlags aspects,
+    VkExtent3D extent
+) {
+    std::array<VkImageCopy, 2> regions{};
+    std::size_t count = 0;
+
+    // Layouts are coupled, but copies must touch only the declared aspects.
+    for (auto aspect :
+         {VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_ASPECT_STENCIL_BIT}) {
+        // Copy only the aspects asked for.
+        if ((aspects & aspect) != 0) {
+            const VkImageSubresourceLayers layer{static_cast<VkImageAspectFlags>(aspect), 0, 0, 1};
+
+            regions[count++] = {layer, {}, layer, {}, extent};
+        }
+    }
+
+    record_image_copy(command, source, destination, std::span(regions).first(count));
+}
+
+// Records a checked whole-image copy or resolve; the images must be in the layouts the plan gave
+// them.
+Result<void> record_full_transfer(
+    VkCommandBuffer command,
+    const renderer::graph::FullImageTransfer& transfer,
+    Image& source,
+    Image& destination
+) {
+    namespace graph = renderer::graph;
+    const bool copy = transfer.kind == graph::ImageTransferKind::Copy;
+    const bool depth_resolve = transfer.kind == graph::ImageTransferKind::ResolveDepth;
+    const auto aspects = static_cast<VkImageAspectFlags>(transfer.aspect);
+    const auto from = layout_of(attachment_copy_state(depth_resolve, graph::Access::Read).layout);
+    const auto to = layout_of(attachment_copy_state(depth_resolve, graph::Access::Write).layout);
+
+    // The images must be in the layouts the plan gave them.
+    if (!image_has_layout(source, {transfer.aspect}, from)
+        || !image_has_layout(destination, {transfer.aspect}, to)) {
+        return unexpected(Error{"surface transfer requires the compiled image layouts"});
+    }
+
+    const VkExtent3D extent{
+        static_cast<std::uint32_t>(source.width), static_cast<std::uint32_t>(source.height), 1
+    };
+
+    // A depth resolve and a copy record different commands.
+    if (depth_resolve) {
+        record_depth_resolve(
+            command, source, destination, {{0, 0}, {extent.width, extent.height}}, aspects
+        );
+    } else if (!copy) {
+        const VkImageSubresourceLayers layer{aspects, 0, 0, 1};
+
+        record_colour_resolve(command, source, destination, {layer, {}, layer, {}, extent});
+    } else {
+        record_full_copy(command, source, destination, aspects, extent);
+    }
+
+    return {};
+}
+
+}  // namespace
+}  // namespace detail
+
 Result<void> GraphExecution::transfer_full_image(
     const graph::FullImageTransfer& transfer, bool encode
 ) {
@@ -217,21 +317,9 @@ Result<void> GraphExecution::transfer_full_image(
         );
     }
 
-    using Kind = graph::ImageTransferKind;
-    const bool depth = (source->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
-    const bool copy = transfer.kind == Kind::Copy;
-    const bool depth_resolve = transfer.kind == Kind::ResolveDepth;
-    const auto aspects = static_cast<VkImageAspectFlags>(transfer.aspect);
-
-    // The aspects must exist in both images; copies need equal samples and resolves a single-sample
-    // target.
-    if (!aspects || (aspects & source->aspect) != aspects
-        || (aspects & destination->aspect) != aspects
-        || (copy && source->samples != destination->samples)
-        || (!copy
-            && (depth != depth_resolve || source->samples == VK_SAMPLE_COUNT_1_BIT
-                || destination->samples != VK_SAMPLE_COUNT_1_BIT))) {
-        return unexpected(Error{"surface transfer has incompatible aspects or sample counts"});
+    // The aspects or sample counts do not allow the transfer.
+    if (auto compatible = check_full_transfer(transfer, *source, *destination); !compatible) {
+        return compatible;
     }
 
     // Checking alone records nothing.
@@ -239,49 +327,7 @@ Result<void> GraphExecution::transfer_full_image(
         return {};
     }
 
-    const auto from = layout_of(attachment_copy_state(depth_resolve, graph::Access::Read).layout);
-    const auto to = layout_of(attachment_copy_state(depth_resolve, graph::Access::Write).layout);
-
-    // The images must be in the layouts the plan gave them.
-    if (!image_has_layout(*source, {transfer.aspect}, from)
-        || !image_has_layout(*destination, {transfer.aspect}, to)) {
-        return unexpected(Error{"surface transfer requires the compiled image layouts"});
-    }
-
-    const VkExtent3D extent{
-        static_cast<std::uint32_t>(source->width), static_cast<std::uint32_t>(source->height), 1
-    };
-    const auto command = m_recording->command();
-
-    // A depth resolve and a copy record different commands.
-    if (depth_resolve) {
-        record_depth_resolve(
-            command, *source, *destination, {{0, 0}, {extent.width, extent.height}}, aspects
-        );
-    } else if (!copy) {
-        const VkImageSubresourceLayers layer{aspects, 0, 0, 1};
-
-        record_colour_resolve(command, *source, *destination, {layer, {}, layer, {}, extent});
-    } else {
-        std::array<VkImageCopy, 2> regions{};
-        std::size_t count = 0;
-
-        // Layouts are coupled, but copies must touch only the declared aspects.
-        for (auto aspect :
-             {VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_ASPECT_STENCIL_BIT}) {
-            // Copy only the aspects asked for.
-            if ((aspects & aspect) != 0) {
-                const VkImageSubresourceLayers layer{
-                    static_cast<VkImageAspectFlags>(aspect), 0, 0, 1
-                };
-                regions[count++] = {layer, {}, layer, {}, extent};
-            }
-        }
-
-        record_image_copy(command, *source, *destination, std::span(regions).first(count));
-    }
-
-    return {};
+    return record_full_transfer(m_recording->command(), transfer, *source, *destination);
 }
 
 Result<void> GraphExecution::transfer_image_blit(const graph::ImageBlit& blit, bool encode) {

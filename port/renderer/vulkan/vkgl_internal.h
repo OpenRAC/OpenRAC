@@ -52,7 +52,9 @@
 #include "renderer/vulkan/vkgl.h"
 #include "renderer/world/gl_world.h"
 
+// NOLINTNEXTLINE(readability-identifier-naming): VMA's own switch
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
+// NOLINTNEXTLINE(readability-identifier-naming): VMA's own switch
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
 #include <vk_mem_alloc.h>
 
@@ -215,7 +217,7 @@ private:
     };
 
     // Returns the FNV-1a hash of `key`, its high bits folded into the low ones.
-    std::size_t hash_key(const Key& key) const {
+    [[nodiscard]] std::size_t hash_key(const Key& key) const {
         std::uint64_t hash = 1469598103934665603ull;
 
         // Four-byte keys of an even length can be hashed two words at a time.
@@ -243,7 +245,7 @@ private:
     }
 
     // Returns the slot of `key`: the one that holds it, or the empty one where it would go.
-    std::size_t slot_for(const Key& key, std::size_t hash) const {
+    [[nodiscard]] std::size_t slot_for(const Key& key, std::size_t hash) const {
         const auto mask = m_slots.size() - 1;
         auto slot = hash & mask;
 
@@ -727,6 +729,7 @@ struct DrawScratch {
 
 // A hash of a descriptor set's key bytes for PersistentSets, which looks keys up as views.
 struct KeyBytesHash {
+    // NOLINTNEXTLINE(readability-identifier-naming): the standard library's name for it
     using is_transparent = void;  // Lets lookups take a string_view.
 
     // Returns std::hash of the bytes.
@@ -1589,6 +1592,7 @@ struct Context {
 
 // The backend's state: made by open() and destroyed by close() (vkgl.cpp), null while closed.
 // The thread that draws uses it; on_event, from SDL's event thread, only sets `surface_lost`.
+// NOLINTNEXTLINE(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): the open context, shared by every file of the backend; its move to a state object is P3-03
 extern Context* g;
 
 // Measures only the driver's pipeline creation call; worker durations may overlap host work.
@@ -2332,8 +2336,12 @@ public:
         std::string_view name,
         std::source_location location = std::source_location::current()
     );
+#ifdef OPENRAC_TRACY
     // Closes the zone.
     ~TracyPresentZone();
+#else
+    ~TracyPresentZone() = default;
+#endif
     TracyPresentZone(const TracyPresentZone&) = delete;
     TracyPresentZone& operator=(const TracyPresentZone&) = delete;
 
@@ -2355,8 +2363,6 @@ void tracy_gpu_close();
 #else
 inline TracyPresentZone::TracyPresentZone(VkCommandBuffer, std::string_view, std::source_location) {
 }
-
-inline TracyPresentZone::~TracyPresentZone() = default;
 
 inline void tracy_gpu_open() {}
 

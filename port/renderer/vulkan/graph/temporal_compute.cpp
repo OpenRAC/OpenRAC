@@ -126,6 +126,39 @@ void set_output_defined(std::span<const NativeImageUse> uses, bool defined) {
         }
     }
 }
+
+// What running the provider gave: the graph's result, whether the provider started and whether it
+// accepted the work.
+struct ProviderRun {
+    Result<void> result;
+    bool started = false;
+    bool provider_ok = false;
+};
+
+// Runs `record` as the native provider of the prepared temporal pass in `execution`. The provider
+// owns internal barriers and restores external input/output layouts before returning.
+ProviderRun run_provider(
+    GraphExecution& execution,
+    std::span<const NativeImage> images,
+    const std::function<bool(VkCommandBuffer, std::span<const NativeImage>)>& record
+) {
+    const profiling::Zone timing("Temporal compute execution");
+    ProviderRun run;
+
+    run.result = execution.run_prepared([&](unsigned) {
+        const profiling::Zone provider("Temporal compute provider");
+        run.started = true;
+
+        // Native rejection selects the existing fallback.
+        try {
+            run.provider_ok = record(detail::frame().main, images);
+        } catch (...) {
+            run.provider_ok = false;
+        }
+    });
+
+    return run;
+}
 }  // namespace
 
 bool temporal_compute(
@@ -161,36 +194,19 @@ bool temporal_compute(
         }
 
         execution.add_pass(std::move(imports->pass));
-        bool started = false;
-        bool provider_ok = false;
+        const ProviderRun run = run_provider(execution, imports->images, record);
 
-        // The provider owns internal barriers and restores external input/output layouts before
-        // returning.
-        const auto result = [&] {
-            const profiling::Zone timing("Temporal compute execution");
-            return execution.run_prepared([&](unsigned) {
-                const profiling::Zone provider("Temporal compute provider");
-                started = true;
-
-                // Native rejection selects the existing fallback.
-                try {
-                    provider_ok = record(detail::frame().main, imports->images);
-                } catch (...) {
-                    provider_ok = false;
-                }
-            });
-        }();
         // SDK return values and stack-owned dispatch descriptions must be consumed before this call
         // returns.
         const auto completed = [] {
             const profiling::Zone timing("Temporal compute flush");
             return detail::flush_surface_chain();
         }();
-        const bool success = bool(result) && bool(completed) && provider_ok;
+        const bool success = bool(run.result) && bool(completed) && run.provider_ok;
 
         // Validation rejection leaves previous contents alone; a started writer either completes or
         // invalidates them.
-        if (started) {
+        if (run.started) {
             set_output_defined(inputs, success);
         }
 

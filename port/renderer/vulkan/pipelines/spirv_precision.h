@@ -25,7 +25,8 @@ inline SpirvPrecision spirv_precision(std::span<const std::uint32_t> code) {
 
     // Walk the SPIR-V instructions after the 5-word header; each starts with its word count.
     for (std::size_t at = 5; at < code.size();) {
-        const unsigned count = code[at] >> 16, op = code[at] & 65535u;
+        const unsigned count = code[at] >> 16;
+        const unsigned op = code[at] & 65535u;
 
         // A zero or overlong word count means the module is malformed, so stop reading it.
         if (!count || at + count > code.size()) {

@@ -263,10 +263,10 @@ graph::State buffer_source_state(const graph::Barrier& transition, bool tight) {
         && transition.after.access == graph::Access::Read) {
         // A buffer read only depends on previous writes. Input fetch and indirect stages
         // cannot write to the allocation.
-        constexpr auto readers = graph::Stage::VertexInput | graph::Stage::DrawIndirect;
+        constexpr auto kReaders = graph::Stage::VertexInput | graph::Stage::DrawIndirect;
 
         source.stages = static_cast<graph::Stage>(
-            static_cast<unsigned>(source.stages) & ~static_cast<unsigned>(readers)
+            static_cast<unsigned>(source.stages) & ~static_cast<unsigned>(kReaders)
         );
         source.access = graph::Access::Write;
     }

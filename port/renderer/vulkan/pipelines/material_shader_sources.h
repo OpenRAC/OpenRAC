@@ -187,30 +187,17 @@ inline bool material_takes(const std::string& vertex, std::string_view name) {
     return field && material_per_draw(material_specialised(vertex), name);
 }
 
-// Writes into `vs` and `fs` the material version of a program: its per-draw material uniforms read
-// from the draw's record, found through the draw index. False, with `error` set, when the vertex
-// source has no main.
-inline bool material_sources(
-    const CompiledProgram& original,
-    const std::string& vertex,
-    const std::string& fragment,
-    std::string& vs,
-    std::string& fs,
-    std::string& error
+// Returns the uniform declarations of the per-draw material fields removed from `vs` and `fs`,
+// and the macros that read them from the draw's record in their place.
+inline std::string material_field_macros(
+    const CompiledProgram& original, bool specialised, std::string& vs, std::string& fs
 ) {
-    const bool specialised = material_specialised(vertex);
-
-    const auto per_draw = [&](std::string_view name) {
-        return material_per_draw(specialised, name);
-    };
-    vs = vertex;
-    fs = fragment;
     std::string macros;
 
     // Each per-draw material field becomes a macro instead of a uniform.
     for (const auto& field : kMaterialFields) {
         // Fields read per draw stay as inputs and are not turned into macros.
-        if (!per_draw(field.name)) {
+        if (!material_per_draw(specialised, field.name)) {
             continue;
         }
 
@@ -221,20 +208,19 @@ inline bool material_sources(
             continue;
         }
 
-        constexpr std::array<std::string_view, 4> types = {"vec4", "vec3", "float", "int"};
+        constexpr std::array<std::string_view, 4> kTypes = {"vec4", "vec3", "float", "int"};
 
-        vs = remove_uniform(vs, types, field.name);
-        fs = remove_uniform(fs, types, field.name);
+        vs = remove_uniform(vs, kTypes, field.name);
+        fs = remove_uniform(fs, kTypes, field.name);
         macros += std::string("#define ") + field.name + " (" + field.value + ")\n";
     }
 
-    // Upscaled colour sampling must not split otherwise compatible mesh draws.
-    for (const auto name : kMaterialSamplers) {
-        constexpr std::array<std::string_view, 1> samplers = {"sampler2D"};
+    return macros;
+}
 
-        fs = remove_uniform(fs, samplers, name);
-    }
-    const std::string vertex_header = R"(#extension GL_ARB_shader_draw_parameters : require
+// Returns the vertex stage's header of a material program: the draw base and the draw index out.
+inline std::string material_vertex_header() {
+    return R"(#extension GL_ARB_shader_draw_parameters : require
 
 
 
@@ -251,8 +237,12 @@ openrac_base;
 flat out uint openrac_draw;
 
 )";
-    const std::string fragment_header =
-        std::string(R"(#extension GL_EXT_nonuniform_qualifier : require
+}
+
+// Returns the fragment stage's header of a material program: the record, the texture array and
+// the macros that read them, then `macros`.
+inline std::string material_fragment_header(const std::string& macros) {
+    return std::string(R"(#extension GL_EXT_nonuniform_qualifier : require
 
 flat in uint openrac_draw;
 
@@ -291,8 +281,8 @@ layout(std430, set = 1, binding = 1) readonly buffer OpenracMaterials {
 };
 
 )")
-        + "layout(constant_id = " + std::to_string(detail::kMaterialTextureCapacityConstant)
-        + R"() const uint openrac_material_texture_capacity = 1024;
+           + "layout(constant_id = " + std::to_string(detail::kMaterialTextureCapacityConstant)
+           + R"() const uint openrac_material_texture_capacity = 1024;
 
 layout(set=1,binding=0) uniform sampler2D openrac_textures[openrac_material_texture_capacity];
 
@@ -305,16 +295,50 @@ layout(set=1,binding=0) uniform sampler2D openrac_textures[openrac_material_text
 #define upscaled_texture_colours openrac_textures[nonuniformEXT(O_MATERIAL.texture_indices.x)]
 
 )" + macros;
+}
+
+// Whether the vertex stage reads the draw's record too: for shadow view selection and the
+// colour-layer flags that material and lighting evaluation read.
+inline bool material_vertex_reads_record(const CompiledProgram& original) {
+    return std::any_of(original.uniforms.begin(), original.uniforms.end(), [](const auto& u) {
+        return u.name == "shadow_view" || u.name == "skinning" || u.name == "probe_receiver"
+               || u.name == "probe_mode";
+    });
+}
+
+// Writes into `vs` and `fs` the material version of a program: its per-draw material uniforms read
+// from the draw's record, found through the draw index. False, with `error` set, when the vertex
+// source has no main.
+// NOLINTNEXTLINE(readability-function-size): six inputs, kept for its caller and the pin test
+inline bool material_sources(
+    const CompiledProgram& original,
+    const std::string& vertex,
+    const std::string& fragment,
+    std::string& vs,
+    std::string& fs,
+    std::string& error
+) {
+    vs = vertex;
+    fs = fragment;
+    const std::string macros =
+        material_field_macros(original, material_specialised(vertex), vs, fs);
+
+    // Upscaled colour sampling must not split otherwise compatible mesh draws.
+    for (const auto name : kMaterialSamplers) {
+        constexpr std::array<std::string_view, 1> kSamplers = {"sampler2D"};
+
+        fs = remove_uniform(fs, kSamplers, name);
+    }
+
+    const std::string fragment_header = material_fragment_header(macros);
+
     vs.replace(0, vs.find('\n'), "#version 450 core");
     fs.replace(0, fs.find('\n'), "#version 450 core");
-    vs.insert(vs.find('\n') + 1, vertex_header);
+    vs.insert(vs.find('\n') + 1, material_vertex_header());
 
     // Shadow view selection and colour-layer flags are read per draw in the
     // vertex stage as well as by fragment material/lighting evaluation.
-    if (std::any_of(original.uniforms.begin(), original.uniforms.end(), [](const auto& u) {
-            return u.name == "shadow_view" || u.name == "skinning" || u.name == "probe_receiver"
-                   || u.name == "probe_mode";
-        })) {
+    if (material_vertex_reads_record(original)) {
         const auto begin = fragment_header.find("struct OpenracMaterial");
         const auto end = fragment_header.find("layout(set=1,binding=0)");
         const auto main_at = vs.find("void main() {");
