@@ -198,15 +198,16 @@ struct DirectDraw {
     ScreenEffect screen{};
 
     // Drawn with no vertices of its own: mobys, a snapshot or a screen effect.
-    bool vertexless() const {
+    [[nodiscard]] bool vertexless() const {
         return mobys != 0 || snapshot != 0 || screen.kind != ScreenEffectKind::None;
     }
 
     // Has something to draw.
-    bool draws() const { return count != 0 || vertexless(); }
+    [[nodiscard]] bool draws() const { return count != 0 || vertexless(); }
 };
 
 // Draw diagnostics belong to the graphics owner; render jobs capture the producer's setting.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a per-thread setting, set by its owner
 inline thread_local bool g_dump_draws = false;
 
 // An off-screen target covers this many chip pixels across and down (the largest the games' panels
@@ -228,9 +229,11 @@ struct OffscreenTexture {
 };
 
 // The targets of the last 2D pass.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the frontend
 inline std::vector<OffscreenTexture> g_offscreen_textures;
 // Whether world quads sample them (GameProfile::own_mobys_into_narrow_buffers: Going Commando);
 // off, a world quad reads the block from the texture pool as before.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the frontend
 inline bool g_quads_sample_targets = false;
 
 // The game reading its frame buffer back (sceGsExecStoreImage: the pause and vendor menus keep the
@@ -247,14 +250,17 @@ struct FrameSnapshot {
 };
 
 // The frame kept for the game's read-back.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the frontend
 inline FrameSnapshot g_frame_snapshot;
 
 // The draw buffer the games draw the frame in, read back and write into: 8 x 64 pixels wide, right
 // after the display buffer. Where it is and how tall follow the display the game sets
 // (set_draw_buffer_block): PAL Ratchet & Clank's 512-line display puts it at block 0x1000, 448
 // lines tall; the 448-line display of its 60 Hz mode (and of the NTSC games) at 0xE00, 416 lines.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the frontend
 inline std::uint32_t g_draw_buffer_block = 0x1000;
 // The draw buffer's height in lines.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the frontend
 inline int g_draw_buffer_lines = 448;
 // The draw buffer's width, in 64-pixel units.
 inline constexpr std::uint32_t kDrawBufferWidth = 8;
@@ -275,7 +281,7 @@ bool frame_pixel(std::uint32_t base, std::uint32_t width, int x, int y, int& fra
 class GifInterpreter {
 public:
     // Makes an interpreter that uploads into `textures`.
-    GifInterpreter(TexturePool& textures, DirectConfig config = {});
+    explicit GifInterpreter(TexturePool& textures, DirectConfig config = {});
 
     // The off-screen targets drawn to and not since overwritten by a transfer (their GS block).
     const std::vector<std::uint32_t>& offscreen_blocks() const { return m_offscreen; }
@@ -599,6 +605,131 @@ private:
     std::unordered_map<std::uint32_t, TextureKind> m_texture_kind;
     // Notes what the texture at `tbp` is drawn as, and logs a change.
     void note_texture_kind(std::uint32_t tbp, std::uint8_t psm, TextureKind kind);
+    // Keeps the bytes of `packet` from `from` on for the next call (a tag whose data runs on).
+    bool carry_tag(std::span<const std::uint8_t> packet, std::size_t from);
+    // A tag at `from` of `packet` whose data runs past its end: carried into the next call (image
+    // data of an open transfer, or anything outside a VIF DIRECT), else dropped. Returns true.
+    bool cut_tag(const gs::GifTag& tag, std::span<const std::uint8_t> packet, std::size_t from);
+    // Reads a PACKED tag's data: PRE's PRIM, then NLOOP loops of its NREG registers.
+    void read_packed(const gs::GifTag& tag, std::span<const std::uint8_t> data);
+    // Writes one PACKED quadword (`lo`, `hi`) as its descriptor says.
+    void packed_register(std::uint32_t descriptor, std::uint64_t lo, std::uint64_t hi);
+    // Reads a REGLIST tag's data: each 64-bit word to the register its place names.
+    void read_reglist(const gs::GifTag& tag, std::span<const std::uint8_t> data);
+    // Reads the GIF data of a DIRECT or DIRECTHL at `at` of `stream` (the code at `code_at`,
+    // `immediate` quadwords) and moves `at` past it. Returns false if the stream is broken.
+    bool vif_direct(
+        std::span<const std::uint8_t> stream,
+        std::size_t& at,
+        std::size_t code_at,
+        std::uint32_t immediate
+    );
+    // Logs a register that places draws and transfers, with draw dumping on.
+    void log_register(std::uint8_t address, std::uint64_t value) const;
+    // Writes a vertex register, PRIM or a NOP marker. Returns false for any other register.
+    bool write_vertex_register(std::uint8_t address, std::uint64_t value);
+    // Acts on a NOP marker of the port (kUiQuadMarker and the others).
+    void write_marker(std::uint64_t value);
+    // Writes a register of an image transfer. Returns false for any other register.
+    bool write_transfer_register(std::uint8_t address, std::uint64_t value);
+    // Writes a register of the drawing state. Returns false for one nothing depends on.
+    bool write_state_register(std::uint8_t address, std::uint64_t value);
+    // Writes a register of a drawing context into `c`, by its context 1 address. Returns false for
+    // an address that is no context register.
+    bool write_context_register(Context& c, std::uint8_t address, std::uint64_t value);
+    // Writes TEX2 into `c`: TEX0's format and CLUT fields.
+    void write_tex2(Context& c, std::uint64_t value);
+    // Writes FRAME into `c`, noting a frame buffer on screen once.
+    void write_frame(Context& c, std::uint64_t value);
+    // TRXDIR: opens an upload from the host (0) or makes a copy inside the chip (2).
+    void start_transfer(std::uint32_t direction);
+    // Opens an upload of the rectangle BITBLTBUF, TRXPOS and TRXREG name.
+    void open_upload();
+    // A copy inside the chip: out of the frame, kept as where the texture is in the frame.
+    void copy_in_chip();
+    // Returns the state of a frame upload's draw: from the snapshot or from its own texture.
+    DirectState frame_upload_state(const ImageUpload& upload, bool snapshot);
+    // Adds a frame upload's quads, one per run of a page row, to the last draw.
+    void append_frame_runs(const ImageUpload& upload, bool snapshot);
+    // Writes a native quad's CLAMP_1, TEX0_1 and PRIM as its packet would.
+    void write_native_prim(const UiQuad& quad, bool sprite);
+    // Returns the target a moby marker draws into (0 for the screen); `aliased` says whether it is
+    // a recorded panel found by its block.
+    std::uint32_t moby_target(bool& aliased) const;
+    // Adds a draw of the mobys `value` names into the off-screen `target`.
+    void moby_draw_into(std::uint32_t target, std::uint64_t value, bool aliased);
+    // FrameOp::Fill: a flat rectangle, with a depth of its own or none.
+    void run_fill(const FrameCommand& c);
+    // FrameOp::Clear: the target's colour, depth or both.
+    void run_clear(const FrameCommand& c);
+    // FrameOp::Picture: an image of the recording, or the snapshot's picture, over a rectangle.
+    void run_picture(const FrameCommand& c);
+    // FrameOp::Snapshot: a draw that keeps the target as drawn so far as picture `id`.
+    void push_snapshot(std::uint32_t id);
+    // FrameOp::ScreenEffect: a draw of the effect over the target as drawn so far.
+    void push_screen_effect(const FrameCommand& c);
+    // FrameOp::TargetBegin: draws go into the recorded panel from here.
+    void begin_recorded_target(const FrameCommand& c);
+    // FrameOp::Scissor: what follows is cut to the command's rectangle, or not cut.
+    void set_recorded_scissor(const FrameCommand& c);
+    // Returns the target a UiItem goes to: the recorded panel, context 1's off-screen FRAME, or 0.
+    std::uint32_t item_target() const;
+    // Returns a UiItem's draw state, with `image` its image (null when flat).
+    DirectState item_state(const UiItem& item, const UiImage* image, std::uint32_t target);
+    // Returns a UiItem's scissor: its clip (inside the recorder's), the recorder's, or the target.
+    PixelRect item_scissor(const UiItem& item, std::uint32_t target) const;
+    // Adds a UiItem's two triangles to the last draw, noting it for its HUD placement.
+    void append_item(const UiItem& item, const UiImage* image, std::uint32_t target);
+    // Sets a UiItem's four corners, in clip space.
+    void item_corners(
+        const UiItem& item, const UiImage* image, std::uint32_t target, DirectVertex (&corners)[4]
+    ) const;
+    // Logs a sprite with its state, with draw dumping on.
+    void log_sprite(const GsVertex& a, const GsVertex& b) const;
+    // Returns whether a sprite from `a` to `b` is the game's clear of the frame, not drawn.
+    bool is_frame_clear(const GsVertex& a, const GsVertex& b) const;
+    // Returns whether a sprite is a copy of the draw buffer the picture already is.
+    bool is_frame_copy(const GsVertex& a, const GsVertex& b) const;
+    // Moves a plain fill's corners `p`, `q` on to the screen's edge they reach.
+    void fill_to_edge(const GsVertex& a, const GsVertex& b, DirectVertex& p, DirectVertex& q) const;
+    // Returns whether the seven rectangles of `run` are a bevelled frame of `box` (x0, y0, x1, y1
+    // in 12.4) drawn as `last`.
+    static bool is_ui_frame(
+        const FlatSprite* run, const std::array<std::int64_t, 4>& box, const GsVertex& last
+    );
+    // Logs a vertex of a residual draw once per place, with OPENRAC_UI_RESIDUAL set.
+    void log_residual_vertex() const;
+    // Logs a primitive with its state, with draw dumping on.
+    void log_primitive() const;
+    // Draws or queues a point, line, line strip or sprite vertex.
+    void kick_line_kind(bool draw);
+    // Draws or queues a triangle, strip or fan vertex.
+    void kick_triangle_kind(bool draw);
+    // Draws a strip's triangle, noting where the strip starts and whether it is a rectangle.
+    void draw_strip_triangle();
+    // Sets a vertex's texture coordinates in `out`; `offscreen` says the draw goes off-screen.
+    void texel_coordinates(const GsVertex& v, bool offscreen, DirectVertex& out) const;
+    // Returns a vertex's texel place: U and V in pixels of the texture.
+    std::array<float, 2> texel_position(const GsVertex& v) const;
+    // Returns the state the next draw takes from the registers.
+    DirectState draw_state();
+    // Points a GS block a recorded panel draws through at the panel.
+    void alias_recorded_panel();
+    // Sets a textured draw's texture and how it is sampled.
+    void texture_sampling(DirectState& s);
+    // A missing texture writes nothing (unless asked to show), and the texture's kind is noted.
+    void unwritten_missing_texture(DirectState& s);
+    // Returns what a textured draw's texture turned out to be.
+    TextureKind texture_kind(const DirectState& s) const;
+    // Returns the scissor in the target's pixels; `offscreen` keeps the buffer's own.
+    PixelRect draw_scissor(bool offscreen) const;
+    // Returns the points around a frame of `box` with round corners, each as `last` but placed.
+    static std::vector<GsVertex> frame_ring(
+        const std::array<std::int64_t, 4>& box, const GsVertex& last
+    );
+    // Sets the state of a draw of the frame's own pixels: decal, clamped, no depth written, over
+    // the whole screen.
+    void frame_copy_state(DirectState& s) const;
     // A TEX0 or TEX2 write's CLUT load (CLD), into the pool's copy of the chip's CLUT buffer.
     void clut_load(const gs::Tex0& t);
     std::uint32_t m_cbp0 = 0xFFFFFFFFu;  // the chip's CBP0 and CBP1, for CLD 4 and 5
@@ -732,6 +863,76 @@ private:
     bool m_masked = false;
     // Makes the masked or the plain program current, with its uniforms.
     void use_program(bool masked);
+    // Looks up the uniforms of both programs.
+    void look_up_uniforms();
+    // Makes the vertex array and buffer, with DirectVertex's attributes.
+    void make_vertex_array();
+    // Makes one sampler for each mix of linear magnify, linear minify, clamp S and clamp T.
+    void make_samplers();
+    // Sets the viewport and the pixel offset for a draw's target.
+    void set_viewport(const DirectState& s, const RenderState& render_state);
+    // Binds a textured draw's texture (unit 0) and distance field (unit 1) and sets how they are
+    // read. Returns the two textures bound.
+    std::array<unsigned, 2> bind_sampled(const DirectState& s, RenderState& render_state);
+    // Returns the texture a textured draw samples.
+    unsigned sampled_texture(const DirectState& s, RenderState& render_state);
+    // Returns the texture of kept picture `id`: the recorder's, the snapshot's, or the placeholder.
+    unsigned picture_texture(std::uint32_t id, const RenderState& render_state) const;
+    // Copies what the frame holds now into the frame copy's texture, and returns it.
+    unsigned copy_frame(const RenderState& render_state);
+    // Binds the placeholder on the units a draw does not read, noting it in `textures`.
+    void bind_placeholders(
+        const DirectState& s, RenderState& render_state, std::array<unsigned, 2>& textures
+    );
+    // Sets GL's blending from a draw's blend.
+    void set_blend(const Blend& blend);
+    // Sets the scissor, from the chip's pixels to the target's.
+    void set_scissor(const DirectState& s, const RenderState& render_state);
+    // Returns where a draw into `target` goes: its off-screen square, or the frame.
+    RenderTarget draw_target(std::uint32_t target, const RenderState& render_state);
+    // Draws a screen effect over the target as drawn so far, then takes this renderer's state again.
+    void draw_screen_effect(const DirectDraw& d, RenderState& render_state);
+    // Hands a draw's mobys to the frontend, then takes this renderer's state again.
+    void draw_mobys(const DirectDraw& d, const RenderState& render_state);
+    // Draws a draw's triangles, in one or two passes as its alpha test needs.
+    void draw_triangles(const DirectDraw& d, RenderState& render_state);
+
+    // A run of triangles of a draw (flush): its part of the game's picture, in the target's
+    // middle, or of the whole target.
+    struct DrawRun {
+        const DirectDraw* draw;  // The draw the run is part of.
+        std::uint32_t first;     // The run's first vertex.
+        std::uint32_t count;     // The run's vertices.
+        bool whole;              // Of the whole target, not the picture.
+    };
+
+    // Moves the plain fills of `draws` out to the edges of `target` in `placed`, and on a target
+    // wider than the picture, narrows the picture's triangles into its middle. Returns the runs
+    // to draw on a wide target (none on another).
+    static std::vector<DrawRun> place_vertices(
+        std::span<const DirectDraw> draws,
+        const std::vector<std::uint32_t>& hold_targets,
+        std::vector<DirectVertex>& placed,
+        const RenderTarget& target
+    );
+    // Sorts the triangles of `d` on a wide `target` into `runs`, placing them in `placed`.
+    static void place_wide_draw(
+        const DirectDraw& d,
+        std::vector<DirectVertex>& placed,
+        const RenderTarget& target,
+        std::vector<DrawRun>& runs
+    );
+    // Draws each run as its part of its draw, with its own scissor.
+    void draw_runs(const std::vector<DrawRun>& runs, RenderState& state);
+    // Leaves GL as the next renderer expects it.
+    void restore_gl(const RenderState& state);
+    // Clears the interpreter, carrying the draws held back to the part after the world.
+    void carry_held(const std::vector<std::uint32_t>& hold_targets);
+    // Uploads the vertices, placed on the target (place_vertices). Returns the runs to draw on a
+    // wide target.
+    std::vector<DrawRun> upload_vertices(
+        const std::vector<std::uint32_t>& hold_targets, const RenderTarget& target
+    );
     // The vertex array.
     unsigned m_vao = 0;
     // The vertex buffer.
@@ -782,7 +983,7 @@ private:
     // The uniform locations of one program.
     struct Uniforms {
         int textured, tcc, tfx, tex_alpha_scale, fog_enable, fog_colour, alpha_test, alpha_ref,
-            alpha_keep_failing, distance_field, sharp_scale, tex_T1, pixel_offset, source_scale,
+            alpha_keep_failing, distance_field, sharp_scale, tex_t1, pixel_offset, source_scale,
             source_fix;
     } m_uniforms{};  // those of the program in use
 

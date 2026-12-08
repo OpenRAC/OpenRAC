@@ -1550,10 +1550,7 @@ port/platform/bindings.cpp	port/platform/players.cpp	4134a38f3b5aa91f2dc1903c
 port/platform/bindings.cpp	port/platform/shortcut_keys.cpp	1f4b155a151610761eac5312
 port/platform/players.cpp	port/platform/shortcut_keys.cpp	ec155e94340c01dd232ad5db
 port/platform/window.h	port/renderer/vulkan/vkgl.h	7c5676d9a39417d603868116
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	319be5c1d4b6e8a77bef0f2e
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	81a345a6ee4875f6dc47dac4
 port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	9b28fb8c649c5112821dd202
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	d3980a80ab9870f4fc5676c7
 port/renderer/direct/gs.h	port/renderer/direct/gs.h	ba73a2ff2525e11a810b8060
 port/renderer/effects/screen_effect.cpp	port/renderer/gl/framebuffer.cpp	56641262826ec911e8c6cdb8
 port/renderer/effects/screen_effect.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec

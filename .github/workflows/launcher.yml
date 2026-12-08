@@ -413,6 +413,8 @@ jobs:
           fi
           # On macOS each game carries MoltenVK, for the Vulkan renderer (port/cmake/MacApp.cmake).
           if [ "$NAME" = macos ]; then
+            # Every program finds its libraries in the copy, not in this runner's build folder.
+            python tools/check_macos_rpaths.py "$COPY/port/build/release"
             for id in rac1-pal rac1-ntsc rac2-ntsc rac2-pal rac2-ntsc2; do
               program=$(program "$COPY/port/build/release/openrac-$id")
               lib="$(dirname "$program")/../Frameworks/libMoltenVK.dylib"
