@@ -468,4 +468,8 @@ inline bool clip_distance_available() {
 // runs while the next one is handed over, until its status is asked for.
 bool parallel_shader_compile();
 
+// Resets the CPU-side OpenGL state shadow cache (used after warm-up draws). No-op on Vulkan.
+void invalidate_state_cache();
+
 }  // namespace openrac::gl
+
