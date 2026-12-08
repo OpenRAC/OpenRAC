@@ -162,7 +162,7 @@ constexpr std::int32_t kTeslaBarrierClass = 4498;
 // loads the armour under the cursor. Looks past the disc's eight are a mod's: its classes.json
 // adds the class, and a level without it draws his own (the frame falls back to the moby's class).
 constexpr std::int32_t kHeroLookClasses = 6000;
-constexpr std::int32_t kHeroLooks = 2000;  // classes 6001-7999
+constexpr std::int32_t kHeroLooks = 2000;  // classes 6001-7999, but for 6020-6039 (below)
 
 // The wrench is loaded the same way, by the form the game has (func_00292408): the word at
 // wrench_form is the pack it loaded, the wrench's record's level (+4 of its row of the item table).
@@ -233,7 +233,10 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const Release& r) {
             break;
         }
     }
-    return look > 0 && look < kHeroLooks ? kHeroLookClasses + look : -1;
+    // 6020-6039 are the wrench's forms' and the ship's hulls' (kWrenchFormClasses, kShipBodyClasses).
+    const std::int32_t model = kHeroLookClasses + look;
+    const bool taken = model >= kWrenchFormClasses && model < kShipBodyClasses + 10;
+    return look > 0 && look < kHeroLooks && !taken ? model : -1;
 }
 
 // Captures the position used by a callback-only moby's draw (nanotech's, the shield's) without
