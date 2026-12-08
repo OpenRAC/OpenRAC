@@ -3,8 +3,9 @@
 //
 // The level renderer's lighting hook: what a LevelScene asks of the lighting that is not its own,
 // the enhanced renderer's probe lighting and early lighting (enhanced/viewer/scene_lighting.h).
-// The scene owns the interface and calls it from its passes; whoever makes a LevelScene registers one (LevelScene::set_level_lighting), so the
-// scene never includes enhanced/ (CODING_CONVENTIONS.md, section 18).
+// The scene owns the interface and calls it from its passes; whoever makes a LevelScene registers
+// one (LevelScene::set_level_lighting), so the scene never includes enhanced/
+// (CODING_CONVENTIONS.md, section 18).
 //
 // A scene with none registered lights as the game does: its shaders are built without the probe
 // GLSL, as when enhanced rendering is unavailable, and it reports no probe data, so neither the
@@ -54,10 +55,12 @@ public:
         return mesh_vertex(std::move(source));
     }
 
+    // Prepares the frame's surface wetness from the joint palette texture and the live hero.
     virtual void prepare_wetness(
         const renderer::FrameInput&, unsigned, const std::optional<Instance>&
     ) {}
 
+    // Binds the wetness prepare_wetness made to a colour shader.
     virtual void bind_wetness(const renderer::Shader&) const {}
 
     // Optional extra material surfaces reuse only a provider-approved geometry range.
@@ -90,6 +93,7 @@ public:
     // Optional shared camera-medium transport, prepared once after the current shadows.
     virtual bool atmosphere_wanted(const renderer::FrameInput&) const { return false; }
 
+    // Prepares the atmosphere for this frame's target, with the level's fog colour and parameters.
     virtual void prepare_atmosphere(
         const LevelScene&,
         const renderer::FrameInput&,
@@ -98,14 +102,19 @@ public:
         const std::array<float, 4>&
     ) {}
 
+    // Draws the fog over the authored sky in the target.
     virtual void draw_atmosphere_sky(const renderer::RenderTarget&) {}
 
+    // Returns the atmosphere GLSL the scene adds to its shaders; empty for none.
     virtual std::string atmosphere_source() const { return {}; }
 
+    // Binds the atmosphere's inputs to a shader built with atmosphere_source().
     virtual void bind_atmosphere(const renderer::Shader&) const {}
 
+    // Returns whether authored (enhanced) materials replace the level's own this frame.
     virtual bool enhanced_materials_enabled() const { return false; }
 
+    // Returns whether a model's material slot keeps its original look under authored materials.
     virtual bool material_original(std::uint32_t, int) const { return false; }
 
     // Optional shading of the authored material on the current model.
@@ -132,6 +141,7 @@ public:
     // Returns the configured primary sunlight direction, or the authored direction without an override.
     virtual renderer::Vec3 sunlight_direction(renderer::Vec3 authored) const = 0;
 
+    // Returns the sunlight direction with no user override, from the level's `authored` one.
     virtual renderer::Vec3 default_sunlight_direction(renderer::Vec3 authored) const {
         return authored;
     }
@@ -139,6 +149,7 @@ public:
     // Primary direct-light RGB to upload in place of each set's authored colour.
     virtual std::optional<renderer::Vec3> sunlight_colour() const { return std::nullopt; }
 
+    // Returns the gains on the sun's and the fill light's authored colours; none leaves them as is.
     virtual std::optional<std::array<float, 2>> directional_light_gains() const {
         return std::nullopt;
     }
@@ -171,10 +182,12 @@ public:
     // Returns the probe view (probes.glsl's probe_mode): 0 original, 1 combined, 2 indirect,
     // 3 direct, 4 coverage.
     virtual int mode() const = 0;
+    // Returns the probe view `layer` is drawn with; 0 draws it with the original lighting.
     virtual int probe_mode_for_layer(Layer layer, bool all_static_receivers) const = 0;
 
     // Sets the probe view of mode().
     virtual void set_mode(int mode) = 0;
+    // Sets the lighting view a placed free camera asks for on this level; empty for none.
     virtual void set_review_view(std::optional<int> view) = 0;
 
     // Overrides coverage for the session. An empty value follows the configured probe view.
@@ -204,6 +217,7 @@ public:
     // Shows capture positions and reflection influence boxes when the provider supports them.
     virtual void set_medial_axis_debug(bool /*shown*/) {}
 
+    // Shows the environment probes when the provider supports them.
     virtual void set_environment_probe_debug(bool /*shown*/) {}
 
     // Returns whether the probe regions are chosen on the GPU from the frame's depth.

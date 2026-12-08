@@ -17,6 +17,7 @@ namespace {
 // The cells walked at most: a segment longer than this many cells is cut (a camera's never is).
 constexpr int kMostCells = 4096;
 
+// Returns the index of the cell of edge `size` that holds coordinate `v`, rounding down.
 int cell_of(float v, float size) {
     return static_cast<int>(std::floor(v / size));
 }
@@ -24,11 +25,13 @@ int cell_of(float v, float size) {
 }  // namespace
 
 CameraWalls::CameraWalls(std::vector<Triangle> triangles) : m_triangles(std::move(triangles)) {
+    // File each triangle under every cell its bounding box covers.
     for (std::uint32_t i = 0; i < m_triangles.size(); ++i) {
         const Triangle& t = m_triangles[i];
         std::array<int, 3> low{};
         std::array<int, 3> high{};
 
+        // The box's lowest and highest cell on each axis.
         for (std::size_t axis = 0; axis < 3; ++axis) {
             const float lo = std::min({t[0][axis], t[1][axis], t[2][axis]});
             const float hi = std::max({t[0][axis], t[1][axis], t[2][axis]});
@@ -42,8 +45,11 @@ CameraWalls::CameraWalls(std::vector<Triangle> triangles) : m_triangles(std::mov
             continue;
         }
 
+        // Every layer of cells the box spans.
         for (int z = low[2]; z <= high[2]; ++z) {
+            // Every row of cells in that layer.
             for (int y = low[1]; y <= high[1]; ++y) {
+                // Every cell in that row.
                 for (int x = low[0]; x <= high[0]; ++x) {
                     m_cells[key(x, y, z)].push_back(i);
                 }
@@ -62,10 +68,10 @@ std::int64_t CameraWalls::key(int x, int y, int z) {
     return part(x) | part(y) << 21 | part(z) << 42;
 }
 
-// The nearest hit nearer than `best` along a + d * t, both sides of each face.
 float CameraWalls::hit(
     const std::vector<std::uint32_t>& cell, const Vec3& a, const Vec3& d, float best
 ) const {
+    // Test the segment's line against each triangle (Moller-Trumbore), keeping the nearest hit.
     for (const std::uint32_t index : cell) {
         const Triangle& t = m_triangles[index];
         const Vec3 e1{t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]};
@@ -73,6 +79,7 @@ float CameraWalls::hit(
         const Vec3 p = renderer::cross(d, e2);
         const float det = renderer::dot(e1, p);
 
+        // A line parallel to the face's plane never meets it.
         if (std::abs(det) < 1e-12f) {
             continue;
         }
@@ -81,6 +88,7 @@ float CameraWalls::hit(
         const Vec3 s{a[0] - t[0][0], a[1] - t[0][1], a[2] - t[0][2]};
         const float u = renderer::dot(s, p) * inv;
 
+        // The line meets the plane outside the face, past its first edge.
         if (u < 0 || u > 1) {
             continue;
         }
@@ -88,12 +96,14 @@ float CameraWalls::hit(
         const Vec3 q = renderer::cross(s, e1);
         const float v = renderer::dot(d, q) * inv;
 
+        // The line meets the plane outside the face, past its other edges.
         if (v < 0 || u + v > 1) {
             continue;
         }
 
         const float along = renderer::dot(e2, q) * inv;
 
+        // Only a hit ahead of `a` and nearer than the best so far counts.
         if (along >= 0 && along < best) {
             best = along;
         }
@@ -105,6 +115,7 @@ float CameraWalls::hit(
 float CameraWalls::clear(const Vec3& a, const Vec3& b) const {
     const Vec3 d{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
 
+    // No walls, or a segment of no length (or not a number), has nothing in the way.
     if (m_cells.empty() || !(renderer::dot(d, d) > 0)) {
         return 1;
     }
@@ -115,9 +126,13 @@ float CameraWalls::clear(const Vec3& a, const Vec3& b) const {
     std::array<float, 3> across{};  // t to cross one whole cell on each axis
     constexpr float kNever = std::numeric_limits<float>::infinity();
 
+    // Set up the grid walk on each axis: the start cell, the step's sign and the t of the
+    // boundaries.
     for (std::size_t axis = 0; axis < 3; ++axis) {
         cell[axis] = cell_of(a[axis], kCell);
 
+        // The step follows the segment's direction; an axis it does not move along is never
+        // crossed.
         if (d[axis] > 0) {
             step[axis] = 1;
             next[axis] = ((static_cast<float>(cell[axis]) + 1) * kCell - a[axis]) / d[axis];
@@ -133,7 +148,9 @@ float CameraWalls::clear(const Vec3& a, const Vec3& b) const {
 
     float best = 1;
 
+    // Walk the cells the segment crosses in order; the loop stops at a hit or the segment's end.
     for (int walked = 0; walked < kMostCells; ++walked) {
+        // Test the triangles of this cell, if any are filed under it.
         if (const auto found = m_cells.find(key(cell[0], cell[1], cell[2]));
             found != m_cells.end()) {
             best = hit(found->second, a, d, best);

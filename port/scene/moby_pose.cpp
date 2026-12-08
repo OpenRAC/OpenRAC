@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// moby_pose.h's pose evaluation: reading a moby's class, keys, joint modifiers and pose layers
+// from game RAM (or the port's own memory and the class region), unpacking Going Commando's packed
+// frames, and handing them to assets/geometry's evaluator.
 
 #include "scene/moby_pose.h"
 
@@ -27,18 +31,23 @@ std::mutex g_extra_lock;
 // Each moby's own joint modifiers of the port's (set_extra_joint_modifiers), by its address.
 std::unordered_map<std::uint32_t, std::vector<rac1::JointModifier>> g_extra_mods;
 
+// Returns `address` as an offset into game RAM of `size` bytes: the uncached and accelerated
+// mirrors fold onto the cached one, and anything else is masked to RAM's 32 MB.
 std::uint32_t ram_address(std::uint32_t address, std::size_t size) {
     constexpr std::uint32_t uncached = 0x20000000u;
     constexpr std::uint32_t uncached_accel = 0x30000000u;
 
+    // An address already inside RAM is its own offset.
     if (address < size) {
         return address;
     }
 
+    // The uncached mirror at 0x20000000 holds the same bytes.
     if (address >= uncached && address - uncached < size) {
         return address - uncached;
     }
 
+    // The uncached accelerated mirror at 0x30000000 holds the same bytes.
     if (address >= uncached_accel && address - uncached_accel < size) {
         return address - uncached_accel;
     }
@@ -62,9 +71,11 @@ std::uint32_t g_region_at = 0;
 std::optional<std::pair<std::span<const std::uint8_t>, std::uint32_t>> locate(
     std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t bytes
 ) {
+    // An address in the class region reads from it; a read that runs past its end is refused.
     if (!g_region.empty() && address >= g_region_at && address - g_region_at < g_region.size()) {
         const std::uint32_t offset = address - g_region_at;
 
+        // The read runs past the region's end.
         if (bytes > g_region.size() - offset) {
             return std::nullopt;
         }
@@ -72,9 +83,11 @@ std::optional<std::pair<std::span<const std::uint8_t>, std::uint32_t>> locate(
         return std::pair{g_region, offset};
     }
 
+    // An address in the port's own memory reads from it; a read that runs past its end is refused.
     if (!g_port.empty() && address >= g_port_base && address - g_port_base < g_port.size()) {
         const std::uint32_t offset = address - g_port_base;
 
+        // The read runs past the port memory's end.
         if (bytes > g_port.size() - offset) {
             return std::nullopt;
         }
@@ -84,6 +97,7 @@ std::optional<std::pair<std::span<const std::uint8_t>, std::uint32_t>> locate(
 
     address = ram_address(address, ram.size());
 
+    // Anything else is RAM; a read that runs past its end is refused.
     if (address > ram.size() || bytes > ram.size() - address) {
         return std::nullopt;
     }
@@ -91,10 +105,12 @@ std::optional<std::pair<std::span<const std::uint8_t>, std::uint32_t>> locate(
     return std::pair{ram, address};
 }
 
+// Returns the `T` at game address `address`, from whichever memory holds it; zero when none does.
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
 
+    // An address no memory holds reads as zero.
     if (const auto where = locate(ram, address, sizeof(T))) {
         std::memcpy(&value, where->first.data() + where->second, sizeof(T));
     }
@@ -114,15 +130,18 @@ bool inside(std::span<const std::uint8_t> ram, std::uint32_t address, std::size_
 std::optional<rac1::MobyFrame> key_at(
     std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t joints
 ) {
+    // An address that cannot be read holds no key.
     if (!inside(ram, address, 0x10)) {
         return std::nullopt;
     }
 
     const auto where = locate(ram, address, 0x10);
 
+    // A frame that fails to parse holds no key.
     try {
         rac1::MobyFrame f = rac1::parse_frame(assets::ByteView(where->first), where->second);
 
+        // No quaternions, more than a class holds, or a class with no joints.
         if (f.header.quat_bytes == 0 || f.header.quat_bytes > 8 * kMaxJoints || joints == 0) {
             return std::nullopt;
         }
@@ -315,6 +334,9 @@ bool g_layer_records = false;
 
 namespace {
 
+// Returns the joint matrices of the moby at `moby`: the palette (each pose times its inverse bind
+// matrix) when `bind`, else the pose matrices alone. `keys`, when given, poses it in place of its
+// own keys and blend. Empty when the moby cannot be posed.
 std::vector<rac1::JointMatrix> evaluate_moby(
     std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys
 );
@@ -405,12 +427,14 @@ std::vector<std::uint8_t> sequence_frame(
 std::optional<KeyGap> key_gap(
     std::span<const std::uint8_t> ram, std::uint32_t cls, std::uint32_t a, std::uint32_t b
 ) {
+    // A class whose header cannot be read has no frames.
     if (!inside(ram, cls, 0x48)) {
         return std::nullopt;
     }
 
     const std::size_t joints = at<std::uint8_t>(ram, cls + 0x08);
 
+    // A joint count of 0, or more than a class holds, is not a class.
     if (joints == 0 || joints > kMaxJoints) {
         return std::nullopt;
     }
@@ -418,24 +442,29 @@ std::optional<KeyGap> key_gap(
     const auto ka = key_at(ram, a, joints);
     const auto kb = key_at(ram, b, joints);
 
+    // Either address is not a frame of the class.
     if (!ka || !kb) {
         return std::nullopt;
     }
 
     KeyGap gap;
 
+    // The largest turn between the two keys' rotations, joint by joint.
     for (std::size_t j = 0; j < joints; ++j) {
         const auto qa = ka->quat_at(j);
         const auto qb = kb->quat_at(j);
         double dot = 0.0, na = 0.0, nb = 0.0;
 
+        // The dot product and both lengths of the joint's two quaternions.
         for (std::size_t k = 0; k < 4; ++k) {
             dot += double(qa[k]) * qb[k];
             na += double(qa[k]) * qa[k];
             nb += double(qb[k]) * qb[k];
         }
 
+        // A joint with no rotation in one key, or in both, has no turn to measure.
         if (na == 0.0 || nb == 0.0) {
+            // A rotation in one key and none in the other is an unbounded gap.
             if (na != nb) {
                 gap.turn = std::numeric_limits<float>::infinity();
             }
@@ -453,6 +482,7 @@ std::optional<KeyGap> key_gap(
     // as the evaluator sets it.
     const auto common_trans = at<std::uint32_t>(ram, cls + 0x18);
 
+    // Rest translations that cannot be read give no gap.
     if (!inside(ram, common_trans, 0x10 * joints)) {
         return std::nullopt;
     }
@@ -460,7 +490,9 @@ std::optional<KeyGap> key_gap(
     std::vector<std::array<float, 3>> ta(joints), tb(joints);
     std::vector<bool> moved(joints, false);
 
+    // Start each joint at its rest translation in both frames.
     for (std::size_t j = 0; j < joints; ++j) {
+        // Its x, y and z.
         for (std::size_t k = 0; k < 3; ++k) {
             ta[j][k] = tb[j][k] =
                 at<float>(ram, common_trans + static_cast<std::uint32_t>(0x10 * j + 4 * k));
@@ -468,10 +500,13 @@ std::optional<KeyGap> key_gap(
     }
 
     const auto apply = [&](const rac1::MobyFrame& f, std::vector<std::array<float, 3>>& out) {
+        // Each translation record of the frame moves its joint.
         for (const rac1::MobyTransRecord& r : f.trans) {
             const auto j = static_cast<std::int8_t>(r.joint);
 
+            // A record for a joint the class does not have is ignored.
             if (j >= 0 && static_cast<std::size_t>(j) < joints) {
+                // Its x, y and z.
                 for (std::size_t k = 0; k < 3; ++k) {
                     out[j][k] = static_cast<float>(r.trans[k]);
                 }
@@ -483,7 +518,9 @@ std::optional<KeyGap> key_gap(
     apply(*ka, ta);
     apply(*kb, tb);
 
+    // The largest move of any joint a frame translates.
     for (std::size_t j = 0; j < joints; ++j) {
+        // Its x, y and z, for a joint either frame moved.
         for (std::size_t k = 0; moved[j] && k < 3; ++k) {
             gap.move = std::max(gap.move, std::fabs(ta[j][k] - tb[j][k]));
         }
@@ -499,6 +536,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 ) {
     const auto cls = at<std::uint32_t>(ram, moby + 0x24);
 
+    // A moby whose class header cannot be read is drawn as stored.
     if (!inside(ram, cls, 0x48)) {
         return {};
     }
@@ -507,6 +545,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     const auto skeleton = at<std::uint32_t>(ram, cls + 0x14);
     const auto common_trans = at<std::uint32_t>(ram, cls + 0x18);
 
+    // A class with no joints, too many, or an unreadable skeleton or rest table is not posed.
     if (joints == 0 || joints > kMaxJoints || !inside(ram, skeleton, 0x40 * joints)
         || !inside(ram, common_trans, 0x10 * joints)) {
         return {};
@@ -530,23 +569,28 @@ std::vector<rac1::JointMatrix> evaluate_moby(
             : key_at(ram, keys ? keys->b : at<std::uint32_t>(ram, fields + 0x1C), joints);
     bool plain = keys ? keys->plain : seq_a == seq_b && frame_b == frame_a + 1;
 
+    // Keys given by the port bring their own blend.
     if (keys) {
         t = keys->t;
     }
 
+    // Which keys could be read decides what is blended.
     if (!a && b) {
         // Key A missing (a snapshot the port has not written): the target key alone.
         a = std::move(b);
         b.reset();
         t = 0.0f;
     } else if (a && !b) {
+        // Only key A readable: it is posed alone.
         t = 0.0f;
     }
 
+    // No readable key: the moby is drawn as stored.
     if (!a) {
         return {};
     }
 
+    // A blend outside (0, 1] is taken as key A alone.
     if (!(t > 0.0f && t <= 1.0f)) {
         t = 0.0f;
     }
@@ -560,8 +604,12 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     anim.rest.resize(joints);
     anim.parent_word.resize(joints);
 
+    // Each joint's inverse bind matrix (identity for the pose matrices alone), rest and parent
+    // word.
     for (std::size_t j = 0; j < joints; ++j) {
+        // Its four rows.
         for (std::size_t r = 0; r < 4; ++r) {
+            // Its four columns.
             for (std::size_t c = 0; c < 4; ++c) {
                 anim.skeleton[j][r][c] =
                     bind ? at<float>(
@@ -585,11 +633,14 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     std::vector<rac1::JointModifier> mods;
     std::size_t steps = 0;
 
+    // Walk the list from the moby's head node, at most 32 modifiers and kMaxListSteps nodes.
     for (std::uint32_t node = at<std::uint32_t>(ram, fields + 0x14);
          inside(ram, node, 0x40) && mods.size() < 32 && steps++ < kMaxListSteps;
          node = at<std::uint32_t>(ram, node + 8)) {
         const std::uint32_t record = at<std::uint32_t>(ram, node + 4);
 
+        // A node whose record is not one of the scratchpad's 0x40-byte joint records names no
+        // joint.
         if (record < 0x70000000u || ((record - 0x70000000u) & 0x3F) != 0) {
             continue;
         }
@@ -600,10 +651,12 @@ std::vector<rac1::JointMatrix> evaluate_moby(
         m.mode = at<std::uint8_t>(ram, node + 3);
         m.weight = at<float>(ram, node + 0xC);
 
+        // The modifier's quaternion.
         for (std::size_t k = 0; k < 4; ++k) {
             m.quat[k] = at<float>(ram, node + 0x10 + static_cast<std::uint32_t>(4 * k));
         }
 
+        // Its scale and translation.
         for (std::size_t k = 0; k < 3; ++k) {
             m.scale[k] = at<float>(ram, node + 0x20 + static_cast<std::uint32_t>(4 * k));
             m.trans[k] = at<float>(ram, node + 0x30 + static_cast<std::uint32_t>(4 * k));
@@ -613,7 +666,8 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     }
 
     // The pose layers (moby +0x60, each node's next at +0x1C, PAL func_L00_00250060 links them in
-    // front): Ratchet's weapon arm, its keys at +0x38 / +0x3C ready in his joint layout. Without them
+    // front): Ratchet's weapon arm, its keys at +0x38 / +0x3C ready in his joint layout. Without
+    // them
     // his arms kept the unarmed idle and a gun hung from his lowered hand.
     std::vector<rac1::MobyFrame> layer_keys;
 
@@ -622,12 +676,14 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 
     steps = 0;
 
+    // Walk the layers from the moby's head node, at most 6 layers and kMaxListSteps nodes.
     for (std::uint32_t node = at<std::uint32_t>(ram, fields + 0x10);
          inside(ram, node, 0x40) && layers.size() < 6 && steps++ < kMaxListSteps;
          node = at<std::uint32_t>(ram, node + 0x1C)) {
         const auto count = at<std::uint16_t>(ram, node + 2);
         const auto list = at<std::uint32_t>(ram, node + 0x0C);
 
+        // A layer with no joints, too many, or an unreadable joint list is skipped.
         if (count == 0 || count > kMaxJoints || !inside(ram, list, count)) {
             continue;
         }
@@ -641,19 +697,23 @@ std::vector<rac1::JointMatrix> evaluate_moby(
         );
         l.weight = at<float>(ram, node + 0x08);
 
+        // Going Commando's layers keep a 0x30-byte record per joint instead of keys.
         if (g_layer_records) {
             const auto buffer = at<std::uint32_t>(ram, node + 0x10);
 
+            // A record buffer that cannot be read skips the layer.
             if (!inside(ram, buffer, 0x30u * count)) {
                 continue;
             }
 
             l.records.resize(count);
 
+            // Each joint's record: its quaternion, scale and translation words.
             for (std::uint32_t i = 0; i < count; ++i) {
                 rac1::PoseRecord& r = l.records[i];
                 const std::uint32_t record = buffer + 0x30 * i;
 
+                // The record's four words of each.
                 for (std::uint32_t k = 0; k < 4; ++k) {
                     r.quat[k] = at<std::uint32_t>(ram, record + 4 * k);
                     r.scale[k] = at<std::uint32_t>(ram, record + 0x10 + 4 * k);
@@ -669,6 +729,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 
         l.t = at<float>(ram, node + 0x24);
 
+        // A blend outside (0, 1] is taken as key A alone.
         if (!(l.t > 0.0f && l.t <= 1.0f)) {
             l.t = 0.0f;
         }
@@ -680,6 +741,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
         auto kb =
             l.t != 0.0f ? key_at(ram, at<std::uint32_t>(ram, node + 0x3C), joints) : std::nullopt;
 
+        // A layer without its keys is skipped.
         if (!ka || (l.t != 0.0f && !kb)) {
             continue;
         }
@@ -687,6 +749,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
         layer_keys.push_back(std::move(*ka));
         l.a = &layer_keys.back();
 
+        // A blended layer keeps its second key too.
         if (kb) {
             layer_keys.push_back(std::move(*kb));
             l.b = &layer_keys.back();
@@ -699,6 +762,7 @@ std::vector<rac1::JointMatrix> evaluate_moby(
         const std::lock_guard<std::mutex> lock(g_extra_lock);
         const auto extra = g_extra_mods.find(moby);
 
+        // The port's own modifiers for this moby go after the game's.
         if (extra != g_extra_mods.end()) {
             mods.insert(mods.end(), extra->second.begin(), extra->second.end());
         }
@@ -709,8 +773,11 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     // A joint the console would have sent to infinity or NaN (whatever its data held): the moby is
     // drawn as stored rather than as triangles across the screen.
     for (const rac1::JointMatrix& joint : pose) {
+        // Its rows.
         for (const auto& row : joint) {
+            // Each value of the row.
             for (const float x : row) {
+                // One value that is not finite is enough to drop the pose.
                 if (!std::isfinite(x)) {
                     return {};
                 }
@@ -726,11 +793,14 @@ std::vector<rac1::JointMatrix> evaluate_moby(
 void set_extra_joint_modifiers(std::uint32_t moby, std::vector<rac1::JointModifier> mods) {
     const std::lock_guard<std::mutex> lock(g_extra_lock);
 
+    // Moby 0 clears every moby's modifiers.
     if (moby == 0) {
         g_extra_mods.clear();
     } else if (mods.empty()) {
+        // An empty list clears this moby's.
         g_extra_mods.erase(moby);
     } else {
+        // A list replaces this moby's last set.
         g_extra_mods[moby] = std::move(mods);
     }
 }
@@ -739,6 +809,7 @@ std::vector<rac1::JointModifier> extra_joint_modifiers(std::uint32_t moby) {
     const std::lock_guard<std::mutex> lock(g_extra_lock);
     const auto extra = g_extra_mods.find(moby);
 
+    // No moby has address 0, and a moby with no modifiers set gets none.
     if (moby == 0 || extra == g_extra_mods.end()) {
         return {};
     }

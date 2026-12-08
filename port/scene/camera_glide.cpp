@@ -13,6 +13,7 @@ namespace openrac::scene {
 
 namespace {
 
+// Pi, for angles in radians.
 constexpr float kPi = 3.14159265f;
 constexpr float kWallGap = .4f;       // units kept between the eye and a wall
 constexpr float kLookLean = .7f;      // how far it turns toward the pivot half way
@@ -24,9 +25,11 @@ float at(const Mat4& m, int r, int c) {
     return m[static_cast<std::size_t>(c * 4 + r)];
 }
 
+// Returns `q` at unit length; a zero or not-a-number quaternion becomes the identity.
 Quat normalised(const Quat& q) {
     const float length = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
 
+    // A zero or not-a-number length has no direction to keep: fall back to no rotation.
     if (!(length > 0)) {
         return {0, 0, 0, 1};
     }
@@ -49,13 +52,16 @@ float glide_ease(float t) {
     float hi = 1;
     float u = t;
 
+    // At most 12 steps of the search for u; it stops early once x(u) is within 1e-6 of t.
     for (int i = 0; i < 12; ++i) {
         const float x = bezier(u, x1, x2) - t;
 
+        // Close enough: u gives x = t.
         if (std::abs(x) < 1e-6f) {
             break;
         }
 
+        // Keep the root bracketed: an overshoot lowers the top, an undershoot raises the bottom.
         if (x > 0) {
             hi = u;
         } else {
@@ -92,19 +98,23 @@ Quat view_rotation(const Mat4& view) {
     Quat q;
     const float trace = m[0][0] + m[1][1] + m[2][2];
 
+    // Build the quaternion from its largest part (w for a positive trace), to keep roots large.
     if (trace > 0) {
         const float s = std::sqrt(trace + 1) * 2;
 
         q = {(m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s, s / 4};
     } else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+        // The x part is largest.
         const float s = std::sqrt(1 + m[0][0] - m[1][1] - m[2][2]) * 2;
 
         q = {s / 4, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s, (m[2][1] - m[1][2]) / s};
     } else if (m[1][1] > m[2][2]) {
+        // The y part is largest.
         const float s = std::sqrt(1 + m[1][1] - m[0][0] - m[2][2]) * 2;
 
         q = {(m[0][1] + m[1][0]) / s, s / 4, (m[1][2] + m[2][1]) / s, (m[0][2] - m[2][0]) / s};
     } else {
+        // The z part is largest.
         const float s = std::sqrt(1 + m[2][2] - m[0][0] - m[1][1]) * 2;
 
         q = {(m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, s / 4, (m[1][0] - m[0][1]) / s};
@@ -123,9 +133,11 @@ Mat4 view_from(const Quat& rotation, const Vec3& position) {
     };
     Mat4 view = renderer::identity();
 
+    // Each row of the view is a row of the rotation, and its last column moves the eye to 0.
     for (int row = 0; row < 3; ++row) {
         float moved = 0;
 
+        // Copy the row and sum its dot with the position.
         for (int col = 0; col < 3; ++col) {
             view[static_cast<std::size_t>(col * 4 + row)] = r[row][col];
             moved += r[row][col] * position[static_cast<std::size_t>(col)];
@@ -144,6 +156,7 @@ Quat slerp(Quat a, const Quat& b, float t) {
     if (cosine < 0) {
         cosine = -cosine;
 
+        // Negate each part of `a`.
         for (float& v : a) {
             v = -v;
         }
@@ -180,12 +193,14 @@ Vec3 arc_over(const Vec3& a, const Vec3& b, const Vec3& pivot, float t, bool lon
     float angle = std::acos(std::clamp(renderer::dot(ua, ub), -1.0f, 1.0f));
     Vec3 axis = renderer::cross(ua, ub);
 
+    // Ends in the same or opposite direction have no cross product: turn about X instead.
     if (renderer::dot(axis, axis) < 1e-8f) {
         axis = Vec3{1, 0, 0};
     }
 
     axis = renderer::normalize(axis);
 
+    // The long way turns the rest of the circle, about the opposite axis.
     if (long_way) {
         angle = 2 * kPi - angle;
         axis = {-axis[0], -axis[1], -axis[2]};
@@ -197,6 +212,7 @@ Vec3 arc_over(const Vec3& a, const Vec3& b, const Vec3& pivot, float t, bool lon
     const float length = near + (far - near) * t;
     Vec3 result{};
 
+    // Each axis: the pivot plus the rotated direction at the eased distance.
     for (std::size_t i = 0; i < 3; ++i) {
         result[i] = pivot[i] + (ua[i] * c + side[i] * s) * length;
     }
@@ -223,6 +239,7 @@ Vec3 swing(const Vec3& a, const Vec3& b, float t, float turn) {
     const float near = std::hypot(a[0], a[1]);
     const float far = std::hypot(b[0], b[1]);
 
+    // An end on the vertical has no heading, so there is no turn to make.
     if (near < kTiny || far < kTiny) {
         turn = 0;
     }
@@ -241,11 +258,13 @@ Vec3 arc(const Vec3& from, const Vec3& to, const Vec3& pivot, float t, bool long
     const Vec3 b{to[0] - pivot[0], to[1] - pivot[1], to[2] - pivot[2]};
     constexpr float kTiny = 1e-4f;
 
+    // Both ends on the vertical through the pivot have no heading to swing by.
     if (std::hypot(a[0], a[1]) < kTiny && std::hypot(b[0], b[1]) < kTiny) {
         // Both ends straight above or below: round over the top, or straight when one is on it.
         if (renderer::dot(a, a) < kTiny * kTiny || renderer::dot(b, b) < kTiny * kTiny) {
             Vec3 result{};
 
+            // A straight line between the two ends.
             for (std::size_t i = 0; i < 3; ++i) {
                 result[i] = from[i] + (to[i] - from[i]) * t;
             }
@@ -258,6 +277,7 @@ Vec3 arc(const Vec3& from, const Vec3& to, const Vec3& pivot, float t, bool long
 
     float turn = heading_turn(a, b, 0);
 
+    // The long way turns the full circle less the short turn, in the other direction.
     if (long_way) {
         turn -= std::copysign(2 * kPi, turn);
     }
@@ -294,6 +314,7 @@ float CameraGlide::turn_to(const Vec3& to, const Vec3& pivot) const {
 Vec3 CameraGlide::path(const Vec3& to, const std::optional<Vec3>& pivot, float e) const {
     Vec3 at{};
 
+    // With a pivot seen at the start and now, the eye swings round it; else a straight line.
     if (pivot && m_has_pivot) {
         const Vec3& p = *pivot;
 
@@ -303,12 +324,14 @@ Vec3 CameraGlide::path(const Vec3& to, const std::optional<Vec3>& pivot, float e
         const Vec3 b{to[0] - p[0], to[1] - p[1], to[2] - p[2]};
         const Vec3 off = swing(a, b, e, turn_to(to, p));
 
+        // The sliding centre plus the swing's offset, per axis.
         for (std::size_t i = 0; i < 3; ++i) {
             at[i] = m_pivot[i] + (p[i] - m_pivot[i]) * e + off[i];
         }
 
         at[2] += m_lift * std::sin(kPi * e);
     } else {
+        // No pivot: a straight line from the held position to the target's.
         for (std::size_t i = 0; i < 3; ++i) {
             at[i] = m_position[i] + (to[i] - m_position[i]) * e;
         }
@@ -322,6 +345,7 @@ Vec3 CameraGlide::path(const Vec3& to, const std::optional<Vec3>& pivot, float e
 void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
     m_planned = true;
 
+    // Without walls or a pivot there is nothing to choose between: keep the plain swing.
     if (scene.walls == nullptr || !scene.pivot) {
         return;
     }
@@ -337,6 +361,7 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
     float best_turn = short_way;
     constexpr int kHeights = static_cast<int>(kLifts.size());
 
+    // Each lift, on the short side and, when both sides are near, the long one.
     for (int candidate = 0; candidate < (both_ways ? 2 : 1) * kHeights; ++candidate) {
         const float lift = kLifts[static_cast<std::size_t>(candidate % kHeights)];
         const bool long_way = candidate >= kHeights;
@@ -348,6 +373,7 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
         float cost = lift * .05f + (long_way ? .02f : 0.0f);
         Vec3 last = m_position;
 
+        // Score the path at evenly spaced points from just after the start to the end.
         for (int i = 1; i <= kSamples; ++i) {
             const Vec3 at = path(to, scene.pivot, static_cast<float>(i) / kSamples);
 
@@ -357,6 +383,7 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
             last = at;
         }
 
+        // Keep the cheapest path; on a tie the earlier, plainer one stays.
         if (cost < best) {
             best = cost;
             best_lift = lift;
@@ -369,25 +396,30 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
 }
 
 void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
+    // No glide running: the target camera is left as it is.
     if (!m_active) {
         return;
     }
 
+    // Time is up: the glide ends on the target.
     if (scene.elapsed >= m_seconds) {
         m_active = false;  // the target's own pose is left as it is: no step at the end
         return;
     }
 
+    // The first frame with a pivot fixes where the swing starts round it.
     if (scene.pivot && !m_has_pivot) {
         m_pivot = *scene.pivot;
         m_has_pivot = true;
         m_turn = turn_to(position, m_pivot);  // the short way
     }
 
+    // The path is chosen once, on the first step.
     if (!m_planned) {
         plan(position, scene);
     }
 
+    // With a pivot, follow how the target moves round it this frame.
     if (scene.pivot) {
         m_turn = turn_to(position, *scene.pivot);  // the same way round as the last step
     }
@@ -412,9 +444,11 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
         const float length = std::sqrt(renderer::dot(out, out));
         float reach = 1;
 
+        // An eye closer to the pivot than the wall gap has no room to pull in.
         if (length > kWallGap) {
             const float clear = scene.walls->clear(p, eye);
 
+            // A wall lies between the pivot and the eye: stop the eye that gap short of it.
             if (clear < 1) {
                 reach = std::max(clear * length - kWallGap, 0.0f) / length;
             }
@@ -425,6 +459,7 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
         m_reach += (reach - m_reach) * (1 - std::exp(-dt * rate));
         const float kept = 1 - (1 - m_reach) * fade * grow;
 
+        // Pull the eye toward the pivot by the eased reach, per axis.
         for (std::size_t i = 0; i < 3; ++i) {
             eye[i] = p[i] + out[i] * kept;
         }
@@ -439,6 +474,7 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
         };
         const float level = std::hypot(look[0], look[1]);
 
+        // A look nearly straight up or down has no steady heading to turn toward.
         if (level > .1f) {
             const Quat at = view_rotation(renderer::look_along(eye, look, {0, 0, 1}));
 
@@ -452,6 +488,7 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
     const float yaw = std::atan2(-blended[6], -blended[2]);
     float target_roll = 0;
 
+    // The bank needs a heading from the last step and some time since it.
     if (m_has_yaw && dt > 0) {
         float change = yaw - m_yaw;
 
@@ -463,6 +500,7 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
     m_has_yaw = true;
     m_roll += (target_roll * middle * fade - m_roll) * (1 - std::exp(-dt * 6));
 
+    // No roll: the view needs no extra turn.
     if (m_roll != 0) {
         // Rolling the eye left turns the picture right: a turn about the view's own axis.
         const float c = std::cos(-m_roll);

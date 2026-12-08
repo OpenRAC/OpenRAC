@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// tie_relight.h's relighting: the directional pass, the point lights' pass and the class's remap,
+// each in the vector unit's float32 steps rounded toward zero, after the editor's
+// extractor/gc_tie_colours.py.
 
 #include "scene/tie_relight.h"
 
@@ -14,12 +18,14 @@ namespace {
 
 // A double result as float32 rounded toward zero, the vector unit's rounding (gc_tie_colours._t32).
 float t32(double x) {
+    // Zero is exact in float32 and needs no rounding.
     if (x == 0.0) {
         return 0.0f;
     }
 
     const float f = static_cast<float>(x);
 
+    // The cast rounded to nearest; a result that grew in magnitude is stepped back toward zero.
     if (std::fabs(static_cast<double>(f)) > std::fabs(x)) {
         // One step toward zero, as std::nextafter(f, 0.0f) but without the library call: f is
         // not zero here, so its magnitude bits drop by one for either sign.
@@ -29,10 +35,12 @@ float t32(double x) {
     return f;
 }
 
+// Returns `a` times `b` as the vector unit gives it, rounded toward zero.
 float mul(float a, float b) {
     return t32(static_cast<double>(a) * static_cast<double>(b));
 }
 
+// Returns `a` plus `b` as the vector unit gives it, rounded toward zero.
 float add(float a, float b) {
     return t32(static_cast<double>(a) + static_cast<double>(b));
 }
@@ -42,6 +50,7 @@ const std::array<std::array<float, 2>, 256>& trig() {
     static const auto table = [] {
         std::array<std::array<float, 2>, 256> t{};
 
+        // Fill the table once, one entry per 256th of a turn.
         for (int k = 0; k < 256; ++k) {
             const double a = k * 2.0 * 3.14159265358979323846 / 256.0;
 
@@ -55,9 +64,11 @@ const std::array<std::array<float, 2>, 256>& trig() {
     return table;
 }
 
+// Returns `v` scaled to unit length in the vector unit's rounding, or zero for a zero vector.
 std::array<float, 3> unit(const float* v) {
     const float length = add(add(mul(v[0], v[0]), mul(v[1], v[1])), mul(v[2], v[2]));
 
+    // A zero vector has no direction; it lights nothing.
     if (length <= 0.0f) {
         return {0.0f, 0.0f, 0.0f};
     }
@@ -67,8 +78,10 @@ std::array<float, 3> unit(const float* v) {
     return {mul(v[0], q), mul(v[1], q), mul(v[2], q)};
 }
 
+// A colour's four bytes, red first, as ints so sums of them do not wrap.
 using Rgba = std::array<int, 4>;
 
+// Returns the four bytes of the RGBA word `w`, red in the low byte.
 Rgba bytes(std::uint32_t w) {
     return {
         static_cast<int>(w & 0xFF),
@@ -89,9 +102,11 @@ void relight_tie(
     std::span<const TiePointLight> points,
     const std::array<float, 4>& sphere
 ) {
-    // The light directions in the instance's space, through its unit axes (gc_tie_colours.light_slots).
+    // The light directions in the instance's space, through its unit axes
+    // (gc_tie_colours.light_slots).
     std::array<std::array<float, 3>, 3> axes{};
 
+    // Each of the matrix's first three columns, scaled to unit length.
     for (std::size_t j = 0; j < 3; ++j) {
         const double length = std::sqrt(
             static_cast<double>(m[4 * j]) * m[4 * j]
@@ -106,6 +121,8 @@ void relight_tie(
     auto into = [&](const std::array<float, 3>& light) {
         std::array<float, 3> r{};
 
+        // Turn the light by each unit axis, negated so the dot with a normal facing the light is
+        // positive.
         for (std::size_t j = 0; j < 3; ++j) {
             r[j] = -add(
                 add(mul(axes[j][0], light[0]), mul(axes[j][1], light[1])), mul(axes[j][2], light[2])
@@ -123,6 +140,7 @@ void relight_tie(
     std::array<Rgba, 512> lit{};
     const std::size_t count = std::min({slots.size(), cls.normals.size(), std::size_t{512}});
 
+    // Light each slot by the set's two directional lights.
     for (std::size_t i = 0; i < count; ++i) {
         const Rgba colour = bytes(slots[i]);
         const std::uint16_t code = cls.normals[i];
@@ -136,6 +154,7 @@ void relight_tie(
         d1 = std::max(d1, mul(d1, c1[3]));
         Rgba v{0, 0, 0, colour[3]};
 
+        // Each of red, green and blue: the slot's colour plus both lights, around a 65536 bias.
         for (std::size_t k = 0; k < 3; ++k) {
             float a = add(65536.0f, static_cast<float>(colour[k] / 128.0));
 
@@ -150,6 +169,7 @@ void relight_tie(
         lit[i] = v;
     }
 
+    // Slot 511 holds the class's flat colour, which no light changes.
     if (cls.flat) {
         lit[511] = bytes(*cls.flat);
     }
@@ -159,6 +179,7 @@ void relight_tie(
     const std::size_t placed = std::min(count, cls.positions.size() / 3);
     const float s = mul(cls.scale, 1.0f / 1024.0f);
 
+    // Add each point light the instance's list names.
     for (const TiePointLight& light : points) {
         const float reach = std::max(light.reach, 1.0f);
 
@@ -171,6 +192,7 @@ void relight_tie(
         const float d2 =
             add(add(mul(away[0], away[0]), mul(away[1], away[1])), mul(away[2], away[2]));
 
+        // A light whose reach does not touch the instance's bounding sphere adds nothing to it.
         if (add(d2, -mul(both, both)) >= 0.0f) {
             continue;
         }
@@ -178,15 +200,19 @@ void relight_tie(
         const float q = t32(1.0 / static_cast<double>(reach));
         std::array<float, 3> colour{};
 
+        // The light's colour in slot units, over its reach.
         for (std::size_t k = 0; k < 3; ++k) {
             colour[k] = mul(mul(light.colour[k], 128.0f), q);
         }
 
+        // Light each slot that has a position.
         for (std::size_t i = 0; i < placed; ++i) {
             const float x = cls.positions[3 * i], y = cls.positions[3 * i + 1],
                         z = cls.positions[3 * i + 2];
             std::array<float, 3> p{};
 
+            // The slot's place in the world: the scaled matrix columns times its position, plus the
+            // translation.
             for (std::size_t r = 0; r < 3; ++r) {
                 p[r] =
                     add(add(add(mul(mul(m[r], s), x), mul(mul(m[4 + r], s), y)),
@@ -200,6 +226,7 @@ void relight_tie(
             const float n0 = mul(lo[0], hi[0]), n1 = mul(lo[1], hi[0]), n2 = hi[1];
             std::array<float, 3> n{};
 
+            // The slot's normal turned into the world by the unit columns.
             for (std::size_t r = 0; r < 3; ++r) {
                 n[r] = add(add(mul(axes[0][r], n0), mul(axes[1][r], n1)), mul(axes[2][r], n2));
             }
@@ -209,6 +236,7 @@ void relight_tie(
             // the back factors (0x2F48xx's prologue). With both back factors 0 those are 0, so
             // the slot is lit as if it faced the light edge-on; otherwise they hold the dots of
             // slots past the class's count, which are not known here, and 0 is taken too.
+            // The first slot takes a zero normal, as the paragraph above says.
             if (i == 0) {
                 n = {0.0f, 0.0f, 0.0f};
             }
@@ -219,6 +247,7 @@ void relight_tie(
                  add(light.position[2], -p[2])};
             const float dd = add(add(mul(v[0], v[0]), mul(v[1], v[1])), mul(v[2], v[2]));
 
+            // A slot at the light's own position has no direction to it and is not lit.
             if (dd <= 0.0f) {
                 continue;
             }
@@ -233,6 +262,7 @@ void relight_tie(
                     mul(mul(v[2], inv), n[2]));
             const float f = std::max(add(dot, fall), 0.0f);
 
+            // Add the light's term to red, green and blue, each clamped at 255.
             for (std::size_t k = 0; k < 3; ++k) {
                 const int term = std::max(static_cast<int>(mul(mul(colour[k], rd), f)), 0);
 
@@ -246,6 +276,7 @@ void relight_tie(
 
     out.resize(vertices);
 
+    // Mix each vertex's colour from the slots its remap entry names.
     for (std::size_t v = 0; v < vertices; ++v) {
         const std::uint16_t* r = cls.vertices.data() + 5 * v;
         const auto& a = lit[r[1] & 511];
@@ -254,7 +285,9 @@ void relight_tie(
         const auto& d = lit[r[4] & 511];
         Rgba x{};
 
+        // Each of the four channels, by the entry's kind (tie_relight.h lists them).
         for (std::size_t k = 0; k < 4; ++k) {
+            // The kinds are fixed blends of up to four slots; any other kind is black.
             switch (r[0]) {
                 case 1:
                     x[k] = a[k];

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// screenshot.h's PNG writing: stb_image_write encodes the frame, png_text adds the text chunks,
+// and one background thread writes the queued shots in order.
 
 #include "scene/screenshot.h"
 
@@ -20,12 +23,19 @@ namespace {
 
 // One thread, so a run's shots are written one at a time, in order.
 struct Writer {
+    // Guards `jobs` and `closing`.
     std::mutex lock;
+    // Wakes the writer when a job is queued or the process is closing.
     std::condition_variable wake;
+    // The writes waiting their turn, oldest first. Guarded by `lock`.
     std::deque<std::function<void()>> jobs;
+    // True once the writer is being destroyed. Guarded by `lock`.
     bool closing = false;
+    // The writer's thread, started with the Writer.
     std::thread thread{[this] { run(); }};
 
+    // Writes the jobs still queued, then stops and joins the thread (at exit, for the static
+    // writer).
     ~Writer() {
         {
             const std::lock_guard held(lock);
@@ -35,12 +45,15 @@ struct Writer {
         thread.join();
     }
 
+    // Runs the jobs on the writer's thread until it is closing and the queue is empty.
     void run() {
         std::unique_lock held(lock);
 
+        // Runs until the queue is empty and the writer is closing.
         for (;;) {
             wake.wait(held, [this] { return closing || !jobs.empty(); });
 
+            // Woken with no job left means the writer is closing; the queued shots are all written.
             if (jobs.empty()) {
                 return;
             }
@@ -111,6 +124,7 @@ void write_png_later(
     std::function<void(bool)> done,
     std::vector<png_text::Entry> text
 ) {
+    // The one writer, made on the first shot and destroyed at exit, after the jobs still queued.
     static Writer writer;
 
     {
@@ -119,6 +133,8 @@ void write_png_later(
             [=, rgba = std::move(rgba), done = std::move(done), text = std::move(text)] {
                 const bool ok = write_png(path, width, height, rgba, text);
 
+                // The caller's message on success, a warning naming the file when it could not be
+                // written.
                 if (ok) {
                     log::info("{}", written);
                 } else {

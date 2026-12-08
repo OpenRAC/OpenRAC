@@ -34,12 +34,14 @@ bool base_recipes(
     const auto& mesh_vertex = input.vertex;
     const auto& fragment = input.fragment;
 
+    // The plain mesh, its solid form and the sky are always built; a failure stops the rest.
     if (!emit(0, "mesh", mesh_vertex, fragment, error)
         || !emit(1, "mesh (solid)", mesh_vertex, solid, error)
         || !emit(2, "sky", shaders::sky_vert, shaders::sky_frag, error)) {
         return false;
     }
 
+    // With probe lighting, the coverage view and the cheaper probe light get slots of their own.
     if (input.lighting) {
         std::string coverage(fragment), coverage_solid(solid);
 
@@ -47,6 +49,8 @@ bool base_recipes(
         coverage_solid.insert(coverage_solid.find('\n') + 1, "#define OPENRAC_PROBE_COVERAGE 1\n");
         std::string coverage_vertex(mesh_vertex);
 
+        // Vulkan's enhanced programs pick the probe mode as a constant, with mode 0 kept as a
+        // fallback.
         if (input.bake_probe_modes) {
             coverage_vertex =
                 renderer::shader_constants(std::move(coverage_vertex), {{"probe_mode", 4}});
@@ -57,6 +61,7 @@ bool base_recipes(
             const auto fallback_vertex =
                 renderer::shader_constants(mesh_vertex, {{"probe_mode", 0}});
 
+            // The fallback programs, probe mode 0, in slots 23 and 24.
             if (!emit(
                     23,
                     "mesh (probe fallback)",
@@ -79,6 +84,7 @@ bool base_recipes(
 
         fast.insert(fast.find('\n') + 1, "#define OPENRAC_PROBE_FAST 1\n");
 
+        // The cheaper probe light and the two coverage views, in slots 3 to 5.
         if (!emit(3, "mesh (cheaper probe light)", mesh_vertex, fast, error)
             || !emit(4, "mesh (probe coverage)", coverage_vertex, coverage, error)
             || !emit(5, "mesh (solid, probe coverage)", coverage_vertex, coverage_solid, error)) {
@@ -86,11 +92,13 @@ bool base_recipes(
         }
     }
 
+    // With early lighting, its colour path gets a mesh and a solid slot.
     if (input.early) {
         std::string early = input.early_fragment, early_solid(early);
 
         early_solid.insert(early_solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
 
+        // The early-lit mesh and its solid form, in slots 6 and 7.
         if (!emit(6, "early lit mesh", mesh_vertex, early, error)
             || !emit(7, "early lit solid", mesh_vertex, early_solid, error)) {
             return false;
@@ -106,11 +114,13 @@ bool batch_recipes(const SceneShaderInputs& input, Emit& emit, std::string& erro
     const auto& mesh_vertex = input.vertex;
     const auto& fragment = input.fragment;
 
+    // Only a renderer with native batch materials gets the batch programs.
     if (input.materials) {
         // The batch's opaque, non-solid geometry never draws an added effect.
         const auto opaque_source = [](std::string source) {
             const auto effect = source.find("uniform int probe_effect;");
 
+            // A source without the uniform has no effect to switch off.
             if (effect != std::string::npos) {
                 source.replace(
                     effect, std::strlen("uniform int probe_effect;"), "const int probe_effect = 0;"
@@ -120,6 +130,7 @@ bool batch_recipes(const SceneShaderInputs& input, Emit& emit, std::string& erro
             return source;
         };
 
+        // The batch's colour program, and its early-lit form when early lighting is on.
         if (!emit(8, "opaque colour batch", mesh_vertex, opaque_source(fragment), error)
             || (input.early
                 && !emit(
@@ -145,10 +156,13 @@ inline std::string colour_fragment(std::string source, unsigned variant) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_STATIC_COLOUR 1\n");
     }
 
+    // Variant 0 is the solid static one, which also drops the alpha discard.
     if (variant == 0) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
     }
 
+    // The pass controls become constants 0, so the compiler drops the passes this program never
+    // runs.
     for (const auto* name :
          {"metal_pass", "glow_pass", "translucent_pass", "effect_pass", "probe_effect"}) {
         source = renderer::shader_constants(std::move(source), {{name, 0}});
@@ -167,12 +181,14 @@ bool colour_recipes(const SceneShaderInputs& input, Emit& emit, std::string& err
     // Keep opaque features constant per native program. In particular,
     // static geometry never needs the joint-palette path, and solid
     // geometry must not inherit the alpha shader's discard instructions.
+    // One program per variant: 0 solid static, 1 alpha static, 2 opaque moby.
     for (unsigned variant = 0; variant < 3u; ++variant) {
         std::string vertex(mesh_vertex);
 
         vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
         vertex = renderer::shader_constants(vertex, {{"metal_pass", 0}});
 
+        // The two static variants drop the skinning path, since static geometry has no joints.
         if (variant < 2) {
             vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_STATIC_COLOUR 1\n");
             vertex = renderer::shader_constants(vertex, {{"skinning", 0}});
@@ -180,6 +196,7 @@ bool colour_recipes(const SceneShaderInputs& input, Emit& emit, std::string& err
 
         const char* names[] = {"solid static colour", "alpha static colour", "opaque moby colour"};
 
+        // Slots 10 to 12 hold the colour variants, 13 to 15 their early-lit forms.
         if (!emit(
                 10 + variant,
                 names[variant],
@@ -204,6 +221,7 @@ bool colour_recipes(const SceneShaderInputs& input, Emit& emit, std::string& err
 
 // Adds the early-lighting controls for static translucent geometry.
 inline std::string early_translucent_fragment(std::string early) {
+    // Mark the source early-lit translucent, specialised and static.
     for (const char* define :
          {"#define OPENRAC_EARLY_TRANSLUCENT 1\n",
           "#define OPENRAC_COLOUR_SPECIALISED 1\n",
@@ -211,6 +229,7 @@ inline std::string early_translucent_fragment(std::string early) {
         early.insert(early.find('\n') + 1, define);
     }
 
+    // Only the translucent pass runs: the other pass controls become constant 0.
     for (const auto* name : {"metal_pass", "glow_pass", "effect_pass", "probe_effect"}) {
         early = renderer::shader_constants(std::move(early), {{name, 0}});
     }
@@ -236,6 +255,7 @@ bool translucent_recipes(const SceneShaderInputs& input, Emit& emit, std::string
     static_vertex = renderer::shader_constants(std::move(static_vertex), {{"skinning", 0}});
     static_vertex = renderer::shader_constants(std::move(static_vertex), {{"metal_pass", 0}});
 
+    // Only the translucent pass runs: the other pass controls become constant 0.
     for (const auto* name : {"metal_pass", "glow_pass", "effect_pass", "probe_effect"}) {
         static_translucent = renderer::shader_constants(std::move(static_translucent), {{name, 0}});
     }
@@ -248,6 +268,7 @@ bool translucent_recipes(const SceneShaderInputs& input, Emit& emit, std::string
 
     static_fast.insert(static_fast.find('\n') + 1, "#define OPENRAC_PROBE_FAST 1\n");
 
+    // The cheaper static translucent program in slot 16, the full reference in 17.
     if (!emit(16, "static translucent colour", static_vertex, static_fast, error)
         || !emit(
             17,
@@ -259,9 +280,11 @@ bool translucent_recipes(const SceneShaderInputs& input, Emit& emit, std::string
         return false;
     }
 
+    // With early lighting, static translucent geometry gets an early-lit program too.
     if (input.early) {
         const auto early = early_translucent_fragment(input.early_fragment);
 
+        // The early-lit static translucent program, in slot 18.
         if (!emit(18, "static translucent colour, early lighting", static_vertex, early, error)) {
             return false;
         }
@@ -279,6 +302,7 @@ bool depth_recipes(const SceneShaderInputs& input, Emit& emit, std::string& erro
     depth_vertex.insert(depth_vertex.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");
     depth_fragment.insert(depth_fragment.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");
 
+    // The depth programs for alpha-tested and solid geometry, in slots 19 and 20.
     if (!emit(19, "mesh depth", depth_source, shaders::mesh_depth_frag, error)
         || !emit(20, "mesh depth solid", depth_vertex, depth_fragment, error)) {
         return false;
@@ -299,6 +323,7 @@ bool depth_recipes(const SceneShaderInputs& input, Emit& emit, std::string& erro
         depth_vertex.insert(depth_vertex.find('\n') + 1, define);
         depth_fragment.insert(depth_fragment.find('\n') + 1, define);
 
+        // The depth programs with surface normals, in slots 21 and 22.
         if (!emit(21, "mesh surface depth", vertex, normal_fragment, error)
             || !emit(22, "mesh solid surface depth", depth_vertex, depth_fragment, error)) {
             return false;

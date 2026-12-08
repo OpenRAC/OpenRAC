@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// LevelScene's velocity draw reuses uploaded geometry and alpha masks, including live joint palettes.
+// LevelScene's velocity draw, part of level_renderer.h. It reuses uploaded geometry and alpha
+// masks, including live joint palettes.
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -24,6 +25,7 @@ void LevelScene::draw_motion(
 ) {
     shader.use();
 
+    // Without a lighting hook there are no surface layers; layer 0 is the plain surface.
     if (m_lighting) {
         m_lighting->bind_surface_layer(shader, 0);
     }
@@ -76,10 +78,12 @@ void LevelScene::draw_motion(
     glBindTexture(GL_TEXTURE_2D, 0);
     const auto reads = renderer::graphics_shader_reads("object motion inputs");
 
+    // The bound inputs could not be ordered before these draws; that is a hard error.
     if (!reads) {
         throw std::runtime_error(reads.error().message);
     }
 
+    // A zero-to-one depth buffer needs the raster matrix clipped the same way.
     if (view.raster_zero_to_one) {
         glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
     }
@@ -94,6 +98,7 @@ void LevelScene::draw_motion(
         }
     }
 
+    // Put the clip range back for the draws after this one.
     if (view.raster_zero_to_one) {
         glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
     }
@@ -113,11 +118,13 @@ void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instance
     for (std::size_t n = 0; n < groups.size(); ++n) {
         const std::uint32_t model = groups[n].model;
 
+        // A model drawn by several groups keeps its first one.
         if (model < m_motion_groups.size() && m_motion_groups[model] == kMissing) {
             m_motion_groups[model] = static_cast<unsigned>(n);
         }
     }
 
+    // Group the instances into batches of one model each, in the order they came.
     for (const auto& instance : instances) {
         // Missing and invisible objects never own opaque depth.
         if (instance.model >= m_motion_groups.size() || instance.alpha <= 0
@@ -202,6 +209,7 @@ void LevelScene::draw_motion_materials(
     int instances,
     bool floats_on_water
 ) {
+    // The lighting hook binds the water float and the model's deformation inputs.
     if (m_lighting) {
         m_lighting->bind_deformation(shader, floats_on_water);
         m_lighting->bind_moby_model(shader, model);
@@ -223,6 +231,7 @@ void LevelScene::draw_motion_materials(
         // Indices are byte offsets into the VAO's element buffer, as required by GL.
         // Single-instance submissions keep the original reference command.
         const auto draw = [&] {
+            // One instance takes the plain draw; more take the instanced one.
             if (instances == 1) {
                 glDrawElements(
                     GL_TRIANGLES,
@@ -248,11 +257,13 @@ void LevelScene::draw_motion_materials(
                 ? m_lighting->surface_layers(model, primitive.first_index, primitive.index_count)
                 : 0;
 
+        // Each extra surface layer the hook gives this run draws the run again.
         for (int layer = 1; layer <= layers; ++layer) {
             m_lighting->bind_surface_layer(shader, layer);
             draw();
         }
 
+        // Put layer 0 back for the next run.
         if (layers > 0) {
             m_lighting->bind_surface_layer(shader, 0);
         }

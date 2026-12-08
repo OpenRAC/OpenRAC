@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The shadow atlas, a slice of LevelScene (level_renderer.h): its programs and target, and the
+// passes that draw the sun cascades and the hero's map into it through indexed viewports, with
+// the static cache, scrolling cascades and kept far cascades (shadow_atlas.h) taken into account.
+// Vulkan only; other back ends draw separate maps (level_shadows.cpp).
 
 #include <algorithm>
 #include <bit>
@@ -30,6 +35,7 @@ using namespace openrac::gl;
 using namespace render_detail;
 
 bool LevelScene::make_shadow_atlas(std::string& error) {
+    // The atlas programs are built once: the alpha-tested one, then the solid one.
     if (!m_atlas_depth.id()) {
         std::string vertex(deformation_vertex(shaders::shadow_depth_vert));
 
@@ -39,6 +45,7 @@ bool LevelScene::make_shadow_atlas(std::string& error) {
             "#define OPENRAC_SHADOW_ATLAS 1\n"
         );
 
+        // Without the alpha-tested program there is no atlas.
         if (!m_atlas_depth.build("atlas shadow depth", vertex, shaders::hero_shadow_frag, error)) {
             return false;
         }
@@ -48,6 +55,7 @@ bool LevelScene::make_shadow_atlas(std::string& error) {
         vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
         fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
 
+        // Both programs or neither, so a failed solid one releases the other.
         if (!m_atlas_solid.build("atlas opaque shadow depth", vertex, fragment, error)) {
             m_atlas_depth.release();
             return false;
@@ -56,14 +64,17 @@ bool LevelScene::make_shadow_atlas(std::string& error) {
 
     std::string dry_error;
 
+    // The programs without water deformation are optional; the deforming ones stand in.
     if (!make_dry_shadow_programs(true, dry_error)) {
         log::warn("Dry atlas shadow variants unavailable: {}", dry_error);
     }
 
+    // The target object is made once and its images on first use.
     if (!m_shadow_atlas) {
         m_shadow_atlas = std::make_unique<renderer::FrameBuffer>();
     }
 
+    // Without its images there is no atlas.
     if (!m_shadow_atlas->id()
         && !create_shadow_target(*m_shadow_atlas, m_shadow_layout.size, error)) {
         return false;
@@ -73,6 +84,7 @@ bool LevelScene::make_shadow_atlas(std::string& error) {
     // paths; retaining both sets would waste shadow-map storage every frame.
     release_target(m_hero_map);
 
+    // Every separate sun map goes too.
     for (auto& map : m_sun_maps) {
         release_target(map);
     }
@@ -138,6 +150,7 @@ void LevelScene::record_shadow_atlas(
         const unsigned world_count =
             m_space_shadows ? kSpaceSunCascades + (m_fill_shadow_end > 0 ? 1u : 0u) : kSunCascades;
 
+        // Draw each world cascade; the last one flushes the buckets unless the hero's map follows.
         for (unsigned i = 0; i < world_count; ++i) {
             auto casters = cache ? ShadowCasters::Dynamic : ShadowCasters::All;
 
@@ -160,6 +173,7 @@ void LevelScene::record_shadow_atlas(
             );
         }
 
+        // In space the ship's fill map takes the last sun rectangle.
         if (m_ship_fill_ready) {
             draw_shadow_map(
                 m_shadow_atlas->id(),
@@ -208,12 +222,14 @@ void LevelScene::record_shadow_atlas_views(
 
     // The rectangle that holds these views.
     for (int i = 0; i < static_cast<int>(rects.size()); ++i) {
+        // Views not in this pass do not count towards its rectangle.
         if (!(views & (1u << i))) {
             continue;
         }
 
         const auto& r = rects[static_cast<std::size_t>(i)];
 
+        // The first view starts the bounds.
         if (first < 0) {
             first = i;
             low_x = r[0];
@@ -229,6 +245,7 @@ void LevelScene::record_shadow_atlas_views(
         last = i;
     }
 
+    // A pass with no views has nothing to clear or draw.
     if (first < 0) {
         return;
     }
@@ -236,6 +253,7 @@ void LevelScene::record_shadow_atlas_views(
     // A view the pass leaves alone takes a drawn one's rectangle: a draw counts as writing every
     // indexed viewport, and the pass must cover no kept cascade.
     for (std::size_t i = 0; i < rects.size(); ++i) {
+        // Only views outside this pass are moved.
         if (!(views & (1u << i))) {
             rects[i] = rects[static_cast<std::size_t>(first)];
         }
@@ -259,6 +277,7 @@ void LevelScene::record_shadow_atlas_views(
 
     // The pass's last view flushes the draw buckets its views share.
     for (unsigned i = 0; i < kSunCascades; ++i) {
+        // Sun cascades not in this pass are kept from an earlier frame.
         if (!(views & (1u << i))) {
             continue;
         }
@@ -276,6 +295,7 @@ void LevelScene::record_shadow_atlas_views(
         );
     }
 
+    // Bit 4 asks for the hero's map, which flushes the buckets last.
     if (views & (1u << kSunCascades)) {
         draw_shadow_map(
             m_shadow_atlas->id(),
@@ -347,10 +367,13 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
     // with the hero's map, then each adjacent run of far cascades due this frame in its own pass.
     const unsigned kept = m_sun_ready && !cache && !scrolling ? m_kept_cascades : 0;
 
+    // With cascades kept, each redraw group gets a pass of its own; otherwise one pass draws all.
     if (kept) {
         rerendered = kSunCascades - static_cast<unsigned>(std::popcount(kept));
 
+        // Record one pass per group of adjacent views to redraw.
         for (const unsigned views : shadow_atlas_redraw_groups(kept, m_hero_ready)) {
+            // Unused group slots are 0.
             if (!views) {
                 continue;
             }

@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The scrolling sun shadows, a slice of LevelScene (level_renderer.h): each cascade keeps its
+// static casters in a toroidal map of its own (shadow_scroll.h), redraws only the strips the
+// camera exposes, and is combined with the atlas's moving casters each frame. Vulkan only; on
+// other back ends make_scrolling_target fails and the cascades are drawn whole.
+
 #include <stdexcept>
 
 #include "common/log.h"
@@ -18,7 +24,9 @@ namespace openrac::scene {
 using namespace openrac::gl;
 
 void LevelScene::release_scrolling_shadows() {
+    // Free every cascade's targets and forget its grid.
     for (auto& scroll : m_scroll_shadows) {
+        // A cascade never drawn has no static target.
         if (scroll.statics) {
             scroll.statics->release();
         }
@@ -36,6 +44,7 @@ void LevelScene::prepare_scrolling_shadows(
     m_scroll_requested = true;
     const bool force = !renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowScrollReuse);
 
+    // Freeze each cascade's projection to its scroll grid, snapped to the toroidal image.
     for (unsigned i = 0; i < kSunCascades; ++i) {
         auto& scroll = m_scroll_shadows[i];
 
@@ -59,6 +68,7 @@ bool LevelScene::make_scrolling_target(unsigned cascade) {
     auto& scroll = m_scroll_shadows[cascade];
     const int size = m_shadow_layout.rects[cascade][2];
 
+    // The static target object is made once and its image on first use.
     if (!scroll.statics) {
         scroll.statics = std::make_unique<renderer::FrameBuffer>();
     }
@@ -66,6 +76,7 @@ bool LevelScene::make_scrolling_target(unsigned cascade) {
     const bool fresh = !scroll.statics->id() || !scroll.combined;
     std::string error;
 
+    // Without its static target the cascade falls back to a whole redraw.
     if (!scroll.statics->id()
         && !render_detail::create_shadow_target(*scroll.statics, size, error)) {
         log::warn("scrolling shadow cache {} unavailable: {}", cascade, error);
@@ -73,10 +84,12 @@ bool LevelScene::make_scrolling_target(unsigned cascade) {
         return false;
     }
 
+    // The combined image, static and moving depth together, is made on first use.
     if (!scroll.combined) {
         glGenTextures(1, &scroll.combined);
         glBindTexture(GL_TEXTURE_2D, scroll.combined);
 
+        // Without storage for it the cascade falls back to a whole redraw.
         if (!vkgl::allocate_storage_texture(scroll.combined, 0x822E, size, size)) {  // R32F
             glDeleteTextures(1, &scroll.combined);
             scroll.combined = 0;
@@ -90,6 +103,7 @@ bool LevelScene::make_scrolling_target(unsigned cascade) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
+    // A new image holds nothing yet, so all of it is drawn.
     if (fresh) {
         scroll.update.full = true;
         scroll.update.regions =
@@ -117,7 +131,8 @@ void LevelScene::draw_scrolling_regions(unsigned cascade, renderer::RenderState&
 
     // A rejected or incomplete deferred writer must force a complete refresh on the next frame.
     m_scroll_shadows[cascade].grid.invalidate();
-    // A fully covered initial update defines the whole toroidal image; later strips preserve their neighbours.
+    // A fully covered initial update defines the whole toroidal image; later strips preserve their
+    // neighbours.
     const auto drawn = shadow_depth_pass(
         "scrolling static shadow updates",
         scroll.statics->id(),
@@ -143,6 +158,7 @@ void LevelScene::draw_scrolling_regions(unsigned cascade, renderer::RenderState&
         }
     );
 
+    // A pass that could not be recorded leaves the frame unusable.
     if (!drawn) {
         throw std::runtime_error(drawn.error().message);
     }
@@ -160,7 +176,9 @@ unsigned LevelScene::update_scrolling_shadows(renderer::RenderState& state) {
     unsigned mask = 0;
     bool full = false;
 
+    // Redraw each cascade's exposed strips and count what was drawn.
     for (unsigned i = 0; i < kSunCascades; ++i) {
+        // A cascade without its targets is drawn whole elsewhere and left out of the mask.
         if (!make_scrolling_target(i)) {
             continue;
         }
@@ -170,6 +188,7 @@ unsigned LevelScene::update_scrolling_shadows(renderer::RenderState& state) {
         const auto& update = m_scroll_shadows[i].update;
         std::uint64_t changed = 0;
 
+        // Count the texels redrawn this frame.
         for (const auto& region : update.regions) {
             changed += static_cast<std::uint64_t>(region.physical[2]) * region.physical[3];
         }
@@ -195,7 +214,9 @@ void LevelScene::combine_scrolling_shadows(unsigned mask, renderer::RenderState&
     const stats::Scope scope("shadow scroll combine", stats::kGpu);
     unsigned active = 0;
 
+    // Combine each scrolling cascade's static depth with its moving casters in the atlas.
     for (unsigned i = 0; i < kSunCascades; ++i) {
+        // Cascades not in the mask were drawn whole into the atlas.
         if (!(mask & (1u << i))) {
             continue;
         }
@@ -212,7 +233,8 @@ void LevelScene::combine_scrolling_shadows(unsigned mask, renderer::RenderState&
 
         // Restore static casters in this atlas rectangle if composition fails.
         if (!scroll.active) {
-            // A failed composition falls back to retained atlas depth plus the missing static opaque casters.
+            // A failed composition falls back to retained atlas depth plus the missing static
+            // opaque casters.
             const auto restored = shadow_depth_pass(
                 "shadow composition fallback",
                 m_shadow_atlas->id(),
@@ -234,10 +256,12 @@ void LevelScene::combine_scrolling_shadows(unsigned mask, renderer::RenderState&
                 }
             );
 
+            // A pass that could not be recorded leaves the frame unusable.
             if (!restored) {
                 throw std::runtime_error(restored.error().message);
             }
         } else {
+            // The cascade is read from its combined image.
             ++active;
         }
     }

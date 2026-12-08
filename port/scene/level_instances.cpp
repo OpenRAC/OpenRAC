@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// LevelScene's instances, part of level_renderer.h: grouping a layer's instances by model into
+// instanced draws with their culling bounds, the ties and shrubs the game moves, hides or relights
+// each tick, the shrubs' fading and billboards, and the mobys' joint palette texture.
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +37,7 @@ using namespace render_detail;
 // (vertex-position-stream), so that depth-only passes and a tile GPU's binning read 12 bytes a
 // vertex, or the wide vertex.
 void LevelScene::point_positions(const MeshBuffers& buffers) const {
+    // The tight position buffer, when made and the option is on; else the wide vertex.
     if (m_position_stream) {
         glBindBuffer(GL_ARRAY_BUFFER, buffers.positions);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), offset(0));
@@ -51,20 +56,25 @@ void LevelScene::sync_position_stream() {
         m_positions != 0
         && renderer::render_opt::enabled(renderer::render_opt::Opt::VertexPositionStream);
 
+    // Nothing to do while the option matches what the vertex arrays already read.
     if (wanted == m_position_stream) {
         return;
     }
 
     m_position_stream = wanted;
     const auto point = [this](unsigned vao, std::uint32_t model) {
+        // A group not made yet (an empty compact list, say) has no vertex array to point.
         if (vao != 0) {
             glBindVertexArray(vao);
             point_positions(buffers_of(model));
         }
     };
 
+    // Every vertex array made so far: the drawn groups and the idle ones kept for reuse.
     for (const auto* all : {&m_groups, &m_idle}) {
+        // One list of groups per layer.
         for (const auto& groups : *all) {
+            // A group has up to three vertex arrays: its own and its PVS and camera survivor lists.
             for (const Group& g : groups) {
                 point(g.vao, g.model);
                 point(g.camera_vao, g.model);
@@ -75,6 +85,7 @@ void LevelScene::sync_position_stream() {
 
     point(m_shadow_compact.vao, m_shadow_compact.model);
 
+    // Each chunk's compact shadow vertex array too.
     for (const Group& compact : m_chunk_shadow_compact) {
         point(compact.vao, compact.model);
     }
@@ -86,6 +97,7 @@ void LevelScene::sync_position_stream() {
 // The buffers a model's vertex arrays read: those of its chunk when add_loaded_models added it,
 // else the level's.
 LevelScene::MeshBuffers LevelScene::buffers_of(std::uint32_t model) const {
+    // A model added in a chunk reads that chunk's buffers (chunk numbers count from 1).
     if (model < m_model_chunk.size() && m_model_chunk[model] != 0) {
         return m_chunks[m_model_chunk[model] - 1];
     }
@@ -96,6 +108,7 @@ LevelScene::MeshBuffers LevelScene::buffers_of(std::uint32_t model) const {
 // The compact vertex array shadow casting fills with a group's surviving instances, one for the
 // level's buffers and one for each chunk's (a vertex array reads one set of buffers).
 LevelScene::Group& LevelScene::shadow_compact_of(std::uint32_t model) {
+    // A model added in a chunk shares its chunk's compact vertex array.
     if (model < m_model_chunk.size() && m_model_chunk[model] != 0) {
         m_chunk_shadow_compact.resize(m_chunks.size());
         return m_chunk_shadow_compact[m_model_chunk[model] - 1];
@@ -136,6 +149,7 @@ LevelScene::Group LevelScene::make_group(std::uint32_t model) {
     glBindBuffer(GL_ARRAY_BUFFER, g.instances);
     constexpr auto kInstanceStride = static_cast<GLsizei>(sizeof(InstanceData));
 
+    // The instance matrix takes four attributes, one column each.
     for (GLuint column = 0; column < 4; ++column) {
         glEnableVertexAttribArray(4 + column);
         glVertexAttribPointer(
@@ -259,6 +273,7 @@ const std::vector<Instance>& LevelScene::with_fade_depth(
     out.clear();
     out.reserve(instances.size() + 1);
 
+    // Copy the list, putting a depth-only copy before each instance that fades whole.
     for (const Instance& instance : instances) {
         // Its depth copy plays no other role: no shadow, rim or motion history.
         if (instance.fades_whole) {
@@ -313,6 +328,7 @@ LevelScene::CasterBounds LevelScene::instance_bounds(
     std::copy_n(data.matrix, 16, matrix.begin());
     bounds.valid &= matrix[3] == 0 && matrix[7] == 0 && matrix[11] == 0 && matrix[15] == 1;
 
+    // Bound the box's eight corners through the matrix, while it is still trusted.
     for (int corner = 0; corner < 8 && bounds.valid; ++corner) {
         const auto p = renderer::transform_point(
             matrix,
@@ -321,6 +337,7 @@ LevelScene::CasterBounds LevelScene::instance_bounds(
              (corner & 4) ? shape.max[2] : shape.min[2]}
         );
 
+        // Grow the world box by this corner, and drop it if the box or the corner is not finite.
         for (int k = 0; k < 3; ++k) {
             bounds.valid &= std::isfinite(p[k]) && shape.min[k] <= shape.max[k];
             bounds.low[k] = std::min(bounds.low[k], p[k]);
@@ -328,11 +345,13 @@ LevelScene::CasterBounds LevelScene::instance_bounds(
         }
     }
 
+    // A live moby (not a UI one) uses the world sphere the game gives it, since it animates.
     if (data.palette >= 0 && !sphere_off && data.moby_light[3] <= 1.5f) {
         bounds.valid = sphere[3] > 0 && std::all_of(sphere.begin(), sphere.end(), [](float x) {
                            return std::isfinite(x);
                        });
 
+        // The sphere's box, dropped if any side is not finite.
         for (int k = 0; k < 3 && bounds.valid; ++k) {
             bounds.low[k] = sphere[k] - sphere[3];
             bounds.high[k] = sphere[k] + sphere[3];
@@ -340,7 +359,9 @@ LevelScene::CasterBounds LevelScene::instance_bounds(
         }
     }
 
+    // Pad a trusted box a little, more far from the origin, so float error never culls it.
     if (bounds.valid) {
+        // The pad grows with the coordinate's size, as float error does.
         for (int k = 0; k < 3; ++k) {
             const float pad =
                 .001f + 1e-6f * std::max(std::abs(bounds.low[k]), std::abs(bounds.high[k]));
@@ -349,10 +370,12 @@ LevelScene::CasterBounds LevelScene::instance_bounds(
         }
     }
 
+    // A floating object bobs and tilts on the water, so its box grows to cover that.
     if (floats_on_water && bounds.valid) {
         // Enclose any rigid tilt about the anchor, plus the maximum wave height.
         float radius_squared = 0;
 
+        // The farthest the box reaches from the anchor, on any axis.
         for (int k = 0; k < 3; ++k) {
             const float extent = std::max(
                 std::abs(bounds.low[k] - data.matrix[12 + k]),
@@ -363,6 +386,7 @@ LevelScene::CasterBounds LevelScene::instance_bounds(
 
         const float radius = std::sqrt(radius_squared);
 
+        // A cube around the anchor of that radius, one unit taller for the waves.
         for (int k = 0; k < 3; ++k) {
             const float extent = radius + (k == 2 ? 1.f : 0.f);
 
@@ -411,6 +435,7 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
 
         // A key not seen yet this call: the next list, made the first time it is needed.
         if (fresh) {
+            // The lists are kept between calls; a new one is made only past the kept ones.
             if (used == m_grouping.size()) {
                 m_grouping.emplace_back();
             }
@@ -420,6 +445,7 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
 
         m_grouping[at].instances.push_back(instance_data(instance));
 
+        // Floating instances also keep their ids, for the water's per-object state.
         if (instance.floats_on_water) {
             m_grouping[at].floating_ids.push_back(instance.temporal_id);
         }
@@ -431,6 +457,7 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
     auto& groups = m_groups[static_cast<std::size_t>(layer)];
     auto& idle = m_idle[static_cast<std::size_t>(layer)];
 
+    // Each list becomes a group: a kept vertex array of the same model, or a new one.
     for (std::size_t i = 0; i < used; ++i) {
         const std::uint32_t model = m_grouping[i].key >> 6;
 
@@ -441,9 +468,11 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
         });
         Group g;
 
+        // Reuse an idle group of this model, if there is one.
         if (kept != idle.end()) {
             g = std::move(*kept);
 
+            // Fill the hole with the last idle group, so the list stays packed.
             if (kept != idle.end() - 1) {
                 *kept = std::move(idle.back());
             }
@@ -469,6 +498,7 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
         g.caster_bounds.reserve(g.cpu_instances.size());
         const bool native_gpu_bounds = gl::is_vulkan();
 
+        // The Vulkan backend culls on the GPU from bounds of its own form.
         if (native_gpu_bounds) {
             g.gpu_bounds.reserve(g.cpu_instances.size());
         }
@@ -486,6 +516,7 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
             );
             g.caster_bounds.push_back(bounds);
 
+            // The GPU culler's copy of the same box.
             if (native_gpu_bounds) {
                 g.gpu_bounds.push_back(gpu_cull_bounds(bounds, g.cpu_instances[n], g.occlusion[n]));
             }
@@ -493,7 +524,9 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
 
         g.shadow_geometry_bounds.clear();
 
+        // A lone static instance gets a box per shadow geometry chunk, to cull chunks by cascade.
         if (layer != Layer::Mobys && g.cpu_instances.size() == 1 && !g.floats_on_water) {
+            // Each chunk's box through the instance's matrix, unbounded if the chunk has none.
             for (const auto& chunk : m_shadow_geometry[m_opaque[g.model]]) {
                 Model shape;
 
@@ -510,6 +543,7 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
         // rebuilds these each frame, so it can use the normal group-level camera rejection too.
         g.bounded = false;
 
+        // Static and animated groups whose instances all have trusted boxes get a group box.
         if ((!live || layer == Layer::Animated)
             && std::all_of(
                 g.caster_bounds.begin(), g.caster_bounds.end(), [](const CasterBounds& b) {
@@ -521,7 +555,9 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
             g.low = {kHuge, kHuge, kHuge};
             g.high = {-kHuge, -kHuge, -kHuge};
 
+            // Merge every instance's box into the group's.
             for (const auto& bound : g.caster_bounds) {
+                // Grow the group box on each axis.
                 for (int k = 0; k < 3; ++k) {
                     g.low[k] = std::min(g.low[k], bound.low[k]);
                     g.high[k] = std::max(g.high[k], bound.high[k]);
@@ -568,7 +604,9 @@ void LevelScene::submit_instances(
         count = std::min(count, 3u);
     }
 #if defined(OPENRAC_VULKAN)
+    // A GPU-culled batch draws through the Vulkan backend's indirect stream.
     if (batch) {
+        // A batch from an older frame can no longer be drawn; that is a hard error.
         if (!vkgl::draw_gpu_instances(batch, first, count)) {
             throw std::runtime_error("GPU instance batch expired before draw submission");
         }
@@ -588,6 +626,7 @@ void LevelScene::submit_instances(
 }
 
 void LevelScene::set_variant(int number) {
+    // A level with no swappable texture, or a paint job it does not have, keeps the one bound.
     if (m_variant_image < 0 || number < 0
         || static_cast<std::size_t>(number) >= m_variants.size()) {
         return;
@@ -599,6 +638,7 @@ void LevelScene::set_variant(int number) {
 
 void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source) {
 #ifdef OPENRAC_LIGHT_AUTHORING
+    // The lighting hook sees every instance, including the light-only ones.
     if (m_lighting) {
         m_lighting->prepare_instances(layer, source);
     }
@@ -608,6 +648,7 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
     const bool has_emitters =
         std::any_of(source.begin(), source.end(), [](const auto& i) { return i.lighting_only; });
 
+    // Light-only instances (emitters) feed the lighting but are not drawn.
     if (has_emitters) {
         std::copy_if(source.begin(), source.end(), std::back_inserter(drawable), [](const auto& i) {
             return !i.lighting_only;
@@ -634,13 +675,16 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
 
     m_camera_visibility[static_cast<std::size_t>(layer)].recording = 0;
 
+    // Find the ship's hull, the hero's wetness and the hero's centre among the mobys.
     if (layer == Layer::Mobys) {
         m_wetness_hero.reset();
         m_ship_shadow_sphere.reset();
         bool has_hull = false;
         renderer::Vec3 ship_low{3e38f, 3e38f, 3e38f}, ship_high{-3e38f, -3e38f, -3e38f};
 
+        // The ship's shadow parts that cast the hero's shadow make up its hull box.
         for (const auto& instance : instances) {
+            // Only ship parts of the hero's shadow with a model are in the hull.
             if (!instance.ship_shadow_part || !instance.hero_shadow_caster
                 || instance.model >= m_models.size()) {
                 continue;
@@ -651,21 +695,25 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
             data.palette = -1;  // The hull parts require their own transformed model bounds.
             const auto bounds = instance_bounds(m_models[instance.model], data, {}, true, false);
 
+            // A part with no trusted box is left out of the hull.
             if (!bounds.valid) {
                 continue;
             }
 
             has_hull |= instance.ship_shadow_anchor;
 
+            // Grow the hull box by this part.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 ship_low[axis] = std::min(ship_low[axis], bounds.low[axis]);
                 ship_high[axis] = std::max(ship_high[axis], bounds.high[axis]);
             }
         }
 
+        // With the anchor part among them, the hull becomes a sphere around its box.
         if (has_hull) {
             renderer::Vec3 centre, half;
 
+            // The box's centre and half size on each axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 centre[axis] = (ship_low[axis] + ship_high[axis]) * .5f;
                 half[axis] = (ship_high[axis] - ship_low[axis]) * .5f;
@@ -675,7 +723,9 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
                 std::array{centre[0], centre[1], centre[2], std::sqrt(renderer::dot(half, half))};
         }
 
+        // The hero's anchor instance is what the wetness follows.
         for (const auto& instance : instances) {
+            // The first anchor found is the hero.
             if (instance.hero_shadow_anchor) {
                 m_wetness_hero = instance;
                 break;
@@ -684,7 +734,9 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
 
         m_hero_centre.reset();
 
+        // Failing an anchor, the first visible, non-UI hero shadow caster gives the hero's centre.
         for (const auto& instance : instances) {
+            // A ship part, a UI instance or an invisible one is not the hero.
             if (instance.hero_shadow_caster && !instance.ship_shadow_part
                 && instance.moby_light[3] < 1.5f && instance.tint[3] > 0) {
                 m_hero_centre =
@@ -695,6 +747,7 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
 
         // The body remains the projection anchor even when equipment is submitted first.
         for (const auto& instance : instances) {
+            // The anchor instance itself, when it casts the hero's shadow.
             if (instance.hero_shadow_anchor && instance.hero_shadow_caster) {
                 m_hero_centre =
                     renderer::Vec3{instance.matrix[12], instance.matrix[13], instance.matrix[14]};
@@ -744,16 +797,19 @@ void LevelScene::choose_scenery(
     constexpr float kLeaveMargin = 8.0f;  // game units past its distance before one is left out
     bool rebuilt = false;
 
+    // The ties and the shrubs each choose which of their instances to draw.
     for (std::size_t k = 0; k < m_scenery.size(); ++k) {
         Scenery& scenery = m_scenery[k];
         const Layer layer = kSceneryLayers[k];
 
+        // A layer with no instances or no draw distances is drawn as loaded.
         if (scenery.source.empty() || scenery.distances.empty()) {
             continue;
         }
 
         // Unlimited again after a distance: the instances as loaded, once.
         if (!(scale > 0.0f)) {
+            // Only a layer a distance was in use for needs setting back.
             if (!scenery.drawn.empty()) {
                 scenery.drawn.clear();
                 set_instances(layer, resident_scenery(k));
@@ -770,6 +826,7 @@ void LevelScene::choose_scenery(
         // billboards (add_shrub_effects), or are not drawn.
         const bool replayed = layer == Layer::Shrubs && shrub_draws_usable();
 
+        // With ShrubProc replayed, a shrub is drawn whole when its mesh alpha is 0x80 (opaque).
         for (std::size_t i = 0; replayed && i < scenery.source.size(); ++i) {
             const std::uint8_t drawn = m_shrub_draws[i].mesh == 0x80 ? 1 : 0;
 
@@ -777,6 +834,7 @@ void LevelScene::choose_scenery(
             scenery.drawn[i] = drawn;
         }
 
+        // Else each instance is kept by its distance from the eye, with a margin to leave.
         for (std::size_t i = 0; !replayed && i < scenery.source.size(); ++i) {
             const Vec3& centre = scenery.centres[i];
             const Vec3 to{centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]};
@@ -794,6 +852,7 @@ void LevelScene::choose_scenery(
             scenery.drawn[i] = drawn;
         }
 
+        // A layer whose drawn set did not change keeps its groups.
         if (!changed) {
             continue;
         }
@@ -815,7 +874,9 @@ std::vector<Instance> LevelScene::resident_scenery(std::size_t k) const {
 
     resident.reserve(scenery.source.size());
 
+    // Keep each instance that is drawn, not moved by the game and not hidden by a mod.
     for (std::size_t i = 0; i < scenery.source.size(); ++i) {
+        // An instance left out by distance, moved to the mobys, or hidden by a mod is not resident.
         if ((!scenery.drawn.empty() && scenery.drawn[i] == 0)
             || (i < moved.state.size() && moved.state[i] != 0) || mod_hidden(k, i)) {
             continue;
@@ -839,7 +900,9 @@ void LevelScene::move_scenery(const GameScenery& game) {
     if (game.mod_hidden_ties != m_mod_hidden_ties) {
         m_mod_hidden_ties = game.mod_hidden_ties;
 
+        // Only the ties take mod hiding, so only they are set again.
         for (std::size_t k = 0; k < m_scenery.size(); ++k) {
+            // The tie layer is set again with the new hidden list.
             if (kSceneryLayers[k] == Layer::Ties) {
                 set_instances(Layer::Ties, resident_scenery(k));
             }
@@ -853,8 +916,11 @@ void LevelScene::move_scenery(const GameScenery& game) {
         // chunk it loaded in its place): the one with as many fragments. Only that one is drawn.
         std::map<int, std::size_t> fragments;
 
+        // Count the fragments of each streamed chunk, from the largest fragment number seen.
         for (const Model& model : m_models) {
+            // Only terrain primitives carry a fragment number.
             for (const Primitive& p : model.primitives) {
+                // A terrain primitive counts towards its chunk.
                 if (p.terrain_fragment >= 0) {
                     auto& n = fragments[p.terrain_chunk];
 
@@ -865,7 +931,9 @@ void LevelScene::move_scenery(const GameScenery& game) {
 
         int chunk = -1;
 
+        // The first chunk with as many fragments as the game's records is the one drawn.
         for (const auto& [c, n] : fragments) {
+            // Only the first match is taken.
             if (n == game.terrain_occlusion.size() && chunk < 0) {
                 chunk = c;
             }
@@ -875,8 +943,11 @@ void LevelScene::move_scenery(const GameScenery& game) {
 
         m_terrain_chunk = chunk;
 
+        // Give each primitive of that chunk its fragment's word from the game.
         for (Model& model : m_models) {
+            // Every primitive of the model.
             for (Primitive& p : model.primitives) {
+                // A primitive of the drawn chunk whose fragment the game lists takes its word.
                 if (p.terrain_fragment >= 0 && p.terrain_chunk == chunk
                     && static_cast<std::size_t>(p.terrain_fragment)
                            < game.terrain_occlusion.size()) {
@@ -888,9 +959,11 @@ void LevelScene::move_scenery(const GameScenery& game) {
             }
         }
 
+        // New words or a new far cull make the cached visible lists stale.
         if (changed || game.terrain_far != m_terrain_far) {
             m_terrain_far = game.terrain_far;
 
+            // Each model's cached list is made again on its next use.
             for (auto& cached : m_pvs_models) {
                 cached.valid = false;
             }
@@ -903,12 +976,14 @@ void LevelScene::move_scenery(const GameScenery& game) {
 
     m_moved_count = 0;
 
+    // Compare each scenery layer's game matrices with the loaded ones.
     for (std::size_t k = 0; k < m_scenery.size(); ++k) {
         const Scenery& scenery = m_scenery[k];
         MovedScenery& moved = m_moved[k];
         const auto& now = game.matrices[k];
         const std::size_t count = scenery.source.size();
 
+        // A layer with no instances, or a game list of another length, is drawn as loaded.
         if (count == 0 || now.size() != count) {
             continue;
         }
@@ -918,6 +993,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
         if (moved.checked < 0) {
             std::size_t same = 0;
 
+            // Count the instances whose game translation is the loaded one (within 0.01).
             for (std::size_t i = 0; i < count; ++i) {
                 const Mat4& m = scenery.source[i].matrix;
 
@@ -927,6 +1003,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
 
             moved.checked = same * 10 >= count * 9 ? 1 : 0;
 
+            // Fewer than nine in ten matching means the game's order is not the export's.
             if (moved.checked == 0) {
                 log::warn(
                     "{}: {} of {} game matrices are the loaded instances'; drawn as loaded",
@@ -943,6 +1020,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
             moved.lit_points.assign(count, {});
         }
 
+        // A layer whose matrices did not match the first time stays as loaded.
         if (moved.checked == 0) {
             continue;
         }
@@ -957,12 +1035,15 @@ void LevelScene::move_scenery(const GameScenery& game) {
         const auto& hidden = ties ? game.tie_hidden : game.shrub_hidden;
         bool changed = false;
 
+        // Sort each instance: as loaded (0), moved (1), or zeroed or hidden by the game (2).
         for (std::size_t i = 0; i < count; ++i) {
             const Mat4& m = scenery.source[i].matrix;
             const auto& g = now[i];
             bool zero = true, same = true;
 
+            // The game's matrix is three rows of four columns; the scene's is 4 by 4.
             for (std::size_t c = 0; c < 4; ++c) {
+                // Zero unless a column other than the translation has a nonzero entry.
                 for (std::size_t r = 0; r < 3; ++r) {
                     const float v = g[c * 3 + r];
 
@@ -979,8 +1060,11 @@ void LevelScene::move_scenery(const GameScenery& game) {
             moved.state[i] = state;
             Mat4& w = moved.matrix[i];
 
+            // A moved instance takes the game's matrix, made 4 by 4.
             if (state == 1) {
+                // Copy the three rows of each column, then the fourth row of an affine matrix.
                 for (std::size_t c = 0; c < 4; ++c) {
+                    // One entry of the column.
                     for (std::size_t r = 0; r < 3; ++r) {
                         w[c * 4 + r] = g[c * 3 + r];
                     }
@@ -997,6 +1081,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
                 const std::uint16_t list = shrub_listed ? game.shrub_lights[i] : 0xFFFF;
                 std::array<float, 32> key{};
 
+                // Each nibble of the list names a point light (0xF ends it, four at most).
                 for (std::uint16_t l = list, n = 0; (l & 0xF) != 0xF && n < 4; l >>= 4, ++n) {
                     std::copy_n(m_point_lights.data() + 8 * (l & 7), 8, key.data() + 8 * n);
                 }
@@ -1008,6 +1093,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
                     shrub_listed ? game.shrub_spheres[i] : std::array<float, 4>{};
                 key[31] = static_cast<float>(list);
 
+                // The same set, matrix and lights as last time: its colours are already right.
                 if (moved.lit_set[i] == set
                     && (set == 0xFF || (moved.lit[i] == where && moved.lit_points[i] == key))) {
                     continue;
@@ -1020,6 +1106,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
                 continue;
             }
 
+            // Only a tie that is drawn and has relight data goes on.
             if (!ties || i >= m_tie_relight.size() || state == 2) {
                 continue;
             }
@@ -1030,10 +1117,12 @@ void LevelScene::move_scenery(const GameScenery& game) {
             std::array<float, 32> key{};
             std::size_t lights = 0;
 
+            // Each nibble of the list names a point light (0xF ends it, four at most).
             for (std::uint16_t list = listed ? game.tie_lights[i] : 0xFFFF; lights < 4;
                  list >>= 4) {
                 const std::size_t slot = list & 0xF;
 
+                // 0xF ends the list.
                 if (slot == 0xF) {
                     break;
                 }
@@ -1052,11 +1141,13 @@ void LevelScene::move_scenery(const GameScenery& game) {
             const std::uint8_t set = state == 1 || lights > 0 ? m_tie_relight[i].light_set : 0xFF;
             const Mat4& where = state == 1 ? w : m;
 
+            // The same set, matrix and lights as last time: its colours are already right.
             if (moved.lit_set[i] == set
                 && (set == 0xFF || (moved.lit[i] == where && moved.lit_points[i] == key))) {
                 continue;
             }
 
+            // Neither moved nor reached: the colours as loaded.
             if (set == 0xFF) {
                 relight_moved_tie(i, nullptr);
             } else {
@@ -1073,6 +1164,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
             moved.lit_points[i] = key;
         }
 
+        // A layer whose states changed is set again without the moved and hidden ones.
         if (changed) {
             set_instances(kSceneryLayers[k], resident_scenery(k));
         }
@@ -1090,6 +1182,7 @@ void LevelScene::relight_moved_tie(
     const Instance& instance = m_scenery[0].source[i];
     const TieRelight& relight = m_tie_relight[i];
 
+    // No light texture, an unlit tie, or relight data out of range: nothing to relight.
     if (m_lights == 0 || instance.lights < 0 || relight.cls < 0
         || static_cast<std::size_t>(relight.cls) >= m_tie_relight_classes.size()
         || static_cast<std::size_t>(relight.first) + relight.count > m_tie_slots.size()) {
@@ -1100,12 +1193,14 @@ void LevelScene::relight_moved_tie(
     const std::size_t first = static_cast<std::size_t>(instance.lights);
     const std::size_t count = cls.vertices.size() / 5;
 
+    // A class whose colours would run past the level's has nothing to send.
     if (first + count > m_light_colours.size()) {
         return;
     }
 
     std::vector<std::uint32_t> colours;
 
+    // With a place and the game's light bank, light it as the game does; else the loaded colours.
     if (matrix != nullptr && m_light_sets.size() == std::size_t{16} * 16) {
         relight_tie(
             cls,
@@ -1124,6 +1219,7 @@ void LevelScene::relight_moved_tie(
 }
 
 void LevelScene::upload_light_colours(std::size_t first, std::span<const std::uint32_t> colours) {
+    // Nothing to send, or a span past the texture's texels.
     if (colours.empty() || first + colours.size() > m_light_texels.size()) {
         return;
     }
@@ -1135,6 +1231,7 @@ void LevelScene::upload_light_colours(std::size_t first, std::span<const std::ui
 }
 
 void LevelScene::flush_light_colours() {
+    // No colours changed since the last flush.
     if (m_light_dirty.empty()) {
         return;
     }
@@ -1148,6 +1245,7 @@ void LevelScene::flush_light_colours() {
     const auto upload = [&](std::size_t from, std::size_t to) {
         const std::size_t first_row = from / width, last_row = (to - 1) / width;
 
+        // A span within one row is sent as it is; one across rows sends its whole rows.
         if (first_row == last_row) {
             glTexSubImage2D(
                 GL_TEXTURE_2D,
@@ -1177,7 +1275,9 @@ void LevelScene::flush_light_colours() {
     };
     std::size_t from = m_light_dirty.front().first, to = m_light_dirty.front().second;
 
+    // Merge the sorted spans, sending a run when the next one starts more than a row away.
     for (const auto& [a, b] : m_light_dirty) {
+        // Too far from the run: send the run and start a new one here.
         if (a > to + width) {
             upload(from, to);
             from = a;
@@ -1197,6 +1297,7 @@ void LevelScene::relight_shrub(
     const Instance& instance = m_scenery[1].source[i];
     const LevelData::ShrubRelight& relight = m_shrub_relight[i];
 
+    // No light texture, an unlit shrub, or relight data out of range: nothing to relight.
     if (m_lights == 0 || instance.lights < 0 || relight.cls < 0
         || static_cast<std::size_t>(relight.cls) >= m_shrub_relight_classes.size()) {
         return;
@@ -1204,12 +1305,14 @@ void LevelScene::relight_shrub(
 
     const std::size_t first = static_cast<std::size_t>(instance.lights);
 
+    // A shrub's 24 colours would run past the level's.
     if (first + 24 > m_light_colours.size()) {
         return;
     }
 
     std::array<std::uint32_t, 24> colours{};
 
+    // With a place and the game's light bank, light it as the game does; else the loaded colours.
     if (matrix != nullptr && m_light_sets.size() == std::size_t{16} * 16) {
         // Ratchet & Clank's LightShrubs, which Going Commando's (0x2E2C38) is instruction for
         // instruction, point lights merged from the run-time record's centre and list.
@@ -1222,7 +1325,9 @@ void LevelScene::relight_shrub(
         );
         geo::ShrubInstance inst;
 
+        // The scene's matrix, column by column, into the game's shrub record.
         for (std::size_t c = 0; c < 4; ++c) {
+            // One entry of the column.
             for (std::size_t r = 0; r < 4; ++r) {
                 inst.matrix[c][r] = (*matrix)[c * 4 + r];
             }
@@ -1233,6 +1338,7 @@ void LevelScene::relight_shrub(
         inst.dir_lights = relight.select;
         geo::LightBank bank;
 
+        // The game's 16 directional light sets.
         for (std::size_t s = 0; s < 16 && s < bank.sets.size(); ++s) {
             std::memcpy(&bank.sets[s], m_light_sets.data() + 16 * s, sizeof(geo::DirLightSet));
         }
@@ -1245,6 +1351,7 @@ void LevelScene::relight_shrub(
             cls, inst, bank, geo::ShrubPointLights{&points, list, &centre}
         );
 
+        // Pack each colour as RGBA bytes, red lowest.
         for (std::size_t j = 0; j < 24; ++j) {
             colours[j] = static_cast<std::uint32_t>(palette[j][0])
                          | static_cast<std::uint32_t>(palette[j][1]) << 8
@@ -1265,6 +1372,7 @@ void LevelScene::add_moved_scenery(
     const std::array<bool, 2>& layers,
     const std::function<Mat4(std::size_t, std::size_t, const Mat4&)>& at
 ) const {
+    // Each scenery layer the game ran this tick adds its moved instances.
     for (std::size_t k = 0; k < m_scenery.size(); ++k) {
         // A layer whose pass the game did not run this tick (the vendor's frozen world) has none.
         if (k >= layers.size() || !layers[k]) {
@@ -1274,7 +1382,9 @@ void LevelScene::add_moved_scenery(
         const Scenery& scenery = m_scenery[k];
         const MovedScenery& moved = m_moved[k];
 
+        // Each instance the game moved and that is drawn.
         for (std::size_t i = 0; i < moved.state.size() && i < scenery.source.size(); ++i) {
+            // Only moved (state 1), drawn and not mod-hidden instances join the mobys.
             if (moved.state[i] != 1 || (!scenery.drawn.empty() && scenery.drawn[i] == 0)
                 || mod_hidden(k, i)) {
                 continue;
@@ -1305,12 +1415,14 @@ void LevelScene::set_shrub_draws(std::vector<ShrubDraw> draws) {
 }
 
 void LevelScene::add_shrub_effects(std::vector<Instance>& live) const {
+    // Without ShrubProc's choices for every shrub there are no fading shrubs or billboards.
     if (!shrub_draws_usable()) {
         return;
     }
 
     const auto& source = m_scenery[1].source;
 
+    // Each shrub ShrubProc does not draw whole may add a fading mesh and a billboard.
     for (std::size_t i = 0; i < source.size(); ++i) {
         const ShrubDraw& draw = m_shrub_draws[i];
 
@@ -1399,6 +1511,7 @@ bool LevelScene::rewrite_mobys(const std::vector<Instance>& instances) {
             || std::memcmp(layout.spheres[n].data(), sphere.data(), sizeof(sphere)) != 0;
         g.cpu_instances[slot] = data;
 
+        // Floating mobys keep their ids in step with their place.
         if (g.floats_on_water) {
             g.floating_ids[slot] = instances[n].temporal_id;
         }
@@ -1437,10 +1550,12 @@ void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
     // The CPU time of the joint palette's upload, every frame the mobys move.
     const stats::Scope pass("moby palette");
 
+    // No joints this frame: the texture keeps the last palette.
     if (matrices.empty()) {
         return;
     }
 
+    // The texture is made on first use, read texel for texel with no filtering.
     if (m_palette == 0) {
         glGenTextures(1, &m_palette);
         glBindTexture(GL_TEXTURE_2D, m_palette);
@@ -1468,6 +1583,7 @@ void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
     static const bool& full_upload =
         stats::probe("OPENRAC_VK_PALETTE_PARTIAL_OFF", "Upload complete Vulkan joint palettes");
 
+    // On Vulkan, with the same row count, only the rows that changed are sent.
     if (gl::is_vulkan() && renderer::render_opt::enabled(renderer::render_opt::Opt::MobyPoseInPlace)
         && rows <= m_palette_rows && m_palette_data.size() == rows * kPerRow) {
         std::array<JointColumns, kPerRow> last{};
@@ -1478,10 +1594,12 @@ void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
         std::size_t run_count = 0;
         std::size_t changed_rows = 0;
 
+        // Compare each row with what the texture holds; the last row is padded with zeros.
         for (std::size_t row = 0; row < rows; ++row) {
             const auto* source = row + 1 == rows ? last.data() : matrices.data() + row * kPerRow;
             auto* previous = m_palette_data.data() + row * kPerRow;
 
+            // An unchanged row is not sent.
             if (std::memcmp(source, previous, sizeof(last)) == 0) {
                 continue;
             }
@@ -1489,12 +1607,16 @@ void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
             std::copy_n(source, kPerRow, previous);
             ++changed_rows;
 
+            // Up to eight runs of changed rows are kept; past that, the count says there were more.
             if (run_count <= runs.size()) {
+                // A row right after the last run extends it.
                 if (run_count != 0 && runs[run_count - 1].second == row) {
                     runs[run_count - 1].second = row + 1;
                 } else if (run_count < runs.size()) {
+                    // A new run, while there is room for one.
                     runs[run_count++] = {row, row + 1};
                 } else {
+                    // No room: count it, so the upload falls back to whole rows.
                     ++run_count;
                 }
             }
@@ -1519,7 +1641,9 @@ void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
             );
         };
 
+        // Few runs of few rows: send each run; else send every row in one call.
         if (sparse) {
+            // One upload call per run.
             for (const auto& [first, end] : std::span(runs).first(run_count)) {
                 upload_rows(first, end);
             }

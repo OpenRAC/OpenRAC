@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Static shadow-cache decisions and graph-backed updates/copies, retaining the existing cascade keys.
+// The static shadow cache, a slice of LevelScene (level_renderer.h): static shadow-cache decisions
+// and graph-backed updates/copies, retaining the existing cascade keys. The cache is Vulkan only;
+// on other back ends draw_cached_cascades draws nothing from it.
+
 #include <memory>
 #include <stdexcept>
 #include <string>

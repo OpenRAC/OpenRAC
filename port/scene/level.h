@@ -63,10 +63,15 @@ inline constexpr int kManifestFormat = 4;
 // in the flights too.
 inline constexpr int kManifestFormatNewest = 22;
 
+// One vertex of the level's shared vertex array, as every model's primitives index it.
 struct Vertex {
+    // Position in the model's own space, game axes.
     float position[3];
+    // Unit normal in the model's own space.
     float normal[3];
+    // Texture coordinates.
     float uv[2];
+    // Vertex colour, RGBA as floats.
     float colour[4];
     // A moby vertex's skin: up to four joints of its class and their weights (summing to 1; all
     // 0 for a vertex that is not skinned). The joints are the game's joint numbers.
@@ -77,6 +82,8 @@ struct Vertex {
     float light_slot;
 };
 
+// One material of the level: its texture, how it is blended and the enhanced renderer's emission
+// and bake settings.
 struct Material {
     int image = -1;       // index into LevelData::images; -1 draws white
     bool metal = false;   // a metal packet's chrome or glass map (metal_*): drawn in the shine pass
@@ -92,13 +99,19 @@ struct Material {
     bool authored_emission = false;
     // Optional absolute texture multiplier for baking; absent uses runtime emission.
     std::optional<float> bake_intensity;
+    // The baker's constant linear emitted RGB for this material's mesh (emission.bake_mode "mesh").
     std::optional<Vec3> bake_mesh_rgb;
+    // Whether the baker's emission follows the cutout mask (emission.bake_use_cutout).
     bool bake_use_cutout = true;
     std::optional<int> source_slot;  // Original glTF slot, or -1 for its implicit material.
+    // Index into LevelData::images of the emission texture; -1 none.
     int emission_image = -1;
+    // Whether emission is multiplied by the vertex colour (emission.vertex_colour).
     bool emission_vertex_colour = false;
+    // Whether the baker averages the emission over the texture (emission.average_for_bake).
     bool average_emission_for_bake = true;
     float emission_contrast = 1;  // Luminance power curve around linear middle grey (0.18).
+    // Multiplier on the diffuse (lit) colour; 0 leaves only emission.
     float diffuse_scale = 1;
     std::string name;  // Authored material identity, including distinct chrome and glass maps.
 };
@@ -108,15 +121,22 @@ inline bool is_retail_chrome(bool metal, std::string_view name) {
     return metal && name == "metal_chrome";
 }
 
+// One draw of a model: a range of LevelData::indices drawn with one material.
 struct Primitive {
+    // First index of the range in LevelData::indices.
     std::uint32_t first_index = 0;
+    // Number of indices in the range.
     std::uint32_t index_count = 0;
+    // Index into LevelData::materials.
     int material = 0;
     int shell = -1;  // a sky's: the game's shell number (its node Sky_N), for the shell's matrix
+    // A terrain primitive's fragment number; -1 for other layers.
     int terrain_fragment = -1;
     // The streamed chunk the fragment belongs to (Going Commando's levels, node Terrain_cN_MMM):
     // 0 the level's own terrain. The game draws one chunk's fragments at a time.
     int terrain_chunk = 0;
+    // The fragment's visibility word in the PVS mask (Pvs::visible); Pvs::always for anything
+    // unmapped.
     std::uint16_t occlusion = Pvs::always;
     // Whether any of its vertices is a glow packet's (light slot -2, mesh.vert): only those can be
     // drawn by the mobys' glow pass, which leaves the others out (LevelScene::upload sets it).
@@ -129,11 +149,15 @@ struct Primitive {
     bool enhanced_only = false;    // Standard replacement for geometry found only in a retail pass.
     int appearance_material = -1;  // Chrome coverage follows this editable colour/replacement slot.
 
+    // Returns the material slot the appearance settings apply to: appearance_material if set, else
+    // material.
     int appearance_slot() const {
         return appearance_material >= 0 ? appearance_material : material;
     }
 };
 
+// Returns whether `primitive` with `material` is drawn in this pass. Enhanced draws (`enhanced` and
+// not `original`) skip the retail chrome maps; the others skip the enhanced-only geometry.
 inline bool material_pass_visible(
     const Primitive& primitive, const Material& material, bool enhanced, bool original = false
 ) {
@@ -143,27 +167,42 @@ inline bool material_pass_visible(
 
 // Original joint identity and bind frame, retained for bone attachments and viewer diagnostics.
 struct ModelJoint {
+    // The joint's name in the model file.
     std::string name;
+    // The joint's bind matrix.
     Mat4 bind = renderer::identity();
+    // Index of the parent joint in Model::bones; -1 for a root.
     int parent = -1;
 };
 
+// One mesh class of the level (a tie, shrub or moby class, the terrain or the sky), loaded from one
+// glTF file.
 struct Model {
+    // The file's name, for logs and the picker.
     std::string name;
+    // The draws that make it up.
     std::vector<Primitive> primitives;
+    // The low corner of its vertices' bounds, in its own space.
     Vec3 min{};
+    // The high corner of its vertices' bounds, in its own space.
     Vec3 max{};
     std::vector<ModelJoint> bones;  // Indexed by the same joint number as skin weights.
     int joints = 0;                 // a skinned mesh: one past the highest joint its vertices use
     // Optional exported idle animation for a render-only replacement, sampled at 60 Hz.
     std::vector<std::vector<Mat4>> preview_poses;
+    // The bounds of the preview poses, when preview_bounds is true.
     Vec3 preview_min{}, preview_max{};
+    // True once preview_min and preview_max hold the bounds of the preview poses.
     bool preview_bounds = false;
 };
 
+// One placed copy of a model: a tie, shrub, moby, terrain or sky instance.
 struct Instance {
+    // Index into LevelData::models.
     std::uint32_t model = 0;
+    // Model to world matrix, game axes, column-major.
     Mat4 matrix = renderer::identity();
+    // RGBA multiplier on the model's colour.
     std::array<float, 4> tint{1.0f, 1.0f, 1.0f, 1.0f};
     // A live moby's joint palette: the first of its matrices in the scene's palette
     // (LevelScene::set_palette); -1 draws the mesh as stored (its bind pose).
@@ -193,6 +232,7 @@ struct Instance {
     bool stand_in = false;  // missing mesh: a debug box must never enter transport
     // Game-maintained animated bound, already in world units; zero radius is unknown.
     std::array<float, 4> world_sphere{};
+    // Its visibility word in the PVS mask (Pvs::visible); Pvs::always draws it from everywhere.
     std::uint16_t occlusion = Pvs::always;
     std::uint64_t temporal_id = 0;    // Stable live-object identity; zero has no temporal history.
     bool hero_shadow_anchor = false;  // Body transform centres the shared map, never an attachment.
@@ -239,14 +279,23 @@ constexpr int pack_moby_lights(int lights, std::uint16_t material) {
     return lights < 0 && material != 0 ? lights - kMobyMaterialLightsStep * material : lights;
 }
 
+// A mod's rigid prop animation (animated.json): a spin about an axis and a back and forth move
+// along another, both driven by time.
 struct SpinAnimation {
     std::size_t instance = 0;  // Index in Layer::Animated.
+    // The world-space axis it spins about.
     Vec3 axis{0.0f, 0.0f, 1.0f};
+    // Spin speed.
     float radians_per_second = 0.0f;
+    // Spin angle at time 0, in radians.
     float phase = 0.0f;
+    // The world-space direction it moves along.
     Vec3 move_axis{0.0f, 0.0f, 0.0f};
+    // How far it moves each way from its placed position; 0 for no move.
     float move_distance = 0.0f;
+    // Speed of the move's sine wave.
     float move_radians_per_second = 0.0f;
+    // Phase of the move's sine wave at time 0, in radians.
     float move_phase = 0.0f;
 };
 
@@ -261,21 +310,31 @@ enum class Layer : std::uint8_t {
     Count
 };
 
+// The number of layers, for arrays indexed by Layer.
 inline constexpr std::size_t kLayerCount = static_cast<std::size_t>(Layer::Count);
 
+// Returns the layer's name as the viewer shows it.
 const char* layer_name(Layer layer);
 
 struct MaterialAssets;
 struct MaterialBindings;
 
+// A directional light's settings from the level's directional-lighting.json; an unset field keeps
+// the renderer's default.
 struct DirectionalLightDefaults {
+    // The highest intensity the file may set.
     static constexpr float kMaxIntensity = 64.f;
+    // Linear colour, each channel 0 to 1.
     std::optional<renderer::Vec3> colour;
     std::optional<renderer::Vec3> direction;  // Ray travel in world space.
+    // How far the light's shadow map reaches, in world units.
     std::optional<float> shadow_distance;
+    // Multiplier on the colour, 0 to kMaxIntensity.
     float intensity = 1.f;
 };
 
+// Everything one level holds for the viewer and the game's renderer: meshes, textures, placements
+// and the lighting data, filled by load_level.
 struct LevelData {
     std::shared_ptr<const MaterialAssets>
         material_assets;  // Immutable identities, hashed once at load.
@@ -283,10 +342,15 @@ struct LevelData {
         material_bindings;       // Shared runtime/baker resolved values.
     std::string material_error;  // Optional override failure; original surfaces remain available.
 
+    // The level's precomputed visibility grid.
     Pvs pvs;
+    // Whether directional-lighting.json turns the fill light on.
     bool fill_light = false;
+    // The main and the fill light's settings from directional-lighting.json.
     std::array<DirectionalLightDefaults, 2> directional_lights;
+    // The settings from atmosphere.json; null when the level has none.
     std::shared_ptr<const renderer::AtmosphereSettings> atmosphere;
+    // The level's export folder.
     std::filesystem::path dir;
     // A mod's folder for this level (the --mods folder's level_NN, extractor/overrides.py): a mesh or
     // texture there is read in place of the level's own of the same path (an upscaled texture, a
@@ -296,16 +360,24 @@ struct LevelData {
     // section 3), the first searched first and all before `overrides`; their classes.json adds
     // render classes.
     std::vector<std::filesystem::path> mod_roots;
+    // How many models a mod folder replaced.
     int overridden_models = 0;
+    // How many images a mod folder replaced.
     int overridden_images = 0;
     std::string game;  // Manifest game identity for optional authored material profiles.
+    // The game's level number; -1 when unknown.
     int level = -1;
     // Authored animated surfaces exported for static transport, never drawn twice.
     std::vector<Instance> bake_surfaces;
+    // Every mesh's vertices, in one array.
     std::vector<Vertex> vertices;
+    // Every mesh's indices, into vertices.
     std::vector<std::uint32_t> indices;
+    // Every loaded mesh class.
     std::vector<Model> models;
+    // Every material, as Primitive::material indexes them.
     std::vector<Material> materials;
+    // Every texture, as Material::image indexes them.
     std::vector<renderer::Rgba8Image> images;
     // Parallel to images (or shorter): a texture pack's animated replacement of each, or null.
     std::vector<std::shared_ptr<const renderer::texture_pack::Animation>> image_animations;
@@ -318,10 +390,12 @@ struct LevelData {
     // Parallel to images (or shorter): for one a texture pack replaced, the original's material
     // identity (materials::texture_identity), so that material rules still find it; else empty.
     std::vector<std::string> image_identities;
+    // Parallel to images: the file each was read from.
     std::vector<std::string> image_paths;
     // Parallel to images: whether some texel is below full alpha (under the chip's 0x80), which
     // the GS blends however the export's alpha mode reads (material_index).
     std::vector<bool> translucent_images;
+    // The placed instances, one list per layer.
     std::array<std::vector<Instance>, kLayerCount> instances;
     // Mod-only rigid prop animation. Empty for retail levels and mods without animated.json.
     std::vector<SpinAnimation> spins;
@@ -353,12 +427,17 @@ struct LevelData {
     // (format 17): the classes' 24 normals (s16 x, y, z, w), and per shrub its class's entry there
     // (-1 none), its base colour and its light set select (parallel to the shrubs; empty without).
     struct ShrubRelight {
+        // The class's entry in shrub_relight_classes; -1 none.
         int cls = -1;
+        // The shrub's base colour.
         std::array<std::int32_t, 3> colour{};
+        // Its light set select.
         std::int32_t select = 0;
     };
 
+    // Per class, its 24 normals (s16 x, y, z, w).
     std::vector<std::array<std::array<std::int16_t, 4>, 24>> shrub_relight_classes;
+    // Per shrub, parallel to the shrubs.
     std::vector<ShrubRelight> shrub_relight;
     // The level's 16 directional light sets (manifest "lights"): per set colour A (w = back
     // factor), direction A, colour B, direction B; empty when the export has none.
@@ -366,8 +445,11 @@ struct LevelData {
     std::array<float, 3> background{0.0f, 0.0f, 0.0f};  // where no sky shell covers
     // Editor's static sky-shell panorama, separate from uploaded mesh textures.
     renderer::Rgba8Image sky_panorama;
+    // The low corner of everything placed, in world space.
     Vec3 bounds_min{};
+    // The high corner of everything placed, in world space.
     Vec3 bounds_max{};
+    // How many textures could not be read.
     int missing_images = 0;
     // A texture the game swaps in place (manifest "ship_paints": Going Commando's ship paint jobs,
     // which the game loads over one texture): the image the faces use (-1 none) and each one it can
@@ -415,6 +497,10 @@ std::optional<std::uint32_t> load_model(
     const std::filesystem::path& path, LevelData& level, std::string& error
 );
 
+// Reads the animation named `clip` from the glTF file at `path` and samples it at 60 Hz into
+// `model`'s preview poses and bounds. False when the file, its skin or the clip cannot be read,
+// leaving `model` as it was. `geometry`, the level holding the model's vertices, is needed for the
+// bounds.
 bool load_preview_animation(
     const std::filesystem::path& path,
     Model& model,

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
-// Private preview graphics resources, consumed only after the game's render worker has finished.
+//
+// ObjectPreview from object_preview.h: its private target, shader, buffers and textures, and the
+// passes that draw the selection. These resources are used only after the game's render worker
+// has finished. The mesh copy, posing and orbit camera are in object_preview_mesh.cpp.
+
 #include "scene/object_preview.h"
 
 #include <algorithm>
@@ -38,6 +42,7 @@ Result<void> ObjectPreview::select(PreviewMesh mesh, std::unique_ptr<PreviewLigh
 
     std::string error;
 
+    // A shader that fails to build leaves nothing to draw with; report its log.
     if (!m_shader.build(
             "object viewer", shaders::object_preview_vert, preview_fragment(lighting.get()), error
         )) {
@@ -73,6 +78,7 @@ void ObjectPreview::upload_vertices() {
         offsetof(scene::Vertex, colour)
     };
 
+    // Point each vertex attribute (position, normal, uv, colour) at its field of scene::Vertex.
     for (unsigned i = 0; i < kSizes.size(); ++i) {
         glEnableVertexAttribArray(i);
         glVertexAttribPointer(
@@ -95,6 +101,7 @@ void ObjectPreview::upload_images() {
 
     glActiveTexture(GL_TEXTURE0);
 
+    // Upload each material image, then the 1x1 white fallback in the last slot.
     for (std::size_t i = 0; i < m_images.size(); ++i) {
         auto& image = m_images[i];
 
@@ -123,6 +130,7 @@ Result<void> ObjectPreview::pose(
 ) {
     auto result = preview_pose(m_mesh, instance, palette);
 
+    // A rejected palette keeps the old pose on the GPU too.
     if (result) {
         upload_vertices();
     }
@@ -143,6 +151,7 @@ bool ObjectPreview::update_material(
 ) {
     auto& part = m_mesh.parts[index];
 
+    // Only uniforms change live; a different texture needs a new snapshot, so the caller reselects.
     if (part.source_image != material.image || part.source_emission != material.emission_image) {
         return false;
     }
@@ -160,15 +169,18 @@ bool ObjectPreview::update_material(
 void ObjectPreview::draw_parts(bool transparent) {
     glUniform1i(m_shader.uniform("material_transparent"), transparent);
 
+    // Each part is one material run drawn with its own textures and uniforms.
     for (const auto& part : m_mesh.parts) {
         const auto& material = part.material;
         const bool glass = part.optics && part.optics->glass;
 
+        // The opaque pass skips glass and blended runs; the transparent one draws them and cutouts.
         if (transparent ? (!glass && !material.blend && !material.cutout)
                         : (glass || material.blend)) {
             continue;
         }
 
+        // Unit 0 takes the colour image, unit 1 the emission one; a missing one takes the fallback.
         for (unsigned unit = 0; unit < 2; ++unit) {
             const int image = unit == 0 ? material.image : material.emission_image;
             const auto index = image >= 0 ? std::size_t(image) : m_images.size() - 1;
@@ -199,6 +211,7 @@ void ObjectPreview::draw_parts(bool transparent) {
         glUniform1i(m_shader.uniform("studio_material"), part.optics.has_value());
         glUniform1i(m_shader.uniform("studio_glass"), glass);
 
+        // Studio optics are set only on parts the material studio has edited.
         if (part.optics) {
             const auto& optics = *part.optics;
 
@@ -216,6 +229,7 @@ void ObjectPreview::draw_parts(bool transparent) {
                 optics.strength
             );
 
+            // Glass adds its transmission tint and how its texture and reflection show.
             if (optics.glass) {
                 const auto& pane = *optics.glass;
 
@@ -286,10 +300,12 @@ void ObjectPreview::bind_target(const renderer::Camera& camera, int width, int h
 
 // The optional prepass supplies complete Forward+ masks without changing colour/alpha handling.
 void ObjectPreview::draw_surfaces(const renderer::Camera& camera, int width, int height) {
+    // The lighting provider binds its uniforms in their non-opaque form for the depth prepass.
     if (m_lighting) {
         m_lighting->bind(m_shader, camera, false);
     }
 
+    // A provider that culls lights by depth gets a depth-only pass first, with colour writes off.
     if (m_lighting && m_lighting->wants_depth()) {
         glUniform1i(m_shader.uniform("preview_depth_only"), 1);
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
@@ -302,6 +318,7 @@ void ObjectPreview::draw_surfaces(const renderer::Camera& camera, int width, int
 
     glUniform1i(m_shader.uniform("preview_depth_only"), 0);
 
+    // Rebind the provider in its opaque form for the opaque colour pass.
     if (m_lighting) {
         m_lighting->bind(m_shader, camera, true);
     }
@@ -314,6 +331,7 @@ void ObjectPreview::draw_surfaces(const renderer::Camera& camera, int width, int
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
 
+    // Rebind the provider in its non-opaque form for the transparent pass.
     if (m_lighting) {
         m_lighting->bind(m_shader, camera, false);
     }
@@ -324,6 +342,7 @@ void ObjectPreview::draw_surfaces(const renderer::Camera& camera, int width, int
 
 // Size resources and draw using either neutral shading or the registered optional provider.
 Result<void> ObjectPreview::draw(int width, int height, const PreviewOrbit& orbit) {
+    // Nothing has been selected, so there is no mesh to draw.
     if (!m_vao) {
         return unexpected(Error{"no object is selected in the object viewer"});
     }
@@ -335,7 +354,9 @@ Result<void> ObjectPreview::draw(int width, int height, const PreviewOrbit& orbi
     width = std::max(64, int(float(width) * resize));
     height = std::max(64, int(float(height) * resize));
 
+    // Remake the private target only when its size changes.
     if (m_target.width() != width || m_target.height() != height) {
+        // A target that cannot be made has nowhere to draw.
         if (!m_target.create(width, height, error, 1, true)) {
             return unexpected(Error{error});
         }
@@ -343,6 +364,7 @@ Result<void> ObjectPreview::draw(int width, int height, const PreviewOrbit& orbi
 
     const auto camera = orbit.camera(float(width) / float(height));
 
+    // The provider updates its private resources once per drawn frame.
     if (m_lighting) {
         m_lighting->prepare(++m_frame);
     }
@@ -350,6 +372,7 @@ Result<void> ObjectPreview::draw(int width, int height, const PreviewOrbit& orbi
     bind_target(camera, width, height);
     Result<void> result;
 
+    // A failed pass throws; restore the write masks so the overlay's later drawing still shows.
     try {
         draw_surfaces(camera, width, height);
     } catch (const std::exception& failure) {
@@ -371,12 +394,14 @@ void ObjectPreview::release() {
         m_target.release();
         m_shader.release();
 
+        // The provider frees its own graphics objects before it goes.
         if (m_lighting) {
             m_lighting->release();
         }
 
         m_lighting.reset();
 
+        // Free each uploaded material texture, the fallback included.
         for (const auto& image : m_images) {
             glDeleteTextures(1, &image.name);
         }

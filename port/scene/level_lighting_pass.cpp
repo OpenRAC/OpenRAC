@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// LevelScene's lighting, part of level_renderer.h: the early lighting pass and the uniforms the
+// lit shaders read (light sets, point lights, sun, hero and cloud shadows, the atmosphere).
 
 #include <algorithm>
 #include <cmath>
@@ -50,11 +53,14 @@ std::span<const unsigned> LevelScene::opaque_colour_buffers(
 void LevelScene::bind_shadow_atlas(const renderer::Shader& shader) const {
     glUniform1i(shader.uniform("shadow_atlas_enabled"), m_shadow_atlas_active ? 1 : 0);
 
+    // The atlas's five rectangles go up only when the shadows share one atlas.
     if (m_shadow_atlas_active) {
         const auto packed = [this] {
             std::array<float, 20> result{};
 
+            // Pack the rectangles as five vec4s, one row each.
             for (unsigned i = 0; i < 5; ++i) {
+                // A rectangle's four integers, in the order the shader reads them.
                 for (unsigned j = 0; j < 4; ++j) {
                     result[4 * i + j] = static_cast<float>(m_shadow_layout.rects[i][j]);
                 }
@@ -67,6 +73,7 @@ void LevelScene::bind_shadow_atlas(const renderer::Shader& shader) const {
 }
 
 void LevelScene::bind_hero_shadow(const renderer::Shader& shader) const {
+    // Hero shadows exist only with enhanced rendering; the classic shaders have no such uniforms.
     if (!enhanced_rendering_available()) {
         return;
     }
@@ -78,6 +85,7 @@ void LevelScene::bind_hero_shadow(const renderer::Shader& shader) const {
     glUniform1i(shader.uniform("hero_shadow_map"), 6);
     glUniformMatrix4fv(shader.uniform("hero_shadow_matrix"), 1, GL_FALSE, m_hero_matrix.data());
 
+    // The hero's map is bound only once it has been drawn: the atlas, or its own map.
     if (m_hero_ready) {
         glActiveTexture(GL_TEXTURE0 + 6);
         glBindTexture(
@@ -93,6 +101,7 @@ std::string LevelScene::atmosphere_source() const {
 }
 
 void LevelScene::bind_atmosphere(const renderer::Shader& shader) const {
+    // Without a lighting hook the atmosphere has nothing to bind.
     if (m_lighting) {
         m_lighting->bind_atmosphere(shader);
     }
@@ -112,12 +121,14 @@ std::optional<renderer::Vec3> LevelScene::authored_light_direction(bool fill) co
 void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
     const auto classic = shader.uniform("light_sets");
 
+    // The classic light sets go up only to shaders that read them, and only when all 16 are set.
     if (classic >= 0 && m_light_sets.size() == 16 * 16) {
         glUniform4fv(classic, 64, m_light_sets.data());
     }
 
     const auto enhanced = shader.uniform("level_directional_lights");
 
+    // A shader without Enhanced direct lights has nothing more to bind.
     if (enhanced < 0) {
         return;
     }
@@ -127,6 +138,7 @@ void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
     const auto scales = gains.value_or(std::array{1.f, 1.f});
     auto lights = m_level_directional_lights;
 
+    // A fill direction set from outside replaces the level's own (floats 12 to 14).
     if (m_fill_direction_override) {
         std::ranges::copy(*m_fill_direction_override, lights.begin() + 12);
     }
@@ -151,6 +163,7 @@ void LevelScene::bind_surface_lighting(
     bind_light_sets(shader);
     std::array<float, 32> positions{}, colours{};
 
+    // Split the eight point lights (colour, then position and radius) into two arrays.
     for (std::size_t i = 0; i < 8; ++i) {
         std::copy_n(m_point_lights.data() + i * 8, 4, colours.data() + i * 4);
         std::copy_n(m_point_lights.data() + i * 8 + 4, 4, positions.data() + i * 4);
@@ -159,6 +172,7 @@ void LevelScene::bind_surface_lighting(
     glUniform4fv(shader.uniform("probe_point_position"), 8, positions.data());
     glUniform4fv(shader.uniform("probe_point_colour"), 8, colours.data());
 
+    // The lighting hook binds its terrain lighting for this camera.
     if (m_lighting) {
         m_lighting->bind(shader, Layer::Terrain, true, &camera, false);
     }
@@ -169,6 +183,7 @@ void LevelScene::bind_surface_lighting(
 void LevelScene::bind_sun_shadow(
     const renderer::Shader& shader, const renderer::Camera& camera, renderer::ShadowFilter filter
 ) const {
+    // Sun shadows exist only with enhanced rendering; the classic shaders have no such uniforms.
     if (!enhanced_rendering_available()) {
         return;
     }
@@ -188,7 +203,9 @@ void LevelScene::bind_sun_shadow(
     glUniform1i(shader.uniform("sun_shadow_fast"), filter == renderer::ShadowFilter::Fast ? 1 : 0);
     int separate = 0;
 
+    // A bit per cascade that reads its own scrolling map instead of the shared one.
     for (unsigned i = 0; i < kSunCascades; ++i) {
+        // This cascade scrolls with the camera, so it has its own combined map.
         if (m_scroll_shadows[i].active) {
             separate |= 1 << i;
         }
@@ -210,16 +227,19 @@ void LevelScene::bind_sun_shadow(
          "sun_shadow_matrix[2]",
          "sun_shadow_matrix[3]"};
 
+    // Each cascade reads its map from texture unit 7 on.
     for (unsigned i = 0; i < kSunCascades; ++i) {
         glUniform1i(shader.uniform(map_names[i]), static_cast<GLint>(7 + i));
         glUniformMatrix4fv(
             shader.uniform(matrix_names[i]), 1, GL_FALSE, m_sun_cascades.matrices[i].data()
         );
 
+        // Textures are bound only once the sun's maps are drawn this frame.
         if (m_sun_ready) {
             glActiveTexture(GL_TEXTURE0 + 7 + i);
             unsigned texture = m_scroll_shadows[i].combined;
 
+            // A cascade that does not scroll reads the atlas, or its own map without one.
             if (!m_scroll_shadows[i].active) {
                 texture = m_shadow_atlas_active ? m_shadow_atlas->depth_texture()
                           : m_sun_maps[i]       ? m_sun_maps[i]->depth_texture()
@@ -276,6 +296,7 @@ void LevelScene::render_early_lighting(
                                : renderer::EarlyLightingCache{};
     stats::gauge("early lighting active", state.early_lighting ? 1 : 0);
 
+    // A failed early lighting pass is logged; the frame goes on without it.
     if (!error.empty()) {
         log::warn("early lighting: {}", error);
     }
@@ -286,6 +307,7 @@ void LevelScene::bind_cloud_shadows(
 ) const {
     const GLint shape = shader.uniform("cloud_shadow_shape");
 
+    // A shader without cloud shadows has nothing to bind.
     if (shape < 0) {
         return;
     }
@@ -297,6 +319,7 @@ void LevelScene::bind_cloud_shadows(
         world_view && m_sun_ready && travel[2] <= 0.f ? clouds.effective_strength() : 0.f;
     glUniform4f(shape, clouds.minimum, clouds.maximum, clouds.scale, strength);
 
+    // No cloud shadow this frame, so the motion uniforms are not needed.
     if (strength <= 0.f) {
         return;
     }

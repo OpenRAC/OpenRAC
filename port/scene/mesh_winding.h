@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Repairing the triangle winding of a level's meshes, so each connected piece faces one way.
 #pragma once
 
 #include <cstddef>

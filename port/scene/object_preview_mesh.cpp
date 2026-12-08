@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
-// Compact, checked extraction and posing for the developer material studio.
+//
+// The CPU half of object_preview.h: the checked copy of the selected model out of the level, its
+// posing and framing, the studio's sphere, the orbit camera and the attachment frame, for the
+// developer material studio. The GPU half is in object_preview.cpp.
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -20,6 +24,7 @@ renderer::Vec3 normal_transform(const renderer::Mat4& m, renderer::Vec3 n) {
 
     // Degenerate instances have no meaningful transformed normal.
     if (std::abs(determinant) > 1e-12f) {
+        // Solve for each normal component through the cofactors of the 3x3 part.
         for (unsigned i = 0; i < 3; ++i) {
             result[i] = (x[i] * n[0] + y[i] * n[1] + z[i] * n[2]) / determinant;
         }
@@ -39,6 +44,7 @@ scene::Vertex pose_vertex(
     renderer::Vec3 n{source.normal[0], source.normal[1], source.normal[2]};
     float total = 0;
 
+    // Sum the skin weights; a vertex with none is drawn rigid.
     for (float weight : source.weights) {
         total += weight;
     }
@@ -47,13 +53,16 @@ scene::Vertex pose_vertex(
     if (instance.palette >= 0 && total > 0) {
         renderer::Mat4 skin{};
 
+        // Blend the up-to-four joint matrices the vertex is weighted to.
         for (unsigned j = 0; j < 4; ++j) {
+            // An unused weight slot names no joint.
             if (source.weights[j] == 0) {
                 continue;
             }
 
             const auto& joint = palette[std::size_t(instance.palette) + source.joints[j]];
 
+            // Add this joint's weighted matrix into the skin matrix.
             for (unsigned c = 0; c < 16; ++c) {
                 skin[c] += source.weights[j] * joint[c];
             }
@@ -95,6 +104,7 @@ void copy_image(
 
     const auto [found, inserted] = remap.emplace(image, int(mesh.images.size()));
 
+    // Copy an image only the first time a part refers to it; later parts reuse its new index.
     if (inserted) {
         mesh.images.push_back(level.images[std::size_t(image)]);
     }
@@ -109,8 +119,11 @@ bool valid_palette(const PreviewMesh& mesh, const scene::Instance& instance, std
         return true;
     }
 
+    // Every weighted joint of every source vertex must fall inside the palette.
     for (const auto& vertex : mesh.source) {
+        // Check each of the vertex's four joint slots.
         for (unsigned j = 0; j < 4; ++j) {
+            // A weighted joint past the palette's end would read past the span.
             if (vertex.weights[j] > 0
                 && std::size_t(instance.palette) + vertex.joints[j] >= count) {
                 return false;
@@ -128,7 +141,9 @@ void centre_mesh(PreviewMesh& mesh) {
     std::copy_n(mesh.vertices.front().position, 3, low.begin());
     high = low;
 
+    // Find the box around the posed vertices.
     for (const auto& vertex : mesh.vertices) {
+        // Widen the box on each axis.
         for (unsigned c = 0; c < 3; ++c) {
             low[c] = std::min(low[c], vertex.position[c]);
             high[c] = std::max(high[c], vertex.position[c]);
@@ -137,6 +152,7 @@ void centre_mesh(PreviewMesh& mesh) {
 
     float radius = 0;
 
+    // The box's centre is the pivot; its half diagonal is the radius.
     for (unsigned c = 0; c < 3; ++c) {
         mesh.pivot[c] = (low[c] + high[c]) * .5f;
         radius += (high[c] - low[c]) * (high[c] - low[c]) * .25f;
@@ -163,7 +179,9 @@ const scene::Instance* preview_instance(
 
     // Live indices change when objects disappear; use the captured stable identity instead.
     if (hit.layer == scene::Layer::Mobys && hit.identity) {
+        // Find the live moby whose stable identity and model match the pick.
         for (const auto& instance : instances) {
+            // Both must match, so a recycled identity on another model is not taken.
             if (instance.temporal_id == hit.identity && instance.model == hit.model) {
                 return &instance;
             }
@@ -188,7 +206,9 @@ Result<void> preview_pose(
     mesh.instance = instance;
     mesh.bone_pose.assign(mesh.bones.size(), renderer::identity());
 
+    // Each bone's frame is its palette matrix times its bind frame, or the bind frame alone.
     for (std::size_t j = 0; j < mesh.bones.size(); ++j) {
+        // Joints the palette covers follow the displayed pose; the rest stay at their bind frame.
         if (instance.palette >= 0 && std::size_t(instance.palette) + j < palette.size()) {
             mesh.bone_pose[j] =
                 renderer::multiply(palette[std::size_t(instance.palette) + j], mesh.bones[j].bind);
@@ -199,9 +219,11 @@ Result<void> preview_pose(
 
     mesh.vertices.resize(mesh.source.size());
 
+    // Pose each source vertex, then move it into the studio's pivot-centred, radius-scaled space.
     for (std::size_t i = 0; i < mesh.source.size(); ++i) {
         auto vertex = pose_vertex(mesh.source[i], instance, palette);
 
+        // Positions only; normals keep their length.
         for (unsigned c = 0; c < 3; ++c) {
             vertex.position[c] = (vertex.position[c] - mesh.pivot[c]) / mesh.radius;
         }
@@ -219,6 +241,7 @@ Result<PreviewMesh> preview_mesh(
     std::span<const renderer::Mat4> palette,
     const MaterialBindings* materials
 ) {
+    // The model must still exist and be the one the pick named.
     if (hit.model >= level.models.size() || instance.model != hit.model) {
         return unexpected(Error{"selected object no longer has a valid model"});
     }
@@ -229,6 +252,7 @@ Result<PreviewMesh> preview_mesh(
     std::map<int, int> images;
     const auto& primitives = level.models[hit.model].primitives;
 
+    // Copy each primitive the selection keeps, as one part with its own material.
     for (std::size_t i = 0; i < primitives.size(); ++i) {
         // Terrain selections isolate one fragment; props and characters keep every material.
         if (hit.layer == scene::Layer::Terrain && i != hit.primitive) {
@@ -237,6 +261,7 @@ Result<PreviewMesh> preview_mesh(
 
         const auto& p = primitives[i];
 
+        // A primitive whose indices or material lie outside the level's tables cannot be copied.
         if (std::size_t(p.first_index) + p.index_count > level.indices.size() || p.material < 0
             || std::size_t(p.material) >= level.materials.size()) {
             return unexpected(Error{"selected model has an invalid material or index range"});
@@ -245,6 +270,7 @@ Result<PreviewMesh> preview_mesh(
         const auto& original = level.materials[std::size_t(p.material)];
         const bool original_type = materials && materials->original(hit.model, p.appearance_slot());
 
+        // Skip a run the current material mode would not draw (retail chrome or enhanced-only).
         if (!material_pass_visible(p, original, materials != nullptr, original_type)) {
             continue;
         }
@@ -264,9 +290,11 @@ Result<PreviewMesh> preview_mesh(
         copy_image(part.material.emission_image, level, mesh, images);
         mesh.parts.push_back(part);
 
+        // Unroll the primitive's indexed vertices into the part's own range.
         for (unsigned j = 0; j < p.index_count; ++j) {
             const auto at = level.indices[p.first_index + j];
 
+            // An index past the level's vertex table would read out of bounds.
             if (at >= level.vertices.size()) {
                 return unexpected(Error{"selected model has an invalid vertex index"});
             }
@@ -275,12 +303,14 @@ Result<PreviewMesh> preview_mesh(
         }
     }
 
+    // Every run was filtered out, so there is nothing to show.
     if (mesh.source.empty()) {
         return unexpected(Error{"selected object has no previewable triangles"});
     }
 
     auto posed = preview_pose(mesh, instance, palette);
 
+    // The first pose gives the box that centre_mesh frames.
     if (!posed) {
         return unexpected(posed.error());
     }
@@ -288,6 +318,7 @@ Result<PreviewMesh> preview_mesh(
     centre_mesh(mesh);
     posed = preview_pose(mesh, instance, palette);
 
+    // Pose again so the vertices are in the framed space.
     if (!posed) {
         return unexpected(posed.error());
     }
@@ -320,7 +351,9 @@ PreviewMesh preview_uv_sphere(
 
     mesh.vertices.reserve(rings * segments * 6);
 
+    // Build each ring and segment cell as two triangles.
     for (int ring = 0; ring < rings; ++ring) {
+        // Each cell joins this ring and the next at this segment and the next.
         for (int segment = 0; segment < segments; ++segment) {
             const auto a = vertex(ring, segment), b = vertex(ring + 1, segment);
             const auto c = vertex(ring + 1, segment + 1), d = vertex(ring, segment + 1);
@@ -359,6 +392,7 @@ renderer::Camera PreviewOrbit::camera(float aspect) const {
     };
     renderer::Vec3 eye{}, forward{};
 
+    // The eye sits `distance` out from the focus along the view direction, looking back at it.
     for (unsigned c = 0; c < 3; ++c) {
         eye[c] = focus[c] + toward[c] * distance;
         forward[c] = -toward[c];
@@ -381,6 +415,7 @@ void PreviewOrbit::navigate(float x, float y, bool fly) {
     if (fly) {
         const auto after = camera(1).position;
 
+        // Shift the focus by how far the eye moved, so the eye stays put.
         for (unsigned c = 0; c < 3; ++c) {
             focus[c] += before[c] - after[c];
         }
@@ -391,12 +426,14 @@ void PreviewOrbit::travel(const renderer::Vec3& movement) {
     const auto view = camera(1).view;
     const auto inverse = renderer::inverse_affine(view);
 
+    // A view that cannot be inverted gives no camera axes to move along.
     if (!inverse) {
         return;
     }
 
     const auto world = renderer::transform_vector(*inverse, movement);
 
+    // Move the focus by the movement turned into world axes.
     for (unsigned c = 0; c < 3; ++c) {
         focus[c] += world[c];
     }
@@ -407,7 +444,9 @@ std::optional<renderer::Mat4> preview_attachment(const PreviewMesh& mesh, int jo
 
     frame[12] = frame[13] = frame[14] = 0;
 
+    // A joint frame is wanted; a negative joint means the object's own frame.
     if (joint >= 0) {
+        // The joint must exist and be a named bone.
         if (std::size_t(joint) >= mesh.bone_pose.size()
             || mesh.bones[std::size_t(joint)].name.empty()) {
             return std::nullopt;
@@ -418,6 +457,7 @@ std::optional<renderer::Mat4> preview_attachment(const PreviewMesh& mesh, int jo
 
     renderer::Vec3 offset{};
 
+    // Move the pivot to the origin in radius units, as the posed vertices are.
     for (unsigned c = 0; c < 3; ++c) {
         offset[c] = -mesh.pivot[c] / mesh.radius;
     }

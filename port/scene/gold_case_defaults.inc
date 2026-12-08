@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The approved gold weapon case settings by shown class: the cases of
+// gold_case_preview::defaults' switch, included inside it.
     // Approved in-game gold weapon case adjustments.
 case 157:
     return {{0.0f, 0.0f, 0.849999964f, 0.0f, -90.0f, 90.0f, false, 0.0f, 0.0f, 0.0f, false}, 0.0f};

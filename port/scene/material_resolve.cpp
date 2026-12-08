@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Compiles neutral material overrides for scene/bake bindings, preserving original coverage and packet flags.
+// Compiles neutral material overrides for scene/bake bindings, preserving original coverage and
+// packet flags. It implements material_overrides.h's resolve_materials: each model slot's rules
+// become a shared render record, and the stamp of what changes the static bake.
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -15,6 +17,7 @@ namespace {
 void scalar(const materials::Properties& properties, std::string_view key, float& target) {
     const auto found = properties.find(key);
 
+    // A key the rules do not set leaves the exported value.
     if (found != properties.end()) {
         target = materials::number_value(properties, key, target);
     }
@@ -24,30 +27,36 @@ void scalar(const materials::Properties& properties, std::string_view key, float
 void boolean(const materials::Properties& properties, std::string_view key, bool& target) {
     const auto found = properties.find(key);
 
+    // A key the rules do not set leaves the exported state.
     if (found != properties.end()) {
         target = std::get<bool>(found->second);
     }
 }
 
-// Copies visible/base properties while keeping alpha, image identity, wrapping and render passes intact.
+// Copies visible/base properties while keeping alpha, image identity, wrapping and render passes
+// intact.
 Result<Material> surface(
     const Material& original, const materials::Properties& properties, const MaterialAssets& assets
 ) {
     Material result = original;
 
+    // The "original" type keeps the exported material untouched.
     if (materials::text_value(properties, "type") == "original") {
         return result;
     }
 
+    // Lit glass is drawn blended.
     if (materials::text_value(properties, "type") == "glass-lit") {
         result.blend = true;
     }
 
     const auto tint = properties.find("surface.tint");
 
+    // A tint multiplies the exported colour, channel by channel.
     if (tint != properties.end()) {
         const auto value = materials::colour_value(properties, "surface.tint", {1, 1, 1});
 
+        // Red, green and blue in turn.
         for (std::size_t channel = 0; channel < value.size(); ++channel) {
             result.colour[channel] *= value[channel];
         }
@@ -56,9 +65,11 @@ Result<Material> surface(
     scalar(properties, "surface.diffuse_scale", result.diffuse_scale);
     const auto runtime = properties.find("emission.runtime_intensity");
 
+    // A runtime intensity sets all three emission channels.
     if (runtime != properties.end()) {
         result.emission.fill(materials::number_value(properties, "emission.runtime_intensity", 0));
 
+        // A material with no emission image of its own glows with its base texture.
         if (result.emission_image < 0) {
             result.emission_image = original.image;
         }
@@ -66,9 +77,11 @@ Result<Material> surface(
 
     const auto bake = properties.find("emission.bake_intensity");
 
+    // A fixed bake intensity is kept apart from the visible emission.
     if (bake != properties.end()) {
         result.bake_intensity = materials::number_value(properties, "emission.bake_intensity", 0);
 
+        // A material with no emission image of its own glows with its base texture in the bake.
         if (result.emission_image < 0) {
             result.emission_image = original.image;
         }
@@ -78,12 +91,15 @@ Result<Material> surface(
     boolean(properties, "emission.average_for_bake", result.average_emission_for_bake);
     const auto bake_mode = materials::text_value(properties, "emission.bake_mode");
 
+    // A bake mode replaces the averaging, cutout and mesh-colour settings with its own.
     if (!bake_mode.empty()) {
         result.average_emission_for_bake = false;
         result.bake_use_cutout = bake_mode == "texture";
         result.bake_mesh_rgb.reset();
 
+        // The mesh mode bakes one fixed colour instead of a texture.
         if (bake_mode == "mesh") {
+            // The mesh mode cannot work without the colour to bake.
             if (!properties.contains("emission.bake_mesh_rgb")) {
                 return unexpected(Error{"mesh emission requires emission.bake_mesh_rgb"});
             }
@@ -97,15 +113,18 @@ Result<Material> surface(
     scalar(properties, "emission.contrast", result.emission_contrast);
     const auto base = properties.find("emission.use_base_texture");
 
+    // The base-texture switch makes the base texture the emission image, or turns the image off.
     if (base != properties.end()) {
         result.emission_image = std::get<bool>(base->second) ? result.image : -1;
     }
 
     const auto texture = properties.find("emission.texture");
 
+    // A named emission texture has to be one emission_images already loaded.
     if (texture != properties.end()) {
         const auto found = assets.images.find(std::get<std::string>(texture->second));
 
+        // A texture that was not loaded means the assets and the catalog disagree.
         if (found == assets.images.end()) {
             return unexpected(
                 Error{
@@ -121,14 +140,17 @@ Result<Material> surface(
     return result;
 }
 
-// Compares effective bake energy rather than visible emission when a fixed bake intensity is present.
+// Compares effective bake energy rather than visible emission when a fixed bake intensity is
+// present.
 std::array<float, 3> baked_emission(const Material& material) {
+    // A fixed mesh colour is the bake's emission as it is.
     if (material.bake_mesh_rgb) {
         return *material.bake_mesh_rgb;
     }
 
     auto value = material.emission;
 
+    // A fixed bake intensity replaces the visible emission's channels.
     if (material.bake_intensity) {
         value.fill(*material.bake_intensity);
     }
@@ -136,18 +158,23 @@ std::array<float, 3> baked_emission(const Material& material) {
     return value;
 }
 
-// Runtime-only properties and visible emission with a fixed bake intensity cannot invalidate static GI.
+// Runtime-only properties and visible emission with a fixed bake intensity cannot invalidate static
+// GI.
 bool transport_changed(const Material& original, const Material& current) {
+    // A change between blended and opaque changes what the bake sees.
     if (original.blend != current.blend) {
         return true;
     }
 
+    // A change in red, green or blue changes the bake's diffuse colour.
     for (std::size_t channel = 0; channel < 3; ++channel) {
+        // Any one channel is enough.
         if (original.colour[channel] != current.colour[channel]) {
             return true;
         }
     }
 
+    // The diffuse scale or the baked emission changed.
     if (original.diffuse_scale != current.diffuse_scale
         || baked_emission(original) != baked_emission(current)) {
         return true;
@@ -156,6 +183,8 @@ bool transport_changed(const Material& original, const Material& current) {
     const auto emission = baked_emission(current);
     const bool emits = *std::max_element(emission.begin(), emission.end()) > 0;
 
+    // For an emitting surface, a switch between mesh colour and texture, or of the cutout, counts
+    // too.
     if (emits
         && (original.bake_mesh_rgb.has_value() != current.bake_mesh_rgb.has_value()
             || original.bake_use_cutout != current.bake_use_cutout)) {
@@ -169,13 +198,16 @@ bool transport_changed(const Material& original, const Material& current) {
                || original.emission_vertex_colour != current.emission_vertex_colour);
 }
 
-// Fingerprints normalized authored transport fields only after they change effective static transport.
+// Fingerprints normalized authored transport fields only after they change effective static
+// transport.
 Result<std::string> transport_stamp(
     const MaterialSource& source,
     const Material& original,
     const MaterialBinding& binding,
     const MaterialAssets& assets
 ) {
+    // Only opaque, non-metal surfaces the bake includes, and that changed what it sees, get a
+    // stamp.
     if (!source.transport || original.metal || original.blend || original.colour[3] < .99f
         || !transport_changed(original, binding.surface())) {
         return std::string{};
@@ -184,7 +216,9 @@ Result<std::string> transport_stamp(
     materials::Catalog projected;
     auto properties = materials::transport_properties(binding.values.properties);
 
+    // A mesh colour bake leaves the texture-emission fields out of the stamp.
     if (binding.surface().bake_mesh_rgb) {
+        // None of these reach a mesh colour bake.
         for (const auto* key :
              {"emission.runtime_intensity",
               "emission.bake_intensity",
@@ -198,6 +232,7 @@ Result<std::string> transport_stamp(
     } else {
         properties.erase("emission.bake_mesh_rgb");
 
+        // A texture bake ignores the averaging switch.
         if (materials::text_value(properties, "emission.bake_mode") == "texture") {
             properties.erase("emission.average_for_bake");
         }
@@ -211,6 +246,7 @@ Result<std::string> transport_stamp(
     projected.presets.emplace("transport", std::move(properties));
     const auto text = materials::catalog_text(projected);
 
+    // A catalog that cannot be written out stops the resolve.
     if (!text) {
         return unexpected(text.error());
     }
@@ -222,6 +258,7 @@ Result<std::string> transport_stamp(
         && binding.values.properties.contains("emission.texture")) {
         const auto image = assets.image_hashes.find(binding.surface().emission_image);
 
+        // An image with a known hash adds it to the stamp.
         if (image != assets.image_hashes.end()) {
             stamp += image->second;
         }
@@ -234,7 +271,9 @@ Result<std::string> transport_stamp(
 Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
     std::shared_ptr<const MaterialAssets> assets, const materials::Catalog& catalog
 ) {
+    // A filesystem or parser exception becomes the result's error.
     try {
+        // Bindings need the level's identities first.
         if (!assets) {
             return unexpected(Error{"material identities are unavailable"});
         }
@@ -247,17 +286,22 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
         std::map<std::pair<int, materials::Properties>, std::shared_ptr<const MaterialRecord>>
             records;
 
+        // Resolve each model slot's properties from the catalog.
         for (const auto& source : result->assets->sources) {
             auto properties = materials::resolve(catalog, source.identity);
 
+            // A slot whose rules fail to resolve stops the resolve.
             if (!properties) {
                 return unexpected(properties.error());
             }
 
-            // Every surface references one reusable definition, including untouched original assets.
+            // Every surface references one reusable definition, including untouched original
+            // assets.
             auto definition = properties->properties;
 
+            // A slot with no type or shading of its own gets the default for its kind.
             if (!definition.contains("type") && !definition.contains("shading")) {
+                // An unedited sky stays as exported.
                 if (source.identity.layer == "sky" && definition.empty()) {
                     definition["type"] = std::string("original");
                 } else if (source.identity.material_name == "@water") {
@@ -276,12 +320,14 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
             definition = materials::material_definition(std::move(definition));
             const bool generated = properties->material.empty();
 
+            // A definition no named material gave is named by its content, so equal slots share it.
             if (generated) {
                 materials::Catalog named;
 
                 named.presets.emplace("surface", definition);
                 const auto text = materials::catalog_text(named);
 
+                // A definition that cannot be written out stops the resolve.
                 if (!text) {
                     return unexpected(text.error());
                 }
@@ -300,10 +346,12 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
                 // A saved edit to a generated shared definition keeps its stable assignment.
                 if (const auto edited = catalog.presets.find(name);
                     edited != catalog.presets.end()) {
+                    // Each field of the saved edit, with its source when the catalog records one.
                     for (const auto& [key, value] : edited->second) {
                         definition[key] = value;
                         const auto origins = catalog.preset_sources.find(name);
 
+                        // Keep where the field came from, for the inspector.
                         if (origins != catalog.preset_sources.end()
                             && origins->second.contains(key)) {
                             properties->sources[key] = origins->second.at(key);
@@ -320,12 +368,14 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
                     ? properties->properties
                     : materials::material_definition(catalog.presets.at(properties->material));
 
+            // A generated definition carries the sources of its fields.
             if (generated) {
                 result->catalog.preset_sources[properties->material] = properties->sources;
             }
 
             const auto family = materials::text_value(properties->properties, "shading");
 
+            // Lit water needs the level's water slot; other geometry cannot use it.
             if (family == "water" && source.identity.material_name != "@water") {
                 return unexpected(
                     Error{"the Lit water option requires the level's water geometry"}
@@ -334,6 +384,7 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
 
             const auto coverage = materials::text_value(properties->properties, "fur.profile");
 
+            // Only the ratchet-original fur profile is known.
             if (!coverage.empty() && coverage != "ratchet-original") {
                 return unexpected(Error{"unknown verified fur coverage profile"});
             }
@@ -341,6 +392,7 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
             const auto& original =
                 result->assets->originals.at(static_cast<std::size_t>(source.material));
 
+            // Foliage shading draws a colour surface; a metal overlay has none.
             if (family == "foliage" && original.metal) {
                 return unexpected(
                     Error{
@@ -353,9 +405,11 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
 
             const auto [record, inserted] = records.try_emplace(key);
 
+            // The first slot with this material and these properties builds the shared record.
             if (inserted) {
                 const auto material = surface(original, properties->properties, *result->assets);
 
+                // Properties the surface cannot take stop the resolve.
                 if (!material) {
                     return unexpected(material.error());
                 }
@@ -369,6 +423,7 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
             MaterialBinding binding{record->second, *properties};
             const auto stamp = transport_stamp(source, original, binding, *result->assets);
 
+            // A transport stamp that cannot be made stops the resolve.
             if (!stamp) {
                 return unexpected(stamp.error());
             }
@@ -379,6 +434,7 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
             result->bindings.push_back(std::move(binding));
         }
 
+        // Expand every named definition to its full set of fields.
         for (auto& [name, definition] : result->catalog.presets) {
             definition = materials::material_definition(std::move(definition));
         }
@@ -392,6 +448,7 @@ Result<std::shared_ptr<const MaterialBindings>> resolve_materials(
                 return binding.values.material == name;
             });
 
+            // A legacy preset no slot is assigned to is dropped.
             if (legacy && !assigned) {
                 result->catalog.presets.erase(name);
             }

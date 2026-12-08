@@ -14,9 +14,10 @@
 #include "scene/shadow_transition.h"
 
 namespace openrac::scene {
+// The hero's shadow view: the matrix his map is drawn and read with, and its light direction.
 struct HeroShadowProjection {
-    renderer::Mat4 matrix = renderer::identity();
-    renderer::Vec3 direction{0, 0, -1};  // light travel direction
+    renderer::Mat4 matrix = renderer::identity();  // World to the map's clip space.
+    renderer::Vec3 direction{0, 0, -1};            // light travel direction
 };
 
 // Reports airborne after three consecutive game updates; landing clears it immediately.
@@ -32,6 +33,8 @@ HeroShadowProjection hero_shadow_projection(
     renderer::Vec3 centre, renderer::Vec3 main_direction, float airborne_blend
 );
 
+// Returns the view for the ship's shadow map in space: centred on `centre`, wide enough for a
+// ship of `radius`, along the light `direction` (straight down when it has no length).
 renderer::Mat4 ship_shadow_projection(
     renderer::Vec3 centre, float radius, renderer::Vec3 direction
 );

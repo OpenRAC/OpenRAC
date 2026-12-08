@@ -10,6 +10,7 @@
 #include "renderer/math.h"
 
 namespace openrac::scene {
+// How the velocity pass submits its draws: batched through the pose buffer, or one by one.
 // Individual draws provide a correctness and timing reference for pose-buffer batching.
 enum class MotionSubmission {
     Batched,

@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Small helpers for the item previews: whether a preview shows another class's model, and the
+// pose that turns a model to face the eye while it stays upright.
 #pragma once
 #include <algorithm>
 
 #include "renderer/math.h"
 
 namespace openrac::scene {
+// True when the preview asking for class `requested` shows another class's model.
 // model_class == -1 means the moby's own class, not an unknown replacement.
 // Keep the original pose for an inset requesting its existing mesh. The centre
 // hologram retains its established rendering until separately tested.
@@ -26,6 +30,7 @@ inline renderer::Mat4 facing_preview(
     const auto flatten = [&](renderer::Vec3 direction) {
         const float height = renderer::dot(direction, up);
 
+        // Take away the part along up, leaving the direction level.
         for (int axis = 0; axis < 3; ++axis) {
             direction[axis] -= up[axis] * height;
         }
@@ -34,6 +39,7 @@ inline renderer::Mat4 facing_preview(
     };
     front = flatten(front);
 
+    // An eye straight above or below gives no level direction; face against the camera's instead.
     if (renderer::dot(front, front) < 0.000001f) {
         front = flatten({-camera_forward[0], -camera_forward[1], -camera_forward[2]});
     }
@@ -45,6 +51,7 @@ inline renderer::Mat4 facing_preview(
         std::sqrt(source[8] * source[8] + source[9] * source[9] + source[10] * source[10]);
     auto result = renderer::identity();
 
+    // New axes, front along +X as the models look, sized as before, at the same position.
     for (int axis = 0; axis < 3; ++axis) {
         result[axis] = front[axis] * scale;
         result[4 + axis] = left[axis] * scale;

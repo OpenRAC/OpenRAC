@@ -13,14 +13,15 @@
 namespace openrac::scene {
 
 // The NNN of a name `joint_` followed by digits (joint_12 is 12), else `fallback`: a name with no
-// digit right after the prefix (no digits, a sign, a space) and any other name. Whatever follows the
-// digits is ignored, as atoi did: the exporter's joint_071_post, the post-scale node of joint 71,
-// is 71 too, so both take the joint's posed matrix (a Ratchet glove would stretch without it).
+// digit right after the prefix (no digits, a sign, a space) and any other name. Whatever follows
+// the digits is ignored, as atoi did: the exporter's joint_071_post, the post-scale node of joint
+// 71, is 71 too, so both take the joint's posed matrix (a Ratchet glove would stretch without it).
 // Not clamped: the caller decides what a number past the palette's 255 is. A number too big for an
 // int is INT_MAX.
 inline int joint_number(std::string_view name, int fallback) {
     constexpr std::string_view prefix = "joint_";
 
+    // A name that is only the prefix, or does not start with it, names no joint.
     if (name.size() <= prefix.size() || name.substr(0, prefix.size()) != prefix) {
         return fallback;
     }
@@ -29,7 +30,9 @@ inline int joint_number(std::string_view name, int fallback) {
     long long number = 0;
     bool digits = false;
 
+    // Read the digits after the prefix, capped at INT_MAX so a long run cannot overflow.
     for (const char c : name.substr(prefix.size())) {
+        // The number ends at the first non-digit; the rest of the name is ignored.
         if (c < '0' || c > '9') {
             break;
         }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Shadow graph phases, importing current attachment and sampler states.
+// The shadow phases of shadow_graph.h: shadow graph phases, importing current attachment and
+// sampler states. On OpenGL, and on Vulkan builds running OpenGL, the callback runs directly.
+
 #include "scene/shadow_graph.h"
 
 #include <exception>
@@ -44,7 +46,8 @@ bool graph_enabled() {
     return gl::is_vulkan();
 }
 
-// Declares depth testing against clear or retained contents, leaving physical clears to the callback.
+// Declares depth testing against clear or retained contents, leaving physical clears to the
+// callback.
 graph::Pass depth_write(
     vkgl::GraphExecution& execution, std::string_view name, graph::ImageHandle depth, bool clear
 ) {
@@ -169,7 +172,8 @@ Result<void> shadow_depth_copy(
         return execution.run_prepared(record);
     }
 #else
-    // Source and destination names are consumed only by the original callback on compatibility builds.
+    // Source and destination names are consumed only by the original callback on compatibility
+    // builds.
     (void)source;
     (void)destination;
 #endif

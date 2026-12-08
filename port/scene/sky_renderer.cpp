@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// LevelScene's sky phase: current shadows, atmosphere transport and preserved sky colour in one scope.
+// LevelScene's sky phase, part of level_renderer.h: current shadows, atmosphere transport and
+// preserved sky colour in one scope.
 #include <algorithm>
 #include <stdexcept>
 
@@ -85,21 +86,29 @@ void LevelScene::prepare_atmosphere(
     prepare_atmosphere_inputs(input, state);
 }
 
+// One frame's sky draws and what they read, kept alive until the colour pass that draws them runs.
+//
+// Shared between record_sky and the pass's callback; a batch still held by a pass is not reused.
 struct LevelScene::SkyDrawBatch {
+    // One primitive of a sky shell, drawn instanced over its group.
     struct ShellDraw {
-        unsigned vao;
-        GLsizei instances;
-        GLsizei indices;
-        std::size_t first_index;
-        renderer::TexturePool::PreparedTextureColours colours;
-        std::array<float, 3> tint;
-        renderer::Mat4 shell;
+        unsigned vao;                                           // The group's vertex array.
+        GLsizei instances;                                      // The group's instance count.
+        GLsizei indices;                                        // The primitive's index count.
+        std::size_t first_index;                                // Its first index in the buffer.
+        renderer::TexturePool::PreparedTextureColours colours;  // Its prepared texture.
+        std::array<float, 3> tint;                              // The lighting hook's sky tint.
+        renderer::Mat4 shell;                                   // The shell's own transform.
     };
 
+    // The draws in the order the level lists them, which is the order they blend in.
     std::vector<ShellDraw> draws;
+    // The buffers and textures the draws read, sorted and unique, for the pass's input list.
     std::vector<renderer::RasterBuffer> geometry;
     std::vector<unsigned> textures;
+    // The target drawn into.
     renderer::RenderTarget target;
+    // The camera's projection times its view with the translation taken out.
     renderer::Mat4 view_projection;
 };
 
@@ -124,6 +133,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
     for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Sky)]) {
         const auto& primitives = m_models[group.model].primitives;
 
+        // An empty sky group or a model with no primitives adds nothing to draw.
         if (group.count == 0 || primitives.empty()) {
             continue;
         }
@@ -133,6 +143,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
         geometry.push_back({buffers.vertices, buffers.vertex_count * sizeof(Vertex)});
         geometry.push_back({buffers.indices, buffers.index_count * sizeof(std::uint32_t)});
 
+        // The separate position stream is read too when the scene uploads one.
         if (m_position_stream && buffers.positions) {
             geometry.push_back({buffers.positions, buffers.vertex_count * 3 * sizeof(float)});
         }
@@ -141,6 +152,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
             {group.instances, static_cast<std::size_t>(group.count) * sizeof(InstanceData), true}
         );
 
+        // One draw per primitive, with its texture, its tint and its shell's matrix.
         for (const Primitive& primitive : primitives) {
             const Material& material = m_materials[static_cast<std::size_t>(primitive.material)];
 
@@ -152,6 +164,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
             );
             textures.push_back(colours.source);
 
+            // An upscaled copy is read by the same draw, so it is listed too.
             if (colours.upscaled) {
                 textures.push_back(colours.upscaled);
             }
@@ -181,6 +194,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
 
     prepare_atmosphere_inputs(input, state);
 
+    // A level with no authored sky still gets the fog overlay below.
     if (!draws.empty()) {
         // The shells follow camera rotation. Blend them in their original order.
         renderer::Mat4 rotation = input.camera.view;
@@ -212,6 +226,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
                 const int tint_uniform = m_sky.uniform("sky_tint");
                 const int shell_uniform = m_sky.uniform("shell");
 
+                // Draw the shells in the order the level lists them, so they blend in that order.
                 for (const auto& draw : batch->draws) {
                     glBindVertexArray(draw.vao);
                     state.textures.bind_texture_colours(draw.colours, m_sky);
@@ -236,6 +251,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
             {.textures = textures, .geometry = geometry}
         );
 
+        // A colour pass that could not be recorded is a hard error.
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
@@ -248,6 +264,7 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
 }
 
 void LevelScene::render_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
+    // Outside a surface chain, or inside one already, the sky records straight away.
     if (!can_prepare_atmosphere(input) || renderer::collecting_surface_chain()) {
         record_sky(input, state);
         return;
@@ -256,6 +273,7 @@ void LevelScene::render_sky(const renderer::FrameInput& input, renderer::RenderS
     const auto result =
         renderer::run_surface_chain([this, &input, &state] { record_sky(input, state); });
 
+    // A surface chain that could not run is a hard error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }

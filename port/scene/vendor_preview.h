@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// How the port frames an item on RAC1's vendor displays: one Adjustment per display, approved in
+// playtesting and fixed in code, and the matrix helpers that apply it to the item's model and to
+// the item monitor's projection. Nothing reads these settings from a file or changes them at run
+// time. The pickup and gold case previews reuse the Adjustment and its helpers.
 #pragma once
 #include <cmath>
 #include <cstdlib>
@@ -9,25 +14,30 @@
 #include "renderer/math.h"
 
 namespace openrac::scene::vendor_preview {
+// One item's framing: an offset, a size and a turn on top of the game's own pose.
 struct Adjustment {
-    float x = 0, y = 0, size = 1;
-    float pitch = 0, yaw = 0, roll = 0;
-    bool spin = true;
-    float pivot_x = 0, pivot_y = 0, pivot_z = 0;
-    bool pivot_enabled = false;
+    float x = 0, y = 0, size = 1;                 // Offset and scale of the shown item.
+    float pitch = 0, yaw = 0, roll = 0;           // Turn about X, Y and Z, in degrees.
+    bool spin = true;                             // False holds the item still against the spin.
+    float pivot_x = 0, pivot_y = 0, pivot_z = 0;  // The model's local point the turn keeps fixed.
+    bool pivot_enabled = false;                   // True when the pivot above is used.
 };
 
 // Render-only alternate identity for another game's reward; shares the Gold Bolt mesh.
 inline constexpr int other_game_visual = 0x7FF;
 
+// Returns the class whose mesh draws display `id`: the Gold Bolt (1134) for other_game_visual.
 inline int model_class(int id) {
     return id == other_game_visual ? 1134 : id;
 }
 
+// Returns the defaults() key of class `id`: the class itself, or the class plus 65536 for the
+// middle display's own framing.
 inline int key(int id, bool middle) {
     return id + (middle ? 65536 : 0);
 }
 
+// Returns the base weapon class of gold weapon class `id` (1456 to 1465); any other class as given.
 inline int normal_weapon_class(int id) {
     constexpr int bases[] = {192, 176, 168, 229, 190, 157, 562, 177, 849, 185};
 
@@ -36,6 +46,7 @@ inline int normal_weapon_class(int id) {
 
 // Approved in-game vendor framing from Batches 1, 2 and 3; displays are independent.
 inline Adjustment defaults(int id) {
+    // Each case is one display's approved framing, by key(); any other is left as the game draws.
     switch (id) {
         case 192:
             return {5.25f, 9.5f, 0.708899378f, 0.0f, 0.0f, 0.0f, true, 0.0f, 0.0f, 0.0f, false};
@@ -577,9 +588,12 @@ inline Adjustment get(int id) {
     return defaults(id);
 }
 
+// Turns `source` by the adjustment's pitch, yaw and roll (and sizes it when `scale`) about the
+// model-space point `pivot`.
 inline renderer::Mat4 orient(
     renderer::Mat4 source, const Adjustment& a, const renderer::Vec3& pivot, bool scale
 ) {
+    // An adjustment with no turn and no size change leaves the matrix as it is.
     if (a.pitch == 0 && a.yaw == 0 && a.roll == 0 && (!scale || a.size == 1)) {
         return source;
     }
@@ -603,6 +617,7 @@ inline renderer::Mat4 orient(
     rz[4] = -s;
     auto change = renderer::multiply(rz, renderer::multiply(ry, rx));
 
+    // Sizing is applied inside the turn, so it happens in the model's own axes.
     if (scale) {
         change = renderer::multiply(change, renderer::scale(a.size));
     }
@@ -618,6 +633,7 @@ inline renderer::Mat4 orient(
 // Retail weapon holograms lean by 30 degrees before their model adjustment.
 // Nanotech cans need a level base so their saved upright orientation spins vertically.
 inline renderer::Mat4 can_hologram_basis(renderer::Mat4 source, int id) {
+    // Only the two Nanotech can classes (645 and 1433) get the level base.
     if (id != 645 && id != 1433) {
         return source;
     }
@@ -633,7 +649,9 @@ inline renderer::Mat4 can_hologram_basis(renderer::Mat4 source, int id) {
     return renderer::multiply(source, correction);
 }
 
+// Undoes the game's spin of `native_angle` radians about Z when `spin` is false.
 inline renderer::Mat4 freeze_spin(renderer::Mat4 source, float native_angle, bool spin) {
+    // A spinning item, or a spin angle that could not be read, keeps the game's pose.
     if (spin || !std::isfinite(native_angle)) {
         return source;
     }
@@ -642,6 +660,7 @@ inline renderer::Mat4 freeze_spin(renderer::Mat4 source, float native_angle, boo
     // orientation therefore starts from the same pose after reopening a vendor.
     const float c = std::cos(-native_angle), s = std::sin(-native_angle);
 
+    // Turn each of the three axis columns back about Z.
     for (int col = 0; col < 3; ++col) {
         const float x = source[col * 4], y = source[col * 4 + 1];
 
@@ -657,9 +676,12 @@ inline renderer::Mat4 freeze_spin(renderer::Mat4 source, float native_angle, boo
 // axes. A fixed world-space offset otherwise changes sides as the vendor turns.
 inline constexpr renderer::Vec3 reference_right{.803219854f, -.595682740f, 0};
 
+// Turns `offset`, given in the reference display's axes, into the axes of a display whose
+// horizontal right is `right`.
 inline renderer::Vec3 pivot_anchor(renderer::Vec3 offset, renderer::Vec3 right) {
     const float length = std::hypot(right[0], right[1]);
 
+    // A right axis with no horizontal part gives no turn to apply.
     if (length < .0001f) {
         return offset;
     }
@@ -672,12 +694,15 @@ inline renderer::Vec3 pivot_anchor(renderer::Vec3 offset, renderer::Vec3 right) 
     return {c * offset[0] - s * offset[1], s * offset[0] + c * offset[1], offset[2]};
 }
 
+// Moves `source` so the adjustment's pivot stays where it is at no spin while the item turns by
+// `angle`. `right` is the display's horizontal right axis.
 inline renderer::Mat4 spin_pivot(
     renderer::Mat4 source,
     float angle,
     const Adjustment& a,
     const renderer::Vec3& right = reference_right
 ) {
+    // Without a pivot the item turns about its own origin, as the game draws it.
     if (!a.pivot_enabled) {
         return source;
     }
@@ -688,7 +713,9 @@ inline renderer::Mat4 spin_pivot(
     const auto neutral = freeze_spin(source, angle, false);
     renderer::Vec3 anchor{};
 
+    // Where the pivot lies at no spin: the unspun axes times the pivot's local coordinates.
     for (int axis = 0; axis < 3; ++axis) {
+        // Sum the pivot's share along each axis column.
         for (int col = 0; col < 3; ++col) {
             anchor[axis] += neutral[col * 4 + axis] * p[col];
         }
@@ -696,9 +723,11 @@ inline renderer::Mat4 spin_pivot(
 
     anchor = pivot_anchor(anchor, right);
 
+    // Shift the translation so the spun pivot lands on the anchor.
     for (int axis = 0; axis < 3; ++axis) {
         source[12 + axis] += anchor[axis];
 
+        // Take away where the spun axes carry the pivot.
         for (int col = 0; col < 3; ++col) {
             source[12 + axis] -= source[col * 4 + axis] * p[col];
         }

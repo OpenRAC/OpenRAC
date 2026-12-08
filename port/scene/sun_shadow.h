@@ -14,27 +14,36 @@
 #include "renderer/renderer.h"
 
 namespace openrac::scene {
+// The number of sun cascades.
 inline constexpr unsigned kSunCascades = 4;
+// The side in texels of a far cascade's map at full quality.
 inline constexpr int kSunResolution = 1024;
+// The side in texels of each cascade's map at full quality, nearest first.
 inline constexpr std::array<int, kSunCascades> kSunResolutions{2048, 1024, 1024, 1024};
+// The weight of the logarithmic split against the even one when placing the cascades' ends.
 inline constexpr float kSunSplitLambda = 0.85f;
 
+// The sun's cascades for one frame: each one's matrix, caster volume and receiver slice.
 struct SunCascades {
+    // The space a cascade's casters can lie in, as up to six planes facing inwards.
     struct CasterVolume {
         // The receiver footprint extruded infinitely along the sun direction.
         // Empty: a degenerate/unusual projection; retain square-map culling.
         std::array<std::array<float, 4>, 6> planes{};
+        // How many of `planes` are used; 0 for an empty volume.
         unsigned plane_count = 0;
         float margin = 0;  // How far outside the receiver footprint its casters are needed.
     };
 
+    // Each cascade's snapped world to light clip space matrix.
     std::array<renderer::Mat4, kSunCascades> matrices{};
+    // Each cascade's caster volume.
     std::array<CasterVolume, kSunCascades> casters{};
     // The world corners of each cascade's receiver slice, which its caster volume encloses.
     std::array<std::array<renderer::Vec3, 8>, kSunCascades> corners{};
-    std::array<float, kSunCascades> ends{};
-    float near_distance = 0.1f;
-    renderer::Vec3 travel_direction{};
+    std::array<float, kSunCascades> ends{};  // Each cascade's far view distance.
+    float near_distance = 0.1f;              // The view distance the first cascade starts at.
+    renderer::Vec3 travel_direction{};       // The sun's light direction, normalised.
 };
 
 // The share of a cascade's radius (cascades 1 to 3) by which its caster volume reaches past
@@ -43,6 +52,10 @@ struct SunCascades {
 // casters.
 inline constexpr float kFarCascadeSlack = 0.0625f;
 
+// Returns `count` cascades covering the camera's view out to `distance`, for light travelling
+// along `direction`, with casters between `caster_low` and `caster_high`. `first_resolution` is
+// the index in kSunResolutions of the first cascade's size. Throws std::runtime_error on a bad
+// configuration or a camera that cannot be inverted.
 // Rigid camera view, arbitrary invertible perspective/orthographic projection.
 // Caster bounds extend depth independently of the camera frustum. `far_slack` widens the caster
 // volumes of cascades 1 to 3 by that share of their radius.

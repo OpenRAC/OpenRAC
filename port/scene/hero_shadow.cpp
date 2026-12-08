@@ -71,6 +71,7 @@ std::optional<bool> hero_airborne(
     // 0x30A instead flags particular mobys hit by the ground probe.
     const std::size_t offset = air_frames;
 
+    // No hero, or a hero record whose counter lies past the end of RAM, gives no answer.
     if (!hero || hero > ram.size() || ram.size() - hero < offset + 2) {
         return {};
     }
@@ -84,6 +85,9 @@ std::optional<bool> hero_airborne(
     return airborne >= kMinimumAirFrames;
 }
 
+// Returns an orthographic view along `direction` centred on `centre`: `half_extent` wide each
+// way, from `upstream` units before the centre to `reach` units past that eye, with `up` as the
+// map's up.
 static renderer::Mat4 local_shadow_projection(
     renderer::Vec3 centre,
     renderer::Vec3 direction,
@@ -95,6 +99,7 @@ static renderer::Mat4 local_shadow_projection(
     using namespace renderer;
     Vec3 eye = centre;
 
+    // Back the eye up the light from the centre.
     for (unsigned axis = 0; axis < 3; ++axis) {
         eye[axis] -= direction[axis] * upstream;
     }
@@ -120,7 +125,9 @@ HeroShadowProjection hero_shadow_projection(
         throw std::runtime_error("invalid hero shadow progress");
     }
 
+    // Every coordinate of the centre must be finite.
     for (float n : centre) {
+        // A NaN or infinite coordinate would give a NaN matrix.
         if (!std::isfinite(n)) {
             throw std::runtime_error("invalid hero shadow centre");
         }
@@ -136,6 +143,7 @@ HeroShadowProjection hero_shadow_projection(
         dot(horizontal_up, horizontal_up) > 1e-8f ? normalize(horizontal_up) : Vec3{0, 1, 0};
     const float blend = std::clamp(airborne_blend, 0.0f, 1.0f);
 
+    // Shrink the light's direction as the blend nears 1, then add the straight-down part.
     for (float& component : result.direction) {
         component *= 1 - blend;
     }

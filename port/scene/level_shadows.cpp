@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The modern shadow maps, a slice of LevelScene (level_renderer.h): the shadow programs, turning
+// the hero and sun shadows on, the per-frame preparation of the hero's map and the sun cascades,
+// and the choice of far cascades to keep. Without the shadow atlas (shadow_atlas_renderer.cpp)
+// each map is a separate target drawn here.
 
 #include <algorithm>
 #include <cmath>
@@ -33,7 +38,9 @@ using namespace render_detail;
 bool LevelScene::make_dry_shadow_programs(bool atlas, std::string& error) {
     auto& programs = atlas ? m_dry_atlas : m_dry_shadow;
 
+    // Build the alpha-tested program (0) and the solid one (1).
     for (unsigned solid = 0; solid < programs.size(); ++solid) {
+        // A program already built is kept.
         if (programs[solid].id()) {
             continue;
         }
@@ -45,6 +52,7 @@ bool LevelScene::make_dry_shadow_programs(bool atlas, std::string& error) {
                        : std::string(shaders::shadow_depth_vert);
         std::string fragment(shaders::hero_shadow_frag);
 
+        // The atlas programs pick their viewport per draw.
         if (atlas) {
             vertex.insert(
                 vertex.find('\n') + 1,
@@ -53,11 +61,13 @@ bool LevelScene::make_dry_shadow_programs(bool atlas, std::string& error) {
             );
         }
 
+        // The solid program writes depth with no texture lookup.
         if (solid) {
             vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
             fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
         }
 
+        // Both programs or neither, so a failure releases them all.
         if (!programs[solid].build(
                 std::string(atlas ? "dry atlas shadow " : "dry shadow ")
                     + (solid ? "solid" : "alpha"),
@@ -65,6 +75,7 @@ bool LevelScene::make_dry_shadow_programs(bool atlas, std::string& error) {
                 fragment,
                 error
             )) {
+            // Release each program of the pair.
             for (auto& shader : programs) {
                 shader.release();
             }
@@ -77,6 +88,7 @@ bool LevelScene::make_dry_shadow_programs(bool atlas, std::string& error) {
 }
 
 bool LevelScene::enable_hero_shadow(bool enabled, std::string& error) {
+    // The modern shadows need Vulkan, an enhanced build and the probe data.
     if (enabled && (!enhanced_rendering_available() || !probe_data_available())) {
         error = "Modern shadows require Vulkan, an enhanced build and validated probe data";
         return false;
@@ -85,10 +97,12 @@ bool LevelScene::enable_hero_shadow(bool enabled, std::string& error) {
     m_hero_ready = false;
     m_hero_enabled = false;
 
+    // Turning it off needs nothing more.
     if (!enabled) {
         return true;
     }
 
+    // The hero's depth program is built once.
     if (!m_hero_depth.id()
         && !m_hero_depth.build(
             "Ratchet shadow depth",
@@ -101,6 +115,7 @@ bool LevelScene::enable_hero_shadow(bool enabled, std::string& error) {
 
     std::string dry_error;
 
+    // The programs without water deformation are optional; the deforming ones stand in.
     if (!make_dry_shadow_programs(false, dry_error)) {
         log::warn("Dry shadow variants unavailable: {}", dry_error);
     }
@@ -114,6 +129,7 @@ bool LevelScene::enable_hero_shadow(bool enabled, std::string& error) {
 void LevelScene::set_shadow_quality(renderer::ShadowQuality quality) {
     const auto layout = shadow_atlas_layout(quality);
 
+    // The same size keeps every target as it is.
     if (layout.size == m_shadow_layout.size) {
         return;
     }
@@ -122,6 +138,7 @@ void LevelScene::set_shadow_quality(renderer::ShadowQuality quality) {
     release_target(m_static_shadow);
     release_target(m_hero_map);
 
+    // Every separate sun map goes too.
     for (auto& map : m_sun_maps) {
         release_target(map);
     }
@@ -136,7 +153,8 @@ void LevelScene::prepare_shadows(const renderer::FrameInput& input, renderer::Re
     const bool requested =
         (m_sun_enabled && input.sun_pixel_shadow) || (m_hero_enabled && input.hero_pixel_shadow);
 
-    // Atmosphere needs completed maps before sky; disabled shadows need no separate executable plan.
+    // Atmosphere needs completed maps before sky; disabled shadows need no separate executable
+    // plan.
     if (requested && probe_data_available() && renderer::surface_chain_enabled()
         && !renderer::collecting_surface_chain()) {
         const auto prepared = renderer::run_surface_chain([this, &input, &state] {
@@ -178,17 +196,21 @@ void LevelScene::prepare_shadow_passes(
         "OPENRAC_SUN_TIMING_DETAIL", "Detailed cascade/layer GPU timers (higher profiling overhead)"
     );
 
+    // The atlas needs the GPU-driven path and five indexed viewports, and is off for the
+    // reference and detailed-timing probes.
     if (!atlas_off && !layer_reference && !detail && (m_sun_enabled || m_hero_enabled)
         && probe_data_available() && gpu_driven() && vkgl::indexed_viewports_supported(5)) {
         std::string error;
 
         m_shadow_atlas_active = make_shadow_atlas(error);
 
+        // Without the atlas the maps are drawn as separate targets.
         if (!m_shadow_atlas_active) {
             log::warn("shadow atlas unavailable: {}", error);
         }
     }
 #endif
+    // Without the atlas its targets and the static cache's keys are dropped.
     if (!m_shadow_atlas_active) {
         release_target(m_shadow_atlas);
         release_target(m_static_shadow);
@@ -199,6 +221,7 @@ void LevelScene::prepare_shadow_passes(
     prepare_hero_shadow(input, state);
     prepare_sun_shadow(input, state);
 
+    // The atlas draws every ready map in one target.
     if (m_shadow_atlas_active && (m_hero_ready || m_sun_ready)) {
         draw_shadow_atlas(state);
     }
@@ -227,6 +250,8 @@ void LevelScene::prepare_hero_shadow(
     m_hero_ready = false;
     const bool ship = m_space_shadows && m_ship_shadow_sphere.has_value();
 
+    // No map this frame: off, no hero or ship to centre on, or the indirect or coverage probe
+    // view, which shows no direct light.
     if (!probe_data_available() || !m_hero_enabled || !input.hero_pixel_shadow
         || (!ship && !m_hero_centre) || m_lighting->mode() == 2 || m_lighting->mode() == 4) {
         m_hero_transition = {};
@@ -237,6 +262,7 @@ void LevelScene::prepare_hero_shadow(
         authored_light_direction(false).value_or(renderer::Vec3{0, 0, -1})
     );
 
+    // In space the map follows the ship's hull; elsewhere it follows the hero.
     if (ship) {
         const auto& hull = *m_ship_shadow_sphere;
 
@@ -244,6 +270,7 @@ void LevelScene::prepare_hero_shadow(
         m_hero_airborne = false;
         m_hero_transition = {};
     } else {
+        // The hero's map tilts towards straight down while he is in the air.
         const float blend =
             hero_shadow_blend(input.hero_airborne, input.seconds, m_hero_transition);
         const auto projection = hero_shadow_projection(*m_hero_centre, direction, blend);
@@ -251,6 +278,7 @@ void LevelScene::prepare_hero_shadow(
         m_hero_matrix = projection.matrix;
         m_hero_airborne = input.hero_airborne;
 
+        // Log the map's direction each time the hero takes off or lands.
         if (!m_hero_logged_airborne || *m_hero_logged_airborne != m_hero_airborne) {
             log::info(
                 "Ratchet shadow map: {}, travel direction {:.3f} {:.3f} {:.3f}",
@@ -266,13 +294,16 @@ void LevelScene::prepare_hero_shadow(
     glActiveTexture(GL_TEXTURE0 + 6);
     glBindTexture(GL_TEXTURE_2D, 0);
 
+    // Without the atlas the hero's map is a separate target drawn now.
     if (!m_shadow_atlas_active) {
+        // The target object is made once and its images on first use.
         if (!m_hero_map) {
             m_hero_map = std::make_unique<renderer::FrameBuffer>();
         }
 
         std::string error;
 
+        // Without its images there is no hero map this frame.
         if (!m_hero_map->id()
             && !m_hero_map->create(
                 m_shadow_layout.rects[4][2], m_shadow_layout.rects[4][3], error, 1, true
@@ -300,6 +331,7 @@ void LevelScene::prepare_hero_shadow(
 }
 
 bool LevelScene::enable_sun_shadow(bool enabled, std::string& error) {
+    // The modern shadows need Vulkan, an enhanced build and the probe data.
     if (enabled && (!enhanced_rendering_available() || !probe_data_available())) {
         error = "Modern shadows require Vulkan, an enhanced build and validated probe data";
         return false;
@@ -307,10 +339,12 @@ bool LevelScene::enable_sun_shadow(bool enabled, std::string& error) {
 
     m_sun_enabled = m_sun_ready = false;
 
+    // Turning it off needs nothing more.
     if (!enabled) {
         return true;
     }
 
+    // The alpha-tested depth program, shared with the hero's map, is built once.
     if (!m_hero_depth.id()
         && !m_hero_depth.build(
             "modern shadow depth",
@@ -321,12 +355,14 @@ bool LevelScene::enable_sun_shadow(bool enabled, std::string& error) {
         return false;
     }
 
+    // The solid depth program, for opaque static casters, is built once.
     if (!m_shadow_solid.id()) {
         std::string vertex(deformation_vertex(shaders::shadow_depth_vert)),
             fragment(shaders::hero_shadow_frag);
         vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
         fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
 
+        // Without it the sun shadow stays off.
         if (!m_shadow_solid.build("opaque static shadow depth", vertex, fragment, error)) {
             return false;
         }
@@ -334,6 +370,7 @@ bool LevelScene::enable_sun_shadow(bool enabled, std::string& error) {
 
     std::string dry_error;
 
+    // The programs without water deformation are optional; the deforming ones stand in.
     if (!make_dry_shadow_programs(false, dry_error)) {
         log::warn("Dry shadow variants unavailable: {}", dry_error);
     }
@@ -352,12 +389,14 @@ void LevelScene::prepare_sun_shadow(
     // What the last frame drew; a frame that draws none leaves nothing to keep.
     const unsigned fresh = std::exchange(m_drawn_cascades.fresh, 0u);
 
+    // No scrolling cascade is read until it is combined again this frame.
     for (auto& scroll : m_scroll_shadows) {
         scroll.active = false;
     }
 
     m_sun_culling = {};
 
+    // No cascades this frame: off, or the indirect or coverage probe view.
     if (!probe_data_available() || !m_sun_enabled || !input.sun_pixel_shadow
         || m_lighting->mode() == 2 || m_lighting->mode() == 4) {
         return;
@@ -366,12 +405,16 @@ void LevelScene::prepare_sun_shadow(
     auto direction = authored_light_direction(false).value_or(renderer::Vec3{0, 0, -1});
     renderer::Vec3 low{3e38f, 3e38f, 3e38f}, high{-3e38f, -3e38f, -3e38f};
 
+    // The casters' box: every bounded group of every layer but the sky.
     for (std::size_t layer = 1; layer < kLayerCount; ++layer) {
+        // Each group of the layer.
         for (const auto& group : m_groups[layer]) {
+            // A group with no bounds cannot be placed.
             if (!group.bounded) {
                 continue;
             }
 
+            // Grow the box on each axis.
             for (int k = 0; k < 3; ++k) {
                 low[k] = std::min(low[k], group.low[k]);
                 high[k] = std::max(high[k], group.high[k]);
@@ -381,6 +424,7 @@ void LevelScene::prepare_sun_shadow(
 
     const unsigned sun_count = m_space_shadows ? kSpaceSunCascades : kSunCascades;
 
+    // A camera sun_cascades cannot use leaves the frame without sun shadows.
     try {
         direction = m_lighting->sunlight_direction(direction);
         m_sun_camera = input.culling_camera ? *input.culling_camera : input.camera;
@@ -398,10 +442,12 @@ void LevelScene::prepare_sun_shadow(
             sun_count
         );
 
+        // In space a second light, the fill, gets a cascade of its own after the sun's two.
         if (m_space_shadows) {
             const auto fill_direction = m_fill_direction_override ? m_fill_direction_override
                                                                   : authored_light_direction(true);
 
+            // A level with no fill light has no fill cascade.
             if (fill_direction) {
                 const auto fill = sun_cascades(
                     m_sun_camera,
@@ -419,6 +465,7 @@ void LevelScene::prepare_sun_shadow(
                 m_sun_cascades.matrices[kSpaceFillCascade] = fill.matrices[0];
                 m_sun_cascades.casters[kSpaceFillCascade] = fill.casters[0];
 
+                // The ship gets a fill map of its own when its sun map is ready.
                 if (m_hero_ready && m_ship_shadow_sphere) {
                     const auto& hull = *m_ship_shadow_sphere;
 
@@ -434,6 +481,7 @@ void LevelScene::prepare_sun_shadow(
             "OPENRAC_SUN_RECEIVER_CULL_OFF", "Reference: square shadow-map caster bounds"
         );
 
+        // The reference probe culls casters by the square map alone.
         if (receiver_culling_off) {
             // Draw and cache the same caster footprint, including after a live toggle.
             m_sun_cascades.casters = {};
@@ -443,6 +491,7 @@ void LevelScene::prepare_sun_shadow(
             "OPENRAC_SCROLLING_SHADOWS", "Experimental toroidal static caches for the sun cascades"
         );
 
+        // The scrolling caches are an experiment for the atlas on Vulkan, outside space.
         if (!m_space_shadows && scrolling && gl::is_vulkan() && m_shadow_atlas_active) {
             prepare_scrolling_shadows(direction, low, high);
         }
@@ -459,27 +508,33 @@ void LevelScene::prepare_sun_shadow(
         return;
     }  // invalid/transitional camera: leave surfaces lit
 
+    // Outside space some far cascades may be kept from the last frame.
     if (!m_space_shadows) {
         m_drawn_cascades.fresh = fresh;
         keep_far_cascades(low[0] <= high[0]);
     }
 
+    // Unbind the sun maps from their units 7 to 10 before they are written again.
     for (unsigned i = 0; i < kSunCascades; ++i) {
         glActiveTexture(GL_TEXTURE0 + 7 + i);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
+    // Without the atlas each cascade, the fill and the ship's fill are separate targets drawn now.
     if (!m_shadow_atlas_active) {
         const unsigned world_count = sun_count + (m_fill_shadow_end > 0 ? 1 : 0);
         const unsigned map_count = world_count + (m_ship_fill_ready ? 1 : 0);
 
+        // Each map in turn, nearest cascade first.
         for (unsigned i = 0; i < map_count; ++i) {
+            // The target object is made once and its images on first use.
             if (!m_sun_maps[i]) {
                 m_sun_maps[i] = std::make_unique<renderer::FrameBuffer>();
             }
 
             std::string error;
 
+            // Without its images the sun shadow is off this frame.
             if (!m_sun_maps[i]->id()
                 && !m_sun_maps[i]->create(
                     m_shadow_layout.rects[i][2], m_shadow_layout.rects[i][2], error, 1, true
@@ -551,13 +606,16 @@ void LevelScene::keep_far_cascades(bool level_bounds) {
                    );
         };
 
+        // Which far cascades to keep depends on the alternation chosen.
         if (renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowFarQuarter)) {
             // One far cascade a frame in turn, 1, 2, 1, 3: cascade 1 every other frame, 2 and 3
             // every fourth. Any other that no longer fits is drawn too.
             constexpr unsigned kTurns[4] = {1u << 1, 1u << 2, 1u << 1, 1u << 3};
             const unsigned turn = kTurns[m_far_phase++ % 4];
 
+            // Keep each far cascade whose turn it is not and that still fits.
             for (unsigned i = 1; i < kSunCascades; ++i) {
+                // Not its turn, and this frame's receivers still fit what it holds.
                 if ((turn & (1u << i)) == 0 && fits(i)) {
                     m_kept_cascades |= 1u << i;
                 }
@@ -567,17 +625,20 @@ void LevelScene::keep_far_cascades(bool level_bounds) {
             // about as much, and the cascades a frame draws are neighbours in the atlas.
             m_kept_cascades = (1u << 2) | (1u << 3);
         } else if (fits(1)) {
+            // Otherwise cascade 1 alone, when the far two must be drawn.
             m_kept_cascades = 1u << 1;
         }
     }
 
     // A kept cascade is sampled with the matrix it was drawn with; the others are drawn now.
     for (unsigned i = 0; i < kSunCascades; ++i) {
+        // A kept cascade takes back what it was drawn with; a drawn one records it.
         if (m_kept_cascades & (1u << i)) {
             m_sun_cascades.matrices[i] = drawn.cascades.matrices[i];
             m_sun_cascades.casters[i] = drawn.cascades.casters[i];
             m_sun_cascades.corners[i] = drawn.cascades.corners[i];
         } else {
+            // This cascade is drawn now, with this frame's matrix and volume.
             drawn.cascades.matrices[i] = m_sun_cascades.matrices[i];
             drawn.cascades.casters[i] = m_sun_cascades.casters[i];
             drawn.cascades.corners[i] = m_sun_cascades.corners[i];
@@ -603,6 +664,7 @@ void LevelScene::report_sun_culling() const {
     std::uint64_t candidates = 0, rejected = 0, submitted = 0, compacted = 0, unbounded = 0;
     std::uint64_t solid_draws = 0, alpha_draws = 0;
 
+    // Sum the cascades' culling counts, and report each one's rejections.
     for (unsigned i = 0; i < kSunCascades; ++i) {
         const auto& count = m_sun_culling[i];
 
