@@ -357,10 +357,11 @@ constexpr VlcCode kDctOne[] = {
 // ---- Building a table ----
 
 VlcTable::VlcTable(std::span<const VlcCode> codes) {
+    // One code turned from its printed text into bits.
     struct Parsed {
-        std::uint32_t code;
-        unsigned length;
-        std::int16_t value;
+        std::uint32_t code;  // The code's bits, right-aligned.
+        unsigned length;     // The code's length in bits.
+        std::int16_t value;  // What it decodes to.
     };
 
     std::vector<Parsed> parsed;
@@ -464,6 +465,7 @@ namespace {
 // Returns the codes of `table` followed by the long codes B-14 and B-15 share.
 std::vector<VlcCode> with_long_codes(std::span<const VlcCode> table) {
     std::vector<VlcCode> all(table.begin(), table.end());
+
     all.insert(all.end(), std::begin(kDctLong), std::end(kDctLong));
     return all;
 }
@@ -483,6 +485,7 @@ const Mpeg2VlcTables& mpeg2_vlc_tables() {
         VlcTable(with_long_codes(kDctZero)),
         VlcTable(with_long_codes(kDctOne)),
     };
+
     return tables;
 }
 

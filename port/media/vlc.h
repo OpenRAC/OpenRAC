@@ -43,19 +43,21 @@ public:
         }
 
         reader.skip(e.length);
+
         return e.value;
     }
 
     // The number of bits one lookup peeks: the length of the longest code.
-    unsigned max_length() const { return m_bits; }
+    [[nodiscard]] unsigned max_length() const { return m_bits; }
 
     // The sum of 2^-length over the codes (1 for a complete code).
-    double kraft() const;
+    [[nodiscard]] double kraft() const;
 
 private:
+    // What one value of the next `m_bits` bits decodes to.
     struct Entry {
-        std::int16_t value = 0;
-        std::uint8_t length = 0;  // 0: no code starts with these bits
+        std::int16_t value = 0;   // The decoded value.
+        std::uint8_t length = 0;  // The code's length in bits; 0 when no code fits.
     };
 
     // The length of the longest code, which is also the width of the table's index.
@@ -65,19 +67,20 @@ private:
     std::vector<Entry> m_table;
 };
 
-// macroblock_address_increment's escape (+33) and MPEG-1 stuffing.
+// The values for macroblock_address_increment's escape (+33) and MPEG-1 stuffing (Table B-1)
+// (documented).
 inline constexpr std::int16_t kMbaEscape = -1;
 inline constexpr std::int16_t kMbaStuffing = -2;
 
-// macroblock_type flags.
+// The macroblock_type flags (Tables B-2 to B-4) (documented).
 inline constexpr std::int16_t kMbQuant = 1;
 inline constexpr std::int16_t kMbForward = 2;
 inline constexpr std::int16_t kMbBackward = 4;
 inline constexpr std::int16_t kMbPattern = 8;
 inline constexpr std::int16_t kMbIntra = 16;
 
-// DCT coefficient codes are `run << 8 | level` (the level without its sign
-// bit), or one of these.
+// DCT coefficient codes decode to `run << 8 | level` (the level without its sign bit), or to one
+// of these: end of block and escape (Tables B-14 and B-15) (documented).
 inline constexpr std::int16_t kDctEndOfBlock = -1;
 inline constexpr std::int16_t kDctEscape = -2;
 
@@ -101,17 +104,17 @@ std::span<const VlcCode> mpeg2_codes(Mpeg2Codes which);
 
 // The tables the decoder uses, built from the codes above.
 struct Mpeg2VlcTables {
-    VlcTable macroblock_address;
-    VlcTable macroblock_type[3];  // I, P, B
-    VlcTable coded_block_pattern;
-    VlcTable motion_code;
-    VlcTable dc_size_luminance;
-    VlcTable dc_size_chrominance;
-    VlcTable dct_zero;  // B-14 with the long codes
-    VlcTable dct_one;   // B-15 with the long codes
+    VlcTable macroblock_address;   // Table B-1.
+    VlcTable macroblock_type[3];   // Tables B-2 to B-4, for I, P and B pictures.
+    VlcTable coded_block_pattern;  // Table B-9.
+    VlcTable motion_code;          // Table B-10.
+    VlcTable dc_size_luminance;    // Table B-12.
+    VlcTable dc_size_chrominance;  // Table B-13.
+    VlcTable dct_zero;             // Table B-14 with the long codes.
+    VlcTable dct_one;              // Table B-15 with the long codes.
 };
 
-// Built on first use.
+// Returns the tables, built on the first call and kept.
 const Mpeg2VlcTables& mpeg2_vlc_tables();
 
 }  // namespace openrac::media
