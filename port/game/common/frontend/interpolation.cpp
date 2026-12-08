@@ -982,10 +982,13 @@ void present_frame(FramePresentation& output) {
             aspect
         );
         debug_menu::draw(shown, width, height);
+        // Photo mode's picture has no frame counter over it.
+        const settings::FrameCounter show_fps =
+            debug_overlay::photo_mode_on() ? settings::FrameCounter::Off : settings::get().show_fps;
         run_graphics(
             [&] {
                 mod_menu::draw(shown, width, height);
-                draw_frame_counter(output, settings::get().show_fps, settings::get().fps_place);
+                draw_frame_counter(output, show_fps, settings::get().fps_place);
             },
             output.source_frame
         );
