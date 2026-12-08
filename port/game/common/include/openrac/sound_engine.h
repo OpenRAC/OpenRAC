@@ -19,9 +19,7 @@ extern "C" {
 
 /* 989snd's IOP commands that the port answers from a batch (the numbers the EE library sends). */
 enum {
-    OPENRAC_SND_SET_MASTER_VOLUME = 0x9,
     OPENRAC_SND_PLAY_VOL_PAN_PMPB = 0x11,
-    OPENRAC_SND_STOP_ALL_SOUNDS = 0x18,
     OPENRAC_SND_SET_SOUND_PARAMS = 0x21,
     OPENRAC_SND_SET_REVERB_EX = 0x50,
 };
