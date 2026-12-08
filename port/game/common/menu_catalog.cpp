@@ -165,11 +165,8 @@ constexpr Entry kEntries[] = {
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
     {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
-     "Going Commando, in a wide picture: cutscenes framed as the console's own 16:9 mode frames "
-     "them, with no bars. Off keeps the 4:3 bars."},
-    {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
-     "What the port changes from the console. On is the port's fix; off gives the console's "
-     "behaviour back, bugs included. The launcher's page for the game says more about each."},
+     "Going Commando, in a wide picture: cutscenes fill the picture, with no bars. Off keeps "
+     "the 4:3 bars."},
 
     // ---- Controls ----
     {Id::ControlsFile, Tab::Controls, "Controller", kChoice, A, "Change the controls of",
@@ -387,7 +384,6 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "mute_in_background",
     "skip_cutscenes",
     "cutscene_widescreen",
-    "game_fixes",
     "controls_file",
     "controls_player",
     "controls_player_reset",

@@ -24,6 +24,7 @@ struct State {
     std::mutex lock;
     std::map<std::uint64_t, Recipe> recipes;
     std::map<std::uint64_t, BlobKey> blobs;
+    std::atomic<bool> recording{false};  // start() was called: an interface run
 };
 
 State& state() {
@@ -31,8 +32,6 @@ State& state() {
 
     return s;
 }
-
-std::atomic<bool> g_recording{false};
 
 std::uint64_t field(std::uint64_t value, int at) {
     return value << at;
@@ -150,11 +149,11 @@ std::uint64_t blob_hash(std::span<const std::uint8_t> bytes) {
 
 void start() {
     state();  // made before any atexit handler is registered, so it outlives them
-    g_recording = true;
+    state().recording = true;
 }
 
 bool recording() {
-    return g_recording.load(std::memory_order_relaxed);
+    return state().recording.load(std::memory_order_relaxed);
 }
 
 std::uint64_t note_pool(
@@ -225,6 +224,7 @@ std::uint64_t note_pool(
     return name;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
 void note_indexed8(
     const Rgba8Image& image,
     std::span<const std::uint8_t> indices,
@@ -294,38 +294,41 @@ Noted take() {
     return out;
 }
 
-std::optional<Rgba8Image> rebuild(const Recipe& recipe, const BlobSource& blobs) {
-    const gs::Texa texa = gs::Texa::decode(recipe.texa);
+namespace {
 
-    // An 8-bit texture is rebuilt from its indices and palette alone, without a pool.
-    if (recipe.kind == Kind::Indexed8) {
-        const std::vector<std::uint8_t>* indices = blobs(recipe.indices);
-        const std::vector<std::uint8_t>* palette = blobs(recipe.palette);
+// An 8-bit texture rebuilt from its indices and palette alone, without a pool.
+std::optional<Rgba8Image> rebuild_indexed8(
+    const Recipe& recipe, const BlobSource& blobs, const gs::Texa& texa
+) {
+    const std::vector<std::uint8_t>* indices = blobs(recipe.indices);
+    const std::vector<std::uint8_t>* palette = blobs(recipe.palette);
 
-        // Missing blobs, a size out of range or too few bytes for the size make no picture.
-        if (indices == nullptr || palette == nullptr || recipe.width <= 0 || recipe.height <= 0
-            || recipe.width > kMaxTextureSide || recipe.height > kMaxTextureSide
-            || indices->size() < static_cast<std::size_t>(recipe.width)
-                                     * static_cast<std::size_t>(recipe.height)
-            || palette->size() < 1024) {
-            return std::nullopt;
-        }
-
-        // As world.cpp converts them: the CLUT in CSM1, in the chip's alpha units.
-        const std::vector<std::uint32_t> colours = clut_csm1(*palette, 0x00, 16, 256, texa);
-
-        Rgba8Image image =
-            convert_t8(*indices, recipe.width, recipe.height, colours, AlphaScale::Gs);
-
-        // A conversion that made no picture has nothing to give back.
-        if (image.pixels.empty()) {
-            return std::nullopt;
-        }
-
-        return image;
+    // Missing blobs, a size out of range or too few bytes for the size make no picture.
+    if (indices == nullptr || palette == nullptr || recipe.width <= 0 || recipe.height <= 0
+        || recipe.width > kMaxTextureSide || recipe.height > kMaxTextureSide
+        || indices->size()
+               < static_cast<std::size_t>(recipe.width) * static_cast<std::size_t>(recipe.height)
+        || palette->size() < 1024) {
+        return std::nullopt;
     }
 
-    // The 2D layer's: the same uploads into a pool of its own, and the same draw.
+    // As world.cpp converts them: the CLUT in CSM1, in the chip's alpha units.
+    const std::vector<std::uint32_t> colours = clut_csm1(*palette, 0x00, 16, 256, texa);
+
+    Rgba8Image image = convert_t8(*indices, recipe.width, recipe.height, colours, AlphaScale::Gs);
+
+    // A conversion that made no picture has nothing to give back.
+    if (image.pixels.empty()) {
+        return std::nullopt;
+    }
+
+    return image;
+}
+
+// The 2D layer's texture rebuilt: the same uploads into a pool of its own, and the same draw.
+std::optional<Rgba8Image> rebuild_from_uploads(
+    const Recipe& recipe, const BlobSource& blobs, const gs::Texa& texa
+) {
     TexturePool pool;
 
     pool.set_noting(false);
@@ -357,6 +360,19 @@ std::optional<Rgba8Image> rebuild(const Recipe& recipe, const BlobSource& blobs)
     }
 
     return pool.image(h);
+}
+
+}  // namespace
+
+std::optional<Rgba8Image> rebuild(const Recipe& recipe, const BlobSource& blobs) {
+    const gs::Texa texa = gs::Texa::decode(recipe.texa);
+
+    // An 8-bit texture is rebuilt from its indices and palette alone; the rest through a pool.
+    if (recipe.kind == Kind::Indexed8) {
+        return rebuild_indexed8(recipe, blobs, texa);
+    }
+
+    return rebuild_from_uploads(recipe, blobs, texa);
 }
 
 }  // namespace openrac::renderer::interface_run

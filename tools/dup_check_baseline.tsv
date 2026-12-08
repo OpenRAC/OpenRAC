@@ -1558,14 +1558,9 @@ port/renderer/frame/surface_chain.h	port/renderer/frame/surface_chain.h	bbe34fdb
 port/renderer/gl/framebuffer.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec
 port/renderer/gl/gl.h	port/renderer/world/gl_world.h	62a5f01839f010d8f263bf52
 port/renderer/math.h	port/scene/mesh_winding.cpp	33bdceb8324794c1ed2a2663
-port/renderer/textures/sharp_cells.cpp	port/renderer/textures/sharp_cells.cpp	8b1cccc22ca3ac22f075290c
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	570564d2d112253ad6231ed5
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	97bf7aa04f467214a16dabad
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	c39f3a3e63be8374564236aa
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	d438476661415bbcb7b6c944
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	fb361978b271e05b75ccbf75
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.h	67c4f6ea23de33dad56354ea
-port/renderer/textures/texture_pool.cpp	port/renderer/textures/texture_pool.cpp	ebe67126d6fa55154547d706
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	d111a3b3f33e3474ff437e4e
 port/renderer/ui/menu_icons.cpp	port/renderer/ui/touch_icons.cpp	cda6b360802a6ead42ec2c9f

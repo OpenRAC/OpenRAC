@@ -24,6 +24,7 @@
 #include "debug_overlay.h"
 #include "frontend.h"
 #include "game/common/frontend/camera_latch.h"
+#include "game/common/frontend/geometry.h"
 #include "game/common/frontend/pacing.h"
 #include "game/common/frontend/photo_capture.h"
 #include "game/common/frontend/scene_frame_internal.h"
@@ -182,10 +183,9 @@ float prepare_target(SceneFrame& frame) {
     frame_size(output.box.width, output.box.height, render_scale, output.width, output.height);
     resize_target(frame);
 
-    // A wider picture preserves the central television framing; a movie's fills the width, as does
-    // a view the game framed for a wide picture itself (Kept::full_width).
-    if (!frame.scene.movie && !frame.scene.full_width && output.aspect > kTvAspect
-        && output.box.width > 0 && output.box.height > 0) {
+    // A wider picture preserves the central television framing; a movie's fills the width.
+    if (!frame.scene.movie && output.aspect > kTvAspect && output.box.width > 0
+        && output.box.height > 0) {
         return std::min(
             1.0f,
             kTvAspect * static_cast<float>(output.box.height) / static_cast<float>(output.box.width)
@@ -418,7 +418,12 @@ void set_camera(SceneFrame& frame) {
     // the TV's 4:3, which they were made for), not the window's shape. A wider picture keeps the
     // vertical one and opens the horizontal one by as much as the picture is wider: the game's
     // view is its middle.
-    camera.projection = state.projection(
+    // The scene crop (Kept::scene_crop) zooms both tangents in: the 4:3 view across the width.
+    const float crop =
+        scene.prev_scene_crop + (scene.scene_crop - scene.prev_scene_crop) * frame.output.alpha;
+    const float zoom = scene_crop_zoom(crop, picture_scale);
+    camera.projection = renderer::perspective_reversed(
+        2.0f * std::atan(state.tan_half_fov_y * zoom),
         (state.tan_half_fov_y > 0.0f ? state.tan_half_fov_x / state.tan_half_fov_y : 4.0f / 3.0f)
             / picture_scale,
         near_z,

@@ -192,31 +192,78 @@ std::optional<Picture> transcode_basis(
     return picture;
 }
 
+// The first level of a plain RGBA8 KTX2 of `width` x `height`, stored with `scheme` (none or
+// Zstandard); nothing, with `why`, when it cannot be read.
+std::optional<Picture> read_rgba8_level(
+    std::span<const std::uint8_t> bytes,
+    std::array<std::uint32_t, 2> size,
+    std::uint64_t scheme,
+    std::string& why
+) {
+    // The first level index entry is the full-size picture.
+    const std::uint64_t offset = le(bytes, kKtx2HeaderBytes, 8);
+    const std::uint64_t length = le(bytes, kKtx2HeaderBytes + 8, 8);
+    const std::uint64_t texel_bytes = std::uint64_t{size[0]} * size[1] * 4;
+
+    // The level's bytes must lie inside the file.
+    if (offset > bytes.size() || length > bytes.size() - offset) {
+        why = "it is cut short";
+        return std::nullopt;
+    }
+
+    const auto data =
+        bytes.subspan(static_cast<std::size_t>(offset), static_cast<std::size_t>(length));
+    Rgba8Image image(static_cast<int>(size[0]), static_cast<int>(size[1]));
+
+    // Zstandard data must unpack to exactly the texels; plain data is copied.
+    if (scheme == kSupercompressionZstd) {
+        const std::size_t made =
+            ZSTD_decompress(image.pixels.data(), image.pixels.size(), data.data(), data.size());
+
+        // A stream that fails or gives the wrong size is refused.
+        if (ZSTD_isError(made) || made != texel_bytes) {
+            why = "its Zstandard data cannot be read";
+            return std::nullopt;
+        }
+    } else {
+        // Plain data must hold every texel.
+        if (data.size() < texel_bytes) {
+            why = "it is cut short";
+            return std::nullopt;
+        }
+
+        std::memcpy(image.pixels.data(), data.data(), static_cast<std::size_t>(texel_bytes));
+    }
+
+    // Plain texels are uploaded as they are: no blocks.
+    return Picture{std::move(image), nullptr};
+}
+
 }  // namespace
 
-std::optional<Picture> decode_ktx2(
-    std::span<const std::uint8_t> bytes, BlockFormat blocks, std::string& why
-) {
+namespace {
+
+// Whether `bytes` is a KTX2 file of one flat picture of a size the pack may use; false, with
+// `why`, when it is not.
+bool usable_ktx2(std::span<const std::uint8_t> bytes, std::string& why) {
     // A file shorter than its header and first level index, or without the KTX2 identifier, is
     // refused.
     if (bytes.size() < kKtx2HeaderBytes + kKtx2LevelBytes
         || !std::equal(kKtx2Identifier.begin(), kKtx2Identifier.end(), bytes.begin())) {
         why = "it is not a KTX2 file";
-        return std::nullopt;
+        return false;
     }
 
-    const std::uint64_t format = le(bytes, 12, 4);
     const std::uint64_t width = le(bytes, 20, 4);
     const std::uint64_t height = le(bytes, 24, 4);
     const std::uint64_t depth = le(bytes, 28, 4);
     const std::uint64_t layers = le(bytes, 32, 4);
     const std::uint64_t faces = le(bytes, 36, 4);
-    const std::uint64_t scheme = le(bytes, 44, 4);
 
     // One flat picture: a cube map, an array or a volume replaces no texture of the game.
     if (depth > 1 || layers > 1 || faces != 1) {
         why = "it is not one flat picture (a cube map, an array or a volume)";
-        return std::nullopt;
+        return false;
     }
 
     // A size past the limits is refused before any texel is read.
@@ -228,9 +275,26 @@ std::optional<Picture> decode_ktx2(
             kMaxSide,
             kMaxTexels
         );
+        return false;
+    }
+
+    return true;
+}
+
+}  // namespace
+
+std::optional<Picture> decode_ktx2(
+    std::span<const std::uint8_t> bytes, BlockFormat blocks, std::string& why
+) {
+    // A file that is not one usable flat picture is refused.
+    if (!usable_ktx2(bytes, why)) {
         return std::nullopt;
     }
 
+    const std::uint64_t format = le(bytes, 12, 4);
+    const std::uint64_t width = le(bytes, 20, 4);
+    const std::uint64_t height = le(bytes, 24, 4);
+    const std::uint64_t scheme = le(bytes, 44, 4);
     const auto w = static_cast<std::uint32_t>(width);
     const auto h = static_cast<std::uint32_t>(height);
 
@@ -256,43 +320,7 @@ std::optional<Picture> decode_ktx2(
         return std::nullopt;
     }
 
-    // The first level index entry is the full-size picture.
-    const std::uint64_t offset = le(bytes, kKtx2HeaderBytes, 8);
-    const std::uint64_t length = le(bytes, kKtx2HeaderBytes + 8, 8);
-    const std::uint64_t texel_bytes = width * height * 4;
-
-    // The level's bytes must lie inside the file.
-    if (offset > bytes.size() || length > bytes.size() - offset) {
-        why = "it is cut short";
-        return std::nullopt;
-    }
-
-    const auto data =
-        bytes.subspan(static_cast<std::size_t>(offset), static_cast<std::size_t>(length));
-    Rgba8Image image(static_cast<int>(w), static_cast<int>(h));
-
-    // Zstandard data must unpack to exactly the texels; plain data is copied.
-    if (scheme == kSupercompressionZstd) {
-        const std::size_t made =
-            ZSTD_decompress(image.pixels.data(), image.pixels.size(), data.data(), data.size());
-
-        // A stream that fails or gives the wrong size is refused.
-        if (ZSTD_isError(made) || made != texel_bytes) {
-            why = "its Zstandard data cannot be read";
-            return std::nullopt;
-        }
-    } else {
-        // Plain data must hold every texel.
-        if (data.size() < texel_bytes) {
-            why = "it is cut short";
-            return std::nullopt;
-        }
-
-        std::memcpy(image.pixels.data(), data.data(), static_cast<std::size_t>(texel_bytes));
-    }
-
-    // Plain texels are uploaded as they are: no blocks.
-    return Picture{std::move(image), nullptr};
+    return read_rgba8_level(bytes, {w, h}, scheme, why);
 }
 
 std::pair<int, int> svg_size(int width, int height) {
@@ -419,6 +447,72 @@ void add_svg_fonts(const fs::path& folder) {
     }
 }
 
+namespace {
+
+// A ThorVG canvas drawing into `image`; null when the SVG renderer cannot start one.
+std::unique_ptr<tvg::SwCanvas> canvas_for(Rgba8Image& image) {
+    // ABGR8888S: R, G, B, A bytes in memory on a little-endian CPU, not premultiplied. The target
+    // is set first: ThorVG decodes embedded pictures in the colour order of the last target.
+    std::unique_ptr<tvg::SwCanvas> canvas(tvg::SwCanvas::gen());
+
+    // A canvas that cannot be made or aimed at the image refuses the draw.
+    if (canvas == nullptr
+        || canvas->target(
+               reinterpret_cast<std::uint32_t*>(image.pixels.data()),
+               static_cast<std::uint32_t>(image.width),
+               static_cast<std::uint32_t>(image.width),
+               static_cast<std::uint32_t>(image.height),
+               tvg::ColorSpace::ABGR8888S
+           ) != tvg::Result::Success) {
+        return nullptr;
+    }
+
+    return canvas;
+}
+
+// The SVG `text` put on `canvas`, stretched to `width` x `height`; false, with `why`, when it
+// cannot be.
+bool add_svg(tvg::SwCanvas& canvas, std::string& text, std::array<int, 2> size, std::string& why) {
+    auto* picture = tvg::Picture::gen();
+
+    // A picture the canvas did not take is released here.
+    if (picture == nullptr || canvas.add(picture) != tvg::Result::Success) {
+        tvg::Paint::rel(picture);
+        why = "the SVG renderer cannot start";
+        return false;
+    }
+
+    // The canvas owns the picture now. The text is copied, so it keeps no pointer into it.
+    float svg_w = 0.0f;
+    float svg_h = 0.0f;
+
+    // SVG text that does not load or has no positive size is refused.
+    if (picture->load(text.data(), static_cast<std::uint32_t>(text.size()), "svg", "", true)
+            != tvg::Result::Success
+        || picture->size(&svg_w, &svg_h) != tvg::Result::Success || !(svg_w > 0.0f)
+        || !(svg_h > 0.0f)) {
+        why = "it is not an SVG with a size (width and height, or a viewBox)";
+        return false;
+    }
+
+    // Stretched to the texture's shape: the game samples the whole picture over its area.
+    picture->transform(
+        {static_cast<float>(size[0]) / svg_w,
+         0.0f,
+         0.0f,
+         0.0f,
+         static_cast<float>(size[1]) / svg_h,
+         0.0f,
+         0.0f,
+         0.0f,
+         1.0f}
+    );
+
+    return true;
+}
+
+}  // namespace
+
 std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height, std::string& why) {
     // A size past the limits is refused before any drawing.
     if (!size_ok(
@@ -438,57 +532,18 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
     }
 
     Rgba8Image image(width, height);
-    // ABGR8888S: R, G, B, A bytes in memory on a little-endian CPU, not premultiplied. The target
-    // is set first: ThorVG decodes embedded pictures in the colour order of the last target.
-    const std::unique_ptr<tvg::SwCanvas> canvas(tvg::SwCanvas::gen());
+    const std::unique_ptr<tvg::SwCanvas> canvas = canvas_for(image);
 
-    // A canvas that cannot be made or aimed at the image refuses the draw.
-    if (canvas == nullptr
-        || canvas->target(
-               reinterpret_cast<std::uint32_t*>(image.pixels.data()),
-               static_cast<std::uint32_t>(width),
-               static_cast<std::uint32_t>(width),
-               static_cast<std::uint32_t>(height),
-               tvg::ColorSpace::ABGR8888S
-           ) != tvg::Result::Success) {
+    // Without a canvas nothing is drawn.
+    if (canvas == nullptr) {
         why = "the SVG renderer cannot start";
         return std::nullopt;
     }
 
-    auto* picture = tvg::Picture::gen();
-
-    // A picture the canvas did not take is released here.
-    if (picture == nullptr || canvas->add(picture) != tvg::Result::Success) {
-        tvg::Paint::rel(picture);
-        why = "the SVG renderer cannot start";
+    // An SVG the canvas cannot take is refused.
+    if (!add_svg(*canvas, text, {width, height}, why)) {
         return std::nullopt;
     }
-
-    // The canvas owns the picture now. The text is copied, so it keeps no pointer into it.
-    float svg_w = 0.0f;
-    float svg_h = 0.0f;
-
-    // SVG text that does not load or has no positive size is refused.
-    if (picture->load(text.data(), static_cast<std::uint32_t>(text.size()), "svg", "", true)
-            != tvg::Result::Success
-        || picture->size(&svg_w, &svg_h) != tvg::Result::Success || !(svg_w > 0.0f)
-        || !(svg_h > 0.0f)) {
-        why = "it is not an SVG with a size (width and height, or a viewBox)";
-        return std::nullopt;
-    }
-
-    // Stretched to the texture's shape: the game samples the whole picture over its area.
-    picture->transform(
-        {static_cast<float>(width) / svg_w,
-         0.0f,
-         0.0f,
-         0.0f,
-         static_cast<float>(height) / svg_h,
-         0.0f,
-         0.0f,
-         0.0f,
-         1.0f}
-    );
 
     // A draw that fails or does not finish is refused.
     if (canvas->draw(true) != tvg::Result::Success || canvas->sync() != tvg::Result::Success) {

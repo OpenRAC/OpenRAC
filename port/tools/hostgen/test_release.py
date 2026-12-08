@@ -407,6 +407,20 @@ class Committed(unittest.TestCase):
             with self.subTest(game=game):
                 self.assertEqual(wrong, [])
 
+    def test_rac1_scene_audio_tick_where_the_release_reads_it(self):
+        # scene_actors.c writes a scene chunk's audio start tick where the disc's own C does. PAL
+        # v1.00 keeps it at +0x48, as the US disc does; with v2's +0x46 its scenes froze on Veldin.
+        source = REPO / "games/rac1/decomp/src"
+        loader = "game/system/loaders/func_00204FC0.c"
+        for game, version in (("rac1-pal1", "pal_v1"), ("rac1-jp", "jp")):
+            own = source / "versions" / version / loader
+            if not (source / "game").is_dir():
+                self.skipTest("no rac1-decomp here")
+            wanted = 0x48 if own.is_file() and "+ 0x48) = rec->pad08" in own.read_text() else 0x46
+            header = (REPO / "port/game" / game / "host/rac1_version.h").read_text()
+            with self.subTest(game=game):
+                self.assertIn(f"#define RAC1_TRANSFER_PAD08 0x{wanted:X}\n", header)
+
     def test_split_variants_keep_their_own_levels(self):
         # A variant split off a folded function has its own places in the release, level by level,
         # never every place of the function: the release's table is what read_splits writes.

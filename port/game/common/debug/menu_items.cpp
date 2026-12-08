@@ -22,7 +22,6 @@
 #include "common/slow_cpu.h"
 #include "debug/menu_ui.h"
 #include "enhanced/fsr3/fsr3.h"
-#include "fixes.h"
 #include "frontend.h"
 #include "game/common/frontend/active_input.h"
 #include "mod_touch.h"
@@ -441,9 +440,6 @@ Item own_item(Id id, std::uint8_t where) {
             it.on = set.cutscene_widescreen;
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
-        case Id::GameFixes:
-            it.shown = fixes::count() > 0;
-            return it;
         case Id::PhotoMode:
             // The menu opened over photo mode ends it.
             if (s.photo.on) {
@@ -855,8 +851,6 @@ bool act(Id id, int by) {
         case Id::CutsceneWidescreen:
             change_setting(kCutsceneWidescreen, 1);
             return false;
-        case Id::GameFixes:
-            return false;  // its switches, one a fix (draw_fixes)
         case Id::PhotoMode:
             // Photo mode starts or ends once the menu closes; it needs the picture free.
             if (s.photo.on) {
@@ -991,16 +985,6 @@ bool act(Id id, int by) {
             break;
     }
     return false;
-}
-
-// The game fixes (fixes.h): a switch each. On is the port's fix, off the console's behaviour.
-void draw_fixes() {
-    for (int i = 0; i < fixes::count(); ++i) {
-        if (menu_switch(fixes::fix(i).name, fixes::on(i))) {
-            change_setting(options_menu::kRows + 1 + i, 1);
-        }
-        note_hover(static_cast<int>(Id::GameFixes));
-    }
 }
 
 }  // namespace
@@ -1269,9 +1253,6 @@ void draw_entry(Id id, std::uint8_t where) {
                 }
             }
             menu_note(it.value.c_str());
-            return;
-        case menu::Kind::Fixes:
-            draw_fixes();
             return;
         case menu::Kind::Panel:
             draw_controls_panel(id);

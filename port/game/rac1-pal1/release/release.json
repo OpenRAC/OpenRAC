@@ -11,6 +11,9 @@
   "main": "0x0015EF00",
   "top": "0x00250000",
   "save_folder": "BESCES-50916RATCHET",
+  "defines": {
+    "RAC1_TRANSFER_PAD08": "0x48"
+  },
   "omit": {
     "func_L12_002E8530": "Hoven's and Oltanis' effect lists on the native strip record (strips.c): carried to PAL v2.00 first; its addresses are not carried to this disc, so it keeps the game's own draw.",
     "func_L14_00308EB0": "Hoven's and Oltanis' effect lists on the native strip record (strips.c): carried to PAL v2.00 first; its addresses are not carried to this disc, so it keeps the game's own draw.",

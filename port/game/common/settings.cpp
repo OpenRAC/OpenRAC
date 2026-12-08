@@ -1078,7 +1078,7 @@ void save() {
         }
     }
     if (fixes::count() > 0) {
-        out << "# Game fixes: 1 the port's, 0 the console's behaviour (Options, Game fixes)\n";
+        out << "# Game fixes: 1 the port's, 0 the console's behaviour (set in the launcher)\n";
         for (int i = 0; i < fixes::count(); ++i) {
             out << fixes::fix(i).key << " = " << (fixes::on(i) ? 1 : 0) << "\n";
         }

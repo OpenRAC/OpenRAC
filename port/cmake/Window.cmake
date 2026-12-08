@@ -1006,6 +1006,10 @@ openrac_add_test(renderer_direct_pin LIBS openrac_renderer)
 add_test(NAME renderer_direct_pin_env COMMAND renderer_direct_pin_test env)
 set_tests_properties(renderer_direct_pin_env PROPERTIES ENVIRONMENT
   "OPENRAC_UI_RESIDUAL=1;OPENRAC_SHOW_MISSING=1")
+# The renderer's textures pinned for their refactor; PCSX2's names worked out with XXH3 here too.
+openrac_add_test(renderer_textures_pin LIBS openrac_renderer openrac_pack_pictures
+  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
+target_include_directories(renderer_textures_pin_test SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 # The frame recorder's commands, anchors and kept recordings (docs/port/FRAME_RECORDER.md).
 openrac_add_test(frame_record LIBS openrac_renderer)
 openrac_add_test(frame_anchor INCLUDES game/common/include runtime/include)

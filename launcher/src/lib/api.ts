@@ -45,6 +45,7 @@ import type { EnhancedView } from "./generated/EnhancedView";
 import type { ExportedSaves } from "./generated/ExportedSaves";
 import type { ExportedTexturePack } from "./generated/ExportedTexturePack";
 import type { FilePlace } from "./generated/FilePlace";
+import type { FixGroup } from "./generated/FixGroup";
 import type { FoundDisc } from "./generated/FoundDisc";
 import type { GameSaveStatus } from "./generated/GameSaveStatus";
 import type { GameView } from "./generated/GameView";
@@ -198,6 +199,8 @@ export type { Detected };
 export type { DifferenceKind };
 
 export type { DifferenceView };
+
+export type { FixGroup };
 
 export type { Differences };
 
