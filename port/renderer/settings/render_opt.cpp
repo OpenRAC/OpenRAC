@@ -319,8 +319,11 @@ public:
     // Makes the switches with `environment` applied over the defaults.
     explicit Registry(OffList environment) : m_environment(std::move(environment)) { reset(); }
 
+    ~Registry() = default;
     Registry(const Registry&) = delete;
     Registry& operator=(const Registry&) = delete;
+    Registry(Registry&&) = delete;
+    Registry& operator=(Registry&&) = delete;
 
     // Returns whether `opt` is on: its switch, and for a lossy entry the effects detail.
     [[nodiscard]] bool enabled(Opt opt) const {

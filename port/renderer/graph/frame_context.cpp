@@ -47,6 +47,19 @@ Result<unsigned> import_new(Graph& builder, const Resource& resource) {
     );
 }
 
+// Whether the subresource at `mip` and `layer` of aspect `bit` is defined: the state of the first
+// initial range covering it, else the image's own.
+bool subresource_defined(const ImageDesc& image, unsigned bit, unsigned mip, unsigned layer) {
+    const auto initial = std::ranges::find_if(image.initial_ranges, [&](const auto& entry) {
+        const auto& range = entry.range;
+        return (static_cast<unsigned>(range.aspects) & bit) && mip >= range.first_mip
+               && mip - range.first_mip < range.mip_count && layer >= range.first_layer
+               && layer - range.first_layer < range.layer_count;
+    });
+
+    return initial == image.initial_ranges.end() ? image.defined : initial->contents.defined;
+}
+
 // Adds a write of every subresource of `image` to `pass`, keeping each one's defined state.
 void append_opaque_image(Pass& pass, ImageHandle handle, const ImageDesc& image) {
     const auto append = [&](ImageRange range, bool defined) {
@@ -81,19 +94,7 @@ void append_opaque_image(Pass& pass, ImageHandle handle, const ImageDesc& image)
         for (unsigned layer = 0; layer < image.layers; ++layer) {
             // Each mip takes the defined state of the first initial range covering it.
             for (unsigned mip = 0; mip < image.mips; ++mip) {
-                const auto initial =
-                    std::ranges::find_if(image.initial_ranges, [&](const auto& entry) {
-                        const auto& range = entry.range;
-                        return (static_cast<unsigned>(range.aspects) & bit)
-                               && mip >= range.first_mip && mip - range.first_mip < range.mip_count
-                               && layer >= range.first_layer
-                               && layer - range.first_layer < range.layer_count;
-                    });
-                append(
-                    {aspect, mip, 1, layer},
-                    initial == image.initial_ranges.end() ? image.defined
-                                                          : initial->contents.defined
-                );
+                append({aspect, mip, 1, layer}, subresource_defined(image, bit, mip, layer));
             }
         }
     }

@@ -6,12 +6,14 @@
 // views behind GL's buffers.
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 #include <volk.h>
 
@@ -110,30 +112,11 @@ VkSamplerAddressMode wrap_of(GLenum w) {
     }
 }
 
-}  // namespace
-
-// ---- Images ----
-
-Format format_of(GLenum internal) {
-    // Each GL internal format the backend takes, with its Vulkan format, aspect and texel bytes.
+// The Vulkan format of block-compressed GL internal format `internal`, where the device has
+// its compression; {} for another format or where it has not.
+Format block_format_of(GLenum internal) {
+    // Each block format the backend takes, made where the device has its compression.
     switch (internal) {
-        case GL_RGBA8:
-        case GL_RGBA:
-        case GL_RGB:
-            return {VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, 4};
-        case kGlR8:
-        case kGlRed:
-            return {VK_FORMAT_R8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, 1};
-        case wgl::GL_R32UI:
-            return {VK_FORMAT_R32_UINT, VK_IMAGE_ASPECT_COLOR_BIT, 4};
-        case wgl::GL_RGBA32UI:
-            return {VK_FORMAT_R32G32B32A32_UINT, VK_IMAGE_ASPECT_COLOR_BIT, 16};
-        case wgl::GL_RGBA32F:
-            return {VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT, 16};
-        case kGlRgba16f:
-            return {VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT, 8};
-        case kGlR11fG11fB10f:
-            return {VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_IMAGE_ASPECT_COLOR_BIT, 4};
         // Compressed probes are sampled directly, where the device has BC compression enabled.
         case gl::GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT:
             return g->features.textureCompressionBC
@@ -165,6 +148,35 @@ Format format_of(GLenum internal) {
             return g->astc_hdr
                        ? Format{VK_FORMAT_ASTC_8x8_SFLOAT_BLOCK, VK_IMAGE_ASPECT_COLOR_BIT, 16}
                        : Format{};
+        default:
+            return {};
+    }
+}
+
+}  // namespace
+
+// ---- Images ----
+
+Format format_of(GLenum internal) {
+    // Each GL internal format the backend takes, with its Vulkan format, aspect and texel bytes.
+    switch (internal) {
+        case GL_RGBA8:
+        case GL_RGBA:
+        case GL_RGB:
+            return {VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, 4};
+        case kGlR8:
+        case kGlRed:
+            return {VK_FORMAT_R8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, 1};
+        case wgl::GL_R32UI:
+            return {VK_FORMAT_R32_UINT, VK_IMAGE_ASPECT_COLOR_BIT, 4};
+        case wgl::GL_RGBA32UI:
+            return {VK_FORMAT_R32G32B32A32_UINT, VK_IMAGE_ASPECT_COLOR_BIT, 16};
+        case wgl::GL_RGBA32F:
+            return {VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT, 16};
+        case kGlRgba16f:
+            return {VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT, 8};
+        case kGlR11fG11fB10f:
+            return {VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_IMAGE_ASPECT_COLOR_BIT, 4};
         case gl::GL_RG8:
             return {VK_FORMAT_R8G8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, 2};
         // Native 16-bit UNORM probes retain hardware gathers without custom bit unpacking.
@@ -191,7 +203,8 @@ Format format_of(GLenum internal) {
                 g->float_depth_format, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 4
             };
         default:
-            return {};
+            // The block formats, where the device has them; {} for any other.
+            return block_format_of(internal);
     }
 }
 
@@ -203,25 +216,24 @@ bool has_stencil(VkFormat f) {
 int texel_bytes(VkFormat f) {
     // The sizes are the formats' own (the Vulkan specification's format table); a depth and
     // stencil format counts the bytes it is laid out in, its stencil byte included.
-    switch (f) {
-        case VK_FORMAT_R8_UNORM:
-            return 1;
-        case VK_FORMAT_D16_UNORM:
-            return 2;
-        case VK_FORMAT_D16_UNORM_S8_UINT:
-            return 3;
-        case VK_FORMAT_R16G16B16A16_SFLOAT:
-        case VK_FORMAT_R32G32_SFLOAT:
-        case VK_FORMAT_D32_SFLOAT_S8_UINT:
-            return 8;
-        case VK_FORMAT_R32G32B32A32_UINT:
-        case VK_FORMAT_R32G32B32A32_SFLOAT:
-            return 16;
-        default:
-            // Every other format the backend makes takes 4 (RGBA8, R32, B10G11R11, D24S8, D32,
-            // X8_D24), and so do the screen's.
-            return 4;
-    }
+    constexpr std::array<std::pair<VkFormat, int>, 8> kSizes{{
+        {VK_FORMAT_R8_UNORM, 1},
+        {VK_FORMAT_D16_UNORM, 2},
+        {VK_FORMAT_D16_UNORM_S8_UINT, 3},
+        {VK_FORMAT_R16G16B16A16_SFLOAT, 8},
+        {VK_FORMAT_R32G32_SFLOAT, 8},
+        {VK_FORMAT_D32_SFLOAT_S8_UINT, 8},
+        {VK_FORMAT_R32G32B32A32_UINT, 16},
+        {VK_FORMAT_R32G32B32A32_SFLOAT, 16},
+    }};
+
+    const auto* found = std::find_if(kSizes.begin(), kSizes.end(), [f](const auto& size) {
+        return size.first == f;
+    });
+
+    // Every other format the backend makes takes 4 (RGBA8, R32, B10G11R11, D24S8, D32,
+    // X8_D24), and so do the screen's.
+    return found != kSizes.end() ? found->second : 4;
 }
 
 bool image_extent_valid(int width, int height) {
@@ -231,6 +243,73 @@ bool image_extent_valid(int width, int height) {
            && static_cast<unsigned>(height) <= maximum;
 }
 
+namespace {
+
+// A new Image owned by a shared pointer whose last owner lets go of its Vulkan objects first,
+// while the device is open, then of the Image itself.
+ImagePtr new_image() {
+    // Called by the last owner to let go: the image's Vulkan objects go first, while the device
+    // is open, then the Image itself.
+    auto image = std::shared_ptr<Image>(std::make_unique<Image>().release(), [](Image* i) {
+        const std::unique_ptr<Image> owned(i);
+
+        // The device may already be gone at shutdown, with nothing left to destroy.
+        if (g != nullptr && g->device != VK_NULL_HANDLE) {
+            destroy_image_now(*i);
+        }
+    });
+    image->serial = ++g->image_serial;
+    image->owner = image;
+
+    return image;
+}
+
+// The usage of an image of `format` and `samples`: `extra_usage`, copies, and drawing into it
+// and sampling it where the device can.
+VkImageUsageFlags image_usage(
+    const Format& format, VkSampleCountFlagBits samples, VkImageUsageFlags extra_usage
+) {
+    const bool depth = (format.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
+
+    VkImageUsageFlags usage = extra_usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                              | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                              | (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                                       : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+
+    // Only single-sample images can be sampled.
+    if (samples == VK_SAMPLE_COUNT_1_BIT) {
+        usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    }
+
+    // A format nothing can draw into (32-bit integers on some phones) is only sampled.
+    VkFormatProperties props{};
+
+    vkGetPhysicalDeviceFormatProperties(g->physical, format.vk, &props);
+
+    // The format cannot be a colour attachment on this device.
+    if (!depth && (props.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) == 0) {
+        usage &= ~VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    }
+
+    return usage;
+}
+
+// Records in `image` what `info` made it of, in `format`.
+void describe_image(Image& image, const VkImageCreateInfo& info, const Format& format) {
+    image.format = format.vk;
+    image.usage = info.usage;
+    image.aspect = format.aspect;
+    image.discarded = format.aspect;
+    image.width = static_cast<int>(info.extent.width);
+    image.height = static_cast<int>(info.extent.height);
+    image.levels = static_cast<int>(info.mipLevels);
+    image.layers = info.arrayLayers;
+    image.samples = info.samples;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): internal API with seven inputs, kept for its callers
 ImagePtr make_image(
     const Format& format,
     int width,
@@ -247,19 +326,7 @@ ImagePtr make_image(
         return nullptr;
     }
 
-    // Called by the last owner to let go: the image's Vulkan objects go first, while the device
-    // is open, then the Image itself.
-    auto image = std::shared_ptr<Image>(std::make_unique<Image>().release(), [](Image* i) {
-        std::unique_ptr<Image> owned(i);
-
-        // The device may already be gone at shutdown, with nothing left to destroy.
-        if (g != nullptr && g->device != VK_NULL_HANDLE) {
-            destroy_image_now(*i);
-        }
-    });
-    image->serial = ++g->image_serial;
-    image->owner = image;
-    const bool depth = (format.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
+    auto image = new_image();
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 
     info.imageType = VK_IMAGE_TYPE_2D;
@@ -272,25 +339,7 @@ ImagePtr make_image(
     info.arrayLayers = layers;
     info.samples = samples;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    info.usage = extra_usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
-                 | (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                          : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-
-    // Only single-sample images can be sampled.
-    if (samples == VK_SAMPLE_COUNT_1_BIT) {
-        info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
-    }
-
-    // A format nothing can draw into (32-bit integers on some phones) is only sampled.
-    VkFormatProperties props{};
-
-    vkGetPhysicalDeviceFormatProperties(g->physical, format.vk, &props);
-
-    // The format cannot be a colour attachment on this device.
-    if (!depth && (props.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) == 0) {
-        info.usage &= ~VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    }
-
+    info.usage = image_usage(format, samples, extra_usage);
     info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VmaAllocationCreateInfo alloc{};
 
@@ -304,15 +353,7 @@ ImagePtr make_image(
         return nullptr;
     }
 
-    image->format = format.vk;
-    image->usage = info.usage;
-    image->aspect = format.aspect;
-    image->discarded = format.aspect;
-    image->width = std::max(width, 1);
-    image->height = std::max(height, 1);
-    image->levels = levels;
-    image->layers = layers;
-    image->samples = samples;
+    describe_image(*image, info, format);
     ++g->submission.texture_creations;
 
     return image;
@@ -351,27 +392,100 @@ VkImageView sample_view(Image& image, int base, int top) {
     return view;
 }
 
-Slice stage_pixels(
-    const Format& to, int width, int height, GLenum format, GLenum type, const void* pixels
-) {
-    const bool float_rgba = format == GL_RGBA && type == GL_FLOAT;
-    int from_bytes = to.bytes;
+namespace {
+
+// How stage_pixels reads one row of GL's pixels and writes it in the image's format.
+struct RowCopy {
+    VkFormat to = VK_FORMAT_UNDEFINED;  // The image's format.
+    int to_bytes = 4;                   // A texel's bytes in the image.
+    int from_bytes = 4;                 // A texel's bytes in GL's pixels.
+    bool float_rgba = false;            // True when GL's pixels are RGBA floats.
+};
+
+// Packs one texel of RGBA floats at `in` into `to`'s float format at `out`.
+void pack_float_texel(VkFormat to, const std::uint8_t* in, std::uint8_t* out) {
+    std::array<float, 4> rgba{};
+
+    std::memcpy(rgba.data(), in, sizeof rgba);
+
+    // B10G11R11: 6, 6 and 5 mantissa bits (documented: Vulkan spec).
+    if (to == VK_FORMAT_B10G11R11_UFLOAT_PACK32) {
+        const std::uint32_t packed = float_encoding::pack_small_float(rgba[0], 6, false)
+                                     | (float_encoding::pack_small_float(rgba[1], 6, false) << 11)
+                                     | (float_encoding::pack_small_float(rgba[2], 5, false) << 22);
+        std::memcpy(out, &packed, sizeof packed);
+    } else if (to == VK_FORMAT_R32G32_SFLOAT) {
+        std::memcpy(out, rgba.data(), sizeof(float) * 2);
+    } else {
+        std::array<std::uint16_t, 4> packed{};
+
+        // Each channel becomes a half float.
+        for (unsigned c = 0; c < 4; ++c) {
+            packed[c] =
+                static_cast<std::uint16_t>(float_encoding::pack_small_float(rgba[c], 10, true));
+        }
+
+        std::memcpy(out, packed.data(), sizeof packed);
+    }
+}
+
+// Writes one row of `width` texels from GL's pixels at `in` into the image's format at `out`.
+void stage_row(const RowCopy& copy, const std::uint8_t* in, std::uint8_t* out, int width) {
+    const auto texels = static_cast<std::size_t>(width);
+
+    // Float RGBA is packed into the image's float format, texel by texel.
+    if (copy.float_rgba
+        && (copy.to == VK_FORMAT_B10G11R11_UFLOAT_PACK32 || copy.to == VK_FORMAT_R32G32_SFLOAT
+            || copy.to == VK_FORMAT_R16G16B16A16_SFLOAT)) {
+        const std::size_t out_bytes = copy.to == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ? 4 : 8;
+
+        // Each texel is converted on its own.
+        for (std::size_t x = 0; x < texels; ++x) {
+            pack_float_texel(copy.to, in + x * 16, out + x * out_bytes);
+        }
+    } else if (copy.from_bytes == 3 && copy.to_bytes == 4) {
+        // RGB bytes gain an opaque alpha.
+        for (std::size_t x = 0; x < texels; ++x) {
+            out[x * 4 + 0] = in[x * 3 + 0];
+            out[x * 4 + 1] = in[x * 3 + 1];
+            out[x * 4 + 2] = in[x * 3 + 2];
+            out[x * 4 + 3] = 0xFF;
+        }
+    } else {
+        std::memcpy(out, in, texels * static_cast<std::size_t>(copy.to_bytes));
+    }
+}
+
+// How a row of GL's `format` and `type` is read into an image of format `to`.
+RowCopy row_copy(const Format& to, GLenum format, GLenum type) {
+    RowCopy copy{to.vk, to.bytes, to.bytes, format == GL_RGBA && type == GL_FLOAT};
 
     // GL_RGBA floats are read as 16 bytes a texel and packed below.
-    if (float_rgba) {
-        from_bytes = 16;
+    if (copy.float_rgba) {
+        copy.from_bytes = 16;
     }
 
     // GL_RGB bytes are read as 3 bytes a texel and given an alpha below.
     if (format == GL_RGB && type == GL_UNSIGNED_BYTE) {
-        from_bytes = 3;
+        copy.from_bytes = 3;
     }
 
+    return copy;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): internal API with six inputs, kept for its callers
+Slice stage_pixels(
+    const Format& to, int width, int height, GLenum format, GLenum type, const void* pixels
+) {
+    const RowCopy copy = row_copy(to, format, type);
     const int row_pixels = g->state.unpack_row_length > 0 ? g->state.unpack_row_length : width;
     const int align = std::max(g->state.unpack_alignment, 1);
 
     const std::size_t pitch =
-        (static_cast<std::size_t>(row_pixels) * static_cast<std::size_t>(from_bytes) + align - 1)
+        (static_cast<std::size_t>(row_pixels) * static_cast<std::size_t>(copy.from_bytes) + align
+         - 1)
         / static_cast<std::size_t>(align) * static_cast<std::size_t>(align);
     const std::size_t row = static_cast<std::size_t>(width) * static_cast<std::size_t>(to.bytes);
     Slice s = texture_staging(static_cast<VkDeviceSize>(row * static_cast<std::size_t>(height)));
@@ -386,57 +500,18 @@ Slice stage_pixels(
 
     // Each row is read at GL's unpack pitch and written tightly packed.
     for (int y = 0; y < height; ++y) {
-        const std::uint8_t* in = src + pitch * static_cast<std::size_t>(y);
-        std::uint8_t* out = s.data + row * static_cast<std::size_t>(y);
-
-        // Float RGBA is packed into the image's float format, texel by texel.
-        if (float_rgba
-            && (to.vk == VK_FORMAT_B10G11R11_UFLOAT_PACK32 || to.vk == VK_FORMAT_R32G32_SFLOAT
-                || to.vk == VK_FORMAT_R16G16B16A16_SFLOAT)) {
-            // Each texel is converted on its own.
-            for (int x = 0; x < width; ++x) {
-                float rgba[4];
-
-                std::memcpy(rgba, in + x * 16, sizeof rgba);
-
-                // B10G11R11: 6, 6 and 5 mantissa bits (documented: Vulkan spec).
-                if (to.vk == VK_FORMAT_B10G11R11_UFLOAT_PACK32) {
-                    const std::uint32_t packed =
-                        float_encoding::pack_small_float(rgba[0], 6, false)
-                        | (float_encoding::pack_small_float(rgba[1], 6, false) << 11)
-                        | (float_encoding::pack_small_float(rgba[2], 5, false) << 22);
-                    std::memcpy(out + x * 4, &packed, sizeof packed);
-                } else if (to.vk == VK_FORMAT_R32G32_SFLOAT) {
-                    std::memcpy(out + x * 8, rgba, sizeof(float) * 2);
-                } else {
-                    std::uint16_t packed[4];
-
-                    // Each channel becomes a half float.
-                    for (unsigned c = 0; c < 4; ++c) {
-                        packed[c] = static_cast<std::uint16_t>(
-                            float_encoding::pack_small_float(rgba[c], 10, true)
-                        );
-                    }
-
-                    std::memcpy(out + x * 8, packed, sizeof packed);
-                }
-            }
-        } else if (from_bytes == 3 && to.bytes == 4) {
-            // RGB bytes gain an opaque alpha.
-            for (int x = 0; x < width; ++x) {
-                out[x * 4 + 0] = in[x * 3 + 0];
-                out[x * 4 + 1] = in[x * 3 + 1];
-                out[x * 4 + 2] = in[x * 3 + 2];
-                out[x * 4 + 3] = 0xFF;
-            }
-        } else {
-            std::memcpy(out, in, row);
-        }
+        stage_row(
+            copy,
+            src + pitch * static_cast<std::size_t>(y),
+            s.data + row * static_cast<std::size_t>(y),
+            width
+        );
     }
 
     return s;
 }
 
+// NOLINTNEXTLINE(readability-function-size): internal API with eight inputs, kept for its callers
 void copy_to_image(
     VkCommandBuffer cmd,
     Image& image,
@@ -465,7 +540,7 @@ ImagePtr with_chain(const ImagePtr& old) {
         return old;
     }
 
-    Format f{old->format, old->aspect, 4};
+    const Format f{old->format, old->aspect, 4};
     ImagePtr image = make_image(f, old->width, old->height, levels, old->samples, 0, old->layers);
 
     // Without the bigger image the old one stays as it is.
@@ -504,27 +579,10 @@ void generate_mipmaps(Image& image) {
 
 // ---- Samplers ----
 
+namespace {
+
 // The sampler for these parameters, made at its first use.
-static VkSampler sampler_made(const SamplerParams& p, bool integer);
-
-VkSampler sampler_for(const SamplerParams& p, bool integer) {
-    // The last few samplers asked for are kept for a quick match.
-    for (const auto& hit : g->sampler_hits) {
-        // The same parameters gave this sampler before.
-        if (hit.sampler != VK_NULL_HANDLE && hit.integer == integer && hit.params == p) {
-            return hit.sampler;
-        }
-    }
-
-    const VkSampler sampler = sampler_made(p, integer);
-
-    g->sampler_hits[g->sampler_hit_next] = {p, integer, sampler};
-    g->sampler_hit_next = (g->sampler_hit_next + 1) % g->sampler_hits.size();
-
-    return sampler;
-}
-
-static VkSampler sampler_made(const SamplerParams& p, bool integer) {
+VkSampler sampler_made(const SamplerParams& p, bool integer) {
     const std::uint64_t key =
         static_cast<std::uint64_t>(p.min - 0x2600) | static_cast<std::uint64_t>(p.mag - 0x2600) << 8
         | static_cast<std::uint64_t>(wrap_of(p.wrap_s)) << 16
@@ -576,6 +634,25 @@ static VkSampler sampler_made(const SamplerParams& p, bool integer) {
     return sampler;
 }
 
+}  // namespace
+
+VkSampler sampler_for(const SamplerParams& p, bool integer) {
+    // The last few samplers asked for are kept for a quick match.
+    for (const auto& hit : g->sampler_hits) {
+        // The same parameters gave this sampler before.
+        if (hit.sampler != VK_NULL_HANDLE && hit.integer == integer && hit.params == p) {
+            return hit.sampler;
+        }
+    }
+
+    const VkSampler sampler = sampler_made(p, integer);
+
+    g->sampler_hits[g->sampler_hit_next] = {p, integer, sampler};
+    g->sampler_hit_next = (g->sampler_hit_next + 1) % g->sampler_hits.size();
+
+    return sampler;
+}
+
 // ---- Buffers on the GPU ----
 
 namespace {
@@ -584,7 +661,7 @@ namespace render_opt = renderer::render_opt;
 
 // The smallest static buffer given device memory at its first draw: below it, the copy and its
 // barrier cost more than drawing from the ring for a few frames saves.
-constexpr VkDeviceSize kResidentBytes = 64 * 1024;
+constexpr VkDeviceSize kResidentBytes = VkDeviceSize{64} * 1024;
 
 // What a buffer's own copy may be used as: every way a draw or a texel view binds a GL buffer,
 // and the source of a copy (into an image, and the read-back of buffer_bytes).
@@ -683,15 +760,16 @@ bool make_host_buffer(
     return true;
 }
 
-// Gives buffer `b` a copy of its own in device memory, filled with its data: one mapped
-// allocation where device memory is mappable (StaticMemory), else device-only memory filled by a
-// copy from a staging buffer in this recording's `upload`, which runs before `main` draws. Lets
-// the mirror go unless something keeps it. False when Vulkan cannot make it.
-bool make_resident(Buffer& b) {
-    const StaticMemory& memory = static_memory_of();
-    const bool force = render_opt::enabled(render_opt::Opt::StaticBuffersForceStaging);
-    const bool staged = memory.device_only_types != 0 && (!memory.mappable || force);
-    const VkDeviceSize size = b.size;
+// A buffer's own copy in device memory, as VMA made it.
+struct OwnBuffer {
+    VkBuffer buffer = VK_NULL_HANDLE;    // The buffer.
+    VmaAllocation allocation = nullptr;  // Its memory.
+    VmaAllocationInfo got{};             // Where it is mapped, when it is.
+};
+
+// Makes `size` bytes of device memory for a buffer's own copy: device-only when `staged`, else
+// one allocation the host writes. False when there is none.
+bool allocate_own(VkDeviceSize size, bool staged, const StaticMemory& memory, OwnBuffer& out) {
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 
     info.size = size;
@@ -710,12 +788,102 @@ bool make_resident(Buffer& b) {
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     }
 
-    VkBuffer buffer = VK_NULL_HANDLE;
-    VmaAllocation allocation = nullptr;
-    VmaAllocationInfo got{};
+    return vmaCreateBuffer(g->allocator, &info, &alloc, &out.buffer, &out.allocation, &out.got)
+           == VK_SUCCESS;
+}
+
+// Fills `own` with buffer `b`'s data: through `staging` by the GPU when `staged`, else in place.
+void fill_own(Buffer& b, const OwnBuffer& own, const Chunk& staging, bool staged) {
+    const VkDeviceSize size = b.size;
+
+    // Filled through the staging buffer by the GPU, or written in place.
+    if (staged) {
+        std::memcpy(staging.mapped, b.data.data(), b.data.size());
+        const VkBufferCopy region{0, 0, size};
+
+        GraphImmediateWork::copy_buffer(
+            upload_cmd(), {staging.buffer, 0, size}, {own.buffer, 0, size}, region, true
+        );
+        note_buffer_write();
+        defer([staging] { vmaDestroyBuffer(g->allocator, staging.buffer, staging.allocation); });
+        b.staged = staging.mapped;
+        b.staged_recording = g->recording;
+    } else {
+        std::memcpy(own.got.pMappedData, b.data.data(), b.data.size());
+    }
+}
+
+// Makes `own` buffer `b`'s copy in place of the one it had; `mapped` is where the host writes it,
+// null when it cannot.
+void replace_own(Buffer& b, const OwnBuffer& own, std::uint8_t* mapped) {
+    // The copy it replaces may still be drawn from by this frame.
+    if (b.own != VK_NULL_HANDLE) {
+        g->owned_buffer_writable.erase(b.own);
+        g->buffer_visibility.erase(b.own);
+        defer([old = b.own, old_allocation = b.own_allocation] {
+            vmaDestroyBuffer(g->allocator, old, old_allocation);
+        });
+    }
+
+    b.own = own.buffer;
+    g->owned_buffer_writable.emplace(own.buffer, b.storage);
+    b.own_allocation = own.allocation;
+    b.own_version = b.version;
+    b.own_mapped = mapped;
+}
+
+// A copy of its own for buffer `b`, filled with its data, which stays where it is; false when
+// there is no memory for it.
+bool make_own_copy(Buffer& b) {
+    const VkDeviceSize size = b.size;
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+
+    info.size = size;
+    info.usage = kOwnUsage;
+    VmaAllocationCreateInfo alloc{};
+
+    alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    alloc.flags =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    alloc.requiredFlags =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    OwnBuffer own;
+
+    // Without the buffer, the caller takes the ring.
+    if (vmaCreateBuffer(g->allocator, &info, &alloc, &own.buffer, &own.allocation, &own.got)
+        != VK_SUCCESS) {
+        return false;
+    }
+
+    std::memcpy(own.got.pMappedData, buffer_bytes(b).data(), size);
+    VkMemoryPropertyFlags memory = 0;
+
+    vmaGetAllocationMemoryProperties(g->allocator, own.allocation, &memory);
+
+    // In memory the host can see, which a discrete GPU without resizable BAR reads over the bus
+    // at each draw (docs/port/RENDER_PERF.md).
+    if ((memory & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0) {
+        g->submission.buffer_static_bytes_host_visible += size;
+    }
+
+    replace_own(b, own, static_cast<std::uint8_t*>(own.got.pMappedData));
+
+    return true;
+}
+
+// Gives buffer `b` a copy of its own in device memory, filled with its data: one mapped
+// allocation where device memory is mappable (StaticMemory), else device-only memory filled by a
+// copy from a staging buffer in this recording's `upload`, which runs before `main` draws. Lets
+// the mirror go unless something keeps it. False when Vulkan cannot make it.
+bool make_resident(Buffer& b) {
+    const StaticMemory& memory = static_memory_of();
+    const bool force = render_opt::enabled(render_opt::Opt::StaticBuffersForceStaging);
+    const bool staged = memory.device_only_types != 0 && (!memory.mappable || force);
+    const VkDeviceSize size = b.size;
+    OwnBuffer own;
 
     // No device memory: the caller takes the ring or the older path.
-    if (vmaCreateBuffer(g->allocator, &info, &alloc, &buffer, &allocation, &got) != VK_SUCCESS) {
+    if (!allocate_own(size, staged, memory, own)) {
         return false;
     }
 
@@ -730,49 +898,21 @@ bool make_resident(Buffer& b) {
             "a staging buffer",
             staging
         )) {
-        vmaDestroyBuffer(g->allocator, buffer, allocation);
+        vmaDestroyBuffer(g->allocator, own.buffer, own.allocation);
         return false;
     }
 
     VkMemoryPropertyFlags flags = 0;
 
-    vmaGetAllocationMemoryProperties(g->allocator, allocation, &flags);
+    vmaGetAllocationMemoryProperties(g->allocator, own.allocation, &flags);
 
     // In memory the host can see, which a discrete GPU without resizable BAR reads over the bus.
     if ((flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0) {
         g->submission.buffer_static_bytes_host_visible += size;
     }
 
-    // Filled through the staging buffer by the GPU, or written in place.
-    if (staged) {
-        std::memcpy(staging.mapped, b.data.data(), b.data.size());
-        const VkBufferCopy region{0, 0, size};
-
-        GraphImmediateWork::copy_buffer(
-            upload_cmd(), {staging.buffer, 0, size}, {buffer, 0, size}, region, true
-        );
-        note_buffer_write();
-        defer([staging] { vmaDestroyBuffer(g->allocator, staging.buffer, staging.allocation); });
-        b.staged = staging.mapped;
-        b.staged_recording = g->recording;
-    } else {
-        std::memcpy(got.pMappedData, b.data.data(), b.data.size());
-    }
-
-    // The copy it replaces may still be drawn from by this frame.
-    if (b.own != VK_NULL_HANDLE) {
-        g->owned_buffer_writable.erase(b.own);
-        g->buffer_visibility.erase(b.own);
-        defer([old = b.own, old_allocation = b.own_allocation] {
-            vmaDestroyBuffer(g->allocator, old, old_allocation);
-        });
-    }
-
-    b.own = buffer;
-    g->owned_buffer_writable.emplace(buffer, b.storage);
-    b.own_allocation = allocation;
-    b.own_version = b.version;
-    b.own_mapped = staged ? nullptr : static_cast<std::uint8_t*>(got.pMappedData);
+    fill_own(b, own, staging, staged);
+    replace_own(b, own, staged ? nullptr : static_cast<std::uint8_t*>(own.got.pMappedData));
 
     // The mirror goes, unless a uniform block or the CPU reads it.
     if (!b.keep_mirror) {
@@ -926,53 +1066,11 @@ BufferRef resolve(Buffer& b, bool persistent) {
         return {b.own, 0, size};
     }
 
-    // Unchanged for a few frames: a copy of its own, which stays where it is.
-    if (b.storage || (persistent && g->frame_count >= b.changed_frame + 3 && size >= 4096)) {
-        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-
-        info.size = size;
-        info.usage = kOwnUsage;
-        VmaAllocationCreateInfo alloc{};
-
-        alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
-                      | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        alloc.requiredFlags =
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VmaAllocation allocation = nullptr;
-        VmaAllocationInfo got{};
-
-        // Without the buffer, the ring copy below is used.
-        if (vmaCreateBuffer(g->allocator, &info, &alloc, &buffer, &allocation, &got)
-            == VK_SUCCESS) {
-            std::memcpy(got.pMappedData, buffer_bytes(b).data(), size);
-            VkMemoryPropertyFlags memory = 0;
-
-            vmaGetAllocationMemoryProperties(g->allocator, allocation, &memory);
-
-            // In memory the host can see, which a discrete GPU without resizable BAR reads over
-            // the bus at each draw (docs/port/RENDER_PERF.md).
-            if ((memory & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0) {
-                g->submission.buffer_static_bytes_host_visible += size;
-            }
-
-            // The copy it replaces may still be drawn from by this frame.
-            if (b.own != VK_NULL_HANDLE) {
-                g->owned_buffer_writable.erase(b.own);
-                g->buffer_visibility.erase(b.own);
-                defer([buffer = b.own, allocation = b.own_allocation] {
-                    vmaDestroyBuffer(g->allocator, buffer, allocation);
-                });
-            }
-
-            b.own = buffer;
-            g->owned_buffer_writable.emplace(buffer, b.storage);
-            b.own_allocation = allocation;
-            b.own_version = b.version;
-            b.own_mapped = static_cast<std::uint8_t*>(got.pMappedData);
-            return {b.own, 0, size};
-        }
+    // Unchanged for a few frames: a copy of its own, which stays where it is; without memory for
+    // it, the ring copy below.
+    if ((b.storage || (persistent && g->frame_count >= b.changed_frame + 3 && size >= 4096))
+        && make_own_copy(b)) {
+        return {b.own, 0, size};
     }
 
     const Slice s = ring_copy(buffer_bytes(b).data(), size);
@@ -1019,25 +1117,37 @@ void forget_views(Buffer& b) {
     b.views.clear();
 }
 
-VkBufferView texel_view(GLuint name, GLenum gl_format, VkBufferView fallback) {
-    VkFormat format = VK_FORMAT_R32_UINT;
-    int texel = 4;
+namespace {
 
-    // The view's format and texel size follow the GL format; R32UI unless one of these.
+// A texel view's format and texel bytes for GL format `gl_format`; R32UI unless one of these.
+std::pair<VkFormat, int> texel_format(GLenum gl_format) {
+    // The view's format and texel size follow the GL format.
     if (gl_format == wgl::GL_RGBA32UI) {
-        format = VK_FORMAT_R32G32B32A32_UINT;
-        texel = 16;
-    } else if (gl_format == wgl::GL_RGBA32F) {
-        format = VK_FORMAT_R32G32B32A32_SFLOAT;
-        texel = 16;
-    } else if (gl_format == GL_RGBA8) {
-        // Compute writes packed UNORM bytes; material shaders read RGBA8.
-        format = VK_FORMAT_R8G8B8A8_UNORM;
-    } else if (gl_format == GL_RG32F) {
-        // GTAO's min/max depth hierarchy stores two FP32 bounds per cell.
-        format = VK_FORMAT_R32G32_SFLOAT;
-        texel = 8;
+        return {VK_FORMAT_R32G32B32A32_UINT, 16};
     }
+
+    // Float RGBA.
+    if (gl_format == wgl::GL_RGBA32F) {
+        return {VK_FORMAT_R32G32B32A32_SFLOAT, 16};
+    }
+
+    // Compute writes packed UNORM bytes; material shaders read RGBA8.
+    if (gl_format == GL_RGBA8) {
+        return {VK_FORMAT_R8G8B8A8_UNORM, 4};
+    }
+
+    // GTAO's min/max depth hierarchy stores two FP32 bounds per cell.
+    if (gl_format == GL_RG32F) {
+        return {VK_FORMAT_R32G32_SFLOAT, 8};
+    }
+
+    return {VK_FORMAT_R32_UINT, 4};
+}
+
+}  // namespace
+
+VkBufferView texel_view(GLuint name, GLenum gl_format, VkBufferView fallback) {
+    const auto [format, texel] = texel_format(gl_format);
 
     Buffer* b = g->buffers.find(name);
 
@@ -1086,18 +1196,14 @@ VkDeviceSize buffer_image_bytes(const Image& image) {
     unsigned texel_bytes = 0;
 
     // These are the colour formats supported by the renderer's compute-output copy contract.
-    switch (image.format) {
-        case VK_FORMAT_R8G8B8A8_UNORM:
-            texel_bytes = 4;
-            break;
-        case VK_FORMAT_R32G32_SFLOAT:
-            texel_bytes = 8;
-            break;
-        case VK_FORMAT_R32G32B32A32_SFLOAT:
-            texel_bytes = 16;
-            break;
-        default:
-            return 0;
+    if (image.format == VK_FORMAT_R8G8B8A8_UNORM) {
+        texel_bytes = 4;
+    } else if (image.format == VK_FORMAT_R32G32_SFLOAT) {
+        texel_bytes = 8;
+    } else if (image.format == VK_FORMAT_R32G32B32A32_SFLOAT) {
+        texel_bytes = 16;
+    } else {
+        return 0;
     }
 
     // These copies address the complete base level of single-sample colour images.
@@ -1131,44 +1237,27 @@ bool device_only_memory() {
     return g != nullptr && static_memory_of().device_only_types != 0;
 }
 
-// Make compute output visible to subsequent sampled texture reads.
-bool copy_buffer_to_texture(
-    unsigned buffer, unsigned texture, int width, int height, bool reuse_source
-) {
-    // No context, or no picture to copy.
-    if (!g || width <= 0 || height <= 0) {
+namespace {
+
+// Records the copy of `bytes` of buffer `b` into `image` in the graph pass being recorded; false
+// when the buffer has no GPU copy big enough.
+bool copy_in_pass(Buffer& b, Image& image, VkDeviceSize bytes) {
+    // A copy issued inside a declared pass must fit that pass's image and buffer ranges.
+    const auto source = resolve(b);
+
+    // The buffer has no GPU copy big enough.
+    if (!source.buffer || source.size < bytes) {
         return false;
     }
 
-    auto* b = g->buffers.find(buffer);
-    auto* t = g->textures.find(texture);
+    record_buffer_image_copy({source.buffer, source.offset, bytes}, image);
 
-    // The buffer or the texture does not exist, or has no image.
-    if (!b || !t || !t->image) {
-        return false;
-    }
+    return true;
+}
 
-    const VkDeviceSize bytes = buffer_image_bytes(*t->image);
-
-    // The image's format, size and the buffer's size must all fit the copy.
-    if (!bytes || t->image->width != width || t->image->height != height || b->size < bytes) {
-        return false;
-    }
-
-    // Inside a graph pipeline the copy is recorded into the current pass.
-    if (graph_pipeline_active()) {
-        // A copy issued inside a declared pass must fit that pass's image and buffer ranges.
-        const auto source = resolve(*b);
-
-        // The buffer has no GPU copy big enough.
-        if (!source.buffer || source.size < bytes) {
-            return false;
-        }
-
-        record_buffer_image_copy({source.buffer, source.offset, bytes}, *t->image);
-        return true;
-    }
-
+// Runs a graph that copies `bytes` of GL buffer `buffer` into texture `texture` and exports it
+// to the shaders that sample it; false when the graph could not run.
+bool copy_through_graph(unsigned buffer, unsigned texture, VkDeviceSize bytes) {
     namespace graph = renderer::graph;
     GraphExecution execution;
     const auto source = execution.read_buffer("compute output", buffer, graph::Stage::Transfer);
@@ -1204,24 +1293,68 @@ bool copy_buffer_to_texture(
         return false;
     }
 
+    return true;
+}
+
+// Lets a later dispatch overwrite the scratch buffer once the copy has read it.
+void release_copy_source() {
+    NativeCommandEncoder{frame().main}.pipeline_barrier(
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        0,
+        nullptr,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+    count_barrier(
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        "buffer to texture done"
+    );
+}
+
+}  // namespace
+
+// Make compute output visible to subsequent sampled texture reads.
+bool copy_buffer_to_texture(
+    unsigned buffer, unsigned texture, int width, int height, bool reuse_source
+) {
+    // No context, or no picture to copy.
+    if (!g || width <= 0 || height <= 0) {
+        return false;
+    }
+
+    auto* b = g->buffers.find(buffer);
+    auto* t = g->textures.find(texture);
+
+    // The buffer or the texture does not exist, or has no image.
+    if (!b || !t || !t->image) {
+        return false;
+    }
+
+    const VkDeviceSize bytes = buffer_image_bytes(*t->image);
+
+    // The image's format, size and the buffer's size must all fit the copy.
+    if (!bytes || t->image->width != width || t->image->height != height || b->size < bytes) {
+        return false;
+    }
+
+    // Inside a graph pipeline the copy is recorded into the current pass.
+    if (graph_pipeline_active()) {
+        return copy_in_pass(*b, *t->image, bytes);
+    }
+
+    // The copy's graph did not run.
+    if (!copy_through_graph(buffer, texture, bytes)) {
+        return false;
+    }
+
     // A later dispatch can overwrite the scratch buffer once this copy has read it.
     if (reuse_source) {
-        NativeCommandEncoder{frame().main}.pipeline_barrier(
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            0,
-            0,
-            nullptr,
-            0,
-            nullptr,
-            0,
-            nullptr
-        );
-        count_barrier(
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            "buffer to texture done"
-        );
+        release_copy_source();
     }
 
     return true;
@@ -1243,6 +1376,93 @@ Native native() {
 
     return n;
 }
+
+namespace {
+
+// Moves outside image `dst` from the owner's layout `kept` into a copy's, in `cmd`; returns the
+// barrier, for giving it back.
+VkImageMemoryBarrier borrow_external(VkCommandBuffer cmd, VkImage dst, VkImageLayout kept) {
+    VkImageMemoryBarrier into{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+
+    into.srcAccessMask = 0;
+    into.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    into.oldLayout = kept;
+    into.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    into.srcQueueFamilyIndex = into.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    into.image = dst;
+    into.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    NativeCommandEncoder{cmd}.pipeline_barrier(
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0,
+        0,
+        nullptr,
+        0,
+        nullptr,
+        1,
+        &into
+    );
+    count_barrier(
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, "copy to image"
+    );
+
+    return into;
+}
+
+// Gives the outside image `into` borrowed back in the owner's layout, in `cmd`.
+void give_back_external(VkCommandBuffer cmd, const VkImageMemoryBarrier& into) {
+    VkImageMemoryBarrier back = into;
+
+    back.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    back.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    back.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    back.newLayout = into.oldLayout;
+    NativeCommandEncoder{cmd}.pipeline_barrier(
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        0,
+        0,
+        nullptr,
+        0,
+        nullptr,
+        1,
+        &back
+    );
+    count_barrier(
+        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, "copy to image done"
+    );
+}
+
+// Copies `source` as its bytes are into outside image `dst`, in `cmd`; false when the graph
+// rejects the copy.
+bool copy_into_external(VkCommandBuffer cmd, Image& source, VkImage dst) {
+    // The bytes as they are: an sRGB image gets the picture as the window shows it.
+    VkImageCopy copy{};
+    const auto width = static_cast<std::uint32_t>(source.width);
+    const auto height = static_cast<std::uint32_t>(source.height);
+
+    copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.extent = {width, height, 1};
+    Image external;
+
+    external.image = dst;
+    external.format = source.format;
+    external.width = source.width;
+    external.height = source.height;
+    external.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+    // The graph throws when it rejects the copy; the caller gives the layout back either way.
+    try {
+        GraphImmediateWork::copy_image(cmd, source, external, std::span{&copy, 1});
+        count_copy(width, height);
+        return true;
+    } catch (const std::runtime_error&) {
+        return false;
+    }
+}
+
+}  // namespace
 
 bool copy_to_image(unsigned texture, void* image, std::uint32_t layout, int width, int height) {
     // No context, or nothing to copy into.
@@ -1269,75 +1489,10 @@ bool copy_to_image(unsigned texture, void* image, std::uint32_t layout, int widt
     }
 
     const VkCommandBuffer cmd = cmd_for(&source, true);
-    const auto kept = static_cast<VkImageLayout>(layout);
-    VkImageMemoryBarrier into{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    const VkImageMemoryBarrier into = borrow_external(cmd, dst, static_cast<VkImageLayout>(layout));
+    const bool copied = copy_into_external(cmd, source, dst);
 
-    into.srcAccessMask = 0;
-    into.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    into.oldLayout = kept;
-    into.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    into.srcQueueFamilyIndex = into.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    into.image = dst;
-    into.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    NativeCommandEncoder{cmd}.pipeline_barrier(
-        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0,
-        0,
-        nullptr,
-        0,
-        nullptr,
-        1,
-        &into
-    );
-    count_barrier(
-        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, "copy to image"
-    );
-
-    // The bytes as they are: an sRGB image gets the picture as the window shows it.
-    VkImageCopy copy{};
-
-    copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.extent = {static_cast<unsigned>(width), static_cast<unsigned>(height), 1};
-    Image external;
-
-    external.image = dst;
-    external.format = source.format;
-    external.width = width;
-    external.height = height;
-    external.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    bool copied = false;
-
-    // The graph throws when it rejects the copy; the layout is given back either way.
-    try {
-        GraphImmediateWork::copy_image(cmd, source, external, std::span{&copy, 1});
-        count_copy(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
-        copied = true;
-    } catch (const std::runtime_error&) {
-        // Return the borrowed layout even if the graph rejects the copy.
-    }
-
-    VkImageMemoryBarrier back = into;
-
-    back.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    back.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-    back.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    back.newLayout = kept;
-    NativeCommandEncoder{cmd}.pipeline_barrier(
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-        0,
-        0,
-        nullptr,
-        0,
-        nullptr,
-        1,
-        &back
-    );
-    count_barrier(
-        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, "copy to image done"
-    );
+    give_back_external(cmd, into);
 
     return copied;
 }

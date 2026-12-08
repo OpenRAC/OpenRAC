@@ -41,6 +41,7 @@
 #include "debug/object_viewer.h"
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
+#include "game/common/frontend/photo_output.h"
 #include "openrac/guest.h"
 #include "platform/bindings.h"
 
@@ -63,11 +64,12 @@ enum Section : std::size_t {
 constexpr std::array<const char*, kSectionCount> kSectionNames =
     {"frame", "renderer", "memory", "mobys", "game", "shaders"};
 
-// Developer menu and renderer-panel controls share the same opt-in camera settings.
-void camera_tools_controls();
-// Puts the freecam in front of the hero, looking at him (Developer > Freecam > Face the hero).
+// Puts the freecam in front of the hero, looking at him (a review's start; photo mode has its own).
 // False with no hero now.
 bool face_the_hero();
+// Where an eye `distance` in front of the hero and `height` above his feet is, and the way it
+// looks back at him (face_hero). False with no hero.
+bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forward);
 // Toggles freecam while preserving its controls and ending any review on disable.
 void set_freecam_enabled(bool enabled);
 // Turns the freecam off and puts its fly settings back as they came (Exit Freecam).
@@ -104,6 +106,8 @@ void photo_gallery_release();
 // Photo mode's slow motion: the seconds each tick is shown over, while it runs; none while the
 // game stands still (Time: Still) or photo mode is off.
 std::optional<double> photo_slow_seconds();
+// Photo mode's Time is Live: the game runs at its pace under the free camera (for filming).
+bool photo_live();
 // A long exposure lets one more tick through: true (and counted) while it has ticks left.
 bool photo_exposure_tick();
 // Stops a long exposure, its frames dropped.
@@ -113,6 +117,8 @@ bool photo_mode_busy();
 // How a photo taken now was made, for its PNG (common/png_text.h): the build, the game, the level,
 // the camera, photo mode's settings and the picture's. Empty when the player turned it off.
 std::vector<png_text::Entry> photo_details(const Shown& shown);
+// The file type photo mode saves its photos as (Scene, File type).
+const frontend::photo_output::Format& photo_format();
 // A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
 // photo mode's.
 bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
@@ -243,7 +249,7 @@ struct PhotoFinger {
 };
 
 // The number of photo mode's settings its bar can hold (debug/photo_mode.cpp, Setting).
-constexpr std::size_t kPhotoSettings = 48;
+constexpr std::size_t kPhotoSettings = 64;
 
 // A camera view kept in photo mode: the camera, its lens and its tilt.
 struct SavedPhotoView {
@@ -258,7 +264,7 @@ struct PhotoMode {
     bool on = false;                         // photo mode is on
     bool paused_before = false;              // the pause it gives back when it ends
     int tab = 0;                             // the bar's open tab: Camera, Lens, Look, Light, Scene
-    std::array<int, 5> chip{1, 0, 0, 0, 0};  // each tab's picked chip
+    std::array<int, 5> chip{2, 0, 0, 0, 0};  // each tab's picked row (Camera: Field of view)
     bool hud = false;                        // the game's HUD is drawn
     bool hud_off = false;     // the HUD's renderer was turned off for it (before_render)
     bool hidden = false;      // the bar is hidden (H)
@@ -282,7 +288,8 @@ struct PhotoMode {
     using Values = std::array<float, kPhotoSettings>;
     std::array<std::optional<Values>, 3> looks;  // the player's own looks (Keep look)
     bool kept_read = false;                      // views and looks were read from their file
-    int shot_scale = 1;  // the world is drawn this many times larger, for a large photo
+    std::array<int, 2> shot_size{};              // the photo being taken, in pixels
+    std::array<int, 2> shot_frame{};        // the world's frame it is cut from; 0: the window's
     std::optional<PhotoShot> pending_shot;  // a large photo for the next frame to take
     std::uint64_t shot_serial = 0;          // counts the large photos
     int shot_frames = 0;                    // frames a large photo has been waited for
@@ -433,7 +440,6 @@ struct State {
     // shut it.
     std::uint64_t menu_opened_ns = 0;
     float menu_row_height = 48.0f;         // a row's height in dp: a thumb's on a touch screen
-    bool drawer_fixes = false;             // the drawer's game fixes unfolded
     bool drawer_controller = false;        // the controller's settings out beside the drawer
     float drawer_controller_at = 0.0f;     // how far out they are: 0 in, 1 out
     bool drawer_controller_focus = false;  // the gamepad's focus goes to them, or back, next frame

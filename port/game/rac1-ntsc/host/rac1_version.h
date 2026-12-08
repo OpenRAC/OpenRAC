@@ -527,6 +527,8 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_00204340 game_FUN_00203b08
 #define func_00205270 game_FUN_00204a40
 #define func_00205270__game game_FUN_00204a40__game
+#define func_00205C08 game_FUN_002053d8
+#define func_00205C08__game game_FUN_002053d8__game
 #define func_00209BB8 game_FUN_00209168
 #define func_00209BB8__game game_FUN_00209168__game
 #define func_00209DC0 game_FUN_00209370

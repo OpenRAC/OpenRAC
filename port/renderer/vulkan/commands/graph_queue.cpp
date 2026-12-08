@@ -116,7 +116,8 @@ VkResult submit_graph_queue(
     VkQueue queue, const graph::FrameSubmissionPlan& plan, VkFence completion
 ) {
     std::array<VkCommandBuffer, 3> commands{};
-    std::array<VkSemaphore, 1> wait{}, signal{};
+    std::array<VkSemaphore, 1> wait{};
+    std::array<VkSemaphore, 1> signal{};
     std::array<VkPipelineStageFlags, 1> stage{};
     std::array<VkSubmitInfo, 2> submits{};
     std::size_t first_command = 0;

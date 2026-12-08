@@ -905,10 +905,11 @@ void openrac_guest_register(int overlay, const openrac_fn_entry* entries, size_t
     for (size_t i = 0; i < count; i++) {
         auto [it, added] = table.emplace(entries[i].address, Entry{entries[i].fn, entries[i].name});
 
-        // A second, different function at one address keeps the first; the catalogue should not do
-        // this.
+        // A second, different function at one address keeps the first. Two names of one routine do
+        // this (rac1 NTSC's FUN_0020dc20 and func_0020DC20); hostgen's abicheck reports them when
+        // their code differs, so this is only a verbose line.
         if (!added && it->second.fn != entries[i].fn) {
-            warn(
+            openrac::log::verbose(
                 "two functions at {:#010x} in overlay {}: {} and {}; keeping the first",
                 entries[i].address,
                 overlay,

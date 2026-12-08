@@ -39,6 +39,9 @@ public:
     PictureBlit() = default;
     PictureBlit(const PictureBlit&) = delete;
     PictureBlit& operator=(const PictureBlit&) = delete;
+    PictureBlit(PictureBlit&&) = delete;
+    PictureBlit& operator=(PictureBlit&&) = delete;
+    ~PictureBlit() = default;
 
     // Uploads `picture` and blits it into `to` of `framebuffer` (0: the window's), scaled with
     // nearest filtering and its top row at the rectangle's top. The context is current. Leaves the

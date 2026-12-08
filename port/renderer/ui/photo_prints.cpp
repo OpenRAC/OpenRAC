@@ -16,7 +16,12 @@ namespace {
 
 using namespace openrac::gl;
 
-std::array<GLuint, kSlots> g_textures{};
+// Returns each slot's texture; 0 for an empty slot. Only the render thread uses them.
+std::array<GLuint, kSlots>& textures() {
+    static std::array<GLuint, kSlots> slots{};
+
+    return slots;
+}
 
 }  // namespace
 
@@ -27,7 +32,7 @@ unsigned put(int slot, int width, int height, std::span<const std::uint8_t> rgba
         return 0;
     }
 
-    GLuint& texture = g_textures[static_cast<std::size_t>(slot)];
+    GLuint& texture = textures()[static_cast<std::size_t>(slot)];
 
     // The slot's first picture: its texture.
     if (texture == 0) {
@@ -41,7 +46,7 @@ unsigned put(int slot, int width, int height, std::span<const std::uint8_t> rgba
 
 void release() {
     // Each slot's texture, once made.
-    for (GLuint& texture : g_textures) {
+    for (GLuint& texture : textures()) {
         // Never made: nothing to free.
         if (texture != 0) {
             glDeleteTextures(1, &texture);

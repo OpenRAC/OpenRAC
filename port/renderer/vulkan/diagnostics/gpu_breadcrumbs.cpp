@@ -108,8 +108,8 @@ void record_gpu_breadcrumb(VkCommandBuffer command, std::string_view pass, bool 
     // the top of the pipe for a begin and the bottom for an end.
     if (state.nvidia) {
         // The driver uses this integer token as opaque data and never dereferences it.
-        // NOLINTNEXTLINE(performance-no-int-to-ptr)
         NativeCommandEncoder{command}.set_checkpoint(
+            // NOLINTNEXTLINE(performance-no-int-to-ptr): Vulkan takes the checkpoint ID as a pointer
             reinterpret_cast<const void*>(std::uintptr_t(marker.id))
         );
     } else {
@@ -121,6 +121,95 @@ void record_gpu_breadcrumb(VkCommandBuffer command, std::string_view pass, bool 
         );
     }
 }
+
+namespace {
+
+// Writes one marker the GPU reached, with the pipeline stage it was reached at.
+void report_marker(const GpuBreadcrumbs::Marker& marker, VkPipelineStageFlags stage) {
+    diagnostic(
+        std::format(
+            "GPU breadcrumb: recording {}, {} buffer, CPU marker ID {}, {} {} (stage {:#x})",
+            marker.recording,
+            marker.buffer,
+            marker.id,
+            marker.end ? "end" : "begin",
+            marker.pass.data(),
+            stage
+        )
+    );
+}
+
+// Reports NVIDIA's last checkpoints; true when one still matched its marker.
+bool report_checkpoints(const GpuBreadcrumbs& state) {
+    std::array<VkCheckpointDataNV, 64> checkpoints{};
+    bool found = false;
+
+    // Every entry needs its type set before the driver fills it. 64 is how many checkpoints are
+    // read.
+    for (auto& checkpoint : checkpoints) {
+        checkpoint.sType = VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV;
+    }
+
+    std::uint32_t count = checkpoints.size();
+
+    vkGetQueueCheckpointDataNV(g->queue, &count, checkpoints.data());
+
+    // Report each checkpoint whose ID still matches the marker in its slot.
+    for (std::size_t i = 0; i < std::min<std::size_t>(count, checkpoints.size()); ++i) {
+        const auto& checkpoint = checkpoints[i];
+        const auto id = reinterpret_cast<std::uintptr_t>(checkpoint.pCheckpointMarker);
+        const auto& marker = state.markers[id % state.markers.size()];
+
+        // An ID of 0 or one whose slot was reused since has no marker to report.
+        if (id && id == marker.id) {
+            report_marker(marker, checkpoint.stage);
+            found = true;
+        }
+    }
+
+    return found;
+}
+
+// Reports the IDs AMD's GPU wrote into the mapped buffer, newest first; true when one matched.
+bool report_buffer_markers(const GpuBreadcrumbs& state) {
+    diagnostic("GPU breadcrumbs: newest CPU marker ID first; GPU execution order may differ");
+    // Keep both kinds of boundary: top of pipe can be ahead of completed work.
+    // A short history (eight of each) also keeps the previous recording when a submit fails.
+    std::array<unsigned, 2> remaining{8, 8};
+    auto id = state.next;
+    bool found = false;
+
+    // Walk the slots from the newest ID back, once round the ring at most.
+    for (std::size_t i = 0; i < state.markers.size(); ++i, --id) {
+        // ID 0 is never used, so step over it.
+        if (id == 0) {
+            --id;
+        }
+
+        const auto slot = id % state.markers.size();
+        const auto& marker = state.markers[slot];
+
+        // After device loss the mapped contents are best effort. Reject stale slots.
+        if (marker.id == id && state.mapped[slot] == id && remaining[marker.end] != 0) {
+            report_marker(
+                marker,
+                marker.end ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT
+                           : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+            );
+            found = true;
+            --remaining[marker.end];
+        }
+
+        // Stop once enough of both begins and ends are reported.
+        if (remaining[0] == 0 && remaining[1] == 0) {
+            break;
+        }
+    }
+
+    return found;
+}
+
+}  // namespace
 
 void report_gpu_breadcrumbs() {
     diagnostic(
@@ -141,82 +230,8 @@ void report_gpu_breadcrumbs() {
     crash::failure_breadcrumb("Vulkan query GPU breadcrumbs");
     auto& state = *g->gpu_breadcrumbs;
     const std::scoped_lock lock(state.mutex);
-
-    const auto report = [](const GpuBreadcrumbs::Marker& marker, VkPipelineStageFlags stage) {
-        diagnostic(
-            std::format(
-                "GPU breadcrumb: recording {}, {} buffer, CPU marker ID {}, {} {} (stage {:#x})",
-                marker.recording,
-                marker.buffer,
-                marker.id,
-                marker.end ? "end" : "begin",
-                marker.pass.data(),
-                stage
-            )
-        );
-    };
-    bool found = false;
-
     // NVIDIA reports its last checkpoints; AMD leaves the IDs the GPU wrote in the mapped buffer.
-    if (state.nvidia) {
-        std::array<VkCheckpointDataNV, 64> checkpoints{};
-
-        // Every entry needs its type set before the driver fills it. 64 is how many checkpoints are
-        // read.
-        for (auto& checkpoint : checkpoints) {
-            checkpoint.sType = VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV;
-        }
-
-        std::uint32_t count = checkpoints.size();
-
-        vkGetQueueCheckpointDataNV(g->queue, &count, checkpoints.data());
-
-        // Report each checkpoint whose ID still matches the marker in its slot.
-        for (std::size_t i = 0; i < std::min<std::size_t>(count, checkpoints.size()); ++i) {
-            const auto& checkpoint = checkpoints[i];
-            const auto id = reinterpret_cast<std::uintptr_t>(checkpoint.pCheckpointMarker);
-            const auto& marker = state.markers[id % state.markers.size()];
-
-            // An ID of 0 or one whose slot was reused since has no marker to report.
-            if (id && id == marker.id) {
-                report(marker, checkpoint.stage);
-                found = true;
-            }
-        }
-    } else {
-        diagnostic("GPU breadcrumbs: newest CPU marker ID first; GPU execution order may differ");
-        // Keep both kinds of boundary: top of pipe can be ahead of completed work.
-        // A short history (eight of each) also keeps the previous recording when a submit fails.
-        std::array<unsigned, 2> remaining{8, 8};
-        auto id = state.next;
-
-        // Walk the slots from the newest ID back, once round the ring at most.
-        for (std::size_t i = 0; i < state.markers.size(); ++i, --id) {
-            // ID 0 is never used, so step over it.
-            if (id == 0) {
-                --id;
-            }
-
-            const auto slot = id % state.markers.size();
-            const auto& marker = state.markers[slot];
-
-            // After device loss the mapped contents are best effort. Reject stale slots.
-            if (marker.id == id && state.mapped[slot] == id && remaining[marker.end] != 0) {
-                report(
-                    marker,
-                    marker.end ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT
-                               : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                );
-                found = true;
-                --remaining[marker.end];
-            }
-
-            // Stop once enough of both begins and ends are reported.
-            if (remaining[0] == 0 && remaining[1] == 0) {
-                break;
-            }
-        }
-    }
+    const bool found = state.nvidia ? report_checkpoints(state) : report_buffer_markers(state);
 
     // Say so when neither path found a marker the GPU had reached.
     if (!found) {

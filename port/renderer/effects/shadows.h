@@ -21,6 +21,14 @@ public:
     void release() override;
 
 private:
+    // Counts the volumes' `vertex_count` vertices in the stencil (inside `area` when there is
+    // one), `vp` the camera's view projection.
+    void count_volumes(
+        const Mat4& vp, std::size_t vertex_count, const std::optional<std::array<int, 4>>& area
+    );
+    // Darkens the pixels the count left nonzero.
+    void composite();
+
     // The volumes' program (stencil only) and the composite's (a full-screen triangle).
     Shader m_volume, m_composite;
     // The vertex array and the stream buffer the volumes are drawn from.

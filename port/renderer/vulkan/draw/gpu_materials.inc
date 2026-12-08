@@ -80,7 +80,10 @@ bool material_program(Program& p, const std::string& vertex, const std::string& 
         return false;
     }
 
-    std::string vs, fs;
+    std::string vs;
+    std::string fs;
+
+    // A vertex source with no main has no material version.
     if (!shader_transforms::material_sources(original, vertex, fragment, vs, fs, p.log)) {
         return false;
     }
@@ -298,9 +301,12 @@ MaterialBinding material_binding(
             textures[n].image ? material_texture(page, textures[n]) : 0;
     }
     const auto [index, added] = page.materials.intern(record);
+
+    // A record new to the page is written into it.
     if (added) {
         std::memcpy(
-            page.data.mapped + kMaterialDraws * 4 + index * kMaterialBytes,
+            page.data.mapped + std::size_t{kMaterialDraws} * 4
+                + static_cast<std::size_t>(index) * kMaterialBytes,
             record.data(),
             kMaterialBytes
         );
@@ -308,8 +314,10 @@ MaterialBinding material_binding(
     }
     // Each indirect command advances gl_DrawID, even when all ranges share one material.
     const unsigned draw = page.draws;
+
+    // Each draw's slot holds the record's index.
     for (unsigned i = 0; i < draws; ++i) {
-        std::memcpy(page.data.mapped + (draw + i) * 4, &index, 4);
+        std::memcpy(page.data.mapped + static_cast<std::size_t>(draw + i) * 4, &index, 4);
     }
     page.draws += draws;
     g->material_draws += draws;

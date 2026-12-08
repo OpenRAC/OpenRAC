@@ -3,6 +3,7 @@
 //
 // Applies graph barriers to frame-owned resources and updates renderer tracking and counters.
 #include <algorithm>
+#include <array>
 #include <bit>
 
 #include "renderer/settings/render_opt.h"
@@ -382,6 +383,122 @@ void GraphBarrierBatch::add(
     m_destinations |= destination;
 }
 
+namespace {
+
+// Sets the old layout of a barrier on a packed depth-stencil image to the layout the image is
+// really in after the other aspect's transition, adding what that layout allows to its source.
+void keep_packed_layout(
+    VkImageMemoryBarrier& barrier,
+    VkPipelineStageFlags& source,
+    const Image& image,
+    const graph::ImageRange& range,
+    bool tracked
+) {
+    const auto old_layout =
+        tracked
+            ? layout_of(
+                  image_contents(image, graph::Aspect::Depth, range.first_mip, range.first_layer)
+                      .state.layout
+              )
+            : image.layout;
+
+    // The tracked layout matches the one the plan expected.
+    if (barrier.oldLayout == old_layout) {
+        return;
+    }
+
+    barrier.oldLayout = old_layout;
+
+    // Add the accesses the actual layout allows to the barrier's source.
+    if (const auto actual = imported_state(old_layout)) {
+        // Keep the logical producer and include accesses allowed by the actual layout
+        // after the other aspect's transition.
+        barrier.srcAccessMask |= access_of(*actual);
+        source |= stages_of(actual->stages);
+    } else {
+        barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        source = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    }
+}
+
+// The barrier `transition` asks for on `aspects` of `image`, before its destination access.
+VkImageMemoryBarrier image_barrier(
+    const graph::Barrier& transition, const Image& image, VkImageAspectFlags aspects
+) {
+    const auto& range = std::get<graph::ImageRange>(transition.range);
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+
+    barrier.srcAccessMask = access_of(transition.before);
+    barrier.oldLayout = layout_of(transition.before.layout);
+    barrier.newLayout = layout_of(transition.after.layout);
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image.image;
+    barrier.subresourceRange =
+        {aspects, range.first_mip, range.mip_count, range.first_layer, range.layer_count};
+
+    return barrier;
+}
+
+// Returns `after` with the stages a later graph may read the same layout in: a later graph may
+// sample it in a shader stage absent from this plan.
+graph::State widened_after(graph::State after) {
+    // Only reads are widened.
+    if (after.access != graph::Access::Read) {
+        return after;
+    }
+
+    // Sampled and general reads add every shader stage; depth reads add the depth tests too.
+    if (after.layout == graph::Layout::Sampled || after.layout == graph::Layout::General) {
+        after.stages = after.stages | kShaderStages;
+    } else if (after.layout == graph::Layout::DepthReadOnly) {
+        after.stages = after.stages | kShaderStages | graph::Stage::DepthTests;
+    }
+
+    return after;
+}
+
+// Makes a layout change of a packed image's barrier synchronise the other aspect's accesses too,
+// including its writes.
+void cover_both_aspects(
+    VkImageMemoryBarrier& barrier, std::array<VkPipelineStageFlags, 2>& stages
+) {
+    constexpr auto kMemory = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+
+    barrier.srcAccessMask = barrier.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : kMemory;
+    barrier.dstAccessMask = kMemory;
+    stages = {VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT};
+}
+
+// Adds `barrier` between `stages` (source, destination) to `batch`, or records it at once.
+void submit_image_barrier(
+    VkCommandBuffer command,
+    GraphBarrierBatch* batch,
+    std::array<VkPipelineStageFlags, 2> stages,
+    const VkImageMemoryBarrier& barrier
+) {
+    // A batch collects the barrier; without one it is recorded at once.
+    if (batch) {
+        batch->add(stages[0], stages[1], barrier);
+    } else {
+        NativeCommandEncoder{command}
+            .pipeline_barrier(stages[0], stages[1], 0, 0, nullptr, 0, nullptr, 1, &barrier);
+        count_barrier(stages[0], stages[1]);
+    }
+}
+
+// Each subresource of `range` that changes layout to `layout` loses its last access.
+void forget_changed_layouts(Image& image, const graph::ImageRange& range, graph::Layout layout) {
+    update_range(image, range, [&](auto& contents) {
+        // A subresource that changes layout loses its last access.
+        if (contents.state.layout != layout) {
+            contents.state = {graph::Stage::None, graph::Access::None, layout};
+        }
+    });
+}
+
+}  // namespace
+
 void record_graph_image_barrier(
     VkCommandBuffer command,
     const graph::Barrier& transition,
@@ -405,18 +522,10 @@ void record_graph_image_barrier(
         return;
     }
 
-    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-
-    barrier.srcAccessMask = access_of(transition.before);
-    barrier.oldLayout = layout_of(transition.before.layout);
-    barrier.newLayout = layout_of(transition.after.layout);
-    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = image.image;
     // Whole-image imports share the legacy layout, including stencil beside sampled depth.
     const auto aspects = packed ? image.aspect : static_cast<VkImageAspectFlags>(range.aspects);
+    VkImageMemoryBarrier barrier = image_barrier(transition, image, aspects);
 
-    barrier.subresourceRange =
-        {aspects, range.first_mip, range.mip_count, range.first_layer, range.layer_count};
     VkPipelineStageFlags source =
         external_source != 0 ? external_source : stages_of(transition.before.stages);
 
@@ -424,66 +533,25 @@ void record_graph_image_barrier(
     // aspect must preserve the first aspect's transition rather than replaying
     // its old (possibly UNDEFINED) layout over both aspects.
     if (packed) {
-        const auto old_layout =
-            tracked ? layout_of(image_contents(
-                                    image, graph::Aspect::Depth, range.first_mip, range.first_layer
-                      )
-                                    .state.layout)
-                    : image.layout;
-
-        // The tracked layout differs from the one the plan expected.
-        if (barrier.oldLayout != old_layout) {
-            barrier.oldLayout = old_layout;
-
-            // Add the accesses the actual layout allows to the barrier's source.
-            if (const auto actual = imported_state(old_layout)) {
-                // Keep the logical producer and include accesses allowed by the actual layout
-                // after the other aspect's transition.
-                barrier.srcAccessMask |= access_of(*actual);
-                source |= stages_of(actual->stages);
-            } else {
-                barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-                source = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-            }
-        }
+        keep_packed_layout(barrier, source, image, range, tracked);
     }
 
     // The queue has no stage after handing an acquired image back to presentation.
-    auto after = transition.after;
-
-    // A later graph may sample the same layout in a shader stage absent from this plan.
-    if (after.access == graph::Access::Read) {
-        // Sampled and general reads add every shader stage; depth reads add the depth tests too.
-        if (after.layout == graph::Layout::Sampled || after.layout == graph::Layout::General) {
-            after.stages = after.stages | kShaderStages;
-        } else if (after.layout == graph::Layout::DepthReadOnly) {
-            after.stages = after.stages | kShaderStages | graph::Stage::DepthTests;
-        }
-    }
+    const auto after = widened_after(transition.after);
 
     barrier.dstAccessMask = access_of(after);
-    VkPipelineStageFlags destination = after.layout == graph::Layout::Present
-                                           ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT
-                                           : stages_of(after.stages);
+    const VkPipelineStageFlags destination = after.layout == graph::Layout::Present
+                                                 ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT
+                                                 : stages_of(after.stages);
+
+    std::array<VkPipelineStageFlags, 2> stages = {source, destination};
 
     // Moving a depth-stencil image's layout moves both aspects, so the barrier covers all memory.
     if (packed && barrier.oldLayout != barrier.newLayout) {
-        // A layout change also synchronizes the other aspect's accesses, including its writes.
-        constexpr auto memory = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-
-        barrier.srcAccessMask = barrier.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : memory;
-        barrier.dstAccessMask = memory;
-        source = destination = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        cover_both_aspects(barrier, stages);
     }
 
-    // A batch collects the barrier; without one it is recorded at once.
-    if (batch) {
-        batch->add(source, destination, barrier);
-    } else {
-        NativeCommandEncoder{command}
-            .pipeline_barrier(source, destination, 0, 0, nullptr, 0, nullptr, 1, &barrier);
-        count_barrier(source, destination);
-    }
+    submit_image_barrier(command, batch, stages, barrier);
 
     // An image without per-subresource tracking keeps only its layout.
     if (!tracked) {
@@ -494,12 +562,7 @@ void record_graph_image_barrier(
     auto transitioned = range;
 
     transitioned.aspects = static_cast<graph::Aspect>(aspects);
-    update_range(image, transitioned, [&](auto& contents) {
-        // A subresource that changes layout loses its last access.
-        if (contents.state.layout != after.layout) {
-            contents.state = {graph::Stage::None, graph::Access::None, after.layout};
-        }
-    });
+    forget_changed_layouts(image, transitioned, after.layout);
 }
 
 void record_coupled_image_layout(
@@ -606,15 +669,13 @@ void invalidate_graph_buffer_reads(VkBuffer buffer, graph::BufferRange bytes) {
 
 namespace {
 void publish_graph_buffer_reads(VkBuffer buffer, const graph::Barrier& transition) {
-    constexpr auto shaders =
-        graph::Stage::VertexShader | graph::Stage::FragmentShader | graph::Stage::ComputeShader;
     const auto stages = static_cast<unsigned>(transition.after.stages);
 
     // Only a write followed by a shader read is recorded as visible.
     if ((transition.before.access != graph::Access::Write
          && transition.before.access != graph::Access::ReadWrite)
         || transition.after.access != graph::Access::Read
-        || (stages & ~static_cast<unsigned>(shaders)) != 0) {
+        || (stages & ~static_cast<unsigned>(kShaderStages)) != 0) {
         return;
     }
 

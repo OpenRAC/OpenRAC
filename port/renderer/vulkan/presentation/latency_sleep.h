@@ -70,10 +70,10 @@ public:
 
     // Both the card's and the processor's frame have been measured: before, frames are not slept
     // and wait for the frame before them as they began (vkgl's prepare_frame).
-    bool known() const { return m_gpu >= 0.0 && m_cpu >= 0.0; }
+    [[nodiscard]] bool known() const { return m_gpu >= 0.0 && m_cpu >= 0.0; }
 
     // How long the next frame sleeps before it begins, in seconds: 0 until the times are known.
-    double delay() const { return known() ? m_delay : 0.0; }
+    [[nodiscard]] double delay() const { return known() ? m_delay : 0.0; }
 
 private:
     double m_gpu = -1.0;   // Smoothed card frame time in seconds; negative until measured.

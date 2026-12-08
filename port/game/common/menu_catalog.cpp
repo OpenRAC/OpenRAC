@@ -155,6 +155,9 @@ constexpr Entry kEntries[] = {
      "Open the enhanced material editor for the current level."},
 
     // ---- Game ----
+    {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
+     "Holds the game and gives you a free camera, to take pictures or film. Esc or B leaves. Its "
+     "keys are in Controls; its shortcut is in Controls, Hotkeys."},
     {Id::Volume, Tab::Game, "Sound", kChoice, A, "Volume",
      "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, D, "Mute in background",
@@ -162,14 +165,8 @@ constexpr Entry kEntries[] = {
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
     {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
-     "Going Commando, in a wide picture: cutscenes framed as the console's own 16:9 mode frames "
-     "them, with no bars. Off keeps the 4:3 bars."},
-    {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
-     "What the port changes from the console. On is the port's fix; off gives the console's "
-     "behaviour back, bugs included. The launcher's page for the game says more about each."},
-    {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
-     "Holds the game and gives you a free camera round Ratchet, to take a picture. Esc or B "
-     "leaves. Its key is in Controls, Hotkeys."},
+     "Going Commando, in a wide picture: cutscenes fill the picture, with no bars. Off keeps "
+     "the 4:3 bars."},
 
     // ---- Controls ----
     {Id::ControlsFile, Tab::Controls, "Controller", kChoice, A, "Change the controls of",
@@ -231,8 +228,8 @@ constexpr Entry kEntries[] = {
      "The keys for the port's own actions: a screenshot, full screen, the volume, the texture "
      "pack and the developer's tools. Pick a row and press the new key; Ctrl, Shift or Alt may be held with "
      "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
-    {Id::FreecamHelp, Tab::Controls, "Freecam", kNote, A, "Freecam keys",
-     "How to move the freecam (Developer tab), with the keyboard or the controller."},
+    {Id::PhotoModeKeys, Tab::Controls, "Photo mode", kNote, A, "Photo mode keys",
+     "How to move photo mode's camera (Game tab), with the keyboard or the controller."},
     {Id::TouchActionButtons, Tab::Controls, "Touch controls", kSwitch, T, "Action buttons",
      "Buttons that show what they do (jump, fire, the ship's boost) and change with what the game "
      "is doing. Off: the DualShock's buttons."},
@@ -255,7 +252,7 @@ constexpr Entry kEntries[] = {
     {Id::ObjectViewer, Tab::Developer, "Inspect", kSwitch, D, "Object viewer",
      "Look at a picked object on its own: its model, bones, lights and materials."},
     {Id::MeatProxyReview, Tab::Developer, "Inspect", kSwitch, D, "Meat Proxy Review",
-     "Open saved freecam views and record feedback."},
+     "Open saved camera views and record feedback."},
     {Id::TexturePack, Tab::Developer, "Textures", kSwitch, A, "Texture pack",
      "Shows or hides the texture pack's pictures, to compare them with the game's. Menus and the "
      "font change at once; world textures change at the next level."},
@@ -292,30 +289,6 @@ constexpr Entry kEntries[] = {
     {Id::SlowCpu, Tab::Developer, "Performance", kChoice, A, "Simulate slow CPU",
      "Makes each frame's work take longer, as on a weaker device's processor, to test how the "
      "game copes."},
-    {Id::Freecam, Tab::Developer, "Freecam", kSwitch, A, "Freecam",
-     "A camera of your own, flown with the keyboard and mouse or a gamepad while the game goes "
-     "on."},
-    {Id::FreecamMode, Tab::Developer, "Freecam", kChoice, A, "Mode",
-     "Free look flies anywhere; Culling inspection shows what the game's camera would draw."},
-    {Id::FreecamInspect, Tab::Developer, "Freecam", kChoice, A, "Inspect",
-     "Whose culling is shown: the main camera's, or one of the shadow cascades' (with modern "
-     "shadows on)."},
-    {Id::FreecamSpeed, Tab::Developer, "Freecam", kChoice, A, "Fly speed",
-     "How fast the freecam flies, in the game's units a second."},
-    {Id::FreecamReturn, Tab::Developer, "Freecam", kChoice, A, "Return",
-     "How the view goes back to the game's camera. Glide moves smoothly; Jump switches at once."},
-    {Id::FreecamReturnTime, Tab::Developer, "Freecam", kChoice, A, "Return time",
-     "How long the glide back takes."},
-    {Id::FreecamFace, Tab::Developer, "Freecam", kAction, A, "Face the hero",
-     "Puts the freecam in front of Ratchet, looking at him."},
-    {Id::FreecamFaceDistance, Tab::Developer, "Freecam", kChoice, A, "Face distance",
-     "How far in front of Ratchet Face the hero puts the freecam."},
-    {Id::FreecamFaceHeight, Tab::Developer, "Freecam", kChoice, A, "Face height",
-     "How high above Ratchet's feet Face the hero puts the freecam."},
-    {Id::FreecamReset, Tab::Developer, "Freecam", kAction, A, "Reset to game camera",
-     "Puts the freecam where the game's camera is."},
-    {Id::FreecamExit, Tab::Developer, "Freecam", kAction, A, "Exit freecam",
-     "Gives the view back to the game and puts the fly settings back as they came."},
     // ---- Files ----
     {Id::FilePlaces, Tab::Files, "Your files", kPanel, A, "Your files",
      "Where OpenRAC keeps what it saves. Pick a row to open its folder; when it cannot be "
@@ -406,12 +379,11 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "occlusion_hi_z",
     "enhanced_advanced",
     "enhanced_materials",
+    "photo_mode",
     "volume",
     "mute_in_background",
     "skip_cutscenes",
     "cutscene_widescreen",
-    "game_fixes",
-    "photo_mode",
     "controls_file",
     "controls_player",
     "controls_player_reset",
@@ -433,7 +405,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "menu_open",
     "keyboard_mouse",
     "shortcuts",
-    "freecam_help",
+    "photo_mode_keys",
     "touch_action_buttons",
     "touch_button_size",
     "touch_camera_speed",
@@ -455,17 +427,6 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "record_length",
     "record_sweep",
     "slow_cpu",
-    "freecam",
-    "freecam_mode",
-    "freecam_inspect",
-    "freecam_speed",
-    "freecam_return",
-    "freecam_return_time",
-    "freecam_face",
-    "freecam_face_distance",
-    "freecam_face_height",
-    "freecam_reset",
-    "freecam_exit",
     "file_places",
     "quit",
 };

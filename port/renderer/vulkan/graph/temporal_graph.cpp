@@ -45,7 +45,7 @@ Result<void> sampled_inputs(
 ) {
     // These phases have a small, explicit shared-image interface rather than per-material
     // descriptors.
-    for (unsigned texture : inputs) {
+    for (const unsigned texture : inputs) {
         const auto input = execution.import_image("temporal sampled input", texture);
 
         // Invalid sampled inputs must fail before a destination can be overwritten.

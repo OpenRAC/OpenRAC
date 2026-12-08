@@ -130,14 +130,7 @@ Result<PreparedDispatch> SurfaceBatch::prepare_dispatch(
     return *packet;
 }
 
-Result<void> SurfaceBatch::append_pass(
-    const graph::Pass& source,
-    const graph::CommandBuffer* commands,
-    unsigned index,
-    const graph::ResourceRemap& resources,
-    SurfaceRecord record,
-    SurfaceWork kind
-) {
+graph::Pass SurfaceBatch::copy_pass(const graph::Pass& source) {
     auto pass = m_execution.make_pass(source.name);
 
     pass.images = source.images;
@@ -149,8 +142,60 @@ Result<void> SurfaceBatch::append_pass(
     pass.compute_metadata_only = source.compute_metadata_only;
     pass.compute_indexed_storage = source.compute_indexed_storage;
 
+    return pass;
+}
+
+Result<void> SurfaceBatch::append_commands_pass(
+    graph::Pass pass, const graph::CommandBuffer& commands, const graph::ResourceRemap& resources
+) {
+    auto remapped = commands.remap(resources);
+
+    // Commands that name resources outside this batch are an error.
+    if (!remapped) {
+        return unexpected(remapped.error());
+    }
+
+    auto added = m_execution.add_pass(std::move(pass), std::move(*remapped));
+
+    // Each added pass takes one node, even an empty one.
+    if (added) {
+        // Keep the callback index aligned; GraphExecution runs this pass's owned commands.
+        m_nodes.emplace_back();
+    }
+
+    return added;
+}
+
+Result<void> SurfaceBatch::append_compute_pass(
+    graph::Pass pass, unsigned index, SurfaceRecord record
+) {
+    auto packet = prepare_dispatch(pass, index, record);
+
+    // A dispatch that cannot be prepared is an error.
+    if (!packet) {
+        return unexpected(packet.error());
+    }
+
+    const auto added = m_execution.add_dispatch_pass(std::move(pass), *packet);
+
+    // Each added pass takes one node, even an empty one.
+    if (added) {
+        m_nodes.emplace_back();
+    }
+
+    return added;
+}
+
+Result<void> SurfaceBatch::append_pass(
+    const graph::Pass& source,
+    const graph::CommandBuffer* commands,
+    unsigned index,
+    const SurfaceAppend& append
+) {
+    auto pass = copy_pass(source);
+
     // Point the pass at this batch's resources.
-    if (auto remapped = resources.apply(pass); !remapped) {
+    if (auto remapped = append.resources.apply(pass); !remapped) {
         return remapped;
     }
 
@@ -166,44 +211,15 @@ Result<void> SurfaceBatch::append_pass(
 
     // A pass with its own commands is added with them.
     if (commands) {
-        auto remapped = commands->remap(resources);
-
-        // Commands that name resources outside this batch are an error.
-        if (!remapped) {
-            return unexpected(remapped.error());
-        }
-
-        auto added = m_execution.add_pass(std::move(pass), std::move(*remapped));
-
-        // Each added pass takes one node, even an empty one.
-        if (added) {
-            // Keep the callback index aligned; GraphExecution runs this pass's owned commands.
-            m_nodes.emplace_back();
-        }
-
-        return added;
+        return append_commands_pass(std::move(pass), *commands, append.resources);
     }
 
     // Compute work is frozen into a dispatch packet now.
-    if (kind == SurfaceWork::Compute) {
-        auto packet = prepare_dispatch(pass, index, record);
-
-        // A dispatch that cannot be prepared is an error.
-        if (!packet) {
-            return unexpected(packet.error());
-        }
-
-        const auto added = m_execution.add_dispatch_pass(std::move(pass), std::move(*packet));
-
-        // Each added pass takes one node, even an empty one.
-        if (added) {
-            m_nodes.emplace_back();
-        }
-
-        return added;
+    if (append.kind == SurfaceWork::Compute) {
+        return append_compute_pass(std::move(pass), index, append.record);
     }
 
-    auto node = prepare_node(pass, index, record, kind);
+    auto node = prepare_node(pass, index, append.record, append.kind);
 
     // A declared writer needs an executable packet before compilation.
     if (!node) {
@@ -212,6 +228,50 @@ Result<void> SurfaceBatch::append_pass(
 
     m_execution.add_pass(std::move(pass));
     m_nodes.push_back(std::move(*node));
+
+    return {};
+}
+
+Result<void> SurfaceBatch::append_recording(
+    GraphExecution::Recording& recording, SurfaceRecord record, SurfaceWork kind
+) {
+    std::array<unsigned, 32> local_handles;
+    std::vector<unsigned> extra_handles;
+    const auto count = recording.graph.resources().size();
+    std::span<unsigned> handles;
+
+    // Small graphs map handles in a local array; larger ones use the heap.
+    if (count <= local_handles.size()) {
+        handles = std::span(local_handles).first(count);
+    } else {
+        extra_handles.resize(count);
+        handles = extra_handles;
+    }
+
+    const auto imported = import(recording, handles);
+
+    // Allocation contracts must agree across every local graph.
+    if (!imported) {
+        m_failure = imported.error();
+        return unexpected(*m_failure);
+    }
+
+    const graph::ResourceRemap resources{
+        handles, recording.graph.owner(), m_execution.m_recording->graph.owner()
+    };
+    const SurfaceAppend append{resources, record, kind};
+
+    // Preserve the original producer order while joining declarations.
+    for (unsigned index = 0; index < recording.graph.passes().size(); ++index) {
+        const auto* commands = std::get_if<graph::CommandBuffer>(recording.work_at(index));
+        const auto added = append_pass(recording.graph.passes()[index], commands, index, append);
+
+        // A partial chain cannot execute after one rejected pass.
+        if (!added) {
+            m_failure = added.error();
+            return unexpected(*m_failure);
+        }
+    }
 
     return {};
 }
@@ -240,47 +300,7 @@ Result<void> SurfaceBatch::append(GraphExecution& source, SurfaceRecord record, 
 
     // Keep any preparation error sticky until the owning scope ends.
     try {
-        std::array<unsigned, 32> local_handles;
-        std::vector<unsigned> extra_handles;
-        const auto count = recording.graph.resources().size();
-        std::span<unsigned> handles;
-
-        // Small graphs map handles in a local array; larger ones use the heap.
-        if (count <= local_handles.size()) {
-            handles = std::span(local_handles).first(count);
-        } else {
-            extra_handles.resize(count);
-            handles = extra_handles;
-        }
-
-        const auto imported = import(recording, handles);
-
-        // Allocation contracts must agree across every local graph.
-        if (!imported) {
-            m_failure = imported.error();
-            return unexpected(*m_failure);
-        }
-
-        const graph::ResourceRemap resources{
-            handles, recording.graph.owner(), m_execution.m_recording->graph.owner()
-        };
-
-        // Preserve the original producer order while joining declarations.
-        for (unsigned index = 0; index < recording.graph.passes().size(); ++index) {
-            const auto* commands = std::get_if<graph::CommandBuffer>(recording.work_at(index));
-
-            const auto added = append_pass(
-                recording.graph.passes()[index], commands, index, resources, record, kind
-            );
-
-            // A partial chain cannot execute after one rejected pass.
-            if (!added) {
-                m_failure = added.error();
-                return unexpected(*m_failure);
-            }
-        }
-
-        return {};
+        return append_recording(recording, record, kind);
     } catch (const std::exception& error) {
         m_failure = Error{error.what()};
     } catch (...) {
@@ -305,6 +325,64 @@ void SurfaceBatch::dispatch(PreparedDispatch& packet) {
     *m_packet = packet;
 }
 
+namespace {
+
+// Whether `work`, which is never culled, accesses what export use `use` covers.
+bool guaranteed_cover(const graph::Pass& work, const graph::ImageUse& use) {
+    return !work.cull_if_unused && std::ranges::any_of(work.images, [&](const auto& access) {
+        return covers_export(access, use);
+    });
+}
+
+}  // namespace
+
+void SurfaceBatch::add_exports() {
+    // External consumers follow the complete section.
+    const auto work_count = m_execution.m_recording->graph.passes().size();
+
+    // Add each export after the work it follows.
+    for (auto& [pass, after_work] : m_exports) {
+        const auto later =
+            m_execution.m_recording->graph.passes().first(work_count).subspan(after_work);
+        // Only guaranteed work can replace an export that keeps its producer live.
+        std::erase_if(pass.images, [&](const auto& use) {
+            return use.continuation && std::ranges::any_of(later, [&](const graph::Pass& work) {
+                       return guaranteed_cover(work, use);
+                   });
+        });
+        m_execution.add_pass(std::move(pass));
+    }
+}
+
+void SurfaceBatch::record_node(unsigned pass) {
+    auto& node = m_nodes.at(pass);
+    const auto& name = m_execution.m_recording->graph.passes()[pass].name;
+    const stats::Scope timing(name, stats::kGpu);
+
+    const auto record = [&] {
+        std::visit(
+            [&](const auto& callback) { SurfaceRecord{callback}(node.source_index); }, node.record
+        );
+    };
+
+    // Raster work records itself; other work restores its GL state first.
+    if (auto* raster = std::get_if<PreparedRaster>(&node.snapshot)) {
+        raster->record(record);
+        return;
+    }
+
+    // Ordered buckets inherit the previous bucket's outgoing state.
+    restore_state(
+        node.ordered && m_ordered_state ? *m_ordered_state : std::get<State>(node.snapshot)
+    );
+    record();
+
+    // The next ordered bucket starts from this bucket's final state.
+    if (node.ordered) {
+        m_ordered_state = g->state;
+    }
+}
+
 Result<void> SurfaceBatch::execute() {
     // A synchronous native decision may already have flushed the final section.
     if (m_nodes.empty() && m_exports.empty() && !m_failure) {
@@ -319,52 +397,10 @@ Result<void> SurfaceBatch::execute() {
     }
 
     const State final_state = g->state;
-    // External consumers follow the complete section.
-    const auto work_count = m_execution.m_recording->graph.passes().size();
 
-    // Add each export after the work it follows.
-    for (auto& [pass, after_work] : m_exports) {
-        const auto later =
-            m_execution.m_recording->graph.passes().first(work_count).subspan(after_work);
-        // Only guaranteed work can replace an export that keeps its producer live.
-        std::erase_if(pass.images, [&](const auto& use) {
-            return use.continuation && std::ranges::any_of(later, [&](const auto& work) {
-                       return !work.cull_if_unused
-                              && std::ranges::any_of(work.images, [&](const auto& access) {
-                                     return covers_export(access, use);
-                                 });
-                   });
-        });
-        m_execution.add_pass(std::move(pass));
-    }
+    add_exports();
+    auto result = m_execution.run([this](unsigned pass) { record_node(pass); });
 
-    const auto result = m_execution.run([&](unsigned pass) {
-        auto& node = m_nodes.at(pass);
-        const auto& name = m_execution.m_recording->graph.passes()[pass].name;
-        const stats::Scope timing(name, stats::kGpu);
-        const auto record = [&] {
-            std::visit(
-                [&](const auto& callback) { SurfaceRecord{callback}(node.source_index); },
-                node.record
-            );
-        };
-
-        // Raster work records itself; other work restores its GL state first.
-        if (auto* raster = std::get_if<PreparedRaster>(&node.snapshot)) {
-            raster->record(record);
-        } else {
-            // Ordered buckets inherit the previous bucket's outgoing state.
-            restore_state(
-                node.ordered && m_ordered_state ? *m_ordered_state : std::get<State>(node.snapshot)
-            );
-            record();
-
-            // The next ordered bucket starts from this bucket's final state.
-            if (node.ordered) {
-                m_ordered_state = g->state;
-            }
-        }
-    });
     restore_state(m_ordered_state.value_or(final_state));
 
     // Count only chains that compiled and recorded successfully.
@@ -376,7 +412,7 @@ Result<void> SurfaceBatch::execute() {
 }
 
 Result<void> SurfaceBatch::flush() {
-    const auto result = execute();
+    auto result = execute();
 
     // Structural failures remain sticky; partially recorded sections cannot be retried.
     if (!result) {

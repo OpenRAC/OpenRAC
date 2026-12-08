@@ -10,8 +10,12 @@
 
 namespace openrac::renderer::graph {
 namespace detail {
-// How many RecordingScopes are open on this thread.
-inline thread_local unsigned recording_depth = 0;
+// Returns how many RecordingScopes are open on this thread.
+inline unsigned& recording_depth() {
+    thread_local unsigned depth = 0;
+
+    return depth;
+}
 }  // namespace detail
 
 // Executors enter this only while recording a compiled work pass. Native GPU
@@ -25,11 +29,11 @@ public:
             throw std::logic_error("native GPU work requires a named graph work pass");
         }
 
-        ++detail::recording_depth;
+        ++detail::recording_depth();
     }
 
     // Closes the scope.
-    ~RecordingScope() { --detail::recording_depth; }
+    ~RecordingScope() { --detail::recording_depth(); }
 
     RecordingScope(const RecordingScope&) = delete;
     RecordingScope& operator=(const RecordingScope&) = delete;
@@ -37,7 +41,7 @@ public:
 
 // True while a RecordingScope is open on this thread.
 [[nodiscard]] inline bool recording_active() {
-    return detail::recording_depth != 0;
+    return detail::recording_depth() != 0;
 }
 
 // Throws std::logic_error when no RecordingScope is open on this thread.

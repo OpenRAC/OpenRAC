@@ -54,10 +54,10 @@ public:
     }
 
     // Returns the GL buffer name; 0 before the first upload.
-    unsigned id() const { return m_buffer; }
+    [[nodiscard]] unsigned id() const { return m_buffer; }
 
     // Returns the size of the buffer's store in bytes.
-    std::size_t size() const { return m_size; }
+    [[nodiscard]] std::size_t size() const { return m_size; }
 
     // Deletes the GL buffer; the object can be uploaded to again.
     void release();
@@ -78,6 +78,8 @@ public:
     };
 
     RecordBuffer() = default;
+    // Frees nothing: the owner calls release() while the context is current.
+    ~RecordBuffer() = default;
     RecordBuffer(RecordBuffer&&) noexcept = default;
     RecordBuffer& operator=(RecordBuffer&&) noexcept = default;
     RecordBuffer(const RecordBuffer&) = delete;
@@ -116,10 +118,10 @@ public:
     std::vector<std::uint32_t>& data() { return m_words; }
 
     // The read-only form of data().
-    const std::vector<std::uint32_t>& data() const { return m_words; }
+    [[nodiscard]] const std::vector<std::uint32_t>& data() const { return m_words; }
 
     // Returns the number of words so far.
-    std::size_t size() const { return m_words.size(); }
+    [[nodiscard]] std::size_t size() const { return m_words.size(); }
 
 private:
     // The record's words in order.
@@ -130,6 +132,8 @@ private:
 class Mesh {
 public:
     Mesh() = default;
+    // Frees nothing: the owner calls release() while the context is current.
+    ~Mesh() = default;
     // Takes the other's GL objects; the other is left empty.
     Mesh(Mesh&&) noexcept;
     // Takes the other's GL objects; the other is left empty.
@@ -168,13 +172,15 @@ public:
     void draw_instanced(int instances, unsigned mode = 0x0004) const;
 
     // Returns the number of indices.
-    std::size_t index_count() const { return m_index_count; }
+    [[nodiscard]] std::size_t index_count() const { return m_index_count; }
 
     // Returns the number of vertices.
-    std::size_t vertex_count() const { return m_vertex_count; }
+    [[nodiscard]] std::size_t vertex_count() const { return m_vertex_count; }
 
     // True when there is nothing to draw.
-    bool empty() const { return m_vao == 0 || (m_index_count == 0 && m_vertex_count == 0); }
+    [[nodiscard]] bool empty() const {
+        return m_vao == 0 || (m_index_count == 0 && m_vertex_count == 0);
+    }
 
     // Deletes the vertex array and its buffers.
     void release();
@@ -199,16 +205,17 @@ std::span<const std::uint8_t> bytes_of(const std::vector<T>& v) {
 // Returns a shader stage with the shared parts inserted after its first line.
 std::string compose(std::string_view stage, std::initializer_list<std::string_view> parts);
 
-// Builds a world program: the stages composed with `parts`, the WorldView
+// A world program's sources: its name, its two stages and the shared parts composed into both.
+struct WorldShaderSources {
+    std::string_view name;                          // The program's name, for its errors.
+    std::string_view vertex;                        // The vertex stage.
+    std::string_view fragment;                      // The fragment stage.
+    std::initializer_list<std::string_view> parts;  // Inserted after each stage's first line.
+};
+
+// Builds a world program: the stages composed with their parts, the WorldView
 // and WorldLights blocks bound to their binding points.
-bool build_world_shader(
-    Shader& shader,
-    std::string_view name,
-    std::string_view vertex,
-    std::string_view fragment,
-    std::initializer_list<std::string_view> parts,
-    std::string& error
-);
+bool build_world_shader(Shader& shader, const WorldShaderSources& sources, std::string& error);
 
 // Sampler objects for the states the game uses.
 class SamplerCache {

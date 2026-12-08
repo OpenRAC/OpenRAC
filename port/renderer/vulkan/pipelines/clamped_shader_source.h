@@ -26,7 +26,8 @@ inline std::optional<std::string> clamped_fragment_source(const std::string& sou
         colour = match[1];
     } else {
         // Only when there is exactly one.
-        const std::sregex_iterator first(source.begin(), source.end(), lone), end;
+        const std::sregex_iterator first(source.begin(), source.end(), lone);
+        const std::sregex_iterator end;
 
         // Without a location 0 output, a single unlocated output is the colour.
         if (first != end && std::next(first) == end) {

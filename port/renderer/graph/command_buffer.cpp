@@ -198,16 +198,16 @@ std::span<const Command> CommandBuffer::commands() const {
 void CommandBuffer::append(Command command) {
     // The first command is kept inline; the second moves both into a vector.
     if (auto* multiple = std::get_if<std::vector<Command>>(&m_commands)) {
-        multiple->push_back(std::move(command));
+        multiple->push_back(command);
     } else if (const auto* single = std::get_if<Command>(&m_commands)) {
         std::vector<Command> storage;
 
         storage.reserve(2);
         storage.push_back(*single);
-        storage.push_back(std::move(command));
+        storage.push_back(command);
         m_commands = std::move(storage);
     } else {
-        m_commands = std::move(command);
+        m_commands = command;
     }
 }
 

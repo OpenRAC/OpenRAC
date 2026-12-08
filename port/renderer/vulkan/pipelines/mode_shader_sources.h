@@ -61,9 +61,13 @@ inline ModeSources mode_sources(
             }
 
             // On the declaration's own line, so that the lines after it keep their numbers.
-            source->replace(
-                from, to - from, "layout(constant_id = " + id + ") const int " + name + " = 0;"
-            );
+            std::string declaration = "layout(constant_id = ";
+
+            declaration += id;
+            declaration += ") const int ";
+            declaration += name;
+            declaration += " = 0;";
+            source->replace(from, to - from, declaration);
             declared = true;
         }
 

@@ -84,7 +84,7 @@ const char* glyph_rows(char c) {
     for (const Glyph& g : kFont) {
         // A glyph whose rows were mistyped short is no glyph.
         if (g.c == upper
-            && std::strlen(g.rows) >= static_cast<std::size_t>(kGlyphColumns * kGlyphRows)) {
+            && std::strlen(g.rows) >= static_cast<std::size_t>(kGlyphColumns) * kGlyphRows) {
             return g.rows;
         }
     }
@@ -161,6 +161,32 @@ void Canvas::fill(int x, int y, int w, int h, std::uint32_t colour) {
     }
 }
 
+namespace {
+
+// The size and colour text is drawn in.
+struct Ink {
+    int scale = 1;             // Pixels a glyph pixel takes, across and down.
+    std::uint32_t colour = 0;  // 0xRRGGBBAA.
+};
+
+// Draws one glyph's lit pixels from (x, y), its top left, each `ink.scale` pixels square.
+void draw_glyph(Canvas& canvas, const char* rows, int x, int y, Ink ink) {
+    const int scale = ink.scale;
+
+    // Each row of the glyph, top to bottom.
+    for (int r = 0; r < kGlyphRows; ++r) {
+        // Each column of the row, left to right.
+        for (int col = 0; col < kGlyphColumns; ++col) {
+            // Only the glyph's lit pixels are drawn.
+            if (rows[r * kGlyphColumns + col] == '#') {
+                canvas.fill(x + col * scale, y + r * scale, scale, scale, ink.colour);
+            }
+        }
+    }
+}
+
+}  // namespace
+
 int Canvas::draw_text(int x, int y, std::string_view text, std::uint32_t colour, int size) {
     const int scale = std::clamp(size, 1, kMaxTextSize);
     int at_x = x;
@@ -177,16 +203,7 @@ int Canvas::draw_text(int x, int y, std::string_view text, std::uint32_t colour,
 
         // A character the font has is drawn pixel by lit pixel; any other leaves its cell blank.
         if (const char* rows = glyph_rows(c)) {
-            // Each row of the glyph, top to bottom.
-            for (int r = 0; r < kGlyphRows; ++r) {
-                // Each column of the row, left to right.
-                for (int col = 0; col < kGlyphColumns; ++col) {
-                    // Only the glyph's lit pixels are drawn.
-                    if (rows[r * kGlyphColumns + col] == '#') {
-                        fill(at_x + col * scale, at_y + r * scale, scale, scale, colour);
-                    }
-                }
-            }
+            draw_glyph(*this, rows, at_x, at_y, {scale, colour});
         }
 
         at_x += kGlyphCellWidth * scale;

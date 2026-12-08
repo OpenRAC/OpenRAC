@@ -300,10 +300,10 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 // stretches the game's 16:9 picture (the movies are anamorphic).
 void set_movie_playing(bool on);
 
-// This tick's view was framed by the game for a wide picture (Going Commando's cutscenes in its own
-// 16:9 mode, openrac_game_full_width_view): the frame fills the width with the game's horizontal
-// tangent as it is, as a movie's does. Cleared when the tick is captured.
-void set_full_width_view();
+// Whether this tick wants the scene crop (Going Commando's cutscenes in 16:9,
+// openrac_game_scene_crop): the frame zooms the game's 4:3 view to the picture's width, eased over
+// kSceneCropTicks ticks (frontend/geometry.h). Kept until the game says otherwise.
+void set_scene_crop(bool wanted);
 
 // Window frames since the player got control in a scripted run (OPENRAC_PRESS's and OPENRAC_WRITE's
 // c entries), -1 before.

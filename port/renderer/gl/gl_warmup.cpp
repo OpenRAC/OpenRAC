@@ -118,6 +118,7 @@ struct Current {
 
 // The functions this file stands in front of, and the queries it needs that gl.h does not list.
 // Each member is the GL function of the same name.
+// NOLINTBEGIN(readability-identifier-naming): each member is the GL function of the same name, under GL's own name
 struct Real {
     PFN_glDrawArrays glDrawArrays = nullptr;
     PFN_glDrawArraysInstanced glDrawArraysInstanced = nullptr;
@@ -140,6 +141,8 @@ struct Real {
     void(OPENRAC_GLAPI* glGetUniformiv)(GLuint, GLint, GLint*) = nullptr;
     void(OPENRAC_GLAPI* glGetActiveUniformBlockiv)(GLuint, GLuint, GLenum, GLint*) = nullptr;
 };
+
+// NOLINTEND(readability-identifier-naming)
 
 // A private target warm() draws into: a framebuffer of renderbuffers of one state's formats.
 struct Target {
@@ -201,42 +204,90 @@ bool on() {
 
 // The primitive kind of draw mode `mode`, which is what a driver's variant can follow.
 std::uint32_t mode_kind(GLenum mode) {
+    // Points are a kind of their own.
+    if (mode == kPoints) {
+        return kPoints;
+    }
+
     // The modes up to GL_LINE_STRIP (3) are lines (documented); the rest make triangles.
-    return mode == kPoints ? kPoints : mode <= 0x0003 ? kLines : GL_TRIANGLES;
+    return mode <= 0x0003 ? kLines : GL_TRIANGLES;
+}
+
+// A colour attachment as the framebuffer describes it: its channel sizes, component type and
+// encoding.
+struct ColourBits {
+    std::array<GLint, 4> sizes{};  // Red, green, blue and alpha bits.
+    GLint type = 0;                // GL_UNSIGNED_NORMALIZED, GL_FLOAT or GL_UNSIGNED_INT.
+    GLint encoding = 0;            // GL_LINEAR or GL_SRGB.
+};
+
+// An internal format by the channel sizes it has.
+struct SizedFormat {
+    std::array<GLint, 4> sizes;  // Red, green, blue and alpha bits.
+    std::uint32_t format;        // The internal format.
+};
+
+// Unsigned normalised formats, linear 8-bit for 8, 8, 8, 8 (colour_format picks sRGB by the
+// encoding).
+constexpr std::array<SizedFormat, 6> kNormalisedFormats{{
+    {{8, 8, 8, 8}, kRgba8},
+    {{10, 10, 10, 2}, kRgb10A2},
+    {{16, 16, 16, 16}, kRgba16},
+    {{8, 8, 0, 0}, kRg8},
+    {{8, 0, 0, 0}, kR8},
+    {{8, 8, 8, 0}, kRgba8},
+}};
+
+// Float formats.
+constexpr std::array<SizedFormat, 6> kFloatFormats{{
+    {{16, 16, 16, 16}, kRgba16f},
+    {{32, 32, 32, 32}, kRgba32f},
+    {{11, 11, 10, 0}, kR11g11b10f},
+    {{16, 16, 0, 0}, kRg16f},
+    {{16, 0, 0, 0}, kR16f},
+    {{32, 0, 0, 0}, kR32f},
+}};
+
+// Unsigned integer formats.
+constexpr std::array<SizedFormat, 2> kIntegerFormats{{
+    {{32, 32, 32, 32}, kRgba32ui},
+    {{32, 0, 0, 0}, kR32ui},
+}};
+
+// The format in `formats` of these channel sizes; 0 for none.
+std::uint32_t sized_format(
+    std::span<const SizedFormat> formats, const std::array<GLint, 4>& sizes
+) {
+    // The first entry of the same sizes.
+    for (const SizedFormat& entry : formats) {
+        // Every channel the same.
+        if (entry.sizes == sizes) {
+            return entry.format;
+        }
+    }
+
+    return 0;
 }
 
 // The internal format of a colour attachment of these channel sizes, component type and
 // encoding; 0 for one this file does not make.
-std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLint encoding) {
-    const auto is = [&](GLint rr, GLint gg, GLint bb, GLint aa) {
-        return r == rr && g == gg && b == bb && a == aa;
-    };
-
+std::uint32_t colour_format(const ColourBits& bits) {
     // Unsigned normalised formats; the encoding tells sRGB from linear 8-bit.
-    if (type == static_cast<GLint>(kUnsignedNormalized)) {
-        return is(8, 8, 8, 8)      ? (encoding == static_cast<GLint>(kSrgb) ? kSrgb8Alpha8 : kRgba8)
-               : is(10, 10, 10, 2) ? kRgb10A2
-               : is(16, 16, 16, 16) ? kRgba16
-               : is(8, 8, 0, 0)     ? kRg8
-               : is(8, 0, 0, 0)     ? kR8
-               : is(8, 8, 8, 0)     ? kRgba8
-                                    : 0;
+    if (bits.type == static_cast<GLint>(kUnsignedNormalized)) {
+        const bool srgb_rgba8 = bits.sizes == std::array<GLint, 4>{8, 8, 8, 8}
+                                && bits.encoding == static_cast<GLint>(kSrgb);
+
+        return srgb_rgba8 ? kSrgb8Alpha8 : sized_format(kNormalisedFormats, bits.sizes);
     }
 
     // Float formats.
-    if (type == static_cast<GLint>(kFloat)) {
-        return is(16, 16, 16, 16)   ? kRgba16f
-               : is(32, 32, 32, 32) ? kRgba32f
-               : is(11, 11, 10, 0)  ? kR11g11b10f
-               : is(16, 16, 0, 0)   ? kRg16f
-               : is(16, 0, 0, 0)    ? kR16f
-               : is(32, 0, 0, 0)    ? kR32f
-                                    : 0;
+    if (bits.type == static_cast<GLint>(kFloat)) {
+        return sized_format(kFloatFormats, bits.sizes);
     }
 
     // Unsigned integer formats.
-    if (type == static_cast<GLint>(kUnsignedInt)) {
-        return is(32, 32, 32, 32) ? kRgba32ui : is(32, 0, 0, 0) ? kR32ui : 0;
+    if (bits.type == static_cast<GLint>(kUnsignedInt)) {
+        return sized_format(kIntegerFormats, bits.sizes);
     }
 
     return 0;
@@ -254,7 +305,12 @@ std::uint32_t depth_format(GLint depth, GLint stencil, GLint type) {
         return stencil != 0 ? kDepth32fStencil8 : kDepth32f;
     }
 
-    return depth == 24 ? (stencil != 0 ? kDepth24Stencil8 : kDepth24) : depth == 16 ? kDepth16 : 0;
+    // A 24-bit depth, with or without stencil.
+    if (depth == 24) {
+        return stencil != 0 ? kDepth24Stencil8 : kDepth24;
+    }
+
+    return depth == 16 ? kDepth16 : 0;
 }
 
 // Fills `state`'s target formats from the framebuffer bound for drawing; false when its colour
@@ -262,7 +318,13 @@ std::uint32_t depth_format(GLint depth, GLint stencil, GLint type) {
 bool read_target(State& state) {
     Real& r = w().real;
     const bool window = w().current.framebuffer == 0;
-    const GLenum colour = window ? (is_es() ? kBack : kBackLeft) : GL_COLOR_ATTACHMENT0;
+    GLenum colour = GL_COLOR_ATTACHMENT0;
+
+    // The window's colour is its back buffer, which ES names apart.
+    if (window) {
+        colour = is_es() ? kBack : kBackLeft;
+    }
+
     const GLenum depth = window ? kDepth : GL_DEPTH_ATTACHMENT;
     const GLenum stencil = window ? kStencil : GL_STENCIL_ATTACHMENT;
 
@@ -276,12 +338,12 @@ bool read_target(State& state) {
     // The colour attachment, if any.
     if (ask(colour, kAttachmentObjectType) != static_cast<GLint>(kNone)) {
         state.colour = colour_format(
-            ask(colour, kAttachmentRedSize),
-            ask(colour, kAttachmentGreenSize),
-            ask(colour, kAttachmentBlueSize),
-            ask(colour, kAttachmentAlphaSize),
-            ask(colour, kAttachmentComponentType),
-            ask(colour, kAttachmentEncoding)
+            {{ask(colour, kAttachmentRedSize),
+              ask(colour, kAttachmentGreenSize),
+              ask(colour, kAttachmentBlueSize),
+              ask(colour, kAttachmentAlphaSize)},
+             ask(colour, kAttachmentComponentType),
+             ask(colour, kAttachmentEncoding)}
         );
 
         // A format not made here.
@@ -310,7 +372,7 @@ bool read_target(State& state) {
 
 // Fills `state`'s vertex attributes from the vertex array bound.
 void read_attributes(State& state) {
-    Real& r = w().real;
+    const Real& r = w().real;
 
     // Each enabled attribute, as its pointer was given.
     for (GLuint index = 0; index < kAttributes; ++index) {
@@ -323,7 +385,11 @@ void read_attributes(State& state) {
             continue;
         }
 
-        GLint size = 0, type = 0, normalised = 0, integer = 0, divisor = 0;
+        GLint size = 0;
+        GLint type = 0;
+        GLint normalised = 0;
+        GLint integer = 0;
+        GLint divisor = 0;
 
         r.glGetVertexAttribiv(index, kAttribSize, &size);
         r.glGetVertexAttribiv(index, kAttribType, &type);
@@ -456,37 +522,14 @@ void save_soon() {
     });
 }
 
-// Notes the state of a draw of `mode` if it is one not seen this run. The hot path is one test.
-void note(GLenum mode) {
-    Warmup& s = w();
-    Current& c = s.current;
-    const std::uint32_t kind = mode_kind(mode);
-
-    // The same state as the last draw, or a warm-up draw.
-    if ((!c.changed && c.mode == kind) || s.replaying) {
-        return;
-    }
-
-    c.mode = kind;
-    c.changed = false;
-
-    // Off, or a program the warm-up does not know (not built by Shader::build).
-    if (!on()) {
-        return;
-    }
-
-    const auto program = s.programs.find(c.program);
-
-    // Not built by Shader::build: nothing to warm it with.
-    if (program == s.programs.end()) {
-        return;
-    }
-
+// Whether the draw state `c` of the program with source key `key` was noted before this run; notes
+// it as seen.
+bool seen_before(Warmup& s, const Current& c, const program_cache::Key& key) {
     // Native program names can be recycled; include both parts of the source key.
     const std::array<std::uint64_t, 13> fields{
         c.program,
-        program->second.name,
-        program->second.check,
+        key.name,
+        key.check,
         c.framebuffer,
         c.vertex_array,
         c.blend,
@@ -499,15 +542,16 @@ void note(GLenum mode) {
         c.mode,
     };
 
-    // A state already noted this run is not read again.
-    if (!s.seen.insert(fnv1a(fields.data(), sizeof fields)).second) {
-        return;
-    }
+    return !s.seen.insert(fnv1a(fields.data(), sizeof fields)).second;
+}
 
+// The state to keep for the draw state `c` of a draw of primitive kind `kind` with the program of
+// source key `key`; blending's factors only when blending is on.
+State state_of(const Current& c, const program_cache::Key& key, std::uint32_t kind) {
     State state{};
 
-    state.program_name = program->second.name;
-    state.program_check = program->second.check;
+    state.program_name = key.name;
+    state.program_check = key.check;
     state.mode = kind;
     state.blend = c.blend;
     state.src_rgb = c.blend != 0 ? c.src_rgb : 0;
@@ -517,21 +561,12 @@ void note(GLenum mode) {
     state.equation = c.blend != 0 ? c.equation : 0;
     state.mask = c.mask;
 
-    // A target of a format not made here: nothing to warm it with.
-    if (!read_target(state)) {
-        return;
-    }
+    return state;
+}
 
-    read_attributes(state);
-    const int bindings =
-        shader_variants::capture_warmup_bindings(c.program, s.real.glGetUniformiv, state.binding);
-
-    // An incomplete binding snapshot cannot reliably reproduce this draw.
-    if (bindings < 0) {
-        return;
-    }
-
-    state.bindings = static_cast<std::uint32_t>(bindings);
+// Keeps `state`: refreshed when an earlier run knew it, added when there is room, and saved soon
+// when the last save is old.
+void keep(Warmup& s, const State& state) {
     std::string bytes = key_bytes(state);
 
     // Known from an earlier run: drawn again in this one.
@@ -564,6 +599,57 @@ void note(GLenum mode) {
     if (std::chrono::steady_clock::now() - s.saved_at >= std::chrono::seconds(30)) {
         save_soon();
     }
+}
+
+// Notes the state of a draw of `mode` if it is one not seen this run. The hot path is one test.
+void note(GLenum mode) {
+    Warmup& s = w();
+    Current& c = s.current;
+    const std::uint32_t kind = mode_kind(mode);
+
+    // The same state as the last draw, or a warm-up draw.
+    if ((!c.changed && c.mode == kind) || s.replaying) {
+        return;
+    }
+
+    c.mode = kind;
+    c.changed = false;
+
+    // Off, or a program the warm-up does not know (not built by Shader::build).
+    if (!on()) {
+        return;
+    }
+
+    const auto program = s.programs.find(c.program);
+
+    // Not built by Shader::build: nothing to warm it with.
+    if (program == s.programs.end()) {
+        return;
+    }
+
+    // A state already noted this run is not read again.
+    if (seen_before(s, c, program->second)) {
+        return;
+    }
+
+    State state = state_of(c, program->second, kind);
+
+    // A target of a format not made here: nothing to warm it with.
+    if (!read_target(state)) {
+        return;
+    }
+
+    read_attributes(state);
+    const int bindings =
+        shader_variants::capture_warmup_bindings(c.program, s.real.glGetUniformiv, state.binding);
+
+    // An incomplete binding snapshot cannot reliably reproduce this draw.
+    if (bindings < 0) {
+        return;
+    }
+
+    state.bindings = static_cast<std::uint32_t>(bindings);
+    keep(s, state);
 }
 
 // ---- The watching functions ----
@@ -902,10 +988,20 @@ private:
     std::size_t m_count = 0;                            // Used entries in m_saved.
 };
 
+// The vertices of one primitive of kind `mode`: a point, a line or a triangle.
+GLsizei primitive_vertices(std::uint32_t mode) {
+    // A point has one vertex and a line two.
+    if (mode == kPoints) {
+        return 1;
+    }
+
+    return mode == kLines ? 2 : 3;
+}
+
 // Draws `state` once with program `program`, into its private target: one triangle (or line, or
 // point) of vertices that read zeros, which covers no pixel unless the program places it alone.
 void warm_one(const State& state, GLuint program, GLuint buffer) {
-    Target& t = target_of(state);
+    const Target& t = target_of(state);
 
     // Formats this driver cannot draw into: nothing to warm.
     if (!t.complete) {
@@ -958,9 +1054,7 @@ void warm_one(const State& state, GLuint program, GLuint buffer) {
     }
 
     // One primitive: a point, a line or a triangle.
-    const GLsizei count = state.mode == kPoints ? 1 : state.mode == kLines ? 2 : 3;
-
-    glDrawArrays(state.mode, 0, count);
+    glDrawArrays(state.mode, 0, primitive_vertices(state.mode));
     glBindVertexArray(0);
     glDeleteVertexArrays(1, &vertex_array);
     ++w().counts.warmed;
@@ -1065,7 +1159,7 @@ void warm() {
     }
 
     // Zeros for every attribute to read: 16 vec4 of 32-bit values at most, three vertices.
-    const std::vector<std::uint8_t> zeros(16 * 16 * 4, 0);
+    const std::vector<std::uint8_t> zeros(std::size_t{16} * 16 * 4, 0);
     GLuint buffer = 0;
     const Saved saved = save_state();
     const shader_variants::ReplayScope native_programs;

@@ -201,14 +201,14 @@ struct FrameView {
     std::vector<std::uint32_t> screen_effects;
 
     // Returns whether the view id, screen and rectangle can be placed in a render target.
-    bool valid() const;
+    [[nodiscard]] bool valid() const;
 
     // Returns the rectangle as fractions of the screen; requires valid().
-    std::array<float, 4> relative_rect() const;
+    [[nodiscard]] std::array<float, 4> relative_rect() const;
 
     // Returns whether both views can belong to one retained layout: equal ids keep their rectangle,
     // and different ids occupy disjoint rectangles, independent of the screen's pixel dimensions.
-    bool compatible_with(const FrameView& other) const;
+    [[nodiscard]] bool compatible_with(const FrameView& other) const;
 
     bool operator==(const FrameView&) const = default;
 };
@@ -244,14 +244,14 @@ struct FrameRecording {
     std::string view_error;
 
     // True when the recording has no commands.
-    bool empty() const { return commands.empty(); }
+    [[nodiscard]] bool empty() const { return commands.empty(); }
 
     // True when any command has an anchor.
-    bool anchored() const;
+    [[nodiscard]] bool anchored() const;
     // Empties the recording and its build identity.
     void clear();
     // Keeps split composition selected even when a cut list refreshes none of its recorded worlds.
-    bool has_split_world() const;
+    [[nodiscard]] bool has_split_world() const;
     // Rebuilds drawable views from submitted World commands and schedules their terminal post
     // effects. Failure leaves commands/views unchanged: orphan effects or interleaved drawing need
     // richer scoping.
@@ -283,14 +283,14 @@ public:
     void set_anchor(std::uint32_t anchor) { m_anchor = anchor; }
 
     // The anchor the next commands take.
-    std::uint32_t anchor() const { return m_anchor; }
+    [[nodiscard]] std::uint32_t anchor() const { return m_anchor; }
 
     // The game's 2D screen the next commands' coordinates are in (openrac_frame_screen); kept
     // across recordings.
     void set_screen(float width, float height);
 
     // The game's 2D screen size the next commands' coordinates are in.
-    std::array<float, 2> screen() const { return m_screen; }
+    [[nodiscard]] std::array<float, 2> screen() const { return m_screen; }
 
     // Split screen: view `view` starts (ending an open one); the open view's camera (the first
     // given is kept: the one its world was drawn with); layers the game draws in the open view (its
@@ -301,7 +301,7 @@ public:
     void view_end();
 
     // True while a split-screen view is open.
-    bool view_open() const { return m_view_open; }
+    [[nodiscard]] bool view_open() const { return m_view_open; }
 
     // Appends `command` with the current anchor; returns its index.
     std::uint32_t push(FrameCommand command);
@@ -324,7 +324,7 @@ public:
     bool prepare_capture();
 
     // Counts the changes made to the recorder's recordings.
-    std::uint64_t capture_revision() const { return m_capture_revision; }
+    [[nodiscard]] std::uint64_t capture_revision() const { return m_capture_revision; }
 
     // What a capture found: the recordings a list draws with.
     struct Capture {
@@ -337,31 +337,33 @@ public:
 
     // Finds the recordings a display list built at `root` with `tags` draws with. With `preview`,
     // an open legacy recording may be used in place.
-    Capture capture(
+    [[nodiscard]] Capture capture(
         std::uint32_t root, std::span<const std::uint32_t> tags, bool preview = false
     ) const;
 
     // The kept recording a display list draws with: the most recent one (non-empty) any of whose
     // anchors is one of `tags` (the list's DMA tag addresses, in walk order). Null for none.
-    const FrameRecording* match(std::span<const std::uint32_t> tags) const;
+    [[nodiscard]] const FrameRecording* match(std::span<const std::uint32_t> tags) const;
 
     // Matches the build that owns `root`, then requires anchor membership as before. Once the
     // producer announces list builds, numerical tag coincidence alone cannot choose a recording.
     // Legacy producers that announce none retain the tag-only matching behavior.
-    const FrameRecording* match(std::uint32_t root, std::span<const std::uint32_t> tags) const;
+    [[nodiscard]] const FrameRecording* match(
+        std::uint32_t root, std::span<const std::uint32_t> tags
+    ) const;
 
     // The most recent kept recording with no anchors (a frame with no display list at all), or
     // null.
-    const FrameRecording* latest_unanchored() const;
+    [[nodiscard]] const FrameRecording* latest_unanchored() const;
 
     // The recording closed last (latest_serial()), anchored or not and whichever a list matches, or
     // null. Its views are the split-screen views the game drew last: a game that sends each
     // player's view in a display list of its own closes one view a capture, while the list that
     // capture walks is the one sent before, built with an older recording.
-    const FrameRecording* latest() const;
+    [[nodiscard]] const FrameRecording* latest() const;
 
     // The serial of the recording closed last (0 before any).
-    std::uint64_t latest_serial() const { return m_serial; }
+    [[nodiscard]] std::uint64_t latest_serial() const { return m_serial; }
 
     // Forgets every recording and the recorder's state, except the build generation counter.
     void reset();

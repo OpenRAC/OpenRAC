@@ -288,6 +288,7 @@ add_library(openrac_renderer STATIC
   renderer/gl/shader_variants.cpp
   renderer/frame/subsystems.cpp
   renderer/textures/texture.cpp
+  renderer/textures/masked_pictures.cpp
   renderer/textures/texture_pack.cpp
   renderer/textures/pcsx2_pack.cpp
   renderer/textures/pcsx2_dds.cpp
@@ -945,6 +946,9 @@ openrac_add_test(camera_debug SOURCES tests/camera_debug_test.cpp
 # programs compile them through cmake/Games.cmake's glob.
 openrac_add_test(frontend_geometry SOURCES tests/frontend_geometry_test.cpp
                  game/common/frontend/geometry.cpp INCLUDES .)
+# Photo mode's sizes, shapes and file types (frontend/photo_output.cpp), pure arithmetic.
+openrac_add_test(frontend_photo_output SOURCES tests/frontend_photo_output_test.cpp
+                 game/common/frontend/photo_output.cpp INCLUDES .)
 # The menu's tab rows (debug/tab_strip.cpp), pure arithmetic.
 openrac_add_test(tab_strip SOURCES tests/tab_strip_test.cpp game/common/debug/tab_strip.cpp
                  INCLUDES .)
@@ -974,6 +978,9 @@ openrac_add_test(imgui_gl LIBS openrac_renderer_ui openrac_platform openrac_imgu
 set_tests_properties(imgui_gl PROPERTIES SKIP_RETURN_CODE 77)
 openrac_add_test(overlay_draw LIBS openrac_renderer_ui openrac_platform)
 set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77)
+# Photo mode's depth blur on a real context, its first frames included (photo_dof_vulkan too).
+openrac_add_test(photo_dof LIBS openrac_renderer openrac_platform)
+set_tests_properties(photo_dof PROPERTIES SKIP_RETURN_CODE 77)
 
 openrac_add_test(renderer_texture LIBS openrac_renderer)
 # The test works out PCSX2's texture names with XXH3 itself, apart from the code it checks.
@@ -1003,6 +1010,10 @@ openrac_add_test(renderer_direct_pin LIBS openrac_renderer)
 add_test(NAME renderer_direct_pin_env COMMAND renderer_direct_pin_test env)
 set_tests_properties(renderer_direct_pin_env PROPERTIES ENVIRONMENT
   "OPENRAC_UI_RESIDUAL=1;OPENRAC_SHOW_MISSING=1")
+# The renderer's textures pinned for their refactor; PCSX2's names worked out with XXH3 here too.
+openrac_add_test(renderer_textures_pin LIBS openrac_renderer openrac_pack_pictures
+  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
+target_include_directories(renderer_textures_pin_test SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 # The frame recorder's commands, anchors and kept recordings (docs/port/FRAME_RECORDER.md).
 openrac_add_test(frame_record LIBS openrac_renderer)
 openrac_add_test(frame_anchor INCLUDES game/common/include runtime/include)
@@ -1049,6 +1060,11 @@ openrac_add_test(program_cache LIBS openrac_renderer openrac_platform)
 set_tests_properties(program_cache PROPERTIES SKIP_RETURN_CODE 77)
 openrac_add_test(gl_warmup LIBS openrac_renderer openrac_platform)
 set_tests_properties(gl_warmup PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "OPENRAC_GL_API=desktop")
+# The rest of the renderer pinned for its refactor; its first part needs no GPU.
+openrac_add_test(renderer_rest_pin LIBS openrac_renderer_world openrac_renderer_ui
+  openrac_renderer_graph openrac_platform)
+set_tests_properties(renderer_rest_pin PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_GL_API=desktop")
 
 # Precise world depth (renderer/gl/precise_depth.h): walls 1 cm apart, parted at every distance.
 openrac_add_test(precise_depth LIBS openrac_renderer openrac_platform)
@@ -1160,6 +1176,10 @@ if(OPENRAC_VULKAN)
   set_tests_properties(vulkan_failure PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30 ENVIRONMENT
     "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(vulkan_uniform LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
+  # The Vulkan renderer pinned for its refactor; its first part needs no GPU.
+  openrac_add_test(renderer_vulkan_pin LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
+  set_tests_properties(renderer_vulkan_pin PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
   # The pipeline cache's file, saved by writers in parallel; no GPU needed.
   find_package(Threads REQUIRED)
   openrac_add_test(pipeline_cache_file LIBS openrac_renderer_vulkan Threads::Threads)
@@ -1173,10 +1193,11 @@ if(OPENRAC_VULKAN)
   add_test(NAME touch_overlay_vulkan COMMAND touch_overlay_test)
   add_test(NAME imgui_gl_vulkan COMMAND imgui_gl_test)
   add_test(NAME overlay_draw_vulkan COMMAND overlay_draw_test)
+  add_test(NAME photo_dof_vulkan COMMAND photo_dof_test)
   add_test(NAME texture_blocks_gl_vulkan COMMAND texture_blocks_gl_test)
   add_test(NAME viewer_vulkan COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_vulkan")
   set(openrac_vulkan_tests renderer_direct_vulkan renderer_shader_vulkan touch_overlay_vulkan imgui_gl_vulkan
-      overlay_draw_vulkan texture_blocks_gl_vulkan viewer_vulkan)
+      overlay_draw_vulkan photo_dof_vulkan texture_blocks_gl_vulkan viewer_vulkan)
   if(TARGET world_gl_smoke_test)
     add_test(NAME world_gl_smoke_vulkan COMMAND world_gl_smoke_test)
     list(APPEND openrac_vulkan_tests world_gl_smoke_vulkan)

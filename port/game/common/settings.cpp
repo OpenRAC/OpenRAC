@@ -204,6 +204,7 @@ namespace {
 Settings g_settings;
 std::atomic<float> g_gain{1.0f};  // g_settings.volume, read by the sound's thread
 std::atomic<bool> g_muted{false};
+std::atomic<bool> g_quiet{false};  // set_quiet: photo mode's ticks
 std::filesystem::path g_file;
 // The file's time when the port last read or wrote it (reread_keyboard_mouse).
 std::optional<std::filesystem::file_time_type> g_file_seen;
@@ -434,7 +435,7 @@ std::string fixes_off() {
 }
 
 float gain_now() {
-    return g_muted ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
+    return g_muted || g_quiet ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
 }
 
 }  // namespace
@@ -715,6 +716,12 @@ void load(const std::filesystem::path& file) {
             known = parse_bool(value, s.mute_unfocused);
         } else if (key == "photo_metadata") {
             known = parse_bool(value, s.photo_metadata);
+        } else if (key == "photo_size") {
+            s.photo_size = value;
+        } else if (key == "photo_shape") {
+            s.photo_shape = value;
+        } else if (key == "photo_file") {
+            s.photo_file = value;
         } else if (key == "original_lod") {
             // Old "Scenery detail", merged into draw_distance: dropped.
         } else if (key == "draw_distance") {
@@ -1041,6 +1048,9 @@ void save() {
         << "menu_button = " << s.menu_bar_button << "\n"
         << "mute_unfocused = " << (s.mute_unfocused ? 1 : 0) << "\n"
         << "photo_metadata = " << (s.photo_metadata ? 1 : 0) << "\n"
+        << "photo_size = " << s.photo_size << "\n"
+        << "photo_shape = " << s.photo_shape << "\n"
+        << "photo_file = " << s.photo_file << "\n"
         << "draw_distance = " << s.draw_distance << "\n"
         << "active_distance = " << (s.original_active_distance ? "original" : "match") << "\n"
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"
@@ -1077,7 +1087,7 @@ void save() {
         }
     }
     if (fixes::count() > 0) {
-        out << "# Game fixes: 1 the port's, 0 the console's behaviour (Options, Game fixes)\n";
+        out << "# Game fixes: 1 the port's, 0 the console's behaviour (set in the launcher)\n";
         for (int i = 0; i < fixes::count(); ++i) {
             out << fixes::fix(i).key << " = " << (fixes::on(i) ? 1 : 0) << "\n";
         }
@@ -1134,6 +1144,11 @@ void set_volume(int volume) {
 
 void set_muted(bool muted) {
     g_muted = muted;
+    g_gain = gain_now();
+}
+
+void set_quiet(bool quiet) {
+    g_quiet = quiet;
     g_gain = gain_now();
 }
 

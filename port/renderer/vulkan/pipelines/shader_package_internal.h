@@ -36,7 +36,7 @@ inline std::uint64_t hash(std::span<const char> bytes) {
     std::uint64_t value = kBasis;
 
     // FNV-1a: fold each byte in, then multiply by the prime.
-    for (unsigned char byte : bytes) {
+    for (const unsigned char byte : bytes) {
         value = (value ^ byte) * kPrime;
     }
 
@@ -78,13 +78,13 @@ public:
     }
 
     // Returns the unread byte count; the cursor never passes the input's end.
-    std::size_t remaining() const { return m_bytes.size() - m_at; }
+    [[nodiscard]] std::size_t remaining() const { return m_bytes.size() - m_at; }
 
     // Returns whether every requested range existed.
-    bool valid() const { return m_valid; }
+    [[nodiscard]] bool valid() const { return m_valid; }
 
     // Returns whether the whole input was consumed without truncation.
-    bool done() const { return m_valid && remaining() == 0; }
+    [[nodiscard]] bool done() const { return m_valid && remaining() == 0; }
 
 private:
     std::span<const char> m_bytes;  // Borrowed until load returns.

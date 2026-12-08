@@ -47,14 +47,15 @@ constexpr Old kOld[] = {
     {kDesktop, "Volume up", Id::Volume},
     {kDesktop, "Volume down", Id::Volume},
     // Developer
-    {kDesktop, "Freecam: Enable Freecam", Id::Freecam},
-    {kDesktop, "Freecam: Mode", Id::FreecamMode},
-    {kDesktop, "Freecam: Inspect", Id::FreecamInspect},
-    {kDesktop, "Freecam: Fly speed", Id::FreecamSpeed},
-    {kDesktop, "Freecam: Reset to game camera", Id::FreecamReset},
-    {kDesktop, "Freecam: Exit Freecam", Id::FreecamExit},
-    // The freecam's keys are in the Controls tab, with every other key.
-    {kDesktop, "Freecam: keys", Id::FreecamHelp},
+    // The freecam is photo mode's camera now: its settings are in photo mode's Camera tab.
+    {kDesktop, "Freecam: Enable Freecam", Id::PhotoMode},
+    {kDesktop, "Freecam: Mode", Id::PhotoMode},
+    {kDesktop, "Freecam: Inspect", Id::PhotoMode},
+    {kDesktop, "Freecam: Fly speed", Id::PhotoMode},
+    {kDesktop, "Freecam: Reset to game camera", Id::PhotoMode},
+    {kDesktop, "Freecam: Exit Freecam", Id::PhotoMode},
+    // Its keys are in the Controls tab, with every other key.
+    {kDesktop, "Freecam: keys", Id::PhotoModeKeys},
     {kDesktop, "Debug overlay", Id::DebugOverlay},
     {kDesktop, "Moby picker", Id::MobyPicker},
     {kDesktop, "Object Viewer", Id::ObjectViewer},
@@ -116,7 +117,6 @@ constexpr Old kOld[] = {
     {kTouch, "Button size", Id::TouchButtonSize},
     {kTouch, "Camera speed", Id::TouchCameraSpeed},
     {kTouch, "Move the controls", Id::TouchMoveControls},
-    {kTouch, "Game fixes", Id::GameFixes},
     {kTouch, "Debug overlay", Id::DebugOverlay},
     {kTouch, "Keep paused", Id::KeepPaused},
     {kTouch, "Step one tick", Id::StepTick},

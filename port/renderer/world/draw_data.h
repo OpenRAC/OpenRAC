@@ -81,14 +81,14 @@ struct OcclusionBits {
     std::uint16_t word = 0x7f80;
 
     // Returns the index of the mask byte the object tests.
-    std::uint8_t byte() const { return static_cast<std::uint8_t>(word >> 8); }
+    [[nodiscard]] std::uint8_t byte() const { return static_cast<std::uint8_t>(word >> 8); }
 
     // Returns the bits of that byte the object tests.
-    std::uint8_t bits() const { return static_cast<std::uint8_t>(word); }
+    [[nodiscard]] std::uint8_t bits() const { return static_cast<std::uint8_t>(word); }
 
     // The test TfragProc, TieProc and MobyProc make: mask[byte] & bits != 0.
     // An empty mask means no occlusion data: visible.
-    bool visible(std::span<const std::uint8_t> mask) const {
+    [[nodiscard]] bool visible(std::span<const std::uint8_t> mask) const {
         // A level with no occlusion data hides nothing.
         if (mask.empty()) {
             return true;

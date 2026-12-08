@@ -131,6 +131,13 @@ plate. Make a box fully clear to keep the game's plate. A dump made before
 this has clear boxes: delete that file and dump again to see the plates.
 Alpha 128 is opaque. Any size with the same shape works.
 
+**The map.** The pause menu's map (rac1, rac2) shows the places you have been
+in yellow and the rest in gray. The game makes a new map picture each time you
+explore, so the dump does not write it. It writes the level's two full maps
+instead: one all gray, one all yellow, both in `Interface/`. Replace either or
+both. The game then takes each texel from your yellow map where you have been,
+and from your gray map elsewhere. Give both the same size.
+
 **Compare with the game.** The Texture pack switch in the menu's Developer tab, or its key (Ctrl+F2; change it in the same tab), hides and shows the pack. The HUD, menus
 and font change at once; world textures change at the next level.
 Textures the game makes while it runs (a fade, an animated screen) change from

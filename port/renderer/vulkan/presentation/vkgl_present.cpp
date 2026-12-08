@@ -302,13 +302,22 @@ VkPresentModeKHR present_mode() {
     return VK_PRESENT_MODE_FIFO_KHR;
 }
 
-bool make_swapchain() {
-    // No surface yet: nothing to make, and not a failure.
-    if (g->surface == VK_NULL_HANDLE) {
-        return true;
-    }
+namespace {
 
-    crash::breadcrumb("Vulkan recreate swapchain");
+// VkSurfaceFullScreenExclusiveInfoEXT (vulkan_win32.h, which needs windows.h), the same
+// layout: borderless full screen stays a window the desktop composes, as DXGI's flip model.
+struct NoExclusiveInfo {
+    // NOLINTNEXTLINE(readability-identifier-naming): Vulkan's name for the member
+    VkStructureType sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT;
+    // NOLINTNEXTLINE(readability-identifier-naming): Vulkan's name for the member
+    void* pNext = nullptr;
+    // NOLINTNEXTLINE(readability-identifier-naming): Vulkan's name for the member
+    std::int32_t fullScreenExclusive = 2;  // VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT
+};
+
+// Waits for the device before the swapchain is made again; once open, a failed wait throws,
+// before, making the first swapchain only fails.
+bool wait_before_swapchain() {
     const auto idle = vkDeviceWaitIdle(g->device);
 
     // Once open, a failed wait throws; before, making the first swapchain only fails.
@@ -318,8 +327,11 @@ bool make_swapchain() {
         return false;
     }
 
-    VkSurfaceCapabilitiesKHR caps{};
+    return true;
+}
 
+// Reads the surface's capabilities into `caps`; false when they cannot be read.
+bool surface_capabilities(VkSurfaceCapabilitiesKHR& caps) {
     const auto capabilities =
         vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->physical, g->surface, &caps);
 
@@ -328,11 +340,11 @@ bool make_swapchain() {
         g->surface_lost = true;
     }
 
-    // Without the capabilities, no swapchain can be made.
-    if (!check(capabilities, "query surface capabilities")) {
-        return false;
-    }
+    return check(capabilities, "query surface capabilities");
+}
 
+// Reads the formats the surface offers into `formats`; false when it offers none.
+bool surface_formats(std::vector<VkSurfaceFormatKHR>& formats) {
     std::uint32_t n = 0;
 
     // A surface with no formats cannot get a swapchain.
@@ -344,7 +356,7 @@ bool make_swapchain() {
         return false;
     }
 
-    std::vector<VkSurfaceFormatKHR> formats(n);
+    formats.resize(n);
 
     // A surface with no formats cannot get a swapchain.
     if (!check(
@@ -356,16 +368,11 @@ bool make_swapchain() {
 
     formats.resize(n);
 
-    // A surface with no formats cannot get a swapchain.
-    if (formats.empty()) {
-        return false;
-    }
+    return !formats.empty();
+}
 
-    // A linear format: the picture is in the display's own (gamma) space already, as on the GS;
-    // or, asked for and offered, an HDR one the encode pass writes (surface_format.h).
-    const VkSurfaceFormatKHR format = choose_hdr_format(formats, caps);
-    const bool hdr = g->hdr.shown != hdr::Output::Sdr;
-
+// The swapchain's size: the drawable's, or the surface's where it sets it, within its limits.
+VkExtent2D swapchain_extent_for(const VkSurfaceCapabilitiesKHR& caps) {
     VkExtent2D extent{
         static_cast<std::uint32_t>(std::max(g->drawable_width, 1)),
         static_cast<std::uint32_t>(std::max(g->drawable_height, 1))
@@ -383,10 +390,31 @@ bool make_swapchain() {
         extent.height, caps.minImageExtent.height, std::max(caps.maxImageExtent.height, 1u)
     );
 
-    // A zero size means the window is minimised; it is made again when shown.
-    if (extent.width == 0 || extent.height == 0) {
-        return false;  // minimised: made again when it is shown
+    return extent;
+}
+
+// The first composite alpha mode the surface supports, opaque first.
+VkCompositeAlphaFlagBitsKHR composite_alpha(const VkSurfaceCapabilitiesKHR& caps) {
+    // The first mode the surface supports, opaque first.
+    for (const VkCompositeAlphaFlagBitsKHR a :
+         {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+          VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+          VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+          VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR}) {
+        // Each mode is a single bit of the supported mask.
+        if ((caps.supportedCompositeAlpha & a) != 0) {
+            return a;
+        }
     }
+
+    return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+}
+
+// The swapchain's description for `format` and `extent`; sets whether frames show at once.
+VkSwapchainCreateInfoKHR swapchain_info(
+    const VkSurfaceCapabilitiesKHR& caps, const VkSurfaceFormatKHR& format, VkExtent2D extent
+) {
+    const bool hdr = g->hdr.shown != hdr::Output::Sdr;
 
     std::uint32_t count =
         swapchain_images(caps.minImageCount, g->low_latency, kCompositorHoldsImage);
@@ -411,42 +439,30 @@ bool make_swapchain() {
     info.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0
                             ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
                             : caps.currentTransform;
-    info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-
-    // The first mode the surface supports, opaque first.
-    for (const VkCompositeAlphaFlagBitsKHR a :
-         {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
-          VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
-          VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
-          VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR}) {
-        // Each mode is a single bit of the supported mask.
-        if ((caps.supportedCompositeAlpha & a) != 0) {
-            info.compositeAlpha = a;
-            break;
-        }
-    }
-
+    info.compositeAlpha = composite_alpha(caps);
     info.presentMode = present_mode();
     g->shows_at_once = info.presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
     info.clipped = VK_TRUE;
     info.oldSwapchain = g->swapchain;
 
-    // VkSurfaceFullScreenExclusiveInfoEXT (vulkan_win32.h, which needs windows.h), the same
-    // layout: borderless full screen stays a window the desktop composes, as DXGI's flip model.
-    struct {
-        VkStructureType sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT;
-        void* pNext = nullptr;
-        std::int32_t fullScreenExclusive = 2;  // VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT
-    } no_exclusive;
+    return info;
+}
+
+// Makes the swapchain `info` describes into `swapchain`, not in exclusive full screen where the
+// device can be told so.
+VkResult create_swapchain(VkSwapchainCreateInfoKHR info, VkSwapchainKHR& swapchain) {
+    NoExclusiveInfo no_exclusive;
 
     // Only where the device has VK_EXT_full_screen_exclusive, which the structure belongs to.
     if (g->no_exclusive_full_screen) {
         info.pNext = &no_exclusive;
     }
 
-    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
-    const auto created = vkCreateSwapchainKHR(g->device, &info, nullptr, &swapchain);
+    return vkCreateSwapchainKHR(g->device, &info, nullptr, &swapchain);
+}
 
+// Lets the old swapchain and its present semaphores go; its creation retired it.
+void drop_old_swapchain() {
     // Passing oldSwapchain retires it even if creation fails.
     release_hdr_views();
 
@@ -464,7 +480,10 @@ bool make_swapchain() {
     }
 
     g->rendered.clear();
+}
 
+// Whether `created` made a swapchain: a lost surface is marked, a lost device while open throws.
+bool swapchain_created(VkResult created) {
     // A lost surface is marked so the next frame makes it again.
     if (created == VK_ERROR_SURFACE_LOST_KHR) {
         g->surface_lost = true;
@@ -475,17 +494,22 @@ bool make_swapchain() {
         require_success(created, "create swapchain");
     }
 
-    // No swapchain: the caller tries again later.
-    if (!check(created, "create swapchain")) {
-        return false;
-    }
+    return check(created, "create swapchain");
+}
 
+// Makes `swapchain`, of `format` and `extent`, the context's; its present ids start again.
+void adopt_swapchain(VkSwapchainKHR swapchain, VkFormat format, VkExtent2D extent) {
     g->swapchain = swapchain;
-    g->swapchain_format = format.format;
+    g->swapchain_format = format;
     g->swapchain_extent = extent;
     // Present ids count per swapchain: the new one's start again.
     g->present_serial = 0;
     g->present_seen = PresentTiming{};
+}
+
+// Gets `swapchain`'s images and a present semaphore for each; false, with the swapchain
+// destroyed, when one cannot be had.
+bool take_swapchain_images(VkSwapchainKHR swapchain) {
     const auto abandon = [&] {
         // Lambda called only here, on the render thread, when getting the new images fails.
         for (VkSemaphore semaphore : g->rendered) {
@@ -498,6 +522,7 @@ bool make_swapchain() {
         g->swapchain = VK_NULL_HANDLE;
         return false;
     };
+    std::uint32_t n = 0;
 
     // A swapchain with no images cannot be used.
     if (!check(vkGetSwapchainImagesKHR(g->device, swapchain, &n, nullptr), "count swapchain images")
@@ -521,12 +546,61 @@ bool make_swapchain() {
 
     // One semaphore per image, signalled when its frame is rendered.
     for (VkSemaphore& s : g->rendered) {
-        VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        const VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
 
         // Without its semaphore an image cannot be presented, so the whole swapchain goes.
         if (!check(vkCreateSemaphore(g->device, &si, nullptr, &s), "create present semaphore")) {
             return abandon();
         }
+    }
+
+    return true;
+}
+
+}  // namespace
+
+bool make_swapchain() {
+    // No surface yet: nothing to make, and not a failure.
+    if (g->surface == VK_NULL_HANDLE) {
+        return true;
+    }
+
+    crash::breadcrumb("Vulkan recreate swapchain");
+    VkSurfaceCapabilitiesKHR caps{};
+    std::vector<VkSurfaceFormatKHR> formats;
+
+    // Without the wait, the capabilities or a format, no swapchain can be made.
+    if (!wait_before_swapchain() || !surface_capabilities(caps) || !surface_formats(formats)) {
+        return false;
+    }
+
+    // A linear format: the picture is in the display's own (gamma) space already, as on the GS;
+    // or, asked for and offered, an HDR one the encode pass writes (surface_format.h).
+    const VkSurfaceFormatKHR format = choose_hdr_format(formats, caps);
+    const bool hdr = g->hdr.shown != hdr::Output::Sdr;
+    const VkExtent2D extent = swapchain_extent_for(caps);
+
+    // A zero size means the window is minimised; it is made again when shown.
+    if (extent.width == 0 || extent.height == 0) {
+        return false;  // minimised: made again when it is shown
+    }
+
+    const VkSwapchainCreateInfoKHR info = swapchain_info(caps, format, extent);
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    const auto created = create_swapchain(info, swapchain);
+
+    drop_old_swapchain();
+
+    // No swapchain: the caller tries again later.
+    if (!swapchain_created(created)) {
+        return false;
+    }
+
+    adopt_swapchain(swapchain, format.format, extent);
+
+    // Without its images and semaphores the swapchain cannot be used.
+    if (!take_swapchain_images(swapchain)) {
+        return false;
     }
 
     hdr_swapchain_made(format);
@@ -536,7 +610,7 @@ bool make_swapchain() {
             "Vulkan swapchain: {}x{}, {} images, format {}, present mode {}, HDR {}",
             extent.width,
             extent.height,
-            n,
+            g->swapchain_images.size(),
             int(format.format),
             int(info.presentMode),
             hdr
@@ -613,7 +687,7 @@ Frame& previous_frame() {
 // Low-latency frames: waits until the frame before this one is done on the GPU (one in flight),
 // counted with the frame's GPU waits; the seconds waited, 0 when it was not queued.
 double wait_for_previous_frame() {
-    Frame& last = previous_frame();
+    const Frame& last = previous_frame();
 
     // A slot that was never queued has nothing to wait for.
     if (!last.submitted) {
@@ -651,6 +725,65 @@ void restore_layout(Image& image, VkImageLayout layout) {
 
     barrier(cmd_for(&image, true), image, layout);
 }
+
+// Waits until the slot's last submission is done on the GPU, before its pools are reset, and
+// reads its timings.
+void wait_for_slot(Frame& f) {
+    // A slot never queued, or already waited for, has nothing to wait for.
+    if (!f.submitted) {
+        return;
+    }
+
+    const stats::Scope wait("vulkan frame wait", profiling::ZoneColour::Idle);
+    const Clock::time_point start = Clock::now();
+
+    crash::breadcrumb("Vulkan frame slot fence wait");
+    require_success(
+        vkWaitForFences(g->device, 1, &f.fence, VK_TRUE, UINT64_MAX), "frame-slot fence"
+    );
+    crash::breadcrumb("Vulkan frame slot fence signalled");
+    g->measures.wait_s += seconds_since(start);
+    timing_results(f);
+    f.submitted = false;
+}
+
+// Empties the slot for the new frame: its deferred work run, its timings, command and
+// descriptor pools and upload ring reset, and its command buffers begun.
+void reset_slot(Frame& f) {
+    run_deferred(f);
+    f.timings.clear();
+    f.timestamp_used = 0;
+    f.active_timing = -1;
+    require_success(vkResetCommandPool(g->device, f.pool, 0), "reset frame pool");
+
+    // Each descriptor pool of the slot is emptied for the new frame.
+    for (VkDescriptorPool pool : f.pools) {
+        require_success(vkResetDescriptorPool(g->device, pool, 0), "reset frame descriptors");
+    }
+
+    f.pool_at = 0;
+    reset_upload_ring(f);
+    begin_buffers();
+}
+
+// A copy that waited for a screen there was not (no window, or none shown): made now, so the
+// default framebuffer holds what glBlitFramebuffer put there. A graph that runs this has already
+// read the two images' layouts, so the copy puts them back as it found them.
+void finish_present_copy() {
+    // No copy waits.
+    if (!g->present_copy.pending) {
+        return;
+    }
+
+    const ImagePtr source = g->present_copy.source;
+    const ImagePtr screen = g->default_colour;
+    const VkImageLayout source_layout = source->layout;
+    const VkImageLayout screen_layout = screen->layout;
+
+    make_present_copy();
+    restore_layout(*source, source_layout);
+    restore_layout(*screen, screen_layout);
+}
 }  // namespace
 
 // Pools and upload memory remain untouched until this slot's previous submission has completed.
@@ -674,37 +807,10 @@ void prepare_frame() {
         wait_for_previous_frame();
     }
 
-    // The slot's last submission must be done on the GPU before its pools are reset.
-    if (f.submitted) {
-        const stats::Scope wait("vulkan frame wait", profiling::ZoneColour::Idle);
-        const Clock::time_point start = Clock::now();
-
-        crash::breadcrumb("Vulkan frame slot fence wait");
-        require_success(
-            vkWaitForFences(g->device, 1, &f.fence, VK_TRUE, UINT64_MAX), "frame-slot fence"
-        );
-        crash::breadcrumb("Vulkan frame slot fence signalled");
-        g->measures.wait_s += seconds_since(start);
-        timing_results(f);
-        f.submitted = false;
-    }
-
+    wait_for_slot(f);
     // Helpers below also access frame(); exclusive graphics ownership prevents concurrent reuse.
     g->frame_pending = false;
-    run_deferred(f);
-    f.timings.clear();
-    f.timestamp_used = 0;
-    f.active_timing = -1;
-    require_success(vkResetCommandPool(g->device, f.pool, 0), "reset frame pool");
-
-    // Each descriptor pool of the slot is emptied for the new frame.
-    for (VkDescriptorPool pool : f.pools) {
-        require_success(vkResetDescriptorPool(g->device, pool, 0), "reset frame descriptors");
-    }
-
-    f.pool_at = 0;
-    reset_upload_ring(f);
-    begin_buffers();
+    reset_slot(f);
 
     // What the pre-warm workers made since, a whole pipeline in place of a linked one retired
     // with this frame; and, every two minutes that made new pipelines, the caches saved on a
@@ -716,21 +822,7 @@ void prepare_frame() {
         save_pipeline_caches_soon(false);
     }
 
-    // A copy that waited for a screen there was not (no window, or none shown): made now, so the
-    // default framebuffer holds what glBlitFramebuffer put there. A graph that runs
-    // this has already read the two images' layouts, so the copy puts them back as it found them.
-    if (!g->present_copy.pending) {
-        return;
-    }
-
-    const ImagePtr source = g->present_copy.source;
-    const ImagePtr screen = g->default_colour;
-    const VkImageLayout source_layout = source->layout;
-    const VkImageLayout screen_layout = screen->layout;
-
-    make_present_copy();
-    restore_layout(*source, source_layout);
-    restore_layout(*screen, screen_layout);
+    finish_present_copy();
 }
 
 void queue_after_previous() {
@@ -835,42 +927,44 @@ renderer::graph::BlitRegion default_copy_region(const Image& source, VkExtent2D 
     };
 }
 
-}  // namespace
-
-bool present_to_screen() {
-    const stats::Scope pass("vulkan present");
-
+// Makes the surface and, when it is stale or was never made, the swapchain; false when the frame
+// cannot be shown.
+bool ready_swapchain() {
     // No surface to draw to: the frame is not shown.
     if (!prepare_surface()) {
         return false;
     }
 
-    // A swapchain marked stale or never made is made before acquiring.
+    // A swapchain marked stale or never made is made before acquiring; when the surface cannot
+    // take one now, the frame is not shown.
     if (g->swapchain_stale || g->swapchain == VK_NULL_HANDLE) {
-        // The surface cannot take a swapchain now, so the frame is not shown.
-        if (!make_swapchain()) {
-            return false;
-        }
+        return make_swapchain();
     }
 
-    Frame& f = frame();
-    std::uint32_t index = 0;
+    return true;
+}
 
-    note_finished_presents(0);
-    // The wait for a free image of the swapchain, measured: the game thread blocks here.
+// Asks for the next free image of the swapchain into `index`, measured: the game thread blocks
+// here.
+VkResult acquire_next(const Frame& f, std::uint32_t& index) {
     const Clock::time_point acquiring = Clock::now();
-    std::optional<stats::Scope> step(std::in_place, "vulkan acquire");
-    VkResult r;
+    const stats::Scope step("vulkan acquire");
+    const profiling::Zone acquire_trace("Acquire swapchain image");
 
-    {
-        const profiling::Zone acquire_trace("Acquire swapchain image");
-        crash::breadcrumb("Vulkan acquire swapchain image");
-        r = vkAcquireNextImageKHR(
-            g->device, g->swapchain, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &index
-        );
-    }
+    crash::breadcrumb("Vulkan acquire swapchain image");
+    const VkResult r = vkAcquireNextImageKHR(
+        g->device, g->swapchain, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &index
+    );
+
     g->acquire_wait_s = seconds_since(acquiring);
-    step.reset();
+
+    return r;
+}
+
+// Acquires the image the frame goes into, the swapchain made again once when it is out of date;
+// false when the frame is not shown.
+bool acquire_image(const Frame& f, std::uint32_t& index) {
+    VkResult r = acquire_next(f, index);
 
     // The swapchain no longer matches the surface: make it again and acquire once more.
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -906,9 +1000,104 @@ bool present_to_screen() {
         require_success(r, "acquire swapchain image");
     }
 
+    return true;
+}
+
+// Records into `cmd` the copy of the frame (or of the copy that waited, when `composed`) into
+// the swapchain's image `index`.
+void record_screen_copy(VkCommandBuffer cmd, std::uint32_t index, bool composed) {
+    Image borrowed;
+
+    borrowed.image = g->swapchain_images[index];
+    borrowed.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    borrowed.width = static_cast<int>(g->swapchain_extent.width);
+    borrowed.height = static_cast<int>(g->swapchain_extent.height);
+    const auto source = composed ? g->present_copy.source : g->default_colour;
+
+    const auto region = composed ? compose_region(g->present_copy, g->swapchain_extent)
+                                 : default_copy_region(*source, g->swapchain_extent);
+    const auto recorded = record_presentation_blit(cmd, source, borrowed, true, region);
+
+    // A failed recording leaves the command buffer unusable, so it throws.
+    if (!recorded) {
+        throw std::runtime_error(recorded.error().message);
+    }
+
+    // The copy that waited for the screen is done.
+    if (composed) {
+        g->present_copy = {};
+    }
+}
+
+// Hands `presentation` to the queue, numbered when present-timing is on; a lost surface or a
+// stale swapchain is made again at the next frame.
+void queue_present(const renderer::graph::PresentImage& presentation) {
+    const void* extensions = nullptr;
+    VkPresentIdKHR id{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+    const std::uint64_t serial = g->present_serial + 1;
+
+    // Each present numbered, so that its wait can say when it reached the screen.
+    if (timing_on() && g->present_id_enabled) {
+        id.swapchainCount = 1;
+        id.pPresentIds = &serial;
+        extensions = &id;
+        g->present_serial = serial;
+    }
+
+    VkResult r = VK_SUCCESS;
+
+    {
+        const profiling::Zone present_trace("Queue present");
+        crash::breadcrumb("Vulkan queue present");
+        r = present_graph_queue(g->queue, presentation, extensions);
+        crash::breadcrumb("Vulkan queue present returned");
+    }
+
+    // A lost surface is made again on the next frame.
+    if (r == VK_ERROR_SURFACE_LOST_KHR) {
+        g->surface_lost = true;
+        crash::breadcrumb("Vulkan present: surface lost");
+        diagnostic("Vulkan present: VK_ERROR_SURFACE_LOST_KHR");
+        return;  // Rendering was already submitted.
+    }
+#if defined(__ANDROID__)
+    // Android says "suboptimal" for every frame of a turned screen that the system turns itself.
+    const bool stale = r == VK_ERROR_OUT_OF_DATE_KHR;
+#else
+    const bool stale = r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR;
+#endif
+    // A stale swapchain is made again at the next frame; suboptimal still presented, anything
+    // else fatal.
+    if (stale) {
+        g->swapchain_stale = true;
+        diagnostic(std::format("Vulkan present: swapchain needs recreation ({})", int(r)));
+    } else if (r != VK_SUBOPTIMAL_KHR) {
+        require_success(r, "queue present");
+    }
+}
+
+}  // namespace
+
+bool present_to_screen() {
+    const stats::Scope pass("vulkan present");
+
+    // No surface or swapchain to draw to: the frame is not shown.
+    if (!ready_swapchain()) {
+        return false;
+    }
+
+    const Frame& f = frame();
+    std::uint32_t index = 0;
+
+    note_finished_presents(0);
+
+    // No image to draw to: the frame is not shown.
+    if (!acquire_image(f, index)) {
+        return false;
+    }
+
     crash::breadcrumb("Vulkan swapchain image acquired");
     end_rendering(PassEnd::Present);
-    const VkImage screen = g->swapchain_images[index];
     const bool composed = composable();
 
     // A copy that cannot go straight to the screen goes into the window first, in `main`.
@@ -928,32 +1117,13 @@ bool present_to_screen() {
 
     // HDR setup can fall back to the transfer graph before recording an encode.
     if (!hdr || !hdr_encode_into(cmd, index)) {
-        Image borrowed;
-
-        borrowed.image = screen;
-        borrowed.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        borrowed.width = static_cast<int>(g->swapchain_extent.width);
-        borrowed.height = static_cast<int>(g->swapchain_extent.height);
-        const auto source = composed ? g->present_copy.source : g->default_colour;
-
-        const auto region = composed ? compose_region(g->present_copy, g->swapchain_extent)
-                                     : default_copy_region(*source, g->swapchain_extent);
-        const auto recorded = record_presentation_blit(cmd, source, borrowed, true, region);
-
-        // A failed recording leaves the command buffer unusable, so it throws.
-        if (!recorded) {
-            throw std::runtime_error(recorded.error().message);
-        }
-
-        // The copy that waited for the screen is done.
-        if (composed) {
-            g->present_copy = {};
-        }
+        record_screen_copy(cmd, index, composed);
     }
 
     // The frame's GPU-driven work recorded and everything handed to the queue; then the present,
     // which a driver may hold until the display or the GPU has room for another picture.
-    step.emplace("vulkan submit");
+    std::optional<stats::Scope> step(std::in_place, "vulkan submit");
+
     const renderer::graph::PresentImage presentation{
         std::bit_cast<std::uint64_t>(g->swapchain),
         index,
@@ -961,46 +1131,7 @@ bool present_to_screen() {
     };
     submit(f.acquired, g->rendered[index], false, own, presentation);
     step.emplace("vulkan queue present");
-    const void* extensions = nullptr;
-    VkPresentIdKHR id{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
-    const std::uint64_t serial = g->present_serial + 1;
-
-    // Each present numbered, so that its wait can say when it reached the screen.
-    if (timing_on() && g->present_id_enabled) {
-        id.swapchainCount = 1;
-        id.pPresentIds = &serial;
-        extensions = &id;
-        g->present_serial = serial;
-    }
-
-    {
-        const profiling::Zone present_trace("Queue present");
-        crash::breadcrumb("Vulkan queue present");
-        r = present_graph_queue(g->queue, presentation, extensions);
-        crash::breadcrumb("Vulkan queue present returned");
-    }
-
-    // A lost surface is made again on the next frame.
-    if (r == VK_ERROR_SURFACE_LOST_KHR) {
-        g->surface_lost = true;
-        crash::breadcrumb("Vulkan present: surface lost");
-        diagnostic("Vulkan present: VK_ERROR_SURFACE_LOST_KHR");
-        return true;  // Rendering was already submitted.
-    }
-#if defined(__ANDROID__)
-    // Android says "suboptimal" for every frame of a turned screen that the system turns itself.
-    const bool stale = r == VK_ERROR_OUT_OF_DATE_KHR;
-#else
-    const bool stale = r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR;
-#endif
-    // A stale swapchain is made again at the next frame; suboptimal still presented, anything
-    // else fatal.
-    if (stale) {
-        g->swapchain_stale = true;
-        diagnostic(std::format("Vulkan present: swapchain needs recreation ({})", int(r)));
-    } else if (r != VK_SUBOPTIMAL_KHR) {
-        require_success(r, "queue present");
-    }
+    queue_present(presentation);
 
     return true;
 }

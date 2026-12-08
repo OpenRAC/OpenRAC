@@ -114,6 +114,8 @@ func_00204FC0__game	func_00204260__game
 func_00205270	func_00204510
 func_00205270__game	func_00204510__game
 func_00205660	func_00204900
+func_00205C08	func_00204EA8
+func_00205C08__game	func_00204EA8__game
 func_00209BB8	func_00208C38
 func_00209BB8__game	func_00208C38__game
 func_00209CE8	func_00208D68

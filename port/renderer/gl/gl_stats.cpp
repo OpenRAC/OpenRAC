@@ -8,6 +8,7 @@
 #include "renderer/gl/gl_stats.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <fstream>
@@ -70,6 +71,7 @@ using GLuint64 = std::uint64_t;
 // clang-format on
 
 // Declares and defines each extra function's pointer, empty until install() loads it.
+// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,bugprone-macro-parentheses): GL functions under GL's own names, filled by install() from the context's loader; `params` is a parameter list, not an expression
 #define OPENRAC_GL_STATS_DEFINE(ret, name, params)                                                 \
     using PFN_##name = ret(OPENRAC_GLAPI*) params;                                                 \
     PFN_##name name = nullptr;
@@ -99,6 +101,8 @@ struct Real {
     PFN_glLinkProgram glLinkProgram = nullptr;
     PFN_glDeleteProgram glDeleteProgram = nullptr;
 };
+
+// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,bugprone-macro-parentheses)
 
 // A 2D texture given an image, as its size is counted.
 struct Texture {
@@ -275,6 +279,7 @@ void OPENRAC_GLAPI counted_glBindTexture(GLenum target, GLuint texture) {
 }
 
 // Sizes the bound texture from its level 0 image, and counts an upload when pixels come with it.
+// NOLINTNEXTLINE(readability-function-size): glTexImage2D, GL's own parameter list
 void OPENRAC_GLAPI counted_glTexImage2D(
     GLenum target,
     GLint level,
@@ -674,7 +679,7 @@ std::string gl_string(GLenum name) {
 
 // Reads the file at `path` into `out`. False when it cannot be opened.
 bool read_text(const std::string& path, std::string& out) {
-    std::ifstream in(path, std::ios::binary);
+    const std::ifstream in(path, std::ios::binary);
 
     // A missing or unreadable file leaves `out` untouched.
     if (!in) {
@@ -691,7 +696,7 @@ bool read_text(const std::string& path, std::string& out) {
 
 // Compiles with the context's own functions: a trial is not one of the game's shaders.
 GLuint compile_plain(GLenum type, const std::string& source, std::string& log) {
-    State& s = state();
+    const State& s = state();
     const GLuint shader = s.real.glCreateShader(type);
     const GLchar* text = source.data();
     const GLint length = static_cast<GLint>(source.size());
@@ -826,50 +831,27 @@ void write_uniforms(GLuint program, const std::vector<UniformValue>& values) {
     }
 }
 
-}  // namespace
-
-void install(gl::GetProcAddress get) {
-    State& s = state();
-
-    // Once per context, and only after gl::load() has filled the table it wraps.
-    if (s.installed || !gl::loaded()) {
-        return;
-    }
-
-    s.installed = true;
-    bool all = true;
-#define OPENRAC_GL_STATS_LOAD(ret, name, params)                                                   \
-    name = reinterpret_cast<PFN_##name>(get(#name));                                               \
-    all = all && name != nullptr;
+// NOLINTBEGIN(bugprone-macro-parentheses): `name` is pasted into a type name and an identifier, which parentheses would break
+// Loads this file's extra GL functions. OpenGL ES has GPU timer queries through
+// GL_EXT_disjoint_timer_query only (Adreno, Mali), whose 64-bit result is read with the EXT form:
+// without it the overlay's GPU times stay "not measured" on a phone, where the GPU is what most
+// often holds the frame up.
+void load_extra_functions(gl::GetProcAddress get) {
+#define OPENRAC_GL_STATS_LOAD(ret, name, params) name = reinterpret_cast<PFN_##name>(get(#name));
     OPENRAC_GL_STATS_FUNCTIONS(OPENRAC_GL_STATS_LOAD)
 #undef OPENRAC_GL_STATS_LOAD
-    // OpenGL ES has GPU timer queries through GL_EXT_disjoint_timer_query only (Adreno, Mali),
-    // whose 64-bit result is read with the EXT form: without it the overlay's GPU times stay
-    // "not measured" on a phone, where the GPU is what most often holds the frame up.
+
+    // ES reads the 64-bit result with the EXT form, or not at all.
     if (gl::is_es() && gl::has_extension("GL_EXT_disjoint_timer_query")) {
         glGetQueryObjectui64v =
             reinterpret_cast<PFN_glGetQueryObjectui64v>(get("glGetQueryObjectui64vEXT"));
     } else if (gl::is_es()) {
         glGetQueryObjectui64v = nullptr;
     }
+}
 
-    s.info.vendor = gl_string(GL_VENDOR);
-    s.info.renderer = gl_string(GL_RENDERER);
-    s.info.version = gl_string(GL_VERSION);
-    s.info.glsl = gl_string(GL_SHADING_LANGUAGE_VERSION);
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &s.info.max_texture_size);
-
-    // The names software rasterisers give themselves in GL_RENDERER.
-    for (const char* word :
-         {"llvmpipe", "softpipe", "swiftshader", "software", "swrast", "basic render"}) {
-        s.info.software = s.info.software || contains_no_case(s.info.renderer, word);
-    }
-
-    s.info.timer_queries = glGenQueries != nullptr && glBeginQuery != nullptr
-                           && glEndQuery != nullptr && glGetQueryObjectuiv != nullptr
-                           && glGetQueryObjectui64v != nullptr;
-    (void)all;
-
+// Puts a counter in front of each counted function of gl.h, keeping the context's own in s.real.
+void wrap_counted_functions(State& s) {
 #define OPENRAC_GL_STATS_WRAP(name)                                                                \
     s.real.name = gl::name;                                                                        \
     gl::name = counted_##name;
@@ -893,6 +875,178 @@ void install(gl::GetProcAddress get) {
     OPENRAC_GL_STATS_WRAP(glLinkProgram)
     OPENRAC_GL_STATS_WRAP(glDeleteProgram)
 #undef OPENRAC_GL_STATS_WRAP
+}
+
+// NOLINTEND(bugprone-macro-parentheses)
+
+// Reads what the context says of itself into `info`.
+void read_info(Info& info) {
+    info.vendor = gl_string(GL_VENDOR);
+    info.renderer = gl_string(GL_RENDERER);
+    info.version = gl_string(GL_VERSION);
+    info.glsl = gl_string(GL_SHADING_LANGUAGE_VERSION);
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &info.max_texture_size);
+
+    // The names software rasterisers give themselves in GL_RENDERER.
+    for (const char* word :
+         {"llvmpipe", "softpipe", "swiftshader", "software", "swrast", "basic render"}) {
+        info.software = info.software || contains_no_case(info.renderer, word);
+    }
+
+    info.timer_queries = glGenQueries != nullptr && glBeginQuery != nullptr && glEndQuery != nullptr
+                         && glGetQueryObjectuiv != nullptr && glGetQueryObjectui64v != nullptr;
+}
+
+// A program's reload in progress: its record, and the message the caller gets.
+struct Reload {
+    ProgramRecord& p;      // The program's record.
+    std::string& message;  // What the caller is told.
+
+    // Sets `message` and the program's reload status to `why`; returns false.
+    [[nodiscard]] bool fail(const std::string& why) const {
+        message = p.shown.name + ": " + why;
+        p.shown.reload_status = why;
+
+        return false;
+    }
+};
+
+// Whether the context has every extra function a reload reads or restores uniforms with.
+bool has_reload_functions() {
+    return glGetAttachedShaders != nullptr && glDetachShader != nullptr
+           && glGetActiveUniform != nullptr && glGetUniformfv != nullptr
+           && glGetUniformiv != nullptr && glUniform1fv != nullptr && glUniformMatrix3fv != nullptr
+           && glUniform4iv != nullptr;
+}
+
+// Reads the program's two files under `root` into `vertex` and `fragment`; false, through
+// `reload.fail`, when either cannot be read.
+bool read_sources(
+    const Reload& reload, const std::string& root, std::string& vertex, std::string& fragment
+) {
+    const std::string vertex_path = root + "/" + reload.p.shown.vertex_file;
+    const std::string fragment_path = root + "/" + reload.p.shown.fragment_file;
+
+    // Either file missing under `root` leaves the program as it was.
+    if (!read_text(vertex_path, vertex)) {
+        return reload.fail("cannot read " + vertex_path);
+    }
+
+    // The same for the fragment stage.
+    if (!read_text(fragment_path, fragment)) {
+        return reload.fail("cannot read " + fragment_path);
+    }
+
+    return true;
+}
+
+// Compiles the two stages into `vs` and `fs`, then links them in a trial program, so that the
+// program in use is only linked again with code that links. False, through `reload.fail`, with
+// nothing left made, when either step fails.
+bool compile_and_try(
+    const Reload& reload,
+    const std::string& vertex,
+    const std::string& fragment,
+    GLuint& vs,
+    GLuint& fs
+) {
+    const State& s = state();
+    std::string log;
+
+    vs = compile_plain(GL_VERTEX_SHADER, vertex, log);
+
+    // A stage that does not compile leaves the program as it was, with the compiler's log.
+    if (vs == 0) {
+        return reload.fail(reload.p.shown.vertex_file + ": " + log);
+    }
+
+    fs = compile_plain(GL_FRAGMENT_SHADER, fragment, log);
+
+    // The same for the fragment stage; the vertex shader made above is deleted.
+    if (fs == 0) {
+        s.real.glDeleteShader(vs);
+        return reload.fail(reload.p.shown.fragment_file + ": " + log);
+    }
+
+    const GLuint trial = glCreateProgram();
+
+    s.real.glAttachShader(trial, vs);
+    s.real.glAttachShader(trial, fs);
+    s.real.glLinkProgram(trial);
+    GLint ok = 0;
+
+    glGetProgramiv(trial, GL_LINK_STATUS, &ok);
+
+    // Code that does not link is dropped, and the program keeps its old code.
+    if (ok == 0) {
+        log = program_log(trial);
+        s.real.glDeleteProgram(trial);
+        s.real.glDeleteShader(vs);
+        s.real.glDeleteShader(fs);
+        return reload.fail("link: " + log);
+    }
+
+    s.real.glDeleteProgram(trial);
+
+    return true;
+}
+
+// Links `program` again from `vs` and `fs` (which it deletes): its uniforms' values kept, its old
+// shaders taken off, the new ones linked in, the values put back. Attribute locations set by the
+// code stay with the program. False, through `reload.fail`, when the link fails.
+bool relink(const Reload& reload, GLuint program, GLuint vs, GLuint fs) {
+    const State& s = state();
+    ProgramRecord& p = reload.p;
+    const std::vector<UniformValue> values = read_uniforms(program);
+    // A program has two stages here; 8 leaves room for more.
+    std::array<GLuint, 8> old{};
+    GLsizei old_count = 0;
+
+    glGetAttachedShaders(program, static_cast<GLsizei>(old.size()), &old_count, old.data());
+
+    // Take every old shader off before the new ones go on.
+    for (GLsizei i = 0; i < old_count; ++i) {
+        glDetachShader(program, old.at(static_cast<std::size_t>(i)));
+    }
+
+    s.real.glAttachShader(program, vs);
+    s.real.glAttachShader(program, fs);
+    s.real.glLinkProgram(program);
+    s.real.glDeleteShader(vs);
+    s.real.glDeleteShader(fs);
+    GLint ok = 0;
+
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    p.shown.linked = ok != 0;
+    p.shown.log = program_log(program);
+
+    // A link that fails here leaves the program unlinked, with the log saying why.
+    if (ok == 0) {
+        return reload.fail("link: " + p.shown.log);
+    }
+
+    // glUniform writes to the program in use, so bind it for the write, then put the old one back.
+    s.real.glUseProgram(program);
+    write_uniforms(program, values);
+    s.real.glUseProgram(s.program);
+
+    return true;
+}
+
+}  // namespace
+
+void install(gl::GetProcAddress get) {
+    State& s = state();
+
+    // Once per context, and only after gl::load() has filled the table it wraps.
+    if (s.installed || !gl::loaded()) {
+        return;
+    }
+
+    s.installed = true;
+    load_extra_functions(get);
+    read_info(s.info);
+    wrap_counted_functions(s);
 
     // Without timer queries stats keeps its GPU times "not measured".
     if (s.info.timer_queries) {
@@ -961,109 +1115,30 @@ bool reload(unsigned program, const std::string& root, std::string& message) {
     }
 
     ProgramRecord& p = found->second;
-
-    // Called below on each failure: sets `message` and the program's reload status.
-    const auto fail = [&](std::string why) {
-        message = p.shown.name + ": " + why;
-        p.shown.reload_status = why;
-        return false;
-    };
+    const Reload reloading{p, message};
 
     // A context that lacks any of the extra functions cannot read or restore the uniforms.
-    if (glGetAttachedShaders == nullptr || glDetachShader == nullptr
-        || glGetActiveUniform == nullptr || glGetUniformfv == nullptr || glGetUniformiv == nullptr
-        || glUniform1fv == nullptr || glUniformMatrix3fv == nullptr || glUniform4iv == nullptr) {
-        return fail("this OpenGL context lacks what a reload needs");
+    if (!has_reload_functions()) {
+        return reloading.fail("this OpenGL context lacks what a reload needs");
     }
 
     // Only a program built from two built-in files has files to read again.
     if (p.shown.vertex_file.empty() || p.shown.fragment_file.empty()) {
-        return fail("its sources are not two built-in files (put together at run time)");
+        return reloading.fail("its sources are not two built-in files (put together at run time)");
     }
 
-    std::string vertex, fragment;
-    const std::string vertex_path = root + "/" + p.shown.vertex_file;
-    const std::string fragment_path = root + "/" + p.shown.fragment_file;
+    std::string vertex;
+    std::string fragment;
+    GLuint vs = 0;
+    GLuint fs = 0;
 
-    // Either file missing under `root` leaves the program as it was.
-    if (!read_text(vertex_path, vertex)) {
-        return fail("cannot read " + vertex_path);
+    // Sources that cannot be read, compiled, linked or put in leave the reason in `message`.
+    if (!read_sources(reloading, root, vertex, fragment)
+        || !compile_and_try(reloading, vertex, fragment, vs, fs)
+        || !relink(reloading, program, vs, fs)) {
+        return false;
     }
 
-    // The same for the fragment stage.
-    if (!read_text(fragment_path, fragment)) {
-        return fail("cannot read " + fragment_path);
-    }
-
-    std::string log;
-    const GLuint vs = compile_plain(GL_VERTEX_SHADER, vertex, log);
-
-    // A stage that does not compile leaves the program as it was, with the compiler's log.
-    if (vs == 0) {
-        return fail(p.shown.vertex_file + ": " + log);
-    }
-
-    const GLuint fs = compile_plain(GL_FRAGMENT_SHADER, fragment, log);
-
-    // The same for the fragment stage; the vertex shader made above is deleted.
-    if (fs == 0) {
-        s.real.glDeleteShader(vs);
-        return fail(p.shown.fragment_file + ": " + log);
-    }
-
-    // A trial link, so that the program in use is only linked again with code that links.
-    const GLuint trial = glCreateProgram();
-
-    s.real.glAttachShader(trial, vs);
-    s.real.glAttachShader(trial, fs);
-    s.real.glLinkProgram(trial);
-    GLint ok = 0;
-
-    glGetProgramiv(trial, GL_LINK_STATUS, &ok);
-
-    // Code that does not link is dropped, and the program keeps its old code.
-    if (ok == 0) {
-        log = program_log(trial);
-        s.real.glDeleteProgram(trial);
-        s.real.glDeleteShader(vs);
-        s.real.glDeleteShader(fs);
-        return fail("link: " + log);
-    }
-
-    s.real.glDeleteProgram(trial);
-
-    // The program itself: its uniforms' values kept, its old shaders taken off, the new ones linked
-    // in, the values put back. Attribute locations set by the code stay with the program.
-    const std::vector<UniformValue> values = read_uniforms(program);
-    // A program has two stages here; 8 leaves room for more.
-    GLuint old[8] = {};
-    GLsizei old_count = 0;
-
-    glGetAttachedShaders(program, 8, &old_count, old);
-
-    // Take every old shader off before the new ones go on.
-    for (GLsizei i = 0; i < old_count; ++i) {
-        glDetachShader(program, old[i]);
-    }
-
-    s.real.glAttachShader(program, vs);
-    s.real.glAttachShader(program, fs);
-    s.real.glLinkProgram(program);
-    s.real.glDeleteShader(vs);
-    s.real.glDeleteShader(fs);
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    p.shown.linked = ok != 0;
-    p.shown.log = program_log(program);
-
-    // A link that fails here leaves the program unlinked, with the log saying why.
-    if (ok == 0) {
-        return fail("link: " + p.shown.log);
-    }
-
-    // glUniform writes to the program in use, so bind it for the write, then put the old one back.
-    s.real.glUseProgram(program);
-    write_uniforms(program, values);
-    s.real.glUseProgram(s.program);
     p.vertex_source = std::move(vertex);
     p.fragment_source = std::move(fragment);
     p.shown.reloads++;

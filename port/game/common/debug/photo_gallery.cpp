@@ -124,18 +124,30 @@ Print put_print(int slot, int width, int height, std::span<const std::uint8_t> r
 
 // Whether a photo is being taken: the gallery and the last photo's print stay out of it.
 bool shooting() {
-    return s.photo.shoot || s.photo.exposing || s.shot_tick.has_value() || s.photo.shot_scale > 1;
+    return s.photo.shoot || s.photo.exposing || s.shot_tick.has_value()
+           || s.photo.shot_frame[0] > 0;
+}
+
+// Whether `path` ends in one of the file types photo mode writes.
+bool is_picture(const std::filesystem::path& path) {
+    const std::filesystem::path extension = path.extension();
+
+    return std::any_of(
+        frontend::photo_output::kFormats.begin(),
+        frontend::photo_output::kFormats.end(),
+        [&](const frontend::photo_output::Format& format) { return extension == format.extension; }
+    );
 }
 
 // The screenshots folder's pictures, newest first.
 std::vector<std::filesystem::path> list_pictures() {
     std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> found;
     std::error_code error;
-    // Each PNG in the folder.
+    // Each picture in the folder.
     for (const auto& entry :
          std::filesystem::directory_iterator(program::screenshots_dir(), error)) {
-        // Pictures only.
-        if (entry.is_regular_file(error) && entry.path().extension() == ".png") {
+        // Pictures only: the file types photo mode writes.
+        if (entry.is_regular_file(error) && is_picture(entry.path())) {
             found.emplace_back(entry.last_write_time(error), entry.path());
         }
     }
@@ -242,13 +254,10 @@ void draw_last(const ImGuiViewport* viewport) {
                         : w * 9.0f / 16.0f;
     const float plate = dp(8.0f);
     const float line = menu_fonts.small->FontSize + dp(10.0f);
-    // Bottom right over the bar; bottom left beside a touch screen's panel (photo_mode.cpp).
-    const float right = drawer_possible() ? viewport->Pos.x + dp(24.0f) + w + plate * 2.0f
-                                          : viewport->Pos.x + viewport->Size.x - dp(24.0f);
+    // Bottom left, beside photo mode's panel on the right (photo_mode.cpp).
     const ImVec2 b(
-        right,
-        viewport->Pos.y + viewport->Size.y - (drawer_possible() ? dp(24.0f) : dp(96.0f))
-            + (1.0f - alpha) * dp(24.0f)
+        viewport->Pos.x + dp(24.0f) + w + plate * 2.0f,
+        viewport->Pos.y + viewport->Size.y - dp(24.0f) + (1.0f - alpha) * dp(24.0f)
     );
     const ImVec2 a(b.x - w - plate * 2.0f, b.y - h - plate * 2.0f - line);
     ImDrawList* list = ImGui::GetForegroundDrawList();

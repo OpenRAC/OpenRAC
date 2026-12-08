@@ -32,6 +32,7 @@ class FrameBuffer {
 public:
     FrameBuffer() = default;
     // Frees nothing; the owner calls release() while the context exists.
+    // NOLINTNEXTLINE(performance-trivially-destructible): defined in framebuffer.cpp, which tests replace with stubs of their own
     ~FrameBuffer();
     FrameBuffer(const FrameBuffer&) = delete;
     FrameBuffer& operator=(const FrameBuffer&) = delete;
@@ -61,10 +62,11 @@ public:
     void release();
 
     // The framebuffer to draw into.
-    unsigned id() const { return m_framebuffer; }
+    [[nodiscard]] unsigned id() const { return m_framebuffer; }
 
     // What was drawn, as a framebuffer with one sample a pixel, for reading it, sampling it or
     // copying it at another size: id() itself, or the multisampled target resolved now.
+    // NOLINTNEXTLINE(modernize-use-nodiscard): also called for its side effect, the resolve
     unsigned resolved() const;
 
     // The samples were resolved into resolve_target() and let go, not stored (on Vulkan,
@@ -73,7 +75,7 @@ public:
     void samples_dropped() { m_samples_let_go = true; }
 
     // The samples were let go (samples_dropped) and nothing has drawn since.
-    bool samples_let_go() const { return m_samples_let_go; }
+    [[nodiscard]] bool samples_let_go() const { return m_samples_let_go; }
 
     // Puts the resolved colour back in every sample, for a frame that draws over the last one
     // (as GL_EXT_multisampled_render_to_texture does on a phone's GL).
@@ -83,35 +85,36 @@ public:
     void samples_written() { m_samples_let_go = false; }
 
     // The resolved colour (after resolved(), when the target is multisampled).
-    unsigned colour_texture() const { return m_colour; }
+    [[nodiscard]] unsigned colour_texture() const { return m_colour; }
 
     // Zero for the usual renderbuffer-backed depth target.
-    unsigned depth_texture() const { return m_texture_depth ? m_depth : 0; }
+    [[nodiscard]] unsigned depth_texture() const { return m_texture_depth ? m_depth : 0; }
 
     // The samples a pixel the target was made with, after create's clamp.
-    int samples() const { return m_samples; }
+    [[nodiscard]] int samples() const { return m_samples; }
 
     // The colour is in half floats (create's float_colour).
-    bool float_colour() const { return m_float; }
+    [[nodiscard]] bool float_colour() const { return m_float; }
 
     // The framebuffer resolved() fills, without filling it; 0 for a target of one sample a pixel.
-    unsigned resolve_target() const { return m_resolve; }
+    [[nodiscard]] unsigned resolve_target() const { return m_resolve; }
 
     // The samples are resolved into the colour texture by the GPU itself, as they are written out
     // (GL_EXT_multisampled_render_to_texture): resolve_target() can be read at any time, with
     // nothing to copy first.
-    bool resolves_itself() const { return m_implicit; }
+    [[nodiscard]] bool resolves_itself() const { return m_implicit; }
 
     // The most samples a pixel the driver gives a target (1 when it has no multisampling).
     static int max_samples();
 
     // The target's width in pixels.
-    int width() const { return m_width; }
+    [[nodiscard]] int width() const { return m_width; }
 
     // The target's height in pixels.
-    int height() const { return m_height; }
+    [[nodiscard]] int height() const { return m_height; }
 
     // The colour buffer as RGBA bytes, top row first.
+    // NOLINTNEXTLINE(modernize-use-nodiscard): also called for its side effect, a synchronous readback
     std::vector<std::uint8_t> read_rgba() const;
 
     // Copy to another framebuffer (0: the window), scaled to fill
@@ -125,16 +128,35 @@ private:
         ExplicitOnly
     };
 
+    // What create() was asked for.
+    struct TargetRequest {
+        int width = 0;               // Width in pixels.
+        int height = 0;              // Height in pixels.
+        int samples = 1;             // Samples asked for, before max_samples() holds them.
+        bool texture_depth = false;  // True for a sampleable depth texture.
+        bool float_colour = false;   // True for RGBA16F colour.
+    };
+
     // Creates the target, retrying with an explicit resolve if implicit setup is rejected.
-    bool create_target(
-        int width,
-        int height,
-        std::string& error,
-        int samples,
-        bool texture_depth,
-        bool float_colour,
-        ResolveMode resolve_mode
-    );
+    bool create_target(const TargetRequest& request, std::string& error, ResolveMode resolve_mode);
+
+    // Attaches multisampled colour and gives the bound depth renderbuffer its samples, for an
+    // explicit resolve. The target's framebuffer is bound.
+    void attach_explicit_samples(unsigned colour_format, unsigned depth_format);
+
+    // Makes the single-sample depth (a texture when `texture_depth`, else storage for the bound
+    // renderbuffer) and attaches the colour texture. The target's framebuffer is bound.
+    void attach_single_sample(bool texture_depth, bool float_depth, unsigned depth_format);
+
+    // Releases what it held, keeps the request's sizes, makes the colour texture, the depth's
+    // renderbuffer (unless the depth is a texture) and the framebuffer, and leaves both bound.
+    // False, with `error` set and nothing held, for a multisampled sampleable depth.
+    bool begin_target(const TargetRequest& request, std::string& error);
+
+    // Attaches the depth (a texture when `texture_depth`, else the renderbuffer) and returns the
+    // framebuffer's status, after making the resolve framebuffer of a multisampled target; leaves
+    // framebuffer 0 bound.
+    unsigned attach_depth_and_check(bool texture_depth);
 
     // Makes m_colour, a linear-filtered texture of the target's size, RGBA16F when `float_colour`
     // and RGBA8 otherwise. m_width and m_height must be set first.

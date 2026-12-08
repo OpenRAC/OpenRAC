@@ -87,6 +87,7 @@ std::uint32_t tfrag_lod_mode(
     return 0x14;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers and the pin test
 std::uint32_t tfrag_proc(
     const TfragCull& tfrag,
     const Vec3& camera_int,
@@ -175,6 +176,7 @@ TfragLodConstants tfrag_lod_constants(float lod_base, const WorldFog& fog) {
     return k;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers and the pin test
 void tfrag_modes(
     std::span<const TfragCull> tfrags,
     float lod_base,
