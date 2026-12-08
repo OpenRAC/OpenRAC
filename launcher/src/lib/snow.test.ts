@@ -12,8 +12,8 @@ import {
   glow,
   LAYERS,
   makeFlakes,
-  swing,
   swayed,
+  swing,
   wireY,
   withAlpha,
 } from "./snow";

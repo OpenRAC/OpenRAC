@@ -1,10 +1,10 @@
-import { clink } from "./baubleSound";
-
 // The Christmas theme (Snowfall.svelte): snow falling behind the pages and a string of lights
 // along the top. On Android the lights hang on strings and swing as the discs turn, knocking softly
 // (baubleSound.ts). One canvas, one fill per snow layer and frame, at most 30 frames a second. When
 // the window loses focus the snow slows to a stop, and nothing is drawn until it comes back. With
 // reduced motion the snow stands still and the lights do not twinkle.
+
+import { clink } from "./baubleSound";
 
 /** A stretch along the wire, [start, end] in CSS pixels. */
 export type Span = readonly [number, number];
