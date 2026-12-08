@@ -28,6 +28,7 @@ that gates fails. An advisory is printed with `(advisory)` and does not fail.
 | `ALLOCATION_EXCEPTIONS` | an entry whose file is gone or allocates nothing now is stale | advisory |
 | C files added since `--since` | line 2 is the copyright line; clang-format reports nothing | advisory |
 | lines changed since `--since` (`--touched`) | clang-format would not change them (through `git-clang-format`) | advisory; `--strict-touched` makes it gate |
+| C and C++ files added since `--since`, and lines changed since it (`--touched`) | no commented-out code outside a hidden block (`// hidden: why` ... `// hidden end`, CODING_CONVENTIONS.md 6.1); a hidden block says why and is closed | new files: yes; changed lines: as above |
 
 In scope: every C and C++ file under `port/` that git tracks or would add,
 except a game's hand C (`port/game/*/hand/`, which keeps the decompilation's

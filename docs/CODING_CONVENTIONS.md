@@ -111,7 +111,7 @@ what to do instead.
 |---|---|---|---|
 | clang-format, [`port/.clang-format`](../port/.clang-format) | layout (section 5) | your editor; CI on new files and changed lines | new C++ files and changed lines: yes (24.4) |
 | [`tools/cpp_style.py`](../tools/cpp_style.py) | clang-format, then the blank lines around control blocks (5.4); with `--comments`, the control blocks with no comment above them (6.2) | you, on the files you touch; CI ("Port conventions"), report only | no: reported, not failing yet (5.6) |
-| [`tools/conventions/check_conventions.py`](../port/tools/conventions/README.md) | licence lines, tabs, dashes, issue or pull request numbers (6.7), `std::jthread` (11.6.7), and `getenv` of an `OPENRAC_*` variable outside `common/env.cpp` and `runtime/host_env.cpp` (16), everywhere; on new C++ files: `static` at namespace scope, raw `new`/`delete`/`malloc`/`free`, `using namespace` in headers, `extern "C"` outside contract files, console output outside tests and `main`, `get_` names (8.3), `auto` numbers (10.5), hexadecimal case and `'` separators (10.3), log message style (17.3); on lines added to `.md`, `.py` and CMake files: dashes | CI ("Port conventions"), and you before you commit | yes |
+| [`tools/conventions/check_conventions.py`](../port/tools/conventions/README.md) | licence lines, tabs, dashes, issue or pull request numbers (6.7), `std::jthread` (11.6.7), and `getenv` of an `OPENRAC_*` variable outside `common/env.cpp` and `runtime/host_env.cpp` (16), everywhere; on new C++ files: `static` at namespace scope, raw `new`/`delete`/`malloc`/`free`, `using namespace` in headers, `extern "C"` outside contract files, console output outside tests and `main`, `get_` names (8.3), `auto` numbers (10.5), hexadecimal case and `'` separators (10.3), log message style (17.3); on added and changed C and C++ lines: commented-out code outside a hidden block (6.1); on lines added to `.md`, `.py` and CMake files: dashes | CI ("Port conventions"), and you before you commit | yes |
 | clang-tidy, [`port/.clang-tidy`](../port/.clang-tidy) | naming, ownership, function size, `else` after `return`, missing `override`, nested ternaries, `goto` | you, on the C++ files you touch (it needs a configured build) | not in CI; new code has zero findings |
 | The compiler, `openrac_warnings` (`port/cmake/Warnings.cmake`) | `-Wall -Wextra -Wshadow`, and for C++ `-Wpedantic -Wconversion` | every build | no new warning is accepted in review |
 | [`tools/dup_check.py`](../tools/dup_check.py) | repeated code: a run of 60 or more tokens found twice in the C and C++ under `port/` and `sdk/`, outside tests; today's copies are the baseline (22.6) | you, before you commit; CI ("Repeated code") | yes, on a pull request: a new copy fails |
@@ -378,6 +378,22 @@ a formatting pass of its own (24.4), decided on its own, not a side effect of a 
 
 Nothing else: no `/** */`, no `///`, no `/*!`, no Doxygen tags, no `#if 0`, no commented-out code
 (git keeps it). The port has always documented with `//`, and this keeps one form.
+
+One exception: code hidden on purpose for a short time, that someone comes back to soon. For
+example, a patch for the stable release that must ship without a feature develop already has.
+Such code sits in a hidden block, each of its lines behind `// `:
+
+```cpp
+// hidden: Photo mode waits for a later release; the freecam is back until then.
+// if (hit(SId::PhotoMode, e.key)) {
+//     enter_photo_mode();
+// }
+// hidden end
+```
+
+The first line says why it is hidden and when it comes back. `check_conventions.py` reports
+commented-out code outside a hidden block, and a hidden block with no reason or no end. Bring the
+code back, or delete it, as soon as the reason is gone.
 
 A comment starts with `// ` (two slashes and a space). Above a line it is a complete sentence:
 capital letter, full stop. Trailing labels are the exception (6.8).
@@ -1606,7 +1622,8 @@ line reads yes.
    fewer?
 10. Zero em or en dashes? (`git diff -U0 | perl -CSD -ne 'print if /\x{2014}|\x{2013}/'`)
 11. Zero banned words from 6.7? (`git diff -U0 | grep -niE 'furthermore|moreover|additionally|robust|comprehensive|seamless|simply|basically|ensure|utilize|leverage'`)
-12. Zero comments that restate their line; no `TODO` without what and why, no dates or author names?
+12. Zero comments that restate their line; no `TODO` without what and why, no dates or author names;
+    no commented-out code outside a hidden block (6.1)?
 13. Every comment you did not break is byte for byte unchanged?
 14. A new module has its README with the sections of 7.7, and the docs that describe what you moved
     are updated?
