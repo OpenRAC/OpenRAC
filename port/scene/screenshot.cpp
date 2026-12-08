@@ -159,6 +159,7 @@ bool write_png(
     return write_image(path, ImageFile::Png, width, height, rgba, text);
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
 bool write_image(
     const std::string& path,
     ImageFile file,
@@ -211,24 +212,25 @@ void write_png_later(
     std::vector<png_text::Entry> text
 ) {
     write_image_later(
-        std::move(path),
+        path,
         ImageFile::Png,
         width,
         height,
         std::move(rgba),
-        std::move(written),
+        written,
         std::move(done),
         std::move(text)
     );
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with eight inputs, kept for its callers
 void write_image_later(
-    std::string path,
+    const std::string& path,
     ImageFile file,
     int width,
     int height,
     std::vector<std::uint8_t> rgba,
-    std::string written,
+    const std::string& written,
     std::function<void(bool)> done,
     std::vector<png_text::Entry> text
 ) {
