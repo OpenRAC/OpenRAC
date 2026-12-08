@@ -129,9 +129,11 @@ the game you used last.
   `.zip` or replaces it. Add a shared pack with **Add a mod**. **Make your
   own** saves the game's pictures while you play, so you can edit them
   ([docs/port/TEXTURE_PACKS.md](../docs/port/TEXTURE_PACKS.md)).
-- **Differences from the original**: for a game with a port, what it does
-  differently and why. **Game fixes** can be switched (some are always on); **Kept from crashing**
-  and **Playing on a PC** are listed for the record. The list is
+- **Fixes and changes**: for a game with a port, what it does
+  differently and why. The game fixes are grouped (**Widescreen fixes**, **HUD and menu fixes**,
+  **Gameplay fixes**, **Engine limits**) and can be switched (some are always on). They are
+  switched here only, not in the game's menus. **Kept from crashing** and **Playing on a PC** are
+  listed for the record. The list is
   `port/game/<game>/differences.json`
   ([docs/port/SETTINGS.md](../docs/port/SETTINGS.md#8-game-fixes-and-the-differences-from-the-original)).
 - **Two discs of a game**: with developer tools on and both the PAL and
