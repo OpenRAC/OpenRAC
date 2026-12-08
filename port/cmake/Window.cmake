@@ -998,6 +998,11 @@ set_tests_properties(texture_blocks_gl_rgba8 PROPERTIES SKIP_RETURN_CODE 77 ENVI
 openrac_add_test(renderer_math INCLUDES .)
 
 openrac_add_test(renderer_gif LIBS openrac_renderer)
+# The direct renderer's CPU half pinned for its refactor; "env" pins the paths two variables open.
+openrac_add_test(renderer_direct_pin LIBS openrac_renderer)
+add_test(NAME renderer_direct_pin_env COMMAND renderer_direct_pin_test env)
+set_tests_properties(renderer_direct_pin_env PROPERTIES ENVIRONMENT
+  "OPENRAC_UI_RESIDUAL=1;OPENRAC_SHOW_MISSING=1")
 # The frame recorder's commands, anchors and kept recordings (docs/port/FRAME_RECORDER.md).
 openrac_add_test(frame_record LIBS openrac_renderer)
 openrac_add_test(frame_anchor INCLUDES game/common/include runtime/include)
