@@ -536,8 +536,8 @@ Write only what the code shows. A fix is:
 
 - **a setting**: `fix_... = 1` or `0` in the settings file (section 1),
   written with the others, read at start;
-- **a switch** in the launcher, under the game's **Differences from the
-  original**, in its group. It edits that one line of the file (it counts
+- **a switch** in the launcher, under the game's **Fixes and changes**, in
+  its group (closed until opened). It edits that one line of the file (it counts
   from the game's next start). The game's own menus do not list the fixes;
 - **a flag** the code reads. The build writes the disc's fixes into a table
   ([fixes.h](../../port/game/common/fixes.h)); host C asks for its flag once

@@ -1,5 +1,5 @@
 {
-  "about": "What the port of Going Commando does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings) and the launcher (launcher/core/src/differences.rs: a game's Differences from the original). docs/port/SETTINGS.md section 8 says how to add an entry.",
+  "about": "What the port of Going Commando does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings) and the launcher (launcher/core/src/differences.rs: a game's Fixes and changes). docs/port/SETTINGS.md section 8 says how to add an entry.",
   "game": "rac2",
   "differences": [
     {

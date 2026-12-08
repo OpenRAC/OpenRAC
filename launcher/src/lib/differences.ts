@@ -66,6 +66,34 @@ export function groupDifferences(entries: DifferenceView[]): DifferenceGroup[] {
   })).filter((g) => g.entries.length > 0);
 }
 
+/** A folded group in a line: "6 fixes, all on", "2 of 3 fixes on", "1 always on", "4 changes". */
+export function groupSummary(group: DifferenceGroup): string {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+  if (!group.fixes) return plural(group.entries.length, "change", "changes");
+
+  const switched = group.entries.filter((e) => e.kind === "fix");
+  const off = switched.filter((e) => e.on === false).length;
+  const always = group.entries.length - switched.length;
+  const parts: string[] = [];
+
+  if (switched.length) {
+    const fixes = plural(switched.length, "fix", "fixes");
+
+    parts.push(
+      off
+        ? `${switched.length - off} of ${fixes} on`
+        : switched.length === 1
+          ? `${fixes}, on`
+          : `${fixes}, all on`,
+    );
+  }
+
+  if (always) parts.push(`${always} always on`);
+
+  return parts.join(" · ");
+}
+
 /** The folded list in a line (Android's game page): "3 game fixes on · 7 more changes", with how
  *  many of the fixes are off when some are. */
 export function differencesSummary(entries: DifferenceView[]): string {

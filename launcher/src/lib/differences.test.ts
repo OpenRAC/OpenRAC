@@ -4,7 +4,7 @@ import rac1 from "../../../port/game/rac1/differences.json";
 import rac2 from "../../../port/game/rac2/differences.json";
 import rac3 from "../../../port/game/rac3/differences.json";
 import type { DifferenceView, FixGroup } from "./api";
-import { differencesSummary, groupDifferences, splitVersion } from "./differences";
+import { differencesSummary, groupDifferences, groupSummary, splitVersion } from "./differences";
 
 const entry = (
   id: string,
@@ -59,6 +59,25 @@ describe("a fix that is always on", () => {
 
     expect(groups.map((g) => g.id)).toEqual(["gameplay", "port"]);
     expect(groups[0]?.entries.map((e) => e.id)).toEqual(["s", "f"]);
+  });
+});
+
+describe("groupSummary", () => {
+  it("says in a line what a closed group holds", () => {
+    const groups = groupDifferences([
+      entry("a", "fix", true),
+      entry("b", "fix", true),
+      entry("c", "fix", true, "gameplay"),
+      entry("d", "fix", false, "gameplay"),
+      entry("e", "always", null, "gameplay"),
+      entry("p", "port"),
+    ]);
+
+    expect(groups.map(groupSummary)).toEqual([
+      "2 fixes, all on",
+      "1 of 2 fixes on · 1 always on",
+      "1 change",
+    ]);
   });
 });
 

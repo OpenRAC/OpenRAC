@@ -129,7 +129,7 @@ the game you used last.
   `.zip` or replaces it. Add a shared pack with **Add a mod**. **Make your
   own** saves the game's pictures while you play, so you can edit them
   ([docs/port/TEXTURE_PACKS.md](../docs/port/TEXTURE_PACKS.md)).
-- **Differences from the original**: for a game with a port, what it does
+- **Fixes and changes**: for a game with a port, what it does
   differently and why. The game fixes are grouped (**Widescreen fixes**, **HUD and menu fixes**,
   **Gameplay fixes**, **Engine limits**) and can be switched (some are always on). They are
   switched here only, not in the game's menus. **Kept from crashing** and **Playing on a PC** are

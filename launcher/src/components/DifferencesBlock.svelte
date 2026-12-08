@@ -6,16 +6,23 @@
   // keep it from crashing, then what comes with being a PC program.
   // Each entry folds open to say what the original does and what the port does, and why. Where
   // in the code it is, and the settings file, are a contributor's details: with developer tools on.
-  // `foldable` (Android): closed under its title and a line of what it holds, until opened.
+  // Each group is closed under its title and a line of what it holds, until opened, so the page
+  // stays short. `foldable` (Android): the whole panel folds the same way.
   import { fly, slide } from "svelte/transition";
 
   import { api, type Differences, type DifferenceView, type VersionView } from "$lib/api";
   import { app, toast } from "$lib/app.svelte";
-  import { differencesSummary, groupDifferences, splitVersion } from "$lib/differences";
+  import {
+    differencesSummary,
+    groupDifferences,
+    groupSummary,
+    splitVersion,
+  } from "$lib/differences";
   import { arrive, fold } from "$lib/motion";
   import { isPlaying } from "$lib/player.svelte";
 
   import FoldHead from "./FoldHead.svelte";
+  import Icon from "./Icon.svelte";
 
   let { version, foldable = false }: { version: VersionView; foldable?: boolean } = $props();
   let unfolded = $state(false);
@@ -26,6 +33,8 @@
   let data = $state<Differences | null>(null);
   /** The entries folded open, by id. */
   let open = $state<Record<string, boolean>>({});
+  /** The groups folded open, by id: all closed at first. */
+  let shown = $state<Record<string, boolean>>({});
   /** The fix being written, by id. */
   let saving = $state<string | null>(null);
 
@@ -37,6 +46,7 @@
 
     data = null;
     open = {};
+    shown = {};
     void api
       .differences(game, disc)
       .then((d) => {
@@ -65,7 +75,7 @@
   <section class="panel differences" aria-labelledby="differences-title" in:fly|global={arrive()}>
     {#if foldable}
       <FoldHead
-        title="Differences from the original"
+        title="Fixes and changes"
         id="differences-title"
         controls="differences-list"
         line={differencesSummary(data.entries)}
@@ -73,7 +83,7 @@
       />
     {:else}
       <div class="row top">
-        <h2 id="differences-title" class="grow">Differences from the original</h2>
+        <h2 id="differences-title" class="grow">Fixes and changes</h2>
         {#if developer}<span class="chip mono" title="The game's settings file"
             >{data.settingsFile}</span
           >{/if}
@@ -96,53 +106,69 @@
         {/if}
 
         {#each groups as group (group.id)}
+          {@const listId = `differences-group-${group.id}`}
           <div class="group">
-            <h3>{group.title}</h3>
-            <p class="about">{group.about}</p>
-            <ul>
-              {#each group.entries as entry (entry.id)}
-                {@const id = `difference-${entry.id}`}
-                <li>
-                  <div class="head">
-                    <button
-                      class="fold grow"
-                      class:open={open[entry.id]}
-                      aria-expanded={!!open[entry.id]}
-                      aria-controls={id}
-                      onclick={() => (open[entry.id] = !open[entry.id])}>{entry.name}</button
-                    >
-                    {#if entry.kind === "fix"}
-                      <span class="state" class:original={entry.on === false}
-                        >{entry.on ? "On" : "Original"}</span
-                      >
-                      <input
-                        type="checkbox"
-                        class="switch"
-                        role="switch"
-                        aria-label={`${entry.name}: on is the port's fix, off plays as the original`}
-                        checked={entry.on ?? true}
-                        disabled={playing || saving === entry.id}
-                        onchange={(ev) => void setFix(entry, ev.currentTarget.checked)}
-                      />
-                    {:else if entry.kind === "guard" || entry.kind === "always"}
-                      <span class="state">Always on</span>
-                    {/if}
-                  </div>
-                  {#if open[entry.id]}
-                    <div {id} class="explain" transition:slide={fold}>
-                      <p><strong>On a PlayStation 2</strong>{entry.original}</p>
-                      <p><strong>In OpenRAC</strong>{entry.port}</p>
-                      {#if developer && entry.refs.length}
-                        <p class="refs mono">
-                          {#if entry.setting}{entry.setting.key} ·
-                          {/if}{entry.refs.join(" · ")}
-                        </p>
+            <button
+              class="group-head"
+              aria-expanded={!!shown[group.id]}
+              aria-controls={listId}
+              onclick={() => (shown[group.id] = !shown[group.id])}
+            >
+              <h3>{group.title}</h3>
+              <span class="count">{groupSummary(group)}</span>
+              <span class="chevron" class:open={shown[group.id]}
+                ><Icon name="down" size={16} /></span
+              >
+            </button>
+            {#if shown[group.id]}
+              <div id={listId} transition:slide={fold}>
+                <p class="about">{group.about}</p>
+                <ul>
+                  {#each group.entries as entry (entry.id)}
+                    {@const id = `difference-${entry.id}`}
+                    <li>
+                      <div class="head">
+                        <button
+                          class="fold grow"
+                          class:open={open[entry.id]}
+                          aria-expanded={!!open[entry.id]}
+                          aria-controls={id}
+                          onclick={() => (open[entry.id] = !open[entry.id])}>{entry.name}</button
+                        >
+                        {#if entry.kind === "fix"}
+                          <span class="state" class:original={entry.on === false}
+                            >{entry.on ? "On" : "Original"}</span
+                          >
+                          <input
+                            type="checkbox"
+                            class="switch"
+                            role="switch"
+                            aria-label={`${entry.name}: on is the port's fix, off plays as the original`}
+                            checked={entry.on ?? true}
+                            disabled={playing || saving === entry.id}
+                            onchange={(ev) => void setFix(entry, ev.currentTarget.checked)}
+                          />
+                        {:else if entry.kind === "guard" || entry.kind === "always"}
+                          <span class="state">Always on</span>
+                        {/if}
+                      </div>
+                      {#if open[entry.id]}
+                        <div {id} class="explain" transition:slide={fold}>
+                          <p><strong>On a PlayStation 2</strong>{entry.original}</p>
+                          <p><strong>In OpenRAC</strong>{entry.port}</p>
+                          {#if developer && entry.refs.length}
+                            <p class="refs mono">
+                              {#if entry.setting}{entry.setting.key} ·
+                              {/if}{entry.refs.join(" · ")}
+                            </p>
+                          {/if}
+                        </div>
                       {/if}
-                    </div>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
           </div>
         {/each}
       </div>
@@ -201,6 +227,57 @@
     gap: 4px;
     padding-top: 12px;
     border-top: 1px solid var(--line);
+  }
+
+  /* A group's title row: the whole row folds it; what it holds on the right, one line. */
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    text-align: left;
+  }
+
+  .group-head h3 {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8125rem;
+    color: var(--soft);
+  }
+
+  .chevron {
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--lav);
+    transition: transform var(--fast) var(--ease);
+  }
+
+  .chevron.open {
+    transform: rotate(180deg);
+  }
+
+  .group-head:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+    border-radius: 6px;
   }
 
   .about {
