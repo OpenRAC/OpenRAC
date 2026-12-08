@@ -1,5 +1,25 @@
 {
   "version": 1,
+  "presets": {
+    "maktar-tie-2780-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 4.0,
+        "bake_intensity": 40.0,
+        "bake_mode": "texture",
+        "vertex_colour": false
+      }
+    },
+    "maktar-amber-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 1.0,
+        "bake_intensity": 20.0,
+        "bake_mode": "texture",
+        "vertex_colour": false
+      }
+    }
+  },
   "overrides": [
     {
       "id": "mesh-emission-shrub_1104.glb-0",
@@ -264,13 +284,106 @@
         "texture_path": "textures/tie_0066.png",
         "pass": "colour"
       },
+      "preset": "maktar-amber-emission"
+    },
+    {
+      "id": "maktar-ceiling-fixture-amber-panel",
+      "match": {
+        "model": "tie_2779.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0065.png",
+        "pass": "colour"
+      },
+      "preset": "maktar-amber-emission"
+    },
+    {
+      "id": "maktar-tie-2780-emission",
+      "match": {
+        "model": "tie_2780.glb",
+        "material_slot": 4,
+        "texture_path": "textures/tie_0106.png",
+        "pass": "colour"
+      },
+      "preset": "maktar-tie-2780-emission"
+    },
+    {
+      "id": "maktar-tie-2780-panel-emission",
+      "match": {
+        "model": "tie_2780.glb",
+        "material_slot": 3,
+        "texture_path": "textures/tie_0065.png",
+        "pass": "colour"
+      },
+      "preset": "maktar-tie-2780-emission"
+    },
+    {
+      "id": "maktar-tie-2823-emission",
+      "match": {
+        "model": "tie_2823.glb",
+        "material_slot": 6,
+        "texture_path": "textures/tie_0117.png",
+        "pass": "colour"
+      },
       "set": {
         "emission": {
           "use_base_texture": true,
-          "runtime_intensity": 0.3,
-          "bake_intensity": 2.4,
+          "runtime_intensity": 4.0,
+          "bake_intensity": 40.0,
           "bake_mode": "texture",
           "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-orange-tie-2909",
+      "match": {
+        "model": "tie_2909.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0096.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "runtime_intensity": 1.0,
+          "bake_intensity": 10.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-orange-tie-2909-trim",
+      "match": {
+        "model": "tie_2909.glb",
+        "material_slot": 1,
+        "texture_path": "textures/tie_0043.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "texture": "textures/tie_0096.png",
+          "runtime_intensity": 1.0,
+          "bake_intensity": 10.0,
+          "bake_mode": "texture",
+          "vertex_colour": false
+        }
+      }
+    },
+    {
+      "id": "maktar-green-moby-3261",
+      "match": {
+        "model": "moby_3261.glb",
+        "material_slot": 1,
+        "texture_path": "textures/moby_0141.png",
+        "pass": "colour"
+      },
+      "set": {
+        "emission": {
+          "use_base_texture": true,
+          "bake_intensity": 20.0,
+          "bake_mode": "texture",
+          "vertex_colour": true
         }
       }
     },
