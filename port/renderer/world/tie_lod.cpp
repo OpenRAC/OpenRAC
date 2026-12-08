@@ -89,6 +89,7 @@ std::optional<float> tie_cull(
     return p[2] > 0.0f ? p[2] : 0.0f;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers and the pin test
 std::array<std::uint32_t, 4> tie_record(
     const Vec3& camera_centre,
     float radius,

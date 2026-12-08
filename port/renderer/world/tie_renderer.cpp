@@ -54,6 +54,46 @@ std::uint32_t pack_normal_xy(const std::array<std::int16_t, 3>& n) {
            | (std::uint32_t{static_cast<std::uint16_t>(n[1])} << 16);
 }
 
+// Returns a part's vertices as its mesh holds them.
+std::vector<GpuVertex> pack_vertices(std::span<const TieVertex> part) {
+    std::vector<GpuVertex> vertices;
+
+    vertices.reserve(part.size());
+
+    // Pack each vertex: slot and 12-bit TEX1 K in info; morph slots, fat and LOD in morph.
+    for (const TieVertex& v : part) {
+        const auto k12 = std::uint32_t{static_cast<std::uint16_t>(v.lod_k)} & 0xfffu;
+
+        vertices.push_back({
+            {v.position[0], v.position[1], v.position[2]},
+            {v.delta[0], v.delta[1], v.delta[2]},
+            {v.s, v.t},
+            (v.slot & 63u) | (k12 << 20),
+            (v.morph_slot1 & 63u) | ((v.morph_slot2 & 63u) << 6) | (std::uint32_t{v.fat} << 12)
+                | ((v.lod & 3u) << 13),
+        });
+    }
+
+    return vertices;
+}
+
+// Appends an instance's record: matrix, sphere, draw distance, colours and normals.
+void pack_record(Words& records, const TieInstance& inst) {
+    records.mat(inst.matrix)
+        .f({inst.sphere[0], inst.sphere[1], inst.sphere[2], inst.draw_distance})
+        .f({inst.sphere[3], 0.0f, 0.0f, 0.0f});
+
+    // The instance's colour slots, one word each.
+    for (const std::uint32_t c : inst.colours) {
+        records.u(c);
+    }
+
+    // Each normal packs x and y in one word and z in the next.
+    for (const auto& n : inst.normals) {
+        records.u({pack_normal_xy(n), static_cast<std::uint16_t>(n[2])});
+    }
+}
+
 }  // namespace
 
 bool TieRenderer::init(RenderState& state, std::string& error) {
@@ -66,10 +106,10 @@ bool TieRenderer::init(RenderState& state, std::string& error) {
 
     return build_world_shader(
         m_shader,
-        "tie",
-        shaders::tie_vert,
-        shaders::tie_frag,
-        {shaders::world_common_glsl, shaders::world_lights_glsl, shaders::display_blend_glsl},
+        {"tie",
+         shaders::tie_vert,
+         shaders::tie_frag,
+         {shaders::world_common_glsl, shaders::world_lights_glsl, shaders::display_blend_glsl}},
         error
     );
 }
@@ -79,7 +119,14 @@ bool TieRenderer::load(const TieDrawData& data, std::string& error) {
     m_constants = data.constants;
     m_instances = data.instances;
     m_textures = data.textures;
+    load_classes(data.classes);
+    load_instances();
+    (void)error;
 
+    return true;
+}
+
+void TieRenderer::load_classes(std::span<const TieClass> classes) {
     static constexpr std::array<Mesh::Attribute, 5> kAttributes{{
         {0, 3, GL_FLOAT, false, offsetof(GpuVertex, position)},
         {1, 3, GL_FLOAT, false, offsetof(GpuVertex, delta)},
@@ -89,31 +136,14 @@ bool TieRenderer::load(const TieDrawData& data, std::string& error) {
     }};
 
     // One class per tie model, its parts uploaded as meshes.
-    for (const TieClass& c : data.classes) {
+    for (const TieClass& c : classes) {
         Class cls;
 
         cls.distances = c.lod_distances;
 
         // One mesh per part, with its texture and the colour slots it reads.
         for (const TiePart& p : c.parts) {
-            std::vector<GpuVertex> vertices;
-
-            vertices.reserve(p.vertices.size());
-
-            // Pack each vertex: slot and 12-bit TEX1 K in info; morph slots, fat and LOD in morph.
-            for (const TieVertex& v : p.vertices) {
-                const auto k12 = std::uint32_t{static_cast<std::uint16_t>(v.lod_k)} & 0xfffu;
-
-                vertices.push_back({
-                    {v.position[0], v.position[1], v.position[2]},
-                    {v.delta[0], v.delta[1], v.delta[2]},
-                    {v.s, v.t},
-                    (v.slot & 63u) | (k12 << 20),
-                    (v.morph_slot1 & 63u) | ((v.morph_slot2 & 63u) << 6)
-                        | (std::uint32_t{v.fat} << 12) | ((v.lod & 3u) << 13),
-                });
-            }
-
+            const std::vector<GpuVertex> vertices = pack_vertices(p.vertices);
             Part part;
 
             part.mesh.create(bytes_of(vertices), sizeof(GpuVertex), kAttributes, p.indices);
@@ -125,61 +155,48 @@ bool TieRenderer::load(const TieDrawData& data, std::string& error) {
 
         m_classes.push_back(std::move(cls));
     }
+}
 
+void TieRenderer::load_instances() {
     Words records;
 
     m_part_draws.assign(m_instances.size(), {});
 
-    // Each instance's record: matrix, sphere, draw distance, colours and normals.
+    // Each instance's record, and the draws its class's parts need.
     for (std::size_t ii = 0; ii < m_instances.size(); ++ii) {
-        const TieInstance& inst = m_instances[ii];
-
-        records.mat(inst.matrix)
-            .f({inst.sphere[0], inst.sphere[1], inst.sphere[2], inst.draw_distance})
-            .f({inst.sphere[3], 0.0f, 0.0f, 0.0f});
-
-        // The instance's colour slots, one word each.
-        for (const std::uint32_t c : inst.colours) {
-            records.u(c);
-        }
-
-        // Each normal packs x and y in one word and z in the next.
-        for (const auto& n : inst.normals) {
-            records.u({pack_normal_xy(n), static_cast<std::uint16_t>(n[2])});
-        }
+        pack_record(records, m_instances[ii]);
 
         // An instance naming a missing class has a record but no draws.
-        if (inst.tie_class >= m_classes.size()) {
-            continue;
-        }
-
-        // Af of every slot a part reads (a fat vertex's colours blend two more).
-        const Class& cls = m_classes[inst.tie_class];
-
-        // Each part's GS draws for this instance, from its texture's and slots' alpha.
-        for (const Part& part : cls.parts) {
-            std::vector<std::uint8_t> alphas;
-
-            // Collect the alpha of each of the 64 colour slots the part reads.
-            for (std::size_t s = 0; s < 64; ++s) {
-                // Bit s of the part's slot mask marks slot s as read.
-                if ((part.slots >> s) & 1u) {
-                    alphas.push_back(static_cast<std::uint8_t>(inst.colours[s] >> 24));
-                }
-            }
-
-            const AlphaRange texel = part.texture < m_textures.size()
-                                         ? m_textures[part.texture].alpha
-                                         : AlphaRange::opaque();
-            m_part_draws[ii].push_back(draw_bits(draws(kArefWorld, texel, AlphaRange::of(alphas))));
+        if (m_instances[ii].tie_class < m_classes.size()) {
+            note_part_draws(ii);
         }
     }
 
     m_instance_records.upload(records.data(), RecordBuffer::Format::Rgba32ui, false);
     m_records.assign(m_instances.size() * 4, 0);
-    (void)error;
+}
 
-    return true;
+void TieRenderer::note_part_draws(std::size_t index) {
+    const TieInstance& inst = m_instances[index];
+    // Af of every slot a part reads (a fat vertex's colours blend two more).
+    const Class& cls = m_classes[inst.tie_class];
+
+    // Each part's GS draws for this instance, from its texture's and slots' alpha.
+    for (const Part& part : cls.parts) {
+        std::vector<std::uint8_t> alphas;
+
+        // Collect the alpha of each of the 64 colour slots the part reads.
+        for (std::size_t s = 0; s < 64; ++s) {
+            // Bit s of the part's slot mask marks slot s as read.
+            if ((part.slots >> s) & 1u) {
+                alphas.push_back(static_cast<std::uint8_t>(inst.colours[s] >> 24));
+            }
+        }
+
+        const AlphaRange texel = part.texture < m_textures.size() ? m_textures[part.texture].alpha
+                                                                  : AlphaRange::opaque();
+        m_part_draws[index].push_back(draw_bits(draws(kArefWorld, texel, AlphaRange::of(alphas))));
+    }
 }
 
 void TieRenderer::unload() {
@@ -207,9 +224,19 @@ void TieRenderer::render(const FrameInput& input, RenderState& state) {
     WorldContext& ctx = context();
 
     ctx.prepare(input, state.target);
-    const WorldFrame& frame = ctx.frame();
-    const WorldCamera& cam = ctx.camera();
+    clear_lists();
+    m_frame.upload(cull_instances(ctx.frame(), ctx.camera()), RecordBuffer::Format::Rgba32ui, true);
 
+    m_shader.use();
+    m_instance_records.bind(1);
+    m_frame.bind(2);
+    // The GS does not cull, and instance matrices can mirror.
+    glDisable(GL_CULL_FACE);
+    draw_lists(ctx, state);
+    reset_state();
+}
+
+void TieRenderer::clear_lists() {
     // Empty last frame's instance lists before they are refilled.
     for (Class& c : m_classes) {
         // The lists are held by the parts.
@@ -220,7 +247,11 @@ void TieRenderer::render(const FrameInput& input, RenderState& state) {
             }
         }
     }
+}
 
+std::vector<std::uint32_t> TieRenderer::cull_instances(
+    const WorldFrame& frame, const WorldCamera& cam
+) {
     std::vector<std::uint32_t> words(m_instances.size() * 8, 0);
 
     // Run TieProc's cull and LOD for each instance and file the visible ones into part lists.
@@ -254,29 +285,28 @@ void TieRenderer::render(const FrameInput& input, RenderState& state) {
             continue;
         }
 
-        Class& cls = m_classes[inst.tie_class];
+        file_instance(m_classes[inst.tie_class], ii);
+    }
 
-        // File the instance into each list its part's draws need.
-        for (std::size_t pi = 0; pi < cls.parts.size(); ++pi) {
-            const std::uint8_t bits = m_part_draws[ii][pi];
+    return words;
+}
 
-            // One list per GS pass.
-            for (std::size_t l = 0; l < 3; ++l) {
-                // Bit l marks the part as needing kListPass[l].
-                if ((bits >> l) & 1u) {
-                    cls.parts[pi].lists[l].push_back(static_cast<std::uint32_t>(ii));
-                }
+void TieRenderer::file_instance(Class& cls, std::size_t index) {
+    // File the instance into each list its part's draws need.
+    for (std::size_t pi = 0; pi < cls.parts.size(); ++pi) {
+        const std::uint8_t bits = m_part_draws[index][pi];
+
+        // One list per GS pass.
+        for (std::size_t l = 0; l < 3; ++l) {
+            // Bit l marks the part as needing kListPass[l].
+            if ((bits >> l) & 1u) {
+                cls.parts[pi].lists[l].push_back(static_cast<std::uint32_t>(index));
             }
         }
     }
+}
 
-    m_frame.upload(words, RecordBuffer::Format::Rgba32ui, true);
-
-    m_shader.use();
-    m_instance_records.bind(1);
-    m_frame.bind(2);
-    // The GS does not cull, and instance matrices can mirror.
-    glDisable(GL_CULL_FACE);
+void TieRenderer::draw_lists(WorldContext& ctx, RenderState& state) {
     const int max_level_uniform = m_shader.uniform("u_max_level");
 
     // Draw each part once per non-empty list, instanced over that list.
@@ -288,29 +318,31 @@ void TieRenderer::render(const FrameInput& input, RenderState& state) {
                 continue;
             }
 
-            const WorldTexture empty;
-            const WorldTexture& t = p.texture < m_textures.size() ? m_textures[p.texture] : empty;
-
-            ctx.bind_texture(state.textures, t, p.sampler, 0);
-            glUniform1f(max_level_uniform, static_cast<float>(t.mip_levels.size()));
-
-            // One instanced draw per GS pass that has instances.
-            for (std::size_t l = 0; l < 3; ++l) {
-                // No instance needs this pass.
-                if (p.lists[l].empty()) {
-                    continue;
-                }
-
-                p.mesh.set_instance_ids(5, p.lists[l]);
-                p.mesh.bind();
-                set_gs_draw(m_shader, {kListPass[l], kArefWorld});
-                p.mesh.draw_instanced(static_cast<int>(p.lists[l].size()));
-                count_draw(state, p.mesh.index_count() * p.lists[l].size());
-            }
+            draw_part(ctx, state, p, max_level_uniform);
         }
     }
+}
 
-    reset_state();
+void TieRenderer::draw_part(WorldContext& ctx, RenderState& state, Part& p, int max_level_uniform) {
+    const WorldTexture empty;
+    const WorldTexture& t = p.texture < m_textures.size() ? m_textures[p.texture] : empty;
+
+    ctx.bind_texture(state.textures, t, p.sampler, 0);
+    glUniform1f(max_level_uniform, static_cast<float>(t.mip_levels.size()));
+
+    // One instanced draw per GS pass that has instances.
+    for (std::size_t l = 0; l < 3; ++l) {
+        // No instance needs this pass.
+        if (p.lists[l].empty()) {
+            continue;
+        }
+
+        p.mesh.set_instance_ids(5, p.lists[l]);
+        p.mesh.bind();
+        set_gs_draw(m_shader, {kListPass[l], kArefWorld});
+        p.mesh.draw_instanced(static_cast<int>(p.lists[l].size()));
+        count_draw(state, p.mesh.index_count() * p.lists[l].size());
+    }
 }
 
 void TieRenderer::release() {

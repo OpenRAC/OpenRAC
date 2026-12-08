@@ -35,6 +35,7 @@ Store& store() {
 
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
 int create(
     const void* owner,
     int width,

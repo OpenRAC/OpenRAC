@@ -79,7 +79,7 @@ void order(Plan& plan, const Span& span, const detail::Use& use, unsigned pass) 
     // Writers and layout changes must wait for every overlapping reader.
     if (detail::writes(use.state.access) || span.state.layout != use.state.layout) {
         // Compatible reads accumulate until an access needs exclusive ownership.
-        for (unsigned reader : span.earlier_readers) {
+        for (const unsigned reader : span.earlier_readers) {
             dependency(plan, reader, pass, use.resource);
         }
 
@@ -90,34 +90,34 @@ void order(Plan& plan, const Span& span, const detail::Use& use, unsigned pass) 
     }
 }
 
-// Checks defined contents before emitting a barrier or changing the interval's history.
-Result<void> apply(
-    Plan& plan,
-    Span& span,
-    const detail::Use& use,
-    unsigned pass,
-    Stage reader_scope,
-    Producers* producers
-) {
-    // A clear supplies defined attachment contents before a read/write operation.
-    if (detail::reads(use.state.access) && !span.defined && use.load != Load::Clear) {
-        return unexpected(
-            Error{"read of unwritten contents: " + plan.resources[use.resource].name}
-        );
-    }
+// One use applied to a resource's history: the use, its pass, the stages a read barrier makes
+// visible, and where the producers a pass keeps alive are noted (none when not culling).
+struct UseStep {
+    const detail::Use& use;          // The access.
+    unsigned pass = 0;               // The pass making it.
+    Stage reader_scope{};            // The stages a barrier to a read makes visible.
+    Producers* producers = nullptr;  // The (producer, consumer) pairs; null when not culling.
+};
+
+// Notes the pass that wrote `span`'s contents as a producer of `step`'s pass, when the use reads
+// or keeps part of them.
+void note_producer(const Span& span, const UseStep& step) {
+    const detail::Use& use = step.use;
 
     // Liveness follows contents, so a full overwrite and ordering-only edges keep no producer.
     const bool preserves_partial =
         use.partial_write && use.load != Load::Discard && use.store == Store::Preserve;
 
     // A pass that reads, or keeps part of, contents another pass wrote keeps that pass alive.
-    if (producers && span.writer && *span.writer != pass && use.load != Load::Clear
+    if (step.producers && span.writer && *span.writer != step.pass && use.load != Load::Clear
         && (detail::reads(use.state.access) || preserves_partial)) {
-        producers->emplace_back(*span.writer, pass);
+        step.producers->emplace_back(*span.writer, step.pass);
     }
+}
 
-    order(plan, span, use, pass);
-    const bool layout_change = span.state.layout != use.state.layout;
+// Adds the barrier from `span`'s state to the use's, when the layout changes or memory is at risk.
+void add_barrier(Plan& plan, const Span& span, const UseStep& step, bool layout_change) {
+    const detail::Use& use = step.use;
 
     const bool hazard = span.state.access != Access::None
                         && (detail::writes(span.state.access) || detail::writes(use.state.access));
@@ -128,10 +128,10 @@ Result<void> apply(
 
         // Later readers can reuse this visibility. Track only actual accesses in span.state.
         if (destination.access == Access::Read) {
-            destination.stages = reader_scope;
+            destination.stages = step.reader_scope;
         }
 
-        plan.passes[pass].barriers.push_back(
+        plan.passes[step.pass].barriers.push_back(
             {use.resource,
              detail::public_range(plan.resources[use.resource], span.begin, span.end),
              span.state,
@@ -139,6 +139,46 @@ Result<void> apply(
              !span.accessed}
         );
     }
+}
+
+// Moves `span`'s writer and readers on past the use.
+void advance_history(const Plan& plan, Span& span, const UseStep& step) {
+    const detail::Use& use = step.use;
+
+    // A writer replaces the contents and completes the previous reader history.
+    if (detail::writes(use.state.access)) {
+        span.writer = step.pass;
+        span.last_reader.reset();
+        span.earlier_readers.clear();
+        span.defined = use.store != Store::Discard
+                       && (use.load == Load::Clear || !use.partial_write
+                           || (use.load != Load::Discard && span.defined));
+    } else if (plan.resources[use.resource].last != step.pass && span.last_reader != step.pass) {
+        // The previous last reader joins the earlier readers before this pass takes its place.
+        if (span.last_reader) {
+            span.earlier_readers.push_back(*span.last_reader);
+        }
+
+        span.last_reader = step.pass;
+    }
+}
+
+// Checks defined contents before emitting a barrier or changing the interval's history.
+Result<void> apply(Plan& plan, Span& span, const UseStep& step) {
+    const detail::Use& use = step.use;
+
+    // A clear supplies defined attachment contents before a read/write operation.
+    if (detail::reads(use.state.access) && !span.defined && use.load != Load::Clear) {
+        return unexpected(
+            Error{"read of unwritten contents: " + plan.resources[use.resource].name}
+        );
+    }
+
+    note_producer(span, step);
+    order(plan, span, use, step.pass);
+    const bool layout_change = span.state.layout != use.state.layout;
+
+    add_barrier(plan, span, step, layout_change);
 
     State after = use.state;
 
@@ -147,23 +187,7 @@ Result<void> apply(
         after.stages = after.stages | span.state.stages;
     }
 
-    // A writer replaces the contents and completes the previous reader history.
-    if (detail::writes(use.state.access)) {
-        span.writer = pass;
-        span.last_reader.reset();
-        span.earlier_readers.clear();
-        span.defined = use.store != Store::Discard
-                       && (use.load == Load::Clear || !use.partial_write
-                           || (use.load != Load::Discard && span.defined));
-    } else if (plan.resources[use.resource].last != pass && span.last_reader != pass) {
-        // The previous last reader joins the earlier readers before this pass takes its place.
-        if (span.last_reader) {
-            span.earlier_readers.push_back(*span.last_reader);
-        }
-
-        span.last_reader = pass;
-    }
-
+    advance_history(plan, span, step);
     span.state = after;
     span.accessed = true;
 
@@ -182,14 +206,9 @@ std::size_t split_span(std::vector<Span>& spans, std::size_t index, std::uint64_
 }
 
 // Updates touched intervals in place, copying history only when a boundary splits a span.
-Result<void> apply_range(
-    Plan& plan,
-    std::vector<Span>& spans,
-    const detail::Use& use,
-    unsigned pass,
-    Stage reader_scope,
-    Producers* producers
-) {
+Result<void> apply_range(Plan& plan, std::vector<Span>& spans, const UseStep& step) {
+    const detail::Use& use = step.use;
+
     const auto first = std::upper_bound(
         spans.begin(), spans.end(), use.begin, [](std::uint64_t begin, const Span& span) {
             return begin < span.end;
@@ -210,8 +229,7 @@ Result<void> apply_range(
         }
 
         // The first failing span stops the walk.
-        if (auto applied = apply(plan, spans[index], use, pass, reader_scope, producers);
-            !applied) {
+        if (auto applied = apply(plan, spans[index], step); !applied) {
             return unexpected(applied.error());
         }
     }
@@ -268,7 +286,7 @@ Result<void> apply_use(
     if (!history.repeated && (!image || image->initial_ranges.empty())) {
         auto span = imported_span(resource, use.begin, use.end);
 
-        return apply(plan, span, use, pass, scope, producers);
+        return apply(plan, span, {use, pass, scope, producers});
     }
 
     // The first repeated use of a resource builds its spans from the import.
@@ -276,7 +294,7 @@ Result<void> apply_use(
         initialise_spans(resource, history.spans);
     }
 
-    return apply_range(plan, history.spans, use, pass, scope, producers);
+    return apply_range(plan, history.spans, {use, pass, scope, producers});
 }
 
 // Normalises all declarations before planning any barriers.
@@ -548,6 +566,104 @@ void rebind_plan(Plan& plan, const Graph& graph) {
         std::ranges::copy(passes[index].buffers, pass.buffers.begin());
     }
 }
+
+// Copies each declared pass's name, kind and separation into `plan`; whether any pass may be
+// culled, or the error of a pass declared out of place.
+Result<bool> name_passes(std::span<const Pass> passes, Plan& plan) {
+    bool exporting = false;
+    bool can_cull = false;
+
+    // Preserve the renderer's declared order while deriving resource-specific dependencies.
+    for (unsigned index = 0; index < passes.size(); ++index) {
+        const auto& pass = passes[index];
+
+        // Exports are boundary contracts; later work would invalidate their advertised states.
+        if (pass.name.empty() || (pass.kind != PassKind::Work && pass.kind != PassKind::Export)
+            || (exporting && pass.kind != PassKind::Export)) {
+            return unexpected(Error{"unnamed pass or work declared after resource exports"});
+        }
+
+        exporting = pass.kind == PassKind::Export;
+        auto& planned = plan.passes[index];
+
+        planned.name = pass.name;
+        planned.kind = pass.kind;
+        planned.separate = pass.separate;
+        planned.culled = false;
+        can_cull |= pass.kind == PassKind::Work && pass.cull_if_unused;
+    }
+
+    return can_cull;
+}
+
+// Fills `plan`'s owner, resources and pass slots from `graph`, keeping its declarations when
+// `retention` asks.
+void start_plan(Plan& plan, const Graph& graph, DeclarationRetention retention) {
+    const auto imports = graph.resources();
+
+    plan.owner = graph.owner();
+    plan.culled_passes = 0;
+    plan.resources.assign(imports.begin(), imports.end());
+    plan.passes.resize(graph.passes().size());
+
+    // Normal recording avoids copying diagnostic declarations on every subgraph compilation.
+    if (retention == DeclarationRetention::Retain) {
+        plan.declarations.assign(graph.passes().begin(), graph.passes().end());
+    } else {
+        plan.declarations.clear();
+    }
+}
+
+// Culls the passes nothing uses and plans the barriers again without them.
+Result<void> cull_and_replan(Plan& plan, std::span<const Pass> passes, CompileScratch& scratch) {
+    cull_unused(plan, passes, scratch.producers);
+
+    // Plan again without the culled passes.
+    if (plan.culled_passes != 0) {
+        return plan_barriers(plan, scratch, nullptr);
+    }
+
+    return {};
+}
+
+// Whether `plan`, cached, has the same passes and imports as `graph`; `rebind` compares only the
+// imports' shapes and entry states.
+bool plan_matches(const Plan* plan, const Graph& graph, bool rebind) {
+    const Plan* rebound = rebind ? plan : nullptr;
+
+    // Entry contents and layouts can change even when the allocations and passes are stable.
+    return plan
+           && std::ranges::equal(
+               plan->declarations,
+               graph.passes(),
+               [rebound](const Pass& a, const Pass& b) { return same_pass(a, b, rebound); }
+           )
+           && std::ranges::equal(
+               plan->resources, graph.resources(), [rebind](const Resource& a, const Resource& b) {
+                   return rebind ? same_import_state(a, b)
+                                 : a.name == b.name && a.description == b.description;
+               }
+           );
+}
+
+// Takes a matching cached plan for this recording: checks its handles are the graph's own, and
+// gives a borrowed plan the graph's keys, owner and buffer ranges.
+Result<void> claim_match(Plan& plan, const Graph& graph, bool rebind) {
+    // A matching plan still needs this recording's handles to be its own.
+    for (const auto& pass : graph.passes()) {
+        // The first handle from another recording fails the lookup.
+        if (auto owned = graph.validate_handles(pass); !owned) {
+            return unexpected(owned.error());
+        }
+    }
+
+    // A borrowed plan takes this recording's keys, owner and buffer ranges.
+    if (rebind) {
+        rebind_plan(plan, graph);
+    }
+
+    return {};
+}
 }  // namespace
 
 Result<Plan> Graph::compile(DeclarationRetention retention) const {
@@ -571,19 +687,7 @@ Result<void> Graph::compile_into(Plan& plan, DeclarationRetention retention) con
         return unexpected(Error{"frame graph has too many passes"});
     }
 
-    const auto imports = resources();
-
-    plan.owner = m_owner;
-    plan.culled_passes = 0;
-    plan.resources.assign(imports.begin(), imports.end());
-    plan.passes.resize(m_passes.size());
-
-    // Normal recording avoids copying diagnostic declarations on every subgraph compilation.
-    if (retention == DeclarationRetention::Retain) {
-        plan.declarations = m_passes;
-    } else {
-        plan.declarations.clear();
-    }
+    start_plan(plan, *this, retention);
 
     // Compilation invokes no recording callbacks. The scratch holds no bindings or plan data.
     thread_local CompileScratch scratch;
@@ -591,31 +695,17 @@ Result<void> Graph::compile_into(Plan& plan, DeclarationRetention retention) con
 
     // Bad declarations stop the compile before any barrier is planned.
     if (!normalized) {
-        return normalized;
+        return unexpected(normalized.error());
     }
 
-    bool exporting = false;
-    bool can_cull = false;
+    const auto named = name_passes(m_passes, plan);
 
-    // Preserve the renderer's declared order while deriving resource-specific dependencies.
-    for (unsigned index = 0; index < m_passes.size(); ++index) {
-        const auto& pass = m_passes[index];
-
-        // Exports are boundary contracts; later work would invalidate their advertised states.
-        if (pass.name.empty() || (pass.kind != PassKind::Work && pass.kind != PassKind::Export)
-            || (exporting && pass.kind != PassKind::Export)) {
-            return unexpected(Error{"unnamed pass or work declared after resource exports"});
-        }
-
-        exporting = pass.kind == PassKind::Export;
-        auto& planned = plan.passes[index];
-
-        planned.name = pass.name;
-        planned.kind = pass.kind;
-        planned.separate = pass.separate;
-        planned.culled = false;
-        can_cull |= pass.kind == PassKind::Work && pass.cull_if_unused;
+    // A pass declared out of place stops the compile.
+    if (!named) {
+        return unexpected(named.error());
     }
+
+    const bool can_cull = *named;
 
     // Validate the original graph even when some work will be discarded.
     scratch.producers.clear();
@@ -623,19 +713,14 @@ Result<void> Graph::compile_into(Plan& plan, DeclarationRetention retention) con
 
     // A hazard or a read of unwritten contents fails the compile.
     if (!validated) {
-        return validated;
+        return unexpected(validated.error());
     }
 
     // Opt-in passes are culled only after the full graph has been checked.
     if (can_cull) {
-        cull_unused(plan, m_passes, scratch.producers);
-
-        // Plan again without the culled passes.
-        if (plan.culled_passes != 0) {
-            // Culled work contributes no barriers, dependencies or resource lifetimes.
-            if (auto rebuilt = plan_barriers(plan, scratch, nullptr); !rebuilt) {
-                return rebuilt;
-            }
+        // Culled work contributes no barriers, dependencies or resource lifetimes.
+        if (auto rebuilt = cull_and_replan(plan, m_passes, scratch); !rebuilt) {
+            return rebuilt;
         }
     }
 
@@ -683,41 +768,16 @@ Result<PlanCache::Entry*> PlanCache::find_or_compile(const Graph& graph, Imports
             oldest = &entry;
         }
 
-        const auto& plan = entry.plan;
         const bool rebind = imports == Imports::Rebind && !entry.shared;
-        const Plan* rebound = rebind ? plan.get() : nullptr;
-
-        // Entry contents and layouts can change even when the allocations and passes are stable.
-        const bool matches =
-            plan
-            && std::ranges::equal(
-                plan->declarations,
-                graph.passes(),
-                [rebound](const Pass& a, const Pass& b) { return same_pass(a, b, rebound); }
-            )
-            && std::ranges::equal(
-                plan->resources, graph.resources(), [rebind](const Resource& a, const Resource& b) {
-                    return rebind ? same_import_state(a, b)
-                                  : a.name == b.name && a.description == b.description;
-                }
-            );
 
         // A miss leaves the entry intact while the search continues.
-        if (!matches) {
+        if (!plan_matches(entry.plan.get(), graph, rebind)) {
             continue;
         }
 
-        // A matching plan still needs this recording's handles to be its own.
-        for (const auto& pass : graph.passes()) {
-            // The first handle from another recording fails the lookup.
-            if (auto owned = graph.validate_handles(pass); !owned) {
-                return unexpected(owned.error());
-            }
-        }
-
-        // A borrowed plan takes this recording's keys, owner and buffer ranges.
-        if (rebind) {
-            rebind_plan(*plan, graph);
+        // A handle from another recording fails the lookup.
+        if (auto claimed = claim_match(*entry.plan, graph, rebind); !claimed) {
+            return unexpected(claimed.error());
         }
 
         const profiling::Zone reused("Reuse validated graph plan");

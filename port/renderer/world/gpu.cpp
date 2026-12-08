@@ -207,6 +207,7 @@ void Mesh::create(
     // Describe each attribute in the vertex array.
     for (const Attribute& a : attributes) {
         glEnableVertexAttribArray(a.location);
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes the attribute's offset as a pointer
         const auto* offset = reinterpret_cast<const void*>(a.offset);
 
         // Integer attributes reach the shader unconverted; the rest as floats.
@@ -299,16 +300,12 @@ void Mesh::release() {
 
 // ---- Shaders ----
 
-bool build_world_shader(
-    Shader& shader,
-    std::string_view name,
-    std::string_view vertex,
-    std::string_view fragment,
-    std::initializer_list<std::string_view> parts,
-    std::string& error
-) {
+bool build_world_shader(Shader& shader, const WorldShaderSources& sources, std::string& error) {
+    const std::string vertex = compose(sources.vertex, sources.parts);
+    const std::string fragment = compose(sources.fragment, sources.parts);
+
     // A shader that does not build fails the whole call.
-    if (!shader.build(name, compose(vertex, parts), compose(fragment, parts), error)) {
+    if (!shader.build(sources.name, vertex, fragment, error)) {
         return false;
     }
 
@@ -348,7 +345,7 @@ unsigned SamplerCache::get(const SamplerState& state) {
     };
     glSamplerParameteri(s, GL_TEXTURE_WRAP_S, wrap(state.clamp_s));
     glSamplerParameteri(s, GL_TEXTURE_WRAP_T, wrap(state.clamp_t));
-    GLenum mag = state.nearest ? GL_NEAREST : GL_LINEAR;
+    const GLenum mag = state.nearest ? GL_NEAREST : GL_LINEAR;
     GLenum min = mag;
 
     // A mipmapped texture filters within the nearest level.

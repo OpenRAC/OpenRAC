@@ -89,6 +89,128 @@ void set_blend(OverlayBlend blend) {
     }
 }
 
+// Returns each run's texture (0 for a picture that is gone), looked up or made in `textures`, and
+// lists in `sampled` each texture the runs sample, once.
+std::vector<unsigned> run_textures(
+    OverlayTextures& textures,
+    std::span<const OverlayBatch> batches,
+    std::vector<RasterTexture>& sampled
+) {
+    std::vector<unsigned> runs(batches.size(), 0);
+
+    // Each run's texture is looked up, or made, before the pass.
+    for (std::size_t i = 0; i < batches.size(); ++i) {
+        unsigned mips = 1;
+
+        runs[i] = textures.texture(batches[i].image, mips);
+
+        // Each texture the runs sample is listed once for the pass.
+        if (runs[i] != 0
+            && std::ranges::find(sampled, runs[i], &RasterTexture::name) == sampled.end()) {
+            sampled.push_back({runs[i], mips});
+        }
+    }
+
+    return runs;
+}
+
+// Sets all of the state the triangles depend on, whatever the frame left: `framebuffer`, `width`
+// by `height`, no scissor, depth, stencil or culling, every channel written and blending on.
+void set_overlay_state(unsigned framebuffer, int width, int height) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+    glViewport(0, 0, width, height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glEnable(GL_BLEND);
+}
+
+// Uploads `vertices` into `buffer`, lays them out in `vao` for `shader` and binds texture unit 0
+// for it, with no sampler object.
+void upload_vertices(
+    const Shader& shader, unsigned vao, unsigned buffer, std::span<const OverlayVertex> vertices
+) {
+    shader.use();
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(vertices.size_bytes()),
+        vertices.data(),
+        GL_STREAM_DRAW
+    );
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+    const auto stride = static_cast<GLsizei>(sizeof(OverlayVertex));
+
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, nullptr);
+    glVertexAttribPointer(
+        1,
+        2,
+        GL_FLOAT,
+        GL_FALSE,
+        stride,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a buffer offset as a pointer
+        reinterpret_cast<const void*>(offsetof(OverlayVertex, u))
+    );
+    glVertexAttribPointer(
+        2,
+        4,
+        GL_UNSIGNED_BYTE,
+        GL_TRUE,
+        stride,
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a buffer offset as a pointer
+        reinterpret_cast<const void*>(offsetof(OverlayVertex, rgba))
+    );
+    glUniform1i(shader.uniform("tex_T0"), 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindSampler(0, 0);
+}
+
+// Draws the runs in order, so later ones draw over earlier ones, each with its texture from
+// `textures` and its blend; a run that is empty, has no picture or reaches past `vertex_count` is
+// skipped.
+void draw_runs(
+    std::span<const OverlayBatch> batches,
+    const std::vector<unsigned>& textures,
+    std::size_t vertex_count
+) {
+    bool blend_set = false;
+    OverlayBlend blend = OverlayBlend::Alpha;
+    unsigned bound = 0;
+
+    // The runs are drawn in order, so later ones draw over earlier ones.
+    for (std::size_t i = 0; i < batches.size(); ++i) {
+        const OverlayBatch& batch = batches[i];
+
+        // An empty run, a run with no picture or one past the vertices is skipped.
+        if (batch.count == 0 || textures[i] == 0
+            || static_cast<std::size_t>(batch.first) + batch.count > vertex_count) {
+            continue;
+        }
+
+        // The texture is bound again only when the run's picture differs.
+        if (textures[i] != bound) {
+            glBindTexture(GL_TEXTURE_2D, textures[i]);
+            bound = textures[i];
+        }
+
+        // The blend is set again only when the run's blend differs.
+        if (!blend_set || batch.blend != blend) {
+            set_blend(batch.blend);
+            blend = batch.blend;
+            blend_set = true;
+        }
+
+        glDrawArrays(
+            GL_TRIANGLES, static_cast<GLint>(batch.first), static_cast<GLsizei>(batch.count)
+        );
+    }
+}
+
 }  // namespace
 
 bool OverlayDraw::ready() {
@@ -195,94 +317,16 @@ void OverlayDraw::draw(
     m_textures.sweep();
     // Every picture the runs sample, made before the pass (uploads belong outside it); a run whose
     // picture is gone is left out.
-    std::vector<unsigned> run_textures(batches.size(), 0);
     std::vector<RasterTexture> sampled;
+    const std::vector<unsigned> textures = run_textures(m_textures, batches, sampled);
 
-    // Each run's texture is looked up, or made, before the pass.
-    for (std::size_t i = 0; i < batches.size(); ++i) {
-        unsigned mips = 1;
-
-        run_textures[i] = m_textures.texture(batches[i].image, mips);
-
-        // Each texture the runs sample is listed once for the pass.
-        if (run_textures[i] != 0
-            && std::ranges::find(sampled, run_textures[i], &RasterTexture::name) == sampled.end()) {
-            sampled.push_back({run_textures[i], mips});
-        }
-    }
-
-    // All of the state the triangles depend on, whatever the frame left.
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-    glViewport(0, 0, width, height);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_CULL_FACE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glEnable(GL_BLEND);
-    m_shader.use();
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_buffer);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(vertices.size_bytes()),
-        vertices.data(),
-        GL_STREAM_DRAW
-    );
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-    glEnableVertexAttribArray(2);
-    const auto stride = static_cast<GLsizei>(sizeof(OverlayVertex));
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, nullptr);
-    glVertexAttribPointer(
-        1, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(OverlayVertex, u))
-    );
-    glVertexAttribPointer(
-        2,
-        4,
-        GL_UNSIGNED_BYTE,
-        GL_TRUE,
-        stride,
-        reinterpret_cast<const void*>(offsetof(OverlayVertex, rgba))
-    );
-    glUniform1i(m_shader.uniform("tex_T0"), 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindSampler(0, 0);
+    set_overlay_state(framebuffer, width, height);
+    upload_vertices(m_shader, m_vao, m_buffer, vertices);
     const RasterBuffer geometry{m_buffer, vertices.size_bytes()};
 
     // Upload and vertex layout are complete before the pass borrows the buffer.
     raster_pass("mod overlay", {framebuffer, width, height}, {{&geometry, 1}, sampled}, [&] {
-        bool blend_set = false;
-        OverlayBlend blend = OverlayBlend::Alpha;
-        unsigned bound = 0;
-
-        // The runs are drawn in order, so later ones draw over earlier ones.
-        for (std::size_t i = 0; i < batches.size(); ++i) {
-            const OverlayBatch& batch = batches[i];
-
-            // An empty run, a run with no picture or one past the vertices is skipped.
-            if (batch.count == 0 || run_textures[i] == 0
-                || static_cast<std::size_t>(batch.first) + batch.count > vertices.size()) {
-                continue;
-            }
-
-            // The texture is bound again only when the run's picture differs.
-            if (run_textures[i] != bound) {
-                glBindTexture(GL_TEXTURE_2D, run_textures[i]);
-                bound = run_textures[i];
-            }
-
-            // The blend is set again only when the run's blend differs.
-            if (!blend_set || batch.blend != blend) {
-                set_blend(batch.blend);
-                blend = batch.blend;
-                blend_set = true;
-            }
-            glDrawArrays(
-                GL_TRIANGLES, static_cast<GLint>(batch.first), static_cast<GLsizei>(batch.count)
-            );
-        }
+        draw_runs(batches, textures, vertices.size());
     });
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindVertexArray(0);

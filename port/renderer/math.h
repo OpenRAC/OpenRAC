@@ -82,8 +82,12 @@ inline Vec3 normalize(const Vec3& v) {
 
 // Inverts an affine transform, preserving nonuniform scale; singular frames cannot host gizmos.
 inline std::optional<Mat4> inverse_affine(const Mat4& m) {
-    const Vec3 a{m[0], m[1], m[2]}, b{m[4], m[5], m[6]}, c{m[8], m[9], m[10]};
-    const auto x = cross(b, c), y = cross(c, a), z = cross(a, b);
+    const Vec3 a{m[0], m[1], m[2]};
+    const Vec3 b{m[4], m[5], m[6]};
+    const Vec3 c{m[8], m[9], m[10]};
+    const auto x = cross(b, c);
+    const auto y = cross(c, a);
+    const auto z = cross(a, b);
     const float determinant = dot(a, x);
 
     // A zero scale has no inverse and must not yield NaN light positions.
@@ -177,6 +181,7 @@ inline Mat4 perspective_reversed(float fov_y, float aspect, float near_z, float 
 // perspective_reversed with a frustum that need not be centred (a headset's eye, OpenXR's
 // XrFovf): the angles of its left, right, top and bottom edges from straight ahead, in radians
 // (left and down negative).
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, OpenXR's four angles and two planes
 inline Mat4 perspective_off_centre_reversed(
     float angle_left, float angle_right, float angle_up, float angle_down, float near_z, float far_z
 ) {
@@ -211,7 +216,10 @@ inline Mat4 perspective_off_centre_reversed(
 inline Mat4 eye_view(
     const Mat4& view, const Vec3& position, const std::array<float, 4>& orientation
 ) {
-    const float x = orientation[0], y = orientation[1], z = orientation[2], w = orientation[3];
+    const float x = orientation[0];
+    const float y = orientation[1];
+    const float z = orientation[2];
+    const float w = orientation[3];
 
     // The eye's rotation, transposed (its inverse), column-major.
     const Mat4 inverse_rotation = {

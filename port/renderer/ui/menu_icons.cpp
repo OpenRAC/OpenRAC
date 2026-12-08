@@ -41,6 +41,33 @@ State& state() {
     return s;
 }
 
+// Copies an icon's two inks from `raster` (two coverage bytes a pixel) into the alpha of
+// `pixels`, a texture `width` wide: the white ink in the cell at (cx, cy), the accent in the next.
+void copy_inks(
+    const std::vector<std::uint8_t>& raster,
+    int cx,
+    int cy,
+    int width,
+    std::vector<std::uint8_t>& pixels
+) {
+    // The white ink goes in the first cell, the accent in the second.
+    for (int ink = 0; ink < 2; ++ink) {
+        // Each row of the icon's cell.
+        for (int y = 0; y < kCell; ++y) {
+            // Each pixel of the row takes that ink's coverage as its alpha.
+            for (int x = 0; x < kCell; ++x) {
+                const std::size_t from = (static_cast<std::size_t>(y) * kCell + x) * 2;
+
+                const std::size_t to = (static_cast<std::size_t>(cy + y) * width + cx
+                                        + static_cast<std::size_t>(ink) * kStride + x)
+                                       * 4;
+                pixels[to + 3] = raster[from + static_cast<std::size_t>(ink)];
+            }
+        }
+    }
+}
+
+// Draws every icon held into the texture, two cells each, and notes where each is.
 void make_texture() {
     State& s = state();
 
@@ -82,21 +109,7 @@ void make_texture() {
         const int cx = (index % kColumns) * 2 * kStride + kGutter;
         const int cy = (index / kColumns) * kStride + kGutter;
 
-        // The white ink goes in the first cell, the accent in the second.
-        for (int ink = 0; ink < 2; ++ink) {
-            // Each row of the icon's cell.
-            for (int y = 0; y < kCell; ++y) {
-                // Each pixel of the row takes that ink's coverage as its alpha.
-                for (int x = 0; x < kCell; ++x) {
-                    const std::size_t from = (static_cast<std::size_t>(y) * kCell + x) * 2;
-
-                    const std::size_t to =
-                        (static_cast<std::size_t>(cy + y) * width + cx + ink * kStride + x) * 4;
-                    pixels[to + 3] = raster[from + static_cast<std::size_t>(ink)];
-                }
-            }
-        }
-
+        copy_inks(raster, cx, cy, width, pixels);
         s.icons[name] = Icon{cell(cx, cy), cell(cx + kStride, cy)};
         ++index;
     }

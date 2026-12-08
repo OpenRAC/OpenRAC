@@ -78,8 +78,12 @@ struct State {
     std::unique_ptr<shader_variants::Context> variants;
 };
 
-// The cache of the current GL context. Only the render thread touches it.
-State g;
+// Returns the cache of the current GL context. Only the render thread touches it.
+State& state() {
+    static State s;
+
+    return s;
+}
 
 // Returns GL's string `name`, or an empty string when the driver gives none.
 std::string gl_string(GLenum name) {
@@ -121,12 +125,12 @@ void prune(const std::filesystem::path& root) {
 // Decides, once per context, whether programs are kept, and where.
 void decide() {
     // The answer is kept until reset().
-    if (g.decided) {
+    if (state().decided) {
         return;
     }
 
-    g.decided = true;
-    g.on = false;
+    state().decided = true;
+    state().on = false;
     const std::optional<std::string_view> chosen = env::value(env::Var::GlProgramCache);
 
     // The variable's "off" values turn the cache off.
@@ -151,21 +155,21 @@ void decide() {
         return;
     }
 
-    g.on = true;
+    state().on = true;
     const std::filesystem::path root = chosen && !chosen->empty() ? std::filesystem::path(*chosen)
                                                                   : cache_folder() / "gl_programs";
     // The driver as it names itself: a binary is its own, for this version of it.
     const std::string driver = gl_string(GL_VENDOR) + '\n' + gl_string(GL_RENDERER) + '\n'
                                + gl_string(GL_VERSION) + '\n'
                                + gl_string(GL_SHADING_LANGUAGE_VERSION);
-    g.folder = root / std::format("{:016x}", fnv1a(driver, 0xCBF29CE484222325ull));
+    state().folder = root / std::format("{:016x}", fnv1a(driver, 0xCBF29CE484222325ull));
     prune(root);
-    log::verbose("OpenGL program cache: {}", g.folder.string());
+    log::verbose("OpenGL program cache: {}", state().folder.string());
 }
 
 // Returns the path of the file kept under `name`.
 std::filesystem::path file_of(std::uint64_t name) {
-    return g.folder / std::format("{:016x}.bin", name);
+    return state().folder / std::format("{:016x}.bin", name);
 }
 
 // Returns the `T` stored at byte `at` of `bytes`, in the machine's order. The caller checks the
@@ -221,7 +225,7 @@ std::optional<Entry> read_file(std::uint64_t name) {
 void write_file(std::uint64_t name, const Entry& e) {
     std::error_code ec;
 
-    std::filesystem::create_directories(g.folder, ec);
+    std::filesystem::create_directories(state().folder, ec);
     const std::filesystem::path path = file_of(name);
 
     const std::filesystem::path temporary =
@@ -279,7 +283,7 @@ Key key(std::string_view vertex, std::string_view fragment) {
 
 bool enabled() {
     decide();
-    return g.on;
+    return state().on;
 }
 
 GLuint load(const Key& key) {
@@ -288,10 +292,10 @@ GLuint load(const Key& key) {
         return 0;
     }
 
-    auto found = g.memory.find(key.name);
+    auto found = state().memory.find(key.name);
 
     // A key not yet in memory is read from its file and kept there.
-    if (found == g.memory.end()) {
+    if (found == state().memory.end()) {
         std::optional<Entry> saved = read_file(key.name);
 
         // No whole save on disk: the program is compiled.
@@ -305,7 +309,7 @@ GLuint load(const Key& key) {
         std::filesystem::last_write_time(
             file_of(key.name), std::filesystem::file_time_type::clock::now(), ec
         );
-        found = g.memory.emplace(key.name, std::move(*saved)).first;
+        found = state().memory.emplace(key.name, std::move(*saved)).first;
     }
 
     const Entry& e = found->second;
@@ -331,15 +335,15 @@ GLuint load(const Key& key) {
         while (glGetError() != GL_NO_ERROR) {
         }
 
-        g.memory.erase(found);
+        state().memory.erase(found);
         std::error_code ec;
 
         std::filesystem::remove(file_of(key.name), ec);
-        ++g.counts.refused;
+        ++state().counts.refused;
         return 0;
     }
 
-    ++g.counts.loaded;
+    ++state().counts.loaded;
 
     return program;
 }
@@ -381,39 +385,40 @@ void store(const Key& key, GLuint program) {
 
     e.binary.resize(static_cast<std::size_t>(written));
     write_file(key.name, e);
-    g.memory[key.name] = std::move(e);
-    ++g.counts.compiled;
+    state().memory[key.name] = std::move(e);
+    ++state().counts.compiled;
 }
 
 Counts counts() {
-    return g.counts;
+    return state().counts;
 }
 
 void reset() {
-    auto variants = std::move(g.variants);
+    auto variants = std::move(state().variants);
 
-    g = State{};
-    g.variants = std::move(variants);
+    state() = State{};
+    state().variants = std::move(variants);
 }
 
 shader_variants::Context& variant_context() {
     // The cache state owns the registry; callbacks borrow it only on the rendering thread.
-    if (!g.variants) {
-        g.variants = std::make_unique<shader_variants::Context>();
+    if (!state().variants) {
+        state().variants = std::make_unique<shader_variants::Context>();
     }
 
-    return *g.variants;
+    return *state().variants;
 }
 
 std::vector<std::vector<int>> feature_sets(const Key& key, std::size_t modes) {
     decide();
 
     // A driver without program binaries never writes a feature manifest.
-    if (!g.on) {
+    if (!state().on) {
         return {};
     }
 
-    constexpr std::uintmax_t kManifestBytes = 64 * 1024;  // Bounds untrusted cache input.
+    constexpr std::uintmax_t kManifestBytes =
+        std::uintmax_t{64} * 1024;  // Bounds untrusted cache input.
     const auto path = file_of(key.name).string() + ".variants";
     std::error_code error;
     const auto bytes = std::filesystem::file_size(path, error);
@@ -454,7 +459,7 @@ void note_feature_set(const Key& key, const std::vector<int>& values) {
     auto sets = feature_sets(key, values.size());
 
     // Disabled caches and repeated observations need no disk write.
-    if (!g.on || std::ranges::find(sets, values) != sets.end()) {
+    if (!state().on || std::ranges::find(sets, values) != sets.end()) {
         return;
     }
 
@@ -466,7 +471,7 @@ void note_feature_set(const Key& key, const std::vector<int>& values) {
     sets.push_back(values);
     std::error_code error;
 
-    std::filesystem::create_directories(g.folder, error);
+    std::filesystem::create_directories(state().folder, error);
 
     // A read-only cache does not prevent an exact variant from drawing.
     if (error) {

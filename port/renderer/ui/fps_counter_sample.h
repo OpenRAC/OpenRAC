@@ -27,13 +27,13 @@ struct FrameSample {
     }
 
     // Returns presentations per second, or zero before the first complete interval.
-    double fps() const { return seconds > 0 ? frames / seconds : 0; }
+    [[nodiscard]] double fps() const { return seconds > 0 ? frames / seconds : 0; }
 
     // Returns the mean whole-frame milliseconds, including swap and pacing waits.
-    double frame_ms() const { return frames > 0 ? seconds * 1000.0 / frames : 0; }
+    [[nodiscard]] double frame_ms() const { return frames > 0 ? seconds * 1000.0 / frames : 0; }
 
     // Returns elapsed milliseconds per displayed frame with only swap time removed.
-    double cpu_ms() const { return frames > 0 ? cpu_seconds * 1000.0 / frames : 0; }
+    [[nodiscard]] double cpu_ms() const { return frames > 0 ? cpu_seconds * 1000.0 / frames : 0; }
 };
 
 }  // namespace openrac::renderer::ui::fps_counter

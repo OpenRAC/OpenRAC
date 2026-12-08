@@ -55,11 +55,11 @@ struct WorldFog {
     };
 
     // Returns UpdateViewContext's terms for these values.
-    Terms terms() const;
+    [[nodiscard]] Terms terms() const;
 
     // F for a depth in integer units, as the tfrag program computes it
     // (0..255, before the truncation).
-    float vertex_f(float depth_int) const;
+    [[nodiscard]] float vertex_f(float depth_int) const;
 };
 
 // The four floats the shaders read (WorldView.fog_params): slope, offset,

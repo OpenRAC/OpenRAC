@@ -66,6 +66,24 @@ private:
         std::vector<Part> parts;           // its parts
     };
 
+    // Uploads each class's parts as meshes.
+    void load_classes(std::span<const TieClass> classes);
+    // Packs and uploads each instance's record, and notes the draws each of its parts needs.
+    void load_instances();
+    // Notes the draws each part of instance `index`'s class needs, from its slots' alpha.
+    void note_part_draws(std::size_t index);
+    // Empties last frame's instance lists.
+    void clear_lists();
+    // Runs TieProc's cull and LOD for each instance and files the visible ones into part lists;
+    // returns the frame record buffer's words.
+    std::vector<std::uint32_t> cull_instances(const WorldFrame& frame, const WorldCamera& cam);
+    // Files visible instance `index` of class `cls` into each list its parts' draws need.
+    void file_instance(Class& cls, std::size_t index);
+    // Draws each part once per non-empty list, instanced over that list.
+    void draw_lists(WorldContext& ctx, RenderState& state);
+    // Draws `part` once per non-empty list, with its texture bound.
+    void draw_part(WorldContext& ctx, RenderState& state, Part& part, int max_level_uniform);
+
     Shader m_shader;                       // the tie program
     WorldConstants m_constants;            // the loaded level's constants
     std::vector<Class> m_classes;          // one per tie class

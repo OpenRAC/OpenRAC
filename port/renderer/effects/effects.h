@@ -117,17 +117,19 @@ class EffectMaterial {
 public:
     virtual ~EffectMaterial() = default;
     // Returns the fragment source added to the effect shader.
-    virtual std::string fragment_source() const = 0;
+    [[nodiscard]] virtual std::string fragment_source() const = 0;
 
     // Returns the vertex source added to the effect shader; empty keeps the plain vertex stage.
-    virtual std::string vertex_source() const { return {}; }
+    [[nodiscard]] virtual std::string vertex_source() const { return {}; }
 
     // Optional exact specialisation for surface-zero quads using the unextended effect vertex.
     // Providers opt in only when that vertex and this fragment preserve their full quad behaviour.
-    virtual std::optional<std::string> quad_fragment_source() const { return std::nullopt; }
+    [[nodiscard]] virtual std::optional<std::string> quad_fragment_source() const {
+        return std::nullopt;
+    }
 
     // The same specialisation is exact for surface-zero strips with UV animation disabled.
-    virtual bool plain_strips_supported() const { return false; }
+    [[nodiscard]] virtual bool plain_strips_supported() const { return false; }
 
     // Binds the material's inputs for the quads; by default as bind does for surface 0.
     virtual void bind_quads(
@@ -151,7 +153,7 @@ public:
 
     // Opts into deferred snapshot and draw recording after material simulation and geometry
     // preparation.
-    virtual bool prepares_colour_chain() const { return false; }
+    [[nodiscard]] virtual bool prepares_colour_chain() const { return false; }
 
     // Publish per-pass counters after drawing, avoiding work on every material bind.
     virtual void finish_pass() {}
@@ -248,21 +250,46 @@ private:
     // sparks paging two images through one block): each run is then one draw, its second texture
     // on kPairUnit, picked per vertex (Vertex::pair). Empty when this frame cannot pair.
     std::vector<QuadPair> pair_quads(const FrameInput& input, RenderState& state) const;
-    // Binds a pair run's second texture on kPairUnit with TEX1's filtering and CLAMP's wrapping.
-    void bind_pair_texture(
-        RenderState& state,
-        std::uint64_t tex0,
-        std::uint64_t tex1,
-        std::uint64_t clamp,
-        std::uint32_t tbp,
-        std::uint32_t cbp
-    );
+
+    // A run of quads pair_quads is growing, and the pairs it has given so far.
+    struct PairRun {
+        std::vector<QuadPair> pairs;              // Per quad of the frame: its pair run, or none.
+        std::vector<std::size_t> quads;           // The run's quads, by index.
+        std::array<std::uint32_t, 2> textures{};  // Its two textures (second 0: none yet).
+        AlphaScale scale{};                       // Its first texture's alpha scale.
+    };
+
+    // Whether this frame's quads may go in pair runs (pair_quads).
+    [[nodiscard]] bool pairs_allowed(const FrameInput& input, RenderState& state) const;
+    // A quad's own texture: a pool key past the GS's blocks, placed before rendering, not
+    // animated; none for a quad that cannot be paired.
+    static std::optional<TextureHandle> own_texture(const EffectQuad& q, RenderState& state);
+    // Gives the quads of `run` their pair when it has two textures, and starts an empty run.
+    static void close_pair_run(PairRun& run, std::span<const EffectQuad> effects);
+    // Grows the frame's runs into `run`; true when any run had two textures.
+    bool grow_pair_runs(const FrameInput& input, RenderState& state, PairRun& run) const;
+    // A batch's GS state as draw_prepared keys it (effects_draw.cpp).
+    struct DrawState;
+    // The steps of one draw_prepared and what they share (effects_draw.cpp).
+    struct DrawPass;
+
+    // Binds the second texture of `wanted`'s pair run (its `pair`, with its CLUT block) on
+    // kPairUnit with its TEX1's filtering and CLAMP's wrapping.
+    void bind_pair_texture(RenderState& state, const DrawState& wanted);
 
     // Queues scene snapshots and their colour consumers, or retains immediate unknown materials.
     void record_colour(
         const FrameInput& input,
         RenderState& state,
         const std::shared_ptr<const PreparedEffects>& prepared
+    );
+    // record_colour's callback: the scene snapshot and frame copy the draws read, then the draws,
+    // in a colour pass of their own when `shared`.
+    void record_draws(
+        const FrameInput& input,
+        RenderState& state,
+        const std::shared_ptr<const PreparedEffects>& prepared,
+        bool shared
     );
     // Records the existing fused GS batching loop with prepared, frame-owned geometry.
     // Hot path: keeps the size and nesting of effect batching, which keeps the draw and upload
@@ -281,6 +308,43 @@ private:
     void use_shader(Shader& shader, const Mat4& view_projection, const Mat4& view);
     // Binds `vao` to the vertex buffer's attributes, starting at vertex `first`.
     void bind_vertex_stream(unsigned vao, std::size_t first);
+
+    // init's steps: the effect shader (false when not even the plain one builds), the quads'
+    // shader from a material's plain source, the alpha-tested quads' and the untextured quads'.
+    bool build_effect_shader(const std::string& original_fragment, std::string& error);
+    void build_quad_shader(const std::string& original_fragment, std::string& error);
+    void build_tested_shader(const std::string& tested_fragment, std::string& error);
+    void build_untextured_shader(std::string& error);
+
+    // render's steps: whether this part draws quads; the material's preparation; the pass's GL
+    // state; a strip's vertex; the strips' and quads' triangles into m_vertices; their upload.
+    [[nodiscard]] bool draws_quads(const FrameInput& input) const;
+    void prepare_material(const FrameInput& input);
+    void begin_colour_pass(const FrameInput& input, const RenderState& state);
+    struct Vertex;
+    static Vertex vertex_of(const EffectVertex& e);
+    void append_strip_triangles(
+        const EffectStrip& strip, const FrameInput& input, const RenderState& state
+    );
+    void append_strips(
+        const FrameInput& input,
+        const RenderState& state,
+        std::vector<int>& strip_counts,
+        std::vector<std::optional<EffectMesh>>& material_meshes
+    );
+    void append_quads(
+        const FrameInput& input, const RenderState& state, const std::vector<QuadPair>& quad_pairs
+    );
+    void upload_vertices(const FrameInput& input, bool quads);
+    // The strips' and quads' triangles in m_vertices, sent, and what draw_prepared needs of them.
+    PreparedEffects prepare_geometry(const FrameInput& input, RenderState& state, bool quads);
+
+    // render_depth's steps: the strips' and quads' positions, the depth pass's state, its draws
+    // (the quads from `quad_start` with the near cut).
+    void append_depth_strips(const FrameInput& input);
+    void append_depth_quads(const FrameInput& input, RenderState& state);
+    void bind_depth_pass(const FrameInput& input);
+    void draw_depth(const FrameInput& input, RenderState& state, int quad_start);
     // Grows the quad index buffer to cover at least `quads` quads.
     void reserve_quad_indices(std::size_t quads);
     // Resolves a panel drawn by the 2D renderer before this effect pass.
@@ -305,6 +369,22 @@ private:
         std::optional<unsigned> frame_copy = std::nullopt
     );
 
+    // apply's steps: an off-screen target bound in place of a pool texture; TEX0's pool texture
+    // (logged once at debug level); that texture bound with TEX1's filter and CLAMP's wrap.
+    void bind_target(
+        unsigned target,
+        const gs::Tex0& tex0,
+        std::uint64_t tex1_bits,
+        std::uint64_t clamp_bits,
+        std::uint64_t alpha_bits
+    );
+    static TextureHandle resolve_texture(
+        const gs::Tex0& tex0, std::uint64_t tex0_bits, RenderState& state
+    );
+    void bind_pool_texture(
+        TextureHandle texture, std::uint64_t tex1_bits, std::uint64_t clamp_bits, RenderState& state
+    );
+
     // The rest of apply, once the texture is bound: TEX0's TCC and TFX, the texture's alpha scale
     // (0.5 for a texture whose alpha is 0..255 with 0x80 as 1), ALPHA's blend.
     void apply_colour_state(const gs::Tex0& tex0, float scale, std::uint64_t alpha_bits);
@@ -318,6 +398,11 @@ private:
 
     // Sets the depth comparison of the next draws, when it changed.
     void set_depth_function(unsigned function);
+
+    // apply_native's steps: a native image bound with the state's filter (returns its alpha
+    // scale), and the material's blend, or none.
+    float bind_native_image(const EffectGlState& wanted, TextureHandle image, RenderState& state);
+    void apply_native_blend(const EffectState& material, bool blend);
 
     // One vertex of the shared buffer, as the effect shader reads it.
     struct Vertex {

@@ -118,7 +118,9 @@ inline constexpr GLenum GL_RGBA16F = 0x881A;
 inline constexpr GLenum GL_R11F_G11F_B10F = 0x8C3A;
 // HDR block formats used by prefiltered enhanced probe assets.
 inline constexpr GLenum GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT = 0x8E8F;
+// NOLINTNEXTLINE(readability-identifier-naming): GL's own name for the format
 inline constexpr GLenum GL_COMPRESSED_RGBA_ASTC_8x8_KHR = 0x93B7;
+// NOLINTNEXTLINE(readability-identifier-naming): GL's own name for the format
 inline constexpr GLenum GL_COMPRESSED_RGBA_ASTC_4x4_KHR = 0x93B0;
 // BC7, the block format a texture pack's KTX2 is transcoded to on desktop GPUs.
 inline constexpr GLenum GL_COMPRESSED_RGBA_BPTC_UNORM = 0x8E8C;
@@ -383,6 +385,7 @@ inline constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
 // clang-format on
 
 // Declares each listed function as a pointer `name` of type `PFN_name`; load() fills them in.
+// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,bugprone-macro-parentheses): the GL function table under GL's own names, filled by load() from the context's loader; `params` is a parameter list, not an expression
 #define OPENRAC_GL_DECLARE(ret, name, params)                                                      \
     using PFN_##name = ret(OPENRAC_GLAPI*) params;                                                 \
     extern PFN_##name name;
@@ -392,6 +395,7 @@ OPENRAC_GL_ES_OPTIONAL_FUNCTIONS(OPENRAC_GL_DECLARE)
 OPENRAC_GL_COMPUTE_FUNCTIONS(OPENRAC_GL_DECLARE)
 OPENRAC_GL_PROGRAM_BINARY_FUNCTIONS(OPENRAC_GL_DECLARE)
 #undef OPENRAC_GL_DECLARE
+// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,bugprone-macro-parentheses)
 
 // The context's loader, in SDL_GL_GetProcAddress's shape.
 using Proc = void (*)();
@@ -449,8 +453,11 @@ bool has_extension(const char* name);
 
 // Clip control from the active backend, if available. The world uses GL_ZERO_TO_ONE
 // to avoid losing far-depth precision in the usual (z + w) / 2 conversion.
+// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): GL's own name for the function, filled by load()
 using PFN_glClipControl = void(OPENRAC_GLAPI*)(GLenum origin, GLenum depth);
 extern PFN_glClipControl glClipControl;
+
+// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables)
 
 // Whether the active OpenGL or Vulkan device can clamp depth.
 inline bool depth_clamp_available() {

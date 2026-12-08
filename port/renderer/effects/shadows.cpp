@@ -29,7 +29,10 @@ namespace {
 std::optional<std::array<int, 4>> volume_area(
     const Mat4& view_projection, const std::vector<Vec3>& vertices, int width, int height
 ) {
-    float x0 = 1, y0 = 1, x1 = -1, y1 = -1;
+    float x0 = 1;
+    float y0 = 1;
+    float x1 = -1;
+    float y1 = -1;
 
     // The bounds of every vertex on the screen, in normalised device coordinates.
     for (const Vec3& v : vertices) {
@@ -44,7 +47,8 @@ std::optional<std::array<int, 4>> volume_area(
             return std::nullopt;
         }
 
-        const float x = row(0) / w, y = row(1) / w;
+        const float x = row(0) / w;
+        const float y = row(1) / w;
 
         x0 = std::min(x0, x);
         y0 = std::min(y0, y);
@@ -67,6 +71,33 @@ std::optional<std::array<int, 4>> volume_area(
     const int top = std::min(height, static_cast<int>(std::ceil(pixel(y1, height))) + 1);
 
     return std::array<int, 4>{left, bottom, std::max(0, right - left), std::max(0, top - bottom)};
+}
+
+// The frame's shadow volumes: the hero's capsules', then every caster set's.
+std::vector<Vec3> frame_volumes(const FrameInput& input) {
+    auto vertices =
+        shadow_volumes(input.shadow_capsules, input.shadow_extrusion, input.shadow_heights);
+
+    // Closed volumes count independently in the stencil, so every caster's join the one pass.
+    for (const auto& set : input.shadow_sets) {
+        const auto more = shadow_volumes(set.capsules, set.extrusion, set.heights);
+
+        vertices.insert(vertices.end(), more.begin(), more.end());
+    }
+
+    return vertices;
+}
+
+// Puts back the state the pass changed: no stencil, scissor or blend, the depth test and writes.
+void restore_state() {
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glStencilMask(0xff);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GEQUAL);
+    glDepthMask(GL_TRUE);
+    glBindVertexArray(0);
 }
 
 }  // namespace
@@ -102,21 +133,61 @@ Result<void> ShadowRenderer::record_colour(const FrameInput& input, RenderState&
     }
 }
 
+void ShadowRenderer::count_volumes(
+    const Mat4& vp, std::size_t vertex_count, const std::optional<std::array<int, 4>>& area
+) {
+    // The stencil clear and the composite stay inside the volumes' area when there is one.
+    if (area) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor((*area)[0], (*area)[1], (*area)[2], (*area)[3]);
+    } else {
+        glDisable(GL_SCISSOR_TEST);
+    }
+
+    glDisable(GL_CULL_FACE);
+    glFrontFace(GL_CCW);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GEQUAL);
+    glDepthMask(GL_FALSE);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glEnable(GL_STENCIL_TEST);
+    glStencilMask(0xff);
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);
+    glStencilFunc(GL_ALWAYS, 0, 0xff);
+    // Depth fail (reversed depth too): count the closed surfaces behind the
+    // receiver. Overlapping capsules are one shadow, composited only once.
+    glStencilOpSeparate(GL_BACK, GL_KEEP, GL_INCR_WRAP, GL_KEEP);
+    glStencilOpSeparate(GL_FRONT, GL_KEEP, GL_DECR_WRAP, GL_KEEP);
+    m_volume.use();
+    glUniformMatrix4fv(m_volume.uniform("view_projection"), 1, GL_FALSE, vp.data());
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertex_count));
+}
+
+void ShadowRenderer::composite() {
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glStencilMask(0);
+    glStencilFunc(GL_NOTEQUAL, 0, 0xff);
+    glStencilOpSeparate(GL_FRONT_AND_BACK, GL_KEEP, GL_KEEP, GL_KEEP);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    m_composite.use();
+    // The shadow's alpha is a fixed 32 of 128 (seen in game code:
+    // submit_graphics_setup_command_stream).
+    glUniform1f(m_composite.uniform("opacity"), 32.0f / 128.0f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
 void ShadowRenderer::render(const FrameInput& input, RenderState& state) {
     // With the enhanced renderer's pixel shadows on, mesh.frag draws these shadows instead.
     if (enhanced_rendering_available() && (input.hero_pixel_shadow || input.sun_pixel_shadow)) {
         return;
     }
 
-    auto vertices =
-        shadow_volumes(input.shadow_capsules, input.shadow_extrusion, input.shadow_heights);
-
-    // Closed volumes count independently in the stencil, so every caster's join the one pass.
-    for (const auto& set : input.shadow_sets) {
-        const auto more = shadow_volumes(set.capsules, set.extrusion, set.heights);
-
-        vertices.insert(vertices.end(), more.begin(), more.end());
-    }
+    const auto vertices = frame_volumes(input);
 
     // No caster gave a volume: nothing to count or composite.
     if (vertices.empty()) {
@@ -152,63 +223,15 @@ void ShadowRenderer::render(const FrameInput& input, RenderState& state) {
 
     const auto draw = [&] {
         glViewport(0, 0, state.target.width, state.target.height);
-
-        // The stencil clear and the composite stay inside the volumes' area when there is one.
-        if (area) {
-            glEnable(GL_SCISSOR_TEST);
-            glScissor((*area)[0], (*area)[1], (*area)[2], (*area)[3]);
-        } else {
-            glDisable(GL_SCISSOR_TEST);
-        }
-
-        glDisable(GL_CULL_FACE);
-        glFrontFace(GL_CCW);
-        glDisable(GL_BLEND);
-        glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_GEQUAL);
-        glDepthMask(GL_FALSE);
-        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        glEnable(GL_STENCIL_TEST);
-        glStencilMask(0xff);
-        glClearStencil(0);
-        glClear(GL_STENCIL_BUFFER_BIT);
-        glStencilFunc(GL_ALWAYS, 0, 0xff);
-        // Depth fail (reversed depth too): count the closed surfaces behind the
-        // receiver. Overlapping capsules are one shadow, composited only once.
-        glStencilOpSeparate(GL_BACK, GL_KEEP, GL_INCR_WRAP, GL_KEEP);
-        glStencilOpSeparate(GL_FRONT, GL_KEEP, GL_DECR_WRAP, GL_KEEP);
-        m_volume.use();
-        glUniformMatrix4fv(m_volume.uniform("view_projection"), 1, GL_FALSE, vp.data());
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
-
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glStencilMask(0);
-        glStencilFunc(GL_NOTEQUAL, 0, 0xff);
-        glStencilOpSeparate(GL_FRONT_AND_BACK, GL_KEEP, GL_KEEP, GL_KEEP);
-        glDisable(GL_DEPTH_TEST);
-        glEnable(GL_BLEND);
-        glBlendEquation(GL_FUNC_ADD);
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-        m_composite.use();
-        // The shadow's alpha is a fixed 32 of 128 (seen in game code:
-        // submit_graphics_setup_command_stream).
-        glUniform1f(m_composite.uniform("opacity"), 32.0f / 128.0f);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        count_volumes(vp, vertices.size(), area);
+        composite();
     };
     raster_pass(
         name(), state.target, {{&geometry, 1}, {}, ColourAttachments::ColourDepthStencil}, draw
     );
     state.stats.draw_calls += 2;
     state.stats.triangles += vertices.size() / 3 + 1;
-
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_SCISSOR_TEST);
-    glStencilMask(0xff);
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_GEQUAL);
-    glDepthMask(GL_TRUE);
-    glBindVertexArray(0);
+    restore_state();
 }
 
 void ShadowRenderer::release() {

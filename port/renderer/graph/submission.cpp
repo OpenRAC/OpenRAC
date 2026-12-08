@@ -23,7 +23,9 @@ bool matches_presentation(const PresentImage& image, bool has_signal) {
 Result<void> validate_streams(
     std::span<const CommandStream> streams, const std::optional<PresentImage>& presentation
 ) {
-    std::unordered_set<std::uint64_t> commands, waits, signals;
+    std::unordered_set<std::uint64_t> commands;
+    std::unordered_set<std::uint64_t> waits;
+    std::unordered_set<std::uint64_t> signals;
 
     // Each stream needs its own command buffer, valid predecessors and unique semaphores.
     for (const auto& stream : streams) {
@@ -79,6 +81,7 @@ Result<void> validate_streams(
 }
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
 Result<FrameSubmissionPlan> FrameSubmissionPlan::compile(
     std::uint64_t upload,
     std::uint64_t draw,

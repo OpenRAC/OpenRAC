@@ -40,13 +40,13 @@ public:
     Canvas(int width, int height, std::uint32_t colour = rgba(0, 0, 0));
 
     // Returns the picture's width in pixels.
-    int width() const { return m_width; }
+    [[nodiscard]] int width() const { return m_width; }
 
     // Returns the picture's height in pixels.
-    int height() const { return m_height; }
+    [[nodiscard]] int height() const { return m_height; }
 
     // Returns the picture's bytes: width * height * 4, R G B A, row by row from the top.
-    const std::vector<std::uint8_t>& pixels() const { return m_rgba; }
+    [[nodiscard]] const std::vector<std::uint8_t>& pixels() const { return m_rgba; }
 
     // Makes every pixel `colour`.
     void clear(std::uint32_t colour);
@@ -62,7 +62,7 @@ public:
     int draw_text(int x, int y, std::string_view text, std::uint32_t colour, int size = 1);
 
     // Returns the pixel at (x, y) as 0xRRGGBBAA; 0 outside the picture.
-    std::uint32_t pixel(int x, int y) const;
+    [[nodiscard]] std::uint32_t pixel(int x, int y) const;
 
 private:
     int m_width;                       // Width in pixels.

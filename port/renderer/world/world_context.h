@@ -47,17 +47,19 @@ public:
     void set_frame(const WorldFrame* frame) { m_frame = frame; }
 
     // The frame's state; an empty frame when none was set.
-    const WorldFrame& frame() const { return m_frame != nullptr ? *m_frame : m_empty; }
+    [[nodiscard]] const WorldFrame& frame() const {
+        return m_frame != nullptr ? *m_frame : m_empty;
+    }
 
     // At the start of each world renderer's render(): the camera from
     // `input`, the uniform blocks written and bound.
     void prepare(const FrameInput& input, const RenderTarget& target);
 
     // Returns the camera as the game sees it, set by prepare().
-    const WorldCamera& camera() const { return m_camera; }
+    [[nodiscard]] const WorldCamera& camera() const { return m_camera; }
 
     // Returns the camera prepare() was given.
-    const Camera& gl_camera() const { return m_gl_camera; }
+    [[nodiscard]] const Camera& gl_camera() const { return m_gl_camera; }
 
     // Binds a world texture with a sampler state to `unit`: its GL texture
     // from the pool, with the game's mip levels uploaded on first use. A
@@ -73,7 +75,7 @@ public:
     void set_profile(const WorldProfile& profile) { m_profile = profile; }
 
     // Returns the profile in use.
-    const WorldProfile& profile() const { return m_profile; }
+    [[nodiscard]] const WorldProfile& profile() const { return m_profile; }
 
 private:
     // A texture whose game mip levels have been uploaded, and the GL texture they went into.
@@ -83,6 +85,7 @@ private:
     };
 
     // The game version's frame and constants.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): world_profile has Rac1 PAL's profile
     WorldProfile m_profile = *world_profile(assets::Game::Rac1, assets::Region::Pal);
     const WorldFrame* m_frame = nullptr;  // this frame's state; not owned, set by the game
     WorldFrame m_empty;                   // what frame() returns when none is set

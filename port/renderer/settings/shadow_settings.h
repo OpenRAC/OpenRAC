@@ -38,7 +38,12 @@ inline constexpr const char* kShadowFilterNames[] = {"Fast", "Soft"};
 
 // Returns what the sun maps' sides are divided by: 4 at Low, 2 at Medium, 1 at High.
 constexpr int shadow_resolution_divisor(ShadowQuality quality) {
-    return quality == ShadowQuality::Low ? 4 : quality == ShadowQuality::Medium ? 2 : 1;
+    // Low quarters the sides and Medium halves them.
+    if (quality == ShadowQuality::Low) {
+        return 4;
+    }
+
+    return quality == ShadowQuality::Medium ? 2 : 1;
 }
 
 // Returns the hero's shadow map side in pixels: 256 at Low, 512 otherwise.

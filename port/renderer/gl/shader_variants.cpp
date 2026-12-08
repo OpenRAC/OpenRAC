@@ -53,6 +53,7 @@ constexpr std::size_t kMatrixComponents = 16;
 // clang-format on
 
 // Saved functions belong to the current context and include any previously installed observers.
+// NOLINTBEGIN(readability-identifier-naming): each member is the GL function of the same name, under GL's own name
 struct Real {
 #define OPENRAC_VARIANT_MEMBER(name) gl::PFN_##name name = nullptr;
     OPENRAC_VARIANT_CALLS(OPENRAC_VARIANT_MEMBER)
@@ -60,6 +61,7 @@ struct Real {
     // Kept apart from the list: a GL 4.1 context has no compute entry point.
     gl::PFN_glDispatchCompute glDispatchCompute = nullptr;
 };
+// NOLINTEND(readability-identifier-naming)
 
 // The supported uniform setters, preserving their scalar type and matrix transpose flag.
 enum class Kind {
@@ -552,7 +554,7 @@ void remember(
 
         // An older write that is longer keeps the elements past this one's end.
         if (latest.values.size() > values.size()) {
-            uniform.wider.push_back(std::move(latest));
+            uniform.wider.push_back(std::exchange(latest, UniformWrite{}));
         }
     }
 
@@ -721,6 +723,7 @@ void OPENRAC_GLAPI watch_glDrawElementsInstanced(
 }
 
 // Selects an exact feature program before compute execution.
+// NOLINTNEXTLINE(readability-identifier-naming): named after GL's glDispatchCompute, as the other watch_ functions are
 void OPENRAC_GLAPI watch_glDispatchCompute(gl::GLuint x, gl::GLuint y, gl::GLuint z) {
     // A dispatch runs only if its exact variant could be selected.
     if (prepare()) {
@@ -750,6 +753,91 @@ void install() {
     }
 
     s.installed = true;
+}
+
+// The caller's table of warm-up bindings, filled in order.
+class BindingTable {
+public:
+    explicit BindingTable(std::span<WarmupBinding> bindings) : m_bindings(bindings) {}
+
+    // Appends one binding; false when the table is full or the name too long for its field.
+    bool append(const std::string& name, gl::GLint value, unsigned block) {
+        // A full table, or a name too long for the fixed field, ends the capture.
+        if (m_count == m_bindings.size() || name.size() >= m_bindings[m_count].name.size()) {
+            return false;
+        }
+
+        auto& binding = m_bindings[m_count++];
+
+        std::ranges::copy(name, binding.name.begin());
+        binding.value = value;
+        binding.block = block;
+
+        return true;
+    }
+
+    // The bindings appended so far.
+    [[nodiscard]] std::size_t count() const { return m_count; }
+
+private:
+    std::span<WarmupBinding> m_bindings;  // The caller's table.
+    std::size_t m_count = 0;              // Entries filled.
+};
+
+// Appends the effective value of each integer runtime uniform of `variant` (native `program`),
+// read with `read_uniform`, to `table`; false when the table cannot hold one.
+bool capture_integer_uniforms(
+    Variant& variant, gl::GLuint program, UniformQuery read_uniform, BindingTable& table
+) {
+    const auto& owner = *variant.owner;
+    std::vector<gl::GLint> captured;
+
+    // Sampler array names and their [0] spellings can share one native location.
+    for (std::size_t n = 0; n < owner.uniforms.size(); ++n) {
+        const auto& uniform = owner.uniforms[n];
+
+        // Only integer runtime uniforms, such as sampler units, are captured.
+        if (uniform.mode >= 0 || uniform.latest.kind != Kind::Integer) {
+            continue;
+        }
+
+        const auto location = native_location(variant, n, uniform);
+
+        // An alias has the same effective value and needs only one recorded assignment.
+        if (location < 0 || std::ranges::find(captured, location) != captured.end()) {
+            continue;
+        }
+
+        // Allow space for a mat4 if the caller passed an integer setter to the wrong uniform type.
+        std::array<gl::GLint, kMatrixComponents> actual{};
+
+        read_uniform(program, location, actual.data());
+
+        // A table that cannot hold the binding fails the whole capture.
+        if (!table.append(uniform.name, actual[0], 0)) {
+            return false;
+        }
+
+        captured.push_back(location);
+    }
+
+    return true;
+}
+
+// Appends the explicit binding of each block `owner` declares that native `program` still has to
+// `table`; false when the table cannot hold one.
+bool capture_block_bindings(const Program& owner, gl::GLuint program, BindingTable& table) {
+    // The block bindings follow the integer uniforms.
+    for (const auto& block : owner.blocks) {
+        // Only explicit bindings of blocks the variant still has are recorded; a full table fails.
+        if (block.binding
+            && state().real.glGetUniformBlockIndex(program, block.name.c_str()) != kInvalidIndex
+            && !table.append(block.name, static_cast<gl::GLint>(*block.binding), 1)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 }  // namespace
@@ -816,70 +904,21 @@ int capture_warmup_bindings(
     }
 
     auto& variant = *found->second;
-    const auto& owner = *variant.owner;
 
     // Without the native query, logical aliases cannot report the effective value reliably.
     if (!read_uniform) {
         return -1;
     }
 
-    std::size_t count = 0;
+    BindingTable table(bindings);
 
-    const auto append = [&](const std::string& name, gl::GLint value, unsigned block) {
-        // A full table, or a name too long for the fixed field, ends the capture.
-        if (count == bindings.size() || name.size() >= bindings[count].name.size()) {
-            return false;
-        }
-
-        auto& binding = bindings[count++];
-        std::ranges::copy(name, binding.name.begin());
-        binding.value = value;
-        binding.block = block;
-        return true;
-    };
-
-    std::vector<gl::GLint> captured;
-
-    // Sampler array names and their [0] spellings can share one native location.
-    for (std::size_t n = 0; n < owner.uniforms.size(); ++n) {
-        const auto& uniform = owner.uniforms[n];
-
-        // Only integer runtime uniforms, such as sampler units, are captured.
-        if (uniform.mode >= 0 || uniform.latest.kind != Kind::Integer) {
-            continue;
-        }
-
-        const auto location = native_location(variant, n, uniform);
-
-        // An alias has the same effective value and needs only one recorded assignment.
-        if (location < 0 || std::ranges::find(captured, location) != captured.end()) {
-            continue;
-        }
-
-        // Allow space for a mat4 if the caller passed an integer setter to the wrong uniform type.
-        std::array<gl::GLint, kMatrixComponents> actual{};
-
-        read_uniform(program, location, actual.data());
-
-        // A table that cannot hold the binding fails the whole capture.
-        if (!append(uniform.name, actual[0], 0)) {
-            return -1;
-        }
-
-        captured.push_back(location);
+    // Either list overflowing the table fails the whole capture.
+    if (!capture_integer_uniforms(variant, program, read_uniform, table)
+        || !capture_block_bindings(*variant.owner, program, table)) {
+        return -1;
     }
 
-    // The block bindings follow the integer uniforms.
-    for (const auto& block : owner.blocks) {
-        // Only explicit bindings of blocks the variant still has are recorded; a full table fails.
-        if (block.binding
-            && state().real.glGetUniformBlockIndex(program, block.name.c_str()) != kInvalidIndex
-            && !append(block.name, static_cast<gl::GLint>(*block.binding), 1)) {
-            return -1;
-        }
-    }
-
-    return static_cast<int>(count);
+    return static_cast<int>(table.count());
 }
 
 std::string specialise(

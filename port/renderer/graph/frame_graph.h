@@ -312,6 +312,7 @@ struct Plan {
 class Graph {
 public:
     Graph() = default;
+    ~Graph() = default;
     Graph(const Graph&) = delete;
     Graph& operator=(const Graph&) = delete;
     // Takes `other`'s declarations, leaving it with none.
@@ -387,6 +388,7 @@ public:
 
     // Makes a cache of `capacity` plans, at least one.
     explicit PlanCache(std::size_t capacity = 32);
+    ~PlanCache() = default;
     PlanCache(const PlanCache&) = delete;
     PlanCache& operator=(const PlanCache&) = delete;
     // Returns a plan for `graph`, cached or compiled; it stays valid while the pointer is held.

@@ -94,108 +94,143 @@ Point place(double x, double y) {
     return {x * 0.1, 768.0 - y * 0.1};
 }
 
+// A path being flattened: where its text is read, the pen, where its loop started and the loop.
+struct Pen {
+    const char* at = nullptr;  // The next character of the path's text.
+    double x = 0.0;            // The pen, across.
+    double y = 0.0;            // The pen, down.
+    double start_x = 0.0;      // Where the loop started, across.
+    double start_y = 0.0;      // Where the loop started, down.
+    Loop loop;                 // The loop drawn so far.
+};
+
+// Ends the pen's loop, keeping it in `loops` when it encloses something.
+void finish(Pen& pen, std::vector<Loop>& loops) {
+    // A loop of two points or fewer encloses nothing, so it is dropped.
+    if (pen.loop.size() > 2) {
+        loops.push_back(pen.loop);
+    }
+
+    pen.loop.clear();
+}
+
+// Reads the path's next number.
+double number(Pen& pen) {
+    // NOLINTNEXTLINE(misc-const-correctness): std::strtod writes the end through a char**
+    char* end = nullptr;
+    const double v = std::strtod(pen.at, &end);
+
+    pen.at = end;
+
+    return v;
+}
+
+// A relative cubic curve from the pen, cut into straight pieces.
+void curve(Pen& pen) {
+    constexpr int kPieces = 12;
+    const double x1 = pen.x + number(pen);
+    const double y1 = pen.y + number(pen);
+    const double x2 = pen.x + number(pen);
+    const double y2 = pen.y + number(pen);
+    const double x3 = pen.x + number(pen);
+    const double y3 = pen.y + number(pen);
+    const double x = pen.x;
+    const double y = pen.y;
+
+    // The cubic curve is cut into kPieces straight lines.
+    for (int i = 1; i <= kPieces; ++i) {
+        const double t = static_cast<double>(i) / kPieces;
+        const double u = 1.0 - t;
+
+        const double a = u * u * u;
+        const double b = 3.0 * u * u * t;
+        const double c = 3.0 * u * t * t;
+        const double e = t * t * t;
+
+        pen.loop.push_back(
+            place(a * x + b * x1 + c * x2 + e * x3, a * y + b * y1 + c * y2 + e * y3)
+        );
+    }
+
+    pen.x = x3;
+    pen.y = y3;
+}
+
+// Draws one set of `command`'s arguments; false for a command the logo does not use.
+bool draw_command(Pen& pen, char& command, std::vector<Loop>& loops) {
+    // The SVG path commands the logo uses; upper case is absolute, lower case relative.
+    switch (command) {
+        case 'M':
+        case 'm': {
+            finish(pen, loops);
+            const double nx = number(pen);
+            const double ny = number(pen);
+            pen.x = command == 'M' ? nx : pen.x + nx;
+            pen.y = command == 'M' ? ny : pen.y + ny;
+            pen.start_x = pen.x;
+            pen.start_y = pen.y;
+            pen.loop.push_back(place(pen.x, pen.y));
+            command = command == 'M' ? 'L' : 'l';  // further pairs are lines
+            return true;
+        }
+        case 'l':
+            pen.x += number(pen);
+            pen.y += number(pen);
+            pen.loop.push_back(place(pen.x, pen.y));
+            return true;
+        case 'L':
+            pen.x = number(pen);
+            pen.y = number(pen);
+            pen.loop.push_back(place(pen.x, pen.y));
+            return true;
+        case 'c':
+            curve(pen);
+            return true;
+        default:
+            return false;
+    }
+}
+
 // A path's closed loops, its curves cut into straight pieces.
 void flatten(const char* d, std::vector<Loop>& loops) {
-    constexpr int kPieces = 12;
     char command = 0;
-    double x = 0.0, y = 0.0, start_x = 0.0, start_y = 0.0;
-    Loop loop;
+    Pen pen;
 
-    const auto finish = [&] {
-        // A loop of two points or fewer encloses nothing, so it is dropped.
-        if (loop.size() > 2) {
-            loops.push_back(loop);
-        }
-
-        loop.clear();
-    };
-    const char* at = d;
-
-    const auto number = [&] {
-        char* end = nullptr;
-        const double v = std::strtod(at, &end);
-        at = end;
-        return v;
-    };
+    pen.at = d;
 
     // The path is read token by token until its end.
-    while (*at != '\0') {
+    while (*pen.at != '\0') {
         // Spaces and commas only separate numbers.
-        while (*at == ' ' || *at == ',') {
-            ++at;
+        while (*pen.at == ' ' || *pen.at == ',') {
+            ++pen.at;
         }
 
         // Trailing separators end the path.
-        if (*at == '\0') {
+        if (*pen.at == '\0') {
             break;
         }
 
         // A letter starts a new SVG path command; the numbers after it are its arguments.
-        if (std::isalpha(static_cast<unsigned char>(*at))) {
-            command = *at++;
+        if (std::isalpha(static_cast<unsigned char>(*pen.at))) {
+            command = *pen.at++;
 
             // A close command ends the loop and goes back to its start.
             if (command == 'z' || command == 'Z') {
-                finish();
-                x = start_x;
-                y = start_y;
+                finish(pen, loops);
+                pen.x = pen.start_x;
+                pen.y = pen.start_y;
             }
 
             continue;
         }
 
-        // The SVG path commands the logo uses; upper case is absolute, lower case relative.
-        switch (command) {
-            case 'M':
-            case 'm': {
-                finish();
-                const double nx = number(), ny = number();
-                x = command == 'M' ? nx : x + nx;
-                y = command == 'M' ? ny : y + ny;
-                start_x = x;
-                start_y = y;
-                loop.push_back(place(x, y));
-                command = command == 'M' ? 'L' : 'l';  // further pairs are lines
-                break;
-            }
-            case 'l': {
-                x += number();
-                y += number();
-                loop.push_back(place(x, y));
-                break;
-            }
-            case 'L': {
-                x = number();
-                y = number();
-                loop.push_back(place(x, y));
-                break;
-            }
-            case 'c': {
-                const double x1 = x + number(), y1 = y + number();
-                const double x2 = x + number(), y2 = y + number();
-                const double x3 = x + number(), y3 = y + number();
-
-                // The cubic curve is cut into kPieces straight lines.
-                for (int i = 1; i <= kPieces; ++i) {
-                    const double t = static_cast<double>(i) / kPieces, u = 1.0 - t;
-
-                    const double a = u * u * u, b = 3.0 * u * u * t, c = 3.0 * u * t * t,
-                                 e = t * t * t;
-                    loop.push_back(
-                        place(a * x + b * x1 + c * x2 + e * x3, a * y + b * y1 + c * y2 + e * y3)
-                    );
-                }
-
-                x = x3;
-                y = y3;
-                break;
-            }
-            default:
-                return;  // a command the logo does not use
+        // A command the logo does not use ends the path, its open loop dropped.
+        if (!draw_command(pen, command, loops)) {
+            return;
         }
     }
 
-    finish();
+    finish(pen, loops);
 }
 
 std::vector<Loop> loops(std::span<const char* const> paths) {
@@ -210,7 +245,10 @@ std::vector<Loop> loops(std::span<const char* const> paths) {
 }
 
 struct Box {
-    double left = 1e9, top = 1e9, right = -1e9, bottom = -1e9;
+    double left = 1e9;
+    double top = 1e9;
+    double right = -1e9;
+    double bottom = -1e9;
 
     void add(const std::vector<Loop>& shapes) {
         // The box grows to hold every point of every loop.
@@ -226,6 +264,96 @@ struct Box {
     }
 };
 
+// Each pixel's row is cut into kRows lines across; on each, the spans inside the logo (non-zero
+// winding, as SVG fills) add the share of each pixel they cover.
+constexpr int kRows = 8;
+
+// The loops to fill and where they land: the logo's box, its scale to pixels and the mask's width.
+struct Raster {
+    std::vector<Loop> shapes;  // Every loop of the logo.
+    Box box;                   // Their box.
+    double scale = 1.0;        // Pixels a logo unit.
+    int width = 0;             // The mask's width in pixels.
+};
+
+// Lists in `crossings` where each edge of `raster`'s loops crosses the sample line `sy`, with the
+// edge's winding.
+void cross(const Raster& raster, double sy, std::vector<std::pair<double, int>>& crossings) {
+    const Box& box = raster.box;
+    const double scale = raster.scale;
+
+    crossings.clear();
+
+    // Every edge of every loop is tested against the sample line.
+    for (const Loop& l : raster.shapes) {
+        // Each edge runs from a point to the next, the last closing to the first.
+        for (std::size_t i = 0; i < l.size(); ++i) {
+            const Point& p = l[i];
+            const Point& q = l[(i + 1) % l.size()];
+
+            const double py = (p.y - box.top) * scale + 1.0;
+            const double qy = (q.y - box.top) * scale + 1.0;
+
+            // An edge that does not cross the sample line adds nothing.
+            if ((py <= sy) == (qy <= sy)) {
+                continue;
+            }
+
+            const double px = (p.x - box.left) * scale + 1.0;
+            const double qx = (q.x - box.left) * scale + 1.0;
+
+            crossings.emplace_back(px + (sy - py) / (qy - py) * (qx - px), py < qy ? 1 : -1);
+        }
+    }
+}
+
+// Adds to `line`, a row of the mask `width` wide, the share of each pixel the spans between
+// `crossings` cover where the winding is not zero.
+void cover_spans(std::vector<std::pair<double, int>>& crossings, int width, float* line) {
+    std::sort(crossings.begin(), crossings.end());
+    int winding = 0;
+
+    // Between each pair of crossings, the span is inside when the winding is not zero.
+    for (std::size_t i = 0; i + 1 < crossings.size(); ++i) {
+        winding += crossings[i].second;
+
+        // A span with zero winding is outside the logo.
+        if (winding == 0) {
+            continue;
+        }
+
+        const double a = std::clamp(crossings[i].first, 0.0, static_cast<double>(width));
+        const double b = std::clamp(crossings[i + 1].first, 0.0, static_cast<double>(width));
+
+        // Each pixel the span touches gains the part of it the span covers.
+        for (int px = static_cast<int>(a); px < width && px < b; ++px) {
+            line[px] +=
+                static_cast<float>(std::min(b, px + 1.0) - std::max(a, static_cast<double>(px)));
+        }
+    }
+}
+
+// Returns each pixel's cover of `raster`'s loops, `height` rows, summed over its kRows sample lines.
+std::vector<float> cover(const Raster& raster, int height) {
+    std::vector<float> out(static_cast<std::size_t>(raster.width) * height, 0.0f);
+    std::vector<std::pair<double, int>> crossings;
+
+    // Each row of the mask is filled on its own.
+    for (int row = 0; row < height; ++row) {
+        float* line = &out[static_cast<std::size_t>(row) * raster.width];
+
+        // Each of the row's kRows sample lines.
+        for (int k = 0; k < kRows; ++k) {
+            const double sy = row + (k + 0.5) / kRows;
+
+            cross(raster, sy, crossings);
+            cover_spans(crossings, raster.width, line);
+        }
+    }
+
+    return out;
+}
+
 }  // namespace
 
 Mask draw(int height, bool with_name) {
@@ -236,11 +364,13 @@ Mask draw(int height, bool with_name) {
         return mask;
     }
 
-    std::vector<Loop> shapes = loops(kMark);
+    Raster raster;
+
+    raster.shapes = loops(kMark);
     Box mark;
 
-    mark.add(shapes);
-    Box box = mark;
+    mark.add(raster.shapes);
+    raster.box = mark;
     double name_left = mark.right;
 
     // The name widens the box and adds its loops to the shapes to fill.
@@ -249,88 +379,28 @@ Mask draw(int height, bool with_name) {
         Box n;
 
         n.add(name);
-        box.add(name);
+        raster.box.add(name);
         name_left = (mark.right + n.left) * 0.5;  // the gap between the "O" and the "p"
-        shapes.insert(shapes.end(), name.begin(), name.end());
+        raster.shapes.insert(raster.shapes.end(), name.begin(), name.end());
     }
 
+    const Box& box = raster.box;
     const double scale = (height - 2) / (box.bottom - box.top);
 
+    raster.scale = scale;
     mask.height = height;
     mask.width = static_cast<int>(std::ceil((box.right - box.left) * scale)) + 2;
+    raster.width = mask.width;
     mask.name_x =
         with_name ? static_cast<int>(std::lround((name_left - box.left) * scale)) + 1 : mask.width;
-    // Each pixel's row is cut into kRows lines across; on each, the spans inside the logo (non-zero
-    // winding, as SVG fills) add the share of each pixel they cover.
-    constexpr int kRows = 8;
-    std::vector<float> cover(static_cast<std::size_t>(mask.width) * height, 0.0f);
-    std::vector<std::pair<double, int>> crossings;
+    const std::vector<float> covered = cover(raster, height);
 
-    // Each row of the mask is filled on its own.
-    for (int row = 0; row < height; ++row) {
-        float* line = &cover[static_cast<std::size_t>(row) * mask.width];
-
-        // Each of the row's kRows sample lines.
-        for (int k = 0; k < kRows; ++k) {
-            const double sy = row + (k + 0.5) / kRows;
-
-            crossings.clear();
-
-            // Every edge of every loop is tested against the sample line.
-            for (const Loop& l : shapes) {
-                // Each edge runs from a point to the next, the last closing to the first.
-                for (std::size_t i = 0; i < l.size(); ++i) {
-                    const Point& p = l[i];
-                    const Point& q = l[(i + 1) % l.size()];
-
-                    const double py = (p.y - box.top) * scale + 1.0,
-                                 qy = (q.y - box.top) * scale + 1.0;
-
-                    // An edge that does not cross the sample line adds nothing.
-                    if ((py <= sy) == (qy <= sy)) {
-                        continue;
-                    }
-
-                    const double px = (p.x - box.left) * scale + 1.0,
-                                 qx = (q.x - box.left) * scale + 1.0;
-                    crossings
-                        .emplace_back(px + (sy - py) / (qy - py) * (qx - px), py < qy ? 1 : -1);
-                }
-            }
-
-            std::sort(crossings.begin(), crossings.end());
-            int winding = 0;
-
-            // Between each pair of crossings, the span is inside when the winding is not zero.
-            for (std::size_t i = 0; i + 1 < crossings.size(); ++i) {
-                winding += crossings[i].second;
-
-                // A span with zero winding is outside the logo.
-                if (winding == 0) {
-                    continue;
-                }
-
-                const double a =
-                    std::clamp(crossings[i].first, 0.0, static_cast<double>(mask.width));
-                const double b =
-                    std::clamp(crossings[i + 1].first, 0.0, static_cast<double>(mask.width));
-
-                // Each pixel the span touches gains the part of it the span covers.
-                for (int px = static_cast<int>(a); px < mask.width && px < b; ++px) {
-                    line[px] += static_cast<float>(
-                        std::min(b, px + 1.0) - std::max(a, static_cast<double>(px))
-                    );
-                }
-            }
-        }
-    }
-
-    mask.alpha.resize(cover.size());
+    mask.alpha.resize(covered.size());
 
     // Each pixel's cover is the mean of its sample lines, as an alpha byte.
-    for (std::size_t i = 0; i < cover.size(); ++i) {
+    for (std::size_t i = 0; i < covered.size(); ++i) {
         mask.alpha[i] = static_cast<std::uint8_t>(
-            std::lround(std::clamp(cover[i] / kRows, 0.0f, 1.0f) * 255.0f)
+            std::lround(std::clamp(covered[i] / kRows, 0.0f, 1.0f) * 255.0f)
         );
     }
 

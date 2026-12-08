@@ -79,7 +79,7 @@ struct Test1 {
 
     // True for "As >= AREF writes Z, else colour only" (ATE, GEQUAL,
     // RGB_ONLY, ZTE, ZTST GEQUAL): the form of every world pass.
-    constexpr bool is_z_write_split() const {
+    [[nodiscard]] constexpr bool is_z_write_split() const {
         return ate && atst == 5 && afail == 3 && zte && ztst == 2;
     }
 };
@@ -118,10 +118,10 @@ struct AlphaRange {
     static AlphaRange of(std::initializer_list<std::uint8_t> values);
 
     // Returns the smallest range that holds both.
-    AlphaRange united(AlphaRange other) const;
+    [[nodiscard]] AlphaRange united(AlphaRange other) const;
 
     // True when every value is 0x80.
-    bool is_opaque() const { return min == 0x80 && max == 0x80; }
+    [[nodiscard]] bool is_opaque() const { return min == 0x80 && max == 0x80; }
 
     bool operator==(const AlphaRange&) const = default;
 };
