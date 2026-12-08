@@ -38,9 +38,9 @@ std::array<u8, 4> light_tfrag_vertex(
 // (+0x36; low nibble first, 0xf ends it, at most four) and the integer origin
 // quadword at light_ofs.
 struct TfragPointLights {
-    const PointLightBank* bank = nullptr;
-    u16 list = 0xffff;
-    std::array<s32, 4> origin{};
+    const PointLightBank* bank = nullptr;  // the slots; not owned, outlives the call
+    u16 list = 0xffff;                     // the nibble list
+    std::array<s32, 4> origin{};           // the integer origin quadword
 };
 
 // LightTfrags for one tfrag: its new RGBA array, which the game writes back

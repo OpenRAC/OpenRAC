@@ -11,9 +11,10 @@
 #include "renderer/vulkan/vkgl_internal.h"
 
 namespace openrac::vkgl::detail {
+// An HDR encode that runs before the presentation copy.
 struct PresentationEncode {
-    Image* staging = nullptr;
-    std::function<void()> record;
+    Image* staging = nullptr;      // The image the encode writes, or null to write the target.
+    std::function<void()> record;  // Records the encode; empty for no encode.
 };
 
 // Borrows the source owner through the callback and the acquired screen allocation; its semaphore
@@ -27,6 +28,7 @@ struct PresentationEncode {
     const std::function<void()>& copy,
     const PresentationEncode& encode = {}
 );
+// Same as record_presentation, but the copy is the graph blit `blit` instead of a callback.
 [[nodiscard]] Result<void> record_presentation_blit(
     VkCommandBuffer command,
     const ImagePtr& source,

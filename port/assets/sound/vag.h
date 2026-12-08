@@ -20,22 +20,25 @@
 
 namespace openrac::assets {
 
+// The size of a VAG file's header (documented: ReRAC's vag.rs).
 inline constexpr std::size_t kVagHeaderSize = 0x30;
 
+// A VAG file's header, its fields as they are stored.
 struct VagHeader {
-    u32 version = 0;
+    u32 version = 0;      // the format version
     u32 data_size = 0;    // body bytes after the header
     u32 sample_rate = 0;  // Hz
     std::string name;     // up to 16 characters, e.g. "L01_Enemy_Loop"
 };
 
+// A VAG file read. It views bytes it does not own, which must outlive it.
 struct VagFile {
-    VagHeader header;
+    VagHeader header;  // the header
     // The body: `data_size` bytes, clipped to the file.
     ByteView body;
 };
 
-// Throws AssetError when `bytes` is not a VAGp file.
+// Reads a VAG file from `bytes`. Throws AssetError when it is not a VAGp file.
 VagFile parse_vag(ByteView bytes);
 
 }  // namespace openrac::assets

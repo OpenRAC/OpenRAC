@@ -39,6 +39,7 @@ struct State {
 
 struct DrawDataCopy : ImDrawData {
     ~DrawDataCopy() {
+        // The copy owns its cloned lists and frees them with it.
         for (auto* list : CmdLists) {
             IM_DELETE(list);
         }
@@ -51,6 +52,7 @@ State* s = nullptr;
 void set_vertex_offset(unsigned first) {
     constexpr auto stride = static_cast<GLsizei>(sizeof(ImDrawVert));
     const auto base = static_cast<std::uintptr_t>(first) * sizeof(ImDrawVert);
+
     glVertexAttribPointer(
         0,
         2,
@@ -94,9 +96,24 @@ void set_state(const ImDrawData* data, int width, int height) {
     const float r = data->DisplayPos.x + data->DisplaySize.x;
     const float t = data->DisplayPos.y;
     const float b = data->DisplayPos.y + data->DisplaySize.y;
+
     const float projection[16] = {
-        2.0f / (r - l), 0.0f, 0.0f, 0.0f, 0.0f, 2.0f / (t - b), 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f,
-        (r + l) / (l - r), (t + b) / (b - t), 0.0f, 1.0f,
+        2.0f / (r - l),
+        0.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        2.0f / (t - b),
+        0.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        -1.0f,
+        0.0f,
+        (r + l) / (l - r),
+        (t + b) / (b - t),
+        0.0f,
+        1.0f,
     };
     glUniformMatrix4fv(s->shader.uniform("projection"), 1, GL_FALSE, projection);
     glUniform1i(s->shader.uniform("tex_T0"), 0);
@@ -116,10 +133,12 @@ void upload_font() {
     unsigned char* pixels = nullptr;
     int width = 0;
     int height = 0;
+
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     glGenTextures(1, &s->font);
     glActiveTexture(GL_TEXTURE0);
     constexpr std::size_t kChannels = 4;
+
     upload_rgba8(
         s->font, width, height, {pixels, static_cast<std::size_t>(width) * height * kChannels}
     );
@@ -138,30 +157,43 @@ void draw_commands(
     const RenderTarget& target,
     std::span<const RasterBuffer> geometry
 ) {
+    // A run of empty commands draws nothing, so no pass is opened.
     if (std::ranges::none_of(commands, [](const ImDrawCmd& cmd) { return cmd.ElemCount != 0; })) {
         return;
     }
+
     std::vector<RasterTexture> textures;
+
+    // The pass binds each texture the run samples, once.
     for (const ImDrawCmd& command : commands) {
         const auto name = static_cast<unsigned>(command.GetTexID());
+
+        // A command with no texture adds none.
         if (name && std::ranges::find(textures, name, &RasterTexture::name) == textures.end()) {
             textures.push_back({name});
         }
     }
+
     const ImVec2 origin = data.DisplayPos;
     const ImVec2 scale = data.FramebufferScale;
     constexpr GLenum kIndexType = sizeof(ImDrawIdx) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
+
     raster_pass("ImGui overlay", target, {geometry, textures}, [&] {
         unsigned vertex_offset = commands.front().VtxOffset;
         set_vertex_offset(vertex_offset);
+
+        // Each command draws its indices inside its clip rectangle.
         for (const ImDrawCmd& command : commands) {
             const float x0 = (command.ClipRect.x - origin.x) * scale.x;
             const float y0 = (command.ClipRect.y - origin.y) * scale.y;
             const float x1 = (command.ClipRect.z - origin.x) * scale.x;
             const float y1 = (command.ClipRect.w - origin.y) * scale.y;
+
+            // A command clipped to nothing or with no indices is skipped.
             if (x1 <= x0 || y1 <= y0 || command.ElemCount == 0) {
                 continue;
             }
+
             // Commands using the same index range share vertex state.
             if (vertex_offset != command.VtxOffset) {
                 vertex_offset = command.VtxOffset;
@@ -189,30 +221,39 @@ void draw_commands(
 }  // namespace
 
 bool init(std::string& error) {
+    // A second init keeps the state it has.
     if (s != nullptr) {
         return true;
     }
+
     s = new State;
+
+    // A shader that fails to build leaves the overlay uninitialised.
     if (!s->shader.build("imgui", kVertex, kFragment, error)) {
         delete s;
         s = nullptr;
         return false;
     }
+
     glGenVertexArrays(1, &s->vao);
     glGenBuffers(1, &s->vertices);
     glGenBuffers(1, &s->indices);
 
     ImGuiIO& io = ImGui::GetIO();
+
     io.BackendRendererName = "openrac";
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
     upload_font();
+
     return true;
 }
 
 void reload_font() {
+    // Before init there is no font texture to rebuild.
     if (s == nullptr) {
         return;
     }
+
     glDeleteTextures(1, &s->font);
     s->font = 0;
     upload_font();
@@ -220,28 +261,39 @@ void reload_font() {
 
 std::shared_ptr<const ImDrawData> copy_draw_data(const ImDrawData& data) {
     auto copy = std::make_shared<DrawDataCopy>();
+
     copy->Valid = data.Valid;
     copy->DisplayPos = data.DisplayPos;
     copy->DisplaySize = data.DisplaySize;
     copy->FramebufferScale = data.FramebufferScale;
     copy->CmdLists.reserve(data.CmdListsCount);
+
+    // Each list is cloned, so the copy outlives ImGui's next frame.
     for (const ImDrawList* list : data.CmdLists) {
         copy->AddDrawList(list->CloneOutput());
     }
+
     return copy;
 }
 
 void render(const ImDrawData* data) {
+    // Before init, or with nothing to draw, the overlay is skipped.
     if (s == nullptr || data == nullptr) {
         return;
     }
+
     const int width = static_cast<int>(data->DisplaySize.x * data->FramebufferScale.x);
     const int height = static_cast<int>(data->DisplaySize.y * data->FramebufferScale.y);
+
+    // A minimised window has no pixels to draw into.
     if (width <= 0 || height <= 0) {
         return;
     }
+
     set_state(data, width, height);
     const RenderTarget target{0, width, height};
+
+    // Each draw list uploads its vertices and indices, then draws its commands.
     for (const ImDrawList* list : data->CmdLists) {
         const std::size_t vertex_bytes =
             static_cast<std::size_t>(list->VtxBuffer.Size) * sizeof(ImDrawVert);
@@ -260,41 +312,54 @@ void render(const ImDrawData* data) {
             GL_STREAM_DRAW
         );
         const RasterBuffer geometry[]{{s->vertices, vertex_bytes}, {s->indices, index_bytes}};
+
         const std::span commands(
             list->CmdBuffer.Data, static_cast<std::size_t>(list->CmdBuffer.Size)
         );
         std::size_t first = 0;
+
         // User callbacks may change bindings or issue external GPU work between owned draws.
         for (std::size_t index = 0; index < commands.size(); ++index) {
             const ImDrawCmd& command = commands[index];
+
+            // Commands without a callback are drawn in runs.
             if (!command.UserCallback) {
                 continue;
             }
+
             draw_commands(commands.subspan(first, index - first), *data, target, geometry);
+
+            // ImGui's reset marker restores the overlay's state; any other callback is run.
             if (command.UserCallback == ImDrawCallback_ResetRenderState) {
                 set_state(data, width, height);
             } else {
                 command.UserCallback(list, &command);
             }
+
             first = index + 1;
         }
+
         draw_commands(commands.subspan(first), *data, target, geometry);
     }
+
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glBindVertexArray(0);
 }
 
 void shutdown() {
+    // Nothing to free before init.
     if (s == nullptr) {
         return;
     }
+
     s->shader.release();
     glDeleteVertexArrays(1, &s->vao);
     glDeleteBuffers(1, &s->vertices);
     glDeleteBuffers(1, &s->indices);
     glDeleteTextures(1, &s->font);
     ImGuiIO& io = ImGui::GetIO();
+
     io.Fonts->SetTexID(0);
     io.BackendFlags &= ~ImGuiBackendFlags_RendererHasVtxOffset;
     io.BackendRendererName = nullptr;

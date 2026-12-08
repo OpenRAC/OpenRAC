@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's look (photo_look.h): the frame copied into a framebuffer, then drawn back through
+// one shader, built once. Two looks are mixed number by number.
 
 #include "renderer/ui/photo_look.h"
 
@@ -42,6 +45,7 @@ bool fit(FrameBuffer& copy, int width, int height, std::string& error) {
     if (copy.id() != 0 && copy.width() == width && copy.height() == height) {
         return true;
     }
+
     return copy.create_colour(width, height, error);
 }
 
@@ -51,15 +55,19 @@ bool ready() {
     if (s != nullptr) {
         return !s->failed;
     }
+
     s = std::make_unique<State>();
     std::string error;
+
     // Without the shader there is no look: the picture stays as the game drew it.
     if (!s->shader.build("Photo look", kVertex, kFragment, error)) {
         log::error("photo mode: the look is off: {}", error);
         s->failed = true;
         return false;
     }
+
     glGenVertexArrays(1, &s->vao);
+
     return true;
 }
 
@@ -75,10 +83,12 @@ T lerp_all(const T& a, const T& b, float t) {
     const auto x = std::bit_cast<Numbers<T>>(a);
     const auto y = std::bit_cast<Numbers<T>>(b);
     Numbers<T> out{};
+
     // Every number alike.
     for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = x[i] + (y[i] - x[i]) * t;
     }
+
     return std::bit_cast<T>(out);
 }
 
@@ -88,6 +98,7 @@ void set_uniforms(const Look& look, int width, int height) {
         return s->shader.uniform(name);
     };
     const Grade& g = look.grade;
+
     glUniform2f(at("texel"), 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height));
     glUniform1f(at("aspect"), static_cast<float>(width) / static_cast<float>(height));
     glUniform1f(at("scale"), static_cast<float>(height) / 720.0f);
@@ -144,9 +155,11 @@ Look mix(const Look& a, const Look& b, float t) {
     Look out = lerp_all(a, b, t);
     // The hue the short way round; a colour pop that is off takes its new hue at once.
     float gap = b.isolate_hue - a.isolate_hue;
+
     gap -= std::round(gap);
     out.isolate_hue = a.isolate < 0.01f ? b.isolate_hue : a.isolate_hue + gap * t;
     out.isolate_hue -= std::floor(out.isolate_hue);
+
     return out;
 }
 
@@ -154,10 +167,12 @@ float distance(const Look& a, const Look& b) {
     const auto x = std::bit_cast<Numbers<Look>>(a);
     const auto y = std::bit_cast<Numbers<Look>>(b);
     float most = 0.0f;
+
     // The largest gap of any number.
     for (std::size_t i = 0; i < x.size(); ++i) {
         most = std::max(most, std::abs(x[i] - y[i]));
     }
+
     return most;
 }
 
@@ -165,12 +180,14 @@ bool neutral(const Look& look) {
     // Only the amounts matter: a focus point, a hue or a light's angle alone change nothing.
     Look amounts = look;
     const Look none;
+
     amounts.isolate_hue = none.isolate_hue;
     amounts.focus_size = none.focus_size;
     amounts.focus = none.focus;
     amounts.blur_round = none.blur_round;
     amounts.light_angle = none.light_angle;
     amounts.seed = none.seed;
+
     return distance(amounts, none) < 1e-3f;
 }
 
@@ -194,12 +211,14 @@ void apply_to(
     if (neutral(look) || width <= 0 || height <= 0 || !ready()) {
         return;
     }
+
     // Without a copy to read, the picture stays as the game drew it.
     if (std::string error; !fit(s->copy, width, height, error)) {
         s->failed = true;
         log::error("photo mode: the look is off: {}", error);
         return;
     }
+
     blit_colour(
         "photo look copy",
         framebuffer,
@@ -221,6 +240,7 @@ void apply_to(
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(x, y, width, height);
     const RasterTexture input{s->copy.colour_texture()};
+
     raster_pass(
         "photo look",
         {framebuffer, target_width, target_height},
@@ -240,6 +260,7 @@ void release() {
     if (s == nullptr) {
         return;
     }
+
     s->shader.release();
     glDeleteVertexArrays(1, &s->vao);
     s->copy.release();

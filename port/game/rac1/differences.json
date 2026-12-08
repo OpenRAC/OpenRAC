@@ -1,10 +1,11 @@
 {
-  "about": "What the port of Ratchet & Clank does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the Game fixes settings) and the launcher (launcher/core/src/differences.rs: a game's Differences from the original). docs/port/SETTINGS.md section 8 says how to add an entry.",
+  "about": "What the port of Ratchet & Clank does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings) and the launcher (launcher/core/src/differences.rs: a game's Fixes and changes). docs/port/SETTINGS.md section 8 says how to add an entry.",
   "game": "rac1",
   "differences": [
     {
       "id": "nanotech-hud-panel",
       "kind": "fix",
+      "group": "hud",
       "name": "Nanotech HUD panel",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "The health HUD draws two partially overlapping background strips for five or eight nanotech orbs.",
@@ -15,7 +16,8 @@
     {
       "id": "wide-moby-effects",
       "kind": "fix",
-      "name": "Wide-screen effects",
+      "group": "widescreen",
+      "name": "Glows and particles",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "The game marks a moby drawn only when it is inside its 4:3 picture, and many mobys make their glows, sparkles and particles only while drawn.",
       "port": "In a picture wider than 4:3 the port draws the world out to the picture's sides, so mobys there count as drawn too and keep their effects. Off: the console's 4:3 test, and crates, bolts and other mobys near the sides of a wide picture lose their effects.",
@@ -25,7 +27,8 @@
     {
       "id": "wide-nanotech-orbs",
       "kind": "fix",
-      "name": "Wide-screen crate orbs",
+      "group": "widescreen",
+      "name": "Crate orbs",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "The glowing orb on a nanotech crate is a moby of its own, which draws itself only while its centre is inside the game's 4:3 view.",
       "port": "The orb's view test sees the wider picture, so nanotech crates at the sides of a wide picture keep their orb. Off: the orbs go out between the 4:3 edge and the picture's.",
@@ -35,7 +38,8 @@
     {
       "id": "wide-air-traffic",
       "kind": "fix",
-      "name": "Wide-screen traffic",
+      "group": "widescreen",
+      "name": "Kerwan air traffic",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "Kerwan's flying cars, buses and ships stop on their paths while none of their group is inside the game's 4:3 view, and fly on once one is back in it.",
       "port": "Their view test sees the wider picture, so the traffic at the sides of a wide picture keeps flying. Off: it stops between the 4:3 edge and the picture's, in view.",
@@ -45,7 +49,8 @@
     {
       "id": "wide-fires",
       "kind": "fix",
-      "name": "Wide-screen fires",
+      "group": "widescreen",
+      "name": "Fires and smoke",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "The fires and smoke of Oltanis's buildings (and the other smoke and fire emitters) stop spawning their flames and are not drawn while the emitter is outside the game's 4:3 view.",
       "port": "Their view test sees the wider picture, so the fires at the sides of a wide picture keep burning. Off: they go out between the 4:3 edge and the picture's, in view.",
@@ -55,7 +60,8 @@
     {
       "id": "wide-barriers",
       "kind": "fix",
-      "name": "Wide-screen barriers",
+      "group": "widescreen",
+      "name": "Orxon barriers",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "Orxon's energy barriers (the arcs across the paths that a data processor turns off) are not drawn while the barrier is outside the game's 4:3 view.",
       "port": "Their view test sees the wider picture, so a barrier at the side of a wide picture stays drawn. Off: it vanishes between the 4:3 edge and the picture's, in view.",
@@ -65,7 +71,8 @@
     {
       "id": "wide-liquids",
       "kind": "fix",
-      "name": "Wide-screen seas, lava",
+      "group": "widescreen",
+      "name": "Seas, lava and sand",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "Seas, lava and the sand sea (and the other layers the level's draw callbacks send) are culled against the game's 4:3 view.",
       "port": "Those callbacks cull against the wider picture, so their tiles reach its sides. Off: the console's 4:3 culling, and tiles near the sides of a wide picture are missing.",
@@ -84,6 +91,7 @@
     {
       "id": "bigger-moby-pool",
       "kind": "fix",
+      "group": "limits",
       "name": "More room for effects",
       "discs": ["pal", "ntsc", "pal1", "jp"],
       "original": "Each level has 255 slots for the mobys the game makes as it plays (sparks, debris, bolts, enemies a spawner sends). Busy effects can fill them: Gaspar's lava sparks reach 254. A full pool makes the game drop new ones, and a few callers read through the missing moby. The tick's list of mobys to target has room for 511 and nothing bounds it: past that the game writes on into the next table.",

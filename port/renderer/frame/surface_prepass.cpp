@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Renderer depth/normal prepass recording and its Vulkan graph boundary, before depth reuse and GTAO.
+// Renderer depth/normal prepass recording and its Vulkan graph boundary, before depth reuse and
+// GTAO.
 #include <stdexcept>
 
 #include "common/breadcrumbs.h"
@@ -54,10 +55,12 @@ void Renderer::render_surface_prepass(const FrameInput& input, RenderState& stat
             normals && m_surface_prepass.samples() > 1,
             record
         );
+
         // Fail the frame if its depth producer could not record.
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
+
         return;
     }
 #endif
@@ -81,27 +84,36 @@ void Renderer::prepare_world_lighting(
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     glViewport(0, 0, target.width, target.height);
     const bool surface_prepass = (early_lighting || gtao) && begin_surface_prepass(state);
+
     render_surface_prepass(input, state, surface_prepass);
+
     // Reuse the prepass depth without overwriting previously drawn sky or background.
     if (surface_prepass) {
         finish_surface_prepass(target);
     }
+
     glClearColor(
         input.clear_colour[0], input.clear_colour[1], input.clear_colour[2], input.clear_colour[3]
     );
     state.reuse_prepass_depth = true;
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     auto& surface = state.surface_lighting;
+
     surface.normals = state.target.normal_texture;
     surface.depth =
         surface_prepass && m_surface_prepass.samples() == 1 ? state.target.depth_texture : 0;
+
     // The known selector only samples depth. A depth-only prepass already wrote the
     // world attachment when that target exposes it as a single-sample texture.
     if (!surface_prepass && input.prepares_world_depth && is_vulkan()
         && render_opt::enabled(render_opt::Opt::ProbeSelectionDirectDepth)) {
         surface.depth = target.depth_texture;
     }
+
+    // Indirect AO runs on the prepass; its depth then serves the passes after it.
     if (indirect_ao && m_ambient_occlusion->render(input, state.target, false, early_lighting)) {
+        // Early lighting reads the raw visibility at AO's own scale; otherwise the full-size
+        // visibility is kept.
         if (early_lighting) {
             surface.raw_ambient_visibility = m_ambient_occlusion->raw_texture();
             surface.ao_scale = input.gtao_settings.half_resolution ? 2 : 1;
@@ -109,14 +121,20 @@ void Renderer::prepare_world_lighting(
         } else {
             surface.ambient_visibility = m_ambient_occlusion->visibility_texture();
         }
+
         state.stats.draw_calls += early_lighting ? 0 : 1;
         state.stats.triangles += early_lighting ? 0 : 1;
         surface.depth = m_ambient_occlusion->depth_texture();
     }
+
+    // Probe selection needs world depth when a hook or the early lighting asks for it.
     if (input.after_world_depth || early_lighting) {
         crash::breadcrumb("probe coverage selection");
         const stats::Scope selection("probe coverage selection", stats::kGpu);
         std::string error;
+
+        // Without depth from the prepass or AO, the frame's depth is copied into a single-sample
+        // target of the frame's size.
         if (!surface.depth
             && ((m_selection_depth.width() == target.width
                  && m_selection_depth.height() == target.height)
@@ -137,26 +155,37 @@ void Renderer::prepare_world_lighting(
             );
             surface.depth = m_selection_depth.depth_texture();
         }
+
+        // The hook gets the depth only when there is one.
         if (surface.depth && input.after_world_depth) {
             input.after_world_depth({surface.depth, target.width, target.height});
         }
     }
+
+    // Early lighting needs depth.
     if (surface.depth && early_lighting) {
         crash::breadcrumb("early lighting");
+
+        // Each enabled renderer that asks for early lighting draws it.
         for (const auto& r : m_renderers) {
+            // Disabled renderers and ones that need no early lighting are skipped.
             if (r->enabled && r->needs_early_lighting(input)) {
                 r->render_early_lighting(surface, input, state);
             }
         }
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     glViewport(0, 0, target.width, target.height);
     glDepthMask(GL_TRUE);
+
+    // The profiling probe throws the prepass depth away, so world colour draws its own.
     if (discard_prepass) {
         glClearDepth(0);
         glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
         state.reuse_prepass_depth = false;
     }
+
     stats::gauge("world depth reused", state.reuse_prepass_depth ? 1 : 0);
 }
 }  // namespace openrac::renderer

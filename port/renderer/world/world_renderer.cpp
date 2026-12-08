@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The world renderer's base (world_renderer.h): a draw's GS state set as uniforms (alpha test, its
+// reference, the output mode), and each draw counted in the frame's statistics.
 
 #include "renderer/world/world_renderer.h"
 

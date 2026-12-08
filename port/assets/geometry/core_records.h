@@ -38,16 +38,17 @@ static_assert(sizeof(CoreTextureEntry) == 0x10);
 
 // A moby or tie class table entry (0x20 bytes).
 struct CoreClassEntry {
-    s32 offset = 0;   // 0x00: the class blob in the core data; 0 = no blob
-    s32 o_class = 0;  // 0x04: the class number
-    s32 unknown_8 = 0;
-    s32 unknown_c = 0;
+    s32 offset = 0;     // 0x00: the class blob in the core data; 0 = no blob
+    s32 o_class = 0;    // 0x04: the class number
+    s32 unknown_8 = 0;  // 0x08: not used by the readers; meaning unknown
+    s32 unknown_c = 0;  // 0x0c: not used by the readers; meaning unknown
     // 0x10: the class's GS texture slots, each an index into the moby, tie or
     // shrub texture table; 0xff = unused.
     std::array<u8, 16> textures{};
 
     // The texture table index of a slot, or -1 when the slot is unused.
-    int texture_table_index(int slot) const {
+    [[nodiscard]] int texture_table_index(int slot) const {
+        // A class has 16 slots; one outside them or marked 0xff has no texture.
         if (slot < 0 || slot >= 16 || textures[static_cast<std::size_t>(slot)] == 0xff) {
             return -1;
         }
@@ -60,22 +61,22 @@ static_assert(sizeof(CoreClassEntry) == 0x20);
 
 // A shrub class's far-LOD billboard texture: blocks of 0x100 bytes in gs_ram.
 struct CoreBillboardInfo {
-    s16 width = 0;
-    s16 height = 0;
-    s16 levels = 0;  // mip level count (TEX1 MXL + 1)
-    s16 palette_block = 0;
-    s16 texture_block = 0;
-    s16 mip1_block = 0;
-    s16 mip2_block = 0;
-    s16 mip3_block = 0;
+    s16 width = 0;          // pixels
+    s16 height = 0;         // pixels
+    s16 levels = 0;         // mip level count (TEX1 MXL + 1)
+    s16 palette_block = 0;  // the CLUT's block
+    s16 texture_block = 0;  // the base level's pixels
+    s16 mip1_block = 0;     // mip level 1's pixels
+    s16 mip2_block = 0;     // mip level 2's pixels
+    s16 mip3_block = 0;     // mip level 3's pixels
 };
 
 static_assert(sizeof(CoreBillboardInfo) == 0x10);
 
 // A shrub class table entry (0x30 bytes): a class entry and its billboard.
 struct CoreShrubClassEntry {
-    CoreClassEntry base;
-    CoreBillboardInfo billboard;
+    CoreClassEntry base;          // 0x00: the class entry every class table shares
+    CoreBillboardInfo billboard;  // 0x20: the far-LOD billboard
 };
 
 static_assert(sizeof(CoreShrubClassEntry) == 0x30);
@@ -85,7 +86,7 @@ struct CoreGadgetEntry {
     s32 offset = 0;           // the compressed stream in the core data
     s32 o_class = 0;          // the class number
     s32 compressed_size = 0;  // the stream's size (its own header repeats it)
-    s32 pad = 0;
+    s32 pad = 0;              // fills the entry to 0x10 bytes
 };
 
 static_assert(sizeof(CoreGadgetEntry) == 0x10);
@@ -94,10 +95,13 @@ static_assert(sizeof(CoreGadgetEntry) == 0x10);
 // positive (the core index's convention for an absent table).
 template <typename T>
 std::vector<T> read_core_table(ByteView index, s32 count, s32 offset, std::string_view what) {
+    // The core index marks an absent table with a count or offset that is not positive.
     if (count <= 0 || offset <= 0) {
         return {};
     }
 
+    // No core table comes near this many records; a larger count means a bad offset or a bad
+    // index, so stop before reading past it.
     if (count > 100'000) {
         fail("{}: implausible count {}", what, count);
     }

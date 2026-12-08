@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The on-screen pad's icons (platform/touch_pad.h, the Arc style): SVG pictures, drawn once into one
-// texture when the pad first needs them. An icon is drawn in two inks: what is #ff8000 in the SVG
-// in the game's accent, everything else white (its coverage only; the shader tints it). Each icon
-// is made kCell pixels square from its viewBox, with mipmaps, so it stays sharp from the smallest
-// button to the largest. The game's icons are game/common/touch/icons/*.svg; a mod adds its own.
+// The on-screen pad's icons (platform/touch_pad.h, the Arc style): SVG pictures, drawn once into
+// one texture when the pad first needs them. An icon is drawn in two inks: what is #ff8000 in the
+// SVG in the game's accent, everything else white (its coverage only; the shader tints it). Each
+// icon is made kCell pixels square from its viewBox, with mipmaps, so it stays sharp from the
+// smallest button to the largest. The game's icons are game/common/touch/icons/*.svg; a mod adds
+// its own.
 
 #pragma once
 
@@ -21,15 +22,18 @@ namespace openrac::renderer::ui::touch_icons {
 
 // An icon's square in the texture, in texture coordinates.
 struct Cell {
+    // The top left (u0, v0) and the bottom right (u1, v1).
     float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
 };
 
+// An icon's side in the texture, in texels.
 inline constexpr int kCell = 128;
 
 // Adds or replaces the icon `name` (no GL needed; the texture is made again when next asked for).
 // False, and the icon left as it was, when `svg` is not an SVG nanosvg can draw.
 bool add(std::string_view name, std::string_view svg);
 
+// Returns whether an icon is called `name`.
 bool has(std::string_view name);
 
 // The icon's cell in texture(), none for an unknown icon. Makes the texture when icons changed

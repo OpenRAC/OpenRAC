@@ -18,6 +18,7 @@ namespace {
 u32 big_endian_u32(ByteView bytes, std::size_t offset) {
     bytes.check(offset, 4, "VAG header");
     const u8* p = bytes.data() + offset;
+
     return static_cast<u32>(p[0]) << 24 | static_cast<u32>(p[1]) << 16 | static_cast<u32>(p[2]) << 8
            | static_cast<u32>(p[3]);
 }
@@ -31,6 +32,7 @@ VagFile parse_vag(ByteView bytes) {
     }
 
     VagFile file;
+
     file.header.version = big_endian_u32(bytes, 0x04);
     file.header.data_size = big_endian_u32(bytes, 0x0c);
     file.header.sample_rate = big_endian_u32(bytes, 0x10);
@@ -38,6 +40,7 @@ VagFile parse_vag(ByteView bytes) {
     const std::size_t end =
         std::min<std::size_t>(kVagHeaderSize + file.header.data_size, bytes.size());
     file.body = bytes.sub(kVagHeaderSize, end - kVagHeaderSize, "VAG body");
+
     return file;
 }
 

@@ -28,12 +28,14 @@ EnvelopeSegment segment(bool exponential, bool decreasing, int shift, int step) 
     const double steps =
         std::min(std::abs(step) * std::exp2(11.0 - static_cast<double>(shift)), 32768.0);
     EnvelopeSegment s;
+
     s.exponential = exponential;
 
     // An exponential fall loses steps / 32768 of the level a frame: as a rate, the natural log of
     // what is kept, a second. Anything else moves a share of full scale a second.
     if (exponential && decreasing) {
         const double kept = 1.0 - std::min(steps / 32768.0, 0.999);
+
         s.rate = static_cast<float>(-std::log(kept) * kOutputRate);
     } else {
         s.rate = static_cast<float>(steps / kFullSteps * kOutputRate);
@@ -45,10 +47,12 @@ EnvelopeSegment segment(bool exponential, bool decreasing, int shift, int step) 
 }  // namespace
 
 PcmData decode_sample(std::span<const std::uint8_t> adpcm, std::size_t offset) {
+    // Sample data the decoder refuses (an AssetError) gives no sample, nullptr.
     try {
         const assets::SampleExtent extent = assets::sample_extent(adpcm, offset);
         const std::vector<std::int16_t> pcm = assets::decode_extent(adpcm, extent);
         auto out = std::make_shared<PcmSample>();
+
         out->frames.reserve(pcm.size());
 
         // Each sample to -1..1.
@@ -66,20 +70,24 @@ PcmData decode_sample(std::span<const std::uint8_t> adpcm, std::size_t offset) {
 
 EnvelopeShape envelope_shape(std::uint16_t adsr1, std::uint16_t adsr2) {
     const std::uint32_t r = static_cast<std::uint32_t>(adsr2) << 16 | adsr1;
+
     auto bits = [r](unsigned pos, unsigned n) {
         return static_cast<int>((r >> pos) & ((1u << n) - 1));
     };
 
     EnvelopeShape shape;
+
     shape.attack = segment(bits(15, 1) != 0, false, bits(10, 5), 7 - bits(8, 2));
     shape.decay = segment(true, true, bits(4, 4), -8);
     shape.sustain_level = std::min(static_cast<float>((bits(0, 4) + 1) << 11) / kFullSteps, 1.0f);
     const bool sustain_falls = bits(30, 1) != 0;
     const int s = bits(22, 2);
+
     shape.sustain =
         segment(bits(31, 1) != 0, sustain_falls, bits(24, 5), sustain_falls ? -8 + s : 7 - s);
     shape.sustain_rises = !sustain_falls;
     shape.release = segment(bits(21, 1) != 0, true, bits(16, 5), -8);
+
     return shape;
 }
 
@@ -131,6 +139,7 @@ void Envelope::enter(EnvelopePhase phase) {
     }
 
     const float per_frame = seg->rate / static_cast<float>(kOutputRate);
+
     m_factor = 1.0f;
     m_step = 0.0f;
     m_slows = seg->exponential && !falls;
@@ -151,11 +160,13 @@ void Envelope::run() {
 
     // An exponential rise slows to a quarter above the knee.
     const bool slowed = m_slows && m_level > kRiseKnee;
+
     m_level = m_level * m_factor + (slowed ? m_step * 0.25f : m_step);
 
     // Each phase ends where its target is crossed; sustain has none and holds until the key off.
     switch (m_phase) {
         case EnvelopePhase::Attack:
+            // Full level reached: hold it there and go on to the decay.
             if (m_level >= 1.0f) {
                 m_level = 1.0f;
                 enter(EnvelopePhase::Decay);
@@ -174,6 +185,7 @@ void Envelope::run() {
             m_level = std::clamp(m_level, 0.0f, 1.0f);
             break;
         case EnvelopePhase::Release:
+            // Released down to silence: the voice ends.
             if (m_level <= kSilent) {
                 stop();
             }
@@ -204,8 +216,6 @@ void Voice::set_speed(float speed) {
     m_speed = std::clamp(speed, 0.0f, kMaxSpeed);
 }
 
-// Frame `i` of the sample as the voice plays it: frames before the first are silence, frames past
-// the end are the loop's again, or silence.
 float Voice::at(std::ptrdiff_t i) const {
     const std::vector<float>& f = m_sample->frames;
     const auto n = static_cast<std::ptrdiff_t>(f.size());
@@ -217,11 +227,13 @@ float Voice::at(std::ptrdiff_t i) const {
 
     // Past the end: the loop's frames again, or silence.
     if (i >= n) {
+        // A sample that does not loop is silent past its end.
         if (!m_sample->looped) {
             return 0.0f;
         }
 
         const auto start = static_cast<std::ptrdiff_t>(m_sample->loop_start);
+
         i = start + (i - n) % std::max<std::ptrdiff_t>(n - start, 1);
     }
 
@@ -247,15 +259,18 @@ std::array<float, 2> Voice::run() {
     const float c3 = 0.5f * (p3 - p0) + 1.5f * (p1 - p2);
     const float sample = ((c3 * t + c2) * t + c1) * t + p1;
     const float s = sample * m_envelope.level();
+
     m_envelope.run();
     m_position += static_cast<double>(m_speed);
     const auto n = static_cast<double>(m_sample->frames.size());
 
     // The end of the sample: back to its loop start, or the voice ends.
     if (m_position >= n) {
+        // A looped sample wraps back into its loop; one that does not loop stops its envelope.
         if (m_sample->looped) {
             const auto start = static_cast<double>(m_sample->loop_start);
             const double span = std::max(n - start, 1.0);
+
             m_position = start + std::fmod(m_position - n, span);
         } else {
             m_envelope.stop();
@@ -294,6 +309,7 @@ std::array<float, 2> Mixer::mix() {
     // The reverb is added only when an effect is set, so that unused effects cost nothing.
     if (m_reverb.active()) {
         const auto wet = m_reverb.run(send);
+
         out[0] += wet[0];
         out[1] += wet[1];
     }

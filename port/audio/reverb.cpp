@@ -34,7 +34,7 @@ struct Line {
 
     explicit Line(std::size_t n) : buffer(std::max<std::size_t>(n, 1), 0.0f) {}
 
-    float read() const { return buffer[pos]; }
+    [[nodiscard]] float read() const { return buffer[pos]; }
 
     void write_advance(float x) {
         buffer[pos] = x;
@@ -55,6 +55,7 @@ struct Comb {
 
     float run(float x) {
         const float y = line.read();
+
         lowpass = y + (lowpass - y) * damp;
         line.write_advance(x + lowpass * gain);
         return y;
@@ -68,6 +69,7 @@ struct Allpass {
     float run(float x) {
         const float d = line.read();
         const float v = x + d * gain;
+
         line.write_advance(v);
         return d - v * gain;
     }
@@ -90,6 +92,7 @@ struct ReverbEffect::Network {
             // Each channel has its own delay line, the right one a little longer than the left.
             for (std::size_t ch = 0; ch < 2; ++ch) {
                 const float y = lines[ch].read();
+
                 lines[ch].write_advance(x[ch] + y * feedback);
                 out[ch] = y;
             }
@@ -160,9 +163,13 @@ std::optional<ReverbPreset> reverb_preset(ReverbMode mode) {
             return p(198.0f, 471.5f, 2.91f, 0.984f, {138.2f, 93.5f}, {0.75f, 0.66f});
         case ReverbMode::Pipe:
             return p(4.2f, 40.5f, 0.72f, 0.882f, {3.8f, 3.2f}, {0.75f, 0.66f});
-        default:
+        case ReverbMode::Off:
+        case ReverbMode::Echo:
+        case ReverbMode::Delay:
             return std::nullopt;
     }
+
+    return std::nullopt;
 }
 
 std::size_t echo_delay_samples(std::uint8_t delay) {
@@ -177,6 +184,7 @@ std::unique_ptr<ReverbEffect::Network> ReverbEffect::build_network(
     // Echo and delay modes only need two delay lines and a feedback gain, not the reverb network.
     if (mode == ReverbMode::Echo || mode == ReverbMode::Delay) {
         const std::size_t n = echo_delay_samples(delay);
+
         net->echo = true;
         net->lines.emplace_back(n);
         net->lines.emplace_back(n + kSpread);
@@ -207,6 +215,7 @@ std::unique_ptr<ReverbEffect::Network> ReverbEffect::build_network(
             const std::size_t n =
                 samples(p->loops_ms[static_cast<std::size_t>(which)] * scale) + ch * kSpread;
             const float gain = std::pow(10.0f, -3.0f * static_cast<float>(n) / (p->rt60 * kRate));
+
             net->combs.push_back(Comb{Line(n), gain, p->damp});
         }
     }
@@ -232,6 +241,7 @@ ReverbEffect& ReverbEffect::operator=(ReverbEffect&&) noexcept = default;
 void ReverbEffect::set(ReverbMode mode, int depth, std::uint8_t delay, std::uint8_t feedback) {
     const bool delay_line = mode == ReverbMode::Echo || mode == ReverbMode::Delay;
     const bool rebuild = mode != m_mode || !m_network || (delay_line && delay != m_delay);
+
     m_mode = mode;
     m_delay = delay;
     m_feedback = feedback;
@@ -255,6 +265,7 @@ void ReverbEffect::set(ReverbMode mode, int depth, std::uint8_t delay, std::uint
 void ReverbEffect::glide(int depth, int delta) {
     m_target = static_cast<float>(std::clamp(depth, 0, 0x7fff));
     const auto n = std::max<std::uint32_t>(static_cast<std::uint32_t>(std::max(delta, 0)) * 200, 1);
+
     m_step = (m_target - m_depth) / static_cast<float>(n);
     m_glide_left = n;
 }
@@ -280,12 +291,14 @@ std::array<float, 2> ReverbEffect::run(std::array<float, 2> send) {
     // The send of each channel is band-limited before it enters the network.
     for (std::size_t ch = 0; ch < 2; ++ch) {
         const float s = send[ch];
+
         m_lowpass[ch] = s + (m_lowpass[ch] - s) * kInputPole;
         x[ch] = m_lowpass[ch];
     }
 
     const std::array<float, 2> y = m_network->run(x);
     const float g = m_depth / 32768.0f;
+
     return {y[0] * g, y[1] * g};
 }
 

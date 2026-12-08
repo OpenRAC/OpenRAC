@@ -38,16 +38,17 @@ namespace openrac::assets::disc {
 
 // {first sector, sector count}.
 struct SectorRange {
-    s32 offset;
-    s32 size;
+    s32 offset;  // first sector
+    s32 size;    // length in sectors
 
-    bool empty() const { return offset == 0 && size == 0; }
+    // Returns whether the range is unused: both fields 0.
+    [[nodiscard]] bool empty() const { return offset == 0 && size == 0; }
 };
 
 // {first sector, byte count}.
 struct SectorByteRange {
-    s32 offset;
-    s32 size;
+    s32 offset;  // first sector
+    s32 size;    // length in bytes
 };
 
 // How a global-header field addresses its lumps.
@@ -61,23 +62,23 @@ enum class FieldKind : u8 {
 // A field with one entry is extracted as global/<name>.bin, else as
 // global/<name>/NNN.bin.
 struct GlobalField {
-    std::string_view name;
-    u32 offset;
-    u32 count;
-    FieldKind kind;
+    std::string_view name;  // the name it is extracted under
+    u32 offset;             // byte offset in the table of contents
+    u32 count;              // entries in the field
+    FieldKind kind;         // how each entry addresses its lump
 };
 
 // Where a game version keeps its table of contents and how it is laid out.
 struct DiscLayout {
-    Game game;
-    bool known;
-    u32 toc_sector;
-    u32 toc_size;            // bytes the game keeps
-    u32 level_table_offset;  // in the table of contents
-    u32 level_table_count;
-    u32 level_header_size;
-    std::span<const GlobalField> global_fields;
-    std::string_view source;  // where the facts come from, or what is missing
+    Game game;                                   // the game it is the layout of
+    bool known;                                  // false: nothing below may be used
+    u32 toc_sector;                              // the table's first sector
+    u32 toc_size;                                // bytes the game keeps
+    u32 level_table_offset;                      // in the table of contents
+    u32 level_table_count;                       // slots in the level table
+    u32 level_header_size;                       // bytes of a level header
+    std::span<const GlobalField> global_fields;  // the global header's fields, in order
+    std::string_view source;                     // where the facts come from, or what is missing
 };
 
 // The layout of `version`'s disc. Never null; check `known`.
@@ -102,39 +103,41 @@ inline constexpr std::size_t kSceneRecords = 15;
 // Wrench reads the same bytes as 30 records {sounds[6], wads[68]}, an NTSC
 // and a PAL half per scene.
 struct SceneRecord {
-    std::array<s32, 6> speech;
-    std::array<s32, kSceneChunkSlots> ntsc;
-    std::array<s32, kSceneChunkSlots> pal;
+    std::array<s32, 6> speech;               // speech VAG sector per language; 0: none
+    std::array<s32, kSceneChunkSlots> ntsc;  // NTSC chunk sectors, then 0s
+    std::array<s32, kSceneChunkSlots> pal;   // PAL chunk sectors, then 0s
 
     // The region's chunk sectors, up to the first 0.
-    std::span<const s32> chunk_sectors(bool pal_region) const;
+    [[nodiscard]] std::span<const s32> chunk_sectors(bool pal_region) const;
 
     // {first sector, sector count} of the region's contiguous run: every
     // chunk plus the sentinel sector. Nothing when the region is empty.
-    std::optional<std::pair<u32, u32>> region_sectors(bool pal_region) const;
+    [[nodiscard]] std::optional<std::pair<u32, u32>> region_sectors(bool pal_region) const;
 };
 
 static_assert(sizeof(SceneRecord) == 0x250);
 
 // RAC1: the level header at the front of a level's sector run (0x2434 bytes).
 struct LevelHeader {
-    s32 id;
-    s32 header_size;  // 0x2434: the header's signature
-    SectorRange data;
-    SectorRange gameplay_ntsc;
-    SectorRange gameplay_pal;
-    SectorRange occlusion;
-    std::array<SectorByteRange, 36> bindata;
-    std::array<s32, 15> music;
-    std::array<SceneRecord, kSceneRecords> scenes;
+    s32 id;                                         // the level's id
+    s32 header_size;                                // 0x2434: the header's signature
+    SectorRange data;                               // the level's data container
+    SectorRange gameplay_ntsc;                      // the NTSC gameplay file
+    SectorRange gameplay_pal;                       // the PAL gameplay file
+    SectorRange occlusion;                          // the occlusion data
+    std::array<SectorByteRange, 36> bindata;        // the bindata lumps; {0, 0}: unused
+    std::array<s32, 15> music;                      // music track sectors; 0: none
+    std::array<SceneRecord, kSceneRecords> scenes;  // the scene table
 };
 
 static_assert(sizeof(LevelHeader) == 0x2434);
 
+// RAC1: the bytes of a level header and of the table of contents the game keeps (documented:
+// disc_layout.md section 2).
 inline constexpr std::size_t kRac1LevelHeaderSize = 0x2434;
 inline constexpr std::size_t kRac1TocSize = 0x2960;
 
-// Throws unless the header carries the 0x2434 signature.
+// Reads a level header from `bytes`. Throws unless it carries the 0x2434 signature.
 LevelHeader parse_level_header(ByteView bytes);
 
 // The level table: the sector of each level header (nothing for an empty slot).
@@ -150,18 +153,19 @@ inline constexpr u32 kSaveGameField = 0x10;
 // header gives 0x30 + its big-endian data size, a WAD header its compressed
 // size, anything else one sector (`exact` false).
 struct ProbedSize {
-    u64 bytes;
-    bool exact;
+    u64 bytes;   // the size in bytes
+    bool exact;  // false: a guess of one sector
 };
 
+// Returns the size of the lump whose first bytes are `head`.
 ProbedSize probe_lump_size(ByteView head);
 
 // A level's audio or scene lump; `name` is its path under levels/NN/ without
 // ".bin" (music/003, bindata/017, speech/05_en, scene/05_ntsc).
 struct StreamLump {
-    std::string name;
-    u32 sector;
-    u64 bytes;
+    std::string name;  // its path under levels/NN/, without ".bin"
+    u32 sector;        // first sector
+    u64 bytes;         // length in bytes
 
     bool operator==(const StreamLump&) const = default;
 };
@@ -193,6 +197,7 @@ std::vector<StreamLump> level_stream_lumps(const LevelHeader& h, Probe&& probe) 
         // A zero sector marks a missing music track.
         if (h.music[i] != 0) {
             const u32 s = static_cast<u32>(h.music[i]);
+
             out.push_back({std::format("music/{:03}", i), s, probe(s)});
         }
     }
@@ -206,6 +211,7 @@ std::vector<StreamLump> level_stream_lumps(const LevelHeader& h, Probe&& probe) 
             // A zero sector means the scene has no speech in that language.
             if (scene.speech[lang] != 0) {
                 const u32 s = static_cast<u32>(scene.speech[lang]);
+
                 out.push_back(
                     {std::format("speech/{:02}_{}", k, kSceneLanguages[lang]), s, probe(s)}
                 );

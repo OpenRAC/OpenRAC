@@ -31,16 +31,16 @@ public:
           m_pos(byte_pos * 8) {}
 
     // The position in bits from the start of the stream.
-    std::size_t bit_pos() const { return m_pos; }
+    [[nodiscard]] std::size_t bit_pos() const { return m_pos; }
 
     // The byte the position is in.
-    std::size_t byte_pos() const { return m_pos >> 3; }
+    [[nodiscard]] std::size_t byte_pos() const { return m_pos >> 3; }
 
     // True once a read has gone past the end of the data.
-    bool overrun() const { return m_pos > m_data.size() * 8; }
+    [[nodiscard]] bool overrun() const { return m_pos > m_data.size() * 8; }
 
     // The next `n` bits (1..32) without consuming them.
-    std::uint32_t peek(unsigned n) const;
+    [[nodiscard]] std::uint32_t peek(unsigned n) const;
 
     // Consumes `n` bits without reading them.
     void skip(unsigned n) { m_pos += n; }
@@ -48,6 +48,7 @@ public:
     // Reads the next `n` bits (1..32) and consumes them.
     std::uint32_t read(unsigned n) {
         const std::uint32_t v = peek(n);
+
         m_pos += n;
         return v;
     }
@@ -59,12 +60,12 @@ public:
     void align() { m_pos = (m_pos + 7) & ~std::size_t{7}; }
 
     // The next 23 bits are zero: a start code follows (the end of a slice).
-    bool at_start_code() const { return peek(23) == 0; }
+    [[nodiscard]] bool at_start_code() const { return peek(23) == 0; }
 
 private:
     // The eight bytes from the current byte on as one big-endian word; bytes past the end are zero.
     // Eight bytes are enough: a 32-bit read that starts up to 7 bits into a byte needs 39 bits.
-    std::uint64_t window() const;
+    [[nodiscard]] std::uint64_t window() const;
 
     // The stream; not owned, and it outlives the reader.
     std::span<const std::uint8_t> m_data;

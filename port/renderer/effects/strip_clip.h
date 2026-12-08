@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The effect strip program's triangle clipping, done on the CPU (strip_clip.cpp).
+
 #pragma once
 
 #include <array>

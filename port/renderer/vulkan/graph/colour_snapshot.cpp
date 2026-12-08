@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Implements renderer/frame/colour_graph_backend.h: colour transfers, sample-zero depth resolves and
-// sampled snapshot exports.
+// Implements renderer/frame/colour_graph_backend.h: colour transfers, sample-zero depth resolves
+// and sampled snapshot exports.
 #include <array>
 #include <utility>
 
@@ -29,16 +29,22 @@ struct SnapshotImages {
 
 // Imports each complete source and overwritten destination before either native transfer starts.
 Result<SnapshotImages> snapshot_images(
-    vkgl::GraphExecution& execution, unsigned source, unsigned destination, SnapshotAttachments attachments
+    vkgl::GraphExecution& execution,
+    unsigned source,
+    unsigned destination,
+    SnapshotAttachments attachments
 ) {
     SnapshotImages result{
-        {}, {}, attachments == SnapshotAttachments::Depth ? 1u : 0u,
+        {},
+        {},
+        attachments == SnapshotAttachments::Depth ? 1u : 0u,
         attachments == SnapshotAttachments::Colour ? 1u : 2u
     };
 
     // Colour and depth are independent allocations even on multisampled targets.
     for (unsigned index = result.first; index < result.end; ++index) {
         const auto aspect = index == 0 ? graph::Aspect::Colour : graph::Aspect::Depth;
+
         const auto from = execution.import_attachment(
             index == 0 ? "world colour" : "world depth", source, aspect
         );
@@ -77,6 +83,7 @@ void snapshot_exports(vkgl::GraphExecution& execution, const SnapshotImages& ima
     for (unsigned index = images.first; index < images.end; ++index) {
         const bool depth = index != 0;
         const graph::ImageRange range{depth ? graph::Aspect::Depth : graph::Aspect::Colour};
+
         consumers.images.push_back(
             {images.source[index],
              range,
@@ -99,7 +106,10 @@ void snapshot_exports(vkgl::GraphExecution& execution, const SnapshotImages& ima
 // Keeps native colour and depth resolve commands in their existing order, with their actual
 // execution scopes.
 Result<void> record_colour_snapshot(
-    unsigned source, unsigned destination, int samples, const std::function<void(bool)>& record,
+    unsigned source,
+    unsigned destination,
+    int samples,
+    const std::function<void(bool)>& record,
     SnapshotAttachments attachments
 ) {
     vkgl::GraphExecution execution;
@@ -114,6 +124,7 @@ Result<void> record_colour_snapshot(
     for (unsigned index = images->first; index < images->end; ++index) {
         const bool depth = index != 0;
         const graph::ImageRange range{depth ? graph::Aspect::Depth : graph::Aspect::Colour};
+
         execution.add_pass(
             {snapshot_name(depth),
              {{images->source[index],
@@ -129,8 +140,12 @@ Result<void> record_colour_snapshot(
     snapshot_exports(execution, *images);
     // Copied callbacks survive local preparation and run before the enclosing refraction consumers.
     const bool shared = renderer::collecting_surface_chain();
+
     return execution.run_prepared([record, shared, first = images->first](unsigned index) {
         const bool depth = first + index != 0;
+
+        // Inside a shared surface chain the copy records under the chain's timing; alone it times
+        // itself.
         if (shared) {
             record(depth);
         } else {

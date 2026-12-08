@@ -67,7 +67,7 @@ class Retail:
 
     def __init__(self, exe: bytes | None, levels: dict[int, list[Part]], low: int, label: str = "retail",
                  named: dict[str, list[Part]] | None = None):
-        # A loader that carries the game packed (Up Your Arsenal's) is read as the game it unpacks.
+        # A loader that carries the game packed is read as the game it unpacks.
         packed = packed_program(exe) if exe else None
         self.exe: list[Part] = packed[0] if packed else elf_parts(exe) if exe else []
         self.entry = packed[1] if packed else struct.unpack_from("<I", exe, 0x18)[0] if exe else None
@@ -313,6 +313,18 @@ PACKED_SECTIONS = (
     ("patch.data", 0x6), ("legal.data", 0x3), ("mc1.data", 0x3), ("mc1.data", 0x3))
 
 
+# Deadlocked shares the layout through .text. Its patch.data is non-executable and
+# the remaining sections are for the network code and data.
+PACKED_SECTIONS_RAC4 = PACKED_SECTIONS[:14] + (
+    ("patch.data", 0x2), ("net.text", 0x7), ("net.nostomp", 0x3))
+
+# Packed records have no section names. Select a known layout by record count alone.
+PACKED_LAYOUTS = {
+    len(PACKED_SECTIONS): PACKED_SECTIONS,
+    len(PACKED_SECTIONS_RAC4): PACKED_SECTIONS_RAC4,
+}
+
+
 def editor_modules() -> None:
     """The extractor's readers (extractor/disc.py, formats.py, level.py, wads.py) on the import
     path."""
@@ -323,11 +335,10 @@ def editor_modules() -> None:
 
 def packed_program(b: bytes) -> tuple[list[Part], int] | None:
     """The game a loader executable carries WAD-compressed in its data, unpacked, with its entry:
-    Up Your Arsenal's SCES_524.56 and SCUS_973.53 (i5bootn's loader at 0x00800000) hold the whole
-    game as the records level programs are made of (address, size, type, entry; then the bytes),
-    which the loader copies to their addresses before it jumps to the entry. The parts are the
-    sections elf_parts gives for the ELF rac3-decomp's setup writes from it (boot_elf.elf): loaded,
-    with contents, the VU microcode left out. None for any other executable."""
+    Up Your Arsenal and Deadlocked carry the game as section records (address, size, type,
+    entry, then the bytes). The loader copies them to their addresses before jumping to the
+    entry. The returned parts hold the loaded EE code and data with file contents. None if no
+    packed program is found."""
     editor_modules()
     from formats import FormatError, overlay_sections, wad  # noqa: E402
     at = b.find(b"WAD")
@@ -347,10 +358,10 @@ def packed_program(b: bytes) -> tuple[list[Part], int] | None:
 
 def packed_parts(payload: bytes, sections: dict) -> list[Part]:
     recs = sections["sections"]
-    named = len(recs) == len(PACKED_SECTIONS)
+    layout = PACKED_LAYOUTS.get(len(recs))
     out = []
     for k, rec in enumerate(recs):
-        name, flags = PACKED_SECTIONS[k] if named else (f"record{k}", 0x6 if rec["address"] <= sections[
+        name, flags = layout[k] if layout is not None else (f"record{k}", 0x6 if rec["address"] <= sections[
             "entry_point"] < rec["address"] + rec["bytes"] else 0x3)
         if rec["address"] and rec["bytes"] and rec["type"] != 8 and flags & 2 and name != ".vutext":
             out.append(Part(name, rec["address"], payload[rec["offset"]:rec["offset"] + rec["bytes"]],

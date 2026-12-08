@@ -14,13 +14,16 @@ namespace graph = renderer::graph;
 namespace {
 template <class T>
 T checked(Result<T> result) {
+    // A failed graph step is turned into an exception for the legacy callers.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     return std::move(*result);
 }
 
 void checked(Result<void> result) {
+    // A failed graph step is turned into an exception for the legacy callers.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -31,10 +34,13 @@ void checked(Result<void> result) {
 void GraphImmediateWork::capture_attachment(
     GraphExecution& execution, graph::Pass& pass, Image* image, graph::Aspect aspect
 ) {
+    // A missing attachment has nothing to capture.
     if (!image) {
         return;
     }
+
     auto& label = execution.m_recording->attachment_label;
+
     label.assign(pass.name).append(" attachment");
     const auto handle = checked(execution.import_attachment(
         label,
@@ -61,6 +67,7 @@ void GraphImmediateWork::copy_buffer(
     VkBufferCopy region,
     bool export_read
 ) {
+    // Inside a graph pass, the copy must be declared by that pass.
     if (graph_pipeline_records(command)) {
         validate_graph_buffer_access(
             source.buffer,
@@ -76,18 +83,25 @@ void GraphImmediateWork::copy_buffer(
         count_command(Command::Copy);
         return;
     }
+
     const profiling::Zone timing("Immediate graph buffer transfer");
     GraphExecution execution;
     auto& recording = *execution.m_recording;
+
     recording.target = command;
     const auto from = checked(recording.import_buffer("copy source", source, true));
+
     const auto to = checked(recording.import_buffer(
         "copy destination", destination, source.buffer == destination.buffer
     ));
     graph::CommandBuffer commands;
+
     commands.copy_buffer(from, {region.srcOffset, region.size}, to, region.dstOffset);
     auto pass = commands.declarations("buffer transfer");
+
     checked(execution.add_pass(std::move(pass), std::move(commands)));
+
+    // An export pass hands the uploaded buffer to its later readers.
     if (export_read) {
         execution.add_pass(
             {"consume immutable buffer upload",
@@ -98,6 +112,7 @@ void GraphImmediateWork::copy_buffer(
              graph::PassKind::Export}
         );
     }
+
     checked(execution.run());
 }
 }  // namespace openrac::vkgl::detail

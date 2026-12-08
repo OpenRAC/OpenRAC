@@ -24,11 +24,13 @@ namespace openrac::assets::rac1 {
 // Packed positions are s16 in units of scale / 1024, so this converts them to class units.
 std::array<f32, 3> TieVertex::class_position(f32 class_scale) const {
     const f32 k = class_scale / 1024.0f;
+
     return {position[0] * k, position[1] * k, position[2] * k};
 }
 
 std::array<f32, 3> TieVertex::class_morph_delta(f32 class_scale) const {
     const f32 k = class_scale / 1024.0f;
+
     return {morph_delta[0] * k, morph_delta[1] * k, morph_delta[2] * k};
 }
 
@@ -40,6 +42,7 @@ std::optional<std::array<f32, 3>> TieClass::normal(u8 slot) const {
     }
 
     const auto& n = normals[slot];
+
     return std::array<f32, 3>{n[0] / 32767.0f, n[1] / 32767.0f, n[2] / 32767.0f};
 }
 
@@ -65,93 +68,96 @@ std::optional<std::size_t> find_slot(const std::vector<V>& vertices, std::size_t
     return std::nullopt;
 }
 
-}  // namespace
-
-// Resolves the stored vertices the way VU1 writes them (spec 3.4): dinky,
-// then fat, with double-write phases delimited by the slot markers.
-void resolve_tie_vertices(TiePacket& pk) {
+// The number of dinky vertices stored single-write (spec 3.4). Throws when the phase markers are
+// missing or do not end at the last dinky vertex.
+std::size_t dinky_single_count(const TiePacket& pk) {
     const TieUnpackHeader& u = pk.unpack;
     const std::size_t d = pk.dinky.size();
-    const std::size_t f = pk.fat.size();
+
+    // A packet without dinky vertices has no dinky phases to delimit.
+    if (d == 0) {
+        return 0;
+    }
+
     // Dinky: the single-write loop (L10) exits after storing its marker
     // vertex; the three already in its pipeline are stored single-write (L13,
     // L21). The double-write loop (L14..L17) exits on its marker and flushes
     // two more (L18..L20).
-    std::size_t d_single = 0;
+    const auto i1 = find_slot(pk.dinky, 0, u.dinky_single_end);
 
-    // A packet without dinky vertices has no dinky phases to delimit.
-    if (d > 0) {
-        const auto i1 = find_slot(pk.dinky, 0, u.dinky_single_end);
-
-        // The marker slot must belong to a stored vertex, or the packet is misread.
-        if (!i1) {
-            packet_fail("dinky single-write marker not found");
-        }
-
-        d_single = *i1 + 4;
-        std::size_t d_end = d_single;
-
-        // Unless the packet is single-write only, a double-write loop follows the single one.
-        if (u.dinky_single_only == 0) {
-            const auto i5 = find_slot(pk.dinky, d_single, u.dinky_double_end);
-
-            // The double-write marker must be among the vertices after the single-write phase.
-            if (!i5) {
-                packet_fail("dinky double-write marker not found");
-            }
-
-            d_end = *i5 + 3;
-        }
-
-        // The two phases together must account for exactly the stored dinky vertices.
-        if (d_end != d) {
-            packet_fail("dinky phase markers do not end at the last dinky vertex");
-        }
+    // The marker slot must belong to a stored vertex, or the packet is misread.
+    if (!i1) {
+        packet_fail("dinky single-write marker not found");
     }
+
+    const std::size_t d_single = *i1 + 4;
+    std::size_t d_end = d_single;
+
+    // Unless the packet is single-write only, a double-write loop follows the single one.
+    if (u.dinky_single_only == 0) {
+        const auto i5 = find_slot(pk.dinky, d_single, u.dinky_double_end);
+
+        // The double-write marker must be among the vertices after the single-write phase.
+        if (!i5) {
+            packet_fail("dinky double-write marker not found");
+        }
+
+        d_end = *i5 + 3;
+    }
+
+    // The two phases together must account for exactly the stored dinky vertices.
+    if (d_end != d) {
+        packet_fail("dinky phase markers do not end at the last dinky vertex");
+    }
+
+    return d_single;
+}
+
+// The number of fat vertices stored single-write. Throws when no_fat disagrees with the stored
+// fat vertices or a marker is not where VU1 needs it.
+std::size_t fat_single_count(const TiePacket& pk) {
+    const TieUnpackHeader& u = pk.unpack;
+    const std::size_t f = pk.fat.size();
 
     // Fat: the single-write loop (L29..L32) up to and including its marker,
     // then the double-write loop (L33..L39) up to the fat_double_end vertex.
-    std::size_t f_single = 0;
-
     // The no_fat flag and the stored fat vertices must agree.
     if (u.no_fat != 0) {
         // Fat vertices stored although the header says there are none.
         if (f > 0) {
             packet_fail("fat vertices present with no_fat set");
         }
-    } else {
-        // The header promises fat vertices, so there must be some.
-        if (f == 0) {
-            packet_fail("no fat vertices but no_fat clear");
-        }
 
-        const auto j6 = find_slot(pk.fat, 0, u.fat_single_end);
-
-        // The single-write marker must belong to a stored fat vertex.
-        if (!j6) {
-            packet_fail("fat single-write marker not found");
-        }
-
-        f_single = *j6 + 1;
-
-        // The double-write marker must be the very last fat vertex.
-        if (find_slot(pk.fat, f_single, u.fat_double_end) != std::optional<std::size_t>{f - 1}) {
-            packet_fail("fat double-write marker is not the last fat vertex");
-        }
+        return 0;
     }
 
-    const std::size_t fat_base = (d + 3) / 4 * 4;
-
-    // The colour array must hold one index per dinky vertex and four per fat vertex.
-    if (fat_base + 4 * f > pk.colors.size() || d > pk.colors.size()) {
-        packet_fail("colour indices too short");
+    // The header promises fat vertices, so there must be some.
+    if (f == 0) {
+        packet_fail("no fat vertices but no_fat clear");
     }
 
-    std::vector<TieVertex> out;
-    out.reserve(d + f);
+    const auto j6 = find_slot(pk.fat, 0, u.fat_single_end);
 
+    // The single-write marker must belong to a stored fat vertex.
+    if (!j6) {
+        packet_fail("fat single-write marker not found");
+    }
+
+    const std::size_t f_single = *j6 + 1;
+
+    // The double-write marker must be the last fat vertex.
+    if (find_slot(pk.fat, f_single, u.fat_double_end) != std::optional<std::size_t>{f - 1}) {
+        packet_fail("fat double-write marker is not the last fat vertex");
+    }
+
+    return f_single;
+}
+
+// Appends the resolved dinky vertices to `out`; those from `d_single` on are written to two
+// slots. Throws on a double-written vertex without a second slot.
+void resolve_dinky(const TiePacket& pk, std::size_t d_single, std::vector<TieVertex>& out) {
     // Resolve the dinky vertices; those after the single-write phase are written to two slots.
-    for (std::size_t i = 0; i < d; ++i) {
+    for (std::size_t i = 0; i < pk.dinky.size(); ++i) {
         const TieDinkyVertex& v = pk.dinky[i];
         const bool twice = i >= d_single;
 
@@ -162,6 +168,7 @@ void resolve_tie_vertices(TiePacket& pk) {
 
         const u8 c = pk.colors[i];
         TieVertex r;
+
         r.position = {v.x, v.y, v.z};
         r.st = {v.s, v.t};
         r.q = v.q;
@@ -171,9 +178,16 @@ void resolve_tie_vertices(TiePacket& pk) {
         r.morph_colors = {c, c};
         out.push_back(r);
     }
+}
 
+// Appends the resolved fat vertices to `out`, their colour indices four per vertex from
+// `fat_base`; those from `f_single` on are written to two slots. Throws on a double-written
+// vertex without a second slot.
+void resolve_fat(
+    const TiePacket& pk, std::size_t f_single, std::size_t fat_base, std::vector<TieVertex>& out
+) {
     // Resolve the fat vertices the same way, with their three colour indices.
-    for (std::size_t j = 0; j < f; ++j) {
+    for (std::size_t j = 0; j < pk.fat.size(); ++j) {
         const TieFatVertex& v = pk.fat[j];
         const bool twice = j >= f_single;
 
@@ -184,6 +198,7 @@ void resolve_tie_vertices(TiePacket& pk) {
 
         const u8* c = pk.colors.data() + fat_base + 4 * j;
         TieVertex r;
+
         r.position = {v.x, v.y, v.z};
         r.morph_delta = {v.dx, v.dy, v.dz};
         r.st = {v.s, v.t};
@@ -195,18 +210,40 @@ void resolve_tie_vertices(TiePacket& pk) {
         r.fat = true;
         out.push_back(r);
     }
+}
 
+}  // namespace
+
+// Resolves the stored vertices the way VU1 writes them (spec 3.4): dinky,
+// then fat, with double-write phases delimited by the slot markers.
+void resolve_tie_vertices(TiePacket& pk) {
+    const std::size_t d = pk.dinky.size();
+    const std::size_t f = pk.fat.size();
+    const std::size_t d_single = dinky_single_count(pk);
+    const std::size_t f_single = fat_single_count(pk);
+    const std::size_t fat_base = (d + 3) / 4 * 4;
+
+    // The colour array must hold one index per dinky vertex and four per fat vertex.
+    if (fat_base + 4 * f > pk.colors.size() || d > pk.colors.size()) {
+        packet_fail("colour indices too short");
+    }
+
+    std::vector<TieVertex> out;
+
+    out.reserve(d + f);
+    resolve_dinky(pk, d_single, out);
+    resolve_fat(pk, f_single, fat_base, out);
     pk.vertices = std::move(out);
 }
 
 namespace {
 
-// Walks the GS packet as the GIF consumes it: ad-gif blocks where VU1's L2
-// loop put them, strip GIF tags with NLOOP = vertex_count.
-// Fills pk.draws; every vertex must be read by some strip and every strip by the GIF, or the
-// packet is rejected.
-void walk_gs_packet(TiePacket& pk) {
-    // L1/L2: ad-gif 0 at slot 0, ad-gif k at ad_gif_dest[k-1] while that is > 0.
+// The GS packet buffer is 0x400 quadwords.
+constexpr std::size_t kGsSlots = 0x400;
+
+// The GS slots VU1's L1/L2 loop places the ad-gif blocks at: ad-gif 0 at slot 0, ad-gif k at
+// ad_gif_dest[k-1] while that is > 0. Throws when the placement disagrees with the header.
+std::vector<s32> placed_ad_gifs(const TiePacket& pk) {
     std::vector<s32> placed{0};
 
     // Collect the ad-gif positions until one is not positive (the end marker).
@@ -232,18 +269,20 @@ void walk_gs_packet(TiePacket& pk) {
         }
     }
 
-    // Slot -> vertex, the last writer in VU order winning. The GS packet buffer is 0x400
-    // quadwords.
-    constexpr std::size_t kSlots = 0x400;
-    std::vector<s32> slot(kSlots, -1);
-    std::vector<bool> consumed(kSlots, false);
+    return placed;
+}
+
+// Slot -> vertex, the last writer in VU order winning; -1 for a slot no vertex writes. Throws on
+// a slot outside the buffer.
+std::vector<s32> gs_slot_writers(const TiePacket& pk) {
+    std::vector<s32> slot(kGsSlots, -1);
 
     // Record which vertex each GS slot receives.
     for (std::size_t i = 0; i < pk.vertices.size(); ++i) {
         const TieVertex& v = pk.vertices[i];
 
         // A slot outside the buffer would write past it.
-        if (v.gs_slot >= kSlots || v.gs_slot_2 >= kSlots) {
+        if (v.gs_slot >= kGsSlots || v.gs_slot_2 >= kGsSlots) {
             packet_fail("GS slot out of range");
         }
 
@@ -255,6 +294,44 @@ void walk_gs_packet(TiePacket& pk) {
         }
     }
 
+    return slot;
+}
+
+// Reads the strip whose GIF tag sits at `cursor`: each of its vertices takes three quadwords.
+// Marks the slots it reads in `consumed`; throws when it reads a slot no vertex wrote.
+TieDraw read_strip_draw(
+    const TieStrip& st,
+    std::size_t cursor,
+    u8 material,
+    const std::vector<s32>& slot,
+    std::vector<bool>& consumed
+) {
+    TieDraw draw{material, st.winding, {}};
+
+    // Collect the vertex that sits in each of the strip's slots.
+    for (std::size_t n = 0; n < st.vertex_count; ++n) {
+        const std::size_t s = cursor + 1 + 3 * n;
+
+        // The strip may only read slots a vertex wrote.
+        if (s >= kGsSlots || slot[s] < 0) {
+            packet_fail("strip reads unwritten GS slot {}", s);
+        }
+
+        consumed[s] = true;
+        draw.vertices.push_back(static_cast<u16>(slot[s]));
+    }
+
+    return draw;
+}
+
+// Walks the GS packet as the GIF consumes it: ad-gif blocks where VU1's L2
+// loop put them, strip GIF tags with NLOOP = vertex_count.
+// Fills pk.draws; every vertex must be read by some strip and every strip by the GIF, or the
+// packet is rejected.
+void walk_gs_packet(TiePacket& pk) {
+    const std::vector<s32> placed = placed_ad_gifs(pk);
+    const std::vector<s32> slot = gs_slot_writers(pk);
+    std::vector<bool> consumed(kGsSlots, false);
     std::size_t cursor = 0;
     std::size_t next_ad = 0;
     std::size_t si = 0;
@@ -272,24 +349,9 @@ void walk_gs_packet(TiePacket& pk) {
             ++next_ad;
             cursor += 6;
         } else if (st.gif_tag_offset == cursor) {
-            // The strip's GIF tag sits at the cursor; each of its vertices takes three quadwords.
-            TieDraw draw{material, st.winding, {}};
-
-            // Collect the vertex that sits in each of the strip's slots.
-            for (std::size_t n = 0; n < st.vertex_count; ++n) {
-                const std::size_t s = cursor + 1 + 3 * n;
-
-                // The strip may only read slots a vertex wrote.
-                if (s >= kSlots || slot[s] < 0) {
-                    packet_fail("strip reads unwritten GS slot {}", s);
-                }
-
-                consumed[s] = true;
-                draw.vertices.push_back(static_cast<u16>(slot[s]));
-            }
-
+            // The strip's GIF tag sits at the cursor.
+            draws.push_back(read_strip_draw(st, cursor, material, slot, consumed));
             cursor += 1 + 3 * std::size_t{st.vertex_count};
-            draws.push_back(std::move(draw));
             ++si;
         } else {
             // Neither an ad-gif nor the next strip's tag is here: the layout is misread.
@@ -323,6 +385,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
 
     const std::size_t base = lod_table + static_cast<std::size_t>(ph.data);
     TiePacket pk;
+
     pk.header = ph;
     pk.ad_gif_dest = blob.read<std::array<s32, 4>>(base, "tie ad_gif_dest");
     pk.ad_gif_src = blob.read<std::array<s32, 4>>(base + 0x10, "tie ad_gif_src");
@@ -348,6 +411,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
     const std::size_t color_start = base + std::size_t{ph.color_ofs} * 0x10;
     const std::size_t color_bytes = std::size_t{ph.color_count} * 4;
     const std::size_t color_qw = (std::size_t{ph.color_count} + 3) / 4;
+
     pk.colors = blob.sub(color_start, color_bytes, "tie colour indices").to_vector();
     pk.colors_b =
         blob.sub(color_start + color_qw * 0x10, color_bytes, "tie colour indices B").to_vector();
@@ -359,6 +423,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
                         .to_vector();
     resolve_tie_vertices(pk);
     walk_gs_packet(pk);
+
     return pk;
 }
 
@@ -368,6 +433,7 @@ TiePacket read_packet(ByteView blob, std::size_t lod_table, const TiePacketHeade
 // and the class ad-gifs. Packets are fully resolved, so a successful return is a consistent class.
 TieClass parse_tie_class(ByteView blob) {
     TieClass tc;
+
     tc.header = blob.read<TieClassHeader>(0, "tie class header");
     const TieClassHeader& h = tc.header;
     std::size_t first = blob.size();
@@ -429,6 +495,7 @@ std::vector<TieTriangle> tie_triangles(const TiePacket& p) {
             const u16 a = d.vertices[i - 2];
             const u16 b = d.vertices[i - 1];
             const u16 c = d.vertices[i];
+
             // The vertex order alternates so every triangle faces the same way; winding flips it.
             out.push_back(
                 i % 2 == parity ? TieTriangle{a, b, c, d.ad_gif} : TieTriangle{c, b, a, d.ad_gif}
@@ -454,6 +521,7 @@ Mesh tie_mesh(const TieClass& tie, int lod) {
         // Convert each stored vertex; its normal is the class normal of its light slot.
         for (const TieVertex& v : p.vertices) {
             MeshVertex out;
+
             out.position = v.class_position(tie.header.scale);
             out.uv = v.uv();
             out.normal = tie.normal(v.color).value_or(std::array<f32, 3>{});
@@ -490,24 +558,6 @@ std::vector<LevelTieClass> parse_level_tie_classes(
         } catch (const AssetError& error) {
             fail("tie class {}: {}", e.o_class, error.what());
         }
-    }
-
-    return out;
-}
-
-// The loader leaves 0.01 (or 0) in [3][3]; the world matrix needs 1 there.
-std::array<std::array<f32, 4>, 4> TieInstance::world_matrix() const {
-    auto m = matrix;
-    m[3][3] = 1.0f;
-    return m;
-}
-
-std::array<f32, 3> TieInstance::transform_point(const std::array<f32, 3>& p) const {
-    std::array<f32, 3> out{};
-
-    // Each output row is the dot of the point with a matrix row, plus the translation.
-    for (std::size_t r = 0; r < 3; ++r) {
-        out[r] = matrix[0][r] * p[0] + matrix[1][r] * p[1] + matrix[2][r] * p[2] + matrix[3][r];
     }
 
     return out;

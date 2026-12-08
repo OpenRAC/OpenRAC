@@ -15,6 +15,7 @@ namespace {
 // The VU's CLIP judgement of one vertex against |w|: +x, -x, +y, -y, +z, -z.
 std::uint32_t clip_flags(float x, float y, float z, float w) {
     const float aw = std::fabs(w);
+
     return static_cast<std::uint32_t>(x > aw) | static_cast<std::uint32_t>(x < -aw) << 1
            | static_cast<std::uint32_t>(y > aw) << 2 | static_cast<std::uint32_t>(y < -aw) << 3
            | static_cast<std::uint32_t>(z > aw) << 4 | static_cast<std::uint32_t>(z < -aw) << 5;
@@ -23,12 +24,16 @@ std::uint32_t clip_flags(float x, float y, float z, float w) {
 }  // namespace
 
 int tfrag_mode_list(std::uint32_t mode) {
+    // MSCAL 6 draws the LOD 2 list.
     if (mode == 6) {
         return 2;
     }
+
+    // MSCAL 8 and 0xa draw the LOD 1 lists; every other mode draws LOD 0.
     if (mode == 8 || mode == 0xa) {
         return 1;
     }
+
     return 0;
 }
 
@@ -38,6 +43,7 @@ std::array<float, 3> tfrag_lod_distances(float lod_base) {
 
 std::array<std::int32_t, 3> tfrag_lod_thresholds(float lod_base) {
     const auto d = tfrag_lod_distances(lod_base);
+
     return {
         static_cast<std::int32_t>(d[0] * 1024.0f),
         static_cast<std::int32_t>(d[1] * 1024.0f),
@@ -50,22 +56,34 @@ std::uint32_t tfrag_lod_mode(
 ) {
     const auto far = static_cast<std::int32_t>(centre_depth + radius);
     const auto near = static_cast<std::int32_t>(centre_depth - radius);
+
     const auto [d0, d1, d2] = thresholds;
+
+    // Wholly beyond D0, or a tfrag with only a base level: LOD 2, no morph.
     if (base_only || near >= d0) {
         return 6;
     }
+
+    // Straddling D0: LOD 1 with the LOD-01 collapse.
     if (far >= d0) {
         return 8;
     }
+
+    // Wholly between D1 and D0: LOD 1 with the LOD-01 morph.
     if (near >= d1) {
         return 0xa;
     }
+
+    // Straddling D1: LOD 0 with both morphs and the LOD-0 collapse.
     if (far >= d1) {
         return 0xe;
     }
+
+    // Reaching past D2: LOD 0 with the LOD-0 morph; nearer than D2, no morph.
     if (near >= d2 || far >= d2) {
         return 0x10;
     }
+
     return 0x14;
 }
 
@@ -86,22 +104,31 @@ std::uint32_t tfrag_proc(
     const float r = s[3];
     const float far = r + p[2];
     const float near = -r + p[2];
+
+    // Cull a sphere wholly beyond the far cull or wholly in front of the near plane.
     if (far_cull - near < 0.0f || kNear - far >= 0.0f) {
         return kTfragCulled;
     }
+
     const float ax = std::fabs(p[0]);
     const float ay = std::fabs(p[1]);
+
+    // Cull a sphere wholly outside a side plane of the view.
     if (tan_x * p[2] - (ax - r * kx) < 0.0f || tan_y * p[2] - (ay - r * ky) < 0.0f) {
         return kTfragCulled;
     }
-    const bool inside = tan_x * p[2] - (ax + r * kx) >= 0.0f
-                        && tan_y * p[2] - (ay + r * ky) >= 0.0f && far - kFar < 0.0f
-                        && near - kNear >= 0.0f;
+
+    const bool inside = tan_x * p[2] - (ax + r * kx) >= 0.0f && tan_y * p[2] - (ay + r * ky) >= 0.0f
+                        && far - kFar < 0.0f && near - kNear >= 0.0f;
+
+    // A sphere not wholly inside the view has its box corners CLIP-tested.
     if (!inside) {
         std::uint32_t all_out = 0x3f;
         std::uint32_t any_guard = 0;
         const float a = (kFar + kNear) / (kNear * (kFar - kNear));
         const float b = (kNear * -2.0f * kFar) / (kNear * (kFar - kNear));
+
+        // Each corner as a clip-space vertex, tested as it is and against the 4x guard band.
         for (const auto& c : tfrag.corners) {
             const Vec3 dc{c[0] - camera_int[0], c[1] - camera_int[1], c[2] - camera_int[2]};
             const Vec3 v{dot(rows[0], dc), dot(rows[1], dc), dot(rows[2], dc)};
@@ -109,34 +136,42 @@ std::uint32_t tfrag_proc(
             const float cy = v[1] * (1.0f / (tan_y * kNear));
             const float cz = v[2] * a + b;
             const float cw = v[2] * (1.0f / kNear);
+
             all_out &= clip_flags(cx, cy, cz, cw);
             any_guard |= clip_flags(cx * 0.25f, cy * 0.25f, cz, cw);
         }
+
+        // All corners outside one plane: the tfrag is out of view.
         if (all_out != 0) {
             return kTfragCulled;
         }
+
+        // Any corner outside the guard band takes the clipping path.
         if (any_guard != 0) {
             return kTfragClip;
         }
     }
+
     return tfrag_lod_mode(p[2], r, tfrag.base_only, thresholds);
 }
 
 TfragLodConstants tfrag_lod_constants(float lod_base, const WorldFog& fog) {
     const auto [d0, d1, d2] = tfrag_lod_distances(lod_base);
-    const float cf20 = (fog.far_intensity - fog.near_intensity)
-                       / ((fog.far_dist - fog.near_dist) * 0.0009765625f);
+    const float cf20 =
+        (fog.far_intensity - fog.near_intensity) / ((fog.far_dist - fog.near_dist) * 0.0009765625f);
     const float f0 = d0 * cf20;
     const float f1 = d1 * cf20;
     const float f2 = d2 * cf20;
     const float a = 1.0f / (f0 - f1);
     const float b = 1.0f / (f1 - f2);
     TfragLodConstants k;
+
     k.k666 = {a * 0.5f, -a, 0.0f, f0};
     k.k667 = {b * 0.5f, -b, 0.0f, f1};
     k.k668 = {f1 * a * -0.5f, f0 * a, 0.0f, 0.0f};
     k.k669 = {f2 * b * -0.5f, f1 * b, 0.0f, 0.0f};
     k.w_slope = fog.terms().slope;
+
     return k;
 }
 
@@ -151,11 +186,15 @@ void tfrag_modes(
     const auto thresholds = tfrag_lod_thresholds(lod_base);
     const auto rows = camera.vu_rows();
     const Vec3 cam{camera.eye[0] * kUnits, camera.eye[1] * kUnits, camera.eye[2] * kUnits};
+
+    // One mode per tfrag, up to the shorter of the two spans.
     for (std::size_t i = 0; i < tfrags.size() && i < out.size(); ++i) {
+        // The occlusion mask is tested before the sphere (seen in game code: TfragProc).
         if (!tfrags[i].occlusion.visible(occlusion)) {
             out[i] = kTfragCulled;
             continue;
         }
+
         out[i] = tfrag_proc(tfrags[i], cam, rows, thresholds, camera.tan_x, camera.tan_y, far_cull);
     }
 }

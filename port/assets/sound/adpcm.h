@@ -27,6 +27,7 @@
 
 namespace openrac::assets {
 
+// The bytes of a frame and the samples it holds (documented: psx-spx, "SPU ADPCM").
 inline constexpr std::size_t kAdpcmFrameBytes = 16;
 inline constexpr std::size_t kAdpcmFrameSamples = 28;
 
@@ -49,8 +50,8 @@ enum class AdpcmRounding : u8 {
 // The decoder's history: the two previous output samples (h1 the newest),
 // zero when a voice keys on.
 struct AdpcmHistory {
-    int h1 = 0;
-    int h2 = 0;
+    int h1 = 0;  // the newest sample
+    int h2 = 0;  // the one before it
 };
 
 // Decodes one frame (`frame` holds at least 16 bytes) and updates `history`.
@@ -65,9 +66,9 @@ std::array<s16, kAdpcmFrameSamples> decode_adpcm_frame(
 std::vector<s16> decode_adpcm(ByteView adpcm, AdpcmRounding rounding = AdpcmRounding::Rounded);
 
 // Encodes `samples` as frames a voice plays: for each frame the filter and shift that the decoder
-// above brings closest to them, the last frame padded with silence and flagged as the end. `loop`:
-// the voice goes back to the first frame instead of stopping. Never empty: no samples are one silent
-// frame.
+// above brings closest to them, the last frame padded with silence and flagged as the end.
+// `loop`: the voice goes back to the first frame instead of stopping. Never empty: no samples are
+// one silent frame.
 std::vector<u8> encode_adpcm(std::span<const s16> samples, bool loop);
 
 // Where one sample lives in a run of ADPCM and how a voice plays it.
@@ -86,12 +87,14 @@ struct SampleExtent {
     // pads one-shots with a frame of flags 7).
     std::optional<u8> next_flags;
 
-    std::size_t bytes() const { return frames * kAdpcmFrameBytes; }
+    // Returns the bytes of the frames a voice plays.
+    [[nodiscard]] std::size_t bytes() const { return frames * kAdpcmFrameBytes; }
 
-    std::size_t samples() const { return frames * kAdpcmFrameSamples; }
+    // Returns the samples of the frames a voice plays.
+    [[nodiscard]] std::size_t samples() const { return frames * kAdpcmFrameSamples; }
 
     // (loop start, end) in samples of a looped sample: multiples of 28.
-    std::optional<std::pair<std::size_t, std::size_t>> loop_points() const;
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> loop_points() const;
 };
 
 // Walks the frames of the sample at `offset` (frame-aligned) to its first

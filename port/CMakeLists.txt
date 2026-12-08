@@ -35,6 +35,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Programs find the shared libraries built here (libopenrac-shaders) by a path relative to
 # themselves, so a copied build folder (an installer's copy) still finds them.
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+# macOS has no $ORIGIN, so CMake writes the build folder's full path there, which no other Mac has.
+# @loader_path is the program's own folder, where the copy keeps the libraries
+# (tools/check_macos_rpaths.py checks it).
+if(APPLE)
+  list(APPEND CMAKE_BUILD_RPATH "@loader_path")
+endif()
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
@@ -209,6 +215,9 @@ openrac_add_test(settings SOURCES tests/settings_test.cpp game/common/settings.c
 # Texture packs: names by hash, replacement, the dump (renderer/textures/texture_pack.h).
 openrac_add_test(texture_pack SOURCES tests/texture_pack_test.cpp renderer/textures/texture_pack.cpp
                               INCLUDES . LIBS openrac_common)
+# Pictures the game makes of two others and a mask (renderer/textures/masked_pictures.h).
+openrac_add_test(masked_pictures
+  SOURCES tests/masked_pictures_test.cpp renderer/textures/masked_pictures.cpp INCLUDES .)
 # The launcher's colours for the options drawer (game/common/ui_colors.h).
 openrac_add_test(ui_colors SOURCES tests/ui_colors_test.cpp game/common/ui_colors.cpp
                            INCLUDES . LIBS openrac_common)
@@ -652,7 +661,7 @@ if(OPENRAC_PORT_WINDOW)
     early_lighting enhanced_rendering environment_selection foliage_gpu fsr3_frame fsr3_motion
     fur fur_detail fur_lighting fur_shell graph_immediate_work
     gtao gtao_depth gtao_horizon local_lights moby_energy_shader moby_obsidian_shader
-    moby_platinum_shader
+    moby_platinum_shader photo_dof
     precise_depth probe_compression_gpu probe_depth_gpu probe_gpu probe_sphere_culling
     program_cache render_equivalence_support render_opt shader_error shadow_graph sun_shadow
     surface_normals texture_blocks_gl texture_filter tracy_vulkan vulkan_buffer

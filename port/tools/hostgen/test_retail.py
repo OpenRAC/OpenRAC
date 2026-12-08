@@ -257,6 +257,26 @@ class Pairs(unittest.TestCase):
         plain = retail.Retail(elf([(0x00800000, struct.pack("<2I", 0x03E00008, 0) + b"WAD!")]), {}, 0x00200000)
         self.assertEqual((plain.entry, [p.base for p in plain.exe]), (0x00800000, [0x00800000]))
 
+    def test_deadlocked_packed_sections(self):
+        # Synthetic records in the 17-section boot layout, including metadata, VU code and BSS.
+        payload = b"".join(struct.pack("<I", index) for index in range(17))
+        sections = [{"offset": index * 4, "address": 0x00100000 + index * 4,
+                     "bytes": 4, "type": 8 if index in (5, 8) else 1}
+                    for index in range(17)]
+        entry = sections[2]["address"]
+        parts = retail.packed_parts(payload, {"sections": sections, "entry_point": entry})
+        expected = [
+            (2, "core.text", True), (3, "core.data", False), (4, "core.rdata", False),
+            (6, "core.lit", False), (7, ".lit", False), (9, ".data", False),
+            (10, "lvl.vtbl", False), (11, "lvl.camvtbl", False), (12, "lvl.sndvtbl", False),
+            (13, ".text", True), (14, "patch.data", False), (15, "net.text", True),
+            (16, "net.nostomp", False),
+        ]
+        self.assertEqual(parts, [
+            retail.Part(name, sections[index]["address"], struct.pack("<I", index), code)
+            for index, name, code in expected
+        ])
+
     def _file(self, text: str) -> Path:
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)

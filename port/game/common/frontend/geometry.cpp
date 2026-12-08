@@ -57,6 +57,43 @@ Box frame_box(int window_width, int window_height, float aspect) {
     return {(window_width - width) / 2, (window_height - height) / 2, width, height};
 }
 
+SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut) {
+    // Wanted: the cropped view; not: the wide one.
+    const float target = wanted ? 1.0f : 0.0f;
+
+    // There already: nothing to wait for.
+    if (crop.value == target) {
+        crop.waited = 0;
+        return crop;
+    }
+
+    // A cut hides the change: all of it now.
+    if (cut) {
+        return {target, 0};
+    }
+
+    // No cut yet: wait a little for one.
+    if (crop.waited < kSceneCropWaitTicks) {
+        ++crop.waited;
+        return crop;
+    }
+    const float step = 1.0f / static_cast<float>(kSceneCropTicks);
+    // Toward the target by one step, never past it.
+    crop.value = wanted ? std::min(1.0f, crop.value + step) : std::max(0.0f, crop.value - step);
+    return crop;
+}
+
+float scene_crop_zoom(float crop, float picture_scale) {
+    // A 4:3 picture has no sides to cut.
+    if (!(picture_scale < 1.0f) || !(crop > 0.0f)) {
+        return 1.0f;
+    }
+    // Smoothstep: no jump where the zoom starts or stops.
+    const float t = std::min(crop, 1.0f);
+    const float eased = t * t * (3.0f - 2.0f * t);
+    return 1.0f + (picture_scale - 1.0f) * eased;
+}
+
 void frame_size(int box_width, int box_height, int render_scale, int& width, int& height) {
     // A percentage, as a factor.
     const float scale =
@@ -201,18 +238,24 @@ renderer::Mat4 blend_turning(const renderer::Mat4& from, const renderer::Mat4& t
     return m;
 }
 
+bool camera_cut(const CameraPose& from, const CameraPose& to, const renderer::Vec3* pace) {
+    const renderer::Vec3& p0 = from.position;
+    const renderer::Vec3& p1 = to.position;
+    const renderer::Vec3 step{p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+    const float turn = from.forward[0] * to.forward[0] + from.forward[1] * to.forward[1]
+                       + from.forward[2] * to.forward[2];
+    return !kept_pace(step, kCameraStepSquared, pace) || turn < kSameTurnCosine;
+}
+
 CameraPose blend_pose(
     const CameraPose& from, const CameraPose& to, float t, const renderer::Vec3* pace
 ) {
     CameraPose c = to;
     const renderer::Vec3& p0 = from.position;
     const renderer::Vec3& p1 = to.position;
-    const renderer::Vec3 step{p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
-    const float turn = from.forward[0] * to.forward[0] + from.forward[1] * to.forward[1]
-                       + from.forward[2] * to.forward[2];
 
     // A cut: the camera moved (off its pace) or turned too far in a tick to be the same shot moving.
-    if (!kept_pace(step, kCameraStepSquared, pace) || turn < kSameTurnCosine) {
+    if (camera_cut(from, to, pace)) {
         return c;
     }
 

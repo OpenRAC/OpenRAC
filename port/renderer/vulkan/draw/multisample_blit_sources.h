@@ -6,6 +6,8 @@
 #pragma once
 
 namespace openrac::shader_sources::renderer_vulkan_draw_multisample_blit {
+// The copy's vertex shader: one triangle over the screen, its texture coordinates from
+// `copy_region`.
 inline constexpr const char* kVertex = R"(#version 410 core
 
 uniform vec4 copy_region;
@@ -23,6 +25,7 @@ void main() {
 }
 
 )";
+// The copy's fragment shader: the source texture's colour.
 inline constexpr const char* kFragment = R"(#version 410 core
 
 uniform sampler2D copy_source;

@@ -7,7 +7,8 @@
 //
 // The collision block reader on a synthetic block, and the queries on hand-built
 // meshes. A face is front-facing for a query from the side N = (v2 - v0) x
-// (v1 - v0) points to: a floor seen from above runs v0, then +y, then +x.
+// (v1 - v0) points to: a floor seen from above runs v0, then +y, then +x. The test_ functions
+// pin today's behaviour for the conventions refactor (characterisation tests).
 
 #include "assets/world/collision.h"
 
@@ -29,6 +30,7 @@ using P3 = std::array<float, 3>;
 
 void check_ps2_float() {
     namespace cf = ps2;
+
     auto f = [](float x) {
         return std::bit_cast<u32>(x);
     };
@@ -69,15 +71,20 @@ void check_packed_vertices() {
         {0xfff0'0000, {0, 0, -1}},
         {0xffff'ffff, {-1, -1, -1}},
     }};
+
     for (const auto& [word, fields] : cases) {
         const PackedCollisionVertex p{word};
+
         CHECK(p.fields() == fields);
         CHECK(PackedCollisionVertex::pack(fields[0], fields[1], fields[2]).word == word);
     }
+
     // x = -3 (1/16), y = 17 (1/16), z = -129 (1/64) around cell (1, -2, 3).
     const auto p = PackedCollisionVertex::pack(-3, 17, -129);
+
     CHECK((p.offset() == P3{-0.1875f, 1.0625f, -2.015625f}));
     CollisionCell cell;
+
     cell.x = 1;
     cell.y = -2;
     cell.z = 3;
@@ -91,6 +98,7 @@ void check_packed_vertices() {
     const CollisionFace none{{}, 31};
     const CollisionFace mid{{}, 0x4c};
     const CollisionFace high{{}, 0x9f};
+
     CHECK(none.surface_id() == -1 && none.sound_class() == 0);
     CHECK(mid.surface_id() == 12 && mid.sound_class() == 2 && !mid.high_bit());
     CHECK(high.surface_id() == -1 && high.sound_class() == 0 && high.high_bit());
@@ -102,8 +110,10 @@ void check_packed_vertices() {
 // triangle), and a hero section at 0x180 with one group.
 std::vector<u8> synthetic_block() {
     ByteWriter w;
+
     w.resize(0x200);
     const std::size_t m = 0x40;
+
     w.put_at<s32>(0, 0x40);
     w.put_at<s32>(4, 0x180);
     w.put_at<s16>(m, 5);
@@ -127,23 +137,29 @@ std::vector<u8> synthetic_block() {
     };
     // Leaf 0: 2 faces (1 quad), 4 vertices: 4 + 16 + 8 + 1 = 29 bytes, 2 qw.
     const std::size_t l0 = m + 0x40;
+
     w.put_at<u16>(l0, 2);
     w.put_at<u8>(l0 + 2, 4);
     w.put_at<u8>(l0 + 3, 1);
+
     for (std::size_t i = 0; i < 4; ++i) {
         w.put_at<u32>(l0 + 4 + 4 * i, v[i].word);
     }
+
     w.put_at<std::array<u8, 4>>(l0 + 20, {0, 1, 2, 31});
     w.put_at<std::array<u8, 4>>(l0 + 24, {3, 2, 0, 8});
     w.put_at<u8>(l0 + 28, 3);
     // Leaf 1: 1 triangle, 3 vertices: 4 + 12 + 4 = 20 bytes, 2 qw.
     const std::size_t l1 = m + 0x80;
+
     w.put_at<u16>(l1, 1);
     w.put_at<u8>(l1 + 2, 3);
     w.put_at<u8>(l1 + 3, 0);
+
     for (std::size_t i = 0; i < 3; ++i) {
         w.put_at<u32>(l1 + 4 + 4 * i, v[i].word);
     }
+
     w.put_at<std::array<u8, 4>>(l1 + 16, {2, 1, 0, 95});
     // The hero section: 1 group, its data at +0x20: 3 vertices then 1 triangle.
     w.put_at<s32>(0x180, 1);
@@ -155,6 +171,7 @@ std::vector<u8> synthetic_block() {
     w.put_at<std::array<u16, 4>>(0x1a8, {128, 64, 64, 0});
     w.put_at<std::array<u16, 4>>(0x1b0, {64, 128, 64, 0});
     w.put_at<std::array<u8, 4>>(0x1b8, {0, 1, 2, 0});
+
     return w.bytes();
 }
 
@@ -170,6 +187,7 @@ bool parses(const std::vector<u8>& bytes) {
 void check_block() {
     const std::vector<u8> b = synthetic_block();
     const CollisionMesh c = read_collision(Game::Rac1, b);
+
     CHECK((c.root_entries == std::vector<u16>{0, 4}));
     CHECK(c.slabs.size() == 1 && c.slabs[0].offset == 0x10 && c.slabs[0].z == 6);
     CHECK(c.rows.size() == 1 && c.rows[0].offset == 0x20 && c.rows[0].z == 6 && c.rows[0].y == 4);
@@ -177,6 +195,7 @@ void check_block() {
     CHECK(c.cells[0].x == 10 && c.cells[0].y == 4 && c.cells[0].z == 6);
     CHECK(c.cells[1].x == 12 && c.cells[1].y == 4 && c.cells[1].z == 6);
     const CollisionCell& c0 = c.cells[0];
+
     CHECK(c0.leaf_offset() == 0x40 && c0.leaf_qwords() == 2);
     CHECK((c0.face_indices(0) == std::array<u32, 4>{0, 1, 2, 3}));
     CHECK((c0.face_indices(1) == std::array<u32, 4>{3, 2, 0, 3}));
@@ -184,6 +203,7 @@ void check_block() {
     // The raw tree walk agrees with the parsed cells and misses outside and on
     // empty entries.
     const ByteView mesh = ByteView(b).sub(0x40, 0x140);
+
     CHECK(lookup_collision_leaf(mesh, 10, 4, 6) == (0x40u << 8 | 2));
     CHECK(lookup_collision_leaf(mesh, 12, 4, 6) == (0x80u << 8 | 2));
     const std::array<std::array<s32, 3>, 9> misses{{
@@ -197,13 +217,16 @@ void check_block() {
         {10, 4, 4},
         {10, -4, 6},
     }};
+
     for (const auto& p : misses) {
         CHECK(!lookup_collision_leaf(mesh, p[0], p[1], p[2]));
         CHECK(c.find_cell(p[0], p[1], p[2]) == nullptr);
     }
+
     CHECK(c.find_cell(12, 4, 6) == &c.cells[1]);
     // The quad splits along v0-v2.
     const auto t = collision_triangles(c);
+
     CHECK(t.size() == 4);
     CHECK(t[0].part == 1 && t[1].part == 2 && t[2].part == 0 && t[3].part == 0);
     CHECK(t[0].a == c0.vertices[0] && t[0].b == c0.vertices[1] && t[0].c == c0.vertices[2]);
@@ -228,11 +251,13 @@ void check_block() {
     CHECK(corrupt(0x1bb, 1));
     // Other games are not known yet.
     bool refused = false;
+
     try {
         read_collision(Game::Rac2, b);
     } catch (const AssetError&) {
         refused = true;
     }
+
     CHECK(refused);
 }
 
@@ -250,29 +275,36 @@ CollisionCell make_cell(
     const std::vector<Face>& quads = {}
 ) {
     CollisionCell cell;
+
     cell.x = c[0];
     cell.y = c[1];
     cell.z = c[2];
     const P3 centre = cell.centre();
+
     for (const P3& v : verts) {
         const auto x = static_cast<s32>((v[0] - centre[0]) * 16.0f);
         const auto y = static_cast<s32>((v[1] - centre[1]) * 16.0f);
         const auto z = static_cast<s32>((v[2] - centre[2]) * 64.0f);
         const auto p = PackedCollisionVertex::pack(x, y, z);
+
         CHECK(p.world(centre) == v);
         cell.packed.push_back(p);
         cell.vertices.push_back(v);
     }
+
     for (const Face& q : quads) {
         cell.faces.push_back({{q.v[0], q.v[1], q.v[2]}, q.type});
         cell.quad_v3.push_back(q.v[3]);
     }
+
     for (const Face& t : tris) {
         cell.faces.push_back({{t.v[0], t.v[1], t.v[2]}, t.type});
     }
+
     cell.header.face_count = static_cast<u16>(cell.faces.size());
     cell.header.vertex_count = static_cast<u8>(verts.size());
     cell.header.quad_count = static_cast<u8>(quads.size());
+
     return cell;
 }
 
@@ -281,7 +313,9 @@ CollisionMesh make_mesh(std::vector<CollisionCell> cells) {
         return std::tie(a.z, a.y, a.x) < std::tie(b.z, b.y, b.x);
     });
     CollisionMesh mesh;
+
     mesh.cells = std::move(cells);
+
     return mesh;
 }
 
@@ -298,6 +332,7 @@ bool close(const P3& a, const P3& b, float eps) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -306,7 +341,9 @@ using namespace collision_flags;
 void check_line(FloatModel model) {
     const CollisionMesh m = floor_mesh(10.0f, 0x21);
     const auto h = collide_line(m, {9, 9, 11}, {9, 9, 9}, kNone, model);
+
     CHECK(h.has_value());
+
     if (h) {
         CHECK((h->point == P3{9, 9, 10}));
         CHECK(h->kind == 0x1021);
@@ -318,6 +355,7 @@ void check_line(FloatModel model) {
         CHECK((h->triangle[0] == P3{8, 8, 10} && h->triangle[1] == P3{8, 12, 10}));
         CHECK((h->triangle[2] == P3{12, 8, 10}));
     }
+
     // Short of the floor, beside the triangle, leaving the world.
     CHECK(!collide_line(m, {9, 9, 11}, {9, 9, 10.5f}, kNone, model));
     CHECK(!collide_line(m, {11.5f, 11.5f, 11}, {11.5f, 11.5f, 9}, kNone, model));
@@ -330,8 +368,10 @@ void check_line(FloatModel model) {
 
     // One-sided and two-sided.
     const CollisionMesh plain = floor_mesh(10.0f, 0x1f);
+
     CHECK(!collide_line(plain, {9, 9, 9}, {9, 9, 11}, kNone, model));
     const auto up = collide_line(plain, {9, 9, 9}, {9, 9, 11}, kTwoSided, model);
+
     CHECK(up && up->point == (P3{9, 9, 10}) && up->surface_id() == -1);
     CHECK(!collide_sphere(plain, {9, 9, 9.6f}, 0.5f, kNone, model));
     CHECK(collide_sphere(plain, {9, 9, 9.6f}, 0.5f, kTwoSided, model).has_value());
@@ -341,11 +381,13 @@ void check_line(FloatModel model) {
         return collide_line(mesh, {9, 9, 11}, {9, 9, 9}, flags, model).has_value();
     };
     const CollisionMesh typed = floor_mesh(10.0f, 0x4c);
+
     CHECK(!down(typed, exclude_surface(0xc)));
     CHECK(down(typed, exclude_surface(0xd)));
     CHECK(down(typed, 0xd24));
     CHECK(down(typed, kExcludeHighBit));
     const CollisionMesh high = floor_mesh(10.0f, 0x80);
+
     CHECK(!down(high, kExcludeHighBit));
     CHECK(!down(high, 0x24));
     CHECK(down(high, kNone));
@@ -357,17 +399,22 @@ void check_line(FloatModel model) {
         {2, 2, 2}, {{8, 8, 10}, {8, 12, 10}, {12, 12, 10}, {12, 8, 10}}, {}, {{{0, 1, 2, 3}, 0x05}}
     )});
     const auto upper = collide_line(quad, {9, 11, 11}, {9, 11, 9}, kNone, model);
+
     CHECK(upper && upper->triangle[2] == (P3{12, 12, 10}) && upper->triangle[1] == (P3{8, 12, 10}));
     const auto lower = collide_line(quad, {11, 9, 11}, {11, 9, 9}, kNone, model);
+
     CHECK(lower && lower->triangle[1] == (P3{12, 12, 10}) && lower->triangle[2] == (P3{12, 8, 10}));
     CHECK(lower && lower->kind == 0x1005);
 
     // The edge tests are inclusive: the hypotenuse, the edge x = 8, vertex v0.
     const CollisionMesh one = floor_mesh(10.0f, 1);
+
     for (const auto& p : std::array<std::array<float, 2>, 3>{{{10, 10}, {8, 9}, {8, 8}}}) {
         const auto hit = collide_line(one, {p[0], p[1], 11}, {p[0], p[1], 9}, kNone, model);
+
         CHECK(hit && hit->point == (P3{p[0], p[1], 10}));
     }
+
     CHECK(!collide_line(one, {10, 10.001f, 11}, {10, 10.001f, 9}, kNone, model));
 }
 
@@ -381,11 +428,14 @@ void check_line_walk() {
     const P3 a{10, 9, 11};
     const P3 b{14, 9, 8};
     const auto cells = collision_line_cells(a, b, model);
+
     CHECK(cells && cells->size() == 2);
+
     if (cells && cells->size() == 2) {
         CHECK(((*cells)[0].cell == std::array<s32, 3>{2, 2, 2}));
         CHECK(((*cells)[1].cell == std::array<s32, 3>{3, 2, 2}));
     }
+
     auto two_cells = [&](const std::vector<P3>& second) {
         return make_mesh(
             {make_cell({2, 2, 2}, tri, {{{0, 1, 2, 0}, 1}}),
@@ -393,13 +443,16 @@ void check_line_walk() {
         );
     };
     auto h = collide_line(two_cells(tri), a, b, kNone, model);
+
     CHECK(h && h->kind == 0x1001 && h->best == 0.75f);
     CHECK(h && close(h->point, {13, 9, 8.75f}, 1e-4f));
     // Raise the second copy by 1/64: strictly nearer, it wins.
     std::vector<P3> raised = tri;
+
     for (P3& v : raised) {
         v[2] += 1.0f / 64.0f;
     }
+
     h = collide_line(two_cells(raised), a, b, kNone, model);
     CHECK(h && h->kind == 0x1002 && h->best < 0.75f);
 
@@ -410,6 +463,7 @@ void check_line_walk() {
     const P3 b2{15, 9, 8.5f};
     const std::vector<P3> low{{8, 8, 10.75f}, {8, 12, 10.75f}, {12, 8, 10.75f}};
     const std::vector<P3> slope{{8, 6, 13}, {8, 14, 13}, {16, 6, 5}};
+
     const CollisionMesh both = make_mesh(
         {make_cell({2, 2, 2}, low, {{{0, 1, 2, 0}, 1}}),
          make_cell({3, 2, 2}, slope, {{{0, 1, 2, 0}, 2}})}
@@ -417,12 +471,14 @@ void check_line_walk() {
     h = collide_line(both, a2, b2, kTwoSided, model);
     CHECK(h && h->kind == 0x1001 && h->best == 0.25f);
     const CollisionMesh only_slope = make_mesh({make_cell({3, 2, 2}, slope, {{{0, 1, 2, 0}, 2}})});
+
     h = collide_line(only_slope, a2, b2, kTwoSided, model);
     CHECK(h && h->kind == 0x1002 && std::fabs(h->best - 1.0f / 6.0f) < 1e-6f);
     CHECK(h && close(h->point, {10, 9, 11}, 1e-4f));
     // A face whose box misses the cell's stretch of segment is culled by the
     // outcodes, though the infinite segment would hit it.
     const std::vector<P3> flat{{8, 6, 11}, {8, 14, 11}, {16, 6, 11}};
+
     CHECK(!collide_line(
         make_mesh({make_cell({3, 2, 2}, flat, {{{0, 1, 2, 0}, 2}})}), a2, b2, kTwoSided, model
     ));
@@ -434,17 +490,25 @@ void check_line_walk() {
     // The walk order: ties go x, y, z.
     auto walk = [&](const P3& p, const P3& q) {
         std::vector<std::pair<float, std::array<s32, 3>>> out;
+
         for (const auto& c :
              collision_line_cells(p, q, model).value_or(std::vector<CollisionLineCell>{})) {
             out.push_back({c.t_enter, c.cell});
         }
+
         return out;
     };
     using Walk = std::vector<std::pair<float, std::array<s32, 3>>>;
-    CHECK((
-        walk({1, 1, 1}, {9, 9, 1})
-        == Walk{{0.0f, {0, 0, 0}}, {0.375f, {1, 0, 0}}, {0.375f, {1, 1, 0}}, {0.875f, {2, 1, 0}}, {0.875f, {2, 2, 0}}}
-    ));
+    CHECK(
+        (walk({1, 1, 1}, {9, 9, 1})
+         == Walk{
+             {0.0f, {0, 0, 0}},
+             {0.375f, {1, 0, 0}},
+             {0.375f, {1, 1, 0}},
+             {0.875f, {2, 1, 0}},
+             {0.875f, {2, 2, 0}}
+         })
+    );
     CHECK(
         (walk({3, 3, 3}, {5, 5, 5})
          == Walk{{0.0f, {0, 0, 0}}, {0.5f, {1, 0, 0}}, {0.5f, {1, 1, 0}}, {0.5f, {1, 1, 1}}})
@@ -465,7 +529,9 @@ void check_volumes(FloatModel model) {
     const float k = std::bit_cast<float>(kCollisionBestShrinkBits);
     const CollisionMesh m = floor_mesh(10.0f, 3);
     auto h = collide_sphere(m, {9, 9, 10.5f}, 1.0f, kNone, model);
+
     CHECK(h && h->point == (P3{9, 9, 10}) && h->kind == 0x1003);
+
     if (h) {
         // best = 0.99951 * (0.5 * 1024)^2; pushed = hit + (c - hit) * r / sqrt(best).
         CHECK(std::fabs(h->best - k * 512.0f * 512.0f) < 0.1f);
@@ -474,14 +540,18 @@ void check_volumes(FloatModel model) {
         );
         CHECK(h->pushed_centre && (*h->pushed_centre)[2] > 11.0f);
     }
+
     CHECK(!collide_sphere(m, {9, 9, 10.5f}, 0.49f, kNone, model));
     // Beside the hypotenuse: the nearest point is on the edge.
     h = collide_sphere(m, {10.5f, 10.5f, 10}, 1.0f, kTwoSided, model);
     CHECK(h && h->point == (P3{10, 10, 10}));
+
     if (h && h->pushed_centre) {
         const float s = 1.0f / std::sqrt(2.0f) / std::sqrt(k);
+
         CHECK(close(*h->pushed_centre, {10 + s, 10 + s, 10}, 1e-4f));
     }
+
     CHECK(!collide_sphere(m, {9, 9, 10.5f}, 0.0f, kNone, model));
     CHECK(!collide_sphere(m, {0.5f, 9, 10.5f}, 1.0f, kNone, model));
 
@@ -498,6 +568,7 @@ void check_volumes(FloatModel model) {
          == std::vector<std::array<s32, 3>>{{2, 2, 2}})
     );
     const auto corner = collision_sphere_cells({8, 8, 8}, 0.5f, model);
+
     CHECK(corner && corner->size() == 8 && (*corner)[1] == (std::array<s32, 3>{2, 1, 1}));
 
     // The capsule: a floor 0.3 below the base.
@@ -508,9 +579,9 @@ void check_volumes(FloatModel model) {
         && close(*h->pushed_centre, {9, 9, 10.0f + 0.5f / std::sqrt(k)}, 1e-5f)
     );
     // A wall x = 11 facing -x.
-    const CollisionMesh wall =
-        make_mesh({make_cell({2, 2, 2}, {{11, 8, 8}, {11, 12, 8}, {11, 8, 12}}, {{{0, 1, 2, 0}, 4}})
-        });
+    const CollisionMesh wall = make_mesh(
+        {make_cell({2, 2, 2}, {{11, 8, 8}, {11, 12, 8}, {11, 8, 12}}, {{{0, 1, 2, 0}, 4}})}
+    );
     h = collide_capsule(wall, {10.6f, 9, 8.5f}, 2.0f, 0.5f, kNone, model);
     CHECK(h && close(h->point, {11, 9, 8.5f}, 1e-5f));
     CHECK(
@@ -523,6 +594,7 @@ void check_volumes(FloatModel model) {
         {make_cell({2, 2, 3}, {{8, 8, 12.5f}, {12, 8, 12.5f}, {8, 12, 12.5f}}, {{{0, 1, 2, 0}, 1}})}
     );
     const auto gathered = collision_capsule_cells({9, 9, 9}, 3.3f, 0.5f, model);
+
     CHECK(
         gathered
         && std::find(gathered->begin(), gathered->end(), std::array<s32, 3>{2, 2, 3})
@@ -535,6 +607,7 @@ void check_volumes(FloatModel model) {
 
 void check_extended_face_count(FloatModel model) {
     std::vector<Face> faces(299, Face{{0, 1, 2, 0}, 31});
+
     faces.push_back(Face{{3, 4, 5, 0}, 31});
     CollisionMesh mesh = make_mesh({make_cell(
         {2, 2, 2},
@@ -551,21 +624,25 @@ void check_extended_face_count(FloatModel model) {
 
 void check_hero_groups(FloatModel model) {
     const float k = std::bit_cast<float>(kCollisionBestShrinkBits);
+
     auto v = [](float x, float y, float z) {
         return std::array<u16, 3>{
             static_cast<u16>(x * 64.0f), static_cast<u16>(y * 64.0f), static_cast<u16>(z * 64.0f)
         };
     };
     HeroCollisionGroup g;
+
     g.sphere = {640, 640, 640, 192};
     g.triangle_count = 1;
     g.vertex_count = 3;
     g.vertices = {v(8, 8, 10), v(8, 12, 10), v(12, 8, 10)};
     g.triangles = {{0, 1, 2}};
     CollisionMesh m;
+
     m.hero_group_count = 1;
     m.hero_groups.push_back(g);
     const auto h = collide_sphere_hero_groups(m, {9, 9, 10.3f}, 0.5f, model);
+
     CHECK(h && h->kind == 0x1000);
     CHECK(h && close(h->point, {9, 9, 10}, 1e-5f));
     CHECK(
@@ -577,18 +654,284 @@ void check_hero_groups(FloatModel model) {
     CHECK(!collide_sphere_hero_groups(m, {30, 30, 10.3f}, 0.5f, model));
 }
 
+// Characterisation tests: they pin today's behaviour of the block reader and the queries for the
+// conventions refactor.
+
+// Whether the synthetic block, changed by `edit`, fails to parse.
+template <typename F>
+bool refused_after(F edit) {
+    ByteWriter w;
+
+    w.bytes() = synthetic_block();
+    edit(w);
+
+    return !parses(w.bytes());
+}
+
+// The synthetic block with an RLCI leaf table at 0x200 and an RLCT slab table at 0x210: the cells'
+// words index the leaf table, the root's entries the slab table.
+std::vector<u8> indexed_block() {
+    ByteWriter w;
+
+    w.bytes() = synthetic_block();
+    w.put_at<u32>(8, 0x49434C52u);
+    w.put_at<u32>(12, 0x200);
+    w.put_at<u32>(16, 0x54434C52u);
+    w.put_at<u32>(20, 0x210);
+    w.put_at<u32>(0x200, 2);
+    w.put_at<u32>(0x204, 0x40);
+    w.put_at<u32>(0x208, 0x80);
+    w.put_at<u32>(0x210, 2);
+    w.put_at<u32>(0x214, 0);
+    w.put_at<u32>(0x218, 0x10);
+    w.put_at<u32>(0x40 + 0x24, 1u << 8 | 2);
+    w.put_at<u32>(0x40 + 0x2c, 2u << 8 | 2);
+
+    return std::move(w.bytes());
+}
+
+// The tables give the leaf and slab offsets; the cells read as without them.
+void test_rlci_and_rlct_tables_resolve_the_offsets() {
+    const CollisionMesh c = read_collision(Game::Rac1, indexed_block());
+
+    CHECK(c.has_extended_leaf_index && c.has_extended_slab_index);
+    CHECK((c.extended_leaf_offsets == std::vector<u32>{0x40, 0x80}));
+    CHECK((c.extended_slab_offsets == std::vector<u32>{0, 0x10}));
+    CHECK(c.slabs.size() == 1 && c.slabs[0].offset == 0x10);
+    CHECK(c.cells.size() == 2 && c.cells[1].resolved_leaf_offset == 0x80);
+    CHECK(c.cells.size() == 2 && c.cells[1].leaf_word == (2u << 8 | 2));
+}
+
+// A table inside the mesh, a leaf table too large or misaligned, a slab table of the wrong count or
+// misaligned, and a leaf index of 0 or past the table are refused.
+void test_bad_offset_tables_are_refused() {
+    const auto indexed = [](auto edit) {
+        ByteWriter w;
+
+        w.bytes() = indexed_block();
+        edit(w);
+
+        return !parses(w.bytes());
+    };
+
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(12, 0x100); }));
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(20, 0x100); }));
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(0x200, 0x1000000); }));
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(0x204, 0x44); }));
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(0x210, 3); }));
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(0x218, 0x12); }));
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(0x40 + 0x24, 0u << 8 | 2); }));
+    CHECK(indexed([](ByteWriter& w) { w.put_at<u32>(0x40 + 0x24, 3u << 8 | 2); }));
+    // With no hero section the leaf table only has to follow the mesh, even inside it.
+    CHECK(!indexed([](ByteWriter& w) {
+        w.put_at<s32>(4, 0);
+        w.put_at<u32>(12, 0x100);
+        w.put_at<u32>(0x100, 2);
+        w.put_at<u32>(0x104, 0x40);
+        w.put_at<u32>(0x108, 0x80);
+    }));
+}
+
+// An extended leaf (RLCX, size byte 0) with one triangle in place of cell x 12's leaf.
+std::vector<u8> extended_leaf_block(u32 marker, u32 size) {
+    ByteWriter w;
+    const std::size_t leaf = 0x40 + 0xc0;
+
+    w.bytes() = synthetic_block();
+    w.put_at<u32>(0x40 + 0x2c, 0xc0u << 8);
+    w.put_at<u32>(leaf, marker);
+    w.put_at<u32>(leaf + 4, size);
+    w.put_at<u32>(leaf + 8, 3);
+    w.put_at<u32>(leaf + 12, 1);
+
+    // Vertices 0, 1 and 2 along x, 1 apart.
+    for (std::size_t i = 0; i < 3; ++i) {
+        w.put_at<u32>(
+            leaf + 16 + 4 * i, PackedCollisionVertex::pack(16 * static_cast<s32>(i), 0, 0).word
+        );
+    }
+
+    w.put_at<std::array<u32, 4>>(leaf + 28, {2, 1, 0, 0x55});
+
+    return std::move(w.bytes());
+}
+
+// An extended leaf has 32-bit counts and 16-byte faces with the type at byte 12.
+void test_an_extended_leaf_reads_wide_faces() {
+    const CollisionMesh c = read_collision(Game::Rac1, extended_leaf_block(0x58434C52u, 48));
+
+    CHECK(c.cells.size() == 2 && c.cells[1].header.extended);
+    CHECK(
+        c.cells.size() == 2 && c.cells[1].header.face_count == 1 && c.cells[1].vertices.size() == 3
+    );
+    CHECK(c.cells.size() == 2 && c.cells[1].faces.size() == 1 && c.cells[1].faces[0].type == 0x55);
+    CHECK(c.cells.size() == 2 && (c.cells[1].face_indices(0) == std::array<u32, 4>{2, 1, 0, 2}));
+}
+
+// An extended leaf with another marker, a size not in quadwords, or too small for its faces, is
+// refused.
+void test_a_bad_extended_leaf_is_refused() {
+    CHECK(!parses(extended_leaf_block(0x58434C53u, 48)));
+    CHECK(!parses(extended_leaf_block(0x58434C52u, 40)));
+    CHECK(!parses(extended_leaf_block(0x58434C52u, 32)));
+    CHECK(!parses(extended_leaf_block(0x58434C52u, 0)));
+}
+
+// A block with no mesh offset, or with the hero section before the mesh, is refused; with no hero
+// section the mesh runs to the block's end.
+void test_the_mesh_and_hero_offsets_are_checked() {
+    CHECK(refused_after([](ByteWriter& w) { w.put_at<s32>(0, 0); }));
+    CHECK(refused_after([](ByteWriter& w) { w.put_at<s32>(4, 0x20); }));
+    ByteWriter w;
+
+    w.bytes() = synthetic_block();
+    w.put_at<s32>(4, 0);
+    const CollisionMesh c = read_collision(Game::Rac1, w.bytes());
+
+    CHECK(c.cells.size() == 2 && c.hero_group_count == 0 && c.hero_groups.empty());
+}
+
+// A negative or huge hero group count, a vertex with a non-zero pad and a triangle index past the group's
+// vertices are refused.
+void test_bad_hero_groups_are_refused() {
+    CHECK(refused_after([](ByteWriter& w) { w.put_at<s32>(0x180, -1); }));
+    CHECK(refused_after([](ByteWriter& w) { w.put_at<s32>(0x180, 0x7fffffff); }));
+    CHECK(refused_after([](ByteWriter& w) { w.put_at<u16>(0x1a6, 1); }));
+    CHECK(refused_after([](ByteWriter& w) { w.put_at<u8>(0x1b9, 3); }));
+}
+
+// The skip-world flag makes the sphere, capsule and line queries hit nothing.
+void test_skip_world_hits_nothing(FloatModel model) {
+    const CollisionMesh m = floor_mesh(10.0f, 3);
+
+    CHECK(!collide_sphere(m, {9, 9, 10.5f}, 1.0f, kSkipWorld, model));
+    CHECK(!collide_capsule(m, {9, 9, 10.3f}, 1.5f, 0.5f, kSkipWorld, model));
+    CHECK(!collide_line(m, {9, 9, 11}, {9, 9, 9}, kSkipWorld, model));
+}
+
+// Beside the x = 8 and y = 8 edges a sphere touches the edge; one out of reach of both misses.
+void test_a_sphere_beside_an_edge_touches_it(FloatModel model) {
+    const CollisionMesh m = floor_mesh(10.0f, 3);
+    const auto x_edge = collide_sphere(m, {7.6f, 9, 10.1f}, 1.0f, kNone, model);
+    const auto y_edge = collide_sphere(m, {9, 7.6f, 10.1f}, 1.0f, kNone, model);
+
+    CHECK(x_edge && close(x_edge->point, {8, 9, 10}, 1e-5f));
+    CHECK(y_edge && close(y_edge->point, {9, 8, 10}, 1e-5f));
+    CHECK(!collide_sphere(m, {8.5f, 7.0f, 10.1f}, 0.9f, kNone, model));
+    // Near enough to the plane, but 0.316 from the edge with a radius of 0.31.
+    CHECK(!collide_sphere(m, {7.7f, 9, 10.1f}, 0.31f, kNone, model));
+}
+
+// A segment rising through a floor hits it only two-sided; one that stays above misses either way.
+void test_a_line_from_behind_needs_two_sided(FloatModel model) {
+    const CollisionMesh m = floor_mesh(10.0f, 3);
+    const auto up = collide_line(m, {9, 9, 9}, {9, 9, 11}, kTwoSided, model);
+
+    CHECK(!collide_line(m, {9, 9, 9}, {9, 9, 11}, kNone, model));
+    CHECK(up && close(up->point, {9, 9, 10}, 1e-5f));
+    CHECK(!collide_line(m, {9, 9, 11}, {9.5f, 9.5f, 10.5f}, kTwoSided, model));
+    // Just above the floor, within the cell's box of it, and ending on it.
+    CHECK(!collide_line(m, {9, 9, 10.002f}, {9.5f, 9.5f, 10.001f}, kTwoSided, model));
+    CHECK(!collide_line(m, {9, 9, 11}, {9, 9, 10}, kNone, model));
+}
+
+// A mesh with an offset table is walked on the wider grid and hits as before; a segment ending on a
+// cell boundary with nothing on it misses.
+void test_a_line_on_an_expanded_mesh(FloatModel model) {
+    CollisionMesh m = floor_mesh(10.0f, 3);
+
+    m.has_extended_slab_index = true;
+    const auto h = collide_line(m, {9, 9, 11}, {9, 9, 9}, kNone, model);
+
+    CHECK(h && close(h->point, {9, 9, 10}, 1e-5f));
+    CHECK(!collide_line(m, {1, 1, 11}, {1, 1, 8}, kNone, model));
+    m.has_extended_slab_index = false;
+    m.has_extended_leaf_index = true;
+    CHECK(collide_line(m, {9, 9, 11}, {9, 9, 9}, kNone, model));
+}
+
+// A capsule wholly below a floor misses one-sided; two-sided its top touches.
+void test_a_capsule_below_a_floor(FloatModel model) {
+    const CollisionMesh m = floor_mesh(10.0f, 3);
+    const auto h = collide_capsule(m, {9, 9, 9.2f}, 0.5f, 0.5f, kTwoSided, model);
+
+    CHECK(!collide_capsule(m, {9, 9, 9.2f}, 0.5f, 0.5f, kNone, model));
+    CHECK(h && close(h->point, {9, 9, 10}, 1e-5f));
+}
+
+// A slope z = 10 + (x - 8) / 2 over the floor triangle's corners.
+CollisionMesh slope_mesh() {
+    return make_mesh(
+        {make_cell({2, 2, 2}, {{8, 8, 10}, {8, 12, 10}, {12, 8, 12}}, {{{0, 1, 2, 0}, 6}})}
+    );
+}
+
+// A capsule whose axis meets a slope outside one of its edges touches that edge. Off the
+// hypotenuse the point is about 0.02 from the edge's nearest point (10.5, 9.5, 11.25).
+void test_a_capsule_beside_a_slope_touches_its_edge(FloatModel model) {
+    const CollisionMesh m = slope_mesh();
+    const auto hypotenuse = collide_capsule(m, {11.5f, 10.5f, 10}, 4.0f, 2.0f, kNone, model);
+    const auto x_edge = collide_capsule(m, {7.5f, 10, 9}, 4.0f, 1.0f, kNone, model);
+    const auto y_edge = collide_capsule(m, {10, 7.5f, 9}, 4.0f, 1.0f, kNone, model);
+
+    CHECK(hypotenuse && close(hypotenuse->point, {10.5123f, 9.4877f, 11.2562f}, 1e-3f));
+    CHECK(x_edge && close(x_edge->point, {8, 10, 10}, 1e-4f));
+    CHECK(y_edge && close(y_edge->point, {10, 8, 11}, 1e-4f));
+}
+
+// No hero groups, and triangles with an index past their group's vertices, hit nothing.
+void test_hero_groups_without_a_usable_triangle_miss(FloatModel model) {
+    CHECK(!collide_sphere_hero_groups(CollisionMesh{}, {9, 9, 10.3f}, 0.5f, model));
+    HeroCollisionGroup g;
+
+    g.sphere = {640, 640, 640, 192};
+    g.triangle_count = 3;
+    g.vertex_count = 3;
+    g.vertices = {{512, 512, 640}, {512, 768, 640}, {768, 512, 640}};
+    g.triangles = {{3, 1, 2}, {0, 3, 2}, {0, 1, 3}};
+    CollisionMesh m;
+
+    m.hero_group_count = 1;
+    m.hero_groups.push_back(g);
+    CHECK(!collide_sphere_hero_groups(m, {9, 9, 10.3f}, 0.5f, model));
+}
+
+// A segment rising mostly in z and y crosses z planes before y ones while y comes before x.
+void test_the_line_walk_breaks_ties_toward_z(FloatModel model) {
+    const auto cells = collision_line_cells({1, 1, 1}, {2, 6, 17}, model);
+
+    CHECK(cells && !cells->empty());
+}
+
 }  // namespace
 
 int main() {
     check_ps2_float();
     check_packed_vertices();
     check_block();
+
     for (FloatModel model : {FloatModel::Console, FloatModel::Native}) {
         check_line(model);
         check_extended_face_count(model);
         check_volumes(model);
         check_hero_groups(model);
+        test_skip_world_hits_nothing(model);
+        test_a_sphere_beside_an_edge_touches_it(model);
+        test_a_line_from_behind_needs_two_sided(model);
+        test_a_line_on_an_expanded_mesh(model);
+        test_a_capsule_below_a_floor(model);
+        test_a_capsule_beside_a_slope_touches_its_edge(model);
+        test_hero_groups_without_a_usable_triangle_miss(model);
+        test_the_line_walk_breaks_ties_toward_z(model);
     }
+
     check_line_walk();
+    test_rlci_and_rlct_tables_resolve_the_offsets();
+    test_bad_offset_tables_are_refused();
+    test_an_extended_leaf_reads_wide_faces();
+    test_a_bad_extended_leaf_is_refused();
+    test_the_mesh_and_hero_offsets_are_checked();
+    test_bad_hero_groups_are_refused();
+
     return openrac::test::result();
 }

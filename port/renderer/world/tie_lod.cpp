@@ -26,6 +26,7 @@ TieLodPick morph(std::uint32_t lod, std::uint32_t num, std::uint32_t den) {
     const std::uint32_t q = vu::div(num, den);
     const std::uint32_t w = vu::mul(k256, q);
     const std::uint32_t z = vu::sub(k256, w);
+
     return {lod, vu::value(q), vu::value(w), vu::value(z)};
 }
 
@@ -39,35 +40,52 @@ TieLodPick tie_lod(float depth, const std::array<float, 3>& distances) {
     const std::uint32_t dn = vu::sub(near, d);
     const std::uint32_t dm = vu::sub(mid, d);
     const std::uint32_t df = vu::sub(far, d);
+
     auto negative = [](std::uint32_t x) {
         return (x & vu::kSign) != 0;
     };
+
     // By sign bit, in the game's order: far < depth wins over depth <= mid.
     if (!negative(dn)) {
         return fixed(0);
     }
+
+    // Beyond the far distance: LOD 2, no morph.
     if (negative(df)) {
         return fixed(2);
     }
+
+    // Between near and mid: LOD 0 morphing toward LOD 1; else LOD 1 morphing toward LOD 2.
     if (!negative(dm)) {
         return morph(0, vu::sub(0, dn), vu::sub(mid, near));
     }
+
     return morph(1, vu::sub(0, dm), vu::sub(far, mid));
 }
 
-std::optional<float> tie_cull(const Vec3& p, float radius, float draw_distance, float tan_x, float tan_y) {
+std::optional<float> tie_cull(
+    const Vec3& p, float radius, float draw_distance, float tan_x, float tan_y
+) {
+    // A draw distance of exactly zero hides the tie.
     if (vu::bits(draw_distance) == 0) {
         return std::nullopt;
     }
-    if ((draw_distance - radius) - (p[2] - radius) < 0.0f || kNear / kUnits - (p[2] + radius) >= 0.0f) {
+
+    // Cull a sphere beyond the draw distance or wholly in front of the near plane.
+    if ((draw_distance - radius) - (p[2] - radius) < 0.0f
+        || kNear / kUnits - (p[2] + radius) >= 0.0f) {
         return std::nullopt;
     }
+
     const float kx = std::sqrt(1.0f + tan_x * tan_x);
     const float ky = std::sqrt(1.0f + tan_y * tan_y);
+
+    // Cull a sphere wholly outside a side plane of the view.
     if (tan_x * p[2] - (std::fabs(p[0]) - radius * kx) < 0.0f
         || tan_y * p[2] - (std::fabs(p[1]) - radius * ky) < 0.0f) {
         return std::nullopt;
     }
+
     return p[2] > 0.0f ? p[2] : 0.0f;
 }
 
@@ -81,10 +99,14 @@ std::array<std::uint32_t, 4> tie_record(
     float tan_y
 ) {
     const auto depth = tie_cull(camera_centre, radius, draw_distance, tan_x, tan_y);
+
+    // A culled tie gets the culled record and no LOD.
     if (!depth) {
         return {kTieCulled, 0, 0, 0};
     }
+
     const TieLodPick pick = tie_lod(*depth, distances);
+
     return {
         pick.lod | (tie_fog_value(*depth, fog) << 8),
         vu::bits(pick.k),

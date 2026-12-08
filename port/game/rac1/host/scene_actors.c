@@ -29,9 +29,10 @@
  * The rest is the decompilation's C as it is (games/rac1 src/game/loaders.c, matched; the NTSC
  * decomp's src/world/animation/update_world_object_animation.c, the same routine), compared line
  * by line with what hostgen makes of each for its disc; the decompilation's own copy stays as
- * func_00204FC0__game, unused (libraries.tsv, wrap). The two discs differ in two places: where the
- * record's word at +8 goes (RAC1_TRANSFER_PAD08: PAL +0x46, US +0x48) and the parameter (PAL's
- * C takes the chunk's slot and does not read it; the US C takes none: RAC1_TYPE_..._params).
+ * func_00204FC0__game, unused (libraries.tsv, wrap). The discs differ in two places: where the
+ * record's word at +8 goes (RAC1_TRANSFER_PAD08: PAL v2.00 and NTSC-J +0x46, US and PAL v1.00
+ * +0x48, where their CutsceneModeUpdate reads it) and the parameter (PAL's C takes the chunk's
+ * slot and does not read it; the US C takes none: RAC1_TYPE_..._params).
  */
 #include "rac1.h"
 

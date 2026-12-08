@@ -39,11 +39,13 @@ public:
     // A picture of `width` by `height` pixels, all `colour` (0xRRGGBBAA).
     Canvas(int width, int height, std::uint32_t colour = rgba(0, 0, 0));
 
-    // Return the picture's size in pixels, and its bytes: width * height * 4, R G B A.
+    // Returns the picture's width in pixels.
     int width() const { return m_width; }
 
+    // Returns the picture's height in pixels.
     int height() const { return m_height; }
 
+    // Returns the picture's bytes: width * height * 4, R G B A, row by row from the top.
     const std::vector<std::uint8_t>& pixels() const { return m_rgba; }
 
     // Makes every pixel `colour`.
@@ -63,10 +65,9 @@ public:
     std::uint32_t pixel(int x, int y) const;
 
 private:
-    // The size in pixels and the bytes, R G B A per pixel, row by row from the top.
-    int m_width;
-    int m_height;
-    std::vector<std::uint8_t> m_rgba;
+    int m_width;                       // Width in pixels.
+    int m_height;                      // Height in pixels.
+    std::vector<std::uint8_t> m_rgba;  // R G B A per pixel, row by row from the top.
 };
 
 }  // namespace openrac::renderer::ui

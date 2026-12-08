@@ -27,13 +27,16 @@ bool error_shader_available() {
 bool load_error_shader(std::string_view vertex, CompiledProgram& out) {
     CompiledProgram generic;
 
+    // Every error program borrows the generic error fragment stage, so it must load.
     if (!decode_program(builtin_shader_package().find(generic_error_key()), generic)) {
         return false;
     }
 
+    // An error vertex shader built for this vertex input replaces the program's vertex stage.
     if (decode_program(builtin_shader_package().find(shader_key("error vertex", {vertex})), out)) {
         out.fragment = std::move(generic.fragment);
         const auto bindings = spirv_set0_bindings(out.vertex);
+
         const auto active = [&](int binding) {
             return binding >= 0
                    && std::find(
@@ -47,7 +50,9 @@ bool load_error_shader(std::string_view vertex, CompiledProgram& out) {
             out.default_binding = -1;
         }
 
+        // Sampler uniforms whose binding the new stages no longer read lose their binding.
         for (auto& uniform : out.uniforms) {
+            // A sampler whose binding is not active would bind a texture no stage reads.
             if (uniform.sampler && !active(uniform.binding)) {
                 uniform.binding = -1;
             }
@@ -61,6 +66,7 @@ bool load_error_shader(std::string_view vertex, CompiledProgram& out) {
 
     out = std::move(generic);
     out.fallback = GraphicsFallback::Fullscreen;
+
     return true;
 }
 }  // namespace openrac::vkgl

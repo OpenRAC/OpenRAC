@@ -25,8 +25,10 @@ using Compiler = std::function<gl::GLuint(const std::vector<int>&, std::string&)
 // The rendering thread alone uses it; reset forgets names after the old context has gone.
 class Context {
 public:
+    // The registry's data, defined in shader_variants.cpp.
     struct State;
 
+    // Makes an empty registry.
     Context();
     ~Context();
     Context(const Context&) = delete;
@@ -39,6 +41,7 @@ public:
     State& state();
 
 private:
+    // The registry's data; reset() replaces it.
     std::unique_ptr<State> m_state;
 };
 
@@ -73,7 +76,9 @@ std::string specialise(
 // Driver-state replay binds concrete program handles without changing logical uniforms.
 class ReplayScope {
 public:
+    // Marks the context as replaying until the scope ends.
     ReplayScope();
+    // Restores the replay mark that was in force before the scope.
     ~ReplayScope();
     ReplayScope(const ReplayScope&) = delete;
     ReplayScope& operator=(const ReplayScope&) = delete;
@@ -89,6 +94,7 @@ struct Counts {
     unsigned failed = 0;    // Variants refused by the driver, never drawn with another shader.
 };
 
+// Returns the counts since the context's registry was made or last reset.
 Counts counts();
 
 // Whether a native or logical handle belongs to a feature group, which must be rebuilt together.

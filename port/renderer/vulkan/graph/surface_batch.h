@@ -21,29 +21,40 @@ enum class SurfaceWork {
     Raster,
     Ordered
 };
+// A surface callback, taking a pass index or nothing.
 using SurfaceCallback = std::variant<std::function<void(unsigned)>, std::function<void()>>;
 
 // Borrows setup callbacks; a deferred node copies the original callable without wrapping it.
 struct SurfaceRecord {
-    SurfaceRecord(const std::function<void(unsigned)>& record) : indexed(&record) {}
-    SurfaceRecord(const std::function<void()>& record) : plain(&record) {}
+    // Borrows a callback that takes the pass index.
+    explicit SurfaceRecord(const std::function<void(unsigned)>& record) : m_indexed(&record) {}
 
-    explicit operator bool() const { return indexed ? bool(*indexed) : bool(*plain); }
+    // Borrows a callback that takes no argument.
+    explicit SurfaceRecord(const std::function<void()>& record) : m_plain(&record) {}
+
+    // Returns whether the borrowed callback is non-empty.
+    explicit operator bool() const { return m_indexed ? bool(*m_indexed) : bool(*m_plain); }
+
+    // Calls the callback, passing `index` when it takes one.
     void operator()(unsigned index) const {
-        if (indexed) {
-            (*indexed)(index);
+        // Call whichever callback was given.
+        if (m_indexed) {
+            (*m_indexed)(index);
         } else {
-            (*plain)();
+            (*m_plain)();
         }
     }
+
+    // Returns a copy of the callback that outlives the borrow.
     [[nodiscard]] SurfaceCallback own() const {
-        return indexed ? SurfaceCallback{*indexed} : SurfaceCallback{*plain};
+        return m_indexed ? SurfaceCallback{*m_indexed} : SurfaceCallback{*m_plain};
     }
 
 private:
-    const std::function<void(unsigned)>* indexed = nullptr;
-    const std::function<void()>* plain = nullptr;
+    const std::function<void(unsigned)>* m_indexed = nullptr;  // The indexed callback, or null.
+    const std::function<void()>* m_plain = nullptr;            // The plain callback, or null.
 };
+
 // Returns true only while a scoped chain collects its resource and binding declarations.
 bool collecting_surface_chain();
 // Executes pending declarations before a synchronous native provider returns its dispatch result.

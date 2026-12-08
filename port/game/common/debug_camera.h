@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "game/common/frontend/photo_capture.h"
 #include "renderer/renderer.h"
@@ -70,6 +71,7 @@ struct PhotoPose {
     float orbit_height = 0;
     bool orbit = true;
     std::uint64_t serial = 0;  // the photo start it was drawn in (PhotoView::serial)
+    bool limited = false;      // the limit held the camera back in that frame
 };
 
 // A pose for Ratchet from his own animations (frontend/photo_pose.h): a sequence of his class and
@@ -96,6 +98,7 @@ struct PhotoView {
     int shot_scale = 1;              // The world is drawn this many times the window's size.
     std::optional<PhotoShot> shot;   // A large photo to take from this frame.
     std::optional<PoseChoice> pose;  // Ratchet's pose; none: the game's own.
+    std::vector<std::uint32_t> hidden_mobys;  // Mobys left out of the picture, by address, sorted.
     std::uint64_t serial = 0;  // Changes on each new start, which aims the camera at the pivot.
 };
 

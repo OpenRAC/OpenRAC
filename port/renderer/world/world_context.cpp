@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The world renderers' shared state (world_context.h): the std140 layouts of the WorldView and
+// WorldLights blocks the world shaders read, and the frame's values put into them.
 
 #include "renderer/world/world_context.h"
 
@@ -43,15 +46,20 @@ WorldContext::WorldContext() = default;
 WorldContext::~WorldContext() = default;
 
 bool WorldContext::init(std::string& error) {
+    // Every world renderer calls init; only the first does the work.
     if (m_initialised) {
         return true;
     }
+
+    // The world renderers draw through the GL functions world::gl::load() fetched.
     if (!gl::loaded()) {
         error =
             "world renderers: world::gl::load() has not been called (renderer/world/gl_world.h)";
         return false;
     }
+
     m_initialised = true;
+
     return true;
 }
 
@@ -69,6 +77,7 @@ void WorldContext::prepare(const FrameInput& input, const RenderTarget& target) 
     m_camera = WorldCamera::from(input.camera);
     const WorldFrame& f = frame();
     ViewBlock v{};
+
     v.view = input.camera.view;
     v.projection = input.camera.projection;
     v.view_projection = multiply(input.camera.projection, input.camera.view);
@@ -87,11 +96,15 @@ void WorldContext::prepare(const FrameInput& input, const RenderTarget& target) 
     glBindBufferBase(GL_UNIFORM_BUFFER, kWorldViewBinding, m_view_block.id());
 
     LightsBlock l{};
+
+    // Copy the frame's point lights into the lights block, radius and intensity in w.
     for (std::size_t i = 0; i < kPointLightSlots; ++i) {
         const PointLight& p = f.lights[i];
+
         l.position[i] = {p.position[0], p.position[1], p.position[2], p.radius};
         l.colour[i] = {p.colour[0], p.colour[1], p.colour[2], p.intensity};
     }
+
     m_lights_block.upload(GL_UNIFORM_BUFFER, &l, sizeof l, true);
     glBindBufferBase(GL_UNIFORM_BUFFER, kWorldLightsBinding, m_lights_block.id());
 }
@@ -101,14 +114,17 @@ void WorldContext::bind_texture(
 ) {
     const TextureHandle handle = texture.texture != 0 ? texture.texture : pool.placeholder();
     const unsigned id = pool.gl_texture(handle);
+
     glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
     glBindTexture(GL_TEXTURE_2D, id);
     // An animated replacement's frames are GL textures of their own: each is known by its own id.
     const bool animated = pool.animated(handle);
+
     const auto known = std::find_if(m_uploaded.begin(), m_uploaded.end(), [&](const Uploaded& u) {
         return animated ? u.gl == id : u.handle == handle;
     });
     const bool fresh = known == m_uploaded.end() || known->gl != id;
+
     // A texture pack KTX2's blocks come with their own levels, in their format: the game's are
     // not put over them.
     if (fresh && !pool.has_blocks(handle)) {
@@ -116,18 +132,23 @@ void WorldContext::bind_texture(
         // A level of the wrong size ends the chain there.
         const Rgba8Image& base = pool.image(handle);
         int levels = 0;
+
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
         // The game's levels are of the original picture, not of a replacement's frames.
         for (std::size_t i = 0;
              handle == texture.texture && !animated && i < texture.mip_levels.size();
              ++i) {
             const Rgba8Image& m = texture.mip_levels[i];
             const int level = static_cast<int>(i) + 1;
+
+            // A level of the wrong size ends the chain here.
             if (m.width != std::max(1, base.width >> level)
                 || m.height != std::max(1, base.height >> level)
                 || m.pixels.size() != static_cast<std::size_t>(m.width * m.height * 4)) {
                 break;
             }
+
             glTexImage2D(
                 GL_TEXTURE_2D,
                 level,
@@ -141,18 +162,25 @@ void WorldContext::bind_texture(
             );
             levels = level;
         }
+
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels);
     }
+
+    // Remember a new texture, or the new GL id of a known one, so its levels upload once.
     if (known == m_uploaded.end()) {
         m_uploaded.push_back({id, handle});
     } else if (fresh) {
         known->gl = id;
     }
+
     SamplerState s = sampler;
+
+    // A texture with no mip chain samples level 0 only.
     if (texture.mip_levels.empty()) {
         s.mipmapped = false;
     }
+
     glBindSampler(static_cast<GLuint>(unit), m_samplers.get(s));
 }
 

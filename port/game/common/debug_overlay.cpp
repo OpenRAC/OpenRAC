@@ -1160,6 +1160,7 @@ void tick(const Tick& t) {
     s.tick = t.tick;  // a screenshot is named after it, with the panel shown or not
     s.game = t.game;  // and a performance capture's report says where it was
     s.level = t.level;
+    s.draws = t.draws;  // and photo mode whether the tick drew a level's world
     if (!s.visible) {
         return;
     }
@@ -1169,7 +1170,6 @@ void tick(const Tick& t) {
     if (t.state != nullptr) {
         s.state = *t.state;
     }
-    s.draws = t.draws;
     s.tick = t.tick;
     s.counts = t;
     if (s.follow_hero) {
@@ -1517,8 +1517,8 @@ void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {
 }
 
 bool holding() {
-    // Photo mode holds the game for as long as it is on, no scripted resume; only its Next tick
-    // and its slow motion let ticks through, each shown as a glide, each after the last glide.
+    // Photo mode holds the game for as long as it is on, no scripted resume; only Live, its Next
+    // tick and its slow motion let ticks through, a step or a slow tick shown as a glide.
     if (s.photo.on) {
         // The last tick still gliding: the next waits.
         if (step_gliding()) {
@@ -1532,6 +1532,11 @@ bool holding() {
         // Its ticks all run: the game waits while its last frame is gathered (draw()).
         if (s.photo.exposing) {
             return true;
+        }
+        // Live: the game runs as it does without photo mode, each tick at its pace.
+        if (photo_live()) {
+            stop_step_glide();
+            return false;
         }
         // Next tick: one smooth step.
         if (s.step) {

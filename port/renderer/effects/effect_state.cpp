@@ -49,6 +49,7 @@ EffectPasses effect_passes(
     const AlphaTest& test, bool depth_write, std::uint8_t colour_writes, bool tested_shader
 ) {
     const bool fail_colour = test.fail == FailWrites::Colour || test.fail == FailWrites::Rgb;
+
     const auto fail_alpha =
         static_cast<std::uint8_t>(test.fail == FailWrites::Colour ? kWriteAlpha : 0);
     const auto fail_writes =
@@ -73,6 +74,7 @@ EffectPasses effect_passes(
     }
 
     const auto compare = static_cast<std::uint8_t>(test.compare);
+
     add(passes, {compare, false, colour_writes, depth_write});
 
     // The pixels the test rejects are drawn again with what their fail mode keeps (OpenGOAL's
@@ -90,6 +92,7 @@ bool source_over(const Blend& blend) {
 
 EffectGlState effect_gl_state(const EffectState& state) {
     EffectGlState out;
+
     out.blend = state.blend.enabled;
     out.inscatter = state.blend.enabled && source_over(state.blend);
     out.tcc = state.texture_alpha ? 1 : 0;
@@ -100,6 +103,7 @@ EffectGlState effect_gl_state(const EffectState& state) {
     out.repeat_t = state.repeat_t;
     out.mipmap = state.mipmap;
     out.depth_function = depth_function(state.depth);
+
     return out;
 }
 

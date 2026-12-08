@@ -10,6 +10,7 @@ std::string compose(std::string_view stage, std::initializer_list<std::string_vi
     const std::size_t eol = stage.find('\n');
     std::string out;
 
+    // The preamble goes after the stage's first line, or after the whole of a one-line stage.
     if (eol == std::string_view::npos) {
         out.assign(stage);
         out += '\n';
@@ -17,6 +18,7 @@ std::string compose(std::string_view stage, std::initializer_list<std::string_vi
         out.assign(stage.substr(0, eol + 1));
     }
 
+    // Each part becomes its own line of the preamble.
     for (const std::string_view part : parts) {
         out += part;
         out += '\n';
@@ -25,6 +27,7 @@ std::string compose(std::string_view stage, std::initializer_list<std::string_vi
     // Keep the stage's own line numbers recognisable in compiler logs.
     out += "#line 2\n";
 
+    // The stage's body follows the preamble.
     if (eol != std::string_view::npos) {
         out += stage.substr(eol + 1);
     }

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The logo's code (logo.h): the launcher's SVG paths, held in the file's own units, cut into
+// straight loops and filled into a coverage mask at the asked height.
 
 #include "renderer/ui/logo.h"
 
@@ -97,7 +100,9 @@ void flatten(const char* d, std::vector<Loop>& loops) {
     char command = 0;
     double x = 0.0, y = 0.0, start_x = 0.0, start_y = 0.0;
     Loop loop;
+
     const auto finish = [&] {
+        // A loop of two points or fewer encloses nothing, so it is dropped.
         if (loop.size() > 2) {
             loops.push_back(loop);
         }
@@ -105,6 +110,7 @@ void flatten(const char* d, std::vector<Loop>& loops) {
         loop.clear();
     };
     const char* at = d;
+
     const auto number = [&] {
         char* end = nullptr;
         const double v = std::strtod(at, &end);
@@ -112,18 +118,23 @@ void flatten(const char* d, std::vector<Loop>& loops) {
         return v;
     };
 
+    // The path is read token by token until its end.
     while (*at != '\0') {
+        // Spaces and commas only separate numbers.
         while (*at == ' ' || *at == ',') {
             ++at;
         }
 
+        // Trailing separators end the path.
         if (*at == '\0') {
             break;
         }
 
+        // A letter starts a new SVG path command; the numbers after it are its arguments.
         if (std::isalpha(static_cast<unsigned char>(*at))) {
             command = *at++;
 
+            // A close command ends the loop and goes back to its start.
             if (command == 'z' || command == 'Z') {
                 finish();
                 x = start_x;
@@ -133,6 +144,7 @@ void flatten(const char* d, std::vector<Loop>& loops) {
             continue;
         }
 
+        // The SVG path commands the logo uses; upper case is absolute, lower case relative.
         switch (command) {
             case 'M':
             case 'm': {
@@ -163,8 +175,10 @@ void flatten(const char* d, std::vector<Loop>& loops) {
                 const double x2 = x + number(), y2 = y + number();
                 const double x3 = x + number(), y3 = y + number();
 
+                // The cubic curve is cut into kPieces straight lines.
                 for (int i = 1; i <= kPieces; ++i) {
                     const double t = static_cast<double>(i) / kPieces, u = 1.0 - t;
+
                     const double a = u * u * u, b = 3.0 * u * u * t, c = 3.0 * u * t * t,
                                  e = t * t * t;
                     loop.push_back(
@@ -187,6 +201,7 @@ void flatten(const char* d, std::vector<Loop>& loops) {
 std::vector<Loop> loops(std::span<const char* const> paths) {
     std::vector<Loop> out;
 
+    // Every path's loops go into one list.
     for (const char* d : paths) {
         flatten(d, out);
     }
@@ -198,7 +213,9 @@ struct Box {
     double left = 1e9, top = 1e9, right = -1e9, bottom = -1e9;
 
     void add(const std::vector<Loop>& shapes) {
+        // The box grows to hold every point of every loop.
         for (const Loop& l : shapes) {
+            // Each point of the loop.
             for (const Point& p : l) {
                 left = std::min(left, p.x);
                 right = std::max(right, p.x);
@@ -214,19 +231,23 @@ struct Box {
 Mask draw(int height, bool with_name) {
     Mask mask;
 
+    // Under three pixels high there is no room for the one-pixel border and the logo.
     if (height < 3) {
         return mask;
     }
 
     std::vector<Loop> shapes = loops(kMark);
     Box mark;
+
     mark.add(shapes);
     Box box = mark;
     double name_left = mark.right;
 
+    // The name widens the box and adds its loops to the shapes to fill.
     if (with_name) {
         const std::vector<Loop> name = loops(kName);
         Box n;
+
         n.add(name);
         box.add(name);
         name_left = (mark.right + n.left) * 0.5;  // the gap between the "O" and the "p"
@@ -234,6 +255,7 @@ Mask draw(int height, bool with_name) {
     }
 
     const double scale = (height - 2) / (box.bottom - box.top);
+
     mask.height = height;
     mask.width = static_cast<int>(std::ceil((box.right - box.left) * scale)) + 2;
     mask.name_x =
@@ -244,20 +266,27 @@ Mask draw(int height, bool with_name) {
     std::vector<float> cover(static_cast<std::size_t>(mask.width) * height, 0.0f);
     std::vector<std::pair<double, int>> crossings;
 
+    // Each row of the mask is filled on its own.
     for (int row = 0; row < height; ++row) {
         float* line = &cover[static_cast<std::size_t>(row) * mask.width];
 
+        // Each of the row's kRows sample lines.
         for (int k = 0; k < kRows; ++k) {
             const double sy = row + (k + 0.5) / kRows;
+
             crossings.clear();
 
+            // Every edge of every loop is tested against the sample line.
             for (const Loop& l : shapes) {
+                // Each edge runs from a point to the next, the last closing to the first.
                 for (std::size_t i = 0; i < l.size(); ++i) {
                     const Point& p = l[i];
                     const Point& q = l[(i + 1) % l.size()];
+
                     const double py = (p.y - box.top) * scale + 1.0,
                                  qy = (q.y - box.top) * scale + 1.0;
 
+                    // An edge that does not cross the sample line adds nothing.
                     if ((py <= sy) == (qy <= sy)) {
                         continue;
                     }
@@ -272,9 +301,11 @@ Mask draw(int height, bool with_name) {
             std::sort(crossings.begin(), crossings.end());
             int winding = 0;
 
+            // Between each pair of crossings, the span is inside when the winding is not zero.
             for (std::size_t i = 0; i + 1 < crossings.size(); ++i) {
                 winding += crossings[i].second;
 
+                // A span with zero winding is outside the logo.
                 if (winding == 0) {
                     continue;
                 }
@@ -284,6 +315,7 @@ Mask draw(int height, bool with_name) {
                 const double b =
                     std::clamp(crossings[i + 1].first, 0.0, static_cast<double>(mask.width));
 
+                // Each pixel the span touches gains the part of it the span covers.
                 for (int px = static_cast<int>(a); px < mask.width && px < b; ++px) {
                     line[px] += static_cast<float>(
                         std::min(b, px + 1.0) - std::max(a, static_cast<double>(px))
@@ -295,6 +327,7 @@ Mask draw(int height, bool with_name) {
 
     mask.alpha.resize(cover.size());
 
+    // Each pixel's cover is the mean of its sample lines, as an alpha byte.
     for (std::size_t i = 0; i < cover.size(); ++i) {
         mask.alpha[i] = static_cast<std::uint8_t>(
             std::lround(std::clamp(cover[i] / kRows, 0.0f, 1.0f) * 255.0f)

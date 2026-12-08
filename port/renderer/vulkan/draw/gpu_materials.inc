@@ -15,6 +15,8 @@ bool material_enabled() {
     return g->bindless_supported && !off;
 }
 
+// Makes the material pages' set layout once: the bindless textures and the records' buffer.
+// False when it cannot be made.
 bool material_layout() {
     if (g->material_layout) {
         return true;
@@ -78,7 +80,10 @@ bool material_program(Program& p, const std::string& vertex, const std::string& 
         return false;
     }
 
-    std::string vs, fs;
+    std::string vs;
+    std::string fs;
+
+    // A vertex source with no main has no material version.
     if (!shader_transforms::material_sources(original, vertex, fragment, vs, fs, p.log)) {
         return false;
     }
@@ -124,6 +129,7 @@ void material_reset(Frame& f) {
     }
 }
 
+// Returns the key of a texture slot: its view and its sampler.
 std::array<std::uint64_t, 2> material_texture_key(const Sampled& sample) {
     return {
         reinterpret_cast<std::uint64_t>(sample.view),
@@ -226,6 +232,7 @@ MaterialPage& material_page(std::span<const Sampled> textures, unsigned draws, b
     return page;
 }
 
+// Returns the slot of `sample` in `page`, writing its descriptor the first time it is seen.
 unsigned material_texture(MaterialPage& page, const Sampled& sample) {
     validate_material_sampler(sample);
     const auto key = material_texture_key(sample);
@@ -248,9 +255,10 @@ unsigned material_texture(MaterialPage& page, const Sampled& sample) {
     return index;
 }
 
+// What a draw binds for its material: the page's set and its record's draw index.
 struct MaterialBinding {
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    unsigned draw = 0;
+    VkDescriptorSet set = VK_NULL_HANDLE;  // The page's set; null without one.
+    unsigned draw = 0;  // The draw's index in the page.
 };
 
 // Resolves material textures and retains an immutable record for this draw.
@@ -293,9 +301,12 @@ MaterialBinding material_binding(
             textures[n].image ? material_texture(page, textures[n]) : 0;
     }
     const auto [index, added] = page.materials.intern(record);
+
+    // A record new to the page is written into it.
     if (added) {
         std::memcpy(
-            page.data.mapped + kMaterialDraws * 4 + index * kMaterialBytes,
+            page.data.mapped + std::size_t{kMaterialDraws} * 4
+                + static_cast<std::size_t>(index) * kMaterialBytes,
             record.data(),
             kMaterialBytes
         );
@@ -303,8 +314,10 @@ MaterialBinding material_binding(
     }
     // Each indirect command advances gl_DrawID, even when all ranges share one material.
     const unsigned draw = page.draws;
+
+    // Each draw's slot holds the record's index.
     for (unsigned i = 0; i < draws; ++i) {
-        std::memcpy(page.data.mapped + (draw + i) * 4, &index, 4);
+        std::memcpy(page.data.mapped + static_cast<std::size_t>(draw + i) * 4, &index, 4);
     }
     page.draws += draws;
     g->material_draws += draws;

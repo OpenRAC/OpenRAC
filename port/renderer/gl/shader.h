@@ -17,14 +17,16 @@
 
 namespace openrac::renderer {
 
+// One integer uniform to turn into a compile-time constant (shader_constants).
 struct ShaderIntConstant {
-    std::string_view name;
-    int value;
+    std::string_view name;  // The uniform's name in the GLSL.
+    int value;              // The value the constant takes.
 };
 
-// Specialise standalone `uniform int name;` declarations in our authored GLSL. Missing
-// declarations are allowed when a shared variant description serves several stages. Keep
-// storage formats and arithmetic unchanged; the compiler removes constant control flow.
+// Returns `source` with each `uniform int name;` declaration of `values` replaced by a constant of
+// that value, in the port's own GLSL. A name with no declaration is allowed, for a variant
+// description that serves several stages. Storage formats and arithmetic stay as they are; the
+// compiler removes the control flow that the constants decide.
 std::string shader_constants(std::string source, std::initializer_list<ShaderIntConstant> values);
 
 // A `#version 410 core` source as GLSL ES 3.20: the version line, the extensions it needs where the
@@ -33,17 +35,25 @@ std::string shader_constants(std::string source, std::initializer_list<ShaderInt
 // dropped. Any other source is returned as it is.
 std::string es_source(std::string_view source, bool noperspective, bool clip_distance);
 
+// A linked GLSL program and its cached uniform locations.
+//
+// Move-only. The destructor frees nothing: the owner calls release() while the program's context
+// is current. Only the render thread uses it.
 class Shader {
 public:
     Shader() = default;
+    // Frees nothing; release() frees the program while the context is current.
     ~Shader();
+    // Takes `other`'s program and locations, leaving it empty.
     Shader(Shader&& other) noexcept;
+    // Takes `other`'s program and locations, leaving it empty. Does not free a program this one
+    // held.
     Shader& operator=(Shader&& other) noexcept;
     Shader(const Shader&) = delete;
     Shader& operator=(const Shader&) = delete;
 
-    // Compile and link; on failure the GL log is in `error`, prefixed with
-    // the shader's name.
+    // Compiles and links `vertex` and `fragment`, replacing any program held before. False on
+    // failure, with the GL log in `error` prefixed with the shader's name.
     bool build(
         std::string_view name,
         std::string_view vertex,
@@ -51,8 +61,10 @@ public:
         std::string& error
     );
 
-    // Optional compute program; caller checks capabilities before using it.
+    // Compiles and links a compute program from `source`, as build() does. The caller checks that
+    // the context has compute before using it.
     bool build_compute(std::string_view name, std::string_view source, std::string& error);
+    // Makes the program the current one (glUseProgram).
     void use() const;
 
     // Returns a stable location, or -1 for an absent declaration. Feature programs keep CPU
@@ -63,27 +75,31 @@ public:
     // Stable logical program handle; feature variants can bind a different native executable.
     unsigned id() const { return m_program; }
 
-    // Delete the program (the context must be current).
+    // Deletes the program and forgets its locations (the context must be current).
     void release();
 
 private:
+    // The logical program; 0 when none is built.
     unsigned m_program = 0;
 
     // By the name's address (callers pass literals), with the name itself kept to tell a buffer
     // that was written again apart.
     struct Location {
-        std::string name;
-        int location = -1;
+        std::string name;   // The name as it was when looked up.
+        int location = -1;  // Its location; -1 for an absent declaration.
     };
 
     // libc++ hashes a pointer's bytes with its general hash; the address itself is enough.
     struct AddressHash {
+        // Returns the hash of `name`'s address, with its higher bits folded into the low ones.
         std::size_t operator()(const char* name) const noexcept {
             const auto at = reinterpret_cast<std::uintptr_t>(name);
+
             return static_cast<std::size_t>(at ^ (at >> 4) ^ (at >> 17));
         }
     };
 
+    // The locations uniform() has looked up, by the name's address.
     mutable std::unordered_map<const char*, Location, AddressHash> m_locations;
 };
 

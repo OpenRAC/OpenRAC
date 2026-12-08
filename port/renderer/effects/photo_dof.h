@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's depth blur, drawn over the world from the frame's depth (photo_dof.cpp).
+
 #pragma once
 
 #include <array>
@@ -15,10 +18,11 @@ namespace openrac::renderer {
 // depth, so the frame must have a depth texture (one sample a pixel) while it is on.
 class PhotoDof {
 public:
+    // Frees its GL objects; the context must be current.
     ~PhotoDof();
-    // `amount` 0 to 1 sizes the widest blur; `range` is the sharp part's depth as a share of the
-    // focus distance; `focus` the focus point in texture units; `seconds` the frame's time, for
-    // the focus pull.
+    // Blurs `output` in place by each pixel's distance from the focus. `amount` 0 to 1 sizes the
+    // widest blur; `range` is the sharp part's depth as a share of the focus distance; `focus` the
+    // focus point in texture units; `seconds` the frame's time, for the focus pull.
     void apply(
         FrameBuffer& output,
         const Mat4& projection,
@@ -27,18 +31,19 @@ public:
         std::array<float, 2> focus,
         float seconds
     );
+    // Frees its GL objects and forgets the focus and any failure. The context must be current.
     void release();
 
 private:
-    FrameBuffer m_copy;
+    FrameBuffer m_copy;                  // The picture as drawn, read by the blur.
     FrameBuffer m_out;                   // The blurred picture, before it goes back.
     std::array<FrameBuffer, 2> m_focus;  // The focus pull, read from one and written to the other.
-    int m_focus_now = 0;
-    bool m_focus_known = false;
-    Shader m_focus_shader;
-    Shader m_shader;
-    unsigned m_vao = 0;
-    bool m_failed = false;
+    int m_focus_now = 0;                 // Index of the m_focus buffer last written.
+    bool m_focus_known = false;          // False until a frame has set the focus distance.
+    Shader m_focus_shader;               // Moves the focus distance toward the focus point's.
+    Shader m_shader;                     // The blur itself.
+    unsigned m_vao = 0;                  // The empty vertex array the passes draw with.
+    bool m_failed = false;               // True after a failure; off until release().
 };
 
 }  // namespace openrac::renderer
