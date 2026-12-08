@@ -12,11 +12,55 @@ namespace openrac::renderer::world {
 
 namespace {
 
+// Per-frame frustum, projection, and cull constants shared across all tfrag evaluations.
+struct FrameConstants {
+    float tan_x = 0.0f;           // Horizontal view half-angle tangent.
+    float tan_y = 0.0f;           // Vertical view half-angle tangent.
+    float kx = 0.0f;              // Horizontal frustum plane normal length.
+    float ky = 0.0f;              // Vertical frustum plane normal length.
+    float inv_tan_x_near = 0.0f;  // Precomputed 1.0f / (tan_x * kNear).
+    float inv_tan_y_near = 0.0f;  // Precomputed 1.0f / (tan_y * kNear).
+    float inv_near = 0.0f;        // Precomputed 1.0f / kNear.
+    float clip_a = 0.0f;          // Clip-space depth scale coefficient.
+    float clip_b = 0.0f;          // Clip-space depth offset coefficient.
+    float far_cull = 0.0f;        // Maximum view depth before far culling.
+};
+
+// Computes frame-invariant frustum and clip-space constants from `tan_x`, `tan_y`, and `far_cull`.
+FrameConstants make_frame_constants(float tan_x, float tan_y, float far_cull) {
+    const float depth_denom = kNear * (kFar - kNear);
+    FrameConstants frame{
+        tan_x,
+        tan_y,
+        std::sqrt(1.0f + tan_x * tan_x),
+        std::sqrt(1.0f + tan_y * tan_y),
+        0.0f,
+        0.0f,
+        1.0f / kNear,
+        (kFar + kNear) / depth_denom,
+        (kNear * -2.0f * kFar) / depth_denom,
+        far_cull,
+    };
+
+    // Guard against division by zero on degenerate horizontal frustum inputs.
+    if (tan_x != 0.0f) {
+        frame.inv_tan_x_near = 1.0f / (tan_x * kNear);
+    }
+
+    // Guard against division by zero on degenerate vertical frustum inputs.
+    if (tan_y != 0.0f) {
+        frame.inv_tan_y_near = 1.0f / (tan_y * kNear);
+    }
+
+    return frame;
+}
+
 // The VU's CLIP judgement of one vertex against |w|: +x, -x, +y, -y, +z, -z.
 std::uint32_t clip_flags(float x, float y, float z, float w) {
     const float aw = std::fabs(w);
 
     return static_cast<std::uint32_t>(x > aw) | static_cast<std::uint32_t>(x < -aw) << 1
+
            | static_cast<std::uint32_t>(y > aw) << 2 | static_cast<std::uint32_t>(y < -aw) << 3
            | static_cast<std::uint32_t>(z > aw) << 4 | static_cast<std::uint32_t>(z < -aw) << 5;
 }
@@ -87,18 +131,16 @@ std::uint32_t tfrag_lod_mode(
     return 0x14;
 }
 
-// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers and the pin test
-std::uint32_t tfrag_proc(
+namespace {
+
+// Evaluates TfragProc culling and LOD mode for `tfrag` using precomputed `frame` constants.
+std::uint32_t eval_tfrag_proc(
     const TfragCull& tfrag,
     const Vec3& camera_int,
     const std::array<Vec3, 3>& rows,
     const std::array<std::int32_t, 3>& thresholds,
-    float tan_x,
-    float tan_y,
-    float far_cull
+    const FrameConstants& frame
 ) {
-    const float kx = std::sqrt(1.0f + tan_x * tan_x);
-    const float ky = std::sqrt(1.0f + tan_y * tan_y);
     const auto& s = tfrag.sphere;
     const Vec3 d{s[0] - camera_int[0], s[1] - camera_int[1], s[2] - camera_int[2]};
     const Vec3 p{dot(rows[0], d), dot(rows[1], d), dot(rows[2], d)};
@@ -107,7 +149,7 @@ std::uint32_t tfrag_proc(
     const float near = -r + p[2];
 
     // Cull a sphere wholly beyond the far cull or wholly in front of the near plane.
-    if (far_cull - near < 0.0f || kNear - far >= 0.0f) {
+    if (frame.far_cull - near < 0.0f || kNear - far >= 0.0f) {
         return kTfragCulled;
     }
 
@@ -115,28 +157,28 @@ std::uint32_t tfrag_proc(
     const float ay = std::fabs(p[1]);
 
     // Cull a sphere wholly outside a side plane of the view.
-    if (tan_x * p[2] - (ax - r * kx) < 0.0f || tan_y * p[2] - (ay - r * ky) < 0.0f) {
+    if (frame.tan_x * p[2] - (ax - r * frame.kx) < 0.0f
+        || frame.tan_y * p[2] - (ay - r * frame.ky) < 0.0f) {
         return kTfragCulled;
     }
 
-    const bool inside = tan_x * p[2] - (ax + r * kx) >= 0.0f && tan_y * p[2] - (ay + r * ky) >= 0.0f
-                        && far - kFar < 0.0f && near - kNear >= 0.0f;
+    const bool inside = frame.tan_x * p[2] - (ax + r * frame.kx) >= 0.0f
+                        && frame.tan_y * p[2] - (ay + r * frame.ky) >= 0.0f && far - kFar < 0.0f
+                        && near - kNear >= 0.0f;
 
     // A sphere not wholly inside the view has its box corners CLIP-tested.
     if (!inside) {
         std::uint32_t all_out = 0x3f;
         std::uint32_t any_guard = 0;
-        const float a = (kFar + kNear) / (kNear * (kFar - kNear));
-        const float b = (kNear * -2.0f * kFar) / (kNear * (kFar - kNear));
 
         // Each corner as a clip-space vertex, tested as it is and against the 4x guard band.
         for (const auto& c : tfrag.corners) {
             const Vec3 dc{c[0] - camera_int[0], c[1] - camera_int[1], c[2] - camera_int[2]};
             const Vec3 v{dot(rows[0], dc), dot(rows[1], dc), dot(rows[2], dc)};
-            const float cx = v[0] * (1.0f / (tan_x * kNear));
-            const float cy = v[1] * (1.0f / (tan_y * kNear));
-            const float cz = v[2] * a + b;
-            const float cw = v[2] * (1.0f / kNear);
+            const float cx = v[0] * frame.inv_tan_x_near;
+            const float cy = v[1] * frame.inv_tan_y_near;
+            const float cz = v[2] * frame.clip_a + frame.clip_b;
+            const float cw = v[2] * frame.inv_near;
 
             all_out &= clip_flags(cx, cy, cz, cw);
             any_guard |= clip_flags(cx * 0.25f, cy * 0.25f, cz, cw);
@@ -154,6 +196,23 @@ std::uint32_t tfrag_proc(
     }
 
     return tfrag_lod_mode(p[2], r, tfrag.base_only, thresholds);
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers and the pin test
+std::uint32_t tfrag_proc(
+    const TfragCull& tfrag,
+    const Vec3& camera_int,
+    const std::array<Vec3, 3>& rows,
+    const std::array<std::int32_t, 3>& thresholds,
+    float tan_x,
+    float tan_y,
+    float far_cull
+) {
+    return eval_tfrag_proc(
+        tfrag, camera_int, rows, thresholds, make_frame_constants(tan_x, tan_y, far_cull)
+    );
 }
 
 TfragLodConstants tfrag_lod_constants(float lod_base, const WorldFog& fog) {
@@ -185,9 +244,15 @@ void tfrag_modes(
     float far_cull,
     std::span<std::uint32_t> out
 ) {
+    // Nothing to evaluate when there are no tfrags or no output slots.
+    if (tfrags.empty() || out.empty()) {
+        return;
+    }
+
     const auto thresholds = tfrag_lod_thresholds(lod_base);
     const auto rows = camera.vu_rows();
     const Vec3 cam{camera.eye[0] * kUnits, camera.eye[1] * kUnits, camera.eye[2] * kUnits};
+    const FrameConstants frame = make_frame_constants(camera.tan_x, camera.tan_y, far_cull);
 
     // One mode per tfrag, up to the shorter of the two spans.
     for (std::size_t i = 0; i < tfrags.size() && i < out.size(); ++i) {
@@ -197,7 +262,7 @@ void tfrag_modes(
             continue;
         }
 
-        out[i] = tfrag_proc(tfrags[i], cam, rows, thresholds, camera.tan_x, camera.tan_y, far_cull);
+        out[i] = eval_tfrag_proc(tfrags[i], cam, rows, thresholds, frame);
     }
 }
 
