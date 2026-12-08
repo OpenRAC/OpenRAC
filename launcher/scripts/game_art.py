@@ -38,9 +38,9 @@ PALETTES = HERE.parent / "src" / "lib" / "palettes.json"
 CDN = "https://cdn2.steamgriddb.com"
 
 # game: (site name, hero, tile frame's left edge in the 1920 x 620 hero). The frame keeps the faces
-# in sight.
+# in sight. Use the original art, never an AI-upscaled copy (rac1's 8bed36d1 redraws the ships).
 GAMES = {
-    "rac1": ("rac1", "hero/8bed36d1d9aac31ed938f56a5671a420.jpg", 230),
+    "rac1": ("rac1", "hero/3413ce14d52b87557e87e2c1518c2cbe.jpg", 230),
     "rac2": ("gc", "hero/95e1533eb1b20a97777749fb94fdb944.jpg", 330),
     "rac3": ("uya", "hero/3bd318565e4adbe5f4b6abf2ffebf3a0.png", 400),
     "rac4": ("deadlocked", "hero/d22bb534b7964c0cafab6aab1995f000.jpg", 300),
