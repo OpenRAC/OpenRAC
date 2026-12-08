@@ -148,22 +148,3 @@ US `FUN_L00_0029b680`), which loads the class of the list's item under the
 cursor. Not reproduced with the item randomizer 2.4.5 or 2.6.0 on Novalis
 (Pyrocitor slot giving the Swingshot, the coordinates of Hoven or the
 Hologuise, with and without the starting gear kept).
-
-## Ratchet & Clank: a dead moby still solid (Batalia)
-
-**Seen:** player reports on Batalia (level 8), with the item randomizer:
-killed scoutbots and bomber tanks, and a broken pipe in the jungle, stay
-solid where they were. Ratchet stands on air there. A lock-on weapon also
-found no targets, as if a wall stood in the way.
-
-**Why:** not known. DeleteMoby (`func_0020D678`) takes a moby off the moby
-grid at once, and the collision queries read only the grid, so something
-left a deleted moby on it. Not reproduced in the cloud on PAL or NTSC, with
-and without the randomizer: crates, a scoutbot, the wall a bomber tank
-breaks, and a death and respawn all left the grid clean.
-
-**What the port does now:** the collision queries (rac1/host/collision.c)
-log "deleted moby left on the collision grid: class N, state S" the first
-time they meet a moby whose state is 0x80 or more. They still read it, as
-retail does, so game logic does not change. The class in that line is the
-lead for the real fix.

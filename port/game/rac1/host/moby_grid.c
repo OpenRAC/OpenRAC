@@ -399,11 +399,11 @@ void game_rac1_update_expanded_moby_grid(gaddr moby, uint32_t next) {
     const uint16_t id = (uint16_t)raw_id;
     const gaddr base = rac1_expanded_grid_base();
     const GridRect old = grid_rect_load(base, id);
-    /* The native updater uses -1 to remove a moby from the grid. The retail packed rectangle can
-     * also equal -1 at a valid expanded coordinate, so distinguish it by recomputing the sphere's
-     * low-byte rectangle before treating it as removal. */
+    /* A rectangle with bit 31 set takes the moby off the grid, as in retail (DeleteMoby passes
+     * 0x807F7F7F). A packed rectangle can also have bit 31 at a valid expanded coordinate, so
+     * compare it with the sphere's own low-byte rectangle before treating it as removal. */
     GridRect fresh = moby_rect(moby);
-    if (next == UINT32_MAX && grid_rect_packed(fresh) != next) {
+    if ((next & 0x80000000u) != 0 && grid_rect_packed(fresh) != next) {
         fresh.valid = 0;
     }
     if (old.valid == fresh.valid
