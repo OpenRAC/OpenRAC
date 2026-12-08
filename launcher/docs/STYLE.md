@@ -292,15 +292,17 @@ disc); its band has a "‹ Games" button.
 ## Christmas theme
 
 Settings, General, **Christmas theme** (on by default): snow falls behind the
-pages (`Snowfall.svelte`, `lib/snow.ts`). It must never get in the way:
+pages, a string of soft lights hangs along the top and a faint snow bank lies
+along the bottom (`Snowfall.svelte`, `lib/snow.ts`). It must never get in the way:
 
 - Behind every panel and control, over the page's ground and Android's wave.
   Text is never under a flake.
-- Many small, faint flakes (`--text` at 30 to 60 %), three depths, slow fall and
-  sway. Never a bright or big flake.
+- Many small, faint flakes (`--text` at 35 to 65 %), three depths and a few
+  slowly turning crystals, slow fall and sway. Never a bright or big flake.
+- The lights are muted red, green, gold and blue, small, and fade slowly
+  between 55 and 100 %. Never a blink.
 - One canvas, at most 30 frames a second, stopped while the window is hidden.
-- With the system's reduced motion on, the snow stands still.
-
+- With the system's reduced motion on, the snow and the lights stand still.
 
 Each game has three pictures in `public/img/`, under the site's names (`rac1`,
 `gc`, `uya`, `deadlocked`, `size-matters`, `sac`), listed in `src/lib/media.ts`:

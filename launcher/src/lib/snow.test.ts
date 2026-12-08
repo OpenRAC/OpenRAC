@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { fall, type Flake, flakeCount, LAYERS, makeFlakes, swayed } from "./snow";
+import {
+  BULB_COLORS,
+  bulbs,
+  fall,
+  type Flake,
+  flakeCount,
+  glow,
+  LAYERS,
+  makeFlakes,
+  swayed,
+  wireY,
+  withAlpha,
+} from "./snow";
 
 /** One flake, made as makeFlakes makes them. */
 function one(random?: () => number): Flake {
@@ -14,7 +26,7 @@ function one(random?: () => number): Flake {
 describe("snow", () => {
   it("has more flakes on a bigger window, up to a cap", () => {
     expect(flakeCount(800, 600)).toBeLessThan(flakeCount(1920, 1080));
-    expect(flakeCount(7680, 4320)).toBe(400);
+    expect(flakeCount(7680, 4320)).toBe(700);
     expect(flakeCount(0, 0)).toBe(0);
   });
 
@@ -50,5 +62,34 @@ describe("snow", () => {
     for (let t = 0; t < 30; t += 0.5) {
       expect(Math.abs(swayed(f, t) - f.x)).toBeLessThanOrEqual(LAYERS[f.layer].sway);
     }
+  });
+
+  it("hangs the lights along the top, the colours in turn", () => {
+    const row = bulbs(1000);
+
+    expect(row.length).toBeGreaterThan(20);
+    expect(row.map((b) => b.color).slice(0, 4)).toEqual([...BULB_COLORS]);
+
+    for (const b of row) {
+      expect(b.x).toBeLessThan(1000);
+      expect(b.y).toBeGreaterThan(wireY(b.x));
+      expect(b.y).toBeLessThan(30);
+    }
+  });
+
+  it("twinkles the lights gently, never off", () => {
+    const [b] = bulbs(100);
+
+    if (!b) throw new Error("no light");
+
+    for (let t = 0; t < 20; t += 0.25) {
+      expect(glow(b, t)).toBeGreaterThanOrEqual(0.55);
+      expect(glow(b, t)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("gives the snow's colour an alpha for the bank", () => {
+    expect(withAlpha("rgb(230, 230, 235)", 0.1)).toBe("rgba(230, 230, 235, 0.1)");
+    expect(withAlpha("#fff", 0.1)).toBe("#fff");
   });
 });
