@@ -149,8 +149,10 @@
       class="brand"
       title={app.info?.version ? `OpenRAC Launcher ${app.info.version}` : undefined}
     >
-      <Logo height={34} />
-      <span class="brand-mark"><Logo mark height={37} label="" /></span>
+      <Logo height={34} hat={app.config?.christmasTheme} />
+      <span class="brand-mark"
+        ><Logo mark height={37} label="" hat={app.config?.christmasTheme} /></span
+      >
       {#if app.info?.version}<small class="ver">{app.info.version}</small>{/if}
     </div>
   {:else}
@@ -160,8 +162,10 @@
       aria-label="OpenRAC: your games"
       title={app.info?.version ? `OpenRAC Launcher ${app.info.version}` : undefined}
     >
-      <Logo height={34} />
-      <span class="brand-mark"><Logo mark height={37} label="" /></span>
+      <Logo height={34} hat={app.config?.christmasTheme} />
+      <span class="brand-mark"
+        ><Logo mark height={37} label="" hat={app.config?.christmasTheme} /></span
+      >
       <!-- The launcher's version beside the logo, on every page (also in the tooltip, for a phone's
            width, which shows the mark alone). -->
       {#if app.info?.version}<small class="ver">{app.info.version}</small>{/if}

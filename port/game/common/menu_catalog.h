@@ -107,7 +107,9 @@ enum class Id : std::uint8_t {
     EnhancedAdvanced,
     EnhancedMaterials,
     // Game
-    PhotoMode,
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // PhotoMode,
+    // hidden end
     Volume,
     MuteInBackground,
     SkipCutscenes,
@@ -134,7 +136,10 @@ enum class Id : std::uint8_t {
     MenuOpen,
     KeyboardMouse,
     Shortcuts,
-    PhotoModeKeys,
+    FreecamHelp,
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // PhotoModeKeys,
+    // hidden end
     TouchActionButtons,
     TouchButtonSize,
     TouchCameraSpeed,
@@ -157,6 +162,17 @@ enum class Id : std::uint8_t {
     RecordLength,
     RecordSweep,
     SlowCpu,
+    Freecam,
+    FreecamMode,
+    FreecamInspect,
+    FreecamSpeed,
+    FreecamReturn,
+    FreecamReturnTime,
+    FreecamFace,
+    FreecamFaceDistance,
+    FreecamFaceHeight,
+    FreecamReset,
+    FreecamExit,
     // Files
     FilePlaces,
     // Program

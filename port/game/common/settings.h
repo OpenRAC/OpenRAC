@@ -310,6 +310,10 @@ struct Settings {
     bool mute_unfocused = false;  // silence while another window has the keyboard
     // Photo mode writes how each photo was made into its PNG (docs/port/PHOTO_MODE.md).
     bool photo_metadata = true;
+    // Photo mode's photo, by the names on its panel: size, shape and file type.
+    std::string photo_size = "Window";
+    std::string photo_shape = "Picture";
+    std::string photo_file = "PNG";
     bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
     // Going Commando's cutscenes fill a wide picture: the 4:3 view zoomed to its width, no bars
     // (docs/port/RAC2_WIDE_SCENES.md); off keeps the 4:3 bars with the wider view.
