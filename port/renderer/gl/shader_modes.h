@@ -26,23 +26,29 @@ inline bool glsl_name_char(char c) {
 
 // Adds the names `source` marks as modes to `names`, each once, in the order named.
 inline void append_names(const std::string& source, std::vector<std::string>& names) {
+    // Each marker line names its modes after the marker text.
     for (std::size_t at = source.find(kModeMarker); at != std::string::npos;
          at = source.find(kModeMarker, at + 1)) {
         std::size_t i = at + kModeMarker.size();
 
         // Each name up to the line's end, between spaces or commas.
         while (i < source.size() && source[i] != '\n') {
+            // Spaces, commas and any other separator between names are stepped over.
             if (!glsl_name_char(source[i])) {
                 ++i;
                 continue;
             }
 
             const std::size_t from = i;
+
+            // The name runs to the first character a GLSL name cannot hold.
             while (i < source.size() && glsl_name_char(source[i])) {
                 ++i;
             }
 
             std::string name = source.substr(from, i - from);
+
+            // A name marked twice, here or in another source, is kept once.
             if (std::find(names.begin(), names.end(), name) == names.end()) {
                 names.push_back(std::move(name));
             }
@@ -55,35 +61,53 @@ inline void append_names(const std::string& source, std::vector<std::string>& na
 inline std::pair<std::size_t, std::size_t> declaration(
     const std::string& source, std::string_view name
 ) {
-    constexpr std::string_view keyword = "uniform";
-    constexpr std::string_view integer = "int";
+    constexpr std::string_view kKeyword = "uniform";
+    constexpr std::string_view kInteger = "int";
+
     const auto space = [&](std::size_t i) {
         return i < source.size() && std::isspace(static_cast<unsigned char>(source[i])) != 0;
     };
 
-    for (std::size_t at = source.find(keyword); at != std::string::npos;
-         at = source.find(keyword, at + 1)) {
-        std::size_t i = at + keyword.size();
+    // Every "uniform" in the source is a candidate until a part of the pattern fails.
+    for (std::size_t at = source.find(kKeyword); at != std::string::npos;
+         at = source.find(kKeyword, at + 1)) {
+        std::size_t i = at + kKeyword.size();
+
+        // A "uniform" inside a longer name, or not followed by space, is not the keyword.
         if ((at > 0 && glsl_name_char(source[at - 1])) || !space(i)) {
             continue;
         }
+
+        // Any whitespace may sit between the keyword and the type.
         while (space(i)) {
             ++i;
         }
-        if (source.compare(i, integer.size(), integer) != 0 || !space(i + integer.size())) {
+
+        // Only an `int` uniform can be a mode.
+        if (source.compare(i, kInteger.size(), kInteger) != 0 || !space(i + kInteger.size())) {
             continue;
         }
-        i += integer.size();
+
+        i += kInteger.size();
+
+        // Any whitespace may sit between the type and the name.
         while (space(i)) {
             ++i;
         }
+
+        // Another uniform's name does not match.
         if (source.compare(i, name.size(), name) != 0) {
             continue;
         }
+
         i += name.size();
+
+        // Whitespace may sit between the name and the semicolon.
         while (space(i)) {
             ++i;
         }
+
+        // The declaration ends with its semicolon; a longer name or an array does not match.
         if (i < source.size() && source[i] == ';') {
             return {at, i + 1};
         }

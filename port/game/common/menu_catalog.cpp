@@ -155,6 +155,11 @@ constexpr Entry kEntries[] = {
      "Open the enhanced material editor for the current level."},
 
     // ---- Game ----
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
+    //  "Holds the game and gives you a free camera, to take pictures or film. Esc or B leaves. Its "
+    //  "keys are in Controls; its shortcut is in Controls, Hotkeys."},
+    // hidden end
     {Id::Volume, Tab::Game, "Sound", kChoice, A, "Volume",
      "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, D, "Mute in background",
@@ -162,14 +167,8 @@ constexpr Entry kEntries[] = {
     {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
     {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
-     "Going Commando, in a wide picture: cutscenes framed as the console's own 16:9 mode frames "
-     "them, with no bars. Off keeps the 4:3 bars."},
-    {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
-     "What the port changes from the console. On is the port's fix; off gives the console's "
-     "behaviour back, bugs included. The launcher's page for the game says more about each."},
-    {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
-     "Holds the game and gives you a free camera round Ratchet, to take a picture. Esc or B "
-     "leaves. Its key is in Controls, Hotkeys."},
+     "Going Commando, in a wide picture: cutscenes fill the picture, with no bars. Off keeps "
+     "the 4:3 bars."},
 
     // ---- Controls ----
     {Id::ControlsFile, Tab::Controls, "Controller", kChoice, A, "Change the controls of",
@@ -233,6 +232,10 @@ constexpr Entry kEntries[] = {
      "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
     {Id::FreecamHelp, Tab::Controls, "Freecam", kNote, A, "Freecam keys",
      "How to move the freecam (Developer tab), with the keyboard or the controller."},
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // {Id::PhotoModeKeys, Tab::Controls, "Photo mode", kNote, A, "Photo mode keys",
+    //  "How to move photo mode's camera (Game tab), with the keyboard or the controller."},
+    // hidden end
     {Id::TouchActionButtons, Tab::Controls, "Touch controls", kSwitch, T, "Action buttons",
      "Buttons that show what they do (jump, fire, the ship's boost) and change with what the game "
      "is doing. Off: the DualShock's buttons."},
@@ -255,7 +258,7 @@ constexpr Entry kEntries[] = {
     {Id::ObjectViewer, Tab::Developer, "Inspect", kSwitch, D, "Object viewer",
      "Look at a picked object on its own: its model, bones, lights and materials."},
     {Id::MeatProxyReview, Tab::Developer, "Inspect", kSwitch, D, "Meat Proxy Review",
-     "Open saved freecam views and record feedback."},
+     "Open saved camera views and record feedback."},
     {Id::TexturePack, Tab::Developer, "Textures", kSwitch, A, "Texture pack",
      "Shows or hides the texture pack's pictures, to compare them with the game's. Menus and the "
      "font change at once; world textures change at the next level."},
@@ -406,12 +409,13 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "occlusion_hi_z",
     "enhanced_advanced",
     "enhanced_materials",
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // "photo_mode",
+    // hidden end
     "volume",
     "mute_in_background",
     "skip_cutscenes",
     "cutscene_widescreen",
-    "game_fixes",
-    "photo_mode",
     "controls_file",
     "controls_player",
     "controls_player_reset",
@@ -434,6 +438,9 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "keyboard_mouse",
     "shortcuts",
     "freecam_help",
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // "photo_mode_keys",
+    // hidden end
     "touch_action_buttons",
     "touch_button_size",
     "touch_camera_speed",

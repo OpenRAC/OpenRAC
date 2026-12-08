@@ -13,12 +13,14 @@
 
 namespace openrac::renderer::ui::photo_prints {
 
+// The numbered slots, one per print the preview and gallery show.
 inline constexpr int kSlots = 3;
 
 // Puts an RGBA picture, its top row first, in `slot` (0 to kSlots - 1), with mipmaps so it
 // shrinks smoothly. Its texture, whose first row is the picture's top; 0 when it is empty.
 unsigned put(int slot, int width, int height, std::span<const std::uint8_t> rgba);
 
+// Frees the slots' textures (the context is current).
 void release();
 
 }  // namespace openrac::renderer::ui::photo_prints

@@ -56,11 +56,12 @@ enum class Opt : std::uint8_t {
     SpirvDiskCache,      // spirv-disk-cache: SPIR-V kept between runs, glslang not run again
     // vk-persistent-descriptors: descriptor sets of long-lived resources kept across frames
     VkPersistentDescriptors,
-    VkLastPipeline,   // vk-last-pipeline: a program's last pipeline taken again by its key
+    VkLastPipeline,            // vk-last-pipeline: a program's last pipeline taken again by its key
     VkSampledImageReuse,       // vk-sampled-image-reuse: reuse image view and sampler lookups
     VkMaterialRecordFastPath,  // vk-material-record-fast-path: cheaper native material indexing
     ShadowDrawCache,  // shadow-draw-cache: static shadow ranges prepared with level geometry
-    ShadowScrollReuse,  // shadow-scroll-reuse: retain static texels in the opt-in scrolling experiment
+    // shadow-scroll-reuse: retain static texels in the opt-in scrolling experiment
+    ShadowScrollReuse,
     MotionBlurFastPath,  // motion-blur-fast-path: exact flood and colour-copy reductions
     FsrMotionBatch,      // fsr-motion-batch: FSR object motion drawn in pose-buffer batches
     MobyGlowSkip,        // moby-glow-skip: the glow pass leaves out primitives with no glow vertex
@@ -68,8 +69,9 @@ enum class Opt : std::uint8_t {
     VkBufferDirectFill,  // vk-buffer-direct-fill: supplied buffer bytes replace the mirror directly
     FsrPaletteReuse,  // fsr-palette-reuse: retain joint-history storage and skip unchanged uploads
     WaterStepBarriers,  // water-step-barriers: one dependency between adjacent simulation substeps
-    FsrObjectHistoryReuse,  // fsr-object-history-reuse: retain nodes for surviving temporal identities
-    FsrFloat16,             // fsr-float16: vendor half-precision history filtering
+    // fsr-object-history-reuse: retain nodes for surviving temporal identities
+    FsrObjectHistoryReuse,
+    FsrFloat16,        // fsr-float16: vendor half-precision history filtering
     ShadowFrameReuse,  // shadow-frame-reuse: atmosphere and early lighting share this frame's maps
     ProbeTranslucentTiles,  // probe-translucent-tiles: depth-independent region masks for blending
     ShadowDryShaders,       // shadow-dry-shaders: omit unused water deformation for dry casters
@@ -117,13 +119,15 @@ enum class Opt : std::uint8_t {
     WaterStripCull,
     // early-lighting-quarter: 4x4 cells for Normal Early Lit cache quality
     EarlyLightingQuarter,
-    // blended-early-light: static blended passes reuse the opaque passes' early lighting (lossy, Low)
+    // blended-early-light: static blended passes reuse the opaque passes' early light (lossy, Low)
     BlendedEarlyLight,
     // shadow-far-quarter: one far sun cascade a frame, 2 and 3 every fourth frame (lossy, Low)
     ShadowFarQuarter,
-    ProbeSelectionDirectDepth,  // probe-selection-direct-depth: sample the depth-only prepass directly
+    // probe-selection-direct-depth: sample the depth-only prepass directly
+    ProbeSelectionDirectDepth,
     BlurOnlySkipInputs,  // blur-only-skip-inputs: omit reconstruction inputs with no consumer
-    VkPassTape,  // vk-pass-tape: a deferred pass's commands go into the frame's buffer, not a secondary
+    // vk-pass-tape: a deferred pass's commands go into the frame's buffer, not a secondary
+    VkPassTape,
     VkDrawCheckReuse,  // vk-draw-check-reuse: a draw like the last one skips the attachment check
 };
 
@@ -193,6 +197,7 @@ void set(Opt opt, bool on);
 
 // Sets the effects detail the lossy entries follow (each frame, from the settings); High at start.
 void set_effects_detail(EffectsDetail detail);
+// Returns the effects detail set last.
 [[nodiscard]] EffectsDetail effects_detail();
 
 // Puts every entry back to its default with OPENRAC_RENDER_OPT_OFF applied, as the run began.

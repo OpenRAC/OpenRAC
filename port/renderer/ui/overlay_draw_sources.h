@@ -6,6 +6,7 @@
 #pragma once
 
 namespace openrac::shader_sources::renderer_ui_overlay_draw {
+// The vertex shader of what mods draw over the game.
 inline constexpr const char* kVertex = R"glsl(#version 410 core
 
 layout(location = 0) in vec2 position;
@@ -29,6 +30,7 @@ void main() {
 }
 
 )glsl";
+// The fragment shader of what mods draw over the game.
 inline constexpr const char* kFragment = R"glsl(#version 410 core
 
 in vec2 v_uv;

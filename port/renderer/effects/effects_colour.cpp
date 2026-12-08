@@ -31,6 +31,57 @@ Result<void> EffectRenderer::record_colour(const FrameInput& input, RenderState&
     }
 }
 
+void EffectRenderer::record_draws(
+    const FrameInput& input,
+    RenderState& state,
+    const std::shared_ptr<const PreparedEffects>& prepared,
+    bool shared
+) {
+    EffectDrawInputs draw_inputs{state.target, {}, 0};
+
+    // Empty replacement meshes suppress their original strip without sampling the scene.
+    if (m_material
+        && std::any_of(prepared->meshes.begin(), prepared->meshes.end(), [](const auto& mesh) {
+               return mesh && mesh->draws != 0;
+           })) {
+        draw_inputs.scene =
+            m_material->prepare_scene(input, draw_inputs.target, state.pre_particle_colour_texture);
+    }
+
+    // The game's frame copy, made natively: the target as drawn so far, before the strips
+    // that sample it (EffectStrip::frame_copy).
+    if (draws_frame_copy(input)) {
+        draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
+    }
+
+    // Local passes retain the order of callbacks that prepare their own material state.
+    if (!shared) {
+        draw_prepared(input, state, *prepared, draw_inputs, false);
+        return;
+    }
+
+    const std::array reads{
+        RasterTexture{draw_inputs.frame_copy, 1, "game effect frame copy"},
+        RasterTexture{draw_inputs.scene.colour, 1, "effect background colour"},
+        RasterTexture{draw_inputs.scene.depth, 1, "effect background depth"}
+    };
+
+    const auto drawn = colour_pass(
+        name() + " colour",
+        draw_inputs.target,
+        [this, &input, &state, prepared, draw_inputs] {
+            draw_prepared(input, state, *prepared, draw_inputs, true);
+        },
+        ColourAttachments::ColourDepth,
+        {.recording = ColourRecording::Ordered, .raster_textures = reads}
+    );
+
+    // Invalid snapshot dependencies reject the scope before any copy or draw executes.
+    if (!drawn) {
+        throw std::runtime_error(drawn.error().message);
+    }
+}
+
 void EffectRenderer::record_colour(
     const FrameInput& input,
     RenderState& state,
@@ -41,49 +92,7 @@ void EffectRenderer::record_colour(
                         && (!m_material || m_material->prepares_colour_chain());
     // The enclosing render call owns draw metadata and frame state through synchronous execution.
     const auto record = [this, &input, &state, prepared, shared] {
-        EffectDrawInputs draw_inputs{state.target, {}, 0};
-        // Empty replacement meshes suppress their original strip without sampling the scene.
-        if (m_material
-            && std::any_of(prepared->meshes.begin(), prepared->meshes.end(), [](const auto& mesh) {
-                   return mesh && mesh->draws != 0;
-               })) {
-            draw_inputs.scene = m_material->prepare_scene(
-                input, draw_inputs.target, state.pre_particle_colour_texture
-            );
-        }
-
-        // The game's frame copy, made natively: the target as drawn so far, before the strips
-        // that sample it (EffectStrip::frame_copy).
-        if (draws_frame_copy(input)) {
-            draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
-        }
-
-        // Local passes retain the order of callbacks that prepare their own material state.
-        if (!shared) {
-            draw_prepared(input, state, *prepared, draw_inputs, false);
-            return;
-        }
-
-        const std::array reads{
-            RasterTexture{draw_inputs.frame_copy, 1, "game effect frame copy"},
-            RasterTexture{draw_inputs.scene.colour, 1, "effect background colour"},
-            RasterTexture{draw_inputs.scene.depth, 1, "effect background depth"}
-        };
-
-        const auto drawn = colour_pass(
-            name() + " colour",
-            draw_inputs.target,
-            [this, &input, &state, prepared, draw_inputs] {
-                draw_prepared(input, state, *prepared, draw_inputs, true);
-            },
-            ColourAttachments::ColourDepth,
-            {.recording = ColourRecording::Ordered, .raster_textures = reads}
-        );
-
-        // Invalid snapshot dependencies reject the scope before any copy or draw executes.
-        if (!drawn) {
-            throw std::runtime_error(drawn.error().message);
-        }
+        record_draws(input, state, prepared, shared);
     };
 
     // The same recording callback serves the original and shared execution paths.

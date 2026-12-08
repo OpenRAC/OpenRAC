@@ -17,27 +17,35 @@
 
 namespace openrac::audio::ui_sounds {
 
+// The menu's sounds.
 enum class Sound : std::uint8_t {
-    Cursor,   // the focus moved to another row
-    Confirm,  // a row or button pressed
-    Back,     // a page goes back
-    Denied,   // a value already at its end
-    Open,     // the menu opens
-    Close,    // the menu closes
-    Page,     // another tab or page
-    InfobotOpen,
-    InfobotClose,
+    Cursor,        // the focus moved to another row
+    Confirm,       // a row or button pressed
+    Back,          // a page goes back
+    Denied,        // a value already at its end
+    Open,          // the menu opens
+    Close,         // the menu closes
+    Page,          // another tab or page
+    InfobotOpen,   // the Infobot opens
+    InfobotClose,  // the Infobot closes
 };
 
+// The rate the sounds are made at and mixed at, in frames a second.
 inline constexpr int kRate = 48000;
 
+// Starts `sound`. A cursor sound within 55 ms of the last one is dropped, and the sound's own
+// earlier voices fade out under it. The Infobot's sounds play their clip when one is set.
 void play(Sound sound);
-// The portable Infobot's mechanical cue, read from the player's Eudora intro.
+// Sets the clip the Infobot's sounds play, `mono` at `rate` resampled to kRate; an empty one
+// clears it. The portable Infobot's mechanical cue, read from the player's Eudora intro.
 // Closing reverses the same mechanism to match its reversed screen motion.
 void set_infobot_audio(std::span<const std::int16_t> mono, unsigned rate);
+// Sets `item`'s receiving clip, `mono` at `rate` resampled to kRate; an empty one clears it.
 // Original receiving-scene audio, mixed dry rather than through the menu's effects.
 void set_pickup_audio(int item, std::span<const std::int16_t> mono, unsigned rate);
-bool play_pickup_audio(int item);  // negative: stop the current receiving clip
+// Starts the receiving clip set for `item`, stopping any before it. A negative `item` only stops
+// it. False when no clip is set for `item`.
+bool play_pickup_audio(int item);
 
 // Adds what plays now to `interleaved` (stereo, kRate), saturating.
 // Adds the menu's sounds to the output's float mix (1 = full scale), before its limiter; the 16-bit

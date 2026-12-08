@@ -12,8 +12,8 @@
 namespace openrac::renderer::graph {
 // Untracked commands require an explicit conservative boundary before a subgraph's imported uses.
 enum class FrameEntry : std::uint8_t {
-    Declared,
-    Opaque
+    Declared,  // No untracked commands were recorded since the last event.
+    Opaque     // Untracked commands were recorded since the last event.
 };
 
 // One frame's owned declarations in actual recording order, including nested callback completion.
@@ -21,12 +21,10 @@ enum class FrameEntry : std::uint8_t {
 // Compiled barriers describe declared ordering only and must not replace the executing subgraphs.
 class FrameContext {
 public:
-    // Records one retained source pass; returns its event index or an invalid-contract diagnostic.
-    // Opaque entry reconciles imports against untracked commands without attributing them to a
-    // graph.
+    // Records one retained source pass; returns its event index or a broken-contract diagnostic.
+    // Opaque entry reconciles imports with untracked commands without giving them to a graph.
     [[nodiscard]] Result<unsigned> record(const Plan& source, unsigned pass, FrameEntry entry);
-    // Closes a work callback; nested events require a conservative completion event for its
-    // accesses.
+    // Closes a work callback; nested events need a conservative completion event for its accesses.
     [[nodiscard]] Result<void> complete(const Plan& source, unsigned pass, unsigned event);
     // Compiles cross-subgraph dependencies and inclusive lifetimes, preserving actual event order.
     [[nodiscard]] Result<Plan> compile() const;
@@ -36,23 +34,20 @@ private:
     [[nodiscard]] Result<unsigned> record_event(
         const Plan& source, unsigned pass, FrameEntry entry
     );
+    // Closes event `event` of pass `pass`; complete() wraps it.
     [[nodiscard]] Result<void> complete_event(const Plan& source, unsigned pass, unsigned event);
 
-    // Canonicalises physical identities while checking allocation shape independently of entry
-    // state.
+    // Canonicalises physical identities, checking allocation shape apart from entry state.
     [[nodiscard]] Result<std::vector<unsigned>> import(const Plan& source);
-    // Adds a conservative producer for imported contents touched by intervening untracked
-    // recording.
+    // Adds a conservative producer for imported contents touched by untracked recording since.
     void opaque_boundary(const Plan& source, const std::vector<unsigned>& handles);
     // Retains display kinds separately so intermediate subgraph exports can precede later work.
     void append(Pass pass);
 
     std::optional<Error> m_failure;  // Failed imports/completions invalidate this entire capture.
-    std::vector<bool>
-        m_closed;   // Every declared callback must complete before a frame can compile.
-    Graph m_graph;  // Frame-local access stream, used only for diagnostic compilation.
+    std::vector<bool> m_closed;  // Each declared callback must complete before the frame compiles.
+    Graph m_graph;               // Frame-local access stream, used only for diagnostic compilation.
     std::vector<Resource> m_resources;  // Canonical descriptors supplied to m_graph.
-    std::vector<PassKind>
-        m_kinds;  // Original export labels, including interleaved subgraph boundaries.
+    std::vector<PassKind> m_kinds;  // Original export labels, with interleaved subgraph boundaries.
 };
 }  // namespace openrac::renderer::graph

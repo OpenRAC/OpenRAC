@@ -63,7 +63,8 @@ ownership. The graph reports logical image count, backing image count and alloca
 in the frame statistics.
 
 Buffer imports distinguish ordinary data, acceleration-structure storage and build scratch.
-Their read/write dependencies share the planner; Vulkan lowers each role to its required access flags.
+Their read/write dependencies share the planner; Vulkan lowers each role to its required access
+flags.
 
 Export passes establish read-only boundary states without GPU work.
 `shader_read_export(name, source, stages)` exports exact producer/input ranges,
@@ -72,7 +73,8 @@ cannot be exported for reading. Executors implement attachment clears and stores
 
 ## Depends on
 
-`common/result.h`, `common/breadcrumbs.h` and the standard library. Target: `openrac_renderer_graph`.
+`common/result.h`, `common/breadcrumbs.h` and the standard library. Target:
+`openrac_renderer_graph`.
 The planner and its validation tests need no Vulkan, SDL or graphics context.
 
 ## State and threads

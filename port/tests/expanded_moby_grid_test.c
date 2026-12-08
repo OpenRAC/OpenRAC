@@ -62,6 +62,17 @@ int main(void) {
     CHECK(cell_has(64, 96, 42));
     CHECK(!cell_has(64, 64, 41));
 
+    /* DeleteMoby's 0x807F7F7F takes a moby off the grid, as in retail. */
+    const gaddr moby = 0x100000;
+    GREF(float, moby) = 5.5f * 16384.0f;
+    GREF(float, moby + 4u) = 6.5f * 16384.0f;
+    GREF(float, moby + 0xCu) = 100.0f;
+    GREF(uint32_t, moby + 0xACu) = 7;
+    game_rac1_update_expanded_moby_grid(moby, 0x06050605u);
+    CHECK(cell_has(5, 6, 7));
+    game_rac1_update_expanded_moby_grid(moby, 0x807F7F7Fu);
+    CHECK(!cell_has(5, 6, 7));
+
     /* The former 65,536-slot ceiling must not return as the table fills. */
     for (uint32_t i = 0; i < 65537; ++i) {
         const unsigned x = 64u + i % 8128u;

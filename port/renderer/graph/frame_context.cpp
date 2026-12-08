@@ -47,6 +47,20 @@ Result<unsigned> import_new(Graph& builder, const Resource& resource) {
     );
 }
 
+// Whether the subresource at `mip` and `layer` of aspect `bit` is defined: the state of the first
+// initial range covering it, else the image's own.
+bool subresource_defined(const ImageDesc& image, unsigned bit, unsigned mip, unsigned layer) {
+    const auto initial = std::ranges::find_if(image.initial_ranges, [&](const auto& entry) {
+        const auto& range = entry.range;
+        return (static_cast<unsigned>(range.aspects) & bit) && mip >= range.first_mip
+               && mip - range.first_mip < range.mip_count && layer >= range.first_layer
+               && layer - range.first_layer < range.layer_count;
+    });
+
+    return initial == image.initial_ranges.end() ? image.defined : initial->contents.defined;
+}
+
+// Adds a write of every subresource of `image` to `pass`, keeping each one's defined state.
 void append_opaque_image(Pass& pass, ImageHandle handle, const ImageDesc& image) {
     const auto append = [&](ImageRange range, bool defined) {
         const auto discard =
@@ -59,30 +73,28 @@ void append_opaque_image(Pass& pass, ImageHandle handle, const ImageDesc& image)
              defined ? Store::Preserve : Store::Discard}
         );
     };
+
+    // An image with no per-range contents is one range with the image's own defined state.
     if (image.initial_ranges.empty()) {
         append({image.aspects, 0, image.mips, 0, image.layers}, image.defined);
         return;
     }
+
+    // Otherwise each aspect, layer and mip gets its own range, with the defined state of the first
+    // initial range that covers it.
     for (const auto aspect : {Aspect::Colour, Aspect::Depth, Aspect::Stencil}) {
         const auto bit = static_cast<unsigned>(aspect);
+
+        // Aspects the image does not have get no range.
         if (!(static_cast<unsigned>(image.aspects) & bit)) {
             continue;
         }
+
+        // One range per layer and mip of this aspect.
         for (unsigned layer = 0; layer < image.layers; ++layer) {
+            // Each mip takes the defined state of the first initial range covering it.
             for (unsigned mip = 0; mip < image.mips; ++mip) {
-                const auto initial =
-                    std::ranges::find_if(image.initial_ranges, [&](const auto& entry) {
-                        const auto& range = entry.range;
-                        return (static_cast<unsigned>(range.aspects) & bit)
-                               && mip >= range.first_mip && mip - range.first_mip < range.mip_count
-                               && layer >= range.first_layer
-                               && layer - range.first_layer < range.layer_count;
-                    });
-                append(
-                    {aspect, mip, 1, layer},
-                    initial == image.initial_ranges.end() ? image.defined
-                                                          : initial->contents.defined
-                );
+                append({aspect, mip, 1, layer}, subresource_defined(image, bit, mip, layer));
             }
         }
     }
@@ -93,15 +105,19 @@ void append_opaque_image(Pass& pass, ImageHandle handle, const ImageDesc& image)
 
 Result<std::vector<unsigned>> FrameContext::import(const Plan& source) {
     std::vector<unsigned> handles;
+
     handles.reserve(source.resources.size());
 
     // Imports from later subgraphs reuse the first frame-local identity, even with different entry
     // states.
     for (const auto& resource : source.resources) {
+        // When the plan culled passes, only first uses get an identity; the rest map to an invalid
+        // handle and are skipped.
         if (source.culled_passes != 0 && !resource.first) {
             handles.push_back(std::numeric_limits<unsigned>::max());
             continue;
         }
+
         const auto found =
             std::find_if(m_resources.begin(), m_resources.end(), [&](const auto& item) {
                 return key_of(item) == key_of(resource);
@@ -119,6 +135,7 @@ Result<std::vector<unsigned>> FrameContext::import(const Plan& source) {
         }
 
         const auto imported = import_new(m_graph, resource);
+
         // Invalid imports must stop diagnostic compilation before adding dependent frame accesses.
         if (!imported) {
             return unexpected(imported.error());
@@ -148,6 +165,8 @@ void FrameContext::opaque_boundary(const Plan& source, const std::vector<unsigne
     // subgraphs.
     for (unsigned index = 0; index < source.resources.size(); ++index) {
         const auto& resource = source.resources[index];
+
+        // Resources with no identity from import() have nothing to mark at the boundary.
         if (source.culled_passes != 0 && !resource.first) {
             continue;
         }
@@ -181,6 +200,8 @@ Result<unsigned> FrameContext::record_event(const Plan& source, unsigned pass, F
     if (source.declarations.size() != source.passes.size() || pass >= source.declarations.size()) {
         return unexpected(Error{"frame capture requires retained source declarations"});
     }
+
+    // A culled pass never runs, so there is nothing of it to capture.
     if (source.passes[pass].culled) {
         return unexpected(Error{"cannot capture a culled pass"});
     }
@@ -194,6 +215,8 @@ Result<unsigned> FrameContext::record_event(const Plan& source, unsigned pass, F
 
     auto declaration = source.declarations[pass];
     const ResourceRemap remap{*handles, source.owner, m_graph.owner()};
+
+    // Move the pass's declaration onto the frame's own resource identities.
     if (auto remapped = remap.apply(declaration); !remapped) {
         return unexpected(remapped.error());
     }
@@ -204,7 +227,9 @@ Result<unsigned> FrameContext::record_event(const Plan& source, unsigned pass, F
     }
 
     const unsigned event = static_cast<unsigned>(m_kinds.size());
+
     append(std::move(declaration));
+
     return event;
 }
 
@@ -235,6 +260,8 @@ Result<void> FrameContext::complete_event(const Plan& source, unsigned pass, uns
 
     auto completion = source.declarations[pass];
     const ResourceRemap remap{*handles, source.owner, m_graph.owner()};
+
+    // Move the completion's declaration onto the frame's own resource identities.
     if (auto remapped = remap.apply(completion); !remapped) {
         return unexpected(remapped.error());
     }
@@ -242,6 +269,7 @@ Result<void> FrameContext::complete_event(const Plan& source, unsigned pass, uns
     completion.name += " (callback completion)";
     append(std::move(completion));
     m_closed.back() = true;
+
     return {};
 }
 

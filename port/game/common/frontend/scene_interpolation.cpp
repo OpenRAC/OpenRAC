@@ -148,6 +148,27 @@ void blend_shadow_state(const Kept& scene, float alpha, renderer::FrameInput& in
     input.shadow_heights = heights;
 }
 
+// Photo mode's hidden enemies: each moby it names, by address, drawn at no size.
+void hide_photo_mobys(const SceneFrame& frame, std::vector<scene::Instance>& live) {
+    const auto& photo = frame.output.camera_debug.photo;
+
+    // Nothing hidden.
+    if (!photo || photo->hidden_mobys.empty()) {
+        return;
+    }
+
+    const std::vector<std::uint32_t>& hidden = photo->hidden_mobys;
+    const auto& addresses = frame.scene.addresses;
+
+    // Each instance with an address photo mode hides.
+    for (std::size_t n = 0; n < live.size() && n < addresses.size(); ++n) {
+        // A hidden one: no size.
+        if (std::binary_search(hidden.begin(), hidden.end(), addresses[n])) {
+            live[n].matrix = {};
+        }
+    }
+}
+
 }  // namespace
 
 host::GameState blend_camera(
@@ -189,6 +210,7 @@ void upload_instances(SceneFrame& frame) {
             }
         }
     }
+    hide_photo_mobys(frame, live);
     std::vector<scene::LevelScene::JointColumns> blended;
     const bool blend = frame.output.alpha < 1.0f && !frame.scene.prev_poses.empty();
 

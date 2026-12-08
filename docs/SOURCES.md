@@ -30,7 +30,7 @@ decomp of the North American release, kept apart from ours.
 | Ratchet & Clank: Going Commando | [rac2-decomp](https://github.com/OpenRAC/rac2-decomp) (master) | NTSC-U `SCUS_972.68`, PAL `SCES_516.07`, NTSC-U `SCUS_972.68` | [`games/rac2/decomp`](../games/rac2/decomp) | `c1fb08168875` (2026-11-27) |
 | Ratchet & Clank: Up Your Arsenal | [rac3-decomp](https://github.com/OpenRAC/rac3-decomp) (master) | NTSC-U `SCUS_973.53`, PAL `SCES_524.56` | [`games/rac3/decomp`](../games/rac3/decomp) | `6ea1aaa9b7c8` (2026-11-28) |
 | Ratchet: Deadlocked | [rac4-decomp](https://github.com/OpenRAC/rac4-decomp) (main) | NTSC-U `SCUS_974.65`, PAL `SCES_532.85` | [`games/rac4/decomp`](../games/rac4/decomp) | `4a7372f50e34` (2026-11-08) |
-| Ratchet & Clank: Size Matters | [rac5-sm-decomp](https://github.com/OpenRAC/rac5-sm-decomp) (master) | NTSC-U `SCUS_976.15` | [`games/rac5/decomp`](../games/rac5/decomp) | `6da0c82366fc` (2026-11-08) |
+| Ratchet & Clank: Size Matters | [rac5-sm-decomp](https://github.com/OpenRAC/rac5-sm-decomp) (master) | NTSC-U `SCUS_976.15`, PAL `SCES_550.19` | [`games/rac5/decomp`](../games/rac5/decomp) | `6da0c82366fc` (2026-11-08) |
 | Ratchet & Clank: Secret Agent Clank | [rac-sac-decomp](https://github.com/OpenRAC/rac-sac-decomp) (main) | NTSC-U `SCUS_976.23` | [`games/rac6/decomp`](../games/rac6/decomp) | `1718c0c07158` (2026-11-08) |
 <!-- sources:end -->
 

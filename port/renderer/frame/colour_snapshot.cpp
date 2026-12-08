@@ -35,14 +35,20 @@ Result<void> colour_snapshot(
 #else
         (void)destination;
 #endif
+        // Colour is copied unless only depth is asked for.
         if (attachments != SnapshotAttachments::Depth) {
             const stats::Scope timing("refraction colour snapshot", stats::kGpu);
+
             record(false);
         }
+
+        // Depth is copied unless only colour is asked for.
         if (attachments != SnapshotAttachments::Colour) {
             const stats::Scope timing("refraction depth snapshot", stats::kGpu);
+
             record(true);
         }
+
         return {};
     } catch (const std::exception& failure) {
         return unexpected(Error{failure.what()});

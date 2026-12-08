@@ -18,7 +18,6 @@ port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	6e58
 port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	90abef0976a46b069d550e8f	two lists alike by accident: the actions' names, a gameplay file's sections
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	17b64b2f937248398aa5ff65
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	6e5801d4bb92088894dfd805
-port/audio/ui_sounds.cpp	port/audio/ui_sounds.cpp	a3bed82b79599510e10c353d
 port/common/hdr.h	port/enhanced/lighting/environment_merge_policy.cpp	3445dc05defcf4ab146818af
 port/common/ps2_float.cpp	port/common/ps2_float.cpp	8dcc8e3c10b1f79f69b758f5
 port/common/result.h	port/common/result.h	394ed4a23fc62a16342526e0	Result<void, E> repeats Result<T, E>'s error side (a specialisation)
@@ -68,6 +67,7 @@ port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_dista
 port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	e3e0a458a54570dc863d00f0
 port/enhanced/lighting/room_grid.cpp	port/enhanced/lighting/room_grid.cpp	674b315723d1dec1d0c69c68
 port/enhanced/lighting/surface_coverage_queries.cpp	port/enhanced/tools/baker/planning/region_seeds.cpp	66eabf907c23f75659a2e869
+port/enhanced/renderer/agx.cpp	port/renderer/effects/haze.cpp	770be103df7a86bd8b9ef157	a full-screen pass sets the GL state it draws with; haze keeps depth writes off
 port/enhanced/renderer/compute_graph.cpp	port/enhanced/renderer/water_graph.cpp	dd642b691ee64bfc4a51d006
 port/enhanced/renderer/gtao.cpp	port/renderer/renderer.cpp	3baf6fdd7eddfbda52f16711
 port/enhanced/renderer/shader_recipe_sources.h	port/enhanced/renderer/shader_recipe_sources.h	6d766ccca887f8a683596e55
@@ -1551,10 +1551,7 @@ port/platform/bindings.cpp	port/platform/players.cpp	4134a38f3b5aa91f2dc1903c
 port/platform/bindings.cpp	port/platform/shortcut_keys.cpp	1f4b155a151610761eac5312
 port/platform/players.cpp	port/platform/shortcut_keys.cpp	ec155e94340c01dd232ad5db
 port/platform/window.h	port/renderer/vulkan/vkgl.h	7c5676d9a39417d603868116
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	319be5c1d4b6e8a77bef0f2e
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	81a345a6ee4875f6dc47dac4
 port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	9b28fb8c649c5112821dd202
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	d3980a80ab9870f4fc5676c7
 port/renderer/direct/gs.h	port/renderer/direct/gs.h	ba73a2ff2525e11a810b8060
 port/renderer/effects/screen_effect.cpp	port/renderer/gl/framebuffer.cpp	56641262826ec911e8c6cdb8
 port/renderer/effects/screen_effect.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec
@@ -1562,32 +1559,23 @@ port/renderer/frame/surface_chain.h	port/renderer/frame/surface_chain.h	bbe34fdb
 port/renderer/gl/framebuffer.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec
 port/renderer/gl/gl.h	port/renderer/world/gl_world.h	62a5f01839f010d8f263bf52
 port/renderer/math.h	port/scene/mesh_winding.cpp	33bdceb8324794c1ed2a2663
-port/renderer/textures/sharp_cells.cpp	port/renderer/textures/sharp_cells.cpp	8b1cccc22ca3ac22f075290c
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	570564d2d112253ad6231ed5
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	97bf7aa04f467214a16dabad
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	c39f3a3e63be8374564236aa
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	d438476661415bbcb7b6c944
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	fb361978b271e05b75ccbf75
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.h	67c4f6ea23de33dad56354ea
-port/renderer/textures/texture_pool.cpp	port/renderer/textures/texture_pool.cpp	ebe67126d6fa55154547d706
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	d111a3b3f33e3474ff437e4e
 port/renderer/ui/menu_icons.cpp	port/renderer/ui/touch_icons.cpp	cda6b360802a6ead42ec2c9f
 port/renderer/ui/touch_overlay_sources.h	port/renderer/ui/touch_overlay_sources.h	28116566fa17cfafdd23ab2b
-port/renderer/vulkan/context/vkgl_device.cpp	port/renderer/vulkan/context/vkgl_device.cpp	9580a4956b6b21b1ee04dec9
 port/renderer/vulkan/context/vkgl_gl.cpp	port/renderer/vulkan/draw/vkgl_draw.cpp	0641dc58df8373e1c71854ae
-port/renderer/vulkan/context/vkgl_gl.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	b7e46a5eb54db804ba5eef37
-port/renderer/vulkan/context/vkgl_gl.cpp	port/renderer/vulkan/presentation/vkgl_present.cpp	f8e6dbaf8efb4299cd3f4bc0
-port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/passes/depth_combine.cpp	b04ad9cde77b55f37605b71f
-port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	181765d54603c18ff9bed9fb
-port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	52209755576f842cc9c125e7
-port/renderer/vulkan/passes/depth_combine.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	a7352f08d176adbbb4c11267
+port/renderer/vulkan/graph/graph_execution.cpp	port/renderer/vulkan/graph/graph_presentation.cpp	8dbe9c76416668336c582bd5	two recordings' exception handlers, each naming its own callback
+port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/passes/depth_combine.cpp	43feeab1a8a42b6c0aeed253	each full-screen pass's own pipeline state; moved by the module's conventions pass
+port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	40907a2ef3871d1d1d5912b8	each full-screen pass's own pipeline state; moved by the module's conventions pass
+port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	9f8d93684c91ca9ae40ab630	each full-screen pass's own pipeline state; moved by the module's conventions pass
+port/renderer/vulkan/passes/depth_combine.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	43feeab1a8a42b6c0aeed253	each full-screen pass's own pipeline state; moved by the module's conventions pass
 port/renderer/vulkan/passes/depth_combine.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	f5cab6c08cc8703014393f04
 port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	3820a919cbd65a4d0a67e5bc
-port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	78495b099e2e3852d2a00059
 port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	db294d8bc1d2206a3ae47f19
-port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/resources/vkgl_resources.cpp	4ccddf124643e071e617ad4a
-port/renderer/vulkan/presentation/hdr_output.cpp	port/renderer/vulkan/presentation/vkgl_present.cpp	525770772be62f73424b7817
+port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/resources/vkgl_resources.cpp	30b79e6a7bc28b14bb361cd1	two files of one module that include the same headers
 port/renderer/vulkan/presentation/vkgl_present.cpp	port/renderer/vulkan/vkgl_internal.h	99a233af478f4287e7158ce9
 port/runtime/guest.cpp	port/runtime/guest.cpp	5057ac1853101ec046497160
 port/runtime/guest.cpp	port/runtime/guest.cpp	9c8ac6ff7e2463d6caae0817

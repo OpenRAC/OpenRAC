@@ -25,7 +25,7 @@ Game facts the port relies on (level hooks, layouts, flights, credits, the Barlo
 
 ## Optional Greatest Hits corrections
 
-The earlier USA and PAL discs can enable two Greatest Hits behaviors in **Game fixes**:
+The earlier USA and PAL discs can enable two Greatest Hits behaviors in the launcher's game fixes:
 **Planet platinum bolts** shows collected/total bolts for the selected planet in the ship,
 including the Jamming Array in Maktar's count; **Mining vehicle reverse** uses the magnitude
 of acceleration for the second thrust normalization, allowing Circle to reverse. **Original**

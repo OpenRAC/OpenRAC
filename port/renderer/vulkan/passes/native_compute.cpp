@@ -27,11 +27,13 @@ bool native_device(NativeDevice& out) {
          ),
          g->subgroup_extended_types,
          bool(g->features.fragmentStoresAndAtomics)};
+
     return true;
 }
 
 bool storage_texture(unsigned texture) {
     const auto* found = g ? g->textures.find(texture) : nullptr;
+
     return found && found->image && (found->image->usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
 }
 
@@ -50,6 +52,7 @@ bool allocate_storage_texture(unsigned texture, unsigned format, int width, int 
     }
 
     VkFormatProperties properties{};
+
     vkGetPhysicalDeviceFormatProperties(g->physical, description.vk, &properties);
 
     // Unsupported storage formats must fall back before any commands use the image.
@@ -70,6 +73,7 @@ bool allocate_storage_texture(unsigned texture, unsigned format, int width, int 
     destination->image = std::move(image);
     destination->internal = format;
     destination->target = gl::GL_TEXTURE_2D;
+
     return true;
 }
 

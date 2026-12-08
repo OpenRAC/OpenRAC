@@ -77,7 +77,6 @@
 #define RAC2_ADDR_0x001B1598u 0x001B1518u /* the release's build */
 #define RAC2_ADDR_0x001B15A0u 0x001B1520u /* the release's build */
 #define RAC2_ADDR_0x001B15A8u 0x001B1528u /* the release's build */
-#define RAC2_ADDR_0x001B15ACu 0x001B152Cu /* the release's build */
 #define RAC2_ADDR_0x001B15FCu 0x001B157Cu /* the release's build */
 #define RAC2_ADDR_0x001B1608u 0x001B1588u /* the release's build */
 #define RAC2_ADDR_0x001B160Cu 0x001B158Cu /* the release's build */

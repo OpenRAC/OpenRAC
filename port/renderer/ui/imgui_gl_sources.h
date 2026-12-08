@@ -6,6 +6,7 @@
 #pragma once
 
 namespace openrac::shader_sources::renderer_ui_imgui_gl {
+// The vertex shader of the ImGui overlay.
 inline constexpr const char* kVertex = R"glsl(#version 410 core
 
 layout(location = 0) in vec2 position;
@@ -31,6 +32,7 @@ void main() {
 }
 
 )glsl";
+// The fragment shader of the ImGui overlay.
 inline constexpr const char* kFragment = R"glsl(#version 410 core
 
 in vec2 v_uv;

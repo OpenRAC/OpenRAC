@@ -36,17 +36,19 @@ enum class BlendMode : std::uint8_t {
 // Constant: 1.0 full, up to about 2 (the games' constants reach 0xFF / 0x80). Colours are in the
 // 2D path's units (0x80 = 1.0); alpha is written as the source's, never blended.
 struct Blend {
-    bool enabled = false;
-    std::int8_t source_k = 1;
-    std::uint8_t source_m = 0;
-    std::int8_t dest_k = -1;
-    std::uint8_t dest_m = 1;
-    BlendWeight weight = BlendWeight::SourceAlpha;
-    float constant = 0.0f;
+    bool enabled = false;                           // False draws without blending.
+    std::int8_t source_k = 1;                       // The source's weighted coefficient.
+    std::uint8_t source_m = 0;                      // The source's fixed coefficient.
+    std::int8_t dest_k = -1;                        // The destination's weighted coefficient.
+    std::uint8_t dest_m = 1;                        // The destination's fixed coefficient.
+    BlendWeight weight = BlendWeight::SourceAlpha;  // What w is.
+    float constant = 0.0f;                          // The weight when it is Constant.
 
     // One of the named modes, weighed by the source's alpha.
     static Blend of(BlendMode mode) {
         Blend b;
+
+        // Each mode changes only the coefficients that differ from the opaque default.
         switch (mode) {
             case BlendMode::Opaque:
                 return b;
@@ -67,6 +69,7 @@ struct Blend {
                 b.source_k = 0;
                 return b;
         }
+
         return b;
     }
 
@@ -93,10 +96,11 @@ enum class FailWrites : std::uint8_t {
     Rgb = 3,     // colour without alpha
 };
 
+// An alpha test: the compare against `reference`, and what a failing pixel still writes.
 struct AlphaTest {
-    Compare compare = Compare::Always;
-    std::uint8_t reference = 0;  // in the colour units, 0x80 = 1.0
-    FailWrites fail = FailWrites::Nothing;
+    Compare compare = Compare::Always;  // The compare; Always passes every pixel.
+    std::uint8_t reference = 0;         // The value compared with, in colour units (0x80 = 1.0).
+    FailWrites fail = FailWrites::Nothing;  // What a failing pixel still writes.
 
     bool operator==(const AlphaTest&) const = default;
 };
@@ -109,9 +113,10 @@ enum class DepthCompare : std::uint8_t {
     Greater,
 };
 
+// A depth test against the reversed-depth buffer.
 struct DepthTest {
-    bool enabled = false;
-    DepthCompare compare = DepthCompare::Always;
+    bool enabled = false;                         // False draws without testing depth.
+    DepthCompare compare = DepthCompare::Always;  // The compare, used only when enabled.
 
     bool operator==(const DepthTest&) const = default;
 };
@@ -127,6 +132,7 @@ inline double depth_max(int bits) {
 // compare equal at the same value. 0 is the far value a depth clear leaves.
 inline float depth_clip(double z, double max) {
     const double depth = std::clamp(z / max, 0.0, 1.0);
+
     return static_cast<float>(depth * 2.0 - 1.0);
 }
 
@@ -141,7 +147,7 @@ enum class TextureCombine : std::uint8_t {
 // A rectangle of the target's 2D pixels, both ends inclusive (the picture's 512 x 448, or an
 // off-screen target's 512 square).
 struct PixelRect {
-    std::uint32_t x0 = 0, x1 = 511, y0 = 0, y1 = 447;
+    std::uint32_t x0 = 0, x1 = 511, y0 = 0, y1 = 447;  // Left, right, top and bottom.
 
     bool operator==(const PixelRect&) const = default;
 };

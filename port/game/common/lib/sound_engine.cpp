@@ -1036,6 +1036,17 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
             }
 
             return 0;
+        // snd_SetReverbEx: the reverb a level, a reverb box or a cutscene asks for (RAC1 sends it
+        // only through the batch).
+        case OPENRAC_SND_SET_REVERB_EX:  // core, type, depth, delay, feedback
+            // Five words, or the request is not whole and sets nothing.
+            if (size >= 20) {
+                openrac_sound_set_reverb(
+                    word(d, 0), word(d, 1), word(d, 2), word(d, 3), word(d, 4)
+                );
+            }
+
+            return 0;
         default:
             return 0;
     }

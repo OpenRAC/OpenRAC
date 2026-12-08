@@ -6,6 +6,7 @@
 #pragma once
 
 namespace openrac::shader_sources::renderer_vulkan_draw_gpu_draw {
+// The compute shader that culls a page's instances and writes the indirect draw arguments.
 inline constexpr const char* kGpuCullSource = R"GLSL(#version 450 core
 
 layout(local_size_x = 64) in;
@@ -295,4 +296,4 @@ void main() {
 }
 
 )GLSL";
-}
+}  // namespace openrac::shader_sources::renderer_vulkan_draw_gpu_draw

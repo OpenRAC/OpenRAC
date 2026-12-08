@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's look (photo_look.h): the frame copied into a framebuffer, then drawn back through
+// one shader, built once. Two looks are mixed number by number.
 
 #include "renderer/ui/photo_look.h"
 
@@ -34,7 +37,13 @@ struct State {
     bool failed = false;
 };
 
-std::unique_ptr<State> s;
+// The look's GL objects, made by the first apply (ready()) and freed by release(); null before.
+// Only the render thread uses it.
+std::unique_ptr<State>& state() {
+    static std::unique_ptr<State> s;
+
+    return s;
+}
 
 // Makes the copy `width` x `height`; false, with `error`, when its framebuffer cannot be made.
 bool fit(FrameBuffer& copy, int width, int height, std::string& error) {
@@ -42,24 +51,29 @@ bool fit(FrameBuffer& copy, int width, int height, std::string& error) {
     if (copy.id() != 0 && copy.width() == width && copy.height() == height) {
         return true;
     }
+
     return copy.create_colour(width, height, error);
 }
 
 // Builds the shader once; false when it failed, now or before.
 bool ready() {
     // Built before, or failed before.
-    if (s != nullptr) {
-        return !s->failed;
+    if (state() != nullptr) {
+        return !state()->failed;
     }
-    s = std::make_unique<State>();
+
+    state() = std::make_unique<State>();
     std::string error;
+
     // Without the shader there is no look: the picture stays as the game drew it.
-    if (!s->shader.build("Photo look", kVertex, kFragment, error)) {
+    if (!state()->shader.build("Photo look", kVertex, kFragment, error)) {
         log::error("photo mode: the look is off: {}", error);
-        s->failed = true;
+        state()->failed = true;
         return false;
     }
-    glGenVertexArrays(1, &s->vao);
+
+    glGenVertexArrays(1, &state()->vao);
+
     return true;
 }
 
@@ -75,19 +89,22 @@ T lerp_all(const T& a, const T& b, float t) {
     const auto x = std::bit_cast<Numbers<T>>(a);
     const auto y = std::bit_cast<Numbers<T>>(b);
     Numbers<T> out{};
+
     // Every number alike.
     for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = x[i] + (y[i] - x[i]) * t;
     }
+
     return std::bit_cast<T>(out);
 }
 
 // Sets the shader's uniforms from `look` for a picture `width` x `height`.
 void set_uniforms(const Look& look, int width, int height) {
     const auto at = [](const char* name) {
-        return s->shader.uniform(name);
+        return state()->shader.uniform(name);
     };
     const Grade& g = look.grade;
+
     glUniform2f(at("texel"), 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height));
     glUniform1f(at("aspect"), static_cast<float>(width) / static_cast<float>(height));
     glUniform1f(at("scale"), static_cast<float>(height) / 720.0f);
@@ -144,9 +161,11 @@ Look mix(const Look& a, const Look& b, float t) {
     Look out = lerp_all(a, b, t);
     // The hue the short way round; a colour pop that is off takes its new hue at once.
     float gap = b.isolate_hue - a.isolate_hue;
+
     gap -= std::round(gap);
     out.isolate_hue = a.isolate < 0.01f ? b.isolate_hue : a.isolate_hue + gap * t;
     out.isolate_hue -= std::floor(out.isolate_hue);
+
     return out;
 }
 
@@ -154,10 +173,12 @@ float distance(const Look& a, const Look& b) {
     const auto x = std::bit_cast<Numbers<Look>>(a);
     const auto y = std::bit_cast<Numbers<Look>>(b);
     float most = 0.0f;
+
     // The largest gap of any number.
     for (std::size_t i = 0; i < x.size(); ++i) {
         most = std::max(most, std::abs(x[i] - y[i]));
     }
+
     return most;
 }
 
@@ -165,21 +186,25 @@ bool neutral(const Look& look) {
     // Only the amounts matter: a focus point, a hue or a light's angle alone change nothing.
     Look amounts = look;
     const Look none;
+
     amounts.isolate_hue = none.isolate_hue;
     amounts.focus_size = none.focus_size;
     amounts.focus = none.focus;
     amounts.blur_round = none.blur_round;
     amounts.light_angle = none.light_angle;
     amounts.seed = none.seed;
+
     return distance(amounts, none) < 1e-3f;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
 void apply(
     int window_width, int window_height, int x, int y, int width, int height, const Look& look
 ) {
     apply_to(0, window_width, window_height, x, y, width, height, look);
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with eight inputs, kept for its callers
 void apply_to(
     unsigned framebuffer,
     int target_width,
@@ -194,16 +219,18 @@ void apply_to(
     if (neutral(look) || width <= 0 || height <= 0 || !ready()) {
         return;
     }
+
     // Without a copy to read, the picture stays as the game drew it.
-    if (std::string error; !fit(s->copy, width, height, error)) {
-        s->failed = true;
+    if (std::string error; !fit(state()->copy, width, height, error)) {
+        state()->failed = true;
         log::error("photo mode: the look is off: {}", error);
         return;
     }
+
     blit_colour(
         "photo look copy",
         framebuffer,
-        s->copy.id(),
+        state()->copy.id(),
         {{x, y}, {x + width, y + height}, {0, 0}, {width, height}, false},
         true
     );
@@ -213,14 +240,15 @@ void apply_to(
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glBindVertexArray(s->vao);
-    s->shader.use();
+    glBindVertexArray(state()->vao);
+    state()->shader.use();
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, s->copy.colour_texture());
+    glBindTexture(GL_TEXTURE_2D, state()->copy.colour_texture());
     set_uniforms(look, width, height);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(x, y, width, height);
-    const RasterTexture input{s->copy.colour_texture()};
+    const RasterTexture input{state()->copy.colour_texture()};
+
     raster_pass(
         "photo look",
         {framebuffer, target_width, target_height},
@@ -237,13 +265,14 @@ void apply_to(
 
 void release() {
     // Never made: nothing to free.
-    if (s == nullptr) {
+    if (state() == nullptr) {
         return;
     }
-    s->shader.release();
-    glDeleteVertexArrays(1, &s->vao);
-    s->copy.release();
-    s.reset();
+
+    state()->shader.release();
+    glDeleteVertexArrays(1, &state()->vao);
+    state()->copy.release();
+    state().reset();
 }
 
 }  // namespace openrac::renderer::ui::photo_look
