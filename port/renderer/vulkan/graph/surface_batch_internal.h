@@ -31,6 +31,10 @@ public:
     explicit SurfaceBatch(std::source_location site);
     // Gives up the scratch depth and keeps the larger node and export storage for the next batch.
     ~SurfaceBatch();
+    SurfaceBatch(const SurfaceBatch&) = delete;
+    SurfaceBatch& operator=(const SurfaceBatch&) = delete;
+    SurfaceBatch(SurfaceBatch&&) = delete;
+    SurfaceBatch& operator=(SurfaceBatch&&) = delete;
 
     // A lease spans all sections of this scope, including synchronous flushes.
     bool claim_depth_scratch() {
@@ -59,16 +63,41 @@ public:
     [[nodiscard]] Result<void> flush();
 
 private:
+    // What each pass of one collected recording is appended with.
+    struct SurfaceAppend {
+        const renderer::graph::ResourceRemap& resources;  // The recording's handles in the batch.
+        SurfaceRecord record;                             // Its setup callback.
+        SurfaceWork kind;                                 // The kind of its work.
+    };
+
+    // Imports `recording` and appends each of its passes; an error is kept as the failure.
+    [[nodiscard]] Result<void> append_recording(
+        GraphExecution::Recording& recording, SurfaceRecord record, SurfaceWork kind
+    );
     // Appends one remapped work node or defers its shader boundary until all producers are
     // declared.
     [[nodiscard]] Result<void> append_pass(
         const renderer::graph::Pass& source,
         const renderer::graph::CommandBuffer* commands,
         unsigned index,
-        const renderer::graph::ResourceRemap& resources,
-        SurfaceRecord record,
-        SurfaceWork kind
+        const SurfaceAppend& append
     );
+    // Returns a pass of this batch's graph with the declaration of `source`.
+    [[nodiscard]] renderer::graph::Pass copy_pass(const renderer::graph::Pass& source);
+    // Adds `pass` with its own `commands`, remapped to this batch's resources.
+    [[nodiscard]] Result<void> append_commands_pass(
+        renderer::graph::Pass pass,
+        const renderer::graph::CommandBuffer& commands,
+        const renderer::graph::ResourceRemap& resources
+    );
+    // Adds compute `pass` with the dispatch its setup callback prepares now.
+    [[nodiscard]] Result<void> append_compute_pass(
+        renderer::graph::Pass pass, unsigned index, SurfaceRecord record
+    );
+    // Adds each held export after the work it follows, dropping continuations later work covers.
+    void add_exports();
+    // Records the work node of compiled pass `pass`.
+    void record_node(unsigned pass);
     // Shares physical identities while preserving the chain's first entry state and immutable
     // allocation shape.
     [[nodiscard]] Result<void> import(

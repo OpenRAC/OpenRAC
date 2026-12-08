@@ -23,6 +23,10 @@ struct GraphBinding {
 
 }  // namespace openrac::vkgl::detail
 
+namespace openrac::vkgl::detail {
+class GraphBarrierBatch;
+}  // namespace openrac::vkgl::detail
+
 namespace openrac::vkgl {
 namespace graph = renderer::graph;
 
@@ -87,6 +91,16 @@ struct GraphExecution::Recording {
     );
     // Ends earlier drawing and records this pass's exact entry dependencies.
     void enter(const graph::PlannedPass& pass);
+    // Whether the main stream's reads of `barrier`'s buffer range already see its writes.
+    [[nodiscard]] bool barrier_already_visible(
+        const graph::Barrier& barrier, bool main_stream
+    ) const;
+    // Whether `barrier` only draws on into the open pass's own attachments, in their layout.
+    [[nodiscard]] bool barrier_continues(const graph::Barrier& barrier) const;
+    // Adds the barrier `transition` asks for to `batch`.
+    void record_barrier(
+        detail::GraphBarrierBatch& batch, const graph::Barrier& transition, bool main_stream
+    );
 };
 
 }  // namespace openrac::vkgl

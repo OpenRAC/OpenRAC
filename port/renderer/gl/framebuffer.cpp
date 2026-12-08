@@ -45,9 +45,8 @@ bool precise_depth() {
     return glClipControl != nullptr;
 }
 
-FrameBuffer::~FrameBuffer() {
-    // release() frees the GL objects while the context exists.
-}
+// release() frees the GL objects while the context exists.
+FrameBuffer::~FrameBuffer() = default;
 
 int FrameBuffer::max_samples() {
     static int most = 0;
@@ -85,110 +84,80 @@ void FrameBuffer::allocate_colour(bool float_colour) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(GL_CLAMP_TO_EDGE));
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
 bool FrameBuffer::create(
     int width, int height, std::string& error, int samples, bool texture_depth, bool float_colour
 ) {
     return create_target(
-        width, height, error, samples, texture_depth, float_colour, ResolveMode::AllowImplicit
+        {width, height, samples, texture_depth, float_colour}, error, ResolveMode::AllowImplicit
     );
 }
 
-bool FrameBuffer::create_target(
-    int width,
-    int height,
-    std::string& error,
-    int samples,
-    bool texture_depth,
-    bool float_colour,
-    ResolveMode resolve_mode
-) {
-    release();
-    m_width = width;
-    m_height = height;
-    m_samples = std::clamp(samples, 1, max_samples());
-    m_float = float_colour;
-    const GLenum colour_format = float_colour ? GL_RGBA16F : GL_RGBA8;
-    const bool float_depth = precise_depth();
-    const GLenum depth_format = float_depth ? GL_DEPTH32F_STENCIL8 : GL_DEPTH24_STENCIL8;
+void FrameBuffer::attach_explicit_samples(GLenum colour_format, GLenum depth_format) {
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, m_samples, depth_format, m_width, m_height);
+    glGenRenderbuffers(1, &m_multisample);
+    glBindRenderbuffer(GL_RENDERBUFFER, m_multisample);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, m_samples, colour_format, m_width, m_height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_multisample);
+}
 
-    allocate_colour(float_colour);
-    m_texture_depth = texture_depth;
+void FrameBuffer::attach_single_sample(bool texture_depth, bool float_depth, GLenum depth_format) {
+    // A sampleable depth is a texture; otherwise the renderbuffer bound before gets one sample.
+    if (texture_depth) {
+        glGenTextures(1, &m_depth);
+        glBindTexture(GL_TEXTURE_2D, m_depth);
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            depth_format,
+            m_width,
+            m_height,
+            0,
+            GL_DEPTH_STENCIL,
+            float_depth ? GL_FLOAT_32_UNSIGNED_INT_24_8_REV : GL_UNSIGNED_INT_24_8,
+            nullptr
+        );
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    } else {
+        glRenderbufferStorage(GL_RENDERBUFFER, depth_format, m_width, m_height);
+    }
+
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colour, 0);
+}
+
+bool FrameBuffer::begin_target(const TargetRequest& request, std::string& error) {
+    release();
+    m_width = request.width;
+    m_height = request.height;
+    m_samples = std::clamp(request.samples, 1, max_samples());
+    m_float = request.float_colour;
+    allocate_colour(request.float_colour);
+    m_texture_depth = request.texture_depth;
 
     // Only a single-sample depth can be a texture, so a multisampled one is refused.
-    if (texture_depth && m_samples != 1) {
+    if (request.texture_depth && m_samples != 1) {
         error = "sampleable depth requires a single-sample target";
         release();
         return false;
     }
 
     // A depth that is not sampled lives in a renderbuffer, bound here for the storage calls below.
-    if (!texture_depth) {
+    if (!request.texture_depth) {
         glGenRenderbuffers(1, &m_depth);
         glBindRenderbuffer(GL_RENDERBUFFER, m_depth);
     }
 
     glGenFramebuffers(1, &m_framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-    // On a tiled GPU with GL_EXT_multisampled_render_to_texture (a phone's) the samples never
-    // leave the GPU's tile memory: they are resolved into the colour texture as each tile is
-    // written out, and the depth's samples are not written at all. A multisampled buffer instead
-    // writes every sample to memory and reads it back for the resolve, four times a plain frame's
-    // traffic at 4x, each frame. A second framebuffer holds the same texture with one sample, for
-    // reading and copying what was drawn.
-    m_implicit = m_samples > 1 && resolve_mode == ResolveMode::AllowImplicit
-                 && glFramebufferTexture2DMultisampleEXT != nullptr
-                 && glRenderbufferStorageMultisampleEXT != nullptr;
 
-    // The implicit path falls back to an explicit resolve when the driver rejects its attachments.
-    if (m_implicit) {
-        // AMD ES can reject the colour attachment despite advertising the extension.
-        if (!attach_implicit_samples(m_colour, depth_format, m_samples, width, height)) {
-            return create_target(
-                width,
-                height,
-                error,
-                samples,
-                texture_depth,
-                float_colour,
-                ResolveMode::ExplicitOnly
-            );
-        }
-    } else if (m_samples > 1) {
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, m_samples, depth_format, width, height);
-        glGenRenderbuffers(1, &m_multisample);
-        glBindRenderbuffer(GL_RENDERBUFFER, m_multisample);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, m_samples, colour_format, width, height);
-        glFramebufferRenderbuffer(
-            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_multisample
-        );
-    } else {
-        // A sampleable depth is a texture; otherwise the renderbuffer bound above gets one sample.
-        if (texture_depth) {
-            glGenTextures(1, &m_depth);
-            glBindTexture(GL_TEXTURE_2D, m_depth);
-            glTexImage2D(
-                GL_TEXTURE_2D,
-                0,
-                depth_format,
-                width,
-                height,
-                0,
-                GL_DEPTH_STENCIL,
-                float_depth ? GL_FLOAT_32_UNSIGNED_INT_24_8_REV : GL_UNSIGNED_INT_24_8,
-                nullptr
-            );
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        } else {
-            glRenderbufferStorage(GL_RENDERBUFFER, depth_format, width, height);
-        }
+    return true;
+}
 
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colour, 0);
-    }
-
-    // The depth attaches as whichever object was made for it above.
+GLenum FrameBuffer::attach_depth_and_check(bool texture_depth) {
+    // The depth attaches as whichever object was made for it.
     if (texture_depth) {
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, m_depth, 0
@@ -211,19 +180,56 @@ bool FrameBuffer::create_target(
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+    return status;
+}
+
+bool FrameBuffer::create_target(
+    const TargetRequest& request, std::string& error, ResolveMode resolve_mode
+) {
+    // A refused request has its error set and holds nothing.
+    if (!begin_target(request, error)) {
+        return false;
+    }
+
+    const GLenum colour_format = request.float_colour ? GL_RGBA16F : GL_RGBA8;
+    const bool float_depth = precise_depth();
+    const GLenum depth_format = float_depth ? GL_DEPTH32F_STENCIL8 : GL_DEPTH24_STENCIL8;
+
+    // On a tiled GPU with GL_EXT_multisampled_render_to_texture (a phone's) the samples never
+    // leave the GPU's tile memory: they are resolved into the colour texture as each tile is
+    // written out, and the depth's samples are not written at all. A multisampled buffer instead
+    // writes every sample to memory and reads it back for the resolve, four times a plain frame's
+    // traffic at 4x, each frame. A second framebuffer holds the same texture with one sample, for
+    // reading and copying what was drawn.
+    m_implicit = m_samples > 1 && resolve_mode == ResolveMode::AllowImplicit
+                 && glFramebufferTexture2DMultisampleEXT != nullptr
+                 && glRenderbufferStorageMultisampleEXT != nullptr;
+
+    // The implicit path falls back to an explicit resolve when the driver rejects its attachments.
+    if (m_implicit) {
+        // AMD ES can reject the colour attachment despite advertising the extension.
+        if (!attach_implicit_samples(m_colour, depth_format, m_samples, m_width, m_height)) {
+            return create_target(request, error, ResolveMode::ExplicitOnly);
+        }
+    } else if (m_samples > 1) {
+        attach_explicit_samples(colour_format, depth_format);
+    } else {
+        attach_single_sample(request.texture_depth, float_depth, depth_format);
+    }
+
+    const GLenum status = attach_depth_and_check(request.texture_depth);
+
     // A driver can still refuse the implicit form here, so retry with an explicit resolve.
     if (status != GL_FRAMEBUFFER_COMPLETE && m_implicit) {
-        return create_target(
-            width, height, error, samples, texture_depth, float_colour, ResolveMode::ExplicitOnly
-        );
+        return create_target(request, error, ResolveMode::ExplicitOnly);
     }
 
     // Any other incomplete target is an error, and its objects are freed.
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         error = std::format(
             "framebuffer {}x{} with {} sample(s) incomplete ({:#x})",
-            width,
-            height,
+            request.width,
+            request.height,
             m_samples,
             status
         );

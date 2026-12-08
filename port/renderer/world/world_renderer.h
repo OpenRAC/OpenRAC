@@ -33,7 +33,7 @@ public:
     WorldContext& context() { return *m_context; }
 
     // Returns the shared pointer, for handing the context to another renderer.
-    const std::shared_ptr<WorldContext>& shared_context() const { return m_context; }
+    [[nodiscard]] const std::shared_ptr<WorldContext>& shared_context() const { return m_context; }
 
 protected:
     // Sets the GS state of `draw` into GL and the shader's alpha-test and output

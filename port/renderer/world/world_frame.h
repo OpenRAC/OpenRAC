@@ -46,9 +46,9 @@ struct WorldCamera {
     float tan_y = 0.63f * 0.775f;  // half-angle tangent down (NTSC-U frame ratio)
 
     // The VU's camera rows (camera space x right, y down, z forward).
-    std::array<Vec3, 3> vu_rows() const;
+    [[nodiscard]] std::array<Vec3, 3> vu_rows() const;
     // A point (game units) in that camera space, game units.
-    Vec3 to_camera(const Vec3& p) const;
+    [[nodiscard]] Vec3 to_camera(const Vec3& p) const;
 
     // From a renderer Camera whose view is world (game axes) to GL view
     // space (renderer/math.h): the rows of the view matrix, the tangents from

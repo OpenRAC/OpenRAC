@@ -205,7 +205,7 @@ BufferRef block_buffer(GLuint binding, int size) {
     // A buffer shorter than the block is copied into a zero-filled ring slice of the block's size.
     if (b->data.size() < static_cast<std::size_t>(size)) {
         // Shorter than the block: the rest reads as zeros.
-        Slice s = ring(static_cast<VkDeviceSize>(size));
+        const Slice s = ring(static_cast<VkDeviceSize>(size));
 
         std::memset(s.data, 0, static_cast<std::size_t>(size));
         std::memcpy(s.data, b->data.data(), b->data.size());
@@ -217,6 +217,13 @@ BufferRef block_buffer(GLuint binding, int size) {
     r.size = static_cast<VkDeviceSize>(size);
 
     return r;
+}
+
+// Returns whether `a` and `b` are the same key, byte for byte.
+bool same_key(const PipelineKey& a, const PipelineKey& b) {
+    // A key is zeroed whole before it is filled, so its bytes, padding included, are the key.
+    // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): zeroed whole, its bytes are the key
+    return std::memcmp(&a, &b, sizeof a) == 0;
 }
 
 }  // namespace
@@ -286,8 +293,7 @@ std::size_t PipelineTable::find_index(const PipelineKey& key, std::uint64_t hash
 
         // A hash match is only a candidate: the whole key decides, so a collision never returns
         // another key's pipeline.
-        if (m_hashes[index] == hash
-            && std::memcmp(&m_entries[index].first, &key, sizeof key) == 0) {
+        if (m_hashes[index] == hash && same_key(m_entries[index].first, key)) {
             return index;
         }
     }
@@ -442,138 +448,152 @@ void DescriptorCache::insert(
 
 // ---- Pipelines ----
 
+namespace {
+
+// The vertex input formats of one GL component type, by component count: read as raw integers,
+// as normalised values and as scaled values. A float type reads the same in each way.
+struct VertexFormats {
+    GLenum type;                         // The GL component type.
+    std::array<VkFormat, 4> integer;     // Read as raw integers.
+    std::array<VkFormat, 4> normalized;  // Read as normalised values.
+    std::array<VkFormat, 4> scaled;      // Read as scaled values.
+};
+
+// The formats of each GL component type the backend reads.
+constexpr std::array<VertexFormats, 8> kVertexFormats = {
+    VertexFormats{
+        GL_FLOAT,
+        {VK_FORMAT_R32_SFLOAT,
+         VK_FORMAT_R32G32_SFLOAT,
+         VK_FORMAT_R32G32B32_SFLOAT,
+         VK_FORMAT_R32G32B32A32_SFLOAT},
+        {VK_FORMAT_R32_SFLOAT,
+         VK_FORMAT_R32G32_SFLOAT,
+         VK_FORMAT_R32G32B32_SFLOAT,
+         VK_FORMAT_R32G32B32A32_SFLOAT},
+        {VK_FORMAT_R32_SFLOAT,
+         VK_FORMAT_R32G32_SFLOAT,
+         VK_FORMAT_R32G32B32_SFLOAT,
+         VK_FORMAT_R32G32B32A32_SFLOAT},
+    },
+    VertexFormats{
+        kGlHalfFloat,
+        {VK_FORMAT_R16_SFLOAT,
+         VK_FORMAT_R16G16_SFLOAT,
+         VK_FORMAT_R16G16B16_SFLOAT,
+         VK_FORMAT_R16G16B16A16_SFLOAT},
+        {VK_FORMAT_R16_SFLOAT,
+         VK_FORMAT_R16G16_SFLOAT,
+         VK_FORMAT_R16G16B16_SFLOAT,
+         VK_FORMAT_R16G16B16A16_SFLOAT},
+        {VK_FORMAT_R16_SFLOAT,
+         VK_FORMAT_R16G16_SFLOAT,
+         VK_FORMAT_R16G16B16_SFLOAT,
+         VK_FORMAT_R16G16B16A16_SFLOAT},
+    },
+    VertexFormats{
+        GL_UNSIGNED_BYTE,
+        {VK_FORMAT_R8_UINT, VK_FORMAT_R8G8_UINT, VK_FORMAT_R8G8B8_UINT, VK_FORMAT_R8G8B8A8_UINT},
+        {VK_FORMAT_R8_UNORM,
+         VK_FORMAT_R8G8_UNORM,
+         VK_FORMAT_R8G8B8_UNORM,
+         VK_FORMAT_R8G8B8A8_UNORM},
+        {VK_FORMAT_R8_USCALED,
+         VK_FORMAT_R8G8_USCALED,
+         VK_FORMAT_R8G8B8_USCALED,
+         VK_FORMAT_R8G8B8A8_USCALED},
+    },
+    VertexFormats{
+        kGlByte,
+        {VK_FORMAT_R8_SINT, VK_FORMAT_R8G8_SINT, VK_FORMAT_R8G8B8_SINT, VK_FORMAT_R8G8B8A8_SINT},
+        {VK_FORMAT_R8_SNORM,
+         VK_FORMAT_R8G8_SNORM,
+         VK_FORMAT_R8G8B8_SNORM,
+         VK_FORMAT_R8G8B8A8_SNORM},
+        {VK_FORMAT_R8_SSCALED,
+         VK_FORMAT_R8G8_SSCALED,
+         VK_FORMAT_R8G8B8_SSCALED,
+         VK_FORMAT_R8G8B8A8_SSCALED},
+    },
+    VertexFormats{
+        GL_UNSIGNED_SHORT,
+        {VK_FORMAT_R16_UINT,
+         VK_FORMAT_R16G16_UINT,
+         VK_FORMAT_R16G16B16_UINT,
+         VK_FORMAT_R16G16B16A16_UINT},
+        {VK_FORMAT_R16_UNORM,
+         VK_FORMAT_R16G16_UNORM,
+         VK_FORMAT_R16G16B16_UNORM,
+         VK_FORMAT_R16G16B16A16_UNORM},
+        {VK_FORMAT_R16_USCALED,
+         VK_FORMAT_R16G16_USCALED,
+         VK_FORMAT_R16G16B16_USCALED,
+         VK_FORMAT_R16G16B16A16_USCALED},
+    },
+    VertexFormats{
+        GL_SHORT,
+        {VK_FORMAT_R16_SINT,
+         VK_FORMAT_R16G16_SINT,
+         VK_FORMAT_R16G16B16_SINT,
+         VK_FORMAT_R16G16B16A16_SINT},
+        {VK_FORMAT_R16_SNORM,
+         VK_FORMAT_R16G16_SNORM,
+         VK_FORMAT_R16G16B16_SNORM,
+         VK_FORMAT_R16G16B16A16_SNORM},
+        {VK_FORMAT_R16_SSCALED,
+         VK_FORMAT_R16G16_SSCALED,
+         VK_FORMAT_R16G16B16_SSCALED,
+         VK_FORMAT_R16G16B16A16_SSCALED},
+    },
+    VertexFormats{
+        GL_UNSIGNED_INT,
+        {VK_FORMAT_R32_UINT,
+         VK_FORMAT_R32G32_UINT,
+         VK_FORMAT_R32G32B32_UINT,
+         VK_FORMAT_R32G32B32A32_UINT},
+        {VK_FORMAT_R32_UINT,
+         VK_FORMAT_R32G32_UINT,
+         VK_FORMAT_R32G32B32_UINT,
+         VK_FORMAT_R32G32B32A32_UINT},
+        {VK_FORMAT_R32_UINT,
+         VK_FORMAT_R32G32_UINT,
+         VK_FORMAT_R32G32B32_UINT,
+         VK_FORMAT_R32G32B32A32_UINT},
+    },
+    VertexFormats{
+        GL_INT,
+        {VK_FORMAT_R32_SINT,
+         VK_FORMAT_R32G32_SINT,
+         VK_FORMAT_R32G32B32_SINT,
+         VK_FORMAT_R32G32B32A32_SINT},
+        {VK_FORMAT_R32_SINT,
+         VK_FORMAT_R32G32_SINT,
+         VK_FORMAT_R32G32B32_SINT,
+         VK_FORMAT_R32G32B32A32_SINT},
+        {VK_FORMAT_R32_SINT,
+         VK_FORMAT_R32G32_SINT,
+         VK_FORMAT_R32G32B32_SINT,
+         VK_FORMAT_R32G32B32A32_SINT},
+    },
+};
+
+}  // namespace
+
 VkFormat vertex_format(GLenum type, int size, bool normalized, bool integer) {
-    size = std::clamp(size, 1, 4);
-    auto pick = [&](VkFormat a, VkFormat b, VkFormat c, VkFormat d) {
-        const VkFormat f[] = {a, b, c, d};
-        return f[size - 1];
-    };
+    const auto at = static_cast<std::size_t>(std::clamp(size, 1, 4) - 1);
+    const auto row = std::ranges::find(kVertexFormats, type, &VertexFormats::type);
 
-    // The GL component type picks the format family; `pick` picks the component count.
-    switch (type) {
-        case GL_FLOAT:
-            return pick(
-                VK_FORMAT_R32_SFLOAT,
-                VK_FORMAT_R32G32_SFLOAT,
-                VK_FORMAT_R32G32B32_SFLOAT,
-                VK_FORMAT_R32G32B32A32_SFLOAT
-            );
-        case kGlHalfFloat:
-            return pick(
-                VK_FORMAT_R16_SFLOAT,
-                VK_FORMAT_R16G16_SFLOAT,
-                VK_FORMAT_R16G16B16_SFLOAT,
-                VK_FORMAT_R16G16B16A16_SFLOAT
-            );
-        case GL_UNSIGNED_BYTE:
-            // Integer inputs read raw integers; others read normalised or scaled values.
-            if (integer) {
-                return pick(
-                    VK_FORMAT_R8_UINT,
-                    VK_FORMAT_R8G8_UINT,
-                    VK_FORMAT_R8G8B8_UINT,
-                    VK_FORMAT_R8G8B8A8_UINT
-                );
-            }
-
-            return normalized ? pick(
-                                    VK_FORMAT_R8_UNORM,
-                                    VK_FORMAT_R8G8_UNORM,
-                                    VK_FORMAT_R8G8B8_UNORM,
-                                    VK_FORMAT_R8G8B8A8_UNORM
-                                )
-                              : pick(
-                                    VK_FORMAT_R8_USCALED,
-                                    VK_FORMAT_R8G8_USCALED,
-                                    VK_FORMAT_R8G8B8_USCALED,
-                                    VK_FORMAT_R8G8B8A8_USCALED
-                                );
-        case kGlByte:
-            // Integer inputs read raw integers; others read normalised or scaled values.
-            if (integer) {
-                return pick(
-                    VK_FORMAT_R8_SINT,
-                    VK_FORMAT_R8G8_SINT,
-                    VK_FORMAT_R8G8B8_SINT,
-                    VK_FORMAT_R8G8B8A8_SINT
-                );
-            }
-
-            return normalized ? pick(
-                                    VK_FORMAT_R8_SNORM,
-                                    VK_FORMAT_R8G8_SNORM,
-                                    VK_FORMAT_R8G8B8_SNORM,
-                                    VK_FORMAT_R8G8B8A8_SNORM
-                                )
-                              : pick(
-                                    VK_FORMAT_R8_SSCALED,
-                                    VK_FORMAT_R8G8_SSCALED,
-                                    VK_FORMAT_R8G8B8_SSCALED,
-                                    VK_FORMAT_R8G8B8A8_SSCALED
-                                );
-        case GL_UNSIGNED_SHORT:
-            // Integer inputs read raw integers; others read normalised or scaled values.
-            if (integer) {
-                return pick(
-                    VK_FORMAT_R16_UINT,
-                    VK_FORMAT_R16G16_UINT,
-                    VK_FORMAT_R16G16B16_UINT,
-                    VK_FORMAT_R16G16B16A16_UINT
-                );
-            }
-
-            return normalized ? pick(
-                                    VK_FORMAT_R16_UNORM,
-                                    VK_FORMAT_R16G16_UNORM,
-                                    VK_FORMAT_R16G16B16_UNORM,
-                                    VK_FORMAT_R16G16B16A16_UNORM
-                                )
-                              : pick(
-                                    VK_FORMAT_R16_USCALED,
-                                    VK_FORMAT_R16G16_USCALED,
-                                    VK_FORMAT_R16G16B16_USCALED,
-                                    VK_FORMAT_R16G16B16A16_USCALED
-                                );
-        case GL_SHORT:
-            // Integer inputs read raw integers; others read normalised or scaled values.
-            if (integer) {
-                return pick(
-                    VK_FORMAT_R16_SINT,
-                    VK_FORMAT_R16G16_SINT,
-                    VK_FORMAT_R16G16B16_SINT,
-                    VK_FORMAT_R16G16B16A16_SINT
-                );
-            }
-
-            return normalized ? pick(
-                                    VK_FORMAT_R16_SNORM,
-                                    VK_FORMAT_R16G16_SNORM,
-                                    VK_FORMAT_R16G16B16_SNORM,
-                                    VK_FORMAT_R16G16B16A16_SNORM
-                                )
-                              : pick(
-                                    VK_FORMAT_R16_SSCALED,
-                                    VK_FORMAT_R16G16_SSCALED,
-                                    VK_FORMAT_R16G16B16_SSCALED,
-                                    VK_FORMAT_R16G16B16A16_SSCALED
-                                );
-        case GL_UNSIGNED_INT:
-            return pick(
-                VK_FORMAT_R32_UINT,
-                VK_FORMAT_R32G32_UINT,
-                VK_FORMAT_R32G32B32_UINT,
-                VK_FORMAT_R32G32B32A32_UINT
-            );
-        case GL_INT:
-            return pick(
-                VK_FORMAT_R32_SINT,
-                VK_FORMAT_R32G32_SINT,
-                VK_FORMAT_R32G32B32_SINT,
-                VK_FORMAT_R32G32B32A32_SINT
-            );
-        default:
-            return VK_FORMAT_UNDEFINED;
+    // A type the backend does not read has no format.
+    if (row == kVertexFormats.end()) {
+        return VK_FORMAT_UNDEFINED;
     }
+
+    // Integer inputs read raw integers; others read normalised or scaled values.
+    if (integer) {
+        return row->integer[at];
+    }
+
+    return normalized ? row->normalized[at] : row->scaled[at];
 }
 
 int type_bytes(GLenum type) {
@@ -661,6 +681,8 @@ void log_executable_statistics(VkPipeline pipeline, std::string_view what) {
                 case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR:
                     line += std::to_string(stat.value.u64);
                     break;
+                case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR:
+                case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_MAX_ENUM_KHR:
                 default:
                     line += std::format("{:.3f}", stat.value.f64);
                     break;
@@ -696,11 +718,6 @@ std::string key_bytes(const PipelineKey& key) {
     return std::string(reinterpret_cast<const char*>(&key), sizeof key);
 }
 
-// Returns whether `a` and `b` are the same key, byte for byte.
-bool same_key(const PipelineKey& a, const PipelineKey& b) {
-    return std::memcmp(&a, &b, sizeof a) == 0;
-}
-
 // Returns whether a key read from a manifest is one this device could make: its inputs, its
 // viewports and its samples in range. A whole file can still hold a key of another device.
 bool plausible_key(const PipelineKey& key) {
@@ -726,122 +743,168 @@ void log_pipeline_statistics(VkPipeline pipeline, const PipelineKey& k) {
     log_executable_statistics(pipeline, std::format("program {} modes [{}]", k.program, modes));
 }
 
-// Makes the graphics pipeline of key `k` with the stages `vertex_module` and `fragment_module`
-// and `layout`, through the shared pipeline cache; null when the driver refuses it. It reads only
-// its arguments and the device, so the pre-warm workers call it as the thread that draws does:
-// whether the pass has colour and stencil comes from the key's formats (VK_FORMAT_UNDEFINED, 0,
-// for none). With `library`, only those parts of it, as a library to link (vk-pipeline-library):
-// the same state from the same key, each part taking its own and the driver ignoring the rest.
-// Counts nothing: the caller does.
-VkPipeline create_graphics_pipeline(
-    const PipelineKey& k,
-    VkShaderModule vertex_module,
-    VkShaderModule fragment_module,
-    VkPipelineLayout layout,
-    VkGraphicsPipelineLibraryFlagsEXT library = 0
-) {
-    const bool colour = k.colour_format != VK_FORMAT_UNDEFINED;
-    const auto depth_format = static_cast<VkFormat>(k.depth_format);
+// The specialisation constants of a pipeline: whether the vertex stage's z is Vulkan's already
+// (glClipControl GL_ZERO_TO_ONE), the material texture capacity, and every feature mode, fixed by
+// this variant for both stages.
+struct PipelineConstants {
+    VkBool32 zero_to_one;               // kClipZeroToOneConstant.
+    std::uint32_t material_textures;    // kMaterialTextureCapacityConstant.
+    std::int32_t mode[kModeConstants];  // kModeConstantBase + n.
+};
 
-    // Whether the vertex stage's z is Vulkan's already (glClipControl GL_ZERO_TO_ONE).
-    // Every feature mode is fixed by this variant, for both stages.
-    struct Constants {
-        VkBool32 zero_to_one;
-        std::uint32_t material_textures;
-        std::int32_t mode[kModeConstants];
-    };
+// The constants of a pipeline and where the stages find them. Filled in place: the infos point
+// into it.
+struct PipelineSpecialisation {
+    PipelineConstants values{};                              // The constants' values.
+    VkSpecializationMapEntry entries[2 + kModeConstants]{};  // Where each constant is.
+    std::uint32_t count = 0;                                 // The entries in use.
+    VkSpecializationInfo vertex{};                           // The vertex stage's constants.
+    VkSpecializationInfo fragment{};                         // The fragment stage's constants.
+};
 
-    Constants constants{};
-
-    constants.zero_to_one = (k.depth_mode & kClipZeroToOne) != 0 ? VK_TRUE : VK_FALSE;
-    constants.material_textures = std::max(1u, g->material_texture_capacity);
-    VkSpecializationMapEntry entries[2 + kModeConstants];
-
-    entries[0] = {kClipZeroToOneConstant, offsetof(Constants, zero_to_one), sizeof(VkBool32)};
-    std::uint32_t entry_count = 1;
+// Fills `c` with the constants of key `k`: the vertex stage takes all of them, the fragment stage
+// all but the first.
+void fill_specialisation(const PipelineKey& k, PipelineSpecialisation& c) {
+    c.values.zero_to_one = (k.depth_mode & kClipZeroToOne) != 0 ? VK_TRUE : VK_FALSE;
+    c.values.material_textures = std::max(1u, g->material_texture_capacity);
+    c.entries[0] =
+        {kClipZeroToOneConstant, offsetof(PipelineConstants, zero_to_one), sizeof(VkBool32)};
+    c.count = 1;
 
     // Each mode of the key becomes one specialisation constant.
     for (std::uint32_t n = 0; n < std::min<std::uint32_t>(k.mode_count, kModeConstants); ++n) {
-        constants.mode[n] = k.mode[n];
-        entries[entry_count++] =
+        c.values.mode[n] = k.mode[n];
+        c.entries[c.count++] =
             {kModeConstantBase + n,
-             static_cast<std::uint32_t>(offsetof(Constants, mode) + n * sizeof(std::int32_t)),
+             static_cast<std::uint32_t>(
+                 offsetof(PipelineConstants, mode) + std::size_t{n} * sizeof(std::int32_t)
+             ),
              sizeof(std::int32_t)};
     }
 
     // Absent specialization IDs are ignored by shaders without material arrays.
-    entries[entry_count++] =
+    c.entries[c.count++] =
         {kMaterialTextureCapacityConstant,
-         offsetof(Constants, material_textures),
+         offsetof(PipelineConstants, material_textures),
          sizeof(std::uint32_t)};
-    const VkSpecializationInfo vertex_constants{entry_count, entries, sizeof constants, &constants};
+    c.vertex = {c.count, c.entries, sizeof c.values, &c.values};
+    c.fragment = {c.count - 1, c.entries + 1, sizeof c.values, &c.values};
+}
 
-    const VkSpecializationInfo fragment_constants{
-        entry_count - 1, entries + 1, sizeof constants, &constants
-    };
-    VkPipelineShaderStageCreateInfo stages[2]{};
+// A pipeline's vertex and fragment stages.
+using ShaderStages = std::array<VkPipelineShaderStageCreateInfo, 2>;
 
-    stages[0] =
+// Returns the stages of a pipeline of `vertex_module` and `fragment_module`, with the constants of
+// `constants`, which they point at.
+ShaderStages shader_stages(
+    VkShaderModule vertex_module,
+    VkShaderModule fragment_module,
+    const PipelineSpecialisation& constants
+) {
+    return {{
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
          nullptr,
          0,
          VK_SHADER_STAGE_VERTEX_BIT,
          vertex_module,
          "main",
-         &vertex_constants};
-    stages[1] =
+         &constants.vertex},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
          nullptr,
          0,
          VK_SHADER_STAGE_FRAGMENT_BIT,
          fragment_module,
          "main",
-         entry_count > 1 ? &fragment_constants : nullptr};
-    VkVertexInputBindingDescription bindings[kAttributes]{};
-    VkVertexInputAttributeDescription attributes[kAttributes]{};
+         constants.count > 1 ? &constants.fragment : nullptr},
+    }};
+}
 
+// The first six are dynamic in every pipeline; the rest only where the key says the fixed
+// state is (R-11): Vulkan 1.3's core extended dynamic state, the items MoltenVK takes in full.
+constexpr VkDynamicState kDynamicStates[] =
+    {VK_DYNAMIC_STATE_VIEWPORT,
+     VK_DYNAMIC_STATE_SCISSOR,
+     VK_DYNAMIC_STATE_BLEND_CONSTANTS,
+     VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+     VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
+     VK_DYNAMIC_STATE_STENCIL_WRITE_MASK,
+     VK_DYNAMIC_STATE_CULL_MODE,
+     VK_DYNAMIC_STATE_FRONT_FACE,
+     VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE,
+     VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
+     VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
+     VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
+     VK_DYNAMIC_STATE_STENCIL_OP};
+constexpr std::uint32_t kAlwaysDynamic = 6;
+
+// The fixed-function state of a pipeline, as Vulkan's create infos. Filled in place: the infos
+// point into it.
+struct PipelineFixedState {
+    VkVertexInputBindingDescription bindings[kAttributes]{};      // One per vertex input.
+    VkVertexInputAttributeDescription attributes[kAttributes]{};  // One per vertex input.
+    VkPipelineVertexInputStateCreateInfo vertex{
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
+    };  // The vertex inputs.
+    VkPipelineInputAssemblyStateCreateInfo assembly{
+        VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
+    };  // The topology and restart.
+    VkPipelineViewportStateCreateInfo viewport{
+        VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO
+    };  // The viewport and scissor counts.
+    VkPipelineRasterizationStateCreateInfo raster{
+        VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
+    };  // The rasteriser.
+    VkPipelineMultisampleStateCreateInfo multisample{
+        VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
+    };  // The samples.
+    VkPipelineDepthStencilStateCreateInfo depth{
+        VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
+    };  // The depth and stencil tests.
+    VkPipelineColorBlendAttachmentState blend{};  // The colour attachment's blend.
+    VkPipelineColorBlendStateCreateInfo blending{
+        VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
+    };  // The blend state.
+    VkPipelineDynamicStateCreateInfo dynamic{
+        VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO
+    };  // The dynamic state.
+};
+
+// Fills the vertex input and input assembly of `s` from key `k`.
+void fill_vertex_input(const PipelineKey& k, PipelineFixedState& s) {
     // One binding and one attribute per vertex input of the key.
     for (std::uint32_t i = 0; i < k.inputs; ++i) {
-        bindings[i] = {
+        s.bindings[i] = {
             i,
             k.input[i].stride,
             k.input[i].instanced != 0 ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX
         };
-        attributes[i] = {k.input[i].location, i, static_cast<VkFormat>(k.input[i].format), 0};
+        s.attributes[i] = {k.input[i].location, i, static_cast<VkFormat>(k.input[i].format), 0};
     }
 
-    VkPipelineVertexInputStateCreateInfo vertex{
-        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
-    };
-    vertex.vertexBindingDescriptionCount = k.inputs;
-    vertex.pVertexBindingDescriptions = bindings;
-    vertex.vertexAttributeDescriptionCount = k.inputs;
-    vertex.pVertexAttributeDescriptions = attributes;
-    VkPipelineInputAssemblyStateCreateInfo assembly{
-        VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO
-    };
-    assembly.topology = static_cast<VkPrimitiveTopology>(k.topology);
-    assembly.primitiveRestartEnable = k.restart;
-    VkPipelineViewportStateCreateInfo viewport{
-        VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO
-    };
-    viewport.viewportCount = k.viewports;
-    viewport.scissorCount = k.viewports;
-    VkPipelineRasterizationStateCreateInfo raster{
-        VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
-    };
-    raster.polygonMode = k.polygon != 0 ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
-    raster.cullMode = k.fixed.cull;
-    raster.frontFace = static_cast<VkFrontFace>(k.fixed.front);
-    raster.depthClampEnable = (k.depth_mode & kDepthClamp) != 0 ? VK_TRUE : VK_FALSE;
-    raster.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo multisample{
-        VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
-    };
-    multisample.rasterizationSamples = static_cast<VkSampleCountFlagBits>(k.samples);
-    VkPipelineDepthStencilStateCreateInfo depth{
-        VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
-    };
+    s.vertex.vertexBindingDescriptionCount = k.inputs;
+    s.vertex.pVertexBindingDescriptions = s.bindings;
+    s.vertex.vertexAttributeDescriptionCount = k.inputs;
+    s.vertex.pVertexAttributeDescriptions = s.attributes;
+    s.assembly.topology = static_cast<VkPrimitiveTopology>(k.topology);
+    s.assembly.primitiveRestartEnable = k.restart;
+}
+
+// Fills the viewport, rasteriser and multisample state of `s` from key `k`.
+void fill_raster(const PipelineKey& k, PipelineFixedState& s) {
+    s.viewport.viewportCount = k.viewports;
+    s.viewport.scissorCount = k.viewports;
+    s.raster.polygonMode = k.polygon != 0 ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
+    s.raster.cullMode = k.fixed.cull;
+    s.raster.frontFace = static_cast<VkFrontFace>(k.fixed.front);
+    s.raster.depthClampEnable = (k.depth_mode & kDepthClamp) != 0 ? VK_TRUE : VK_FALSE;
+    s.raster.lineWidth = 1.0f;
+    s.multisample.rasterizationSamples = static_cast<VkSampleCountFlagBits>(k.samples);
+}
+
+// Fills the depth and stencil state of `s` from key `k`.
+void fill_depth(const PipelineKey& k, PipelineFixedState& s) {
+    VkPipelineDepthStencilStateCreateInfo& depth = s.depth;
+
     depth.depthTestEnable = k.fixed.depth_test;
     depth.depthWriteEnable = k.fixed.depth_write;
     depth.depthCompareOp = k.fixed.depth_test != 0 ? static_cast<VkCompareOp>(k.fixed.depth_func)
@@ -864,7 +927,12 @@ VkPipeline create_graphics_pipeline(
          0,
          0};
     depth.maxDepthBounds = 1.0f;
-    VkPipelineColorBlendAttachmentState blend{};
+}
+
+// Fills the blend and dynamic state of `s` from key `k`; `colour` when the pass has a colour
+// attachment.
+void fill_blend(const PipelineKey& k, bool colour, PipelineFixedState& s) {
+    VkPipelineColorBlendAttachmentState& blend = s.blend;
 
     blend.blendEnable = k.blend;
     blend.srcColorBlendFactor = static_cast<VkBlendFactor>(k.src_rgb);
@@ -874,47 +942,154 @@ VkPipeline create_graphics_pipeline(
     blend.dstAlphaBlendFactor = static_cast<VkBlendFactor>(k.dst_a);
     blend.alphaBlendOp = static_cast<VkBlendOp>(k.equation);
     blend.colorWriteMask = k.colour_mask;
-    VkPipelineColorBlendStateCreateInfo blending{
-        VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO
-    };
-    blending.attachmentCount = colour ? 1 : 0;
-    blending.pAttachments = &blend;
-    // The first six are dynamic in every pipeline; the rest only where the key says the fixed
-    // state is (R-11): Vulkan 1.3's core extended dynamic state, the items MoltenVK takes in full.
-    const VkDynamicState dynamic_states[] =
-        {VK_DYNAMIC_STATE_VIEWPORT,
-         VK_DYNAMIC_STATE_SCISSOR,
-         VK_DYNAMIC_STATE_BLEND_CONSTANTS,
-         VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-         VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
-         VK_DYNAMIC_STATE_STENCIL_WRITE_MASK,
-         VK_DYNAMIC_STATE_CULL_MODE,
-         VK_DYNAMIC_STATE_FRONT_FACE,
-         VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE,
-         VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
-         VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
-         VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
-         VK_DYNAMIC_STATE_STENCIL_OP};
-    constexpr std::uint32_t kAlwaysDynamic = 6;
-    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    s.blending.attachmentCount = colour ? 1 : 0;
+    s.blending.pAttachments = &blend;
+    s.dynamic.dynamicStateCount = k.dynamic_fixed != 0
+                                      ? static_cast<std::uint32_t>(std::size(kDynamicStates))
+                                      : kAlwaysDynamic;
+    s.dynamic.pDynamicStates = kDynamicStates;
+}
 
-    dynamic.dynamicStateCount = k.dynamic_fixed != 0
-                                    ? static_cast<std::uint32_t>(std::size(dynamic_states))
-                                    : kAlwaysDynamic;
-    dynamic.pDynamicStates = dynamic_states;
-    const VkFormat colour_format = static_cast<VkFormat>(k.colour_format);
+// Points `info` at the state of `s`.
+void use_fixed_state(PipelineFixedState& s, VkGraphicsPipelineCreateInfo& info) {
+    info.pVertexInputState = &s.vertex;
+    info.pInputAssemblyState = &s.assembly;
+    info.pViewportState = &s.viewport;
+    info.pRasterizationState = &s.raster;
+    info.pMultisampleState = &s.multisample;
+    info.pDepthStencilState = &s.depth;
+    info.pColorBlendState = &s.blending;
+    info.pDynamicState = &s.dynamic;
+}
+
+// Makes `info` a part of a pipeline, `library`: its own stage, if it has one, of `stages`, and
+// the attachments' formats in `rendering` only where they belong.
+void make_library_part(
+    VkGraphicsPipelineLibraryFlagsEXT library,
+    const VkPipelineShaderStageCreateInfo* stages,
+    VkGraphicsPipelineCreateInfo& info,
+    VkPipelineRenderingCreateInfo& rendering
+) {
+    info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
+    const bool pre_raster =
+        (library & VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT) != 0;
+    const bool fragment = (library & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) != 0;
+
+    info.stageCount = pre_raster || fragment ? 1 : 0;
+    info.pStages = nullptr;
+
+    // The pre-raster part has the vertex stage, the fragment part the fragment stage.
+    if (pre_raster) {
+        info.pStages = &stages[0];
+    } else if (fragment) {
+        info.pStages = &stages[1];
+    }
+
+    // The formats are the output's; the shader parts are linked with any.
+    if ((library & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT) == 0) {
+        rendering.colorAttachmentCount = 0;
+        rendering.depthAttachmentFormat = VK_FORMAT_UNDEFINED;
+        rendering.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
+    }
+}
+
+// Returns the attachments' formats of key `k` for dynamic rendering; `colour_format` is the key's
+// colour format, which the result points at.
+VkPipelineRenderingCreateInfo rendering_formats(
+    const PipelineKey& k, const VkFormat* colour_format
+) {
+    const auto depth_format = static_cast<VkFormat>(k.depth_format);
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
 
-    rendering.colorAttachmentCount = colour ? 1 : 0;
-    rendering.pColorAttachmentFormats = &colour_format;
-    rendering.depthAttachmentFormat = static_cast<VkFormat>(k.depth_format);
+    rendering.colorAttachmentCount = k.colour_format != VK_FORMAT_UNDEFINED ? 1 : 0;
+    rendering.pColorAttachmentFormats = colour_format;
+    rendering.depthAttachmentFormat = depth_format;
     rendering.stencilAttachmentFormat =
         has_stencil(depth_format) ? depth_format : VK_FORMAT_UNDEFINED;
+
+    return rendering;
+}
+
+// Makes the pipeline `info` describes through the shared pipeline cache; null when the driver
+// refuses it, whose draws are then skipped, as before a cache existed.
+VkPipeline make_graphics_pipeline(const VkGraphicsPipelineCreateInfo& info) {
+    VkPipeline pipeline = VK_NULL_HANDLE;
+
+    // A pipeline the driver refuses is null.
+    if (!check(
+            timed_pipeline_creation([&] {
+                return vkCreateGraphicsPipelines(
+                    g->device, g->pipeline_cache, 1, &info, nullptr, &pipeline
+                );
+            }),
+            "a pipeline"
+        )) {
+        pipeline = VK_NULL_HANDLE;
+    }
+
+    return pipeline;
+}
+
+// A part is given only its own state. Its key (library_key) holds only those fields, so a part
+// made for one key is linked into the pipelines of others: state of another part, given here
+// from the first key, must not reach it. NVIDIA's driver let the vertex input given to the
+// shared output part decide the linked pipelines' vertex input, which drew the wrong vertices.
+void keep_part_state(
+    VkGraphicsPipelineLibraryFlagsEXT library,
+    PipelineFixedState& s,
+    VkGraphicsPipelineCreateInfo& info
+) {
+    const auto has = [library](VkGraphicsPipelineLibraryFlagBitsEXT bit) {
+        return (library & bit) != 0;
+    };
+    const bool vertex_input = has(VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT);
+    const bool pre_raster = has(VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT);
+    const bool fragment = has(VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT);
+    const bool output = has(VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT);
+
+    info.pVertexInputState = vertex_input ? &s.vertex : nullptr;
+    info.pInputAssemblyState = vertex_input ? &s.assembly : nullptr;
+    info.pViewportState = pre_raster ? &s.viewport : nullptr;
+    info.pRasterizationState = pre_raster ? &s.raster : nullptr;
+    info.pDepthStencilState = fragment ? &s.depth : nullptr;
+    info.pColorBlendState = output ? &s.blending : nullptr;
+
+    // The fragment stage's part takes its samples from the output's (no sample shading here).
+    info.pMultisampleState = output ? &s.multisample : nullptr;
+}
+
+// Makes the graphics pipeline of key `k` with the stages `vertex_module` and `fragment_module`
+// and `layout`, through the shared pipeline cache; null when the driver refuses it. It reads only
+// its arguments and the device, so the pre-warm workers call it as the thread that draws does:
+// whether the pass has colour and stencil comes from the key's formats (VK_FORMAT_UNDEFINED, 0,
+// for none). With `library`, only those parts of it, as a library to link (vk-pipeline-library):
+// the same state from the same key, each part taking its own and the driver ignoring the rest.
+// Counts nothing: the caller does.
+VkPipeline create_graphics_pipeline(
+    const PipelineKey& k,
+    VkShaderModule vertex_module,
+    VkShaderModule fragment_module,
+    VkPipelineLayout layout,
+    VkGraphicsPipelineLibraryFlagsEXT library = 0
+) {
+    const bool colour = k.colour_format != VK_FORMAT_UNDEFINED;
+    PipelineSpecialisation constants;
+
+    fill_specialisation(k, constants);
+    const ShaderStages stages = shader_stages(vertex_module, fragment_module, constants);
+    PipelineFixedState state;
+
+    fill_vertex_input(k, state);
+    fill_raster(k, state);
+    fill_depth(k, state);
+    fill_blend(k, colour, state);
+    const auto colour_format = static_cast<VkFormat>(k.colour_format);
+    VkPipelineRenderingCreateInfo rendering = rendering_formats(k, &colour_format);
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
 
     info.pNext = &rendering;
     info.stageCount = 2;
-    info.pStages = stages;
+    info.pStages = stages.data();
     VkGraphicsPipelineLibraryCreateInfoEXT part{
         VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT
     };
@@ -929,69 +1104,18 @@ VkPipeline create_graphics_pipeline(
         part.flags = library;
         part.pNext = &rendering;
         info.pNext = &part;
-        info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
-        const bool pre_raster =
-            (library & VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT) != 0;
-        const bool fragment = (library & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) != 0;
-
-        info.stageCount = pre_raster ? 1 : fragment ? 1 : 0;
-        info.pStages = pre_raster ? &stages[0] : fragment ? &stages[1] : nullptr;
-
-        // The formats are the output's; the shader parts are linked with any.
-        if ((library & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT) == 0) {
-            rendering.colorAttachmentCount = 0;
-            rendering.depthAttachmentFormat = VK_FORMAT_UNDEFINED;
-            rendering.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
-        }
+        make_library_part(library, stages.data(), info, rendering);
     }
 
-    info.pVertexInputState = &vertex;
-    info.pInputAssemblyState = &assembly;
-    info.pViewportState = &viewport;
-    info.pRasterizationState = &raster;
-    info.pMultisampleState = &multisample;
-    info.pDepthStencilState = &depth;
-    info.pColorBlendState = &blending;
-    info.pDynamicState = &dynamic;
+    use_fixed_state(state, info);
     info.layout = layout;
 
-    // A part is given only its own state. Its key (library_key) holds only those fields, so a part
-    // made for one key is linked into the pipelines of others: state of another part, given here
-    // from the first key, must not reach it. NVIDIA's driver let the vertex input given to the
-    // shared output part decide the linked pipelines' vertex input, which drew the wrong vertices.
+    // A part is given only its own state.
     if (library != 0) {
-        const auto has = [library](VkGraphicsPipelineLibraryFlagBitsEXT bit) {
-            return (library & bit) != 0;
-        };
-        const bool vertex_input = has(VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT);
-        const bool pre_raster = has(VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT);
-        const bool fragment = has(VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT);
-        const bool output = has(VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT);
-
-        info.pVertexInputState = vertex_input ? &vertex : nullptr;
-        info.pInputAssemblyState = vertex_input ? &assembly : nullptr;
-        info.pViewportState = pre_raster ? &viewport : nullptr;
-        info.pRasterizationState = pre_raster ? &raster : nullptr;
-        info.pDepthStencilState = fragment ? &depth : nullptr;
-        info.pColorBlendState = output ? &blending : nullptr;
-
-        // The fragment stage's part takes its samples from the output's (no sample shading here).
-        info.pMultisampleState = output ? &multisample : nullptr;
+        keep_part_state(library, state, info);
     }
 
-    VkPipeline pipeline = VK_NULL_HANDLE;
-
-    // A pipeline the driver refuses is null: its draws are skipped, as before a cache existed.
-    if (!check(
-            timed_pipeline_creation([&] {
-                return vkCreateGraphicsPipelines(
-                    g->device, g->pipeline_cache, 1, &info, nullptr, &pipeline
-                );
-            }),
-            "a pipeline"
-        )) {
-        pipeline = VK_NULL_HANDLE;
-    }
+    const VkPipeline pipeline = make_graphics_pipeline(info);
 
     // With pipeline stats on, a whole pipeline's statistics are logged.
     if (g->pipeline_stats && library == 0 && pipeline != VK_NULL_HANDLE) {
@@ -1112,9 +1236,33 @@ std::unordered_map<std::string, VkPipeline>& library_table(LibraryPart part) {
 
 // Returns the part the pre-warm workers make of `part`, Whole for the parts they do not make.
 PrewarmPart prewarm_part(LibraryPart part) {
-    return part == LibraryPart::PreRaster  ? PrewarmPart::PreRaster
-           : part == LibraryPart::Fragment ? PrewarmPart::Fragment
-                                           : PrewarmPart::Whole;
+    // The workers make the two shader parts.
+    switch (part) {
+        case LibraryPart::PreRaster:
+            return PrewarmPart::PreRaster;
+        case LibraryPart::Fragment:
+            return PrewarmPart::Fragment;
+        case LibraryPart::VertexInput:
+        case LibraryPart::Output:
+            return PrewarmPart::Whole;
+    }
+
+    return PrewarmPart::Whole;
+}
+
+// Returns the library flag of the part a pre-warm job makes; 0 for a whole pipeline.
+VkGraphicsPipelineLibraryFlagsEXT prewarm_library(PrewarmPart part) {
+    // A shader part is a library; a whole pipeline is not.
+    switch (part) {
+        case PrewarmPart::PreRaster:
+            return library_flag(LibraryPart::PreRaster);
+        case PrewarmPart::Fragment:
+            return library_flag(LibraryPart::Fragment);
+        case PrewarmPart::Whole:
+            return 0;
+    }
+
+    return 0;
 }
 
 // Returns `part`'s library part, for what the workers made.
@@ -1330,6 +1478,23 @@ VkPipeline library_for(
 // link is refused, and the draw makes the whole one itself.
 void start_workers(PipelinePrewarm& w);
 
+// Before the level loads, queues the whole pipeline of key `k` for a worker once, unless it is
+// being made or queued already.
+void queue_whole_pipeline(const Program& p, const PipelineKey& k, VkShaderModule fragment) {
+    PipelinePrewarm& w = g->prewarm;
+    const std::lock_guard lock(w.mutex);
+
+    // Once, before the level loads.
+    if (!w.level_loaded && !is_making(w, k, PrewarmPart::Whole)
+        && std::ranges::none_of(w.queue, [&k](const PrewarmJob& job) {
+               return job.part == PrewarmPart::Whole && same_key(job.key, k);
+           })) {
+        w.queue.push_back({k, p.vertex, fragment, p.layout, PrewarmPart::Whole});
+        start_workers(w);
+        w.changed.notify_all();
+    }
+}
+
 VkPipeline link_pipeline(Program& p, const PipelineKey& k, VkShaderModule fragment) {
     const profiling::Zone trace("Vulkan pipeline link");
     std::array<VkPipeline, 4> parts{};
@@ -1379,19 +1544,7 @@ VkPipeline link_pipeline(Program& p, const PipelineKey& k, VkShaderModule fragme
     // Upgrade the linked pipeline while loading. During gameplay the linked pipeline
     // already draws the same picture, and the manifest can warm the whole one next time.
     if (prewarm_enabled()) {
-        PipelinePrewarm& w = g->prewarm;
-        std::lock_guard lock(w.mutex);
-
-        // Before the level loads, queue the whole pipeline once, unless it is being made or queued
-        // already.
-        if (!w.level_loaded && !is_making(w, k, PrewarmPart::Whole)
-            && std::ranges::none_of(w.queue, [&k](const PrewarmJob& job) {
-                   return job.part == PrewarmPart::Whole && same_key(job.key, k);
-               })) {
-            w.queue.push_back({k, p.vertex, fragment, p.layout, PrewarmPart::Whole});
-            start_workers(w);
-            w.changed.notify_all();
-        }
+        queue_whole_pipeline(p, k, fragment);
     }
 
     return pipeline;
@@ -1450,10 +1603,8 @@ void run_prewarm_worker(PipelinePrewarm& w) {
 
         // The pipeline is made without the lock, so a draw may queue, find or wait meanwhile.
         lock.unlock();
-        const VkGraphicsPipelineLibraryFlagsEXT library =
-            job.part == PrewarmPart::PreRaster  ? library_flag(LibraryPart::PreRaster)
-            : job.part == PrewarmPart::Fragment ? library_flag(LibraryPart::Fragment)
-                                                : 0;
+        const VkGraphicsPipelineLibraryFlagsEXT library = prewarm_library(job.part);
+
         const VkPipeline pipeline =
             create_graphics_pipeline(job.key, job.vertex, job.fragment, job.layout, library);
         lock.lock();
@@ -1518,46 +1669,37 @@ std::uint64_t pipeline_identity(const Program& p) {
     return identity != 0 ? identity : 1;
 }
 
-void prewarm_program(Program& p) {
-    const bool graphics = p.linked && p.vertex != VK_NULL_HANDLE && p.fragment != VK_NULL_HANDLE;
+namespace {
 
-    p.identity = graphics ? pipeline_identity(p) : 0;
+// Queues the program's two shader parts as most of its draws take them (filled polygons, one
+// viewport, the fixed state dynamic), so that a pipeline first needed mid-frame is only linked,
+// unless they are made already. Called with the queue's lock held.
+void queue_program_parts(const Program& p, PipelinePrewarm& w) {
+    const PipelineLibraries& l = g->libraries;
+    PipelineKey part;
 
-    // A compute program has no graphics pipelines; off, nothing is made ahead.
-    if (p.identity == 0 || !prewarm_enabled()) {
-        return;
+    std::memset(&part, 0, sizeof part);
+    part.program = p.serial;
+    part.polygon = 0;
+    part.viewports = 1;
+    part.dynamic_fixed = fixed_state_dynamic() ? 1 : 0;
+    const std::string bytes = key_bytes(part);
+
+    // Queue the pre-raster part unless it is made already.
+    if (!l.pre_raster.contains(bytes)) {
+        w.queue.push_back({part, p.vertex, p.fragment, p.layout, PrewarmPart::PreRaster});
     }
 
-    PipelinePrewarm& w = g->prewarm;
-    std::lock_guard lock(w.mutex);
-    const std::size_t queued = w.queue.size();
-    PipelineLibraries& l = g->libraries;
-
-    // The program's two shader parts as most of its draws take them (filled polygons, one
-    // viewport, the fixed state dynamic), so that a pipeline first needed mid-frame is only linked.
-    // A program linked from kept objects has them already (vk-program-keep).
-    if (libraries_enabled() && p.modes.empty()) {
-        PipelineKey part;
-
-        std::memset(&part, 0, sizeof part);
-        part.program = p.serial;
-        part.polygon = 0;
-        part.viewports = 1;
-        part.dynamic_fixed = fixed_state_dynamic() ? 1 : 0;
-        const std::string bytes = key_bytes(part);
-
-        // Queue the pre-raster part unless it is made already.
-        if (!l.pre_raster.contains(bytes)) {
-            w.queue.push_back({part, p.vertex, p.fragment, p.layout, PrewarmPart::PreRaster});
-        }
-
-        // Queue the fragment part unless it is made already.
-        if (!l.fragment.contains(bytes)) {
-            w.queue.push_back({part, p.vertex, p.fragment, p.layout, PrewarmPart::Fragment});
-        }
+    // Queue the fragment part unless it is made already.
+    if (!l.fragment.contains(bytes)) {
+        w.queue.push_back({part, p.vertex, p.fragment, p.layout, PrewarmPart::Fragment});
     }
+}
 
-    // Each key of this program in the manifest, as a job for this link's serial.
+// Queues each key of this program in the manifest, as a job for this link's serial, but for a
+// kept program's pipeline made whole before. Called with the queue's lock held.
+void queue_manifest_keys(const Program& p, PipelinePrewarm& w) {
+    // Each key of the manifest.
     for (ManifestKey& entry : g->manifest.keys) {
         // Another program's key, or one of a clamped stage (a manifest of an older run).
         if (entry.key.program != p.identity || entry.key.clamp_colour != 0
@@ -1572,18 +1714,23 @@ void prewarm_program(Program& p) {
 
         // A kept program's pipeline, made whole before.
         if (const VkPipeline* made = g->pipelines.find(job.key, hash_key(job.key));
-            made != nullptr && !l.linked.contains(*made)) {
+            made != nullptr && !g->libraries.linked.contains(*made)) {
             continue;
         }
 
         w.queue.push_back(job);
     }
+}
 
-    // A kept program's pipelines still linked from parts, whose whole ones were queued when its
-    // last owner was deleted: queued again, as link_pipeline queued them.
+// Queues again a kept program's pipelines still linked from parts, whose whole ones were queued
+// when its last owner was deleted, as link_pipeline queued them, unless queued since `queued`.
+// Called with the queue's lock held.
+void queue_linked_again(const Program& p, PipelinePrewarm& w, std::size_t queued) {
+    // Each pipeline made so far.
     for (const auto& [key, pipeline] : g->pipelines) {
         // Another program's, one made whole, or one of the clamped stage, never made ahead.
-        if (key.program != p.serial || !l.linked.contains(pipeline) || key.clamp_colour != 0) {
+        if (key.program != p.serial || !g->libraries.linked.contains(pipeline)
+            || key.clamp_colour != 0) {
             continue;
         }
 
@@ -1600,6 +1747,32 @@ void prewarm_program(Program& p) {
             w.queue.push_back({key, p.vertex, p.fragment, p.layout, PrewarmPart::Whole});
         }
     }
+}
+
+}  // namespace
+
+void prewarm_program(Program& p) {
+    const bool graphics = p.linked && p.vertex != VK_NULL_HANDLE && p.fragment != VK_NULL_HANDLE;
+
+    p.identity = graphics ? pipeline_identity(p) : 0;
+
+    // A compute program has no graphics pipelines; off, nothing is made ahead.
+    if (p.identity == 0 || !prewarm_enabled()) {
+        return;
+    }
+
+    PipelinePrewarm& w = g->prewarm;
+    const std::lock_guard lock(w.mutex);
+    const std::size_t queued = w.queue.size();
+
+    // The program's two shader parts, so that a pipeline first needed mid-frame is only linked.
+    // A program linked from kept objects has them already (vk-program-keep).
+    if (libraries_enabled() && p.modes.empty()) {
+        queue_program_parts(p, w);
+    }
+
+    queue_manifest_keys(p, w);
+    queue_linked_again(p, w, queued);
 
     // Nothing of this program to make ahead.
     if (w.queue.size() == queued) {
@@ -1646,7 +1819,7 @@ void stop_pipeline_prewarm() {
 
     // The workers stop after the jobs they are making, if any.
     {
-        std::lock_guard lock(w.mutex);
+        const std::lock_guard lock(w.mutex);
         w.stop = true;
         w.queue.clear();
         w.changed.notify_all();
@@ -1683,7 +1856,7 @@ void collect_prewarm() {
     }
 
     PipelinePrewarm& w = g->prewarm;
-    std::unique_lock lock(w.mutex, std::try_to_lock);
+    const std::unique_lock lock(w.mutex, std::try_to_lock);
 
     // A worker holds the lock a moment: taken at the next frame.
     if (lock.owns_lock()) {
@@ -1854,14 +2027,33 @@ bool fixed_state_dynamic() {
                || libraries_enabled());
 }
 
+namespace {
+
+// Returns the cull mode of GL's cull state.
+VkCullModeFlagBits cull_mode(const State& s) {
+    // No culling, else the face GL culls.
+    if (!s.cull) {
+        return VK_CULL_MODE_NONE;
+    }
+
+    // Each face GL names.
+    switch (s.cull_face) {
+        case GL_FRONT:
+            return VK_CULL_MODE_FRONT_BIT;
+        case GL_FRONT_AND_BACK:
+            return VK_CULL_MODE_FRONT_AND_BACK;
+        default:
+            return VK_CULL_MODE_BACK_BIT;
+    }
+}
+
+}  // namespace
+
 FixedState fixed_state(const Target& t) {
     const State& s = g->state;
     FixedState f{};
 
-    f.cull = !s.cull                            ? VK_CULL_MODE_NONE
-             : s.cull_face == GL_FRONT          ? VK_CULL_MODE_FRONT_BIT
-             : s.cull_face == GL_FRONT_AND_BACK ? VK_CULL_MODE_FRONT_AND_BACK
-                                                : VK_CULL_MODE_BACK_BIT;
+    f.cull = cull_mode(s);
     // The same rows as OpenGL's, counted from the other side: what GL calls counter-clockwise,
     // Vulkan's sign of the area calls clockwise.
     f.front = s.front_face == GL_CCW ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
@@ -1978,6 +2170,28 @@ VkPipeline make_pipeline(Program& p, const PipelineKey& k, std::uint64_t hash) {
     return pipeline;
 }
 
+// Fills the blend state, colour mask and format of key `k` for the colour target `colour`; the
+// blend factors and equation only when blending is on.
+void key_colour(const Image& colour, PipelineKey& k) {
+    const State& s = g->state;
+
+    k.blend = s.blend ? 1 : 0;
+
+    // Blend factors and equations count only when blending is on.
+    if (s.blend) {
+        k.src_rgb = blend_factor(s.blend_src_rgb);
+        k.dst_rgb = blend_factor(s.blend_dst_rgb);
+        k.src_a = blend_factor(s.blend_src_a);
+        k.dst_a = blend_factor(s.blend_dst_a);
+        k.equation = blend_op(s.blend_equation);
+    }
+
+    k.colour_mask = (s.colour_mask[0] ? 1u : 0u) | (s.colour_mask[1] ? 2u : 0u)
+                    | (s.colour_mask[2] ? 4u : 0u) | (s.colour_mask[3] ? 8u : 0u);
+    k.colour_format = colour.format;
+    k.clamp_colour = colour.clamp_writes ? 1 : 0;
+}
+
 }  // namespace
 
 VkPipeline pipeline_for(
@@ -2006,21 +2220,7 @@ VkPipeline pipeline_for(
 
     // Blend state and colour format belong to the key only when there is a colour target.
     if (t.colour != nullptr) {
-        k.blend = s.blend ? 1 : 0;
-
-        // Blend factors and equations count only when blending is on.
-        if (s.blend) {
-            k.src_rgb = blend_factor(s.blend_src_rgb);
-            k.dst_rgb = blend_factor(s.blend_dst_rgb);
-            k.src_a = blend_factor(s.blend_src_a);
-            k.dst_a = blend_factor(s.blend_dst_a);
-            k.equation = blend_op(s.blend_equation);
-        }
-
-        k.colour_mask = (s.colour_mask[0] ? 1u : 0u) | (s.colour_mask[1] ? 2u : 0u)
-                        | (s.colour_mask[2] ? 4u : 0u) | (s.colour_mask[3] ? 8u : 0u);
-        k.colour_format = t.colour->format;
-        k.clamp_colour = t.colour->clamp_writes ? 1 : 0;
+        key_colour(*t.colour, k);
     }
 
     // The depth format belongs to the key only when there is a depth target.
@@ -2109,7 +2309,7 @@ Texture* sampled_texture(const Program& p, std::size_t i) {
     // The shader samples unit 13 only when the upscaled material is ready.
     // Use the same dummy descriptor for capture and binding when that branch is inactive.
     if (p.upscaled_colours_ready_offset >= 0 && uniform.name == "upscaled_texture_colours") {
-        std::int32_t ready;
+        std::int32_t ready = 0;
 
         std::memcpy(&ready, p.uniforms.data() + p.upscaled_colours_ready_offset, sizeof(ready));
 
@@ -2136,6 +2336,59 @@ Texture* sampled_texture(const Program& p, std::size_t i) {
     return g->textures.find(state.unit_2d[static_cast<std::size_t>(unit)]);
 }
 
+namespace {
+
+// Returns the slot of g->dummy_views that stands in for an absent texel buffer of the sampler
+// type `gl_type`: one of the shader's numeric type.
+std::size_t buffer_fallback_slot(std::uint32_t gl_type) {
+    // Unsigned and signed integer samplers have their own; any other reads floats.
+    if (gl_type == kGlUnsignedSamplerBuffer) {
+        return 0;
+    }
+
+    // A signed integer sampler.
+    if (gl_type == kGlIntSamplerBuffer) {
+        return 3;
+    }
+
+    return 2;
+}
+
+// Returns the descriptor of a texel buffer sampler: the texture's buffer view, else the dummy of
+// the sampler's numeric type.
+Sampled sampled_buffer(const ProgramUniform& u, const Texture* t) {
+    Sampled out;
+    // An absent/incomplete texture must still supply a descriptor with
+    // the shader's numeric type, including uniforms behind disabled paths.
+    const auto fallback = g->dummy_views[buffer_fallback_slot(u.gl_type)];
+
+    out.texels = t != nullptr ? texel_view(t->buffer, t->buffer_format, fallback) : fallback;
+
+    return out;
+}
+
+// Returns the sampling state a texture (`t`, null for the dummy) is read with on `unit`: its own,
+// or the sampler object's bound to the unit, with the upscaler's mip bias where it is mipmapped
+// and not an integer image.
+SamplerParams sampling_params(const Texture* t, int unit, bool integer) {
+    SamplerParams params = t != nullptr ? t->params : SamplerParams{};
+
+    // A sampler object bound to the unit replaces the texture's own sampling state.
+    if (const SamplerParams* own =
+            g->samplers.find(g->state.unit_sampler[static_cast<std::size_t>(unit)])) {
+        params = *own;
+    }
+
+    // Mipmapped textures take the upscaler's mip bias (set_texture_lod_bias).
+    if (params.min != GL_NEAREST && params.min != GL_LINEAR && !integer) {
+        params.lod_bias = g->texture_lod_bias;
+    }
+
+    return params;
+}
+
+}  // namespace
+
 Sampled sampled(
     const Program& p,
     std::size_t i,
@@ -2145,38 +2398,19 @@ Sampled sampled(
 ) {
     const ProgramUniform& u = p.compiled.uniforms[i];
     const int unit = std::clamp(p.units[i], 0, kUnits - 1);
-    const State& s = g->state;
-    Texture* t = fallback_only ? nullptr : sampled_texture(p, i);
-    Sampled out;
+    const Texture* t = fallback_only ? nullptr : sampled_texture(p, i);
 
     // Texel buffer samplers take a buffer view, not an image.
     if (u.kind == SamplerKind::Buffer) {
-        // An absent/incomplete texture must still supply a descriptor with
-        // the shader's numeric type, including uniforms behind disabled paths.
-        const auto fallback = g->dummy_views
-                                  [u.gl_type == kGlUnsignedSamplerBuffer ? 0
-                                   : u.gl_type == kGlIntSamplerBuffer    ? 3
-                                                                         : 2];
-        out.texels = t != nullptr ? texel_view(t->buffer, t->buffer_format, fallback) : fallback;
-        return out;
+        return sampled_buffer(u, t);
     }
 
+    Sampled out;
     Image* image = t != nullptr && t->image ? t->image.get() : g->dummy_image.get();
-    SamplerParams params = t != nullptr ? t->params : SamplerParams{};
-
-    // A sampler object bound to the unit replaces the texture's own sampling state.
-    if (const SamplerParams* own =
-            g->samplers.find(s.unit_sampler[static_cast<std::size_t>(unit)])) {
-        params = *own;
-    }
 
     const bool integer =
         image->format == VK_FORMAT_R32_UINT || image->format == VK_FORMAT_R32G32B32A32_UINT;
-
-    // Mipmapped textures take the upscaler's mip bias (set_texture_lod_bias).
-    if (params.min != GL_NEAREST && params.min != GL_LINEAR && !integer) {
-        params.lod_bias = g->texture_lod_bias;
-    }
+    const SamplerParams params = sampling_params(t, unit, integer);
 
     const int base = t != nullptr ? t->base_level : 0;
     const int top = t != nullptr ? t->max_level : 0;
@@ -2299,38 +2533,28 @@ void descriptor_key(
     }
 }
 
-// Writes into the new `set` program `p`'s default uniforms, `blocks` and `samplers`, through
-// `scratch`'s writes and infos.
-void write_set(
-    const Program& p,
-    VkDescriptorSet set,
-    std::span<const BufferRef> blocks,
-    std::span<const Sampled> samplers,
-    DrawScratch& scratch
+// Adds to `scratch` one write of `type` at `binding` of `set` and returns it for its info pointer.
+VkWriteDescriptorSet& add_write(
+    DrawScratch& scratch, VkDescriptorSet set, int binding, VkDescriptorType type
+) {
+    VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+
+    w.dstSet = set;
+    w.dstBinding = static_cast<std::uint32_t>(binding);
+    w.descriptorCount = 1;
+    w.descriptorType = type;
+    scratch.writes.push_back(w);
+
+    return scratch.writes.back();
+}
+
+// Adds to `scratch` the writes of program `p`'s default uniforms, uniform blocks and storage
+// blocks (after the uniform blocks in `blocks`) into `set`.
+void write_buffers(
+    const Program& p, VkDescriptorSet set, std::span<const BufferRef> blocks, DrawScratch& scratch
 ) {
     const CompiledProgram& c = p.compiled;
-    std::vector<VkWriteDescriptorSet>& writes = scratch.writes;
     std::vector<VkDescriptorBufferInfo>& buffer_infos = scratch.buffer_infos;
-    std::vector<VkDescriptorImageInfo>& image_infos = scratch.image_infos;
-
-    writes.clear();
-    buffer_infos.clear();
-    image_infos.clear();
-
-    // The writes point into the infos, so these must not grow while they are filled.
-    buffer_infos.reserve(blocks.size() + 1);
-    image_infos.reserve(samplers.size());
-
-    // Adds one write of `type` at `binding` and returns it for its info pointer.
-    auto write = [&](int binding, VkDescriptorType type) -> VkWriteDescriptorSet& {
-        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = set;
-        w.dstBinding = static_cast<std::uint32_t>(binding);
-        w.descriptorCount = 1;
-        w.descriptorType = type;
-        writes.push_back(w);
-        return writes.back();
-    };
 
     // The default uniforms, dynamic or at their ring offset.
     if (c.default_binding >= 0) {
@@ -2339,7 +2563,9 @@ void write_set(
              p.dynamic_uniforms ? 0 : p.uniforms_offset,
              static_cast<VkDeviceSize>(c.default_size)}
         );
-        write(
+        add_write(
+            scratch,
+            set,
             c.default_binding,
             p.dynamic_uniforms ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
                                : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
@@ -2350,8 +2576,8 @@ void write_set(
     // The uniform blocks.
     for (std::size_t i = 0; i < c.blocks.size(); ++i) {
         buffer_infos.push_back({blocks[i].buffer, blocks[i].offset, blocks[i].size});
-        write(c.blocks[i].binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo =
-            &buffer_infos.back();
+        add_write(scratch, set, c.blocks[i].binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+            .pBufferInfo = &buffer_infos.back();
     }
 
     // The storage blocks, after the uniform blocks in `blocks`.
@@ -2359,10 +2585,19 @@ void write_set(
         const auto& b = blocks[c.blocks.size() + i];
 
         buffer_infos.push_back({b.buffer, b.offset, b.size});
-        write(c.storage[i].binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo =
-            &buffer_infos.back();
+        add_write(scratch, set, c.storage[i].binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+            .pBufferInfo = &buffer_infos.back();
     }
+}
 
+// Adds to `scratch` the writes of program `c`'s samplers into `set`, in the order `samplers`
+// holds them.
+void write_samplers(
+    const CompiledProgram& c,
+    VkDescriptorSet set,
+    std::span<const Sampled> samplers,
+    DrawScratch& scratch
+) {
     std::size_t at = 0;
 
     // Each sampler uniform with a binding, in the order `samplers` holds them.
@@ -2376,33 +2611,49 @@ void write_set(
 
         // A buffer texture is a texel view; the rest an image and its sampler.
         if (u.kind == SamplerKind::Buffer) {
-            write(u.binding, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).pTexelBufferView = &s.texels;
+            add_write(scratch, set, u.binding, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER)
+                .pTexelBufferView = &s.texels;
         } else {
-            image_infos.push_back({s.sampler, s.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
-            write(u.binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo =
-                &image_infos.back();
+            scratch.image_infos.push_back(
+                {s.sampler, s.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+            );
+            add_write(scratch, set, u.binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                .pImageInfo = &scratch.image_infos.back();
         }
     }
+}
 
+// Writes into the new `set` program `p`'s default uniforms, `blocks` and `samplers`, through
+// `scratch`'s writes and infos.
+void write_set(
+    const Program& p,
+    VkDescriptorSet set,
+    std::span<const BufferRef> blocks,
+    std::span<const Sampled> samplers,
+    DrawScratch& scratch
+) {
+    std::vector<VkWriteDescriptorSet>& writes = scratch.writes;
+
+    writes.clear();
+    scratch.buffer_infos.clear();
+    scratch.image_infos.clear();
+
+    // The writes point into the infos, so these must not grow while they are filled.
+    scratch.buffer_infos.reserve(blocks.size() + 1);
+    scratch.image_infos.reserve(samplers.size());
+    write_buffers(p, set, blocks, scratch);
+    write_samplers(p.compiled, set, samplers, scratch);
     vkUpdateDescriptorSets(
         g->device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr
     );
     g->submission.descriptor_writes += writes.size();
 }
 
-// The reference path of descriptors(), as it was before R-04: its key, blocks, writes and infos
-// are vectors of its own, and Program::descriptor_sets is keyed by a copy of the key.
-VkDescriptorSet descriptors_reference(
-    Program& p, std::span<const Sampled> samplers, std::span<const BufferRef> storage
-) {
-    // A program with no descriptor set layout has no set.
-    if (p.set_layout == VK_NULL_HANDLE) {
-        return VK_NULL_HANDLE;
-    }
-
+// The blocks the reference path binds for program `p`: each uniform block at its GL binding point,
+// then `storage`, then the storage blocks after the ones given from their GL binding, or the dummy
+// buffer.
+std::vector<BufferRef> reference_blocks(const Program& p, std::span<const BufferRef> storage) {
     const CompiledProgram& c = p.compiled;
-
-    begin_program_sets(p);
     std::vector<BufferRef> blocks;
 
     blocks.reserve(c.blocks.size());
@@ -2422,6 +2673,14 @@ VkDescriptorSet descriptors_reference(
         blocks.push_back(b ? resolve(*b) : dummy_buffer_ref());
     }
 
+    return blocks;
+}
+
+// The reference path's key of a set: the default uniforms' buffer and offset, each block's
+// buffer, offset and size, and each sampler's view, sampler and texel view.
+std::vector<std::uint64_t> reference_key(
+    const Program& p, std::span<const BufferRef> blocks, std::span<const Sampled> samplers
+) {
     std::vector<std::uint64_t> key;
 
     key.reserve(4 + blocks.size() * 3 + samplers.size() * 3);
@@ -2441,6 +2700,23 @@ VkDescriptorSet descriptors_reference(
         key.push_back(reinterpret_cast<std::uint64_t>(s.sampler));
         key.push_back(reinterpret_cast<std::uint64_t>(s.texels));
     }
+
+    return key;
+}
+
+// The reference path of descriptors(), as it was before R-04: its key, blocks, writes and infos
+// are vectors of its own, and Program::descriptor_sets is keyed by a copy of the key.
+VkDescriptorSet descriptors_reference(
+    Program& p, std::span<const Sampled> samplers, std::span<const BufferRef> storage
+) {
+    // A program with no descriptor set layout has no set.
+    if (p.set_layout == VK_NULL_HANDLE) {
+        return VK_NULL_HANDLE;
+    }
+
+    begin_program_sets(p);
+    const std::vector<BufferRef> blocks = reference_blocks(p, storage);
+    std::vector<std::uint64_t> key = reference_key(p, blocks, samplers);
 
     // The same key as the program's last set this frame reuses it.
     if (p.last_set != VK_NULL_HANDLE && p.last_set_frame == g->frame_count && key == p.last_key) {
@@ -2468,78 +2744,10 @@ VkDescriptorSet descriptors_reference(
         return VK_NULL_HANDLE;
     }
 
-    std::vector<VkWriteDescriptorSet> writes;
-    std::vector<VkDescriptorBufferInfo> buffer_infos;
-    std::vector<VkDescriptorImageInfo> image_infos;
+    // The writes and infos are the reference path's own, not the draw scratch's.
+    DrawScratch own;
 
-    buffer_infos.reserve(blocks.size() + 1);
-    image_infos.reserve(samplers.size());
-    auto write = [&](int binding, VkDescriptorType type) -> VkWriteDescriptorSet& {
-        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = set;
-        w.dstBinding = static_cast<std::uint32_t>(binding);
-        w.descriptorCount = 1;
-        w.descriptorType = type;
-        writes.push_back(w);
-        return writes.back();
-    };
-
-    // The default block is written when the program has one.
-    if (c.default_binding >= 0) {
-        buffer_infos.push_back(
-            {p.uniforms_buffer,
-             p.dynamic_uniforms ? 0 : p.uniforms_offset,
-             static_cast<VkDeviceSize>(c.default_size)}
-        );
-        write(
-            c.default_binding,
-            p.dynamic_uniforms ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
-                               : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-        )
-            .pBufferInfo = &buffer_infos.back();
-    }
-
-    // One write per uniform block.
-    for (std::size_t i = 0; i < c.blocks.size(); ++i) {
-        buffer_infos.push_back({blocks[i].buffer, blocks[i].offset, blocks[i].size});
-        write(c.blocks[i].binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo =
-            &buffer_infos.back();
-    }
-
-    // One write per storage block; they follow the uniform blocks in `blocks`.
-    for (std::size_t i = 0; i < c.storage.size(); ++i) {
-        const auto& b = blocks[c.blocks.size() + i];
-
-        buffer_infos.push_back({b.buffer, b.offset, b.size});
-        write(c.storage[i].binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo =
-            &buffer_infos.back();
-    }
-
-    std::size_t at = 0;
-
-    // One write per bound sampler, in the order `samplers` holds them.
-    for (const ProgramUniform& u : c.uniforms) {
-        // Samplers with no binding have no entry in `samplers`.
-        if (!u.sampler || u.binding < 0) {
-            continue;
-        }
-
-        const Sampled& s = samplers[at++];
-
-        // Texel buffer samplers write a buffer view; others an image and sampler.
-        if (u.kind == SamplerKind::Buffer) {
-            write(u.binding, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).pTexelBufferView = &s.texels;
-        } else {
-            image_infos.push_back({s.sampler, s.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
-            write(u.binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo =
-                &image_infos.back();
-        }
-    }
-
-    vkUpdateDescriptorSets(
-        g->device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr
-    );
-    g->submission.descriptor_writes += writes.size();
+    write_set(p, set, blocks, samplers, own);
     ++g->submission.descriptor_sets;
 
     // Keep up to 256 sets per program for reuse.
@@ -2882,6 +3090,88 @@ void record_prepared_dispatch(const PreparedDispatch& packet) {
     g->bound_pipeline = VK_NULL_HANDLE;
 }
 
+namespace {
+
+// Resolves each bound sampler of compute program `p` into the scratch's compute samplers, and
+// returns them.
+std::vector<Sampled>& compute_samplers(const Program& p) {
+    auto& samplers = g->scratch.compute_samplers;
+
+    samplers.clear();
+    const bool metadata_only = compute_metadata_only();
+
+    // Resolve each bound sampler of the program.
+    for (std::size_t i = 0; i < p.compiled.uniforms.size(); ++i) {
+        const auto& u = p.compiled.uniforms[i];
+
+        // Samplers with no binding are not used by the shader.
+        if (!u.sampler || u.binding < 0) {
+            continue;
+        }
+
+        auto sm = sampled(p, i, metadata_only);
+
+        validate_compute_sampler(sm);
+        samplers.push_back(sm);
+    }
+
+    return samplers;
+}
+
+// Fills `storage` with the buffers of compute program `p`'s storage blocks, each read at its GL
+// binding (or the dummy buffer), checked, and turned into the binding the dispatch uses.
+void compute_storage(const Program& p, std::array<BufferRef, kUniformBindings>& storage) {
+    const std::size_t count = p.compiled.storage.size();
+
+    // The storage bindings must fit the fixed array.
+    if (count > storage.size()) {
+        throw std::runtime_error("compute shader exceeds the storage binding limit");
+    }
+
+    // Each storage block reads the buffer at its GL binding.
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto& block = p.compiled.storage[index];
+
+        auto* bound = block.binding >= 0 && block.binding < kUniformBindings
+                          ? g->buffers.find(g->state.storage_bindings[block.binding])
+                          : nullptr;
+        storage[index] = bound ? resolve(*bound) : dummy_buffer_ref();
+    }
+
+    validate_compute_outputs(std::span(storage).first(count));
+
+    // Each storage binding is turned into the one the dispatch uses.
+    for (std::size_t index = 0; index < count; ++index) {
+        storage[index] = compute_storage_binding(p.compiled.storage[index], storage[index]);
+    }
+}
+
+// Makes each image of `samplers` readable by the shader; with a collector the shared plan supplies
+// the transitions after all dispatch bindings are frozen.
+void prepare_compute_images(const std::vector<Sampled>& samplers, bool collecting) {
+    // Each sampled image must be readable by the shader.
+    for (const auto& sm : samplers) {
+        // Texel buffer samplers have no image.
+        if (!sm.image) {
+            continue;
+        }
+
+        // The shared plan supplies transitions after all dispatch bindings are frozen.
+        if (!collecting) {
+            // The image moves to shader-read layout before the dispatch.
+            if (!image_has_layout(*sm.image, sm.range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)) {
+                barrier(frame().main, *sm.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+
+            record_sampled_image_access(sm, renderer::graph::Stage::ComputeShader);
+        }
+
+        sm.image->touched = g->recording;
+    }
+}
+
+}  // namespace
+
 void OPENRAC_GLAPI dispatch_compute(GLuint x, GLuint y, GLuint z) {
     const auto& limits = g->properties.limits.maxComputeWorkGroupCount;
 
@@ -2906,73 +3196,15 @@ void OPENRAC_GLAPI dispatch_compute(GLuint x, GLuint y, GLuint z) {
 
     prepare_frame();
     end_rendering(PassEnd::Compute);
-    auto& samplers = g->scratch.compute_samplers;
-
-    samplers.clear();
-    const bool metadata_only = compute_metadata_only();
-
-    // Resolve each bound sampler of the program.
-    for (std::size_t i = 0; i < p->compiled.uniforms.size(); ++i) {
-        const auto& u = p->compiled.uniforms[i];
-
-        // Samplers with no binding are not used by the shader.
-        if (!u.sampler || u.binding < 0) {
-            continue;
-        }
-
-        auto sm = sampled(*p, i, metadata_only);
-
-        validate_compute_sampler(sm);
-        samplers.push_back(sm);
-    }
-
+    const auto& samplers = compute_samplers(*p);
     std::array<BufferRef, kUniformBindings> storage;
 
-    // The storage bindings must fit the fixed array.
-    if (p->compiled.storage.size() > storage.size()) {
-        throw std::runtime_error("compute shader exceeds the storage binding limit");
-    }
-
+    compute_storage(*p, storage);
     PreparedDispatch packet{
         p->compute_pipeline, p->layout, VK_NULL_HANDLE, 0, p->dynamic_uniforms, {{x, y, z}}
     };
 
-    // Each storage block reads the buffer at its GL binding.
-    for (std::size_t index = 0; index < p->compiled.storage.size(); ++index) {
-        const auto& block = p->compiled.storage[index];
-
-        auto* bound = block.binding >= 0 && block.binding < kUniformBindings
-                          ? g->buffers.find(g->state.storage_bindings[block.binding])
-                          : nullptr;
-        storage[index] = bound ? resolve(*bound) : dummy_buffer_ref();
-    }
-
-    validate_compute_outputs(std::span(storage).first(p->compiled.storage.size()));
-
-    // Each storage binding is turned into the one the dispatch uses.
-    for (std::size_t index = 0; index < p->compiled.storage.size(); ++index) {
-        storage[index] = compute_storage_binding(p->compiled.storage[index], storage[index]);
-    }
-
-    // Each sampled image must be readable by the shader.
-    for (const auto& sm : samplers) {
-        // Texel buffer samplers have no image.
-        if (!sm.image) {
-            continue;
-        }
-
-        // The shared plan supplies transitions after all dispatch bindings are frozen.
-        if (!collecting) {
-            // The image moves to shader-read layout before the dispatch.
-            if (!image_has_layout(*sm.image, sm.range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)) {
-                barrier(frame().main, *sm.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            }
-
-            record_sampled_image_access(sm, renderer::graph::Stage::ComputeShader);
-        }
-
-        sm.image->touched = g->recording;
-    }
+    prepare_compute_images(samplers, collecting);
 
     packet.descriptors =
         descriptors(*p, samplers, std::span(storage).first(p->compiled.storage.size()));
@@ -3076,7 +3308,7 @@ bool pipeline_prewarm_busy() {
     }
 
     detail::PipelinePrewarm& w = detail::g->prewarm;
-    std::lock_guard lock(w.mutex);
+    const std::lock_guard lock(w.mutex);
 
     return !w.queue.empty() || !w.making.empty();
 }

@@ -90,6 +90,16 @@ std::string range_name(const Range& range) {
 
     return std::format("bytes {}+{}", buffer.offset, buffer.size);
 }
+
+// Returns how a pass is listed: culled, export or work.
+const char* pass_kind_name(bool culled, PassKind kind) {
+    // A culled pass is listed as culled whatever its kind.
+    if (culled) {
+        return "culled";
+    }
+
+    return kind == PassKind::Export ? "export" : "work";
+}
 }  // namespace
 
 std::string Plan::describe() const {
@@ -117,12 +127,7 @@ std::string Plan::describe() const {
         const auto& pass = passes[index];
 
         text += std::format(
-            "pass {} {} {}\n",
-            index,
-            pass.culled                     ? "culled"
-            : pass.kind == PassKind::Export ? "export"
-                                            : "work",
-            pass.name
+            "pass {} {} {}\n", index, pass_kind_name(pass.culled, pass.kind), pass.name
         );
 
         // Exact ranges explain which overlapping accesses caused the dependency.

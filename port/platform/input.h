@@ -436,6 +436,9 @@ private:
     StickDeadZone m_dead_zone;                         // the game's own stick dead zone
     // Gathered from the events between two update()s.
     std::array<std::uint8_t, kKeyCount> m_went_down{};
+    // Keys held back from the mods' table (m_km) until let go, as m_key_latch holds them back from
+    // the pad: hold_back_held() fills both.
+    std::array<bool, kKeyCount> m_mod_key_latch{};
     std::uint32_t m_mouse_went_down = 0;
     float m_dx = 0.0f, m_dy = 0.0f, m_wheel_x = 0.0f, m_wheel_y = 0.0f;
     MouseRate m_rate;       // the motion counted in m_dx and m_dy, with its time

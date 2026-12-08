@@ -71,29 +71,10 @@ bool make_combine_layout() {
     return true;
 }
 
-// Makes one context-owned compute pipeline; descriptor sets come from the fenced frame pools.
-bool make_combine() {
+// Makes the composition's pipeline from `shader` with the layout made already; on failure the
+// partial pass is released.
+bool make_combine_pipeline(const NativeComputeShader& shader) {
     auto& combine = g->depth_combine;
-
-    // Pipeline and layout remain context-owned across all prepared frame packets.
-    if (combine.pipeline) {
-        return true;
-    }
-
-    NativeComputeShader shader;
-    std::string error;
-
-    // A failed shader leaves all shadow casters on the established raster fallback.
-    if (!compile_native_compute(kCombine, {}, {}, shader, error)) {
-        log::error("shadow composition shader: {}", error);
-        return false;
-    }
-
-    // Pipeline creation needs both descriptor bindings and its push-constant range.
-    if (!make_combine_layout()) {
-        return false;
-    }
-
     VkShaderModule module = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo code{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
 
@@ -133,6 +114,32 @@ bool make_combine() {
     }
 
     return made;
+}
+
+// Makes one context-owned compute pipeline; descriptor sets come from the fenced frame pools.
+bool make_combine() {
+    auto& combine = g->depth_combine;
+
+    // Pipeline and layout remain context-owned across all prepared frame packets.
+    if (combine.pipeline) {
+        return true;
+    }
+
+    NativeComputeShader shader;
+    std::string error;
+
+    // A failed shader leaves all shadow casters on the established raster fallback.
+    if (!compile_native_compute(kCombine, {}, {}, shader, error)) {
+        log::error("shadow composition shader: {}", error);
+        return false;
+    }
+
+    // Pipeline creation needs both descriptor bindings and its push-constant range.
+    if (!make_combine_layout()) {
+        return false;
+    }
+
+    return make_combine_pipeline(shader);
 }
 
 // ---- Prepared composition ----

@@ -19,6 +19,6 @@ struct CloudShadowSettings {
     float strength = .9f;     // Shadow strength when enabled.
 
     // Returns the strength, or 0 when the shadows are off.
-    float effective_strength() const { return enabled ? strength : 0.f; }
+    [[nodiscard]] float effective_strength() const { return enabled ? strength : 0.f; }
 };
 }  // namespace openrac::renderer

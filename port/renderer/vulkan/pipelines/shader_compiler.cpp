@@ -26,6 +26,12 @@ bool clip_distance() {
 
 class CompileCount {
 public:
+    CompileCount() = default;
+    CompileCount(const CompileCount&) = delete;
+    CompileCount& operator=(const CompileCount&) = delete;
+    CompileCount(CompileCount&&) = delete;
+    CompileCount& operator=(CompileCount&&) = delete;
+
     ~CompileCount() {
         // Stats are counted only while the renderer's state exists.
         if (detail::g) {
@@ -178,6 +184,110 @@ bool check_compute_stage(std::string_view source, std::string& log) {
     return ok;
 }
 
+namespace {
+
+// Counts the half-precision use of each stage of `out`, while the renderer's state exists.
+void audit_precision(const CompiledProgram& out) {
+    // Stats are counted only while the renderer's state exists.
+    if (!detail::g) {
+        return;
+    }
+
+    // Count the half-precision use of each stage.
+    for (const auto* module : {&out.vertex, &out.fragment, &out.compute}) {
+        const auto precision = spirv_precision(*module);
+
+        detail::g->submission.shader_fp16_ops += precision.fp16;
+        detail::g->submission.shader_fp32_ops += precision.fp32;
+        detail::g->submission.shader_fp16_modules += precision.fp16 != 0;
+    }
+}
+
+// Reads the program `text` names from the built-in package into `out`, counting the hit or the
+// miss; false when the package has no whole program of it.
+bool from_package(const ShaderKey& text, CompiledProgram& out) {
+    const auto packaged = builtin_shader_package().find(text);
+
+    // A program found in the built-in package needs no compile.
+    if (!packaged.empty() && decode_program(packaged, out)) {
+        // Stats are counted only while the renderer's state exists.
+        if (detail::g) {
+            std::atomic_ref(detail::g->submission.shader_package_hits).fetch_add(1);
+        }
+
+        audit_precision(out);
+        return true;
+    }
+
+    // Stats are counted only while the renderer's state exists.
+    if (detail::g) {
+        std::atomic_ref(detail::g->submission.shader_package_misses).fetch_add(1);
+    }
+
+    return false;
+}
+
+// Puts the error shader in `out` for a graphics program missing from the package, so it stays
+// visible even in development builds; its first miss is logged. False when it does not apply.
+bool error_stand_in(
+    std::string_view vertex,
+    bool compute,
+    const ShaderKey& text,
+    CompiledProgram& out,
+    std::string& log
+) {
+    const bool stands_in =
+        !compute && detail::g
+        && (!detail::g->compile_missing_shaders || !OPENRAC_SHADER_RUNTIME_COMPILER);
+
+    // Only graphics, with an open context that does not compile what is missing.
+    if (!stands_in || !load_error_shader(vertex, out)) {
+        return false;
+    }
+
+    // Log each missing variant once.
+    if (detail::g->missing_shader_keys.insert(text.key).second) {
+        const char* const viewport = out.fallback == GraphicsFallback::Fullscreen
+                                         ? " (unknown vertex shader; viewport fallback)"
+                                         : "";
+
+        log = std::format(
+            "missing packaged Vulkan shader variant {:016x}; using magenta/black error "
+            "shader{}",
+            text.key,
+            viewport
+        );
+        openrac::log::error("{}", log);
+    } else {
+        log.clear();
+    }
+
+    audit_precision(out);
+
+    return true;
+}
+
+// Reads the program `text` names from the SPIR-V cache into `out`; false when the cache is off or
+// its bytes are not a whole program (it is then compiled and replaced).
+bool from_spirv_cache(SpirvCache* cache, const ShaderKey& text, CompiledProgram& out) {
+    // Without a cache there is nothing kept.
+    if (cache == nullptr) {
+        return false;
+    }
+
+    const std::vector<char>* kept = cache->find(text.key, text.check, text.length);
+
+    // The kept program, unless its bytes are not one.
+    if (kept != nullptr && decode_program(*kept, out)) {
+        audit_precision(out);
+        return true;
+    }
+
+    return false;
+}
+
+}  // namespace
+
 bool compile_program(
     std::string_view vertex,
     std::string_view fragment,
@@ -196,42 +306,12 @@ bool compile_program(
     vertex = precise_vertex;
     fragment = precise_fragment;
     compute = precise_compute;
-    const auto audit = [&] {
-        // Stats are counted only while the renderer's state exists.
-        if (!detail::g) {
-            return;
-        }
-
-        // Count the half-precision use of each stage.
-        for (const auto* module : {&out.vertex, &out.fragment, &out.compute}) {
-            const auto precision = spirv_precision(*module);
-
-            detail::g->submission.shader_fp16_ops += precision.fp16;
-            detail::g->submission.shader_fp32_ops += precision.fp32;
-            detail::g->submission.shader_fp16_modules += precision.fp16 != 0;
-        }
-    };
     SpirvCache* cache = spirv_cache();
     const ShaderKey text = shader_key("program", {vertex, fragment, compute});
 
-    {
-        const auto packaged = builtin_shader_package().find(text);
-
-        // A program found in the built-in package needs no compile.
-        if (!packaged.empty() && decode_program(packaged, out)) {
-            // Stats are counted only while the renderer's state exists.
-            if (detail::g) {
-                std::atomic_ref(detail::g->submission.shader_package_hits).fetch_add(1);
-            }
-
-            audit();
-            return true;
-        }
-    }
-
-    // Stats are counted only while the renderer's state exists.
-    if (detail::g) {
-        std::atomic_ref(detail::g->submission.shader_package_misses).fetch_add(1);
+    // A program found in the built-in package needs no compile.
+    if (from_package(text, out)) {
+        return true;
     }
 
     // In strict mode a program missing from the package is an error, not a runtime compile.
@@ -242,36 +322,10 @@ bool compile_program(
     }
 
     // Missing graphics stay visible even in development builds, before either writable cache.
-    if (compute.empty() && detail::g
-        && (!detail::g->compile_missing_shaders || !OPENRAC_SHADER_RUNTIME_COMPILER)
-        && load_error_shader(vertex, out)) {
-        // Log each missing variant once.
-        if (detail::g->missing_shader_keys.insert(text.key).second) {
-            log = std::format(
-                "missing packaged Vulkan shader variant {:016x}; using magenta/black error "
-                "shader{}",
-                text.key,
-                out.fallback == GraphicsFallback::Fullscreen
-                    ? " (unknown vertex shader; viewport fallback)"
-                    : ""
-            );
-            openrac::log::error("{}", log);
-        } else {
-            log.clear();
-        }
-
-        audit();
-        return true;
-    }
-
     // Compiled before, and its encoding whole: glslang does not run.
-    if (cache != nullptr) {
-        // The kept program, unless its bytes are not one (it is then compiled and replaced).
-        if (const std::vector<char>* kept = cache->find(text.key, text.check, text.length);
-            kept != nullptr && decode_program(*kept, out)) {
-            audit();
-            return true;
-        }
+    if (error_stand_in(vertex, !compute.empty(), text, out, log)
+        || from_spirv_cache(cache, text, out)) {
+        return true;
     }
 
 #if OPENRAC_SHADER_RUNTIME_COMPILER
@@ -285,7 +339,7 @@ bool compile_program(
 
     // Only a program that compiled is counted for its precision.
     if (ok) {
-        audit();
+        audit_precision(out);
     }
 
     return ok;

@@ -57,7 +57,7 @@ struct ImageUpload {
     bool generated = false;          // the game produces these pixels at runtime
 
     // Past the pages this transfer can replace, as TexturePool::upload_at resolves them.
-    std::uint32_t end_block() const;
+    [[nodiscard]] std::uint32_t end_block() const;
 };
 
 // A converted texture, valid for the life of the pool (or until end_frame()
@@ -502,6 +502,18 @@ private:
     unsigned upload_blocks(const Entry& e);
     // The GL texture's sampler parameters, as upload_gl sets them, for a texture of `levels`.
     void set_filters(const Entry& e, int levels);
+    // The conversion of `key` forgotten, when it still names `handle`.
+    void forget_conversion(const Key& key, TextureHandle handle);
+    // The conversions of uploads drawn as their originals whose pack pictures are kept now.
+    void forget_now_kept();
+    // A few of the textures waiting for their PCSX2 pictures (kPcsx2RemakesPerFrame) made again.
+    void remake_pcsx2_waiting();
+    // A field `e` (at `handle`) unused for a while forgotten; its texels rest (kRestingFields).
+    void rest_field(Entry& e, TextureHandle handle);
+    // The uploads and fields not used for a while, retired.
+    void retire_unused();
+    // A picture's new texels (set_picture), into the GL texture entry `e` already has.
+    void refresh_gl(Entry& e);
     // The GL textures entry `e` holds (its own and its frames'), deleted.
     void delete_gl(Entry& e);
     // For the dump (texture_pack::CycleWatch): `texture` drawn from the upload at `tex0`.
@@ -519,6 +531,32 @@ private:
         const gs::Alpha* dump_blend,
         const gs::Clamp& clamp
     );
+    // One conversion of an upload as convert_upload() works it out, step by step.
+    struct Conversion;
+    // The crops' extent and the blocks they read past the texture, into `c`.
+    void find_crop_reach(Conversion& c) const;
+    // What the conversion depends on (Key); `dump_blend` is the draw's blend, for its dump.
+    static Key key_of(const Conversion& c, const gs::Alpha* dump_blend);
+    // The texture converted already for `key`, a held one dumped now; 0 when there is none.
+    TextureHandle converted_already(const Key& key);
+    // The texture noted for an interface run (interface_run.h) when one is recording; else 0.
+    std::uint64_t note_conversion(const Conversion& c) const;
+    // Whether the converted texture may be dumped: not when its place changes every tick.
+    bool dump_allowed(Conversion& c);
+    // The packs' pictures of the converted texture, put in c's image.
+    void replace_from_packs(Conversion& c) const;
+    // A picture the game made of two others (masked_pictures.h): the pack's pictures of the two,
+    // put together by the mask, in c's image. False when the texture is no such picture.
+    bool replace_masked(Conversion& c) const;
+    // A PCSX2 pack's picture of the converted texture, put in c's image.
+    void replace_pcsx2(Conversion& c) const;
+    // The raster over the crops' extent, with the border blocks' own texels.
+    std::vector<std::uint8_t> extended_raster(const Conversion& c) const;
+    // The textures the place made earlier whose dumps were taken back (`taken_back`), held again
+    // in case one settles; `entry` is the new one.
+    void hold_taken_back(const std::vector<std::uint64_t>& taken_back, const Entry& entry);
+    // The converted texture added to the pool, with what the conversion found.
+    TextureHandle add_conversion(Conversion& c);
     // Returns the texture's `width` x `height` texels in raster order, read out of `stored`.
     std::vector<std::uint8_t> texture_raster(
         const Stored& stored, const gs::Tex0& tex0, int width, int height

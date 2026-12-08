@@ -225,15 +225,22 @@ void DebugCamera::apply_photo(
         }
         m_photo_orbit = photo.orbit;
     }
-    // A new start, or a switch to orbit, aims the camera at the centre from where it is.
+    // A new start, or a switch to orbit, aims an orbit at the centre from where it is. Free flight
+    // keeps the view it starts from: a cutscene's own framing, wherever the hero is.
     if (photo.serial != m_photo_serial || (photo.orbit && !m_photo_orbit)) {
         const scene::Vec3 to = minus(centre, m_fly.position);
         m_orbit_distance = std::max(kNearestOrbit, length(to));
-        m_fly.yaw = std::atan2(to[1], to[0]);
-        m_fly.pitch = std::asin(std::clamp(to[2] / m_orbit_distance, -1.0f, 1.0f));
+
+        // Only an orbit turns to its centre.
+        if (photo.orbit) {
+            m_fly.yaw = std::atan2(to[1], to[0]);
+            m_fly.pitch = std::asin(std::clamp(to[2] / m_orbit_distance, -1.0f, 1.0f));
+        }
+
         m_photo_serial = photo.serial;
     }
     m_photo_orbit = photo.orbit;
+    bool limited = false;
     // Gliding to a saved view: the controls wait. Orbiting, the eye swings round the centre;
     // flying, it goes straight.
     if (m_go_t < 1) {
@@ -271,6 +278,7 @@ void DebugCamera::apply_photo(
         m_orbit_height += push(c.up, c.down, c.vertical) * step;
         // The limit holds both the distance and the centre's rise.
         if (photo.limit > 0) {
+            limited = m_orbit_distance > photo.limit || std::abs(m_orbit_height) > photo.limit;
             m_orbit_distance = std::min(m_orbit_distance, photo.limit);
             m_orbit_height = std::clamp(m_orbit_height, -photo.limit, photo.limit);
         }
@@ -291,6 +299,7 @@ void DebugCamera::apply_photo(
         // The limit is a sphere round the pivot: a step past it ends on its surface.
         if (photo.limit > 0 && reach > photo.limit) {
             m_fly.position = along(photo.pivot, m_fly.position, photo.limit / reach);
+            limited = true;
         }
         m_fly.position = stop_at_wall(walls, before, m_fly.position);
     }
@@ -306,6 +315,7 @@ void DebugCamera::apply_photo(
             m_orbit_height,
             photo.orbit,
             photo.serial,
+            limited,
         };
     }
     // The lens is the game's, its focal length scaled (math.h: a diagonal projection).

@@ -22,7 +22,8 @@ struct ClipVertex {
 // CLIP's bits for one vertex: +x 1, -x 2, +y 4, -y 8, +z 16, -z 32, each against |w|.
 unsigned clip_flags(const std::array<float, 4>& p, float scale) {
     const float w = std::fabs(p[3]);
-    const float x = p[0] * scale, y = p[1] * scale;
+    const float x = p[0] * scale;
+    const float y = p[1] * scale;
 
     return (x > w ? 1u : 0u) | (x < -w ? 2u : 0u) | (y > w ? 4u : 0u) | (y < -w ? 8u : 0u)
            | (p[2] > w ? 16u : 0u) | (p[2] < -w ? 32u : 0u);
@@ -80,7 +81,8 @@ std::vector<ClipVertex> cut(const std::vector<ClipVertex>& polygon, int plane) {
     for (std::size_t i = 0; i < polygon.size(); ++i) {
         const ClipVertex& from = polygon[(i + polygon.size() - 1) % polygon.size()];
         const ClipVertex& to = polygon[i];
-        const bool from_out = outside(from, plane), to_out = outside(to, plane);
+        const bool from_out = outside(from, plane);
+        const bool to_out = outside(to, plane);
 
         // An edge wholly outside adds nothing.
         if (from_out && to_out) {
@@ -89,7 +91,8 @@ std::vector<ClipVertex> cut(const std::vector<ClipVertex>& polygon, int plane) {
 
         // An edge that crosses the plane adds the point where it crosses.
         if (from_out || to_out) {
-            const float a = inside(from, plane), b = inside(to, plane);
+            const float a = inside(from, plane);
+            const float b = inside(to, plane);
 
             out.push_back(mix(from, to, a / (a - b)));
         }
@@ -126,7 +129,9 @@ void clip_strip_triangle(
     std::vector<EffectVertex>& out
 ) {
     std::vector<ClipVertex> polygon(3);
-    unsigned any = 0, all = ~0u, all_scaled = ~0u;
+    unsigned any = 0;
+    unsigned all = ~0u;
+    unsigned all_scaled = ~0u;
 
     // Each vertex into clip space, with its CLIP bits gathered for the whole triangle.
     for (std::size_t i = 0; i < 3; ++i) {

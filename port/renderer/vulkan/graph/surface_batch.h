@@ -27,32 +27,32 @@ using SurfaceCallback = std::variant<std::function<void(unsigned)>, std::functio
 // Borrows setup callbacks; a deferred node copies the original callable without wrapping it.
 struct SurfaceRecord {
     // Borrows a callback that takes the pass index.
-    SurfaceRecord(const std::function<void(unsigned)>& record) : indexed(&record) {}
+    explicit SurfaceRecord(const std::function<void(unsigned)>& record) : m_indexed(&record) {}
 
     // Borrows a callback that takes no argument.
-    SurfaceRecord(const std::function<void()>& record) : plain(&record) {}
+    explicit SurfaceRecord(const std::function<void()>& record) : m_plain(&record) {}
 
     // Returns whether the borrowed callback is non-empty.
-    explicit operator bool() const { return indexed ? bool(*indexed) : bool(*plain); }
+    explicit operator bool() const { return m_indexed ? bool(*m_indexed) : bool(*m_plain); }
 
     // Calls the callback, passing `index` when it takes one.
     void operator()(unsigned index) const {
         // Call whichever callback was given.
-        if (indexed) {
-            (*indexed)(index);
+        if (m_indexed) {
+            (*m_indexed)(index);
         } else {
-            (*plain)();
+            (*m_plain)();
         }
     }
 
     // Returns a copy of the callback that outlives the borrow.
     [[nodiscard]] SurfaceCallback own() const {
-        return indexed ? SurfaceCallback{*indexed} : SurfaceCallback{*plain};
+        return m_indexed ? SurfaceCallback{*m_indexed} : SurfaceCallback{*m_plain};
     }
 
 private:
-    const std::function<void(unsigned)>* indexed = nullptr;  // The indexed callback, or null.
-    const std::function<void()>* plain = nullptr;            // The plain callback, or null.
+    const std::function<void(unsigned)>* m_indexed = nullptr;  // The indexed callback, or null.
+    const std::function<void()>* m_plain = nullptr;            // The plain callback, or null.
 };
 
 // Returns true only while a scoped chain collects its resource and binding declarations.

@@ -55,6 +55,44 @@ inline bool is(const VkSurfaceFormatKHR& f, hdr::Output output) {
     return false;
 }
 
+// The first format of HDR kind `kind` among `formats` that `storage` says the encode pass can
+// write; null when there is none.
+inline const VkSurfaceFormatKHR* first_writable(
+    std::span<const VkSurfaceFormatKHR> formats, hdr::Output kind, StorageCheck storage, void* user
+) {
+    // Formats are tried in the order the surface offers them.
+    for (const VkSurfaceFormatKHR& f : formats) {
+        // A format counts only when the encode pass can write it.
+        if (is(f, kind) && storage != nullptr && storage(user, f.format)) {
+            return &f;
+        }
+    }
+
+    return nullptr;
+}
+
+// The SDR format among `formats` (not empty): the first known SDR format, else the first in the
+// sRGB colour space, else the first offered.
+inline SurfaceChoice choose_sdr(std::span<const VkSurfaceFormatKHR> formats) {
+    // The first known SDR format, as the surface offers it.
+    for (const VkSurfaceFormatKHR& f : formats) {
+        // A known SDR format is taken as the surface offers it.
+        if (is_sdr(f)) {
+            return {f, hdr::Output::Sdr};
+        }
+    }
+
+    // Nothing known: the first SDR colour space offered, else the first format at all.
+    for (const VkSurfaceFormatKHR& f : formats) {
+        // Any format in the sRGB colour space will do.
+        if (f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            return {f, hdr::Output::Sdr};
+        }
+    }
+
+    return {formats.front(), hdr::Output::Sdr};
+}
+
 }  // namespace surface_format_detail
 
 // The format for `wanted` among `formats` (not empty). SDR: the first linear 8- or 10-bit format
@@ -76,33 +114,15 @@ inline SurfaceChoice choose_surface_format(
 
         // The kind asked for is tried before the other one.
         for (const Output kind : {wanted, other}) {
-            // Formats are tried in the order the surface offers them.
-            for (const VkSurfaceFormatKHR& f : formats) {
-                // A format counts only when the encode pass can write it.
-                if (d::is(f, kind) && storage != nullptr && storage(user, f.format)) {
-                    return {f, kind};
-                }
+            // The kind's first format the encode pass can write is taken.
+            if (const VkSurfaceFormatKHR* f = d::first_writable(formats, kind, storage, user)) {
+                return {*f, kind};
             }
         }
     }
 
-    // SDR, or no HDR format the encode pass can write: the first known SDR format.
-    for (const VkSurfaceFormatKHR& f : formats) {
-        // A known SDR format is taken as the surface offers it.
-        if (d::is_sdr(f)) {
-            return {f, Output::Sdr};
-        }
-    }
-
-    // Nothing known: the first SDR colour space offered, else the first format at all.
-    for (const VkSurfaceFormatKHR& f : formats) {
-        // Any format in the sRGB colour space will do.
-        if (f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-            return {f, Output::Sdr};
-        }
-    }
-
-    return {formats.front(), Output::Sdr};
+    // SDR, or no HDR format the encode pass can write.
+    return d::choose_sdr(formats);
 }
 
 // Whether the surface offers either HDR kind at all (for the settings' "not offered" line).

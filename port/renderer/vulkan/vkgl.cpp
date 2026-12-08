@@ -44,6 +44,7 @@ namespace detail {
 
 using namespace openrac::gl;
 
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the open context, shared by every file of the backend; its move to a state object is P3-03
 Context* g = nullptr;
 
 void diagnostic(std::string_view message) {
@@ -53,26 +54,75 @@ void diagnostic(std::string_view message) {
 
 namespace {
 
+// A name for each kind of faulting address VK_EXT_device_fault defines.
+struct FaultAddressName {
+    VkDeviceFaultAddressTypeEXT type;  // The kind.
+    std::string_view name;             // The words the report uses for it.
+};
+
+constexpr std::array<FaultAddressName, 7> kFaultAddressNames{{
+    {VK_DEVICE_FAULT_ADDRESS_TYPE_NONE_EXT, "unspecified"},
+    {VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_EXT, "invalid GPU memory read"},
+    {VK_DEVICE_FAULT_ADDRESS_TYPE_WRITE_INVALID_EXT, "invalid GPU memory write"},
+    {VK_DEVICE_FAULT_ADDRESS_TYPE_EXECUTE_INVALID_EXT, "invalid GPU instruction fetch"},
+    {VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_UNKNOWN_EXT,
+     "instruction pointer (unknown relation to fault)"},
+    {VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_INVALID_EXT, "invalid instruction pointer"},
+    {VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_FAULT_EXT, "instruction pointer at fault"},
+}};
+
 // Returns the words the fault report uses for an address's kind.
 std::string_view fault_address_type(VkDeviceFaultAddressTypeEXT type) {
-    // One name per kind VK_EXT_device_fault defines.
-    switch (type) {
-        case VK_DEVICE_FAULT_ADDRESS_TYPE_NONE_EXT:
-            return "unspecified";
-        case VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_EXT:
-            return "invalid GPU memory read";
-        case VK_DEVICE_FAULT_ADDRESS_TYPE_WRITE_INVALID_EXT:
-            return "invalid GPU memory write";
-        case VK_DEVICE_FAULT_ADDRESS_TYPE_EXECUTE_INVALID_EXT:
-            return "invalid GPU instruction fetch";
-        case VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_UNKNOWN_EXT:
-            return "instruction pointer (unknown relation to fault)";
-        case VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_INVALID_EXT:
-            return "invalid instruction pointer";
-        case VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_FAULT_EXT:
-            return "instruction pointer at fault";
-        default:
-            return "unrecognized address type";
+    const auto found = std::find_if(
+        kFaultAddressNames.begin(),
+        kFaultAddressNames.end(),
+        [type](const FaultAddressName& entry) { return entry.type == type; }
+    );
+
+    return found != kFaultAddressNames.end() ? found->name : "unrecognized address type";
+}
+
+// Returns a fixed-size text field of the fault report up to its first null.
+std::string_view fault_text(std::span<const char> field) {
+    const std::string_view bytes(field.data(), field.size());
+
+    return bytes.substr(0, bytes.find('\0'));
+}
+
+// Writes one line per faulting address the driver gave, up to what `addresses` holds.
+void report_fault_addresses(
+    std::span<const VkDeviceFaultAddressInfoEXT> addresses, std::uint32_t count
+) {
+    // One line per faulting address, up to what the array holds.
+    for (std::size_t i = 0; i < std::min<std::size_t>(count, addresses.size()); ++i) {
+        const auto& address = addresses[i];
+
+        diagnostic(
+            std::format(
+                "GPU fault address: {} (type {}), reported {:#x}, precision {:#x}",
+                fault_address_type(address.addressType),
+                int(address.addressType),
+                address.reportedAddress,
+                address.addressPrecision
+            )
+        );
+    }
+}
+
+// Writes one line per vendor record the driver gave, up to what `vendor` holds.
+void report_fault_vendors(std::span<const VkDeviceFaultVendorInfoEXT> vendor, std::uint32_t count) {
+    // One line per vendor record, up to what the array holds.
+    for (std::size_t i = 0; i < std::min<std::size_t>(count, vendor.size()); ++i) {
+        const auto& entry = vendor[i];
+
+        diagnostic(
+            std::format(
+                "GPU fault vendor: {}, code {:#x}, data {:#x}",
+                fault_text(entry.description),
+                entry.vendorFaultCode,
+                entry.vendorFaultData
+            )
+        );
     }
 }
 
@@ -112,11 +162,7 @@ void report_device_fault() {
         return;
     }
 
-    const auto description = [](const auto& field) {
-        const std::string_view bytes(field, sizeof(field));
-        return bytes.substr(0, bytes.find('\0'));
-    };
-    const auto summary = description(info.description);
+    const auto summary = fault_text(info.description);
 
     diagnostic(
         std::format(
@@ -127,36 +173,34 @@ void report_device_fault() {
             result == VK_INCOMPLETE ? " (partial details)" : ""
         )
     );
+    report_fault_addresses(addresses, counts.addressInfoCount);
+    report_fault_vendors(vendor, counts.vendorInfoCount);
+}
 
-    // One line per faulting address the driver gave, up to what the array holds.
-    for (std::size_t i = 0; i < std::min<std::size_t>(counts.addressInfoCount, addresses.size());
-         ++i) {
-        const auto& address = addresses[i];
+// A name for each result the port meets most.
+struct ResultName {
+    VkResult result;   // The result.
+    const char* name;  // Its name in the log.
+};
 
-        diagnostic(
-            std::format(
-                "GPU fault address: {} (type {}), reported {:#x}, precision {:#x}",
-                fault_address_type(address.addressType),
-                int(address.addressType),
-                address.reportedAddress,
-                address.addressPrecision
-            )
-        );
-    }
+constexpr std::array<ResultName, 7> kResultNames{{
+    {VK_ERROR_DEVICE_LOST, "VK_ERROR_DEVICE_LOST"},
+    {VK_ERROR_OUT_OF_HOST_MEMORY, "VK_ERROR_OUT_OF_HOST_MEMORY"},
+    {VK_ERROR_OUT_OF_DEVICE_MEMORY, "VK_ERROR_OUT_OF_DEVICE_MEMORY"},
+    {VK_ERROR_INITIALIZATION_FAILED, "VK_ERROR_INITIALIZATION_FAILED"},
+    {VK_ERROR_SURFACE_LOST_KHR, "VK_ERROR_SURFACE_LOST_KHR"},
+    {VK_ERROR_OUT_OF_DATE_KHR, "VK_ERROR_OUT_OF_DATE_KHR"},
+    {VK_ERROR_FORMAT_NOT_SUPPORTED, "VK_ERROR_FORMAT_NOT_SUPPORTED"},
+}};
 
-    // One line per vendor record the driver gave, up to what the array holds.
-    for (std::size_t i = 0; i < std::min<std::size_t>(counts.vendorInfoCount, vendor.size()); ++i) {
-        const auto& entry = vendor[i];
+// Returns the name of `result` for the log: one of kResultNames, else "VkResult".
+const char* result_name(VkResult result) {
+    const auto found =
+        std::find_if(kResultNames.begin(), kResultNames.end(), [result](const ResultName& entry) {
+            return entry.result == result;
+        });
 
-        diagnostic(
-            std::format(
-                "GPU fault vendor: {}, code {:#x}, data {:#x}",
-                description(entry.description),
-                entry.vendorFaultCode,
-                entry.vendorFaultData
-            )
-        );
-    }
+    return found != kResultNames.end() ? found->name : "VkResult";
 }
 
 }  // namespace
@@ -167,34 +211,8 @@ bool check(VkResult result, const char* what) {
         return true;
     }
 
-    const char* name = "VkResult";
-
     // Name the results the port meets most; any other is logged by its number.
-    switch (result) {
-        case VK_ERROR_DEVICE_LOST:
-            name = "VK_ERROR_DEVICE_LOST";
-            break;
-        case VK_ERROR_OUT_OF_HOST_MEMORY:
-            name = "VK_ERROR_OUT_OF_HOST_MEMORY";
-            break;
-        case VK_ERROR_OUT_OF_DEVICE_MEMORY:
-            name = "VK_ERROR_OUT_OF_DEVICE_MEMORY";
-            break;
-        case VK_ERROR_INITIALIZATION_FAILED:
-            name = "VK_ERROR_INITIALIZATION_FAILED";
-            break;
-        case VK_ERROR_SURFACE_LOST_KHR:
-            name = "VK_ERROR_SURFACE_LOST_KHR";
-            break;
-        case VK_ERROR_OUT_OF_DATE_KHR:
-            name = "VK_ERROR_OUT_OF_DATE_KHR";
-            break;
-        case VK_ERROR_FORMAT_NOT_SUPPORTED:
-            name = "VK_ERROR_FORMAT_NOT_SUPPORTED";
-            break;
-        default:
-            break;
-    }
+    const char* name = result_name(result);
 
     const auto message = std::format("Vulkan {}: {} ({})", what, name, int(result));
 
@@ -320,53 +338,26 @@ bool begin_initial_frame(int width, int height, std::string& error) {
     }
 }
 
-}  // namespace
-
-bool open(const Config& config, std::string& error) {
-    // Only one context exists at a time.
-    if (g != nullptr) {
-        error = "a Vulkan context is open already";
-        return false;
+// Loads the Vulkan functions: through the embedder's getter when it gives one, else the
+// system's loader.
+VkResult load_vulkan(const Config& config) {
+    // The embedder's getter is taken as it is.
+    if (config.get_instance_proc_addr != nullptr) {
+        volkInitializeCustom(
+            reinterpret_cast<PFN_vkGetInstanceProcAddr>(config.get_instance_proc_addr)
+        );
+        return VK_SUCCESS;
     }
 
-    const crash::BreadcrumbScope breadcrumbs(-1);
+    return volkInitialize();
+}
 
-    crash::breadcrumb("Vulkan loader");
-    const VkResult loaded =
-        config.get_instance_proc_addr != nullptr
-            ? (volkInitializeCustom(
-                   reinterpret_cast<PFN_vkGetInstanceProcAddr>(config.get_instance_proc_addr)
-               ),
-               VK_SUCCESS)
-            : volkInitialize();
-
-    // No loader means no Vulkan at all.
-    if (!check(loaded, "initialize loader")) {
-        error = "no Vulkan loader on this system";
-        return false;
-    }
-
-    g = new Context();
-    g->window = config.window;
-    g->compile_missing_shaders = config.compile_missing_shaders;
-    g->interval = config.vsync ? 1 : 0;
-    const bool validation = (config.validation || env::flag(env::Var::VulkanValidation))
-                            && layer_available("VK_LAYER_KHRONOS_validation");
-    crash::breadcrumb("Vulkan instance");
-    bool ok = make_instance(config, validation, error);
-
-    // A window needs a surface to present to; a headless context has none.
-    if (ok && config.window != nullptr) {
-        ok = make_surface(config.window, error);
-    }
-
-    int width = config.width, height = config.height;
-
-    // With a window, the drawable's pixel size replaces the configured one.
-    if (ok && config.window != nullptr) {
-        SDL_GetWindowSizeInPixels(config.window, &width, &height);
-    }
-
+// Makes the device, the frame slots and the swapchain, on the thread the embedder's device_work
+// picks; `ok` false (the instance or surface failed) only takes down what was made. Returns
+// whether everything was made.
+bool make_device_and_frames(
+    const Config& config, bool ok, int width, int height, std::string& error
+) {
     // Makes the device, the frame slots and the swapchain; called on the thread device_work picks.
     const auto create_device_and_frames = [&] {
         crash::breadcrumb("Vulkan device and frame slots");
@@ -392,13 +383,11 @@ bool open(const Config& config, std::string& error) {
         create_device_and_frames();
     }
 
-    // Any failed step leaves no context behind.
-    if (!ok) {
-        delete g;
-        g = nullptr;
-        return false;
-    }
+    return ok;
+}
 
+// The rest of open once the device is made: the device's traits, GL's defaults and the logs.
+void finish_open(const Config& config, bool validation) {
     describe_device();
     g->tile_based = guess_tile_based(g->properties.vendorID);
     g->pass_tape = guess_pass_tape(g->properties.vendorID, g->properties.deviceName);
@@ -419,6 +408,8 @@ bool open(const Config& config, std::string& error) {
     if (config.window != nullptr) {
         SDL_AddEventWatch(on_event, nullptr);
     }
+#else
+    static_cast<void>(config);
 #endif
     log::info(
         "vulkan: {} ({}), Vulkan {}{}",
@@ -441,6 +432,59 @@ bool open(const Config& config, std::string& error) {
             g->default_height
         )
     );
+}
+
+}  // namespace
+
+bool open(const Config& config, std::string& error) {
+    // Only one context exists at a time.
+    if (g != nullptr) {
+        error = "a Vulkan context is open already";
+        return false;
+    }
+
+    const crash::BreadcrumbScope breadcrumbs(-1);
+
+    crash::breadcrumb("Vulkan loader");
+
+    // No loader means no Vulkan at all.
+    if (!check(load_vulkan(config), "initialize loader")) {
+        error = "no Vulkan loader on this system";
+        return false;
+    }
+
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): g owns the context from open to close
+    g = new Context();
+    g->window = config.window;
+    g->compile_missing_shaders = config.compile_missing_shaders;
+    g->interval = config.vsync ? 1 : 0;
+    const bool validation = (config.validation || env::flag(env::Var::VulkanValidation))
+                            && layer_available("VK_LAYER_KHRONOS_validation");
+    crash::breadcrumb("Vulkan instance");
+    bool ok = make_instance(config, validation, error);
+
+    // A window needs a surface to present to; a headless context has none.
+    if (ok && config.window != nullptr) {
+        ok = make_surface(config.window, error);
+    }
+
+    int width = config.width;
+    int height = config.height;
+
+    // With a window, the drawable's pixel size replaces the configured one.
+    if (ok && config.window != nullptr) {
+        SDL_GetWindowSizeInPixels(config.window, &width, &height);
+    }
+
+    // Any failed step leaves no context behind.
+    if (!make_device_and_frames(config, ok, width, height, error)) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): g owns the context from open to close
+        delete g;
+        g = nullptr;
+        return false;
+    }
+
+    finish_open(config, validation);
 
     return true;
 }
@@ -454,6 +498,7 @@ void close() {
     SDL_RemoveEventWatch(on_event, nullptr);
 #endif
     destroy_all();
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): g owns the context from open to close
     delete g;
     g = nullptr;
 }
@@ -590,7 +635,10 @@ GpuMaterialCounters gpu_material_counters() {
 }
 
 // The frame's measures, as gauges of the frame the debug tools are measuring.
-void report_measures() {
+namespace {
+
+// The submission counters' gauges, as the change since the last report.
+void report_submission_measures() {
     const auto& current = g->submission;
     const auto& previous = g->reported_submission;
 
@@ -616,8 +664,10 @@ void report_measures() {
         "vk_descriptor_reuses", double(current.descriptor_reuses - previous.descriptor_reuses)
     );
     g->reported_submission = current;
-    Measures& m = g->measures;
+}
 
+// The draw, material and GPU-driven gauges; their counters start again.
+void report_draw_measures(const Measures& m) {
     stats::gauge("vk_draws", static_cast<double>(m.draws));
     stats::gauge("vk_draw_api_calls", double(m.native_draws));
     stats::gauge("vk_material_draws", double(g->material_draws));
@@ -629,7 +679,7 @@ void report_measures() {
     stats::gauge("vk_gpu_indirect_commands", double(g->gpu.indirect));
     stats::gauge("vk_gpu_indirect_calls", double(g->gpu.indirect_calls));
     stats::gauge("vk_gpu_indirect_merged", double(g->gpu.merged));
-    const char* break_names[] =
+    constexpr std::array<const char*, 10> kBreakNames =
         {"pipeline",
          "descriptors",
          "uniforms",
@@ -644,7 +694,7 @@ void report_measures() {
     // One gauge per reason a GPU-driven batch was split.
     for (std::size_t i = 0; i < g->gpu.batch_breaks.size(); ++i) {
         stats::gauge(
-            std::string("vk_gpu_batch_break_") + break_names[i], double(g->gpu.batch_breaks[i])
+            std::string("vk_gpu_batch_break_") + kBreakNames[i], double(g->gpu.batch_breaks[i])
         );
     }
 
@@ -656,6 +706,81 @@ void report_measures() {
     stats::gauge("vk_gpu_counter_readback_bytes", double(g->gpu.completed.readback_bytes));
     g->gpu.batches = g->gpu.candidates = g->gpu.indirect = g->gpu.indirect_calls = g->gpu.merged =
         0;
+}
+
+// What is allocated in the device-local heaps of `memory`.
+VkDeviceSize device_local_bytes(const VkPhysicalDeviceMemoryProperties& memory) {
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+
+    vmaGetHeapBudgets(g->allocator, budgets.data());
+    VkDeviceSize allocated = 0;
+
+    // Sum what is allocated in the device-local heaps.
+    for (unsigned heap = 0; heap < memory.memoryHeapCount; ++heap) {
+        // Only device-local heaps count.
+        if (memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            allocated += budgets[heap].statistics.allocationBytes;
+        }
+    }
+
+    return allocated;
+}
+
+// The upload ring's chunks of every frame slot placed in a device-local heap of `memory`.
+VkDeviceSize device_local_ring_bytes(const VkPhysicalDeviceMemoryProperties& memory) {
+    VkDeviceSize ring = 0;
+
+    // Sum the upload ring's chunks over every frame slot.
+    for (const auto& slot : g->frames) {
+        // Each upload chunk is counted when its memory is device local.
+        for (const auto& chunk : slot.chunks) {
+            VmaAllocationInfo allocation{};
+
+            vmaGetAllocationInfo(g->allocator, chunk.allocation, &allocation);
+            const auto heap = memory.memoryTypes[allocation.memoryType].heapIndex;
+
+            // Only chunks placed in a device-local heap count toward the ring.
+            if (memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+                ring += allocation.size;
+            }
+        }
+    }
+
+    return ring;
+}
+
+// The device-local memory and surface scratch gauges, shown by an environment flag.
+void report_scratch_measures(const Measures& m) {
+    const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+
+    vmaGetMemoryProperties(g->allocator, &memory);
+    stats::gauge("vk device local allocation bytes", double(device_local_bytes(*memory)));
+    VkDeviceSize bulk_staging = 0;
+
+    // Sum the bulk staging over every frame slot.
+    for (const auto& slot : g->frames) {
+        bulk_staging += slot.bulk_texture_staging.size;
+    }
+
+    stats::gauge("vk device local upload ring bytes", double(device_local_ring_bytes(*memory)));
+    stats::gauge("vk bulk texture staging bytes", double(bulk_staging));
+    stats::gauge("vk upload ring allocations", m.ring_allocations);
+    stats::gauge("vk upload ring retirements", m.ring_retirements);
+    stats::gauge("vk upload ring retired bytes", double(m.ring_retired_bytes));
+    stats::gauge("surface scratch depth leases", m.scratch_depth_leases);
+    stats::gauge("surface scratch refraction leases", m.scratch_refraction_leases);
+    stats::gauge("surface scratch cross reuses", m.scratch_cross_reuses);
+    stats::gauge("surface scratch overlap fallbacks", m.scratch_overlaps);
+    stats::gauge("surface scratch allocations", m.scratch_allocations);
+}
+
+}  // namespace
+
+void report_measures() {
+    report_submission_measures();
+    Measures& m = g->measures;
+
+    report_draw_measures(m);
     stats::gauge("vk_pipelines_made", static_cast<double>(m.pipelines));
     stats::gauge("vk_ring_kb", static_cast<double>(m.ring_bytes) / 1024.0);
     stats::gauge("vk_flushes", static_cast<double>(m.flushes));
@@ -669,54 +794,7 @@ void report_measures() {
 
     // Scratch stats show how much device-local memory is in use, set by an environment flag.
     if (scratch_stats) {
-        const VkPhysicalDeviceMemoryProperties* memory = nullptr;
-
-        vmaGetMemoryProperties(g->allocator, &memory);
-        std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
-
-        vmaGetHeapBudgets(g->allocator, budgets.data());
-        VkDeviceSize allocated = 0;
-
-        // Sum what is allocated in the device-local heaps.
-        for (unsigned heap = 0; heap < memory->memoryHeapCount; ++heap) {
-            // Only device-local heaps count.
-            if (memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-                allocated += budgets[heap].statistics.allocationBytes;
-            }
-        }
-
-        stats::gauge("vk device local allocation bytes", double(allocated));
-        VkDeviceSize ring = 0;
-        VkDeviceSize bulk_staging = 0;
-
-        // Sum the upload ring's chunks and the bulk staging over every frame slot.
-        for (const auto& slot : g->frames) {
-            bulk_staging += slot.bulk_texture_staging.size;
-
-            // Each upload chunk is counted when its memory is device local.
-            for (const auto& chunk : slot.chunks) {
-                VmaAllocationInfo allocation{};
-
-                vmaGetAllocationInfo(g->allocator, chunk.allocation, &allocation);
-                const auto heap = memory->memoryTypes[allocation.memoryType].heapIndex;
-
-                // Only chunks placed in a device-local heap count toward the ring.
-                if (memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-                    ring += allocation.size;
-                }
-            }
-        }
-
-        stats::gauge("vk device local upload ring bytes", double(ring));
-        stats::gauge("vk bulk texture staging bytes", double(bulk_staging));
-        stats::gauge("vk upload ring allocations", m.ring_allocations);
-        stats::gauge("vk upload ring retirements", m.ring_retirements);
-        stats::gauge("vk upload ring retired bytes", double(m.ring_retired_bytes));
-        stats::gauge("surface scratch depth leases", m.scratch_depth_leases);
-        stats::gauge("surface scratch refraction leases", m.scratch_refraction_leases);
-        stats::gauge("surface scratch cross reuses", m.scratch_cross_reuses);
-        stats::gauge("surface scratch overlap fallbacks", m.scratch_overlaps);
-        stats::gauge("surface scratch allocations", m.scratch_allocations);
+        report_scratch_measures(m);
     }
 
     m = Measures{};
@@ -738,7 +816,8 @@ SubmissionCounters submission_counters() {
 }
 
 void present() {
-    int width = 0, height = 0;
+    int width = 0;
+    int height = 0;
 
     // Without a window the size stays 0 by 0.
     if (active() && g->window != nullptr) {
@@ -810,7 +889,12 @@ int set_swap_interval(int interval) {
 
     g->shows_at_once = mode == VK_PRESENT_MODE_IMMEDIATE_KHR;
 
-    return mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? -1 : mode == VK_PRESENT_MODE_FIFO_KHR ? 1 : 0;
+    // Adaptive sync reads as -1, a refresh per frame as 1, anything else (no wait) as 0.
+    if (mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR) {
+        return -1;
+    }
+
+    return mode == VK_PRESENT_MODE_FIFO_KHR ? 1 : 0;
 }
 
 bool swap_shows_at_once() {

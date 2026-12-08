@@ -116,6 +116,7 @@ void OverlayList::rect(float x, float y, float w, float h, std::uint32_t colour)
     );
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
 void OverlayList::image(
     int image, float x, float y, float w, float h, float angle, std::uint32_t colour
 ) {
@@ -168,6 +169,39 @@ void OverlayList::image_quad(
     quad(m_blend, image, corners);
 }
 
+void OverlayList::glyph(
+    const char* rows, float x, float y, std::array<float, 2> pixel, std::uint32_t colour
+) {
+    const float pixel_w = pixel[0];
+    const float pixel_h = pixel[1];
+
+    // The lit pixels of a row, run by run.
+    for (int r = 0; r < kGlyphRows; ++r) {
+        // Each column of the glyph's row.
+        for (int col = 0; col < kGlyphColumns; ++col) {
+            // An unlit pixel draws nothing.
+            if (rows[r * kGlyphColumns + col] != '#') {
+                continue;
+            }
+
+            const int first = col;
+
+            // The lit pixels after it join the run, so the run is one rectangle.
+            while (col + 1 < kGlyphColumns && rows[r * kGlyphColumns + col + 1] == '#') {
+                ++col;
+            }
+
+            rect(
+                x + static_cast<float>(first) * pixel_w,
+                y + static_cast<float>(r) * pixel_h,
+                static_cast<float>(col - first + 1) * pixel_w,
+                pixel_h,
+                colour
+            );
+        }
+    }
+}
+
 void OverlayList::text(
     float x, float y, float height, std::uint32_t colour, std::string_view line
 ) {
@@ -192,30 +226,9 @@ void OverlayList::text(
         const auto byte = static_cast<unsigned char>(line[i]);
         const char* rows = byte < 0x80u ? glyph_rows(line[i]) : nullptr;
 
-        // The lit pixels of a row, run by run.
-        for (int r = 0; rows != nullptr && r < kGlyphRows; ++r) {
-            // Each column of the glyph's row.
-            for (int col = 0; col < kGlyphColumns; ++col) {
-                // An unlit pixel draws nothing.
-                if (rows[r * kGlyphColumns + col] != '#') {
-                    continue;
-                }
-
-                const int first = col;
-
-                // The lit pixels after it join the run, so the run is one rectangle.
-                while (col + 1 < kGlyphColumns && rows[r * kGlyphColumns + col + 1] == '#') {
-                    ++col;
-                }
-
-                rect(
-                    at + static_cast<float>(first) * pixel_w,
-                    y + static_cast<float>(r) * pixel_h,
-                    static_cast<float>(col - first + 1) * pixel_w,
-                    pixel_h,
-                    colour
-                );
-            }
+        // A character the font lacks leaves its cell blank.
+        if (rows != nullptr) {
+            glyph(rows, at, y, {pixel_w, pixel_h}, colour);
         }
 
         at += cell;

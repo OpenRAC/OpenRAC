@@ -104,6 +104,83 @@ void Renderer::draw_opaque_colour(
     }
 }
 
+namespace {
+
+// Whether `bucket` takes part in the opaque batch and prepares its own colour.
+bool own_colour(const std::unique_ptr<BucketRenderer>& bucket) {
+    return bucket->enabled && bucket->batches_opaque_colour()
+           && bucket->prepares_own_opaque_colour();
+}
+
+}  // namespace
+
+Result<void> Renderer::record_opaque_range(
+    const OpaqueRecording& recording,
+    std::size_t begin,
+    std::size_t stop,
+    std::optional<unsigned> phase
+) {
+    // An empty range records nothing.
+    if (begin == stop) {
+        return {};
+    }
+
+    const bool shared = collecting_surface_chain();
+    const FrameInput& input = recording.input;
+    RenderState& state = recording.state;
+
+    return colour_pass(
+        "world opaque colour",
+        state.target,
+        [this, begin, stop, &input, &state, shared, phase] {
+            std::optional<stats::Scope> timing;
+
+            // Inside a shared chain the chain times the work; alone, the pass times itself.
+            if (!shared) {
+                timing.emplace("world opaque colour", stats::kGpu);
+            }
+            draw_opaque_colour(begin, stop, input, state, phase);
+        },
+        ColourAttachments::ColourDepth,
+        {recording.buffers, {}, ColourRecording::Ordered}
+    );
+}
+
+Result<void> Renderer::record_opaque_phase(
+    const OpaqueRecording& recording, std::size_t first, std::size_t end, unsigned phase
+) {
+    std::size_t begin = first;
+
+    // Each layer that prepares its own colour splits the round around it.
+    for (std::size_t n = first; n < end; ++n) {
+        const auto& bucket = m_renderers[n];
+
+        // Layers without their own colour stay in the range being gathered.
+        if (!own_colour(bucket)) {
+            continue;
+        }
+
+        // The range before this layer is recorded first; a failure stops the batch.
+        if (const auto recorded = record_opaque_range(recording, begin, n, phase); !recorded) {
+            return recorded;
+        }
+
+        const auto prepared = run_surface_setup([&] {
+            bucket->render_opaque_colour(phase, recording.input, recording.state);
+        });
+
+        // A failed preparation stops the batch with its error.
+        if (!prepared) {
+            return prepared;
+        }
+
+        begin = n + 1;
+    }
+
+    // The range after the last such layer closes the round.
+    return record_opaque_range(recording, begin, end, phase);
+}
+
 Result<void> Renderer::record_opaque_colour(
     std::size_t first,
     std::size_t end,
@@ -111,73 +188,19 @@ Result<void> Renderer::record_opaque_colour(
     RenderState& state,
     std::span<const unsigned> buffers
 ) {
-    const auto record_range =
-        [&](std::size_t begin, std::size_t stop, std::optional<unsigned> phase) -> Result<void> {
-        // An empty range records nothing.
-        if (begin == stop) {
-            return {};
-        }
-
-        const bool shared = collecting_surface_chain();
-        return colour_pass(
-            "world opaque colour",
-            state.target,
-            [this, begin, stop, &input, &state, shared, phase] {
-                std::optional<stats::Scope> timing;
-
-                // Inside a shared chain the chain times the work; alone, the pass times itself.
-                if (!shared) {
-                    timing.emplace("world opaque colour", stats::kGpu);
-                }
-                draw_opaque_colour(begin, stop, input, state, phase);
-            },
-            ColourAttachments::ColourDepth,
-            {buffers, {}, ColourRecording::Ordered}
-        );
-    };
-    const auto own_colour = [](const auto& bucket) {
-        return bucket->enabled && bucket->batches_opaque_colour()
-               && bucket->prepares_own_opaque_colour();
-    };
+    const OpaqueRecording recording{input, state, buffers};
     const auto batch = std::span(m_renderers).subspan(first, end - first);
 
     // With no layer preparing its own colour, the batch records as one range.
     if (std::ranges::none_of(batch, own_colour)) {
-        return record_range(first, end, std::nullopt);
+        return record_opaque_range(recording, first, end, std::nullopt);
     }
 
     // A prepared layer needs the preceding depth and lighting work. Split each round at
     // that layer, preserving the order of all solid draws before any cutout draws.
     for (unsigned phase = 0; phase < kOpaquePhases; ++phase) {
-        std::size_t begin = first;
-
-        // Each layer that prepares its own colour splits the round around it.
-        for (std::size_t n = first; n < end; ++n) {
-            const auto& bucket = m_renderers[n];
-
-            // Layers without their own colour stay in the range being gathered.
-            if (!own_colour(bucket)) {
-                continue;
-            }
-
-            // The range before this layer is recorded first; a failure stops the batch.
-            if (const auto recorded = record_range(begin, n, phase); !recorded) {
-                return recorded;
-            }
-
-            const auto prepared =
-                run_surface_setup([&] { bucket->render_opaque_colour(phase, input, state); });
-
-            // A failed preparation stops the batch with its error.
-            if (!prepared) {
-                return prepared;
-            }
-
-            begin = n + 1;
-        }
-
-        // The range after the last such layer closes the round; a failure stops the batch.
-        if (const auto recorded = record_range(begin, end, phase); !recorded) {
+        // A failure stops the batch.
+        if (const auto recorded = record_opaque_phase(recording, first, end, phase); !recorded) {
             return recorded;
         }
     }
@@ -225,14 +248,10 @@ bool Renderer::capture_particle_background(
     return true;
 }
 
-Result<RenderTarget> Renderer::record_world_tail(
-    std::size_t first,
-    std::size_t hud,
-    const FrameInput& input,
-    const RenderTarget& world_target,
-    RenderState& state,
-    std::span<std::uint8_t> opaque_prepared
-) {
+Result<RenderTarget> Renderer::record_world_tail(std::size_t first, FrameWalk& walk) {
+    const std::size_t hud = walk.plan.hud;
+    const FrameInput& input = walk.input;
+    RenderState& state = walk.state;
     bool particles_started = false;
 
     // The enclosing scope retains frame state and every provider until temporal recording finishes.
@@ -248,7 +267,7 @@ Result<RenderTarget> Renderer::record_world_tail(
         // Enabled world layers preserve their opaque and blended ordering before effects.
         if (next->bucket() <= Bucket::Mobys) {
             const std::size_t end = std::min(world_colour_end(n), hud);
-            const auto recorded = record_world_colour(n, end, input, state, opaque_prepared);
+            const auto recorded = record_world_colour(n, end, input, state, walk.opaque_prepared);
 
             // Invalid inputs reject all pending work before recording starts.
             if (!recorded) {
@@ -279,7 +298,7 @@ Result<RenderTarget> Renderer::record_world_tail(
 
     // World colour can borrow prepass depth in state. Temporal reads the final attachment,
     // including any later draws that wrote world depth.
-    return input.world_resolve.record(world_target);
+    return input.world_resolve.record(walk.target);
 }
 
 std::size_t Renderer::world_colour_end(std::size_t first) const {

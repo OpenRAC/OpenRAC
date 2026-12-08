@@ -16,7 +16,11 @@ namespace openrac::vkgl {
 namespace {
 // The image commands this thread has recorded, counted by note_image_work. Only its own thread
 // reads or writes it.
-thread_local std::uint64_t image_work = 0;
+std::uint64_t& image_work() {
+    thread_local std::uint64_t count = 0;
+
+    return count;
+}
 
 // A tape's handle is its address with the low bit set. Real command buffers are pointers to
 // driver objects, aligned, so their low bit is never set.
@@ -32,8 +36,8 @@ std::vector<Item> copy_of(const Item* items, std::uint32_t count) {
 template <class Command>
 void run_or_keep(VkCommandBuffer buffer, Command command) {
     // A tape stands in for a pass that has not begun yet, so the command waits on it.
-    if (CommandTape* tape = CommandTape::of(buffer); tape != nullptr) {
-        tape->keep(std::move(command));
+    if (CommandTape::of(buffer) != nullptr) {
+        CommandTape::of(buffer)->keep(std::move(command));
         return;
     }
 
@@ -90,11 +94,11 @@ void CommandTape::clear() {
 
 void NativeCommandEncoder::note_image_work() {
     renderer::graph::require_recording();
-    ++image_work;
+    ++image_work();
 }
 
 std::uint64_t NativeCommandEncoder::image_work_count() {
-    return image_work;
+    return image_work();
 }
 
 void NativeCommandEncoder::build_acceleration_structures(

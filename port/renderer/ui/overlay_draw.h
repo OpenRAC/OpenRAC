@@ -28,6 +28,9 @@ public:
     OverlayTextures() = default;
     OverlayTextures(const OverlayTextures&) = delete;
     OverlayTextures& operator=(const OverlayTextures&) = delete;
+    OverlayTextures(OverlayTextures&&) = delete;
+    OverlayTextures& operator=(OverlayTextures&&) = delete;
+    ~OverlayTextures() = default;
 
     // The texture of picture `image` (0: the plain white one), made the first time; 0 when there
     // is no such picture. `mips`: its levels.
@@ -63,6 +66,9 @@ public:
 
     OverlayDraw(const OverlayDraw&) = delete;
     OverlayDraw& operator=(const OverlayDraw&) = delete;
+    OverlayDraw(OverlayDraw&&) = delete;
+    OverlayDraw& operator=(OverlayDraw&&) = delete;
+    ~OverlayDraw() = default;
 
     // Blends `vertices` over `framebuffer`, `width` x `height` pixels, the picture stretched over
     // it, by alpha and keeping the frame's own alpha. Nothing for no vertices. The context is

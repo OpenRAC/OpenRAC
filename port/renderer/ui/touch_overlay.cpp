@@ -8,6 +8,7 @@
 #include "renderer/ui/touch_overlay.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -107,9 +108,20 @@ constexpr float kIconHalf = 0.66f;
 // The seconds a let-go control takes to ease most of the way out.
 constexpr float kPressEase = 0.06f;
 
-State s;
-// The accent (ui_colors.h's amber): the launcher's own until the game says.
-float g_accent[3] = {1.0f, 0.706f, 0.263f};
+// Returns the overlay's GL objects and scratch; only the render thread uses them.
+State& state() {
+    static State s;
+
+    return s;
+}
+
+// Returns the accent (ui_colors.h's amber): the launcher's own until the game says. Kept apart
+// from the State, which release() empties, so a release keeps the game's accent.
+std::array<float, 3>& accent() {
+    static std::array<float, 3> colour{1.0f, 0.706f, 0.263f};
+
+    return colour;
+}
 
 Look look(const TouchControl& c) {
     // A control with a known icon draws that icon in white.
@@ -157,6 +169,8 @@ Look look(const TouchControl& c) {
             return {kSelect, 0.95f, 0.92f, 0.88f};
         case Button::Start:
             return {kStart, 0.95f, 0.92f, 0.88f};
+        case Button::L3:
+        case Button::R3:
         default:
             return {kNone, 0.9f, 0.9f, 0.9f};
     }
@@ -165,6 +179,8 @@ Look look(const TouchControl& c) {
 // The options button's mark made `height` pixels high, white with the logo's coverage as alpha,
 // when it is not that size yet.
 void make_mark(int height) {
+    State& s = state();
+
     height = std::max(height, 8);
 
     // A mark already this size is kept.
@@ -216,6 +232,8 @@ bool is_arm(const TouchControl& c) {
 }
 
 bool ready() {
+    State& s = state();
+
     // After a failed build the pad stays off.
     if (s.failed) {
         return false;
@@ -240,6 +258,8 @@ bool ready() {
 
 // Adds the plate before the overlapping controls, in the box spanned by the d-pad's arms.
 void prepare_plate(std::span<const TouchControl> controls) {
+    State& s = state();
+
     float left = 1.0f;
     float right = 0.0f;
     float top = 1.0f;
@@ -277,6 +297,8 @@ void prepare_plate(std::span<const TouchControl> controls) {
 
 // Uploads stale textures and prepares the complete draw list before the graph imports them.
 void prepare_controls(const platform::TouchPad& touch, int height) {
+    State& s = state();
+
     const auto controls = touch.controls();
     const auto now = std::chrono::steady_clock::now();
 
@@ -334,14 +356,18 @@ void prepare_controls(const platform::TouchPad& touch, int height) {
 
 // Binds the program once when the graph starts recording the quads.
 void bind_overlay() {
+    const State& s = state();
+
     s.shader.use();
     glBindVertexArray(s.vao);
     glUniform1i(s.shader.uniform("tex_T0"), 0);
-    glUniform3f(s.shader.uniform("accent"), g_accent[0], g_accent[1], g_accent[2]);
+    glUniform3f(s.shader.uniform("accent"), accent()[0], accent()[1], accent()[2]);
 }
 
 // Writes the prepared uniforms for one draw. The graph executor binds its texture.
 void bind_quad(const Quad& quad, float aspect) {
+    const State& s = state();
+
     // Convert the window's 0..1 coordinates to clip space, with y increasing upwards.
     const float across = quad.stretch - 1.0f + quad.reach;
 
@@ -379,6 +405,8 @@ void bind_quad(const Quad& quad, float aspect) {
 }  // namespace
 
 void draw(platform::TouchPad& touch, int width, int height) {
+    State& s = state();
+
     // Minimized windows have no drawable to import.
     if (width <= 0 || height <= 0) {
         return;
@@ -395,19 +423,21 @@ void draw(platform::TouchPad& touch, int width, int height) {
     const float aspect = touch.aspect();
 
     draw_window_quads(
-        "touch overlay", {width, height}, s.textures, bind_overlay, [aspect](std::size_t index) {
-            bind_quad(s.quads[index], aspect);
-        }
+        "touch overlay",
+        {width, height},
+        s.textures,
+        bind_overlay,
+        [aspect, &s](std::size_t index) { bind_quad(s.quads[index], aspect); }
     );
 }
 
 void set_accent(float r, float g, float b) {
-    g_accent[0] = r;
-    g_accent[1] = g;
-    g_accent[2] = b;
+    accent() = {r, g, b};
 }
 
 void release() {
+    State& s = state();
+
     touch_icons::release();
     s.shader.release();
 

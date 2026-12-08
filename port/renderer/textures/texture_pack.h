@@ -45,7 +45,7 @@ struct Animation {
     AnimationMode mode = AnimationMode::Loop;  // How the frames run on after the last.
 
     // The texels the frames hold, in bytes.
-    std::size_t bytes() const;
+    [[nodiscard]] std::size_t bytes() const;
 };
 
 // The game's ticks a second, the clock animations run by (program.h's tick_rate: every version).

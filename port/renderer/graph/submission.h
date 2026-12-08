@@ -109,6 +109,7 @@ private:
 class SubmissionLifetime {
 public:
     SubmissionLifetime() = default;
+    ~SubmissionLifetime() = default;
     SubmissionLifetime(const SubmissionLifetime&) = delete;
     SubmissionLifetime& operator=(const SubmissionLifetime&) = delete;
     SubmissionLifetime(SubmissionLifetime&&) = delete;

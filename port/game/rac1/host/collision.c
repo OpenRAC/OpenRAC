@@ -537,9 +537,8 @@ static int unbounded(gaddr m) {
 }
 
 /* Logs the first deleted moby (state 0x80 and up) a query meets on the grid. DeleteMoby takes a
- * moby off the grid at once, so this should never happen. On Batalia a dead enemy or a broken
- * platform stayed solid where it died; the class in the log is the lead. Like retail, the query
- * still reads the moby: game logic stays as on the PS2. */
+ * moby off the grid at once, so this should never happen; once it did in expanded RAM, and dead
+ * enemies stayed solid. Like retail, the query still reads the moby. */
 static void warn_if_deleted(gaddr m) {
     static int warned;
 

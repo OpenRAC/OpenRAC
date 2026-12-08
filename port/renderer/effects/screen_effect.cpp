@@ -89,24 +89,7 @@ void ScreenEffects::release() {
     m_failed = false;
 }
 
-bool ScreenEffects::prepare(int width, int height) {
-    std::string error;
-
-    // The program is built once, at the first effect.
-    if (!m_shader.id()
-        && !m_shader.build(
-            "Screen effects", shaders::screen_effect_vert, shaders::screen_effect_frag, error
-        )) {
-        log::error("Screen effects disabled: {}", error);
-        m_failed = true;
-        return false;
-    }
-
-    // The passes have no vertex buffers, but GL core needs a bound vertex array.
-    if (m_vao == 0) {
-        glGenVertexArrays(1, &m_vao);
-    }
-
+void ScreenEffects::size_frame(int width, int height) {
     // The frame's copy follows the target's size.
     if (m_frame == 0 || m_frame_width != width || m_frame_height != height) {
         // The texture name is made once; a new size only reallocates its storage.
@@ -125,8 +108,11 @@ bool ScreenEffects::prepare(int width, int height) {
         m_frame_width = width;
         m_frame_height = height;
     }
+}
 
-    int w = width, h = height;
+bool ScreenEffects::size_levels(int width, int height, std::string& error) {
+    int w = width;
+    int h = height;
 
     // Each size is half the one before it, down to one pixel.
     for (Level& level : m_levels) {
@@ -154,8 +140,31 @@ bool ScreenEffects::prepare(int width, int height) {
     return true;
 }
 
+bool ScreenEffects::prepare(int width, int height) {
+    std::string error;
+
+    // The program is built once, at the first effect.
+    if (!m_shader.id()
+        && !m_shader.build(
+            "Screen effects", shaders::screen_effect_vert, shaders::screen_effect_frag, error
+        )) {
+        log::error("Screen effects disabled: {}", error);
+        m_failed = true;
+        return false;
+    }
+
+    // The passes have no vertex buffers, but GL core needs a bound vertex array.
+    if (m_vao == 0) {
+        glGenVertexArrays(1, &m_vao);
+    }
+
+    size_frame(width, height);
+
+    return size_levels(width, height, error);
+}
+
 void ScreenEffects::pass(int mode, unsigned source, int width, int height, Level& into) {
-    FrameBuffer& out = into.buffers[into.current ^ 1];
+    const FrameBuffer& out = into.buffers[into.current ^ 1];
 
     glBindFramebuffer(GL_FRAMEBUFFER, out.id());
     glViewport(0, 0, out.width(), out.height());
@@ -217,6 +226,50 @@ void ScreenEffects::copy_frame(const RenderTarget& target, unsigned readable) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 }
 
+void ScreenEffects::bind_state(const ScreenEffect& effect) {
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_FALSE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // The 2D renderer's samplers would override the copies' own linear, clamped reads.
+    glBindSampler(0, 0);
+    glBindSampler(1, 0);
+    glBindVertexArray(m_vao);
+    m_shader.use();
+    glUniform1i(m_shader.uniform("tex_T0"), 0);
+    glUniform1i(m_shader.uniform("tex_T1"), 1);
+    const std::array<float, 4> tint = channels(effect.tint);
+
+    glUniform4f(m_shader.uniform("tint"), tint[0], tint[1], tint[2], tint[3]);
+    glUniform1f(m_shader.uniform("threshold"), static_cast<float>(effect.threshold) / kUnit);
+}
+
+void ScreenEffects::draw_effect(const ScreenEffect& effect, const RenderTarget& target) {
+    auto& [half, quarter, eighth] = m_levels;
+
+    // The glow: its pixels shrunk and blurred down to an eighth, made large again and added.
+    if (effect.kind == ScreenEffectKind::Glow) {
+        pass(kCopy, m_frame, target.width, target.height, half);
+        blur(half, effect.blur);
+        resample(half, quarter);
+        blur(quarter, kQuarterBlurs + (effect.blur != 0 ? 1 : 0));
+        resample(quarter, eighth);
+        blur(eighth, kEighthBlurs);
+        resample(eighth, quarter);
+        resample(quarter, half);
+        blur(half, kHalfBlursAfter);
+        put_back(kAdd, target);
+    } else {
+        // The second effect: the whole frame at half size, blurred, mixed back.
+        pass(kResample, m_frame, target.width, target.height, half);
+        blur(half, kSoftenBlurs + effect.blur);
+        put_back(kMix, target);
+    }
+}
+
 void ScreenEffects::apply(
     const ScreenEffect& effect, const RenderTarget& target, unsigned readable
 ) {
@@ -240,46 +293,8 @@ void ScreenEffects::apply(
     // The target as drawn so far: every pass reads this copy, and the last writes the target.
     copy_frame(target, readable);
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glDepthMask(GL_FALSE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    // The 2D renderer's samplers would override the copies' own linear, clamped reads.
-    glBindSampler(0, 0);
-    glBindSampler(1, 0);
-    glBindVertexArray(m_vao);
-    m_shader.use();
-    glUniform1i(m_shader.uniform("tex_T0"), 0);
-    glUniform1i(m_shader.uniform("tex_T1"), 1);
-    const std::array<float, 4> tint = channels(effect.tint);
-
-    glUniform4f(m_shader.uniform("tint"), tint[0], tint[1], tint[2], tint[3]);
-    glUniform1f(m_shader.uniform("threshold"), static_cast<float>(effect.threshold) / kUnit);
-
-    auto& [half, quarter, eighth] = m_levels;
-
-    // The glow: its pixels shrunk and blurred down to an eighth, made large again and added.
-    if (effect.kind == ScreenEffectKind::Glow) {
-        pass(kCopy, m_frame, target.width, target.height, half);
-        blur(half, effect.blur);
-        resample(half, quarter);
-        blur(quarter, kQuarterBlurs + (effect.blur != 0 ? 1 : 0));
-        resample(quarter, eighth);
-        blur(eighth, kEighthBlurs);
-        resample(eighth, quarter);
-        resample(quarter, half);
-        blur(half, kHalfBlursAfter);
-        put_back(kAdd, target);
-    } else {
-        // The second effect: the whole frame at half size, blurred, mixed back.
-        pass(kResample, m_frame, target.width, target.height, half);
-        blur(half, kSoftenBlurs + effect.blur);
-        put_back(kMix, target);
-    }
-
+    bind_state(effect);
+    draw_effect(effect, target);
     glBindVertexArray(0);
     glDepthMask(GL_TRUE);
 }

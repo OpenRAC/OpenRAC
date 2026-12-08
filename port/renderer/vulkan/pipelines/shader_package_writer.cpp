@@ -29,7 +29,8 @@ std::uint32_t program_word(std::span<const char> bytes) {
 // Keeps stage boundaries stable across vertex/fragment pairings without changing encoded bytes.
 std::vector<std::span<const char>> program_sections(std::span<const char> value) {
     // SPIR-V headers start with this magic and contain five words before any instructions.
-    constexpr std::uint32_t kSpirvMagic = 0x07230203, kSpirvHeaderWords = 5;
+    constexpr std::uint32_t kSpirvMagic = 0x07230203;
+    constexpr std::uint32_t kSpirvHeaderWords = 5;
     constexpr std::size_t kCodeWordBytes = sizeof(std::uint32_t);
     std::vector<std::span<const char>> sections;
     std::size_t at = 0;
@@ -112,7 +113,7 @@ public:
     }
 
     // Writes the header, entry index and compressed chunks in their insertion order.
-    std::vector<char> finish(std::string_view fingerprint, std::size_t count) const {
+    [[nodiscard]] std::vector<char> finish(std::string_view fingerprint, std::size_t count) const {
         std::vector<char> out(kMagic.begin(), kMagic.end());
 
         number(out, fingerprint.size());

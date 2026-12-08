@@ -6,6 +6,7 @@
 // frames' objects, the dummy resources, the window's surface, and destroy_all.
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -134,89 +135,100 @@ void remove_other_pipeline_caches(const std::filesystem::path& path) {
     }
 }
 
-bool make_pipeline_cache() {
-    std::vector<char> initial_data;
-    const std::filesystem::path path = pipeline_cache_file();
-
-    // The cache folder is known: read what an earlier run saved there.
-    if (!path.empty()) {
-        SavedCache saved = read_pipeline_cache(path);
-
-        // A save cut short or mixed from two programs is dropped; this run's save replaces it.
-        if (saved.state == SavedCacheState::Damaged) {
-            log::warn(
-                "vulkan: pipeline cache {} is damaged, starting a fresh cache", path.string()
-            );
-        }
-
-        // Only a file at least as long as Vulkan's cache header is offered to the driver.
-        if (saved.data.size() >= sizeof(VkPipelineCacheHeaderVersionOne)) {
-            initial_data = std::move(saved.data);
-        }
+// The pipeline cache an earlier run saved at `path`; empty when there is none, it is damaged,
+// or it is shorter than Vulkan's cache header.
+std::vector<char> read_saved_pipeline_cache(const std::filesystem::path& path) {
+    // The cache folder is unknown: nothing was saved.
+    if (path.empty()) {
+        return {};
     }
 
-    bool use_cache = false;
+    SavedCache saved = read_pipeline_cache(path);
 
-    // Check that the saved cache belongs to this device before the driver sees it.
-    if (!initial_data.empty()) {
-        VkPipelineCacheHeaderVersionOne header{};
-
-        std::memcpy(&header, initial_data.data(), sizeof(header));
-
-        // The header names the device and driver the data was made by; any other one's data is
-        // dropped.
-        if (header.headerSize == sizeof(VkPipelineCacheHeaderVersionOne)
-            && header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE
-            && header.vendorID == g->properties.vendorID
-            && header.deviceID == g->properties.deviceID
-            && std::memcmp(header.pipelineCacheUUID, g->properties.pipelineCacheUUID, VK_UUID_SIZE)
-                   == 0) {
-            use_cache = true;
-        } else {
-            log::info("vulkan: pipeline cache UUID changed, starting a fresh cache");
-        }
+    // A save cut short or mixed from two programs is dropped; this run's save replaces it.
+    if (saved.state == SavedCacheState::Damaged) {
+        log::warn("vulkan: pipeline cache {} is damaged, starting a fresh cache", path.string());
     }
 
+    // Only a file at least as long as Vulkan's cache header is offered to the driver.
+    if (saved.data.size() >= sizeof(VkPipelineCacheHeaderVersionOne)) {
+        return std::move(saved.data);
+    }
+
+    return {};
+}
+
+// Whether saved cache data belongs to this device: its header names the device and driver the
+// data was made by; any other one's data is dropped.
+bool pipeline_cache_matches(const std::vector<char>& data) {
+    // No data: nothing to offer.
+    if (data.empty()) {
+        return false;
+    }
+
+    VkPipelineCacheHeaderVersionOne header{};
+
+    std::memcpy(&header, data.data(), sizeof(header));
+
+    // The header names the device and driver the data was made by.
+    if (header.headerSize == sizeof(VkPipelineCacheHeaderVersionOne)
+        && header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE
+        && header.vendorID == g->properties.vendorID && header.deviceID == g->properties.deviceID
+        && std::memcmp(header.pipelineCacheUUID, g->properties.pipelineCacheUUID, VK_UUID_SIZE)
+               == 0) {
+        return true;
+    }
+
+    log::info("vulkan: pipeline cache UUID changed, starting a fresh cache");
+
+    return false;
+}
+
+// Makes the device's pipeline cache from `data` when `use_cache`, else empty; when the driver
+// refuses the data, once more empty. False when no cache could be made.
+bool create_pipeline_cache(
+    const std::vector<char>& data, bool use_cache, const std::filesystem::path& path
+) {
     VkPipelineCacheCreateInfo cache{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
 
     // Hand the checked data to the driver as the cache's starting contents.
     if (use_cache) {
-        cache.initialDataSize = initial_data.size();
-        cache.pInitialData = initial_data.data();
+        cache.initialDataSize = data.size();
+        cache.pInitialData = data.data();
     }
 
-    // The driver may refuse the data even after the header check.
-    if (!check(
+    // The driver took the cache, with its data or empty.
+    if (check(
             vkCreatePipelineCache(g->device, &cache, nullptr, &g->pipeline_cache),
             "the pipeline cache"
         )) {
-        // Refused cached data: try once more with an empty cache.
+        // Say how much came from the file.
         if (use_cache) {
-            log::warn("vulkan: driver refused cached pipelines, starting a fresh cache");
-            cache.initialDataSize = 0;
-            cache.pInitialData = nullptr;
-
-            // An empty cache that still fails leaves the device with no pipeline cache.
-            if (!check(
-                    vkCreatePipelineCache(g->device, &cache, nullptr, &g->pipeline_cache),
-                    "the pipeline cache"
-                )) {
-                return false;
-            }
-        } else {
-            return false;
+            log::info(
+                "vulkan: loaded {} bytes of cached pipelines from {}", data.size(), path.string()
+            );
         }
-    } else if (use_cache) {
-        log::info(
-            "vulkan: loaded {} bytes of cached pipelines from {}",
-            initial_data.size(),
-            path.string()
-        );
+
+        return true;
     }
 
-    // The keys of the pipelines earlier runs made, for the pre-warm (R-10).
-    load_pipeline_manifest(path);
-    // What glslang made in earlier runs (R-12), beside the cache; none with the cache off.
+    // An empty cache that failed leaves the device with no pipeline cache.
+    if (!use_cache) {
+        return false;
+    }
+
+    // Refused cached data: try once more with an empty cache.
+    log::warn("vulkan: driver refused cached pipelines, starting a fresh cache");
+    cache.initialDataSize = 0;
+    cache.pInitialData = nullptr;
+    return check(
+        vkCreatePipelineCache(g->device, &cache, nullptr, &g->pipeline_cache), "the pipeline cache"
+    );
+}
+
+// Opens what glslang made in earlier runs (R-12), beside the pipeline cache at `path`; none with
+// the cache off.
+void open_spirv_cache(const std::filesystem::path& path) {
     std::filesystem::path spirv = path;
 
     spirv += path.empty() ? "" : ".spirv";
@@ -227,6 +239,22 @@ bool make_pipeline_cache() {
             "vulkan: SPIR-V cache {} is damaged or stale, starting a fresh one", spirv.string()
         );
     }
+}
+
+bool make_pipeline_cache() {
+    const std::filesystem::path path = pipeline_cache_file();
+    const std::vector<char> initial_data = read_saved_pipeline_cache(path);
+    // Check that the saved cache belongs to this device before the driver sees it.
+    const bool use_cache = pipeline_cache_matches(initial_data);
+
+    // No pipeline cache could be made.
+    if (!create_pipeline_cache(initial_data, use_cache, path)) {
+        return false;
+    }
+
+    // The keys of the pipelines earlier runs made, for the pre-warm (R-10).
+    load_pipeline_manifest(path);
+    open_spirv_cache(path);
 
     return true;
 }
@@ -349,15 +377,16 @@ bool layer_available(const char* name) {
     return false;
 }
 
-bool make_instance(const Config& config, bool validation, std::string& error) {
-    g->allow_present_id = config.present_id;
-    g->allow_gpu_breadcrumbs = env::value(env::Var::GpuBreadcrumbs)
-                                   ? env::flag(env::Var::GpuBreadcrumbs)
-                                   : config.gpu_breadcrumbs;
-    g->allow_present_wait = config.present_wait;
-    g->allow_latest_ready = config.fifo_latest_ready;
-    std::vector<const char*> extensions;
+namespace {
+
+// Puts into `extensions` the instance extensions the window's surface needs. False, with
+// `error` set, when SDL has no Vulkan surface here.
+bool add_window_extensions(
+    const Config& config, std::vector<const char*>& extensions, std::string& error
+) {
 #if defined(__ANDROID__)
+    (void)error;
+
     // Asked of the driver itself (a player's own driver is not the one SDL would load).
     if (config.window != nullptr) {
         extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
@@ -378,64 +407,132 @@ bool make_instance(const Config& config, bool validation, std::string& error) {
         extensions.assign(names, names + n);
     }
 #endif
+
+    return true;
+}
+
+// Whether GPU markers were asked for, in a build that has them.
+bool gpu_markers_asked() {
+#if defined(OPENRAC_GPU_MARKERS)
+    return env::flag(env::Var::GpuMarkers);
+#else
+    return false;
+#endif
+}
+
+// Adds `name` to `extensions` unless it is there already.
+void add_extension_once(std::vector<const char*>& extensions, const char* name) {
+    // Add the extension only once, in case the window's list already has it.
+    if (std::none_of(extensions.begin(), extensions.end(), [name](const char* listed) {
+            return std::strcmp(listed, name) == 0;
+        })) {
+        extensions.push_back(name);
+    }
+}
+
+// Turns on the optional instance extensions this driver offers, adding them to `extensions`;
+// returns the instance flags they need. A driver that carries out only part of Vulkan (MoltenVK,
+// on Metal) is listed by the loader only to an instance that asks for these.
+VkInstanceCreateFlags add_optional_instance_extensions(
+    const Config& config, std::vector<const char*>& extensions
+) {
+    VkInstanceCreateFlags flags = 0;
+    std::uint32_t n = 0;
+
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> offered(n);
+
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, offered.data());
+
+    // Turn on the optional instance extensions this driver offers.
+    for (const VkExtensionProperties& e : offered) {
+        // Portability enumeration lets the loader list drivers that carry out only part of
+        // Vulkan.
+        if (std::strcmp(e.extensionName, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0) {
+            extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+            flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+        }
+
+        // HDR output's colour spaces, only where the player may ask for it (Config): without
+        // it the surface offers what it always did.
+        if (config.hdr_colour_spaces && config.window != nullptr
+            && std::strcmp(e.extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0) {
+            extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+            g->hdr.colour_spaces = true;
+        }
+
+        // What VK_EXT_full_screen_exclusive needs (vkgl_device below, vkgl_present).
+        if (config.window != nullptr
+            && std::strcmp(e.extensionName, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
+                   == 0) {
+            add_extension_once(extensions, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+            g->surface_capabilities2 = true;
+        }
+    }
+
+    return flags;
+}
+
+// Makes the instance from `info`, through the outside owner when there is one (OpenXR:
+// xrCreateVulkanInstanceKHR), which adds what it needs.
+VkResult create_instance(const VkInstanceCreateInfo& info) {
+    // An outside owner adds what it needs to the instance.
+    if (g->setup.create_instance != nullptr) {
+        void* made = nullptr;
+
+        const auto r = static_cast<VkResult>(g->setup.create_instance(
+            g->setup.user, reinterpret_cast<void*>(vkGetInstanceProcAddr), &info, &made
+        ));
+
+        g->instance = static_cast<VkInstance>(made);
+        return r;
+    }
+
+    return vkCreateInstance(&info, nullptr, &g->instance);
+}
+
+// Sends the validation layer's warnings and errors to on_message through a debug messenger.
+void make_messenger() {
+    VkDebugUtilsMessengerCreateInfoEXT m{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+
+    m.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
+                        | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    m.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
+                    | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
+                    | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+    m.pfnUserCallback = on_message;
+    vkCreateDebugUtilsMessengerEXT(g->instance, &m, nullptr, &g->messenger);
+}
+
+}  // namespace
+
+bool make_instance(const Config& config, bool validation, std::string& error) {
+    g->allow_present_id = config.present_id;
+    g->allow_gpu_breadcrumbs = env::value(env::Var::GpuBreadcrumbs)
+                                   ? env::flag(env::Var::GpuBreadcrumbs)
+                                   : config.gpu_breadcrumbs;
+    g->allow_present_wait = config.present_wait;
+    g->allow_latest_ready = config.fifo_latest_ready;
+    std::vector<const char*> extensions;
+
+    // Without the window's extensions there can be no surface.
+    if (!add_window_extensions(config, extensions, error)) {
+        return false;
+    }
+
     std::vector<const char*> layers;
-    bool debug_utils = validation;
 
     // Validation is asked for: turn on the Khronos layer.
     if (validation) {
         layers.push_back("VK_LAYER_KHRONOS_validation");
     }
-#if defined(OPENRAC_GPU_MARKERS)
-    debug_utils |= env::flag(env::Var::GpuMarkers);
-#endif
+
     // Validation and GPU markers both need the debug utils extension.
-    if (debug_utils) {
+    if (validation || gpu_markers_asked()) {
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 
-    // A driver that carries out only part of Vulkan (MoltenVK, on Metal) is listed by the loader
-    // only to an instance that asks for these.
-    VkInstanceCreateFlags flags = 0;
-
-    {
-        std::uint32_t n = 0;
-        vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
-        std::vector<VkExtensionProperties> offered(n);
-        vkEnumerateInstanceExtensionProperties(nullptr, &n, offered.data());
-
-        // Turn on the optional instance extensions this driver offers.
-        for (const VkExtensionProperties& e : offered) {
-            // Portability enumeration lets the loader list drivers that carry out only part of
-            // Vulkan.
-            if (std::strcmp(e.extensionName, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0) {
-                extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-                flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-            }
-
-            // HDR output's colour spaces, only where the player may ask for it (Config): without
-            // it the surface offers what it always did.
-            if (config.hdr_colour_spaces && config.window != nullptr
-                && std::strcmp(e.extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0) {
-                extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
-                g->hdr.colour_spaces = true;
-            }
-
-            // What VK_EXT_full_screen_exclusive needs (vkgl_device below, vkgl_present).
-            if (config.window != nullptr
-                && std::strcmp(e.extensionName, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
-                       == 0) {
-                // Add the extension only once, in case the window's list already has it.
-                if (std::none_of(extensions.begin(), extensions.end(), [](const char* name) {
-                        return std::strcmp(name, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)
-                               == 0;
-                    })) {
-                    extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
-                }
-
-                g->surface_capabilities2 = true;
-            }
-        }
-    }
+    const VkInstanceCreateFlags flags = add_optional_instance_extensions(config, extensions);
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
 
     app.pApplicationName = "OpenRAC";
@@ -450,19 +547,7 @@ bool make_instance(const Config& config, bool validation, std::string& error) {
     info.enabledLayerCount = static_cast<std::uint32_t>(layers.size());
     info.ppEnabledLayerNames = layers.data();
     g->setup = config.setup;
-    VkResult r = VK_SUCCESS;
-
-    // An outside owner adds what it needs to the instance (OpenXR: xrCreateVulkanInstanceKHR).
-    if (g->setup.create_instance != nullptr) {
-        void* made = nullptr;
-
-        r = static_cast<VkResult>(g->setup.create_instance(
-            g->setup.user, reinterpret_cast<void*>(vkGetInstanceProcAddr), &info, &made
-        ));
-        g->instance = static_cast<VkInstance>(made);
-    } else {
-        r = vkCreateInstance(&info, nullptr, &g->instance);
-    }
+    const VkResult r = create_instance(info);
 
     // The instance is needed for everything after this; stop here without it.
     if (r != VK_SUCCESS || g->instance == VK_NULL_HANDLE) {
@@ -474,22 +559,92 @@ bool make_instance(const Config& config, bool validation, std::string& error) {
 
     // Validation messages reach on_message through a debug messenger.
     if (validation) {
-        VkDebugUtilsMessengerCreateInfoEXT m{
-            VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT
-        };
-        m.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
-                            | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-        m.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
-                        | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
-                        | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
-        m.pfnUserCallback = on_message;
-        vkCreateDebugUtilsMessengerEXT(g->instance, &m, nullptr, &g->messenger);
+        make_messenger();
     }
 
     return true;
 }
 
-bool pick_device(std::string& error) {
+namespace {
+
+// How the renderer ranks a kind of device: a discrete GPU beats an integrated one, which beats
+// any other kind, then a CPU device.
+int device_score(VkPhysicalDeviceType type) {
+    // Each kind's rank.
+    switch (type) {
+        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+            return 4;
+        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+            return 3;
+        case VK_PHYSICAL_DEVICE_TYPE_CPU:
+            return 1;
+        case VK_PHYSICAL_DEVICE_TYPE_OTHER:
+        case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+        case VK_PHYSICAL_DEVICE_TYPE_MAX_ENUM:
+        default:
+            return 2;
+    }
+}
+
+// Whether device `d`, with properties `p`, can run the renderer: Vulkan 1.3 with dynamic
+// rendering, which the renderer draws with.
+bool device_usable(VkPhysicalDevice d, const VkPhysicalDeviceProperties& p) {
+    // The renderer needs Vulkan 1.3.
+    if (p.apiVersion < VK_API_VERSION_1_3) {
+        return false;
+    }
+
+    VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+
+    f2.pNext = &f13;
+    vkGetPhysicalDeviceFeatures2(d, &f2);
+
+    return f13.dynamicRendering != VK_FALSE;
+}
+
+// The queue families of device `d`.
+std::vector<VkQueueFamilyProperties> queue_families(VkPhysicalDevice d) {
+    std::uint32_t n = 0;
+
+    vkGetPhysicalDeviceQueueFamilyProperties(d, &n, nullptr);
+    std::vector<VkQueueFamilyProperties> queues(n);
+
+    vkGetPhysicalDeviceQueueFamilyProperties(d, &n, queues.data());
+
+    return queues;
+}
+
+// The device's first queue family that draws and can show the window; none when no family can.
+std::optional<std::uint32_t> drawing_family(VkPhysicalDevice d) {
+    const std::vector<VkQueueFamilyProperties> queues = queue_families(d);
+
+    // Find the device's first queue family that draws and can show the window.
+    for (std::uint32_t i = 0; i < queues.size(); ++i) {
+        // The family cannot draw.
+        if ((queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) {
+            continue;
+        }
+
+        VkBool32 present = VK_TRUE;
+
+        // With a window, the family must also be able to show it.
+        if (g->surface != VK_NULL_HANDLE) {
+            vkGetPhysicalDeviceSurfaceSupportKHR(d, i, g->surface, &present);
+        }
+
+        // The family can show the window.
+        if (present != VK_FALSE) {
+            return i;
+        }
+    }
+
+    return std::nullopt;
+}
+
+// The devices the renderer may pick from: all of them, or only the one an outside owner names
+// (OpenXR's, where the headset is).
+std::vector<VkPhysicalDevice> candidate_devices() {
     std::uint32_t n = 0;
 
     vkEnumeratePhysicalDevices(g->instance, &n, nullptr);
@@ -497,7 +652,7 @@ bool pick_device(std::string& error) {
 
     vkEnumeratePhysicalDevices(g->instance, &n, devices.data());
 
-    // An outside owner names the device (OpenXR's, where the headset is): only it is considered.
+    // An outside owner names the device: only it is considered.
     if (g->setup.physical_device != nullptr) {
         // Use the device the owner names, when it names one.
         if (const auto chosen = static_cast<VkPhysicalDevice>(
@@ -507,70 +662,50 @@ bool pick_device(std::string& error) {
         }
     }
 
+    return devices;
+}
+
+// Notes the timestamp bits of the chosen queue, and logs whether the debug tools' GPU timers can
+// work on it (the vk_gpu_timestamps gauge).
+void note_timestamps() {
+    g->timestamp_bits = queue_families(g->physical).at(g->family).timestampValidBits;
+
+    // Whether the debug tools' GPU timers can work on this queue.
+    if (g->timestamp_bits != 0) {
+        log::info(
+            "vulkan: gpu timestamps: yes ({} valid bits, {} ns a tick)",
+            g->timestamp_bits,
+            g->properties.limits.timestampPeriod
+        );
+    } else {
+        log::info("vulkan: gpu timestamps: no (the queue keeps no timestamp bits)");
+    }
+}
+
+}  // namespace
+
+bool pick_device(std::string& error) {
     int best = -1;
 
     // Pick the best device that can run the renderer.
-    for (VkPhysicalDevice d : devices) {
+    for (VkPhysicalDevice d : candidate_devices()) {
         VkPhysicalDeviceProperties p{};
 
         vkGetPhysicalDeviceProperties(d, &p);
 
-        // The renderer needs Vulkan 1.3.
-        if (p.apiVersion < VK_API_VERSION_1_3) {
+        // A device that cannot run the renderer is skipped.
+        if (!device_usable(d, p)) {
             continue;
         }
 
-        VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-        VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        const std::optional<std::uint32_t> family = drawing_family(d);
+        const int score = device_score(p.deviceType);
 
-        f2.pNext = &f13;
-        vkGetPhysicalDeviceFeatures2(d, &f2);
-
-        // The renderer draws with dynamic rendering, so a device without it is skipped.
-        if (!f13.dynamicRendering) {
-            continue;
-        }
-
-        std::uint32_t qn = 0;
-
-        vkGetPhysicalDeviceQueueFamilyProperties(d, &qn, nullptr);
-        std::vector<VkQueueFamilyProperties> queues(qn);
-
-        vkGetPhysicalDeviceQueueFamilyProperties(d, &qn, queues.data());
-
-        // Find the device's first queue family that draws and can show the window.
-        for (std::uint32_t i = 0; i < qn; ++i) {
-            // The family cannot draw.
-            if ((queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) {
-                continue;
-            }
-
-            VkBool32 present = VK_TRUE;
-
-            // With a window, the family must also be able to show it.
-            if (g->surface != VK_NULL_HANDLE) {
-                vkGetPhysicalDeviceSurfaceSupportKHR(d, i, g->surface, &present);
-            }
-
-            // The family cannot show the window.
-            if (!present) {
-                continue;
-            }
-
-            const int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 4
-                              : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 3
-                              : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU            ? 1
-                                                                                       : 2;
-
-            // A discrete GPU beats an integrated one, which beats any other kind, then a CPU
-            // device.
-            if (score > best) {
-                best = score;
-                g->physical = d;
-                g->family = i;
-            }
-
-            break;
+        // The first better device with a family that draws and shows the window is taken.
+        if (family && score > best) {
+            best = score;
+            g->physical = d;
+            g->family = *family;
         }
     }
 
@@ -581,31 +716,88 @@ bool pick_device(std::string& error) {
     }
 
     vkGetPhysicalDeviceProperties(g->physical, &g->properties);
-    std::uint32_t families = 0;
-
-    vkGetPhysicalDeviceQueueFamilyProperties(g->physical, &families, nullptr);
-    std::vector<VkQueueFamilyProperties> queues(families);
-
-    vkGetPhysicalDeviceQueueFamilyProperties(g->physical, &families, queues.data());
-    g->timestamp_bits = queues.at(g->family).timestampValidBits;
-
-    // Whether the debug tools' GPU timers can work on this queue (the vk_gpu_timestamps gauge).
-    if (g->timestamp_bits != 0) {
-        log::info(
-            "vulkan: gpu timestamps: yes ({} valid bits, {} ns a tick)",
-            g->timestamp_bits,
-            g->properties.limits.timestampPeriod
-        );
-    } else {
-        log::info("vulkan: gpu timestamps: no (the queue keeps no timestamp bits)");
-    }
-
+    note_timestamps();
     vkGetPhysicalDeviceFeatures(g->physical, &g->features);
 
     return true;
 }
 
 namespace {
+
+// The extensions device `physical` offers.
+std::vector<VkExtensionProperties> device_extensions(VkPhysicalDevice physical) {
+    std::uint32_t n = 0;
+
+    vkEnumerateDeviceExtensionProperties(physical, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> offered(n);
+
+    vkEnumerateDeviceExtensionProperties(physical, nullptr, &n, offered.data());
+
+    return offered;
+}
+
+// The presentation features (R-09) the device has and Config allows.
+struct PresentAsk {
+    bool id = false;                    // VK_KHR_present_id.
+    bool wait = false;                  // VK_KHR_present_wait, only with present ids.
+    bool latest = false;                // The FIFO latest-ready present mode.
+    const char* latest_name = nullptr;  // Its extension: the KHR name or the older EXT one.
+};
+
+// Asks the device which presentation features it has, through the three structures given, and
+// returns those Config allows.
+PresentAsk ask_present_features(
+    VkPhysicalDevicePresentIdFeaturesKHR& present_id,
+    VkPhysicalDevicePresentWaitFeaturesKHR& present_wait,
+    VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR& latest_ready
+) {
+    const std::vector<VkExtensionProperties> offered = device_extensions(g->physical);
+
+    const auto has = [&offered](const char* name) {
+        return std::ranges::any_of(offered, [name](const VkExtensionProperties& e) {
+            return std::strcmp(e.extensionName, name) == 0;
+        });
+    };
+    PresentAsk ask;
+
+    ask.latest_name = has(VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME)
+                          ? VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME
+                          : VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME;
+    // What the device says of each feature.
+    present_id.pNext = &present_wait;
+    present_wait.pNext = &latest_ready;
+    VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+
+    query.pNext = &present_id;
+    vkGetPhysicalDeviceFeatures2(g->physical, &query);
+    ask.id = g->allow_present_id && has(VK_KHR_PRESENT_ID_EXTENSION_NAME)
+             && present_id.presentId == VK_TRUE;
+    ask.wait = ask.id && g->allow_present_wait && has(VK_KHR_PRESENT_WAIT_EXTENSION_NAME)
+               && present_wait.presentWait == VK_TRUE;
+    ask.latest = g->allow_latest_ready && has(ask.latest_name)
+                 && latest_ready.presentModeFifoLatestReady == VK_TRUE;
+
+    return ask;
+}
+
+// Adds the extensions of the presentation features `ask` holds, in the order they are linked.
+void add_present_extensions(std::vector<const char*>& extensions, const PresentAsk& ask) {
+    // Each feature's extension.
+    for (const auto& [asked, name] :
+         {std::pair{ask.id, VK_KHR_PRESENT_ID_EXTENSION_NAME},
+          std::pair{ask.wait, VK_KHR_PRESENT_WAIT_EXTENSION_NAME},
+          std::pair{ask.latest, ask.latest_name}}) {
+        // Only the extensions of the features asked for.
+        if (asked) {
+            extensions.push_back(name);
+        }
+    }
+}
+
+// Text for a yes or no in the log.
+const char* yes_no(bool value) {
+    return value ? "yes" : "no";
+}
 
 // Asks for the presentation extensions (R-09) the device offers and Config allows, adding their
 // names to `extensions` and setting their features: VK_KHR_present_id, VK_KHR_present_wait (only
@@ -628,89 +820,82 @@ void* present_features(
         return next;
     }
 
-    std::uint32_t n = 0;
+    const PresentAsk ask = ask_present_features(present_id, present_wait, latest_ready);
 
-    vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &n, nullptr);
-    std::vector<VkExtensionProperties> offered(n);
-
-    vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &n, offered.data());
-    const auto has = [&offered](const char* name) {
-        return std::ranges::any_of(offered, [name](const VkExtensionProperties& e) {
-            return std::strcmp(e.extensionName, name) == 0;
-        });
-    };
-    const char* latest_name = has(VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME)
-                                  ? VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME
-                                  : VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME;
-
-    // What the device says of each feature.
-    present_id.pNext = &present_wait;
-    present_wait.pNext = &latest_ready;
-    VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-
-    query.pNext = &present_id;
-    vkGetPhysicalDeviceFeatures2(g->physical, &query);
-    const bool id = g->allow_present_id && has(VK_KHR_PRESENT_ID_EXTENSION_NAME)
-                    && present_id.presentId == VK_TRUE;
-    const bool wait = id && g->allow_present_wait && has(VK_KHR_PRESENT_WAIT_EXTENSION_NAME)
-                      && present_wait.presentWait == VK_TRUE;
-    const bool latest = g->allow_latest_ready && has(latest_name)
-                        && latest_ready.presentModeFifoLatestReady == VK_TRUE;
     present_id = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
     present_wait = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
     latest_ready = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
-    void* head = nullptr;
-    void** tail = &head;
+    void* head = next;
 
-    // Present ids: each present numbered, for the waits.
-    if (id) {
-        extensions.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
-        present_id.presentId = VK_TRUE;
-        *tail = &present_id;
-        tail = &present_id.pNext;
-        g->present_id_enabled = true;
-    }
-
-    // Waits on a present id, which say when that present reached the screen.
-    if (wait) {
-        extensions.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
-        present_wait.presentWait = VK_TRUE;
-        *tail = &present_wait;
-        tail = &present_wait.pNext;
-        g->present_wait_enabled = true;
-    }
-
-    // The present mode that shows the latest frame at each refresh without tearing.
-    if (latest) {
-        extensions.push_back(latest_name);
+    // The present mode that shows the latest frame at each refresh without tearing; linked
+    // first, so it comes last in the chain.
+    if (ask.latest) {
         latest_ready.presentModeFifoLatestReady = VK_TRUE;
-        *tail = &latest_ready;
-        tail = &latest_ready.pNext;
+        latest_ready.pNext = head;
+        head = &latest_ready;
         g->latest_ready_enabled = true;
     }
 
-    *tail = next;
+    // Waits on a present id, which say when that present reached the screen.
+    if (ask.wait) {
+        present_wait.presentWait = VK_TRUE;
+        present_wait.pNext = head;
+        head = &present_wait;
+        g->present_wait_enabled = true;
+    }
+
+    // Present ids: each present numbered, for the waits.
+    if (ask.id) {
+        present_id.presentId = VK_TRUE;
+        present_id.pNext = head;
+        head = &present_id;
+        g->present_id_enabled = true;
+    }
+
+    add_present_extensions(extensions, ask);
 
     log::info(
         "vulkan: present ids {}, present waits {}, latest-ready mode {}",
-        id ? "yes" : "no",
-        wait ? "yes" : "no",
-        latest ? "yes" : "no"
+        yes_no(ask.id),
+        yes_no(ask.wait),
+        yes_no(ask.latest)
     );
 
     return head;
 }
 
-}  // namespace
+// What make_device asks of the device: its features, linked from f13 through pNext, and the
+// extensions. Its structures point at each other, so it stays where it was made.
+struct DeviceAsk {
+    VkPhysicalDeviceFeatures features{};  // The Vulkan 1.0 features.
+    VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+    VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    VkPhysicalDeviceFaultFeaturesEXT fault{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
+    // Pipelines linked from parts at a draw.
+    VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT library{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT
+    };
+    // Shader statistics.
+    VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR executables{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR
+    };
+    // The presentation features (present_features).
+    VkPhysicalDevicePresentIdFeaturesKHR present_id{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR
+    };
+    VkPhysicalDevicePresentWaitFeaturesKHR present_wait{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR
+    };
+    VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR latest_ready{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR
+    };
+    std::vector<const char*> extensions;  // The device extensions asked for.
+};
 
-bool make_device(std::string& error) {
-    const float priority = 1.0f;
-    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
-
-    queue.queueFamilyIndex = g->family;
-    queue.queueCount = 1;
-    queue.pQueuePriorities = &priority;
-    VkPhysicalDeviceFeatures features{};
+// The Vulkan 1.0 features the renderer uses, of those the device has; `g` keeps them.
+void ask_core_features(DeviceAsk& ask) {
+    VkPhysicalDeviceFeatures& features = ask.features;
 
     features.fillModeNonSolid = g->features.fillModeNonSolid;
     features.samplerAnisotropy = g->features.samplerAnisotropy;
@@ -734,44 +919,11 @@ bool make_device(std::string& error) {
     features.fragmentStoresAndAtomics = g->features.fragmentStoresAndAtomics;
 #endif
     g->features = features;
-    VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+}
 
-    f13.dynamicRendering = VK_TRUE;
-    VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
-    VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-    VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-
-    available.pNext = &f11;
-    VkPhysicalDeviceVulkan13Features supported13{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
-    };
-    f11.pNext = &f12;
-    f12.pNext = &supported13;
-    vkGetPhysicalDeviceFeatures2(g->physical, &available);
-    // Narrowed storage descriptors must bound dynamic shader indexing when supported.
-    features.robustBufferAccess = available.features.robustBufferAccess;
-    g->features.robustBufferAccess = features.robustBufferAccess;
-    f13.synchronization2 = supported13.synchronization2;
-    g->synchronization2 = f13.synchronization2 == VK_TRUE;
-    g->astc_hdr = supported13.textureCompressionASTC_HDR;
-    f13.textureCompressionASTC_HDR = supported13.textureCompressionASTC_HDR;
-    // shaderFloat16 is core in Vulkan 1.2; storage16BitAccess is a separate feature and is not
-    // needed.
-    g->shader_float16 = f12.shaderFloat16
-                        && renderer::render_opt::enabled(renderer::render_opt::Opt::ShaderFloat16);
-    // The vendor FSR half path also uses native 16-bit integer indexing. No 16-bit storage is
-    // enabled.
-    features.shaderInt16 = g->shader_float16 && available.features.shaderInt16;
-    g->features.shaderInt16 = features.shaderInt16;
-    // Arm ASR's prebuilt shaders also use subgroup operations on their 16-bit values.
-    g->subgroup_extended_types = g->shader_float16 && f12.shaderSubgroupExtendedTypes;
-    g->viewport_index_supported = features.multiViewport && f12.shaderOutputViewportIndex;
-    // Vulkan 1.3 made extended dynamic state core, with no feature to ask for (documented: the
-    // Vulkan 1.3 promotion of VK_EXT_extended_dynamic_state); the device was chosen for 1.3.
-    g->extended_dynamic_state = g->properties.apiVersion >= VK_API_VERSION_1_3;
-    g->bindless_supported =
-        f11.shaderDrawParameters && f12.shaderSampledImageArrayNonUniformIndexing
-        && f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingPartiallyBound;
+// The most material textures one descriptor set may index, from the device's update-after-bind
+// limits less 32 for the other bindings; 0 when the limits leave too few.
+std::uint32_t material_texture_capacity() {
     VkPhysicalDeviceDescriptorIndexingProperties indexing{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES
     };
@@ -785,232 +937,337 @@ bool make_device(std::string& error) {
          indexing.maxDescriptorSetUpdateAfterBindSamplers,
          indexing.maxDescriptorSetUpdateAfterBindSampledImages}
     );
-    g->material_texture_capacity = limit > 32 ? std::min(1024u, limit - 32u) : 0;
-    g->bindless_supported = g->bindless_supported && g->material_texture_capacity >= 16;
-    f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
-    f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-    f12.shaderFloat16 = g->shader_float16 ? VK_TRUE : VK_FALSE;
-    f12.shaderSubgroupExtendedTypes = g->subgroup_extended_types ? VK_TRUE : VK_FALSE;
-    f12.shaderOutputViewportIndex = g->viewport_index_supported ? VK_TRUE : VK_FALSE;
-    f13.pNext = &f11;
-    f11.pNext = &f12;
+
+    return limit > 32 ? std::min(1024u, limit - 32u) : 0;
+}
+
+// Reads the Vulkan 1.1, 1.2 and 1.3 features the device has into `ask`'s f11 and f12 and notes
+// in `g` what the renderer can use of them; f13 asks for dynamic rendering, synchronization2 and
+// ASTC HDR where the device has them.
+void query_versioned_features(DeviceAsk& ask) {
+    VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+
+    VkPhysicalDeviceVulkan13Features supported13{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
+    };
+
+    ask.f13.dynamicRendering = VK_TRUE;
+    available.pNext = &ask.f11;
+    ask.f11.pNext = &ask.f12;
+    ask.f12.pNext = &supported13;
+    vkGetPhysicalDeviceFeatures2(g->physical, &available);
+    // Narrowed storage descriptors must bound dynamic shader indexing when supported.
+    ask.features.robustBufferAccess = available.features.robustBufferAccess;
+    g->features.robustBufferAccess = ask.features.robustBufferAccess;
+    ask.f13.synchronization2 = supported13.synchronization2;
+    g->synchronization2 = ask.f13.synchronization2 == VK_TRUE;
+    g->astc_hdr = supported13.textureCompressionASTC_HDR;
+    ask.f13.textureCompressionASTC_HDR = supported13.textureCompressionASTC_HDR;
+    // shaderFloat16 is core in Vulkan 1.2; storage16BitAccess is a separate feature and is not
+    // needed.
+    g->shader_float16 = ask.f12.shaderFloat16
+                        && renderer::render_opt::enabled(renderer::render_opt::Opt::ShaderFloat16);
+    // The vendor FSR half path also uses native 16-bit integer indexing. No 16-bit storage is
+    // enabled.
+    ask.features.shaderInt16 = g->shader_float16 && available.features.shaderInt16;
+    g->features.shaderInt16 = ask.features.shaderInt16;
+    // Arm ASR's prebuilt shaders also use subgroup operations on their 16-bit values.
+    g->subgroup_extended_types = g->shader_float16 && ask.f12.shaderSubgroupExtendedTypes;
+    g->viewport_index_supported = ask.features.multiViewport && ask.f12.shaderOutputViewportIndex;
+    // Vulkan 1.3 made extended dynamic state core, with no feature to ask for (documented: the
+    // Vulkan 1.3 promotion of VK_EXT_extended_dynamic_state); the device was chosen for 1.3.
+    g->extended_dynamic_state = g->properties.apiVersion >= VK_API_VERSION_1_3;
+    g->bindless_supported = ask.f11.shaderDrawParameters
+                            && ask.f12.shaderSampledImageArrayNonUniformIndexing
+                            && ask.f12.descriptorBindingSampledImageUpdateAfterBind
+                            && ask.f12.descriptorBindingPartiallyBound;
+}
+
+// Asks in `ask`'s f11 and f12, linked after f13, for the Vulkan 1.1 and 1.2 features the
+// renderer uses where `g` found them.
+void ask_versioned_features(DeviceAsk& ask) {
+    ask.f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+    ask.f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    ask.f12.shaderFloat16 = g->shader_float16 ? VK_TRUE : VK_FALSE;
+    ask.f12.shaderSubgroupExtendedTypes = g->subgroup_extended_types ? VK_TRUE : VK_FALSE;
+    ask.f12.shaderOutputViewportIndex = g->viewport_index_supported ? VK_TRUE : VK_FALSE;
+    ask.f13.pNext = &ask.f11;
+    ask.f11.pNext = &ask.f12;
 
     // Bindless material textures need these four features, which the check above found.
     if (g->bindless_supported) {
-        f11.shaderDrawParameters = VK_TRUE;
-        f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-        f12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
-        f12.descriptorBindingPartiallyBound = VK_TRUE;
-        f13.pNext = &f11;
-        f11.pNext = &f12;
+        ask.f11.shaderDrawParameters = VK_TRUE;
+        ask.f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+        ask.f12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+        ask.f12.descriptorBindingPartiallyBound = VK_TRUE;
     }
+}
 
-    std::vector<const char*> extensions;
+// Device fault reports say what went wrong after a lost device, where the driver can give them:
+// asks for the extension and its feature, linked after f12, when the feature is there too.
+void ask_device_fault(DeviceAsk& ask) {
+    VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
 
-    // Only a device that shows a window needs a swapchain.
-    if (g->surface != VK_NULL_HANDLE) {
-        extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    query.pNext = &ask.fault;
+    vkGetPhysicalDeviceFeatures2(g->physical, &query);
+
+    // The extension alone is not enough; the feature must be there too. Vendor dumps are left
+    // off.
+    if (ask.fault.deviceFault) {
+        ask.extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
+        ask.fault.deviceFaultVendorBinary = VK_FALSE;
+        ask.fault.pNext = ask.f12.pNext;
+        ask.f12.pNext = &ask.fault;
+        g->device_fault_enabled = true;
     }
+}
 
-    VkPhysicalDeviceFaultFeaturesEXT fault{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
-
+// Asks for offered extension `name` when the renderer can use it.
+void ask_offered_extension(DeviceAsk& ask, const char* name) {
     // A driver that offers it (MoltenVK) must be told the application knows it carries out only
     // part of Vulkan. What it leaves out (point polygons, wide lines, cull distances, logic ops)
     // the renderer does not use; triangle fans it has.
-    {
-        constexpr const char* kPortabilitySubset = "VK_KHR_portability_subset";  // vulkan_beta.h
-        std::uint32_t n = 0;
-        vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &n, nullptr);
-        std::vector<VkExtensionProperties> offered(n);
-        vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &n, offered.data());
+    constexpr const char* kPortabilitySubset = "VK_KHR_portability_subset";  // vulkan_beta.h
+    // Windows only (vulkan_win32.h): a driver may otherwise make a window covering the display
+    // exclusive full screen; the swapchain says it must not (vkgl_present.cpp).
+    constexpr const char* kFullScreenExclusive = "VK_EXT_full_screen_exclusive";
 
-        // Turn on the optional device extensions this device offers.
-        for (const VkExtensionProperties& e : offered) {
+    const auto is = [name](const char* other) {
+        return std::strcmp(name, other) == 0;
+    };
+
 #ifdef OPENRAC_TRACY
-            // Tracy lines up GPU and CPU times through calibrated timestamps.
-            if (std::strcmp(e.extensionName, VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) == 0) {
-                extensions.push_back(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
-            }
+    // Tracy lines up GPU and CPU times through calibrated timestamps.
+    if (is(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
+        ask.extensions.push_back(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
+    }
 #endif
-            // The device carries out only part of Vulkan and must be told the renderer knows it.
-            if (std::strcmp(e.extensionName, kPortabilitySubset) == 0) {
-                extensions.push_back(kPortabilitySubset);
+    // The device carries out only part of Vulkan and must be told the renderer knows it.
+    if (is(kPortabilitySubset)) {
+        ask.extensions.push_back(kPortabilitySubset);
+    }
+
+    // Device fault reports, where the driver can give them.
+    if (is(VK_EXT_DEVICE_FAULT_EXTENSION_NAME)) {
+        ask_device_fault(ask);
+    }
+
+    // GPU breadcrumbs (AMD buffer markers or NVIDIA checkpoints) when they are allowed.
+    if (g->allow_gpu_breadcrumbs) {
+        // Check each of the two breadcrumb extensions by name.
+        for (const char* breadcrumbs :
+             {VK_AMD_BUFFER_MARKER_EXTENSION_NAME,
+              VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME}) {
+            // Take whichever of the two this driver offers.
+            if (is(breadcrumbs)) {
+                ask.extensions.push_back(breadcrumbs);
             }
-
-            // Device fault reports say what went wrong after a lost device, where the driver can
-            // give them.
-            if (std::strcmp(e.extensionName, VK_EXT_DEVICE_FAULT_EXTENSION_NAME) == 0) {
-                VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-
-                query.pNext = &fault;
-                vkGetPhysicalDeviceFeatures2(g->physical, &query);
-
-                // The extension alone is not enough; the feature must be there too. Vendor dumps
-                // are left off.
-                if (fault.deviceFault) {
-                    extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
-                    fault.deviceFaultVendorBinary = VK_FALSE;
-                    fault.pNext = f12.pNext;
-                    f12.pNext = &fault;
-                    g->device_fault_enabled = true;
-                }
-            }
-
-            // GPU breadcrumbs (AMD buffer markers or NVIDIA checkpoints) when they are allowed.
-            if (g->allow_gpu_breadcrumbs) {
-                // Check each of the two breadcrumb extensions by name.
-                for (const char* name :
-                     {VK_AMD_BUFFER_MARKER_EXTENSION_NAME,
-                      VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME}) {
-                    // Take whichever of the two this driver offers.
-                    if (std::strcmp(e.extensionName, name) == 0) {
-                        extensions.push_back(name);
-                    }
-                }
-            }
-
-            // The HDR screen's metadata (hdr_output.cpp), with HDR's colour spaces only.
-            if (g->hdr.colour_spaces
-                && std::strcmp(e.extensionName, VK_EXT_HDR_METADATA_EXTENSION_NAME) == 0) {
-                extensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
-                g->hdr.metadata = true;
-            }
-
-            // Windows only (vulkan_win32.h): a driver may otherwise make a window covering the
-            // display exclusive full screen; the swapchain says it must not (vkgl_present.cpp).
-            constexpr const char* kFullScreenExclusive = "VK_EXT_full_screen_exclusive";
-
-            // It needs VK_KHR_get_surface_capabilities2 on the instance.
-            if (g->surface_capabilities2
-                && std::strcmp(e.extensionName, kFullScreenExclusive) == 0) {
-                extensions.push_back(kFullScreenExclusive);
-                g->no_exclusive_full_screen = true;
-            }
-        }
-
-        // The same operations under two names: the EXT one where offered, which more tools know.
-        for (const char* name :
-             {VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME}) {
-            const bool offers = std::any_of(offered.begin(), offered.end(), [&](const auto& e) {
-                return std::strcmp(e.extensionName, name) == 0;
-            });
-
-            // Take the first name offered, the EXT one before the KHR one.
-            if (offers && !g->load_store_none) {
-                extensions.push_back(name);
-                g->load_store_none = true;
-            }
-        }
-
-        // Shader statistics for profiling on a device (OPENRAC_VK_PIPELINE_STATS).
-        g->pipeline_stats =
-            env::flag(env::Var::VkPipelineStats)
-            && std::ranges::any_of(offered, [](const VkExtensionProperties& e) {
-                   return std::strcmp(
-                              e.extensionName, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME
-                          )
-                          == 0;
-               });
-
-        // Statistics were asked for and the device can give them.
-        if (g->pipeline_stats) {
-            extensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
         }
     }
 
-    // Pipelines linked from parts at a draw (vk-pipeline-library), where the device links them
-    // fast. Desktop drivers only for now: the phones' drivers carry the extension unevenly.
-    VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT library{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT
-    };
+    // The HDR screen's metadata (hdr_output.cpp), with HDR's colour spaces only.
+    if (g->hdr.colour_spaces && is(VK_EXT_HDR_METADATA_EXTENSION_NAME)) {
+        ask.extensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
+        g->hdr.metadata = true;
+    }
+
+    // It needs VK_KHR_get_surface_capabilities2 on the instance.
+    if (g->surface_capabilities2 && is(kFullScreenExclusive)) {
+        ask.extensions.push_back(kFullScreenExclusive);
+        g->no_exclusive_full_screen = true;
+    }
+}
+
+// Whether `offered` names extension `name`.
+bool offers_extension(const std::vector<VkExtensionProperties>& offered, const char* name) {
+    return std::ranges::any_of(offered, [name](const VkExtensionProperties& e) {
+        return std::strcmp(e.extensionName, name) == 0;
+    });
+}
+
+// Asks for the optional device extensions this device offers.
+void ask_optional_extensions(DeviceAsk& ask) {
+    const std::vector<VkExtensionProperties> offered = device_extensions(g->physical);
+
+    // Turn on the optional device extensions this device offers.
+    for (const VkExtensionProperties& e : offered) {
+        ask_offered_extension(ask, e.extensionName);
+    }
+
+    // The same operations under two names: the EXT one where offered, which more tools know.
+    for (const char* name :
+         {VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME, VK_KHR_LOAD_STORE_OP_NONE_EXTENSION_NAME}) {
+        // Take the first name offered, the EXT one before the KHR one.
+        if (offers_extension(offered, name) && !g->load_store_none) {
+            ask.extensions.push_back(name);
+            g->load_store_none = true;
+        }
+    }
+
+    // Shader statistics for profiling on a device (OPENRAC_VK_PIPELINE_STATS).
+    g->pipeline_stats =
+        env::flag(env::Var::VkPipelineStats)
+        && offers_extension(offered, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+
+    // Statistics were asked for and the device can give them.
+    if (g->pipeline_stats) {
+        ask.extensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+    }
+}
+
+// Pipelines linked from parts at a draw (vk-pipeline-library), where the device links them fast:
+// asks for both extensions and the feature, linked after f12. Desktop drivers only for now: the
+// phones' drivers carry the extension unevenly.
+void ask_pipeline_library(DeviceAsk& ask) {
     g->libraries.enabled = false;
 #if !defined(__ANDROID__)
-    {
-        std::uint32_t n = 0;
-        vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &n, nullptr);
-        std::vector<VkExtensionProperties> offered(n);
-        vkEnumerateDeviceExtensionProperties(g->physical, nullptr, &n, offered.data());
-        const auto has = [&offered](const char* name) {
-            return std::ranges::any_of(offered, [name](const VkExtensionProperties& e) {
-                return std::strcmp(e.extensionName, name) == 0;
-            });
-        };
-        VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT fast{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT
-        };
-        VkPhysicalDeviceProperties2 asked{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-        asked.pNext = &fast;
-        VkPhysicalDeviceFeatures2 offers{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-        offers.pNext = &library;
-        const bool named = has(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME)
-                           && has(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME);
+    const std::vector<VkExtensionProperties> offered = device_extensions(g->physical);
 
-        // Ask for the library features and their fast linking only when both extensions are there.
-        if (named) {
-            vkGetPhysicalDeviceFeatures2(g->physical, &offers);
-            vkGetPhysicalDeviceProperties2(g->physical, &asked);
-        }
+    VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT fast{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT
+    };
+    VkPhysicalDeviceProperties2 asked{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
 
-        // Linking that is not fast would only move the compile, so it is not taken.
-        if (named && library.graphicsPipelineLibrary == VK_TRUE
-            && fast.graphicsPipelineLibraryFastLinking == VK_TRUE && g->extended_dynamic_state) {
-            extensions.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
-            extensions.push_back(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME);
-            library = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
-            library.graphicsPipelineLibrary = VK_TRUE;
-            library.pNext = f12.pNext;
-            f12.pNext = &library;
-            g->libraries.enabled = true;
-        }
+    asked.pNext = &fast;
+    VkPhysicalDeviceFeatures2 offers{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+
+    offers.pNext = &ask.library;
+    const bool named =
+        offers_extension(offered, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME)
+        && offers_extension(offered, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME);
+
+    // Ask for the library features and their fast linking only when both extensions are there.
+    if (named) {
+        vkGetPhysicalDeviceFeatures2(g->physical, &offers);
+        vkGetPhysicalDeviceProperties2(g->physical, &asked);
+    }
+
+    // Linking that is not fast would only move the compile, so it is not taken.
+    if (named && ask.library.graphicsPipelineLibrary == VK_TRUE
+        && fast.graphicsPipelineLibraryFastLinking == VK_TRUE && g->extended_dynamic_state) {
+        ask.extensions.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
+        ask.extensions.push_back(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME);
+        ask.library = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
+        ask.library.graphicsPipelineLibrary = VK_TRUE;
+        ask.library.pNext = ask.f12.pNext;
+        ask.f12.pNext = &ask.library;
+        g->libraries.enabled = true;
     }
 #endif
-    log::info(
-        "vulkan: pipelines linked from parts at a draw: {}", g->libraries.enabled ? "yes" : "no"
-    );
-    VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR executables{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR
-    };
+    log::info("vulkan: pipelines linked from parts at a draw: {}", yes_no(g->libraries.enabled));
+}
 
-    // Shader statistics need the executable properties feature turned on too.
+// Shader statistics need the executable properties feature turned on too, linked after f12.
+void ask_pipeline_executables(DeviceAsk& ask) {
+    // Only when statistics were asked for and the device can give them.
     if (g->pipeline_stats) {
-        executables.pipelineExecutableInfo = VK_TRUE;
-        executables.pNext = f12.pNext;
-        f12.pNext = &executables;
+        ask.executables.pipelineExecutableInfo = VK_TRUE;
+        ask.executables.pNext = ask.f12.pNext;
+        ask.f12.pNext = &ask.executables;
         log::info("vulkan: pipeline shader statistics are logged (OPENRAC_VK_PIPELINE_STATS)");
     }
+}
 
-    VkPhysicalDevicePresentIdFeaturesKHR present_id{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR
-    };
-    VkPhysicalDevicePresentWaitFeaturesKHR present_wait{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR
-    };
-    VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR latest_ready{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR
-    };
-    void* const features_chain =
-        present_features(extensions, present_id, present_wait, latest_ready, &f13);
+// Makes the device from `info`, through the outside owner when there is one (OpenXR:
+// xrCreateVulkanDeviceKHR), which adds what it needs.
+VkResult create_device(const VkDeviceCreateInfo& info) {
+    // An outside owner adds what it needs to the device.
+    if (g->setup.create_device != nullptr) {
+        void* made = nullptr;
+
+        const auto r = static_cast<VkResult>(g->setup.create_device(
+            g->setup.user, reinterpret_cast<void*>(vkGetInstanceProcAddr), g->physical, &info, &made
+        ));
+
+        g->device = static_cast<VkDevice>(made);
+        return r;
+    }
+
+    return vkCreateDevice(g->physical, &info, nullptr, &g->device);
+}
+
+// Makes the memory allocator every image and buffer is made through. False when it cannot be
+// made.
+bool make_allocator() {
+    VmaAllocatorCreateInfo alloc{};
+
+    alloc.vulkanApiVersion = VK_API_VERSION_1_3;
+    alloc.physicalDevice = g->physical;
+    alloc.device = g->device;
+    alloc.instance = g->instance;
+    VmaVulkanFunctions functions{};
+
+    vmaImportVulkanFunctionsFromVolk(&alloc, &functions);
+    alloc.pVulkanFunctions = &functions;
+
+    return check(vmaCreateAllocator(&alloc, &g->allocator), "the memory allocator");
+}
+
+// Whether the device can draw depth and stencil to format `f`.
+bool depth_attachment(VkFormat f) {
+    VkFormatProperties p{};
+
+    vkGetPhysicalDeviceFormatProperties(g->physical, f, &p);
+    return (p.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
+}
+
+// Chooses the depth formats: D24S8 where the device can draw to it, else D32S8; the float depth
+// format D32S8, else the one chosen.
+void choose_depth_formats() {
+    g->float_depth_format = g->depth_format = VK_FORMAT_D32_SFLOAT_S8_UINT;
+
+    // Use D24S8 where the device can draw to it, else D32S8.
+    for (const VkFormat f : {VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT}) {
+        // The first format the device can draw depth and stencil to wins.
+        if (depth_attachment(f)) {
+            g->depth_format = f;
+            break;
+        }
+    }
+
+    // Without a D32S8 attachment, the float depth format falls back to the one chosen above.
+    if (!depth_attachment(VK_FORMAT_D32_SFLOAT_S8_UINT)) {
+        g->float_depth_format = g->depth_format;
+    }
+}
+
+}  // namespace
+
+bool make_device(std::string& error) {
+    const float priority = 1.0f;
+    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+
+    queue.queueFamilyIndex = g->family;
+    queue.queueCount = 1;
+    queue.pQueuePriorities = &priority;
+    DeviceAsk ask;
+
+    ask_core_features(ask);
+    query_versioned_features(ask);
+    g->material_texture_capacity = material_texture_capacity();
+    g->bindless_supported = g->bindless_supported && g->material_texture_capacity >= 16;
+    ask_versioned_features(ask);
+
+    // Only a device that shows a window needs a swapchain.
+    if (g->surface != VK_NULL_HANDLE) {
+        ask.extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    }
+
+    ask_optional_extensions(ask);
+    ask_pipeline_library(ask);
+    ask_pipeline_executables(ask);
+    const void* const features_chain = present_features(
+        ask.extensions, ask.present_id, ask.present_wait, ask.latest_ready, &ask.f13
+    );
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
 
     info.pNext = features_chain;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queue;
-    info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
-    info.ppEnabledExtensionNames = extensions.data();
-    info.pEnabledFeatures = &features;
-    VkResult r = VK_SUCCESS;
-
-    // An outside owner adds what it needs to the device (OpenXR: xrCreateVulkanDeviceKHR).
-    if (g->setup.create_device != nullptr) {
-        void* made = nullptr;
-
-        r = static_cast<VkResult>(g->setup.create_device(
-            g->setup.user, reinterpret_cast<void*>(vkGetInstanceProcAddr), g->physical, &info, &made
-        ));
-        g->device = static_cast<VkDevice>(made);
-    } else {
-        r = vkCreateDevice(g->physical, &info, nullptr, &g->device);
-    }
+    info.enabledExtensionCount = static_cast<std::uint32_t>(ask.extensions.size());
+    info.ppEnabledExtensionNames = ask.extensions.data();
+    info.pEnabledFeatures = &ask.features;
+    const VkResult r = create_device(info);
 
     // Nothing after this can run without a device.
     if (r != VK_SUCCESS || g->device == VK_NULL_HANDLE) {
@@ -1025,129 +1282,94 @@ bool make_device(std::string& error) {
     volkLoadDevice(g->device);
     vkGetDeviceQueue(g->device, g->family, 0, &g->queue);
 
-    VmaAllocatorCreateInfo alloc{};
-
-    alloc.vulkanApiVersion = VK_API_VERSION_1_3;
-    alloc.physicalDevice = g->physical;
-    alloc.device = g->device;
-    alloc.instance = g->instance;
-    VmaVulkanFunctions functions{};
-
-    vmaImportVulkanFunctionsFromVolk(&alloc, &functions);
-    alloc.pVulkanFunctions = &functions;
-
     // All images and buffers are made through the allocator.
-    if (!check(vmaCreateAllocator(&alloc, &g->allocator), "the memory allocator")) {
+    if (!make_allocator()) {
         error = "no memory allocator";
         return false;
     }
 
     setup_gpu_breadcrumbs();
-    g->float_depth_format = g->depth_format = VK_FORMAT_D32_SFLOAT_S8_UINT;
-
-    // Use D24S8 where the device can draw to it, else D32S8.
-    for (const VkFormat f : {VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT}) {
-        VkFormatProperties p{};
-
-        vkGetPhysicalDeviceFormatProperties(g->physical, f, &p);
-
-        // The first format the device can draw depth and stencil to wins.
-        if ((p.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0) {
-            g->depth_format = f;
-            break;
-        }
-    }
-
-    {
-        VkFormatProperties p{};
-        vkGetPhysicalDeviceFormatProperties(g->physical, VK_FORMAT_D32_SFLOAT_S8_UINT, &p);
-
-        // Without a D32S8 attachment, the float depth format falls back to the one chosen above.
-        if ((p.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) == 0) {
-            g->float_depth_format = g->depth_format;
-        }
-    }
+    choose_depth_formats();
 
     return make_pipeline_cache();
 }
 
-bool make_frames() {
-    // Make each frame's upload ring, query pools, command pool and command buffers.
-    for (Frame& f : g->frames) {
-        // The frame's upload ring could not be reserved.
-        if (!reserve_upload_ring(f)) {
-            return false;
-        }
+namespace {
 
-        // GPU timers only where the queue keeps timestamp bits.
-        if (g->timestamp_bits) {
-            VkQueryPoolCreateInfo queries{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-
-            queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
-            queries.queryCount = kTimestamps;
-
-            // A pool that cannot be made stops the setup.
-            if (!check(
-                    vkCreateQueryPool(g->device, &queries, nullptr, &f.timestamps), "timestamp pool"
-                )) {
-                return false;
-            }
-        }
-
-        // The timed passes' fragment counts, where the device has pipeline statistics.
-        if (g->timestamp_bits && g->features.pipelineStatisticsQuery) {
-            VkQueryPoolCreateInfo queries{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-
-            queries.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
-            queries.queryCount = kTimestamps / 2;
-            queries.pipelineStatistics =
-                VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT;
-
-            // A pool that cannot be made stops the setup.
-            if (!check(
-                    vkCreateQueryPool(g->device, &queries, nullptr, &f.fragments), "fragment pool"
-                )) {
-                return false;
-            }
-        }
-
-        VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-
-        pool.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-        pool.queueFamilyIndex = g->family;
-
-        // Each frame records into a command pool of its own.
-        if (!check(vkCreateCommandPool(g->device, &pool, nullptr, &f.pool), "a command pool")) {
-            return false;
-        }
-
-        VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-
-        alloc.commandPool = f.pool;
-        alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        alloc.commandBufferCount = 2;
-        VkCommandBuffer buffers[2];
-
-        // One buffer for the uploads and one for the frame's drawing.
-        if (!check(vkAllocateCommandBuffers(g->device, &alloc, buffers), "command buffers")) {
-            return false;
-        }
-
-        f.upload = buffers[0];
-        f.main = buffers[1];
-        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-
-        fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        vkCreateFence(g->device, &fence, nullptr, &f.fence);
-        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-
-        vkCreateSemaphore(g->device, &semaphore, nullptr, &f.acquired);
+// Makes frame `f`'s query pools: GPU timers where the queue keeps timestamp bits, and the timed
+// passes' fragment counts where the device has pipeline statistics too. False when a pool cannot
+// be made.
+bool make_frame_queries(Frame& f) {
+    // No timestamp bits: no timers and no counts.
+    if (!g->timestamp_bits) {
+        return true;
     }
+
+    VkQueryPoolCreateInfo queries{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+
+    queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    queries.queryCount = kTimestamps;
+
+    // A pool that cannot be made stops the setup.
+    if (!check(vkCreateQueryPool(g->device, &queries, nullptr, &f.timestamps), "timestamp pool")) {
+        return false;
+    }
+
+    // The timed passes' fragment counts, where the device has pipeline statistics.
+    if (!g->features.pipelineStatisticsQuery) {
+        return true;
+    }
+
+    VkQueryPoolCreateInfo statistics{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+
+    statistics.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
+    statistics.queryCount = kTimestamps / 2;
+    statistics.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT;
+
+    return check(vkCreateQueryPool(g->device, &statistics, nullptr, &f.fragments), "fragment pool");
+}
+
+// Makes frame `f`'s command pool, its two command buffers (the uploads' and the drawing's), its
+// fence, signalled, and its acquire semaphore. False when the pool or buffers cannot be made.
+bool make_frame_commands(Frame& f) {
+    VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+
+    pool.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    pool.queueFamilyIndex = g->family;
+
+    // Each frame records into a command pool of its own.
+    if (!check(vkCreateCommandPool(g->device, &pool, nullptr, &f.pool), "a command pool")) {
+        return false;
+    }
+
+    VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+
+    alloc.commandPool = f.pool;
+    alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    alloc.commandBufferCount = 2;
+    std::array<VkCommandBuffer, 2> buffers{};
+
+    // One buffer for the uploads and one for the frame's drawing.
+    if (!check(vkAllocateCommandBuffers(g->device, &alloc, buffers.data()), "command buffers")) {
+        return false;
+    }
+
+    f.upload = buffers[0];
+    f.main = buffers[1];
+    VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+
+    fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    vkCreateFence(g->device, &fence, nullptr, &f.fence);
+    const VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+
+    vkCreateSemaphore(g->device, &semaphore, nullptr, &f.acquired);
 
     return true;
 }
 
-bool make_dummies() {
+// Makes the buffer that stands in for unbound vertex, uniform and texel buffers: zeros, with
+// (0, 0, 0, 1) as floats and as integers, and a texel view per format a shader may read it as.
+bool make_dummy_buffer() {
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 
     info.size = 512;
@@ -1194,6 +1416,29 @@ bool make_dummies() {
         v.format = formats[i];
         v.range = 256;
         vkCreateBufferView(g->device, &v, nullptr, &g->dummy_views[i]);
+    }
+
+    return true;
+}
+
+}  // namespace
+
+bool make_frames() {
+    // Make each frame's upload ring, query pools, command pool and command buffers.
+    for (Frame& f : g->frames) {
+        // The frame's upload ring, its query pools or its commands could not be made.
+        if (!reserve_upload_ring(f) || !make_frame_queries(f) || !make_frame_commands(f)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool make_dummies() {
+    // Without the stand-in buffer, unbound buffers have nothing to read.
+    if (!make_dummy_buffer()) {
+        return false;
     }
 
     // GL's incomplete texture reads opaque black.
@@ -1267,149 +1512,177 @@ void describe_device() {
     g->gl_version = std::format("4.1 OpenRAC on Vulkan {}, {}", g->api_version, g->driver_version);
 }
 
-void destroy_all() {
-    // The device and everything made from it go first, once the GPU is idle.
-    if (g->device != VK_NULL_HANDLE) {
-        // The pre-warm workers stop first: they use the programs' modules and the cache. A save
-        // on its own thread ends before the last one below.
-        stop_pipeline_prewarm();
-        g->cache_saver.join();
-        vkDeviceWaitIdle(g->device);
-        // Teardown drains all slots directly; resource retirement must not begin another recording.
-        g->frame_pending = false;
-        release_depth_combine();
-        release_colour_transform();
-        release_hdr();
-        tracy_gpu_close();
-        gpu_release();
-        material_release();
-        save_pipeline_manifest();
-        save_pipeline_cache();
-        std::string spirv_error;
+namespace {
 
-        // The SPIR-V compiled this run, kept for the next.
-        if (!g->spirv_cache.save(spirv_error)) {
-            log::warn("vulkan: could not save the SPIR-V cache: {}", spirv_error);
+// Stops the work that uses the device and saves what the next run reads: the pre-warm workers
+// and a save on its own thread first (they use the programs' modules and the cache), then the
+// GPU, then the passes' own resources and the caches.
+void stop_device_work() {
+    // The pre-warm workers stop first: they use the programs' modules and the cache. A save
+    // on its own thread ends before the last one below.
+    stop_pipeline_prewarm();
+    g->cache_saver.join();
+    vkDeviceWaitIdle(g->device);
+    // Teardown drains all slots directly; resource retirement must not begin another recording.
+    g->frame_pending = false;
+    release_depth_combine();
+    release_colour_transform();
+    release_hdr();
+    tracy_gpu_close();
+    gpu_release();
+    material_release();
+    save_pipeline_manifest();
+    save_pipeline_cache();
+    std::string spirv_error;
+
+    // The SPIR-V compiled this run, kept for the next.
+    if (!g->spirv_cache.save(spirv_error)) {
+        log::warn("vulkan: could not save the SPIR-V cache: {}", spirv_error);
+    }
+}
+
+// Releases the GL objects the game left: textures, renderbuffers, buffers, then programs, running
+// the work each frame put off before and after.
+void release_gl_objects() {
+    // Run the work each frame put off until its slot came round again.
+    for (Frame& f : g->frames) {
+        // Window teardown can run after the statistics singleton's destructor. Drain
+        // measurements only at live frame-slot reuse, never call stats from static shutdown.
+        run_deferred(f);
+    }
+
+    // The GL objects the game left: textures, renderbuffers, buffers, then programs.
+    for (auto& [name, t] : g->textures.objects) {
+        t.image.reset();
+    }
+
+    // The renderbuffers the game left.
+    for (auto& [name, r] : g->renderbuffers.objects) {
+        r.image.reset();
+    }
+
+    // The buffers the game left.
+    for (auto& [name, b] : g->buffers.objects) {
+        destroy_buffer(b);
+    }
+
+    clear_test_programs();
+
+    // A program with no serial was never linked, so it holds nothing to release.
+    for (auto& [name, p] : g->programs.objects) {
+        // The program was linked and holds Vulkan objects.
+        if (p.serial != 0) {
+            release_program(p);
+        }
+    }
+
+    // Releasing the programs put off more work; run it now.
+    for (Frame& f : g->frames) {
+        run_deferred(f);
+    }
+}
+
+// Releases the device's pipelines, samplers, default resources and kept descriptor sets.
+void release_device_objects() {
+    // The device's pipelines, samplers and default resources.
+    for (auto& [key, pipeline] : g->pipelines) {
+        vkDestroyPipeline(g->device, pipeline, nullptr);
+    }
+
+    destroy_pipeline_libraries();
+
+    // The samplers made for each sampler state, by their packed key.
+    for (auto& [key, sampler] : g->vk_samplers) {
+        vkDestroySampler(g->device, sampler, nullptr);
+    }
+
+    g->default_colour.reset();
+    g->default_depth.reset();
+    g->dummy_image.reset();
+
+    // The views of the default buffer.
+    for (VkBufferView v : g->dummy_views) {
+        vkDestroyBufferView(g->device, v, nullptr);
+    }
+
+    // The default buffer exists only once make_dummies ran.
+    if (g->dummy_buffer != VK_NULL_HANDLE) {
+        vmaDestroyBuffer(g->allocator, g->dummy_buffer, g->dummy_allocation);
+    }
+
+    // The descriptor sets kept across frames go with their pools (R-14).
+    for (VkDescriptorPool pool : g->persistent_sets.pools) {
+        vkDestroyDescriptorPool(g->device, pool, nullptr);
+    }
+}
+
+// Releases each frame's staging, upload chunks, descriptor pools, command pool, queries and sync
+// objects.
+void release_frames() {
+    // Each frame's staging, upload chunks, descriptor pools, command pool, queries and sync
+    // objects.
+    for (Frame& f : g->frames) {
+        release_bulk_texture_staging(f);
+
+        // The frame's upload chunks.
+        for (const Chunk& c : f.chunks) {
+            vmaDestroyBuffer(g->allocator, c.buffer, c.allocation);
         }
 
-        // Run the work each frame put off until its slot came round again.
-        for (Frame& f : g->frames) {
-            // Window teardown can run after the statistics singleton's destructor. Drain
-            // measurements only at live frame-slot reuse, never call stats from static shutdown.
-            run_deferred(f);
-        }
-
-        // The GL objects the game left: textures, renderbuffers, buffers, then programs.
-        for (auto& [name, t] : g->textures.objects) {
-            t.image.reset();
-        }
-
-        // The renderbuffers the game left.
-        for (auto& [name, r] : g->renderbuffers.objects) {
-            r.image.reset();
-        }
-
-        // The buffers the game left.
-        for (auto& [name, b] : g->buffers.objects) {
-            destroy_buffer(b);
-        }
-
-        clear_test_programs();
-
-        // A program with no serial was never linked, so it holds nothing to release.
-        for (auto& [name, p] : g->programs.objects) {
-            // The program was linked and holds Vulkan objects.
-            if (p.serial != 0) {
-                release_program(p);
-            }
-        }
-
-        // Releasing the programs put off more work; run it now.
-        for (Frame& f : g->frames) {
-            run_deferred(f);
-        }
-
-        // The device's pipelines, samplers and default resources.
-        for (auto& [key, pipeline] : g->pipelines) {
-            vkDestroyPipeline(g->device, pipeline, nullptr);
-        }
-
-        destroy_pipeline_libraries();
-
-        // The samplers made for each sampler state, by their packed key.
-        for (auto& [key, sampler] : g->vk_samplers) {
-            vkDestroySampler(g->device, sampler, nullptr);
-        }
-
-        g->default_colour.reset();
-        g->default_depth.reset();
-        g->dummy_image.reset();
-
-        // The views of the default buffer.
-        for (VkBufferView v : g->dummy_views) {
-            vkDestroyBufferView(g->device, v, nullptr);
-        }
-
-        // The default buffer exists only once make_dummies ran.
-        if (g->dummy_buffer != VK_NULL_HANDLE) {
-            vmaDestroyBuffer(g->allocator, g->dummy_buffer, g->dummy_allocation);
-        }
-
-        // The descriptor sets kept across frames go with their pools (R-14).
-        for (VkDescriptorPool pool : g->persistent_sets.pools) {
+        // The frame's descriptor pools.
+        for (VkDescriptorPool pool : f.pools) {
             vkDestroyDescriptorPool(g->device, pool, nullptr);
         }
 
-        // Each frame's staging, upload chunks, descriptor pools, command pool, queries and sync
-        // objects.
-        for (Frame& f : g->frames) {
-            release_bulk_texture_staging(f);
+        vkDestroyCommandPool(g->device, f.pool, nullptr);
+        vkDestroyQueryPool(g->device, f.timestamps, nullptr);
+        vkDestroyQueryPool(g->device, f.fragments, nullptr);
+        vkDestroyFence(g->device, f.fence, nullptr);
+        vkDestroySemaphore(g->device, f.acquired, nullptr);
+    }
+}
 
-            // The frame's upload chunks.
-            for (const Chunk& c : f.chunks) {
-                vmaDestroyBuffer(g->allocator, c.buffer, c.allocation);
-            }
+// Releases the render semaphores, the swapchain, the pipeline cache and, last, the allocator.
+void release_presentation_and_allocator() {
+    // The render semaphores, one per swapchain image.
+    for (VkSemaphore s : g->rendered) {
+        vkDestroySemaphore(g->device, s, nullptr);
+    }
 
-            // The frame's descriptor pools.
-            for (VkDescriptorPool pool : f.pools) {
-                vkDestroyDescriptorPool(g->device, pool, nullptr);
-            }
+    // The swapchain exists only with a window.
+    if (g->swapchain != VK_NULL_HANDLE) {
+        vkDestroySwapchainKHR(g->device, g->swapchain, nullptr);
+    }
 
-            vkDestroyCommandPool(g->device, f.pool, nullptr);
-            vkDestroyQueryPool(g->device, f.timestamps, nullptr);
-            vkDestroyQueryPool(g->device, f.fragments, nullptr);
-            vkDestroyFence(g->device, f.fence, nullptr);
-            vkDestroySemaphore(g->device, f.acquired, nullptr);
+    // The cache exists once make_pipeline_cache ran.
+    if (g->pipeline_cache != VK_NULL_HANDLE) {
+        vkDestroyPipelineCache(g->device, g->pipeline_cache, nullptr);
+        g->pipeline_cache = VK_NULL_HANDLE;
+    }
+
+    // The allocator goes last, after every buffer made through it.
+    if (g->allocator != nullptr) {
+        // The GPU breadcrumbs buffer was made through the allocator.
+        if (g->gpu_breadcrumbs && g->gpu_breadcrumbs->buffer) {
+            vmaDestroyBuffer(
+                g->allocator, g->gpu_breadcrumbs->buffer, g->gpu_breadcrumbs->allocation
+            );
         }
 
-        // The render semaphores, one per swapchain image.
-        for (VkSemaphore s : g->rendered) {
-            vkDestroySemaphore(g->device, s, nullptr);
-        }
+        vmaDestroyAllocator(g->allocator);
+    }
+}
 
-        // The swapchain exists only with a window.
-        if (g->swapchain != VK_NULL_HANDLE) {
-            vkDestroySwapchainKHR(g->device, g->swapchain, nullptr);
-        }
+}  // namespace
 
-        // The cache exists once make_pipeline_cache ran.
-        if (g->pipeline_cache != VK_NULL_HANDLE) {
-            vkDestroyPipelineCache(g->device, g->pipeline_cache, nullptr);
-            g->pipeline_cache = VK_NULL_HANDLE;
-        }
-
-        // The allocator goes last, after every buffer made through it.
-        if (g->allocator != nullptr) {
-            // The GPU breadcrumbs buffer was made through the allocator.
-            if (g->gpu_breadcrumbs && g->gpu_breadcrumbs->buffer) {
-                vmaDestroyBuffer(
-                    g->allocator, g->gpu_breadcrumbs->buffer, g->gpu_breadcrumbs->allocation
-                );
-            }
-
-            vmaDestroyAllocator(g->allocator);
-        }
-
+void destroy_all() {
+    // The device and everything made from it go first, once the GPU is idle.
+    if (g->device != VK_NULL_HANDLE) {
+        stop_device_work();
+        release_gl_objects();
+        release_device_objects();
+        release_frames();
+        release_presentation_and_allocator();
         vkDestroyDevice(g->device, nullptr);
         g->device = VK_NULL_HANDLE;
     }

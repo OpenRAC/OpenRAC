@@ -158,7 +158,9 @@ struct Region {
     bool has_y = false;  // The same for the rows.
 
     // The size PCSX2 names the part by: 0 for a side left whole.
-    std::array<int, 2> size() const { return {has_x ? right - left : 0, has_y ? bottom - top : 0}; }
+    [[nodiscard]] std::array<int, 2> size() const {
+        return {has_x ? right - left : 0, has_y ? bottom - top : 0};
+    }
 
     // True when either side is limited.
     explicit operator bool() const { return has_x || has_y; }

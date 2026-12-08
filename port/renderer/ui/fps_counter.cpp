@@ -77,11 +77,35 @@ struct State {
     unsigned framebuffer = 0;
 };
 
-State s;
+// Returns the counter's state; only the window thread uses it.
+State& state() {
+    static State s;
+
+    return s;
+}
 
 // The text's width in pixels, its box included.
 int text_width(const std::string& text) {
     return static_cast<int>(text.size()) * kCell - 1 + 2 * kMargin;
+}
+
+// Puts `ink` on the lit pixels of glyph `rows` from column `x` of `rgba`, a picture `width`
+// pixels wide, below its top margin.
+void ink_glyph(
+    const char* rows, int x, int width, std::uint32_t ink, std::vector<std::uint8_t>& rgba
+) {
+    // Each row of the glyph, top to bottom.
+    for (int r = 0; r < kRows; ++r) {
+        // Each of the glyph's five columns.
+        for (int col = 0; col < 5; ++col) {
+            // Only the glyph's lit pixels take the ink.
+            if (rows[r * 5 + col] == '#') {
+                std::memcpy(
+                    &rgba[(static_cast<std::size_t>(kMargin + r) * width + x + col) * 4], &ink, 4
+                );
+            }
+        }
+    }
 }
 
 // The text as a picture `stride` pixels wide (at least the text's width): `ink` glyphs on a
@@ -100,23 +124,10 @@ std::vector<std::uint8_t> picture(
     int x = kMargin;
 
     // Each character takes one cell, left to right.
-    for (char c : text) {
+    for (const char c : text) {
         // A character the font lacks leaves its cell blank.
         if (const char* rows = glyph(c)) {
-            // Each row of the glyph, top to bottom.
-            for (int r = 0; r < kRows; ++r) {
-                // Each of the glyph's five columns.
-                for (int col = 0; col < 5; ++col) {
-                    // Only the glyph's lit pixels take the ink.
-                    if (rows[r * 5 + col] == '#') {
-                        std::memcpy(
-                            &rgba[(static_cast<std::size_t>(kMargin + r) * width + x + col) * 4],
-                            &ink,
-                            4
-                        );
-                    }
-                }
-            }
+            ink_glyph(rows, x, width, ink, rgba);
         }
 
         x += kCell;
@@ -127,6 +138,8 @@ std::vector<std::uint8_t> picture(
 
 // Consumes completed frames once; pending GPU queries remain asynchronous.
 void sample_timings() {
+    State& s = state();
+
     std::size_t back = 0;
 
     // Find the unread suffix, then consume it in frame order.
@@ -161,6 +174,8 @@ void sample_timings() {
 
 // Formats each quarter-second sample and starts the next averaging window.
 void update_text() {
+    State& s = state();
+
     const double fps = s.sample.fps();
 
     // FPS and whole-frame milliseconds come from the same displayed intervals.
@@ -180,6 +195,8 @@ void update_text() {
 }  // namespace
 
 void frame_drawn(std::chrono::steady_clock::time_point now, double swap_seconds, Mode mode) {
+    State& s = state();
+
     using namespace std::chrono;
     stats::set_enabled(stats::Client::FrameCounter, mode == Mode::Timings);
 
@@ -215,21 +232,13 @@ void frame_drawn(std::chrono::steady_clock::time_point now, double swap_seconds,
     }
 }
 
-void draw(
-    unsigned framebuffer,
-    int width,
-    int height,
-    std::uint32_t ink,
-    std::uint32_t paper,
-    Corner corner
-) {
-    // No text or no window has nothing to draw.
-    if (s.text.empty() || width <= 0 || height <= 0) {
-        return;
-    }
+namespace {
 
+// Makes the texture and its framebuffer on the first draw, binds the framebuffer for reading and
+// sends the text again when it or its colours changed. Returns the text's width in the texture.
+int refresh_texture(std::uint32_t ink, std::uint32_t paper, int h) {
+    State& s = state();
     int w = s.width;
-    const int h = kRows + 2 * kMargin;
 
     // The texture and framebuffer are made on the first draw.
     if (s.texture == 0) {
@@ -264,6 +273,30 @@ void draw(
         s.width = w;
     }
 
+    return w;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
+void draw(
+    unsigned framebuffer,
+    int width,
+    int height,
+    std::uint32_t ink,
+    std::uint32_t paper,
+    Corner corner
+) {
+    const State& s = state();
+
+    // No text or no window has nothing to draw.
+    if (s.text.empty() || width <= 0 || height <= 0) {
+        return;
+    }
+
+    const int h = kRows + 2 * kMargin;
+    const int w = refresh_texture(ink, paper, h);
+
     // Whole pixels of the picture, two to a 448-line frame's line, so the glyphs stay sharp.
     // Include both four-pixel outer margins when fitting the longer timing line.
     const int scale = std::max(1, std::min((height + 224) / 448 * 2, width / (w + 8)));
@@ -282,6 +315,8 @@ void draw(
 }
 
 void release() {
+    State& s = state();
+
     stats::set_enabled(stats::Client::FrameCounter, false);
 
     // Nothing was made when the counter never drew.

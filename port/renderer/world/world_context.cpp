@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 
 #include "renderer/world/gl_world.h"
 
@@ -109,6 +110,44 @@ void WorldContext::prepare(const FrameInput& input, const RenderTarget& target) 
     glBindBufferBase(GL_UNIFORM_BUFFER, kWorldLightsBinding, m_lights_block.id());
 }
 
+namespace {
+
+// Uploads the game's mip chain (levels 1..MXL; `base` is level 0) into the bound texture, as far as
+// the first level of the wrong size; returns the last level uploaded, 0 for none.
+int upload_mip_levels(std::span<const Rgba8Image> mips, const Rgba8Image& base) {
+    int levels = 0;
+
+    // Each level in turn, from level 1.
+    for (std::size_t i = 0; i < mips.size(); ++i) {
+        const Rgba8Image& m = mips[i];
+        const int level = static_cast<int>(i) + 1;
+
+        // A level of the wrong size ends the chain here.
+        if (m.width != std::max(1, base.width >> level)
+            || m.height != std::max(1, base.height >> level)
+            || m.pixels.size() != static_cast<std::size_t>(m.width) * m.height * 4) {
+            break;
+        }
+
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            level,
+            static_cast<GLint>(GL_RGBA8),
+            m.width,
+            m.height,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            m.pixels.data()
+        );
+        levels = level;
+    }
+
+    return levels;
+}
+
+}  // namespace
+
 void WorldContext::bind_texture(
     TexturePool& pool, const WorldTexture& texture, const SamplerState& sampler, int unit
 ) {
@@ -136,31 +175,8 @@ void WorldContext::bind_texture(
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
         // The game's levels are of the original picture, not of a replacement's frames.
-        for (std::size_t i = 0;
-             handle == texture.texture && !animated && i < texture.mip_levels.size();
-             ++i) {
-            const Rgba8Image& m = texture.mip_levels[i];
-            const int level = static_cast<int>(i) + 1;
-
-            // A level of the wrong size ends the chain here.
-            if (m.width != std::max(1, base.width >> level)
-                || m.height != std::max(1, base.height >> level)
-                || m.pixels.size() != static_cast<std::size_t>(m.width * m.height * 4)) {
-                break;
-            }
-
-            glTexImage2D(
-                GL_TEXTURE_2D,
-                level,
-                static_cast<GLint>(GL_RGBA8),
-                m.width,
-                m.height,
-                0,
-                GL_RGBA,
-                GL_UNSIGNED_BYTE,
-                m.pixels.data()
-            );
-            levels = level;
+        if (handle == texture.texture && !animated) {
+            levels = upload_mip_levels(texture.mip_levels, base);
         }
 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);

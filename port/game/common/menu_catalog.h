@@ -25,7 +25,6 @@ enum class Kind : std::uint8_t {
     Slider,  // a value adjusted along a bounded range
     Action,  // pressed: does something (opens a window, takes a screenshot, quits)
     Note,    // a line of text, nothing to press
-    Fixes,   // the program's game fixes (fixes.h): a switch each, as many as the disc has
     Panel,   // rows of its own, as many as it has now (the controller's buttons, a stick, a player)
 };
 
@@ -108,12 +107,11 @@ enum class Id : std::uint8_t {
     EnhancedAdvanced,
     EnhancedMaterials,
     // Game
+    PhotoMode,
     Volume,
     MuteInBackground,
     SkipCutscenes,
     CutsceneWidescreen,
-    GameFixes,
-    PhotoMode,
     // Controls
     ControlsFile,
     ControlsPlayer,
@@ -136,7 +134,7 @@ enum class Id : std::uint8_t {
     MenuOpen,
     KeyboardMouse,
     Shortcuts,
-    FreecamHelp,
+    PhotoModeKeys,
     TouchActionButtons,
     TouchButtonSize,
     TouchCameraSpeed,
@@ -159,17 +157,6 @@ enum class Id : std::uint8_t {
     RecordLength,
     RecordSweep,
     SlowCpu,
-    Freecam,
-    FreecamMode,
-    FreecamInspect,
-    FreecamSpeed,
-    FreecamReturn,
-    FreecamReturnTime,
-    FreecamFace,
-    FreecamFaceDistance,
-    FreecamFaceHeight,
-    FreecamReset,
-    FreecamExit,
     // Files
     FilePlaces,
     // Program
