@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   BULB_COLORS,
   bulbs,
+  drift,
+  easePace,
   fall,
   type Flake,
   flakeCount,
+  freeSpans,
   glow,
   LAYERS,
   makeFlakes,
@@ -65,7 +68,7 @@ describe("snow", () => {
   });
 
   it("hangs the lights along the top, the colours in turn", () => {
-    const row = bulbs(1000);
+    const row = bulbs([[0, 1000]]);
 
     expect(row.length).toBeGreaterThan(20);
     expect(row.map((b) => b.color).slice(0, BULB_COLORS.length)).toEqual([...BULB_COLORS]);
@@ -77,12 +80,41 @@ describe("snow", () => {
     }
   });
 
-  it("starts the lights after the logo", () => {
-    for (const b of bulbs(1000, 300)) expect(b.x).toBeGreaterThan(300);
+  it("keeps the lights off the header's controls", () => {
+    const spans = freeSpans(1000, [
+      [0, 300],
+      [700, 760],
+      [790, 1000],
+    ]);
+
+    expect(spans).toEqual([[300, 700]]);
+    for (const b of bulbs(spans)) expect(b.x > 300 && b.x < 700).toBe(true);
+  });
+
+  it("slows to a stop and back smoothly", () => {
+    let pace = 1;
+    const seen: number[] = [];
+
+    for (let t = 0; t < 3; t += 1 / 30) seen.push((pace = easePace(pace, 0, 1 / 30)));
+    expect(pace).toBe(0);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThanOrEqual(seen[i - 1] ?? 1);
+    expect(seen[5]).toBeGreaterThan(0.3);
+  });
+
+  it("drifts the snow with the wheel, wrapping round", () => {
+    const flakes = makeFlakes(50, 400, 300);
+    const before = flakes.map((f) => f.x);
+
+    drift(flakes, 30, 400);
+    flakes.forEach((f, i) => {
+      expect(f.x).toBeGreaterThanOrEqual(0);
+      expect(f.x).toBeLessThan(400);
+      expect(f.x).not.toBe(before[i]);
+    });
   });
 
   it("twinkles the lights gently, never off", () => {
-    const [b] = bulbs(100);
+    const [b] = bulbs([[0, 100]]);
 
     if (!b) throw new Error("no light");
 
