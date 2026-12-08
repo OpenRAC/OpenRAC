@@ -293,12 +293,14 @@ disc); its band has a "‹ Games" button.
 
 Settings, General, **Christmas theme** (on by default): snow falls behind the
 pages and a string of soft gold lights hangs along the top
-(`Snowfall.svelte`, `lib/snow.ts`). On Android the lights hang on short strings
-beside the rail and swing as the disc and the wheel turn; neighbours that meet
-knock with a soft glass "tink" (`lib/baubleSound.ts`), louder and more often the
-faster the disc turns, never loud. About two in five flakes fall behind Games'
-wave, for depth. The launcher keeps its own colours (user decision: palettes
-that repaint the UI were rejected). It must never get in the way:
+(`Snowfall.svelte`, `lib/snow.ts`). On Android the lights hang instead on a
+short wire across the picked disc that turns with it (`DiscGarland.svelte`,
+`lib/discGarland.ts`): each light hangs on a string and swings as a pendulum
+when the disc turns or the wheel moves; lights that meet knock with a soft glass
+"tink" (`lib/baubleSound.ts`), more often and a little louder the faster the
+disc turns, never loud. About two in five flakes fall behind Games' wave, for
+depth. The launcher keeps its own colours (user decision: palettes that repaint
+the UI were rejected). It must never get in the way:
 
 - Behind every panel and control. Text is never under a flake.
 - Many small, faint flakes (`--text` at 28 to 48 %, so they never read as

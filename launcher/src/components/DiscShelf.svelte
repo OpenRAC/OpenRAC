@@ -32,6 +32,7 @@
   import { ACCENTS, themeStyle } from "$lib/themes";
 
   import Disc from "./Disc.svelte";
+  import DiscGarland from "./DiscGarland.svelte";
   import DiscLaunch from "./DiscLaunch.svelte";
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
@@ -241,9 +242,6 @@
   $effect(() => {
     shelfWave.shift = calm;
     shelfWave.glow = glow;
-  });
-  $effect(() => {
-    shelfWave.twist = twist;
   });
 
   /** Where disc `i` stands: its offset from the middle of the wheel, and how it shows there. */
@@ -623,6 +621,7 @@
           </button>
         {/each}
       </div>
+      {#if app.config?.christmasTheme && stage}<DiscGarland {stage} still={reduced} />{/if}
 
       {#key game.id}
         <!-- A controller leaves the words only left, to the disc, or up, to what changed. -->

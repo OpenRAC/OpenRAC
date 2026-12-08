@@ -6,26 +6,16 @@
   import { onAndroid } from "$lib/api";
   import { startSnow } from "$lib/snow";
 
-  let {
-    still = false,
-    shift = 0,
-    twist = 0,
-  }: { still?: boolean; shift?: number; twist?: number } = $props();
+  let { still = false, shift = 0 }: { still?: boolean; shift?: number } = $props();
 
   let canvas: HTMLCanvasElement;
   let deep: HTMLCanvasElement | undefined = $state();
 
-  // On Android the lights hang on strings beside the rail and swing (and knock) as the disc and
-  // the wheel turn, and some snow falls behind the wave, for depth (user decisions). `shift` and
-  // `twist` are read each frame, so a turn does not restart it.
+  // On Android the lights hang on the disc (DiscGarland.svelte) and some snow falls behind the wave, for
+  // depth (user decisions); the snow follows the wheel of discs as the wave does. `shift` is read
+  // each frame, so a turn does not restart it.
   $effect(() =>
-    startSnow(canvas, {
-      still,
-      rail: onAndroid,
-      shift: () => untrack(() => shift),
-      twist: () => untrack(() => twist),
-      deep,
-    }),
+    startSnow(canvas, { still, rail: onAndroid, shift: () => untrack(() => shift), deep }),
   );
 </script>
 

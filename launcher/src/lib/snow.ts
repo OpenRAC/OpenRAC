@@ -1,10 +1,7 @@
-// The Christmas theme (Snowfall.svelte): snow falling behind the pages and a string of lights
-// along the top. On Android the lights hang on strings and swing as the discs turn, knocking softly
-// (baubleSound.ts). One canvas, one fill per snow layer and frame, at most 30 frames a second. When
-// the window loses focus the snow slows to a stop, and nothing is drawn until it comes back. With
-// reduced motion the snow stands still and the lights do not twinkle.
-
-import { clink } from "./baubleSound";
+// The Christmas theme (Snowfall.svelte): snow falling behind the pages and a string of lights along
+// the top (on Android they hang on the disc instead, DiscGarland.svelte). One canvas, one fill per snow layer and frame, at most
+// 30 frames a second. When the window loses focus the snow slows to a stop, and nothing is drawn
+// until it comes back. With reduced motion the snow stands still and the lights do not twinkle.
 
 /** A stretch along the wire, [start, end] in CSS pixels. */
 export type Span = readonly [number, number];
@@ -50,20 +47,6 @@ const BULB_STEP = 36;
 /** The shortest free stretch of wire that gets lights, and how far they keep from what they avoid. */
 const MIN_SPAN = 80;
 const CLEAR = 12;
-
-/** The hanging lights: gravity (px/s², small, for a slow swing), air, how wide a light is and how
- *  much of their speed two lights keep when they knock. */
-const GRAVITY = 600;
-const DAMPING = 0.9;
-const BULB_SIZE = 8;
-const RESTITUTION = 0.45;
-/** How the disc and the wheel push the lights' wire (px/s² per degree/s, per degree/s², per
- *  disc/s²), how much a turning disc shakes it (px/s² per degree/s), and the most they push. */
-const TWIST_LEAN = 0.6;
-const TWIST_SWING = 0.25;
-const TWIST_SHAKE = 2;
-const WHEEL_SWING = 6;
-const MOST_PUSH = 700;
 
 /** How far (CSS pixels) the nearest snow drifts for one disc of the wheel. */
 const DRIFT = 90;
@@ -132,27 +115,14 @@ export function wireY(x: number, sag = SAG, loop = LOOP): number {
 
 /** One light on the wire. */
 export interface Bulb {
-  /** Where it hangs from the wire (a swinging light), or where it is (a still one). */
   x: number;
   y: number;
   color: (typeof BULB_COLORS)[number];
   phase: number;
-  /** A swinging light: its string's length (0: still), its angle (rad, 0 straight down), how fast
-   *  that turns (rad/s) and the pitch of its glass when it knocks on another (Hz). */
-  hang: number;
-  angle: number;
-  speed: number;
-  pitch: number;
 }
 
 /** The lights in the free `spans` of the wire, evenly spread, the colours in turn. */
-export function bulbs(
-  spans: readonly Span[],
-  sag = SAG,
-  loop = LOOP,
-  step = BULB_STEP,
-  hang = 0,
-): Bulb[] {
+export function bulbs(spans: readonly Span[], sag = SAG, loop = LOOP, step = BULB_STEP): Bulb[] {
   const out: Bulb[] = [];
   let i = 0;
 
@@ -162,18 +132,11 @@ export function bulbs(
     const gap = (end - start) / count;
 
     for (let k = 0, x = start + gap / 2; k < count; k++, i++, x += gap) {
-      // Strings of a few lengths, so the lights swing out of step and knock now and then.
-      const spread = (i * 0.618034) % 1;
-
       out.push({
         x,
-        y: wireY(x, sag, loop) + (hang ? 0 : 5),
+        y: wireY(x, sag, loop) + 5,
         color: BULB_COLORS[i % BULB_COLORS.length] ?? BULB_COLORS[0],
         phase: (i * 2.39996) % (Math.PI * 2),
-        hang: hang ? hang * (0.6 + 0.8 * spread) : 0,
-        angle: 0,
-        speed: 0,
-        pitch: 1900 + 900 * ((i * 0.381966) % 1),
       });
     }
   }
@@ -206,56 +169,6 @@ export function drift(flakes: Flake[], dx: number, width: number): void {
   }
 }
 
-/** Swings the hanging lights `seconds` on, their wire pushed sideways at `push` px/s² and shaken
- *  at up to `shake` px/s² (each light its own way, as a wire that trembles). Neighbours that meet
- *  knock and bounce back; `hit` hears each knock, its strength 0 to 1. */
-export function swing(
-  lights: Bulb[],
-  push: number,
-  seconds: number,
-  hit: (strength: number, pitch: number) => void = () => undefined,
-  shake = 0,
-  random: () => number = Math.random,
-): void {
-  const steps = Math.max(1, Math.ceil(seconds / 0.008));
-  const dt = seconds / steps;
-
-  for (let n = 0; n < steps; n++) {
-    for (const b of lights) {
-      if (!b.hang) continue;
-      // A pendulum: its weight back down, the push and a little air.
-      const side = push + (shake ? (random() * 2 - 1) * shake : 0);
-      const turn =
-        (-GRAVITY * Math.sin(b.angle) - side * Math.cos(b.angle)) / b.hang - DAMPING * b.speed;
-
-      b.speed += turn * dt;
-      b.angle = Math.max(-1.2, Math.min(1.2, b.angle + b.speed * dt));
-    }
-
-    for (let i = 1; i < lights.length; i++) {
-      const a = lights[i - 1];
-      const b = lights[i];
-
-      if (!a?.hang || !b?.hang) continue;
-      const gap = b.x + b.hang * Math.sin(b.angle) - (a.x + a.hang * Math.sin(a.angle));
-      const va = a.hang * Math.cos(a.angle) * a.speed;
-      const vb = b.hang * Math.cos(b.angle) * b.speed;
-
-      // Apart, or meeting but already moving apart.
-      if (gap > BULB_SIZE || vb - va >= 0) continue;
-      // Glass on glass: they trade most of their speed, the rest is lost in the knock.
-      const mid = (va + vb) / 2;
-      const back = (RESTITUTION * (vb - va)) / 2;
-
-      a.speed = (mid + back) / (a.hang * Math.cos(a.angle));
-      b.speed = (mid - back) / (b.hang * Math.cos(b.angle));
-      const strength = Math.min(1, (va - vb) / 260);
-
-      if (strength > 0.04) hit(strength, (a.pitch + b.pitch) / 2);
-    }
-  }
-}
-
 /** How slow the snow is now, 0 (stopped) to 1, `seconds` later, going toward `goal`: it eases
  *  there in about a second. */
 export function easePace(pace: number, goal: number, seconds: number): number {
@@ -277,7 +190,7 @@ export function withAlpha(color: string, alpha: number): string {
 }
 
 /** A soft round glow of `color`, drawn once and stamped for every light. */
-function glowSprite(color: string, scale: number): HTMLCanvasElement {
+export function glowSprite(color: string, scale: number): HTMLCanvasElement {
   const r = 11;
   const sprite = document.createElement("canvas");
 
@@ -301,12 +214,8 @@ function glowSprite(color: string, scale: number): HTMLCanvasElement {
  *  wide its loops are and how far apart the lights. */
 interface Wire {
   spans: Span[];
-  /** The lights' strings (px): 0, they sit on the wire; more, they swing. */
-  hang: number;
   left: number;
   top: number;
-  /** Light on the rail's dark ground, dark over the header's. */
-  light: boolean;
   sag: number;
   loop: number;
   step: number;
@@ -314,39 +223,23 @@ interface Wire {
 
 const NO_WIRE: Wire = {
   spans: [],
-  hang: 0,
   left: 0,
   top: 0,
-  light: false,
   sag: SAG,
   loop: LOOP,
   step: BULB_STEP,
 };
 
 /** Along the top, the wire leaves out the header's logo, tabs and buttons, so that no light hangs
- *  behind them. On Android it runs beside the rail, its lights on strings. */
+ *  behind them. None on Android, where the lights hang on the disc. */
 function hangWire(canvas: HTMLCanvasElement, rail: boolean): Wire {
   const box = canvas.getBoundingClientRect();
   const parts = [...document.querySelectorAll(".site-header :is(.brand, a, button, .end > *)")]
     .map((part) => part.getBoundingClientRect())
     .filter((at) => at.width > 0);
 
-  // Android: along the top of the page beside the rail, the lights on strings, swinging as the
-  // discs turn.
-  if (rail) {
-    const side = Math.max(
-      0,
-      ...parts.filter((at) => at.left - box.left < 200).map((at) => at.right),
-    );
-
-    return {
-      ...NO_WIRE,
-      spans: freeSpans(canvas.clientWidth, [[0, side - box.left + CLEAR]]),
-      light: true,
-      step: 18,
-      hang: 16,
-    };
-  }
+  // Android: the lights hang on the picked disc instead (DiscGarland.svelte).
+  if (rail) return NO_WIRE;
 
   const taken = parts
     .filter((at) => at.top - box.top < 80)
@@ -355,23 +248,21 @@ function hangWire(canvas: HTMLCanvasElement, rail: boolean): Wire {
   return { ...NO_WIRE, spans: freeSpans(canvas.clientWidth, taken) };
 }
 
-/** How the snow runs. `still`: drawn once, no motion. `rail`: Android's rail holds the lights.
+/** How the snow runs. `still`: drawn once, no motion. `rail`: Android (no lights along the top).
  *  `shift`: where Android's wheel of discs is. `deep`: a canvas behind the wave for some flakes. */
 export interface SnowOptions {
   still?: boolean;
   rail?: boolean;
   shift?: () => number;
-  /** How far the picked disc has been turned by a finger (degrees). */
-  twist?: () => number;
   deep?: HTMLCanvasElement;
 }
 
-/** Starts the theme on `canvas`; the returned function stops it. `rail`: the lights hang in a short
- *  swag under Android's rail instead of along the top. `shift`: where Android's wheel of discs is
+/** Starts the theme on `canvas`; the returned function stops it. `rail`: Android, where the lights
+ *  hang on the disc (DiscGarland.svelte) instead of along the top. `shift`: where Android's wheel of discs is
  *  (in discs); as it turns the snow drifts with it and falls faster, as the wave behind does. */
 export function startSnow(
   canvas: HTMLCanvasElement,
-  { still = false, rail = false, shift = () => 0, twist = () => 0, deep }: SnowOptions = {},
+  { still = false, rail = false, shift = () => 0, deep }: SnowOptions = {},
 ): () => void {
   const ctx = canvas.getContext("2d");
   const far = deep?.getContext("2d") ?? null;
@@ -382,21 +273,13 @@ export function startSnow(
   let width = 0;
   let height = 0;
   let wire = NO_WIRE;
-  let wireInk = "rgb(11, 11, 11)";
-  // The disc's turn (Android's Games, `twist`, degrees) as the lights feel it: smoothed, so a let-go
-  // that jumps to a whole turn swings them as the disc's own easing does.
-  let twistSeen = twist();
-  let twistGoal = 0;
-  let twistNow = 0;
-  let twistSpeed = 0;
-  let wheelSpeed = 0;
   // Where the snow is behind the wheel of discs: it follows `shift` as the wave does.
   let slide = shift();
   let snow = "rgb(243, 236, 224)";
   let flakes: Flake[] = [];
   let lights: Bulb[] = [];
   let sprites = new Map<string, HTMLCanvasElement>();
-  // What stays the same between frames, made once a size: the bank and the wire.
+  // What stays the same between frames, made once a size: the wire.
   let stillLayer: HTMLCanvasElement | null = null;
   let frame = 0;
   let last = 0;
@@ -454,34 +337,19 @@ export function startSnow(
       const sprite = sprites.get(b.color);
 
       if (!sprite) continue;
-      // A swinging light hangs at the end of its string.
-      const x = b.x + b.hang * Math.sin(b.angle);
-      const y = b.y + b.hang * Math.cos(b.angle);
-
-      if (b.hang) {
-        ctx.globalAlpha = 0.5;
-        ctx.strokeStyle = wireInk;
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(b.x, b.y);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-      }
-
       ctx.globalAlpha = still ? 0.85 : glow(b, time);
-      ctx.drawImage(sprite, x - 11, y - 11, 22, 22);
+      ctx.drawImage(sprite, b.x - 11, b.y - 11, 22, 22);
       ctx.fillStyle = b.color;
       ctx.beginPath();
-      ctx.ellipse(x, y, 2.4, 3.4, -b.angle, 0, Math.PI * 2);
+      ctx.ellipse(b.x, b.y, 2.4, 3.4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
     ctx.restore();
   };
 
-  /** The bank and the wire, drawn once a size on a canvas of their own. */
+  /** The wire, drawn once a size on a canvas of their own. */
   const makeStill = (scale: number): HTMLCanvasElement | null => {
-    wireInk = wire.light ? withAlpha(snow, 0.45) : "rgb(11, 11, 11)";
     const layer = document.createElement("canvas");
 
     layer.width = canvas.width;
@@ -500,7 +368,7 @@ export function startSnow(
       const fade = g.createLinearGradient(start, 0, end, 0);
       const edge = Math.min(0.45, 40 / (end - start));
 
-      const ink = wireInk;
+      const ink = "rgb(11, 11, 11)";
 
       fade.addColorStop(0, withAlpha(ink, 0));
       fade.addColorStop(edge, ink);
@@ -556,33 +424,10 @@ export function startSnow(
     // With a canvas behind the wave, about two in five flakes fall behind it.
     if (far) for (const f of flakes) f.deep = Math.random() < 0.4;
     wire = hangWire(canvas, rail);
-    lights = bulbs(wire.spans, wire.sag, wire.loop, wire.step, wire.hang);
+    lights = bulbs(wire.spans, wire.sag, wire.loop, wire.step);
     sprites = new Map(BULB_COLORS.map((c) => [c, glowSprite(c, scale)]));
     stillLayer = makeStill(scale);
     draw();
-  };
-
-  /** The lights on strings feel the disc turn (its speed leans them, a change of speed swings them)
-   *  and the wheel start and stop. Whole turns (the disc set back to 0) are no turn. */
-  const swingLights = (seconds: number, wheel: number) => {
-    const seen = twist();
-
-    twistGoal += ((((seen - twistSeen) % 360) + 540) % 360) - 180;
-    twistSeen = seen;
-    const before = twistNow;
-
-    twistNow += (twistGoal - twistNow) * (1 - Math.exp(-seconds / 0.12));
-    const speed = (twistNow - before) / seconds;
-    const push =
-      TWIST_LEAN * speed +
-      TWIST_SWING * ((speed - twistSpeed) / seconds) +
-      WHEEL_SWING * ((wheel - wheelSpeed) / seconds);
-
-    twistSpeed = speed;
-    wheelSpeed = wheel;
-    const shake = Math.min(MOST_PUSH * 2, TWIST_SHAKE * Math.abs(speed));
-
-    swing(lights, Math.max(-MOST_PUSH, Math.min(MOST_PUSH, push)), seconds, clink, shake);
   };
 
   const step = (now: number) => {
@@ -606,7 +451,6 @@ export function startSnow(
     time += seconds * pace;
     fall(flakes, seconds * pace * rush, width, height);
     drift(flakes, (before - slide) * DRIFT, width);
-    if (wire.hang && seconds > 0) swingLights(seconds * pace, (slide - before) / seconds);
     draw();
 
     // Stopped: no more frames until the window has the focus again.
