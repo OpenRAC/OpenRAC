@@ -1,44 +1,68 @@
 // A game's differences from the original (core/src/differences.rs), grouped as its page shows
-// them: the fixes first (a player can switch most back, some are always on), then the guards,
-// then the PC's own differences.
-import type { DifferenceKind, DifferenceView } from "./api";
+// them: the game fixes first, by what they are about (some switch back, some are always on), then
+// the guards, then the PC's own differences.
+import type { DifferenceView, FixGroup } from "./api";
 
 export interface DifferenceGroup {
-  kind: DifferenceKind;
+  /** A fix group (`widescreen`), `guard` or `port`. */
+  id: FixGroup | "guard" | "port";
   title: string;
   /** One line under the group's title. */
   about: string;
+  /** Game fixes: their switches lock while the game runs. */
+  fixes: boolean;
   entries: DifferenceView[];
 }
 
-const GROUPS: { kind: DifferenceKind; title: string; about: string }[] = [
+const GROUPS: Omit<DifferenceGroup, "entries">[] = [
   {
-    kind: "fix",
-    title: "Game fixes",
-    about:
-      "On, the port's fix; off, the game plays as on a PlayStation 2. The game's Options menu has the same switches. Some are always on.",
+    id: "widescreen",
+    title: "Widescreen fixes",
+    about: "What a picture wider than 4:3 would lose at its sides. At 4:3 they change nothing.",
+    fixes: true,
   },
   {
-    kind: "guard",
+    id: "hud",
+    title: "HUD and menu fixes",
+    about: "What the HUD and the menus show, and how.",
+    fixes: true,
+  },
+  {
+    id: "gameplay",
+    title: "Gameplay fixes",
+    about: "Bugs and soft locks in how the game plays.",
+    fixes: true,
+  },
+  {
+    id: "limits",
+    title: "Engine limits",
+    about: "More room than a PlayStation 2 has, for busy effects and mods.",
+    fixes: true,
+  },
+  {
+    id: "guard",
     title: "Kept from crashing",
     about:
       "Where a PlayStation 2 carried on unnoticed but a PC would crash. Always on: off would only bring the crash back.",
+    fixes: false,
   },
   {
-    kind: "port",
+    id: "port",
     title: "Playing on a PC",
     about: "What comes with the game being a PC program.",
+    fixes: false,
   },
 ];
 
 /** The entries in their groups, in that order; a group with none is left out. */
 export function groupDifferences(entries: DifferenceView[]): DifferenceGroup[] {
-  // A fix that is always on is listed with the ones that switch.
-  const groupOf = (kind: DifferenceKind): DifferenceKind => (kind === "always" ? "fix" : kind);
+  // A fix, switched or always on, is listed in its group; the others by their kind.
+  const groupOf = (e: DifferenceView): DifferenceGroup["id"] | null =>
+    e.kind === "fix" || e.kind === "always" ? e.group : e.kind;
 
   return GROUPS.map((g) => ({
     ...g,
-    entries: entries.filter((e) => groupOf(e.kind) === g.kind),
+    entries: entries.filter((e) => groupOf(e) === g.id),
   })).filter((g) => g.entries.length > 0);
 }
 

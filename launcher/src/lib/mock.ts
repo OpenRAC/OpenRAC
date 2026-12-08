@@ -161,7 +161,8 @@ const manifests = import.meta.glob<RawGame>("../../../games/*/game.json", {
 /** port/game/<game>/differences.json, as core/src/differences.rs reads it. */
 interface RawDifferences {
   game: string;
-  differences: (Omit<DifferenceView, "on" | "refs" | "setting"> & {
+  differences: (Omit<DifferenceView, "on" | "refs" | "setting" | "group"> & {
+    group?: DifferenceView["group"];
     discs: string[];
     refs?: string[];
     setting?: { key: string; default: boolean };
@@ -187,6 +188,7 @@ function mockDifferences(game: string, version: string): Differences {
       .map((d) => ({
         id: d.id,
         kind: d.kind,
+        group: d.group ?? null,
         name: d.name,
         original: d.original,
         port: d.port,

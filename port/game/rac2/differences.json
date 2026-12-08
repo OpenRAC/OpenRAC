@@ -1,10 +1,11 @@
 {
-  "about": "What the port of Going Commando does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the Game fixes settings) and the launcher (launcher/core/src/differences.rs: a game's Differences from the original). docs/port/SETTINGS.md section 8 says how to add an entry.",
+  "about": "What the port of Going Commando does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings) and the launcher (launcher/core/src/differences.rs: a game's Differences from the original). docs/port/SETTINGS.md section 8 says how to add an entry.",
   "game": "rac2",
   "differences": [
     {
       "id": "planet-platinum-count",
       "kind": "fix",
+      "group": "hud",
       "name": "Planet platinum bolts",
       "discs": [
         "ntsc",
@@ -27,6 +28,7 @@
     {
       "id": "mining-reverse",
       "kind": "fix",
+      "group": "gameplay",
       "name": "Mining vehicle reverse",
       "discs": [
         "ntsc",
@@ -49,6 +51,7 @@
     {
       "id": "pal-megaturret",
       "kind": "fix",
+      "group": "gameplay",
       "name": "PAL Mega Turret",
       "discs": [
         "pal"
@@ -70,7 +73,8 @@
     {
       "id": "wide-moby-effects",
       "kind": "fix",
-      "name": "Wide-screen effects",
+      "group": "widescreen",
+      "name": "Glows and particles",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "A moby near the side of a picture wider than 4:3 counts as out of view for its effects.",
       "port": "MobyProc's drawn test runs against the wider picture. The game then runs differently with the picture's shape (a moby drawn makes its effects, which take random numbers and spawn), as it would on a wider console picture; it is the only thing that does: off, the game's memory at 16:9 and 21:9 is the same for 4,000 ticks of level 3, as at 4:3. Off, it runs against the 4:3 view, and mobys near the sides lose their effects.",
@@ -80,7 +84,8 @@
     {
       "id": "wide-electrolyzer",
       "kind": "fix",
-      "name": "Wide Electrolyzer",
+      "group": "widescreen",
+      "name": "Electrolyzer sides",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The Electrolyzer's board is framed for 4:3. Past its sides a wider picture shows black.",
       "port": "While the board is up, the sides show the middle of the picture, enlarged, blurred and darkened, as the main menu's. Only the picture changes. Off, the sides show what the camera sees.",
@@ -90,6 +95,7 @@
     {
       "id": "electrolyzer-text",
       "kind": "fix",
+      "group": "hud",
       "name": "Electrolyzer text",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "On the Electrolyzer's board the top line (Flip Connectors, Try Again) sits high in its banner. The bottom line is centred.",
@@ -100,7 +106,8 @@
     {
       "id": "wide-nanotech-orbs",
       "kind": "fix",
-      "name": "Wide-screen crate orbs",
+      "group": "widescreen",
+      "name": "Crate orbs",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The glowing orb on a nanotech crate draws itself only while its centre is inside the game's 4:3 view.",
       "port": "The orb's view test runs against the wider picture. Off, it runs against the 4:3 view, and orbs near the sides are missing.",
@@ -110,7 +117,8 @@
     {
       "id": "wide-liquids",
       "kind": "fix",
-      "name": "Wide-screen scenery",
+      "group": "widescreen",
+      "name": "Scenery at the sides",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The draw callbacks cull what they send against the 4:3 view.",
       "port": "Each draw callback list runs with the view tests opened as far as the picture is wider. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
@@ -120,6 +128,7 @@
     {
       "id": "sheep-once",
       "kind": "always",
+      "group": "gameplay",
       "name": "Sheep turned once",
       "discs": ["ntsc"],
       "original": "On USA v1.01 the Sheepinator can turn a Joba arena security robot again in the frame it went back to sleep, which deletes it; once all 16 are gone, an Impossible Challenge round that wants one never ends.",
@@ -129,6 +138,7 @@
     {
       "id": "prison-wrench",
       "kind": "always",
+      "group": "gameplay",
       "name": "Prison wrench upgrade",
       "discs": ["ntsc"],
       "original": "On USA v1.01 the wrench upgrade in Aranos Prison counts challenge mode's wrench as already upgraded: the pickup hides itself and the OmniWrench 12000 is never given. USA v2.00 and PAL give it.",
@@ -138,6 +148,7 @@
     {
       "id": "mapper-markers",
       "kind": "always",
+      "group": "gameplay",
       "name": "Mapper markers",
       "discs": ["ntsc", "pal"],
       "original": "USA v1.01's and PAL's Mapper only show the whole map: crystals on Tabora and moonstones on Grelbin are not marked. USA v2.00 added the markers.",

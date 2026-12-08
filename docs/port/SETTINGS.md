@@ -29,13 +29,14 @@ game copies that folder's cards and settings over once and renames it
 install folder; the launcher moves those to `<data home>/openrac/migrated/`,
 beside the ones in use.
 
-Every setting is in the in-game menu (the desktop's menu window, the drawer on
+Every setting but the game fixes is in the in-game menu (the desktop's menu window, the drawer on
 a touch screen). The game's own **Options, Video** page (Ratchet & Clank and
 Going Commando, title and pause menu) shows a short list of the same entries,
 like a console's: Display mode (desktop only), Picture, Field of View, HUD
 (with a picture wider than 4:3), Render scale, Anti-aliasing, Anisotropic
 filtering, Draw distance, Frame rate, VSync, Frame counter, HDR and Enhanced
-graphics (when it can be used). The game fixes are in the in-game menu only.
+graphics (when it can be used). The game fixes are not in the game's menus:
+they are switched in the launcher (section 8).
 Both read one list ([menu_catalog.cpp](../../port/game/common/menu_catalog.cpp),
 the entries marked `kGamePage`), so a row shows the same value and steps the
 same way in both. The page scrolls with the cursor. **Cross** or **Right**
@@ -121,7 +122,7 @@ The legacy `probe_lighting` key is accepted but ignored and is omitted when savi
 | Mute in background | `mute_unfocused` | `0`, `1` | Silence while another window has the keyboard |
 | (Photo mode, Scene, Photo details) | `photo_metadata` | `1` (default), `0` | Each photo's PNG says how it was made: game, level, camera and settings ([PHOTO_MODE.md](PHOTO_MODE.md#photo-details)) |
 | Cutscenes in 16:9 | `cutscene_widescreen` | `0` (default), `1` | Going Commando, with a picture wider than 4:3: its cutscenes framed as the console's own 16:9 mode frames them, with no bars and the 4:3 view across. `0` keeps the 4:3 bars with the wider view. The game's own 16:9 option stays off for everything else ([cutscene_wide.c](../../port/game/rac2/host/cutscene_wide.c)) |
-| Game fixes: one row each | `fix_...` | `1` (the port's fix), `0` (the console's behaviour) | What the port changes from the console that a player may switch back (section 8). Ratchet & Clank: `fix_wide_moby_effects`, `fix_wide_nanotech_orbs`, `fix_wide_liquids` |
+| (launcher only) Game fixes: one row each | `fix_...` | `1` (the port's fix), `0` (the console's behaviour) | What the port changes from the console that a player may switch back (section 8). Ratchet & Clank: `fix_wide_moby_effects`, `fix_wide_nanotech_orbs`, `fix_wide_liquids` |
 | (F9, F10) | `volume` | `100`, `0` to `100` | How loud everything the port plays is |
 | Keyboard and mouse | `kbm_<key>` | the manifest's defaults | Ratchet & Clank and Going Commando: the built-in Keyboard and mouse's binds and settings ([KEYBOARD_MOUSE.md](KEYBOARD_MOUSE.md)), `kbm_mouse_sensitivity = 1.5`, `kbm_jump = Space,MouseRight`. Written by the game's menu (Controls, Keyboard and mouse) and the launcher's Mods tab (its entry under Built in); used at once, also while the game runs. A value that cannot be read is its default |
 | Touch controls: Action buttons | `touch_style` | `0` (on), `1` (off) | On: the touch pad shows action buttons with icons that follow what the game is doing (on foot, Clank, swimming, a menu; [touch_controls.h](../../port/game/common/frontend/touch_controls.h)). Off: the DualShock's buttons |
@@ -522,7 +523,8 @@ Each entry:
 |---|---|
 | `id` | lower-case words joined by hyphens: `wide-liquids` |
 | `kind` | `fix`: the player may switch it back. `guard`: keeps the game from crashing where the console carried on unnoticed; shown, never switched (off would only mean the crash). `always`: a fix that is always on (a soft lock, a feature one disc lacks); listed with the game fixes, never switched. `port`: a difference that comes with being a PC program, for the record |
-| `name` | a few words. A fix's is its row on the game's Options page: 22 letters at most |
+| `group` | a fix or an `always` only: what it is about, and the launcher's group for it. `widescreen` (Widescreen fixes: what a wide picture would lose at its sides), `hud` (HUD and menu fixes), `gameplay` (Gameplay fixes: bugs and soft locks), `limits` (Engine limits) |
+| `name` | a few words. A fix's is its row in the launcher, under its group: 22 letters at most. No need to repeat the group (not "Wide-screen fires", just "Fires and smoke") |
 | `discs` | the game's versions it applies to: `pal`, `ntsc`, Ratchet & Clank's `pal1` (PAL v1.00) and `jp` (NTSC-J), and Going Commando's `ntsc2` (USA v2.00). List every version whose program runs the code: the configure stops when host C reads a fix key a version it compiles into does not list |
 | `original` | what the PS2 game does |
 | `port` | what the port does, and why; for a fix, what off brings back |
@@ -534,10 +536,9 @@ Write only what the code shows. A fix is:
 
 - **a setting**: `fix_... = 1` or `0` in the settings file (section 1),
   written with the others, read at start;
-- **a row** of the in-game menu's **Game fixes** card: On, or Original;
 - **a switch** in the launcher, under the game's **Differences from the
-  original**, which edits that one line of the file (it counts from the
-  game's next start);
+  original**, in its group. It edits that one line of the file (it counts
+  from the game's next start). The game's own menus do not list the fixes;
 - **a flag** the code reads. The build writes the disc's fixes into a table
   ([fixes.h](../../port/game/common/fixes.h)); host C asks for its flag once
   and reads it through the pointer from then on, so the test costs a load:
@@ -551,9 +552,9 @@ Write only what the code shows. A fix is:
 To add one: the entry in the file, the flag at the code it changes (off
 must give the console's behaviour, exactly), and its key in
 `tests/game_fixes_test.cpp` if the test should hold it to its code. The
-configure refuses a file that breaks a rule (a fix without a setting, a
-setting on anything else, a key twice, a name too long), the launcher's
-tests the same, and one whose `discs` leave out a version that compiles host
+configure refuses a file that breaks a rule (a fix without a setting or a
+group, a setting on anything else, a key twice, a name too long), the
+launcher's tests the same, and one whose `discs` leave out a version that compiles host
 C naming its key (unless `bypassed` names that version). `game_fixes` checks that every key the rac1 host C asks
 for is in the table.
 

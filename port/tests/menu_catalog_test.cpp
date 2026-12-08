@@ -116,7 +116,6 @@ constexpr Old kOld[] = {
     {kTouch, "Button size", Id::TouchButtonSize},
     {kTouch, "Camera speed", Id::TouchCameraSpeed},
     {kTouch, "Move the controls", Id::TouchMoveControls},
-    {kTouch, "Game fixes", Id::GameFixes},
     {kTouch, "Debug overlay", Id::DebugOverlay},
     {kTouch, "Keep paused", Id::KeepPaused},
     {kTouch, "Step one tick", Id::StepTick},

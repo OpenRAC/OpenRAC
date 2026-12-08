@@ -1,8 +1,9 @@
 <script lang="ts">
   // A game's differences from the original: what its PC port does otherwise than the PS2 game,
-  // from port/game/<game>/differences.json (core/src/differences.rs). Grouped: the game fixes,
-  // each with a switch bound to the port's own setting (the same one the game's Options menu
-  // changes), then the guards that keep it from crashing, then what comes with being a PC program.
+  // from port/game/<game>/differences.json (core/src/differences.rs). Grouped: the game fixes by
+  // what they are about (widescreen, HUD and menus, gameplay, limits), each with a switch bound to
+  // the port's own setting (only here: the game's menus do not list them), then the guards that
+  // keep it from crashing, then what comes with being a PC program.
   // Each entry folds open to say what the original does and what the port does, and why. Where
   // in the code it is, and the settings file, are a contributor's details: with developer tools on.
   // `foldable` (Android): closed under its title and a line of what it holds, until opened.
@@ -84,20 +85,20 @@
             >{data.settingsFile}</span
           >{/if}
         <p class="muted">
-          What this PC version does otherwise than the PlayStation 2 game, and why.
+          What this PC version does otherwise than the PlayStation 2 game, and why. A fix that is on
+          is the port's; off plays as on a PlayStation 2.
         </p>
+        {#if playing && groups.some((g) => g.fixes)}
+          <p class="about warn">
+            The game is running, so the fixes are locked: it would save over a change made now.
+            Change them here once it has closed.
+          </p>
+        {/if}
 
-        {#each groups as group (group.kind)}
+        {#each groups as group (group.id)}
           <div class="group">
             <h3>{group.title}</h3>
             <p class="about">{group.about}</p>
-            {#if group.kind === "fix" && playing}
-              <p class="about warn">
-                The game is running, so these are locked here: the game would save over a change
-                made now. Change them in the game under Options, Game fixes, or here once it has
-                closed.
-              </p>
-            {/if}
             <ul>
               {#each group.entries as entry (entry.id)}
                 {@const id = `difference-${entry.id}`}
