@@ -267,9 +267,7 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
         sources.dir,
         g->render.level,
         error,
-        sources.edited,
-        sources.mod_roots,
-        sources.prepare_geometry
+        {sources.edited, sources.mod_roots, sources.prepare_geometry}
     );
     crash::level_breadcrumb(read ? "level data ready" : "level data failed", wanted);
     return read;
@@ -350,9 +348,7 @@ void preload_level(int number) {
             sources.dir,
             read.level,
             read.error,
-            sources.edited,
-            sources.mod_roots,
-            sources.prepare_geometry
+            {sources.edited, sources.mod_roots, sources.prepare_geometry}
         );
         return read;
     });

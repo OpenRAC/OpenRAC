@@ -1349,7 +1349,7 @@ void overrides(const fs::path& dir) {
     scene::LevelData level;
     std::string error;
 
-    CHECK(scene::load_level(dir, level, error, mods / "placements.json"));
+    CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
     CHECK(level.overridden_images == 1);
     CHECK(level.missing_images == 0);
@@ -1495,7 +1495,11 @@ void mod_assets(const fs::path& dir) {
 
     scene::LevelData level;
     std::string error;
-    CHECK(scene::load_level(dir, level, error, pack / "placements.json", {first, second}));
+    CHECK(
+        scene::load_level(
+            dir, level, error, {.edited = pack / "placements.json", .mod_roots = {first, second}}
+        )
+    );
     // The first mod's terrain texture wins over the second's and the data pack's.
     CHECK(level.images[0].width == 4 && (level.images[0].texel(0, 0) & 0xFF) == 11);
     // The second mod's class is there, its mesh 4 units across; the level's own class 7 too.
@@ -1507,13 +1511,13 @@ void mod_assets(const fs::path& dir) {
     }
     // Without the first mod, the second's texture.
     scene::LevelData one;
-    CHECK(scene::load_level(dir, one, error, {}, {second}));
+    CHECK(scene::load_level(dir, one, error, {.mod_roots = {second}}));
     CHECK(one.images[0].width == 8 && (one.images[0].texel(0, 0) & 0xFF) == 22);
     // A broken classes.json is an error, not a silent skip.
     write_text(second / "classes.json", R"({"moby": {"5": {"scale": 2}}})");
     scene::LevelData broken;
     CHECK(
-        !scene::load_level(dir, broken, error, {}, {second})
+        !scene::load_level(dir, broken, error, {.mod_roots = {second}})
         && error.find("no mesh") != std::string::npos
     );
     fs::remove_all(base);
@@ -1531,7 +1535,7 @@ void denser_terrain(const fs::path& dir) {
 
     scene::LevelData level;
     std::string error;
-    CHECK(scene::load_level(dir, level, error, mods / "placements.json"));
+    CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
     CHECK(level.overridden_images == 0);  // the texture is the level's
     CHECK(level.missing_images == 0);

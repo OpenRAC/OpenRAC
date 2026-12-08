@@ -380,7 +380,7 @@ void test_atmosphere_and_lights() {
 
         write_text(dir / "atmosphere.json", R"({"version":1,"haze":1.5})");
         write_text(mod / "atmosphere.json", R"({"version":1,"haze":3})");
-        const bool loaded = scene::load_level(dir, level, error, {}, {mod});
+        const bool loaded = scene::load_level(dir, level, error, {.mod_roots = {mod}});
 
         text += std::format("mod {} {}\n", loaded, atmosphere_text(level));
         fs::remove(dir / "atmosphere.json");
@@ -1327,7 +1327,7 @@ std::string load_errors(
         std::string error;
 
         write_text(file, broken);
-        const bool loaded = scene::load_level(dir, level, error, edited);
+        const bool loaded = scene::load_level(dir, level, error, {.edited = edited});
 
         text += std::format("{} '{}'\n", loaded, replaced(error, root.string(), "DIR"));
     }
@@ -1357,7 +1357,9 @@ void test_level_placements() {
         level = {};
         text += std::format(
             "mod {} '{}'\n",
-            scene::load_level(dir, level, error, mod / "placements.json", {native}),
+            scene::load_level(
+                dir, level, error, {.edited = mod / "placements.json", .mod_roots = {native}}
+            ),
             error
         );
         text += placements_text(level);
@@ -1403,7 +1405,7 @@ void test_level_placements() {
         write_text(native / "classes.json", classes[0]);
         scene::LevelData level;
         std::string error;
-        const bool loaded = scene::load_level(dir, level, error, {}, {native});
+        const bool loaded = scene::load_level(dir, level, error, {.mod_roots = {native}});
 
         text += std::format("classes {} '{}'\n", loaded, replaced(error, root.string(), "DIR"));
     }

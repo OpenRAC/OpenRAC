@@ -268,7 +268,7 @@ scene::LevelData load_level(
     output << "Loading extracted level " << directory.string() << '\n' << std::flush;
 
     const auto edited = overrides.empty() ? std::filesystem::path{} : overrides / "placements.json";
-    if (!scene::load_level(directory, level, error, edited)) {
+    if (!scene::load_level(directory, level, error, {.edited = edited})) {
         throw std::runtime_error(error);
     }
 

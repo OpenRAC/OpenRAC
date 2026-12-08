@@ -464,21 +464,27 @@ Vec3 bounds_centre(const Model& model, const Mat4& matrix);
 // Keeps the classic chrome packets and adds standard geometry for their uncovered triangles.
 void prepare_chrome_geometry(LevelData& level);
 
+// What load_level reads beside the level's own folder, and what it adds.
+struct LevelLoadOptions {
+    // When it names a file, a placements file from a mod (the editor's pack): the lists it has
+    // ("ties", "shrubs") stand for the level's own. The folder it is in is the mod's folder for the
+    // level (LevelData::overrides): its meshes and textures are read in place of the level's own of
+    // the same path, whether or not the placements file itself is there.
+    std::filesystem::path edited{};
+    // The native mods' folders for the level; those that exist become LevelData::mod_roots.
+    std::vector<std::filesystem::path> mod_roots{};
+    // When given, adds runtime geometry before material overrides are resolved.
+    void (*prepare_geometry)(LevelData&) = nullptr;
+};
+
 // Load a level directory. Returns false with a reason if the manifest or a
 // mesh cannot be read; a missing texture only counts in missing_images.
-// `edited`, when it names a file, is a placements file from a mod (the editor's
-// pack): the lists it has ("ties", "shrubs") stand for the level's own. The
-// folder it is in is the mod's folder for the level (LevelData::overrides): its
-// meshes and textures are read in place of the level's own of the same path,
-// whether or not the placements file itself is there.
-// prepare_geometry can add runtime geometry before material overrides are resolved.
+// `options` names a mod's placements file and the native mods' folders.
 bool load_level(
     const std::filesystem::path& dir,
     LevelData& out,
     std::string& error,
-    const std::filesystem::path& edited = {},
-    const std::vector<std::filesystem::path>& mod_roots = {},
-    void (*prepare_geometry)(LevelData&) = nullptr
+    const LevelLoadOptions& options = {}
 );
 
 // The level's sky textures (textures/sky_NNNN.png, by the sky's own texture numbers), including the
