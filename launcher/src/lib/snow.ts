@@ -1,7 +1,7 @@
-// The Christmas theme (Snowfall.svelte): snow falling behind the pages, a string of lights along
-// the top and a snow bank along the bottom. One canvas, one fill per snow layer and frame, at most
-// 30 frames a second, and nothing drawn while the window is hidden. With reduced motion the snow
-// stands still and the lights do not twinkle.
+// The Christmas theme (Snowfall.svelte): white snow falling over the pages, and behind them a
+// string of lights along the top and a snow bank along the bottom. Two canvases, one fill per snow
+// layer and frame, at most 30 frames a second, and nothing drawn while the window is hidden. With
+// reduced motion the snow stands still and the lights do not twinkle.
 
 /** A depth layer's index in LAYERS. */
 export type Layer = 0 | 1 | 2 | 3;
@@ -18,10 +18,10 @@ export interface Flake {
 /** The depth layers, far to near: far flakes are smaller, fainter and slower. The nearest are few
  *  six-armed crystals that turn slowly. */
 export const LAYERS = [
-  { size: [0.6, 1.1], alpha: 0.35, fall: 10, sway: 5 },
-  { size: [1.0, 1.7], alpha: 0.5, fall: 16, sway: 9 },
-  { size: [1.7, 2.6], alpha: 0.65, fall: 24, sway: 14 },
-  { size: [3.5, 5.5], alpha: 0.5, fall: 30, sway: 18 },
+  { size: [0.7, 1.2], alpha: 0.5, fall: 10, sway: 5 },
+  { size: [1.1, 1.8], alpha: 0.7, fall: 16, sway: 9 },
+  { size: [1.8, 2.8], alpha: 0.85, fall: 24, sway: 14 },
+  { size: [3.5, 5.5], alpha: 0.75, fall: 30, sway: 18 },
 ] as const;
 
 /** Window area (CSS pixels) for each flake, and the most flakes there are. */
@@ -158,16 +158,23 @@ function glowSprite(color: string, scale: number): HTMLCanvasElement {
   return sprite;
 }
 
-/** Starts the theme on `canvas`; the returned function stops it. */
-export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void {
-  const ctx = canvas.getContext("2d");
+/** Starts the theme: the lights and the bank on `back`, the snow on `front`. The returned function
+ *  stops it. */
+export function startSnow(
+  back: HTMLCanvasElement,
+  front: HTMLCanvasElement,
+  still: boolean,
+): () => void {
+  const ctx = front.getContext("2d");
+  const behind = back.getContext("2d");
 
   // No 2D canvas here: no snow, and nothing to stop.
-  if (!ctx) return () => undefined;
+  if (!ctx || !behind) return () => undefined;
+  const canvas = front;
 
   let width = 0;
   let height = 0;
-  let snow = "rgb(243, 236, 224)";
+  let snow = "rgb(255, 255, 255)";
   let flakes: Flake[] = [];
   let lights: Bulb[] = [];
   let sprites = new Map<string, HTMLCanvasElement>();
@@ -214,55 +221,56 @@ export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void
 
   const drawLights = () => {
     // The wire: thin and dark, so the lights carry the colour.
-    ctx.globalAlpha = 0.5;
-    ctx.strokeStyle = "#0b0b0b";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(0, wireY(0));
+    behind.globalAlpha = 0.5;
+    behind.strokeStyle = "#0b0b0b";
+    behind.lineWidth = 1.2;
+    behind.beginPath();
+    behind.moveTo(0, wireY(0));
 
-    for (let x = 4; x <= width + 4; x += 4) ctx.lineTo(x, wireY(x));
-    ctx.stroke();
+    for (let x = 4; x <= width + 4; x += 4) behind.lineTo(x, wireY(x));
+    behind.stroke();
 
     for (const b of lights) {
       const sprite = sprites.get(b.color);
 
       if (!sprite) continue;
-      ctx.globalAlpha = still ? 0.85 : glow(b, time);
-      ctx.drawImage(sprite, b.x - 11, b.y - 11, 22, 22);
-      ctx.fillStyle = b.color;
-      ctx.beginPath();
-      ctx.ellipse(b.x, b.y, 2.4, 3.4, 0, 0, Math.PI * 2);
-      ctx.fill();
+      behind.globalAlpha = still ? 0.85 : glow(b, time);
+      behind.drawImage(sprite, b.x - 11, b.y - 11, 22, 22);
+      behind.fillStyle = b.color;
+      behind.beginPath();
+      behind.ellipse(b.x, b.y, 2.4, 3.4, 0, 0, Math.PI * 2);
+      behind.fill();
     }
   };
 
   const drawBank = () => {
     // A soft bank of snow: gentle mounds that fade upwards.
-    const fill = ctx.createLinearGradient(0, height - BANK, 0, height);
+    const fill = behind.createLinearGradient(0, height - BANK, 0, height);
 
     fill.addColorStop(0, withAlpha(snow, 0));
     fill.addColorStop(0.6, withAlpha(snow, 0.1));
     fill.addColorStop(1, withAlpha(snow, 0.18));
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.moveTo(0, height);
+    behind.globalAlpha = 1;
+    behind.fillStyle = fill;
+    behind.beginPath();
+    behind.moveTo(0, height);
 
     for (let x = 0; x <= width + 8; x += 8) {
       const mound = Math.sin(x / 140) * 6 + Math.sin(x / 57 + 1.3) * 3;
 
-      ctx.lineTo(x, height - BANK * 0.55 + mound);
+      behind.lineTo(x, height - BANK * 0.55 + mound);
     }
 
-    ctx.lineTo(width, height);
-    ctx.fill();
+    behind.lineTo(width, height);
+    behind.fill();
   };
 
   const draw = () => {
-    ctx.clearRect(0, 0, width, height);
+    behind.clearRect(0, 0, width, height);
     drawBank();
-    drawFlakes();
     drawLights();
+    ctx.clearRect(0, 0, width, height);
+    drawFlakes();
   };
 
   const size = () => {
@@ -271,9 +279,16 @@ export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void
 
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+    for (const [c, g] of [
+      [front, ctx],
+      [back, behind],
+    ] as const) {
+      c.width = Math.round(width * scale);
+      c.height = Math.round(height * scale);
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+    }
+
     snow = getComputedStyle(canvas).color || snow;
     flakes = makeFlakes(flakeCount(width, height), width, height);
     lights = bulbs(width);
