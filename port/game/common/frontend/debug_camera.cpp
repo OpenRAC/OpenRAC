@@ -225,12 +225,18 @@ void DebugCamera::apply_photo(
         }
         m_photo_orbit = photo.orbit;
     }
-    // A new start, or a switch to orbit, aims the camera at the centre from where it is.
+    // A new start, or a switch to orbit, aims an orbit at the centre from where it is. Free flight
+    // keeps the view it starts from: a cutscene's own framing, wherever the hero is.
     if (photo.serial != m_photo_serial || (photo.orbit && !m_photo_orbit)) {
         const scene::Vec3 to = minus(centre, m_fly.position);
         m_orbit_distance = std::max(kNearestOrbit, length(to));
-        m_fly.yaw = std::atan2(to[1], to[0]);
-        m_fly.pitch = std::asin(std::clamp(to[2] / m_orbit_distance, -1.0f, 1.0f));
+
+        // Only an orbit turns to its centre.
+        if (photo.orbit) {
+            m_fly.yaw = std::atan2(to[1], to[0]);
+            m_fly.pitch = std::asin(std::clamp(to[2] / m_orbit_distance, -1.0f, 1.0f));
+        }
+
         m_photo_serial = photo.serial;
     }
     m_photo_orbit = photo.orbit;

@@ -66,6 +66,9 @@ constexpr std::array<const char*, kSectionCount> kSectionNames =
 // Puts the freecam in front of the hero, looking at him (a review's start; photo mode has its own).
 // False with no hero now.
 bool face_the_hero();
+// Where an eye `distance` in front of the hero and `height` above his feet is, and the way it
+// looks back at him (face_hero). False with no hero.
+bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forward);
 // Toggles freecam while preserving its controls and ending any review on disable.
 void set_freecam_enabled(bool enabled);
 // Turns the freecam off and puts its fly settings back as they came (Exit Freecam).

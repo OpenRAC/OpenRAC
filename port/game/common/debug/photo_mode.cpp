@@ -703,28 +703,15 @@ void use_look(int slot) {
 // Glides the camera in front of Ratchet, looking at him, from the Face settings; the camera
 // flies freely after it. False with no hero.
 bool face_ratchet() {
-    float position[3]{};
-    float rotation[3]{};
-    std::int32_t state = 0;
-
-    // No hero to face (a loading screen): the camera stays.
-    if (openrac_game_hero == nullptr || openrac_game_hero(position, rotation, &state) == 0) {
-        return false;
-    }
-
     scene::Vec3 eye{};
     scene::Vec3 forward{};
 
-    face_hero(
-        {position[0], position[1], position[2]},
-        rotation[2],
-        value(kFaceDistance),
-        value(kFaceHeight),
-        eye,
-        forward
-    );
-    PhotoPose pose;
+    // No hero to face (a loading screen): the camera stays.
+    if (!hero_face(value(kFaceDistance), value(kFaceHeight), eye, forward)) {
+        return false;
+    }
 
+    PhotoPose pose;
     pose.position = eye;
     pose.yaw = std::atan2(forward[1], forward[0]);
     pose.pitch = std::atan2(forward[2], std::hypot(forward[0], forward[1]));
