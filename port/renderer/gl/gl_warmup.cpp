@@ -1090,6 +1090,7 @@ void warm() {
 
     glDeleteBuffers(1, &buffer);
     restore_state(saved);
+    gl::invalidate_state_cache();
     s.real.glFlush();
     s.replaying = false;
     // The watching functions saw restore_state's calls: the next draw looks again.
