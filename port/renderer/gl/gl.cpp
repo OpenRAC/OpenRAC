@@ -153,8 +153,10 @@ void OPENRAC_GLAPI cached_glActiveTexture(GLenum t) {
     g_raw.glActiveTexture(t);
 }
 void OPENRAC_GLAPI cached_glBindTexture(GLenum target, GLuint t) {
-    const GLuint u = g_cache.active_unit.value_or(0);
-    if (target == GL_TEXTURE_2D && u < kMaxTexUnits && same_or_set(g_cache.tex_2d[u], t)) return;
+    if (target == GL_TEXTURE_2D && g_cache.active_unit.has_value()) {
+        const GLuint u = *g_cache.active_unit;
+        if (u < kMaxTexUnits && same_or_set(g_cache.tex_2d[u], t)) return;
+    }
     g_raw.glBindTexture(target, t);
 }
 void OPENRAC_GLAPI cached_glDeleteTextures(GLsizei n, const GLuint* t) {
