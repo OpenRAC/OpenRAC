@@ -8,7 +8,9 @@ The map wrappers are C macros expanded with each region's generated address
 tables. Check their exported names together, before a full game link is needed.
 """
 from collections import Counter
+import copy
 from importlib import util
+import json
 from pathlib import Path
 import re
 import sys
@@ -158,6 +160,35 @@ class MapReferenceRoots(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "need verified signatures"):
             self.maps.refresh_references(config, Path("unused"))
         self.assertEqual(config, {"roots": ["entry"], "asm": {"copy_signatures": {}}})
+
+
+class MapSignaturesFollowTheCatalogue(unittest.TestCase):
+    """hostgen.json's signatures for the maps' copies are the ones mp/maps.py writes from the
+    catalogue at the decomp's pin. A pin that files a map's copy under another row, as rac3-decomp's
+    tiny functions were refiled by their call sites, otherwise leaves the copy typed as the row it
+    no longer is, and hostgen takes such a signature as verified."""
+
+    DECOMP = GAMES.parents[1] / "games/rac3/decomp"
+
+    def test_copy_signatures_are_what_maps_py_writes(self):
+        if not (self.DECOMP / "config/levels/functions.tsv").is_file():
+            self.skipTest("rac3-decomp is not checked out")
+        spec = util.spec_from_file_location("rac3_mp_maps", GAMES / "rac3-pal/mp/maps.py")
+        maps = util.module_from_spec(spec)
+        with mock.patch("sys.path", [str(GAMES / "rac3-pal/mp"), *sys.path]):
+            spec.loader.exec_module(maps)
+        committed = json.loads((GAMES / "rac3-pal/mp/hostgen.json").read_text(encoding="utf-8"))
+        written = copy.deepcopy(committed)
+        try:
+            maps.write_signatures(self.DECOMP, written)
+        except SystemExit as error:  # a reference with no signature: level 39's needs one in "asm"
+            self.fail(str(error))
+        for key in ("signatures", "copy_signatures"):
+            with self.subTest(key=key):
+                old, new = committed["asm"][key], written["asm"][key]
+                stale = sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
+                self.assertEqual(stale, [], f"{len(stale)} entries differ: run port/game/rac3-pal/mp/maps.py, "
+                                            "then release_carry_rac3.py (port/game/rac3-ntsc/README.md)")
 
 
 class MapExports(unittest.TestCase):
