@@ -371,7 +371,6 @@ bool load(GetProcAddress get, std::string& missing) {
     renderer::program_cache::variant_context().reset();
     g_loaded = missing.empty();
 
-    g_loaded = missing.empty();
     if (g_loaded && !g_vulkan) {
         install_state_cache();
     } else {
