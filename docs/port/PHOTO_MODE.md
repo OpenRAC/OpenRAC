@@ -32,7 +32,7 @@ stay hidden. Nothing moves.
 ## The panel
 
 One panel on the right, on every device. Tabs on top, the open tab's rows in the middle, what the
-picked row does under them, the actions and **Take photo** at the foot. The UI rules are in
+picked row does under them, what Enter saves, then the actions and **Take photo** at the foot. The UI rules are in
 [PHOTO_MODE_UI.md](PHOTO_MODE_UI.md).
 
 - Switch tabs with `Tab` / `Shift+Tab` (L1 / R1), their keys at the top, or a click.
@@ -46,7 +46,7 @@ picked row does under them, the actions and **Take photo** at the foot. The UI r
 | Lens | Blur: tilt-shift, round or depth (tap to focus), blur strength, focus size, colour fringe |
 | Look | 3 saved looks, 14 film-style filters, exposure, contrast, colours, vignette, grain, sharpen, colour pop, reset look |
 | Light | Shade, light strength, light colour, a soft side light, glow |
-| Scene | Time (Live, Still, slow), next tick, hide Ratchet, hide enemies, poses, crop, photo size 2-4x, long exposure, photo details |
+| Scene | Time (Live, Still, slow), next tick, hide Ratchet, hide enemies, poses, size, shape, file type, long exposure, photo details |
 
 Saved views and looks are boxes: a full box goes back to it, an empty box saves there. Right
 click a box to save over it.
@@ -61,7 +61,6 @@ Notes:
 - Poses are Ratchet's own animations. They work in Ratchet & Clank and Going Commando.
 - Hide enemies hides every creature the game marks so (people too). Ratchet & Clank and Going
   Commando only. Their shadows may stay.
-- Large photos are capped at about 40 million pixels (16 on Android).
 - Saved views and looks go to `photo_mode.ini` in the settings folder.
 
 ## Keys
@@ -91,6 +90,25 @@ Photo mode replaces the old Developer > Freecam. For video: set Scene > Time to 
 to Off, hide the panel with `H`. The game runs and its sound plays; the game gets no buttons while
 photo mode is on. Leave by glide or jump (Camera tab) sets how the view goes back.
 
+## What Enter saves
+
+Three buttons sit over Take photo in every tab, so the photo is never a guess:
+
+- **Size**: Window, SD, HD, Full HD, QHD, 4K, 5K or 8K. The name is the photo's short side (4K is
+  3840x2160 at 16:9, 2160x2160 at 1:1). Over it, the exact pixels of the file.
+- **Shape**: Picture (the window's own), 16:9, 16:10, 4:3, 3:2, 1:1, 4:5, 9:16, 21:9 or 32:9.
+- **File**: PNG, JPG, BMP or TGA.
+
+Click a button to move on. Its left arrow or a right click goes back. The same three are rows in
+the Scene tab, for keys and controllers. They are kept in the settings file.
+
+A size other than Window draws the world at the size the photo needs for one frame, then cuts the
+photo from its middle. It does not depend on the window or Render scale.
+
+The frame can be at most the GPU's largest texture (16384 pixels at most) and about 40 million
+pixels (16 million on Android). Past that, the photo is made smaller with the same shape, and the
+pixels over Size turn gold with "max". A long exposure is always the window's size.
+
 ## Photos
 
 Photos go to the screenshots folder (Files tab). The panel, the grid and the frame counter are
@@ -101,17 +119,18 @@ them only when Game HUD is on. The gallery shows that folder, newest first. It n
 
 ## Photo details
 
-Each photo's PNG says how it was made, so the shot can be made again. It is on by default. Turn it
-off with Scene > Photo details (`photo_metadata` in the settings file).
+Each photo says how it was made, so the shot can be made again. It is on by default. Turn it off
+with Scene > Photo details (`photo_metadata` in the settings file).
 
-The text is in PNG text chunks. Most image viewers show it; so do `exiftool photo.png` and
-`magick identify -verbose photo.png`.
+A PNG has it in text chunks. A JPG has it in comments. BMP and TGA have no room for text, so it
+goes into a `.txt` file of the same name beside the photo. Most image viewers show the PNG and JPG
+text; so do `exiftool photo.png` and `magick identify -verbose photo.png`.
 
 | Chunk | Holds |
 |---|---|
 | `Software` | The OpenRAC version |
 | `Description` | Game, level and tick, in one line |
-| `OpenRAC photo` | Build, game, level, tick, picture size, how many times larger it was drawn (`drawn_at`), camera, focus point, Ratchet's place, rotation and state (`hero`, `hero_state`), and every panel setting that changes the photo |
+| `OpenRAC photo` | Build, game, level, tick, picture size, the photo's pixels (`photo`), the frame it was cut from (`frame`, or `window`), camera, focus point, Ratchet's place, rotation and state (`hero`, `hero_state`), and every panel setting that changes the photo |
 | `OpenRAC settings` | The settings that change the picture, as `settings.ini` writes them |
 
 The `camera` line has the same numbers as a saved view in `photo_mode.ini`: position, yaw, pitch,
@@ -127,7 +146,10 @@ Nothing personal goes in: no names, no folders, no device.
 - `port/game/common/debug/photo_gallery.cpp`: last photo and gallery.
 - `port/renderer/ui/photo_look.cpp`: lens, look and light.
 - `port/renderer/effects/photo_dof.cpp`: depth blur.
-- `port/game/common/frontend/photo_capture.cpp`: large photos.
+- `port/game/common/frontend/photo_capture.cpp`: sized photos.
+- `port/game/common/frontend/photo_output.cpp`: sizes, shapes, file types and the pixels they make.
+- `port/scene/screenshot.cpp`: writing PNG, JPG, BMP and TGA.
+- `port/common/jpeg_text.cpp`: text in a JPG.
 - `port/game/common/frontend/photo_pose.cpp`: poses.
 - `port/game/common/frontend/step_glide.h`: the step glide.
 - `port/common/png_text.cpp`: text chunks in a PNG.

@@ -21,11 +21,13 @@
 #include "debug/menu_ui.h"
 #include "debug/overlay.h"
 #include "frontend.h"
+#include "game/common/frontend/photo_output.h"
 #include "game/common/frontend/photo_pose.h"
 #include "game/common/frontend/tick_picture.h"
 #include "openrac/game_host.h"
 #include "platform/input.h"
 #include "program/file_places.h"
+#include "renderer/gl/gl_stats.h"
 #include "renderer/ui/photo_look.h"
 #include "settings.h"
 
@@ -135,6 +137,8 @@ enum Setting : int {
     kCulling,
     // Scene, after Ratchet
     kEnemies,
+    // Scene, the photo's file
+    kFormat,
     kSettingCount
 };
 
@@ -219,6 +223,19 @@ constexpr Spec action(int tab, const char* name, const char* tip) {
 // A row of `count` numbered slots.
 constexpr Spec slots(int tab, const char* name, const char* tip, int count) {
     return {tab, name, tip, Kind::Slots, 0, 0, 0, 0, {}, count};
+}
+
+// A choice's names from a table of photo_output.h's, in its order.
+template <typename Table>
+constexpr std::array<const char*, 16> names_of(const Table& table) {
+    std::array<const char*, 16> names{};
+
+    // Each entry's name.
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        names[i] = table[i].name;
+    }
+
+    return names;
 }
 
 // The settings, in Setting's order.
@@ -310,10 +327,10 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     choice(4, "Ratchet", "Hides Ratchet and his shadow from the picture", {"Shown", "Hidden"}, 2),
     choice(
         4,
-        "Crop",
-        "The photo's shape. The saved file is cut to it",
-        {"Picture", "16:9", "21:9", "4:5", "1:1", "9:16"},
-        6
+        "Shape",
+        "The photo's shape. Picture keeps the window's; the saved file is cut to it",
+        names_of(photo_output::kShapes),
+        static_cast<int>(photo_output::kShapes.size())
     ),
     choice(
         4,
@@ -337,9 +354,9 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     choice(
         4,
         "Size",
-        "Draws the photo larger than the window: sharper, a moment slower to take",
-        {"Window", "2x", "3x", "4x"},
-        4
+        "The photo's size: its short side, as screens name it. Window keeps the window's pixels",
+        names_of(photo_output::kSizes),
+        static_cast<int>(photo_output::kSizes.size())
     ),
     choice(
         4,
@@ -391,6 +408,14 @@ const std::array<Spec, kSettingCount> kSpecs = {{
         "Hides enemies and other creatures (people too) from the picture",
         {"Shown", "Hidden"},
         2
+    ),
+    choice(
+        4,
+        "File type",
+        "PNG keeps every pixel. JPG is about a quarter of the size. BMP and TGA keep the details "
+        "in a text file beside the photo",
+        names_of(photo_output::kFormats),
+        static_cast<int>(photo_output::kFormats.size())
     ),
 }};
 
@@ -911,8 +936,9 @@ constexpr std::array<int, kSettingCount> kOrder = {
     kEnemies,
     kPose,
     kPoseFrame,
-    kCrop,
     kSize,
+    kCrop,
+    kFormat,
     kLongExposure,
     kDetails,
 };
@@ -1184,28 +1210,9 @@ constexpr std::array<std::array<float, 3>, 6> kLightColours = {{
 // The hues of Colour pop, after Off: red, orange, yellow, green, cyan, blue, purple, pink.
 constexpr std::array<float, 8> kHues = {0.0f, 0.08f, 0.16f, 0.33f, 0.5f, 0.62f, 0.75f, 0.9f};
 
-// The crops' shapes, width over height, after Picture (0: the picture's own).
-constexpr std::array<float, 6> kCrops = {0.0f, 16.0f / 9.0f, 21.0f / 9.0f, 0.8f, 1.0f, 0.5625f};
-
-// The share of a `aspect` picture each side loses to the crop: left, right, bottom, top.
+// The share of a `aspect` picture each side loses to the shape: left, right, bottom, top.
 std::array<float, 4> crop_bars(float aspect) {
-    const float want = kCrops[static_cast<std::size_t>(std::clamp(choice(kCrop), 0, 5))];
-
-    // The picture's own shape: nothing cut.
-    if (want <= 0.0f || aspect <= 0.0f) {
-        return {};
-    }
-
-    // Narrower than the picture: bars at the sides; wider: at the top and the bottom.
-    if (want < aspect) {
-        const float side = (1.0f - want / aspect) * 0.5f;
-
-        return {side, side, 0.0f, 0.0f};
-    }
-
-    const float edge = (1.0f - aspect / want) * 0.5f;
-
-    return {0.0f, 0.0f, edge, edge};
+    return photo_output::bars(choice(kCrop), aspect);
 }
 
 // The look the settings make, for a picture `aspect` wide.
@@ -1582,6 +1589,7 @@ constexpr float kDragSlop = 6.0f;      // dp a press may move and still be a tap
 constexpr float kSlotSize = 26.0f;     // dp: a box of a slots row
 constexpr float kChevronZone = 26.0f;  // dp: the left arrow of a choice, pressed for the last name
 constexpr float kFootHeight = 48.0f;   // dp: the actions and Take photo
+constexpr float kSaveHeight = 44.0f;   // dp: the photo's size, shape and file type over the foot
 constexpr float kTipHeight = 38.0f;    // dp: two lines of the picked row's tip
 
 // Rows a thumb can hit on a touch screen; the desktop's are smaller.
@@ -2296,6 +2304,154 @@ void draw_action(ImDrawList* list, const Panel& p, int n, ImVec2 at, float size,
     }
 }
 
+constexpr int kLargestSide = 16384;  // pixels: a photo's frame side, even where the GPU allows more
+constexpr int kSafeSide = 8192;      // pixels: the side every GPU the port runs on can draw
+
+// What this device can draw for a photo: the GPU's largest texture side and kShotPixels.
+photo_output::Limits shot_limits() {
+    const int gpu = renderer::gl_stats::info().max_texture_size;
+
+    return {gpu > 0 ? std::min(gpu, kLargestSide) : kSafeSide, kShotPixels};
+}
+
+// The photo Enter makes now. A long exposure gathers the window's frames, so it is the window's
+// size whatever Size says.
+photo_output::Plan output_plan(int box_width, int box_height) {
+    const int size = choice(kLongExposure) > 0 ? 0 : choice(kSize);
+
+    return photo_output::plan(size, choice(kCrop), box_width, box_height, shot_limits());
+}
+
+// Each setting kept in the settings file by its name (Size, Shape, File type), with its key.
+std::array<std::pair<int, std::string*>, 3> output_choices() {
+    settings::Settings& kept = settings::get();
+
+    return {{{kSize, &kept.photo_size}, {kCrop, &kept.photo_shape}, {kFormat, &kept.photo_file}}};
+}
+
+// Size, Shape and File type as the settings file has them; a name the list lacks is left as it is.
+void read_output_choices() {
+    // Each, by its name among the choice's names.
+    for (const auto& [setting, name] : output_choices()) {
+        const Spec& spec = kSpecs[setting];
+        const auto end = spec.names.begin() + spec.count;
+
+        const auto found =
+            std::find_if(spec.names.begin(), end, [&](const char* n) { return *name == n; });
+
+        // Known: picked.
+        if (found != end) {
+            value(setting) = static_cast<float>(found - spec.names.begin());
+        }
+    }
+}
+
+// Size, Shape and File type changed on the panel: kept in the settings file.
+void keep_output_choices() {
+    bool changed = false;
+
+    // Each whose name differs from the file's.
+    for (const auto& [setting, name] : output_choices()) {
+        const std::string now = chip_value(setting);
+
+        // Changed on the panel since the file was written.
+        if (*name != now) {
+            *name = now;
+            changed = true;
+        }
+    }
+
+    // One write for all of them.
+    if (changed) {
+        settings::save();
+    }
+}
+
+// An output chip of `setting` (Size, Shape, File type) at `at`, `size`: `caption` small over its
+// value, gold when `warn`. A press moves it on; its left arrow or the right button moves it back.
+void draw_output_chip(
+    ImDrawList* list,
+    const Panel& p,
+    int setting,
+    ImVec2 at,
+    ImVec2 size,
+    const std::string& caption,
+    bool warn
+) {
+    bool hovered = false;
+
+    // Only a live panel takes presses.
+    if (p.live) {
+        ImGui::SetCursorScreenPos(at);
+
+        // Let go on it: the next name, or the last one on its left arrow or the right button.
+        if (ImGui::InvisibleButton(
+                std::format("##photo_output{}", setting).c_str(),
+                size,
+                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight
+            )) {
+            const bool back = ImGui::IsMouseReleased(ImGuiMouseButton_Right)
+                              || ImGui::GetIO().MousePos.x < at.x + dp(kChevronZone);
+
+            step_setting(setting, back ? -1 : 1);
+        }
+
+        hovered = ImGui::IsItemHovered();
+    }
+
+    const float hover =
+        lit(ImGui::GetID(std::format("##photo_output_hover{}", setting).c_str()), hovered);
+    ImFont* small = menu_fonts.small;
+    ImFont* strong = menu_fonts.strong;
+    const std::string value = chip_value(setting);
+    const float middle_x = at.x + size.x * 0.5f;
+    const float value_y = at.y + size.y * 0.66f;  // the value under the caption
+    const ImU32 ink = ui_colors::fade(ui().text, p.alpha);
+
+    list->AddRectFilled(
+        at,
+        ImVec2(at.x + size.x, at.y + size.y),
+        ui_colors::fade(ui_colors::mix(ui().control_card, ui().control_card_hi, hover), p.alpha),
+        dp(kRound)
+    );
+    list->AddText(
+        small,
+        small->FontSize,
+        centred_text(small, small->FontSize, caption, ImVec2(middle_x, at.y + size.y * 0.3f)),
+        ui_colors::fade(warn ? ui().gold : ui().soft, p.alpha),
+        caption.c_str()
+    );
+    list->AddText(
+        strong,
+        strong->FontSize,
+        centred_text(strong, strong->FontSize, value, ImVec2(middle_x, value_y)),
+        ink,
+        value.c_str()
+    );
+
+    // The arrows, where the value leaves room for them.
+    if (text_width(strong, value) + dp(36.0f) <= size.x) {
+        draw_chevron(list, ImVec2(at.x + dp(9.0f), value_y), -1.0f, ink);
+        draw_chevron(list, ImVec2(at.x + size.x - dp(9.0f), value_y), 1.0f, ink);
+    }
+}
+
+// What Enter saves, always in sight over the foot at `y`: the size (its caption the exact pixels,
+// gold when this device makes it smaller), the shape and the file type.
+void draw_output(ImDrawList* list, const Panel& p, float y, const photo_output::Plan& plan) {
+    const float gap = dp(kGap);
+    const float w = (p.inner - gap * 2.0f) / 3.0f;
+    const float h = dp(kSaveHeight);
+    const float x = p.a.x + dp(kPad);
+    const std::string pixels = photo_output::pixels_text(plan) + (plan.limited ? " max" : "");
+
+    draw_output_chip(list, p, kSize, ImVec2(x, y), ImVec2(w, h), pixels, plan.limited);
+    draw_output_chip(list, p, kCrop, ImVec2(x + w + gap, y), ImVec2(w, h), "Shape", false);
+    draw_output_chip(
+        list, p, kFormat, ImVec2(x + (w + gap) * 2.0f, y), ImVec2(w, h), "File", false
+    );
+}
+
 // The foot at `y`: the actions (the HUD's switch, Hide, Leave), then Take photo filling the rest,
 // flat gold with a dark camera, its words and its key where they fit.
 void draw_foot(ImDrawList* list, const Panel& p, float y) {
@@ -2344,9 +2500,9 @@ void draw_foot(ImDrawList* list, const Panel& p, float y) {
 
 // The panel on the right of the picture, on every device: the tab keys and the tabs on top, the
 // open tab's rows in the middle (scrolled by the wheel, a drag or the pick), the picked row's tip,
-// then the actions and Take photo at the foot. `appear` (0 to 1) slides it in from the right;
-// `live`: it takes presses.
-void draw_panel(float appear, bool live) {
+// what Enter saves (`plan`), then the actions and Take photo at the foot. `appear` (0 to 1) slides
+// it in from the right; `live`: it takes presses.
+void draw_panel(float appear, bool live, const photo_output::Plan& plan) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     Panel p;
 
@@ -2387,28 +2543,34 @@ void draw_panel(float appear, bool live) {
     y += draw_tab_keys(list, p, y);
     y += draw_tabs(list, p, y) + dp(kGap) * 2.0f;
     const float foot_y = p.a.y + p.height - dp(kPad) - dp(kFootHeight);
-    const float tip_y = foot_y - dp(kGap) - dp(kTipHeight);
+    const float output_y = foot_y - dp(kGap) - dp(kSaveHeight);
+    const float tip_y = output_y - dp(kGap) - dp(kTipHeight);
 
     draw_list(list, p, y, tip_y - dp(kGap));
     draw_tip(list, p, tip_y);
+    draw_output(list, p, output_y, plan);
     draw_foot(list, p, foot_y);
     ImGui::End();
 }
 
-// With the bar hidden: what brings it back and what takes the photo, at `alpha`.
-void draw_hint(float alpha) {
+// With the bar hidden: what brings it back and what takes the photo (`plan`, the file type), at
+// `alpha`.
+void draw_hint(float alpha, const photo_output::Plan& plan) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* list = ImGui::GetForegroundDrawList();
     ImFont* bar = menu_fonts.bar;
     const std::string show = key_for("H", SDL_GAMEPAD_BUTTON_WEST);
     const std::string take = key_for("Enter", SDL_GAMEPAD_BUTTON_SOUTH);
     const char* line = show.empty() ? "Tap to show the panel" : "Show the panel";
+
+    const std::string take_line =
+        std::format("Take photo ({} {})", photo_output::pixels_text(plan), photo_format().name);
     const float h = dp(36.0f);
 
     const float w = dp(24.0f) + text_width(bar, line)
                     + (show.empty() ? 0.0f
                                     : key_cap_width(show) + dp(20.0f) + key_cap_width(take)
-                                          + text_width(bar, "Take photo") + dp(12.0f));
+                                          + text_width(bar, take_line) + dp(12.0f));
     const ImVec2 a(
         viewport->Pos.x + (viewport->Size.x - w) * 0.5f,
         viewport->Pos.y + viewport->Size.y - dp(20.0f) - h + (1.0f - out_cubic(alpha)) * dp(16.0f)
@@ -2442,7 +2604,7 @@ void draw_hint(float alpha) {
             bar->FontSize,
             ImVec2(x, beside_caps(bar, middle)),
             ui_colors::fade(ui().text, alpha),
-            "Take photo"
+            take_line.c_str()
         );
     }
 }
@@ -2488,8 +2650,10 @@ void enter_photo_mode() {
         s.photo.values_set = true;
     }
 
-    // Photo details is kept in the settings file, for every game and run.
+    // Photo details and the photo's size, shape and file type are kept in the settings file, for
+    // every game and run.
     value(kDetails) = settings::get().photo_metadata ? 1.0f : 0.0f;
+    read_output_choices();
     // The menu gives the pause back as it closes (set_menu): the pause it keeps is photo mode's.
     s.photo.paused_before = s.menu_open ? s.keep_paused : s.paused;
     s.keep_paused = true;
@@ -2559,7 +2723,7 @@ void leave_photo_mode() {
     s.photo.on = false;
     s.photo.shoot = false;
     stop_exposure();
-    s.photo.shot_scale = 1;
+    s.photo.shot_frame = {};
     s.photo.shot_frames = 0;
     s.photo.pending_shot.reset();
     s.photo.details.clear();
@@ -2643,7 +2807,8 @@ std::optional<PhotoView> photo_view() {
     view.focus = s.photo.focus;
     view.go_to = s.photo.go_to;
     view.go_serial = s.photo.go_serial;
-    view.shot_scale = s.photo.shot_scale;
+    view.shot_width = s.photo.shot_frame[0];
+    view.shot_height = s.photo.shot_frame[1];
     const int pose = std::min(static_cast<int>(std::lround(value(kPose))), hero_pose_count());
 
     // A pose of his own (1 on), or the game's (0).
@@ -2678,7 +2843,8 @@ bool photo_mode_event(const SDL_Event& e) {
 
         // A photo being taken: Esc or the east button stops a long exposure; nothing else
         // changes the picture until it is done.
-        if (s.photo.exposing || s.photo.shoot || s.photo.pending_shot || s.photo.shot_scale > 1) {
+        if (s.photo.exposing || s.photo.shoot || s.photo.pending_shot
+            || s.photo.shot_frame[0] > 0) {
             // Stop the long exposure; a large photo is only a few frames.
             if (s.photo.exposing && (key == SDLK_ESCAPE || b == SDL_GAMEPAD_BUTTON_EAST)) {
                 stop_exposure();
@@ -2818,20 +2984,6 @@ bool photo_mode_event(const SDL_Event& e) {
     return false;
 }
 
-// The Size picked, made smaller until the frame fits kShotPixels (at least the window's).
-int shot_scale(const Shown& shown) {
-    const double pixels =
-        static_cast<double>(shown.box_width) * static_cast<double>(shown.box_height);
-    int n = choice(kSize) + 1;
-
-    // Too many pixels: one size down.
-    while (n > 1 && pixels * n * n > kShotPixels) {
-        --n;
-    }
-
-    return n;
-}
-
 // Whether a setting goes into a photo's details: what drew the photo, not how the bar was used
 // (the grid is not in the photo, the speed only moves the camera, the slots only fill the rest).
 bool in_details(int setting) {
@@ -2849,7 +3001,8 @@ std::string details_text(const Shown& shown) {
         "level = {}{}\n"
         "tick = {}\n"
         "picture = {}x{}\n"
-        "drawn_at = {}x\n",
+        "photo = {}x{}\n"
+        "frame = {}\n",
         build_info::version(),
         build_info::commit(),
         s.game,
@@ -2859,7 +3012,11 @@ std::string details_text(const Shown& shown) {
         s.tick,
         shown.box_width,
         shown.box_height,
-        s.photo.shot_scale
+        s.photo.shot_size[0],
+        s.photo.shot_size[1],
+        s.photo.shot_frame[0] > 0
+            ? std::format("{}x{}", s.photo.shot_frame[0], s.photo.shot_frame[1])
+            : std::string("window")
     );
     const PhotoPose pose = DebugCamera::drawn_photo_pose();
 
@@ -2945,6 +3102,11 @@ void photo_mode_frame(const Shown& shown) {
         settings::save();
     }
 
+    // Size, Shape or File type changed on the panel: kept in the settings file.
+    if (s.photo.on) {
+        keep_output_choices();
+    }
+
     // The menu over a long exposure stops it: its frames would be in the photo.
     if (s.photo.exposing && s.menu_open) {
         stop_exposure();
@@ -2952,9 +3114,9 @@ void photo_mode_frame(const Shown& shown) {
 
     // A large photo that never came back (the frame was not drawn: a minimized window, the
     // menu): the world goes back to the window's size and the player is told.
-    if (s.photo.shot_scale > 1 && !motion.shoot_armed && !s.photo.shoot
+    if (s.photo.shot_frame[0] > 0 && !motion.shoot_armed && !s.photo.shoot
         && ++s.photo.shot_frames > kShotWaitFrames) {
-        s.photo.shot_scale = 1;
+        s.photo.shot_frame = {};
         s.photo.shot_frames = 0;
         s.photo.pending_shot.reset();
         s.photo.details.clear();
@@ -3000,7 +3162,10 @@ void photo_mode_frame(const Shown& shown) {
             motion.zoom = s.photo.zoom;
             motion.roll = value(kRoll);
             motion.shoot_armed = true;
-            s.photo.shot_scale = shot_scale(shown);
+            const photo_output::Plan plan = output_plan(shown.box_width, shown.box_height);
+
+            s.photo.shot_size = {plan.width, plan.height};
+            s.photo.shot_frame = {plan.frame_width, plan.frame_height};
             return;
         }
 
@@ -3010,18 +3175,13 @@ void photo_mode_frame(const Shown& shown) {
         s.photo.details = photo_details(shown);
         const float aspect =
             static_cast<float>(shown.box_width) / static_cast<float>(std::max(shown.box_height, 1));
-        const std::array<float, 4> bars = crop_bars(aspect);
-        const float w = static_cast<float>(shown.box_width);
-        const float h = static_cast<float>(shown.box_height);
-        const int left = shown.box_x + static_cast<int>(std::lround(w * bars[0]));
-
-        const int top = shown.window_height - shown.box_y - shown.box_height
-                        + static_cast<int>(std::lround(h * bars[3]));
+        const auto [width, height] = s.photo.shot_size;
+        // The window's photo: the shape's middle part of the picture, top row first.
         const std::array<int, 4> crop{
-            left,
-            top,
-            static_cast<int>(std::lround(w * (1.0f - bars[0] - bars[1]))),
-            static_cast<int>(std::lround(h * (1.0f - bars[2] - bars[3]))),
+            shown.box_x + (shown.box_width - width) / 2,
+            shown.window_height - shown.box_y - shown.box_height + (shown.box_height - height) / 2,
+            width,
+            height,
         };
 
         // A long exposure: the game runs on, each frame gathered (draw()), the photo at its end.
@@ -3034,15 +3194,16 @@ void photo_mode_frame(const Shown& shown) {
             s.photo.exposure_sum.clear();
             s.photo.exposure_crop = crop;
             s.photo.exposure_window = {shown.window_width, shown.window_height};
-            s.photo.shot_scale = 1;
+            s.photo.shot_frame = {};
             motion.flash = 0.0f;
             return;
         }
 
         // Larger than the window: the render worker takes it from the next frame, drawn as large
         // (photo_capture.h); draw() writes it once it comes.
-        if (s.photo.shot_scale > 1) {
-            s.photo.pending_shot = PhotoShot{look_now(aspect), bars, ++s.photo.shot_serial};
+        if (s.photo.shot_frame[0] > 0) {
+            s.photo.pending_shot =
+                PhotoShot{look_now(aspect), s.photo.shot_size, ++s.photo.shot_serial};
             return;
         }
 
@@ -3075,14 +3236,17 @@ void photo_mode_frame(const Shown& shown) {
         draw_grid(shown, smooth(motion.grid));
     }
 
+    // What Enter saves now, for the panel and the hint.
+    const photo_output::Plan plan = output_plan(shown.box_width, shown.box_height);
+
     // The hint comes up and goes.
     if (motion.hint > 0.0f) {
-        draw_hint(smooth(motion.hint));
+        draw_hint(smooth(motion.hint), plan);
     }
 
     // The panel, while it shows at all; only one that is in place takes presses.
     if (motion.appear > 0.002f) {
-        draw_panel(smooth(motion.appear), on && !s.photo.hidden);
+        draw_panel(smooth(motion.appear), on && !s.photo.hidden, plan);
     }
 }
 
@@ -3137,6 +3301,10 @@ std::vector<png_text::Entry> photo_details(const Shown& shown) {
          "# The settings that change the picture, as settings.ini writes them.\n"
              + settings::picture_lines()},
     };
+}
+
+const photo_output::Format& photo_format() {
+    return photo_output::format_at(choice(kFormat));
 }
 
 bool photo_mode_busy() {
