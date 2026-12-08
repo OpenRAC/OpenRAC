@@ -1584,19 +1584,15 @@ port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	9192
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	a5c2d9e6f5bb32497f24b521
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	cf96101eaa822529c374f0e3
 port/scene/camera_glide.cpp	port/scene/camera_glide.cpp	664375990bfea7a1c5011678
-port/scene/level.cpp	port/scene/prop_rig.cpp	7d1dd07b59b4110a950d20a4
 port/scene/level_instances.cpp	port/scene/level_lighting_pass.cpp	1372baec3c43f9f5e6ad5501
 port/scene/level_instances.cpp	port/scene/level_shadows.cpp	99e1850ca6ea1bbf0256dd2f
 port/scene/level_instances.cpp	port/scene/shadow_atlas_renderer.cpp	74e4e54dc8b76be2e7e5b4fe
-port/scene/level_instances.cpp	port/scene/shadow_casters.cpp	df486119bb4125a4cf587cc8
-port/scene/level_lighting_pass.cpp	port/scene/level_shadows.cpp	332650ea5be249ce49ae9dbe
-port/scene/level_lighting_pass.cpp	port/scene/shadow_atlas_renderer.cpp	332650ea5be249ce49ae9dbe
+port/scene/level_instances.cpp	port/scene/shadow_casters.cpp	99e1850ca6ea1bbf0256dd2f	include lists: files of one module include the same headers
+port/scene/level_lighting_pass.cpp	port/scene/level_shadows.cpp	1372baec3c43f9f5e6ad5501	include lists: files of one module include the same headers
+port/scene/level_lighting_pass.cpp	port/scene/shadow_atlas_renderer.cpp	1372baec3c43f9f5e6ad5501	include lists: files of one module include the same headers
 port/scene/level_lighting_pass.cpp	port/scene/shadow_casters.cpp	1372baec3c43f9f5e6ad5501
 port/scene/level_shadows.cpp	port/scene/shadow_atlas_renderer.cpp	7f7956f48c1d3f006bbf641f
 port/scene/level_shadows.cpp	port/scene/shadow_casters.cpp	d41fb6bb4e1045ff782af2c3
-port/scene/mesh_winding.cpp	port/scene/mesh_winding.cpp	7efc55182d90e29a4711a5d4
-port/scene/moby_shadow.cpp	port/scene/moby_shadow.cpp	6474df4dda265f3cc8026ec2
-port/scene/moby_shadow.cpp	port/scene/moby_shadow.cpp	690587e752e159408ea36655
 port/scene/shadow_atlas_renderer.cpp	port/scene/shadow_casters.cpp	99e1850ca6ea1bbf0256dd2f
 port/scene/shadow_atlas_renderer.cpp	port/scene/shadow_casters.cpp	cfee12c22f88fa03dcdb3732
 port/scene/vendor_preview.h	port/scene/vendor_preview.h	025b6789c1a7b76e92c5c82c
