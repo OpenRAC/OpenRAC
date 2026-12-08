@@ -12,13 +12,14 @@
 namespace openrac::audio {
 
 void Limiter::process(std::span<float> interleaved) {
-    static const float kRecover =
+    static const float recover =
         1.0f - std::exp(-1.0f / (kReleaseSeconds * static_cast<float>(kOutputRate)));
 
     // Frame by frame: the gain the frame needs, at once, else back towards 1.
     for (std::size_t i = 0; i + 1 < interleaved.size(); i += 2) {
         const float peak = std::max(std::abs(interleaved[i]), std::abs(interleaved[i + 1]));
-        m_gain += (1.0f - m_gain) * kRecover;
+
+        m_gain += (1.0f - m_gain) * recover;
 
         // A frame over the ceiling at the gain now lowers it to what keeps it there.
         if (peak * m_gain > kCeiling) {
@@ -46,6 +47,7 @@ void to_int16(std::span<const float> in, std::span<std::int16_t> out) {
     // Each sample scaled to 16 bits, rounded, and clamped against anything not limited.
     for (std::size_t i = 0; i < n; ++i) {
         const float v = std::round(in[i] * 32767.0f);
+
         out[i] = static_cast<std::int16_t>(std::clamp(v, -32768.0f, 32767.0f));
     }
 }
