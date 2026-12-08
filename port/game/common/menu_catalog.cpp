@@ -164,9 +164,6 @@ constexpr Entry kEntries[] = {
     {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
      "Going Commando, in a wide picture: cutscenes fill the picture, with no bars. Off keeps "
      "the 4:3 bars."},
-    {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
-     "What the port changes from the console. On is the port's fix; off gives the console's "
-     "behaviour back, bugs included. The launcher's page for the game says more about each."},
     {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
      "Holds the game and gives you a free camera round Ratchet, to take a picture. Esc or B "
      "leaves. Its key is in Controls, Hotkeys."},
@@ -410,7 +407,6 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "mute_in_background",
     "skip_cutscenes",
     "cutscene_widescreen",
-    "game_fixes",
     "photo_mode",
     "controls_file",
     "controls_player",
