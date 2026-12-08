@@ -536,33 +536,28 @@ static int unbounded(gaddr m) {
            || !isfinite(F32(m + 0xC));
 }
 
-/* A deleted moby (state 0x80 and up) that is still on the grid is in no query. DeleteMoby takes a
- * moby off the grid at once, so the kernels never meet one when the grid is right, and this
- * changes nothing then. A grid left wrong kept a dead enemy's or a broken platform's collision
- * where it died, unseen but solid (Batalia). The first one is logged, to find what left it. */
-static int deleted(gaddr m) {
+/* Logs the first deleted moby (state 0x80 and up) a query meets on the grid. DeleteMoby takes a
+ * moby off the grid at once, so this should never happen. On Batalia a dead enemy or a broken
+ * platform stayed solid where it died; the class in the log is the lead. Like retail, the query
+ * still reads the moby: game logic stays as on the PS2. */
+static void warn_if_deleted(gaddr m) {
     static int warned;
 
-    /* A live moby: the query reads it as the kernels do. */
-    if (U8(m + 0x20) < 0x80) {
-        return 0;
+    /* A live moby, or one warning a session is already out. */
+    if (U8(m + 0x20) < 0x80 || warned) {
+        return;
     }
 
-    /* One warning a session is enough for a report. */
-    if (!warned) {
-        char line[128];
-        warned = 1;
-        snprintf(
-            line,
-            sizeof line,
-            "deleted moby left on the collision grid: class %d, state 0x%02x",
-            GREF(int16_t, m + 0xA6),
-            U8(m + 0x20)
-        );
-        openrac_game_warn(line);
-    }
-
-    return 1;
+    char line[128];
+    warned = 1;
+    snprintf(
+        line,
+        sizeof line,
+        "deleted moby left on the collision grid: class %d, state 0x%02x",
+        GREF(int16_t, m + 0xA6),
+        U8(m + 0x20)
+    );
+    openrac_game_warn(line);
 }
 
 /* Query flags 0x80 (type bit 7) and 0x20 (surface id == (flags >> 8) & 0x1F) leave a face out. */
@@ -1543,10 +1538,10 @@ static void line_mobys(
             const V3 e = vsub(vmadds(a, d, t), bc);
             const V3 sq = vmul(e, e);
             const float v = fadd(fadd(fsub(sq.v[0], fmul(br, br)), sq.v[1]), sq.v[2]);
-            if (U32(m + 0x94) == 0 || gtz(v) || U32(m + 0x9C) == stamp || unbounded(m)
-                || deleted(m)) {
+            if (U32(m + 0x94) == 0 || gtz(v) || U32(m + 0x9C) == stamp || unbounded(m)) {
                 continue;
             }
+            warn_if_deleted(m);
             U32(m + 0x9C) = stamp;
             MobyColl c;
             if (!moby_head(m, fl, &c)) {
@@ -1793,10 +1788,10 @@ static void volume_mobys(
             const gaddr list = grid_cell(x, gx, gy, &count);
             for (int li = 0; li < count; ++li) {
                 const gaddr m = moby_at(x, U16(list + 2 * (gaddr)li));
-                if (m == ignore || U32(m + 0x9C) == stamp || U32(m + 0x94) == 0 || unbounded(m)
-                    || deleted(m)) {
+                if (m == ignore || U32(m + 0x9C) == stamp || U32(m + 0x94) == 0 || unbounded(m)) {
                     continue;
                 }
+                warn_if_deleted(m);
                 const V3 bs = vld(m);
                 const float rr = fadd(r, F32(m + 0xC));
                 if (!vol->capsule) {
@@ -2341,9 +2336,10 @@ static int host_sphere_mobys(float a0, gaddr a1, int a2, gaddr a3, gaddr a4) {
                 for (int li = 0; li < count; ++li) {
                     const gaddr m = moby_at(x, U16(list + 2 * (gaddr)li));
                     if (m == a3 || U32(m + 0x9C) == (uint32_t)stamp || U32(m + 0x94) == 0
-                        || unbounded(m) || deleted(m)) {
+                        || unbounded(m)) {
                         continue;
                     }
+                    warn_if_deleted(m);
                     const V3 bs = vld(m);
                     const float rr = fadd(r, F32(m + 0xC));
                     const V3 e = vsub(bs, c);

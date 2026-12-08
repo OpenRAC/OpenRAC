@@ -163,7 +163,7 @@ and without the randomizer: crates, a scoutbot, the wall a bomber tank
 breaks, and a death and respawn all left the grid clean.
 
 **What the port does now:** the collision queries (rac1/host/collision.c)
-skip a moby whose state is 0x80 or more, and log "deleted moby left on the
-collision grid: class N, state S" once. When the grid is right they never
-meet one, so nothing changes then. The class in that line is the lead for
-the real fix.
+log "deleted moby left on the collision grid: class N, state S" the first
+time they meet a moby whose state is 0x80 or more. They still read it, as
+retail does, so game logic does not change. The class in that line is the
+lead for the real fix.
