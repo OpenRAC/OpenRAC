@@ -18,13 +18,12 @@ const SPACING_MS = 35;
 let audio: AudioContext | null = null;
 let out: GainNode | null = null;
 let lastAt = 0;
+let waiting = false;
 
 /** The sound's way out: a gentle limiter, then the speakers. Made on the first knock. */
 function output(): { audio: AudioContext; out: GainNode } | null {
   if (typeof AudioContext === "undefined") return null;
   audio ??= new AudioContext();
-  // The first knock comes from a finger on the disc, so the page may start its sound.
-  if (audio.state === "suspended") void audio.resume();
 
   if (!out) {
     const limit = audio.createDynamicsCompressor();
@@ -47,10 +46,27 @@ export function clink(strength: number, pitch: number): void {
   lastAt = now;
   const sound = output();
 
-  // Not allowed to play yet (no touch has started the page's sound): skip it, or the knocks would
-  // pile up and all ring at once when it starts.
-  if (sound?.audio.state !== "running") return;
-  const { audio, out } = sound;
+  if (!sound) return;
+
+  // Not started yet: this one knock rings once the sound starts (a click starts it, at once),
+  // never more, or knocks would pile up and all ring at once.
+  if (sound.audio.state !== "running") {
+    if (waiting) return;
+    waiting = true;
+    void sound.audio.resume().then(() => {
+      waiting = false;
+      // Late (the sound started long after): the knock is over, let it go.
+      if (performance.now() - now < 300) ring(sound.audio, sound.out, strength, pitch);
+    });
+
+    return;
+  }
+
+  ring(sound.audio, sound.out, strength, pitch);
+}
+
+/** Rings one knock now. */
+function ring(audio: AudioContext, out: GainNode, strength: number, pitch: number): void {
   const at = audio.currentTime;
   // Louder with a harder knock, but gently (a square root, not a straight line).
   const peak = LOUDEST * Math.sqrt(Math.max(0, Math.min(1, strength)));

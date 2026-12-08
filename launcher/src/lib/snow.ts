@@ -3,6 +3,9 @@
 // layer and frame, at most 30 frames a second, and the page wakes only for the frames it draws.
 // When the window loses focus the snow slows to a stop, and nothing is drawn until it comes back.
 // A device that cannot keep up gets fewer flakes. With reduced motion the snow stands still.
+// A click on a light rings it softly and sets it swinging (baubleSound.ts).
+
+import { clink } from "./baubleSound";
 
 /** A stretch along the wire, [start, end] in CSS pixels. */
 export type Span = readonly [number, number];
@@ -58,6 +61,9 @@ const BULB_STEP = 36;
 /** The shortest free stretch of wire that gets lights, and how far they keep from what they avoid. */
 const MIN_SPAN = 80;
 const CLEAR = 12;
+
+/** The glass of the lights along the top (Hz), in turn: each rings a little differently. */
+const LIGHT_PITCH = [2100, 2450, 1900, 2650, 2250] as const;
 
 /** How far (CSS pixels) the nearest snow drifts for one disc of the wheel. */
 const DRIFT = 90;
@@ -179,12 +185,83 @@ export function wireY(x: number, sag = SAG, loop = LOOP): number {
   return 3 + sag * 4 * t * (1 - t);
 }
 
-/** One light on the wire. */
+/** One light on the wire: where it hangs (x, y: its middle at rest), its colour and beat, and
+ *  how it swings on its short string once clicked (angle in rad, 0 straight down, and speed). */
 export interface Bulb {
   x: number;
   y: number;
   color: (typeof BULB_COLORS)[number];
   phase: number;
+  angle: number;
+  speed: number;
+}
+
+/** A light's string (CSS pixels from the wire to its middle), how far a click reaches it, how it
+ *  swings (gravity px/s², air) and how hard a click pushes it (rad/s). */
+const STRING = 5;
+const TAP_REACH = 12;
+const BULB_GRAVITY = 600;
+const BULB_DAMPING = 1.6;
+const TAP_PUSH = 7;
+
+/** Where a light is drawn: at the end of its string, swung `angle` from straight down. */
+export function bulbAt(b: Bulb): [number, number] {
+  const top = b.y - STRING;
+
+  return [b.x + STRING * Math.sin(b.angle), top + STRING * Math.cos(b.angle)];
+}
+
+/** The light at (x, y) in the wire's own pixels, if a click there reaches one. */
+export function tapped(lights: readonly Bulb[], x: number, y: number): Bulb | undefined {
+  let best: Bulb | undefined;
+  let near = TAP_REACH;
+
+  for (const b of lights) {
+    // Where it is now, or where it rests: a light swinging away still takes the next click.
+    const [bx, by] = bulbAt(b);
+    const d = Math.min(Math.hypot(bx - x, by - y), Math.hypot(b.x - x, b.y - y));
+
+    if (d <= near) {
+      near = d;
+      best = b;
+    }
+  }
+
+  return best;
+}
+
+/** Pushes a light away from a click `from` its middle (x): it swings out on its string. */
+export function push(b: Bulb, from: number): void {
+  const away = from > bulbAt(b)[0] ? -1 : 1;
+
+  b.speed = Math.max(-2 * TAP_PUSH, Math.min(2 * TAP_PUSH, b.speed + away * TAP_PUSH));
+}
+
+/** Swings the clicked lights `seconds` on, as pendulums that slowly come to rest. True while one
+ *  still moves. */
+export function swingBulbs(lights: Bulb[], seconds: number): boolean {
+  let moving = false;
+
+  if (!(seconds > 0)) return lights.some((b) => b.speed !== 0 || b.angle !== 0);
+  const steps = Math.max(1, Math.ceil(seconds / 0.008));
+  const dt = seconds / steps;
+
+  for (const b of lights) {
+    if (b.speed === 0 && b.angle === 0) continue;
+
+    for (let n = 0; n < steps; n++) {
+      b.speed += (-(BULB_GRAVITY / STRING) * Math.sin(b.angle) - BULB_DAMPING * b.speed) * dt;
+      b.angle = Math.max(-1.2, Math.min(1.2, b.angle + b.speed * dt));
+    }
+
+    // Close enough to still: it rests, and costs nothing more.
+    if (Math.abs(b.speed) < 0.02 && Math.abs(b.angle) < 0.004) {
+      b.speed = 0;
+      b.angle = 0;
+    } else moving = true;
+  }
+
+  return moving;
 }
 
 /** The lights in the free `spans` of the wire, evenly spread, the colours in turn. */
@@ -200,9 +277,11 @@ export function bulbs(spans: readonly Span[], sag = SAG, loop = LOOP, step = BUL
     for (let k = 0, x = start + gap / 2; k < count; k++, i++, x += gap) {
       out.push({
         x,
-        y: wireY(x, sag, loop) + 5,
+        y: wireY(x, sag, loop) + STRING,
         color: BULB_COLORS[i % BULB_COLORS.length] ?? BULB_COLORS[0],
         phase: (i * 2.39996) % (Math.PI * 2),
+        angle: 0,
+        speed: 0,
       });
     }
   }
@@ -421,11 +500,13 @@ export function startSnow(
       const sprite = sprites.get(b.color);
 
       if (!sprite) continue;
+      const [x, y] = bulbAt(b);
+
       ctx.globalAlpha = still ? 0.85 : glow(b, time);
-      ctx.drawImage(sprite, b.x - 11, b.y - 11, 22, 22);
+      ctx.drawImage(sprite, x - 11, y - 11, 22, 22);
       ctx.fillStyle = b.color;
       ctx.beginPath();
-      ctx.ellipse(b.x, b.y, 2.4, 3.4, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y, 2.4, 3.4, -b.angle, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -537,6 +618,7 @@ export function startSnow(
     const rush = 1 + 2 * Math.min(1, Math.abs(shift() - slide));
 
     time += seconds * pace;
+    swingBulbs(lights, seconds * pace);
     fall(flakes, seconds * pace * rush, width, height);
     drift(flakes, (before - slide) * DRIFT, width);
     const start = performance.now();
@@ -581,6 +663,23 @@ export function startSnow(
     frame = null;
   };
 
+  // A click on a light along the top: it rings softly and swings (not one on a button or link).
+  const tap = (e: PointerEvent) => {
+    if (!lights.length || e.button !== 0) return;
+    if ((e.target as Element | null)?.closest("a, button, input, select, textarea, [role]")) return;
+    const box = canvas.getBoundingClientRect();
+    const x = e.clientX - box.left - wire.left;
+    const b = tapped(lights, x, e.clientY - box.top - wire.top);
+
+    if (!b) return;
+    clink(0.6, LIGHT_PITCH[lights.indexOf(b) % LIGHT_PITCH.length] ?? 2200);
+    if (still) return;
+    push(b, x);
+    // Stopped (the window was away): a click means it has the focus again, and the frames with it.
+    focused = true;
+    run();
+  };
+
   const resized = new ResizeObserver(size);
   // The header's parts change size as fonts load or the page changes them: the wire moves with them.
   const header = new ResizeObserver(() => {
@@ -603,6 +702,7 @@ export function startSnow(
   document.addEventListener("visibilitychange", run);
   window.addEventListener("focus", run);
   window.addEventListener("blur", run);
+  if (!rail) window.addEventListener("pointerdown", tap);
   size();
   run();
 
@@ -613,5 +713,6 @@ export function startSnow(
     document.removeEventListener("visibilitychange", run);
     window.removeEventListener("focus", run);
     window.removeEventListener("blur", run);
+    window.removeEventListener("pointerdown", tap);
   };
 }

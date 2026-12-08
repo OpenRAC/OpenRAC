@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BULB_COLORS,
+  bulbAt,
   bulbs,
   canvasScale,
   drift,
@@ -13,8 +14,11 @@ import {
   glow,
   LAYERS,
   makeFlakes,
+  push,
   refit,
   swayed,
+  swingBulbs,
+  tapped,
   wireY,
   withAlpha,
 } from "./snow";
@@ -129,6 +133,29 @@ describe("snow", () => {
       expect(glow(b, t)).toBeGreaterThanOrEqual(0.55);
       expect(glow(b, t)).toBeLessThanOrEqual(1);
     }
+  });
+
+  it("swings a clicked light, which comes to rest", () => {
+    const lights = bulbs([[0, 200]]);
+    const [first] = lights;
+
+    if (!first) throw new Error("no light");
+    const [x, y] = bulbAt(first);
+
+    expect(tapped(lights, x + 3, y + 2)).toBe(first);
+    expect(tapped(lights, x + 18, y + 30)).toBeUndefined();
+    push(first, x - 4);
+    expect(swingBulbs(lights, 0.1)).toBe(true);
+    // Pushed from the left, it swings right; many clicks never fling it round.
+    expect(first.angle).toBeGreaterThan(0);
+    for (let i = 0; i < 50; i++) push(first, x - 4);
+    for (let t = 0; t < 2; t += 0.03) swingBulbs(lights, 0.03);
+    expect(Math.abs(first.angle)).toBeLessThanOrEqual(1.2);
+    let moving = true;
+
+    for (let t = 0; t < 30 && moving; t += 0.03) moving = swingBulbs(lights, 0.03);
+    expect(moving).toBe(false);
+    expect(first.angle).toBe(0);
   });
 
   it("keeps a huge window's canvas small", () => {
