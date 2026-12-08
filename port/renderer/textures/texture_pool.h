@@ -545,6 +545,9 @@ private:
     bool dump_allowed(Conversion& c);
     // The packs' pictures of the converted texture, put in c's image.
     void replace_from_packs(Conversion& c) const;
+    // A picture the game made of two others (masked_pictures.h): the pack's pictures of the two,
+    // put together by the mask, in c's image. False when the texture is no such picture.
+    bool replace_masked(Conversion& c) const;
     // A PCSX2 pack's picture of the converted texture, put in c's image.
     void replace_pcsx2(Conversion& c) const;
     // The raster over the crops' extent, with the border blocks' own texels.

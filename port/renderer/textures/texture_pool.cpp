@@ -30,6 +30,7 @@
 #include "renderer/gl/gl.h"
 #include "renderer/gl/shader.h"
 #include "renderer/textures/interface_run.h"
+#include "renderer/textures/masked_pictures.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/sharp_cells.h"
 #include "renderer/textures/texture_pack.h"
@@ -1564,6 +1565,72 @@ void TexturePool::replace_from_packs(Conversion& c) const {
     }
 }
 
+bool TexturePool::replace_masked(Conversion& c) const {
+    // Only an 8-bit texture can be one, and only one the game handed the two pictures of.
+    if (gs::bits_per_pixel(c.tex0.psm) != 8) {
+        return false;
+    }
+
+    const auto layers = masked_pictures::find(c.stored->upload.data);
+
+    // The upload is not a picture the game made of two others.
+    if (layers == nullptr) {
+        return false;
+    }
+
+    // It changes as the player explores, so it is never dumped; its two pictures are.
+    c.dump = false;
+
+    const int width = c.tex0.width();
+    const int height = c.tex0.height();
+    // The two pictures and the mask read as the texture is, from an upload like the game's.
+    Stored part = *c.stored;
+
+    part.upload.data = layers->set;
+    Rgba8Image set = convert(
+        texture_raster(part, c.tex0, width, height),
+        c.tex0.psm,
+        width,
+        height,
+        c.colours,
+        c.texa,
+        AlphaScale::Gs
+    );
+    part.upload.data = layers->clear;
+    Rgba8Image clear = convert(
+        texture_raster(part, c.tex0, width, height),
+        c.tex0.psm,
+        width,
+        height,
+        c.colours,
+        c.texa,
+        AlphaScale::Gs
+    );
+    part.upload.data = layers->from_set;
+    const std::vector<std::uint8_t> from_set = texture_raster(part, c.tex0, width, height);
+
+    const texture_pack::Origin origin{.interface = true};
+    const bool set_packed = texture_pack::replace(set, origin);
+    const bool clear_packed = texture_pack::replace(clear, origin);
+
+    // Without a pack picture of either, the game's own picture is drawn.
+    if (!set_packed && !clear_packed) {
+        return true;
+    }
+
+    Rgba8Image together = masked_pictures::put_together(set, clear, from_set, width, height);
+
+    // A mask that does not fit leaves the game's own picture.
+    if (together.pixels.empty()) {
+        return true;
+    }
+
+    c.image = std::move(together);
+    c.packed = true;
+
+    return true;
+}
+
 void TexturePool::hold_taken_back(
     const std::vector<std::uint64_t>& taken_back, const Entry& entry
 ) {
@@ -1681,7 +1748,11 @@ TextureHandle TexturePool::convert_upload(
     dump_texture_files(c.image, tex0);
     c.noted = note_conversion(c);
     c.dump = dump_allowed(c);
-    replace_from_packs(c);
+
+    // A picture the game made of two others is drawn from the pack's pictures of those two.
+    if (!replace_masked(c)) {
+        replace_from_packs(c);
+    }
 
     return add_conversion(c);
 }
