@@ -396,6 +396,9 @@ void set_volume(int volume);
 // false, with nothing changed, for another word.
 bool set_hdr_mode(std::string_view name);
 void set_muted(bool muted);
+// Holds output_gain() at 0 too while `quiet`, for a reason apart from set_muted's: photo mode runs
+// the game's ticks one by one or slowly, and their sound would only stutter.
+void set_quiet(bool quiet);
 float output_gain();
 
 // The start of every key of Settings::game_options in the file.

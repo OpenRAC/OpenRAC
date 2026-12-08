@@ -974,6 +974,9 @@ openrac_add_test(imgui_gl LIBS openrac_renderer_ui openrac_platform openrac_imgu
 set_tests_properties(imgui_gl PROPERTIES SKIP_RETURN_CODE 77)
 openrac_add_test(overlay_draw LIBS openrac_renderer_ui openrac_platform)
 set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77)
+# Photo mode's depth blur on a real context, its first frames included (photo_dof_vulkan too).
+openrac_add_test(photo_dof LIBS openrac_renderer openrac_platform)
+set_tests_properties(photo_dof PROPERTIES SKIP_RETURN_CODE 77)
 
 openrac_add_test(renderer_texture LIBS openrac_renderer)
 # The test works out PCSX2's texture names with XXH3 itself, apart from the code it checks.
@@ -1173,10 +1176,11 @@ if(OPENRAC_VULKAN)
   add_test(NAME touch_overlay_vulkan COMMAND touch_overlay_test)
   add_test(NAME imgui_gl_vulkan COMMAND imgui_gl_test)
   add_test(NAME overlay_draw_vulkan COMMAND overlay_draw_test)
+  add_test(NAME photo_dof_vulkan COMMAND photo_dof_test)
   add_test(NAME texture_blocks_gl_vulkan COMMAND texture_blocks_gl_test)
   add_test(NAME viewer_vulkan COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_vulkan")
   set(openrac_vulkan_tests renderer_direct_vulkan renderer_shader_vulkan touch_overlay_vulkan imgui_gl_vulkan
-      overlay_draw_vulkan texture_blocks_gl_vulkan viewer_vulkan)
+      overlay_draw_vulkan photo_dof_vulkan texture_blocks_gl_vulkan viewer_vulkan)
   if(TARGET world_gl_smoke_test)
     add_test(NAME world_gl_smoke_vulkan COMMAND world_gl_smoke_test)
     list(APPEND openrac_vulkan_tests world_gl_smoke_vulkan)

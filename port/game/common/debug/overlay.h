@@ -63,9 +63,7 @@ enum Section : std::size_t {
 constexpr std::array<const char*, kSectionCount> kSectionNames =
     {"frame", "renderer", "memory", "mobys", "game", "shaders"};
 
-// Developer menu and renderer-panel controls share the same opt-in camera settings.
-void camera_tools_controls();
-// Puts the freecam in front of the hero, looking at him (Developer > Freecam > Face the hero).
+// Puts the freecam in front of the hero, looking at him (a review's start; photo mode has its own).
 // False with no hero now.
 bool face_the_hero();
 // Toggles freecam while preserving its controls and ending any review on disable.
@@ -104,6 +102,8 @@ void photo_gallery_release();
 // Photo mode's slow motion: the seconds each tick is shown over, while it runs; none while the
 // game stands still (Time: Still) or photo mode is off.
 std::optional<double> photo_slow_seconds();
+// Photo mode's Time is Live: the game runs at its pace under the free camera (for filming).
+bool photo_live();
 // A long exposure lets one more tick through: true (and counted) while it has ticks left.
 bool photo_exposure_tick();
 // Stops a long exposure, its frames dropped.
@@ -243,7 +243,7 @@ struct PhotoFinger {
 };
 
 // The number of photo mode's settings its bar can hold (debug/photo_mode.cpp, Setting).
-constexpr std::size_t kPhotoSettings = 48;
+constexpr std::size_t kPhotoSettings = 64;
 
 // A camera view kept in photo mode: the camera, its lens and its tilt.
 struct SavedPhotoView {
@@ -258,7 +258,7 @@ struct PhotoMode {
     bool on = false;                         // photo mode is on
     bool paused_before = false;              // the pause it gives back when it ends
     int tab = 0;                             // the bar's open tab: Camera, Lens, Look, Light, Scene
-    std::array<int, 5> chip{1, 0, 0, 0, 0};  // each tab's picked chip
+    std::array<int, 5> chip{2, 0, 0, 0, 0};  // each tab's picked row (Camera: Field of view)
     bool hud = false;                        // the game's HUD is drawn
     bool hud_off = false;     // the HUD's renderer was turned off for it (before_render)
     bool hidden = false;      // the bar is hidden (H)

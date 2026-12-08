@@ -234,6 +234,7 @@ void DebugCamera::apply_photo(
         m_photo_serial = photo.serial;
     }
     m_photo_orbit = photo.orbit;
+    bool limited = false;
     // Gliding to a saved view: the controls wait. Orbiting, the eye swings round the centre;
     // flying, it goes straight.
     if (m_go_t < 1) {
@@ -271,6 +272,7 @@ void DebugCamera::apply_photo(
         m_orbit_height += push(c.up, c.down, c.vertical) * step;
         // The limit holds both the distance and the centre's rise.
         if (photo.limit > 0) {
+            limited = m_orbit_distance > photo.limit || std::abs(m_orbit_height) > photo.limit;
             m_orbit_distance = std::min(m_orbit_distance, photo.limit);
             m_orbit_height = std::clamp(m_orbit_height, -photo.limit, photo.limit);
         }
@@ -291,6 +293,7 @@ void DebugCamera::apply_photo(
         // The limit is a sphere round the pivot: a step past it ends on its surface.
         if (photo.limit > 0 && reach > photo.limit) {
             m_fly.position = along(photo.pivot, m_fly.position, photo.limit / reach);
+            limited = true;
         }
         m_fly.position = stop_at_wall(walls, before, m_fly.position);
     }
@@ -306,6 +309,7 @@ void DebugCamera::apply_photo(
             m_orbit_height,
             photo.orbit,
             photo.serial,
+            limited,
         };
     }
     // The lens is the game's, its focal length scaled (math.h: a diagonal projection).
