@@ -1133,6 +1133,13 @@ int openrac_game_material_effect_quad(const openrac_game_material_quad* quad);
  * the game's own data; nothing about where the console kept it. */
 void openrac_game_image_keep(gaddr data, uint32_t bytes);
 
+/* The game is about to make a picture of two others: each of its `bytes` bytes is the byte of
+ * `set` where its bit of `mask` is on (lowest bit first), else the byte of `clear` (rac1's and
+ * rac2's map: explored parts from the yellow map, the rest from the gray one). A texture pack then
+ * dumps and replaces the two pictures, not each picture made of them, and the window puts the
+ * pack's two together by the mask. A copy of the game's data; nothing in game memory changes. */
+void openrac_game_masked_picture(gaddr set, gaddr clear, gaddr mask, uint32_t bytes);
+
 /* Another program has replaced the game's memory (a game that starts another executable over it):
  * every image openrac_game_image_keep kept was the old program's and is let go, so images are read
  * from game memory again until the new program hands its own over. Game thread only. */
