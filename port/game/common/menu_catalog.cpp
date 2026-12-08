@@ -155,10 +155,11 @@ constexpr Entry kEntries[] = {
      "Open the enhanced material editor for the current level."},
 
     // ---- Game ----
-    // Photo mode is hidden for now (the freecam is back in the Developer tab).
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
     // {Id::PhotoMode, Tab::Game, "Photo mode", kAction, A, "Photo mode",
     //  "Holds the game and gives you a free camera, to take pictures or film. Esc or B leaves. Its "
     //  "keys are in Controls; its shortcut is in Controls, Hotkeys."},
+    // hidden end
     {Id::Volume, Tab::Game, "Sound", kChoice, A, "Volume",
      "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, D, "Mute in background",
@@ -231,8 +232,10 @@ constexpr Entry kEntries[] = {
      "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
     {Id::FreecamHelp, Tab::Controls, "Freecam", kNote, A, "Freecam keys",
      "How to move the freecam (Developer tab), with the keyboard or the controller."},
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
     // {Id::PhotoModeKeys, Tab::Controls, "Photo mode", kNote, A, "Photo mode keys",
     //  "How to move photo mode's camera (Game tab), with the keyboard or the controller."},
+    // hidden end
     {Id::TouchActionButtons, Tab::Controls, "Touch controls", kSwitch, T, "Action buttons",
      "Buttons that show what they do (jump, fire, the ship's boost) and change with what the game "
      "is doing. Off: the DualShock's buttons."},
@@ -406,7 +409,9 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "occlusion_hi_z",
     "enhanced_advanced",
     "enhanced_materials",
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
     // "photo_mode",
+    // hidden end
     "volume",
     "mute_in_background",
     "skip_cutscenes",
@@ -433,7 +438,9 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "keyboard_mouse",
     "shortcuts",
     "freecam_help",
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
     // "photo_mode_keys",
+    // hidden end
     "touch_action_buttons",
     "touch_button_size",
     "touch_camera_speed",

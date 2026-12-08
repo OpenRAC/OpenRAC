@@ -107,7 +107,9 @@ enum class Id : std::uint8_t {
     EnhancedAdvanced,
     EnhancedMaterials,
     // Game
-    // PhotoMode,  (photo mode is hidden for now)
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // PhotoMode,
+    // hidden end
     Volume,
     MuteInBackground,
     SkipCutscenes,
@@ -135,7 +137,9 @@ enum class Id : std::uint8_t {
     KeyboardMouse,
     Shortcuts,
     FreecamHelp,
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
     // PhotoModeKeys,
+    // hidden end
     TouchActionButtons,
     TouchButtonSize,
     TouchCameraSpeed,

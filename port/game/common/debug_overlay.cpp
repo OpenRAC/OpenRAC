@@ -1010,7 +1010,7 @@ bool event(const SDL_Event& e) {
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         using shortcuts::hit;
         using SId = shortcuts::Id;
-        // Photo mode is hidden for now: its key does nothing.
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
         // if (hit(SId::PhotoMode, e.key)) {
         //     if (s.photo.on) {
         //         leave_photo_mode();
@@ -1019,6 +1019,7 @@ bool event(const SDL_Event& e) {
         //     }
         //     return true;
         // }
+        // hidden end
         if (hit(SId::RecordDiagnostics, e.key)) {
             if (!option_off(menu::Id::RecordGameplay)) {
                 toggle_capture(false);

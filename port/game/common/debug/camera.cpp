@@ -222,12 +222,13 @@ void camera_pad_chord() {
         if (s.menu_open) {
             set_menu(false);  // holds back what is held, as below
         }
-        // Photo mode is hidden for now: the chord turns the freecam on and off again.
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
         // if (s.camera_tools.enabled) {
         //     exit_freecam();
         // } else {
         //     enter_photo_mode();
         // }
+        // hidden end
         set_freecam_enabled(!s.camera_tools.enabled);
         if (platform::Input* input = frontend::input()) {
             input->hold_back_held();

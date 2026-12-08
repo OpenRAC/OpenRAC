@@ -461,13 +461,14 @@ Item own_item(Id id, std::uint8_t where) {
             it.on = set.cutscene_widescreen;
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
-        // Photo mode is hidden for now.
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
         // case Id::PhotoMode:
         //     // The menu opened over photo mode ends it.
         //     if (s.photo.on) {
         //         it.label = "Leave photo mode";
         //     }
         //     return it;
+        // hidden end
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -641,6 +642,7 @@ Item own_item(Id id, std::uint8_t where) {
                            "to far). Objects not submitted by the game cannot be revealed here.";
             }
             return it;
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
         // case Id::PhotoModeKeys:
         //     // The keys are drawn as a list (photo_mode_keys); the words are only for culling.
         //     it.value = "";
@@ -649,6 +651,7 @@ Item own_item(Id id, std::uint8_t where) {
         //                    "to far). Objects not submitted by the game cannot be revealed here.";
         //     }
         //     return it;
+        // hidden end
 
         // ---- Files ----
         case Id::FilePlaces:
@@ -926,6 +929,7 @@ bool act(Id id, int by) {
         case Id::CutsceneWidescreen:
             change_setting(kCutsceneWidescreen, 1);
             return false;
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
         // case Id::PhotoMode:
         //     // Photo mode starts or ends once the menu closes; it needs the picture free.
         //     if (s.photo.on) {
@@ -934,6 +938,7 @@ bool act(Id id, int by) {
         //         enter_photo_mode();
         //     }
         //     return true;
+        // hidden end
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -1089,8 +1094,10 @@ bool act(Id id, int by) {
             return false;
         case Id::FreecamHelp:
             return false;
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
         // case Id::PhotoModeKeys:
         //     return false;
+        // hidden end
 
         // ---- Files ----
         case Id::FilePlaces:
@@ -1281,7 +1288,7 @@ void freecam_help(std::uint8_t where) {
     }
 }
 
-// Photo mode is hidden for now.
+// hidden: Photo mode waits for a later release; the freecam is back until then.
 // // Photo mode's keys, for the device in hand: the controller's (on Android always, it has no keys
 // // of its own) or the keyboard and mouse.
 // void photo_mode_keys(std::uint8_t where) {
@@ -1337,6 +1344,7 @@ void freecam_help(std::uint8_t where) {
 //         });
 //     }
 // }
+// hidden end
 
 }  // namespace
 

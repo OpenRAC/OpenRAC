@@ -22,10 +22,11 @@
 namespace openrac::frontend::debug_overlay {
 
 void renderer_section(const Shown& shown) {
-    // Photo mode is hidden for now; the freecam is back here.
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
     // if (ImGui::Button(s.photo.on ? "Leave photo mode" : "Photo mode")) {
     //     s.photo.on ? leave_photo_mode() : enter_photo_mode();
     // }
+    // hidden end
     if (ImGui::CollapsingHeader("Freecam")) {
         camera_tools_controls();
     }
