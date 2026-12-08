@@ -39,6 +39,7 @@
 
 namespace openrac::renderer::world {
 
+// The draw modes that are not MSCAL entries: culled, and the clipping path.
 inline constexpr std::uint32_t kTfragCulled = 0;
 inline constexpr std::uint32_t kTfragClip = 2;
 
@@ -83,13 +84,14 @@ std::uint32_t tfrag_proc(
 // The VU then takes t.xy = clamp(w * qw66x.xy + qw66y.xy, 0, (0.5, 1)) =
 // (u / 2, 1 - u) and collapses when both parents have w < qw66x.w.
 struct TfragLodConstants {
-    std::array<float, 4> k666{};
-    std::array<float, 4> k667{};
-    std::array<float, 4> k668{};
-    std::array<float, 4> k669{};
-    float w_slope = 0.0f;
+    std::array<float, 4> k666{};  // qw666
+    std::array<float, 4> k667{};  // qw667
+    std::array<float, 4> k668{};  // qw668
+    std::array<float, 4> k669{};  // qw669
+    float w_slope = 0.0f;         // w per integer unit of depth
 };
 
+// Returns SetTfragDists' constants for base distance `lod_base` and this frame's fog.
 TfragLodConstants tfrag_lod_constants(float lod_base, const WorldFog& fog);
 
 // Every tfrag's mode this frame, occlusion first (as TfragProc tests the

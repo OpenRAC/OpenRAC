@@ -10,14 +10,21 @@
 
 namespace openrac::vkgl {
 
-// Only the queue executor lowers a compiled submission plan into VkSubmitInfo.
-// The plan owns batch order and the placement/stages of external waits/signals.
+// Lowers a compiled submission plan into VkSubmitInfo batches and submits them to `queue` in
+// one call, signalling `completion` when done. Only the queue executor does this lowering. The
+// plan owns the batch order and where external waits and signals go, with their stages. Returns
+// the submit's result, or VK_ERROR_VALIDATION_FAILED_EXT when a wait uses a stage other than
+// transfer or all commands; nothing is submitted then.
 [[nodiscard]] VkResult submit_graph_queue(
     VkQueue queue, const renderer::graph::SubmissionPlan& plan, VkFence completion
 );
+// The same for a frame's plan, which fits in fixed arrays: at most two batches, three commands
+// and one wait and one signal.
 [[nodiscard]] VkResult submit_graph_queue(
     VkQueue queue, const renderer::graph::FrameSubmissionPlan& plan, VkFence completion
 );
+// Presents `image` on `queue` once its ready semaphore signals. `extensions` is the pNext chain
+// for VkPresentInfoKHR, or null. Returns the present's result.
 [[nodiscard]] VkResult present_graph_queue(
     VkQueue queue, const renderer::graph::PresentImage& image, const void* extensions = nullptr
 );

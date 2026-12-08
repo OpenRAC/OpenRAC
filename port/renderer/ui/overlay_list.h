@@ -30,11 +30,11 @@ constexpr std::size_t kOverlayVerticesMax = 1u << 16;
 // A corner of a triangle: where in the picture, where in its picture (0..1 from the top left; 0 for
 // a rectangle's or a letter's, which have none) and R G B A.
 struct OverlayVertex {
-    float x = 0;
-    float y = 0;
-    float u = 0;
-    float v = 0;
-    std::array<std::uint8_t, 4> rgba{};
+    float x = 0;                         // Across the picture, from its left.
+    float y = 0;                         // Down the picture, from its top.
+    float u = 0;                         // Across the sampled picture, 0..1.
+    float v = 0;                         // Down the sampled picture, 0..1.
+    std::array<std::uint8_t, 4> rgba{};  // The colour, R G B A.
 };
 
 // How rectangles and text blend over the frame. A value this build does not know is refused, never
@@ -52,10 +52,10 @@ bool overlay_blend_known(std::uint32_t blend);
 // the order of what was asked, merging neighbours that share both, so a frame of rectangles and
 // text with one blend stays one run.
 struct OverlayBatch {
-    std::uint32_t first = 0;  // the first vertex
-    std::uint32_t count = 0;
-    OverlayBlend blend = OverlayBlend::Alpha;
-    int image = 0;  // the picture (overlay_images.h) the run samples; 0 for none (plain colour)
+    std::uint32_t first = 0;                   // The first vertex.
+    std::uint32_t count = 0;                   // How many vertices the run has.
+    OverlayBlend blend = OverlayBlend::Alpha;  // How the run blends over the frame.
+    int image = 0;  // The picture (overlay_images.h) the run samples; 0 for none (plain colour).
 };
 
 // One frame's rectangles and text, in the order drawn.
@@ -98,18 +98,20 @@ public:
     // The aspect begin() was given (the frame's width to its height, as shown).
     float aspect() const { return m_aspect; }
 
+    // Returns the frame's vertices so far.
     std::span<const OverlayVertex> vertices() const { return m_vertices; }
 
+    // Returns the frame's runs so far, in the order drawn.
     std::span<const OverlayBatch> batches() const { return m_batches; }
 
 private:
     // Appends the quad's two triangles to the batch of `blend` and `image`.
     void quad(OverlayBlend blend, int image, const std::array<OverlayVertex, 4>& corners);
 
-    float m_aspect = 4.0f / 3.0f;
-    OverlayBlend m_blend = OverlayBlend::Alpha;
-    std::vector<OverlayVertex> m_vertices;
-    std::vector<OverlayBatch> m_batches;
+    float m_aspect = 4.0f / 3.0f;                // The frame's width to its height, as shown.
+    OverlayBlend m_blend = OverlayBlend::Alpha;  // The blend of what is asked next.
+    std::vector<OverlayVertex> m_vertices;       // The frame's vertices.
+    std::vector<OverlayBatch> m_batches;         // The frame's runs over m_vertices.
 };
 
 // Where `world` is on the picture with this camera, into `x` and `y`: true when it is in front of

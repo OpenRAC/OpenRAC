@@ -7,8 +7,10 @@
 // Restores the caller's complete GL state even if shader creation or recording fails.
 class BlitState {
 public:
+    // Saves the GL state.
     BlitState() : m_saved(g->state) {}
 
+    // Puts the saved GL state back.
     ~BlitState() { g->state = m_saved; }
 
     BlitState(const BlitState&) = delete;

@@ -29,9 +29,11 @@ class PlaceholderRenderer : public BucketRenderer {
 public:
     using BucketRenderer::BucketRenderer;
 
+    // Draws nothing; logs once that the bucket had packets it did not draw.
     void render(const FrameInput& input, RenderState& state) override;
 
 private:
+    // True once the log line has been written.
     bool m_reported = false;
 };
 
@@ -43,6 +45,7 @@ private:
 // fog. Converted at extraction from extractor/terrain.py (LOD 0 and 2 today).
 class TfragRenderer : public PlaceholderRenderer {
 public:
+    // Names the renderer for its bucket.
     TfragRenderer() : PlaceholderRenderer("tfrag", Bucket::Terrain) {}
 };
 
@@ -54,6 +57,7 @@ public:
 // program adds an environment map. Classes from extractor/ties.py.
 class TieRenderer : public PlaceholderRenderer {
 public:
+    // Names the renderer for its bucket.
     TieRenderer() : PlaceholderRenderer("tie", Bucket::Ties) {}
 };
 
@@ -63,6 +67,7 @@ public:
 // (class +0x1C, not read yet) at distance. Classes from extractor/shrubs.py.
 class ShrubRenderer : public PlaceholderRenderer {
 public:
+    // Names the renderer for its bucket.
     ShrubRenderer() : PlaceholderRenderer("shrub", Bucket::Shrubs) {}
 };
 
@@ -75,6 +80,7 @@ public:
 // and skeletons from extractor/moby_class.py and moby_anim.py.
 class MobyRenderer : public PlaceholderRenderer {
 public:
+    // Names the renderer for its bucket.
     MobyRenderer() : PlaceholderRenderer("moby", Bucket::Mobys) {}
 };
 
@@ -84,6 +90,7 @@ public:
 // particle program). Shells from extractor/sky.py.
 class SkyRenderer : public PlaceholderRenderer {
 public:
+    // Names the renderer for its bucket.
     SkyRenderer() : PlaceholderRenderer("sky", Bucket::Sky) {}
 };
 
@@ -95,6 +102,7 @@ public:
 // shader, batched by texture and draw mode.
 class ParticleRenderer : public PlaceholderRenderer {
 public:
+    // Names the renderer for its bucket.
     ParticleRenderer() : PlaceholderRenderer("particles", Bucket::Particles) {}
 };
 

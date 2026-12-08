@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Implements prepared_raster.h without changing shader arithmetic or borrowing setup stack references.
+// Implements prepared_raster.h without changing shader arithmetic or borrowing setup stack
+// references.
 #include "renderer/vulkan/graph/prepared_raster.h"
 
 #include <stdexcept>
@@ -70,6 +71,7 @@ void PreparedRaster::exchange_targets() {
         // Default targets have no mutable named attachment description.
         if (m_attachments[n]) {
             auto* target = g->framebuffers.find(m_targets[n]);
+
             std::swap(*target, *m_attachments[n]);
         }
     }

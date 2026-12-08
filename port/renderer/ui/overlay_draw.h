@@ -43,16 +43,19 @@ public:
     void release();
 
 private:
+    // One picture's GL texture and how many levels it has.
     struct Texture {
-        unsigned name = 0;
-        unsigned mips = 1;
+        unsigned name = 0;  // The GL texture.
+        unsigned mips = 1;  // Its levels; 1 for none below the first.
     };
 
-    unsigned m_white = 0;
-    std::unordered_map<int, Texture> m_textures;
-    std::uint64_t m_swept = 0;
+    unsigned m_white = 0;                         // The plain white texture; 0 until first used.
+    std::unordered_map<int, Texture> m_textures;  // Each picture's texture, by picture id.
+    std::uint64_t m_swept = 0;                    // overlay_images::changes() at the last sweep.
 };
 
+// Draws a frame of what mods put over the game, sampling the shared OverlayTextures. Its shader,
+// vertex array and buffer are made on the first draw. Not copyable.
 class OverlayDraw {
 public:
     // Samples `textures`' textures, which outlives it.
@@ -81,13 +84,15 @@ public:
     void release();
 
 private:
+    // Makes the shader, vertex array and buffer on the first call. False when the shader did not
+    // build, then and on every call after.
     bool ready();
 
-    OverlayTextures& m_textures;
-    Shader m_shader;
-    unsigned m_vao = 0;
-    unsigned m_buffer = 0;
-    bool m_failed = false;
+    OverlayTextures& m_textures;  // The shared textures; the caller owns them.
+    Shader m_shader;              // The overlay's program.
+    unsigned m_vao = 0;           // The vertex array; 0 until the first draw.
+    unsigned m_buffer = 0;        // The vertex buffer; 0 until the first draw.
+    bool m_failed = false;        // True once the shader failed to build.
 };
 
 }  // namespace openrac::renderer::ui

@@ -21,24 +21,30 @@
 
 namespace openrac::renderer::world {
 
+// The base of every world renderer (see the file comment).
 class WorldRenderer : public BucketRenderer {
 public:
+    // Makes a renderer named `name` for `bucket` that draws through the shared `context`.
     WorldRenderer(std::string name, Bucket bucket, std::shared_ptr<WorldContext> context)
-        : BucketRenderer(std::move(name), bucket), m_context(std::move(context)) {}
+        : BucketRenderer(std::move(name), bucket),
+          m_context(std::move(context)) {}
 
+    // Returns the shared world context.
     WorldContext& context() { return *m_context; }
 
+    // Returns the shared pointer, for handing the context to another renderer.
     const std::shared_ptr<WorldContext>& shared_context() const { return m_context; }
 
 protected:
-    // The GS state of `draw` into GL and the shader's alpha-test and output
+    // Sets the GS state of `draw` into GL and the shader's alpha-test and output
     // uniforms (display_blend.glsl).
     static void set_gs_draw(const Shader& shader, const GsDraw& draw);
 
+    // Adds one draw of `indices` indices to the frame's stats.
     static void count_draw(RenderState& state, std::size_t indices);
 
 private:
-    std::shared_ptr<WorldContext> m_context;
+    std::shared_ptr<WorldContext> m_context;  // shared with the other world renderers
 };
 
 }  // namespace openrac::renderer::world

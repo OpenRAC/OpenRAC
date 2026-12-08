@@ -18,39 +18,47 @@
 
 namespace openrac::renderer::world::vu {
 
+// The sign bit, the largest value and 1.0, as the model defines them.
 inline constexpr std::uint32_t kSign = ps2::kSign;
 inline constexpr std::uint32_t kMax = ps2::kMax;
 inline constexpr std::uint32_t kOne = ps2::kOne;
 
+// Returns a * b with the console's rounding.
 inline std::uint32_t mul(std::uint32_t a, std::uint32_t b) {
     return ps2::mul(a, b);
 }
 
+// Returns a + b with the console's rounding.
 inline std::uint32_t add(std::uint32_t a, std::uint32_t b) {
     return ps2::add(a, b);
 }
 
+// Returns a - b with the console's rounding.
 inline std::uint32_t sub(std::uint32_t a, std::uint32_t b) {
     return ps2::sub(a, b);
 }
 
-// Division by zero gives +-kMax.
+// Returns a / b with the console's rounding; division by zero gives +-kMax.
 inline std::uint32_t div(std::uint32_t a, std::uint32_t b) {
     return ps2::div(a, b);
 }
 
+// Returns the larger of a and b, as the VU's MAX.
 inline std::uint32_t max(std::uint32_t a, std::uint32_t b) {
     return ps2::max(a, b);
 }
 
+// Returns the smaller of a and b, as the VU's MIN.
 inline std::uint32_t min(std::uint32_t a, std::uint32_t b) {
     return ps2::min(a, b);
 }
 
+// Returns a host float's bit pattern.
 inline std::uint32_t bits(float f) {
     return ps2::bits(f);
 }
 
+// Returns the host float the console's value means.
 inline float value(std::uint32_t b) {
     return ps2::to_host(b);
 }

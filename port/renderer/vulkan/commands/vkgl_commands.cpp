@@ -40,6 +40,7 @@ using namespace openrac::gl;
 void require_success(VkResult result, const char* operation) {
     // Continuing could submit invalid handles or wait for work that was never queued.
     if (!check(result, operation)) {
+        // The global context may be gone during teardown; its state goes to the crash note and log.
         if (g) {
             const auto state = std::format(
                 "Vulkan state: frame {}, slot {}, recording {}, queue family {}, swapchain {}x{}, "
@@ -56,6 +57,7 @@ void require_success(VkResult result, const char* operation) {
             crash::note_vulkan(state);
             log::error("{}", state);
         }
+
         throw RecordingFailure(std::format("vulkan: {} failed ({})", operation, int(result)));
     }
 }
@@ -65,11 +67,11 @@ namespace {
 namespace render_opt = renderer::render_opt;
 
 // The stages and accesses of what an image's layout is used for: what a barrier out of the layout
-// waits for, and what a barrier into it makes wait (vk-tight-sync; docs/port/RENDER_PERF.md, "R-08",
-// the table of barriers). A layout the backend does not use waits for everything, as before.
+// waits for, and what a barrier into it makes wait (vk-tight-sync; docs/port/RENDER_PERF.md,
+// "R-08", the table of barriers). A layout the backend does not use waits for everything.
 struct LayoutScope {
-    VkPipelineStageFlags stages;
-    VkAccessFlags accesses;
+    VkPipelineStageFlags stages;  // The stages that use the layout.
+    VkAccessFlags accesses;       // The accesses those stages make.
 };
 
 // The scope of `layout`. The shader stages are the vertex, fragment and compute ones (a texture is
@@ -87,6 +89,7 @@ LayoutScope scope_of(VkImageLayout layout) {
     constexpr VkAccessFlags kColourAccess =
         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 
+    // Each layout the backend uses has its own scope; the rest fall back to everything.
     switch (layout) {
         // Nothing to wait for: the contents are not kept.
         case VK_IMAGE_LAYOUT_UNDEFINED:
@@ -112,8 +115,11 @@ LayoutScope scope_of(VkImageLayout layout) {
 
 // ---- The frame's ring: vertices, indices, uniforms, texels on their way ----
 
+// Returns the alignment of each ring slice: the largest of the device's offset alignments, and at
+// least 256 bytes.
 VkDeviceSize ring_alignment() {
     const VkPhysicalDeviceLimits& l = g->properties.limits;
+
     return std::max<VkDeviceSize>(
         {256,
          l.minUniformBufferOffsetAlignment,
@@ -123,73 +129,101 @@ VkDeviceSize ring_alignment() {
     );
 }
 
+// Makes `c` a host-visible, mapped buffer of `size` bytes for vertices, indices, uniforms, texels
+// and copy sources. False when it cannot be allocated.
 bool allocate_chunk(Chunk& c, VkDeviceSize size) {
     c.size = size;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+
     info.size = c.size;
     info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
                  | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT
                  | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     VmaAllocationCreateInfo alloc{};
+
     alloc.usage = VMA_MEMORY_USAGE_AUTO;
     alloc.flags =
         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     alloc.requiredFlags =
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     VmaAllocationInfo got{};
+
+    // Without the buffer the caller has no chunk to use.
     if (!check(
             vmaCreateBuffer(g->allocator, &info, &alloc, &c.buffer, &c.allocation, &got),
             "a ring buffer"
         )) {
         return false;
     }
+
     c.mapped = static_cast<std::uint8_t*>(got.pMappedData);
+
     return true;
 }
 
+// Adds a chunk of at least `size` bytes (and at least kChunk) to the end of `f`'s ring.
 bool new_chunk(Frame& f, VkDeviceSize size) {
     Frame::UploadChunk c;
+
+    // An allocation failure leaves the ring as it was.
     if (!allocate_chunk(c, std::max(size, kChunk))) {
         return false;
     }
+
     f.chunks.push_back(c);
     ++g->measures.ring_allocations;
+
     return true;
 }
 
 // ---- Where drawing goes ----
 
+// Returns the image of `texture`, else of `renderbuffer`, else null.
 Image* image_of(GLuint texture, GLuint renderbuffer) {
+    // A texture with an image wins over a renderbuffer.
     if (Texture* t = g->textures.find(texture); t != nullptr && t->image) {
         return t->image.get();
     }
+
+    // Then a renderbuffer with an image.
     if (Renderbuffer* r = g->renderbuffers.find(renderbuffer); r != nullptr && r->image) {
         return r->image.get();
     }
+
     return nullptr;
 }
 
+// Which aspects a pass begins by clearing.
 struct Clear {
     bool colour = false, depth = false, stencil = false;
 };
 
+// Returns the depth and stencil aspect bits for the aspects named true.
 VkImageAspectFlags depth_aspects(bool depth, bool stencil) {
     return (depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u) | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
 }
 
+// Notes that the open pass drew colour into `target`, so its colour is not let go.
 void note_colour_write(const Target& target) {
     g->pass.used_colour = true;
     g->pass.drop_colour = 0;
+
+    // A deferred pass marks its images at its end; a direct one marks them now.
     if (target.colour && !g->pass.deferred) {
         target.colour->discarded &= ~VK_IMAGE_ASPECT_COLOR_BIT;
     }
 }
 
+// Notes that the open pass wrote the `aspects` of `target`'s depth image, so they are not let go.
 void note_depth_write(const Target& target, VkImageAspectFlags aspects) {
+    // Nothing to note without a depth image or written aspects.
     if (target.depth && aspects) {
         auto& pass = g->pass;
+
         pass.written_depth |= aspects;
         pass.drop_depth &= ~aspects;
+
+        // A deferred pass marks its images at its end; a direct one marks them now.
         if (!pass.deferred) {
             target.depth->discarded &= ~aspects;
         }
@@ -205,9 +239,13 @@ constexpr VkClearDepthStencilValue kPoisonDepth = {0.0f, 0xA5};
 // the reads a later pass makes). Only for test_poison_discards.
 void poison(Image& image, VkImageAspectFlags aspects) {
     VkCommandBuffer cmd = cmd_for(&image, true);
+
+    // An image with one level and layer is moved to the clear's layout here; a tracked one is moved
+    // by the clear itself.
     if (!tracks_subresources(image)) {
         barrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     }
+
     const VkImageSubresourceRange range = {aspects, 0, 1, 0, 1};
 
     // A colour image, or the depth and stencil one.
@@ -261,6 +299,7 @@ VkCommandBuffer secondary_for(const Target& t) {
     // A buffer of an earlier recording of this slot, reset with the pool, or a new one.
     if (f.secondary_at == f.secondaries.size()) {
         VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+
         alloc.commandPool = f.pool;
         alloc.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
         alloc.commandBufferCount = 1;
@@ -276,6 +315,7 @@ VkCommandBuffer secondary_for(const Target& t) {
 
     VkCommandBuffer cmd = f.secondaries[f.secondary_at++];
     const VkFormat colour = t.colour != nullptr ? t.colour->format : VK_FORMAT_UNDEFINED;
+
     VkCommandBufferInheritanceRenderingInfo rendering{
         VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO
     };
@@ -286,12 +326,15 @@ VkCommandBuffer secondary_for(const Target& t) {
         t.depth != nullptr && has_stencil(t.depth->format) ? t.depth->format : VK_FORMAT_UNDEFINED;
     rendering.rasterizationSamples = t.samples;
     VkCommandBufferInheritanceInfo inheritance{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
+
     inheritance.pNext = &rendering;
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
                   | VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
     begin.pInheritanceInfo = &inheritance;
     vkBeginCommandBuffer(cmd, &begin);
+
     return cmd;
 }
 
@@ -318,12 +361,16 @@ void begin_direct(const Target& t, const Clear& clear) {
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo stencil{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+
     info.renderArea =
         {{0, 0}, {static_cast<std::uint32_t>(t.width), static_cast<std::uint32_t>(t.height)}};
     info.layerCount = 1;
     const State& s = g->state;
     const VkExtent2D area = info.renderArea.extent;
+
     attachment_barriers(cmd, t);
+
+    // The colour attachment, loaded unless the pass clears it.
     if (t.colour != nullptr) {
         colour.imageView = attachment_view(*t.colour);
         colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -334,6 +381,8 @@ void begin_direct(const Target& t, const Clear& clear) {
         info.pColorAttachments = &colour;
         count_attachment(*t.colour, area, !clear.colour, true);
     }
+
+    // The depth attachment, loaded unless the pass clears it.
     if (t.depth != nullptr) {
         depth.imageView = attachment_view(*t.depth);
         depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -342,22 +391,30 @@ void begin_direct(const Target& t, const Clear& clear) {
         depth.clearValue
             .depthStencil = {s.clear_depth, static_cast<std::uint32_t>(s.clear_stencil)};
         info.pDepthAttachment = &depth;
+
+        // A depth format with stencil gets a stencil attachment on the same view.
         if (has_stencil(t.depth->format)) {
             stencil = depth;
             stencil.loadOp =
                 clear.stencil ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
             info.pStencilAttachment = &stencil;
         }
+
         // One image holds both aspects: read in when either is kept.
         const bool kept = !clear.depth || (has_stencil(t.depth->format) && !clear.stencil);
+
         count_attachment(*t.depth, area, kept, true);
     }
+
     NativeCommandEncoder{cmd}.begin_rendering(&info);
     count_render_pass();
     g->pass = OpenPass{};
+
+    // A clear the pass began with counts as a colour write.
     if (clear.colour) {
         note_colour_write(t);
     }
+
     note_depth_write(t, depth_aspects(clear.depth, clear.stencil));
 }
 
@@ -375,8 +432,10 @@ bool begin_deferred(const Target& t, const Clear& clear) {
     }
 
     const State& s = g->state;
+
     attachment_barriers(f.main, t);
     OpenPass& pass = g->pass;
+
     pass = OpenPass{};
     pass.deferred = true;
     pass.taped = taped;
@@ -396,6 +455,7 @@ bool begin_deferred(const Target& t, const Clear& clear) {
     }
 
     f.main = secondary;
+
     return true;
 }
 
@@ -423,6 +483,7 @@ void end_deferred(const Target& t) {
     VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo stencil{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+
     info.flags = pass.taped ? 0 : VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
     info.renderArea =
         {{0, 0}, {static_cast<std::uint32_t>(t.width), static_cast<std::uint32_t>(t.height)}};
@@ -440,6 +501,7 @@ void end_deferred(const Target& t) {
              {static_cast<std::uint32_t>(pass.x1 - pass.x0),
               static_cast<std::uint32_t>(pass.y1 - pass.y0)}};
         const VkRect2D& r = pass.first_rect;
+
         const bool covers = pass.first_clear && r.offset.x == pass.x0 && r.offset.y == pass.y0
                             && r.extent.width == info.renderArea.extent.width
                             && r.extent.height == info.renderArea.extent.height;
@@ -563,24 +625,29 @@ void end_deferred(const Target& t) {
     NativeCommandEncoder{f.main}.end_rendering();
     count_command(Command::RenderPass);
     const OpenPass ended = pass;
+
     pass = OpenPass{};
 
     // What the pass wrote is whole again; what it let go holds nothing (or the poison).
     if (t.colour != nullptr) {
+        // A colour the pass cleared or drew into holds data again.
         if (clear_colour || ended.used_colour) {
             t.colour->discarded &= ~VK_IMAGE_ASPECT_COLOR_BIT;
         }
+
         mark_discarded(*t.colour, ended.drop_colour);
     }
 
     // The same for the depth and stencil image.
     if (t.depth != nullptr) {
         const auto written = ended.written_depth | depth_aspects(clear_depth, clear_stencil);
+
         t.depth->discarded &= ~written;
         mark_discarded(*t.depth, ended.drop_depth);
     }
 }
 
+// Ends any open pass and begins one into `t`, clearing the aspects `clear` names.
 void begin_rendering(const Target& t, const Clear& clear) {
     end_rendering(PassEnd::Target);
 
@@ -619,9 +686,12 @@ void count_attachment(const Image& image, VkExtent2D area, bool load, bool store
 
 void gpu_flush_draws() {
     auto& gpu = g->gpu;
+
+    // No indirect draws are waiting to be recorded.
     if (!gpu.pending_count) {
         return;
     }
+
     record_pipeline_command(
         frame().main,
         renderer::graph::DrawIndexedIndirect{gpu.pending_offset, gpu.pending_count, 20},
@@ -639,19 +709,26 @@ void defer(std::function<void()> f) {
 }
 
 void destroy_image_now(Image& image) {
+    // Each cached view goes first, then the attachment view, then the image and its memory.
     for (auto& [key, view] : image.views) {
         vkDestroyImageView(g->device, view, nullptr);
     }
+
+    // Images used as attachments have their own view.
     if (image.attachment != VK_NULL_HANDLE) {
         vkDestroyImageView(g->device, image.attachment, nullptr);
     }
+
+    // An image that was never made has no memory to free.
     if (image.image != VK_NULL_HANDLE) {
         vmaDestroyImage(g->allocator, image.image, image.allocation);
     }
+
     image = Image{};
 }
 
 void retire(ImagePtr image) {
+    // The image goes once the frame's work that may still use it is done.
     if (image) {
         defer([image]() mutable { image.reset(); });
     }
@@ -662,15 +739,23 @@ void retire(ImagePtr image) {
 Slice ring(VkDeviceSize size) {
     Frame& f = frame();
     const VkDeviceSize align = ring_alignment();
+
     // Leave room for alignment without wrapping either the request or its end offset.
     if (size > std::numeric_limits<VkDeviceSize>::max() - align) {
         throw std::length_error("Vulkan upload request exceeds addressable size");
     }
+
     size = std::max<VkDeviceSize>(size, 4);
+
+    // Takes space from the current chunk, else moves on to the next, else adds a new chunk, until
+    // the request fits.
     while (true) {
+        // Chunks already made for this slot are reused before a new one is added.
         if (f.chunk_at < f.chunks.size()) {
             auto& c = f.chunks[f.chunk_at];
             const VkDeviceSize at = (f.chunk_used + align - 1) / align * align;
+
+            // The request fits after the aligned offset: take it from this chunk.
             if (at <= c.size && size <= c.size - at) {
                 f.chunk_used = at + size;
                 c.high_water = f.chunk_used;
@@ -678,10 +763,13 @@ Slice ring(VkDeviceSize size) {
                 g->submission.ring_bytes += size;
                 return {c.buffer, at, c.mapped + at, size};
             }
+
             ++f.chunk_at;
             f.chunk_used = 0;
             continue;
         }
+
+        // Every chunk is full, so a new one is added for the request.
         if (!new_chunk(f, size)) {
             throw std::runtime_error("cannot allocate Vulkan upload ring");
         }
@@ -690,29 +778,39 @@ Slice ring(VkDeviceSize size) {
 
 // Bulk texture copies reuse a dedicated buffer only after their submission has completed.
 Slice texture_staging(VkDeviceSize size) {
+    // Without bulk uploads, or for a request too big for the staging buffer, the ring is used.
     if (!g->bulk_texture_upload || size > kBulkTextureBatchBytes) {
         return ring(size);
     }
+
     prepare_frame();
     Frame& f = frame();
     Chunk& staging = f.bulk_texture_staging;
+
+    // The staging buffer is made the first time it is needed.
     if (!staging.buffer && !allocate_chunk(staging, kBulkTextureBatchBytes)) {
         staging = {};
         throw std::runtime_error("cannot allocate Vulkan bulk texture staging");
     }
+
     const auto alignment = ring_alignment();
     auto offset = (f.bulk_texture_used + alignment - 1) / alignment * alignment;
+
+    // A full staging buffer is flushed and waited on, then reused from the start.
     if (offset > staging.size || size > staging.size - offset) {
         flush_and_wait();
         offset = 0;
     }
+
     f.bulk_texture_used = offset + size;
+
     return {staging.buffer, offset, staging.mapped + offset, size};
 }
 
 // Compressed texture blocks are already in the GPU's format.
 Slice stage_compressed_pixels(const void* pixels, VkDeviceSize size) {
     const Slice staged = texture_staging(size);
+
     std::memcpy(staged.data, pixels, static_cast<std::size_t>(size));
     return staged;
 }
@@ -720,6 +818,8 @@ Slice stage_compressed_pixels(const void* pixels, VkDeviceSize size) {
 // Called only after the frame fence or at device teardown.
 void release_bulk_texture_staging(Frame& f) {
     Chunk& staging = f.bulk_texture_staging;
+
+    // Only a staging buffer that was made is freed.
     if (staging.buffer) {
         vmaDestroyBuffer(g->allocator, staging.buffer, staging.allocation);
         staging = {};
@@ -729,6 +829,7 @@ void release_bulk_texture_staging(Frame& f) {
 
 bool ring_trim_enabled() {
     static const bool off = env::flag(env::Var::VkRingTrimOff);
+
     return !off;
 }
 
@@ -742,13 +843,19 @@ void reset_upload_ring(Frame& f) {
     constexpr unsigned kIdleSlotReuses = 60;
     const bool trim = ring_trim_enabled();
     std::size_t retained = 0;
+
+    // Chunks idle for kIdleSlotReuses resets in a row are freed; the first default-sized one stays.
     for (std::size_t index = 0; index < f.chunks.size(); ++index) {
         auto chunk = f.chunks[index];
         const bool pinned = index == 0 && chunk.size == kChunk;
         const auto used = chunk.high_water;
         // A large startup allocation can remain first in the ring and service tiny steady uploads.
         const bool cold = used == 0 || (chunk.size > kChunk && used <= kChunk);
+
         chunk.idle_reuses = cold ? std::min(chunk.idle_reuses + 1, kIdleSlotReuses) : 0;
+
+        // A chunk idle long enough is freed when trimming is on; the rest are kept, compacted to
+        // the front.
         if (trim && !pinned && chunk.idle_reuses == kIdleSlotReuses) {
             vmaDestroyBuffer(g->allocator, chunk.buffer, chunk.allocation);
             ++g->measures.ring_retirements;
@@ -758,6 +865,7 @@ void reset_upload_ring(Frame& f) {
             f.chunks[retained++] = chunk;
         }
     }
+
     f.chunks.resize(retained);
     f.chunk_at = 0;
     f.chunk_used = 0;
@@ -765,9 +873,12 @@ void reset_upload_ring(Frame& f) {
 
 Slice ring_copy(const void* data, VkDeviceSize size) {
     Slice s = ring(size);
+
+    // Copy only when there is somewhere to copy from and to.
     if (s.data != nullptr && data != nullptr && size > 0) {
         std::memcpy(s.data, data, static_cast<std::size_t>(size));
     }
+
     return s;
 }
 
@@ -775,6 +886,7 @@ Slice ring_copy(const void* data, VkDeviceSize size) {
 
 VkCommandBuffer upload_cmd() {
     Frame& f = frame();
+
     g->upload_used = true;
     return f.upload;
 }
@@ -782,6 +894,7 @@ VkCommandBuffer upload_cmd() {
 void count_where(std::string_view event, std::string_view suffix) {
     const auto section = stats::open_section();
     auto& key = g->where_key;
+
     key.assign(event);
     key.append(suffix).append(" in ").append(section.empty() ? "frame" : section);
     g->where[key] += 1.0;
@@ -789,7 +902,10 @@ void count_where(std::string_view event, std::string_view suffix) {
 
 void end_rendering(PassEnd why) {
     gpu_flush_draws();
+
+    // Only an open pass is ended.
     if (g->rendering) {
+        // The reason the pass ended is counted when stats are on. kWhy follows PassEnd's order.
         if (stats::enabled()) {
             constexpr std::array<std::string_view, 12> kWhy = {
                 "vk_pass_end target",
@@ -807,6 +923,7 @@ void end_rendering(PassEnd why) {
             };
             count_where(kWhy[static_cast<std::size_t>(why)]);
         }
+
         // Not rendering from here on: the poison of a deferred pass's end records outside it.
         g->rendering = false;
         g->bound_pipeline = VK_NULL_HANDLE;
@@ -836,15 +953,18 @@ BufferWritesBarrier buffer_writes_barrier() {
             ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
             : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkMemoryBarrier writes{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+
     writes.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
     writes.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT
                            | VK_ACCESS_INDIRECT_COMMAND_READ_BIT
                            | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT
                            | VK_ACCESS_TRANSFER_READ_BIT;
+
     return {writes, writers, kReaders};
 }
 
 void end_rendering_for(const Image* image) {
+    // End the open pass when it draws into `image`.
     if (g->rendering
         && (g->rendering_target.colour == image || g->rendering_target.depth == image)) {
         end_rendering(PassEnd::Import);
@@ -853,18 +973,26 @@ void end_rendering_for(const Image* image) {
 
 VkCommandBuffer cmd_for(Image* image, bool force_main) {
     Frame& f = frame();
+
+    // An image this recording has not touched yet can be written in the upload buffer, ahead of
+    // `main`.
     if (!force_main && image != nullptr && image->touched != g->recording) {
         return upload_cmd();
     }
+
     end_rendering(PassEnd::Copy);
+
+    // Mark the image as touched in this recording, so later work on it goes to `main`.
     if (image != nullptr) {
         image->touched = g->recording;
     }
+
     return f.main;
 }
 
 void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to) {
     const PendingPresent& waiting = g->present_copy;
+
     const bool reads_only = to == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
                             || to == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
@@ -879,44 +1007,62 @@ void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to) {
     const LayoutScope all = scope_of(VK_IMAGE_LAYOUT_MAX_ENUM);
     const LayoutScope into = tight ? scope_of(to) : all;
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+
     b.dstAccessMask = into.accesses;
     b.newLayout = to;
     b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = image.image;
-    const auto transition = [&](VkImageLayout old, unsigned mip, unsigned count, unsigned layer,
-                                unsigned layers) {
-        const LayoutScope from = tight ? scope_of(old) : all;
-        b.srcAccessMask = from.accesses;
-        b.oldLayout = old;
-        b.subresourceRange = {image.aspect, mip, count, layer, layers};
-        NativeCommandEncoder{cmd}
-            .pipeline_barrier(from.stages, into.stages, 0, 0, nullptr, 0, nullptr, 1, &b);
-        count_barrier(from.stages, into.stages, "image layout");
-    };
+    const auto transition =
+        [&](VkImageLayout old, unsigned mip, unsigned count, unsigned layer, unsigned layers) {
+            const LayoutScope from = tight ? scope_of(old) : all;
+            b.srcAccessMask = from.accesses;
+            b.oldLayout = old;
+            b.subresourceRange = {image.aspect, mip, count, layer, layers};
+            NativeCommandEncoder{cmd}
+                .pipeline_barrier(from.stages, into.stages, 0, 0, nullptr, 0, nullptr, 1, &b);
+            count_barrier(from.stages, into.stages, "image layout");
+        };
+
+    // An image with one layout moves as a whole; otherwise each run of mips with the same layout
+    // moves on its own.
     if (image.layout != VK_IMAGE_LAYOUT_MAX_ENUM) {
         transition(image.layout, 0, VK_REMAINING_MIP_LEVELS, 0, image.layers);
     } else {
         namespace graph = renderer::graph;
-        const auto aspect = image.aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? graph::Aspect::Depth
-                                                                     : graph::Aspect::Colour;
+
+        const auto aspect =
+            image.aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? graph::Aspect::Depth : graph::Aspect::Colour;
         const auto levels = static_cast<unsigned>(image.levels);
+
+        // Walk each layer's mips in runs that share one layout.
         for (unsigned layer = 0; layer < image.layers; ++layer) {
+            // The loop's step is inside: each pass takes one run of mips.
             for (unsigned mip = 0; mip < levels;) {
                 const auto old = image_contents(image, aspect, mip, layer).state.layout;
                 const unsigned first = mip++;
-                while (mip < levels && image_contents(image, aspect, mip, layer).state.layout == old) {
+
+                // Extend the run while the next mip has the same layout.
+                while (mip < levels
+                       && image_contents(image, aspect, mip, layer).state.layout == old) {
                     ++mip;
                 }
+
                 transition(layout_of(old), first, mip - first, layer, 1);
             }
         }
     }
+
+    // An image with more than one mip or layer keeps its state per subresource; others keep one
+    // layout.
     if (tracks_subresources(image)) {
         const auto state = imported_state(to);
+
+        // A layout with no graph state cannot be tracked.
         if (!state) {
             throw std::runtime_error(state.error().message);
         }
+
         set_whole_image_state(image, *state);
     } else {
         image.layout = to;
@@ -925,19 +1071,26 @@ void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to) {
 
 void begin_buffers() {
     Frame& f = frame();
+
     gpu_reset(f);
     material_reset(f);
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     require_success(vkBeginCommandBuffer(f.upload, &begin), "begin upload commands");
     require_success(vkBeginCommandBuffer(f.main, &begin), "begin frame commands");
     ++g->recording;
+
+    // Mark the start of both buffers for the device-loss report.
     if (g->gpu_breadcrumbs) {
         record_gpu_breadcrumb(f.upload, "upload commands", false);
         record_gpu_breadcrumb(f.main, "frame commands", false);
     }
+
     tracy_gpu_collect();
     const bool reset = f.timestamps != VK_NULL_HANDLE && f.timestamp_used == 0;
+
+    // The frame's first begin resets its query pool before any query is written.
     if (reset) {
         NativeCommandEncoder{f.upload}.reset_query_pool(f.timestamps, 0, kTimestamps);
         count_command(Command::Query);
@@ -950,9 +1103,10 @@ void begin_buffers() {
 
         f.frame_timing = Frame::FrameTiming::None;  // a start the pool held is gone with it
     }
+
     // The whole frame's GPU time from here to the end of `main` (stats::gpu_frame_begin, and the
     // low-latency frames' sleep, which measures it with or without the debug tools). Only
-    // into a pool reset just now: buffers begun again after a submit within the frame (its
+    // into a pool reset here: buffers begun again after a submit within the frame (its
     // sections' queries still in use) would write the frame's queries a second time unreset.
     if (reset && g->timestamp_bits != 0 && (stats::enabled() || g->low_latency)) {
         NativeCommandEncoder{f.upload}
@@ -960,6 +1114,7 @@ void begin_buffers() {
         count_command(Command::Query);
         f.frame_timing = Frame::FrameTiming::Started;
     }
+
     g->upload_used = false;
     f.secondary_at = 0;
 
@@ -970,17 +1125,24 @@ void begin_buffers() {
 // Whether that frame's timed sections end their render pass: always while split timing is set,
 // else one frame with timed sections in stats::pass_sampling(), decided at its first.
 bool split_for(std::uint64_t serial) {
+    // Split timing on the command line splits every frame.
     if (g->split_pass_timing) {
         return true;
     }
+
     const int every = stats::pass_sampling();
+
+    // Sampling off: no frame is split.
     if (every <= 0) {
         return false;
     }
+
+    // A new frame decides once whether it is the one in `every` to split.
     if (serial != g->split_serial) {
         g->split_serial = serial;
         g->split_now = ++g->timed_frames % static_cast<std::uint64_t>(every) == 0;
     }
+
     return g->split_now;
 }
 
@@ -989,20 +1151,29 @@ bool timing_begin(std::uint64_t serial, int section) {
     if (collecting_surface_chain()) {
         return false;
     }
+
+    // No GPU timing without a context or timestamp support.
     if (!g || !g->timestamp_bits) {
         return false;
     }
+
     gpu_flush_draws();
     auto& f = frame();
+
+    // One section at a time, and each takes two queries below the frame's own (kFrameTimestamp).
     if (f.active_timing >= 0 || f.timestamp_used + 2 > kFrameTimestamp) {
         return false;
     }
+
     // Split, the section's first draw begins a pass of its own (which loads what the last one
     // stored): the timestamp lies between passes, where a tile-based GPU measures it.
     const bool split = split_for(serial);
+
+    // A split section ends the open pass so its timestamp lies between passes.
     if (split) {
         end_rendering(PassEnd::Timing);
     }
+
     f.active_timing = static_cast<int>(f.timings.size());
     f.timings.push_back({serial, section, f.timestamp_used, split});
 
@@ -1014,10 +1185,12 @@ bool timing_begin(std::uint64_t serial, int section) {
     }
 
 #if defined(OPENRAC_GPU_MARKERS)
+    // The section's name labels its commands in a GPU debugger when markers are asked for.
     if (env::flag(env::Var::GpuMarkers)
         && NativeCommandEncoder::supports_begin_debug_utils_label()) {
         const auto name = stats::gpu_section_name(serial, section);
         VkDebugUtilsLabelEXT label{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};
+
         label.pLabelName = name.c_str();
         label.color[0] = 0.25f;
         label.color[1] = 0.6f;
@@ -1037,19 +1210,27 @@ bool timing_begin(std::uint64_t serial, int section) {
         .write_timestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.timestamps, f.timestamp_used);
     count_command(Command::Query);
     f.timestamp_used += 2;
+
     return true;
 }
 
 void timing_end() {
+    // No context, so no section was begun.
     if (!g) {
         return;
     }
+
     gpu_flush_draws();
     auto& f = frame();
+
+    // No section is open.
     if (f.active_timing < 0) {
         return;
     }
+
     auto& timing = f.timings[static_cast<std::size_t>(f.active_timing)];
+
+    // A split section ends its pass too, so its timestamp lies between passes.
     if (timing.split) {
         end_rendering(PassEnd::Timing);
     }
@@ -1064,6 +1245,7 @@ void timing_end() {
         .write_timestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.timestamps, timing.first + 1);
     count_command(Command::Query);
 #if defined(OPENRAC_GPU_MARKERS)
+    // Close the section's debugger label.
     if (env::flag(env::Var::GpuMarkers) && NativeCommandEncoder::supports_end_debug_utils_label()) {
         NativeCommandEncoder{g->gpu.timing_upload ? f.upload : f.main}.end_debug_utils_label();
         count_command(Command::Other);
@@ -1077,8 +1259,12 @@ void timing_results(Frame& f) {
     gpu_results(f);
     const auto mask =
         g->timestamp_bits == 64 ? UINT64_MAX : (std::uint64_t{1} << g->timestamp_bits) - 1;
+
+    // The whole frame's two timestamps are read back once its end was written.
     if (f.frame_timing == Frame::FrameTiming::Ended) {
         std::uint64_t values[2]{};
+
+        // Results not ready yet leave the frame's time unreported.
         if (vkGetQueryPoolResults(
                 g->device,
                 f.timestamps,
@@ -1092,21 +1278,31 @@ void timing_results(Frame& f) {
             == VK_SUCCESS) {
             const double ticks = static_cast<double>((values[1] - values[0]) & mask);
             const double ms = ticks * g->properties.limits.timestampPeriod / 1e6;
+
+            // Only a frame stats knows of gets its time.
             if (f.frame_serial != stats::kNoFrame) {
                 stats::gpu_frame_result(f.frame_serial, ms);
             }
+
             // The low-latency frames' sleep is worked out from it (latency_sleep.h).
             if (g->low_latency) {
                 g->latency.sleep.gpu_frame(ms / 1000.0);
             }
         }
     }
+
     f.frame_timing = Frame::FrameTiming::None;
+
+    // Each section ended and not yet reported has its two timestamps read back.
     for (auto& timing : f.timings) {
+        // Open sections and ones already reported are skipped.
         if (!timing.complete || timing.reported) {
             continue;
         }
+
         std::uint64_t values[2]{};
+
+        // Results not ready yet leave the section for a later frame.
         if (vkGetQueryPoolResults(
                 g->device,
                 f.timestamps,
@@ -1119,12 +1315,16 @@ void timing_results(Frame& f) {
             )
             == VK_SUCCESS) {
             const double ticks = static_cast<double>((values[1] - values[0]) & mask);
+
+            // Tell stats this section was timed with its pass split.
             if (timing.split) {
                 stats::gpu_passes_split(timing.serial);
             }
 
             // The section's fragment shader invocations, when they were counted.
             std::uint64_t fragments = 0;
+
+            // The fragment count is read only for sections that counted it.
             if (timing.counted
                 && vkGetQueryPoolResults(
                        g->device,
@@ -1138,6 +1338,7 @@ void timing_results(Frame& f) {
                    ) == VK_SUCCESS) {
                 stats::gpu_fragments(timing.serial, timing.section, static_cast<double>(fragments));
             }
+
             stats::gpu_result(
                 timing.serial, timing.section, ticks * g->properties.limits.timestampPeriod / 1e6
             );
@@ -1163,6 +1364,7 @@ void submit(
     // A query ends in the buffer it began in: a section still open loses its fragment count.
     if (f.active_timing >= 0 && f.timings[static_cast<std::size_t>(f.active_timing)].counted) {
         auto& timing = f.timings[static_cast<std::size_t>(f.active_timing)];
+
         NativeCommandEncoder{f.main}.end_query(f.fragments, timing.first / 2);
         count_command(Command::Query);
         timing.counted = false;
@@ -1175,6 +1377,7 @@ void submit(
     VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     VkPipelineStageFlags source = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkPipelineStageFlags destination = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+
     m.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
     m.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
 
@@ -1194,6 +1397,7 @@ void submit(
     NativeCommandEncoder{f.upload}
         .pipeline_barrier(source, destination, 0, 1, &m, 0, nullptr, 0, nullptr);
     count_barrier(source, destination, "upload order");
+
     // The frame's work ends here, outside any render pass (end_rendering above).
     if (f.frame_timing == Frame::FrameTiming::Started) {
         NativeCommandEncoder{f.main}.write_timestamp(
@@ -1203,18 +1407,26 @@ void submit(
         f.frame_timing = Frame::FrameTiming::Ended;
         f.frame_serial = stats::gpu_frame_begin();
     }
+
+    // Mark the end of both buffers for the device-loss report.
     if (g->gpu_breadcrumbs) {
         record_gpu_breadcrumb(f.upload, "upload commands", true);
         record_gpu_breadcrumb(f.main, "frame commands", true);
     }
+
     require_success(vkEndCommandBuffer(f.upload), "end upload commands");
     require_success(vkEndCommandBuffer(f.main), "end frame commands");
+
+    // A present buffer, when the frame has one, is ended here too.
     if (present != VK_NULL_HANDLE) {
+        // Mark its end for the device-loss report.
         if (g->gpu_breadcrumbs) {
             record_gpu_breadcrumb(present, "present commands", true);
         }
+
         require_success(vkEndCommandBuffer(present), "end present commands");
     }
+
     const auto schedule = [&] {
         const profiling::Zone schedule_trace("Compile frame submission");
         return renderer::graph::FrameSubmissionPlan::compile(
@@ -1226,9 +1438,12 @@ void submit(
             presentation
         );
     }();
+
+    // A plan that does not compile cannot be submitted, so recording fails.
     if (!schedule) {
         throw RecordingFailure(schedule.error().message);
     }
+
     require_success(vkResetFences(g->device, 1, &f.fence), "reset frame fence");
     {
         const profiling::Zone queue_trace("Queue submit");
@@ -1240,6 +1455,8 @@ void submit(
     f.lifetime.submitted();
     g->last_submitted_recording = g->recording;
     ++g->submission.submits;
+
+    // A caller that waits gets the frame's results and its buffers begun again for more work.
     if (wait) {
         crash::breadcrumb("Vulkan wait for submitted frame");
         require_success(
@@ -1259,11 +1476,12 @@ VkCommandBuffer present_cmd() {
     // The present's buffer is the frame slot's, made the first time, reset with its pool.
     if (f.present == VK_NULL_HANDLE) {
         VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+
         alloc.commandPool = f.pool;
         alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         alloc.commandBufferCount = 1;
 
-        // No buffer: the copy to the screen goes into `main`, as before.
+        // No buffer: the copy to the screen goes into `main`.
         if (!check(vkAllocateCommandBuffers(g->device, &alloc, &f.present), "a present buffer")) {
             f.present = VK_NULL_HANDLE;
             return VK_NULL_HANDLE;
@@ -1271,11 +1489,15 @@ VkCommandBuffer present_cmd() {
     }
 
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     require_success(vkBeginCommandBuffer(f.present, &begin), "begin present commands");
+
+    // Mark its start for the device-loss report.
     if (g->gpu_breadcrumbs) {
         record_gpu_breadcrumb(f.present, "present commands", false);
     }
+
     return f.present;
 }
 
@@ -1288,6 +1510,8 @@ void flush_and_wait() {
 
 Target target_of(GLuint name) {
     Target t;
+
+    // Name 0 is the default framebuffer; any other is looked up as a framebuffer object.
     if (name == 0) {
         t.colour = g->default_colour.get();
         t.depth = g->default_depth_detached ? nullptr : g->default_depth.get();
@@ -1295,11 +1519,14 @@ Target target_of(GLuint name) {
         t.colour = image_of(fb->colour_texture, fb->colour_renderbuffer);
         t.depth = image_of(fb->depth_texture, fb->depth_renderbuffer);
     }
+
+    // The size and samples come from the colour image, else from the depth one.
     if (Image* any = t.colour != nullptr ? t.colour : t.depth) {
         t.width = any->width;
         t.height = any->height;
         t.samples = any->samples;
     }
+
     return t;
 }
 
@@ -1332,6 +1559,7 @@ void touch_area(const Target& t, const VkRect2D& rect) {
 }
 
 void ensure_rendering(const Target& t, bool draw) {
+    // Begin a pass when none is open or the open one draws somewhere else.
     if (!g->rendering || !(g->rendering_target == t)) {
         begin_rendering(t, Clear{});
     }
@@ -1341,6 +1569,7 @@ void ensure_rendering(const Target& t, bool draw) {
     if (draw && g->indexed_viewports.empty()) {
         touch_area(t, scissor_rect(t));
     } else if (draw) {
+        // Each indexed viewport may be written, so each one is added.
         for (const auto& r : g->indexed_viewports) {
             touch_area(
                 t,
@@ -1351,12 +1580,16 @@ void ensure_rendering(const Target& t, bool draw) {
         }
     }
 
+    // Only a draw writes; a clear marks its own aspects.
     if (draw) {
         // A draw after glInvalidateFramebuffer keeps the aspects it can write.
         const State& s = g->state;
+
+        // A colour mask with any channel on writes colour.
         if (s.colour_mask[0] || s.colour_mask[1] || s.colour_mask[2] || s.colour_mask[3]) {
             note_colour_write(t);
         }
+
         g->pass.used_depth |= s.depth_test || s.stencil_test;
         const auto changes_stencil = [](const StencilFace& face) {
             return face.sfail != GL_KEEP || face.dpfail != GL_KEEP || face.dppass != GL_KEEP;
@@ -1393,6 +1626,7 @@ bool drop_clear_pass(VkClearColorValue& clear) {
     g->rendering = false;
     g->bound_pipeline = VK_NULL_HANDLE;
     g->recorded.forget();
+
     return true;
 }
 
@@ -1426,12 +1660,15 @@ void discard_attachments(const Target& t, bool colour, VkImageAspectFlags depth)
 VkRect2D scissor_rect(const Target& t) {
     const State& s = g->state;
     int x0 = 0, y0 = 0, x1 = t.width, y1 = t.height;
+
+    // The scissor, when on, narrows the area to its rectangle inside the target.
     if (s.scissor_test) {
         x0 = std::clamp(s.scissor[0], 0, t.width);
         y0 = std::clamp(s.scissor[1], 0, t.height);
         x1 = std::clamp(s.scissor[0] + std::max(s.scissor[2], 0), x0, t.width);
         y1 = std::clamp(s.scissor[1] + std::max(s.scissor[3], 0), y0, t.height);
     }
+
     return {{x0, y0}, {static_cast<std::uint32_t>(x1 - x0), static_cast<std::uint32_t>(y1 - y0)}};
 }
 
@@ -1441,41 +1678,56 @@ void clear(GLbitfield mask) {
     const Target t = target_of(g->state.draw_framebuffer);
     const State& s = g->state;
     Clear c;
+
     c.colour = t.colour != nullptr && (mask & GL_COLOR_BUFFER_BIT) != 0
                && (s.colour_mask[0] || s.colour_mask[1] || s.colour_mask[2] || s.colour_mask[3]);
     c.depth = t.depth != nullptr && (mask & GL_DEPTH_BUFFER_BIT) != 0 && s.depth_mask;
     c.stencil = t.depth != nullptr && has_stencil(t.depth->format)
                 && (mask & GL_STENCIL_BUFFER_BIT) != 0 && (s.stencil_write_mask & 0xFF) != 0;
+
+    // Nothing the masks let through is cleared.
     if (!c.colour && !c.depth && !c.stencil) {
         return;
     }
+
     const VkImageAspectFlags aspects = (c.colour ? VK_IMAGE_ASPECT_COLOR_BIT : 0u)
                                        | (c.depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u)
                                        | (c.stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+
+    // Outside a graph pass the clear goes to the graph as immediate work, which calls this again.
     if (!graph_pipeline_active()) {
         GraphImmediateWork::clear_attachments([=] { clear(mask); }, aspects);
         return;
     }
+
     const VkRect2D rect = scissor_rect(t);
+
+    // A scissor with no area clears nothing.
     if (rect.extent.width == 0 || rect.extent.height == 0) {
         return;
     }
+
     validate_pipeline_clear(t, aspects);
     const bool whole = rect.offset.x == 0 && rect.offset.y == 0
                        && static_cast<int>(rect.extent.width) == t.width
                        && static_cast<int>(rect.extent.height) == t.height;
+
+    // A clear of the whole target with no pass open on it begins the pass cleared.
     if (whole && (!g->rendering || !(g->rendering_target == t))) {
         NativeCommandEncoder::note_image_work();
         begin_rendering(t, c);  // cleared as the drawing begins: no work of its own on a tiler
         return;
     }
+
     // Nothing drawn or cleared in the pass yet: this clear may stand for loading the area.
     const bool first = !g->rendering || !(g->rendering_target == t) || !g->pass.touched;
+
     ensure_rendering(t, false);
 
     // Kept for end_deferred, which knows the pass's area only at its end.
     if (first && g->pass.deferred) {
         OpenPass& pass = g->pass;
+
         pass.first_clear = true;
         pass.first_colour_cleared = c.colour;
         pass.first_depth_cleared = c.depth;
@@ -1484,19 +1736,26 @@ void clear(GLbitfield mask) {
     }
 
     touch_area(t, rect);
+
+    // A colour clear counts as a colour write for the pass.
     if (c.colour) {
         note_colour_write(t);
     }
+
     g->pass.used_depth |= c.depth || c.stencil;
     note_depth_write(t, depth_aspects(c.depth, c.stencil));
     VkClearAttachment attachments[2]{};
     std::uint32_t n = 0;
+
+    // The colour attachment's clear value, when colour is cleared.
     if (c.colour) {
         attachments[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         attachments[n].colorAttachment = 0;
         std::memcpy(attachments[n].clearValue.color.float32, s.clear_colour, sizeof s.clear_colour);
         ++n;
     }
+
+    // One entry clears depth and stencil together, with the aspects asked.
     if (c.depth || c.stencil) {
         attachments[n].aspectMask = (c.depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u)
                                     | (c.stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
@@ -1504,7 +1763,9 @@ void clear(GLbitfield mask) {
             .clearValue.depthStencil = {s.clear_depth, static_cast<std::uint32_t>(s.clear_stencil)};
         ++n;
     }
+
     VkClearRect r{rect, 0, 1};
+
     NativeCommandEncoder{frame().main}.clear_attachments(n, attachments, 1, &r);
     count_command(Command::Other);
 }
@@ -1520,10 +1781,12 @@ bool test_poison_discards(bool on) {
     }
 
     detail::g->poison_discards = on;
+
     return true;
 }
 
 void default_framebuffer_depth(bool attached) {
+    // With no context there is no default framebuffer to change.
     if (detail::g != nullptr) {
         detail::g->default_depth_detached = !attached;
     }

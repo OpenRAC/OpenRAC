@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The world renderers' GL loader (gl_world.h): their function pointers, filled by load() from the
+// context's loader as renderer/gl/gl.cpp does.
 
 #include "renderer/world/gl_world.h"
 
@@ -24,6 +27,7 @@ bool load(GetProcAddress get, std::string& missing) {
     OPENRAC_WORLD_GL_FUNCTIONS(OPENRAC_WORLD_GL_LOAD)
 #undef OPENRAC_WORLD_GL_LOAD
     g_loaded = missing.empty() && openrac::gl::loaded();
+
     return g_loaded;
 }
 

@@ -61,23 +61,34 @@ Result<graph::Plan> presentation_plan(
     }
 
     auto copy_source = *from;
+
+    // With an HDR encode, the source goes through it before the copy.
     if (encode.record) {
         auto encoded = *to;
+
+        // An encode that writes to a staging image imports that image too.
         if (encode.staging) {
             const auto staging_state = imported_state(encode.staging->layout);
+
+            // A staging layout the graph cannot import is an error.
             if (!staging_state) {
                 return unexpected(staging_state.error());
             }
+
             const auto staging = builder.import_image(
                 "HDR staging",
                 {{encode.staging->serial, 0}, 1, 1, graph::Aspect::Colour, *staging_state, false}
             );
+
+            // A staging image that cannot be imported is an error.
             if (!staging) {
                 return unexpected(staging.error());
             }
+
             encoded = *staging;
             copy_source = encoded;
         }
+
         builder.add_pass(
             {"HDR encode",
              {{*from,
@@ -88,6 +99,8 @@ Result<graph::Plan> presentation_plan(
                {graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::General}}}}
         );
     }
+
+    // A copy pass runs when there is no encode, or after an encode into staging.
     if (!encode.record || encode.staging) {
         graph::Pass copy{
             screen ? "swapchain copy" : "offscreen presentation copy",
@@ -98,15 +111,21 @@ Result<graph::Plan> presentation_plan(
               {},
               {graph::Stage::Transfer, graph::Access::Write, graph::Layout::TransferDestination}}}
         };
+
+        // A scaled copy is a blit.
         if (blit) {
             commands.blit(copy_source, *to, *blit);
             const auto valid = commands.validate(copy);
+
+            // A blit the pass does not allow is an error.
             if (!valid) {
                 return unexpected(valid.error());
             }
         }
+
         builder.add_pass(std::move(copy));
     }
+
     builder.add_pass(
         {"presentation consumer",
          {{*to,
@@ -117,6 +136,7 @@ Result<graph::Plan> presentation_plan(
          {},
          graph::PassKind::Export}
     );
+
     return builder.compile(graph::DeclarationRetention::Retain);
 }
 }  // namespace
@@ -140,12 +160,16 @@ static Result<void> record_presentation_impl(
         return unexpected(Error{"invalid presentation graph bindings"});
     }
 
+    // A blit must be valid for these images.
     if (blit) {
         const auto valid = validate_graph_blit(*blit, *source, destination);
+
+        // An invalid blit stops the presentation.
         if (!valid) {
             return valid;
         }
     }
+
     graph::CommandBuffer commands;
     const auto plan = presentation_plan(*source, destination, screen, encode, blit, commands);
 
@@ -157,14 +181,20 @@ static Result<void> record_presentation_impl(
     // Owners and swapchain fences outlive this synchronous callback, even if its recording fails.
     source->touched = g->recording;
     destination.touched = g->recording;
+
+    // The staging image is in use for this recording too.
     if (encode.staging) {
         encode.staging->touched = g->recording;
     }
+
     const auto bound_image = [&](unsigned resource) -> Image& {
         const auto& description = std::get<graph::ImageDesc>(plan->resources[resource].description);
+
+        // Generation 2 marks the swapchain image imported above.
         if (description.key.generation == 2) {
             return destination;
         }
+
         return description.key.identity == source->serial ? *source : *encode.staging;
     };
 
@@ -173,12 +203,15 @@ static Result<void> record_presentation_impl(
         // The acquired image is fully copied before its external consumer can see it.
         for (unsigned index = 0; index < plan->passes.size(); ++index) {
             const auto& pass = plan->passes[index];
+
             const auto event =
                 capture_graph_pass(*plan, index, index == 0, CaptureDomain::Presentation);
+
             // Apply each compiled transition on the already chosen main or presentation command
             // buffer.
             for (const auto& transition : pass.barriers) {
                 auto& image = bound_image(transition.resource);
+
                 // The first screen transition joins the semaphore wait on its submission.
                 const VkPipelineStageFlags wait_stage = encode.record
                                                             ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
@@ -188,6 +221,8 @@ static Result<void> record_presentation_impl(
                             && transition.before.layout == graph::Layout::Undefined
                         ? wait_stage
                         : 0;
+
+                // Barriers on the swapchain image get their own profiler zone.
                 if (screen && &image == &destination) {
                     const TracyPresentZone timing(
                         command,
@@ -205,33 +240,47 @@ static Result<void> record_presentation_impl(
                     plan->declarations[index], {}, pass, command
                 };
                 crash::breadcrumb(pass.name);
+
+                // GPU breadcrumbs mark the start of each pass.
                 if (g->gpu_breadcrumbs) {
                     record_gpu_breadcrumb(command, pass.name, false);
                 }
+
+                // The first pass records the HDR encode when there is one.
                 if (encode.record && index == 0) {
                     const TracyPresentZone timing(command, "HDR encode");
+
                     encode.record();
                 } else if (!commands.commands().empty()) {
                     const auto& transfer = std::get<graph::ImageBlit>(commands.commands().front());
+
+                    // Copies to the swapchain get their own profiler zone.
                     if (screen) {
                         const TracyPresentZone timing(command, "Swapchain copy");
+
                         record_graph_blit(command, transfer.region, *source, destination);
                     } else {
                         record_graph_blit(command, transfer.region, *source, destination);
                     }
                 } else if (screen) {
                     const TracyPresentZone timing(command, "Swapchain copy");
+
                     copy();
                 } else {
                     copy();
                 }
+
+                // Record each image access of the pass as done.
                 for (const auto& use : plan->declarations[index].images) {
                     record_graph_image_access(bound_image(use.image.index), use, true);
                 }
+
+                // GPU breadcrumbs mark the end of each pass.
                 if (g->gpu_breadcrumbs) {
                     record_gpu_breadcrumb(command, pass.name, true);
                 }
             }
+
             complete_graph_pass(*plan, index, event);
         }
 

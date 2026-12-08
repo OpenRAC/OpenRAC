@@ -42,13 +42,14 @@ bool partial_write(const Image& image, unsigned mip, VkOffset3D offset, VkExtent
 }
 
 void require(Result<void> result) {
+    // A failed graph step is turned into an exception for the legacy callers.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
 }
 
 // Lavapipe can overwrite the sibling aspect of a packed attachment during copies
-// and resolves. Save just the affected destination region on the same command stream.
+// and resolves. Save only the affected destination region on the same command stream.
 void preserve_packed_aspect(
     VkCommandBuffer command,
     Image& destination,
@@ -56,6 +57,9 @@ void preserve_packed_aspect(
     const std::function<void()>& record
 ) {
     const auto other = destination.aspect & ~region.imageSubresource.aspectMask;
+
+    // Only Lavapipe with a defined sibling aspect of a packed format needs the save; others record
+    // as they are.
     if (!g->lavapipe || !has_stencil(destination.format) || other == 0
         || (destination.discarded & other) != 0) {
         record();
@@ -65,13 +69,16 @@ void preserve_packed_aspect(
     region.imageSubresource.aspectMask = other;
     // A depth texel occupies at most four bytes in a buffer, and stencil occupies one.
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+
     info.size = VkDeviceSize{region.imageExtent.width} * region.imageExtent.height
                 * region.imageExtent.depth * region.imageSubresource.layerCount * 4;
     info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo memory{};
+
     memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     VkBuffer scratch = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
+
     require_success(
         vmaCreateBuffer(g->allocator, &info, &memory, &scratch, &allocation, nullptr),
         "allocate packed attachment transfer scratch"
@@ -80,6 +87,7 @@ void preserve_packed_aspect(
 
     const auto layout = destination.layout;
     NativeCommandEncoder encoder(command);
+
     barrier(command, destination, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     encoder.copy_image_to_buffer(
         destination.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scratch, 1, &region
@@ -88,6 +96,7 @@ void preserve_packed_aspect(
     record();
     barrier(command, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkBufferMemoryBarrier saved{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+
     saved.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     saved.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
     saved.srcQueueFamilyIndex = saved.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -124,35 +133,52 @@ void GraphImmediateWork::transfer(
     // A current-pass operation must match its resource contract. Independent
     // upload/readback streams still compile their own graph below.
     if (graph_pipeline_records(command)) {
+        // A readback to the host needs its own graph, so it cannot join the current pass.
         if (host_readback) {
             throw std::runtime_error("host readback requires a separate graph scope");
         }
+
+        // Each image access must be declared by the current pass.
         for (const auto& use : images) {
             validate_graph_image_access(*use.image, use.range, use.state, use.partial_write);
         }
+
+        // Each buffer access must be declared by the current pass.
         for (const auto& use : buffers) {
             validate_graph_buffer_access(use.buffer.buffer, use.range, use.state);
         }
+
         record();
         return;
     }
+
     GraphExecution execution(site);
     auto& recording = *execution.m_recording;
+
     recording.target = command;
     auto pass = execution.make_pass(name);
+
     pass.images.reserve(images.size());
     pass.buffers.reserve(buffers.size());
+
+    // Import each image the transfer uses.
     for (const auto& use : images) {
         auto image = use.image->owner.lock();
+
+        // An image with no owner is borrowed, so a copy of its metadata is imported.
         if (!image) {
             // Acquired/external images borrow allocation ownership from their
             // presentation/interop scope; retain independent metadata, not a stack address.
             image = std::make_shared<Image>(*use.image);
         }
+
         const auto handle = recording.import_image("transfer image", std::move(image), true);
+
+        // An image that cannot be imported is an error.
         if (!handle) {
             throw std::runtime_error(handle.error().message);
         }
+
         pass.images.push_back(
             {*handle,
              use.range,
@@ -162,34 +188,53 @@ void GraphImmediateWork::transfer(
              use.partial_write}
         );
     }
+
+    // Import each buffer the transfer uses.
     for (const auto& use : buffers) {
         const auto handle = recording.import_buffer("transfer buffer", use.buffer, true);
+
+        // A buffer that cannot be imported is an error.
         if (!handle) {
             throw std::runtime_error(handle.error().message);
         }
+
         pass.buffers.push_back({*handle, use.range, use.state});
     }
+
     graph::Pass host;
+
+    // A host readback adds an export pass that hands the buffers to the host.
     if (host_readback) {
         host = execution.make_pass("host readback");
         host.kind = graph::PassKind::Export;
         host.buffers = pass.buffers;
+
+        // Each buffer is read by the host after the transfer.
         for (auto& use : host.buffers) {
             use.state = {graph::Stage::Host, graph::Access::Read, graph::Layout::Buffer};
         }
     }
+
     execution.add_pass(std::move(pass));
+
+    // The export pass runs after the transfer.
     if (host_readback) {
         execution.add_pass(std::move(host));
     }
+
     require(execution.run([&](unsigned) { record(); }));
+
+    // Copy the final state back to images the graph does not own.
     for (const auto& use : images) {
         // Owned images have already been updated by the graph. Copy the state back for the
         // borrowed external metadata as well.
         if (tracks_subresources(*use.image) || !use.image->owner.expired()) {
             continue;
         }
+
         use.image->layout = layout_of(use.state.layout);
+
+        // A full write makes the aspects defined again.
         if (use.state.access == graph::Access::Write && !use.partial_write) {
             use.image->discarded &= ~static_cast<VkImageAspectFlags>(use.range.aspects);
         }
@@ -202,14 +247,19 @@ void GraphImmediateWork::copy_image(
     std::array<ImageAccess, 8> local{};
     std::vector<ImageAccess> multiple;
     std::span<ImageAccess> uses;
+
+    // Up to four regions use the local array; more use the heap.
     if (regions.size() <= local.size() / 2) {
         uses = std::span(local).first(regions.size() * 2);
     } else {
         multiple.resize(regions.size() * 2);
         uses = multiple;
     }
+
+    // Each region reads its source range and writes its destination range.
     for (std::size_t index = 0; index < regions.size(); ++index) {
         const auto& region = regions[index];
+
         uses[index * 2] = {&source, range_of(region.srcSubresource), kRead};
         uses[index * 2 + 1] =
             {&destination,
@@ -219,7 +269,9 @@ void GraphImmediateWork::copy_image(
                  destination, region.dstSubresource.mipLevel, region.dstOffset, region.extent
              )};
     }
+
     transfer("image copy", command, uses, {}, [&] {
+        // A single-sample depth-stencil copy on Lavapipe saves the sibling aspect around the copy.
         if (g->lavapipe && destination.samples == VK_SAMPLE_COUNT_1_BIT
             && has_stencil(destination.format) && regions.size() == 1) {
             const auto& copy = regions.front();
@@ -256,6 +308,7 @@ void GraphImmediateWork::blit_image(
     const auto& a = region.dstOffsets[0];
     const auto& b = region.dstOffsets[1];
     const VkOffset3D origin{std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+
     const VkExtent3D extent{
         static_cast<unsigned>(std::max(a.x, b.x) - origin.x),
         static_cast<unsigned>(std::max(a.y, b.y) - origin.y),
@@ -317,6 +370,7 @@ void GraphImmediateWork::upload_image(
          )}
     };
     const BufferAccess buffers[]{{source, {source.offset, source.size}, kBufferRead}};
+
     transfer("image upload", command, images, buffers, [&] {
         NativeCommandEncoder{command}.copy_buffer_to_image(
             source.buffer, destination.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region
@@ -328,6 +382,7 @@ void GraphImmediateWork::read_image(
     VkCommandBuffer command, Image& source, BufferRef destination, VkBufferImageCopy region
 ) {
     const ImageAccess images[]{{&source, range_of(region.imageSubresource), kRead}};
+
     const BufferAccess buffers[]{
         {destination, {destination.offset, destination.size}, kBufferWrite}
     };
@@ -348,16 +403,23 @@ void GraphImmediateWork::read_image(
 void GraphImmediateWork::generate_mipmaps(VkCommandBuffer command, const ImagePtr& image) {
     GraphExecution execution;
     auto& recording = *execution.m_recording;
+
     recording.target = command;
     const auto handle = recording.import_image("mipmap chain", image, true);
+
+    // An image that cannot be imported is an error.
     if (!handle) {
         throw std::runtime_error(handle.error().message);
     }
+
     std::vector<VkImageBlit> blits;
     int width = image->width, height = image->height;
+
+    // Each mip is blitted from the one above at half the size, at least 1 texel.
     for (int mip = 1; mip < image->levels; ++mip) {
         const int next_width = std::max(width / 2, 1), next_height = std::max(height / 2, 1);
         VkImageBlit blit{};
+
         blit.srcSubresource = {image->aspect, static_cast<unsigned>(mip - 1), 0, image->layers};
         blit.srcOffsets[1] = {width, height, 1};
         blit.dstSubresource = {image->aspect, static_cast<unsigned>(mip), 0, image->layers};
@@ -371,6 +433,7 @@ void GraphImmediateWork::generate_mipmaps(VkCommandBuffer command, const ImagePt
         width = next_width;
         height = next_height;
     }
+
     execution.add_pass(
         {"sample mipmap chain",
          {{*handle,
@@ -405,12 +468,16 @@ void GraphImmediateWork::clear_image(
     VkClearColorValue colour,
     VkClearDepthStencilValue depth
 ) {
+    // Resolve VK_REMAINING_MIP_LEVELS to a count for the graph range.
     if (range.levelCount == VK_REMAINING_MIP_LEVELS) {
         range.levelCount = static_cast<unsigned>(image.levels) - range.baseMipLevel;
     }
+
+    // Resolve VK_REMAINING_ARRAY_LAYERS to a count for the graph range.
     if (range.layerCount == VK_REMAINING_ARRAY_LAYERS) {
         range.layerCount = image.layers - range.baseArrayLayer;
     }
+
     const ImageAccess use{
         &image,
         {static_cast<graph::Aspect>(range.aspectMask),
@@ -421,6 +488,7 @@ void GraphImmediateWork::clear_image(
         kWrite
     };
     transfer("clear image", command, std::span{&use, 1}, {}, [&] {
+        // Colour images clear with a colour value, others with a depth-stencil value.
         if (range.aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
             NativeCommandEncoder{command}.clear_color_image(
                 image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &range
@@ -439,15 +507,22 @@ void GraphImmediateWork::clear_attachments(
     GraphExecution execution;
     auto pass = execution.make_pass("clear attachments");
     const auto target = target_of(g->state.draw_framebuffer);
+
+    // Capture the colour attachment when it is cleared.
     if (aspects & VK_IMAGE_ASPECT_COLOR_BIT) {
         capture_attachment(execution, pass, target.colour, graph::Aspect::Colour);
     }
+
+    // Capture the depth attachment when it is cleared.
     if (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
         capture_attachment(execution, pass, target.depth, graph::Aspect::Depth);
     }
+
+    // Capture the stencil attachment when it is cleared.
     if (aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
         capture_attachment(execution, pass, target.depth, graph::Aspect::Stencil);
     }
+
     execution.add_pass(std::move(pass));
     require(execution.run([&](unsigned) { record(); }));
 }
@@ -461,6 +536,7 @@ void GraphImmediateWork::resolve_depth(
 ) {
     const auto stages = graph::Stage::DepthTests | graph::Stage::ColourOutput;
     const graph::ImageRange range{static_cast<graph::Aspect>(aspects)};
+
     const ImageAccess uses[]{
         {&source, range, {stages, graph::Access::Read, graph::Layout::DepthAttachment}},
         {&destination,
@@ -488,12 +564,17 @@ void GraphImmediateWork::resolve_depth(
         VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};
         rendering.renderArea = area;
         rendering.layerCount = 1;
+
+        // Resolve the depth aspect when asked.
         if (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
             rendering.pDepthAttachment = &depth;
         }
+
+        // Resolve the stencil aspect when asked.
         if (aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
             rendering.pStencilAttachment = &depth;
         }
+
         NativeCommandEncoder{command}.begin_rendering(&rendering);
         NativeCommandEncoder{command}.end_rendering();
     };
@@ -504,6 +585,8 @@ void GraphImmediateWork::resolve_depth(
         region.imageExtent = {area.extent.width, area.extent.height, 1};
         preserve_packed_aspect(command, destination, region, resolve);
     });
+
+    // A full resolve makes the aspects defined again.
     if (!uses[1].partial_write) {
         destination.discarded &= ~aspects;
     }

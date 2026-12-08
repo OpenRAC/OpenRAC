@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's prints (photo_prints.h): one texture per slot, made at its first picture and
+// uploaded smooth with mipmaps.
 
 #include "renderer/ui/photo_prints.h"
 
@@ -23,12 +26,16 @@ unsigned put(int slot, int width, int height, std::span<const std::uint8_t> rgba
         || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4) {
         return 0;
     }
+
     GLuint& texture = g_textures[static_cast<std::size_t>(slot)];
+
     // The slot's first picture: its texture.
     if (texture == 0) {
         glGenTextures(1, &texture);
     }
+
     upload_rgba8_smooth(texture, width, height, rgba);
+
     return texture;
 }
 
@@ -39,6 +46,7 @@ void release() {
         if (texture != 0) {
             glDeleteTextures(1, &texture);
         }
+
         texture = 0;
     }
 }

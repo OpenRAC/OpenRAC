@@ -42,6 +42,7 @@ void EffectRenderer::record_colour(
     // The enclosing render call owns draw metadata and frame state through synchronous execution.
     const auto record = [this, &input, &state, prepared, shared] {
         EffectDrawInputs draw_inputs{state.target, {}, 0};
+
         // Empty replacement meshes suppress their original strip without sampling the scene.
         if (m_material
             && std::any_of(prepared->meshes.begin(), prepared->meshes.end(), [](const auto& mesh) {

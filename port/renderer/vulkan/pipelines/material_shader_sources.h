@@ -34,6 +34,7 @@ inline constexpr std::string_view kUniformKeyword = "uniform";
 inline bool skip_uniform_spaces(const std::string& source, std::size_t& i, bool required) {
     const std::size_t from = i;
 
+    // Step over the whitespace between the tokens of a uniform declaration.
     while (i < source.size() && glsl_space(source[i])) {
         ++i;
     }
@@ -50,6 +51,7 @@ inline std::size_t uniform_declaration_end(
 ) {
     std::size_t i = at + kUniformKeyword.size();
 
+    // `uniform` must be followed by whitespace, or this is some other word that starts with it.
     if (!skip_uniform_spaces(source, i, true)) {
         return std::string::npos;
     }
@@ -59,6 +61,7 @@ inline std::size_t uniform_declaration_end(
                && glsl_space(source[i + t.size()]);
     });
 
+    // Only the listed GLSL types are removed; any other uniform is left alone.
     if (type == types.end()) {
         return std::string::npos;
     }
@@ -66,12 +69,14 @@ inline std::size_t uniform_declaration_end(
     i += type->size();
     skip_uniform_spaces(source, i, true);
 
+    // The declaration is for another uniform; the caller looks for the next one.
     if (source.compare(i, name.size(), name) != 0) {
         return std::string::npos;
     }
 
     i += name.size();
     skip_uniform_spaces(source, i, false);
+
     return i < source.size() && source[i] == ';' ? i + 1 : std::string::npos;
 }
 
@@ -84,13 +89,16 @@ inline std::string remove_uniform(
     const std::string& source, std::span<const std::string_view> types, std::string_view name
 ) {
     std::string out;
+
     out.reserve(source.size());
     std::size_t copied = 0;
     std::size_t at = source.find(kUniformKeyword);
 
+    // Visit each `uniform` keyword in the source and drop the one that declares `name`.
     while (at != std::string::npos) {
         const auto end = uniform_declaration_end(source, at, types, name);
 
+        // Not the declaration asked for; look past this keyword.
         if (end == std::string::npos) {
             at = source.find(kUniformKeyword, at + 1);
             continue;
@@ -102,6 +110,7 @@ inline std::string remove_uniform(
     }
 
     out.append(source, copied, std::string::npos);
+
     return out;
 }
 
@@ -114,11 +123,12 @@ inline bool material_sampler(std::string_view name) {
 // A material uniform a mesh program reads from its draw's record instead: its name, the GLSL
 // that reads it, and its place in the record.
 struct MaterialField {
-    const char* name;
-    const char* value;
-    unsigned offset;
+    const char* name;   // The uniform's name in the GLSL.
+    const char* value;  // The GLSL expression that reads it from the record.
+    unsigned offset;    // Its byte offset in the record.
 };
 
+// The fields a material program reads from the draw's record.
 inline constexpr MaterialField kMaterialFields[] =
     {{"material_colour", "O_MATERIAL.colour", 0},
      {"material_emission", "O_MATERIAL.emission_diffuse.xyz", 16},
@@ -160,7 +170,10 @@ inline bool material_per_draw(bool specialised, std::string_view name) {
     return !specialised || (name != "probe_mode" && name != "probe_receiver" && name != "skinning");
 }
 
+// Returns whether the material version of the program with vertex source `vertex` reads uniform
+// `name` from the draw's record.
 inline bool material_takes(const std::string& vertex, std::string_view name) {
+    // Only a vertex shader with a `model` matrix input is a material program.
     if (vertex.find("in mat4 model;") == std::string::npos) {
         return false;
     }
@@ -170,9 +183,13 @@ inline bool material_takes(const std::string& vertex, std::string_view name) {
             return name == f.name;
         }
     );
+
     return field && material_per_draw(material_specialised(vertex), name);
 }
 
+// Writes into `vs` and `fs` the material version of a program: its per-draw material uniforms read
+// from the draw's record, found through the draw index. False, with `error` set, when the vertex
+// source has no main.
 inline bool material_sources(
     const CompiledProgram& original,
     const std::string& vertex,
@@ -182,6 +199,7 @@ inline bool material_sources(
     std::string& error
 ) {
     const bool specialised = material_specialised(vertex);
+
     const auto per_draw = [&](std::string_view name) {
         return material_per_draw(specialised, name);
     };
@@ -189,11 +207,14 @@ inline bool material_sources(
     fs = fragment;
     std::string macros;
 
+    // Each per-draw material field becomes a macro instead of a uniform.
     for (const auto& field : kMaterialFields) {
+        // Fields read per draw stay as inputs and are not turned into macros.
         if (!per_draw(field.name)) {
             continue;
         }
 
+        // A field the original program never declared has nothing to replace.
         if (std::none_of(original.uniforms.begin(), original.uniforms.end(), [&](const auto& u) {
                 return u.name == field.name;
             })) {
@@ -201,6 +222,7 @@ inline bool material_sources(
         }
 
         constexpr std::array<std::string_view, 4> types = {"vec4", "vec3", "float", "int"};
+
         vs = remove_uniform(vs, types, field.name);
         fs = remove_uniform(fs, types, field.name);
         macros += std::string("#define ") + field.name + " (" + field.value + ")\n";
@@ -209,6 +231,7 @@ inline bool material_sources(
     // Upscaled colour sampling must not split otherwise compatible mesh draws.
     for (const auto name : kMaterialSamplers) {
         constexpr std::array<std::string_view, 1> samplers = {"sampler2D"};
+
         fs = remove_uniform(fs, samplers, name);
     }
     const std::string vertex_header = R"(#extension GL_ARB_shader_draw_parameters : require
@@ -295,6 +318,7 @@ layout(set=1,binding=0) uniform sampler2D openrac_textures[openrac_material_text
         const auto begin = fragment_header.find("struct OpenracMaterial");
         const auto end = fragment_header.find("layout(set=1,binding=0)");
         const auto main_at = vs.find("void main() {");
+
         vs.insert(
             main_at,
             fragment_header.substr(begin, end - begin)
@@ -305,6 +329,7 @@ layout(set=1,binding=0) uniform sampler2D openrac_textures[openrac_material_text
     fs.insert(fs.find('\n') + 1, fragment_header);
     const auto main = vs.find("void main() {");
 
+    // The draw index is set at the start of main, so the entry must be there.
     if (main == std::string::npos) {
         error = "material vertex entry missing";
         return false;
@@ -314,6 +339,7 @@ layout(set=1,binding=0) uniform sampler2D openrac_textures[openrac_material_text
         main + std::strlen("void main() {"),
         "\nopenrac_draw = openrac_base.base + uint(gl_DrawIDARB);\n"
     );
+
     return true;
 }
 }  // namespace openrac::vkgl::shader_transforms

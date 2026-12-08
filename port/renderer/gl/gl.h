@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <string>
 
+// The calling convention of GL entry points: __stdcall on 32-bit Windows, the default elsewhere.
 #if defined(_WIN32) && !defined(_WIN64)
 #define OPENRAC_GLAPI __stdcall
 #else
@@ -27,6 +28,7 @@
 
 namespace openrac::gl {
 
+// The GL scalar types, with the widths the GL specification gives them (documented).
 using GLenum = unsigned int;
 using GLboolean = unsigned char;
 using GLbitfield = unsigned int;
@@ -40,6 +42,8 @@ using GLubyte = unsigned char;
 using GLsizeiptr = std::ptrdiff_t;
 using GLintptr = std::ptrdiff_t;
 
+// The GL constants the renderer passes, with the values the GL and extension registries give
+// them (documented). Blank lines group them by use.
 // clang-format off
 inline constexpr GLboolean GL_FALSE = 0;
 inline constexpr GLboolean GL_TRUE = 1;
@@ -221,9 +225,9 @@ inline constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
     X(void, glDispatchCompute, (GLuint x, GLuint y, GLuint z))                                     \
     X(void, glMemoryBarrier, (GLbitfield barriers))
 
-// Program binaries (OpenGL 4.1, OpenGL ES 3.0): renderer/gl/program_cache.h keeps the driver's compiled
-// programs with them. Loaded on OpenGL and OpenGL ES, not on the Vulkan backend, which has caches of
-// its own; a context without them keeps no binaries.
+// Program binaries (OpenGL 4.1, OpenGL ES 3.0): renderer/gl/program_cache.h keeps the driver's
+// compiled programs with them. Loaded on OpenGL and OpenGL ES, not on the Vulkan backend, which has
+// caches of its own; a context without them keeps no binaries.
 // clang-format off
 #define OPENRAC_GL_PROGRAM_BINARY_FUNCTIONS(X)                                                     \
     X(void, glGetProgramBinary, (GLuint program, GLsizei size, GLsizei *length, GLenum *format,    \
@@ -378,6 +382,7 @@ inline constexpr GLenum GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
                                                   GLsizei w, GLsizei h))
 // clang-format on
 
+// Declares each listed function as a pointer `name` of type `PFN_name`; load() fills them in.
 #define OPENRAC_GL_DECLARE(ret, name, params)                                                      \
     using PFN_##name = ret(OPENRAC_GLAPI*) params;                                                 \
     extern PFN_##name name;
@@ -409,6 +414,8 @@ bool is_vulkan();
 // off by default, and then nothing of it is created: the game draws exactly as a build without it.
 // Choose before the first shader or level is made; it does not change during a session.
 bool enhanced_rendering_enabled();
+
+// Sets the choice enhanced_rendering_enabled() returns.
 void set_enhanced_rendering(bool on);
 
 // Enhanced rendering is chosen at start and supported only by Vulkan.
@@ -422,10 +429,17 @@ inline bool enhanced_rendering_available() {
 }
 
 // Which OpenGL the context is, as load() read it from GL_VERSION: the desktop's 4.1 core, or
-// OpenGL ES 3.2 (Android's, or a desktop driver's ES context: OPENRAC_GL_API=es, platform/window.h).
-enum class Api { Desktop, ES };
+// OpenGL ES 3.2 (Android's, or a desktop driver's ES context: OPENRAC_GL_API=es,
+// platform/window.h).
+enum class Api {
+    Desktop,
+    ES
+};
+
+// Returns the API load() found.
 Api api();
 
+// True when the context is OpenGL ES.
 inline bool is_es() {
     return api() == Api::ES;
 }
@@ -449,9 +463,9 @@ inline bool clip_distance_available() {
     return (!is_es() && !is_vulkan()) || has_extension("GL_EXT_clip_cull_distance");
 }
 
-// True when the context compiles shaders on threads of its own (KHR_ or ARB_parallel_shader_compile,
-// told by load() to use as many as it likes): a shader's compile then runs while the next one is
-// handed over, until its status is asked for.
+// True when the context compiles shaders on threads of its own (KHR_ or
+// ARB_parallel_shader_compile, told by load() to use as many as it likes): a shader's compile then
+// runs while the next one is handed over, until its status is asked for.
 bool parallel_shader_compile();
 
 }  // namespace openrac::gl

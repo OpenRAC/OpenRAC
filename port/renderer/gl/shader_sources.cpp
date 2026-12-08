@@ -12,6 +12,7 @@ std::string shader_fragment_source(std::string_view source, bool enhanced) {
     constexpr std::string_view kMarker = "// OPENRAC_UPSCALED_TEXTURE_COLOURS_SOURCE";
     std::string out(source);
 
+    // The marker is swapped for the enhanced sampler, or for a plain texture read without it.
     if (const auto at = out.find(kMarker); at != std::string::npos) {
         out.replace(
             at,
@@ -28,6 +29,7 @@ std::string shader_fragment_source(std::string_view source, bool enhanced) {
 std::string shader_enhanced_source(std::string_view source, bool enhanced) {
     std::string out(source);
 
+    // The define goes after the source's first line, so it follows a `#version` there.
     if (enhanced && !out.empty()) {
         out.insert(out.find('\n') + 1, "#define OPENRAC_ENHANCED_RENDERING 1\n");
     }

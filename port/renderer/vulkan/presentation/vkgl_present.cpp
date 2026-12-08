@@ -113,26 +113,33 @@ double gauge_value(
     const Gauge& gauge, const SubmissionCounters& now, const SubmissionCounters& before
 ) {
     const std::uint64_t total = now.*gauge.value;
+
     return static_cast<double>(gauge.span == Span::Total ? total : total - before.*gauge.value);
 }
 
 // ---- The device, the screen and the frames ----
 
+// Makes one of the default framebuffer's images: one level, one sample.
 ImagePtr default_image(const Format& f, int width, int height) {
     ImagePtr image = make_image(f, width, height, 1, VK_SAMPLE_COUNT_1_BIT);
+
     return image;
 }
 
-// The surface and swapchain made again: back from the background on Android, the window is a new
-// one and the old surface draws nowhere (the screen stayed black while the game went on).
+// Makes the surface and swapchain again: back from the background on Android, the window is a new
+// one and the old surface draws nowhere. False when there is no surface yet.
 bool renew_surface() {
     crash::breadcrumb("Vulkan renew surface");
     require_success(vkDeviceWaitIdle(g->device), "wait before surface renewal");
     release_hdr_views();
+
+    // The old swapchain belongs to the old surface, so it goes first.
     if (g->swapchain != VK_NULL_HANDLE) {
         vkDestroySwapchainKHR(g->device, g->swapchain, nullptr);
         g->swapchain = VK_NULL_HANDLE;
     }
+
+    // The old surface draws nowhere now.
     if (g->surface != VK_NULL_HANDLE) {
         vkDestroySurfaceKHR(g->instance, g->surface, nullptr);
         g->surface = VK_NULL_HANDLE;
@@ -148,6 +155,8 @@ bool renew_surface() {
     const bool dispatched = SDL_RunOnMainThread(
         [](void* argument) {
             auto& request = *static_cast<SurfaceCreation*>(argument);
+
+            // An exception cannot leave SDL's callback: it is kept and thrown again on this thread.
             try {
                 request.created = make_surface(request.window, request.error);
             } catch (...) {
@@ -157,9 +166,13 @@ bool renew_surface() {
         &creation,
         true
     );
+
+    // A failure on the main thread goes on here as it was thrown.
     if (creation.failure) {
         std::rethrow_exception(creation.failure);
     }
+
+    // No window yet, or SDL could not make the surface: the next frame tries again.
     if (!dispatched || !creation.created) {
         diagnostic(
             std::format(
@@ -169,11 +182,14 @@ bool renew_surface() {
         );
         return false;  // no window yet: tried again with the next frame
     }
+
     g->swapchain_stale = true;
     log::info("vulkan: the window's surface made again");
+
     return true;
 }
 
+// Makes the surface again when it was lost. False while there is still no surface to draw to.
 bool prepare_surface() {
 #if defined(OPENRAC_IOS)
     // UIKit can wait for the render worker inside its background notification. Only the game
@@ -182,10 +198,12 @@ bool prepare_surface() {
         return !g->surface_lost.load();
     }
 #endif
+    // A lost surface stays marked lost until it is made again.
     if (g->surface_lost.exchange(false) && !renew_surface()) {
         g->surface_lost = true;
         return false;
     }
+
     return true;
 }
 
@@ -195,6 +213,8 @@ bool prepare_surface() {
 
 void run_deferred(Frame& f) {
     const auto retired = f.lifetime.complete(true);
+
+    // A failure to run the slot's deferred work is thrown to the caller.
     if (!retired) {
         throw std::runtime_error(retired.error().message);
     }
@@ -220,11 +240,14 @@ bool make_default_framebuffer(int width, int height) {
     );
     g->default_width = width;
     g->default_height = height;
+
     return g->default_colour && g->default_depth;
 }
 
 VkPresentModeKHR present_mode() {
     std::uint32_t n = 0;
+
+    // Without the list of modes, FIFO is the one every surface offers (documented: Vulkan spec).
     if (!check(
             vkGetPhysicalDeviceSurfacePresentModesKHR(g->physical, g->surface, &n, nullptr),
             "count present modes"
@@ -232,18 +255,25 @@ VkPresentModeKHR present_mode() {
         || n == 0) {
         return VK_PRESENT_MODE_FIFO_KHR;
     }
+
     std::vector<VkPresentModeKHR> modes(n);
+
+    // Without the list of modes, FIFO is the one every surface offers (documented: Vulkan spec).
     if (!check(
             vkGetPhysicalDeviceSurfacePresentModesKHR(g->physical, g->surface, &n, modes.data()),
             "read present modes"
         )) {
         return VK_PRESENT_MODE_FIFO_KHR;
     }
+
     modes.resize(n);
     auto has = [&](VkPresentModeKHR m) {
         return std::find(modes.begin(), modes.end(), m) != modes.end();
     };
+
+    // A swap interval of 0 asks for frames shown as soon as they are done.
     if (g->interval == 0) {
+        // Immediate shows the frame at once, tearing allowed.
         if (has(VK_PRESENT_MODE_IMMEDIATE_KHR)) {
             return VK_PRESENT_MODE_IMMEDIATE_KHR;
         }
@@ -252,41 +282,60 @@ VkPresentModeKHR present_mode() {
         const bool latest = render_opt::enabled(render_opt::Opt::PresentTiming)
                             && g->latest_ready_enabled
                             && has(VK_PRESENT_MODE_FIFO_LATEST_READY_KHR);
+
+        // Taken only when present timing is on and the device enabled the mode.
         if (latest) {
             return VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
         }
 
+        // Mailbox replaces a waiting frame with the newer one and does not tear.
         if (has(VK_PRESENT_MODE_MAILBOX_KHR)) {
             return VK_PRESENT_MODE_MAILBOX_KHR;
         }
     }
+
+    // A negative interval asks for adaptive sync: late frames shown at once, the rest at a refresh.
     if (g->interval < 0 && has(VK_PRESENT_MODE_FIFO_RELAXED_KHR)) {
         return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
     }
+
     return VK_PRESENT_MODE_FIFO_KHR;
 }
 
 bool make_swapchain() {
+    // No surface yet: nothing to make, and not a failure.
     if (g->surface == VK_NULL_HANDLE) {
         return true;
     }
+
     crash::breadcrumb("Vulkan recreate swapchain");
     const auto idle = vkDeviceWaitIdle(g->device);
+
+    // Once open, a failed wait throws; before, making the first swapchain only fails.
     if (g->open) {
         require_success(idle, "wait before swapchain recreation");
     } else if (!check(idle, "wait before initial swapchain")) {
         return false;
     }
+
     VkSurfaceCapabilitiesKHR caps{};
+
     const auto capabilities =
         vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->physical, g->surface, &caps);
+
+    // A lost surface is marked so the next frame makes it again.
     if (capabilities == VK_ERROR_SURFACE_LOST_KHR) {
         g->surface_lost = true;
     }
+
+    // Without the capabilities, no swapchain can be made.
     if (!check(capabilities, "query surface capabilities")) {
         return false;
     }
+
     std::uint32_t n = 0;
+
+    // A surface with no formats cannot get a swapchain.
     if (!check(
             vkGetPhysicalDeviceSurfaceFormatsKHR(g->physical, g->surface, &n, nullptr),
             "count surface formats"
@@ -294,26 +343,35 @@ bool make_swapchain() {
         || n == 0) {
         return false;
     }
+
     std::vector<VkSurfaceFormatKHR> formats(n);
+
+    // A surface with no formats cannot get a swapchain.
     if (!check(
             vkGetPhysicalDeviceSurfaceFormatsKHR(g->physical, g->surface, &n, formats.data()),
             "read surface formats"
         )) {
         return false;
     }
+
     formats.resize(n);
+
+    // A surface with no formats cannot get a swapchain.
     if (formats.empty()) {
         return false;
     }
+
     // A linear format: the picture is in the display's own (gamma) space already, as on the GS;
     // or, asked for and offered, an HDR one the encode pass writes (surface_format.h).
     const VkSurfaceFormatKHR format = choose_hdr_format(formats, caps);
     const bool hdr = g->hdr.shown != hdr::Output::Sdr;
+
     VkExtent2D extent{
         static_cast<std::uint32_t>(std::max(g->drawable_width, 1)),
         static_cast<std::uint32_t>(std::max(g->drawable_height, 1))
     };
 #if !defined(__ANDROID__)
+    // 0xFFFFFFFF means the swapchain sets the surface's size (documented: Vulkan spec).
     if (caps.currentExtent.width != 0xFFFFFFFFu) {
         extent = caps.currentExtent;
     }
@@ -324,15 +382,22 @@ bool make_swapchain() {
     extent.height = std::clamp(
         extent.height, caps.minImageExtent.height, std::max(caps.maxImageExtent.height, 1u)
     );
+
+    // A zero size means the window is minimised; it is made again when shown.
     if (extent.width == 0 || extent.height == 0) {
         return false;  // minimised: made again when it is shown
     }
+
     std::uint32_t count =
         swapchain_images(caps.minImageCount, g->low_latency, kCompositorHoldsImage);
+
+    // A maximum of 0 means no limit (documented: Vulkan spec).
     if (caps.maxImageCount != 0) {
         count = std::min(count, caps.maxImageCount);
     }
+
     VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+
     info.surface = g->surface;
     info.minImageCount = count;
     info.imageFormat = format.format;
@@ -347,16 +412,20 @@ bool make_swapchain() {
                             ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
                             : caps.currentTransform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+
+    // The first mode the surface supports, opaque first.
     for (const VkCompositeAlphaFlagBitsKHR a :
          {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
           VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
           VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
           VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR}) {
+        // Each mode is a single bit of the supported mask.
         if ((caps.supportedCompositeAlpha & a) != 0) {
             info.compositeAlpha = a;
             break;
         }
     }
+
     info.presentMode = present_mode();
     g->shows_at_once = info.presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
     info.clipped = VK_TRUE;
@@ -370,31 +439,47 @@ bool make_swapchain() {
         std::int32_t fullScreenExclusive = 2;  // VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT
     } no_exclusive;
 
+    // Only where the device has VK_EXT_full_screen_exclusive, which the structure belongs to.
     if (g->no_exclusive_full_screen) {
         info.pNext = &no_exclusive;
     }
+
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     const auto created = vkCreateSwapchainKHR(g->device, &info, nullptr, &swapchain);
+
     // Passing oldSwapchain retires it even if creation fails.
     release_hdr_views();
+
+    // The old swapchain is retired by the new one's creation, so it goes now.
     if (g->swapchain != VK_NULL_HANDLE) {
         vkDestroySwapchainKHR(g->device, g->swapchain, nullptr);
     }
+
     g->swapchain = VK_NULL_HANDLE;
     g->swapchain_images.clear();
+
+    // The old swapchain's present semaphores go with it.
     for (VkSemaphore s : g->rendered) {
         vkDestroySemaphore(g->device, s, nullptr);
     }
+
     g->rendered.clear();
+
+    // A lost surface is marked so the next frame makes it again.
     if (created == VK_ERROR_SURFACE_LOST_KHR) {
         g->surface_lost = true;
     }
+
+    // A lost device while open is fatal: require_success throws.
     if (created == VK_ERROR_DEVICE_LOST && g->open) {
         require_success(created, "create swapchain");
     }
+
+    // No swapchain: the caller tries again later.
     if (!check(created, "create swapchain")) {
         return false;
     }
+
     g->swapchain = swapchain;
     g->swapchain_format = format.format;
     g->swapchain_extent = extent;
@@ -402,20 +487,27 @@ bool make_swapchain() {
     g->present_serial = 0;
     g->present_seen = PresentTiming{};
     const auto abandon = [&] {
+        // Lambda called only here, on the render thread, when getting the new images fails.
         for (VkSemaphore semaphore : g->rendered) {
             vkDestroySemaphore(g->device, semaphore, nullptr);
         }
+
         g->rendered.clear();
         g->swapchain_images.clear();
         vkDestroySwapchainKHR(g->device, swapchain, nullptr);
         g->swapchain = VK_NULL_HANDLE;
         return false;
     };
+
+    // A swapchain with no images cannot be used.
     if (!check(vkGetSwapchainImagesKHR(g->device, swapchain, &n, nullptr), "count swapchain images")
         || n == 0) {
         return abandon();
     }
+
     g->swapchain_images.resize(n);
+
+    // A swapchain with no images cannot be used.
     if (!check(
             vkGetSwapchainImagesKHR(g->device, swapchain, &n, g->swapchain_images.data()),
             "read swapchain images"
@@ -423,14 +515,20 @@ bool make_swapchain() {
         || n == 0) {
         return abandon();
     }
+
     g->swapchain_images.resize(n);
     g->rendered.assign(n, VK_NULL_HANDLE);
+
+    // One semaphore per image, signalled when its frame is rendered.
     for (VkSemaphore& s : g->rendered) {
         VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+
+        // Without its semaphore an image cannot be presented, so the whole swapchain goes.
         if (!check(vkCreateSemaphore(g->device, &si, nullptr, &s), "create present semaphore")) {
             return abandon();
         }
     }
+
     hdr_swapchain_made(format);
     g->swapchain_stale = false;
     diagnostic(
@@ -444,6 +542,7 @@ bool make_swapchain() {
             hdr
         )
     );
+
     return true;
 }
 
@@ -489,7 +588,7 @@ void publish_counters() {
         static_cast<double>(g->pipeline_creation_calls.load(std::memory_order_relaxed))
     );
     stats::gauge("vk_gpu_timestamps", g->timestamp_bits != 0 ? 1.0 : 0.0);
-    // The presentation's timing (R-09): whether presents can be waited on, whether one has been
+    // The presentation's timing: whether presents can be waited on, whether one has been
     // seen finished, and how long the frame waited for a free swapchain image.
     stats::gauge("present_wait_supported", g->present_wait_enabled ? 1.0 : 0.0);
     stats::gauge("present_time_known", g->present_seen.known ? 1.0 : 0.0);
@@ -515,52 +614,71 @@ Frame& previous_frame() {
 // counted with the frame's GPU waits; the seconds waited, 0 when it was not queued.
 double wait_for_previous_frame() {
     Frame& last = previous_frame();
+
+    // A slot that was never queued has nothing to wait for.
     if (!last.submitted) {
         return 0.0;
     }
+
     const stats::Scope wait("vulkan frame wait", profiling::ZoneColour::Idle);
     const Clock::time_point start = Clock::now();
+
     crash::breadcrumb("Vulkan previous frame fence wait");
+
+    // A fence wait that fails means the device is lost.
     if (!check(
             vkWaitForFences(g->device, 1, &last.fence, VK_TRUE, UINT64_MAX), "previous frame fence"
         )) {
         throw std::runtime_error("cannot wait for the previous Vulkan frame");
     }
+
     crash::breadcrumb("Vulkan previous frame fence signalled");
     const double waited = seconds_since(start);
+
     g->measures.wait_s += waited;
+
     return waited;
 }
 
 // Moves `image` back into `layout` after a copy, in the frame's main commands. An image with no
 // known layout yet, or one per mip, is left where the copy put it.
 void restore_layout(Image& image, VkImageLayout layout) {
+    // The layout is unknown, per mip, or already right: nothing to move.
     if (layout == VK_IMAGE_LAYOUT_UNDEFINED || layout == VK_IMAGE_LAYOUT_MAX_ENUM
         || image.layout == layout) {
         return;
     }
+
     barrier(cmd_for(&image, true), image, layout);
 }
 }  // namespace
 
 // Pools and upload memory remain untouched until this slot's previous submission has completed.
 void prepare_frame() {
+    // No context, or the slot is already prepared for this frame.
     if (!g || !g->frame_pending) {
         return;
     }
+
     const profiling::Zone trace("Prepare Vulkan frame slot");
     Frame& f = g->frames[static_cast<std::size_t>(g->frame)];
+
     // Low-latency frames: the frame before this one is done on the GPU first (one in flight). A
     // frame whose beginning the frontend noted (latency_sleep), once the times are known, is
     // recorded meanwhile and waits for it only as it is queued (queue_after_previous): the GPU
     // still has one frame at a time, and the CPU's recording no longer waits behind it.
     g->latency.deferred = g->low_latency && g->latency.marked && g->latency.sleep.known();
+
+    // Low-latency frames whose wait is not deferred wait here, before the slot is reused.
     if (g->low_latency && !g->latency.deferred) {
         wait_for_previous_frame();
     }
+
+    // The slot's last submission must be done on the GPU before its pools are reset.
     if (f.submitted) {
         const stats::Scope wait("vulkan frame wait", profiling::ZoneColour::Idle);
         const Clock::time_point start = Clock::now();
+
         crash::breadcrumb("Vulkan frame slot fence wait");
         require_success(
             vkWaitForFences(g->device, 1, &f.fence, VK_TRUE, UINT64_MAX), "frame-slot fence"
@@ -570,6 +688,7 @@ void prepare_frame() {
         timing_results(f);
         f.submitted = false;
     }
+
     // Helpers below also access frame(); exclusive graphics ownership prevents concurrent reuse.
     g->frame_pending = false;
     run_deferred(f);
@@ -577,9 +696,12 @@ void prepare_frame() {
     f.timestamp_used = 0;
     f.active_timing = -1;
     require_success(vkResetCommandPool(g->device, f.pool, 0), "reset frame pool");
+
+    // Each descriptor pool of the slot is emptied for the new frame.
     for (VkDescriptorPool pool : f.pools) {
         require_success(vkResetDescriptorPool(g->device, pool, 0), "reset frame descriptors");
     }
+
     f.pool_at = 0;
     reset_upload_ring(f);
     begin_buffers();
@@ -588,20 +710,24 @@ void prepare_frame() {
     // with this frame; and, every two minutes that made new pipelines, the caches saved on a
     // thread of their own, so a run killed or crashed keeps them.
     collect_prewarm();
+
+    // The caches are saved at most every two minutes.
     if (Clock::now() - g->saved_at >= std::chrono::minutes(2)) {
         save_pipeline_caches_soon(false);
     }
 
     // A copy that waited for a screen there was not (no window, or none shown): made now, so the
-    // default framebuffer holds what glBlitFramebuffer put there, as before. A graph that runs
+    // default framebuffer holds what glBlitFramebuffer put there. A graph that runs
     // this has already read the two images' layouts, so the copy puts them back as it found them.
     if (!g->present_copy.pending) {
         return;
     }
+
     const ImagePtr source = g->present_copy.source;
     const ImagePtr screen = g->default_colour;
     const VkImageLayout source_layout = source->layout;
     const VkImageLayout screen_layout = screen->layout;
+
     make_present_copy();
     restore_layout(*source, source_layout);
     restore_layout(*screen, screen_layout);
@@ -609,17 +735,22 @@ void prepare_frame() {
 
 void queue_after_previous() {
     auto& l = g->latency;
+
+    // Only a frame whose beginning the frontend noted is measured.
     if (!l.marked) {
         return;
     }
+
     // The frame's own work: from its beginning to here, without the waits for the GPU in it.
     double wait = g->measures.wait_s - l.waited;
     const double work = seconds_since(l.began) - wait;
+
     // Its wait for the frame before it, left by prepare_frame: what is left of it is what the next
     // frame's sleep could have taken as well.
     if (l.deferred && previous_frame().submitted) {
         wait = wait_for_previous_frame();
     }
+
     l.sleep.cpu_frame(work, l.slept, wait);
     l.marked = false;
     l.deferred = false;
@@ -653,6 +784,7 @@ bool note_finished_presents(std::uint64_t timeout_ns) {
     g->present_seen.known = true;
     g->present_seen.id = id;
     g->present_seen.visible = Clock::now();
+
     return true;
 }
 
@@ -667,6 +799,7 @@ bool same_numbers_as_default(VkFormat screen) {
 bool composable() {
     const Image& colour = *g->default_colour;
     const VkExtent2D screen = g->swapchain_extent;
+
     return g->present_copy.pending && same_numbers_as_default(g->swapchain_format)
            && colour.width == static_cast<int>(screen.width)
            && colour.height == static_cast<int>(screen.height);
@@ -676,6 +809,7 @@ bool composable() {
 renderer::graph::BlitRegion compose_region(const PendingPresent& waiting, VkExtent2D extent) {
     const auto& region = waiting.region;
     const int height = static_cast<int>(extent.height);
+
     return {
         {region.srcOffsets[0].x, region.srcOffsets[0].y},
         {region.srcOffsets[1].x, region.srcOffsets[1].y},
@@ -686,9 +820,12 @@ renderer::graph::BlitRegion compose_region(const PendingPresent& waiting, VkExte
     };
 }
 
+// The region that copies all of `source` into a screen of `extent`, rows flipped, filtered when
+// the sizes differ.
 renderer::graph::BlitRegion default_copy_region(const Image& source, VkExtent2D extent) {
     const int width = static_cast<int>(extent.width);
     const int height = static_cast<int>(extent.height);
+
     return {
         {0, 0},
         {source.width, source.height},
@@ -702,21 +839,29 @@ renderer::graph::BlitRegion default_copy_region(const Image& source, VkExtent2D 
 
 bool present_to_screen() {
     const stats::Scope pass("vulkan present");
+
+    // No surface to draw to: the frame is not shown.
     if (!prepare_surface()) {
         return false;
     }
+
+    // A swapchain marked stale or never made is made before acquiring.
     if (g->swapchain_stale || g->swapchain == VK_NULL_HANDLE) {
+        // The surface cannot take a swapchain now, so the frame is not shown.
         if (!make_swapchain()) {
             return false;
         }
     }
+
     Frame& f = frame();
     std::uint32_t index = 0;
+
     note_finished_presents(0);
     // The wait for a free image of the swapchain, measured: the game thread blocks here.
     const Clock::time_point acquiring = Clock::now();
     std::optional<stats::Scope> step(std::in_place, "vulkan acquire");
     VkResult r;
+
     {
         const profiling::Zone acquire_trace("Acquire swapchain image");
         crash::breadcrumb("Vulkan acquire swapchain image");
@@ -726,29 +871,41 @@ bool present_to_screen() {
     }
     g->acquire_wait_s = seconds_since(acquiring);
     step.reset();
+
+    // The swapchain no longer matches the surface: make it again and acquire once more.
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         diagnostic("Vulkan acquire: swapchain out of date");
+
+        // The surface cannot take a swapchain now, so the frame is not shown.
         if (!make_swapchain()) {
             return false;
         }
+
         crash::breadcrumb("Vulkan reacquire swapchain image");
         r = vkAcquireNextImageKHR(
             g->device, g->swapchain, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &index
         );
     }
+
+    // A lost surface is made again on the next frame; this one is not shown.
     if (r == VK_ERROR_SURFACE_LOST_KHR) {
         g->surface_lost = true;
         crash::breadcrumb("Vulkan acquire: surface lost");
         diagnostic("Vulkan acquire: VK_ERROR_SURFACE_LOST_KHR");
         return false;
     }
+
+    // Still out of date after making it again: the next frame tries.
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         g->swapchain_stale = true;
         return false;
     }
+
+    // Suboptimal still gives an image to present; any other failure is fatal.
     if (r != VK_SUBOPTIMAL_KHR) {
         require_success(r, "acquire swapchain image");
     }
+
     crash::breadcrumb("Vulkan swapchain image acquired");
     end_rendering(PassEnd::Present);
     const VkImage screen = g->swapchain_images[index];
@@ -760,31 +917,40 @@ bool present_to_screen() {
     }
 
     // The copy to the screen in a buffer of its own, so that only it waits for the screen's
-    // image (vk-tight-sync); or at the end of `main`, as before.
+    // image (vk-tight-sync); otherwise at the end of `main`.
     // An HDR screen is written by a compute pass, which the present's own buffer (waiting at the
     // transfer stage) does not cover: HDR frames record it at the end of `main`.
     const bool hdr = g->hdr.shown != hdr::Output::Sdr;
+
     const VkCommandBuffer own =
         render_opt::enabled(render_opt::Opt::VkTightSync) && !hdr ? present_cmd() : VK_NULL_HANDLE;
     VkCommandBuffer cmd = own != VK_NULL_HANDLE ? own : f.main;
+
     // HDR setup can fall back to the transfer graph before recording an encode.
     if (!hdr || !hdr_encode_into(cmd, index)) {
         Image borrowed;
+
         borrowed.image = screen;
         borrowed.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         borrowed.width = static_cast<int>(g->swapchain_extent.width);
         borrowed.height = static_cast<int>(g->swapchain_extent.height);
         const auto source = composed ? g->present_copy.source : g->default_colour;
+
         const auto region = composed ? compose_region(g->present_copy, g->swapchain_extent)
                                      : default_copy_region(*source, g->swapchain_extent);
         const auto recorded = record_presentation_blit(cmd, source, borrowed, true, region);
+
+        // A failed recording leaves the command buffer unusable, so it throws.
         if (!recorded) {
             throw std::runtime_error(recorded.error().message);
         }
+
+        // The copy that waited for the screen is done.
         if (composed) {
             g->present_copy = {};
         }
     }
+
     // The frame's GPU-driven work recorded and everything handed to the queue; then the present,
     // which a driver may hold until the display or the GPU has room for another picture.
     step.emplace("vulkan submit");
@@ -813,6 +979,8 @@ bool present_to_screen() {
         r = present_graph_queue(g->queue, presentation, extensions);
         crash::breadcrumb("Vulkan queue present returned");
     }
+
+    // A lost surface is made again on the next frame.
     if (r == VK_ERROR_SURFACE_LOST_KHR) {
         g->surface_lost = true;
         crash::breadcrumb("Vulkan present: surface lost");
@@ -820,17 +988,20 @@ bool present_to_screen() {
         return true;  // Rendering was already submitted.
     }
 #if defined(__ANDROID__)
-    // Android says "suboptimal" for every frame of a turned screen that the system turns for us.
+    // Android says "suboptimal" for every frame of a turned screen that the system turns itself.
     const bool stale = r == VK_ERROR_OUT_OF_DATE_KHR;
 #else
     const bool stale = r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR;
 #endif
+    // A stale swapchain is made again at the next frame; suboptimal still presented, anything
+    // else fatal.
     if (stale) {
         g->swapchain_stale = true;
         diagnostic(std::format("Vulkan present: swapchain needs recreation ({})", int(r)));
     } else if (r != VK_SUBOPTIMAL_KHR) {
         require_success(r, "queue present");
     }
+
     return true;
 }
 
@@ -840,6 +1011,7 @@ namespace openrac::vkgl {
 
 #if defined(OPENRAC_IOS)
 void restore_window_surface() {
+    // A surface lost in the background is made again when the window comes back.
     if (active() && detail::g->window != nullptr) {
         detail::prepare_surface();
     }
@@ -853,9 +1025,11 @@ bool read_back(detail::Image& image, std::vector<std::uint8_t>& out) {
     using namespace detail;
     const auto bytes = static_cast<VkDeviceSize>(image.width) * image.height * 4;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+
     info.size = bytes;
     info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo alloc{};
+
     alloc.usage = VMA_MEMORY_USAGE_AUTO;
     alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VkBuffer buffer = VK_NULL_HANDLE;
@@ -871,21 +1045,27 @@ bool read_back(detail::Image& image, std::vector<std::uint8_t>& out) {
 
     VkCommandBuffer cmd = cmd_for(&image, true);
     VkBufferImageCopy copy{};
+
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.imageExtent =
         {static_cast<std::uint32_t>(image.width), static_cast<std::uint32_t>(image.height), 1};
+
+    // A read that cannot be recorded frees the buffer once this slot's fence has signalled.
     try {
         GraphImmediateWork::read_image(cmd, image, {buffer, 0, bytes}, copy);
     } catch (const std::runtime_error&) {
         defer([buffer, allocation] { vmaDestroyBuffer(g->allocator, buffer, allocation); });
         return false;
     }
+
     count_command(Command::Copy);
     flush_and_wait();
     vmaInvalidateAllocation(g->allocator, allocation, 0, VK_WHOLE_SIZE);
     const auto* from = static_cast<const std::uint8_t*>(got.pMappedData);
+
     out.assign(from, from + bytes);
     vmaDestroyBuffer(g->allocator, buffer, allocation);
+
     return true;
 }
 
@@ -916,27 +1096,34 @@ bool test_present_paths(std::vector<std::uint8_t>& single, std::vector<std::uint
     VkCommandBuffer cmd = cmd_for(composed.get(), true);
     const auto region = compose_region(waiting, extent);
     const auto recorded = record_presentation_blit(cmd, waiting.source, *composed, false, region);
+
     // Temporary images may already be referenced by recorded barriers on failure.
     if (!recorded) {
         retire(composed);
         retire(copied);
         return false;
     }
+
     // The same copy again, the two-step way: into the default framebuffer, then into the image.
     make_present_copy();
     cmd = cmd_for(copied.get(), true);
     const auto copy = default_copy_region(*g->default_colour, extent);
+
     const auto copied_result =
         record_presentation_blit(cmd, g->default_colour, *copied, false, copy);
+
     // Temporary images may already be referenced by recorded barriers on failure.
     if (!copied_result) {
         retire(composed);
         retire(copied);
         return false;
     }
+
     const bool read = read_back(*composed, single) && read_back(*copied, two_step);
+
     retire(composed);
     retire(copied);
+
     return read;
 }
 
@@ -954,13 +1141,16 @@ PresentTiming present_timing() {
 
     note_finished_presents(0);
     PresentTiming timing = g->present_seen;
+
     timing.supported = timing_on() && g->present_wait_enabled && g->swapchain != VK_NULL_HANDLE;
+
     return timing;
 }
 
 bool wait_for_present(std::chrono::nanoseconds timeout) {
     using namespace detail;
     const auto ns = static_cast<std::uint64_t>(std::max<std::int64_t>(timeout.count(), 0));
+
     return g != nullptr && note_finished_presents(ns);
 }
 

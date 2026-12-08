@@ -11,6 +11,7 @@
 
 namespace openrac::shader_sources::renderer_effects_photo_dof {
 
+// Both passes draw the one full-screen triangle.
 inline constexpr const char* kVertex = fullscreen::kVertex;
 
 // The focus pull: the distance at the focus point, eased from the last frame's (a 1x1 picture
@@ -28,6 +29,7 @@ uniform vec2 texel;        // one texel of the depth, in texture units
 uniform float follow;      // the share of the way to go this frame (1: at once)
 
 )glsl";
+// The focus pull's main, after kViewDistance.
 inline constexpr const char* kFocusMain = R"glsl(
 void main() {
     // Five points round the focus, in log space: a thin edge under it does not throw it off.
@@ -64,6 +66,7 @@ const int kRing = 12;
 const float kGolden = 2.39996323;
 
 )glsl";
+// The blur's main, after kViewDistance.
 inline constexpr const char* kBlurMain = R"glsl(
 // The blur circle's radius in pixels, for a point `z` away.
 float circle(float z, float focus) {

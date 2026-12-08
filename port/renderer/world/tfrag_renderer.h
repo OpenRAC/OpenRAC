@@ -31,8 +31,10 @@
 
 namespace openrac::renderer::world {
 
+// The terrain (tfrag) renderer: draws a level's tfrags with TfragProc's LOD replayed per frame.
 class TfragRenderer final : public WorldRenderer {
 public:
+    // Makes the renderer for the terrain bucket on the shared world context.
     explicit TfragRenderer(std::shared_ptr<WorldContext> context)
         : WorldRenderer("tfrag", Bucket::Terrain, std::move(context)) {}
 
@@ -40,32 +42,34 @@ public:
     void render(const FrameInput& input, RenderState& state) override;
     void release() override;
 
-    // Upload a level's terrain (the GL context must be current).
+    // Uploads a level's terrain (the GL context must be current).
     bool load(const TfragDrawData& data, std::string& error);
+    // Frees the level's meshes and tables; the shader stays.
     void unload();
 
     // This frame's draw mode per tfrag (tfrag_lod.h).
     std::span<const std::uint32_t> modes() const { return m_modes; }
 
 private:
+    // One texture batch's mesh, texture, sampler and GS draws.
     struct Batch {
-        Mesh mesh;
-        std::uint32_t texture = 0;
-        SamplerState sampler;
-        std::vector<GsDraw> draws;
+        Mesh mesh;                  // the batch's triangles
+        std::uint32_t texture = 0;  // index into m_textures
+        SamplerState sampler;       // CLAMP_1 and TEX1
+        std::vector<GsDraw> draws;  // one or two, from the alpha-test split
     };
 
-    Shader m_shader;
-    float m_lod_base = 0.0f;
-    WorldConstants m_constants;
-    std::vector<TfragCull> m_tfrags;
-    std::vector<WorldTexture> m_textures;
-    std::vector<Batch> m_batches;
-    RecordBuffer m_slots;
-    RecordBuffer m_infos;
-    RecordBuffer m_frame;
-    std::vector<std::uint32_t> m_modes;
-    std::vector<std::uint32_t> m_frame_words;
+    Shader m_shader;                           // the tfrag program
+    float m_lod_base = 0.0f;                   // base distance L of the loaded level
+    WorldConstants m_constants;                // the loaded level's constants
+    std::vector<TfragCull> m_tfrags;           // per-tfrag cull data
+    std::vector<WorldTexture> m_textures;      // the level's textures
+    std::vector<Batch> m_batches;              // one per texture batch
+    RecordBuffer m_slots;                      // VU slots, read by the vertex shader
+    RecordBuffer m_infos;                      // vertex infos, read by the vertex shader
+    RecordBuffer m_frame;                      // this frame's mode and lights per tfrag
+    std::vector<std::uint32_t> m_modes;        // this frame's draw mode per tfrag
+    std::vector<std::uint32_t> m_frame_words;  // the words m_frame was last filled from
 };
 
 }  // namespace openrac::renderer::world

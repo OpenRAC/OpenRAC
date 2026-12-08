@@ -1,8 +1,8 @@
 # renderer/vulkan
 
 The port's Vulkan renderer: the short list of OpenGL calls every renderer is written against
-(`renderer/gl/gl.h`, `renderer/world/gl_world.h`) carried out with Vulkan 1.3, so that the renderers,
-their shaders and the frontend run on it unchanged. It is chosen at start with
+(`renderer/gl/gl.h`, `renderer/world/gl_world.h`) carried out with Vulkan 1.3, so that the
+renderers, their shaders and the frontend run on it unchanged. It is chosen at start with
 `OPENRAC_GL_API=vulkan` (`platform/window.cpp`), and it is what draws on a player's own Vulkan
 driver on Android. It is not a general OpenGL implementation: a GL call the renderers do not make is
 not here, and a new renderer feature has to be expressible in that list. How GL's model becomes
@@ -18,11 +18,11 @@ the renderer and output on a target Mac.
 ## Interface
 
 - [vkgl.h](vkgl.h): `openrac::vkgl`, the backend as the window and the frontend see it: `open` and
-  `close`, `get_proc` (the GL functions by name, for `renderer/gl/gl.h`'s table), `present`, the swap
-  interval, the GPU-driven instance calls, the presents' timing (`present_timing`,
+  `close`, `get_proc` (the GL functions by name, for `renderer/gl/gl.h`'s table), `present`, the
+  swap interval, the GPU-driven instance calls, the presents' timing (`present_timing`,
   `wait_for_present`) and the counters the debug tools read.
-- [pipelines/shader_compiler.h](pipelines/shader_compiler.h): GLSL made into SPIR-V with glslang, with what an OpenGL
-  program would answer about its uniforms and blocks.
+- [pipelines/shader_compiler.h](pipelines/shader_compiler.h): GLSL made into SPIR-V with glslang,
+  with what an OpenGL program would answer about its uniforms and blocks.
 
 Missing packaged graphics shaders use an embedded magenta/black error shader in both development
 and release builds. Known vertex shaders preserve the geometry; unknown vertex interfaces draw a
@@ -32,9 +32,11 @@ viewport diagnostic. Strict package checks still fail. Configuration and tests a
 The implementation is split by responsibility:
 
 - `graph/` owns Vulkan graph imports, execution, validation and prepared pass recording.
-- `commands/` lowers native commands and submissions; `context/` owns device setup and GL entry points.
+- `commands/` lowers native commands and submissions; `context/` owns device setup and GL entry
+  points.
 - `pipelines/`, `resources/` and `draw/` handle compilation, allocations and draw recording.
-- `presentation/` handles the swapchain, HDR and frame pacing; `passes/` holds native compute passes.
+- `presentation/` handles the swapchain, HDR and frame pacing; `passes/` holds native compute
+  passes.
 - `cache/` and `diagnostics/` contain persistent caches, frame capture and profiling.
 
 The public entry points and shared backend declarations remain beside this README.
@@ -67,22 +69,167 @@ The public entry points and shared backend declarations remain beside this READM
 | [presentation/surface_format.h](presentation/surface_format.h) | Picks the swapchain's format and colour space from what the surface offers (no GPU code, so tests can check it) |
 | [resources/vma.cpp](resources/vma.cpp) | The Vulkan Memory Allocator's implementation, compiled once |
 
+### Graph imports
+
+`GraphExecution` borrows resources through `import_image`, `import_buffer` and
+`import_attachment`. `InitialContents::Preserve` retains valid incoming contents;
+`InitialContents::Discard` requires producers to define them before any read.
+These policies describe graph contents, not immediate GPU clears. Texture imports
+use actual allocation identity and layout. Attachments accept one colour or depth
+aspect; unsupported aspects and external layouts return an error.
+
+### Graph transfers
+
+`GraphExecution::copy_buffer_to_image` uses typed imported handles and an explicit
+transfer-read byte range. Its work pass must declare the destination transfer write;
+a later export supplies shader visibility. The command is valid only during a work
+callback, checks bounds/format/texel alignment and records no extra barriers. Water's
+graph and the legacy `copy_buffer_to_texture` share the native copy recorder.
+
+### Compute graph inputs
+
+`GraphExecution::capture_compute_reads` captures sampled images, texel buffers and uniform
+blocks from the bound compute shader, using the descriptor path's texture lookup.
+Storage reads and writes remain explicit pass declarations. `ComputeInputs::UniformBlocks`
+omits samplers for shortlist branches that only read metadata. A failed capture leaves
+the caller's pass unchanged. Loose uniforms and immutable
+dummy descriptors stay backend-owned. Sampled images capture their complete mip chains
+under the backend's one-layout-per-image tracker.
+
+Read-only ring views retain their actual offsets and share one allocation identity.
+A buffer subsequently bound for writable storage is promoted to stable storage,
+including when it was already sampled earlier in the frame. Recording adds no
+submissions, CPU waits or copies beyond existing buffer uploads.
+
+### Graphics graph inputs
+
+The backend implements `renderer/frame/colour_graph_backend.h`; the core renderer
+includes that contract rather than Vulkan headers. Native colour and snapshot
+declarations stay in this module, and compatibility recording stays in renderer.
+
+`GraphExecution::capture_graphics_reads` captures the bound graphics program's
+samplers, uniform ranges and read-only storage ranges. Both vertex and fragment
+reader scopes are retained. Capture is transactional, and rejects compute programs.
+Callers must declare any writable storage separately. Graphics samplers import
+complete mip chains under the backend's one-layout-per-image tracker, as do compute
+samplers. Writable-image imports retain their single-level contract.
+
+### Temporal graph recording
+
+`graph/temporal_graph.h` declares synchronous temporal raster, complete colour blit and
+opaque native-compute phases. Raster inputs are explicit; read-only graphics storage
+and palettes are captured once at object-motion shader setup. Overwrite and preserved
+outputs have different contracts, and final display attachments remain available to
+the HUD. No allocation or submission is added by these helpers.
+
+`graph/graph_presentation.h` is the backend's private acquired-image bridge. It records the
+compiled transfer and PRESENT transitions on the command buffer already chosen by the
+presentation path. Swapchain ownership and semaphore waits stay with the context.
+Vulkan uses graph dependency planning for temporal recording.
+
+Temporal composition joins compatible temporal phases in a shared plan. Native SDK
+dispatches flush the pending section before returning their success or failure;
+fallback copies, blur and colour grading can then form the next section. SDK-private
+histories and barriers remain opaque. FSR declares compute access. ASR declares both
+fragment and compute sampling, with a native output that can be written by either pipeline.
+Late overlays, HUD and acquired-image
+presentation retain their existing boundaries.
+
+`PreparedRaster` retains each pass's loose uniforms, sampler/block bindings and
+framebuffer attachment descriptions. Execution installs those values and restores
+later preparation values afterward, including on callback failure. Owners and
+callbacks remain alive until the synchronous scope returns. Displayed-frame
+history advances only after the complete temporal scope succeeds.
+
+### Frame capture
+
+`diagnostics/frame_capture.h` requests and reads a CPU-only frame-wide diagnostic on the owning
+graphics thread. The existing executors append declarations at pass entry and after
+nested work. Presentation compiles the capture, independently of the GPU submission.
+`OPENRAC_RENDER_GRAPH_DUMP=1` logs one nonempty capture. Disabled capture retains no
+source declarations. See [frame-wide diagnostics](../graph/README.md#frame-wide-diagnostics)
+for opaque boundaries and the limits of the captured model.
+
+### Prepared surface recording
+
+`graph/surface_batch.h` joins existing surface graph declarations within the synchronous
+`renderer::run_surface_chain` scope. `graph/surface_batch_internal.h` owns the temporary
+plan, image bindings and callbacks. Each compute work pass prepares one immutable
+`PreparedDispatch`; multiple dispatches require separate declared passes. Graphics
+and native-compute callbacks opt into deferred recording through `run_prepared`.
+
+The collector rejects undeclared draws, copies, clears, barriers and submissions
+during preparation. Compute setup may upload independent inputs and create frame
+descriptors, but sampled-image transitions and GPU dispatches wait for the shared
+compile. GPU timing surrounds execution rather than setup. Ordinary recording uses
+the same dispatch helper without collecting packets.
+
+`graph/surface_copy.cpp` declares complete depth/stencil copies, sample-zero depth resolves
+and averaged normal-colour resolves. Native copy/resolve commands retain their
+original coverage and formats. `graph/attachment_copy.h` shares their command emitters with
+GL-shaped blits, so graph transitions do not duplicate native barriers.
+Sources, destinations, extents and sample conversions
+validate before the shared section executes.
+
+Texture uploads declare the affected subresource before copying. Standalone compute-to-texture
+copies declare the source bytes and export the destination for sampling. Readback transfers
+export the staging range for host access before the caller waits and maps it. Copies to
+mod-owned images preserve the mod's layout at the external boundary.
+
+The sky scope joins shadows, atmosphere transport and sky composition. Late shadows join the surface
+scope, followed by the first contiguous opaque/cutout world batch. Explicit early-cache reads
+connect that batch to its compute producer. Bindless descriptors require a declared sampled image
+and mip range. Immediate draws capture their bound materials with their other inputs. Ordered world
+draws can declare late selections in a nested export, and reuse the read within the current raster
+scope. An export without a barrier keeps pending indirect draws batched. Blended work retains the
+original batch boundaries. Deferred callbacks borrow frame/provider state only until their enclosing
+call returns. Native bind caches are invalidated when restoring raster state. Failed preparation or
+compilation returns an error to the existing frame boundary. It does not retry a partially prepared
+frame.
+
+Native shadow composition uses `GraphExecution`, including the existing wrapped
+static-depth offset, R32F storage output and sampled export. Its descriptors, push
+constants and image owners are captured before compilation. No shadow-only barrier
+executor remains.
+
+`GraphExecution::run_ordered` records whole bucket callbacks that inherit the last
+ordered callback's outgoing graphics state. The first callback starts from its
+captured entry state; the scope publishes the last outgoing state. It does not
+replace `run_prepared`, whose low-level draws require their captured bindings.
+`world_colour.cpp` retains world-layer and blend order. Effects prepare simulation
+and geometry before joining refraction copies and their sampled colour/depth reads.
+
+`ColourAttachments::Colour` declares depth-free sky blending; ordinary world phases
+retain colour/depth preservation. Descriptor-only graphics reads also use prepared
+callbacks, so transport visibility can join the same plan as sky attachment writes.
+
+`BucketRenderer::record_colour` declares ordinary bucket draws or prepares known
+effect geometry before retaining its draw metadata. With opted-in temporal hooks,
+the last supported world/effects sequence joins opaque snapshots, refraction and
+motion/reconstruction inputs in one section. Nested `temporal_chain` calls finish
+pending work before returning to the history owner. Native SDK decisions still
+flush synchronously; unsupported providers and HUD retain their boundaries.
+
+`run_surface_setup` finishes pending declarations and suspends collection around
+material setup. Cold water simulation can then finish its borrowed callbacks and
+transfers synchronously before effect snapshots enter the next shared section.
+
 ## Depends on
 
 `renderer` (the GL interface it carries out, `renderer/gl/gpu_draw.h`), `renderer/world`
 (`gl_world.h`'s calls and enums) and `common` (the log, the statistics, `float_encoding.h`). Below
 them, SDL3 for the window's surface. The third-party libraries it wraps: volk (Vulkan's functions),
-the Vulkan Memory Allocator, and glslang (in `pipelines/shader_compiler.cpp` only). The CMake target is
-`openrac_renderer_vulkan` (`port/cmake/Window.cmake`).
+the Vulkan Memory Allocator, and glslang (in `pipelines/shader_compiler.cpp` only). The CMake target
+is `openrac_renderer_vulkan` (`port/cmake/Window.cmake`).
 
 Each program retains its last complete graphics pipeline key. Repeated draws compare that key
 before hashing a context-cache lookup. Relinking or deleting a program clears its retained
 pipeline before retirement. The context cache and pipeline pre-warm path remain available.
 
-Shadow-depth combination uses the CPU [frame planner](../graph/README.md) to declare
-its sampled inputs, storage output and exported sampling state. `GraphExecution`
-records those dependencies on the existing command buffer; `graph/graph_states.cpp`
-translates barriers and updates the legacy layout tracker. The dispatch, descriptors and frame-slot ownership are unchanged.
+Shadow-depth combination uses the CPU [frame planner](../graph/README.md) to declare its sampled
+inputs, storage output and exported sampling state. `GraphExecution` records those dependencies on
+the existing command buffer; `graph/graph_states.cpp` translates barriers and updates the legacy
+layout tracker. The dispatch, descriptors and frame-slot ownership are unchanged.
 
 `graph/graph_execution.h` runs synchronous pass callbacks against borrowed image and storage-buffer
 allocations. It validates the complete subgraph before execution, records exact image or buffer
@@ -109,20 +256,20 @@ with fresh objects for performance and correctness comparisons.
 All of the backend's state is one `Context`, reached through `detail::g` (`vkgl_internal.h`): made
 by `open()` and destroyed by `close()`, null while the backend is closed. Only one backend is open
 at a time, with one host thread accessing it. The frontend's render worker records an owned world
-snapshot while the game simulates its next tick. The window thread builds UI and sends its draw
-data and the drawable size to the worker for composition and presentation. Mods that need the
-native Vulkan queue keep recording and submission on the game thread.
-GPU submission keeps its existing two-frame queue; recording a world snapshot adds no submission.
-Resource changes, readbacks and shutdown drain the worker first. The one asynchronous callback is
-`on_event`, which SDL calls from its event thread when an Android app returns to the foreground; it
-only sets `surface_lost`, which is atomic. Two frames are in flight: each frame slot's objects are
-reused, and its deferred work run, once its fence has signalled. A static buffer of 64 KiB or more
-lives in device memory from its first draw and its CPU copy is let go; a reader of its bytes reads
-them back with a command buffer of its own (`buffer_bytes`,
-[RENDER_PERF.md](../../../docs/port/RENDER_PERF.md), "R-05"). Turning `g` into an object the
-backend passes around is P3-03 of the restructure
-([PROGRESS.md](../../../docs/restructure/PROGRESS.md)). While a pass is open under `attachment-discard`, `Frame::main` is that pass's
-secondary command buffer; the pass's end gives the frame's own back (`OpenPass`).
+snapshot while the game simulates its next tick. The window thread builds UI and sends its draw data
+and the drawable size to the worker for composition and presentation. Mods that need the native
+Vulkan queue keep recording and submission on the game thread. GPU submission keeps its existing
+two-frame queue; recording a world snapshot adds no submission. Resource changes, readbacks and
+shutdown drain the worker first. The one asynchronous callback is `on_event`, which SDL calls from
+its event thread when an Android app returns to the foreground; it only sets `surface_lost`, which
+is atomic. Two frames are in flight: each frame slot's objects are reused, and its deferred work
+run, once its fence has signalled. A static buffer of 64 KiB or more lives in device memory from its
+first draw and its CPU copy is let go; a reader of its bytes reads them back with a command buffer
+of its own (`buffer_bytes`, [RENDER_PERF.md](../../../docs/port/RENDER_PERF.md), "R-05"). Turning
+`g` into an object the backend passes around is P3-03 of the restructure
+([PROGRESS.md](../../../docs/restructure/PROGRESS.md)). While a pass is open under
+`attachment-discard`, `Frame::main` is that pass's secondary command buffer; the pass's end gives
+the frame's own back (`OpenPass`).
 
 `Context::recorded` (a `RecordedState`) is what the frame's main command buffer holds of a draw's
 state: the viewports, scissors, blend constants and stencil states last set, and the descriptor
@@ -158,11 +305,12 @@ draw with an unknown key links four parts (`PipelineLibraries`) at once; the who
 built on a worker and swapped in at a frame's start (`collect_prewarm`). The manifest and
 pipeline cache are saved on `Context::cache_saver` at each load, every two minutes, and at close.
 
-Built-in programs load from the build-generated shader package before consulting the writable
-SPIR-V cache. The CPU-only [shader compiler](../../tools/shader_compiler/README.md) assembles the
-supported variants, emits SPIR-V and reflection, and puts its compressed archive in
-`libopenrac-shaders`, one shared library that every program loads. Device-specific pipeline creation and prewarming stay here. Material texture-array
-capacity is specialization constant 901, alongside the clip-space and feature-mode constants.
+Built-in programs load from the build-generated shader package before consulting the writable SPIR-V
+cache. The CPU-only [shader compiler](../../tools/shader_compiler/README.md) assembles the supported
+variants, emits SPIR-V and reflection, and puts its compressed archive in `libopenrac-shaders`, one
+shared library that every program loads. Device-specific pipeline creation and prewarming stay here.
+Material texture-array capacity is specialization constant 901, alongside the clip-space and
+feature-mode constants.
 
 `Context::spirv_cache` keeps development-time compiler results between runs (R-12), by hashes of
 the final sources and compiler/package fingerprint. It is read at open and written at close,
@@ -197,15 +345,14 @@ recording. Upload allocation failures cannot return null staging memory to calle
 
 Invalid texture extents, mip shifts, buffer update ranges and compute dispatch sizes are rejected
 before unsafe arithmetic or driver calls. Native compute rejects image aliases involving a write
-before changing layouts; duplicate read-only imports remain valid. GL input errors are recorded
-for `glGetError`. Optional resource operations still return their documented failure values.
-Single-sample colour copied into MSAA targets uses a fullscreen draw rather than an invalid
-Vulkan image blit, including retained loading/menu backgrounds and flipped copies.
-The GPU-driven path throws `std::runtime_error` when a page's fixed capacity is exceeded.
-With the validation layer on, its messages go to the log and its errors are counted.
-The pipeline cache's file reports a damaged file in its `SavedCache` and a failed save as false
-with a message (`cache/pipeline_cache_file.h`); `context/vkgl_device.cpp` logs both as warnings, and the run goes
-on building its pipelines afresh.
+before changing layouts; duplicate read-only imports remain valid. GL input errors are recorded for
+`glGetError`. Optional resource operations still return their documented failure values.
+Single-sample colour copied into MSAA targets uses a fullscreen draw rather than an invalid Vulkan
+image blit, including retained loading/menu backgrounds and flipped copies. The GPU-driven path
+throws `std::runtime_error` when a page's fixed capacity is exceeded. With the validation layer on,
+its messages go to the log and its errors are counted. The pipeline cache's file reports a damaged
+file in its `SavedCache` and a failed save as false with a message (`cache/pipeline_cache_file.h`);
+`context/vkgl_device.cpp` logs both as warnings, and the run goes on building its pipelines afresh.
 
 ## Configuration
 
@@ -213,49 +360,18 @@ Read at start. [DEBUGGING.md](../../../docs/port/DEBUGGING.md) lists them, excep
 GPU-driven references, which [RAC1_GPU_DRIVEN.md](../../../docs/port/RAC1_GPU_DRIVEN.md) lists:
 
 - `OPENRAC_VULKAN_VALIDATION` (`vkgl.cpp`): Khronos' validation layer.
-- `OPENRAC_VULKAN_PIPELINE_CACHE` (`context/vkgl_device.cpp`): where pipelines are cached between runs,
-  or off; the pipeline manifest (R-10) and the SPIR-V cache (R-12) sit beside that file. The cache file is named after a key that hashes this directory's sources
-  (`OPENRAC_VK_PIPELINE_KEY`, `port/cmake/Window.cmake`), so a build whose pipeline code changed
-  starts a fresh cache. Programs that save the same file at once (tests run in parallel) each
-  write their own temporary file and rename it into place, and a file that is not one whole save
-  is dropped on reading (`cache/pipeline_cache_file.h`): a damaged cache once drew wrong colours.
+- `OPENRAC_VULKAN_PIPELINE_CACHE` (`context/vkgl_device.cpp`): where pipelines are cached between
+  runs, or off; the pipeline manifest (R-10) and the SPIR-V cache (R-12) sit beside that file. The
+  cache file is named after a key that hashes this directory's sources (`OPENRAC_VK_PIPELINE_KEY`,
+  `port/cmake/Window.cmake`), so a build whose pipeline code changed starts a fresh cache. Programs
+  that save the same file at once (tests run in parallel) each write their own temporary file and
+  rename it into place, and a file that is not one whole save is dropped on reading
+  (`cache/pipeline_cache_file.h`), since a damaged cache draws wrong colours.
 - `OPENRAC_VK_UNIFORM_REUSE_OFF` (`vkgl_internal.h`), `OPENRAC_GPU_DRIVEN_OFF` (`vkgl.cpp`),
   `OPENRAC_GPU_MATERIALS_OFF` (`draw/gpu_materials.inc`): the reference paths the faster ones are
   measured against, as statistics probes.
-- `OPENRAC_GPU_MARKERS` (`commands/vkgl_commands.cpp`, `context/vkgl_device.cpp`): names the timed GPU passes for
-  profilers, in a build configured with `-DOPENRAC_GPU_MARKERS=ON`.
-
-## Graph imports
-
-`GraphExecution` borrows resources through `import_image`, `import_buffer` and
-`import_attachment`. `InitialContents::Preserve` retains valid incoming contents;
-`InitialContents::Discard` requires producers to define them before any read.
-These policies describe graph contents, not immediate GPU clears. Texture imports
-use actual allocation identity and layout. Attachments accept one colour or depth
-aspect; unsupported aspects and external layouts return an error.
-
-## Graph transfers
-
-`GraphExecution::copy_buffer_to_image` uses typed imported handles and an explicit
-transfer-read byte range. Its work pass must declare the destination transfer write;
-a later export supplies shader visibility. The command is valid only during a work
-callback, checks bounds/format/texel alignment and records no extra barriers. Water's
-graph and the legacy `copy_buffer_to_texture` share the native copy recorder.
-
-## Compute graph inputs
-
-`GraphExecution::capture_compute_reads` captures sampled images, texel buffers and uniform
-blocks from the bound compute shader, using the descriptor path's texture lookup.
-Storage reads and writes remain explicit pass declarations. `ComputeInputs::UniformBlocks`
-omits samplers for shortlist branches that only read metadata. A failed capture leaves
-the caller's pass unchanged. Loose uniforms and immutable
-dummy descriptors stay backend-owned. Sampled images capture their complete mip chains
-under the backend's one-layout-per-image tracker.
-
-Read-only ring views retain their actual offsets and share one allocation identity.
-A buffer subsequently bound for writable storage is promoted to stable storage,
-including when it was already sampled earlier in the frame. Recording adds no
-submissions, CPU waits or copies beyond existing buffer uploads.
+- `OPENRAC_GPU_MARKERS` (`commands/vkgl_commands.cpp`, `context/vkgl_device.cpp`): names the timed
+  GPU passes for profilers, in a build configured with `-DOPENRAC_GPU_MARKERS=ON`.
 
 ## Tests
 
@@ -295,19 +411,6 @@ CI). Where Vulkan cannot open, the window falls back to OpenGL and they repeat t
   `enhanced_rendering_vulkan`, `enhanced_rendering_off_vulkan`: the enhanced rendering's passes on
   Vulkan.
 
-## Graphics graph inputs
-
-The backend implements `renderer/frame/colour_graph_backend.h`; the core renderer
-includes that contract rather than Vulkan headers. Native colour and snapshot
-declarations stay in this module, and compatibility recording stays in renderer.
-
-`GraphExecution::capture_graphics_reads` captures the bound graphics program's
-samplers, uniform ranges and read-only storage ranges. Both vertex and fragment
-reader scopes are retained. Capture is transactional, and rejects compute programs.
-Callers must declare any writable storage separately. Graphics samplers import
-complete mip chains under the backend's one-layout-per-image tracker, as do compute
-samplers. Writable-image imports retain their single-level contract.
-
 ## Further reading
 
 - [vkgl.h](vkgl.h): how GL's objects, programs, state and rows map onto Vulkan.
@@ -319,104 +422,3 @@ samplers. Writable-image imports retain their single-level contract.
   counters (`vkgl::submission_counters()`).
 - [docs/port/RENDER_PERF.md](../../../docs/port/RENDER_PERF.md): every render counter and gauge,
   where it is counted, the timed sections, and the optimisation registry.
-
-## Temporal graph recording
-
-`graph/temporal_graph.h` declares synchronous temporal raster, complete colour blit and
-opaque native-compute phases. Raster inputs are explicit; read-only graphics storage
-and palettes are captured once at object-motion shader setup. Overwrite and preserved
-outputs have different contracts, and final display attachments remain available to
-the HUD. No allocation or submission is added by these helpers.
-
-`graph/graph_presentation.h` is the backend's private acquired-image bridge. It records the
-compiled transfer and PRESENT transitions on the command buffer already chosen by the
-presentation path. Swapchain ownership and semaphore waits stay with the context.
-Vulkan uses graph dependency planning for temporal recording.
-
-Temporal composition joins compatible temporal phases in a shared plan. Native SDK
-dispatches flush the pending section before returning their success or failure;
-fallback copies, blur and colour grading can then form the next section. SDK-private
-histories and barriers remain opaque. FSR declares compute access. ASR declares both
-fragment and compute sampling, with a native output that can be written by either pipeline.
-Late overlays, HUD and acquired-image
-presentation retain their existing boundaries.
-
-`PreparedRaster` retains each pass's loose uniforms, sampler/block bindings and
-framebuffer attachment descriptions. Execution installs those values and restores
-later preparation values afterward, including on callback failure. Owners and
-callbacks remain alive until the synchronous scope returns. Displayed-frame
-history advances only after the complete temporal scope succeeds.
-
-## Frame capture
-
-`diagnostics/frame_capture.h` requests and reads a CPU-only frame-wide diagnostic on the owning
-graphics thread. The existing executors append declarations at pass entry and after
-nested work. Presentation compiles the capture, independently of the GPU submission.
-`OPENRAC_RENDER_GRAPH_DUMP=1` logs one nonempty capture. Disabled capture retains no
-source declarations. See [frame-wide diagnostics](../graph/README.md#frame-wide-diagnostics)
-for opaque boundaries and the limits of the captured model.
-
-## Prepared surface recording
-
-`graph/surface_batch.h` joins existing surface graph declarations within the synchronous
-`renderer::run_surface_chain` scope. `graph/surface_batch_internal.h` owns the temporary
-plan, image bindings and callbacks. Each compute work pass prepares one immutable
-`PreparedDispatch`; multiple dispatches require separate declared passes. Graphics
-and native-compute callbacks opt into deferred recording through `run_prepared`.
-
-The collector rejects undeclared draws, copies, clears, barriers and submissions
-during preparation. Compute setup may upload independent inputs and create frame
-descriptors, but sampled-image transitions and GPU dispatches wait for the shared
-compile. GPU timing surrounds execution rather than setup. Ordinary recording uses
-the same dispatch helper without collecting packets.
-
-`graph/surface_copy.cpp` declares complete depth/stencil copies, sample-zero depth resolves
-and averaged normal-colour resolves. Native copy/resolve commands retain their
-original coverage and formats. `graph/attachment_copy.h` shares their command emitters with
-GL-shaped blits, so graph transitions do not duplicate native barriers.
-Sources, destinations, extents and sample conversions
-validate before the shared section executes.
-
-Texture uploads declare the affected subresource before copying. Standalone compute-to-texture
-copies declare the source bytes and export the destination for sampling. Readback transfers
-export the staging range for host access before the caller waits and maps it. Copies to
-mod-owned images preserve the mod's layout at the external boundary.
-
-The sky scope joins shadows, atmosphere transport and sky composition. Late shadows
-join the surface scope, followed by the first contiguous opaque/cutout world batch.
-Explicit early-cache reads connect that batch to its compute producer. Bindless descriptors
-require a declared sampled image and mip range. Immediate draws capture their bound materials
-with their other inputs. Ordered world draws can declare late selections in a nested export,
-and reuse the read within the current raster scope. An export without a barrier keeps pending
-indirect draws batched. Blended work retains the original batch boundaries.
-Deferred callbacks borrow frame/provider
-state only until their enclosing call returns. Native bind caches are invalidated
-when restoring raster state. Failed preparation or compilation returns an error to the existing frame
-boundary. It does not retry a partially prepared frame.
-
-Native shadow composition uses `GraphExecution`, including the existing wrapped
-static-depth offset, R32F storage output and sampled export. Its descriptors, push
-constants and image owners are captured before compilation. No shadow-only barrier
-executor remains.
-
-`GraphExecution::run_ordered` records whole bucket callbacks that inherit the last
-ordered callback's outgoing graphics state. The first callback starts from its
-captured entry state; the scope publishes the last outgoing state. It does not
-replace `run_prepared`, whose low-level draws require their captured bindings.
-`world_colour.cpp` retains world-layer and blend order. Effects prepare simulation
-and geometry before joining refraction copies and their sampled colour/depth reads.
-
-`ColourAttachments::Colour` declares depth-free sky blending; ordinary world phases
-retain colour/depth preservation. Descriptor-only graphics reads also use prepared
-callbacks, so transport visibility can join the same plan as sky attachment writes.
-
-`BucketRenderer::record_colour` declares ordinary bucket draws or prepares known
-effect geometry before retaining its draw metadata. With opted-in temporal hooks,
-the last supported world/effects sequence joins opaque snapshots, refraction and
-motion/reconstruction inputs in one section. Nested `temporal_chain` calls finish
-pending work before returning to the history owner. Native SDK decisions still
-flush synchronously; unsupported providers and HUD retain their boundaries.
-
-`run_surface_setup` finishes pending declarations and suspends collection around
-material setup. Cold water simulation can then finish its borrowed callbacks and
-transfers synchronously before effect snapshots enter the next shared section.

@@ -39,8 +39,10 @@ struct EncodeConstants {
     std::int32_t plain;
 };
 
+// Returns the features this device has for `format` in optimal tiling.
 VkFormatFeatureFlags features(VkFormat format) {
     VkFormatProperties props{};
+
     vkGetPhysicalDeviceFormatProperties(g->physical, format, &props);
     return props.optimalTilingFeatures;
 }
@@ -62,12 +64,15 @@ bool can_blit_into(VkFormat format) {
                   == (VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT);
 }
 
+// Whether the encode pass can write `format`, stored or blitted (a StorageCheck; `user` unused).
 bool can_write(void*, VkFormat format) {
     return can_store(format) || can_blit_into(format);
 }
 
+// Destroys the encode pipeline and its layouts, and forgets the output it was made for.
 void release_pipeline() {
     auto& hdr = g->hdr;
+
     vkDestroyPipeline(g->device, hdr.pipeline, nullptr);
     vkDestroyPipelineLayout(g->device, hdr.layout, nullptr);
     vkDestroyDescriptorSetLayout(g->device, hdr.descriptors, nullptr);
@@ -80,13 +85,18 @@ void release_pipeline() {
 // The encode pipeline for `output`, made the first time it is needed; one at a time.
 bool make_pipeline(Output output) {
     auto& hdr = g->hdr;
+
+    // The pipeline made last is kept while the output and the float target are unchanged.
     if (hdr.pipeline != VK_NULL_HANDLE && hdr.pipeline_for == output
         && hdr.pipeline_float == hdr.through_float) {
         return true;
     }
+
+    // A pipeline that failed once is not tried again until release_hdr clears the flag.
     if (hdr.failed) {
         return false;
     }
+
     release_pipeline();
     const auto failed = [] {
         release_pipeline();
@@ -95,14 +105,18 @@ bool make_pipeline(Output output) {
     };
     NativeComputeShader shader;
     std::string error;
+
     const std::string_view definitions =
         output != Output::Hdr10 ? ""
         : hdr.through_float     ? "#define OPENRAC_HDR_PQ 1\n#define OPENRAC_HDR_FLOAT_TARGET 1\n"
                                 : "#define OPENRAC_HDR_PQ 1\n";
+
+    // Without the shader there is no pass, so the frame goes out in SDR.
     if (!compile_native_compute(shaders::hdr_encode_comp, definitions, {}, shader, error)) {
         log::warn("vulkan: no HDR encode pass ({}); the picture goes out in SDR", error);
         return failed();
     }
+
     const std::array<VkDescriptorSetLayoutBinding, 2> bindings{
         {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
          {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}}
@@ -112,31 +126,43 @@ bool make_pipeline(Output output) {
     };
     descriptors.bindingCount = static_cast<unsigned>(bindings.size());
     descriptors.pBindings = bindings.data();
+
+    // A failed step releases what was made and marks the pass failed.
     if (!check(
             vkCreateDescriptorSetLayout(g->device, &descriptors, nullptr, &hdr.descriptors),
             "HDR encode descriptors"
         )) {
         return failed();
     }
+
     const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(EncodeConstants)};
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+
     layout.setLayoutCount = 1;
     layout.pSetLayouts = &hdr.descriptors;
     layout.pushConstantRangeCount = 1;
     layout.pPushConstantRanges = &push;
+
+    // A failed step releases what was made and marks the pass failed.
     if (!check(
             vkCreatePipelineLayout(g->device, &layout, nullptr, &hdr.layout), "HDR encode layout"
         )) {
         return failed();
     }
+
     VkShaderModule module = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo code{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+
     code.codeSize = shader.code.size() * sizeof(std::uint32_t);
     code.pCode = shader.code.data();
+
+    // A failed step releases what was made and marks the pass failed.
     if (!check(vkCreateShaderModule(g->device, &code, nullptr, &module), "HDR encode module")) {
         return failed();
     }
+
     VkComputePipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+
     pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     pipeline.stage.module = module;
@@ -149,26 +175,37 @@ bool make_pipeline(Output output) {
         "HDR encode pipeline"
     );
     vkDestroyShaderModule(g->device, module, nullptr);
+
+    // The module is destroyed either way; a failed pipeline marks the pass failed.
     if (!made) {
         return failed();
     }
+
     hdr.pipeline_for = output;
     hdr.pipeline_float = hdr.through_float;
     count_pipeline();
+
     return true;
 }
 
-// Prepare descriptors before recording so failure can select the SDR graph.
+// Prepares the encode pass's descriptor set for writing into `view`, before recording, so a
+// failure can still pick the SDR graph. Null when the pass cannot run.
 VkDescriptorSet prepare_encode(VkImageView view, Output output) {
+    // No picture, no view to write, or no pipeline: nothing to encode.
     if (!g->default_colour || !view || !make_pipeline(output)) {
         return VK_NULL_HANDLE;
     }
+
     const VkDescriptorSet set = allocate_set(g->hdr.descriptors);
+
+    // No set means no pass; the caller then takes the SDR graph.
     if (!set) {
         return VK_NULL_HANDLE;
     }
+
     Image& colour = *g->default_colour;
     SamplerParams parameters;
+
     parameters.min = parameters.mag = gl::GL_LINEAR;
     parameters.wrap_s = parameters.wrap_t = gl::GL_CLAMP_TO_EDGE;
     const std::array<VkDescriptorImageInfo, 2> images{
@@ -178,6 +215,8 @@ VkDescriptorSet prepare_encode(VkImageView view, Output output) {
          {VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL}}
     };
     std::array<VkWriteDescriptorSet, 2> writes{};
+
+    // Binding 0 samples the picture, binding 1 is the image the pass writes.
     for (unsigned i = 0; i < writes.size(); ++i) {
         writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         writes[i].dstSet = set;
@@ -187,17 +226,21 @@ VkDescriptorSet prepare_encode(VkImageView view, Output output) {
             i == 0 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         writes[i].pImageInfo = &images[i];
     }
+
     vkUpdateDescriptorSets(
         g->device, static_cast<unsigned>(writes.size()), writes.data(), 0, nullptr
     );
     g->submission.descriptor_writes += writes.size();
+
     return set;
 }
 
+// Records the encode pass: binds its pipeline and set, pushes `levels`, dispatches 8x8 groups.
 void encode(
     VkCommandBuffer cmd, VkDescriptorSet set, VkExtent2D extent, const hdr::Levels& levels
 ) {
     const Image& colour = *g->default_colour;
+
     const EncodeConstants constants{
         levels.paper_white,
         hdr::kSdrGamma,
@@ -229,10 +272,13 @@ void encode(
     count_copy(extent.width, extent.height);
 }
 
+// Records the copy of the pass's own image `source` into the screen image `destination`.
 void copy_encoded(VkCommandBuffer cmd, VkImage source, VkImage destination, VkExtent2D extent) {
+    // Half floats need a blit to turn them into the screen's format; the same format is copied.
     if (g->hdr.through_float) {
         // Same size, so NEAREST: one texel a pixel, the format turned by the blit.
         VkImageBlit blit{};
+
         blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         blit.srcOffsets[1] = {static_cast<int>(extent.width), static_cast<int>(extent.height), 1};
@@ -250,7 +296,9 @@ void copy_encoded(VkCommandBuffer cmd, VkImage source, VkImage destination, VkEx
         count_copy(extent.width, extent.height);
         return;
     }
+
     VkImageCopy copy{};
+
     copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.extent = {extent.width, extent.height, 1};
@@ -271,6 +319,8 @@ void copy_encoded(VkCommandBuffer cmd, VkImage source, VkImage destination, VkEx
 // a television need not tone-map it down.
 void set_metadata() {
     auto& hdr = g->hdr;
+
+    // Metadata goes only with an HDR picture, on a device with VK_EXT_hdr_metadata loaded.
     if (!hdr.metadata || vkSetHdrMetadataEXT == nullptr || hdr.shown == Output::Sdr) {
         return;
     }
@@ -283,6 +333,7 @@ void set_metadata() {
     }
 #endif
     VkHdrMetadataEXT m{VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
+
     m.displayPrimaryRed = {0.708f, 0.292f};
     m.displayPrimaryGreen = {0.170f, 0.797f};
     m.displayPrimaryBlue = {0.131f, 0.046f};
@@ -300,9 +351,11 @@ VkSurfaceFormatKHR choose_hdr_format(
     std::span<const VkSurfaceFormatKHR> formats, const VkSurfaceCapabilitiesKHR& caps
 ) {
     auto& hdr = g->hdr;
+
     hdr.offered = hdr.colour_spaces && offers_hdr(formats);
     const Output wanted = hdr.colour_spaces ? hdr.asked.wanted : Output::Sdr;
     const SurfaceChoice choice = choose_surface_format(formats, wanted, can_write, nullptr);
+
     hdr.through_float = choice.output != Output::Sdr && !can_store(choice.format.format);
     hdr.direct = (caps.supportedUsageFlags & VK_IMAGE_USAGE_STORAGE_BIT) != 0 && !hdr.through_float;
 #if defined(__APPLE__) && !defined(OPENRAC_IOS)
@@ -314,18 +367,23 @@ VkSurfaceFormatKHR choose_hdr_format(
 #endif
     hdr.made_for = hdr.asked.wanted;
     hdr.shown = choice.output;
+
+    // The player asked for HDR and did not get it, so the log says why.
     if (wanted != Output::Sdr && choice.output == Output::Sdr) {
         log::warn(
             "vulkan: HDR asked for, but the screen offers no HDR format the game can write; SDR"
         );
     }
+
     return choice.format;
 }
 
 void release_hdr_views() {
+    // Each swapchain image's storage view.
     for (VkImageView v : g->hdr.views) {
         vkDestroyImageView(g->device, v, nullptr);
     }
+
     g->hdr.views.clear();
     // Only ever let go with the device idle (a swapchain made again, the context closed).
     g->hdr.staging.reset();
@@ -334,9 +392,12 @@ void release_hdr_views() {
 void hdr_swapchain_made(const VkSurfaceFormatKHR& format) {
     release_hdr_views();
     auto& hdr = g->hdr;
+
+    // An SDR swapchain needs no views and no image of the pass's own.
     if (hdr.shown == Output::Sdr) {
         return;
     }
+
     // Images that cannot be stored to: the pass writes one of its own, copied (or blitted) into
     // each.
     if (!hdr.direct) {
@@ -354,27 +415,37 @@ void hdr_swapchain_made(const VkSurfaceFormatKHR& format) {
             VK_SAMPLE_COUNT_1_BIT,
             VK_IMAGE_USAGE_STORAGE_BIT
         );
+
+        // Without its image the pass cannot run, so the swapchain shows SDR.
         if (!hdr.staging) {
             hdr.shown = Output::Sdr;
             return;
         }
     }
+
     // A view of each swapchain image for the pass's writes, when they can be storage images.
     const std::vector<VkImage> none;
+
+    // Only images the pass writes directly get a view; a staged pass needs none.
     for (VkImage image : hdr.direct ? g->swapchain_images : none) {
         VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+
         info.image = image;
         info.viewType = VK_IMAGE_VIEW_TYPE_2D;
         info.format = format.format;
         info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         VkImageView view = VK_NULL_HANDLE;
+
+        // A missing view leaves an image the pass cannot write, so the whole swapchain shows SDR.
         if (!check(vkCreateImageView(g->device, &info, nullptr, &view), "an HDR screen view")) {
             release_hdr_views();
             hdr.shown = Output::Sdr;
             return;
         }
+
         hdr.views.push_back(view);
     }
+
     set_metadata();
     log::info(
         "vulkan: HDR output {} at {:.0f} nits paper white (peak {:.0f}){}",
@@ -398,14 +469,19 @@ bool hdr_encode_into(VkCommandBuffer cmd, std::uint32_t index) {
     const VkImage screen = g->swapchain_images[index];
     const VkExtent2D extent = g->swapchain_extent;
     Image* staging = hdr.direct ? nullptr : hdr.staging.get();
+
     const VkImageView view = hdr.direct
                                  ? (index < hdr.views.size() ? hdr.views[index] : VK_NULL_HANDLE)
                                  : (staging ? sample_view(*staging, 0, 0) : VK_NULL_HANDLE);
     const VkDescriptorSet set = prepare_encode(view, hdr.shown);
+
+    // No set means no pass: the caller presents the SDR way.
     if (!set) {
         return false;
     }
+
     Image destination;
+
     destination.image = screen;
     const auto result = record_presentation(
         cmd,
@@ -415,9 +491,12 @@ bool hdr_encode_into(VkCommandBuffer cmd, std::uint32_t index) {
         [&] { copy_encoded(cmd, staging->image, screen, extent); },
         {staging, [&] { encode(cmd, set, extent, hdr.asked.levels); }}
     );
+
+    // A failed recording leaves the command buffer unusable, so it throws.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     return true;
 }
 
@@ -425,17 +504,24 @@ bool hdr_encode_into(VkCommandBuffer cmd, std::uint32_t index) {
 
 void set_hdr(const HdrRequest& request) {
     using namespace detail;
+
+    // Nothing to do before the backend is up.
     if (!active()) {
         return;
     }
+
     auto& hdr = g->hdr;
     const bool same = hdr.asked == request;
+
     const bool same_metadata = hdr.asked.levels.paper_white == request.levels.paper_white
                                && hdr.asked.levels.peak == request.levels.peak;
     hdr.asked = request;
+
+    // An unchanged request, or a surface with no HDR colour spaces, needs nothing more.
     if (same || !hdr.colour_spaces) {
         return;
     }
+
     // A new kind needs a new swapchain. New levels need new constants, and new metadata unless
     // only the look changed.
     if (request.wanted != hdr.made_for) {
@@ -462,9 +548,13 @@ bool hdr_frame() {
 
 void clamp_colour_writes(unsigned framebuffer) {
     using namespace detail;
+
+    // Only the default framebuffer is shown; a framebuffer of the game's own keeps its writes.
     if (!active() || framebuffer == 0) {
         return;
     }
+
+    // The framebuffer may have no colour image.
     if (Image* colour = target_of(framebuffer).colour) {
         colour->clamp_writes = true;
     }
@@ -485,6 +575,7 @@ bool test_encode_picture(
     using hdr::Output;
     const bool pq = output == Output::Hdr10;
     const bool blit = g->hdr.through_float;
+
     const Format format{
         pq ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R16G16B16A16_SFLOAT,
         VK_IMAGE_ASPECT_COLOR_BIT,
@@ -492,31 +583,43 @@ bool test_encode_picture(
     };
     const ImagePtr screen =
         make_image(format, width, height, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_STORAGE_BIT);
+
+    // Without the screen image there is nothing to test.
     if (!screen) {
         return false;
     }
+
     ImagePtr staging;
+
+    // The pass writes an image of its own when the test asks for it or the screen needs a blit.
     if (staged || blit) {
         const Format staging_format =
             blit ? Format{VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT, 8} : format;
         staging = make_image(
             staging_format, width, height, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_STORAGE_BIT
         );
+
+        // Without it the test cannot run; free the screen image too.
         if (!staging) {
             retire(screen);
             return false;
         }
     }
+
     const auto bytes = static_cast<VkDeviceSize>(width) * height * format.bytes;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+
     info.size = bytes;
     info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo alloc{};
+
     alloc.usage = VMA_MEMORY_USAGE_AUTO;
     alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VkBuffer buffer = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     VmaAllocationInfo got{};
+
+    // Without the read-back buffer the test cannot run; free its images.
     if (!check(
             vmaCreateBuffer(g->allocator, &info, &alloc, &buffer, &allocation, &got), "a read-back"
         )) {
@@ -524,9 +627,11 @@ bool test_encode_picture(
         retire(screen);
         return false;
     }
+
     VkCommandBuffer cmd = cmd_for(screen.get(), true);
     const VkExtent2D extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
     const auto set = prepare_encode(sample_view(staging ? *staging : *screen, 0, 0), output);
+
     const bool encoded = set
                          && record_presentation(
                              cmd,
@@ -536,22 +641,31 @@ bool test_encode_picture(
                              [&] { copy_encoded(cmd, staging->image, screen->image, extent); },
                              {staging.get(), [&] { encode(cmd, set, extent, levels); }}
                          );
+
+    // Read the screen image back only when the pass was recorded.
     if (encoded) {
         VkBufferImageCopy copy{};
+
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         copy.imageExtent = {extent.width, extent.height, 1};
         GraphImmediateWork::read_image(cmd, *screen, {buffer, 0, bytes}, copy);
         count_command(Command::Copy);
     }
+
     flush_and_wait();
+
+    // Copy the bytes out only when the pass ran.
     if (encoded) {
         vmaInvalidateAllocation(g->allocator, allocation, 0, VK_WHOLE_SIZE);
         const auto* from = static_cast<const std::uint8_t*>(got.pMappedData);
+
         out.assign(from, from + bytes);
     }
+
     vmaDestroyBuffer(g->allocator, buffer, allocation);
     retire(staging);
     retire(screen);
+
     return encoded;
 }
 
@@ -569,25 +683,37 @@ bool test_hdr_encode(
 ) {
     using namespace detail;
     using hdr::Output;
+
+    // The test needs a backend, an HDR kind and a picture to encode.
     if (!active() || output == Output::Sdr || !g->default_colour) {
         return false;
     }
+
     end_rendering();
     // Use `source`'s picture instead of the default one for this pass. Not owned: the
     // framebuffer keeps it.
     Image* const picture = source != 0 ? target_of(source).colour : nullptr;
+
+    // A `source` that has no colour image cannot be tested.
     if (source != 0 && picture == nullptr) {
         return false;
     }
+
     ImagePtr default_colour = g->default_colour;
+
+    // Borrow `source`'s picture as the default one until the test is done.
     if (picture != nullptr) {
         g->default_colour = ImagePtr(ImagePtr{}, picture);
     }
+
     const bool was_float = g->hdr.through_float;
+
     g->hdr.through_float = through_float;
     const bool encoded = test_encode_picture(output, levels, width, height, out, staged);
+
     g->hdr.through_float = was_float;
     g->default_colour = std::move(default_colour);
+
     return encoded;
 }
 

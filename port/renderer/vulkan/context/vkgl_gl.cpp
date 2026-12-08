@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The GL functions renderer/gl/gl.h's table holds (vkgl_internal.h): state, textures, buffers, vertex
-// arrays, draws, samplers and framebuffers. Shader/program entry points live in gl_program.cpp.
+// The GL functions renderer/gl/gl.h's table holds (vkgl_internal.h): state, textures, buffers,
+// vertex arrays, draws, samplers and framebuffers. Shader/program entry points live in
+// gl_program.cpp.
 // get_proc (vkgl.h) hands the shared GL table its entries by name.
 
 #include <algorithm>
@@ -45,6 +46,8 @@ namespace {
 const GLubyte* VKGL get_string(GLenum name) {
     static const char vendor[] = "OpenRAC";
     static const char glsl[] = "4.10";
+
+    // The strings the game asks for; any other name is an error, as in GL.
     switch (name) {
         case GL_VENDOR:
             return reinterpret_cast<const GLubyte*>(vendor);
@@ -72,21 +75,28 @@ std::array<const char*, 5> gl_extensions() {
 }
 
 const GLubyte* VKGL get_stringi(GLenum, GLuint index) {
+    // The index counts only the extensions this device supports.
     for (const char* extension : gl_extensions()) {
+        // The device lacks this one, so it takes no index.
         if (extension == nullptr) {
             continue;
         }
 
+        // This is the extension the index names.
         if (index == 0) {
             return reinterpret_cast<const GLubyte*>(extension);
         }
+
         --index;
     }
+
     return nullptr;
 }
 
 void VKGL get_integerv(GLenum name, GLint* data) {
     const VkPhysicalDeviceLimits& l = g->properties.limits;
+
+    // The limits and state the game queries; names it does not use read 0.
     switch (name) {
         case GL_MAX_TEXTURE_SIZE:
             *data = static_cast<GLint>(l.maxImageDimension2D);
@@ -98,12 +108,16 @@ void VKGL get_integerv(GLenum name, GLint* data) {
             const VkSampleCountFlags counts =
                 l.framebufferColorSampleCounts & l.framebufferDepthSampleCounts;
             GLint most = 1;
+
+            // The most samples both colour and depth attachments allow, from 64 down.
             for (GLint c = 64; c > 1; c >>= 1) {
+                // The device allows this count.
                 if ((counts & static_cast<VkSampleCountFlags>(c)) != 0) {
                     most = c;
                     break;
                 }
             }
+
             *data = most;
             return;
         }
@@ -154,11 +168,14 @@ void VKGL get_integerv(GLenum name, GLint* data) {
 }
 
 void VKGL get_floatv(GLenum name, GLfloat* data) {
+    // Anisotropy is the one float limit; every other name is read as an integer.
     if (name == GL_MAX_TEXTURE_MAX_ANISOTROPY) {
         *data = g->features.samplerAnisotropy ? g->properties.limits.maxSamplerAnisotropy : 1.0f;
         return;
     }
+
     GLint v = 0;
+
     get_integerv(name, &v);
     *data = static_cast<GLfloat>(v);
 }
@@ -169,6 +186,8 @@ GLenum VKGL get_error() {
 
 void enable_cap(GLenum cap, bool on) {
     State& s = g->state;
+
+    // The capabilities the renderer keeps state for.
     switch (cap) {
         case GL_BLEND:
             s.blend = on;
@@ -252,6 +271,7 @@ void VKGL colour_mask(GLboolean r, GLboolean gr, GLboolean b, GLboolean a) {
 
 void VKGL blend_func_separate(GLenum sr, GLenum dr, GLenum sa, GLenum da) {
     State& s = g->state;
+
     s.blend_src_rgb = sr;
     s.blend_dst_rgb = dr;
     s.blend_src_a = sa;
@@ -287,6 +307,7 @@ void VKGL polygon_mode(GLenum, GLenum mode) {
 }
 
 void VKGL pixel_store(GLenum name, GLint value) {
+    // The pixel store parameters the renderer reads; others are ignored.
     switch (name) {
         case GL_UNPACK_ALIGNMENT:
             g->state.unpack_alignment = value;
@@ -311,12 +332,17 @@ static float half_to_float(std::uint16_t h) {
     const int exponent = (h >> 10) & 0x1F;
     const int mantissa = h & 0x3FF;
     const float sign = (h & 0x8000) != 0 ? -1.0f : 1.0f;
+
+    // A zero exponent is a subnormal or zero: the mantissa scaled by 2 to the power -24.
     if (exponent == 0) {
         return sign * std::ldexp(static_cast<float>(mantissa), -24);
     }
+
+    // The largest exponent is infinity, or NaN when the mantissa is not zero.
     if (exponent == 31) {
         return mantissa != 0 ? NAN : sign * INFINITY;
     }
+
     return sign * std::ldexp(1.0f + static_cast<float>(mantissa) / 1024.0f, exponent - 15);
 }
 
@@ -326,43 +352,60 @@ read_pixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, 
     // A float frame (an HDR one) is read as bytes, clamped as an 8-bit one's would be, or as
     // floats (GL_FLOAT).
     const bool half = image != nullptr && image->format == VK_FORMAT_R16G16B16A16_SFLOAT;
+
+    // Only RGBA from a single-sample frame, as bytes, or as floats from a half float frame.
     if (image == nullptr || w <= 0 || h <= 0 || format != GL_RGBA
         || (type != GL_UNSIGNED_BYTE && !(half && type == GL_FLOAT))
         || image->samples != VK_SAMPLE_COUNT_1_BIT) {
         fail(kGlInvalidEnum);
         return;
     }
+
     const std::size_t texel = half ? 8 : 4;                   // in the image
     const std::size_t out_texel = type == GL_FLOAT ? 16 : 4;  // in `pixels`
     const int x0 = std::clamp(x, 0, image->width), y0 = std::clamp(y, 0, image->height);
     const int x1 = std::clamp(x + w, x0, image->width), y1 = std::clamp(y + h, y0, image->height);
+
+    // Nothing of the rectangle lies inside the image.
     if (x1 <= x0 || y1 <= y0) {
         return;
     }
+
     const int cw = x1 - x0, ch = y1 - y0;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+
     info.size = static_cast<VkDeviceSize>(cw) * static_cast<VkDeviceSize>(ch) * texel;
     info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo alloc{};
+
     alloc.usage = VMA_MEMORY_USAGE_AUTO;
     alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VkBuffer buffer = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     VmaAllocationInfo got{};
+
+    // Without the read-back buffer there is nowhere to copy the pixels to.
     if (!check(
             vmaCreateBuffer(g->allocator, &info, &alloc, &buffer, &allocation, &got),
             "a read-back buffer"
         )) {
         return;
     }
+
+    // The screen's frame is read from its present copy.
     if (image == g->default_colour.get()) {
         make_present_copy();
     }
+
     VkCommandBuffer cmd = cmd_for(image, true);
     VkBufferImageCopy copy{};
+
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.imageOffset = {x0, y0, 0};
     copy.imageExtent = {static_cast<std::uint32_t>(cw), static_cast<std::uint32_t>(ch), 1};
+
+    // The graph may refuse the read; the buffer is freed once the GPU is done, and GL gets an
+    // error.
     try {
         GraphImmediateWork::read_image(cmd, *image, {buffer, 0, info.size}, copy);
     } catch (const std::runtime_error&) {
@@ -370,6 +413,7 @@ read_pixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, 
         fail(kGlInvalidOperation);
         return;
     }
+
     count_copy(copy.imageExtent.width, copy.imageExtent.height);
     flush_and_wait();
     vmaInvalidateAllocation(g->allocator, allocation, 0, VK_WHOLE_SIZE);
@@ -378,18 +422,27 @@ read_pixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, 
     const std::size_t pitch = (static_cast<std::size_t>(w) * out_texel + align - 1) / align * align;
     const auto* src = static_cast<const std::uint8_t*>(got.pMappedData);
     auto* dst = static_cast<std::uint8_t*>(pixels);
+
+    // Copy each row into `pixels` at the place GL's rectangle and pack alignment put it.
     for (int row = 0; row < ch; ++row) {
         std::uint8_t* to = dst + pitch * static_cast<std::size_t>(row + (y0 - y))
                            + static_cast<std::size_t>(x0 - x) * out_texel;
         const std::uint8_t* from = src + static_cast<std::size_t>(row) * cw * texel;
+
+        // An 8-bit frame's rows are already in the layout GL asks for.
         if (!half) {
             std::memcpy(to, from, static_cast<std::size_t>(cw) * 4);
             continue;
         }
+
+        // Each half float channel becomes a float or a clamped byte.
         for (std::size_t n = 0; n < static_cast<std::size_t>(cw) * 4; ++n) {
             std::uint16_t bits = 0;
+
             std::memcpy(&bits, from + n * 2, 2);
             const float value = half_to_float(bits);
+
+            // GL_FLOAT keeps the value; bytes are clamped to 0 to 1 and scaled to 255.
             if (type == GL_FLOAT) {
                 std::memcpy(to + n * 4, &value, 4);
             } else {
@@ -398,12 +451,15 @@ read_pixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, 
             }
         }
     }
+
     vmaDestroyBuffer(g->allocator, buffer, allocation);
 }
 
 Texture* bound_texture(GLenum target) {
     const State& s = g->state;
     const std::size_t unit = s.active_unit;
+
+    // The texture bound to the active unit for this target.
     switch (target) {
         case GL_TEXTURE_2D:
             return g->textures.find(s.unit_2d[unit]);
@@ -421,34 +477,45 @@ void VKGL copy_tex_sub_image(
 ) {
     Texture* t = bound_texture(target);
     Image* from = read_image();
+
+    // Nothing to copy without both images, an empty rectangle, or from a multisampled frame.
     if (t == nullptr || !t->image || from == nullptr || w <= 0 || h <= 0
         || from->samples != VK_SAMPLE_COUNT_1_BIT) {
         return;
     }
+
     Image& to = *t->image;
     // Clipped to both images, as GL leaves what lies outside the source undefined.
     const int sx = std::max(x, 0), sy = std::max(y, 0);
     const int dx = xoff + (sx - x), dy = yoff + (sy - y);
     const int cw = std::min({w - (sx - x), from->width - sx, (to.width >> level) - dx});
     const int ch = std::min({h - (sy - y), from->height - sy, (to.height >> level) - dy});
+
+    // The clipped rectangle is empty or falls outside the target level.
     if (cw <= 0 || ch <= 0 || dx < 0 || dy < 0 || level >= to.levels) {
         return;
     }
+
     VkCommandBuffer cmd = cmd_for(from, true);
+
     to.touched = g->recording;
     barrier(cmd, *from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     barrier(cmd, to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageCopy copy{};
+
     copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copy.srcOffset = {sx, sy, 0};
     copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, static_cast<std::uint32_t>(level), 0, 1};
     copy.dstOffset = {dx, dy, 0};
     copy.extent = {static_cast<std::uint32_t>(cw), static_cast<std::uint32_t>(ch), 1};
+
+    // Images of one format are copied; images of two formats go through a blit, which converts.
     if (from->format == to.format) {
         GraphImmediateWork::copy_image(cmd, *from, to, std::span{&copy, 1});
         count_copy(copy.extent.width, copy.extent.height);
     } else {
         VkImageBlit blit{};
+
         blit.srcSubresource = copy.srcSubresource;
         blit.srcOffsets[0] = {sx, sy, 0};
         blit.srcOffsets[1] = {sx + cw, sy + ch, 1};
@@ -465,22 +532,31 @@ void VKGL finish() {
 }
 
 void VKGL gen_textures(GLsizei n, GLuint* names) {
+    // Each name is a new, empty texture.
     for (GLsizei i = 0; i < n; ++i) {
         names[i] = g->textures.add();
     }
 }
 
 void VKGL delete_textures(GLsizei n, const GLuint* names) {
+    // Delete each named texture and unbind it from every unit.
     for (GLsizei i = 0; i < n; ++i) {
         auto it = g->textures.objects.find(names[i]);
+
+        // A name that is no texture is skipped, as in GL.
         if (it == g->textures.objects.end()) {
             continue;
         }
+
         retire(std::move(it->second.image));
         g->textures.objects.erase(it);
+
+        // Unbind the name from the units' 2D slots.
         for (GLuint& b : g->state.unit_2d) {
             b = b == names[i] ? 0 : b;
         }
+
+        // And from the units' buffer texture slots.
         for (GLuint& b : g->state.unit_buffer) {
             b = b == names[i] ? 0 : b;
         }
@@ -490,9 +566,13 @@ void VKGL delete_textures(GLsizei n, const GLuint* names) {
 void VKGL bind_texture(GLenum target, GLuint name) {
     State& s = g->state;
     const std::size_t unit = s.active_unit;
+
+    // A texture takes the target it is first bound to.
     if (Texture* t = g->textures.find(name); t != nullptr && t->target == 0) {
         t->target = target;
     }
+
+    // Record the name in the active unit's slot for the target.
     switch (target) {
         case GL_TEXTURE_2D:
             s.unit_2d[unit] = name;
@@ -524,52 +604,76 @@ void VKGL tex_image_2d(
     const void* pixels
 ) {
     Texture* t = bound_texture(target);
+
+    // No texture is bound, or the size or level is impossible; GL leaves this as it is.
     if (t == nullptr || w <= 0 || h <= 0 || level < 0) {
         return;
     }
+
     // Shifting an int by its width is undefined, even when the requested mip does not exist.
     if (level >= std::numeric_limits<unsigned>::digits || !image_extent_valid(w, h)) {
         fail(kGlInvalidValue);
         return;
     }
+
     const Format f = format_of(static_cast<GLenum>(internal));
+
+    // The internal format is one this renderer has no Vulkan format for.
     if (f.vk == VK_FORMAT_UNDEFINED) {
         fail(kGlInvalidEnum);
         return;
     }
+
     prepare_frame();
+
+    // Level 0 sets the texture's size and format; a later level must fit the chain level 0 began.
     if (level == 0) {
         Image* old = t->image.get();
+
         const bool same =
             old != nullptr && old->width == w && old->height == h && old->format == f.vk;
+
         // Its contents replaced where nothing has drawn with it yet; a new image where something
         // has (what was recorded keeps the old one), unless levels past the first must be kept.
         if (!same || (old->touched == g->recording && old->levels == 1)) {
             retire(std::move(t->image));
             t->image = make_image(f, w, h, same ? old->levels : 1, VK_SAMPLE_COUNT_1_BIT);
         }
+
         t->internal = static_cast<GLenum>(internal);
     } else {
+        // A later level needs level 0 first and must be the size its place in the chain gives.
         if (!t->image || std::max(t->image->width >> level, 1) != w
             || std::max(t->image->height >> level, 1) != h) {
             return;  // a level that does not belong to the first one's chain
         }
+
+        // The image has only level 0 so far: grow it a full chain of levels.
         if (t->image->levels <= level) {
             t->image = with_chain(t->image);
         }
+
+        // The device could not make the chain.
         if (t->image->levels <= level) {
             return;
         }
     }
+
+    // A call with no pixels only sizes the texture.
     if (!t->image || pixels == nullptr) {
         return;
     }
+
     Image& image = *t->image;
     const Slice staged = stage_pixels(f, w, h, format, type, pixels);
+
+    // Nothing was staged, so there is nothing to copy.
     if (staged.data == nullptr) {
         return;
     }
+
     VkCommandBuffer cmd = cmd_for(&image);
+
     copy_to_image(cmd, image, staged, level, 0, 0, w, h);
     barrier(cmd, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
@@ -579,11 +683,13 @@ std::size_t compressed_bytes(GLenum format, int width, int height) {
     const int side = format == GL_COMPRESSED_RGBA_ASTC_8x8_KHR ? 8 : 4;
     // BC1 (DXT1) packs a 4x4 block in 8 bytes; every other block format here in 16.
     const std::size_t block = format == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 8 : 16;
+
     return std::size_t((width + side - 1) / side) * ((height + side - 1) / side) * block;
 }
 
 // The block formats compressed_tex_image_2d takes: probe atlases and texture pack pictures.
 bool takes_compressed(GLenum internal) {
+    // The internal formats that are block compressed.
     switch (internal) {
         case GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT:
         case GL_COMPRESSED_RGBA_ASTC_8x8_KHR:
@@ -613,11 +719,15 @@ void VKGL compressed_tex_image_2d(
 ) {
     Texture* texture = bound_texture(target);
     const Format format = format_of(internal);
+
     // Bounds also make the compressed block-count arithmetic safe.
     if (!image_extent_valid(width, height)) {
         fail(kGlInvalidValue);
         return;
     }
+
+    // The texture, level, border, format and byte count must all describe one valid compressed
+    // image.
     if (!texture || level < 0 || level >= std::numeric_limits<unsigned>::digits || border != 0
         || width <= 0 || height <= 0 || !takes_compressed(internal)
         || format.vk == VK_FORMAT_UNDEFINED || size < 0
@@ -625,7 +735,10 @@ void VKGL compressed_tex_image_2d(
         fail(kGlInvalidEnum);
         return;
     }
+
     prepare_frame();
+
+    // Level 0 makes a new image; a later level is copied into the chain level 0 began.
     if (level == 0) {
         retire(std::move(texture->image));
         texture->image = make_image(format, width, height, 1, VK_SAMPLE_COUNT_1_BIT);
@@ -638,22 +751,33 @@ void VKGL compressed_tex_image_2d(
             fail(kGlInvalidOperation);
             return;
         }
+
+        // The image has only level 0 so far: grow it a full chain of levels.
         if (texture->image->levels <= level) {
             texture->image = with_chain(texture->image);
         }
+
+        // The device could not make the chain.
         if (texture->image->levels <= level) {
             return;
         }
     }
+
+    // A call with no pixels only allocates the texture.
     if (!texture->image || !pixels) {
         return;
     }
+
     const auto staged = stage_compressed_pixels(pixels, static_cast<VkDeviceSize>(size));
+
+    // Nothing was staged, so there is nothing to copy.
     if (!staged.data) {
         return;
     }
+
     auto& image = *texture->image;
     const auto command = cmd_for(&image);
+
     copy_to_image(command, image, staged, level, 0, 0, width, height);
     barrier(command, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     g->submission.texture_upload_bytes += static_cast<std::uint64_t>(size);
@@ -673,6 +797,9 @@ void VKGL compressed_tex_sub_image_2d(
 ) {
     Texture* texture = bound_texture(target);
     const int side = internal == GL_COMPRESSED_RGBA_ASTC_8x8_KHR ? 8 : 4;
+
+    // Only level 0 of a BPTC or ASTC atlas, at whole blocks inside the image, with the exact byte
+    // count.
     if (!texture || !texture->image || !pixels || level != 0 || internal != texture->internal
         || (internal != GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT
             && internal != GL_COMPRESSED_RGBA_ASTC_8x8_KHR
@@ -686,12 +813,17 @@ void VKGL compressed_tex_sub_image_2d(
         fail(kGlInvalidEnum);
         return;
     }
+
     const auto staged = stage_compressed_pixels(pixels, static_cast<VkDeviceSize>(size));
+
+    // Nothing was staged, so there is nothing to copy.
     if (!staged.data) {
         return;
     }
+
     auto& image = *texture->image;
     const auto command = cmd_for(&image);
+
     copy_to_image(command, image, staged, 0, x, y, width, height);
     barrier(command, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     g->submission.texture_upload_bytes += static_cast<std::uint64_t>(size);
@@ -709,27 +841,39 @@ void VKGL tex_sub_image_2d(
     const void* pixels
 ) {
     Texture* t = bound_texture(target);
+
+    // The texture must hold an image with this level, and there must be pixels to copy.
     if (t == nullptr || !t->image || pixels == nullptr || w <= 0 || h <= 0
         || level >= t->image->levels) {
         return;
     }
+
     Image& image = *t->image;
     const Format f{image.format, image.aspect, format_of(t->internal).bytes};
+
+    // The rectangle must lie inside the level.
     if (x < 0 || y < 0 || x + w > std::max(image.width >> level, 1)
         || y + h > std::max(image.height >> level, 1)) {
         return;
     }
+
     const Slice staged = stage_pixels(f, w, h, format, type, pixels);
+
+    // Nothing was staged, so there is nothing to copy.
     if (staged.data == nullptr) {
         return;
     }
+
     VkCommandBuffer cmd = cmd_for(&image);
+
     copy_to_image(cmd, image, staged, level, x, y, w, h);
     barrier(cmd, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 void set_param(SamplerParams& p, int* base, int* max, GLenum name, float value) {
     const GLenum e = static_cast<GLenum>(value);
+
+    // Store the sampler parameter GL names; a parameter the renderer does not use is dropped.
     switch (name) {
         case GL_TEXTURE_MIN_FILTER:
             p.min = e;
@@ -747,14 +891,18 @@ void set_param(SamplerParams& p, int* base, int* max, GLenum name, float value) 
             p.anisotropy = value;
             break;
         case wgl::GL_TEXTURE_BASE_LEVEL:
+            // Sampler objects have no level range, so they pass no place for it.
             if (base != nullptr) {
                 *base = static_cast<int>(value);
             }
+
             break;
         case GL_TEXTURE_MAX_LEVEL:
+            // Sampler objects have no level range, so they pass no place for it.
             if (max != nullptr) {
                 *max = static_cast<int>(value);
             }
+
             break;
         default:
             break;
@@ -762,12 +910,14 @@ void set_param(SamplerParams& p, int* base, int* max, GLenum name, float value) 
 }
 
 void VKGL tex_parameter_i(GLenum target, GLenum name, GLint value) {
+    // With no texture bound the call does nothing.
     if (Texture* t = bound_texture(target)) {
         set_param(t->params, &t->base_level, &t->max_level, name, static_cast<float>(value));
     }
 }
 
 void VKGL tex_parameter_f(GLenum target, GLenum name, GLfloat value) {
+    // With no texture bound the call does nothing.
     if (Texture* t = bound_texture(target)) {
         set_param(t->params, &t->base_level, &t->max_level, name, value);
     }
@@ -775,24 +925,33 @@ void VKGL tex_parameter_f(GLenum target, GLenum name, GLfloat value) {
 
 void VKGL generate_mipmap(GLenum target) {
     Texture* t = bound_texture(target);
+
+    // No texture bound, or it holds no image yet.
     if (t == nullptr || !t->image) {
         return;
     }
+
     t->image = with_chain(t->image);
+
+    // The device made the chain; fill its levels from level 0.
     if (t->image->levels > 1) {
         generate_mipmaps(*t->image);
     }
 }
 
 void VKGL gen_buffers(GLsizei n, GLuint* names) {
+    // Each name is a new, empty buffer.
     for (GLsizei i = 0; i < n; ++i) {
         names[i] = g->buffers.add();
     }
 }
 
 void VKGL delete_buffers(GLsizei n, const GLuint* names) {
+    // Delete each named buffer; a name that is no buffer is skipped.
     for (GLsizei i = 0; i < n; ++i) {
         auto it = g->buffers.objects.find(names[i]);
+
+        // The name is a buffer: drop its mirror from the count and free it.
         if (it != g->buffers.objects.end()) {
             g->submission.cpu_mirror_bytes -= it->second.data.size();
             destroy_buffer(it->second);
@@ -803,6 +962,8 @@ void VKGL delete_buffers(GLsizei n, const GLuint* names) {
 
 GLuint* buffer_binding(GLenum target) {
     State& s = g->state;
+
+    // The binding point each target writes to; the element buffer is the vertex array's.
     switch (target) {
         case GL_ARRAY_BUFFER:
             return &s.array_buffer;
@@ -821,6 +982,8 @@ GLuint* buffer_binding(GLenum target) {
 
 void mark_storage(Buffer& buffer) {
     buffer.storage = true;
+
+    // A buffer the renderer owns is noted as one shaders may write.
     if (const auto owned = g->owned_buffer_writable.find(buffer.own);
         owned != g->owned_buffer_writable.end()) {
         owned->second = true;
@@ -828,11 +991,15 @@ void mark_storage(Buffer& buffer) {
 }
 
 void VKGL bind_buffer(GLenum target, GLuint name) {
+    // A buffer bound for storage is marked, so it is made writable by shaders.
     if (target == GL_SHADER_STORAGE_BUFFER) {
+        // Only a name that is a buffer.
         if (auto* b = g->buffers.find(name)) {
             mark_storage(*b);
         }
     }
+
+    // A target with no binding point is ignored.
     if (GLuint* b = buffer_binding(target)) {
         *b = name;
     }
@@ -851,39 +1018,51 @@ bool is_static_usage(GLenum usage) {
 void VKGL buffer_data(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
     GLuint* binding = buffer_binding(target);
     Buffer* b = binding != nullptr ? g->buffers.find(*binding) : nullptr;
+
+    // No buffer bound, or a negative size.
     if (b == nullptr || size < 0) {
         return;
     }
+
     g->submission.cpu_mirror_bytes -= b->data.size();
     const bool direct =
         data != nullptr && size > 0
         && renderer::render_opt::enabled(renderer::render_opt::Opt::VkBufferDirectFill);
+
+    // With direct fill, the CPU mirror is filled from the bytes at once; else zeroed, then copied.
     if (direct) {
         const auto* bytes = static_cast<const std::uint8_t*>(data);
+
         b->data.assign(bytes, bytes + size);
     } else {
         b->data.assign(static_cast<std::size_t>(size), 0);
         g->submission.buffer_zero_fill_bytes += static_cast<std::uint64_t>(size);
     }
+
     g->submission.cpu_mirror_bytes += b->data.size();
     b->size = b->data.size();
     b->static_hint = is_static_usage(usage);
     b->rewritten = false;
     b->mirror_freed = false;
     b->staged = nullptr;
+
+    // Copy the bytes into the zeroed mirror.
     if (!direct && data != nullptr && size > 0) {
         std::memcpy(b->data.data(), data, static_cast<std::size_t>(size));
     }
+
     changed(*b);
 }
 
 void VKGL buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
     GLuint* binding = buffer_binding(target);
     Buffer* b = binding != nullptr ? g->buffers.find(*binding) : nullptr;
+
     // An empty update needs no source bytes and preserves the buffer.
     if (size == 0) {
         return;
     }
+
     // Subtraction checks the range without overflowing offset + size on malformed input.
     if (b == nullptr || offset < 0 || size <= 0 || data == nullptr
         || static_cast<std::size_t>(offset) > b->size
@@ -892,12 +1071,14 @@ void VKGL buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr size, const
         return;
     }
 
+    // A whole replacement with direct fill takes the new bytes without reading the old ones.
     if (offset == 0 && static_cast<std::size_t>(size) == b->size
         && renderer::render_opt::enabled(renderer::render_opt::Opt::VkBufferDirectFill)) {
-        // No old byte survives a complete replacement. In particular, do not recover
-        // a discarded CPU mirror from device memory just to overwrite it immediately.
+        // No old byte survives a complete replacement. In particular, do not recover a discarded
+        // CPU mirror from device memory only to overwrite it at once.
         g->submission.cpu_mirror_bytes -= b->data.size();
         const auto* bytes = static_cast<const std::uint8_t*>(data);
+
         b->data.assign(bytes, bytes + size);
         g->submission.cpu_mirror_bytes += b->data.size();
         b->keep_mirror = b->keep_mirror || b->mirror_freed;
@@ -907,19 +1088,24 @@ void VKGL buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr size, const
         buffer_bytes(*b);
         std::memcpy(b->data.data() + offset, data, static_cast<std::size_t>(size));
     }
+
     b->rewritten = true;
     changed(*b);
 }
 
 void VKGL gen_vertex_arrays(GLsizei n, GLuint* names) {
+    // Each name is a new vertex array.
     for (GLsizei i = 0; i < n; ++i) {
         names[i] = g->vertex_arrays.add();
     }
 }
 
 void VKGL delete_vertex_arrays(GLsizei n, const GLuint* names) {
+    // Delete each named vertex array.
     for (GLsizei i = 0; i < n; ++i) {
         g->vertex_arrays.objects.erase(names[i]);
+
+        // A deleted vertex array that is bound leaves the default one bound.
         if (g->state.vertex_array == names[i]) {
             g->state.vertex_array = 0;
         }
@@ -931,6 +1117,7 @@ void VKGL bind_vertex_array(GLuint name) {
 }
 
 void VKGL enable_vertex_attrib_array(GLuint index) {
+    // An index past the attribute count is ignored.
     if (index < kAttributes) {
         vertex_array().attributes[index].enabled = true;
     }
@@ -939,10 +1126,13 @@ void VKGL enable_vertex_attrib_array(GLuint index) {
 void VKGL vertex_attrib_pointer(
     GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void* pointer
 ) {
+    // An index past the attribute count is ignored.
     if (index >= kAttributes) {
         return;
     }
+
     Attribute& a = vertex_array().attributes[index];
+
     a.size = size;
     a.type = type;
     a.normalized = normalized != GL_FALSE;
@@ -957,14 +1147,18 @@ void VKGL vertex_attrib_i_pointer(
     GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer
 ) {
     vertex_attrib_pointer(index, size, type, GL_FALSE, stride, pointer);
+
+    // The same as vertex_attrib_pointer, then marked as integer.
     if (index < kAttributes) {
         Attribute& a = vertex_array().attributes[index];
+
         a.integer = true;
         a.format = vertex_format(a.type, a.size, a.normalized, a.integer);
     }
 }
 
 void VKGL vertex_attrib_divisor(GLuint index, GLuint divisor) {
+    // An index past the attribute count is ignored.
     if (index < kAttributes) {
         vertex_array().attributes[index].divisor = divisor;
     }
@@ -989,12 +1183,17 @@ void VKGL draw_elements_instanced(
 }
 
 void VKGL bind_buffer_base(GLenum target, GLuint index, GLuint buffer) {
+    // A storage binding point also marks its buffer as one shaders may write.
     if (target == GL_SHADER_STORAGE_BUFFER && index < kUniformBindings) {
         g->state.storage_bindings[index] = buffer;
+
+        // Only a name that is a buffer.
         if (auto* b = g->buffers.find(buffer)) {
             mark_storage(*b);
         }
     }
+
+    // A uniform binding point keeps its buffer's CPU mirror.
     if (target == wgl::GL_UNIFORM_BUFFER && index < kUniformBindings) {
         g->state.uniform_bindings[index] = buffer;
 
@@ -1004,12 +1203,15 @@ void VKGL bind_buffer_base(GLenum target, GLuint index, GLuint buffer) {
             b->keep_mirror = true;
         }
     }
+
+    // The generic binding point of the target, when it has one.
     if (GLuint* b = buffer_binding(target)) {
         *b = buffer;
     }
 }
 
 void VKGL tex_buffer(GLenum target, GLenum format, GLuint buffer) {
+    // With no texture bound the call does nothing.
     if (Texture* t = bound_texture(target)) {
         t->buffer = buffer;
         t->buffer_format = format;
@@ -1022,24 +1224,28 @@ tex_image_3d(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLe
 }
 
 void VKGL gen_samplers(GLsizei n, GLuint* names) {
+    // Each name is a new sampler object.
     for (GLsizei i = 0; i < n; ++i) {
         names[i] = g->samplers.add();
     }
 }
 
 void VKGL delete_samplers(GLsizei n, const GLuint* names) {
+    // Delete each named sampler object.
     for (GLsizei i = 0; i < n; ++i) {
         g->samplers.objects.erase(names[i]);
     }
 }
 
 void VKGL bind_sampler(GLuint unit, GLuint sampler) {
+    // A unit past the unit count is ignored.
     if (unit < kUnits) {
         g->state.unit_sampler[unit] = sampler;
     }
 }
 
 void VKGL sampler_parameter_i(GLuint sampler, GLenum name, GLint value) {
+    // A name that is no sampler object is ignored.
     if (SamplerParams* p = g->samplers.find(sampler)) {
         set_param(*p, nullptr, nullptr, name, static_cast<float>(value));
     }
@@ -1053,9 +1259,13 @@ void VKGL stencil_func(GLenum func, GLint ref, GLuint mask) {
 
 void VKGL stencil_op_separate(GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass) {
     const StencilFace f{sfail, dpfail, dppass};
+
+    // GL_FRONT_AND_BACK sets both faces.
     if (face == GL_FRONT || face == GL_FRONT_AND_BACK) {
         g->state.stencil_front = f;
     }
+
+    // GL_FRONT_AND_BACK sets both faces.
     if (face == GL_BACK || face == GL_FRONT_AND_BACK) {
         g->state.stencil_back = f;
     }
@@ -1072,17 +1282,23 @@ void VKGL clear_stencil(GLint s) {
 // ---- Framebuffers ----
 
 void VKGL gen_framebuffers(GLsizei n, GLuint* names) {
+    // Each name is a new framebuffer object.
     for (GLsizei i = 0; i < n; ++i) {
         names[i] = g->framebuffers.add();
     }
 }
 
 void VKGL delete_framebuffers(GLsizei n, const GLuint* names) {
+    // Delete each named framebuffer, leaving the default one bound where it was bound.
     for (GLsizei i = 0; i < n; ++i) {
         g->framebuffers.objects.erase(names[i]);
+
+        // The draw framebuffer was the deleted one.
         if (g->state.draw_framebuffer == names[i]) {
             g->state.draw_framebuffer = 0;
         }
+
+        // The read framebuffer was the deleted one.
         if (g->state.read_framebuffer == names[i]) {
             g->state.read_framebuffer = 0;
         }
@@ -1090,9 +1306,12 @@ void VKGL delete_framebuffers(GLsizei n, const GLuint* names) {
 }
 
 void VKGL bind_framebuffer(GLenum target, GLuint name) {
+    // GL_FRAMEBUFFER binds both the draw and the read framebuffer.
     if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) {
         g->state.draw_framebuffer = name;
     }
+
+    // GL_FRAMEBUFFER binds both the draw and the read framebuffer.
     if (target == GL_FRAMEBUFFER || target == GL_READ_FRAMEBUFFER) {
         g->state.read_framebuffer = name;
     }
@@ -1106,9 +1325,14 @@ Framebuffer* bound_framebuffer(GLenum target) {
 
 void VKGL framebuffer_texture_2d(GLenum target, GLenum attachment, GLenum, GLuint texture, GLint) {
     Framebuffer* fb = bound_framebuffer(target);
+
+    // The default framebuffer's attachments cannot be changed.
     if (fb == nullptr) {
         return;
     }
+
+    // A texture replaces any renderbuffer on the same attachment; depth and depth-stencil share
+    // one.
     if (attachment == GL_COLOR_ATTACHMENT0) {
         fb->colour_texture = texture;
         fb->colour_renderbuffer = 0;
@@ -1120,9 +1344,14 @@ void VKGL framebuffer_texture_2d(GLenum target, GLenum attachment, GLenum, GLuin
 
 void VKGL framebuffer_renderbuffer(GLenum target, GLenum attachment, GLenum, GLuint renderbuffer) {
     Framebuffer* fb = bound_framebuffer(target);
+
+    // The default framebuffer's attachments cannot be changed.
     if (fb == nullptr) {
         return;
     }
+
+    // A renderbuffer replaces any texture on the same attachment; depth and depth-stencil share
+    // one.
     if (attachment == GL_COLOR_ATTACHMENT0) {
         fb->colour_renderbuffer = renderbuffer;
         fb->colour_texture = 0;
@@ -1136,32 +1365,40 @@ GLenum VKGL check_framebuffer_status(GLenum target) {
     constexpr GLenum kIncompleteAttachment = 0x8CD6;
     constexpr GLenum kMissingAttachment = 0x8CD7;
     constexpr GLenum kIncompleteMultisample = 0x8D56;
+
     const Target t = target_of(
         target == GL_READ_FRAMEBUFFER ? g->state.read_framebuffer : g->state.draw_framebuffer
     );
     const auto* framebuffer = bound_framebuffer(target);
+
     // An allocated depth attachment must not conceal a failed colour allocation, or vice versa.
     if (framebuffer
         && (((framebuffer->colour_texture || framebuffer->colour_renderbuffer) && !t.colour)
             || ((framebuffer->depth_texture || framebuffer->depth_renderbuffer) && !t.depth))) {
         return kIncompleteAttachment;
     }
+
     // Vulkan requires all attachments in this renderer's pass to use the same sample count.
     if (t.colour && t.depth && t.colour->samples != t.depth->samples) {
         return kIncompleteMultisample;
     }
+
     return t.colour != nullptr || t.depth != nullptr ? GL_FRAMEBUFFER_COMPLETE : kMissingAttachment;
 }
 
 void VKGL gen_renderbuffers(GLsizei n, GLuint* names) {
+    // Each name is a new renderbuffer.
     for (GLsizei i = 0; i < n; ++i) {
         names[i] = g->renderbuffers.add();
     }
 }
 
 void VKGL delete_renderbuffers(GLsizei n, const GLuint* names) {
+    // Delete each named renderbuffer; a name that is no renderbuffer is skipped.
     for (GLsizei i = 0; i < n; ++i) {
         auto it = g->renderbuffers.objects.find(names[i]);
+
+        // The name is a renderbuffer: its image is freed once the GPU is done with it.
         if (it != g->renderbuffers.objects.end()) {
             retire(std::move(it->second.image));
             g->renderbuffers.objects.erase(it);
@@ -1177,16 +1414,23 @@ void VKGL
 renderbuffer_storage_multisample(GLenum, GLsizei samples, GLenum format, GLsizei w, GLsizei h) {
     Renderbuffer* r = g->renderbuffers.find(g->state.renderbuffer);
     const Format f = format_of(format);
+
+    // No renderbuffer bound, or a format the renderer has no Vulkan format for.
     if (r == nullptr || f.vk == VK_FORMAT_UNDEFINED) {
         return;
     }
+
     VkSampleCountFlagBits count = VK_SAMPLE_COUNT_1_BIT;
+
+    // The largest power of two up to 64 that is not more than the samples asked for.
     for (int c = 64; c > 1; c >>= 1) {
+        // The first count from the top that fits is taken.
         if (samples >= c) {
             count = static_cast<VkSampleCountFlagBits>(c);
             break;
         }
     }
+
     retire(std::move(r->image));
     r->image = make_image(f, w, h, 1, count);
 }
@@ -1201,6 +1445,7 @@ constexpr GLenum kGlDepth = 0x1801;    // GL_DEPTH
 constexpr GLenum kGlStencil = 0x1802;  // GL_STENCIL
 
 void VKGL invalidate_framebuffer(GLenum target, GLsizei count, const GLenum* attachments) {
+    // No list, nothing to invalidate.
     if (attachments == nullptr) {
         return;
     }
@@ -1271,6 +1516,7 @@ ImagePtr colour_owner(GLuint name) {
     }
 
     Renderbuffer* r = g->renderbuffers.find(fb->colour_renderbuffer);
+
     return r != nullptr ? r->image : nullptr;
 }
 
@@ -1292,17 +1538,20 @@ bool hold_present_copy(const std::array<GLint, 8>& r, GLenum filter) {
 
     VkClearColorValue clear{};
 
-    // The rest of the default framebuffer must be one known colour: the pass before only cleared it.
+    // The rest of the default framebuffer must be one known colour: the pass before only cleared
+    // it.
     if (!drop_clear_pass(clear)) {
         return false;
     }
 
     PendingPresent& waiting = g->present_copy;
+
     waiting.pending = true;
     waiting.source = source;
     waiting.region = region;
     waiting.filter = filter == GL_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
     waiting.clear = clear;
+
     return true;
 }
 
@@ -1312,6 +1561,9 @@ bool hold_present_copy(const std::array<GLint, 8>& r, GLenum filter) {
 bool resolve_in_pass(Image& src, Image& dst, const std::array<GLint, 8>& r) {
     const bool whole = r[0] == 0 && r[1] == 0 && r[2] == src.width && r[3] == src.height
                        && r[4] == 0 && r[5] == 0 && r[6] == dst.width && r[7] == dst.height;
+
+    // Only with the option on, for the whole image, from the open pass's multisampled colour into a
+    // single-sampled colour attachment of the same size and format.
     if (!renderer::render_opt::enabled(renderer::render_opt::Opt::MsaaPassResolve) || !whole
         || !g->rendering || !g->pass.deferred || g->rendering_target.colour != &src
         || src.samples == VK_SAMPLE_COUNT_1_BIT || dst.samples != VK_SAMPLE_COUNT_1_BIT
@@ -1319,6 +1571,7 @@ bool resolve_in_pass(Image& src, Image& dst, const std::array<GLint, 8>& r) {
         || (dst.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0) {
         return false;
     }
+
     g->pass.resolve_colour = &dst;
     g->pass.used_colour = true;
     // The resolve writes only inside the render area: all of the image.
@@ -1327,6 +1580,7 @@ bool resolve_in_pass(Image& src, Image& dst, const std::array<GLint, 8>& r) {
         {{0, 0}, {static_cast<std::uint32_t>(src.width), static_cast<std::uint32_t>(src.height)}}
     );
     end_rendering(PassEnd::Copy);
+
     return true;
 }
 
@@ -1347,24 +1601,33 @@ void VKGL blit_framebuffer(
     require_surface_execution();
     const Target from = target_of(g->state.read_framebuffer);
     const Target to = target_of(g->state.draw_framebuffer);
+
     auto blit_one = [&](Image* src, Image* dst, VkImageAspectFlags aspect, VkFilter f) {
+        // Nothing to copy without both images, or from an image onto itself.
         if (src == nullptr || dst == nullptr || src == dst) {
             return;
         }
+
         // Vulkan transfer blits cannot write multisampled images; colour is broadcast by a draw.
         if (dst->samples != VK_SAMPLE_COUNT_1_BIT && src->samples == VK_SAMPLE_COUNT_1_BIT) {
             VkImageBlit region{};
+
+            // The broadcast draw handles only float and normalised colour.
             if (aspect != VK_IMAGE_ASPECT_COLOR_BIT || src->format == VK_FORMAT_R32_UINT
                 || src->format == VK_FORMAT_R32G32B32A32_UINT || dst->format == VK_FORMAT_R32_UINT
                 || dst->format == VK_FORMAT_R32G32B32A32_UINT) {
                 fail(0x0502);  // GL_INVALID_OPERATION: depth/integer copies need different shaders.
                 return;
             }
+
+            // A region that clamps to nothing copies nothing.
             if (blit_region(*src, *dst, aspect, {sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1}, region)) {
                 blit_into_multisample(*src, *dst, region, f);
             }
+
             return;
         }
+
         // Equal-sample copies cannot scale, flip or change sample count.
         if (dst->samples != VK_SAMPLE_COUNT_1_BIT
             && (src->samples != dst->samples || sx1 <= sx0 || sy1 <= sy0 || sx1 - sx0 != dx1 - dx0
@@ -1372,6 +1635,7 @@ void VKGL blit_framebuffer(
             fail(0x0502);  // GL_INVALID_OPERATION: unsupported multisample copy.
             return;
         }
+
         // The whole of the open pass's multisampled colour resolved into an image of its size:
         // done by the pass itself as it ends (msaa-pass-resolve), not by a copy that reads every
         // sample back from memory.
@@ -1379,18 +1643,21 @@ void VKGL blit_framebuffer(
             && resolve_in_pass(*src, *dst, {sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1})) {
             return;
         }
+
         VkCommandBuffer cmd = cmd_for(src, true);
         dst->touched = g->recording;
+
         // Matching multisample depth targets use the unscaled image-copy path below.
         if (src->samples != dst->samples && src->samples != VK_SAMPLE_COUNT_1_BIT
             && (aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0) {
-            // vkCmdResolveImage is colour-only. Resolve depth/stencil through
-            // dynamic rendering; SAMPLE_ZERO is required by Vulkan 1.2+.
+            // vkCmdResolveImage is colour-only. Resolve depth/stencil through dynamic rendering;
+            // SAMPLE_ZERO is required by Vulkan 1.2+.
             if (dst->samples != VK_SAMPLE_COUNT_1_BIT || sx0 != dx0 || sy0 != dy0 || sx1 != dx1
                 || sy1 != dy1 || sx0 < 0 || sy0 < 0 || sx1 <= sx0 || sy1 <= sy0) {
                 fail(0x0502);  // GL_INVALID_OPERATION: unsupported depth resolve region
                 return;
             }
+
             barrier(cmd, *src, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             barrier(cmd, *dst, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             const VkRect2D area{
@@ -1401,24 +1668,33 @@ void VKGL blit_framebuffer(
             record_depth_resolve(cmd, *src, *dst, area, aspect);
             return;
         }
+
         barrier(cmd, *src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         barrier(cmd, *dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+        // Depth, stencil or multisampled images of one sample count, unscaled, are copied, not
+        // blitted.
         if (((aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0
              || src->samples != VK_SAMPLE_COUNT_1_BIT)
             && src->samples == dst->samples && sx1 - sx0 == dx1 - dx0 && sy1 - sy0 == dy1 - dy0
             && sx1 > sx0 && sy1 > sy0) {
-            // Depth/stencil formats need not support BLIT_DST. An unscaled
-            // copy has no such requirement; each aspect is copied separately.
+            // Depth/stencil formats need not support BLIT_DST. An unscaled copy has no such
+            // requirement; each aspect is copied separately.
             VkImageCopy copies[2]{};
             std::uint32_t count = 0;
+
+            // One copy region per aspect the blit asks for.
             for (const auto bit :
                  {VK_IMAGE_ASPECT_COLOR_BIT,
                   VK_IMAGE_ASPECT_DEPTH_BIT,
                   VK_IMAGE_ASPECT_STENCIL_BIT}) {
+                // The blit does not ask for this aspect.
                 if ((aspect & bit) == 0) {
                     continue;
                 }
+
                 auto& copy = copies[count++];
+
                 copy.srcSubresource = {static_cast<VkImageAspectFlags>(bit), 0, 0, 1};
                 copy.dstSubresource = copy.srcSubresource;
                 copy.srcOffset = {sx0, sy0, 0};
@@ -1427,12 +1703,16 @@ void VKGL blit_framebuffer(
                     static_cast<std::uint32_t>(sx1 - sx0), static_cast<std::uint32_t>(sy1 - sy0), 1
                 };
             }
+
             record_image_copy(cmd, *src, *dst, std::span(copies, count));
             return;
         }
+
+        // A multisampled source into a single-sampled image is resolved.
         if (src->samples != VK_SAMPLE_COUNT_1_BIT) {
             // A multisampled source is resolved: one size, no flip (as GL requires).
             VkImageResolve r{};
+
             r.srcSubresource = {aspect, 0, 0, 1};
             r.srcOffset = {std::min(sx0, sx1), std::min(sy0, sy1), 0};
             r.dstSubresource = {aspect, 0, 0, 1};
@@ -1450,10 +1730,14 @@ void VKGL blit_framebuffer(
             record_colour_resolve(cmd, *src, *dst, r);
             return;
         }
+
         VkImageBlit b{};
+
+        // A region that clamps to nothing copies nothing.
         if (!blit_region(*src, *dst, aspect, {sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1}, b)) {
             return;
         }
+
         GraphImmediateWork::blit_image(cmd, *src, *dst, b, f);
         count_copy(
             static_cast<std::uint32_t>(std::abs(b.dstOffsets[1].x - b.dstOffsets[0].x)),
@@ -1467,6 +1751,7 @@ void VKGL blit_framebuffer(
         return;
     }
 
+    // Colour is copied with the filter the game asked for.
     if ((mask & GL_COLOR_BUFFER_BIT) != 0) {
         blit_one(
             from.colour,
@@ -1475,6 +1760,8 @@ void VKGL blit_framebuffer(
             filter == GL_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST
         );
     }
+
+    // Depth and stencil only between images of one format, and always with the nearest filter.
     if ((mask & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)) != 0 && from.depth != nullptr
         && to.depth != nullptr && from.depth->format == to.depth->format) {
         const VkImageAspectFlags aspects =
@@ -1606,6 +1893,7 @@ const Entry kEntries[] = {
 
 void make_present_copy() {
     PendingPresent waiting = std::move(g->present_copy);
+
     g->present_copy = PendingPresent{};
 
     // Nothing waits.
@@ -1616,8 +1904,10 @@ void make_present_copy() {
     Image& dst = *g->default_colour;
     Image& src = *waiting.source;
     VkCommandBuffer cmd = cmd_for(&src, true);
+
     dst.touched = g->recording;
     const VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
     GraphImmediateWork::clear_image(cmd, dst, range, waiting.clear);
     count_command(Command::Copy);
     GraphImmediateWork::blit_image(cmd, src, dst, waiting.region, waiting.filter);
@@ -1635,11 +1925,14 @@ void destroy_buffer(Buffer& b) {
     forget_views(b);
     g->owned_buffer_writable.erase(b.own);
     g->buffer_visibility.erase(b.own);
+
+    // The buffer's own Vulkan buffer is freed once this frame slot's fence has signalled.
     if (b.own != VK_NULL_HANDLE) {
         defer([buffer = b.own, allocation = b.own_allocation] {
             vmaDestroyBuffer(g->allocator, buffer, allocation);
         });
     }
+
     b.own = VK_NULL_HANDLE;
     b.own_mapped = nullptr;
 }
@@ -1659,44 +1952,59 @@ ScopedDepthClamp::~ScopedDepthClamp() {
 // ---- The frame's samples ----
 
 bool resolve_dropping_samples(unsigned framebuffer, unsigned resolve_framebuffer) {
+    // Only while a deferred pass is open can its end resolve the samples.
     if (g == nullptr || !g->rendering || !g->pass.deferred) {
         return false;
     }
+
     const Target from = target_of(framebuffer);
     const ImagePtr to = colour_owner(resolve_framebuffer);
+
+    // The pass must be drawing into this framebuffer's colour, and the target must have an image.
     if (from.colour == nullptr || to == nullptr || g->rendering_target.colour != from.colour) {
         return false;
     }
+
     // The samples are not stored as the pass ends; its resolve writes the only copy kept.
     const VkImageAspectFlags dropped = g->pass.drop_colour;
+
     g->pass.drop_colour |= VK_IMAGE_ASPECT_COLOR_BIT;
+
+    // The resolve could not be done in the pass, so the samples are stored again.
     if (!resolve_in_pass(
             *from.colour, *to, {0, 0, from.width, from.height, 0, 0, to->width, to->height}
         )) {
         g->pass.drop_colour = dropped;
         return false;
     }
+
     return true;
 }
 
 // ---- The device, the screen and the frames ----
 
 Proc get_proc(const char* name) {
+    // No name, no function.
     if (name == nullptr) {
         return nullptr;
     }
-    // glClipControl only where its depth can be kept: GL_DEPTH32F_STENCIL8 is a float format on this
-    // device (renderer/gl/precise_depth.h asks for both). Without it, n / d in a 24-bit depth parts
-    // close surfaces no better than GL's form, and worse up close.
+
+    // glClipControl only where its depth can be kept: GL_DEPTH32F_STENCIL8 is a float format on
+    // this device (renderer/gl/precise_depth.h asks for both). Without it, n / d in a 24-bit depth
+    // parts close surfaces no better than GL's form, and worse up close.
     if (std::strcmp(name, "glClipControl") == 0
         && (g == nullptr || g->float_depth_format != VK_FORMAT_D32_SFLOAT_S8_UINT)) {
         return nullptr;
     }
+
+    // Look the name up in the table of GL functions this backend has.
     for (const Entry& e : kEntries) {
+        // This is the function asked for.
         if (std::strcmp(e.name, name) == 0) {
             return e.proc;
         }
     }
+
     return nullptr;
 }
 

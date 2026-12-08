@@ -47,9 +47,12 @@ std::array<float, 4> channels(std::uint32_t rgba) {
     constexpr int kByte = 8;
     constexpr std::uint32_t kMask = 0xFFu;
     std::array<float, 4> out{};
+
+    // One float per byte, red in the lowest byte.
     for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = static_cast<float>((rgba >> (kByte * i)) & kMask) / kUnit;
     }
+
     return out;
 }
 
@@ -61,25 +64,34 @@ ScreenEffects::~ScreenEffects() {
 
 void ScreenEffects::release() {
     m_shader.release();
+
+    // The vertex array and the frame's copy exist only once an effect has run.
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;
     }
+
+    // The same for the frame's copy.
     if (m_frame != 0) {
         glDeleteTextures(1, &m_frame);
         m_frame = 0;
     }
+
     m_frame_width = m_frame_height = 0;
+
+    // Every size gives back both of its buffers and starts again from the first.
     for (Level& level : m_levels) {
         level.buffers[0].release();
         level.buffers[1].release();
         level.current = 0;
     }
+
     m_failed = false;
 }
 
 bool ScreenEffects::prepare(int width, int height) {
     std::string error;
+
     // The program is built once, at the first effect.
     if (!m_shader.id()
         && !m_shader.build(
@@ -89,14 +101,19 @@ bool ScreenEffects::prepare(int width, int height) {
         m_failed = true;
         return false;
     }
+
+    // The passes have no vertex buffers, but GL core needs a bound vertex array.
     if (m_vao == 0) {
         glGenVertexArrays(1, &m_vao);
     }
+
     // The frame's copy follows the target's size.
     if (m_frame == 0 || m_frame_width != width || m_frame_height != height) {
+        // The texture name is made once; a new size only reallocates its storage.
         if (m_frame == 0) {
             glGenTextures(1, &m_frame);
         }
+
         glBindTexture(GL_TEXTURE_2D, m_frame);
         glTexImage2D(
             GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr
@@ -108,28 +125,38 @@ bool ScreenEffects::prepare(int width, int height) {
         m_frame_width = width;
         m_frame_height = height;
     }
+
     int w = width, h = height;
+
+    // Each size is half the one before it, down to one pixel.
     for (Level& level : m_levels) {
         w = std::max(1, w / 2);
         h = std::max(1, h / 2);
+
         // Each size is made again only when the target's changes.
         if (level.width() == w && level.height() == h) {
             continue;
         }
+
+        // A size has two buffers, so each pass reads one and writes the other.
         for (FrameBuffer& buffer : level.buffers) {
+            // A buffer that cannot be made turns the effects off.
             if (!buffer.create_colour(w, h, error)) {
                 log::error("Screen effects disabled: {}", error);
                 m_failed = true;
                 return false;
             }
         }
+
         level.current = 0;
     }
+
     return true;
 }
 
 void ScreenEffects::pass(int mode, unsigned source, int width, int height, Level& into) {
     FrameBuffer& out = into.buffers[into.current ^ 1];
+
     glBindFramebuffer(GL_FRAMEBUFFER, out.id());
     glViewport(0, 0, out.width(), out.height());
     // Both samplers belong to one program; an unused sampler must not retain the next blur output.
@@ -145,6 +172,7 @@ void ScreenEffects::pass(int mode, unsigned source, int width, int height, Level
     );
     const RasterTexture read{source};
     const RenderTarget target{out.id(), out.width(), out.height()};
+
     raster_pass("screen effect", target, {{}, {&read, 1}, ColourAttachments::ColourOverwrite}, [] {
         glDrawArrays(GL_TRIANGLES, 0, 3);
     });
@@ -152,6 +180,7 @@ void ScreenEffects::pass(int mode, unsigned source, int width, int height, Level
 }
 
 void ScreenEffects::blur(Level& level, int times) {
+    // Each pass is one blur, from the level's current buffer into its other one.
     for (int i = 0; i < times; ++i) {
         pass(kBlur, level.texture(), level.width(), level.height(), level);
     }
@@ -163,6 +192,7 @@ void ScreenEffects::resample(const Level& from, Level& into) {
 
 void ScreenEffects::put_back(int mode, const RenderTarget& target) {
     const Level& half = m_levels[0];
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     glViewport(0, 0, target.width, target.height);
     glActiveTexture(GL_TEXTURE0 + 1);
@@ -172,6 +202,7 @@ void ScreenEffects::put_back(int mode, const RenderTarget& target) {
     glUniform1i(m_shader.uniform("mode"), mode);
     glUniform1f(m_shader.uniform("strength"), static_cast<float>(m_effect.strength) / kUnit);
     const RasterTexture reads[]{{m_frame}, {half.texture()}};
+
     raster_pass("screen effect", target, {{}, reads, ColourAttachments::Colour}, [] {
         glDrawArrays(GL_TRIANGLES, 0, 3);
     });
@@ -204,6 +235,7 @@ void ScreenEffects::apply(
     }
 
     const stats::Scope timing("Screen effect", stats::kGpu);
+
     m_effect = effect;
     // The target as drawn so far: every pass reads this copy, and the last writes the target.
     copy_frame(target, readable);
@@ -223,10 +255,12 @@ void ScreenEffects::apply(
     glUniform1i(m_shader.uniform("tex_T0"), 0);
     glUniform1i(m_shader.uniform("tex_T1"), 1);
     const std::array<float, 4> tint = channels(effect.tint);
+
     glUniform4f(m_shader.uniform("tint"), tint[0], tint[1], tint[2], tint[3]);
     glUniform1f(m_shader.uniform("threshold"), static_cast<float>(effect.threshold) / kUnit);
 
     auto& [half, quarter, eighth] = m_levels;
+
     // The glow: its pixels shrunk and blurred down to an eighth, made large again and added.
     if (effect.kind == ScreenEffectKind::Glow) {
         pass(kCopy, m_frame, target.width, target.height, half);
@@ -245,6 +279,7 @@ void ScreenEffects::apply(
         blur(half, kSoftenBlurs + effect.blur);
         put_back(kMix, target);
     }
+
     glBindVertexArray(0);
     glDepthMask(GL_TRUE);
 }

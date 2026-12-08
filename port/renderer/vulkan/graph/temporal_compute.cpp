@@ -62,8 +62,10 @@ Result<Imports> compute_images(
     TemporalNativePipeline pipeline
 ) {
     Imports result{{std::string(name)}, {}};
+
     result.images.reserve(uses.size());
     const bool graphics = pipeline == TemporalNativePipeline::GraphicsAndCompute;
+
     const auto readers = graphics ? graph::Stage::FragmentShader | graph::Stage::ComputeShader
                                   : graph::Stage::ComputeShader;
     // A mixed SDK can write colour attachments internally before returning the output to GENERAL.
@@ -72,6 +74,7 @@ Result<Imports> compute_images(
     // Each writable image occupies a unique allocation; duplicate sampled reads remain legal.
     for (const auto& use : uses) {
         const auto* texture = detail::g->textures.find(use.texture);
+
         const auto image = execution.import_image(
             use.label, use.texture, use.write ? InitialContents::Discard : InitialContents::Preserve
         );
@@ -82,6 +85,7 @@ Result<Imports> compute_images(
         }
 
         const auto& native = *texture->image;
+
         const auto aspect = native.aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? graph::Aspect::Depth
                                                                       : graph::Aspect::Colour;
         result.pass.images.push_back(
@@ -139,11 +143,15 @@ bool temporal_compute(
     try {
         // Transactional validation must not end drawing or change any earlier image state.
         GraphExecution execution;
+
         auto imports = [&]() -> Result<Imports> {
             const profiling::Zone timing("Temporal compute imports");
+
+            // The temporal images must be valid for compute before they are imported.
             if (!valid_compute_images(inputs)) {
                 return unexpected(Error{"invalid temporal compute images"});
             }
+
             return compute_images(execution, name, inputs, pipeline);
         }();
 
@@ -155,6 +163,7 @@ bool temporal_compute(
         execution.add_pass(std::move(imports->pass));
         bool started = false;
         bool provider_ok = false;
+
         // The provider owns internal barriers and restores external input/output layouts before
         // returning.
         const auto result = [&] {
@@ -162,6 +171,7 @@ bool temporal_compute(
             return execution.run_prepared([&](unsigned) {
                 const profiling::Zone provider("Temporal compute provider");
                 started = true;
+
                 // Native rejection selects the existing fallback.
                 try {
                     provider_ok = record(detail::frame().main, imports->images);
@@ -170,7 +180,8 @@ bool temporal_compute(
                 }
             });
         }();
-        // SDK return values and stack-owned dispatch descriptions must be consumed before this call returns.
+        // SDK return values and stack-owned dispatch descriptions must be consumed before this call
+        // returns.
         const auto completed = [] {
             const profiling::Zone timing("Temporal compute flush");
             return detail::flush_surface_chain();

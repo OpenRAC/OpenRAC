@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The overlay's draw (overlay_draw.h): the list's positions turned into device coordinates, each
+// picture uploaded smooth (mipmapped) or by the nearest texel, and the blending each run asks for.
 
 #include "renderer/ui/overlay_draw.h"
 
@@ -35,6 +38,7 @@ constexpr std::array<std::uint8_t, 4> kWhite{255, 255, 255, 255};
 // How many levels a full chain of mipmaps of a w x h picture has.
 unsigned mip_levels(int width, int height) {
     const auto side = static_cast<unsigned>(std::max(width, height));
+
     return static_cast<unsigned>(std::bit_width(side));
 }
 
@@ -43,9 +47,12 @@ unsigned mip_levels(int width, int height) {
 void upload(unsigned name, int width, int height, std::span<const std::uint8_t> rgba, bool smooth) {
     upload_rgba8(name, width, height, rgba);
     glBindTexture(GL_TEXTURE_2D, name);
+
+    // A smooth picture gets mip levels, so it stays smooth drawn small.
     if (smooth) {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
+
     glTexParameteri(
         GL_TEXTURE_2D,
         GL_TEXTURE_MIN_FILTER,
@@ -65,6 +72,7 @@ void upload(unsigned name, int width, int height, std::span<const std::uint8_t> 
 // renderer/world/gs_pass.cpp): GL's reverse subtract is dst * dfactor - src * sfactor, here
 // dst - src * alpha, and a colour target holds nothing below 0.
 void set_blend(OverlayBlend blend) {
+    // Each blend the overlay's runs can ask for.
     switch (blend) {
         case OverlayBlend::Alpha:
             glBlendEquation(GL_FUNC_ADD);
@@ -84,55 +92,78 @@ void set_blend(OverlayBlend blend) {
 }  // namespace
 
 bool OverlayDraw::ready() {
+    // After a failed build the overlay stays off.
     if (m_failed) {
         return false;
     }
+
+    // The shader, vertex array and buffer are made on the first draw.
     if (m_vao == 0) {
         std::string error;
+
+        // A shader that fails to build turns the overlay off for the session.
         if (!m_shader.build("mod overlay", kVertex, kFragment, error)) {
             log::warn("what mods draw over the game cannot be drawn: {}", error);
             m_failed = true;
             return false;
         }
+
         glGenVertexArrays(1, &m_vao);
         glGenBuffers(1, &m_buffer);
     }
+
     return true;
 }
 
 unsigned OverlayTextures::texture(int image, unsigned& mips) {
     mips = 1;
+
+    // No picture means the plain white texture, made on its first use.
     if (image <= 0) {
+        // The white texture is made once.
         if (m_white == 0) {
             glGenTextures(1, &m_white);
             upload(m_white, 1, 1, kWhite, false);
         }
+
         return m_white;
     }
+
+    // A picture already uploaded reuses its texture.
     if (const auto it = m_textures.find(image); it != m_textures.end()) {
         mips = it->second.mips;
         return it->second.name;
     }
+
     const auto picture = overlay_images::find(image);
+
+    // A picture the mods let go has no texture.
     if (picture == nullptr) {
         return 0;
     }
+
     Texture t;
+
     glGenTextures(1, &t.name);
     upload(t.name, picture->width, picture->height, picture->rgba, picture->smooth);
     t.mips = picture->smooth ? mip_levels(picture->width, picture->height) : 1;
     m_textures[image] = t;
     mips = t.mips;
+
     return t.name;
 }
 
 void OverlayTextures::sweep() {
     const std::uint64_t changes = overlay_images::changes();
+
+    // Nothing changed in the pictures since the last sweep.
     if (changes == m_swept) {
         return;
     }
+
     m_swept = changes;
     std::erase_if(m_textures, [](const auto& item) {
+        // A texture whose picture is still held is kept.
         if (overlay_images::find(item.first) != nullptr) {
             return false;
         }
@@ -145,6 +176,7 @@ void OverlayDraw::draw(
     unsigned framebuffer, int width, int height, std::span<const OverlayVertex> vertices
 ) {
     const OverlayBatch all{0, static_cast<std::uint32_t>(vertices.size()), OverlayBlend::Alpha, 0};
+
     draw(framebuffer, width, height, vertices, {&all, 1});
 }
 
@@ -155,22 +187,30 @@ void OverlayDraw::draw(
     std::span<const OverlayVertex> vertices,
     std::span<const OverlayBatch> batches
 ) {
+    // Nothing to draw, no target, or no shader means no pass.
     if (vertices.empty() || width <= 0 || height <= 0 || !ready()) {
         return;
     }
+
     m_textures.sweep();
     // Every picture the runs sample, made before the pass (uploads belong outside it); a run whose
     // picture is gone is left out.
     std::vector<unsigned> run_textures(batches.size(), 0);
     std::vector<RasterTexture> sampled;
+
+    // Each run's texture is looked up, or made, before the pass.
     for (std::size_t i = 0; i < batches.size(); ++i) {
         unsigned mips = 1;
+
         run_textures[i] = m_textures.texture(batches[i].image, mips);
+
+        // Each texture the runs sample is listed once for the pass.
         if (run_textures[i] != 0
             && std::ranges::find(sampled, run_textures[i], &RasterTexture::name) == sampled.end()) {
             sampled.push_back({run_textures[i], mips});
         }
     }
+
     // All of the state the triangles depend on, whatever the frame left.
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
     glViewport(0, 0, width, height);
@@ -193,6 +233,7 @@ void OverlayDraw::draw(
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);
     const auto stride = static_cast<GLsizei>(sizeof(OverlayVertex));
+
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, nullptr);
     glVertexAttribPointer(
         1, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(OverlayVertex, u))
@@ -209,21 +250,30 @@ void OverlayDraw::draw(
     glActiveTexture(GL_TEXTURE0);
     glBindSampler(0, 0);
     const RasterBuffer geometry{m_buffer, vertices.size_bytes()};
+
     // Upload and vertex layout are complete before the pass borrows the buffer.
     raster_pass("mod overlay", {framebuffer, width, height}, {{&geometry, 1}, sampled}, [&] {
         bool blend_set = false;
         OverlayBlend blend = OverlayBlend::Alpha;
         unsigned bound = 0;
+
+        // The runs are drawn in order, so later ones draw over earlier ones.
         for (std::size_t i = 0; i < batches.size(); ++i) {
             const OverlayBatch& batch = batches[i];
+
+            // An empty run, a run with no picture or one past the vertices is skipped.
             if (batch.count == 0 || run_textures[i] == 0
                 || static_cast<std::size_t>(batch.first) + batch.count > vertices.size()) {
                 continue;
             }
+
+            // The texture is bound again only when the run's picture differs.
             if (run_textures[i] != bound) {
                 glBindTexture(GL_TEXTURE_2D, run_textures[i]);
                 bound = run_textures[i];
             }
+
+            // The blend is set again only when the run's blend differs.
             if (!blend_set || batch.blend != blend) {
                 set_blend(batch.blend);
                 blend = batch.blend;
@@ -244,11 +294,15 @@ void OverlayDraw::draw(
 }
 
 void OverlayTextures::release() {
+    // Every picture's texture goes.
     for (const auto& [image, t] : m_textures) {
         glDeleteTextures(1, &t.name);
     }
+
     m_textures.clear();
     m_swept = 0;
+
+    // The white texture goes if it was made.
     if (m_white != 0) {
         glDeleteTextures(1, &m_white);
         m_white = 0;
@@ -256,14 +310,18 @@ void OverlayTextures::release() {
 }
 
 void OverlayDraw::release() {
+    // Each GL object is freed only if it was made.
     if (m_buffer != 0) {
         glDeleteBuffers(1, &m_buffer);
         m_buffer = 0;
     }
+
+    // The vertex array goes too, if it was made.
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;
     }
+
     m_shader.release();
     m_failed = false;
 }
