@@ -632,19 +632,19 @@ void panel(const Shown& shown) {
 }
 
 // A screenshot's file: in OpenRAC's screenshots folder (program/file_places.h), which the menu's
-// Files tab opens. A second one of the same tick (a held game, photo mode) gets _2, _3 and so on.
-// A name given out is not given again in this run, even before its file is written (a large
-// photo is written on a thread of its own, seconds later).
-std::string shot_name(std::uint64_t tick, bool enhanced) {
+// Files tab opens, ending in `extension`. A second one of the same tick (a held game, photo mode)
+// gets _2, _3 and so on. A name given out is not given again in this run, even before its file is
+// written (a large photo is written on a thread of its own, seconds later).
+std::string shot_name(std::uint64_t tick, bool enhanced, const char* extension = ".png") {
     static std::set<std::filesystem::path> given;
     const char* kind = enhanced ? "_enhanced" : "";
     std::filesystem::path path =
-        program::screenshots_dir() / std::format("openrac_window_{}{}.png", tick, kind);
+        program::screenshots_dir() / std::format("openrac_window_{}{}{}", tick, kind, extension);
     std::error_code error;
     // Taken: the next free number after it.
     for (int n = 2; std::filesystem::exists(path, error) || given.contains(path); ++n) {
-        path =
-            program::screenshots_dir() / std::format("openrac_window_{}{}_{}.png", tick, kind, n);
+        path = program::screenshots_dir()
+               / std::format("openrac_window_{}{}_{}{}", tick, kind, n, extension);
     }
     given.insert(path);
     const std::u8string text = path.u8string();
@@ -654,15 +654,19 @@ std::string shot_name(std::uint64_t tick, bool enhanced) {
 // Photos written on the writer's thread that could not be: told on the next frame.
 std::atomic<int> g_photo_write_failures{0};
 
-// Writes a photo on a thread of its own, with its details (photo_details), and shows it as the
-// last photo; a failure is told later.
+// Writes a photo on a thread of its own, in photo mode's file type, with its details
+// (photo_details), and shows it as the last photo; a failure is told later.
 void write_photo_later(
-    const std::string& path, int width, int height, std::vector<std::uint8_t> rgba
+    std::uint64_t tick, bool enhanced, int width, int height, std::vector<std::uint8_t> rgba
 ) {
+    const frontend::photo_output::Format& format = photo_format();
+    const std::string path = shot_name(tick, enhanced, format.extension);
+
     photo_gallery_taken(path, width, height, rgba);
     s.message = "photo written to " + path;
-    scene::write_png_later(
+    scene::write_image_later(
         path,
+        format.file,
         width,
         height,
         std::move(rgba),
@@ -697,8 +701,6 @@ std::vector<std::uint8_t> read_window(int width, int height) {
     return flipped;
 }
 
-// The window to a PNG, or only `crop` of it (left, top, width, height in pixels, top row first).
-// False when it could not be written.
 // Adds the window's frame to the long exposure, and ends it once the game has run its ticks:
 // the frames' average is written as the photo.
 void gather_exposure(const Shown& shown) {
@@ -748,16 +750,19 @@ void gather_exposure(const Shown& shown) {
         }
     }
     stop_exposure();
-    write_photo_later(shot_name(s.tick, shown.enhanced_graphics), w, h, std::move(out));
+    write_photo_later(s.tick, shown.enhanced_graphics, w, h, std::move(out));
 }
 
+// The window to a picture file (a PNG unless `file` says), or only `crop` of it (left, top,
+// width, height in pixels, top row first). False when it could not be written.
 bool write_window(
     const std::string& path,
     int width,
     int height,
     std::optional<std::array<int, 4>> crop = {},
     const std::function<void(int, int, std::span<const std::uint8_t>)>& written = {},
-    std::span<const png_text::Entry> text = {}
+    std::span<const png_text::Entry> text = {},
+    scene::ImageFile file = scene::ImageFile::Png
 ) {
     if (width <= 0 || height <= 0) {
         return false;
@@ -782,7 +787,7 @@ bool write_window(
         width = w;
         height = h;
     }
-    if (scene::write_png(path, width, height, pixels, text)) {
+    if (scene::write_image(path, file, width, height, pixels, text)) {
         // Its pixels for whoever asked (photo mode's last photo).
         if (written) {
             written(width, height, pixels);
@@ -1341,8 +1346,11 @@ bool prepared_screenshot_pending() {
 
 void finish_prepared_screenshot(const Shown& shown) {
     if (s.shot_tick) {
-        const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
         const bool photo = s.photo.on;
+        // Photo mode's photo in its file type; a plain screenshot is a PNG.
+        const frontend::photo_output::Format& format =
+            photo ? photo_format() : frontend::photo_output::kFormats[0];
+        const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics, format.extension);
         const std::vector<png_text::Entry> details = std::exchange(s.photo.details, {});
         const bool saved = write_window(
             path,
@@ -1355,7 +1363,8 @@ void finish_prepared_screenshot(const Shown& shown) {
                     photo_gallery_taken(path, w, h, rgba);
                 }
             },
-            details
+            details,
+            format.file
         );
         // Photo mode's own print says a photo was saved; a failure is still told.
         if (!photo || !saved) {
@@ -1491,12 +1500,13 @@ void draw(const Shown& shown) {
     // Photo mode's large photo, back from the render worker: written on a thread of its own.
     if (std::optional<PhotoCapture> capture = take_photo_capture()) {
         write_photo_later(
-            shot_name(s.tick, shown.enhanced_graphics),
+            s.tick,
+            shown.enhanced_graphics,
             capture->width,
             capture->height,
             std::move(capture->rgba)
         );
-        s.photo.shot_scale = 1;
+        s.photo.shot_frame = {};
         s.photo.shot_frames = 0;
     }
     // A photo the writer could not write.

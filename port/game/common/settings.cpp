@@ -716,6 +716,12 @@ void load(const std::filesystem::path& file) {
             known = parse_bool(value, s.mute_unfocused);
         } else if (key == "photo_metadata") {
             known = parse_bool(value, s.photo_metadata);
+        } else if (key == "photo_size") {
+            s.photo_size = value;
+        } else if (key == "photo_shape") {
+            s.photo_shape = value;
+        } else if (key == "photo_file") {
+            s.photo_file = value;
         } else if (key == "original_lod") {
             // Old "Scenery detail", merged into draw_distance: dropped.
         } else if (key == "draw_distance") {
@@ -1042,6 +1048,9 @@ void save() {
         << "menu_button = " << s.menu_bar_button << "\n"
         << "mute_unfocused = " << (s.mute_unfocused ? 1 : 0) << "\n"
         << "photo_metadata = " << (s.photo_metadata ? 1 : 0) << "\n"
+        << "photo_size = " << s.photo_size << "\n"
+        << "photo_shape = " << s.photo_shape << "\n"
+        << "photo_file = " << s.photo_file << "\n"
         << "draw_distance = " << s.draw_distance << "\n"
         << "active_distance = " << (s.original_active_distance ? "original" : "match") << "\n"
         << "responsive_controls = " << (s.responsive_controls ? 1 : 0) << "\n"

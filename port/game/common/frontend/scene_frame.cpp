@@ -176,11 +176,14 @@ float prepare_target(SceneFrame& frame) {
     if (graphics.enhanced_graphics && frame.owner.enhanced_graphics_available()) {
         render_scale = std::min(render_scale, kNativeRenderScale);
     }
-    // Photo mode's large photo: the world drawn larger for its frames.
-    if (const auto& photo = frame.output.camera_debug.photo; photo && photo->shot_scale > 1) {
-        render_scale *= photo->shot_scale;
-    }
     frame_size(output.box.width, output.box.height, render_scale, output.width, output.height);
+
+    // Photo mode's photo: the world drawn at the size the photo needs for its frames.
+    if (const auto& photo = frame.output.camera_debug.photo; photo && photo->shot_width > 0) {
+        output.width = photo->shot_width;
+        output.height = photo->shot_height;
+    }
+
     resize_target(frame);
 
     // A wider picture preserves the central television framing; a movie's fills the width.

@@ -41,6 +41,7 @@
 #include "debug/object_viewer.h"
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
+#include "game/common/frontend/photo_output.h"
 #include "openrac/guest.h"
 #include "platform/bindings.h"
 
@@ -116,6 +117,8 @@ bool photo_mode_busy();
 // How a photo taken now was made, for its PNG (common/png_text.h): the build, the game, the level,
 // the camera, photo mode's settings and the picture's. Empty when the player turned it off.
 std::vector<png_text::Entry> photo_details(const Shown& shown);
+// The file type photo mode saves its photos as (Scene, File type).
+const frontend::photo_output::Format& photo_format();
 // A finger on the picture while photo mode is on: one turns the view, two pinch. True when it was
 // photo mode's.
 bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
@@ -285,7 +288,8 @@ struct PhotoMode {
     using Values = std::array<float, kPhotoSettings>;
     std::array<std::optional<Values>, 3> looks;  // the player's own looks (Keep look)
     bool kept_read = false;                      // views and looks were read from their file
-    int shot_scale = 1;  // the world is drawn this many times larger, for a large photo
+    std::array<int, 2> shot_size{};              // the photo being taken, in pixels
+    std::array<int, 2> shot_frame{};        // the world's frame it is cut from; 0: the window's
     std::optional<PhotoShot> pending_shot;  // a large photo for the next frame to take
     std::uint64_t shot_serial = 0;          // counts the large photos
     int shot_frames = 0;                    // frames a large photo has been waited for
