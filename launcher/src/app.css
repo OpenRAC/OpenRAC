@@ -101,31 +101,6 @@
   --nav-left: 0px;
   --nav-bottom: 0px;
   color-scheme: dark;
-
-  /* The Christmas theme (Settings, General; Snowfall.svelte): a dark pine green page, green
-     controls, Christmas red where the gold was, cream text and white snow. */
-  --xmas-ink: #16302a;
-  --xmas-ink-deep: #10231e;
-  --xmas-rail: #122822;
-  --xmas-panel: #1c2b27;
-  --xmas-panel-hi: #23352f;
-  --xmas-control: #1f4a3e;
-  --xmas-control-hi: #285a4c;
-  --xmas-control-card: #24493d;
-  --xmas-control-card-hi: #2c5748;
-  --xmas-red: #d65a52;
-  --xmas-red-hi: #e4746b;
-  --xmas-red-deep: #b8363a;
-  --xmas-red-dark: #a8322e;
-  --xmas-wine: #4a2228;
-  --xmas-wine-hi: #572a30;
-  --xmas-cream: #fff7ec;
-  --xmas-text: #f4ede1;
-  --xmas-body: #dcd3c4;
-  --xmas-soft: #c3c9c0;
-  --xmas-dim: #9aa89f;
-  --xmas-glow: #cfe8dc;
-  --xmas-snow: #ffffff;
 }
 
 /* The picked game's colours as colours, so that they ease from one game's to the next (App.svelte)
@@ -207,38 +182,6 @@ html[data-game-colors][data-theme="openrac"] {
   --control-hi: var(--tint-control-hi);
   --control-card: var(--tint-control-card);
   --control-card-hi: var(--tint-control-card-hi);
-}
-
-/* The Christmas theme on the launcher's own theme: pine green, red and cream instead of the coal
-   and the gold, for every game (a game's colours are set on the element itself, so these need
-   !important). */
-html[data-christmas]:not([data-theme]),
-html[data-christmas][data-theme="openrac"] {
-  --ink: var(--xmas-ink) !important;
-  --ink-deep: var(--xmas-ink-deep) !important;
-  --rail: var(--xmas-rail) !important;
-  --panel: var(--xmas-panel) !important;
-  --panel-hi: var(--xmas-panel-hi) !important;
-  --control: var(--xmas-control) !important;
-  --control-hi: var(--xmas-control-hi) !important;
-  --control-card: var(--xmas-control-card) !important;
-  --control-card-hi: var(--xmas-control-card-hi) !important;
-  --amber: var(--xmas-red) !important;
-  --gold: var(--xmas-red-hi) !important;
-  --brand: var(--xmas-red-deep) !important;
-  --bar-top: var(--xmas-red-deep) !important;
-  --bar-bottom: var(--xmas-red-dark) !important;
-  --bar-stripe: var(--xmas-red-deep) !important;
-  --bar-stripe-alt: var(--xmas-red-dark) !important;
-  --bar-ink: var(--xmas-cream) !important;
-  --bar-ink-deep: var(--xmas-cream) !important;
-  --text: var(--xmas-text) !important;
-  --body: var(--xmas-body) !important;
-  --soft: var(--xmas-soft) !important;
-  --dim: var(--xmas-dim) !important;
-  --glow: var(--xmas-glow) !important;
-  --on-fill: var(--xmas-wine) !important;
-  --on-fill-hi: var(--xmas-wine-hi) !important;
 }
 
 /* The light under the bar: the picked game's colour, soft, on the window's background (screen

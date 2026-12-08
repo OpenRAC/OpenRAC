@@ -68,7 +68,7 @@ describe("snow", () => {
     const row = bulbs(1000);
 
     expect(row.length).toBeGreaterThan(20);
-    expect(row.map((b) => b.color).slice(0, 4)).toEqual([...BULB_COLORS]);
+    expect(row.map((b) => b.color).slice(0, BULB_COLORS.length)).toEqual([...BULB_COLORS]);
 
     for (const b of row) {
       expect(b.x).toBeLessThan(1000);

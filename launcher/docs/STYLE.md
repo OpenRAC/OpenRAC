@@ -291,22 +291,19 @@ disc); its band has a "‹ Games" button.
 
 ## Christmas theme
 
-Settings, General, **Christmas theme** (on by default): white snow falls over
-the pages, a string of soft lights hangs along the top and a faint snow bank lies
-along the bottom (`Snowfall.svelte`, `lib/snow.ts`). On the launcher's own theme
-it is a full palette, not a tint (`--xmas-*` in app.css): pine green page and
-controls, warm red in place of the gold (buttons, bar, accents), deep wine for
-picked tiles, cream text. No yellow (user decision: "a filter" and "yellow does
-not fit" were rejected). The layout stays. Other themes keep their own colours.
-It must never get in the way:
+Settings, General, **Christmas theme** (on by default): snow falls behind the
+pages, a string of soft gold lights hangs along the top and a faint snow bank
+lies along the bottom (`Snowfall.svelte`, `lib/snow.ts`). The launcher keeps its
+own colours (user decision: palettes that repaint the UI were rejected). It must
+never get in the way:
 
-- Lights and snow bank behind every panel; the flakes on a second canvas over
-  the pages, under toasts and dialogs, never catching the pointer.
-- Many small white flakes, four depths and a few slowly turning crystals, slow
-  fall and sway. Never a big flake.
-- The lights are muted red, pine green, gold and cream, small, and fade slowly
+- Behind every panel and control, over the page's ground and Android's wave.
+  Text is never under a flake.
+- Many small off-white flakes (`--text` at 50 to 85 %), three depths and a few
+  slowly turning crystals, slow fall and sway. Never a big flake.
+- The lights are three soft golds, the launcher's own, small, and fade slowly
   between 55 and 100 %. Never a blink.
-- At most 30 frames a second, stopped while the window is hidden.
+- One canvas, at most 30 frames a second, stopped while the window is hidden.
 - With the system's reduced motion on, the snow and the lights stand still.
 
 Each game has three pictures in `public/img/`, under the site's names (`rac1`,
