@@ -2240,6 +2240,24 @@ class InputsDigest(unittest.TestCase):
                 hostgen.inputs_digest(source, config, cfg, []), hostgen.inputs_digest(source, config, cfg, ["src/a.c"])
             )
 
+    def test_changes_with_the_ports_headers_in_another_versions_folder(self):
+        # hostgen.json "headers" can name another version's copies (rac3-ntsc reads
+        # ../rac3-pal/headers): an edit there must not reuse the C written from the old header.
+        with tempfile.TemporaryDirectory() as tmp:
+            source, game = Path(tmp) / "decomp", Path(tmp) / "game" / "g-ntsc"
+            (source / "src").mkdir(parents=True)
+            game.mkdir(parents=True)
+            (source / "src" / "a.c").write_text("int a(void) { return 1; }\n")
+            header = Path(tmp) / "game" / "g-pal" / "headers" / "vu0.h"
+            header.parent.mkdir(parents=True)
+            header.write_text("// The port's header.\n")
+            config = game / "hostgen.json"
+            config.write_text("{}")
+            cfg = {"sources": ["src"], "includes": [], "symbols": [], "headers": "../g-pal/headers"}
+            before = hostgen.inputs_digest(source, config, cfg, [])
+            header.write_text("// The port's header, changed.\n")
+            self.assertNotEqual(before, hostgen.inputs_digest(source, config, cfg, []))
+
     def test_changes_with_the_assembly_and_disc_it_translates(self):
         # With the assembly stage on, the assembly the setup wrote and the player's disc are
         # inputs too: a new setup, or a disc set up after a build, must not reuse the old C.
