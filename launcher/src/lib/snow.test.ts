@@ -12,6 +12,7 @@ import {
   glow,
   LAYERS,
   makeFlakes,
+  swing,
   swayed,
   wireY,
   withAlpha,
@@ -116,6 +117,25 @@ describe("snow", () => {
       expect(f.x).toBeLessThan(400);
       expect(f.x).not.toBe(before[i]);
     });
+  });
+
+  it("swings hanging lights that knock softly, and settles them", () => {
+    const row = bulbs([[0, 200]], 16, 220, 18, 16);
+    const knocks: number[] = [];
+
+    // Still air, no knocks.
+    swing(row, 0, 1, (k) => knocks.push(k));
+    expect(knocks).toEqual([]);
+
+    // A push one way, then the other: they swing out of step and knock.
+    for (let t = 0; t < 3; t += 1 / 30)
+      swing(row, t < 0.4 ? 600 : -600, 1 / 30, (k) => knocks.push(k));
+    expect(knocks.length).toBeGreaterThan(0);
+    for (const k of knocks) expect(k).toBeLessThanOrEqual(1);
+
+    // Left alone, they come to rest.
+    for (let t = 0; t < 12; t += 1 / 30) swing(row, 0, 1 / 30);
+    for (const b of row) expect(Math.abs(b.angle)).toBeLessThan(0.02);
   });
 
   it("twinkles the lights gently, never off", () => {

@@ -242,6 +242,9 @@
     shelfWave.shift = calm;
     shelfWave.glow = glow;
   });
+  $effect(() => {
+    shelfWave.twist = twist;
+  });
 
   /** Where disc `i` stands: its offset from the middle of the wheel, and how it shows there. */
   function place(i: number) {

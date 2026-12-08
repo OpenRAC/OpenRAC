@@ -252,7 +252,11 @@
       </div>
     {/if}
     <!-- The Christmas theme's snow, behind the pages and over the wave. -->
-    {#if app.config.christmasTheme}<Snowfall still={reduced} shift={shelfWave.shift} />{/if}
+    {#if app.config.christmasTheme}<Snowfall
+        still={reduced}
+        shift={shelfWave.shift}
+        twist={shelfWave.twist}
+      />{/if}
     <!-- The first run has the bar with only the name (Android's rail is only its tabs). -->
     {#if app.config.setupComplete}<Header shown={page} />{:else if !onAndroid}<Header setup />{/if}
     <main bind:this={view}>
