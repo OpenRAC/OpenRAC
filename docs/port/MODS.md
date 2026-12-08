@@ -285,7 +285,8 @@ and `"shrub"`). Every class needs a `mesh`, read from the mod's folder; a
 broken `classes.json` stops the level from loading, with the reason in the log.
 Going Commando draws Ratchet as class 6000 + the armour the game last loaded
 (1-4 the game's own): a class from 6009 to 7999 there is a look a mod gives him
-by writing its number to that word.
+by writing its number to that word, but for 6021, 6022, 6031 and 6032 (the
+wrench's forms and the ship's hulls).
 The original manifests are never changed. `package_mod.py` checks the folder
 and packs it whole (hidden files left out).
 
