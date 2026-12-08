@@ -46,7 +46,7 @@ picked row does under them, what Enter saves, then the actions and **Take photo*
 | Lens | Blur: tilt-shift, round or depth (tap to focus), blur strength, focus size, colour fringe |
 | Look | 3 saved looks, 14 film-style filters, exposure, contrast, colours, vignette, grain, sharpen, colour pop, reset look |
 | Light | Shade, light strength, light colour, a soft side light, glow |
-| Scene | Time (Live, Still, slow), next tick, hide Ratchet, hide enemies, poses, size, shape, file type, long exposure, photo details |
+| Scene | Time (Live, Still, slow), next tick, hide Ratchet, hide enemies, poses, resolution, shape, file type, long exposure, photo details |
 
 Saved views and looks are boxes: a full box goes back to it, an empty box saves there. Right
 click a box to save over it.
@@ -94,20 +94,21 @@ photo mode is on. Leave by glide or jump (Camera tab) sets how the view goes bac
 
 Three buttons sit over Take photo in every tab, so the photo is never a guess:
 
-- **Size**: Window, SD, HD, Full HD, QHD, 4K, 5K or 8K. The name is the photo's short side (4K is
-  3840x2160 at 16:9, 2160x2160 at 1:1). Over it, the exact pixels of the file.
+- **Resolution**: Window, SD, HD, Full HD, QHD, 4K, 5K or 8K. The name is the photo's short side
+  (4K is 3840x2160 at 16:9, 2160x2160 at 1:1). With the panel hidden, the hint shows the exact
+  pixels.
 - **Shape**: Picture (the window's own), 16:9, 16:10, 4:3, 3:2, 1:1, 4:5, 9:16, 21:9 or 32:9.
 - **File**: PNG, JPG, BMP or TGA.
 
 Click a button to move on. Its left arrow or a right click goes back. The same three are rows in
 the Scene tab, for keys and controllers. They are kept in the settings file.
 
-A size other than Window draws the world at the size the photo needs for one frame, then cuts the
+A resolution other than Window draws the world at the size the photo needs for one frame, then cuts the
 photo from its middle. It does not depend on the window or Render scale.
 
 The frame can be at most the GPU's largest texture (16384 pixels at most) and about 40 million
 pixels (16 million on Android). Past that, the photo is made smaller with the same shape, and the
-pixels over Size turn gold with "max". A long exposure is always the window's size.
+word Resolution turns gold. A long exposure is always the window's size.
 
 ## Photos
 

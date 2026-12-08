@@ -353,7 +353,7 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     action(2, "Save look", "Saves the look and light in the picked box, for every game"),
     choice(
         4,
-        "Size",
+        "Resolution",
         "The photo's size: its short side, as screens name it. Window keeps the window's pixels",
         names_of(photo_output::kSizes),
         static_cast<int>(photo_output::kSizes.size())
@@ -2322,14 +2322,14 @@ photo_output::Plan output_plan(int box_width, int box_height) {
     return photo_output::plan(size, choice(kCrop), box_width, box_height, shot_limits());
 }
 
-// Each setting kept in the settings file by its name (Size, Shape, File type), with its key.
+// Each setting kept in the settings file by its name (Resolution, Shape, File type), with its key.
 std::array<std::pair<int, std::string*>, 3> output_choices() {
     settings::Settings& kept = settings::get();
 
     return {{{kSize, &kept.photo_size}, {kCrop, &kept.photo_shape}, {kFormat, &kept.photo_file}}};
 }
 
-// Size, Shape and File type as the settings file has them; a name the list lacks is left as it is.
+// Resolution, Shape and File type as the settings file has them; a name the list lacks is left as it is.
 void read_output_choices() {
     // Each, by its name among the choice's names.
     for (const auto& [setting, name] : output_choices()) {
@@ -2346,7 +2346,7 @@ void read_output_choices() {
     }
 }
 
-// Size, Shape and File type changed on the panel: kept in the settings file.
+// Resolution, Shape and File type changed on the panel: kept in the settings file.
 void keep_output_choices() {
     bool changed = false;
 
@@ -2367,7 +2367,7 @@ void keep_output_choices() {
     }
 }
 
-// An output chip of `setting` (Size, Shape, File type) at `at`, `size`: `caption` small over its
+// An output chip of `setting` (Resolution, Shape, File type) at `at`, `size`: `caption` small over its
 // value, gold when `warn`. A press moves it on; its left arrow or the right button moves it back.
 void draw_output_chip(
     ImDrawList* list,
@@ -2436,16 +2436,14 @@ void draw_output_chip(
     }
 }
 
-// What Enter saves, always in sight over the foot at `y`: the size (its caption the exact pixels,
-// gold when this device makes it smaller), the shape and the file type.
+// What Enter saves, always in sight over the foot at `y`: the resolution (its caption gold when
+// this device makes it smaller), the shape and the file type.
 void draw_output(ImDrawList* list, const Panel& p, float y, const photo_output::Plan& plan) {
     const float gap = dp(kGap);
     const float w = (p.inner - gap * 2.0f) / 3.0f;
     const float h = dp(kSaveHeight);
     const float x = p.a.x + dp(kPad);
-    const std::string pixels = photo_output::pixels_text(plan) + (plan.limited ? " max" : "");
-
-    draw_output_chip(list, p, kSize, ImVec2(x, y), ImVec2(w, h), pixels, plan.limited);
+    draw_output_chip(list, p, kSize, ImVec2(x, y), ImVec2(w, h), "Resolution", plan.limited);
     draw_output_chip(list, p, kCrop, ImVec2(x + w + gap, y), ImVec2(w, h), "Shape", false);
     draw_output_chip(
         list, p, kFormat, ImVec2(x + (w + gap) * 2.0f, y), ImVec2(w, h), "File", false
