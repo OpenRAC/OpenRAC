@@ -23,14 +23,19 @@ int func_0013BF40(int, int, int);
 int func_0013C008(int, int, int);
 int func_0013C210(int, int);
 int func_00158A30(int, int, int);
-int func_00158C60(int, int, int, int);
+int func_00158C60(int, int, int, int, long long);
+int func_00157F98(void);
 
 static uint8_t memory[128];
 uint8_t *openrac_guest_base = memory;
 static uint16_t sample_buttons = 0xFFFF;
 static const uint8_t sample_sticks[4] = {17, 34, 51, 68};
 static int sample_connected = 1;
-static int sound_starts, sound_commands;
+static int sound_starts, sound_commands, shared_flushes;
+static uint32_t last_sound_command, last_sound_size;
+static const void *last_sound_data;
+static int callback_calls, callback_last_reply;
+static long long callback_last_userdata;
 static int motor_port = -1, motor_small = -1, motor_large = -1;
 
 static void check(int ok, int line) {
@@ -64,11 +69,33 @@ int openrac_lib_snd_StartSoundSystem(void) {
     return 0;
 }
 
+int openrac_lib_snd_FlushSoundCommands(void) {
+    shared_flushes++;
+    return 0;
+}
+
+static void test_sound_callback(int reply, long long userdata) {
+    callback_calls++;
+    callback_last_reply = reply;
+    callback_last_userdata = userdata;
+}
+
+openrac_host_fn openrac_guest_function(gaddr address) {
+    CHECK(address == 0x200u);
+    return (openrac_host_fn)test_sound_callback;
+}
+
 uint32_t openrac_sound_command(uint32_t command, const void *data, uint32_t size) {
-    CHECK(command == OPENRAC_SND_PLAY_VOL_PAN_PMPB || command == OPENRAC_SND_SET_SOUND_PARAMS);
-    CHECK(data == memory + 16 && size == 8);
+    CHECK(command == OPENRAC_SND_SET_MASTER_VOLUME || command == OPENRAC_SND_PLAY_VOL_PAN_PMPB
+          || command == OPENRAC_SND_STOP_ALL_SOUNDS || command == OPENRAC_SND_SET_SOUND_PARAMS
+          || command == OPENRAC_SND_SET_REVERB_EX);
+    last_sound_command = command;
+    last_sound_data = data;
+    last_sound_size = size;
     sound_commands++;
-    return 0x12345678;
+    return (command == OPENRAC_SND_PLAY_VOL_PAN_PMPB || command == OPENRAC_SND_SET_SOUND_PARAMS)
+               ? 0x12345678u
+               : 0u;
 }
 
 uint32_t openrac_sound_load_bank(const void *data, size_t size) {
@@ -139,11 +166,55 @@ int main(void) {
 
     CHECK(func_00158A30(0, 8, 16) == 0 && sound_starts == 1);
     CHECK(func_00158A30(OPENRAC_SND_PLAY_VOL_PAN_PMPB, 8, 16) == 0x12345678);
-    CHECK(func_00158C60(OPENRAC_SND_SET_SOUND_PARAMS, 8, 16, 0) == 1);
-    CHECK(sound_commands == 2);
+    CHECK(last_sound_data == memory + 16 && last_sound_size == 8);
+    CHECK(func_00158C60(OPENRAC_SND_SET_SOUND_PARAMS, 8, 16, 0x200, 0x1122334455667788LL) == 1);
+    CHECK(sound_commands == 2 && callback_calls == 0);
+    CHECK(func_00157F98() == 0 && callback_calls == 1 && callback_last_reply == 0x12345678);
+    CHECK(callback_last_userdata == 0x1122334455667788LL && shared_flushes == 1);
+    CHECK(func_00158C60(OPENRAC_SND_SET_MASTER_VOLUME, 8, 16, 0, 0) == 1 && sound_commands == 3);
+    CHECK(last_sound_command == OPENRAC_SND_SET_MASTER_VOLUME);
+    CHECK(func_00158C60(OPENRAC_SND_STOP_ALL_SOUNDS, 0, 0, 0, 0) == 1 && sound_commands == 4);
+    CHECK(last_sound_command == OPENRAC_SND_STOP_ALL_SOUNDS && last_sound_data == NULL && last_sound_size == 0);
+    CHECK(func_00158C60(OPENRAC_SND_SET_REVERB_EX, 20, 16, 0, 0) == 1 && sound_commands == 5);
+    CHECK(last_sound_command == OPENRAC_SND_SET_REVERB_EX);
+    CHECK(func_00158C60(0xB, 4, 16, 0, 0) == 1);
+    CHECK(func_00158C60(0x4E, 12, 16, 0, 0) == 1);
+    CHECK(func_00158C60(0x60, 28, 16, 0, 0) == 1);
+    CHECK(func_00158C60(0x64, 4, 16, 0, 0) == 1);
+    CHECK(sound_commands == 5);
+    {
+        uint32_t astrm[7] = {0xBFE87362u, 5u, 0u, 0u, 0u, 0u, 0u};
+        memcpy(memory + 32, astrm, sizeof astrm);
+        CHECK(func_00158A30(0x4C, 28, 32) == 0);
+        astrm[1] = 0xBu;
+        memcpy(memory + 32, astrm, sizeof astrm);
+        CHECK(func_00158A30(0x4C, 28, 32) == 0);
+        astrm[1] = 7u;
+        memcpy(memory + 32, astrm, sizeof astrm);
+        CHECK(func_00158C60(0x4C, 28, 32, 0, 0) == 1);
+        astrm[1] = 9u;
+        memcpy(memory + 32, astrm, sizeof astrm);
+        CHECK(func_00158C60(0x4C, 28, 32, 0x200, 99LL) == 1);
+        CHECK(func_00157F98() == 0 && callback_calls == 2 && callback_last_reply == 0 && callback_last_userdata == 99LL);
+        /* The transfer wait and streamed-bank slot both need a callback, even
+         * though the host has no Astrm implementation. */
+        const uint32_t requests[] = {8u, 0xCu};
+        for (unsigned int i = 0; i < sizeof requests / sizeof requests[0]; ++i) {
+            astrm[1] = requests[i];
+            memcpy(memory + 32, astrm, sizeof astrm);
+            const int before = callback_calls;
+            CHECK(func_00158C60(0x4C, 28, 32, 0x200, requests[i]) == 1);
+            CHECK(callback_calls == before);
+            CHECK(func_00157F98() == 0 && callback_calls == before + 1);
+            CHECK(callback_last_reply == 0 && callback_last_userdata == requests[i]);
+        }
+        astrm[0] = 0x12345678u;
+        memcpy(memory + 32, astrm, sizeof astrm);
+        CHECK(func_00158C60(0x4C, 28, 32, 0, 0) == 0);
+    }
     CHECK(func_00158A30(0x7F, 0, 0) == 0);
     CHECK(func_00158A30(0, -1, 16) == 0 && sound_starts == 1);
-    CHECK(func_00158A30(OPENRAC_SND_PLAY_VOL_PAN_PMPB, 8, 0) == 0 && sound_commands == 2);
-    puts("RAC4 native input packets and synchronous sound contracts passed");
+    CHECK(func_00158A30(OPENRAC_SND_PLAY_VOL_PAN_PMPB, 8, 0) == 0 && sound_commands == 5);
+    puts("RAC4 native input packets and sound transport contracts passed");
     return 0;
 }
