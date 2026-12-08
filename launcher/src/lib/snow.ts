@@ -31,8 +31,8 @@ const MOST_FLAKES = 700;
 /** The slowest frame step: 30 frames a second is smooth enough for slow snow and saves battery. */
 const FRAME_MS = 1000 / 30;
 
-/** The lights: muted red, green, gold and blue, so they glow without glare. */
-export const BULB_COLORS = ["#d9574e", "#4fa56a", "#f0c04a", "#5d95d6"] as const;
+/** The lights: muted red, pine green, gold and cream, so they glow without glare. */
+export const BULB_COLORS = ["#c4453f", "#5e9e76", "#e0b25a", "#efe4cf"] as const;
 
 /** The wire hangs in loops this wide (CSS pixels) and this deep, a bulb every BULB_STEP along it. */
 const LOOP = 220;
@@ -167,7 +167,7 @@ export function startSnow(canvas: HTMLCanvasElement, still: boolean): () => void
 
   let width = 0;
   let height = 0;
-  let snow = "rgb(230, 230, 235)";
+  let snow = "rgb(243, 236, 224)";
   let flakes: Flake[] = [];
   let lights: Bulb[] = [];
   let sprites = new Map<string, HTMLCanvasElement>();

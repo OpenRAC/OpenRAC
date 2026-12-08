@@ -21,7 +21,7 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
-    /* The snow is the text's off-white. */
-    color: var(--text);
+    /* Cream snow. */
+    color: var(--xmas-snow);
   }
 </style>

@@ -101,6 +101,20 @@
   --nav-left: 0px;
   --nav-bottom: 0px;
   color-scheme: dark;
+
+  /* The Christmas theme (Settings, General; Snowfall.svelte): the page and its coals in a dark pine
+     green, a soft green light under the bar and cream snow. The gold stays. */
+  --xmas-ink: #13201c;
+  --xmas-ink-deep: #0e1815;
+  --xmas-rail: #0f1a17;
+  --xmas-panel: #1b2a25;
+  --xmas-panel-hi: #22342e;
+  --xmas-control: #1f302a;
+  --xmas-control-hi: #273a33;
+  --xmas-control-card: #273a33;
+  --xmas-control-card-hi: #2e433b;
+  --xmas-glow: #7fb89a;
+  --xmas-snow: #f3ece0;
 }
 
 /* The picked game's colours as colours, so that they ease from one game's to the next (App.svelte)
@@ -182,6 +196,22 @@ html[data-game-colors][data-theme="openrac"] {
   --control-hi: var(--tint-control-hi);
   --control-card: var(--tint-control-card);
   --control-card-hi: var(--tint-control-card-hi);
+}
+
+/* The Christmas theme on the launcher's own theme: its pine green over the coals and the game's
+   light (a game's colours are set on the element itself, so these need !important). */
+html[data-christmas]:not([data-theme]),
+html[data-christmas][data-theme="openrac"] {
+  --ink: var(--xmas-ink) !important;
+  --ink-deep: var(--xmas-ink-deep) !important;
+  --rail: var(--xmas-rail) !important;
+  --panel: var(--xmas-panel) !important;
+  --panel-hi: var(--xmas-panel-hi) !important;
+  --control: var(--xmas-control) !important;
+  --control-hi: var(--xmas-control-hi) !important;
+  --control-card: var(--xmas-control-card) !important;
+  --control-card-hi: var(--xmas-control-card-hi) !important;
+  --glow: var(--xmas-glow) !important;
 }
 
 /* The light under the bar: the picked game's colour, soft, on the window's background (screen

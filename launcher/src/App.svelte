@@ -96,6 +96,14 @@
   });
 
   $effect(() => {
+    // The Christmas theme's colours (app.css, html[data-christmas]).
+    const root = document.documentElement;
+
+    if (app.config?.christmasTheme) root.dataset.christmas = "";
+    else delete root.dataset.christmas;
+  });
+
+  $effect(() => {
     // The theme (Settings → General); main.ts put the last one on before the settings loaded.
     if (app.config) applyPalette(app.config.theme);
   });
