@@ -79,6 +79,7 @@
     "saveDir",
     "theme",
     "gameColors",
+    "christmasTheme",
     "discordRpc",
     "checkUpdates",
     "updateChannel",
@@ -623,6 +624,21 @@
               >
             </span>
             <input type="checkbox" role="switch" class="switch" bind:checked={draft.gameColors} />
+          </label>
+          <label class="setting">
+            <span class="text">
+              <strong>Christmas theme</strong>
+              <small
+                >Gentle snow falls behind the pages. It stands still when your system asks for less
+                motion.</small
+              >
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="switch"
+              bind:checked={draft.christmasTheme}
+            />
           </label>
           <!-- Android has neither: its Games tab is a shelf of discs, and no Discord app on the
            device reads a desktop's rich presence. -->

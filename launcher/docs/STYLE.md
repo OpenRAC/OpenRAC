@@ -289,7 +289,18 @@ the click puts it back. With reduced motion the game starts at once.
 On Android a game's page has no Play, Mods switch or menu (they are beside the
 disc); its band has a "‹ Games" button.
 
-## A game's picture
+## Christmas theme
+
+Settings, General, **Christmas theme** (on by default): snow falls behind the
+pages (`Snowfall.svelte`, `lib/snow.ts`). It must never get in the way:
+
+- Behind every panel and control, over the page's ground and Android's wave.
+  Text is never under a flake.
+- Many small, faint flakes (`--text` at 30 to 60 %), three depths, slow fall and
+  sway. Never a bright or big flake.
+- One canvas, at most 30 frames a second, stopped while the window is hidden.
+- With the system's reduced motion on, the snow stands still.
+
 
 Each game has three pictures in `public/img/`, under the site's names (`rac1`,
 `gc`, `uya`, `deadlocked`, `size-matters`, `sac`), listed in `src/lib/media.ts`:
