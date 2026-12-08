@@ -515,6 +515,9 @@ export function startSnow(
 
   /** The wire, drawn once a size on a canvas of their own. */
   const makeStill = (scale: number): HTMLCanvasElement | null => {
+    // A window with no room (hidden, or a 0 px side): nothing to keep, and a canvas with a 0 px
+    // side cannot be drawn from.
+    if (!wire.spans.length || canvas.width === 0 || canvas.height === 0) return null;
     const layer = document.createElement("canvas");
 
     layer.width = canvas.width;
