@@ -20,6 +20,8 @@
    *  rise above it (overflow, below), so that the logo sits level beside text and buttons rather
    *  than low, as a box around the ears would set it. */
   const VIEW = { full: [62, 220, 1253, 334], mark: [62, 220, 415, 334] } as const;
+  /** The Christmas theme's Santa hat on the lombax's head, in the logo's own units (y down). */
+  const HAT = "M-48 0C-42-42-8-78 34-88C56-93 72-80 67-60C60-70 48-73 40-67C22-52 30-24 46 0Z";
 </script>
 
 <script lang="ts">
@@ -28,7 +30,8 @@
     mark = false,
     height = 32,
     label = "OpenRAC",
-  }: { mark?: boolean; height?: number; label?: string } = $props();
+    hat = false,
+  }: { mark?: boolean; height?: number; label?: string; hat?: boolean } = $props();
   const view = $derived(mark ? VIEW.mark : VIEW.full);
   const width = $derived(Math.round((height * view[2]) / view[3]));
 </script>
@@ -52,6 +55,13 @@
       </g>
     {/if}
   </g>
+  {#if hat}
+    <g class="hat" transform="translate(268 292) rotate(-14) scale(-1.35 1.35)">
+      <path d={HAT} />
+      <rect class="fur" x="-58" y="-13" width="116" height="25" rx="12.5" />
+      <circle class="fur" cx="67" cy="-58" r="15" />
+    </g>
+  {/if}
 </svg>
 
 <style>
@@ -60,5 +70,18 @@
     flex: none;
     overflow: visible;
     fill: currentColor;
+  }
+
+  /* Cut out of what lies under it by a gap in the page's colour, as the logo's own parts are. */
+  .hat > * {
+    fill: var(--hat);
+    stroke: var(--ink);
+    stroke-width: 7;
+    stroke-linejoin: round;
+    paint-order: stroke;
+  }
+
+  .hat > .fur {
+    fill: var(--hat-fur);
   }
 </style>

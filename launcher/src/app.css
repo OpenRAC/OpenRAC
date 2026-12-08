@@ -30,6 +30,9 @@
   --line: rgb(255 255 255 / 0.09);
   --line-strong: rgb(255 255 255 / 0.16);
   /* Body text and headings, neutral rather than blue, so the gold is the only accent. */
+  /* The Santa hat on the logo in the Christmas theme (Logo.svelte): muted red and cream. */
+  --hat: #c4453f;
+  --hat-fur: #f3ece0;
   --text: #e6e6eb;
   --body: #cacad3;
   /* The header bar's gradient and the dark brown it writes on. */
