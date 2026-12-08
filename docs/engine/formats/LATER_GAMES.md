@@ -106,10 +106,9 @@ range (+0x58).
   first such entry's address, not in the core data.
 - **Swizzle (RAC4).** An 8-bit texture's pixels are stored in the GS's
   PSMT8 block order. Wrench's `map_pixel_index_rac4` turns them back
-  (written out in [level.py](../../../extractor/level.py) `unswizzle`); its sky
-  textures are turned the other way, as Wrench reads them. The level
-  texture direction was checked by eye on one RAC4 terrain texture; the sky
-  direction is Wrench's and not checked.
+  (written out in [level.py](../../../extractor/level.py) `unswizzle`) for both
+  level textures and sky textures (`inverse=False`, verified on all 12 campaign
+  skies of `SCUS_974.65`).
 - **Chrome map.** None of the three games' levels has a chrome map in the
   core (+0x90 is 0), though their metal packets use one: those faces are
   drawn grey. The glass map (+0x98) is there.
