@@ -56,26 +56,24 @@ void LevelScene::floating_anchors(
         // Each group is one class's instances; only some of them float.
         for (const auto& group : layer) {
             // A group that does not float on water gives no anchors.
-            if (!group.floats_on_water) {
-                continue;
+            if (group.floats_on_water) {
+                add_floating_anchors(group, anchors);
             }
+        }
+    }
+}
 
-            // An instance's anchor is the translation part of its matrix, with the group's floating
-            // id.
-            for (std::size_t i = 0; i < group.cpu_instances.size(); ++i) {
-                const auto& instance = group.cpu_instances[i];
+void LevelScene::add_floating_anchors(
+    const Group& group, std::vector<std::pair<renderer::Vec3, std::uint64_t>>& anchors
+) {
+    // An instance's anchor is the translation part of its matrix, with the group's floating id.
+    for (std::size_t i = 0; i < group.cpu_instances.size(); ++i) {
+        const auto& instance = group.cpu_instances[i];
+        const renderer::Vec3 anchor{instance.matrix[12], instance.matrix[13], instance.matrix[14]};
 
-                renderer::Vec3 anchor{
-                    instance.matrix[12], instance.matrix[13], instance.matrix[14]
-                };
-
-                // A matrix with a non-finite translation has no place to float, so it is left out.
-                if (std::all_of(anchor.begin(), anchor.end(), [](float v) {
-                        return std::isfinite(v);
-                    })) {
-                    anchors.emplace_back(anchor, group.floating_ids[i]);
-                }
-            }
+        // A matrix with a non-finite translation has no place to float, so it is left out.
+        if (std::isfinite(anchor[0]) && std::isfinite(anchor[1]) && std::isfinite(anchor[2])) {
+            anchors.emplace_back(anchor, group.floating_ids[i]);
         }
     }
 }
@@ -160,6 +158,11 @@ public:
     // Adds the time to the total if `stop` has not.
     ~CpuInterval() { stop(); }
 
+    CpuInterval(const CpuInterval&) = delete;
+    CpuInterval& operator=(const CpuInterval&) = delete;
+    CpuInterval(CpuInterval&&) = delete;
+    CpuInterval& operator=(CpuInterval&&) = delete;
+
     // Adds the time since the start to the total once; later calls do nothing.
     void stop() {
         // A null total means nothing is timed, or the time was already added.
@@ -197,22 +200,7 @@ struct MobyRecordingProfile {
     // or 1.
     void publish(int phase) const {
         const auto gauge = [phase](std::string_view name, double value) {
-            std::array<char, 64> label;
-            const auto formatted = std::format_to_n(
-                label.data(),
-                label.size(),
-                "mobys recording {} {}",
-                name,
-                phase < 0    ? "late"
-                : phase == 0 ? "phase 0"
-                             : "phase 1"
-            );
-            stats::add_gauge(
-                {label.data(), static_cast<std::size_t>(formatted.out - label.data())}, value
-            );
-        };
-        const auto ms = [](ProfileClock::duration time) {
-            return std::chrono::duration<double, std::milli>(time).count();
+            recording_gauge(phase, name, value);
         };
         gauge("scan and bookkeeping ms", ms(recording - groups - materials - submission));
         gauge("shader and pass setup ms", ms(shader));
@@ -228,6 +216,16 @@ struct MobyRecordingProfile {
         gauge("direct draws", double(direct_draws));
         gauge("indirect draws", double(indirect_draws));
 #if defined(OPENRAC_VULKAN)
+        publish_vulkan(phase);
+#endif
+    }
+
+#if defined(OPENRAC_VULKAN)
+    // Publishes Vulkan's breakdown of the submissions as gauges named for `phase`.
+    void publish_vulkan(int phase) const {
+        const auto gauge = [phase](std::string_view name, double value) {
+            recording_gauge(phase, name, value);
+        };
         gauge("Vulkan sampled resources ms", ms(opaque.samples + blended.samples));
         gauge("Vulkan image lookups", double(opaque.image_lookups + blended.image_lookups));
         gauge(
@@ -262,7 +260,32 @@ struct MobyRecordingProfile {
         gauge("opaque breaks geometry", double(opaque.geometry_breaks));
         gauge("opaque breaks material page", double(opaque.material_breaks));
         gauge("opaque breaks arguments", double(opaque.argument_breaks));
+    }
 #endif
+
+    // Returns `time` in milliseconds.
+    static double ms(ProfileClock::duration time) {
+        return std::chrono::duration<double, std::milli>(time).count();
+    }
+
+    // Sets the recording gauge `name` of `phase` (negative: the late round) to `value`.
+    static void recording_gauge(int phase, std::string_view name, double value) {
+        std::string_view round = "phase 1";
+
+        // The late round, or the first phase.
+        if (phase < 0) {
+            round = "late";
+        } else if (phase == 0) {
+            round = "phase 0";
+        }
+
+        std::array<char, 64> label;
+
+        const auto formatted =
+            std::format_to_n(label.data(), label.size(), "mobys recording {} {}", name, round);
+        stats::add_gauge(
+            {label.data(), static_cast<std::size_t>(formatted.out - label.data())}, value
+        );
     }
 };
 
@@ -309,10 +332,12 @@ Bucket bucket_of(Layer layer) {
         case Layer::Shrubs:
             return Bucket::Shrubs;
         case Layer::Animated:
-            return Bucket::Mobys;
-        default:
+        case Layer::Mobys:
+        case Layer::Count:
             return Bucket::Mobys;
     }
+
+    return Bucket::Mobys;
 }
 
 // Returns the textures `materials` draw with, in their order: each one's image and emission image,
@@ -550,7 +575,8 @@ bool LevelScene::upload(
 
         // Add up the shrub's 24 colour words.
         for (int c = 0; c < 24; ++c) {
-            const std::uint32_t word = level.light_colours[static_cast<std::size_t>(first + c)];
+            const std::uint32_t word =
+                level.light_colours[static_cast<std::size_t>(first) + static_cast<std::size_t>(c)];
 
             // A word holds red, green and blue in its low three bytes.
             for (int channel = 0; channel < 3; ++channel) {
@@ -560,6 +586,7 @@ bool LevelScene::upload(
 
         // Each channel's sum becomes its truncated average, over 128.
         for (std::size_t channel = 0; channel < 3; ++channel) {
+            // NOLINTNEXTLINE(bugprone-integer-division): the game's truncated average, on purpose
             m_shrub_colours[i][channel] = static_cast<float>(sum[channel] / 24) / 128.0f;
         }
     }
@@ -594,7 +621,7 @@ bool LevelScene::upload(
     m_level_directional_lights = {};
 
     // When the level gives all 16 by 16 light sets, its directional lights are the first of them.
-    if (m_light_sets.size() == 16 * 16) {
+    if (m_light_sets.size() == std::size_t{16} * 16) {
         std::copy_n(
             m_light_sets.begin(),
             m_level_directional_lights.size(),
@@ -659,7 +686,7 @@ bool LevelScene::upload(
 
         // Any cutout material that is not metal makes the model cutout; any metal one makes it
         // metal.
-        for (int slot : classic.slots) {
+        for (const int slot : classic.slots) {
             const auto& material = m_materials[static_cast<std::size_t>(slot)];
 
             classic.cutout |= material.cutout && !material.metal;
@@ -1238,7 +1265,7 @@ bool LevelScene::add_loaded_models(
 
         // Any cutout material that is not metal makes the model cutout; any metal one makes it
         // metal.
-        for (int slot : classic.slots) {
+        for (const int slot : classic.slots) {
             const auto& material = m_materials[static_cast<std::size_t>(slot)];
 
             classic.cutout |= material.cutout && !material.metal;
@@ -1330,7 +1357,7 @@ void LevelScene::release() {
     m_shadow_compact = {};
 
     // Free each chunk's compacted shadow instances.
-    for (Group& compact : m_chunk_shadow_compact) {
+    for (const Group& compact : m_chunk_shadow_compact) {
         glDeleteVertexArrays(1, &compact.vao);
         glDeleteBuffers(1, &compact.instances);
     }
@@ -1399,7 +1426,7 @@ void LevelScene::release() {
         for (auto& groups : *all) {
             // A group owns its instance buffers and vertex arrays for the full, camera-culled and
             // PVS-culled draws.
-            for (Group& g : groups) {
+            for (const Group& g : groups) {
                 glDeleteVertexArrays(1, &g.vao);
                 glDeleteBuffers(1, &g.instances);
                 glDeleteVertexArrays(1, &g.camera_vao);
@@ -1567,6 +1594,30 @@ bool LevelScene::colour_blend_barrier(Layer layer) const {
     return false;
 }
 
+namespace {
+
+// Returns the rotation by `angle` radians about the unit axis (`x`, `y`, `z`).
+Mat4 axis_rotation(float x, float y, float z, float angle) {
+    const float c = std::cos(angle);
+    const float s = std::sin(angle);
+    const float t = 1.0f - c;
+    Mat4 rotation = renderer::identity();
+
+    rotation[0] = c + x * x * t;
+    rotation[4] = x * y * t - z * s;
+    rotation[8] = x * z * t + y * s;
+    rotation[1] = y * x * t + z * s;
+    rotation[5] = c + y * y * t;
+    rotation[9] = y * z * t - x * s;
+    rotation[2] = z * x * t - y * s;
+    rotation[6] = z * y * t + x * s;
+    rotation[10] = c + z * z * t;
+
+    return rotation;
+}
+
+}  // namespace
+
 std::vector<Instance> LevelScene::animated_instances(double seconds) const {
     std::vector<Instance> result = m_animated_base;
 
@@ -1575,7 +1626,7 @@ std::vector<Instance> LevelScene::animated_instances(double seconds) const {
         return result;
     }
 
-    constexpr double tau = 6.2831853071795864769;
+    constexpr double kTau = 6.2831853071795864769;
 
     // Each spin turns its instance about its axis, and may move it back and forth too.
     for (const SpinAnimation& spin : m_spins) {
@@ -1585,23 +1636,10 @@ std::vector<Instance> LevelScene::animated_instances(double seconds) const {
         }
 
         const double angle = std::remainder(
-            static_cast<double>(spin.radians_per_second) * seconds + spin.phase, tau
+            static_cast<double>(spin.radians_per_second) * seconds + spin.phase, kTau
         );
-        const float c = std::cos(static_cast<float>(angle));
-        const float s = std::sin(static_cast<float>(angle));
-        const float t = 1.0f - c;
-        const float x = spin.axis[0], y = spin.axis[1], z = spin.axis[2];
-        Mat4 rotation = renderer::identity();
-
-        rotation[0] = c + x * x * t;
-        rotation[4] = x * y * t - z * s;
-        rotation[8] = x * z * t + y * s;
-        rotation[1] = y * x * t + z * s;
-        rotation[5] = c + y * y * t;
-        rotation[9] = y * z * t - x * s;
-        rotation[2] = z * x * t - y * s;
-        rotation[6] = z * y * t + x * s;
-        rotation[10] = c + z * z * t;
+        const Mat4 rotation =
+            axis_rotation(spin.axis[0], spin.axis[1], spin.axis[2], static_cast<float>(angle));
         const Mat4& base = m_animated_base[spin.instance].matrix;
         // The editor-authored axis is in world coordinates. Rotate the basis around the
         // instance's origin while leaving its translation intact.
@@ -1615,7 +1653,7 @@ std::vector<Instance> LevelScene::animated_instances(double seconds) const {
         // time.
         if (spin.move_distance != 0.0f) {
             const double move_angle = std::remainder(
-                static_cast<double>(spin.move_radians_per_second) * seconds + spin.move_phase, tau
+                static_cast<double>(spin.move_radians_per_second) * seconds + spin.move_phase, kTau
             );
             const float offset = spin.move_distance * std::sin(static_cast<float>(move_angle));
 
@@ -1794,7 +1832,7 @@ renderer::RasterInputs LevelScene::classic_colour_inputs(
         }
 
         // Each material slot of the group adds its image.
-        for (int slot : materials.slots) {
+        for (const int slot : materials.slots) {
             const auto& original = m_materials[static_cast<std::size_t>(slot)];
 
             // The depth prepass reads no metal material's image, and in static layers only the
@@ -1886,12 +1924,16 @@ LevelScene::PreparedLayerColour LevelScene::prepare_layer_colour(
 
     const bool skip_non_glow =
         renderer::render_opt::enabled(renderer::render_opt::Opt::MobyGlowSkip);
-    unsigned moby_passes = 0, opaque_glow_passes = 0, glow_only_passes = 0;
+    unsigned moby_passes = 0;
+    unsigned opaque_glow_passes = 0;
+    unsigned glow_only_passes = 0;
     unsigned moby_translucent_pass = 0;
     unsigned moby_overlay_pass = 0;
 
-    unsigned effect_passes = 0, additive_passes = 0, billboard_passes = 0,
-             effect_winding_passes = 0;
+    unsigned effect_passes = 0;
+    unsigned additive_passes = 0;
+    unsigned billboard_passes = 0;
+    unsigned effect_winding_passes = 0;
 
     // Mobys sort their pass steps into masks of which steps each kind of group draws.
     if (mobys) {
@@ -2291,7 +2333,7 @@ LevelScene::PreparedLayerColour LevelScene::prepare_layer_colour(
     // The material setup time goes to the stats only when moby colour is profiled.
     if (profile) {
         // One sample per colour round, independent of the number of visible groups.
-        static constexpr const char* names[] = {
+        static constexpr const char* kNames[] = {
             "mobys material setup phase 0 ms",
             "mobys material setup phase 1 ms",
             "mobys material setup late ms",
@@ -2299,7 +2341,7 @@ LevelScene::PreparedLayerColour LevelScene::prepare_layer_colour(
         const int phase = state.opaque_colour_phase;
 
         stats::add_gauge(
-            names[phase < 0 ? 2 : phase],
+            kNames[phase < 0 ? 2 : phase],
             std::chrono::duration<double, std::milli>(material_time).count()
         );
     }
@@ -2771,7 +2813,8 @@ void LevelScene::draw_visible_layer(
         glUniform1i(shader.uniform("palette_texture"), static_cast<GLint>(kPaletteUnit));
         glUniform1i(shader.uniform("light_texture"), static_cast<GLint>(kLightUnit));
         bind_light_sets(shader);
-        std::array<float, 32> point_positions{}, point_colours{};
+        std::array<float, 32> point_positions{};
+        std::array<float, 32> point_colours{};
 
         // Split the eight point lights, each a colour then a position, into the shader's two
         // arrays.
@@ -2883,7 +2926,7 @@ void LevelScene::draw_visible_layer(
     MobyRecordingProfile breakdown;
     const int passes = mobys ? 5 : 3;
 
-    static constexpr const char* moby_pass_names[] =
+    static constexpr const char* kMobyPassNames[] =
         {"mobys opaque", "mobys glow", "mobys translucent", "mobys effects", "mobys metal"};
     // The material state the program holds now (flush): none yet.
     int set_material = -1;
@@ -2898,7 +2941,8 @@ void LevelScene::draw_visible_layer(
     const renderer::Shader* program = nullptr;
     bool program_depth_matched = false;
     bool program_prepared = false;
-    std::uint64_t rigid_prepass_draws = 0, empty_prepass_groups = 0;
+    std::uint64_t rigid_prepass_draws = 0;
+    std::uint64_t empty_prepass_groups = 0;
     // The mobys' glow pass runs twice (scene/moby_passes.h): its texels at or above the GS's alpha
     // reference first, writing depth, then the rest without.
     const auto moby_steps = moby_colour_steps(input.opaque_effects);
@@ -2961,17 +3005,17 @@ void LevelScene::draw_visible_layer(
         // Each static layer's passes are timed on the GPU under their own names in the late round.
         if ((layer == Layer::Terrain || layer == Layer::Ties || layer == Layer::Shrubs)
             && !state.depth_prepass && state.opaque_colour_phase < 0) {
-            static constexpr const char* names[][3] = {
+            static constexpr const char* kNames[][3] = {
                 {"terrain solid", "terrain cutout", "terrain translucent"},
                 {"ties solid", "ties cutout", "ties translucent"},
                 {"shrubs solid", "shrubs cutout", "shrubs translucent"},
             };
             const int row = layer == Layer::Terrain ? 0 : layer == Layer::Ties ? 1 : 2;
 
-            layer_pass.emplace(names[row][pass], stats::kGpu, std::source_location::current());
+            layer_pass.emplace(kNames[row][pass], stats::kGpu, std::source_location::current());
         }
 
-        const char* moby_pass_name = mobys ? moby_pass_names[pass] : "";
+        const char* moby_pass_name = mobys ? kMobyPassNames[pass] : "";
 
         // The glow and effect steps are named for whether they write depth.
         if (mobys && pass == kMobyGlow) {
@@ -3173,7 +3217,7 @@ void LevelScene::draw_visible_layer(
         );
         shader_setup.stop();
         const auto draw_groups = [&] {
-            CpuInterval recording(profile ? &breakdown.recording : nullptr);
+            const CpuInterval recording(profile ? &breakdown.recording : nullptr);
 #if defined(OPENRAC_VULKAN)
             std::optional<vkgl::ScopedDrawSubmissionProfile> native_profile;
 
@@ -3337,7 +3381,7 @@ void LevelScene::draw_visible_layer(
                         ++(batch ? breakdown.indirect_draws : breakdown.direct_draws);
                     }
 
-                    CpuInterval submission(profile ? &breakdown.submission : nullptr);
+                    const CpuInterval submission(profile ? &breakdown.submission : nullptr);
                     submit_instances(batch, first, count, instances);
                 };
                 // Primitives that follow one another in the index buffer with one material are one

@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "renderer/renderer.h"
@@ -101,20 +102,89 @@ private:
         std::vector<Node> nodes;          // Empty for a model with no triangles.
     };
 
+    // What one cast looks for, and the nearest hit it has found so far.
+    struct CastQuery {
+        const LevelData& level;                       // The level searched.
+        std::span<const Instance> live;               // The frame's live mobys.
+        std::span<const Mat4> palette;                // Their joints.
+        const renderer::Camera& camera;               // The camera the ray starts at.
+        bool enhanced = false;                        // The look whose materials are drawn.
+        const MaterialBindings* materials = nullptr;  // Else the level's own bindings.
+        Vec3 ray{};                                   // From the camera, of unit length.
+        float nearest = 2000;                         // The nearest hit's distance so far.
+        std::optional<PickHit> result;                // The nearest hit so far.
+    };
+
+    // One object a cast tests, and the ray in its model space.
+    struct ObjectCast {
+        const Instance& instance;                  // The object.
+        const Mesh& mesh;                          // Its model's mesh.
+        unsigned layer = 0, index = 0;             // Its layer and its index there.
+        Vec3 origin{}, local_ray{};                // The ray in model space.
+        bool skinned = false;                      // True when it has joints.
+        std::unordered_map<unsigned, Vec3> posed;  // A skinned object's vertices posed so far.
+        Bounds bounds;                             // Its box: posed for a skinned object.
+    };
+
     // One mesh per model of the level, built on the first cast; empty until then.
     std::vector<Mesh> m_meshes;
     // Builds a mesh and its BVH for each of the level's models, skipping out-of-range faces.
     void load(const LevelData& level);
     // Returns model vertex `vertex` of `instance` in model space, skinned by `palette` when the
     // instance has joints; the instance's own matrix is not applied.
-    Vec3 posed_vertex(
+    [[nodiscard]] Vec3 posed_vertex(
         const LevelData& level,
         const Instance& instance,
         std::span<const Mat4> palette,
         unsigned vertex
     ) const;
+    // Returns the box around every corner of `mesh`'s triangles `begin` to `end`.
+    [[nodiscard]] static Bounds triangle_bounds(
+        const Mesh& mesh, const LevelData& level, unsigned begin, unsigned end
+    );
+    // Grows `bounds` to take corner `p`; the `first` corner starts it, and clears `first`.
+    static void take_corner(Bounds& bounds, Vec3 p, bool& first);
+    // Returns `hit`'s object's box in model space: from its posed faces when it is skinned, from
+    // the hit primitive's faces for terrain, and else `mesh`'s BVH root's box.
+    [[nodiscard]] Bounds posed_bounds(
+        const LevelData& level,
+        const Instance& instance,
+        std::span<const Mat4> palette,
+        const Mesh& mesh,
+        const PickHit& hit
+    ) const;
+    // Tests the object at `index` of `layer` against `query`'s ray, keeping a nearer hit.
+    void cast_object(
+        CastQuery& query, unsigned layer, unsigned index, const Instance& instance
+    ) const;
+    // A first, cheap test: true when the ray meets a skinned object's world sphere's box, or a
+    // rigid object's BVH root box.
+    [[nodiscard]] static bool near_object(const CastQuery& query, const ObjectCast& object);
+    // Returns `object`'s model vertex `at` posed, reusing a skinned one posed in this cast.
+    Vec3 cast_vertex(const CastQuery& query, ObjectCast& object, unsigned at) const;
+    // Makes a skinned `object`'s box from its posed vertices; true when the ray meets it.
+    bool near_posed_box(const CastQuery& query, ObjectCast& object) const;
+    // Walks a rigid `object`'s BVH from its root, depth first, testing each leaf the ray meets.
+    void walk_bvh(CastQuery& query, ObjectCast& object) const;
+    // Tests face `t` of `object` against the ray; makes it the hit when it is the nearest so far.
+    // A face the material pass would not draw in the look picked is not hit.
+    void test_face(CastQuery& query, ObjectCast& object, const Triangle& t) const;
+    // Returns the hit on face `t` (corners `face`) of `object` at `distance` (along the ray, then
+    // the weights of the second and third corners).
+    [[nodiscard]] static PickHit face_hit(
+        const CastQuery& query,
+        const ObjectCast& object,
+        const Triangle& t,
+        const std::array<Vec3, 3>& face,
+        std::array<float, 3> distance
+    );
     // Builds the BVH over `mesh`'s triangles `begin` to `end`, splitting at the median on the
     // longest axis until a node holds 8 or fewer. Returns the index of the node made.
     unsigned build(Mesh& mesh, const LevelData& level, unsigned begin, unsigned end);
+    // Adds to `mesh` the whole triangles of `primitive`, numbered `p` in its model; a triangle
+    // past the level's indices or naming a vertex it does not have is left out.
+    static void add_primitive(
+        Mesh& mesh, const LevelData& level, const Primitive& primitive, unsigned p
+    );
 };
 }  // namespace openrac::scene

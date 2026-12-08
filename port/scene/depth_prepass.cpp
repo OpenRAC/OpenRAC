@@ -38,7 +38,8 @@ bool LevelScene::make_rigid_depth_programs(std::string& error) {
 
         // Program 0 tests alpha masks; program 1 draws solid geometry with no alpha test.
         for (unsigned solid = 0; solid < 2; ++solid) {
-            std::string vertex(*source), fragment(shaders::mesh_depth_frag);
+            std::string vertex(*source);
+            std::string fragment(shaders::mesh_depth_frag);
 
             vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_DEPTH_RIGID 1\n");
 

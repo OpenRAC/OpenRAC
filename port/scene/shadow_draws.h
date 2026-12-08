@@ -23,6 +23,13 @@ struct ShadowDrawRange {
     bool solid = false;       // True when it may use the depth-only shader with no texture.
 };
 
+// True when an opaque primitive from index `first`, `solid` or not, cannot join `run`: the run has
+// indices, and the primitive does not follow them or needs the other program.
+bool breaks_run(const ShadowDrawRange& run, std::uint32_t first, bool solid);
+// Adds an opaque primitive's `count` indices from `first` to `run`, starting it there when it is
+// empty.
+void extend_run(ShadowDrawRange& run, std::uint32_t first, std::uint32_t count, bool solid);
+
 // Returns the ranges the shadow pass draws for a mesh's `primitives`. Blended, metal and mostly
 // transparent materials cast no shadow and are left out; alpha-tested ones keep a range each.
 // `solid_primitives` marks the primitives that may use the solid shader when `allow_solid` is

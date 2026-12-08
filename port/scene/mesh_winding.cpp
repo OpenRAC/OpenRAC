@@ -113,21 +113,16 @@ Wide3 cross(const Wide3& a, const Wide3& b) {
 double dot(const Wide3& a, const Wide3& b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
-}  // namespace
 
-std::size_t repair_mesh_winding(
-    std::span<const Vertex> vertices, std::span<std::uint32_t> indices
+// Finds each triangle's shared corners, fills `faces` with them, and records in `edges` which
+// triangles use each edge. `indices` must be whole triangles that point inside `vertices`.
+void map_faces(
+    std::span<const Vertex> vertices,
+    std::span<const std::uint32_t> indices,
+    std::vector<Face>& faces,
+    std::unordered_map<std::uint64_t, Edge>& edges
 ) {
-    // Indices that are not whole triangles, or point past the vertices, are left untouched.
-    if (indices.size() % 3 != 0 || std::ranges::any_of(indices, [&](std::uint32_t index) {
-            return index >= vertices.size();
-        })) {
-        return 0;
-    }
-
     std::unordered_map<CornerKey, std::uint32_t, CornerHash> corners;
-    std::unordered_map<std::uint64_t, Edge> edges;
-    std::vector<Face> faces(indices.size() / 3);
 
     // Find each triangle's corners and record which triangles use each edge.
     for (std::size_t face = 0; face < faces.size(); ++face) {
@@ -157,7 +152,8 @@ std::size_t repair_mesh_winding(
 
         // Record the triangle's use of each of its three edges.
         for (unsigned i = 0; i < 3; ++i) {
-            const auto from = info.corners[i], to = info.corners[(i + 1) % 3];
+            const auto from = info.corners[i];
+            const auto to = info.corners[(i + 1) % 3];
             auto& edge = edges[edge_key(from, to)];
 
             // Only the first two uses are kept; the count still goes up so a third marks the edge
@@ -169,6 +165,137 @@ std::size_t repair_mesh_winding(
             ++edge.count;
         }
     }
+}
+
+// What growing one component found about its shape.
+struct ComponentShape {
+    // False when the component cannot be turned to face one way.
+    bool orientable = true;
+    // False when an edge of the component is a border, so it is an open surface.
+    bool closed = true;
+};
+
+// Grows `component`, which holds its first triangle, across shared edges, giving each new
+// triangle in `faces` the flip that agrees with its neighbour. Returns what the walk found.
+ComponentShape grow_component(
+    std::vector<Face>& faces,
+    const std::unordered_map<std::uint64_t, Edge>& edges,
+    std::vector<std::size_t>& component
+) {
+    ComponentShape shape;
+
+    // Grow the component across shared edges, giving each new triangle the flip that agrees
+    // with its neighbour.
+    for (std::size_t at = 0; at < component.size(); ++at) {
+        const auto face = component[at];
+        const auto& info = faces[face];
+
+        // Look across each of the triangle's three edges.
+        for (unsigned i = 0; i < 3; ++i) {
+            const auto from = info.corners[i];
+            const auto to = info.corners[(i + 1) % 3];
+            const auto& edge = edges.at(edge_key(from, to));
+
+            // An edge used once is a border (the shell is open); more than twice cannot be
+            // oriented.
+            if (edge.count != 2) {
+                shape.closed = false;
+                shape.orientable &= edge.count == 1;
+                continue;
+            }
+
+            const auto& other = edge.uses[edge.uses[0].face == face ? 1 : 0];
+            const int expected = info.flip ^ int(other.ascending == (from < to));
+            auto& neighbour = faces[other.face];
+
+            // A neighbour reached first takes the expected flip; one seen before must agree
+            // with it.
+            if (neighbour.flip < 0) {
+                neighbour.flip = expected;
+                component.push_back(other.face);
+            } else {
+                shape.orientable &= neighbour.flip == expected;
+            }
+        }
+    }
+
+    return shape;
+}
+
+// Returns how much the triangle `a`, `b`, `c` says the component faces its current way: its part
+// of the signed volume about `origin` when `closed`, else its agreement with the authored normals.
+double facing_contribution(
+    const Vertex& a, const Vertex& b, const Vertex& c, const float* origin, bool closed
+) {
+    const auto normal = cross(relative(b.position, a.position), relative(c.position, a.position));
+
+    // A closed shell faces outward when its signed volume is positive; an open one, its
+    // authored normals.
+    if (closed) {
+        return dot(relative(a.position, origin), normal);
+    }
+
+    const Wide3 authored{
+        double(a.normal[0]) + b.normal[0] + c.normal[0],
+        double(a.normal[1]) + b.normal[1] + c.normal[1],
+        double(a.normal[2]) + b.normal[2] + c.normal[2]
+    };
+
+    return dot(authored, normal);
+}
+
+// Which way a component faces, and how sure that is.
+struct FacingScore {
+    // Positive when the component faces the right way with each flip applied.
+    double score = 0;
+    // The sum of the sizes of every contribution.
+    double evidence = 0;
+};
+
+// Scores which way the triangles of `component` face, once each has its flip applied. The signed
+// volume is taken about the first corner of the component's first triangle.
+FacingScore score_component(
+    std::span<const Vertex> vertices,
+    std::span<const std::uint32_t> indices,
+    const std::vector<Face>& faces,
+    const std::vector<std::size_t>& component,
+    bool closed
+) {
+    const auto* origin = vertices[indices[component.front() * 3]].position;
+    FacingScore facing;
+
+    // Score which way the component faces, once each triangle has its flip applied.
+    for (const auto face : component) {
+        const auto& a = vertices[indices[face * 3]];
+        const auto& b = vertices[indices[face * 3 + 1]];
+        const auto& c = vertices[indices[face * 3 + 2]];
+        const double contribution = facing_contribution(a, b, c, origin, closed);
+
+        // A triangle whose contribution overflowed gives no evidence.
+        if (std::isfinite(contribution)) {
+            facing.evidence += std::abs(contribution);
+            facing.score += faces[face].flip ? -contribution : contribution;
+        }
+    }
+
+    return facing;
+}
+}  // namespace
+
+std::size_t repair_mesh_winding(
+    std::span<const Vertex> vertices, std::span<std::uint32_t> indices
+) {
+    // Indices that are not whole triangles, or point past the vertices, are left untouched.
+    if (indices.size() % 3 != 0 || std::ranges::any_of(indices, [&](std::uint32_t index) {
+            return index >= vertices.size();
+        })) {
+        return 0;
+    }
+
+    std::unordered_map<std::uint64_t, Edge> edges;
+    std::vector<Face> faces(indices.size() / 3);
+
+    map_faces(vertices, indices, faces, edges);
 
     std::size_t repaired = 0;
     std::vector<std::size_t> component;
@@ -183,91 +310,25 @@ std::size_t repair_mesh_winding(
         component.clear();
         component.push_back(start);
         faces[start].flip = 0;
-        bool orientable = true;
-        bool closed = true;
-
-        // Grow the component across shared edges, giving each new triangle the flip that agrees
-        // with its neighbour.
-        for (std::size_t at = 0; at < component.size(); ++at) {
-            const auto face = component[at];
-            const auto& info = faces[face];
-
-            // Look across each of the triangle's three edges.
-            for (unsigned i = 0; i < 3; ++i) {
-                const auto from = info.corners[i], to = info.corners[(i + 1) % 3];
-                const auto& edge = edges.at(edge_key(from, to));
-
-                // An edge used once is a border (the shell is open); more than twice cannot be
-                // oriented.
-                if (edge.count != 2) {
-                    closed = false;
-                    orientable &= edge.count == 1;
-                    continue;
-                }
-
-                const auto& other = edge.uses[edge.uses[0].face == face ? 1 : 0];
-                const int expected = info.flip ^ int(other.ascending == (from < to));
-                auto& neighbour = faces[other.face];
-
-                // A neighbour reached first takes the expected flip; one seen before must agree
-                // with it.
-                if (neighbour.flip < 0) {
-                    neighbour.flip = expected;
-                    component.push_back(other.face);
-                } else {
-                    orientable &= neighbour.flip == expected;
-                }
-            }
-        }
+        const auto shape = grow_component(faces, edges, component);
 
         // A component that cannot be oriented one way (a Moebius strip, a non-manifold edge) is
         // left as is.
-        if (!orientable) {
+        if (!shape.orientable) {
             continue;
         }
 
-        const auto* origin = vertices[indices[start * 3]].position;
-        double score = 0, evidence = 0;
-
-        // Score which way the component faces, once each triangle has its flip applied.
-        for (const auto face : component) {
-            const auto& a = vertices[indices[face * 3]];
-            const auto& b = vertices[indices[face * 3 + 1]];
-            const auto& c = vertices[indices[face * 3 + 2]];
-
-            const auto normal =
-                cross(relative(b.position, a.position), relative(c.position, a.position));
-            double contribution;
-
-            // A closed shell faces outward when its signed volume is positive; an open one, its
-            // authored normals.
-            if (closed) {
-                contribution = dot(relative(a.position, origin), normal);
-            } else {
-                const Wide3 authored{
-                    double(a.normal[0]) + b.normal[0] + c.normal[0],
-                    double(a.normal[1]) + b.normal[1] + c.normal[1],
-                    double(a.normal[2]) + b.normal[2] + c.normal[2]
-                };
-                contribution = dot(authored, normal);
-            }
-
-            // A triangle whose contribution overflowed gives no evidence.
-            if (std::isfinite(contribution)) {
-                evidence += std::abs(contribution);
-                score += faces[face].flip ? -contribution : contribution;
-            }
-        }
+        const auto facing = score_component(vertices, indices, faces, component, shape.closed);
 
         // Zero signed volume has no inside. On an open surface require strong normal agreement.
-        if (std::abs(score) <= evidence * (closed ? 1e-9 : .5)) {
+        if (std::abs(facing.score) <= facing.evidence * (shape.closed ? 1e-9 : .5)) {
             continue;
         }
 
         // Flip the triangles whose final facing disagrees with the score's sign.
         for (const auto face : component) {
             // A triangle is flipped by swapping its last two indices.
-            if (bool(faces[face].flip) != (score < 0)) {
+            if (bool(faces[face].flip) != (facing.score < 0)) {
                 std::swap(indices[face * 3 + 1], indices[face * 3 + 2]);
                 ++repaired;
             }

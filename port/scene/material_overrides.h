@@ -43,10 +43,10 @@ struct MaterialBinding {
     materials::Resolved values;  // Effective shading properties and inspector provenance.
 
     // Returns the record's material.
-    const Material& surface() const { return record->surface; }
+    [[nodiscard]] const Material& surface() const { return record->surface; }
 
     // Returns the record's number among the level's unique records.
-    std::uint64_t variant() const { return record->variant; }
+    [[nodiscard]] std::uint64_t variant() const { return record->variant; }
 };
 
 // Cached scene bindings; no JSON, texture hashing or selector matching occurs during drawing.

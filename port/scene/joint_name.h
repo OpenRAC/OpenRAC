@@ -19,10 +19,10 @@ namespace openrac::scene {
 // Not clamped: the caller decides what a number past the palette's 255 is. A number too big for an
 // int is INT_MAX.
 inline int joint_number(std::string_view name, int fallback) {
-    constexpr std::string_view prefix = "joint_";
+    constexpr std::string_view kPrefix = "joint_";
 
     // A name that is only the prefix, or does not start with it, names no joint.
-    if (name.size() <= prefix.size() || name.substr(0, prefix.size()) != prefix) {
+    if (name.size() <= kPrefix.size() || name.substr(0, kPrefix.size()) != kPrefix) {
         return fallback;
     }
 
@@ -31,7 +31,7 @@ inline int joint_number(std::string_view name, int fallback) {
     bool digits = false;
 
     // Read the digits after the prefix, capped at INT_MAX so a long run cannot overflow.
-    for (const char c : name.substr(prefix.size())) {
+    for (const char c : name.substr(kPrefix.size())) {
         // The number ends at the first non-digit; the rest of the name is ignored.
         if (c < '0' || c > '9') {
             break;

@@ -13,6 +13,54 @@ namespace openrac::scene {
 namespace {
 using namespace renderer;
 
+// Clears column `c` of the augmented matrix `a` below and above its pivot: picks the row with
+// the largest value in the column, swaps it up to row `c`, divides it so its pivot is 1, and
+// subtracts it from every other row. Throws std::runtime_error when the column has no usable
+// pivot.
+void clear_column(double (&a)[4][8], int c) {
+    int pivot = c;
+
+    // Pick the row with the largest value in this column, for accuracy.
+    for (int r = c + 1; r < 4; ++r) {
+        // A larger value makes a better pivot.
+        if (std::abs(a[r][c]) > std::abs(a[pivot][c])) {
+            pivot = r;
+        }
+    }
+
+    // A column with no usable pivot means the matrix has no inverse.
+    if (!std::isfinite(a[pivot][c]) || std::abs(a[pivot][c]) < 1e-12) {
+        throw std::runtime_error("singular shadow camera");
+    }
+
+    // Bring the pivot row up to row c.
+    for (int k = 0; k < 8; ++k) {
+        std::swap(a[c][k], a[pivot][k]);
+    }
+
+    const double scale = a[c][c];
+
+    // Divide the pivot row so its pivot becomes 1.
+    for (double& value : a[c]) {
+        value /= scale;
+    }
+
+    // Subtract the pivot row from every other row to clear this column.
+    for (int r = 0; r < 4; ++r) {
+        // The pivot row itself stays.
+        if (r == c) {
+            continue;
+        }
+
+        const double factor = a[r][c];
+
+        // Every column of the row, the right half too.
+        for (int k = 0; k < 8; ++k) {
+            a[r][k] -= factor * a[c][k];
+        }
+    }
+}
+
 // Returns the inverse of `m` by Gauss-Jordan elimination in doubles. Throws std::runtime_error
 // when `m` is singular.
 Mat4 inverse(const Mat4& m) {
@@ -30,47 +78,7 @@ Mat4 inverse(const Mat4& m) {
 
     // Clear each column in turn below and above its pivot.
     for (int c = 0; c < 4; ++c) {
-        int pivot = c;
-
-        // Pick the row with the largest value in this column, for accuracy.
-        for (int r = c + 1; r < 4; ++r) {
-            // A larger value makes a better pivot.
-            if (std::abs(a[r][c]) > std::abs(a[pivot][c])) {
-                pivot = r;
-            }
-        }
-
-        // A column with no usable pivot means the matrix has no inverse.
-        if (!std::isfinite(a[pivot][c]) || std::abs(a[pivot][c]) < 1e-12) {
-            throw std::runtime_error("singular shadow camera");
-        }
-
-        // Bring the pivot row up to row c.
-        for (int k = 0; k < 8; ++k) {
-            std::swap(a[c][k], a[pivot][k]);
-        }
-
-        const double scale = a[c][c];
-
-        // Divide the pivot row so its pivot becomes 1.
-        for (double& value : a[c]) {
-            value /= scale;
-        }
-
-        // Subtract the pivot row from every other row to clear this column.
-        for (int r = 0; r < 4; ++r) {
-            // The pivot row itself stays.
-            if (r == c) {
-                continue;
-            }
-
-            const double factor = a[r][c];
-
-            // Every column of the row, the right half too.
-            for (int k = 0; k < 8; ++k) {
-                a[r][k] -= factor * a[c][k];
-            }
-        }
+        clear_column(a, c);
     }
 
     Mat4 result;
@@ -90,7 +98,7 @@ Mat4 inverse(const Mat4& m) {
 // std::runtime_error when w is zero or not finite.
 Vec3 unproject(const Mat4& m, float x, float y, float z) {
     auto p = transform_point(m, {x, y, z});
-    float w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    const float w = m[3] * x + m[7] * y + m[11] * z + m[15];
 
     // A point at infinity, or a broken matrix, has no place in space.
     if (!std::isfinite(w) || std::abs(w) < 1e-12f) {
@@ -105,33 +113,16 @@ Vec3 unproject(const Mat4& m, float x, float y, float z) {
     return p;
 }
 
-// Returns the caster volume for a cascade's receiver `corners`: the convex hull of the corners
-// seen down the light in `basis`, its edges pushed out by `margin`, extruded along the light.
-// Empty when the hull is degenerate or has more edges than a volume holds.
-SunCascades::CasterVolume caster_volume(
-    const std::array<Vec3, 8>& corners, const Mat4& basis, float margin
-) {
-    using Point = std::array<float, 2>;
-    std::array<Point, 8> points;
+// A point across the light.
+using Point = std::array<float, 2>;
 
-    // Each corner's position across the light.
-    for (std::size_t i = 0; i < corners.size(); ++i) {
-        const auto p = transform_point(basis, corners[i]);
-
-        // A non-finite corner gives no usable hull.
-        if (!std::isfinite(p[0]) || !std::isfinite(p[1])) {
-            return {};
-        }
-
-        points[i] = {p[0], p[1]};
-    }
-
-    std::sort(points.begin(), points.end());
+// Writes the convex hull of the sorted `points` to `hull` (Andrew's monotone chain), lower half
+// first from the leftmost point, and returns how many points it has.
+unsigned convex_hull(const std::array<Point, 8>& points, std::array<Point, 16>& hull) {
     const auto turn = [](Point a, Point b, Point c) {
         return double(b[0] - a[0]) * double(c[1] - a[1])
                - double(b[1] - a[1]) * double(c[0] - a[0]);
     };
-    std::array<Point, 16> hull;
     unsigned count = 0;
 
     // The hull's lower half (Andrew's monotone chain), left to right.
@@ -163,6 +154,33 @@ SunCascades::CasterVolume caster_volume(
         --count;  // repeated first point
     }
 
+    return count;
+}
+
+// Returns the caster volume for a cascade's receiver `corners`: the convex hull of the corners
+// seen down the light in `basis`, its edges pushed out by `margin`, extruded along the light.
+// Empty when the hull is degenerate or has more edges than a volume holds.
+SunCascades::CasterVolume caster_volume(
+    const std::array<Vec3, 8>& corners, const Mat4& basis, float margin
+) {
+    std::array<Point, 8> points;
+
+    // Each corner's position across the light.
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const auto p = transform_point(basis, corners[i]);
+
+        // A non-finite corner gives no usable hull.
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1])) {
+            return {};
+        }
+
+        points[i] = {p[0], p[1]};
+    }
+
+    std::sort(points.begin(), points.end());
+    std::array<Point, 16> hull;
+    const unsigned count = convex_hull(points, hull);
+
     SunCascades::CasterVolume result;
 
     // A hull of fewer than three points has no area; one of more than six has no room.
@@ -172,8 +190,10 @@ SunCascades::CasterVolume caster_volume(
 
     // Each hull edge becomes a plane parallel to the light, facing in.
     for (unsigned i = 0; i < count; ++i) {
-        const Point a = hull[i], b = hull[(i + 1) % count];
-        const float x = a[1] - b[1], y = b[0] - a[0];
+        const Point a = hull[i];
+        const Point b = hull[(i + 1) % count];
+        const float x = a[1] - b[1];
+        const float y = b[0] - a[0];
         const float length = std::hypot(x, y);
 
         // A zero-length edge has no normal.
@@ -184,8 +204,8 @@ SunCascades::CasterVolume caster_volume(
         auto& plane = result.planes[i];
 
         // Turn the edge's normal back from light space into world space.
-        for (unsigned k = 0; k < 3; ++k) {
-            plane[k] = (x * basis[k * 4] + y * basis[k * 4 + 1]) / length;
+        for (std::size_t k = 0; k < 3; ++k) {
+            plane[k] = (x * basis[k * 4] + y * basis[(k * 4) + 1]) / length;
         }
 
         plane[3] = -(x * a[0] + y * a[1]) / length + margin;
@@ -195,6 +215,123 @@ SunCascades::CasterVolume caster_volume(
     result.margin = margin;
 
     return result;
+}
+
+// Returns the far view distance of the cascade that ends `fraction` of the way out, blending the
+// even and the log split between `near` and `distance` by kSunSplitLambda.
+float cascade_end(float near, float distance, float fraction) {
+    return kSunSplitLambda * near * std::pow(distance / near, fraction)
+           + (1 - kSunSplitLambda) * (near + (distance - near) * fraction);
+}
+
+// The receiver slice of one cascade: its world corners and their mean.
+struct CascadeSlice {
+    std::array<Vec3, 8> corners;  // Bits 0 and 1 pick the side of the view, bit 2 the far end.
+    Vec3 centre{};                // The mean of the corners.
+};
+
+// Returns the slice of the view between view distances `start` and `end`, for the inverse
+// projection and view of the camera. Throws std::runtime_error on a view ray with no change in
+// depth.
+CascadeSlice slice_corners(
+    const Mat4& inv_projection, const Mat4& inv_view, float start, float end
+) {
+    CascadeSlice slice;
+
+    // Bits 0 and 1 of the corner pick its side of the view, bit 2 its near or far end.
+    for (int c = 0; c < 8; ++c) {
+        const float x = (c & 1) ? 1.f : -1.f;
+        const float y = (c & 2) ? 1.f : -1.f;
+
+        const auto a = unproject(inv_projection, x, y, -.5f);
+        const auto b = unproject(inv_projection, x, y, .5f);
+        const float z = -((c & 4) ? end : start);
+
+        // A view ray with no change in depth cannot be cut at a distance.
+        if (std::abs(b[2] - a[2]) < 1e-8f) {
+            throw std::runtime_error("invalid shadow camera depth");
+        }
+
+        Vec3 p;
+
+        // Move along the ray through a and b to view depth z.
+        for (int k = 0; k < 3; ++k) {
+            p[k] = a[k] + (b[k] - a[k]) * (z - a[2]) / (b[2] - a[2]);
+        }
+
+        slice.corners[c] = transform_point(inv_view, p);
+
+        // The slice's centre is the mean of its corners.
+        for (int k = 0; k < 3; ++k) {
+            slice.centre[k] += slice.corners[c][k] / 8;
+        }
+    }
+
+    return slice;
+}
+
+// Returns the distance from the slice's centre to its farthest corner, rounded up to a
+// sixteenth.
+float slice_radius(const CascadeSlice& slice) {
+    float radius = 0;
+
+    // The radius reaches the farthest corner from the centre.
+    for (auto p : slice.corners) {
+        // The corner relative to the centre.
+        for (int k = 0; k < 3; ++k) {
+            p[k] -= slice.centre[k];
+        }
+
+        radius = std::max(radius, std::sqrt(dot(p, p)));
+    }
+
+    return std::ceil(radius * 16) / 16;
+}
+
+// Returns the light-depth range (near, far) of a cascade around `light_centre` with `radius`,
+// widened to take in the caster box `low` to `high` when it is not empty, with 32 units of margin
+// each way.
+std::array<float, 2> caster_depth_range(
+    const Mat4& basis, const Vec3& light_centre, float radius, Vec3 low, Vec3 high
+) {
+    float zmin = light_centre[2] - radius - 32;
+    float zmax = light_centre[2] + radius + 32;
+
+    // Widen the depth range to take in every caster, when the caster box is not empty.
+    if (low[0] <= high[0]) {
+        // Each corner of the caster box, with a margin of 32 units.
+        for (int c = 0; c < 8; ++c) {
+            Vec3 p;
+
+            // Bit k of the corner number picks the high or low side on axis k.
+            for (int k = 0; k < 3; ++k) {
+                p[k] = (c & (1 << k)) ? high[k] : low[k];
+            }
+
+            const float z = transform_point(basis, p)[2];
+
+            zmin = std::min(zmin, z - 32);
+            zmax = std::max(zmax, z + 32);
+        }
+    }
+
+    return {zmin, zmax};
+}
+
+// Returns the orthographic projection, in light space, of the square `radius` each way around
+// `light_centre` and the light-depth range `depth` (near, far).
+Mat4 cascade_ortho(const Vec3& light_centre, float radius, std::array<float, 2> depth) {
+    const float zmin = depth[0];
+    const float zmax = depth[1];
+    Mat4 ortho = identity();
+
+    ortho[0] = ortho[5] = 1 / radius;
+    ortho[12] = -light_centre[0] / radius;
+    ortho[13] = -light_centre[1] / radius;
+    ortho[10] = 2 / (zmax - zmin);
+    ortho[14] = -(zmax + zmin) / (zmax - zmin);
+
+    return ortho;
 }
 }  // namespace
 
@@ -235,6 +372,7 @@ bool receivers_inside(
     return true;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with nine inputs, kept for its callers
 SunCascades sun_cascades(
     const renderer::Camera& camera,
     renderer::Vec3 direction,
@@ -255,7 +393,8 @@ SunCascades sun_cascades(
         throw std::runtime_error("invalid sun shadow configuration");
     }
 
-    const auto inv_projection = inverse(camera.projection), inv_view = inverse(camera.view);
+    const auto inv_projection = inverse(camera.projection);
+    const auto inv_view = inverse(camera.view);
     SunCascades result;
 
     result.travel_direction = normalize(direction);
@@ -272,107 +411,37 @@ SunCascades sun_cascades(
     for (unsigned i = 0; i < count; ++i) {
         const float fraction = static_cast<float>(i + 1) / static_cast<float>(count);
 
-        result.ends[i] =
-            kSunSplitLambda * result.near_distance
-                * std::pow(distance / result.near_distance, fraction)
-            + (1 - kSunSplitLambda)
-                  * (result.near_distance + (distance - result.near_distance) * fraction);
+        result.ends[i] = cascade_end(result.near_distance, distance, fraction);
         // Include the preceding cascade's transition region in this fit.
         const float start =
             i ? previous - 0.1f * (previous - (i > 1 ? result.ends[i - 2] : result.near_distance))
               : previous;
-        std::array<Vec3, 8> corners;
-        Vec3 centre{};
+        const auto slice = slice_corners(inv_projection, inv_view, start, result.ends[i]);
+        float radius = slice_radius(slice);
 
-        // Bits 0 and 1 of the corner pick its side of the view, bit 2 its near or far end.
-        for (int c = 0; c < 8; ++c) {
-            const float x = (c & 1) ? 1.f : -1.f, y = (c & 2) ? 1.f : -1.f;
-
-            const auto a = unproject(inv_projection, x, y, -.5f),
-                       b = unproject(inv_projection, x, y, .5f);
-            const float z = -((c & 4) ? result.ends[i] : start);
-
-            // A view ray with no change in depth cannot be cut at a distance.
-            if (std::abs(b[2] - a[2]) < 1e-8f) {
-                throw std::runtime_error("invalid shadow camera depth");
-            }
-
-            Vec3 p;
-
-            // Move along the ray through a and b to view depth z.
-            for (int k = 0; k < 3; ++k) {
-                p[k] = a[k] + (b[k] - a[k]) * (z - a[2]) / (b[2] - a[2]);
-            }
-
-            corners[c] = transform_point(inv_view, p);
-
-            // The slice's centre is the mean of its corners.
-            for (int k = 0; k < 3; ++k) {
-                centre[k] += corners[c][k] / 8;
-            }
-        }
-
-        float radius = 0;
-
-        // The radius reaches the farthest corner from the centre.
-        for (auto p : corners) {
-            // The corner relative to the centre.
-            for (int k = 0; k < 3; ++k) {
-                p[k] -= centre[k];
-            }
-
-            radius = std::max(radius, std::sqrt(dot(p, p)));
-        }
-
-        radius = std::ceil(radius * 16) / 16;
         const int resolution =
             kSunResolutions[first_resolution + i] / shadow_resolution_divisor(quality);
         radius *=
             static_cast<float>(resolution) / (resolution - 6);  // snapping + filtered PCF margin
-        auto light_centre = transform_point(basis, centre);
+        auto light_centre = transform_point(basis, slice.centre);
         const float texel = 2 * radius / resolution;
         // PCF reaches two texels on each axis, or sqrt(8) diagonally. The normal
         // offset adds up to one more texel (at least 0.025 world units).
         const float margin = 4 * texel + 0.05f;
 
         result.casters[i] =
-            caster_volume(corners, basis, margin + (i >= 1 ? far_slack * radius : 0.f));
+            caster_volume(slice.corners, basis, margin + (i >= 1 ? far_slack * radius : 0.f));
         result.casters[i].margin = margin;
-        result.corners[i] = corners;
+        result.corners[i] = slice.corners;
 
         // Snap the centre to whole texels across the light, so the map does not shimmer.
         for (int k = 0; k < 2; ++k) {
             light_centre[k] = std::round(light_centre[k] / texel) * texel;
         }
 
-        float zmin = light_centre[2] - radius - 32, zmax = light_centre[2] + radius + 32;
+        const auto depth = caster_depth_range(basis, light_centre, radius, low, high);
 
-        // Widen the depth range to take in every caster, when the caster box is not empty.
-        if (low[0] <= high[0]) {
-            // Each corner of the caster box, with a margin of 32 units.
-            for (int c = 0; c < 8; ++c) {
-                Vec3 p;
-
-                // Bit k of the corner number picks the high or low side on axis k.
-                for (int k = 0; k < 3; ++k) {
-                    p[k] = (c & (1 << k)) ? high[k] : low[k];
-                }
-
-                const float z = transform_point(basis, p)[2];
-
-                zmin = std::min(zmin, z - 32);
-                zmax = std::max(zmax, z + 32);
-            }
-        }
-
-        Mat4 ortho = identity();
-
-        ortho[0] = ortho[5] = 1 / radius;
-        ortho[12] = -light_centre[0] / radius;
-        ortho[13] = -light_centre[1] / radius;
-        ortho[10] = 2 / (zmax - zmin);
-        ortho[14] = -(zmax + zmin) / (zmax - zmin);
-        result.matrices[i] = multiply(ortho, basis);
+        result.matrices[i] = multiply(cascade_ortho(light_centre, radius, depth), basis);
         previous = result.ends[i];
     }
 

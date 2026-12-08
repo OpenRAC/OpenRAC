@@ -46,7 +46,8 @@ std::array<float, 2> depth_bounds(
         return {-1024, 1024};
     }
 
-    float near = 3e38f, far = -3e38f;
+    float near = 3e38f;
+    float far = -3e38f;
 
     // Take the depth of each of the box's eight corners.
     for (unsigned c = 0; c < 8; ++c) {
@@ -64,6 +65,52 @@ std::array<float, 2> depth_bounds(
     }
 
     return {near, far};
+}
+
+// Returns the half-width the `requested` projection covers (1 over its x scale). Throws
+// std::invalid_argument when it has no x scale, `resolution` is not positive or `direction` is
+// zero or not finite.
+float checked_radius(const renderer::Mat4& requested, renderer::Vec3 direction, int resolution) {
+    const float length = std::sqrt(
+        requested[0] * requested[0] + requested[4] * requested[4] + requested[8] * requested[8]
+    );
+
+    // A projection with no x scale, a bad side or a zero or non-finite light direction is unusable.
+    if (!(length > 0) || !std::isfinite(length) || resolution <= 0 || !std::isfinite(direction[0])
+        || !std::isfinite(direction[1]) || !std::isfinite(direction[2])
+        || (direction[0] == 0 && direction[1] == 0 && direction[2] == 0)) {
+        throw std::invalid_argument("invalid scrolling shadow projection");
+    }
+
+    return 1 / length;
+}
+
+// Returns the light-depth range of the scene box (`low` to `high`) in `basis`, widened to hold
+// the depth range of the `requested` projection. Throws std::invalid_argument when that
+// projection's depth scale or offset is not usable.
+std::array<float, 2> requested_depth_bounds(
+    const renderer::Mat4& requested,
+    const renderer::Mat4& basis,
+    renderer::Vec3 low,
+    renderer::Vec3 high
+) {
+    auto bounds = depth_bounds(basis, low, high);
+
+    const float zscale = std::sqrt(
+        requested[2] * requested[2] + requested[6] * requested[6] + requested[10] * requested[10]
+    );
+
+    // The requested depth scale and offset must be usable to place its depth range.
+    if (!(zscale > 0) || !std::isfinite(zscale) || !std::isfinite(requested[14])) {
+        throw std::invalid_argument("invalid scrolling shadow depth");
+    }
+
+    const float zcentre = -requested[14] / zscale;
+
+    bounds[0] = std::min(bounds[0], zcentre - 1 / zscale);
+    bounds[1] = std::max(bounds[1], zcentre + 1 / zscale);
+
+    return bounds;
 }
 }  // namespace
 
@@ -86,7 +133,8 @@ std::vector<ShadowScrollRegion> shadow_scroll_regions(
         throw std::invalid_argument("invalid shadow scroll resolution");
     }
 
-    const auto dx = next[0] - previous[0], dy = next[1] - previous[1];
+    const auto dx = next[0] - previous[0];
+    const auto dy = next[1] - previous[1];
     std::vector<ShadowScrollRegion> regions;
 
     // A full refresh, or a move of a whole side or more, redraws the whole image.
@@ -95,7 +143,8 @@ std::vector<ShadowScrollRegion> shadow_scroll_regions(
         return regions;
     }
 
-    const int width = static_cast<int>(std::abs(dx)), height = static_cast<int>(std::abs(dy));
+    const int width = static_cast<int>(std::abs(dx));
+    const int height = static_cast<int>(std::abs(dy));
 
     // A sideways move exposes a full-height strip on the side the window moved towards.
     if (width) {
@@ -153,6 +202,7 @@ renderer::Mat4 shadow_region_clip(
     return clipped;
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
 ShadowScrollUpdate ShadowScrollGrid::update(
     const renderer::Mat4& requested,
     renderer::Vec3 direction,
@@ -162,18 +212,7 @@ ShadowScrollUpdate ShadowScrollGrid::update(
     std::uint64_t generation,
     bool force
 ) {
-    const float length = std::sqrt(
-        requested[0] * requested[0] + requested[4] * requested[4] + requested[8] * requested[8]
-    );
-
-    // A projection with no x scale, a bad side or a zero or non-finite light direction is unusable.
-    if (!(length > 0) || !std::isfinite(length) || resolution <= 0 || !std::isfinite(direction[0])
-        || !std::isfinite(direction[1]) || !std::isfinite(direction[2])
-        || (direction[0] == 0 && direction[1] == 0 && direction[2] == 0)) {
-        throw std::invalid_argument("invalid scrolling shadow projection");
-    }
-
-    const float requested_radius = 1 / length;
+    const float requested_radius = checked_radius(requested, direction, resolution);
 
     const auto basis = renderer::look_along(
         {0, 0, 0},
@@ -181,21 +220,8 @@ ShadowScrollUpdate ShadowScrollGrid::update(
         std::abs(renderer::normalize(direction)[2]) > .95f ? renderer::Vec3{0, 1, 0}
                                                            : renderer::Vec3{0, 0, 1}
     );
-    auto bounds = depth_bounds(basis, low, high);
+    const auto bounds = requested_depth_bounds(requested, basis, low, high);
 
-    const float zscale = std::sqrt(
-        requested[2] * requested[2] + requested[6] * requested[6] + requested[10] * requested[10]
-    );
-
-    // The requested depth scale and offset must be usable to place its depth range.
-    if (!(zscale > 0) || !std::isfinite(zscale) || !std::isfinite(requested[14])) {
-        throw std::invalid_argument("invalid scrolling shadow depth");
-    }
-
-    const float zcentre = -requested[14] / zscale;
-
-    bounds[0] = std::min(bounds[0], zcentre - 1 / zscale);
-    bounds[1] = std::max(bounds[1], zcentre + 1 / zscale);
     const bool reset = !m_valid || direction != m_direction || generation != m_generation
                        || resolution != m_resolution || requested_radius > m_radius
                        || bounds[0] < m_zlow || bounds[1] > m_zhigh;
@@ -215,6 +241,24 @@ ShadowScrollUpdate ShadowScrollGrid::update(
     ShadowScrollUpdate result;
 
     result.full = reset || force;
+    snap_window(requested, requested_radius, resolution, reset, result);
+    result.full = result.full || std::abs(result.origin[0] - m_origin[0]) >= resolution
+                  || std::abs(result.origin[1] - m_origin[1]) >= resolution;
+    result.matrix = renderer::multiply(window_projection(result.origin, resolution), m_basis);
+    result.regions = shadow_scroll_regions(m_origin, result.origin, resolution, result.full);
+    m_origin = result.origin;
+    m_valid = true;
+
+    return result;
+}
+
+void ShadowScrollGrid::snap_window(
+    const renderer::Mat4& requested,
+    float requested_radius,
+    int resolution,
+    bool reset,
+    ShadowScrollUpdate& result
+) const {
     const double texel = 2.0 * m_radius / resolution;
 
     // Snap the window's centre to a whole texel cell on x and y.
@@ -239,23 +283,19 @@ ShadowScrollUpdate ShadowScrollGrid::update(
         result.origin[k] = cell - resolution / 2;
         result.offset[k] = shadow_wrap(result.origin[k], resolution);
     }
+}
 
-    result.full = result.full || std::abs(result.origin[0] - m_origin[0]) >= resolution
-                  || std::abs(result.origin[1] - m_origin[1]) >= resolution;
+renderer::Mat4 ShadowScrollGrid::window_projection(
+    const std::array<std::int64_t, 2>& origin, int resolution
+) const {
     renderer::Mat4 projection = renderer::identity();
 
     projection[0] = projection[5] = 1 / m_radius;
-    projection[12] =
-        static_cast<float>(-2.0 * static_cast<double>(result.origin[0]) / resolution - 1);
-    projection[13] =
-        static_cast<float>(-2.0 * static_cast<double>(result.origin[1]) / resolution - 1);
+    projection[12] = static_cast<float>(-2.0 * static_cast<double>(origin[0]) / resolution - 1);
+    projection[13] = static_cast<float>(-2.0 * static_cast<double>(origin[1]) / resolution - 1);
     projection[10] = 2 / (m_zhigh - m_zlow);
     projection[14] = -(m_zhigh + m_zlow) / (m_zhigh - m_zlow);
-    result.matrix = renderer::multiply(projection, m_basis);
-    result.regions = shadow_scroll_regions(m_origin, result.origin, resolution, result.full);
-    m_origin = result.origin;
-    m_valid = true;
 
-    return result;
+    return projection;
 }
 }  // namespace openrac::scene

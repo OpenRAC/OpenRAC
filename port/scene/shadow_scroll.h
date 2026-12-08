@@ -78,6 +78,24 @@ public:
     void invalidate() { m_valid = false; }
 
 private:
+    // Sets `result`'s window corner and wrap offset: this frame's `requested` centre snapped to a
+    // whole texel cell, or last frame's cell when it moved less than the extent's spare margin
+    // allows and no `reset` happened. Throws std::invalid_argument on a centre that is not finite
+    // or is 1e12 texels out.
+    void snap_window(
+        const renderer::Mat4& requested,
+        float requested_radius,
+        int resolution,
+        bool reset,
+        ShadowScrollUpdate& result
+    ) const;
+
+    // Returns the orthographic projection of the kept extent and depth range for the window with
+    // its corner at `origin`, in light space.
+    [[nodiscard]] renderer::Mat4 window_projection(
+        const std::array<std::int64_t, 2>& origin, int resolution
+    ) const;
+
     bool m_valid = false;                           // False before the first update.
     renderer::Vec3 m_direction{};                   // Light direction the basis was built for.
     renderer::Mat4 m_basis = renderer::identity();  // World to light space.

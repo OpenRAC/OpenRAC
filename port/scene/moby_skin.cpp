@@ -29,7 +29,7 @@ fs::path inside(const fs::path& root, const std::string& relative) {
     }
 
     std::error_code error;
-    const fs::path resolved = fs::weakly_canonical(root / path, error);
+    fs::path resolved = fs::weakly_canonical(root / path, error);
 
     // A path that cannot be resolved names nothing in the pack.
     if (error) {
@@ -47,6 +47,70 @@ fs::path inside(const fs::path& root, const std::string& relative) {
     }
 
     return resolved;
+}
+
+// Each model once, by its path: the model's index in the level and its rig.
+using SkinModels = std::map<fs::path, std::pair<std::uint32_t, PropRig>>;
+
+// Returns the entry of `models` for the model at `path`, loading it into `level` the first time
+// it is met. `models.end()` when the model has no animations or cannot be read; the reason goes
+// to `warnings`, named by `name`.
+SkinModels::iterator find_or_load_model(
+    const fs::path& path,
+    const std::string& name,
+    LevelData& level,
+    SkinModels& models,
+    std::vector<std::string>& warnings
+) {
+    auto found = models.find(path);
+
+    // A model met before is shared.
+    if (found != models.end()) {
+        return found;
+    }
+
+    std::string why;
+    auto rig = load_prop_rig(path, why);
+
+    // A model with no skeleton or no animations cannot follow the class's sequences.
+    if (!rig || rig->animations.empty()) {
+        warnings.push_back(
+            std::format("skin {}: {}", name, rig ? "the model has no animations" : why)
+        );
+        return models.end();
+    }
+
+    const auto model = load_model(path, level, why);
+
+    // A model that cannot be read leaves its moby drawn as its class.
+    if (!model) {
+        warnings.push_back(std::format("skin {}: {}", name, why));
+        return models.end();
+    }
+
+    return models.emplace(path, std::make_pair(*model, std::move(*rig))).first;
+}
+
+// Returns the skin `entry` of skins.json names, wearing `model` (its index and rig) at `scale`.
+MobySkin make_skin(
+    const json::Value& entry, const std::pair<std::uint32_t, PropRig>& model, double scale
+) {
+    MobySkin skin;
+
+    skin.model = model.first;
+    skin.rig = model.second;
+    skin.scale = static_cast<float>(scale);
+
+    // The animation map is optional; without one each sequence plays the animation of its
+    // number.
+    if (entry["animations"].is_array()) {
+        // One rig animation per class sequence, in sequence order.
+        for (const json::Value& number : entry["animations"].items()) {
+            skin.animations.push_back(static_cast<int>(number.number(-1)));
+        }
+    }
+
+    return skin;
 }
 
 }  // namespace
@@ -81,7 +145,7 @@ bool load_moby_skins(
     }
 
     // Each model once, however many mobys wear it.
-    std::map<fs::path, std::pair<std::uint32_t, PropRig>> models;
+    SkinModels models;
 
     // Each entry names one moby by its spawn id and the model drawn in its place.
     for (const json::Value& entry : doc["skins"].items()) {
@@ -105,48 +169,14 @@ bool load_moby_skins(
             return false;
         }
 
-        auto found = models.find(path);
+        const auto found = find_or_load_model(path, name, level, models, warnings);
 
-        // A model met for the first time is loaded; later entries share it.
+        // A model that could not be loaded leaves its moby drawn as its class.
         if (found == models.end()) {
-            std::string why;
-            auto rig = load_prop_rig(path, why);
-
-            // A model with no skeleton or no animations cannot follow the class's sequences.
-            if (!rig || rig->animations.empty()) {
-                warnings.push_back(
-                    std::format("skin {}: {}", name, rig ? "the model has no animations" : why)
-                );
-                continue;
-            }
-
-            const auto model = load_model(path, level, why);
-
-            // A model that cannot be read leaves its moby drawn as its class.
-            if (!model) {
-                warnings.push_back(std::format("skin {}: {}", name, why));
-                continue;
-            }
-
-            found = models.emplace(path, std::make_pair(*model, std::move(*rig))).first;
+            continue;
         }
 
-        MobySkin skin;
-
-        skin.model = found->second.first;
-        skin.rig = found->second.second;
-        skin.scale = static_cast<float>(scale);
-
-        // The animation map is optional; without one each sequence plays the animation of its
-        // number.
-        if (entry["animations"].is_array()) {
-            // One rig animation per class sequence, in sequence order.
-            for (const json::Value& number : entry["animations"].items()) {
-                skin.animations.push_back(static_cast<int>(number.number(-1)));
-            }
-        }
-
-        out.by_spawn_id[static_cast<int>(spawn_id)] = std::move(skin);
+        out.by_spawn_id[static_cast<int>(spawn_id)] = make_skin(entry, found->second, scale);
     }
 
     return true;

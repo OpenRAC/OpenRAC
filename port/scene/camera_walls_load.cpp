@@ -4,6 +4,7 @@
 // Reads a level's collision export (collision.glb) into CameraWalls.
 
 #include <cmath>
+#include <optional>
 
 #include "scene/camera_walls.h"
 #include "scene/level.h"
@@ -26,6 +27,36 @@ bool water(const Vertex& vertex) {
     }
 
     return true;
+}
+
+// Returns the triangle whose three indices start at `at` in `mesh`'s index buffer, or none when
+// a corner's index is past the vertex buffer or the face is water.
+std::optional<CameraWalls::Triangle> wall_triangle(const LevelData& mesh, std::uint32_t at) {
+    CameraWalls::Triangle triangle{};
+
+    // Copy the three corners, dropping the triangle if one is bad or it is water.
+    for (std::uint32_t corner = 0; corner < 3; ++corner) {
+        const std::uint32_t index = mesh.indices[at + corner];
+
+        // An index past the vertex buffer makes the triangle unusable.
+        if (index >= mesh.vertices.size()) {
+            return std::nullopt;
+        }
+
+        const Vertex& vertex = mesh.vertices[index];
+
+        // A face is painted one colour, so its first corner tells whether it is water.
+        if (corner == 0 && water(vertex)) {
+            return std::nullopt;
+        }
+
+        // Copy the corner's position.
+        for (int axis = 0; axis < 3; ++axis) {
+            triangle[corner][static_cast<std::size_t>(axis)] = vertex.position[axis];
+        }
+    }
+
+    return triangle;
 }
 
 }  // namespace
@@ -54,36 +85,11 @@ std::shared_ptr<const CameraWalls> load_camera_walls(
                 break;
             }
 
-            CameraWalls::Triangle triangle{};
-            bool usable = true;
-
-            // Copy the three corners, dropping the triangle if one is bad or it is water.
-            for (std::uint32_t corner = 0; corner < 3; ++corner) {
-                const std::uint32_t index = mesh.indices[at + corner];
-
-                // An index past the vertex buffer makes the triangle unusable.
-                if (index >= mesh.vertices.size()) {
-                    usable = false;
-                    break;
-                }
-
-                const Vertex& vertex = mesh.vertices[index];
-
-                // A face is painted one colour, so its first corner tells whether it is water.
-                if (corner == 0 && water(vertex)) {
-                    usable = false;
-                    break;
-                }
-
-                // Copy the corner's position.
-                for (int axis = 0; axis < 3; ++axis) {
-                    triangle[corner][static_cast<std::size_t>(axis)] = vertex.position[axis];
-                }
-            }
+            const auto triangle = wall_triangle(mesh, at);
 
             // Keep only triangles whose corners were all read and that are not water.
-            if (usable) {
-                triangles.push_back(triangle);
+            if (triangle) {
+                triangles.push_back(*triangle);
             }
         }
     }

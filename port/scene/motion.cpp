@@ -23,33 +23,7 @@ void LevelScene::draw_motion(
     renderer::TexturePool& textures,
     MotionSubmission submission
 ) {
-    shader.use();
-
-    // Without a lighting hook there are no surface layers; layer 0 is the plain surface.
-    if (m_lighting) {
-        m_lighting->bind_surface_layer(shader, 0);
-    }
-
-    glUniformMatrix4fv(shader.uniform("raster"), 1, GL_FALSE, view.raster.data());
-    glUniformMatrix4fv(shader.uniform("current_view"), 1, GL_FALSE, view.current.data());
-    glUniformMatrix4fv(shader.uniform("previous_view"), 1, GL_FALSE, view.previous.data());
-    glUniform2f(
-        shader.uniform("render_size"),
-        static_cast<float>(view.size[0]),
-        static_cast<float>(view.size[1])
-    );
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, m_palette);
-    glActiveTexture(GL_TEXTURE0 + 2);
-    glBindTexture(GL_TEXTURE_2D, view.previous_palette);
-    glActiveTexture(GL_TEXTURE0);
-
-    // Even the individual shader branch needs a valid descriptor for its unused record sampler.
-    if (!m_motion_records_ready) {
-        m_motion_records.upload({}, renderer::world::RecordBuffer::Format::Rgba32ui, true);
-        m_motion_records_ready = true;
-    }
-
+    bind_motion_view(shader, view);
     GLint texels = 0;
 
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &texels);
@@ -104,6 +78,35 @@ void LevelScene::draw_motion(
     }
 
     glBindVertexArray(0);
+}
+
+void LevelScene::bind_motion_view(const renderer::Shader& shader, const MotionView& view) {
+    shader.use();
+
+    // Without a lighting hook there are no surface layers; layer 0 is the plain surface.
+    if (m_lighting) {
+        m_lighting->bind_surface_layer(shader, 0);
+    }
+
+    glUniformMatrix4fv(shader.uniform("raster"), 1, GL_FALSE, view.raster.data());
+    glUniformMatrix4fv(shader.uniform("current_view"), 1, GL_FALSE, view.current.data());
+    glUniformMatrix4fv(shader.uniform("previous_view"), 1, GL_FALSE, view.previous.data());
+    glUniform2f(
+        shader.uniform("render_size"),
+        static_cast<float>(view.size[0]),
+        static_cast<float>(view.size[1])
+    );
+    glActiveTexture(GL_TEXTURE0 + 1);
+    glBindTexture(GL_TEXTURE_2D, m_palette);
+    glActiveTexture(GL_TEXTURE0 + 2);
+    glBindTexture(GL_TEXTURE_2D, view.previous_palette);
+    glActiveTexture(GL_TEXTURE0);
+
+    // Even the individual shader branch needs a valid descriptor for its unused record sampler.
+    if (!m_motion_records_ready) {
+        m_motion_records.upload({}, renderer::world::RecordBuffer::Format::Rgba32ui, true);
+        m_motion_records_ready = true;
+    }
 }
 
 void LevelScene::prepare_motion_batches(std::span<const MotionInstance> instances) {

@@ -22,7 +22,7 @@ constexpr float kMostBank = .07f;     // about 4 degrees
 
 // Element (row r, column c) of a column-major matrix.
 float at(const Mat4& m, int r, int c) {
-    return m[static_cast<std::size_t>(c * 4 + r)];
+    return m[(static_cast<std::size_t>(c) * 4) + static_cast<std::size_t>(r)];
 }
 
 // Returns `q` at unit length; a zero or not-a-number quaternion becomes the identity.
@@ -42,7 +42,10 @@ Quat normalised(const Quat& q) {
 float glide_ease(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     // The Bezier's x(u) and y(u), with u found for x = t (Newton steps, bisection when they stall).
-    constexpr float x1 = .35f, y1 = 0, x2 = .25f, y2 = 1;
+    constexpr float kX1 = .35f;
+    constexpr float kY1 = 0;
+    constexpr float kX2 = .25f;
+    constexpr float kY2 = 1;
 
     const auto bezier = [](float u, float a, float b) {
         const float v = 1 - u;
@@ -54,7 +57,7 @@ float glide_ease(float t) {
 
     // At most 12 steps of the search for u; it stops early once x(u) is within 1e-6 of t.
     for (int i = 0; i < 12; ++i) {
-        const float x = bezier(u, x1, x2) - t;
+        const float x = bezier(u, kX1, kX2) - t;
 
         // Close enough: u gives x = t.
         if (std::abs(x) < 1e-6f) {
@@ -69,13 +72,13 @@ float glide_ease(float t) {
         }
 
         const float v = 1 - u;
-        const float slope = 3 * v * v * x1 + 6 * v * u * (x2 - x1) + 3 * u * u * (1 - x2);
+        const float slope = 3 * v * v * kX1 + 6 * v * u * (kX2 - kX1) + 3 * u * u * (1 - kX2);
         const float next = std::abs(slope) > 1e-6f ? u - x / slope : -1;
 
         u = next > lo && next < hi ? next : (lo + hi) / 2;
     }
 
-    return bezier(u, y1, y2);
+    return bezier(u, kY1, kY2);
 }
 
 float smootherstep(float t) {
@@ -124,7 +127,10 @@ Quat view_rotation(const Mat4& view) {
 }
 
 Mat4 view_from(const Quat& rotation, const Vec3& position) {
-    const float x = rotation[0], y = rotation[1], z = rotation[2], w = rotation[3];
+    const float x = rotation[0];
+    const float y = rotation[1];
+    const float z = rotation[2];
+    const float w = rotation[3];
 
     const float r[3][3] = {
         {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
@@ -139,11 +145,11 @@ Mat4 view_from(const Quat& rotation, const Vec3& position) {
 
         // Copy the row and sum its dot with the position.
         for (int col = 0; col < 3; ++col) {
-            view[static_cast<std::size_t>(col * 4 + row)] = r[row][col];
+            view[(static_cast<std::size_t>(col) * 4) + static_cast<std::size_t>(row)] = r[row][col];
             moved += r[row][col] * position[static_cast<std::size_t>(col)];
         }
 
-        view[static_cast<std::size_t>(12 + row)] = -moved;
+        view[12 + static_cast<std::size_t>(row)] = -moved;
     }
 
     return view;
@@ -395,18 +401,7 @@ void CameraGlide::plan(const Vec3& to, const GlideScene& scene) {
     m_turn = best_turn;
 }
 
-void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
-    // No glide running: the target camera is left as it is.
-    if (!m_active) {
-        return;
-    }
-
-    // Time is up: the glide ends on the target.
-    if (scene.elapsed >= m_seconds) {
-        m_active = false;  // the target's own pose is left as it is: no step at the end
-        return;
-    }
-
+void CameraGlide::begin_step(const Vec3& position, const GlideScene& scene) {
     // The first frame with a pivot fixes where the swing starts round it.
     if (scene.pivot && !m_has_pivot) {
         m_pivot = *scene.pivot;
@@ -423,49 +418,60 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
     if (scene.pivot) {
         m_turn = turn_to(position, *scene.pivot);  // the same way round as the last step
     }
+}
 
-    const float dt = std::clamp(scene.elapsed - m_last, 0.0f, .1f);
+CameraGlide::Frame CameraGlide::frame_at(float elapsed) {
+    Frame frame{};
 
-    m_last = scene.elapsed;
-    const float t = std::clamp(scene.elapsed / m_seconds, 0.0f, 1.0f);
-    const float e = glide_ease(t);
+    frame.dt = std::clamp(elapsed - m_last, 0.0f, .1f);
+    m_last = elapsed;
+    frame.t = std::clamp(elapsed / m_seconds, 0.0f, 1.0f);
+    frame.e = glide_ease(frame.t);
     // The extras (walls, look, bank) are whole in the middle and gone at both ends: the start is
     // the pose the freecam was left in, even behind a wall, so nothing jumps there.
-    const float middle = std::sin(kPi * e);
-    const float fade = 1 - smootherstep((t - .8f) / .2f);
-    const float grow = smootherstep(e / .3f);
-    Vec3 eye = path(position, scene.pivot, e);
+    frame.middle = std::sin(kPi * frame.e);
+    frame.fade = 1 - smootherstep((frame.t - .8f) / .2f);
+    frame.grow = smootherstep(frame.e / .3f);
 
-    // Walls: the eye comes onto the pivot's side of the first wall on the line to it, a little
-    // off the wall: quickly in, gently back out.
-    if (scene.walls != nullptr && scene.pivot) {
-        const Vec3& p = *scene.pivot;
-        const Vec3 out{eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]};
-        const float length = std::sqrt(renderer::dot(out, out));
-        float reach = 1;
+    return frame;
+}
 
-        // An eye closer to the pivot than the wall gap has no room to pull in.
-        if (length > kWallGap) {
-            const float clear = scene.walls->clear(p, eye);
+void CameraGlide::keep_off_walls(Vec3& eye, const GlideScene& scene, const Frame& frame) {
+    // Walls need a wall set and a pivot to look from.
+    if (scene.walls == nullptr || !scene.pivot) {
+        return;
+    }
 
-            // A wall lies between the pivot and the eye: stop the eye that gap short of it.
-            if (clear < 1) {
-                reach = std::max(clear * length - kWallGap, 0.0f) / length;
-            }
-        }
+    const Vec3& p = *scene.pivot;
+    const Vec3 out{eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]};
+    const float length = std::sqrt(renderer::dot(out, out));
+    float reach = 1;
 
-        const float rate = reach < m_reach ? 12.0f : 4.0f;
+    // An eye closer to the pivot than the wall gap has no room to pull in.
+    if (length > kWallGap) {
+        const float clear = scene.walls->clear(p, eye);
 
-        m_reach += (reach - m_reach) * (1 - std::exp(-dt * rate));
-        const float kept = 1 - (1 - m_reach) * fade * grow;
-
-        // Pull the eye toward the pivot by the eased reach, per axis.
-        for (std::size_t i = 0; i < 3; ++i) {
-            eye[i] = p[i] + out[i] * kept;
+        // A wall lies between the pivot and the eye: stop the eye that gap short of it.
+        if (clear < 1) {
+            reach = std::max(clear * length - kWallGap, 0.0f) / length;
         }
     }
 
-    Quat turn = slerp(m_rotation, view_rotation(view), e);
+    const float rate = reach < m_reach ? 12.0f : 4.0f;
+
+    m_reach += (reach - m_reach) * (1 - std::exp(-frame.dt * rate));
+    const float kept = 1 - (1 - m_reach) * frame.fade * frame.grow;
+
+    // Pull the eye toward the pivot by the eased reach, per axis.
+    for (std::size_t i = 0; i < 3; ++i) {
+        eye[i] = p[i] + out[i] * kept;
+    }
+}
+
+Quat CameraGlide::look_turn(
+    const Mat4& view, const Vec3& eye, const GlideScene& scene, const Frame& frame
+) const {
+    Quat turn = slerp(m_rotation, view_rotation(view), frame.e);
 
     // Half way, it leans toward looking at the pivot, so the hero stays in the picture.
     if (scene.pivot) {
@@ -478,12 +484,15 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
         if (level > .1f) {
             const Quat at = view_rotation(renderer::look_along(eye, look, {0, 0, 1}));
 
-            turn = slerp(turn, at, kLookLean * middle * fade);
+            turn = slerp(turn, at, kLookLean * frame.middle * frame.fade);
         }
     }
 
-    Mat4 blended = view_from(turn, eye);
+    return turn;
+}
 
+Mat4 CameraGlide::bank(Mat4 blended, const Frame& frame) {
+    const float dt = frame.dt;
     // A gentle bank into the turn: the heading's rate of turn, eased, faded at both ends.
     const float yaw = std::atan2(-blended[6], -blended[2]);
     float target_roll = 0;
@@ -498,7 +507,7 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
 
     m_yaw = yaw;
     m_has_yaw = true;
-    m_roll += (target_roll * middle * fade - m_roll) * (1 - std::exp(-dt * 6));
+    m_roll += (target_roll * frame.middle * frame.fade - m_roll) * (1 - std::exp(-dt * 6));
 
     // No roll: the view needs no extra turn.
     if (m_roll != 0) {
@@ -513,6 +522,31 @@ void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
         roll[5] = c;
         blended = renderer::multiply(roll, blended);
     }
+
+    return blended;
+}
+
+void CameraGlide::step(Mat4& view, Vec3& position, const GlideScene& scene) {
+    // No glide running: the target camera is left as it is.
+    if (!m_active) {
+        return;
+    }
+
+    // Time is up: the glide ends on the target.
+    if (scene.elapsed >= m_seconds) {
+        m_active = false;  // the target's own pose is left as it is: no step at the end
+        return;
+    }
+
+    begin_step(position, scene);
+    const Frame frame = frame_at(scene.elapsed);
+    Vec3 eye = path(position, scene.pivot, frame.e);
+
+    // Walls: the eye comes onto the pivot's side of the first wall on the line to it, a little
+    // off the wall: quickly in, gently back out.
+    keep_off_walls(eye, scene, frame);
+    const Quat turn = look_turn(view, eye, scene, frame);
+    const Mat4 blended = bank(view_from(turn, eye), frame);
 
     view = blended;
     position = eye;

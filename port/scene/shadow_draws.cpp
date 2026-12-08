@@ -11,6 +11,55 @@
 
 namespace openrac::scene {
 
+namespace {
+
+// Sets `chunk`'s box to hold every vertex its indices name. `bounded` is false when an index is
+// past the vertices or a coordinate is not finite.
+void bound_chunk(
+    ShadowGeometryRange& chunk,
+    std::span<const Vertex> vertices,
+    std::span<const std::uint32_t> indices
+) {
+    chunk.bounded = true;
+    chunk.low.fill(3e38f);
+    chunk.high.fill(-3e38f);
+
+    // Grow the box over every vertex the chunk's indices name.
+    for (std::size_t i = chunk.draw.first; i < std::size_t(chunk.draw.first) + chunk.draw.count;
+         ++i) {
+        // An index past the vertices leaves the chunk with no valid box.
+        if (indices[i] >= vertices.size()) {
+            chunk.bounded = false;
+            break;
+        }
+
+        const auto& p = vertices[indices[i]].position;
+
+        // A NaN or infinite coordinate makes the box invalid.
+        for (unsigned k = 0; k < 3; ++k) {
+            chunk.bounded &= std::isfinite(p[k]);
+            chunk.low[k] = std::min(chunk.low[k], p[k]);
+            chunk.high[k] = std::max(chunk.high[k], p[k]);
+        }
+    }
+}
+
+}  // namespace
+
+bool breaks_run(const ShadowDrawRange& run, std::uint32_t first, bool solid) {
+    return run.count && (first != run.first + run.count || solid != run.solid);
+}
+
+void extend_run(ShadowDrawRange& run, std::uint32_t first, std::uint32_t count, bool solid) {
+    // A new run starts at this primitive.
+    if (!run.count) {
+        run.first = first;
+        run.solid = solid;
+    }
+
+    run.count += count;
+}
+
 std::vector<ShadowDrawRange> prepare_shadow_draws(
     std::span<const Primitive> primitives,
     std::span<const Material> materials,
@@ -42,18 +91,11 @@ std::vector<ShadowDrawRange> prepare_shadow_draws(
             const bool solid = allow_solid && solid_primitives[i];
 
             // A gap in the indices or a change of shader starts a new run.
-            if (run.count
-                && (primitive.first_index != run.first + run.count || solid != run.solid)) {
+            if (breaks_run(run, primitive.first_index, solid)) {
                 flush();
             }
 
-            // A new run starts at this primitive.
-            if (!run.count) {
-                run.first = primitive.first_index;
-                run.solid = solid;
-            }
-
-            run.count += primitive.index_count;
+            extend_run(run, primitive.first_index, primitive.index_count, solid);
         } else {
             // Alpha-tested primitives keep their material and are drawn on their own.
             flush();
@@ -95,30 +137,7 @@ std::vector<ShadowGeometryRange> prepare_shadow_geometry(
                  draw.material,
                  draw.solid}
             };
-            chunk.bounded = true;
-            chunk.low.fill(3e38f);
-            chunk.high.fill(-3e38f);
-
-            // Grow the box over every vertex the chunk's indices name.
-            for (std::size_t i = chunk.draw.first;
-                 i < std::size_t(chunk.draw.first) + chunk.draw.count;
-                 ++i) {
-                // An index past the vertices leaves the chunk with no valid box.
-                if (indices[i] >= vertices.size()) {
-                    chunk.bounded = false;
-                    break;
-                }
-
-                const auto& p = vertices[indices[i]].position;
-
-                // A NaN or infinite coordinate makes the box invalid.
-                for (unsigned k = 0; k < 3; ++k) {
-                    chunk.bounded &= std::isfinite(p[k]);
-                    chunk.low[k] = std::min(chunk.low[k], p[k]);
-                    chunk.high[k] = std::max(chunk.high[k], p[k]);
-                }
-            }
-
+            bound_chunk(chunk, vertices, indices);
             offset += chunk.draw.count;
             result.push_back(chunk);
         }

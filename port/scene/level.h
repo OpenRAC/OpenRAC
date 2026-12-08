@@ -135,9 +135,9 @@ struct Primitive {
     // The streamed chunk the fragment belongs to (Going Commando's levels, node Terrain_cN_MMM):
     // 0 the level's own terrain. The game draws one chunk's fragments at a time.
     int terrain_chunk = 0;
-    // The fragment's visibility word in the PVS mask (Pvs::visible); Pvs::always for anything
+    // The fragment's visibility word in the PVS mask (Pvs::visible); Pvs::kAlways for anything
     // unmapped.
-    std::uint16_t occlusion = Pvs::always;
+    std::uint16_t occlusion = Pvs::kAlways;
     // Whether any of its vertices is a glow packet's (light slot -2, mesh.vert): only those can be
     // drawn by the mobys' glow pass, which leaves the others out (LevelScene::upload sets it).
     bool glow_vertices = true;
@@ -151,7 +151,7 @@ struct Primitive {
 
     // Returns the material slot the appearance settings apply to: appearance_material if set, else
     // material.
-    int appearance_slot() const {
+    [[nodiscard]] int appearance_slot() const {
         return appearance_material >= 0 ? appearance_material : material;
     }
 };
@@ -232,8 +232,8 @@ struct Instance {
     bool stand_in = false;  // missing mesh: a debug box must never enter transport
     // Game-maintained animated bound, already in world units; zero radius is unknown.
     std::array<float, 4> world_sphere{};
-    // Its visibility word in the PVS mask (Pvs::visible); Pvs::always draws it from everywhere.
-    std::uint16_t occlusion = Pvs::always;
+    // Its visibility word in the PVS mask (Pvs::visible); Pvs::kAlways draws it from everywhere.
+    std::uint16_t occlusion = Pvs::kAlways;
     std::uint64_t temporal_id = 0;    // Stable live-object identity; zero has no temporal history.
     bool hero_shadow_anchor = false;  // Body transform centres the shared map, never an attachment.
     bool hero = false;                // The hero or what he holds: photo mode can leave them out.

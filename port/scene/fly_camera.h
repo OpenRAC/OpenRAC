@@ -48,11 +48,11 @@ struct FlyCamera {
     float far_z = 4000.0f;  // Far clip distance, game units.
 
     // Returns the unit direction defined by yaw and pitch.
-    Vec3 forward() const;
+    [[nodiscard]] Vec3 forward() const;
     // Returns the world-to-view transform in game axes.
-    Mat4 view() const;
+    [[nodiscard]] Mat4 view() const;
     // Returns a reversed-depth lens for the drawable aspect ratio.
-    Mat4 projection(float aspect) const;  // reversed depth
+    [[nodiscard]] Mat4 projection(float aspect) const;  // reversed depth
 
     // Applies display-frame input over `seconds`, independently of game simulation ticks.
     void update(const FlyControls& controls, float seconds);

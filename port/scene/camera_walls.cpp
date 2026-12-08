@@ -22,37 +22,51 @@ int cell_of(float v, float size) {
     return static_cast<int>(std::floor(v / size));
 }
 
+// Returns the axis whose next cell boundary `next` comes first; a tie goes to the later axis.
+std::size_t first_axis(const std::array<float, 3>& next) {
+    // X against Y first, then the nearer of them against Z.
+    if (next[0] < next[1]) {
+        return next[0] < next[2] ? 0 : 2;
+    }
+
+    return next[1] < next[2] ? 1 : 2;
+}
+
 }  // namespace
 
 CameraWalls::CameraWalls(std::vector<Triangle> triangles) : m_triangles(std::move(triangles)) {
     // File each triangle under every cell its bounding box covers.
     for (std::uint32_t i = 0; i < m_triangles.size(); ++i) {
-        const Triangle& t = m_triangles[i];
-        std::array<int, 3> low{};
-        std::array<int, 3> high{};
+        file_triangle(i);
+    }
+}
 
-        // The box's lowest and highest cell on each axis.
-        for (std::size_t axis = 0; axis < 3; ++axis) {
-            const float lo = std::min({t[0][axis], t[1][axis], t[2][axis]});
-            const float hi = std::max({t[0][axis], t[1][axis], t[2][axis]});
+void CameraWalls::file_triangle(std::uint32_t index) {
+    const Triangle& t = m_triangles[index];
+    std::array<int, 3> low{};
+    std::array<int, 3> high{};
 
-            low[axis] = cell_of(lo, kCell);
-            high[axis] = cell_of(hi, kCell);
-        }
+    // The box's lowest and highest cell on each axis.
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const float lo = std::min({t[0][axis], t[1][axis], t[2][axis]});
+        const float hi = std::max({t[0][axis], t[1][axis], t[2][axis]});
 
-        // A huge triangle (a bad export) is left out rather than filling the grid.
-        if ((high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1) > 4096) {
-            continue;
-        }
+        low[axis] = cell_of(lo, kCell);
+        high[axis] = cell_of(hi, kCell);
+    }
 
-        // Every layer of cells the box spans.
-        for (int z = low[2]; z <= high[2]; ++z) {
-            // Every row of cells in that layer.
-            for (int y = low[1]; y <= high[1]; ++y) {
-                // Every cell in that row.
-                for (int x = low[0]; x <= high[0]; ++x) {
-                    m_cells[key(x, y, z)].push_back(i);
-                }
+    // A huge triangle (a bad export) is left out rather than filling the grid.
+    if ((high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1) > 4096) {
+        return;
+    }
+
+    // Every layer of cells the box spans.
+    for (int z = low[2]; z <= high[2]; ++z) {
+        // Every row of cells in that layer.
+        for (int y = low[1]; y <= high[1]; ++y) {
+            // Every cell in that row.
+            for (int x = low[0]; x <= high[0]; ++x) {
+                m_cells[key(x, y, z)].push_back(index);
             }
         }
     }
@@ -156,8 +170,7 @@ float CameraWalls::clear(const Vec3& a, const Vec3& b) const {
             best = hit(found->second, a, d, best);
         }
 
-        const std::size_t axis =
-            next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
+        const std::size_t axis = first_axis(next);
 
         // A hit inside this cell is nearer than anything past it; the end is in this cell.
         if (best <= next[axis] || next[axis] > 1) {

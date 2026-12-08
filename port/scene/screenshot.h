@@ -31,11 +31,11 @@ bool write_png(
 // `done`, when given, is told on the writer's thread whether the file was written. `text` is
 // write_png's.
 void write_png_later(
-    std::string path,
+    const std::string& path,
     int width,
     int height,
     std::vector<std::uint8_t> rgba,
-    std::string written,
+    const std::string& written,
     std::function<void(bool)> done = {},
     std::vector<png_text::Entry> text = {}
 );

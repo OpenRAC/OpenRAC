@@ -194,6 +194,149 @@ std::uint32_t png_word(const char* bytes) {
            | b[3];
 }
 
+// What an editor export's PNG holds for its PCSX2 lookup, read chunk by chunk.
+struct IndexedPng {
+    // The palette's 256 colours, red, green and blue.
+    std::array<std::uint8_t, 768> rgb{};
+    // The palette's alpha, scaled for PNG (0 to 255).
+    std::array<std::uint8_t, 256> alpha{};
+    // The palette's alpha as the game stores it, when the export kept it.
+    std::array<std::uint8_t, 256> raw_alpha{};
+    // Whether PLTE, tRNS and orAC were read.
+    bool has_palette = false;
+    bool has_alpha = false;
+    bool has_raw_alpha = false;
+    // The compressed rows, gathered across the IDAT chunks.
+    std::vector<char> compressed;
+    // The picture's size in pixels.
+    unsigned width = 0;
+    unsigned height = 0;
+    // The size of the inflated rows, each with its filter byte; 0 before IHDR.
+    std::size_t row_bytes = 0;
+};
+
+// Reads the IHDR chunk of `size` bytes from `file` into `png`. False when it is not an 8-bit
+// indexed picture without interlace whose sides PCSX2 names.
+bool read_ihdr(std::ifstream& file, std::uint32_t size, IndexedPng& png) {
+    // IHDR: width and height, then bit depth 8, colour type 3 (indexed), no interlace.
+    std::array<char, 13> info{};
+
+    // Anything but an 8-bit indexed picture without interlace is not the editor's export.
+    if (size != info.size() || !file.read(info.data(), info.size()) || info[8] != 8 || info[9] != 3
+        || info[12] != 0) {
+        return false;
+    }
+
+    png.width = png_word(info.data());
+    png.height = png_word(info.data() + 4);
+
+    // PCSX2 names only power-of-two textures up to the GS's largest side.
+    if (png.width > renderer::kMaxTextureSide || png.height > renderer::kMaxTextureSide
+        || !std::has_single_bit(png.width) || !std::has_single_bit(png.height)) {
+        return false;
+    }
+
+    png.row_bytes = (std::size_t{png.width} + 1) * png.height;
+
+    return true;
+}
+
+// Reads an IDAT chunk of `size` bytes from `file` onto `png`'s compressed rows. False for rows
+// before IHDR, or far more data than the rows need.
+bool read_idat(std::ifstream& file, std::uint32_t size, IndexedPng& png) {
+    // IDAT: the compressed rows, gathered across chunks.
+    const auto offset = png.compressed.size();
+
+    // Rows before IHDR, or far more data than the rows need: not the editor's export.
+    if (png.row_bytes == 0 || offset + size > png.row_bytes + 65536) {
+        return false;
+    }
+
+    png.compressed.resize(offset + size);
+    file.read(png.compressed.data() + offset, size);
+
+    return true;
+}
+
+// Reads the chunks of `file`, past its signature, into `png` until IEND or the end of the file.
+// False when a chunk shows the file is not the editor's export.
+bool read_png_chunks(std::ifstream& file, IndexedPng& png) {
+    std::array<char, 8> header{};
+
+    // Read the chunks until IEND or the end of the file.
+    while (file.read(header.data(), header.size())) {
+        const std::uint32_t size = png_word(header.data());
+        const std::string_view type(header.data() + 4, 4);
+
+        // Each chunk type the picture needs is read; the rest are skipped.
+        if (type == "IHDR") {
+            // The header that is not the editor's export stops the read.
+            if (!read_ihdr(file, size, png)) {
+                return false;
+            }
+        } else if (type == "PLTE" && size == png.rgb.size()) {
+            // PLTE: the 256 colours of the palette.
+            png.has_palette =
+                static_cast<bool>(file.read(reinterpret_cast<char*>(png.rgb.data()), size));
+        } else if (type == "tRNS" && size == png.alpha.size()) {
+            // tRNS: the palette's alpha, scaled for PNG (0 to 255).
+            png.has_alpha =
+                static_cast<bool>(file.read(reinterpret_cast<char*>(png.alpha.data()), size));
+        } else if (type == "orAC" && size == png.raw_alpha.size()) {
+            // orAC: the palette's alpha as the game stores it, when the export kept it.
+            png.has_raw_alpha =
+                static_cast<bool>(file.read(reinterpret_cast<char*>(png.raw_alpha.data()), size));
+        } else if (type == "IDAT") {
+            // Rows that are not the editor's export stop the read.
+            if (!read_idat(file, size, png)) {
+                return false;
+            }
+        } else if (type == "IEND") {
+            // IEND: the last chunk.
+            break;
+        } else {
+            // Any other chunk is skipped.
+            file.seekg(size, std::ios::cur);
+        }
+
+        file.seekg(4, std::ios::cur);  // CRC
+    }
+
+    return true;
+}
+
+// Inflates `png`'s rows into `raster`, one palette index a pixel. False when they do not inflate
+// to the size IHDR gives, or a row has a filter.
+bool inflate_raster(const IndexedPng& png, std::vector<std::uint8_t>& raster) {
+    const std::size_t stride = std::size_t{png.width} + 1;
+    std::vector<char> rows(png.row_bytes);
+
+    // The rows have to inflate to exactly the size IHDR gives.
+    if (stbi_zlib_decode_buffer(
+            rows.data(),
+            static_cast<int>(rows.size()),
+            png.compressed.data(),
+            static_cast<int>(png.compressed.size())
+        )
+        != static_cast<int>(rows.size())) {
+        return false;
+    }
+
+    raster.reserve(png.row_bytes);
+
+    // Each row starts with its filter byte; the rest are its palette indices.
+    for (std::size_t y = 0; y < rows.size(); y += stride) {
+        // A row with a filter is not the editor's export.
+        if (rows[y] != 0) {
+            return false;  // The editor writes unfiltered rows.
+        }
+
+        raster.insert(raster.end(), rows.data() + y + 1, rows.data() + y + stride);
+    }
+
+    return true;
+}
+
 // Editor exports retain the texture's indexed raster and its palette in the PNG. The picture is
 // the pack's cached one, not a copy: a level holds hundreds of them, each many times the original.
 // `hold` keeps it in the pack's cache while the level loads (read_pack_pictures_ahead).
@@ -214,117 +357,37 @@ renderer::pcsx2_pack::Picture pcsx2_picture(
         return {};
     }
 
-    std::array<std::uint8_t, 768> rgb{};
-    std::array<std::uint8_t, 256> alpha{}, raw_alpha{};
-    bool has_palette = false, has_alpha = false, has_raw_alpha = false;
-    std::vector<char> compressed;
-    unsigned width = 0;
-    unsigned height = 0;
-    std::size_t row_bytes = 0;
+    IndexedPng png;
 
-    // Read the chunks until IEND or the end of the file.
-    while (file.read(header.data(), header.size())) {
-        const std::uint32_t size = png_word(header.data());
-        const std::string_view type(header.data() + 4, 4);
-
-        // Each chunk type the picture needs is read; the rest are skipped.
-        if (type == "IHDR") {
-            // IHDR: width and height, then bit depth 8, colour type 3 (indexed), no interlace.
-            std::array<char, 13> info{};
-
-            // Anything but an 8-bit indexed picture without interlace is not the editor's export.
-            if (size != info.size() || !file.read(info.data(), info.size()) || info[8] != 8
-                || info[9] != 3 || info[12] != 0) {
-                return {};
-            }
-
-            width = png_word(info.data());
-            height = png_word(info.data() + 4);
-
-            // PCSX2 names only power-of-two textures up to the GS's largest side.
-            if (width > renderer::kMaxTextureSide || height > renderer::kMaxTextureSide
-                || !std::has_single_bit(width) || !std::has_single_bit(height)) {
-                return {};
-            }
-
-            row_bytes = (std::size_t{width} + 1) * height;
-        } else if (type == "PLTE" && size == rgb.size()) {
-            // PLTE: the 256 colours of the palette.
-            has_palette = static_cast<bool>(file.read(reinterpret_cast<char*>(rgb.data()), size));
-        } else if (type == "tRNS" && size == alpha.size()) {
-            // tRNS: the palette's alpha, scaled for PNG (0 to 255).
-            has_alpha = static_cast<bool>(file.read(reinterpret_cast<char*>(alpha.data()), size));
-        } else if (type == "orAC" && size == raw_alpha.size()) {
-            // orAC: the palette's alpha as the game stores it, when the export kept it.
-            has_raw_alpha =
-                static_cast<bool>(file.read(reinterpret_cast<char*>(raw_alpha.data()), size));
-        } else if (type == "IDAT") {
-            // IDAT: the compressed rows, gathered across chunks.
-            const auto offset = compressed.size();
-
-            // Rows before IHDR, or far more data than the rows need: not the editor's export.
-            if (row_bytes == 0 || offset + size > row_bytes + 65536) {
-                return {};
-            }
-
-            compressed.resize(offset + size);
-            file.read(compressed.data() + offset, size);
-        } else if (type == "IEND") {
-            // IEND: the last chunk.
-            break;
-        } else {
-            // Any other chunk is skipped.
-            file.seekg(size, std::ios::cur);
-        }
-
-        file.seekg(4, std::ios::cur);  // CRC
-    }
-
-    // The picture needs a palette, its alpha and some rows.
-    if (!has_palette || !has_alpha || compressed.empty()) {
+    // A chunk that is not the editor's export means no picture.
+    if (!read_png_chunks(file, png)) {
         return {};
     }
 
-    const std::size_t stride = std::size_t{width} + 1;
-    std::vector<char> rows(row_bytes);
-
-    // The rows have to inflate to exactly the size IHDR gives.
-    if (stbi_zlib_decode_buffer(
-            rows.data(),
-            static_cast<int>(rows.size()),
-            compressed.data(),
-            static_cast<int>(compressed.size())
-        )
-        != static_cast<int>(rows.size())) {
+    // The picture needs a palette, its alpha and some rows.
+    if (!png.has_palette || !png.has_alpha || png.compressed.empty()) {
         return {};
     }
 
     std::vector<std::uint8_t> raster;
 
-    raster.reserve(row_bytes);
-
-    // Each row starts with its filter byte; the rest are its palette indices.
-    for (std::size_t y = 0; y < rows.size(); y += stride) {
-        // A row with a filter is not the editor's export.
-        if (rows[y] != 0) {
-            return {};  // The editor writes unfiltered rows.
-        }
-
-        raster.insert(raster.end(), rows.data() + y + 1, rows.data() + y + stride);
+    // Rows that do not inflate to the editor's raster mean no picture.
+    if (!inflate_raster(png, raster)) {
+        return {};
     }
 
     std::array<std::uint32_t, 256> palette{};
 
     // Build the RGBA palette PCSX2 hashes, with the game's alpha (0 to 128).
     for (std::size_t i = 0; i < palette.size(); ++i) {
-        const auto a = has_raw_alpha ? raw_alpha[i] : (alpha[i] + 1u) / 2;
+        const auto a = png.has_raw_alpha ? png.raw_alpha[i] : (png.alpha[i] + 1u) / 2;
 
-        palette[i] = renderer::rgba(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], a);
+        palette[i] = renderer::rgba(png.rgb[i * 3], png.rgb[i * 3 + 1], png.rgb[i * 3 + 2], a);
     }
 
     return renderer::pcsx2_pack::find_indexed8(
-        static_cast<int>(width),
-        static_cast<int>(height),
+        static_cast<int>(png.width),
+        static_cast<int>(png.height),
         raster,
         palette,
         renderer::AlphaScale::Full,
@@ -353,18 +416,8 @@ renderer::texture_pack::TextureId own_pack_id(const fs::path& path) {
     return {renderer::texture_pack::image_hash(image), w, h};
 }
 
-// With a texture pack: the level's textures looked up in it all at once, on several threads, so
-// that its big pictures are decoded side by side, not one after another while the level loads.
-// A PCSX2 pack's pictures stay in its cache until release_held() (load_level), however full.
-void read_pack_pictures_ahead(const fs::path& dir) {
-    const bool own = renderer::texture_pack::has_pictures();
-    const bool pcsx2 = renderer::pcsx2_pack::enabled();
-
-    // Without a pack there is nothing to read ahead.
-    if (!own && !pcsx2) {
-        return;
-    }
-
+// Returns every PNG file under `dir`, the level's folder.
+std::vector<fs::path> level_pngs(const fs::path& dir) {
     std::vector<fs::path> files;
     std::error_code e;
 
@@ -378,6 +431,45 @@ void read_pack_pictures_ahead(const fs::path& dir) {
         }
     }
 
+    return files;
+}
+
+// Looks `files` up in the packs on several threads: in the own pack when `own`, returning their
+// names there (a hash of 0 for one it does not name), and in the PCSX2 pack when `pcsx2`, holding
+// its pictures in the pack's cache.
+// Looks `file` up in the own pack (into `id`) and reads its PCSX2 picture, held in the pack's
+// cache for the load, as `own` and `pcsx2` ask.
+void look_up_one(
+    const fs::path& file, renderer::texture_pack::TextureId& id, bool own, bool pcsx2
+) {
+    // The own pack's name first: image_index() asks it before the PCSX2 pack.
+    if (own) {
+        id = own_pack_id(file);
+    }
+
+    // Reading the PCSX2 picture holds it in the pack's cache for the load.
+    if (pcsx2) {
+        pcsx2_picture(file, renderer::pcsx2_pack::Hold::UntilReleased);
+    }
+}
+
+// One worker of look_up_ahead: takes the next of `files` until none is left, looking each up.
+void look_up_files(
+    const std::vector<fs::path>& files,
+    std::vector<renderer::texture_pack::TextureId>& ids,
+    std::atomic<std::size_t>& next,
+    bool own,
+    bool pcsx2
+) {
+    // Each worker takes the next file until none is left.
+    for (std::size_t at = next++; at < files.size(); at = next++) {
+        look_up_one(files[at], ids[at], own, pcsx2);
+    }
+}
+
+std::vector<renderer::texture_pack::TextureId> look_up_ahead(
+    const std::vector<fs::path>& files, bool own, bool pcsx2
+) {
     std::vector<renderer::texture_pack::TextureId> ids(files.size());
     std::atomic<std::size_t> next{0};
 
@@ -386,24 +478,31 @@ void read_pack_pictures_ahead(const fs::path& dir) {
         const unsigned count = std::clamp(std::thread::hardware_concurrency(), 1u, kMostThreads);
         std::vector<JoiningThread> workers;
 
+        workers.reserve(count);
+
         // Start the workers, which the scope's end joins.
         for (unsigned i = 0; i < count; ++i) {
-            workers.emplace_back([&] {
-                // Each worker takes the next file until none is left.
-                for (std::size_t at = next++; at < files.size(); at = next++) {
-                    // The own pack's name first: image_index() asks it before the PCSX2 pack.
-                    if (own) {
-                        ids[at] = own_pack_id(files[at]);
-                    }
-
-                    // Reading the PCSX2 picture holds it in the pack's cache for the load.
-                    if (pcsx2) {
-                        pcsx2_picture(files[at], renderer::pcsx2_pack::Hold::UntilReleased);
-                    }
-                }
-            });
+            workers.emplace_back([&] { look_up_files(files, ids, next, own, pcsx2); });
         }
     }
+
+    return ids;
+}
+
+// With a texture pack: the level's textures looked up in it all at once, on several threads, so
+// that its big pictures are decoded side by side, not one after another while the level loads.
+// A PCSX2 pack's pictures stay in its cache until release_held() (load_level), however full.
+void read_pack_pictures_ahead(const fs::path& dir) {
+    const bool own = renderer::texture_pack::has_pictures();
+    const bool pcsx2 = renderer::pcsx2_pack::enabled();
+
+    // Without a pack there is nothing to read ahead.
+    if (!own && !pcsx2) {
+        return;
+    }
+
+    const std::vector<fs::path> files = level_pngs(dir);
+    auto ids = look_up_ahead(files, own, pcsx2);
 
     // The own pack reads its pictures from the names found (a PCSX2 pack's are read already).
     if (own) {
@@ -412,6 +511,50 @@ void read_pack_pictures_ahead(const fs::path& dir) {
         });
         renderer::texture_pack::read_level_pictures(ids);
     }
+}
+
+// Reads the texture at `key` into `image` as RGBA; false, logged, when it cannot be read.
+bool read_texels(const std::string& key, renderer::Rgba8Image& image) {
+    int w = 0;
+    int h = 0;
+    int channels = 0;
+    unsigned char* pixels = stbi_load(key.c_str(), &w, &h, &channels, 4);
+
+    // A missing texture is logged.
+    if (pixels == nullptr) {
+        log::warn("texture {}: {}", key, stbi_failure_reason());
+        return false;
+    }
+
+    image = renderer::Rgba8Image(w, h);
+    std::copy(pixels, pixels + (static_cast<std::ptrdiff_t>(w) * h * 4), image.pixels.begin());
+    stbi_image_free(pixels);
+
+    return true;
+}
+
+// True when the picture drawn, a PCSX2 pack's `picture` or else `image`, has a texel below
+// opaque: its blocks are read as the GPU reads them, texels one by one.
+bool drawn_translucent(
+    const renderer::pcsx2_pack::Picture& picture, const renderer::Rgba8Image& image
+) {
+    constexpr std::uint8_t kOpaqueAlpha = 250;
+    const renderer::Rgba8Image& drawn = picture.image != nullptr ? *picture.image : image;
+
+    // A block picture is checked in its blocks.
+    if (picture.blocks != nullptr) {
+        return renderer::pcsx2_pack::has_alpha_below(*picture.blocks, kOpaqueAlpha);
+    }
+
+    // Test every alpha byte (each fourth byte of RGBA) of the drawn picture or the image.
+    for (std::size_t i = 3; i < drawn.pixels.size(); i += 4) {
+        // One texel below opaque makes the texture translucent.
+        if (drawn.pixels[i] < kOpaqueAlpha) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // Returns the index in LevelData::images of the texture at `requested` (or a mod's in its place),
@@ -433,21 +576,10 @@ int image_index(const fs::path& requested, LevelData& level) {
 
     level.image_paths.push_back(key);
     level.overridden_images += overridden;
-    int w = 0;
-    int h = 0;
-    int channels = 0;
-    unsigned char* pixels = stbi_load(key.c_str(), &w, &h, &channels, 4);
     renderer::Rgba8Image image;
+    const bool read = read_texels(key, image);
 
-    // A texture that was read is copied into the image; a missing one is logged and counted.
-    if (pixels != nullptr) {
-        image = renderer::Rgba8Image(w, h);
-        std::copy(pixels, pixels + static_cast<std::ptrdiff_t>(w) * h * 4, image.pixels.begin());
-        stbi_image_free(pixels);
-    } else {
-        log::warn("texture {}: {}", key, stbi_failure_reason());
-        ++level.missing_images;
-    }
+    level.missing_images += read ? 0 : 1;  // A missing texture is counted.
 
     // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), at any size, and its frames
     // when it is animated.
@@ -467,7 +599,7 @@ int image_index(const fs::path& requested, LevelData& level) {
     // A texture pack's picture replaces the texels; else a PCSX2 pack may draw one in their place.
     if (renderer::texture_pack::replace(image, {.level = level.level}, &replaced)) {
         identity = materials::texture_identity(original.width, original.height, original.pixels);
-    } else if (pixels != nullptr) {
+    } else if (read) {
         // Only a texture that was read can have a PCSX2 picture.
         picture = pcsx2_picture(key);
     }
@@ -479,32 +611,98 @@ int image_index(const fs::path& requested, LevelData& level) {
     level.image_blocks.resize(level.images.size());
     level.image_blocks.push_back(std::move(replaced.blocks));
     // Translucency is the drawn picture's, as when the picture replaced the texels.
-    constexpr std::uint8_t kOpaqueAlpha = 250;
-    const renderer::Rgba8Image& drawn = picture.image != nullptr ? *picture.image : image;
-    bool translucent = false;
-
-    // Blocks are read as the GPU reads them; texels one by one.
-    // A block picture is checked in its blocks; texels one by one.
-    if (picture.blocks != nullptr) {
-        translucent = renderer::pcsx2_pack::has_alpha_below(*picture.blocks, kOpaqueAlpha);
-    } else {
-        // The texels of the drawn picture or the image.
-        // Test every alpha byte (each fourth byte of RGBA).
-        for (std::size_t i = 3; i < drawn.pixels.size(); i += 4) {
-            // One texel below opaque makes the texture translucent.
-            if (drawn.pixels[i] < kOpaqueAlpha) {
-                translucent = true;
-                break;
-            }
-        }
-    }
+    const bool translucent = drawn_translucent(picture, image);
 
     level.image_pictures.resize(level.images.size());
     level.image_pictures.push_back(std::move(picture));
     level.images.push_back(std::move(image));
     level.translucent_images.push_back(translucent);
 
-    return pixels != nullptr ? static_cast<int>(level.images.size() - 1) : -1;
+    return read ? static_cast<int>(level.images.size() - 1) : -1;
+}
+
+// Reads glTF material `source` into `m`: its name, alpha mode, emission and colour, and its
+// textures from beside `base` into `level`'s images. Returns the export's extras "opaque".
+bool read_material(
+    const cgltf_material& source, const fs::path& base, LevelData& level, Material& m
+) {
+    bool opaque = false;
+
+    m.name = source.name ? source.name : "";
+    m.cutout = source.alpha_mode == cgltf_alpha_mode_mask;
+    m.metal = source.name != nullptr && std::strncmp(source.name, "metal_", 6) == 0;
+    m.blend = source.alpha_mode == cgltf_alpha_mode_blend;
+
+    // The export's extras are JSON; only "opaque" is read.
+    if (source.extras.data != nullptr) {
+        json::Value extras;
+        std::string ignored;
+
+        opaque = json::parse(source.extras.data, extras, ignored) && extras["opaque"].boolean();
+    }
+
+    const float strength =
+        source.has_emissive_strength ? source.emissive_strength.emissive_strength : 1.0f;
+
+    // Emission is the emissive factor times its strength, per channel.
+    for (unsigned c = 0; c < 3; ++c) {
+        m.emission[c] = source.emissive_factor[c] * strength;
+        // Audits retain explicit material intent even when visible strength is zero.
+        m.authored_emission = m.authored_emission || source.emissive_factor[c] > 0;
+    }
+
+    const auto* emission = source.emissive_texture.texture;
+
+    // A texture for emission is read like a colour texture.
+    if (emission && emission->image && emission->image->uri) {
+        // The baker samples emission with the first UV set and no transform.
+        if (source.emissive_texture.texcoord != 0 || source.emissive_texture.has_transform) {
+            throw std::runtime_error("probe emission requires untransformed TEXCOORD_0");
+        }
+
+        m.emission_image = image_index(base / emission->image->uri, level);
+    }
+
+    // The base colour factor and texture, and the texture's wrap modes.
+    if (source.has_pbr_metallic_roughness) {
+        const auto& pbr = source.pbr_metallic_roughness;
+
+        std::copy(pbr.base_color_factor, pbr.base_color_factor + 4, m.colour.begin());
+        const cgltf_texture* texture = pbr.base_color_texture.texture;
+
+        // A colour texture given by file is read into the level's images.
+        if (texture != nullptr && texture->image != nullptr && texture->image->uri != nullptr) {
+            m.image = image_index(base / texture->image->uri, level);
+        }
+
+        // The sampler's wrap modes say whether the game clamps the texture.
+        if (texture != nullptr && texture->sampler != nullptr) {
+            m.clamp_s = texture->sampler->wrap_s == cgltf_wrap_mode_clamp_to_edge;
+            m.clamp_t = texture->sampler->wrap_t == cgltf_wrap_mode_clamp_to_edge;
+        }
+    }
+
+    return opaque;
+}
+
+// Returns the index of a material of `level` equal to `m`, emission intent and slot included;
+// -1 when there is none.
+int find_material(const LevelData& level, const Material& m) {
+    // Look through the level's materials for an equal one.
+    for (std::size_t i = 0; i < level.materials.size(); ++i) {
+        const Material& o = level.materials[i];
+
+        // Shared materials must also agree on the emission intent retained for offline auditing.
+        if (o.image == m.image && o.cutout == m.cutout && o.blend == m.blend && o.metal == m.metal
+            && o.clamp_s == m.clamp_s && o.clamp_t == m.clamp_t && o.colour == m.colour
+            && o.emission == m.emission && o.emission_image == m.emission_image
+            && o.authored_emission == m.authored_emission && o.name == m.name
+            && o.source_slot == m.source_slot) {
+            return static_cast<int>(i);
+        }
+    }
+
+    return -1;
 }
 
 // Shares equivalent decoded materials only when their exported slot identities agree.
@@ -522,60 +720,7 @@ int material_index(
 
     // A primitive with no glTF material keeps the defaults.
     if (source != nullptr) {
-        m.name = source->name ? source->name : "";
-        m.cutout = source->alpha_mode == cgltf_alpha_mode_mask;
-        m.metal = source->name != nullptr && std::strncmp(source->name, "metal_", 6) == 0;
-        m.blend = source->alpha_mode == cgltf_alpha_mode_blend;
-
-        // The export's extras are JSON; only "opaque" is read.
-        if (source->extras.data != nullptr) {
-            json::Value extras;
-            std::string ignored;
-
-            opaque =
-                json::parse(source->extras.data, extras, ignored) && extras["opaque"].boolean();
-        }
-
-        const float strength =
-            source->has_emissive_strength ? source->emissive_strength.emissive_strength : 1.0f;
-
-        // Emission is the emissive factor times its strength, per channel.
-        for (unsigned c = 0; c < 3; ++c) {
-            m.emission[c] = source->emissive_factor[c] * strength;
-            // Audits retain explicit material intent even when visible strength is zero.
-            m.authored_emission = m.authored_emission || source->emissive_factor[c] > 0;
-        }
-
-        const auto* emission = source->emissive_texture.texture;
-
-        // A texture for emission is read like a colour texture.
-        if (emission && emission->image && emission->image->uri) {
-            // The baker samples emission with the first UV set and no transform.
-            if (source->emissive_texture.texcoord != 0 || source->emissive_texture.has_transform) {
-                throw std::runtime_error("probe emission requires untransformed TEXCOORD_0");
-            }
-
-            m.emission_image = image_index(base / emission->image->uri, level);
-        }
-
-        // The base colour factor and texture, and the texture's wrap modes.
-        if (source->has_pbr_metallic_roughness) {
-            const auto& pbr = source->pbr_metallic_roughness;
-
-            std::copy(pbr.base_color_factor, pbr.base_color_factor + 4, m.colour.begin());
-            const cgltf_texture* texture = pbr.base_color_texture.texture;
-
-            // A colour texture given by file is read into the level's images.
-            if (texture != nullptr && texture->image != nullptr && texture->image->uri != nullptr) {
-                m.image = image_index(base / texture->image->uri, level);
-            }
-
-            // The sampler's wrap modes say whether the game clamps the texture.
-            if (texture != nullptr && texture->sampler != nullptr) {
-                m.clamp_s = texture->sampler->wrap_s == cgltf_wrap_mode_clamp_to_edge;
-                m.clamp_t = texture->sampler->wrap_t == cgltf_wrap_mode_clamp_to_edge;
-            }
-        }
+        opaque = read_material(*source, base, level, m);
     }
 
     // A texture with texels below full alpha is drawn by the GS as the cutout materials are (the
@@ -595,18 +740,11 @@ int material_index(
         m.cutout = level.translucent_images[static_cast<std::size_t>(m.image)];
     }
 
-    // Reuse an equal material already in the level, so primitives share it.
-    for (std::size_t i = 0; i < level.materials.size(); ++i) {
-        const Material& o = level.materials[i];
+    const int found = find_material(level, m);
 
-        // Shared materials must also agree on the emission intent retained for offline auditing.
-        if (o.image == m.image && o.cutout == m.cutout && o.blend == m.blend && o.metal == m.metal
-            && o.clamp_s == m.clamp_s && o.clamp_t == m.clamp_t && o.colour == m.colour
-            && o.emission == m.emission && o.emission_image == m.emission_image
-            && o.authored_emission == m.authored_emission && o.name == m.name
-            && o.source_slot == m.source_slot) {
-            return static_cast<int>(i);
-        }
+    // Reuse an equal material already in the level, so primitives share it.
+    if (found >= 0) {
+        return found;
     }
 
     level.materials.push_back(m);
@@ -730,7 +868,7 @@ Result<int> load_material_image(LevelData& level, const std::string& path) {
 std::optional<std::uint32_t> load_model(
     const fs::path& path, LevelData& level, std::string& error
 ) {
-    cgltf_options options{};
+    const cgltf_options options{};
     cgltf_data* data = nullptr;
     const std::string name = path.string();
 
@@ -946,12 +1084,14 @@ std::optional<std::uint32_t> load_model(
 
                 // A 'c' marks a chunk number before the fragment's.
                 if (*at == 'c') {
+                    // NOLINTNEXTLINE(misc-const-correctness): strtol takes a char**
                     char* after = nullptr;
 
                     chunk = std::strtol(at + 1, &after, 10);
                     at = after != at + 1 && *after == '_' ? after + 1 : node.name;
                 }
 
+                // NOLINTNEXTLINE(misc-const-correctness): strtol takes a char**
                 char* end = nullptr;
                 const long fragment = std::strtol(at, &end, 10);
 
@@ -982,7 +1122,7 @@ std::optional<std::uint32_t> load_model(
 bool load_preview_animation(
     const fs::path& path, Model& model, const char* clip, const LevelData* geometry
 ) {
-    cgltf_options options{};
+    const cgltf_options options{};
     cgltf_data* raw = nullptr;
     const auto name = path.string();
 
@@ -1063,7 +1203,8 @@ bool load_preview_animation(
 
             const auto& sampler = *channel.sampler;
             cgltf_size a = 0;
-            float ta = 0, tb = 0;
+            float ta = 0;
+            float tb = 0;
 
             cgltf_accessor_read_float(sampler.input, 0, &ta, 1);
 
@@ -1086,7 +1227,9 @@ bool load_preview_animation(
             cgltf_accessor_read_float(sampler.input, b, &tb, 1);
             const bool rotation = channel.target_path == cgltf_animation_path_type_rotation;
             const int count = rotation ? 4 : 3;
-            float from[4]{}, to[4]{}, value[4]{};
+            float from[4]{};
+            float to[4]{};
+            float value[4]{};
 
             // Read the values of the keys on either side of `time`.
             if (!cgltf_accessor_read_float(sampler.output, a, from, count)
@@ -1152,7 +1295,9 @@ bool load_preview_animation(
                 return false;
             }
 
-            Mat4 world{}, inverse = renderer::identity();
+            Mat4 world{};
+            Mat4 inverse = renderer::identity();
+
             cgltf_node_transform_world(skin.joints[j], world.data());
 
             // An inverse bind that cannot be read fails the clip; without one it is identity.
@@ -1181,7 +1326,8 @@ bool load_preview_animation(
 
         std::sort(vertices.begin(), vertices.end());
         vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
-        Vec3 low{3.0e38f, 3.0e38f, 3.0e38f}, high{-3.0e38f, -3.0e38f, -3.0e38f};
+        Vec3 low{3.0e38f, 3.0e38f, 3.0e38f};
+        Vec3 high{-3.0e38f, -3.0e38f, -3.0e38f};
 
         // Pose every used vertex in every frame and grow the bounds.
         for (const auto& pose : poses) {
@@ -1232,7 +1378,7 @@ std::uint32_t add_box_model(LevelData& level) {
     model.name = "box";
     model.min = {-0.25f, -0.25f, 0.0f};
     model.max = {0.25f, 0.25f, 0.5f};
-    Material plain;
+    const Material plain;
 
     level.materials.push_back(plain);
     const int material = static_cast<int>(level.materials.size() - 1);
@@ -1274,7 +1420,7 @@ std::uint32_t add_box_model(LevelData& level) {
         }
 
         // Two triangles per face.
-        for (std::uint32_t i : {0u, 1u, 2u, 1u, 3u, 2u}) {
+        for (const std::uint32_t i : {0u, 1u, 2u, 1u, 3u, 2u}) {
             level.indices.push_back(first + i);
         }
     }
@@ -1335,9 +1481,80 @@ Vec3 bounds_centre(const Model& model, const Mat4& matrix) {
     );
 }
 
+namespace {
+
+// Frees the pack's pictures read ahead for a level and not used, when it goes.
+struct DropPictures {
+    DropPictures() = default;
+    DropPictures(const DropPictures&) = delete;
+    DropPictures& operator=(const DropPictures&) = delete;
+    DropPictures(DropPictures&&) = delete;
+    DropPictures& operator=(DropPictures&&) = delete;
+
+    ~DropPictures() {
+        renderer::texture_pack::drop_level_pictures();
+        renderer::pcsx2_pack::release_held();
+    }
+};
+
+// Reads a light's vector `value` into `output`: three numbers each between `min` and 1. True
+// when it is absent (`output` keeps its default) or read; false when it is malformed.
+bool read_light_vector(const json::Value& value, std::optional<Vec3>& output, double min) {
+    // An absent vector keeps the default.
+    if (value.is_null()) {
+        return true;
+    }
+
+    // A vector is three numbers.
+    if (!value.is_array() || value.items().size() != 3) {
+        return false;
+    }
+
+    Vec3 vector{};
+
+    // Each component has to lie between `min` and 1.
+    for (unsigned i = 0; i < vector.size(); ++i) {
+        const auto component = value[i].number(-2);
+
+        // A component out of range, or not a number, fails the light.
+        if (!(component >= min && component <= 1)) {
+            return false;
+        }
+
+        vector[i] = static_cast<float>(component);
+    }
+
+    output = vector;
+
+    return true;
+}
+
+// Makes a light's `direction`, when it has one, a unit vector; false when it is of about zero
+// length.
+bool normalise_direction(std::optional<Vec3>& direction) {
+    // A light without a direction keeps the default.
+    if (!direction) {
+        return true;
+    }
+
+    const float norm = std::sqrt(renderer::dot(*direction, *direction));
+
+    // A direction of about zero length has no direction.
+    if (norm < 1e-4f) {
+        return false;
+    }
+
+    // Divide each component by the length.
+    for (float& component : *direction) {
+        component /= norm;
+    }
+
+    return true;
+}
+
 // Reads one light of directional-lighting.json. An absent light gives the defaults; an empty result
 // when a field is out of range or malformed.
-static std::optional<DirectionalLightDefaults> read_directional_light(const json::Value& light) {
+std::optional<DirectionalLightDefaults> read_directional_light(const json::Value& light) {
     DirectionalLightDefaults result;
 
     // A light the file leaves out keeps every default.
@@ -1350,57 +1567,19 @@ static std::optional<DirectionalLightDefaults> read_directional_light(const json
         return std::nullopt;
     }
 
-    const auto read_vector = [](const json::Value& value, std::optional<Vec3>& output, double min) {
-        // An absent vector keeps the default.
-        if (value.is_null()) {
-            return true;
-        }
-
-        // A vector is three numbers.
-        if (!value.is_array() || value.items().size() != 3) {
-            return false;
-        }
-
-        Vec3 vector{};
-
-        // Each component has to lie between `min` and 1.
-        for (unsigned i = 0; i < vector.size(); ++i) {
-            const auto component = value[i].number(-2);
-
-            // A component out of range, or not a number, fails the light.
-            if (!(component >= min && component <= 1)) {
-                return false;
-            }
-
-            vector[i] = static_cast<float>(component);
-        }
-
-        output = vector;
-        return true;
-    };
     const auto& intensity = light["intensity"];
     const double gain = intensity.is_null() ? 1. : intensity.number(-1);
 
     // The intensity, colour and direction have to be in range.
     if (!(gain >= 0 && gain <= DirectionalLightDefaults::kMaxIntensity)
-        || !read_vector(light["colour"], result.colour, 0)
-        || !read_vector(light["direction"], result.direction, -1)) {
+        || !read_light_vector(light["colour"], result.colour, 0)
+        || !read_light_vector(light["direction"], result.direction, -1)) {
         return std::nullopt;
     }
 
-    // A direction is made a unit vector.
-    if (result.direction) {
-        const float norm = std::sqrt(renderer::dot(*result.direction, *result.direction));
-
-        // A direction of about zero length has no direction.
-        if (norm < 1e-4f) {
-            return std::nullopt;
-        }
-
-        // Divide each component by the length.
-        for (float& component : *result.direction) {
-            component /= norm;
-        }
+    // A direction is made a unit vector; one of about zero length has no direction.
+    if (!normalise_direction(result.direction)) {
+        return std::nullopt;
     }
 
     result.intensity = static_cast<float>(gain);
@@ -1421,32 +1600,11 @@ static std::optional<DirectionalLightDefaults> read_directional_light(const json
     return result;
 }
 
-// Reads the level's atmosphere.json, or null when there is none or it is malformed (logged).
-static std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::path& path) {
-    std::error_code ignored;
-
-    // A level without the file has no atmosphere profile.
-    if (!fs::is_regular_file(path, ignored)) {
-        return {};
-    }
-
-    json::Value doc;
-    std::string error;
-
-    // A file that does not parse is logged and ignored.
-    if (!json::parse_file(path.string(), doc, error)) {
-        log::warn("{}: {}", path.string(), error);
-        return {};
-    }
-
-    // Only version 1 of the profile is read.
-    if (doc["version"].number() != 1) {
-        log::warn("{}: expected atmosphere profile version 1", path.string());
-        return {};
-    }
-
-    renderer::AtmosphereSettings result;
-
+// Reads atmosphere profile `doc`'s quality and skybox colour into `result`; false, logged against
+// `path`, when one is invalid.
+bool read_atmosphere_choices(
+    const json::Value& doc, const fs::path& path, renderer::AtmosphereSettings& result
+) {
     // The quality, when given, is one of the renderer's quality names.
     if (const auto& quality = doc["quality"]; !quality.is_null()) {
         const auto& keys = renderer::kVolumetricQualityKeys;
@@ -1458,7 +1616,7 @@ static std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const
         // An unknown name fails the profile.
         if (match == std::end(keys)) {
             log::warn("{}: invalid atmosphere quality", path.string());
-            return {};
+            return false;
         }
 
         result.quality = static_cast<renderer::VolumetricQuality>(match - std::begin(keys));
@@ -1469,12 +1627,20 @@ static std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const
         // Anything but a boolean fails the profile.
         if (colour.type() != json::Value::Type::Bool) {
             log::warn("{}: skybox_colour must be a boolean", path.string());
-            return {};
+            return false;
         }
 
         result.skybox_colour = colour.boolean();
     }
 
+    return true;
+}
+
+// Reads atmosphere profile `doc`'s numbers into `result`; false, logged against `path`, when one
+// is out of its range.
+bool read_atmosphere_numbers(
+    const json::Value& doc, const fs::path& path, renderer::AtmosphereSettings& result
+) {
     const struct {
         const char* key;
         float& output;
@@ -1505,16 +1671,53 @@ static std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const
         // A number out of range, or not a number, fails the profile.
         if (!(number >= field.min && number <= field.max)) {
             log::warn("{}: invalid atmosphere {}", path.string(), field.key);
-            return {};
+            return false;
         }
 
         field.output = static_cast<float>(number);
+    }
+
+    return true;
+}
+
+// Reads the level's atmosphere.json, or null when there is none or it is malformed (logged).
+std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::path& path) {
+    std::error_code ignored;
+
+    // A level without the file has no atmosphere profile.
+    if (!fs::is_regular_file(path, ignored)) {
+        return {};
+    }
+
+    json::Value doc;
+    std::string error;
+
+    // A file that does not parse is logged and ignored.
+    if (!json::parse_file(path.string(), doc, error)) {
+        log::warn("{}: {}", path.string(), error);
+        return {};
+    }
+
+    // Only version 1 of the profile is read.
+    if (doc["version"].number() != 1) {
+        log::warn("{}: expected atmosphere profile version 1", path.string());
+        return {};
+    }
+
+    renderer::AtmosphereSettings result;
+
+    // The quality and skybox colour, then each number, when given, must be valid.
+    if (!read_atmosphere_choices(doc, path, result)
+        || !read_atmosphere_numbers(doc, path, result)) {
+        return {};
     }
 
     log::info("Loaded atmosphere profile {}", path.string());
 
     return std::make_shared<const renderer::AtmosphereSettings>(result);
 }
+
+}  // namespace
 
 bool load_level(
     const fs::path& dir,
@@ -1527,12 +1730,7 @@ bool load_level(
     const profiling::Zone trace("Load level assets");
 
     // The pack's pictures read ahead for this level and not used are freed, whatever the outcome.
-    struct DropPictures {
-        ~DropPictures() {
-            renderer::texture_pack::drop_level_pictures();
-            renderer::pcsx2_pack::release_held();
-        }
-    } drop_pictures;
+    const DropPictures drop_pictures;
 
     read_pack_pictures_ahead(dir);
 
@@ -1587,16 +1785,16 @@ bool load_level(
         } else {
             // A good file: the fill light switch, then the main and fill lights.
             out.fill_light = lighting["fill_light"].boolean();
-            constexpr std::array names{"main", "fill"};
+            constexpr std::array kNames{"main", "fill"};
 
             // The main light, then the fill light.
-            for (unsigned i = 0; i < names.size(); ++i) {
+            for (unsigned i = 0; i < kNames.size(); ++i) {
                 // A light that reads keeps its settings; a bad one is logged and keeps the
                 // defaults.
-                if (auto light = read_directional_light(lighting[names[i]])) {
+                if (auto light = read_directional_light(lighting[kNames[i]])) {
                     out.directional_lights[i] = *light;
                 } else {
-                    log::warn("{}: invalid {} light defaults", lighting_path.string(), names[i]);
+                    log::warn("{}: invalid {} light defaults", lighting_path.string(), kNames[i]);
                 }
             }
         }
@@ -1641,7 +1839,7 @@ bool load_level(
         const auto size = file.tellg();
 
         // A grid file that is empty, unreadable or past 64 MiB is left out.
-        if (file && size > 0 && size <= 64 * 1024 * 1024) {
+        if (file && size > 0 && size <= std::streamoff{64} * 1024 * 1024) {
             out.pvs.grid.resize(static_cast<std::size_t>(size));
             file.seekg(0);
 
@@ -1677,7 +1875,7 @@ bool load_level(
     }
 
     // Anything but 16 sets of 16 numbers is not the game's light sets.
-    if (out.light_sets.size() != 16 * 16) {
+    if (out.light_sets.size() != std::size_t{16} * 16) {
         out.light_sets.clear();
     }
 
@@ -1689,7 +1887,9 @@ bool load_level(
         if (sky["panorama"].is_string()) {
             const auto path =
                 override_of(dir / sky["panorama"].string(), out, &out.overridden_images);
-            int width = 0, height = 0, channels = 0;
+            int width = 0;
+            int height = 0;
+            int channels = 0;
 
             // A panorama that cannot be read is logged and counted as missing.
             if (auto* pixels = stbi_load(path.string().c_str(), &width, &height, &channels, 4)) {
@@ -1740,7 +1940,7 @@ bool load_level(
             if (primitive.terrain_fragment >= 0) {
                 primitive.occlusion = static_cast<std::uint16_t>(
                     pvs["terrain"][static_cast<std::size_t>(primitive.terrain_fragment)].number(
-                        Pvs::always
+                        Pvs::kAlways
                     )
                 );
             }
@@ -1929,7 +2129,8 @@ bool load_level(
 
         // One line per imported class.
         while (std::getline(imported, line)) {
-            int id = -1, from = -1;
+            int id = -1;
+            int from = -1;
 
             // Skip comments, malformed lines and classes the level already has.
             if (line.empty() || line[0] == '#'
@@ -2313,7 +2514,7 @@ bool load_level(
                 const auto occlusion_key =
                     std::to_string(static_cast<int>(p["occlusion_index"].number(-1)));
                 instance.occlusion =
-                    static_cast<std::uint16_t>(pvs["ties"][occlusion_key].number(Pvs::always));
+                    static_cast<std::uint16_t>(pvs["ties"][occlusion_key].number(Pvs::kAlways));
                 const auto placement_index = p["index"].number(-1);
 
                 // A per-placement word, when pvs.json has one, comes before the occlusion index's.
@@ -2321,7 +2522,7 @@ bool load_level(
                     && placement_index < static_cast<double>(pvs["tie_words"].items().size())) {
                     instance.occlusion = static_cast<std::uint16_t>(
                         pvs["tie_words"][static_cast<std::size_t>(placement_index)].number(
-                            Pvs::always
+                            Pvs::kAlways
                         )
                     );
                 }
@@ -2333,7 +2534,7 @@ bool load_level(
                 const auto occlusion_key =
                     std::to_string(static_cast<int>(p["fields"]["spawn_id"].number(-1)));
                 instance.occlusion =
-                    static_cast<std::uint16_t>(pvs["mobys"][occlusion_key].number(Pvs::always));
+                    static_cast<std::uint16_t>(pvs["mobys"][occlusion_key].number(Pvs::kAlways));
             }
 
             instance.stand_in = cls->second.box;

@@ -56,7 +56,7 @@ public:
     void cancel() { m_active = false; }
 
     // True while a glide is running.
-    bool active() const { return m_active; }
+    [[nodiscard]] bool active() const { return m_active; }
 
     // Blends `view` and `position` (the target's, this frame) from the held pose. At the end both
     // are left as the target's, and the glide stops.
@@ -64,11 +64,34 @@ public:
 
 private:
     // The eye at eased time `e` toward `to`, on the chosen path.
-    Vec3 path(const Vec3& to, const std::optional<Vec3>& pivot, float e) const;
+    [[nodiscard]] Vec3 path(const Vec3& to, const std::optional<Vec3>& pivot, float e) const;
     // The heading turn of the swing toward `to` round `pivot`, the same way round as `m_turn`.
-    float turn_to(const Vec3& to, const Vec3& pivot) const;
+    [[nodiscard]] float turn_to(const Vec3& to, const Vec3& pivot) const;
     // Chooses the lift and the side of the swing toward `to` that the walls block least.
     void plan(const Vec3& to, const GlideScene& scene);
+
+    // One step's timing: the eased progress and the weights of the extras.
+    struct Frame {
+        float dt = 0;      // display seconds since the last step, clamped to 0..0.1
+        float t = 0;       // the glide's linear progress, 0..1
+        float e = 0;       // `t` eased by glide_ease
+        float middle = 0;  // sin(pi * e): whole in the middle, gone at both ends
+        float fade = 0;    // 1, fading to 0 over the last fifth
+        float grow = 0;    // 0, growing to 1 over the first eased third
+    };
+
+    // Fixes the pivot at its first sight, plans the path once and follows the target's turn.
+    void begin_step(const Vec3& position, const GlideScene& scene);
+    // Returns the timing of the step at `elapsed` display seconds, and records it as the last.
+    Frame frame_at(float elapsed);
+    // Pulls `eye` in toward the pivot past the first wall between them, eased in `m_reach`.
+    void keep_off_walls(Vec3& eye, const GlideScene& scene, const Frame& frame);
+    // Returns the rotation slerped from the held pose to `view`'s, leaning to look at the pivot.
+    [[nodiscard]] Quat look_turn(
+        const Mat4& view, const Vec3& eye, const GlideScene& scene, const Frame& frame
+    ) const;
+    // Returns `blended` rolled a little into the heading's turn, eased in `m_roll`.
+    Mat4 bank(Mat4 blended, const Frame& frame);
 
     Quat m_rotation{0, 0, 0, 1};  // The held pose's rotation.
     Vec3 m_position{};            // The held pose's eye position.

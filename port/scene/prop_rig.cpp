@@ -39,7 +39,10 @@ int joint_number(const cgltf_node* joint, int index) {
 
 // Returns a node's local matrix (column-major) from its scale, rotation and translation.
 Mat4 compose(const PropRig::Node& n) {
-    const float x = n.rotation[0], y = n.rotation[1], z = n.rotation[2], w = n.rotation[3];
+    const float x = n.rotation[0];
+    const float y = n.rotation[1];
+    const float z = n.rotation[2];
+    const float w = n.rotation[3];
 
     const float r[9] = {
         1 - 2 * (y * y + z * z),
@@ -55,11 +58,10 @@ Mat4 compose(const PropRig::Node& n) {
     Mat4 m{};
 
     // Each of the three basis columns is the rotation's column scaled by that axis's scale.
-    for (int c = 0; c < 3; ++c) {
+    for (std::size_t c = 0; c < 3; ++c) {
         // The three rows of this column.
-        for (int k = 0; k < 3; ++k) {
-            m[static_cast<std::size_t>(4 * c + k)] =
-                r[3 * c + k] * n.scale[static_cast<std::size_t>(c)];
+        for (std::size_t k = 0; k < 3; ++k) {
+            m[(4 * c) + k] = r[(3 * c) + k] * n.scale[c];
         }
     }
 
@@ -112,12 +114,65 @@ Quat slerp(Quat a, Quat b, float t) {
         return normalized(out);
     }
 
-    const float theta = std::acos(dot), s = std::sin(theta);
-    const float wa = std::sin((1.0f - t) * theta) / s, wb = std::sin(t * theta) / s;
+    const float theta = std::acos(dot);
+    const float s = std::sin(theta);
+    const float wa = std::sin((1.0f - t) * theta) / s;
+    const float wb = std::sin(t * theta) / s;
 
     return {
         wa * a[0] + wb * b[0], wa * a[1] + wb * b[1], wa * a[2] + wb * b[2], wa * a[3] + wb * b[3]
     };
+}
+
+// Where a time falls between two keys: its fraction of the way, and the keys' span in seconds.
+struct KeySpan {
+    std::size_t key = 0;  // The key at or before the time.
+    float t = 0.0f;       // The fraction of the way from the key to the next, 0 to 1.
+    float span = 0.0f;    // The seconds between the two keys.
+};
+
+// Returns where `time` falls between two of the key `times`; it must lie after the first and
+// before the last.
+KeySpan key_span(const std::vector<float>& times, float time) {
+    const std::size_t k =
+        static_cast<std::size_t>(std::upper_bound(times.begin(), times.end(), time) - times.begin())
+        - 1;
+    const float t0 = times[k];
+    const float t1 = times[k + 1];
+    const float span = t1 - t0;
+
+    return {k, span > 0.0f ? (time - t0) / span : 0.0f, span};
+}
+
+// Writes cubic channel `c`'s value at `between` into `out`: Hermite
+// between the two values, with the out tangent of one and the in tangent of the next, a rotation
+// renormalised.
+void sample_cubic(const PropRig::Channel& c, KeySpan between, float* out) {
+    const std::size_t k = between.key;
+    const std::size_t width = c.path == PropRig::Path::Rotation ? 4 : 3;
+    const std::size_t stride = 3 * width;
+    const float t = between.t;
+    const float span = between.span;
+    // In, value and out tangent per key, as glTF stores a cubic spline.
+    const float* p0 = c.values.data() + k * stride + width;
+    const float* m0 = c.values.data() + k * stride + 2 * width;
+    const float* p1 = c.values.data() + (k + 1) * stride + width;
+    const float* m1 = c.values.data() + (k + 1) * stride;
+    const float t2 = t * t;
+    const float t3 = t2 * t;
+
+    // Each part of the value.
+    for (std::size_t i = 0; i < width; ++i) {
+        out[i] = (2 * t3 - 3 * t2 + 1) * p0[i] + (t3 - 2 * t2 + t) * span * m0[i]
+                 + (-2 * t3 + 3 * t2) * p1[i] + (t3 - t2) * span * m1[i];
+    }
+
+    // A rotation is renormalised, since the spline does not keep its length.
+    if (width == 4) {
+        const Quat q = normalized({out[0], out[1], out[2], out[3]});
+
+        std::copy(q.begin(), q.end(), out);
+    }
 }
 
 // A channel's value at `time` into `out` (its width: 3 or 4).
@@ -149,13 +204,7 @@ void sample(const PropRig::Channel& c, float time, float* out) {
         return;
     }
 
-    const std::size_t k =
-        static_cast<std::size_t>(
-            std::upper_bound(c.times.begin(), c.times.end(), time) - c.times.begin()
-        )
-        - 1;
-    const float t0 = c.times[k], t1 = c.times[k + 1], span = t1 - t0;
-    const float t = span > 0.0f ? (time - t0) / span : 0.0f;
+    const auto [k, t, span] = key_span(c.times, time);
 
     // Step keys hold their value until the next key.
     if (c.interpolation == PropRig::Interpolation::Step) {
@@ -165,26 +214,7 @@ void sample(const PropRig::Channel& c, float time, float* out) {
 
     // Cubic keys: in, value and out tangent per key, as glTF stores a cubic spline.
     if (c.interpolation == PropRig::Interpolation::Cubic) {
-        // Hermite between the two values, with the out tangent of one and the in tangent of the next.
-        const float* p0 = value(k);
-        const float* m0 = c.values.data() + k * stride + 2 * width;
-        const float* p1 = value(k + 1);
-        const float* m1 = c.values.data() + (k + 1) * stride;
-        const float t2 = t * t, t3 = t2 * t;
-
-        // Each part of the value.
-        for (std::size_t i = 0; i < width; ++i) {
-            out[i] = (2 * t3 - 3 * t2 + 1) * p0[i] + (t3 - 2 * t2 + t) * span * m0[i]
-                     + (-2 * t3 + 3 * t2) * p1[i] + (t3 - t2) * span * m1[i];
-        }
-
-        // A rotation is renormalised, since the spline does not keep its length.
-        if (width == 4) {
-            const Quat q = normalized({out[0], out[1], out[2], out[3]});
-
-            std::copy(q.begin(), q.end(), out);
-        }
-
+        sample_cubic(c, {k, t, span}, out);
         return;
     }
 
@@ -207,33 +237,40 @@ void sample(const PropRig::Channel& c, float time, float* out) {
 
 }  // namespace
 
-std::optional<PropRig> load_prop_rig(const std::filesystem::path& path, std::string& error) {
-    cgltf_options options{};
+namespace {
+
+// Returns the glTF file `name` parsed with its buffers loaded and validated, or null with
+// `error` set when it cannot be read or is not valid. The caller frees it with cgltf_free.
+cgltf_data* open_gltf(const std::string& name, std::string& error) {
+    const cgltf_options options{};
     cgltf_data* data = nullptr;
-    const std::string name = path.string();
 
     // The file must parse as glTF.
     if (cgltf_parse_file(&options, name.c_str(), &data) != cgltf_result_success) {
         error = std::format("cannot read glTF {}", name);
-        return std::nullopt;
+        return nullptr;
     }
 
     // The buffers it refers to must load too.
     if (cgltf_load_buffers(&options, data, name.c_str()) != cgltf_result_success) {
         cgltf_free(data);
         error = std::format("cannot read the buffers of {}", name);
-        return std::nullopt;
+        return nullptr;
     }
 
     // Accessors past their buffers, joints with no matrix: read nothing of a broken file.
     if (cgltf_validate(data) != cgltf_result_success) {
         cgltf_free(data);
         error = std::format("{} is not valid glTF", name);
-        return std::nullopt;
+        return nullptr;
     }
 
-    PropRig rig;
+    return data;
+}
 
+// Copies each node of `data` into `rig`: its parent and the parts of its local transform the
+// file gives.
+void read_nodes(const cgltf_data* data, PropRig& rig) {
     rig.nodes.resize(data->nodes_count);
 
     // Copy each node's parent and the parts of its local transform the file gives.
@@ -258,36 +295,168 @@ std::optional<PropRig> load_prop_rig(const std::filesystem::path& path, std::str
             std::copy(node.scale, node.scale + 3, out.scale.begin());
         }
     }
+}
+
+// Adds each joint of `skin` that names a node of `data` to `rig`, with its number and inverse
+// bind.
+void read_skin(const cgltf_data* data, const cgltf_skin& skin, PropRig& rig) {
+    // Each joint of the skin, with its number and inverse bind.
+    for (cgltf_size j = 0; j < skin.joints_count; ++j) {
+        PropRig::Joint joint;
+
+        joint.node = node_index(data, skin.joints[j]);
+        joint.number = joint_number(skin.joints[j], static_cast<int>(j));
+        joint.inverse_bind = renderer::identity();
+
+        // A skin with no inverse binds, or too few, keeps the identity for this joint.
+        if (skin.inverse_bind_matrices != nullptr && j < skin.inverse_bind_matrices->count) {
+            cgltf_accessor_read_float(skin.inverse_bind_matrices, j, joint.inverse_bind.data(), 16);
+        }
+
+        // A joint that names no node cannot be posed, so it is left out.
+        if (joint.node >= 0) {
+            rig.joints.push_back(joint);
+            rig.palette_size = std::max(rig.palette_size, joint.number + 1);
+        }
+    }
+}
+
+// Returns the part of a node a channel of `path` drives; none for morph weights (the game has
+// none) and anything else.
+std::optional<PropRig::Path> channel_path(cgltf_animation_path_type path) {
+    // Which part of the node the channel drives.
+    switch (path) {
+        case cgltf_animation_path_type_translation:
+            return PropRig::Path::Translation;
+        case cgltf_animation_path_type_rotation:
+            return PropRig::Path::Rotation;
+        case cgltf_animation_path_type_scale:
+            return PropRig::Path::Scale;
+        case cgltf_animation_path_type_invalid:
+        case cgltf_animation_path_type_weights:
+        case cgltf_animation_path_type_max_enum:
+            return std::nullopt;  // morph weights: the game has none
+    }
+
+    return std::nullopt;
+}
+
+// Returns how a sampler of `type` blends its keys; anything glTF names but step and cubic is
+// linear.
+PropRig::Interpolation interpolation_of(cgltf_interpolation_type type) {
+    // How the keys are blended.
+    switch (type) {
+        case cgltf_interpolation_type_step:
+            return PropRig::Interpolation::Step;
+        case cgltf_interpolation_type_cubic_spline:
+            return PropRig::Interpolation::Cubic;
+        case cgltf_interpolation_type_linear:
+        case cgltf_interpolation_type_max_enum:
+            return PropRig::Interpolation::Linear;
+    }
+
+    return PropRig::Interpolation::Linear;
+}
+
+// Returns `channel` of `data` with its key times and values; none when it drives no node's
+// translation, rotation or scale, or its sampler lacks its times or values.
+std::optional<PropRig::Channel> read_channel(
+    const cgltf_data* data, const cgltf_animation_channel& channel
+) {
+    // A channel with no target node or no sampler drives nothing.
+    if (channel.target_node == nullptr || channel.sampler == nullptr) {
+        return std::nullopt;
+    }
+
+    PropRig::Channel out;
+    const auto path = channel_path(channel.target_path);
+
+    out.node = node_index(data, channel.target_node);
+
+    // A channel that drives no translation, rotation or scale is not read.
+    if (!path) {
+        return std::nullopt;
+    }
+
+    out.path = *path;
+    out.interpolation = interpolation_of(channel.sampler->interpolation);
+    const cgltf_accessor* input = channel.sampler->input;
+    const cgltf_accessor* output = channel.sampler->output;
+
+    // A sampler missing its times or its values cannot be sampled.
+    if (input == nullptr || output == nullptr) {
+        return std::nullopt;
+    }
+
+    out.times.resize(input->count);
+
+    // The key times, in seconds.
+    for (cgltf_size k = 0; k < input->count; ++k) {
+        cgltf_accessor_read_float(input, k, &out.times[k], 1);
+    }
+
+    const cgltf_size width = out.path == PropRig::Path::Rotation ? 4 : 3;
+
+    out.values.resize(output->count * width);
+
+    // The key values, `width` floats each.
+    for (cgltf_size k = 0; k < output->count; ++k) {
+        cgltf_accessor_read_float(output, k, &out.values[k * width], width);
+    }
+
+    return out;
+}
+
+// Returns animation `a` of `data`, named by the file or by its index, with each channel that
+// drives one node's translation, rotation or scale.
+PropRig::Animation read_animation(const cgltf_data* data, cgltf_size a) {
+    const cgltf_animation& source = data->animations[a];
+    PropRig::Animation animation;
+
+    animation.name = source.name != nullptr ? source.name : std::format("animation_{}", a);
+
+    // Each channel that drives one node's translation, rotation or scale.
+    for (cgltf_size c = 0; c < source.channels_count; ++c) {
+        auto out = read_channel(data, source.channels[c]);
+
+        // A channel that drives nothing is left out.
+        if (!out) {
+            continue;
+        }
+
+        // The animation lasts until its latest key.
+        if (!out->times.empty()) {
+            animation.duration = std::max(animation.duration, out->times.back());
+        }
+
+        animation.channels.push_back(std::move(*out));
+    }
+
+    return animation;
+}
+
+}  // namespace
+
+std::optional<PropRig> load_prop_rig(const std::filesystem::path& path, std::string& error) {
+    const std::string name = path.string();
+    cgltf_data* data = open_gltf(name, error);
+
+    // A file that cannot be read has no rig.
+    if (data == nullptr) {
+        return std::nullopt;
+    }
+
+    PropRig rig;
+
+    read_nodes(data, rig);
 
     // The skins of the meshes load_model reads, joints numbered as it numbers them.
     for (cgltf_size n = 0; n < data->nodes_count; ++n) {
         const cgltf_skin* skin = data->nodes[n].skin;
 
         // Only nodes with both a mesh and a skin are skinned meshes load_model reads.
-        if (data->nodes[n].mesh == nullptr || skin == nullptr) {
-            continue;
-        }
-
-        // Each joint of the skin, with its number and inverse bind.
-        for (cgltf_size j = 0; j < skin->joints_count; ++j) {
-            PropRig::Joint joint;
-
-            joint.node = node_index(data, skin->joints[j]);
-            joint.number = joint_number(skin->joints[j], static_cast<int>(j));
-            joint.inverse_bind = renderer::identity();
-
-            // A skin with no inverse binds, or too few, keeps the identity for this joint.
-            if (skin->inverse_bind_matrices != nullptr && j < skin->inverse_bind_matrices->count) {
-                cgltf_accessor_read_float(
-                    skin->inverse_bind_matrices, j, joint.inverse_bind.data(), 16
-                );
-            }
-
-            // A joint that names no node cannot be posed, so it is left out.
-            if (joint.node >= 0) {
-                rig.joints.push_back(joint);
-                rig.palette_size = std::max(rig.palette_size, joint.number + 1);
-            }
+        if (data->nodes[n].mesh != nullptr && skin != nullptr) {
+            read_skin(data, *skin, rig);
         }
     }
 
@@ -299,85 +468,7 @@ std::optional<PropRig> load_prop_rig(const std::filesystem::path& path, std::str
 
     // Each animation, named by the file or by its index.
     for (cgltf_size a = 0; a < data->animations_count; ++a) {
-        const cgltf_animation& source = data->animations[a];
-        PropRig::Animation animation;
-
-        animation.name = source.name != nullptr ? source.name : std::format("animation_{}", a);
-
-        // Each channel that drives one node's translation, rotation or scale.
-        for (cgltf_size c = 0; c < source.channels_count; ++c) {
-            const cgltf_animation_channel& channel = source.channels[c];
-
-            // A channel with no target node or no sampler drives nothing.
-            if (channel.target_node == nullptr || channel.sampler == nullptr) {
-                continue;
-            }
-
-            PropRig::Channel out;
-
-            out.node = node_index(data, channel.target_node);
-
-            // Which part of the node the channel drives.
-            switch (channel.target_path) {
-                case cgltf_animation_path_type_translation:
-                    out.path = PropRig::Path::Translation;
-                    break;
-                case cgltf_animation_path_type_rotation:
-                    out.path = PropRig::Path::Rotation;
-                    break;
-                case cgltf_animation_path_type_scale:
-                    out.path = PropRig::Path::Scale;
-                    break;
-                default:
-                    continue;  // morph weights: the game has none
-            }
-
-            // How the keys are blended; anything else glTF names is linear.
-            switch (channel.sampler->interpolation) {
-                case cgltf_interpolation_type_step:
-                    out.interpolation = PropRig::Interpolation::Step;
-                    break;
-                case cgltf_interpolation_type_cubic_spline:
-                    out.interpolation = PropRig::Interpolation::Cubic;
-                    break;
-                default:
-                    out.interpolation = PropRig::Interpolation::Linear;
-                    break;
-            }
-
-            const cgltf_accessor* input = channel.sampler->input;
-            const cgltf_accessor* output = channel.sampler->output;
-
-            // A sampler missing its times or its values cannot be sampled.
-            if (input == nullptr || output == nullptr) {
-                continue;
-            }
-
-            out.times.resize(input->count);
-
-            // The key times, in seconds.
-            for (cgltf_size k = 0; k < input->count; ++k) {
-                cgltf_accessor_read_float(input, k, &out.times[k], 1);
-            }
-
-            const cgltf_size width = out.path == PropRig::Path::Rotation ? 4 : 3;
-
-            out.values.resize(output->count * width);
-
-            // The key values, `width` floats each.
-            for (cgltf_size k = 0; k < output->count; ++k) {
-                cgltf_accessor_read_float(output, k, &out.values[k * width], width);
-            }
-
-            // The animation lasts until its latest key.
-            if (!out.times.empty()) {
-                animation.duration = std::max(animation.duration, out.times.back());
-            }
-
-            animation.channels.push_back(std::move(out));
-        }
-
-        rig.animations.push_back(std::move(animation));
+        rig.animations.push_back(read_animation(data, a));
     }
 
     cgltf_free(data);
@@ -385,32 +476,16 @@ std::optional<PropRig> load_prop_rig(const std::filesystem::path& path, std::str
     return rig;
 }
 
-std::vector<std::array<float, 16>> prop_rig_palette(
-    const PropRig& rig, int animation, float seconds, bool loop
+namespace {
+
+// Returns `rig`'s nodes with each one `animation` drives posed at `time` over its rest transform.
+std::vector<PropRig::Node> posed_nodes(
+    const PropRig& rig, const PropRig::Animation& animation, float time
 ) {
-    // An animation the rig does not have, or a time that is not a number, gives no palette.
-    if (animation < 0 || static_cast<std::size_t>(animation) >= rig.animations.size()
-        || !std::isfinite(seconds)) {
-        return {};
-    }
-
-    const PropRig::Animation& a = rig.animations[static_cast<std::size_t>(animation)];
-    float time = seconds;
-
-    // A zero-length animation keeps the time as given.
-    if (a.duration > 0.0f) {
-        time = loop ? std::fmod(seconds, a.duration) : std::clamp(seconds, 0.0f, a.duration);
-
-        // fmod keeps the sign of a negative time; move it into the animation's length.
-        if (time < 0.0f) {
-            time += a.duration;
-        }
-    }
-
     std::vector<PropRig::Node> nodes = rig.nodes;
 
     // Pose each node the animation drives at `time`, over its rest transform.
-    for (const PropRig::Channel& c : a.channels) {
+    for (const PropRig::Channel& c : animation.channels) {
         // A channel aimed at a node the rig does not have is skipped.
         if (c.node < 0 || static_cast<std::size_t>(c.node) >= nodes.size()) {
             continue;
@@ -432,7 +507,12 @@ std::vector<std::array<float, 16>> prop_rig_palette(
         }
     }
 
-    // Each node's matrix in the scene, from its parents' (in any order the file has them).
+    return nodes;
+}
+
+// Returns each of `nodes`' matrices in the scene, from its parents' (in any order the file has
+// them); a node in a loop of parents is composed only up to where the loop is found.
+std::vector<Mat4> global_matrices(const std::vector<PropRig::Node>& nodes) {
     std::vector<Mat4> global(nodes.size());
     std::vector<char> done(nodes.size(), 0);
 
@@ -462,6 +542,35 @@ std::vector<std::array<float, 16>> prop_rig_palette(
             done[*it] = 1;
         }
     }
+
+    return global;
+}
+
+}  // namespace
+
+std::vector<std::array<float, 16>> prop_rig_palette(
+    const PropRig& rig, int animation, float seconds, bool loop
+) {
+    // An animation the rig does not have, or a time that is not a number, gives no palette.
+    if (animation < 0 || static_cast<std::size_t>(animation) >= rig.animations.size()
+        || !std::isfinite(seconds)) {
+        return {};
+    }
+
+    const PropRig::Animation& a = rig.animations[static_cast<std::size_t>(animation)];
+    float time = seconds;
+
+    // A zero-length animation keeps the time as given.
+    if (a.duration > 0.0f) {
+        time = loop ? std::fmod(seconds, a.duration) : std::clamp(seconds, 0.0f, a.duration);
+
+        // fmod keeps the sign of a negative time; move it into the animation's length.
+        if (time < 0.0f) {
+            time += a.duration;
+        }
+    }
+
+    const auto global = global_matrices(posed_nodes(rig, a, time));
 
     std::vector<std::array<float, 16>> palette(
         static_cast<std::size_t>(rig.palette_size), renderer::identity()

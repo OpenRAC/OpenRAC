@@ -98,8 +98,11 @@ struct StaticShadowKey {
 // matrix that differs only in -0 against +0, or in a NaN, misses (never a stale hit).
 inline bool same_static_key(const StaticShadowKey& a, const StaticShadowKey& b) {
     return a.valid && b.valid && a.plane_count == b.plane_count
-           && a.separate_hero == b.separate_hero && a.generation == b.generation
+           && a.separate_hero == b.separate_hero
+           && a.generation == b.generation
+           // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the bits, on purpose (above)
            && std::memcmp(a.matrix.data(), b.matrix.data(), sizeof(a.matrix)) == 0
+           // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the bits, on purpose (above)
            && std::memcmp(a.planes.data(), b.planes.data(), sizeof(a.planes)) == 0;
 }
 }  // namespace openrac::scene

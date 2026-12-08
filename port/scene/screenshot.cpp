@@ -34,6 +34,12 @@ struct Writer {
     // The writer's thread, started with the Writer.
     std::thread thread{[this] { run(); }};
 
+    Writer() = default;
+    Writer(const Writer&) = delete;
+    Writer& operator=(const Writer&) = delete;
+    Writer(Writer&&) = delete;
+    Writer& operator=(Writer&&) = delete;
+
     // Writes the jobs still queued, then stops and joins the thread (at exit, for the static
     // writer).
     ~Writer() {
@@ -115,12 +121,13 @@ bool write_png(
     return !out.fail();
 }
 
+// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
 void write_png_later(
-    std::string path,
+    const std::string& path,
     int width,
     int height,
     std::vector<std::uint8_t> rgba,
-    std::string written,
+    const std::string& written,
     std::function<void(bool)> done,
     std::vector<png_text::Entry> text
 ) {

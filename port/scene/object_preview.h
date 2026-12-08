@@ -93,7 +93,7 @@ struct PreviewOrbit {
     // Moves the focus by `movement` given in camera axes.
     void travel(const renderer::Vec3& movement);
     // Builds the same reversed-depth projection used by the game renderer.
-    renderer::Camera camera(float aspect) const;
+    [[nodiscard]] renderer::Camera camera(float aspect) const;
 };
 
 // Optional surface-lighting provider; the general viewer never includes enhanced renderer code.
@@ -101,12 +101,12 @@ class PreviewLighting {
 public:
     virtual ~PreviewLighting() = default;
     // Supplies preview_illumination, leaving texture/alpha/material handling in the general viewer.
-    virtual std::string source() const = 0;
+    [[nodiscard]] virtual std::string source() const = 0;
     // Updates private lighting resources before this view is drawn.
     virtual void prepare(std::uint64_t frame) = 0;
 
     // True when the provider needs a depth prepass to cull its lights.
-    virtual bool wants_depth() const { return false; }
+    [[nodiscard]] virtual bool wants_depth() const { return false; }
 
     // Culls lights against the prepass's depth texture for a view of the given width and height.
     virtual void cull(unsigned, const renderer::Camera&, int, int) {}
@@ -123,6 +123,11 @@ std::optional<renderer::Mat4> preview_attachment(const PreviewMesh& mesh, int jo
 // Created and released on the overlay thread after render-worker ownership has returned.
 class ObjectPreview {
 public:
+    ObjectPreview() = default;
+    ObjectPreview(const ObjectPreview&) = delete;
+    ObjectPreview& operator=(const ObjectPreview&) = delete;
+    ObjectPreview(ObjectPreview&&) = delete;
+    ObjectPreview& operator=(ObjectPreview&&) = delete;
     ~ObjectPreview();
     // Uploads an owned snapshot; failures release partial resources.
     Result<void> select(PreviewMesh mesh, std::unique_ptr<PreviewLighting> lighting = {});
@@ -155,6 +160,9 @@ private:
     void upload_vertices();
     // Uploads only referenced material images, plus an opaque white fallback.
     void upload_images();
+    // Binds `material`'s colour image to unit 0 and its emission image to unit 1, the white
+    // fallback for one it lacks, with its wrapping.
+    void bind_part_images(const Material& material);
     // Draws cutout/opaque first, then source-over transparent material runs.
     void draw_parts(bool transparent);
     // Records one raster pass, named `name`, that draws the opaque or transparent parts.

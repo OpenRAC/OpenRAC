@@ -26,6 +26,82 @@ struct SceneShaderInputs {
 
 namespace shader_recipe_detail {
 
+// Emits the probe fallback programs, probe mode 0, in slots 23 and 24.
+template <class Emit>
+bool probe_fallback_recipes(
+    const SceneShaderInputs& input, const std::string& solid, Emit& emit, std::string& error
+) {
+    const auto fallback_vertex = renderer::shader_constants(input.vertex, {{"probe_mode", 0}});
+
+    // The fallback programs, probe mode 0, in slots 23 and 24.
+    return emit(
+               23,
+               "mesh (probe fallback)",
+               fallback_vertex,
+               renderer::shader_constants(input.fragment, {{"probe_mode", 0}}),
+               error
+           )
+           && emit(
+               24,
+               "mesh (solid) (probe fallback)",
+               fallback_vertex,
+               renderer::shader_constants(solid, {{"probe_mode", 0}}),
+               error
+           );
+}
+
+// Emits the probe lighting slots: the cheaper probe light and the coverage views, with the
+// fallback programs when the probe mode is baked in.
+template <class Emit>
+bool probe_recipes(
+    const SceneShaderInputs& input, const std::string& solid, Emit& emit, std::string& error
+) {
+    const auto& mesh_vertex = input.vertex;
+    const auto& fragment = input.fragment;
+    std::string coverage(fragment);
+    std::string coverage_solid(solid);
+
+    coverage.insert(coverage.find('\n') + 1, "#define OPENRAC_PROBE_COVERAGE 1\n");
+    coverage_solid.insert(coverage_solid.find('\n') + 1, "#define OPENRAC_PROBE_COVERAGE 1\n");
+    std::string coverage_vertex(mesh_vertex);
+
+    // Vulkan's enhanced programs pick the probe mode as a constant, with mode 0 kept as a
+    // fallback.
+    if (input.bake_probe_modes) {
+        coverage_vertex =
+            renderer::shader_constants(std::move(coverage_vertex), {{"probe_mode", 4}});
+        coverage = renderer::shader_constants(std::move(coverage), {{"probe_mode", 4}});
+        coverage_solid = renderer::shader_constants(std::move(coverage_solid), {{"probe_mode", 4}});
+
+        // The fallback programs, probe mode 0, come before the rest.
+        if (!probe_fallback_recipes(input, solid, emit, error)) {
+            return false;
+        }
+    }
+
+    std::string fast(fragment);
+
+    fast.insert(fast.find('\n') + 1, "#define OPENRAC_PROBE_FAST 1\n");
+
+    // The cheaper probe light and the two coverage views, in slots 3 to 5.
+    return emit(3, "mesh (cheaper probe light)", mesh_vertex, fast, error)
+           && emit(4, "mesh (probe coverage)", coverage_vertex, coverage, error)
+           && emit(5, "mesh (solid, probe coverage)", coverage_vertex, coverage_solid, error);
+}
+
+// Emits the early-lit mesh and its solid form, in slots 6 and 7.
+template <class Emit>
+bool early_recipes(const SceneShaderInputs& input, Emit& emit, std::string& error) {
+    const std::string& early = input.early_fragment;
+    std::string early_solid(early);
+
+    early_solid.insert(early_solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
+
+    // The early-lit mesh and its solid form, in slots 6 and 7.
+    return emit(6, "early lit mesh", input.vertex, early, error)
+           && emit(7, "early lit solid", input.vertex, early_solid, error);
+}
+
 // Emits the base, lighting diagnostics and early-lighting slots.
 template <class Emit>
 bool base_recipes(
@@ -42,70 +118,12 @@ bool base_recipes(
     }
 
     // With probe lighting, the coverage view and the cheaper probe light get slots of their own.
-    if (input.lighting) {
-        std::string coverage(fragment), coverage_solid(solid);
-
-        coverage.insert(coverage.find('\n') + 1, "#define OPENRAC_PROBE_COVERAGE 1\n");
-        coverage_solid.insert(coverage_solid.find('\n') + 1, "#define OPENRAC_PROBE_COVERAGE 1\n");
-        std::string coverage_vertex(mesh_vertex);
-
-        // Vulkan's enhanced programs pick the probe mode as a constant, with mode 0 kept as a
-        // fallback.
-        if (input.bake_probe_modes) {
-            coverage_vertex =
-                renderer::shader_constants(std::move(coverage_vertex), {{"probe_mode", 4}});
-            coverage = renderer::shader_constants(std::move(coverage), {{"probe_mode", 4}});
-            coverage_solid =
-                renderer::shader_constants(std::move(coverage_solid), {{"probe_mode", 4}});
-
-            const auto fallback_vertex =
-                renderer::shader_constants(mesh_vertex, {{"probe_mode", 0}});
-
-            // The fallback programs, probe mode 0, in slots 23 and 24.
-            if (!emit(
-                    23,
-                    "mesh (probe fallback)",
-                    fallback_vertex,
-                    renderer::shader_constants(fragment, {{"probe_mode", 0}}),
-                    error
-                )
-                || !emit(
-                    24,
-                    "mesh (solid) (probe fallback)",
-                    fallback_vertex,
-                    renderer::shader_constants(solid, {{"probe_mode", 0}}),
-                    error
-                )) {
-                return false;
-            }
-        }
-
-        std::string fast(fragment);
-
-        fast.insert(fast.find('\n') + 1, "#define OPENRAC_PROBE_FAST 1\n");
-
-        // The cheaper probe light and the two coverage views, in slots 3 to 5.
-        if (!emit(3, "mesh (cheaper probe light)", mesh_vertex, fast, error)
-            || !emit(4, "mesh (probe coverage)", coverage_vertex, coverage, error)
-            || !emit(5, "mesh (solid, probe coverage)", coverage_vertex, coverage_solid, error)) {
-            return false;
-        }
+    if (input.lighting && !probe_recipes(input, solid, emit, error)) {
+        return false;
     }
 
     // With early lighting, its colour path gets a mesh and a solid slot.
-    if (input.early) {
-        std::string early = input.early_fragment, early_solid(early);
-
-        early_solid.insert(early_solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
-
-        // The early-lit mesh and its solid form, in slots 6 and 7.
-        if (!emit(6, "early lit mesh", mesh_vertex, early, error)
-            || !emit(7, "early lit solid", mesh_vertex, early_solid, error)) {
-            return false;
-        }
-    }
-
-    return true;
+    return !input.early || early_recipes(input, emit, error);
 }
 
 // Emits native opaque batches only when the renderer supports them.
@@ -194,7 +212,8 @@ bool colour_recipes(const SceneShaderInputs& input, Emit& emit, std::string& err
             vertex = renderer::shader_constants(vertex, {{"skinning", 0}});
         }
 
-        const char* names[] = {"solid static colour", "alpha static colour", "opaque moby colour"};
+        const char* const names[] =
+            {"solid static colour", "alpha static colour", "opaque moby colour"};
 
         // Slots 10 to 12 hold the colour variants, 13 to 15 their early-lit forms.
         if (!emit(
@@ -244,7 +263,8 @@ template <class Emit>
 bool translucent_recipes(const SceneShaderInputs& input, Emit& emit, std::string& error) {
     const auto& mesh_vertex = input.vertex;
     const auto& fragment = input.fragment;
-    std::string static_vertex(mesh_vertex), static_translucent(fragment);
+    std::string static_vertex(mesh_vertex);
+    std::string static_translucent(fragment);
 
     static_vertex.insert(static_vertex.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
     static_translucent
@@ -297,7 +317,8 @@ bool translucent_recipes(const SceneShaderInputs& input, Emit& emit, std::string
 template <class Emit>
 bool depth_recipes(const SceneShaderInputs& input, Emit& emit, std::string& error) {
     const std::string depth_source = input.depth_vertex;
-    std::string depth_vertex(depth_source), depth_fragment(shaders::mesh_depth_frag);
+    std::string depth_vertex(depth_source);
+    std::string depth_fragment(shaders::mesh_depth_frag);
 
     depth_vertex.insert(depth_vertex.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");
     depth_fragment.insert(depth_fragment.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");

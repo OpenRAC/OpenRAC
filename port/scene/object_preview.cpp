@@ -26,6 +26,56 @@ std::string preview_fragment(const PreviewLighting* lighting) {
                                  "{return preview_neutral(a,n);}";
     return object_preview_fragment(code);
 }
+
+// Sets `shader`'s uniforms of `material`: its colour, emission, scales and cutout.
+void set_material_uniforms(const renderer::Shader& shader, const Material& material) {
+    glUniform4fv(shader.uniform("material_colour"), 1, material.colour.data());
+    glUniform3f(
+        shader.uniform("material_emission"),
+        material.emission[0],
+        material.emission[1],
+        material.emission[2]
+    );
+    glUniform1f(shader.uniform("material_diffuse_scale"), material.diffuse_scale);
+    glUniform1f(shader.uniform("material_emission_contrast"), material.emission_contrast);
+    glUniform1i(shader.uniform("material_emission_vertex_colour"), material.emission_vertex_colour);
+    glUniform1i(shader.uniform("material_cutout"), material.cutout);
+}
+
+// Sets `shader`'s studio optics uniforms of `optics`: its reflection and, for glass, its
+// transmission tint and how its texture and reflection show.
+void set_optics_uniforms(const renderer::Shader& shader, const PreviewOptics& optics) {
+    glUniform3f(
+        shader.uniform("studio_optics"), optics.roughness, optics.reflectivity, optics.metallic
+    );
+    glUniform4f(
+        shader.uniform("studio_reflection"),
+        optics.tint[0],
+        optics.tint[1],
+        optics.tint[2],
+        optics.strength
+    );
+
+    // Glass adds its transmission tint and how its texture and reflection show.
+    if (optics.glass) {
+        const auto& pane = *optics.glass;
+
+        glUniform4f(
+            shader.uniform("studio_transmission"),
+            pane.tint[0],
+            pane.tint[1],
+            pane.tint[2],
+            pane.transmission
+        );
+        glUniform3f(
+            shader.uniform("studio_glass_parameters"),
+            pane.reflection_opacity,
+            pane.texture_colour,
+            pane.texture_alpha ? 1.f : 0.f
+        );
+    }
+}
+
 }  // namespace
 
 ObjectPreview::~ObjectPreview() {
@@ -88,7 +138,8 @@ void ObjectPreview::upload_vertices() {
             GL_FALSE,
             sizeof(scene::Vertex),
             // GL encodes an array-buffer byte offset as a pointer, never a host address.
-            reinterpret_cast<const void*>(kOffsets[i])  // NOLINT(performance-no-int-to-ptr)
+            // NOLINTNEXTLINE(performance-no-int-to-ptr): GL's offset
+            reinterpret_cast<const void*>(kOffsets[i])
         );
     }
 
@@ -156,7 +207,8 @@ bool ObjectPreview::update_material(
         return false;
     }
 
-    const int image = part.material.image, emission = part.material.emission_image;
+    const int image = part.material.image;
+    const int emission = part.material.emission_image;
 
     part.material = material;
     part.material.image = image;
@@ -164,6 +216,23 @@ bool ObjectPreview::update_material(
     part.optics = optics;
 
     return true;
+}
+
+void ObjectPreview::bind_part_images(const Material& material) {
+    // Unit 0 takes the colour image, unit 1 the emission one; a missing one takes the fallback.
+    for (unsigned unit = 0; unit < 2; ++unit) {
+        const int image = unit == 0 ? material.image : material.emission_image;
+        const auto index = image >= 0 ? std::size_t(image) : m_images.size() - 1;
+
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, m_images[index].name);
+        glTexParameteri(
+            GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, material.clamp_s ? GL_CLAMP_TO_EDGE : GL_REPEAT
+        );
+        glTexParameteri(
+            GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, material.clamp_t ? GL_CLAMP_TO_EDGE : GL_REPEAT
+        );
+    }
 }
 
 void ObjectPreview::draw_parts(bool transparent) {
@@ -180,73 +249,14 @@ void ObjectPreview::draw_parts(bool transparent) {
             continue;
         }
 
-        // Unit 0 takes the colour image, unit 1 the emission one; a missing one takes the fallback.
-        for (unsigned unit = 0; unit < 2; ++unit) {
-            const int image = unit == 0 ? material.image : material.emission_image;
-            const auto index = image >= 0 ? std::size_t(image) : m_images.size() - 1;
-
-            glActiveTexture(GL_TEXTURE0 + unit);
-            glBindTexture(GL_TEXTURE_2D, m_images[index].name);
-            glTexParameteri(
-                GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, material.clamp_s ? GL_CLAMP_TO_EDGE : GL_REPEAT
-            );
-            glTexParameteri(
-                GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, material.clamp_t ? GL_CLAMP_TO_EDGE : GL_REPEAT
-            );
-        }
-
-        glUniform4fv(m_shader.uniform("material_colour"), 1, material.colour.data());
-        glUniform3f(
-            m_shader.uniform("material_emission"),
-            material.emission[0],
-            material.emission[1],
-            material.emission[2]
-        );
-        glUniform1f(m_shader.uniform("material_diffuse_scale"), material.diffuse_scale);
-        glUniform1f(m_shader.uniform("material_emission_contrast"), material.emission_contrast);
-        glUniform1i(
-            m_shader.uniform("material_emission_vertex_colour"), material.emission_vertex_colour
-        );
-        glUniform1i(m_shader.uniform("material_cutout"), material.cutout);
+        bind_part_images(material);
+        set_material_uniforms(m_shader, material);
         glUniform1i(m_shader.uniform("studio_material"), part.optics.has_value());
         glUniform1i(m_shader.uniform("studio_glass"), glass);
 
         // Studio optics are set only on parts the material studio has edited.
         if (part.optics) {
-            const auto& optics = *part.optics;
-
-            glUniform3f(
-                m_shader.uniform("studio_optics"),
-                optics.roughness,
-                optics.reflectivity,
-                optics.metallic
-            );
-            glUniform4f(
-                m_shader.uniform("studio_reflection"),
-                optics.tint[0],
-                optics.tint[1],
-                optics.tint[2],
-                optics.strength
-            );
-
-            // Glass adds its transmission tint and how its texture and reflection show.
-            if (optics.glass) {
-                const auto& pane = *optics.glass;
-
-                glUniform4f(
-                    m_shader.uniform("studio_transmission"),
-                    pane.tint[0],
-                    pane.tint[1],
-                    pane.tint[2],
-                    pane.transmission
-                );
-                glUniform3f(
-                    m_shader.uniform("studio_glass_parameters"),
-                    pane.reflection_opacity,
-                    pane.texture_colour,
-                    pane.texture_alpha ? 1.f : 0.f
-                );
-            }
+            set_optics_uniforms(m_shader, *part.optics);
         }
 
         glDrawArrays(GL_TRIANGLES, GLint(part.first), GLsizei(part.count));

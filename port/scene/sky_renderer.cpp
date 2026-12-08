@@ -40,6 +40,23 @@ renderer::Mat4 sky_shell_matrix(const renderer::FrameInput& input, int shell) {
 
     return result;
 }
+
+// Sorts `buffers` by name and keeps each buffer once, for a pass's input list.
+void sort_unique_buffers(std::vector<renderer::RasterBuffer>& buffers) {
+    std::ranges::sort(buffers, {}, &renderer::RasterBuffer::name);
+    const auto distinct_buffers = std::ranges::unique(buffers, {}, &renderer::RasterBuffer::name);
+
+    buffers.erase(distinct_buffers.begin(), distinct_buffers.end());
+}
+
+// Sorts `textures` and keeps each texture once, for a pass's input list.
+void sort_unique_textures(std::vector<unsigned>& textures) {
+    std::ranges::sort(textures);
+    const auto distinct_images = std::ranges::unique(textures);
+
+    textures.erase(distinct_images.begin(), distinct_images.end());
+}
+
 }  // namespace
 
 bool LevelScene::can_prepare_atmosphere(const renderer::FrameInput& input) const {
@@ -113,6 +130,42 @@ struct LevelScene::SkyDrawBatch {
 };
 
 void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
+    const auto batch = free_sky_batch();
+
+    collect_sky_draws(input, state, *batch);
+    sort_unique_buffers(batch->geometry);
+    sort_unique_textures(batch->textures);
+    prepare_atmosphere_inputs(input, state);
+
+    // A level with no authored sky still gets the fog overlay below.
+    if (!batch->draws.empty()) {
+        // The shells follow camera rotation. Blend them in their original order.
+        renderer::Mat4 rotation = input.camera.view;
+
+        rotation[12] = rotation[13] = rotation[14] = 0.0f;
+        batch->view_projection = renderer::multiply(input.camera.projection, rotation);
+        batch->target = state.target;
+        const auto result = renderer::colour_pass(
+            "authored sky",
+            batch->target,
+            [this, &state, batch] { draw_sky_batch(*batch, state); },
+            renderer::ColourAttachments::Colour,
+            {.textures = batch->textures, .geometry = batch->geometry}
+        );
+
+        // A colour pass that could not be recorded is a hard error.
+        if (!result) {
+            throw std::runtime_error(result.error().message);
+        }
+    }
+
+    // The fog overlay composites over the authored sky.
+    if (m_lighting) {
+        m_lighting->draw_atmosphere_sky(state.target);
+    }
+}
+
+std::shared_ptr<LevelScene::SkyDrawBatch> LevelScene::free_sky_batch() {
     // A pending graph callback keeps its batch leased, including when another view records sky
     // before the first view has drained. Free batches retain their vector capacity.
     const auto free = std::ranges::find_if(m_sky_draw_batches, [](const auto& batch) {
@@ -121,13 +174,18 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
     const auto batch = free != m_sky_draw_batches.end()
                            ? *free
                            : m_sky_draw_batches.emplace_back(std::make_shared<SkyDrawBatch>());
-    auto& draws = batch->draws;
-    auto& geometry = batch->geometry;
-    auto& textures = batch->textures;
 
-    draws.clear();
-    geometry.clear();
-    textures.clear();
+    batch->draws.clear();
+    batch->geometry.clear();
+    batch->textures.clear();
+
+    return batch;
+}
+
+void LevelScene::collect_sky_draws(
+    const renderer::FrameInput& input, renderer::RenderState& state, SkyDrawBatch& batch
+) {
+    auto& geometry = batch.geometry;
 
     // Resolve any texture uploads or upscale cache misses before collecting atmosphere work.
     for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Sky)]) {
@@ -151,116 +209,87 @@ void LevelScene::record_sky(const renderer::FrameInput& input, renderer::RenderS
         geometry.push_back(
             {group.instances, static_cast<std::size_t>(group.count) * sizeof(InstanceData), true}
         );
-
-        // One draw per primitive, with its texture, its tint and its shell's matrix.
-        for (const Primitive& primitive : primitives) {
-            const Material& material = m_materials[static_cast<std::size_t>(primitive.material)];
-
-            const renderer::TextureHandle texture =
-                material.image >= 0 ? m_textures[static_cast<std::size_t>(material.image)]
-                                    : m_white;
-            const auto colours = state.textures.prepare_texture_colours(
-                texture, input.texture_filter, !material.clamp_s, !material.clamp_t
-            );
-            textures.push_back(colours.source);
-
-            // An upscaled copy is read by the same draw, so it is listed too.
-            if (colours.upscaled) {
-                textures.push_back(colours.upscaled);
-            }
-
-            const auto tint = m_lighting ? m_lighting->sky_tint(group.model, primitive.material)
-                                         : std::array<float, 3>{1, 1, 1};
-            draws.push_back(
-                {group.vao,
-                 group.count,
-                 static_cast<GLsizei>(primitive.index_count),
-                 primitive.first_index,
-                 colours,
-                 tint,
-                 sky_shell_matrix(input, primitive.shell)}
-            );
-        }
+        add_sky_primitive_draws(group, input, state, batch);
     }
+}
 
-    std::ranges::sort(geometry, {}, &renderer::RasterBuffer::name);
-    const auto distinct_buffers = std::ranges::unique(geometry, {}, &renderer::RasterBuffer::name);
+void LevelScene::add_sky_primitive_draws(
+    const Group& group,
+    const renderer::FrameInput& input,
+    renderer::RenderState& state,
+    SkyDrawBatch& batch
+) {
+    // One draw per primitive, with its texture, its tint and its shell's matrix.
+    for (const Primitive& primitive : m_models[group.model].primitives) {
+        const Material& material = m_materials[static_cast<std::size_t>(primitive.material)];
 
-    geometry.erase(distinct_buffers.begin(), distinct_buffers.end());
-    std::ranges::sort(textures);
-    const auto distinct_images = std::ranges::unique(textures);
-
-    textures.erase(distinct_images.begin(), distinct_images.end());
-
-    prepare_atmosphere_inputs(input, state);
-
-    // A level with no authored sky still gets the fog overlay below.
-    if (!draws.empty()) {
-        // The shells follow camera rotation. Blend them in their original order.
-        renderer::Mat4 rotation = input.camera.view;
-
-        rotation[12] = rotation[13] = rotation[14] = 0.0f;
-        batch->view_projection = renderer::multiply(input.camera.projection, rotation);
-        batch->target = state.target;
-        const auto result = renderer::colour_pass(
-            "authored sky",
-            batch->target,
-            [this, &state, batch] {
-                const stats::Scope timing("sky colour", stats::kGpu);
-                const auto& target = batch->target;
-                glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-                glViewport(0, 0, target.width, target.height);
-                glDisable(GL_SCISSOR_TEST);
-                glDisable(GL_STENCIL_TEST);
-                glDisable(GL_DEPTH_TEST);
-                glDepthMask(GL_FALSE);
-                glDisable(GL_CULL_FACE);
-                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                glEnable(GL_BLEND);
-                glBlendEquation(GL_FUNC_ADD);
-                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
-                m_sky.use();
-                glUniformMatrix4fv(
-                    m_sky.uniform("view_projection"), 1, GL_FALSE, batch->view_projection.data()
-                );
-                const int tint_uniform = m_sky.uniform("sky_tint");
-                const int shell_uniform = m_sky.uniform("shell");
-
-                // Draw the shells in the order the level lists them, so they blend in that order.
-                for (const auto& draw : batch->draws) {
-                    glBindVertexArray(draw.vao);
-                    state.textures.bind_texture_colours(draw.colours, m_sky);
-                    glUniform3f(tint_uniform, draw.tint[0], draw.tint[1], draw.tint[2]);
-                    glUniformMatrix4fv(shell_uniform, 1, GL_FALSE, draw.shell.data());
-                    glDrawElementsInstanced(
-                        GL_TRIANGLES,
-                        draw.indices,
-                        GL_UNSIGNED_INT,
-                        offset(draw.first_index * sizeof(std::uint32_t)),
-                        draw.instances
-                    );
-                    ++state.stats.draw_calls;
-                    state.stats.triangles += draw.indices / 3;
-                }
-                glDisable(GL_BLEND);
-                glDepthMask(GL_TRUE);
-                glEnable(GL_DEPTH_TEST);
-                glBindVertexArray(0);
-            },
-            renderer::ColourAttachments::Colour,
-            {.textures = textures, .geometry = geometry}
+        const renderer::TextureHandle texture =
+            material.image >= 0 ? m_textures[static_cast<std::size_t>(material.image)] : m_white;
+        const auto colours = state.textures.prepare_texture_colours(
+            texture, input.texture_filter, !material.clamp_s, !material.clamp_t
         );
+        batch.textures.push_back(colours.source);
 
-        // A colour pass that could not be recorded is a hard error.
-        if (!result) {
-            throw std::runtime_error(result.error().message);
+        // An upscaled copy is read by the same draw, so it is listed too.
+        if (colours.upscaled) {
+            batch.textures.push_back(colours.upscaled);
         }
+
+        const auto tint = m_lighting ? m_lighting->sky_tint(group.model, primitive.material)
+                                     : std::array<float, 3>{1, 1, 1};
+        batch.draws.push_back(
+            {group.vao,
+             group.count,
+             static_cast<GLsizei>(primitive.index_count),
+             primitive.first_index,
+             colours,
+             tint,
+             sky_shell_matrix(input, primitive.shell)}
+        );
+    }
+}
+
+void LevelScene::draw_sky_batch(const SkyDrawBatch& batch, renderer::RenderState& state) {
+    const stats::Scope timing("sky colour", stats::kGpu);
+    const auto& target = batch.target;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glViewport(0, 0, target.width, target.height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+    m_sky.use();
+    glUniformMatrix4fv(m_sky.uniform("view_projection"), 1, GL_FALSE, batch.view_projection.data());
+    const int tint_uniform = m_sky.uniform("sky_tint");
+    const int shell_uniform = m_sky.uniform("shell");
+
+    // Draw the shells in the order the level lists them, so they blend in that order.
+    for (const auto& draw : batch.draws) {
+        glBindVertexArray(draw.vao);
+        state.textures.bind_texture_colours(draw.colours, m_sky);
+        glUniform3f(tint_uniform, draw.tint[0], draw.tint[1], draw.tint[2]);
+        glUniformMatrix4fv(shell_uniform, 1, GL_FALSE, draw.shell.data());
+        glDrawElementsInstanced(
+            GL_TRIANGLES,
+            draw.indices,
+            GL_UNSIGNED_INT,
+            offset(draw.first_index * sizeof(std::uint32_t)),
+            draw.instances
+        );
+        ++state.stats.draw_calls;
+        state.stats.triangles += draw.indices / 3;
     }
 
-    // The fog overlay composites over the authored sky.
-    if (m_lighting) {
-        m_lighting->draw_atmosphere_sky(state.target);
-    }
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glBindVertexArray(0);
 }
 
 void LevelScene::render_sky(const renderer::FrameInput& input, renderer::RenderState& state) {

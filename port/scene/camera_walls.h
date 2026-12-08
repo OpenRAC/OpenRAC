@@ -44,6 +44,8 @@ private:
 
     // Packs a cell's coordinates into one map key, 21 bits an axis.
     static std::int64_t key(int x, int y, int z);
+    // Files triangle `index` under every cell its bounding box covers; a huge one is left out.
+    void file_triangle(std::uint32_t index);
     // Returns the nearest hit nearer than `best` along a + d * t, both sides of each face, among
     // the triangles numbered in `cell`.
     float hit(

@@ -141,17 +141,17 @@ void LevelScene::draw_scrolling_regions(unsigned cascade, renderer::RenderState&
             // Frozen dirty rectangles retain their original toroidal mappings through execution.
             for (const auto& region : update.regions) {
                 draw_shadow_map(
-                    m_scroll_shadows[cascade].statics->id(),
-                    size,
-                    shadow_scroll_matrix(update, region, size),
-                    false,
-                    m_hero_ready,
-                    state,
-                    kSunCascades,
-                    -1,
-                    false,
-                    ShadowCasters::StaticOpaque,
-                    &region.physical
+                    {.target = m_scroll_shadows[cascade].statics->id(),
+                     .resolution = size,
+                     .matrix = shadow_scroll_matrix(update, region, size),
+                     .hero = false,
+                     .separate_hero = m_hero_ready,
+                     .cascade = kSunCascades,
+                     .atlas_view = -1,
+                     .flush_atlas = false,
+                     .casters = ShadowCasters::StaticOpaque,
+                     .region = &region.physical},
+                    state
                 );
             }
             m_scroll_shadows[cascade].grid = grid;
@@ -172,7 +172,9 @@ unsigned LevelScene::update_scrolling_shadows(renderer::RenderState& state) {
          "shadow scroll 1 updated texels",
          "shadow scroll 2 updated texels",
          "shadow scroll 3 updated texels"};
-    std::uint64_t pixels = 0, regions = 0, capacity = 0;
+    std::uint64_t pixels = 0;
+    std::uint64_t regions = 0;
+    std::uint64_t capacity = 0;
     unsigned mask = 0;
     bool full = false;
 
@@ -209,6 +211,36 @@ unsigned LevelScene::update_scrolling_shadows(renderer::RenderState& state) {
     return mask;
 }
 
+void LevelScene::restore_static_casters(unsigned cascade, renderer::RenderState& state) {
+    // A failed composition falls back to retained atlas depth plus the missing static
+    // opaque casters.
+    const auto restored = shadow_depth_pass(
+        "shadow composition fallback",
+        m_shadow_atlas->id(),
+        ShadowDepthContents::Preserve,
+        [this, &state, cascade] {
+            draw_shadow_map(
+                {.target = m_shadow_atlas->id(),
+                 .resolution = m_shadow_layout.rects[cascade][2],
+                 .matrix = m_sun_cascades.matrices[cascade],
+                 .hero = false,
+                 .separate_hero = m_hero_ready,
+                 .cascade = cascade,
+                 .atlas_view = static_cast<int>(cascade),
+                 .flush_atlas = true,
+                 .casters = ShadowCasters::StaticOpaque},
+                state
+            );
+            m_scroll_shadows[cascade].grid.invalidate();
+        }
+    );
+
+    // A pass that could not be recorded leaves the frame unusable.
+    if (!restored) {
+        throw std::runtime_error(restored.error().message);
+    }
+}
+
 void LevelScene::combine_scrolling_shadows(unsigned mask, renderer::RenderState& state) {
 #if defined(OPENRAC_VULKAN)
     const stats::Scope scope("shadow scroll combine", stats::kGpu);
@@ -233,33 +265,7 @@ void LevelScene::combine_scrolling_shadows(unsigned mask, renderer::RenderState&
 
         // Restore static casters in this atlas rectangle if composition fails.
         if (!scroll.active) {
-            // A failed composition falls back to retained atlas depth plus the missing static
-            // opaque casters.
-            const auto restored = shadow_depth_pass(
-                "shadow composition fallback",
-                m_shadow_atlas->id(),
-                ShadowDepthContents::Preserve,
-                [this, &state, i] {
-                    draw_shadow_map(
-                        m_shadow_atlas->id(),
-                        m_shadow_layout.rects[i][2],
-                        m_sun_cascades.matrices[i],
-                        false,
-                        m_hero_ready,
-                        state,
-                        i,
-                        static_cast<int>(i),
-                        true,
-                        ShadowCasters::StaticOpaque
-                    );
-                    m_scroll_shadows[i].grid.invalidate();
-                }
-            );
-
-            // A pass that could not be recorded leaves the frame unusable.
-            if (!restored) {
-                throw std::runtime_error(restored.error().message);
-            }
+            restore_static_casters(i, state);
         } else {
             // The cascade is read from its combined image.
             ++active;

@@ -27,7 +27,9 @@ LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
 
     update.fresh = !m_static_shadow || !m_static_shadow->id();
 
-    unsigned matrix_changes = 0, volume_changes = 0, generation_changes = 0;
+    unsigned matrix_changes = 0;
+    unsigned volume_changes = 0;
+    unsigned generation_changes = 0;
 
     // Every changed caster view invalidates its rectangle independently of the other cascades.
     for (unsigned i = 0; i < kSunCascades; ++i) {
@@ -124,16 +126,16 @@ void LevelScene::record_static_shadow_updates(
         }
 
         draw_shadow_map(
-            m_static_shadow->id(),
-            m_shadow_layout.rects[i][2],
-            m_sun_cascades.matrices[i],
-            false,
-            m_hero_ready,
-            state,
-            i,
-            static_cast<int>(i),
-            i == update.last,
-            ShadowCasters::Static
+            {.target = m_static_shadow->id(),
+             .resolution = m_shadow_layout.rects[i][2],
+             .matrix = m_sun_cascades.matrices[i],
+             .hero = false,
+             .separate_hero = m_hero_ready,
+             .cascade = i,
+             .atlas_view = static_cast<int>(i),
+             .flush_atlas = i == update.last,
+             .casters = ShadowCasters::Static},
+            state
         );
     }
 

@@ -35,6 +35,7 @@ inline constexpr gl::GLenum kLightUnit = 2;  // The texture unit it is bound to.
 
 // Returns a byte offset into the bound buffer as the pointer GL's draw and attribute calls take.
 inline const void* offset(std::size_t bytes) {
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a buffer offset as a pointer
     return reinterpret_cast<const void*>(bytes);
 }
 
@@ -66,7 +67,9 @@ inline std::array<std::array<float, 4>, 4> frustum_sides(const renderer::Mat4& m
     const auto row = [&](int i) {
         return std::array<float, 4>{m[i], m[4 + i], m[8 + i], m[12 + i]};
     };
-    const auto x = row(0), y = row(1), w = row(3);
+    const auto x = row(0);
+    const auto y = row(1);
+    const auto w = row(3);
     std::array<std::array<float, 4>, 4> planes{};
 
     // Each side is the clip w row plus or minus the x or y row.

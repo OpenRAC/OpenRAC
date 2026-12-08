@@ -66,9 +66,10 @@ materials::Properties authored_properties(
 
     return result;
 }
-}  // namespace
 
-Result<materials::Catalog> legacy_material_edits(const LevelData& level) {
+// Returns the first probe-emission.json among the level's mods, its override folder and its own
+// folder, or an empty path when none holds one. Fails on a folder that cannot be read.
+Result<std::filesystem::path> find_legacy_file(const LevelData& level) {
     auto roots = level.mod_roots;
 
     // The level's override folder is searched after the mods, before the level's own folder.
@@ -77,7 +78,6 @@ Result<materials::Catalog> legacy_material_edits(const LevelData& level) {
     }
 
     roots.push_back(level.dir);
-    std::filesystem::path path;
 
     // The first folder that holds the file wins.
     for (const auto& root : roots) {
@@ -86,8 +86,7 @@ Result<materials::Catalog> legacy_material_edits(const LevelData& level) {
 
         // Found: this file is the one read.
         if (std::filesystem::is_regular_file(candidate, error)) {
-            path = candidate;
-            break;
+            return candidate;
         }
 
         // A missing file moves on to the next folder; any other error stops the load.
@@ -95,6 +94,20 @@ Result<materials::Catalog> legacy_material_edits(const LevelData& level) {
             return unexpected(Error{error.message()});
         }
     }
+
+    return std::filesystem::path{};
+}
+}  // namespace
+
+Result<materials::Catalog> legacy_material_edits(const LevelData& level) {
+    const auto found = find_legacy_file(level);
+
+    // A folder that cannot be read stops the load.
+    if (!found) {
+        return unexpected(found.error());
+    }
+
+    const std::filesystem::path& path = *found;
 
     // No old emission file anywhere: there are no old edits to carry over.
     if (path.empty()) {

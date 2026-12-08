@@ -17,8 +17,12 @@ namespace openrac::scene {
 namespace {
 // Normal-model transforms match the mesh shader, including nonuniform instance scales.
 renderer::Vec3 normal_transform(const renderer::Mat4& m, renderer::Vec3 n) {
-    const renderer::Vec3 a{m[0], m[1], m[2]}, b{m[4], m[5], m[6]}, c{m[8], m[9], m[10]};
-    const auto x = renderer::cross(b, c), y = renderer::cross(c, a), z = renderer::cross(a, b);
+    const renderer::Vec3 a{m[0], m[1], m[2]};
+    const renderer::Vec3 b{m[4], m[5], m[6]};
+    const renderer::Vec3 c{m[8], m[9], m[10]};
+    const auto x = renderer::cross(b, c);
+    const auto y = renderer::cross(c, a);
+    const auto z = renderer::cross(a, b);
     const float determinant = renderer::dot(a, x);
     renderer::Vec3 result{};
 
@@ -45,7 +49,7 @@ scene::Vertex pose_vertex(
     float total = 0;
 
     // Sum the skin weights; a vertex with none is drawn rigid.
-    for (float weight : source.weights) {
+    for (const float weight : source.weights) {
         total += weight;
     }
 
@@ -136,7 +140,8 @@ bool valid_palette(const PreviewMesh& mesh, const scene::Instance& instance, std
 
 // Frame the first displayed pose once; later animation keeps that stable studio scale and pivot.
 void centre_mesh(PreviewMesh& mesh) {
-    renderer::Vec3 low{}, high{};
+    renderer::Vec3 low{};
+    renderer::Vec3 high{};
 
     std::copy_n(mesh.vertices.front().position, 3, low.begin());
     high = low;
@@ -234,6 +239,87 @@ Result<void> preview_pose(
     return {};
 }
 
+namespace {
+
+// Unrolls `p`'s indexed vertices of `level` onto `mesh`'s source, the range of its part. Fails on
+// an index past the level's vertex table.
+Result<void> unroll_primitive(const LevelData& level, const Primitive& p, PreviewMesh& mesh) {
+    // Unroll the primitive's indexed vertices into the part's own range.
+    for (unsigned j = 0; j < p.index_count; ++j) {
+        const auto at = level.indices[p.first_index + j];
+
+        // An index past the level's vertex table would read out of bounds.
+        if (at >= level.vertices.size()) {
+            return unexpected(Error{"selected model has an invalid vertex index"});
+        }
+
+        mesh.source.push_back(level.vertices[at]);
+    }
+
+    return {};
+}
+
+// Returns the material primitive `p` of `model` shows: its binding's surface in `materials`,
+// unless `original` is retail chrome or it has none.
+Material part_surface(
+    const MaterialBindings* materials, unsigned model, const Primitive& p, const Material& original
+) {
+    const auto* binding = materials ? materials->find(model, p.material) : nullptr;
+
+    return binding && !is_retail_chrome(original.metal, original.name) ? binding->surface()
+                                                                       : original;
+}
+
+// Adds primitive `p` of `level` to `mesh` as a part of its own drawn with `surface`, copying its
+// images into the mesh (`images` maps the level's to the mesh's) and unrolling its vertices.
+// Fails on an index past the level's vertex table.
+Result<void> add_part(
+    const LevelData& level,
+    const Primitive& p,
+    const Material& surface,
+    PreviewMesh& mesh,
+    std::map<int, int>& images
+) {
+    PreviewPart part;
+
+    part.material = surface;
+    part.first = unsigned(mesh.source.size());
+    part.count = p.index_count;
+    part.source_material = p.material;
+    part.source_image = part.material.image;
+    part.source_emission = part.material.emission_image;
+    copy_image(part.material.image, level, mesh, images);
+    copy_image(part.material.emission_image, level, mesh, images);
+    mesh.parts.push_back(part);
+
+    return unroll_primitive(level, p, mesh);
+}
+
+// Poses `mesh` as `instance` with `palette`, centres it in the studio, and poses it again in the
+// framed space. Fails when it cannot be posed.
+Result<void> frame_mesh(
+    PreviewMesh& mesh, const scene::Instance& instance, std::span<const renderer::Mat4> palette
+) {
+    auto posed = preview_pose(mesh, instance, palette);
+
+    // The first pose gives the box that centre_mesh frames.
+    if (!posed) {
+        return unexpected(posed.error());
+    }
+
+    centre_mesh(mesh);
+    posed = preview_pose(mesh, instance, palette);
+
+    // Pose again so the vertices are in the framed space.
+    if (!posed) {
+        return unexpected(posed.error());
+    }
+
+    return {};
+}
+
+}  // namespace
+
 Result<PreviewMesh> preview_mesh(
     const scene::LevelData& level,
     const scene::PickHit& hit,
@@ -275,31 +361,12 @@ Result<PreviewMesh> preview_mesh(
             continue;
         }
 
-        const auto* binding = materials ? materials->find(hit.model, p.material) : nullptr;
-        PreviewPart part;
+        const auto added =
+            add_part(level, p, part_surface(materials, hit.model, p, original), mesh, images);
 
-        part.material = binding && !is_retail_chrome(original.metal, original.name)
-                            ? binding->surface()
-                            : original;
-        part.first = unsigned(mesh.source.size());
-        part.count = p.index_count;
-        part.source_material = p.material;
-        part.source_image = part.material.image;
-        part.source_emission = part.material.emission_image;
-        copy_image(part.material.image, level, mesh, images);
-        copy_image(part.material.emission_image, level, mesh, images);
-        mesh.parts.push_back(part);
-
-        // Unroll the primitive's indexed vertices into the part's own range.
-        for (unsigned j = 0; j < p.index_count; ++j) {
-            const auto at = level.indices[p.first_index + j];
-
-            // An index past the level's vertex table would read out of bounds.
-            if (at >= level.vertices.size()) {
-                return unexpected(Error{"selected model has an invalid vertex index"});
-            }
-
-            mesh.source.push_back(level.vertices[at]);
+        // A primitive that names a vertex the level lacks cannot be copied.
+        if (!added) {
+            return unexpected(added.error());
         }
     }
 
@@ -308,19 +375,11 @@ Result<PreviewMesh> preview_mesh(
         return unexpected(Error{"selected object has no previewable triangles"});
     }
 
-    auto posed = preview_pose(mesh, instance, palette);
+    const auto framed = frame_mesh(mesh, instance, palette);
 
-    // The first pose gives the box that centre_mesh frames.
-    if (!posed) {
-        return unexpected(posed.error());
-    }
-
-    centre_mesh(mesh);
-    posed = preview_pose(mesh, instance, palette);
-
-    // Pose again so the vertices are in the framed space.
-    if (!posed) {
-        return unexpected(posed.error());
+    // A mesh that cannot be posed cannot be shown.
+    if (!framed) {
+        return unexpected(framed.error());
     }
 
     return mesh;
@@ -329,11 +388,12 @@ Result<PreviewMesh> preview_mesh(
 PreviewMesh preview_uv_sphere(
     const LevelData& level, int source_material, const Material& material
 ) {
-    constexpr int rings = 24, segments = 48;
+    constexpr int kRings = 24;
+    constexpr int kSegments = 48;
 
     const auto vertex = [](int ring, int segment) {
-        const float u = float(segment) / segments;
-        const float v = float(ring) / rings;
+        const float u = float(segment) / kSegments;
+        const float v = float(ring) / kRings;
         const float latitude = v * std::numbers::pi_v<float>;
         const float longitude = u * (2 * std::numbers::pi_v<float>);
         const float radial = std::sin(latitude);
@@ -349,14 +409,16 @@ PreviewMesh preview_uv_sphere(
     };
     PreviewMesh mesh;
 
-    mesh.vertices.reserve(rings * segments * 6);
+    mesh.vertices.reserve(std::size_t{kRings} * kSegments * 6);
 
     // Build each ring and segment cell as two triangles.
-    for (int ring = 0; ring < rings; ++ring) {
+    for (int ring = 0; ring < kRings; ++ring) {
         // Each cell joins this ring and the next at this segment and the next.
-        for (int segment = 0; segment < segments; ++segment) {
-            const auto a = vertex(ring, segment), b = vertex(ring + 1, segment);
-            const auto c = vertex(ring + 1, segment + 1), d = vertex(ring, segment + 1);
+        for (int segment = 0; segment < kSegments; ++segment) {
+            const auto a = vertex(ring, segment);
+            const auto b = vertex(ring + 1, segment);
+            const auto c = vertex(ring + 1, segment + 1);
+            const auto d = vertex(ring, segment + 1);
 
             mesh.vertices.insert(mesh.vertices.end(), {a, b, c, a, c, d});
         }
@@ -390,7 +452,8 @@ renderer::Camera PreviewOrbit::camera(float aspect) const {
     const renderer::Vec3 toward{
         std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)
     };
-    renderer::Vec3 eye{}, forward{};
+    renderer::Vec3 eye{};
+    renderer::Vec3 forward{};
 
     // The eye sits `distance` out from the focus along the view direction, looking back at it.
     for (unsigned c = 0; c < 3; ++c) {

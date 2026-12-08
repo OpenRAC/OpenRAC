@@ -31,6 +31,33 @@ namespace openrac::scene {
 using namespace openrac::gl;
 using namespace render_detail;
 
+namespace {
+
+// The sun cascades' map samplers and matrices, by cascade.
+constexpr std::array<const char*, 4> kSunShadowMapNames =
+    {"sun_shadow_map0", "sun_shadow_map1", "sun_shadow_map2", "sun_shadow_map3"};
+constexpr std::array<const char*, 4> kSunShadowMatrixNames = {
+    "sun_shadow_matrix[0]", "sun_shadow_matrix[1]", "sun_shadow_matrix[2]", "sun_shadow_matrix[3]"
+};
+
+// Returns the atlas's five rectangles of `layout` as five vec4s, one row each, in the order the
+// shader reads them.
+std::array<float, 20> packed_atlas_rects(const ShadowAtlasLayout& layout) {
+    std::array<float, 20> result{};
+
+    // Pack the rectangles as five vec4s, one row each.
+    for (unsigned i = 0; i < 5; ++i) {
+        // A rectangle's four integers, in the order the shader reads them.
+        for (unsigned j = 0; j < 4; ++j) {
+            result[4 * i + j] = static_cast<float>(layout.rects[i][j]);
+        }
+    }
+
+    return result;
+}
+
+}  // namespace
+
 bool LevelScene::needs_early_lighting(const renderer::FrameInput& input) const {
     // The indirect and coverage views inspect actual probes, including gaps filled by the cache.
     return probe_data_available() && m_early_capable && m_lighting->early_supported()
@@ -55,19 +82,8 @@ void LevelScene::bind_shadow_atlas(const renderer::Shader& shader) const {
 
     // The atlas's five rectangles go up only when the shadows share one atlas.
     if (m_shadow_atlas_active) {
-        const auto packed = [this] {
-            std::array<float, 20> result{};
+        const auto packed = packed_atlas_rects(m_shadow_layout);
 
-            // Pack the rectangles as five vec4s, one row each.
-            for (unsigned i = 0; i < 5; ++i) {
-                // A rectangle's four integers, in the order the shader reads them.
-                for (unsigned j = 0; j < 4; ++j) {
-                    result[4 * i + j] = static_cast<float>(m_shadow_layout.rects[i][j]);
-                }
-            }
-
-            return result;
-        }();
         glUniform4fv(shader.uniform("shadow_atlas_rects"), 5, packed.data());
     }
 }
@@ -122,7 +138,7 @@ void LevelScene::bind_light_sets(const renderer::Shader& shader) const {
     const auto classic = shader.uniform("light_sets");
 
     // The classic light sets go up only to shaders that read them, and only when all 16 are set.
-    if (classic >= 0 && m_light_sets.size() == 16 * 16) {
+    if (classic >= 0 && m_light_sets.size() == std::size_t{16} * 16) {
         glUniform4fv(classic, 64, m_light_sets.data());
     }
 
@@ -161,7 +177,8 @@ void LevelScene::bind_surface_lighting(
     const renderer::Shader& shader, const renderer::Camera& camera
 ) const {
     bind_light_sets(shader);
-    std::array<float, 32> positions{}, colours{};
+    std::array<float, 32> positions{};
+    std::array<float, 32> colours{};
 
     // Split the eight point lights (colour, then position and radius) into two arrays.
     for (std::size_t i = 0; i < 8; ++i) {
@@ -201,6 +218,33 @@ void LevelScene::bind_sun_shadow(
         m_fill_direction[2]
     );
     glUniform1i(shader.uniform("sun_shadow_fast"), filter == renderer::ShadowFilter::Fast ? 1 : 0);
+    glUniform1i(shader.uniform("sun_shadow_separate_maps"), separate_sun_maps());
+    bind_shadow_atlas(shader);
+    glUniform4fv(shader.uniform("sun_shadow_ends"), 1, m_sun_cascades.ends.data());
+    glUniform1f(shader.uniform("sun_shadow_near"), m_sun_cascades.near_distance);
+    // Cascade selection follows the gameplay view during inspection, independently of the observer.
+    const auto& shadow_camera = m_sun_ready ? m_sun_camera : camera;
+
+    glUniformMatrix4fv(shader.uniform("sun_shadow_view"), 1, GL_FALSE, shadow_camera.view.data());
+
+    // Each cascade reads its map from texture unit 7 on.
+    for (unsigned i = 0; i < kSunCascades; ++i) {
+        glUniform1i(shader.uniform(kSunShadowMapNames[i]), static_cast<GLint>(7 + i));
+        glUniformMatrix4fv(
+            shader.uniform(kSunShadowMatrixNames[i]), 1, GL_FALSE, m_sun_cascades.matrices[i].data()
+        );
+
+        // Textures are bound only once the sun's maps are drawn this frame.
+        if (m_sun_ready) {
+            glActiveTexture(GL_TEXTURE0 + 7 + i);
+            glBindTexture(GL_TEXTURE_2D, sun_cascade_texture(i));
+        }
+    }
+
+    glActiveTexture(GL_TEXTURE0);
+}
+
+int LevelScene::separate_sun_maps() const {
     int separate = 0;
 
     // A bit per cascade that reads its own scrolling map instead of the shared one.
@@ -211,46 +255,21 @@ void LevelScene::bind_sun_shadow(
         }
     }
 
-    glUniform1i(shader.uniform("sun_shadow_separate_maps"), separate);
-    bind_shadow_atlas(shader);
-    glUniform4fv(shader.uniform("sun_shadow_ends"), 1, m_sun_cascades.ends.data());
-    glUniform1f(shader.uniform("sun_shadow_near"), m_sun_cascades.near_distance);
-    // Cascade selection follows the gameplay view during inspection, independently of the observer.
-    const auto& shadow_camera = m_sun_ready ? m_sun_camera : camera;
+    return separate;
+}
 
-    glUniformMatrix4fv(shader.uniform("sun_shadow_view"), 1, GL_FALSE, shadow_camera.view.data());
-    const char* map_names[] =
-        {"sun_shadow_map0", "sun_shadow_map1", "sun_shadow_map2", "sun_shadow_map3"};
-    const char* matrix_names[] =
-        {"sun_shadow_matrix[0]",
-         "sun_shadow_matrix[1]",
-         "sun_shadow_matrix[2]",
-         "sun_shadow_matrix[3]"};
-
-    // Each cascade reads its map from texture unit 7 on.
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        glUniform1i(shader.uniform(map_names[i]), static_cast<GLint>(7 + i));
-        glUniformMatrix4fv(
-            shader.uniform(matrix_names[i]), 1, GL_FALSE, m_sun_cascades.matrices[i].data()
-        );
-
-        // Textures are bound only once the sun's maps are drawn this frame.
-        if (m_sun_ready) {
-            glActiveTexture(GL_TEXTURE0 + 7 + i);
-            unsigned texture = m_scroll_shadows[i].combined;
-
-            // A cascade that does not scroll reads the atlas, or its own map without one.
-            if (!m_scroll_shadows[i].active) {
-                texture = m_shadow_atlas_active ? m_shadow_atlas->depth_texture()
-                          : m_sun_maps[i]       ? m_sun_maps[i]->depth_texture()
-                                                : 0;
-            }
-
-            glBindTexture(GL_TEXTURE_2D, texture);
-        }
+unsigned LevelScene::sun_cascade_texture(unsigned cascade) const {
+    // A cascade that scrolls reads its own combined map.
+    if (m_scroll_shadows[cascade].active) {
+        return m_scroll_shadows[cascade].combined;
     }
 
-    glActiveTexture(GL_TEXTURE0);
+    // One that does not reads the atlas, or its own map without one.
+    if (m_shadow_atlas_active) {
+        return m_shadow_atlas->depth_texture();
+    }
+
+    return m_sun_maps[cascade] ? m_sun_maps[cascade]->depth_texture() : 0;
 }
 
 void LevelScene::render_early_lighting(

@@ -151,7 +151,8 @@ int replacement_material(LevelData& level, int original, std::map<int, int>& rep
 void prepare_model(LevelData& level, Model& model, std::map<int, int>& materials) {
     const auto colours = colour_faces(level, model);
 
-    std::vector<Primitive> prepared, replacements;
+    std::vector<Primitive> prepared;
+    std::vector<Primitive> replacements;
 
     // Split each chrome primitive by the colour surface under it; keep the rest as they are.
     for (const auto& primitive : model.primitives) {

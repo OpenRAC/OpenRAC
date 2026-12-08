@@ -24,6 +24,39 @@ renderer::Vec3 ground_shadow_direction(renderer::Vec3 direction) {
 
     return renderer::normalize(direction);
 }
+
+// The view of a local shadow map: where it looks from and how far it reaches.
+struct LocalShadowView {
+    renderer::Vec3 centre;     // The point the map is centred on.
+    renderer::Vec3 direction;  // The light's direction.
+    renderer::Vec3 up;         // The map's up.
+    float half_extent;         // How far the map reaches each way from the centre.
+    float upstream;            // How far the eye sits before the centre.
+    float reach;               // How far the map reaches past the eye.
+};
+
+// Returns an orthographic view along the light's direction centred on the centre of `view_spec`:
+// `half_extent` wide each way, from `upstream` units before the centre to `reach` units past that
+// eye, with `up` as the map's up.
+renderer::Mat4 local_shadow_projection(const LocalShadowView& view_spec) {
+    using namespace renderer;
+    Vec3 eye = view_spec.centre;
+
+    // Back the eye up the light from the centre.
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        eye[axis] -= view_spec.direction[axis] * view_spec.upstream;
+    }
+
+    const auto view = look_along(eye, view_spec.direction, view_spec.up);
+    // OpenGL reverse Z: near z=0 -> +1, far z=-reach -> -1.
+    Mat4 projection = identity();
+
+    projection[0] = projection[5] = 1 / view_spec.half_extent;
+    projection[10] = 2 / view_spec.reach;
+    projection[14] = 1;
+
+    return multiply(projection, view);
+}
 }  // namespace
 
 float hero_shadow_blend(bool airborne, double seconds, ShadowTransition& transition) {
@@ -85,36 +118,6 @@ std::optional<bool> hero_airborne(
     return airborne >= kMinimumAirFrames;
 }
 
-// Returns an orthographic view along `direction` centred on `centre`: `half_extent` wide each
-// way, from `upstream` units before the centre to `reach` units past that eye, with `up` as the
-// map's up.
-static renderer::Mat4 local_shadow_projection(
-    renderer::Vec3 centre,
-    renderer::Vec3 direction,
-    renderer::Vec3 up,
-    float half_extent,
-    float upstream,
-    float reach
-) {
-    using namespace renderer;
-    Vec3 eye = centre;
-
-    // Back the eye up the light from the centre.
-    for (unsigned axis = 0; axis < 3; ++axis) {
-        eye[axis] -= direction[axis] * upstream;
-    }
-
-    const auto view = look_along(eye, direction, up);
-    // OpenGL reverse Z: near z=0 -> +1, far z=-reach -> -1.
-    Mat4 projection = identity();
-
-    projection[0] = projection[5] = 1 / half_extent;
-    projection[10] = 2 / reach;
-    projection[14] = 1;
-
-    return multiply(projection, view);
-}
-
 HeroShadowProjection hero_shadow_projection(
     renderer::Vec3 centre, renderer::Vec3 main_direction, float airborne_blend
 ) {
@@ -126,7 +129,7 @@ HeroShadowProjection hero_shadow_projection(
     }
 
     // Every coordinate of the centre must be finite.
-    for (float n : centre) {
+    for (const float n : centre) {
         // A NaN or infinite coordinate would give a NaN matrix.
         if (!std::isfinite(n)) {
             throw std::runtime_error("invalid hero shadow centre");
@@ -150,7 +153,7 @@ HeroShadowProjection hero_shadow_projection(
 
     result.direction[2] -= blend;
     result.direction = normalize(result.direction);
-    result.matrix = local_shadow_projection(centre, result.direction, up, 4, 4, 72);
+    result.matrix = local_shadow_projection({centre, result.direction, up, 4, 4, 72});
 
     return result;
 }
@@ -167,6 +170,6 @@ renderer::Mat4 ship_shadow_projection(
     const Vec3 up = std::abs(direction[2]) > .95f ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
     const float extent = std::max(4.f, radius * 1.25f);
 
-    return local_shadow_projection(centre, direction, up, extent, extent, extent * 2 + 64);
+    return local_shadow_projection({centre, direction, up, extent, extent, extent * 2 + 64});
 }
 }  // namespace openrac::scene

@@ -146,62 +146,12 @@ void LevelScene::record_shadow_atlas(
 
     // World views share draw buckets until the final world or local map flushes them.
     if (m_sun_ready) {
-        // Each indexed viewport keeps the original cascade-specific caster selection.
-        const unsigned world_count =
-            m_space_shadows ? kSpaceSunCascades + (m_fill_shadow_end > 0 ? 1u : 0u) : kSunCascades;
-
-        // Draw each world cascade; the last one flushes the buckets unless the hero's map follows.
-        for (unsigned i = 0; i < world_count; ++i) {
-            auto casters = cache ? ShadowCasters::Dynamic : ShadowCasters::All;
-
-            // Scrolling caches contain only static opaque casters; alpha coverage stays dynamic.
-            if (scrolling & (1u << i)) {
-                casters = ShadowCasters::DynamicAlpha;
-            }
-
-            draw_shadow_map(
-                m_shadow_atlas->id(),
-                m_shadow_layout.rects[i][2],
-                m_sun_cascades.matrices[i],
-                false,
-                m_space_shadows && i == kSpaceFillCascade ? m_ship_fill_ready : m_hero_ready,
-                state,
-                i,
-                static_cast<int>(i),
-                i + 1 == world_count && !m_hero_ready,
-                casters
-            );
-        }
-
-        // In space the ship's fill map takes the last sun rectangle.
-        if (m_ship_fill_ready) {
-            draw_shadow_map(
-                m_shadow_atlas->id(),
-                m_shadow_layout.rects[kSpaceShipFill][2],
-                m_sun_cascades.matrices[kSpaceShipFill],
-                true,
-                false,
-                state,
-                kSunCascades,
-                static_cast<int>(kSpaceShipFill),
-                false
-            );
-        }
+        draw_atlas_world_views(scrolling, cache, state);
     }
 
     // Hero casters stay isolated from the sun maps under the existing shadow system.
     if (m_hero_ready) {
-        draw_shadow_map(
-            m_shadow_atlas->id(),
-            m_shadow_layout.rects[kSunCascades][2],
-            m_hero_matrix,
-            true,
-            false,
-            state,
-            kSunCascades,
-            static_cast<int>(kSunCascades),
-            true
-        );
+        draw_atlas_hero_map(state);
     }
 #else
     (void)scrolling;
@@ -211,14 +161,83 @@ void LevelScene::record_shadow_atlas(
 #endif
 }
 
-void LevelScene::record_shadow_atlas_views(
-    unsigned views, bool discard, renderer::RenderState& state
+void LevelScene::draw_atlas_world_views(
+    unsigned scrolling, bool cache, renderer::RenderState& state
 ) {
-#if defined(OPENRAC_VULKAN)
-    begin_shadow_target(m_shadow_atlas->id());
-    auto rects = m_shadow_layout.rects;
-    int first = -1, last = -1;
-    int low_x = 0, low_y = 0, high_x = 0, high_y = 0;
+    // Each indexed viewport keeps the original cascade-specific caster selection.
+    const unsigned world_count =
+        m_space_shadows ? kSpaceSunCascades + (m_fill_shadow_end > 0 ? 1u : 0u) : kSunCascades;
+
+    // Draw each world cascade; the last one flushes the buckets unless the hero's map follows.
+    for (unsigned i = 0; i < world_count; ++i) {
+        auto casters = cache ? ShadowCasters::Dynamic : ShadowCasters::All;
+
+        // Scrolling caches contain only static opaque casters; alpha coverage stays dynamic.
+        if (scrolling & (1u << i)) {
+            casters = ShadowCasters::DynamicAlpha;
+        }
+
+        draw_shadow_map(
+            {.target = m_shadow_atlas->id(),
+             .resolution = m_shadow_layout.rects[i][2],
+             .matrix = m_sun_cascades.matrices[i],
+             .hero = false,
+             .separate_hero =
+                 m_space_shadows && i == kSpaceFillCascade ? m_ship_fill_ready : m_hero_ready,
+             .cascade = i,
+             .atlas_view = static_cast<int>(i),
+             .flush_atlas = i + 1 == world_count && !m_hero_ready,
+             .casters = casters},
+            state
+        );
+    }
+
+    // In space the ship's fill map takes the last sun rectangle.
+    if (m_ship_fill_ready) {
+        draw_shadow_map(
+            {.target = m_shadow_atlas->id(),
+             .resolution = m_shadow_layout.rects[kSpaceShipFill][2],
+             .matrix = m_sun_cascades.matrices[kSpaceShipFill],
+             .hero = true,
+             .separate_hero = false,
+             .cascade = kSunCascades,
+             .atlas_view = static_cast<int>(kSpaceShipFill),
+             .flush_atlas = false},
+            state
+        );
+    }
+}
+
+void LevelScene::draw_atlas_hero_map(renderer::RenderState& state) {
+    draw_shadow_map(
+        {.target = m_shadow_atlas->id(),
+         .resolution = m_shadow_layout.rects[kSunCascades][2],
+         .matrix = m_hero_matrix,
+         .hero = true,
+         .separate_hero = false,
+         .cascade = kSunCascades,
+         .atlas_view = static_cast<int>(kSunCascades),
+         .flush_atlas = true},
+        state
+    );
+}
+
+namespace {
+
+// The atlas rectangle a pass of some views covers, and its first and last view.
+struct ViewsBounds {
+    int first = -1;             // The first view, -1 when the pass has none.
+    int last = -1;              // The last view.
+    std::array<int, 4> rect{};  // The rectangle that holds them: x, y, width and height.
+};
+
+// Returns the rectangle that holds the views of `rects` whose bits are set in `views`.
+ViewsBounds views_bounds(const std::array<std::array<int, 4>, 5>& rects, unsigned views) {
+    ViewsBounds bounds;
+    int low_x = 0;
+    int low_y = 0;
+    int high_x = 0;
+    int high_y = 0;
 
     // The rectangle that holds these views.
     for (int i = 0; i < static_cast<int>(rects.size()); ++i) {
@@ -230,8 +249,8 @@ void LevelScene::record_shadow_atlas_views(
         const auto& r = rects[static_cast<std::size_t>(i)];
 
         // The first view starts the bounds.
-        if (first < 0) {
-            first = i;
+        if (bounds.first < 0) {
+            bounds.first = i;
             low_x = r[0];
             low_y = r[1];
             high_x = r[0] + r[2];
@@ -242,8 +261,43 @@ void LevelScene::record_shadow_atlas_views(
         low_y = std::min(low_y, r[1]);
         high_x = std::max(high_x, r[0] + r[2]);
         high_y = std::max(high_y, r[1] + r[3]);
-        last = i;
+        bounds.last = i;
     }
+
+    bounds.rect = {low_x, low_y, high_x - low_x, high_y - low_y};
+
+    return bounds;
+}
+
+// Clears the atlas rectangle `rect` (x, y, width, height) first and alone: it is all the pass
+// covers, so nothing of it is loaded, and the kept cascades beside it are neither loaded nor
+// stored. With `discard`, the colour nothing reads is let go and the stencil cleared with the
+// depth, or they would be loaded.
+void clear_views_rect(const std::array<int, 4>& rect, bool discard) {
+    // The colour nothing reads is let go.
+    if (discard) {
+        const GLenum unread = GL_COLOR_ATTACHMENT0;
+
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &unread);
+    }
+
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(rect[0], rect[1], rect[2], rect[3]);
+    glClearDepth(0);
+    glClear(discard ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+}
+
+}  // namespace
+
+void LevelScene::record_shadow_atlas_views(
+    unsigned views, bool discard, renderer::RenderState& state
+) {
+#if defined(OPENRAC_VULKAN)
+    begin_shadow_target(m_shadow_atlas->id());
+    auto rects = m_shadow_layout.rects;
+    const ViewsBounds bounds = views_bounds(rects, views);
+    const int first = bounds.first;
 
     // A pass with no views has nothing to clear or draw.
     if (first < 0) {
@@ -259,20 +313,7 @@ void LevelScene::record_shadow_atlas_views(
         }
     }
 
-    // Cleared first and alone, the rectangle is all the pass covers: nothing of it is loaded, and
-    // the kept cascades beside it are neither loaded nor stored. The colour nothing reads is let
-    // go and the stencil cleared with the depth, or they would be loaded.
-    if (discard) {
-        const GLenum unread = GL_COLOR_ATTACHMENT0;
-
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &unread);
-    }
-
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(low_x, low_y, high_x - low_x, high_y - low_y);
-    glClearDepth(0);
-    glClear(discard ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : GL_DEPTH_BUFFER_BIT);
-    glDisable(GL_SCISSOR_TEST);
+    clear_views_rect(bounds.rect, discard);
     vkgl::indexed_viewports(rects);
 
     // The pass's last view flushes the draw buckets its views share.
@@ -283,31 +324,21 @@ void LevelScene::record_shadow_atlas_views(
         }
 
         draw_shadow_map(
-            m_shadow_atlas->id(),
-            m_shadow_layout.rects[i][2],
-            m_sun_cascades.matrices[i],
-            false,
-            m_hero_ready,
-            state,
-            i,
-            static_cast<int>(i),
-            static_cast<int>(i) == last
+            {.target = m_shadow_atlas->id(),
+             .resolution = m_shadow_layout.rects[i][2],
+             .matrix = m_sun_cascades.matrices[i],
+             .hero = false,
+             .separate_hero = m_hero_ready,
+             .cascade = i,
+             .atlas_view = static_cast<int>(i),
+             .flush_atlas = static_cast<int>(i) == bounds.last},
+            state
         );
     }
 
     // Bit 4 asks for the hero's map, which flushes the buckets last.
     if (views & (1u << kSunCascades)) {
-        draw_shadow_map(
-            m_shadow_atlas->id(),
-            m_shadow_layout.rects[kSunCascades][2],
-            m_hero_matrix,
-            true,
-            false,
-            state,
-            kSunCascades,
-            static_cast<int>(kSunCascades),
-            true
-        );
+        draw_atlas_hero_map(state);
     }
 #else
     (void)views;
@@ -370,41 +401,9 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
     // With cascades kept, each redraw group gets a pass of its own; otherwise one pass draws all.
     if (kept) {
         rerendered = kSunCascades - static_cast<unsigned>(std::popcount(kept));
-
-        // Record one pass per group of adjacent views to redraw.
-        for (const unsigned views : shadow_atlas_redraw_groups(kept, m_hero_ready)) {
-            // Unused group slots are 0.
-            if (!views) {
-                continue;
-            }
-
-            const auto drawn = shadow_depth_pass(
-                "dynamic shadow atlas",
-                m_shadow_atlas->id(),
-                ShadowDepthContents::PreserveSeparate,
-                [this, &state, views, discard] { record_shadow_atlas_views(views, discard, state); }
-            );
-
-            // A rejected graph must not advertise an atlas ready for lighting.
-            if (!drawn) {
-                throw std::runtime_error(drawn.error().message);
-            }
-        }
+        record_kept_atlas_passes(kept, discard, state);
     } else {
-        // The scoped callback preserves bucket batching and its existing last-cascade flush.
-        const auto drawn = shadow_depth_pass(
-            "dynamic shadow atlas",
-            m_shadow_atlas->id(),
-            cache ? ShadowDepthContents::Preserve : ShadowDepthContents::Clear,
-            [this, &state, scrolling, cache, discard] {
-                record_shadow_atlas(scrolling, cache, discard, state);
-            }
-        );
-
-        // A rejected graph must not advertise an atlas ready for lighting.
-        if (!drawn) {
-            throw std::runtime_error(drawn.error().message);
-        }
+        record_full_atlas_pass(scrolling, cache, discard, state);
     }
 
     stats::gauge("shadow_far_kept", static_cast<double>(std::popcount(kept)));
@@ -414,6 +413,15 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
         combine_scrolling_shadows(scrolling, state);
     }
 
+    finish_atlas_frame(state, discard, before, rerendered);
+#else
+    (void)state;
+#endif
+}
+
+void LevelScene::finish_atlas_frame(
+    renderer::RenderState& state, bool discard, renderer::FrameStats before, unsigned rerendered
+) {
     // Completion runs after every deferred caster, cache copy and composition fallback.
     const auto finished =
         shadow_depth_ready(m_shadow_atlas->id(), [this, &state, discard, before, rerendered] {
@@ -430,9 +438,49 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
     glViewport(0, 0, state.target.width, state.target.height);
-#else
-    (void)state;
-#endif
+}
+
+void LevelScene::record_kept_atlas_passes(
+    unsigned kept, bool discard, renderer::RenderState& state
+) {
+    // Record one pass per group of adjacent views to redraw.
+    for (const unsigned views : shadow_atlas_redraw_groups(kept, m_hero_ready)) {
+        // Unused group slots are 0.
+        if (!views) {
+            continue;
+        }
+
+        const auto drawn = shadow_depth_pass(
+            "dynamic shadow atlas",
+            m_shadow_atlas->id(),
+            ShadowDepthContents::PreserveSeparate,
+            [this, &state, views, discard] { record_shadow_atlas_views(views, discard, state); }
+        );
+
+        // A rejected graph must not advertise an atlas ready for lighting.
+        if (!drawn) {
+            throw std::runtime_error(drawn.error().message);
+        }
+    }
+}
+
+void LevelScene::record_full_atlas_pass(
+    unsigned scrolling, bool cache, bool discard, renderer::RenderState& state
+) {
+    // The scoped callback preserves bucket batching and its existing last-cascade flush.
+    const auto drawn = shadow_depth_pass(
+        "dynamic shadow atlas",
+        m_shadow_atlas->id(),
+        cache ? ShadowDepthContents::Preserve : ShadowDepthContents::Clear,
+        [this, &state, scrolling, cache, discard] {
+            record_shadow_atlas(scrolling, cache, discard, state);
+        }
+    );
+
+    // A rejected graph must not advertise an atlas ready for lighting.
+    if (!drawn) {
+        throw std::runtime_error(drawn.error().message);
+    }
 }
 
 void LevelScene::complete_shadow_atlas(

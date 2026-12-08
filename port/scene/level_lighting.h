@@ -39,19 +39,20 @@ public:
     // ---- Shaders ----
 
     // Returns the scene's mesh fragment shader `source` with the lighting's GLSL put in.
-    virtual std::string mesh_fragment(std::string source) const = 0;
+    [[nodiscard]] virtual std::string mesh_fragment(std::string source) const = 0;
 
     // Enhanced surface history uses the already submitted hero pose and joint palette.
-    virtual std::string mesh_vertex(std::string source) const { return source; }
+    [[nodiscard]] virtual std::string mesh_vertex(std::string source) const { return source; }
 
     // Optional prepass specialisation for static, dry groups. Unknown providers retain their
     // complete vertex shader; approving this source promises identical positions and normals.
-    virtual std::optional<std::string> rigid_depth_vertex(std::string) const {
+    // NOLINTNEXTLINE(performance-unnecessary-value-param): an override keeps the source it takes
+    [[nodiscard]] virtual std::optional<std::string> rigid_depth_vertex(std::string) const {
         return std::nullopt;
     }
 
     // Optional dry-caster specialisation. Providers keep their complete transform by default.
-    virtual std::string dry_shadow_vertex(std::string source) const {
+    [[nodiscard]] virtual std::string dry_shadow_vertex(std::string source) const {
         return mesh_vertex(std::move(source));
     }
 
@@ -64,7 +65,9 @@ public:
     virtual void bind_wetness(const renderer::Shader&) const {}
 
     // Optional extra material surfaces reuse only a provider-approved geometry range.
-    virtual int surface_layers(std::uint32_t, std::uint32_t, std::uint32_t) const { return 0; }
+    [[nodiscard]] virtual int surface_layers(std::uint32_t, std::uint32_t, std::uint32_t) const {
+        return 0;
+    }
 
     // Zero restores the original surface and supplies complete resources for temporal draws.
     virtual void bind_surface_layer(const renderer::Shader&, int) const {}
@@ -73,7 +76,7 @@ public:
     virtual void bind_moby_model(const renderer::Shader&, std::uint32_t) const {}
 
     // Temporal coverage must use the same optional surface mask as colour rendering.
-    virtual std::string motion_fragment(std::string source) const { return source; }
+    [[nodiscard]] virtual std::string motion_fragment(std::string source) const { return source; }
 
     // Optional class-bound effects receive complete instances, including offscreen light-only captures.
     virtual void prepare_instances(Layer, std::span<const Instance>) {}
@@ -85,13 +88,15 @@ public:
     virtual void bind_deformation(const renderer::Shader&, bool) const {}
 
     // Temporal history is retained when the optional deformation is inactive.
-    virtual bool deformation_active() const { return false; }
+    [[nodiscard]] virtual bool deformation_active() const { return false; }
 
     // Opts into scoped transport preparation; unknown providers keep immediate sky recording.
-    virtual bool prepares_atmosphere_chain() const { return false; }
+    [[nodiscard]] virtual bool prepares_atmosphere_chain() const { return false; }
 
     // Optional shared camera-medium transport, prepared once after the current shadows.
-    virtual bool atmosphere_wanted(const renderer::FrameInput&) const { return false; }
+    [[nodiscard]] virtual bool atmosphere_wanted(const renderer::FrameInput&) const {
+        return false;
+    }
 
     // Prepares the atmosphere for this frame's target, with the level's fog colour and parameters.
     virtual void prepare_atmosphere(
@@ -106,59 +111,66 @@ public:
     virtual void draw_atmosphere_sky(const renderer::RenderTarget&) {}
 
     // Returns the atmosphere GLSL the scene adds to its shaders; empty for none.
-    virtual std::string atmosphere_source() const { return {}; }
+    [[nodiscard]] virtual std::string atmosphere_source() const { return {}; }
 
     // Binds the atmosphere's inputs to a shader built with atmosphere_source().
     virtual void bind_atmosphere(const renderer::Shader&) const {}
 
     // Returns whether authored (enhanced) materials replace the level's own this frame.
-    virtual bool enhanced_materials_enabled() const { return false; }
+    [[nodiscard]] virtual bool enhanced_materials_enabled() const { return false; }
 
     // Returns whether a model's material slot keeps its original look under authored materials.
-    virtual bool material_original(std::uint32_t, int) const { return false; }
+    [[nodiscard]] virtual bool material_original(std::uint32_t, int) const { return false; }
 
     // Optional shading of the authored material on the current model.
     virtual void bind_material(const renderer::Shader&, std::uint32_t, int, const Material&) const {
     }
 
     // Returns enhanced surface values; the original remains authoritative for classic and depth passes.
-    virtual const Material& resolve_material(std::uint32_t, int, const Material& original) const {
+    [[nodiscard]] virtual const Material& resolve_material(
+        std::uint32_t, int, const Material& original
+    ) const {
+        // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter): callers pass a material they hold
         return original;
     }
 
     // Separates cached state when different object types share the same original texture material.
-    virtual std::uint64_t material_variant(std::uint32_t, int) const { return 0; }
+    [[nodiscard]] virtual std::uint64_t material_variant(std::uint32_t, int) const { return 0; }
 
     // Glass assignments move ordinary geometry into the existing transparent colour pass.
-    virtual bool material_glass(std::uint32_t, int) const { return false; }
+    [[nodiscard]] virtual bool material_glass(std::uint32_t, int) const { return false; }
 
     // Returns the authored RGB multiplier for a sky shell, white for original rendering.
-    virtual std::array<float, 3> sky_tint(std::uint32_t, int) const { return {1, 1, 1}; }
+    [[nodiscard]] virtual std::array<float, 3> sky_tint(std::uint32_t, int) const {
+        return {1, 1, 1};
+    }
 
     // Returns the scene's mesh fragment shader `source` as the early-lit variant draws it.
-    virtual std::string early_fragment(std::string source) const = 0;
+    [[nodiscard]] virtual std::string early_fragment(std::string source) const = 0;
 
     // Returns the configured primary sunlight direction, or the authored direction without an override.
-    virtual renderer::Vec3 sunlight_direction(renderer::Vec3 authored) const = 0;
+    [[nodiscard]] virtual renderer::Vec3 sunlight_direction(renderer::Vec3 authored) const = 0;
 
     // Returns the sunlight direction with no user override, from the level's `authored` one.
-    virtual renderer::Vec3 default_sunlight_direction(renderer::Vec3 authored) const {
+    [[nodiscard]] virtual renderer::Vec3 default_sunlight_direction(renderer::Vec3 authored) const {
         return authored;
     }
 
     // Primary direct-light RGB to upload in place of each set's authored colour.
-    virtual std::optional<renderer::Vec3> sunlight_colour() const { return std::nullopt; }
+    [[nodiscard]] virtual std::optional<renderer::Vec3> sunlight_colour() const {
+        return std::nullopt;
+    }
 
     // Returns the gains on the sun's and the fill light's authored colours; none leaves them as is.
-    virtual std::optional<std::array<float, 2>> directional_light_gains() const {
+    [[nodiscard]] virtual std::optional<std::array<float, 2>> directional_light_gains() const {
         return std::nullopt;
     }
 
     // Returns whether this GPU and build can draw the early lighting at all.
-    virtual bool early_supported() const = 0;
+    [[nodiscard]] virtual bool early_supported() const = 0;
 
     // Returns whether the probe coverage view is on: colour draws then take the coverage shaders.
-    virtual bool coverage_view() const { return false; }
+    [[nodiscard]] virtual bool coverage_view() const { return false; }
 
     // ---- The level ----
 
@@ -171,19 +183,21 @@ public:
     // ---- State ----
 
     // Returns whether probe data is uploaded.
-    virtual bool has_data() const = 0;
+    [[nodiscard]] virtual bool has_data() const = 0;
 
     // Why this level's bake was rejected, if loading failed.
-    virtual std::string_view load_error() const { return {}; }
+    [[nodiscard]] virtual std::string_view load_error() const { return {}; }
 
     // Returns whether probe lighting is on and has data.
-    virtual bool active() const = 0;
+    [[nodiscard]] virtual bool active() const = 0;
 
     // Returns the probe view (probes.glsl's probe_mode): 0 original, 1 combined, 2 indirect,
     // 3 direct, 4 coverage.
-    virtual int mode() const = 0;
+    [[nodiscard]] virtual int mode() const = 0;
     // Returns the probe view `layer` is drawn with; 0 draws it with the original lighting.
-    virtual int probe_mode_for_layer(Layer layer, bool all_static_receivers) const = 0;
+    [[nodiscard]] virtual int probe_mode_for_layer(
+        Layer layer, bool all_static_receivers
+    ) const = 0;
 
     // Sets the probe view of mode().
     virtual void set_mode(int mode) = 0;
@@ -221,7 +235,7 @@ public:
     virtual void set_environment_probe_debug(bool /*shown*/) {}
 
     // Returns whether the probe regions are chosen on the GPU from the frame's depth.
-    virtual bool compute_selection() const = 0;
+    [[nodiscard]] virtual bool compute_selection() const = 0;
 
     // Chooses the probe regions the frame's `depth` sees, on the GPU.
     virtual void select_visible_regions(
@@ -267,12 +281,12 @@ public:
     ) const = 0;
 
     // Returns whether the early lighting drawn this frame matches `input` and `state`.
-    virtual bool early_matches(
+    [[nodiscard]] virtual bool early_matches(
         const renderer::FrameInput& input, const renderer::RenderState& state
     ) const = 0;
 
     // Borrows current early cache allocations through this frame; empty keeps colour separate.
-    virtual std::span<const unsigned> early_buffers(
+    [[nodiscard]] virtual std::span<const unsigned> early_buffers(
         const renderer::FrameInput&, const renderer::RenderState&
     ) const {
         return {};
