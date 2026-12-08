@@ -551,6 +551,7 @@ mod tests {
                 "rac4/ntsc",
                 "rac4/pal",
                 "rac5/ntsc",
+                "rac5/pal",
                 "rac6/ntsc"
             ]
         );
@@ -570,6 +571,9 @@ mod tests {
         assert!(catalog.version_of_disc(Some("rac3"), "SCES_532.85", Some("1.00")).is_none());
         // Deadlocked's public online beta (SCUS_974.87) is not a disc the tools read.
         assert!(catalog.version_of_disc(None, "SCUS_974.87", Some("1.00")).is_none());
+        // Size Matters' European disc is its own version of rac5.
+        let sm_pal = catalog.version_of_disc(None, "SCES_550.19", Some("1.00")).map(|v| v.key.as_str());
+        assert_eq!(sm_pal, Some("rac5/pal"));
         // Ratchet & Clank's PAL v1.00 and v2.00 boot the same serial; the disc's VER tells them apart.
         let rac1 =
             |disc_version| catalog.version_of_disc(Some("rac1"), "SCES_509.16", disc_version).map(|v| v.key.as_str());

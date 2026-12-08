@@ -4902,6 +4902,71 @@
         "todo": "There is no qualified compiler or game-wide decompilation yet (games/rac5/README.md); the port comes after."
       }
     ],
+    "rac5/pal": [
+      {
+        "id": "disc-verify",
+        "label": "Check your disc",
+        "description": "Checks your Size Matters image against the pinned European disc: its size, SHA-1 and SHA-256, and the boot executable's.",
+        "kind": "setup",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/disc.py",
+          "verify",
+          "baserom/SCES_550.19.iso"
+        ],
+        "requires": [
+          "python",
+          "inputs"
+        ],
+        "docs": "games/rac5/decomp/README.md",
+        "todo": "Runs from games/rac5/decomp with the image placed in its baserom/ (python3 tools/openrac.py setup rac5/pal)."
+      },
+      {
+        "id": "tests",
+        "label": "Test the project's tools",
+        "description": "The project's unit tests (no disc needed), as its CI runs them.",
+        "kind": "check",
+        "state": "connected",
+        "program": "{python}",
+        "args": [
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests"
+        ],
+        "requires": [
+          "python"
+        ],
+        "docs": "games/rac5/decomp/README.md"
+      },
+      {
+        "id": "repo-check",
+        "label": "Check the repository rules",
+        "description": "Makes sure no game data, build output or toolchain is in Git, as the project's CI does.",
+        "kind": "check",
+        "state": "connected",
+        "program": "{python}",
+        "args": [
+          "tools/check_repository.py"
+        ],
+        "requires": [
+          "python"
+        ],
+        "docs": "games/rac5/decomp/LEGAL.md"
+      },
+      {
+        "id": "play",
+        "label": "Play",
+        "description": "The game as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the assets from your disc.",
+        "kind": "play",
+        "area": "port",
+        "state": "planned",
+        "docs": "port/game/README.md",
+        "todo": "There is no qualified compiler or game-wide decompilation yet (games/rac5/README.md); the port comes after."
+      }
+    ],
     "rac6/ntsc": [
       {
         "id": "disc-verify",
