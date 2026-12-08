@@ -76,12 +76,13 @@ void EffectRenderer::draw_prepared(
     glDepthMask(m_part == EffectPart::Liquids || m_part == EffectPart::Opaque ? GL_TRUE : GL_FALSE);
     // Depth clamp keeps quads past the far plane (the GS has none: Drek's Fleet's backdrop lies
     // ~7000 units away) and strips nearer than the near plane (the game's strip programs keep a
-    // liquid's surface up to the camera). Clamp drops the near plane, so effect.vert's clip distance
-    // cuts each where it should (near_cut): without it a strip passing the camera, as a rocket
-    // pack's trail, stretched over the screen on desktop GL.
-    // Vulkan cuts at the distances the shader writes without being asked.
+    // liquid's surface up to the camera). Clamp drops the near plane, so effect.vert's clip
+    // distance cuts each where it should (near_cut): without it a strip passing the camera, as a
+    // rocket pack's trail, stretched over the screen on desktop GL. Vulkan cuts at the distances
+    // the shader writes without being asked.
     const bool cut = gl::clip_distance_available();
 
+    // The near cut needs the shader's clip distance switched on, where the backend has it.
     if (cut) {
         glEnable(GL_CLIP_DISTANCE0);
     }
@@ -89,6 +90,7 @@ void EffectRenderer::draw_prepared(
     const bool clamp =
         !input.depth_clamp && gl::depth_clamp_available() && (cut || gl::is_vulkan());
 
+    // Depth clamp, unless the frame has it on already, and only where the near plane is still cut.
     if (clamp) {
         glEnable(GL_DEPTH_CLAMP);
     }
@@ -177,6 +179,7 @@ void EffectRenderer::draw_prepared(
     bool quad_indices = false;
 
     const auto draw_batch = [&] {
+        // Quads draw through the index buffer, six indices a quad; strips draw their vertices.
         if (quad_indices) {
             const auto offset = static_cast<std::uintptr_t>(batch.first) * sizeof(std::uint32_t);
 
@@ -244,6 +247,7 @@ void EffectRenderer::draw_prepared(
     bool quads_declared = false;
 
     const auto flush = [&] {
+        // An empty batch has nothing to draw.
         if (!batch.count) {
             return;
         }
@@ -254,6 +258,7 @@ void EffectRenderer::draw_prepared(
         } else {
             RasterTexture texture{m_applied.offscreen};
 
+            // The batch's own pool texture when it has one; else the offscreen panel stays bound.
             if (m_applied.texture && m_applied.texture != kOffscreenHandle) {
                 const auto [name, mips] = state.textures.prepare_draw_texture(m_applied.texture);
                 texture = {name, mips};
@@ -281,7 +286,8 @@ void EffectRenderer::draw_prepared(
 
         batch.count = 0;
     };
-    // The pair unit holds nothing outside a pair run's draws: a draw declares only its own textures.
+    // The pair unit holds nothing outside a pair run's draws: a draw declares only its own
+    // textures.
     bool pair_bound = m_pair_shader;
 
     const auto unbind_pair = [&] {
@@ -291,6 +297,7 @@ void EffectRenderer::draw_prepared(
         pair_bound = false;
     };
 
+    // A pair texture left bound by the last pass is cleared before the first draw.
     if (pair_bound) {
         unbind_pair();
     }
@@ -308,6 +315,7 @@ void EffectRenderer::draw_prepared(
             // state binds nothing (its shader does not sample), and the older states test depth as
             // the pass does.
             if (wanted.native) {
+                // A native state has no pair texture.
                 if (pair_bound) {
                     unbind_pair();
                 }
@@ -327,6 +335,7 @@ void EffectRenderer::draw_prepared(
                                wanted.frame_copy ? std::optional{reads.frame_copy} : std::nullopt
                            );
 
+                // A pair run binds its second texture; any other state clears the pair unit.
                 if (drawable && wanted.pair != 0) {
                     bind_pair_texture(
                         state, wanted.tex0, wanted.tex1, wanted.clamp, wanted.pair, wanted.cbp
@@ -352,6 +361,7 @@ void EffectRenderer::draw_prepared(
             prepare_colour_reads();
             set_fog(wanted.fogged, wanted.fog, wanted.fog_colour);
 
+            // Liquids write depth unless the strip is masked.
             if (m_part == EffectPart::Liquids) {
                 glDepthMask(wanted.z_masked ? GL_FALSE : GL_TRUE);
             }
@@ -414,6 +424,7 @@ void EffectRenderer::draw_prepared(
 
     // Accepted strips retain authored draw and texture-upload order.
     for (const EffectStrip& strip : input.strips) {
+        // A strip under three vertices, past the vertex list or not for this part is skipped.
         if (strip.count < 3
             || static_cast<std::size_t>(strip.first) + strip.count > input.strip_vertices.size()
             || !draws(strip, input)) {
@@ -496,6 +507,7 @@ void EffectRenderer::draw_prepared(
             continue;
         }
 
+        // A native strip is drawn with its own state, not the list's words.
         if (strip.native) {
             // A native strip's state is its material's; it takes nothing from the list.
             if (strip.untextured && m_untextured_shader.id() == 0) {
@@ -505,6 +517,7 @@ void EffectRenderer::draw_prepared(
 
             Shader& native_shader = strip.untextured ? m_untextured_shader : m_shader;
 
+            // A shader change finishes the strips gathered so far first.
             if (m_active_shader != &native_shader) {
                 flush();
                 use_shader(native_shader, view_projection, input.camera.view);
@@ -572,17 +585,14 @@ void EffectRenderer::draw_prepared(
 
     stats::gauge("effect quad shader", quads && m_active_shader == &m_quad_shader ? 1 : 0);
 
-    // Every quad's texture before any quad is drawn. A texture's upload rides on the first quad that
-    // named it (frontend::particle_quads hands out the pool keys per frame, in pool order), but the
-    // quads are drawn back to front: one drawn before that quad sampled what the key held last frame,
-    // another texture, and the nanotech crates' orbs came out as opaque white quads.
-    // Refactor note: the uploads could travel as a list of their own instead of riding on quads.
-    // Only the last upload at each block is sent: all of them go in before any quad is drawn, so
-    // an earlier one at the same block is replaced before anything samples it, and the last ones
-    // keep their order. A field of quads paging two textures through one block in turn sent
-    // (copied and hashed) one texture a quad, a thousand a frame.
+    // Every quad's texture goes in before any quad is drawn. A texture's upload rides on the first
+    // quad that names it (frontend::particle_quads hands out the pool keys per frame, in pool
+    // order), but the quads are drawn back to front, so a quad drawn before that one would sample
+    // what the key held last frame. Only the last upload at each block is sent: an earlier one at
+    // the same block is replaced before anything samples it, and the last ones keep their order.
     std::vector<std::size_t> quad_uploads;
 
+    // Gather each quad's CLUT and pixel uploads, in list order.
     for (const EffectQuad& q :
          quads&& m_part != EffectPart::Opaque ? input.effects : std::span<const EffectQuad>{}) {
         // A complete texture/palette pair must exist before either is uploaded.
@@ -596,11 +606,14 @@ void EffectRenderer::draw_prepared(
     std::vector<bool> superseded(quad_uploads.size());
     std::unordered_set<std::uint32_t> later_blocks;
 
+    // Walking back, an upload is superseded when a later one goes to the same block.
     for (std::size_t i = quad_uploads.size(); i-- > 0;) {
         superseded[i] = !later_blocks.insert(input.effect_uploads[quad_uploads[i]].dbp).second;
     }
 
+    // Send the uploads that are not superseded, in list order.
     for (std::size_t i = 0; i < quad_uploads.size(); ++i) {
+        // An upload a later one replaces is not sent.
         if (!superseded[i]) {
             upload(input.effect_uploads[quad_uploads[i]]);
         }
@@ -613,6 +626,7 @@ void EffectRenderer::draw_prepared(
     set.reset();
     quad_indices = quads && m_quad_indices != 0;
 
+    // With indices, the quad stream starts at its own first vertex.
     if (quad_indices) {
         bind_vertex_stream(m_quad_vao, quads_from);
     }
@@ -626,10 +640,12 @@ void EffectRenderer::draw_prepared(
     const auto draw_quads = [&] {
         // Captured quad order preserves back-to-front blending across shader switches.
         for (const EffectQuad& q : quads ? input.effects : std::span<const EffectQuad>{}) {
+            // A quad that is not for this part is skipped.
             if (!draws(q, input)) {
                 continue;
             }
 
+            // An untextured quad without its shader cannot be drawn.
             if (q.untextured && m_untextured_shader.id() == 0) {
                 continue;
             }
@@ -681,6 +697,8 @@ void EffectRenderer::draw_prepared(
                 paired_quads += q.tbp == pair.second;
             }
 
+            // With indices, batches key only on the controls the draw reads, so more quads share
+            // one.
             if (quad_indices) {
                 normalize_quad_state(wanted.tex1, wanted.clamp, wanted.alpha);
             }
@@ -690,7 +708,8 @@ void EffectRenderer::draw_prepared(
             // Captured list registers override quad alpha testing and depth writes.
             if (q.registers && m_part != EffectPart::Opaque) {
                 // The list's TEST and ZBUF (EffectQuad::test, zbuf). An alpha test needs the shader
-                // that keeps it; without that shader the quad is drawn as before, every pixel, no Z.
+                // that keeps it; without that shader the quad is drawn as before, every pixel, no
+                // Z.
                 const gs::Test t = gs::Test::decode(q.test);
 
                 const bool testing =
@@ -716,6 +735,7 @@ void EffectRenderer::draw_prepared(
                 set.reset();
             }
 
+            // Count why the batch splits, for the stats gauges.
             if (batch.count > 0 && set) {
                 texture_splits +=
                     wanted.tex0 != set->tex0 || wanted.tbp != set->tbp || wanted.cbp != set->cbp;
@@ -730,12 +750,14 @@ void EffectRenderer::draw_prepared(
         flush();
     };
 
-    // Quad uploads are finished, so the texture set stays stable through every blend and TEST batch.
+    // Quad uploads are finished, so the texture set stays stable through every blend and TEST
+    // batch.
     if (quads_from < m_vertices.size() && !m_material && !enhanced_rendering_available()
         && !texture_pack::dumping()) {
         std::vector<RasterTexture> textures;
         std::set<std::tuple<std::uint64_t, std::uint32_t, std::uint32_t>> sources;
 
+        // Declare each texture the quads will sample, once each.
         for (const EffectQuad& quad : input.effects) {
             // A native quad's image is declared by its own texture, not by its zero words.
             if (quad.native) {
@@ -750,6 +772,7 @@ void EffectRenderer::draw_prepared(
 
             // A frame-copy quad samples the pass's native snapshot, declared as a texture read.
             if (quad.frame_copy) {
+                // Only a drawn quad, and only when the pass has a snapshot.
                 if (reads.frame_copy != 0 && draws(quad, input)) {
                     textures.push_back({reads.frame_copy});
                 }
@@ -757,11 +780,13 @@ void EffectRenderer::draw_prepared(
                 continue;
             }
 
+            // A quad not drawn, untextured or with a texture already declared adds nothing.
             if (!draws(quad, input) || quad.untextured
                 || !sources.emplace(quad.tex0, quad.tbp, quad.cbp).second) {
                 continue;
             }
 
+            // A panel the 2D renderer drew is its own texture.
             if (const unsigned panel = offscreen_texture(quad.tex0, quad.tbp)) {
                 textures.push_back({panel});
                 continue;
@@ -769,6 +794,7 @@ void EffectRenderer::draw_prepared(
 
             auto tex0 = gs::Tex0::decode(quad.tex0);
 
+            // A quad's own pool key replaces the TEX0 blocks.
             if (quad.tbp != 0) {
                 tex0.tbp0 = quad.tbp;
                 tex0.cbp = quad.cbp;
@@ -806,6 +832,7 @@ void EffectRenderer::draw_prepared(
 
     m_quads_near_cut = false;
 
+    // Leave the pair unit empty for the next renderer.
     if (pair_bound) {
         unbind_pair();
     }
@@ -815,6 +842,7 @@ void EffectRenderer::draw_prepared(
     stats::gauge("effect quads alpha tested", tested_quads);
     stats::gauge("effect quads on a pair's second texture", paired_quads);
 
+    // The batch split counts are only reported on Vulkan.
     if (quads && gl::is_vulkan()) {
         stats::gauge("effect quad texture splits", texture_splits);
         stats::gauge("effect quad sampler splits", sampler_splits);
@@ -833,10 +861,12 @@ void EffectRenderer::draw_prepared(
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
 
+    // Turn off what this pass turned on.
     if (cut) {
         glDisable(GL_CLIP_DISTANCE0);
     }
 
+    // The same for the depth clamp.
     if (clamp) {
         glDisable(GL_DEPTH_CLAMP);
     }

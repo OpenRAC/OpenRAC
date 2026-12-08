@@ -31,6 +31,7 @@ constexpr std::uint32_t tier_code(TfragTier tier) {
 bool TfragRenderer::init(RenderState& state, std::string& error) {
     (void)state;
 
+    // The shared world context comes first; without it there is nothing to draw with.
     if (!context().init(error)) {
         return false;
     }
@@ -54,6 +55,7 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
 
     Words slots;
 
+    // Pack each vertex slot for the slot buffer; a slot without a normal gets a zero word.
     for (const TfragSlot& s : data.slots) {
         const std::uint32_t normal =
             s.has_normal ? (s.azimuth | (std::uint32_t{s.elevation} << 8) | (1u << 16)) : 0u;
@@ -66,6 +68,7 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
 
     Words infos;
 
+    // Pack each vertex info record for the info buffer, padded to whole texels.
     for (const TfragVertexInfo& e : data.infos) {
         infos.f({e.s, e.t}).u({e.slot, tier_code(e.tier), e.parent1_info, e.parent2_slot, 0, 0});
     }
@@ -74,7 +77,9 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
 
     static constexpr std::array<Mesh::Attribute, 1> kAttributes{{{0, 2, GL_UNSIGNED_INT, true, 0}}};
 
+    // One mesh per batch, with the GS draws its texture and vertex alpha need.
     for (const TfragBatch& b : data.batches) {
+        // A batch that names a missing texture is bad data, so the load fails.
         if (b.texture >= m_textures.size() && !m_textures.empty()) {
             error = "tfrag batch names a texture past the table";
             unload();
@@ -85,6 +90,7 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
 
         vertices.reserve(b.vertices.size());
 
+        // Pack each vertex's tfrag, strip list and 12-bit TEX1 K into one word.
         for (const TfragVertex& v : b.vertices) {
             const auto k12 =
                 static_cast<std::uint32_t>(static_cast<std::uint16_t>(v.lod_k)) & 0xfffu;
@@ -110,6 +116,7 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
 }
 
 void TfragRenderer::unload() {
+    // Free each batch's GPU mesh before the list goes.
     for (Batch& b : m_batches) {
         b.mesh.release();
     }
@@ -121,6 +128,7 @@ void TfragRenderer::unload() {
 }
 
 void TfragRenderer::render(const FrameInput& input, RenderState& state) {
+    // No level is loaded.
     if (m_batches.empty()) {
         return;
     }
@@ -135,6 +143,7 @@ void TfragRenderer::render(const FrameInput& input, RenderState& state) {
     );
     m_frame_words.assign(m_tfrags.size() * 4, 0);
 
+    // Each tfrag's frame record: its draw mode and its light set.
     for (std::size_t i = 0; i < m_tfrags.size(); ++i) {
         m_frame_words[i * 4] = m_modes[i];
         m_frame_words[i * 4 + 1] =
@@ -158,6 +167,7 @@ void TfragRenderer::render(const FrameInput& input, RenderState& state) {
     glDisable(GL_CULL_FACE);
     const int max_level_uniform = m_shader.uniform("u_max_level");
 
+    // Draw each batch with its own texture and mip count.
     for (const Batch& b : m_batches) {
         const WorldTexture empty;
         const WorldTexture& t = b.texture < m_textures.size() ? m_textures[b.texture] : empty;
@@ -166,6 +176,7 @@ void TfragRenderer::render(const FrameInput& input, RenderState& state) {
         glUniform1f(max_level_uniform, static_cast<float>(t.mip_levels.size()));
         b.mesh.bind();
 
+        // A batch takes one or two GS passes to match the game's alpha test.
         for (const GsDraw& d : b.draws) {
             set_gs_draw(m_shader, d);
             b.mesh.draw();

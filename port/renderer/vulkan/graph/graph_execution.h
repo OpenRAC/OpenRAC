@@ -22,21 +22,29 @@ struct Program;
 class GraphImmediateWork;
 class GraphFixture;
 }  // namespace detail
-// Preserves valid incoming contents, or requires each imported range to be written before its first read.
+// Preserves valid incoming contents, or requires each imported range to be written before its first
+// read.
 enum class InitialContents : std::uint8_t {
+    // Contents already in the resource are kept and may be read.
     Preserve,
+    // Contents are undefined until a pass writes them.
     Discard
 };
 
 // Allows stable storage to reuse recorded shader visibility within the main command buffer.
 enum class BufferVisibility : std::uint8_t {
+    // Every read waits on a barrier.
     Conservative,
+    // Shader reads made visible earlier in the main command buffer are tracked and not waited on
+    // again.
     TrackShaderReads
 };
 
 // Combined shortlist kernels can capture metadata without declaring inactive sampler branches.
 enum class ComputeInputs : std::uint8_t {
+    // Every sampler and buffer the program reflects.
     All,
+    // Only the uniform blocks.
     UniformBlocks
 };
 
@@ -44,14 +52,20 @@ enum class ComputeInputs : std::uint8_t {
 // Callbacks record existing GL-shaped commands, without reallocating imports or submitting frames.
 class GraphExecution {
 public:
+    // Starts a recording, reusing the spare storage of an earlier one from the same call site
+    // `site`.
     explicit GraphExecution(std::source_location site = std::source_location::current());
+    // Puts the recording's storage back among the spares when it can be reused.
     ~GraphExecution();
     GraphExecution(const GraphExecution&) = delete;
     GraphExecution& operator=(const GraphExecution&) = delete;
+    // Moves the recording; the moved-from object holds none.
     GraphExecution(GraphExecution&&) noexcept;
+    // Moves the recording; the moved-from object holds none.
     GraphExecution& operator=(GraphExecution&&) noexcept;
 
-    // Imports a renderer texture's actual allocation and entry state, with an explicit contents policy.
+    // Imports a renderer texture's actual allocation and entry state, with an explicit contents
+    // policy.
     [[nodiscard]] Result<renderer::graph::ImageHandle> import_image(
         std::string_view name,
         unsigned texture,
@@ -69,7 +83,8 @@ public:
         InitialContents contents = InitialContents::Preserve,
         BufferVisibility visibility = BufferVisibility::Conservative
     );
-    // Imports a read-only storage, texel or uniform-buffer view, retaining its actual allocation offset.
+    // Imports a read-only storage, texel or uniform-buffer view, retaining its actual allocation
+    // offset.
     [[nodiscard]] Result<renderer::graph::BufferUse> read_buffer(
         std::string_view name,
         unsigned buffer,
@@ -80,8 +95,9 @@ public:
     [[nodiscard]] Result<renderer::graph::ImageUse> read_image(
         std::string_view name, unsigned texture, renderer::graph::Stage stages
     );
-    // Appends descriptor-matched input reads, without changing `pass` when capture fails.
-    // Storage accesses remain explicit; loose uniforms and immutable fallback descriptors stay backend-owned.
+    // Appends descriptor-matched input reads, without changing `pass` when capture fails. Storage
+    // accesses remain explicit; loose uniforms and immutable fallback descriptors stay
+    // backend-owned.
     [[nodiscard]] Result<void> capture_compute_reads(
         renderer::graph::Pass& pass, ComputeInputs inputs = ComputeInputs::All
     );
@@ -97,13 +113,14 @@ public:
     );
     // Appends one ordered declaration; exports have no callback.
     void add_pass(renderer::graph::Pass pass);
+    // Returns an empty pass declaration named `name` for this graph.
     [[nodiscard]] renderer::graph::Pass make_pass(std::string_view name);
     // Registers an owned command buffer. Its declarations are checked before compilation.
     [[nodiscard]] Result<void> add_pass(
         renderer::graph::Pass pass, renderer::graph::CommandBuffer commands
     );
-    // Compiles all accesses before recording; invokes each work pass's callback synchronously.
-    // Once recording starts, this object is single-use even on failure; validation invokes no callback.
+    // Compiles all accesses before recording; invokes each work pass's callback synchronously. Once
+    // recording starts, this object is single-use even on failure; validation invokes no callback.
     // A null import policy compiles into reusable storage without caching the plan.
     [[nodiscard]] Result<void> run(
         const std::function<void(unsigned)>& record = {},
@@ -113,21 +130,27 @@ public:
     // Compiles changing declarations into the recording's reusable plan storage.
     [[nodiscard]] Result<void> run_uncached(const std::function<void(unsigned)>& record = {});
 
-    // Records prepared native or raster commands; captured bindings must outlive the enclosing chain.
+    // Records prepared native or raster commands; captured bindings must outlive the enclosing
+    // chain.
     [[nodiscard]] Result<void> run_prepared(
         const std::function<void(unsigned)>& record,
         renderer::graph::PlanCache::Imports imports = renderer::graph::PlanCache::Imports::Exact
     );
+    // Runs a prepared callback that takes no pass index; same as the indexed overload otherwise.
     [[nodiscard]] Result<void> run_prepared(const std::function<void()>& record);
-    // Freezes raster uniform values and framebuffer attachments before later setup can overwrite them.
+    // Freezes raster uniform values and framebuffer attachments before later setup can overwrite
+    // them.
     [[nodiscard]] Result<void> run_raster(const std::function<void(unsigned)>& record);
-    // Records ordered bucket work, inheriting and publishing the previous ordered callback's GL state.
+    // Records ordered bucket work, inheriting and publishing the previous ordered callback's GL
+    // state.
     [[nodiscard]] Result<void> run_ordered(const std::function<void()>& record);
 
 private:
     friend class detail::SurfaceBatch;
     friend class detail::GraphImmediateWork;
     friend class detail::GraphFixture;
+    // Adds a pass whose compute dispatch was prepared ahead. An error when the pass names resources
+    // of another graph or does not match the dispatch.
     [[nodiscard]] Result<void> add_dispatch_pass(
         renderer::graph::Pass pass, detail::PreparedDispatch packet
     );
@@ -137,28 +160,39 @@ private:
         const renderer::graph::PlannedPass& pass,
         const std::function<void(unsigned)>& record
     );
+    // Records every pass of `plan` that is not culled, with its barriers. `coupled_layouts` is true
+    // when a depth-stencil image is bound, so its two aspects move layout together.
     [[nodiscard]] Result<void> record_plan(
         const renderer::graph::Plan& plan,
         const std::function<void(unsigned)>& record,
         bool coupled_layouts
     );
+    // Checks each transfer command without recording it.
     [[nodiscard]] Result<void> validate_commands(const renderer::graph::CommandBuffer& commands);
+    // Records each transfer command; the first failure stops it.
     [[nodiscard]] Result<void> execute(const renderer::graph::CommandBuffer& commands);
+    // Checks one transfer command and, when `encode` is true, records it.
     [[nodiscard]] Result<void> transfer_command(
         const renderer::graph::Command& command, bool encode
     );
+    // Checks a whole-image copy or resolve and, when `encode` is true, records it.
     [[nodiscard]] Result<void> transfer_full_image(
         const renderer::graph::FullImageTransfer& transfer, bool encode
     );
+    // Checks a graph blit and, when `encode` is true, records it.
     [[nodiscard]] Result<void> transfer_image_blit(
         const renderer::graph::ImageBlit& blit, bool encode
     );
+    // Checks a buffer to image copy and, when `encode` is true, records it.
     [[nodiscard]] Result<void> transfer_buffer_to_image(
         const renderer::graph::BufferToImageCopy& copy, bool encode
     );
+    // Checks a buffer copy and, when `encode` is true, records it.
     [[nodiscard]] Result<void> transfer_buffer(
         const renderer::graph::BufferCopy& copy, bool encode
     );
+    // Adds the bound program's uniform, sampler and, for graphics, storage reads to `pass`, read by
+    // `stages`. `pass` is left as it was when a capture fails.
     [[nodiscard]] Result<void> capture_shader_reads(
         renderer::graph::Pass& pass, renderer::graph::Stage stages, ComputeInputs inputs
     );
@@ -176,6 +210,7 @@ private:
     );
     // Owns declarations and borrowed allocation bindings until this synchronous recording ends.
     struct Recording;
+    // The declarations and bindings of this recording; null after a move.
     std::unique_ptr<Recording> m_recording;
 };
 }  // namespace openrac::vkgl

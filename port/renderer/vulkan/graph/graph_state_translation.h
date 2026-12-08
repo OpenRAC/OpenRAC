@@ -14,10 +14,13 @@ namespace openrac::vkgl::detail {
 [[nodiscard]] Result<renderer::graph::State> imported_state(VkImageLayout layout);
 // Combined scopes retain every participating stage and access type.
 VkPipelineStageFlags stages_of(renderer::graph::Stage stages);
+// Returns the Vulkan access flags of `state`; buffer reads and writes depend on `kind`. The
+// present layout has none.
 VkAccessFlags access_of(
     renderer::graph::State state,
     renderer::graph::BufferKind kind = renderer::graph::BufferKind::Data
 );
+// Returns the Vulkan image layout of a graph layout. Throws for the buffer layout.
 VkImageLayout layout_of(renderer::graph::Layout layout);
 // Depth resolves use attachment stages; other copies use transfer stages.
 [[nodiscard]] renderer::graph::State attachment_copy_state(

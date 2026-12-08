@@ -50,10 +50,12 @@ TieLodPick tie_lod(float depth, const std::array<float, 3>& distances) {
         return fixed(0);
     }
 
+    // Beyond the far distance: LOD 2, no morph.
     if (negative(df)) {
         return fixed(2);
     }
 
+    // Between near and mid: LOD 0 morphing toward LOD 1; else LOD 1 morphing toward LOD 2.
     if (!negative(dm)) {
         return morph(0, vu::sub(0, dn), vu::sub(mid, near));
     }
@@ -64,10 +66,12 @@ TieLodPick tie_lod(float depth, const std::array<float, 3>& distances) {
 std::optional<float> tie_cull(
     const Vec3& p, float radius, float draw_distance, float tan_x, float tan_y
 ) {
+    // A draw distance of exactly zero hides the tie.
     if (vu::bits(draw_distance) == 0) {
         return std::nullopt;
     }
 
+    // Cull a sphere beyond the draw distance or wholly in front of the near plane.
     if ((draw_distance - radius) - (p[2] - radius) < 0.0f
         || kNear / kUnits - (p[2] + radius) >= 0.0f) {
         return std::nullopt;
@@ -76,6 +80,7 @@ std::optional<float> tie_cull(
     const float kx = std::sqrt(1.0f + tan_x * tan_x);
     const float ky = std::sqrt(1.0f + tan_y * tan_y);
 
+    // Cull a sphere wholly outside a side plane of the view.
     if (tan_x * p[2] - (std::fabs(p[0]) - radius * kx) < 0.0f
         || tan_y * p[2] - (std::fabs(p[1]) - radius * ky) < 0.0f) {
         return std::nullopt;
@@ -95,6 +100,7 @@ std::array<std::uint32_t, 4> tie_record(
 ) {
     const auto depth = tie_cull(camera_centre, radius, draw_distance, tan_x, tan_y);
 
+    // A culled tie gets the culled record and no LOD.
     if (!depth) {
         return {kTieCulled, 0, 0, 0};
     }

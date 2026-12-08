@@ -6,6 +6,7 @@
 #pragma once
 
 namespace openrac::shader_sources::renderer_ui_touch_overlay {
+// The vertex shader of the on-screen pad.
 inline constexpr const char* kVertex = R"glsl(#version 410 core
 
 uniform vec4 box;     // the control's box in device coordinates: centre x, y, half width, half height
@@ -25,6 +26,7 @@ void main() {
 }
 
 )glsl";
+// The fragment shader of the on-screen pad.
 inline constexpr const char* kFragment = R"glsl(#version 410 core
 
 in vec2 v_at;

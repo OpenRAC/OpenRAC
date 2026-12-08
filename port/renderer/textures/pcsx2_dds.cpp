@@ -43,6 +43,7 @@ constexpr std::uint64_t kMostTexels = std::uint64_t{16} << 20;
 std::uint32_t le(const std::uint8_t* data, int bytes) {
     std::uint32_t value = 0;
 
+    // The value is little-endian: byte i holds bits 8i to 8i+7.
     for (int i = 0; i < bytes; ++i) {
         value |= std::uint32_t{data[i]} << (8 * i);
     }
@@ -92,6 +93,7 @@ std::optional<Header> read_header(std::istream& stream) {
 
     // A FourCC names the block format; DXT1, DXT3 and DXT5 are the ones PCSX2 writes.
     if (flags & kFourCcFlag) {
+        // Map each FourCC to its block format; any other FourCC is refused.
         if (fourcc == "DXT1") {
             header.format = BlockFormat::Bc1;
         } else if (fourcc == "DXT3") {
@@ -218,6 +220,7 @@ void decode_block(const std::uint8_t* data, BlockFormat format, Rgba8Image& imag
     const bool transparent = format == BlockFormat::Bc1 && three_colour(colour);
     std::array<Pixel, 4> colours{rgb565(first), rgb565(second), Pixel{}, Pixel{}};
 
+    // The third colour (and the fourth, below) is mixed from the two end colours, per channel.
     for (int c = 0; c < 3; ++c) {
         colours[2][c] = static_cast<std::uint8_t>(
             transparent ? (colours[0][c] + colours[1][c]) / 2
@@ -230,7 +233,10 @@ void decode_block(const std::uint8_t* data, BlockFormat format, Rgba8Image& imag
     const auto alphas = block_alphas(data, format);
     const auto colour_bits = le(colour + 4, 4);
 
+    // Each texel takes two bits of the index word, row by row; texels past the picture's edge are
+    // dropped.
     for (int dy = 0; dy < 4 && y + dy < image.height; ++dy) {
+        // Walk the texels of this row of the block.
         for (int dx = 0; dx < 4 && x + dx < image.width; ++dx) {
             const int i = dy * 4 + dx;
             auto pixel = colours[(colour_bits >> (2 * i)) & 3];
@@ -264,10 +270,13 @@ std::optional<Rgba8Image> read_rgba(std::istream& stream, const Header& header) 
     // A mask names one whole byte of the texel; a missing alpha mask reads as opaque (0x80).
     std::array<int, 4> channels{};
 
+    // Find which byte of each texel holds each channel, from the header's masks.
     for (std::size_t c = 0; c < channels.size(); ++c) {
         channels[c] = -1;
 
+        // A channel whose mask is not one whole byte stays -1, which the check below handles.
         for (int b = 0; b < 4; ++b) {
+            // This byte is the channel's when the mask covers exactly it.
             if (header.masks[c] == (0xffu << (8 * b))) {
                 channels[c] = b;
             }
@@ -294,7 +303,10 @@ std::optional<Rgba8Image> read_rgba(std::istream& stream, const Header& header) 
 
         auto* output = image.pixels.data() + y * stride;
 
+        // Copy each texel's channels to RGBA order; a channel the file lacks is filled with
+        // kGsOpaque.
         for (std::size_t x = 0; x < header.width; ++x) {
+            // Each of the four output channels comes from its own byte of the texel.
             for (std::size_t c = 0; c < channels.size(); ++c) {
                 output[x * 4 + c] = channels[c] < 0 ? kGsOpaque : row[x * 4 + channels[c]];
             }
@@ -374,14 +386,18 @@ bool double_block_alpha(CompressedImage& blocks) {
     constexpr std::size_t kBc3Block = 16;
     constexpr std::size_t kBc2AlphaBytes = 8;
 
+    // Each format keeps its alpha in its own form, so each is doubled its own way.
     switch (blocks.format) {
         // BC1's alpha is 0 or 255, which doubling and clamping leave as they are.
         case BlockFormat::Bc1:
             return true;
         // BC2: each four-bit alpha doubled and clamped to 15, the same as doubling its 0-255 value.
         case BlockFormat::Bc2:
+            // Every BC2 block of every mip level.
             for (auto& level : blocks.levels) {
+                // Step over the picture's blocks; a short tail is left as it is.
                 for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
+                    // The first eight bytes of a BC2 block are its sixteen 4-bit alphas.
                     for (std::size_t n = 0; n < kBc2AlphaBytes; ++n) {
                         const unsigned low = std::min(15u, (level[at + n] & 15u) * 2u);
                         const unsigned high = std::min(15u, (level[at + n] >> 4u) * 2u);
@@ -396,9 +412,13 @@ bool double_block_alpha(CompressedImage& blocks) {
         // block's mode; the steps between them land within 2 of the doubled decode. An end value
         // above 128 cannot be doubled in the block, so the picture is decoded instead.
         case BlockFormat::Bc3:
-            // Every end value is checked before any is changed, so a refused picture stays as it was.
+            // Every end value is checked before any is changed, so a refused picture stays as it
+            // was.
             for (const auto& level : blocks.levels) {
+                // Every BC3 block of every mip level.
                 for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
+                    // An end value past kMostDoubled cannot be doubled within a byte, so the
+                    // picture is refused.
                     if (level[at] > kMostDoubled || level[at + 1] > kMostDoubled) {
                         return false;
                     }
@@ -407,6 +427,7 @@ bool double_block_alpha(CompressedImage& blocks) {
 
             // The first two bytes of each block are its end values.
             for (auto& level : blocks.levels) {
+                // Every BC3 block of every mip level.
                 for (std::size_t at = 0; at + kBc3Block <= level.size(); at += kBc3Block) {
                     level[at] = static_cast<std::uint8_t>(std::min(255, level[at] * 2));
                     level[at + 1] = static_cast<std::uint8_t>(std::min(255, level[at + 1] * 2));
@@ -438,6 +459,7 @@ bool has_alpha_below(const CompressedImage& blocks, std::uint8_t limit) {
 
             // Texels past the picture's edge, in a block that overhangs it, are not counted.
             for (int dy = 0; dy < 4 && y * 4 + dy < blocks.height; ++dy) {
+                // Walk the texels of this row of the block.
                 for (int dx = 0; dx < 4 && x * 4 + dx < blocks.width; ++dx) {
                     below = below || alphas[dy * 4 + dx] < limit;
                 }
@@ -452,6 +474,7 @@ std::optional<Rgba8Image> load_dds(const std::filesystem::path& file) {
     std::ifstream stream(file, std::ios::binary);
     const auto header = read_header(stream);
 
+    // A file that is not a DDS the reader knows gives no picture.
     if (!header) {
         return std::nullopt;
     }
@@ -466,6 +489,7 @@ std::optional<Rgba8Image> load_dds(const std::filesystem::path& file) {
     first.levels = 1;
     const auto blocks = read_levels(stream, first);
 
+    // Levels that could not be read give no picture.
     if (!blocks) {
         return std::nullopt;
     }

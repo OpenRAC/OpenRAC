@@ -1,12 +1,13 @@
 # renderer/ui
 
-What the game programs draw over the game's picture with the renderer's GL (`renderer/gl/gl.h`): Dear
-ImGui's draw lists, the on-screen pad, the frame-rate counter, the CPU-made picture of the developer
-level menu, and the logo these show. Library `openrac_renderer_ui`,
-namespace `openrac::renderer::ui`. It holds the GL half of these overlays only: what they show and
-when (the debug overlay's panels, the pad's layout, the menu's levels and keys) stays with the
-program in `game/common` and `platform/`. The files came from `game/common` (restructure package
-P2-06), which keeps no GL call of these overlays.
+What the game programs draw over the game's picture with the renderer's GL (`renderer/gl/gl.h`):
+Dear ImGui's draw lists, the on-screen pad, the frame-rate counter, the CPU-made picture of the
+developer level menu, and the logo these show. Library `openrac_renderer_ui`, namespace
+`openrac::renderer::ui`; the mods' overlay pictures (`overlay_images.h`) are a library of their own,
+`openrac_overlay_images`, so the mods' interface builds without a window. It holds the GL half of
+these overlays only: what they show and when (the debug overlay's panels, the pad's layout, the
+menu's levels and keys) stays with the program in `game/common` and `platform/`, and `game/common`
+keeps no GL call of these overlays.
 
 ## Interface
 
@@ -21,6 +22,12 @@ P2-06), which keeps no GL call of these overlays.
 | [`overlay_draw.h`](overlay_draw.h) | `OverlayDraw`: those triangles blended over a framebuffer with the renderer's GL, so on OpenGL and on the Vulkan renderer's alike; `OverlayTextures`: the mods' pictures' textures, one set its draws share |
 | [`photo_look.h`](photo_look.h) | `photo_look::Look`, `apply`, `apply_to`, `release`: photo mode's lens blur, film filters, colours, screen light and crop bars, mixable for easing, one pass over a box of the window on every graphics backend |
 | [`photo_prints.h`](photo_prints.h) | `photo_prints::put`, `release`: the textures of photo mode's last photo and gallery |
+| [`backdrop_blur.h`](backdrop_blur.h) | `backdrop_blur::blur`, `release`: the window's picture halved and blurred, for the game menu to lie over |
+| [`menu_icons.h`](menu_icons.h) | `menu_icons::set`, `find`, `texture`, `release`: the mods' icons as two white cells of one texture, for the menu to draw beside a mod's row |
+| [`touch_icons.h`](touch_icons.h) | `touch_icons::add`, `cell`, `texture`, `release`: the on-screen pad's SVG icons drawn once into one texture with mipmaps |
+| [`overlay_images.h`](overlay_images.h) | `overlay_images::create`, `destroy`, `drop`, `find`: the RGBA pictures mods give for their overlay, kept in memory by id, each its owner's; no GL |
+| [`fps_counter_sample.h`](fps_counter_sample.h) | `fps_counter::FrameSample`: one averaging window of the counter, counting frames shown, not simulation ticks |
+| `*_sources.h` | the GLSL of the overlays' shaders, one header per drawer |
 | [`picture_blit.h`](picture_blit.h) | `PictureBlit`, `PictureView`, `PictureRect`: an RGBA8 picture made on the CPU, uploaded and blitted with nearest filtering into a rectangle of a framebuffer (the debug menu's level list, `game/common/debug_menu.cpp`) |
 
 ## Depends on
@@ -30,6 +37,7 @@ P2-06), which keeps no GL call of these overlays.
 - `common` (the log and asynchronous frame statistics).
 - Dear ImGui (`openrac_imgui`), privately: `imgui_gl.h` names only `ImDrawData`, by a forward
   declaration.
+- nanosvg (`openrac_nanosvg`), privately: `touch_icons.cpp` draws the pad's SVG icons with it.
 
 ## State and threads
 
@@ -51,13 +59,18 @@ game settings or wait for GPU results.
   user and holds its texture and read framebuffer until `release`; its destructor frees nothing,
   as the context may be gone by then.
 - Everything is called on the thread that holds the graphics context, the program's main thread,
-  with the context current.
+  with the context current. The one exception is `overlay_images`: its pictures sit behind a mutex,
+  as the mods' interface adds and takes them on any thread and `OverlayDraw` reads them on the
+  graphics thread.
 
 ## Errors
 
 - `imgui_gl::init` returns `false` and says why in its `std::string& error` when its program does
   not build; the debug overlay then logs a warning and stays off.
 - The touch overlay logs a warning and draws nothing when its shader does not build.
+- `overlay_images::create` returns 0 and sets its `Refusal` (`Bad`, `Full`) for a picture it
+  will not keep; `destroy` returns false for an id that is not the owner's.
+- `touch_icons::add` returns false, and keeps the icon as it was, for an SVG nanosvg cannot draw.
 - The other draws cannot fail; a GL error is the renderer's to report (`renderer/gl/gl_stats.h`).
 
 ## Configuration
@@ -75,11 +88,15 @@ debug menu's picture while the menu is open (`OPENRAC_DEVELOPER`, `OPENRAC_DEBUG
 | `touch_overlay`, `touch_overlay_es`, `touch_overlay_vulkan` | the pad's shader builds, nothing is drawn before the screen is touched, and a held button is drawn brighter than one let go |
 | `ui_overlay_list` | what mods draw, on the CPU: rectangles, text that keeps its shape, bad numbers left out, a level's point on the picture with a reversed-depth camera |
 | `overlay_draw`, `overlay_draw_es`, `overlay_draw_vulkan` | those triangles read back from a frame's kind of target: in place, the right way up, blended, the frame's alpha kept |
+| `logo` | the logo's mask: its size follows the height asked for, the mark alone is the logo's left part, the shapes are filled where the logo is solid and empty in its holes |
+| `overlay_images` | the mods' overlay pictures: copied, each its owner's, ids never given twice, the limits, an owner's let-go and unload |
+| `frame_counter` | `fps_counter::FrameSample`'s intervals from arithmetic, skipped simulation ticks and swap waits included |
 | `ui_canvas` | `Canvas` clips rectangles to the picture and blends them by alpha, and its text lights a glyph's pixels and nothing else, at a size, over lines |
 
-All of them but `ui_canvas` need a graphics context and report themselves skipped (exit 77) where none can be made.
-`fps_counter` and `PictureBlit` have no test of their own: what they draw is checked by the
-maintainers' regression comparison of the game programs
+The `imgui_gl`, `touch_overlay` and `overlay_draw` tests and their `_es` and `_vulkan` runs need a
+graphics context and report
+themselves skipped (exit 77) where none can be made. What `fps_counter` and `PictureBlit` draw has
+no test of its own: it is checked by the maintainers' regression comparison of the game programs
 ([docs/port/REGRESSION.md](../../../docs/port/REGRESSION.md)).
 
 ## Further reading

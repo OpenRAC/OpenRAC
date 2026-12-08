@@ -19,59 +19,59 @@ namespace openrac::renderer::ui::photo_look {
 
 // A filter: how a film stock or a colourist would treat the picture. Grade{} changes nothing.
 struct Grade {
-    std::array<float, 9> matrix{1, 0, 0, 0, 1, 0, 0, 0, 1};  // channel mix in linear light, rows
-    float contrast = 0.0f;                                   // the film curve: -1 to 1
-    float shoulder = 0.0f;                                   // 0 to 1: the whites rolled off
-    float saturation = 1.0f;                                 // a factor
-    float vibrance = 0.0f;                                   // the dull colours raised, 0 to 1
-    std::array<float, 3> lift{};                             // colour in the blacks
-    std::array<float, 3> gain{1, 1, 1};                      // colour on the whites
-    std::array<float, 3> shadow_tint{};                      // added to the dark tones
-    std::array<float, 3> high_tint{};                        // added to the bright tones
-    std::array<float, 4> greens_blues{};  // greens: hue shift, saturation; blues: the same
-    std::array<float, 2> oranges{};       // oranges (skin, Ratchet's fur): hue shift, saturation
-    float mono = 0.0f;                    // 0 colour to 1 black and white
-    std::array<float, 3> mono_weights{0.2126f, 0.7152f, 0.0722f};  // its channel weights
-    std::array<float, 3> mono_tone{1, 1, 1};                       // its toning colour
-    float posterize = 0.0f;                                        // a comic's few tones, 0 to 1
-    float halftone = 0.0f;                                         // print dots, 0 to 1
-    float ink = 0.0f;                                              // outlines in ink, 0 to 1
-    float halation = 0.0f;  // red light bleeding round highlights
-    std::array<float, 3> halation_colour{1.0f, 0.3f, 0.12f};
-    float diffusion = 0.0f;   // a soft mist filter, 0 to 1
-    float vignette = 0.0f;    // the filter's own, added to the player's
-    float grain = 0.0f;       // the filter's own, added to the player's
-    float grain_size = 1.0f;  // a factor
+    std::array<float, 9> matrix{1, 0, 0, 0, 1, 0, 0, 0, 1};  // Channel mix in linear light, rows.
+    float contrast = 0.0f;                                   // The film curve: -1 to 1.
+    float shoulder = 0.0f;                                   // 0 to 1: the whites rolled off.
+    float saturation = 1.0f;                                 // A factor.
+    float vibrance = 0.0f;                                   // The dull colours raised, 0 to 1.
+    std::array<float, 3> lift{};                             // Colour in the blacks.
+    std::array<float, 3> gain{1, 1, 1};                      // Colour on the whites.
+    std::array<float, 3> shadow_tint{};                      // Added to the dark tones.
+    std::array<float, 3> high_tint{};                        // Added to the bright tones.
+    std::array<float, 4> greens_blues{};  // Greens: hue shift, saturation; blues: the same.
+    std::array<float, 2> oranges{};       // Oranges (skin, Ratchet's fur): hue shift, saturation.
+    float mono = 0.0f;                    // 0 colour to 1 black and white.
+    std::array<float, 3> mono_weights{0.2126f, 0.7152f, 0.0722f};  // Its channel weights.
+    std::array<float, 3> mono_tone{1, 1, 1};                       // Its toning colour.
+    float posterize = 0.0f;                                        // A comic's few tones, 0 to 1.
+    float halftone = 0.0f;                                         // Print dots, 0 to 1.
+    float ink = 0.0f;                                              // Outlines in ink, 0 to 1.
+    float halation = 0.0f;  // Red light bleeding round highlights.
+    std::array<float, 3> halation_colour{1.0f, 0.3f, 0.12f};  // The colour of the halation.
+    float diffusion = 0.0f;                                   // A soft mist filter, 0 to 1.
+    float vignette = 0.0f;    // The filter's own, added to the player's.
+    float grain = 0.0f;       // The filter's own, added to the player's.
+    float grain_size = 1.0f;  // A factor.
 };
 
 // The look's settings. Each is neutral at its default: a Look{} changes nothing.
 struct Look {
-    float exposure = 0.0f;     // stops: +1 twice as bright
-    float contrast = 0.0f;     // -1 to 1
-    float highlights = 0.0f;   // -1 to 1: the bright tones
-    float shadows = 0.0f;      // -1 to 1: the dark tones
-    float saturation = 0.0f;   // -1 (grey) to 1
-    float temperature = 0.0f;  // -1 (blue) to 1 (orange)
-    float tint = 0.0f;         // -1 (green) to 1 (magenta)
-    Grade grade;               // the filter, already mixed by its strength
-    float isolate = 0.0f;      // 0 to 1: colour pop, the hue below kept and the rest grey
-    float isolate_hue = 0.0f;  // 0 to 1 round the colour wheel
-    float vignette = 0.0f;     // 0 to 1
-    float grain = 0.0f;        // 0 to 1
-    float sharpen = 0.0f;      // 0 to 1
-    float aberration = 0.0f;   // 0 to 1: colours split at the edges
-    float blur = 0.0f;         // 0 to 1: the lens blur's strength (0 off)
-    float blur_round = 0.0f;   // 0 a sharp band (tilt-shift) to 1 a sharp circle
-    float focus_size = 0.15f;  // the sharp band's or circle's half size, a share of the height
-    std::array<float, 2> focus{0.5f, 0.5f};  // the sharp point, picture units from the bottom left
-    float shade = 0.0f;                      // -1 to 1: the dark tones lifted or deepened
-    float light = 0.0f;                      // -1 to 1: the light's strength on the bright tones
-    std::array<float, 3> light_colour{1, 1, 1};  // the light's colour (white: the game's)
-    float light_angle = 0.0f;     // radians: where the wash comes from, 0 the right, turning up
-    float wash = 0.0f;            // 0 to 1: a soft light from that side
-    float glow = 0.0f;            // 0 to 1: the bright parts spread
-    std::array<float, 4> bars{};  // left, right, bottom, top: share of the picture cut
-    float seed = 0.0f;            // the grain's pattern
+    float exposure = 0.0f;     // Stops: +1 twice as bright.
+    float contrast = 0.0f;     // -1 to 1.
+    float highlights = 0.0f;   // -1 to 1: the bright tones.
+    float shadows = 0.0f;      // -1 to 1: the dark tones.
+    float saturation = 0.0f;   // -1 (grey) to 1.
+    float temperature = 0.0f;  // -1 (blue) to 1 (orange).
+    float tint = 0.0f;         // -1 (green) to 1 (magenta).
+    Grade grade;               // The filter, already mixed by its strength.
+    float isolate = 0.0f;      // 0 to 1: colour pop, the hue below kept and the rest grey.
+    float isolate_hue = 0.0f;  // 0 to 1 round the colour wheel.
+    float vignette = 0.0f;     // 0 to 1.
+    float grain = 0.0f;        // 0 to 1.
+    float sharpen = 0.0f;      // 0 to 1.
+    float aberration = 0.0f;   // 0 to 1: colours split at the edges.
+    float blur = 0.0f;         // 0 to 1: the lens blur's strength (0 off).
+    float blur_round = 0.0f;   // 0 a sharp band (tilt-shift) to 1 a sharp circle.
+    float focus_size = 0.15f;  // The sharp band's or circle's half size, a share of the height.
+    std::array<float, 2> focus{0.5f, 0.5f};  // The sharp point, picture units from the bottom left.
+    float shade = 0.0f;                      // -1 to 1: the dark tones lifted or deepened.
+    float light = 0.0f;                      // -1 to 1: the light's strength on the bright tones.
+    std::array<float, 3> light_colour{1, 1, 1};  // The light's colour (white: the game's).
+    float light_angle = 0.0f;     // Radians: where the wash comes from, 0 the right, turning up.
+    float wash = 0.0f;            // 0 to 1: a soft light from that side.
+    float glow = 0.0f;            // 0 to 1: the bright parts spread.
+    std::array<float, 4> bars{};  // Left, right, bottom, top: share of the picture cut.
+    float seed = 0.0f;            // The grain's pattern.
 };
 
 // `filter` mixed into Grade{} by `strength` (0 none, 1 all of it).
@@ -106,6 +106,7 @@ void apply_to(
     const Look& look
 );
 
+// Frees the look's GL objects (the context is current); the next apply makes them again.
 void release();
 
 }  // namespace openrac::renderer::ui::photo_look

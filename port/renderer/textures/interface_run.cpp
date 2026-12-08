@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The interface texture runs' code (interface_run.h): the noting while the game plays, each blob
+// kept by its key and hash rather than its bytes, and rebuild(), which converts a noted texture
+// again from bytes read off the player's disc.
 
 #include "renderer/textures/interface_run.h"
 
@@ -38,6 +42,7 @@ std::uint64_t field(std::uint64_t value, int at) {
 std::uint64_t keep(State& s, std::span<const std::uint8_t> bytes) {
     const std::uint64_t hash = blob_hash(bytes);
 
+    // Each blob is kept once, however many recipes name it.
     if (!s.blobs.contains(hash)) {
         s.blobs.emplace(hash, blob_key(bytes));
     }
@@ -54,6 +59,7 @@ Upload shape_of(const ImageUpload& upload, std::uint64_t blob) {
 }  // namespace
 
 std::string_view category_id(Category category) {
+    // The ids are the names run files use for each category.
     switch (category) {
         case Category::Font:
             return "font";
@@ -67,7 +73,9 @@ std::string_view category_id(Category category) {
 }
 
 std::optional<Category> parse_category(std::string_view id) {
+    // Look the id up among the categories that exist.
     for (const Category category : kCategories) {
+        // The first category with this id is the one.
         if (category_id(category) == id) {
             return category;
         }
@@ -93,6 +101,7 @@ BlobKey blob_key(std::span<const std::uint8_t> bytes) {
 
     key.size = bytes.size();
 
+    // A blob shorter than one window has no anchor or probes; its size alone describes it.
     if (bytes.size() < 8) {
         return key;
     }
@@ -101,6 +110,7 @@ BlobKey blob_key(std::span<const std::uint8_t> bytes) {
     int best = 0;
     const std::size_t last = std::min<std::size_t>(bytes.size() - 8, 4096);
 
+    // Try each window in the first 4 KB and keep the most varied one.
     for (std::size_t at = 0; at <= last; ++at) {
         std::array<std::uint8_t, 8> window{};
 
@@ -109,10 +119,12 @@ BlobKey blob_key(std::span<const std::uint8_t> bytes) {
         const int distinct =
             static_cast<int>(std::unique(window.begin(), window.end()) - window.begin());
 
+        // A window with more different bytes is a better anchor.
         if (distinct > best) {
             best = distinct;
             key.anchor_at = at;
 
+            // Eight different bytes is the most a window can have, so no later one can beat it.
             if (distinct == 8) {
                 break;
             }
@@ -121,6 +133,7 @@ BlobKey blob_key(std::span<const std::uint8_t> bytes) {
 
     std::memcpy(&key.anchor, bytes.data() + key.anchor_at, sizeof key.anchor);
 
+    // Read the probe windows spread over the whole blob.
     for (std::size_t n = 0; n < BlobKey::kProbes; ++n) {
         std::memcpy(&key.probes[n], bytes.data() + probe_at(bytes.size(), n), sizeof key.probes[n]);
     }
@@ -151,6 +164,7 @@ std::uint64_t note_pool(
     std::span<const PoolUpload> uploads,
     const ImageUpload* clut
 ) {
+    // Nothing is noted outside a recording run, nor for a conversion that made no picture.
     if (!recording() || image.pixels.empty()) {
         return 0;
     }
@@ -159,6 +173,7 @@ std::uint64_t note_pool(
     State& s = state();
     const std::lock_guard guard(s.lock);
 
+    // A texture already noted keeps its first recipe.
     if (s.recipes.contains(name)) {
         return name;
     }
@@ -184,7 +199,9 @@ std::uint64_t note_pool(
         return a.sequence < b.sequence;
     });
 
+    // Note the texture's uploads in the order the game sent them.
     for (const PoolUpload& u : ordered) {
+        // An entry with no upload has no bytes to note.
         if (u.upload == nullptr) {
             continue;
         }
@@ -197,6 +214,7 @@ std::uint64_t note_pool(
                        && had.y == shape.y;
             });
 
+        // The same bytes sent to the same place twice are noted once.
         if (!again) {
             recipe.uploads.push_back(shape);
         }
@@ -215,6 +233,7 @@ void note_indexed8(
     int height,
     const gs::Texa& texa
 ) {
+    // Nothing is noted outside a recording run, nor for a conversion that made no picture.
     if (!recording() || image.pixels.empty()) {
         return;
     }
@@ -223,6 +242,7 @@ void note_indexed8(
     State& s = state();
     const std::lock_guard guard(s.lock);
 
+    // A texture already noted keeps its first recipe.
     if (s.recipes.contains(name)) {
         return;
     }
@@ -246,6 +266,7 @@ void note_indexed8(
 }
 
 void mark_font(std::uint64_t name) {
+    // Nothing is marked outside a recording run, nor for a texture that has no name.
     if (!recording() || name == 0) {
         return;
     }
@@ -253,6 +274,7 @@ void mark_font(std::uint64_t name) {
     State& s = state();
     const std::lock_guard guard(s.lock);
 
+    // Only a pool texture already noted becomes a font; the others keep their category.
     if (auto found = s.recipes.find(name);
         found != s.recipes.end() && found->second.kind == Kind::Pool) {
         found->second.category = Category::Font;
@@ -275,10 +297,12 @@ Noted take() {
 std::optional<Rgba8Image> rebuild(const Recipe& recipe, const BlobSource& blobs) {
     const gs::Texa texa = gs::Texa::decode(recipe.texa);
 
+    // An 8-bit texture is rebuilt from its indices and palette alone, without a pool.
     if (recipe.kind == Kind::Indexed8) {
         const std::vector<std::uint8_t>* indices = blobs(recipe.indices);
         const std::vector<std::uint8_t>* palette = blobs(recipe.palette);
 
+        // Missing blobs, a size out of range or too few bytes for the size make no picture.
         if (indices == nullptr || palette == nullptr || recipe.width <= 0 || recipe.height <= 0
             || recipe.width > kMaxTextureSide || recipe.height > kMaxTextureSide
             || indices->size() < static_cast<std::size_t>(recipe.width)
@@ -293,6 +317,7 @@ std::optional<Rgba8Image> rebuild(const Recipe& recipe, const BlobSource& blobs)
         Rgba8Image image =
             convert_t8(*indices, recipe.width, recipe.height, colours, AlphaScale::Gs);
 
+        // A conversion that made no picture has nothing to give back.
         if (image.pixels.empty()) {
             return std::nullopt;
         }
@@ -305,9 +330,11 @@ std::optional<Rgba8Image> rebuild(const Recipe& recipe, const BlobSource& blobs)
 
     pool.set_noting(false);
 
+    // Replay every upload into the pool, as the game sent them.
     for (const Upload& u : recipe.uploads) {
         const std::vector<std::uint8_t>* bytes = blobs(u.blob);
 
+        // A blob the disc did not give back leaves the texture incomplete, so nothing is rebuilt.
         if (bytes == nullptr) {
             return std::nullopt;
         }
@@ -317,12 +344,14 @@ std::optional<Rgba8Image> rebuild(const Recipe& recipe, const BlobSource& blobs)
 
     gs::Tex0 tex0 = gs::Tex0::decode(recipe.tex0);
 
+    // A base the 14-bit TEX0 field cannot hold was kept on its own, and replaces the field here.
     if (recipe.tbp != 0) {
         tex0.tbp0 = recipe.tbp;
     }
 
     const TextureHandle h = pool.resolve(tex0, texa);
 
+    // A texture the pool could not resolve, or resolved to its placeholder, is not a rebuild.
     if (h == 0 || h == pool.placeholder()) {
         return std::nullopt;
     }

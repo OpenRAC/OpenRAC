@@ -28,6 +28,7 @@ namespace backend {
 );
 // Orders the bound graphics shader's shared read-only descriptors before subsequent draws.
 [[nodiscard]] Result<void> prepare_colour_reads(std::string_view name);
+// Orders the raster pass's geometry and texture reads before its draws.
 [[nodiscard]] Result<void> prepare_raster_reads(std::string_view name, RasterInputs inputs);
 // Declares the active depth attachment and, when requested, the normal target.
 [[nodiscard]] Result<void> record_surface_prepass(

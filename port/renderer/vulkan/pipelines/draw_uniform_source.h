@@ -8,6 +8,7 @@
 #include <string>
 
 namespace openrac::vkgl::shader_transforms {
+// Returns the uniform named by the vertex source's OPENRAC_DRAW_INT define, or an empty string.
 inline std::string draw_uniform_name(const std::string& vertex) {
     static const std::regex marker(R"(#define\s+OPENRAC_DRAW_INT\s+([A-Za-z_][A-Za-z_0-9]*))");
     std::smatch match;
@@ -21,6 +22,7 @@ inline std::optional<std::string> draw_uniform_source(
 ) {
     const std::regex declaration("uniform\\s+int\\s+" + name + R"(\s*;)");
 
+    // Only an int uniform the vertex stage declares and the fragment stage does not is moved.
     if (name.empty() || std::regex_search(fragment, declaration)
         || !std::regex_search(vertex, declaration)) {
         return std::nullopt;

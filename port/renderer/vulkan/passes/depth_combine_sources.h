@@ -6,6 +6,7 @@
 #pragma once
 
 namespace openrac::shader_sources::renderer_vulkan_passes_depth_combine {
+// The compute shader that combines the static and dynamic shadow depth into one image.
 inline constexpr const char* kCombine = R"(#version 450
 
 layout(local_size_x=8, local_size_y=8) in;
@@ -35,4 +36,4 @@ void main() {
 }
 
 )";
-}
+}  // namespace openrac::shader_sources::renderer_vulkan_passes_depth_combine

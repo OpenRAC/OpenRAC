@@ -61,6 +61,7 @@ void record_gl_transfer(graph::Graph& graph, graph::Pass pass, const std::functi
 void check_pixels(int width, int height, std::size_t bytes) {
     constexpr std::size_t kChannels = 4;
 
+    // The buffer must hold at least width x height RGBA8 pixels.
     if (width <= 0 || height <= 0
         || bytes / kChannels / static_cast<std::size_t>(width) < static_cast<std::size_t>(height)) {
         throw std::invalid_argument("invalid RGBA8 transfer extent or pixel buffer");
@@ -79,6 +80,7 @@ void upload_rgba8(unsigned texture, int width, int height, std::span<const std::
         );
     };
 
+    // Vulkan runs the upload as it is; GL records it as a graph transfer.
     if (gl::is_vulkan()) {
         emit();
         return;
@@ -175,6 +177,7 @@ void read_colour(unsigned framebuffer, int width, int height, std::span<std::uin
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     };
 
+    // Vulkan runs the read as it is; GL records it as a graph transfer.
     if (gl::is_vulkan()) {
         emit();
         return;

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Implements temporal_graph.h raster and blit phases on the existing recording, with synchronous SDK boundaries.
+// Implements temporal_graph.h raster and blit phases on the existing recording, with synchronous
+// SDK boundaries.
 #include "renderer/vulkan/graph/temporal_graph.h"
 
 #include <exception>
@@ -227,6 +228,7 @@ Result<void> temporal_chain(const std::function<void()>& prepare) {
 
     // Nested temporal work finishes before history state is committed.
     try {
+        // Outside a surface chain, the work runs in a new one.
         if (active() && !detail::collecting_surface_chain()) {
             return renderer::backend::run_surface_chain(prepare);
         }

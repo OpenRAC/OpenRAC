@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's depth blur of photo_dof.h: the focus pull into a 1x1 target, then the blur.
+
 #include "renderer/effects/photo_dof.h"
 
 #include <algorithm>
@@ -129,7 +132,7 @@ void PhotoDof::apply(
     m_focus_now = 1 - m_focus_now;
     m_focus_known = true;
 
-    // The blur: read from a copy, drawn to its own target, copied back (the picture's depth is read).
+    // The blur: read from a copy, drawn to its own target, copied back (reading the depth too).
     output.blit_to(m_copy.id(), output.width(), output.height());
     m_shader.use();
     glUniform4fv(m_shader.uniform("lens"), 1, lens);

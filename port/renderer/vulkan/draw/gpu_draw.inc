@@ -552,7 +552,8 @@ Result<renderer::graph::Plan> gpu_page_plan(const GpuPage& page, bool counters) 
     constexpr auto write = graph::Access::Write;
     const graph::BufferRange counts{0, page.groups.size() * sizeof(std::uint32_t)};
     // 120 bytes per candidate. The draws read only the prefix their counts give, but they bind the
-    // whole buffer and the cull writes through a whole-buffer binding, so the barrier covers it all.
+    // whole buffer and the cull writes through a whole-buffer binding, so the barrier covers it
+    // all.
     const graph::BufferRange visible{0, page.output.size};
     const auto draws = page.indirect_range();
     constexpr graph::BufferRange summary{
@@ -612,6 +613,8 @@ Result<renderer::graph::Plan> gpu_page_plan(const GpuPage& page, bool counters) 
     return builder.compile(graph::DeclarationRetention::Retain);
 }
 
+// Records into `command` the dispatch of pass `pass` of a page's plan, `groups` workgroups wide,
+// with the pass's pipeline and bindings.
 void gpu_page_dispatch(
     VkCommandBuffer command, const renderer::graph::Plan& plan, unsigned pass, unsigned groups
 ) {
@@ -709,7 +712,7 @@ void gpu_record() {
             }
             std::memcpy(input + command_at, page.commands.data(), commands * 16);
             std::memcpy(input + payload_at, page.payload.data(), page.payload.size() * 4);
-            // The header, groups, commands and payload just written into the mapped page.
+            // The header, groups, commands and payload written into the mapped page.
             g->submission.gpu_payload_bytes +=
                 std::uint64_t{payload_at} * 4 + page.payload.size() * 4;
             page.descriptors = allocate_set(g->gpu.set_layout);

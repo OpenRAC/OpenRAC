@@ -29,6 +29,7 @@ bool collecting_surface_chain() {
 
 SurfaceDepthScratch lease_surface_depth(unsigned source, std::array<int, 2> size) {
 #if defined(OPENRAC_VULKAN)
+    // Only Vulkan leases scratch targets; GL gets an empty lease.
     if (gl::is_vulkan()) {
         return backend::lease_surface_depth(source, size);
     }
@@ -44,6 +45,7 @@ SurfaceRefractionScratch lease_surface_refraction(
     unsigned source, std::array<int, 2> size, bool with_colour
 ) {
 #if defined(OPENRAC_VULKAN)
+    // Only Vulkan leases scratch targets; GL gets an empty lease.
     if (gl::is_vulkan()) {
         return backend::lease_surface_refraction(source, size, with_colour);
     }

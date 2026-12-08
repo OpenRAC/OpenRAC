@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The PCSX2 texture pack's code (pcsx2_pack.h): reading the pack's names as PCSX2 writes them
+// (GSTextureReplacements.cpp), hashing a texture the same way to find its picture, reading DDS (PNG
+// through the caller's loader), and the cache, sized from the device's memory, with its reader
+// threads.
 
 #include "renderer/textures/pcsx2_pack.h"
 
@@ -53,6 +58,7 @@ std::string path_text(const fs::path& path) {
 }
 
 std::string lowercase(std::string value) {
+    // Lower each character on its own; file names are compared without case.
     for (char& c : value) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
@@ -155,6 +161,7 @@ void add_crop(
         crop.right = 1 << tw;
     }
 
+    // The same for the rows.
     if (crop.top == 0 && crop.bottom == 0) {
         crop.bottom = 1 << th;
     }
@@ -492,6 +499,7 @@ std::atomic<bool> blocks_taken{false};
 // Doubles the alpha of `picture`, clamped at 255 (AlphaScale::Full): the pack's pictures keep the
 // GS scale, where 0x80 is opaque.
 void double_alpha(Rgba8Image& picture) {
+    // The alpha byte is the fourth of each texel.
     for (std::size_t a = 3; a < picture.pixels.size(); a += 4) {
         picture.pixels[a] = static_cast<std::uint8_t>(std::min(255, picture.pixels[a] * 2));
     }
@@ -506,6 +514,8 @@ std::atomic<bool> told_one_level{false};
 std::optional<Picture> dds_blocks(const fs::path& path, AlphaScale alpha) {
     auto blocks = read_dds_blocks(path);
 
+    // A file that cannot be read as DDS blocks gives nothing, and the caller decodes it another
+    // way.
     if (!blocks) {
         return std::nullopt;
     }
@@ -517,6 +527,8 @@ std::optional<Picture> dds_blocks(const fs::path& path, AlphaScale alpha) {
         );
     }
 
+    // At GS scale the blocks are kept as they are; at full scale only when their alpha could be
+    // doubled.
     if (alpha != AlphaScale::Full || double_block_alpha(*blocks)) {
         return Picture{nullptr, std::make_shared<const CompressedImage>(std::move(*blocks))};
     }
@@ -539,7 +551,9 @@ Picture load(const fs::path& path, AlphaScale alpha) {
     pictures_read.fetch_add(1, std::memory_order_relaxed);
     const bool dds = lowercase(path_text(path.extension())) == ".dds";
 
+    // With blocks wanted, a DDS is kept as its blocks when it can be.
     if (dds && blocks_taken.load(std::memory_order_relaxed)) {
+        // Blocks that do not fit fall through to the RGBA8 read below.
         if (auto picture = dds_blocks(path, alpha)) {
             return *picture;
         }
@@ -547,10 +561,12 @@ Picture load(const fs::path& path, AlphaScale alpha) {
 
     auto image = dds ? load_dds(path) : read_png ? read_png(path) : std::nullopt;
 
+    // A file that could not be read, or has no texels, gives an empty picture.
     if (!image || image->pixels.empty()) {
         return {};
     }
 
+    // The file's alpha is GS scale (0x80 opaque); a full-scale caller wants it doubled.
     if (alpha == AlphaScale::Full) {
         double_alpha(*image);
     }
@@ -613,10 +629,13 @@ std::string cache_key(const fs::path& path, AlphaScale alpha) {
 // Drops the least recently used pictures not held until `bytes` more fit the limit, or only held
 // ones are left. Called with cache_lock held.
 void make_room(std::size_t bytes) {
+    // Drop one picture per pass until the new one fits.
     while (cached_bytes + bytes > cache_limit) {
         auto oldest = cached_pictures.end();
 
+        // Find the least recently used picture that no loading level holds.
         for (auto it = cached_pictures.begin(); it != cached_pictures.end(); ++it) {
+            // A held picture is skipped; of the rest, the one used longest ago wins.
             if (!it->second.held
                 && (oldest == cached_pictures.end() || it->second.used < oldest->second.used)) {
                 oldest = it;
@@ -629,6 +648,7 @@ void make_room(std::size_t bytes) {
             return;
         }
 
+        // The warning is logged once per pack.
         if (!told_full) {
             told_full = true;
             log::warn(
@@ -652,6 +672,7 @@ Picture read_cached(const fs::path& path, AlphaScale alpha, Hold hold = Hold::No
     {
         const std::lock_guard guard(cache_lock);
 
+        // A cached picture is marked used now, and held when this caller holds it.
         if (const auto found = cached_pictures.find(key); found != cached_pictures.end()) {
             found->second.used = ++cached_uses;
             found->second.held = found->second.held || held;
@@ -662,6 +683,7 @@ Picture read_cached(const fs::path& path, AlphaScale alpha, Hold hold = Hold::No
     }
     auto picture = load(path, alpha);
 
+    // A file that cannot be read is not cached.
     if (!picture) {
         return {};
     }
@@ -678,6 +700,7 @@ Picture read_cached(const fs::path& path, AlphaScale alpha, Hold hold = Hold::No
     const auto [found, added] =
         cached_pictures.try_emplace(key, CachedPicture{picture, bytes, ++cached_uses, held});
 
+    // Only a new entry adds to the total; another reader may have cached the same picture first.
     if (added) {
         cached_bytes += bytes;
     }
@@ -688,6 +711,7 @@ Picture read_cached(const fs::path& path, AlphaScale alpha, Hold hold = Hold::No
 Picture cached_only(const std::string& key) {
     const std::lock_guard guard(cache_lock);
 
+    // A cached picture is marked used now.
     if (const auto found = cached_pictures.find(key); found != cached_pictures.end()) {
         found->second.used = ++cached_uses;
         return found->second.picture;
@@ -702,6 +726,7 @@ Picture cached_only(const std::string& key) {
 std::shared_ptr<const Rgba8Image> texels(
     const fs::path& path, AlphaScale alpha, const Picture& picture
 ) {
+    // Texels the picture already has, or no blocks to decode, are given back as they are.
     if (picture.image != nullptr || picture.blocks == nullptr) {
         return picture.image;
     }
@@ -734,6 +759,7 @@ public:
     Picture get(const fs::path& path, AlphaScale alpha, bool& pending) {
         const std::string key = cache_key(path, alpha);
 
+        // A picture already cached needs no read.
         if (auto found = cached_only(key)) {
             return found;
         }
@@ -741,10 +767,12 @@ public:
         {
             const std::lock_guard guard(m_lock);
 
+            // A picture that failed once is not read again.
             if (m_failed.contains(key)) {
                 return {};
             }
 
+            // Queue a picture once, however many textures ask for it.
             if (m_wanted.insert(key).second) {
                 m_urgent.push_back({path, alpha, key});
             }
@@ -786,6 +814,7 @@ public:
         }
         m_wake.notify_all();
 
+        // Wait for each reader to finish its picture.
         for (JoiningThread& thread : m_threads) {
             thread.join();
         }
@@ -812,6 +841,7 @@ private:
         if (!m_started) {
             m_started = true;
 
+            // The readers start on the first request, not before.
             for (unsigned n = 0; n < kReaders; ++n) {
                 m_threads.emplace_back([this] { run(); });
             }
@@ -819,6 +849,7 @@ private:
     }
 
     void run() {
+        // Each reader takes one job per pass, and returns once stop() is called.
         for (;;) {
             Job job;
             bool urgent = false;
@@ -829,10 +860,12 @@ private:
                     return m_stop || !m_urgent.empty() || (precaching && m_next < m_ahead.size());
                 });
 
+                // stop() ends the reader here, after the picture it was reading.
                 if (m_stop) {
                     return;
                 }
 
+                // The pictures the game waits for come before the precache list.
                 if (!m_urgent.empty()) {
                     job = std::move(m_urgent.front());
                     m_urgent.pop_front();
@@ -843,6 +876,7 @@ private:
                 }
             }
 
+            // Precaching stops once the cache is nearly full; the rest of its list is dropped.
             if (!urgent && !room_left()) {
                 const std::lock_guard guard(m_lock);
 
@@ -854,6 +888,7 @@ private:
                             || static_cast<bool>(read_cached(job.path, job.alpha));
             const std::lock_guard guard(m_lock);
 
+            // A picture that could not be read is remembered so it is not asked for again.
             if (!ok) {
                 m_failed.insert(job.key);
             }
@@ -865,6 +900,8 @@ private:
 
             m_dirty = m_wanted.erase(job.key) != 0 || m_dirty;
 
+            // Bump the version when a waited-for picture arrived, at most every 50 ms during a
+            // burst.
             if (m_dirty
                 && (m_urgent.empty() || now - m_last_bump >= std::chrono::milliseconds(50))) {
                 m_version.fetch_add(1, std::memory_order_relaxed);
@@ -902,6 +939,7 @@ Loader loader;
 // A picture for a texture: read now, or (with `pending`, when loading in the background is on)
 // queued, and empty until it is ready.
 Picture picture_for(const fs::path& path, AlphaScale alpha, bool* pending, Hold hold = Hold::No) {
+    // A caller that can wait gets the picture from the background readers when they are on.
     if (pending != nullptr && async_loading) {
         return loader.get(path, alpha, *pending);
     }
@@ -910,6 +948,7 @@ Picture picture_for(const fs::path& path, AlphaScale alpha, bool* pending, Hold 
 }
 
 const std::vector<Crop>* crops_for(const gs::Tex0& tex0, std::span<const std::uint32_t> palette) {
+    // Cropped replacements exist only for 8-bit indexed textures with a full 256-colour palette.
     if (tex0.psm != gs::kPsmt8 || palette.size() != 256) {
         return nullptr;
     }
@@ -943,7 +982,9 @@ std::uint64_t atlas_generation = 0;
 std::shared_ptr<const Rgba8Image> composed_atlas(std::uint64_t key) {
     const std::lock_guard guard(atlas_lock);
 
+    // Look for an atlas composed earlier from the same inputs.
     for (auto& atlas : composed_atlases) {
+        // A match is marked used now, so the oldest atlas is the one dropped.
         if (atlas.key == key) {
             atlas.used = ++atlas_uses;
             return atlas.image;
@@ -958,10 +999,12 @@ void keep_atlas(
 ) {
     const std::lock_guard guard(atlas_lock);
 
+    // An atlas composed for a pack that has changed since is not kept.
     if (generation != atlas_generation) {
         return;
     }
 
+    // Make room by dropping the least recently used atlas.
     if (composed_atlases.size() >= kAtlasesKept) {
         composed_atlases.erase(
             std::ranges::min_element(composed_atlases, {}, &ComposedAtlas::used)
@@ -985,10 +1028,12 @@ void blit_scaled(
 ) {
     std::vector<int> columns(static_cast<std::size_t>(width));
 
+    // Work out the source column of each destination column once.
     for (int i = 0; i < width; ++i) {
         columns[i] = static_cast<int>(std::int64_t{i} * picture.width / width);
     }
 
+    // Copy each destination row from its nearest source row.
     for (int row = 0; row < height; ++row) {
         const int from = static_cast<int>(std::int64_t{row} * picture.height / height);
 
@@ -998,6 +1043,7 @@ void blit_scaled(
             atlas.pixels.data()
             + (static_cast<std::size_t>(y + row) * atlas.width + static_cast<std::size_t>(x)) * 4;
 
+        // Copy each texel from its source column.
         for (int i = 0; i < width; ++i) {
             std::memcpy(
                 out + static_cast<std::size_t>(i) * 4,
@@ -1012,6 +1058,7 @@ void blit_scaled(
 std::atomic<bool> told_first_use{false};
 
 void note_use() {
+    // Log the first replacement once per pack.
     if (!told_first_use.exchange(true, std::memory_order_relaxed)) {
         log::info("PCSX2 texture pack: first texture replaced");
     }
@@ -1023,7 +1070,8 @@ void configure(const fs::path& replacements, LoadPng load_png) {
     read_png = load_png;
     loader.reset();
     {
-        // Clear the cache before clearing the files and crops, so that any cached pictures are not kept around after the pack is cleared.
+        // Clear the cache before clearing the files and crops, so that any cached pictures are not
+        // kept around after the pack is cleared.
         const std::lock_guard guard(cache_lock);
         cached_pictures.clear();
         cached_bytes = 0;
@@ -1040,17 +1088,20 @@ void configure(const fs::path& replacements, LoadPng load_png) {
     region_sizes.clear();
     told_first_use = false;
 
+    // No folder configured means no pack.
     if (replacements.empty()) {
         return;
     }
 
     std::error_code error;
 
+    // A folder that cannot be read leaves the pack empty, with a warning.
     if (!fs::is_directory(replacements, error)) {
         log::warn("PCSX2 texture pack {}: the folder cannot be read", path_text(replacements));
         return;
     }
 
+    // Walk the whole folder tree, skipping what cannot be read.
     for (fs::recursive_directory_iterator
              it(replacements, fs::directory_options::skip_permission_denied, error),
          end;
@@ -1059,25 +1110,31 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         const auto& path = it->path();
         const auto ext = lowercase(path_text(path.extension()));
 
+        // Only regular .dds and .png files can be replacements.
         if ((ext != ".dds" && ext != ".png") || !it->is_regular_file(error)) {
             continue;
         }
 
+        // A name that parses as a PCSX2 key is a replacement; other files are ignored.
         if (auto name = parse_key(path_text(path.stem()), path)) {
             auto [found, inserted] = files.try_emplace(*name, path);
 
+            // Two files for the same key: the first by path wins, so the choice does not depend on
+            // the walk.
             if (!inserted && path < found->second) {
                 found->second = path;
             }
         }
     }
 
+    // Precache the whole pack in the background when asked and when loading is in the background.
     if (precaching && async_loading && !files.empty()) {
         // Smallest files first: most pictures fit the cache that way.
         std::vector<std::pair<std::uintmax_t, fs::path>> sized;
 
         sized.reserve(files.size());
 
+        // Pair each file with its size; one whose size cannot be read sorts last.
         for (const auto& [name, file] : files) {
             std::error_code ignored;
 
@@ -1089,6 +1146,7 @@ void configure(const fs::path& replacements, LoadPng load_png) {
 
         list.reserve(sized.size());
 
+        // Keep only the paths, in that order.
         for (auto& [size, file] : sized) {
             list.push_back(std::move(file));
         }
@@ -1098,6 +1156,7 @@ void configure(const fs::path& replacements, LoadPng load_png) {
 
     std::size_t crop_count = 0;
 
+    // Order each group's crops and count them.
     for (auto& [group, entries] : crops) {
         // Shared one-texel margins belong to the next cell, where that cell starts.
         std::ranges::sort(entries, {}, [](const Crop& crop) {
@@ -1106,6 +1165,7 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         crop_count += entries.size();
     }
 
+    // Log the pack's size only when it has anything in it.
     if (!files.empty() || crop_count) {
         log::info(
             "PCSX2 texture pack {}: {} indexed replacements, {} cropped",
@@ -1223,6 +1283,7 @@ std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high) {
     const auto across = static_cast<unsigned>(width);
     const auto down = static_cast<unsigned>(height);
 
+    // PCSX2 names textures only up to the largest side and in powers of two.
     if (!enabled() || across > kMaxTextureSide || down > kMaxTextureSide
         || !std::has_single_bit(across) || !std::has_single_bit(down)) {
         return std::nullopt;
@@ -1259,6 +1320,7 @@ bool take(
         return true;
     }
 
+    // Texels are copied into the image.
     if (picture.image != nullptr) {
         image = *picture.image;
         return true;
@@ -1298,12 +1360,14 @@ bool may_have_crops(const gs::Tex0& tex0) {
 std::array<int, 2> crop_extent(const gs::Tex0& tex0, std::span<const std::uint32_t> palette) {
     const auto* entries = crops_for(tex0, palette);
 
+    // No crops for this texture leaves its extent as it is.
     if (!entries) {
         return {};
     }
 
     std::array extent{tex0.width(), tex0.height()};
 
+    // The extent grows to hold every crop.
     for (const auto& crop : *entries) {
         extent[0] = std::max(extent[0], crop.right);
         extent[1] = std::max(extent[1], crop.bottom);
@@ -1324,6 +1388,8 @@ bool replace_crops(
 
     const auto [width, height] = extent;
 
+    // No crops, an extent smaller than the texture, a raster of the wrong size or no picture:
+    // nothing is replaced.
     if (!entries || width < tex0.width() || height < tex0.height()
         || raster.size() != static_cast<std::size_t>(width) * height || image.pixels.empty()) {
         return false;
@@ -1343,6 +1409,7 @@ bool replace_crops(
     XXH3_64bits_update(&state, image.pixels.data(), image.pixels.size());
     const std::uint64_t atlas_key = XXH3_64bits_digest(&state);
 
+    // An atlas composed earlier from the same inputs is used as it is.
     if (auto found = composed_atlas(atlas_key)) {
         image = *found;
         note_use();
@@ -1367,7 +1434,9 @@ bool replace_crops(
     std::vector<Match> matches;
     bool waiting = false;
 
+    // Match each crop against the texture's indices.
     for (const auto& crop : *entries) {
+        // A crop past the texture's extent cannot match.
         if (crop.right > width || crop.bottom > height) {
             continue;
         }
@@ -1378,10 +1447,12 @@ bool replace_crops(
 
         XXH3_64bits_reset(&hash);
 
+        // Hash the crop's rows of indices.
         for (int y = crop.top; y < crop.bottom; ++y) {
             XXH3_64bits_update(&hash, raster.data() + y * width + crop.left, w);
         }
 
+        // Indices that differ from the crop's hash are another texture's.
         if (XXH3_64bits_digest(&hash) != crop.hash) {
             continue;
         }
@@ -1395,11 +1466,13 @@ bool replace_crops(
         );
         waiting = waiting || later;
 
+        // Only a picture that was read is used.
         if (picture) {
             matches.push_back({&crop, std::move(picture)});
         }
     }
 
+    // Some picture is still being read: the original is drawn and the caller asks again.
     if (waiting) {
         *pending = true;
         return false;
@@ -1408,14 +1481,18 @@ bool replace_crops(
     Rgba8Image atlas;
     int scale_x = 0, scale_y = 0;
 
+    // Draw each matched picture into the atlas over its crop.
     for (const auto& [crop, picture] : matches) {
         const int w = crop->right - crop->left;
         const int h = crop->bottom - crop->top;
 
+        // The first match sets the atlas's scale, large enough for its picture and the image.
         if (atlas.pixels.empty()) {
             scale_x = std::max({1, (picture->width + w - 1) / w, image.width / tex0.width()});
             scale_y = std::max({1, (picture->height + h - 1) / h, image.height / tex0.height()});
 
+            // A scale that would make the atlas too large skips this match; the next may set a
+            // smaller one.
             if (scale_x > kMaxAtlasSide / width || scale_y > kMaxAtlasSide / height
                 || kMaxAtlasTexels < static_cast<std::size_t>(width * scale_x) * height * scale_y) {
                 continue;
@@ -1426,10 +1503,13 @@ bool replace_crops(
             // past it.
             blit_scaled(atlas, 0, 0, tex0.width() * scale_x, tex0.height() * scale_y, image);
 
+            // Past the texture's own picture, fill each texel from the palette and the indices.
             for (int y = 0; y < atlas.height; ++y) {
                 const int sy = y / scale_y;
                 const int from = sy < tex0.height() ? tex0.width() * scale_x : 0;
 
+                // Inside the texture's rows only the part right of its picture is filled; below it,
+                // the whole row.
                 for (int x = from; x < atlas.width; ++x) {
                     atlas.set_texel(x, y, palette[raster[sy * width + x / scale_x]]);
                 }
@@ -1442,6 +1522,7 @@ bool replace_crops(
         log::verbose("PCSX2 cropped texture: {}", path_text(crop->file.filename()));
     }
 
+    // No crop could be drawn, so nothing is replaced.
     if (atlas.pixels.empty()) {
         return false;
     }
@@ -1624,6 +1705,7 @@ Picture find_indexed8(
     const auto tex0 = indexed8_tex0(width, height, false);
     const fs::path* file = tex0 ? file_for(*tex0, {}, indices, palette) : nullptr;
 
+    // No file in the pack names this texture.
     if (file == nullptr) {
         return {};
     }
@@ -1643,6 +1725,7 @@ Picture find_indexed8(
 void release_held() {
     const std::lock_guard guard(cache_lock);
 
+    // Release every picture the loading level held.
     for (auto& [key, cached] : cached_pictures) {
         cached.held = false;
     }

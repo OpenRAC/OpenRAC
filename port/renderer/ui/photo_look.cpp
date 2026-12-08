@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's look (photo_look.h): the frame copied into a framebuffer, then drawn back through
+// one shader, built once. Two looks are mixed number by number.
 
 #include "renderer/ui/photo_look.h"
 

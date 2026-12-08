@@ -43,7 +43,9 @@ constexpr Glyph kFont[] = {
 };
 
 const char* glyph(char c) {
+    // The font is short, so a straight search finds a character.
     for (const Glyph& g : kFont) {
+        // The first glyph for the character wins.
         if (g.c == c) {
             return g.rows;
         }
@@ -90,16 +92,22 @@ std::vector<std::uint8_t> picture(
     const int width = stride;
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height * 4);
 
+    // Every pixel starts as the paper colour.
     for (std::size_t i = 0; i < rgba.size(); i += 4) {
         std::memcpy(&rgba[i], &paper, 4);
     }
 
     int x = kMargin;
 
+    // Each character takes one cell, left to right.
     for (char c : text) {
+        // A character the font lacks leaves its cell blank.
         if (const char* rows = glyph(c)) {
+            // Each row of the glyph, top to bottom.
             for (int r = 0; r < kRows; ++r) {
+                // Each of the glyph's five columns.
                 for (int col = 0; col < 5; ++col) {
+                    // Only the glyph's lit pixels take the ink.
                     if (rows[r * 5 + col] == '#') {
                         std::memcpy(
                             &rgba[(static_cast<std::size_t>(kMargin + r) * width + x + col) * 4],
@@ -123,6 +131,7 @@ void sample_timings() {
 
     // Find the unread suffix, then consume it in frame order.
     while (const stats::Frame* frame = stats::history(back)) {
+        // A frame already read ends the unread run.
         if (frame->serial < s.next_serial) {
             break;
         }
@@ -130,6 +139,7 @@ void sample_timings() {
         ++back;
     }
 
+    // The unread frames are taken oldest first.
     while (back > 0) {
         const stats::Frame& frame = *stats::history(--back);
 
@@ -191,6 +201,7 @@ void frame_drawn(std::chrono::steady_clock::time_point now, double swap_seconds,
         return;
     }
 
+    // Only the timings mode reads the frame stats.
     if (mode == Mode::Timings) {
         sample_timings();
     }
@@ -212,6 +223,7 @@ void draw(
     std::uint32_t paper,
     Corner corner
 ) {
+    // No text or no window has nothing to draw.
     if (s.text.empty() || width <= 0 || height <= 0) {
         return;
     }
@@ -219,6 +231,7 @@ void draw(
     int w = s.width;
     const int h = kRows + 2 * kMargin;
 
+    // The texture and framebuffer are made on the first draw.
     if (s.texture == 0) {
         glGenTextures(1, &s.texture);
         glGenFramebuffers(1, &s.framebuffer);
@@ -271,6 +284,7 @@ void draw(
 void release() {
     stats::set_enabled(stats::Client::FrameCounter, false);
 
+    // Nothing was made when the counter never drew.
     if (s.texture != 0) {
         glDeleteTextures(1, &s.texture);
         glDeleteFramebuffers(1, &s.framebuffer);

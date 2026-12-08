@@ -16,6 +16,7 @@
 
 namespace openrac::renderer::graph {
 namespace {
+// Number of Layout values, Present being the last.
 constexpr unsigned kLayoutCount = static_cast<unsigned>(Layout::Present) + 1;
 
 // One nonoverlapping byte/cell interval; readers retain every pass since its last writer.
@@ -25,28 +26,32 @@ struct Span {
     State state;                     // Most recent write or union of compatible reads.
     bool defined = false;            // Whether its contents can be read.
     std::optional<unsigned> writer;  // Most recent graph writer, not an imported external writer.
-    std::optional<unsigned> last_reader;
+    std::optional<unsigned> last_reader;    // Most recent reader since the writer.
     std::vector<unsigned> earlier_readers;  // Allocate only once a second reader is recorded.
-    bool accessed = false;
+    bool accessed = false;                  // A use in this plan has touched the span.
 };
 
+// One resource's history while a plan is compiled.
 struct ResourceUses {
-    std::array<Stage, kLayoutCount> reader_scopes{};
-    std::vector<Span> spans;
+    std::array<Stage, kLayoutCount> reader_scopes{};  // All reader stages, per layout.
+    std::vector<Span> spans;                          // Intervals in order, covering the resource.
     bool repeated = false;  // More than one normalised interval, possibly in the same pass.
 };
 
+// Pairs of (producer pass, consumer pass) whose contents link them, for culling.
 using Producers = std::vector<std::pair<unsigned, unsigned>>;
 
+// Storage reused between compiles on one thread.
 struct CompileScratch {
-    std::vector<ResourceUses> histories;
-    std::vector<detail::Use> uses;
-    std::vector<detail::Use> sorted;
-    Producers producers;
+    std::vector<ResourceUses> histories;  // Per resource.
+    std::vector<detail::Use> uses;        // Every pass's normalised uses, in pass order.
+    std::vector<detail::Use> sorted;      // Scratch for sorting one pass's uses.
+    Producers producers;                  // Producer edges found while planning.
 };
 
 // Adds an ordering edge once, avoiding self-dependencies from duplicate read-only views.
 void dependency(Plan& plan, unsigned source, unsigned destination, unsigned resource) {
+    // A pass never waits on itself.
     if (source == destination) {
         return;
     }
@@ -55,6 +60,7 @@ void dependency(Plan& plan, unsigned source, unsigned destination, unsigned reso
     for (auto edge = plan.dependencies.rbegin();
          edge != plan.dependencies.rend() && edge->destination == destination;
          ++edge) {
+        // Edges into one pass are added together, so only the latest run is searched for a repeat.
         if (edge->source == source && edge->resource == resource) {
             return;
         }
@@ -77,6 +83,7 @@ void order(Plan& plan, const Span& span, const detail::Use& use, unsigned pass) 
             dependency(plan, reader, pass, use.resource);
         }
 
+        // The newest reader is kept apart from the earlier ones and waits the same way.
         if (span.last_reader) {
             dependency(plan, *span.last_reader, pass, use.resource);
         }
@@ -103,6 +110,7 @@ Result<void> apply(
     const bool preserves_partial =
         use.partial_write && use.load != Load::Discard && use.store == Store::Preserve;
 
+    // A pass that reads, or keeps part of, contents another pass wrote keeps that pass alive.
     if (producers && span.writer && *span.writer != pass && use.load != Load::Clear
         && (detail::reads(use.state.access) || preserves_partial)) {
         producers->emplace_back(*span.writer, pass);
@@ -148,6 +156,7 @@ Result<void> apply(
                        && (use.load == Load::Clear || !use.partial_write
                            || (use.load != Load::Discard && span.defined));
     } else if (plan.resources[use.resource].last != pass && span.last_reader != pass) {
+        // The previous last reader joins the earlier readers before this pass takes its place.
         if (span.last_reader) {
             span.earlier_readers.push_back(*span.last_reader);
         }
@@ -193,11 +202,14 @@ Result<void> apply_range(
         index = split_span(spans, index, use.begin);
     }
 
+    // Apply the use to each span it covers, splitting the last one at the use's end.
     for (; index < spans.size() && spans[index].begin < use.end; ++index) {
+        // A span reaching past the use is split so only the covered part changes.
         if (spans[index].end > use.end) {
             split_span(spans, index, use.end);
         }
 
+        // The first failing span stops the walk.
         if (auto applied = apply(plan, spans[index], use, pass, reader_scope, producers);
             !applied) {
             return unexpected(applied.error());
@@ -218,19 +230,23 @@ void initialise_spans(const Resource& resource, std::vector<Span>& spans) {
     spans.push_back(imported_span(resource, 0, detail::extent(resource)));
     const auto* image = std::get_if<ImageDesc>(&resource.description);
 
+    // Buffers have no initial ranges, so one span covers them.
     if (!image) {
         return;
     }
 
+    // Each initial range splits the spans at its edges and sets its own entry state.
     for (const auto& entry : image->initial_ranges) {
         detail::for_each_image_interval(*image, entry.range, [&](auto begin, auto end) {
             const auto first = std::ranges::upper_bound(spans, begin, {}, &Span::end);
             auto index = static_cast<std::size_t>(first - spans.begin());
 
+            // Split the span that starts before the range.
             if (spans[index].begin < begin) {
                 index = split_span(spans, index, begin);
             }
 
+            // Split the span that ends past the range.
             if (spans[index].end > end) {
                 split_span(spans, index, end);
             }
@@ -240,6 +256,7 @@ void initialise_spans(const Resource& resource, std::vector<Span>& spans) {
     }
 }
 
+// Applies one use to its resource's history, planning its barriers and dependencies.
 Result<void> apply_use(
     Plan& plan, ResourceUses& history, const detail::Use& use, unsigned pass, Producers* producers
 ) {
@@ -254,6 +271,7 @@ Result<void> apply_use(
         return apply(plan, span, use, pass, scope, producers);
     }
 
+    // The first repeated use of a resource builds its spans from the import.
     if (history.spans.empty()) {
         initialise_spans(resource, history.spans);
     }
@@ -270,6 +288,7 @@ Result<void> pass_uses(const Graph& graph, const Plan& plan, CompileScratch& scr
     result.clear();
     std::size_t declarations = 0;
 
+    // Count the declarations so the use list is sized once.
     for (const auto& pass : passes) {
         declarations += pass.images.size() + pass.buffers.size();
     }
@@ -280,17 +299,20 @@ Result<void> pass_uses(const Graph& graph, const Plan& plan, CompileScratch& scr
     for (unsigned index = 0; index < passes.size(); ++index) {
         const auto& pass = passes[index];
 
+        // Every handle must come from this graph before its uses are read.
         if (auto owned = graph.validate_handles(pass); !owned) {
             return owned;
         }
 
         const auto first = result.size();
 
+        // Turn the pass's declarations into sorted, checked uses.
         if (auto normalised = detail::normalise(pass, plan.resources, result, scratch.sorted);
             !normalised) {
             return unexpected(Error{pass.name + ": " + normalised.error().message});
         }
 
+        // Tag the pass's new uses with its index.
         for (auto& use : std::span(result).subspan(first)) {
             use.pass = index;
         }
@@ -299,11 +321,14 @@ Result<void> pass_uses(const Graph& graph, const Plan& plan, CompileScratch& scr
     return {};
 }
 
+// Sets each resource's first and last live pass and gathers its reader stages per layout.
 void find_lifetimes(Plan& plan, CompileScratch& scratch) {
+    // The history list only grows, so its storage is reused across compiles.
     if (scratch.histories.size() < plan.resources.size()) {
         scratch.histories.resize(plan.resources.size());
     }
 
+    // Reset each resource's first and last use and its history.
     for (std::size_t index = 0; index < plan.resources.size(); ++index) {
         plan.resources[index].first.reset();
         plan.resources[index].last.reset();
@@ -314,7 +339,9 @@ void find_lifetimes(Plan& plan, CompileScratch& scratch) {
         history.repeated = false;
     }
 
+    // Record each resource's first and last live pass and the stages that read it per layout.
     for (const auto& use : scratch.uses) {
+        // Culled passes do not count toward a resource's lifetime.
         if (plan.passes[use.pass].culled) {
             continue;
         }
@@ -322,6 +349,7 @@ void find_lifetimes(Plan& plan, CompileScratch& scratch) {
         auto& resource = plan.resources[use.resource];
         auto& history = scratch.histories[use.resource];
 
+        // A second use means the resource needs per-span history.
         if (resource.first) {
             history.repeated = true;
         } else {
@@ -330,6 +358,7 @@ void find_lifetimes(Plan& plan, CompileScratch& scratch) {
 
         resource.last = use.pass;
 
+        // Gather all reader stages per layout, so a barrier into a read covers every reader.
         if (use.state.access == Access::Read) {
             auto& stages = history.reader_scopes[static_cast<unsigned>(use.state.layout)];
 
@@ -338,22 +367,27 @@ void find_lifetimes(Plan& plan, CompileScratch& scratch) {
     }
 }
 
+// Plans every live pass's barriers and dependencies, recording producer edges when asked.
 Result<void> plan_barriers(Plan& plan, CompileScratch& scratch, Producers* producers) {
     plan.dependencies.clear();
 
+    // Barriers are rebuilt from the start each time.
     for (auto& pass : plan.passes) {
         pass.barriers.clear();
     }
 
     find_lifetimes(plan, scratch);
 
+    // Apply every use in pass order, building barriers and dependencies.
     for (const auto& use : scratch.uses) {
         const auto& pass = plan.passes[use.pass];
 
+        // Culled passes add no barriers or dependencies.
         if (pass.culled) {
             continue;
         }
 
+        // The first failing use names its pass in the error.
         if (auto applied =
                 apply_use(plan, scratch.histories[use.resource], use, use.pass, producers);
             !applied) {
@@ -367,6 +401,7 @@ Result<void> plan_barriers(Plan& plan, CompileScratch& scratch, Producers* produ
 void cull_unused(Plan& plan, std::span<const Pass> declarations, const Producers& producers) {
     const profiling::Zone timing("Cull unused graph passes");
 
+    // Mark each opt-in work pass culled until a live consumer is found.
     for (unsigned index = 0; index < declarations.size(); ++index) {
         const auto& pass = declarations[index];
 
@@ -376,12 +411,15 @@ void cull_unused(Plan& plan, std::span<const Pass> declarations, const Producers
     // Producers precede their consumers, so a single reverse walk propagates liveness to roots.
     auto edge = producers.rbegin();
 
+    // Walk the passes from last to first; a live pass keeps its producers alive.
     for (unsigned index = static_cast<unsigned>(declarations.size()); index-- > 0;) {
         const bool culled = plan.passes[index].culled;
 
         plan.culled_passes += culled;
 
+        // Visit the producer edges whose consumer is this pass.
         for (; edge != producers.rend() && edge->second == index; ++edge) {
+            // Only a live consumer keeps its producer.
             if (!culled) {
                 plan.passes[edge->first].culled = false;
             }
@@ -394,10 +432,12 @@ void cull_unused(Plan& plan, std::span<const Pass> declarations, const Producers
 bool same_buffer_use(const BufferUse& cached, BufferUse current, const Plan* rebind) {
     current.buffer.owner = cached.buffer.owner;
 
+    // An identical use matches without a rebind.
     if (cached == current) {
         return true;
     }
 
+    // Otherwise only a read with the same buffer, state and size may move its offset.
     if (!rebind || cached.buffer != current.buffer || cached.state != current.state
         || current.state.access != Access::Read || cached.range.size != current.range.size) {
         return false;
@@ -406,6 +446,7 @@ bool same_buffer_use(const BufferUse& cached, BufferUse current, const Plan* reb
     const auto index = current.buffer.index;
     const auto& buffer = std::get<BufferDesc>(rebind->resources[index].description);
 
+    // The moved range must fit the buffer, which must be readable on entry and never written.
     if (!buffer.defined || detail::writes(buffer.initial.access)
         || current.range.offset >= buffer.size
         || current.range.size > buffer.size - current.range.offset) {
@@ -442,10 +483,12 @@ bool same_pass(const Pass& cached, const Pass& current, const Plan* rebind) {
 // Compilation operates on canonical indices. Allocation keys have already done their
 // job by coalescing aliases in the builder, so they cannot affect this comparison.
 bool same_import_state(const Resource& cached, const Resource& current) {
+    // Resources match only with the same name and the same kind, image or buffer.
     if (cached.name != current.name || cached.description.index() != current.description.index()) {
         return false;
     }
 
+    // Images compare shape and entry state; buffers compare all but the allocation key.
     if (const auto* image = std::get_if<ImageDesc>(&cached.description)) {
         const auto& other = std::get<ImageDesc>(current.description);
 
@@ -475,9 +518,11 @@ bool same_import_state(const Resource& cached, const Resource& current) {
     return buffer == other;
 }
 
+// Moves a cached plan onto `graph`'s allocation keys, owner and buffer ranges.
 void rebind_plan(Plan& plan, const Graph& graph) {
     const auto imports = graph.resources();
 
+    // Take the allocation keys of this recording's imports.
     for (std::size_t index = 0; index < imports.size(); ++index) {
         std::visit(
             [&](auto& desc) {
@@ -491,9 +536,11 @@ void rebind_plan(Plan& plan, const Graph& graph) {
     plan.owner = graph.owner();
     const auto passes = graph.passes();
 
+    // Move the cached declarations onto this recording's owner and buffer ranges.
     for (std::size_t index = 0; index < passes.size(); ++index) {
         auto& pass = plan.declarations[index];
 
+        // Image uses take the new owner; buffer uses are copied whole below.
         for (auto& image : pass.images) {
             image.image.owner = plan.owner;
         }
@@ -507,6 +554,7 @@ Result<Plan> Graph::compile(DeclarationRetention retention) const {
     Plan plan;
     const auto compiled = compile_into(plan, retention);
 
+    // A failed compile returns no plan.
     if (!compiled) {
         return unexpected(compiled.error());
     }
@@ -541,6 +589,7 @@ Result<void> Graph::compile_into(Plan& plan, DeclarationRetention retention) con
     thread_local CompileScratch scratch;
     const auto normalized = pass_uses(*this, plan, scratch);
 
+    // Bad declarations stop the compile before any barrier is planned.
     if (!normalized) {
         return normalized;
     }
@@ -572,13 +621,16 @@ Result<void> Graph::compile_into(Plan& plan, DeclarationRetention retention) con
     scratch.producers.clear();
     const auto validated = plan_barriers(plan, scratch, can_cull ? &scratch.producers : nullptr);
 
+    // A hazard or a read of unwritten contents fails the compile.
     if (!validated) {
         return validated;
     }
 
+    // Opt-in passes are culled only after the full graph has been checked.
     if (can_cull) {
         cull_unused(plan, m_passes, scratch.producers);
 
+        // Plan again without the culled passes.
         if (plan.culled_passes != 0) {
             // Culled work contributes no barriers, dependencies or resource lifetimes.
             if (auto rebuilt = plan_barriers(plan, scratch, nullptr); !rebuilt) {
@@ -597,6 +649,7 @@ PlanCache::PlanCache(std::size_t capacity) : m_entries(std::max<std::size_t>(cap
 Result<std::shared_ptr<const Plan>> PlanCache::compile(const Graph& graph) {
     const auto result = find_or_compile(graph, Imports::Exact);
 
+    // A failed compile publishes nothing.
     if (!result) {
         return unexpected(result.error());
     }
@@ -611,6 +664,7 @@ Result<std::shared_ptr<const Plan>> PlanCache::compile(const Graph& graph) {
 Result<const Plan*> PlanCache::compile_borrowed(const Graph& graph, Imports imports) {
     const auto result = find_or_compile(graph, imports);
 
+    // A failed compile lends nothing.
     if (!result) {
         return unexpected(result.error());
     }
@@ -622,6 +676,7 @@ Result<PlanCache::Entry*> PlanCache::find_or_compile(const Graph& graph, Imports
     const profiling::Zone timing("Find validated graph plan");
     auto* oldest = &m_entries.front();
 
+    // Look for a cached plan with the same passes and imports, tracking the oldest entry.
     for (auto& entry : m_entries) {
         // Keep the eviction candidate even when this entry cannot match.
         if (entry.last_used < oldest->last_used) {
@@ -652,12 +707,15 @@ Result<PlanCache::Entry*> PlanCache::find_or_compile(const Graph& graph, Imports
             continue;
         }
 
+        // A matching plan still needs this recording's handles to be its own.
         for (const auto& pass : graph.passes()) {
+            // The first handle from another recording fails the lookup.
             if (auto owned = graph.validate_handles(pass); !owned) {
                 return unexpected(owned.error());
             }
         }
 
+        // A borrowed plan takes this recording's keys, owner and buffer ranges.
         if (rebind) {
             rebind_plan(*plan, graph);
         }
@@ -668,12 +726,14 @@ Result<PlanCache::Entry*> PlanCache::find_or_compile(const Graph& graph, Imports
         return &entry;
     }
 
+    // Compile into spare storage, so a failed compile leaves the cache as it was.
     if (!m_scratch) {
         m_scratch = std::make_shared<Plan>();
     }
 
     const auto compiled = graph.compile_into(*m_scratch, DeclarationRetention::Retain);
 
+    // The oldest entry is kept when the compile fails.
     if (!compiled) {
         return unexpected(compiled.error());
     }
@@ -682,6 +742,7 @@ Result<PlanCache::Entry*> PlanCache::find_or_compile(const Graph& graph, Imports
     // be recycled after eviction because published plans may still have shared or weak owners.
     oldest->plan.swap(m_scratch);
 
+    // A plan once handed out as shared may still be held, so it is not reused as scratch.
     if (oldest->shared) {
         m_scratch.reset();
     }

@@ -14,6 +14,7 @@ namespace graph = renderer::graph;
 namespace {
 template <class T>
 T checked(Result<T> result) {
+    // A failed graph step is turned into an exception for the legacy callers.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -22,6 +23,7 @@ T checked(Result<T> result) {
 }
 
 void checked(Result<void> result) {
+    // A failed graph step is turned into an exception for the legacy callers.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -32,6 +34,7 @@ void checked(Result<void> result) {
 void GraphImmediateWork::capture_attachment(
     GraphExecution& execution, graph::Pass& pass, Image* image, graph::Aspect aspect
 ) {
+    // A missing attachment has nothing to capture.
     if (!image) {
         return;
     }
@@ -64,6 +67,7 @@ void GraphImmediateWork::copy_buffer(
     VkBufferCopy region,
     bool export_read
 ) {
+    // Inside a graph pass, the copy must be declared by that pass.
     if (graph_pipeline_records(command)) {
         validate_graph_buffer_access(
             source.buffer,
@@ -97,6 +101,7 @@ void GraphImmediateWork::copy_buffer(
 
     checked(execution.add_pass(std::move(pass), std::move(commands)));
 
+    // An export pass hands the uploaded buffer to its later readers.
     if (export_read) {
         execution.add_pass(
             {"consume immutable buffer upload",

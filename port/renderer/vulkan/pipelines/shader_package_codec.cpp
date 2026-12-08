@@ -29,6 +29,8 @@ ShaderKey shader_key(
     text += kind;
     text += '\0';
 
+    // The key text is the kind and each part, each ended by a zero byte, so parts cannot run
+    // together.
     for (auto part : parts) {
         text += part;
         text += '\0';
@@ -36,6 +38,7 @@ ShaderKey shader_key(
 
     ShaderKey out{kBasis, kBasis, text.size()};
 
+    // Two FNV-1a hashes, one forwards and one backwards, so a key match is checked twice.
     for (std::size_t n = 0; n < text.size(); ++n) {
         out.key = (out.key ^ static_cast<unsigned char>(text[n])) * kPrime;
         out.check = (out.check ^ static_cast<unsigned char>(text[text.size() - n - 1])) * kPrime;
@@ -45,6 +48,7 @@ ShaderKey shader_key(
 }
 
 std::vector<char> compress_shader_blob(std::span<const char> bytes) {
+    // The package limit applies to every entry before it is compressed.
     if (bytes.empty() || bytes.size() > kMaxShaderBytes) {
         throw std::runtime_error("shader entry exceeds package limit");
     }
@@ -56,6 +60,7 @@ std::vector<char> compress_shader_blob(std::span<const char> bytes) {
         bytes.data(), out.data(), size, static_cast<int>(out.size()), LZ4HC_CLEVEL_MAX
     );
 
+    // LZ4 reports a failure as zero or less.
     if (written <= 0) {
         throw std::runtime_error("cannot compress shader entry");
     }
@@ -66,12 +71,14 @@ std::vector<char> compress_shader_blob(std::span<const char> bytes) {
 }
 
 std::vector<char> decompress_shader_blob(std::span<const char> bytes, std::uint64_t size) {
+    // A size of zero or over the limit is a damaged entry; it decodes to nothing.
     if (!size || size > kMaxShaderBytes || bytes.size() > kMaxShaderBytes) {
         return {};
     }
 
     std::vector<char> out(static_cast<std::size_t>(size));
 
+    // The entry must decompress to exactly its stored size.
     if (LZ4_decompress_safe(
             bytes.data(), out.data(), static_cast<int>(bytes.size()), static_cast<int>(out.size())
         )
@@ -87,6 +94,7 @@ std::vector<char> encode_native_shader(const NativeComputeShader& shader) {
 
     encoded.compute = shader.code;
 
+    // A native shader's bindings are stored as uniforms of the program format.
     for (const auto& binding : shader.bindings) {
         ProgramUniform uniform;
 
@@ -103,6 +111,7 @@ std::vector<char> encode_native_shader(const NativeComputeShader& shader) {
 bool decode_native_shader(std::span<const char> bytes, NativeComputeShader& shader) {
     CompiledProgram encoded;
 
+    // A native shader entry is a program with only a compute stage.
     if (!decode_program(bytes, encoded) || encoded.compute.empty()) {
         return false;
     }
@@ -111,7 +120,9 @@ bool decode_native_shader(std::span<const char> bytes, NativeComputeShader& shad
 
     out.code = std::move(encoded.compute);
 
+    // Each stored uniform turns back into one binding.
     for (const auto& uniform : encoded.uniforms) {
+        // The binding kind is stored in gl_type, so a value past the last kind is damaged data.
         if (uniform.gl_type > static_cast<unsigned>(NativeBindingKind::Sampler)
             || uniform.array_size < 1) {
             return false;

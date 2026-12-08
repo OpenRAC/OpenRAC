@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The strip program's triangle cut of strip_clip.h, plane by plane.
+
 #include "renderer/effects/strip_clip.h"
 
 #include <cmath>
@@ -11,9 +14,9 @@ namespace {
 
 // A vertex while it is cut: its place in clip space, its world position, ST and colour.
 struct ClipVertex {
-    std::array<float, 4> p{};
-    float x = 0, y = 0, z = 0, s = 0, t = 0;
-    std::array<float, 4> rgba{};
+    std::array<float, 4> p{};                 // Its place in clip space: x, y, z, w.
+    float x = 0, y = 0, z = 0, s = 0, t = 0;  // Its world position and ST.
+    std::array<float, 4> rgba{};              // Its colour, one float per byte.
 };
 
 // CLIP's bits for one vertex: +x 1, -x 2, +y 4, -y 8, +z 16, -z 32, each against |w|.
@@ -25,9 +28,11 @@ unsigned clip_flags(const std::array<float, 4>& p, float scale) {
            | (p[2] > w ? 16u : 0u) | (p[2] < -w ? 32u : 0u);
 }
 
+// Returns the vertex `k` of the way from `a` to `b`, every field mixed alike.
 ClipVertex mix(const ClipVertex& a, const ClipVertex& b, float k) {
     ClipVertex v;
 
+    // The clip-space place and the colour, one channel at a time.
     for (int i = 0; i < 4; ++i) {
         v.p[i] = a.p[i] + (b.p[i] - a.p[i]) * k;
         v.rgba[i] = a.rgba[i] + (b.rgba[i] - a.rgba[i]) * k;
@@ -44,6 +49,7 @@ ClipVertex mix(const ClipVertex& a, const ClipVertex& b, float k) {
 
 // The distance to one plane, positive inside: the program's numerator (w + z for z = -w).
 float inside(const ClipVertex& v, int plane) {
+    // The planes in the order the program cuts them.
     switch (plane) {
         case 0:
             return v.p[3] + v.p[2];  // z = -w
@@ -70,21 +76,25 @@ bool outside(const ClipVertex& v, int plane) {
 std::vector<ClipVertex> cut(const std::vector<ClipVertex>& polygon, int plane) {
     std::vector<ClipVertex> out;
 
+    // Each edge ends at polygon[i] and starts at the vertex before it, wrapping round.
     for (std::size_t i = 0; i < polygon.size(); ++i) {
         const ClipVertex& from = polygon[(i + polygon.size() - 1) % polygon.size()];
         const ClipVertex& to = polygon[i];
         const bool from_out = outside(from, plane), to_out = outside(to, plane);
 
+        // An edge wholly outside adds nothing.
         if (from_out && to_out) {
             continue;
         }
 
+        // An edge that crosses the plane adds the point where it crosses.
         if (from_out || to_out) {
             const float a = inside(from, plane), b = inside(to, plane);
 
             out.push_back(mix(from, to, a / (a - b)));
         }
 
+        // An end inside the plane is kept.
         if (!to_out) {
             out.push_back(to);
         }
@@ -93,9 +103,11 @@ std::vector<ClipVertex> cut(const std::vector<ClipVertex>& polygon, int plane) {
     return out;
 }
 
+// Returns `v` as a vertex to draw, its colour cut to whole bytes.
 EffectVertex effect_vertex(const ClipVertex& v) {
     std::uint32_t rgba = 0;
 
+    // One byte per channel, red in the lowest.
     for (int i = 0; i < 4; ++i) {
         // FTOI0 cuts towards zero; the bytes stay in 0..255.
         const float byte = std::fmin(std::fmax(v.rgba[i], 0.0f), 255.0f);
@@ -116,10 +128,12 @@ void clip_strip_triangle(
     std::vector<ClipVertex> polygon(3);
     unsigned any = 0, all = ~0u, all_scaled = ~0u;
 
+    // Each vertex into clip space, with its CLIP bits gathered for the whole triangle.
     for (std::size_t i = 0; i < 3; ++i) {
         const EffectVertex& e = triangle[i];
         ClipVertex& v = polygon[i];
 
+        // One row of the matrix and one colour byte per step.
         for (int r = 0; r < 4; ++r) {
             v.p[r] = clip[r] * e.x + clip[4 + r] * e.y + clip[8 + r] * e.z + clip[12 + r];
             v.rgba[r] = static_cast<float>((e.rgba >> (8 * r)) & 0xFF);
@@ -139,15 +153,18 @@ void clip_strip_triangle(
 
     constexpr unsigned kCut = 0x2F;  // every plane but z = w
 
+    // No vertex past a cut plane: drawn whole.
     if ((any & kCut) == 0) {
         out.insert(out.end(), triangle.begin(), triangle.end());
         return;
     }
 
+    // All past the same plane, or the same x or y plane at 3 times: wholly off, dropped.
     if ((all & kCut) != 0 || (all_scaled & 0x0F) != 0) {
         return;
     }
 
+    // The planes one by one, stopping once fewer than three vertices are left.
     for (int plane = 0; plane < 5 && polygon.size() >= 3; ++plane) {
         polygon = cut(polygon, plane);
     }

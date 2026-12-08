@@ -43,15 +43,17 @@ struct NativeImageUse {
 // Returns whether a texture's current backing image was allocated for storage writes.
 [[nodiscard]] bool storage_texture(unsigned texture);
 
-// Allocates an uninitialised, single-level storage texture behind an existing renderer texture name.
-// Existing contents are discarded; callers allocate before attaching or submitting the texture.
+// Allocates an uninitialised, single-level storage texture behind an existing renderer texture
+// name. Existing contents are discarded; callers allocate before attaching or submitting the
+// texture.
 [[nodiscard]] bool allocate_storage_texture(
     unsigned texture, unsigned format, int width, int height
 );
 
-// Applies one immutable per-context compute colour transform in place to single-level RGBA8 storage.
-// Bindings zero/one sample/store the same image; push constants hold one float, workgroups are 8x8.
-// Different shader source or unsupported targets return false without modifying their pixels.
+// Applies one immutable per-context compute colour transform in place to single-level RGBA8
+// storage. Bindings zero/one sample/store the same image; push constants hold one float, workgroups
+// are 8x8. Different shader source or unsupported targets return false without modifying their
+// pixels.
 [[nodiscard]] bool transform_colour(unsigned texture, std::string_view source, float parameter);
 
 }  // namespace openrac::vkgl

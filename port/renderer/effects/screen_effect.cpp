@@ -48,6 +48,7 @@ std::array<float, 4> channels(std::uint32_t rgba) {
     constexpr std::uint32_t kMask = 0xFFu;
     std::array<float, 4> out{};
 
+    // One float per byte, red in the lowest byte.
     for (std::size_t i = 0; i < out.size(); ++i) {
         out[i] = static_cast<float>((rgba >> (kByte * i)) & kMask) / kUnit;
     }
@@ -64,11 +65,13 @@ ScreenEffects::~ScreenEffects() {
 void ScreenEffects::release() {
     m_shader.release();
 
+    // The vertex array and the frame's copy exist only once an effect has run.
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;
     }
 
+    // The same for the frame's copy.
     if (m_frame != 0) {
         glDeleteTextures(1, &m_frame);
         m_frame = 0;
@@ -76,6 +79,7 @@ void ScreenEffects::release() {
 
     m_frame_width = m_frame_height = 0;
 
+    // Every size gives back both of its buffers and starts again from the first.
     for (Level& level : m_levels) {
         level.buffers[0].release();
         level.buffers[1].release();
@@ -98,12 +102,14 @@ bool ScreenEffects::prepare(int width, int height) {
         return false;
     }
 
+    // The passes have no vertex buffers, but GL core needs a bound vertex array.
     if (m_vao == 0) {
         glGenVertexArrays(1, &m_vao);
     }
 
     // The frame's copy follows the target's size.
     if (m_frame == 0 || m_frame_width != width || m_frame_height != height) {
+        // The texture name is made once; a new size only reallocates its storage.
         if (m_frame == 0) {
             glGenTextures(1, &m_frame);
         }
@@ -122,6 +128,7 @@ bool ScreenEffects::prepare(int width, int height) {
 
     int w = width, h = height;
 
+    // Each size is half the one before it, down to one pixel.
     for (Level& level : m_levels) {
         w = std::max(1, w / 2);
         h = std::max(1, h / 2);
@@ -131,7 +138,9 @@ bool ScreenEffects::prepare(int width, int height) {
             continue;
         }
 
+        // A size has two buffers, so each pass reads one and writes the other.
         for (FrameBuffer& buffer : level.buffers) {
+            // A buffer that cannot be made turns the effects off.
             if (!buffer.create_colour(w, h, error)) {
                 log::error("Screen effects disabled: {}", error);
                 m_failed = true;
@@ -171,6 +180,7 @@ void ScreenEffects::pass(int mode, unsigned source, int width, int height, Level
 }
 
 void ScreenEffects::blur(Level& level, int times) {
+    // Each pass is one blur, from the level's current buffer into its other one.
     for (int i = 0; i < times; ++i) {
         pass(kBlur, level.texture(), level.width(), level.height(), level);
     }

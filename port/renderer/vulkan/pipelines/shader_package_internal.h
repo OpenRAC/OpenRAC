@@ -25,6 +25,7 @@ inline constexpr std::uint64_t kPrime = 0x100000001B3ull;
 
 // Appends an archive word without depending on the host byte order.
 inline void number(std::vector<char>& out, std::uint64_t value) {
+    // Write the word low byte first.
     for (unsigned n = 0; n < kWordBytes; ++n) {
         out.push_back(static_cast<char>(value >> (n * 8)));
     }
@@ -34,6 +35,7 @@ inline void number(std::vector<char>& out, std::uint64_t value) {
 inline std::uint64_t hash(std::span<const char> bytes) {
     std::uint64_t value = kBasis;
 
+    // FNV-1a: fold each byte in, then multiply by the prime.
     for (unsigned char byte : bytes) {
         value = (value ^ byte) * kPrime;
     }
@@ -52,6 +54,7 @@ public:
         const auto word = take(kWordBytes);
         std::uint64_t value = 0;
 
+        // Read the word low byte first, as number() writes it.
         for (unsigned n = 0; n < word.size(); ++n) {
             value |= std::uint64_t(static_cast<unsigned char>(word[n])) << (n * 8);
         }
@@ -61,6 +64,7 @@ public:
 
     // Returns a borrowed range, or marks the reader invalid without advancing beyond the input.
     std::span<const char> take(std::uint64_t count) {
+        // A read past the end marks the whole reader invalid, so callers check once at the end.
         if (!m_valid || count > remaining()) {
             m_valid = false;
             return {};

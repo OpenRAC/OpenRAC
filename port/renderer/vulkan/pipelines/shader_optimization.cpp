@@ -32,12 +32,14 @@ void register_performance_passes(spvtools::Optimizer& optimizer, EShLanguage sta
     // Both failures are isolated to fragment shaders.
     const bool fragment = stage == EShLangFragment;
 
+    // Local store elimination runs on every stage except fragment, for the reason above.
     if (!fragment) {
         optimizer.RegisterPass(spvtools::CreateLocalMultiStoreElimPass());
     }
 
     optimizer.RegisterPass(spvtools::CreateCCPPass());
 
+    // Expression simplification also stays off for fragment shaders, for the reason above.
     if (!fragment) {
         optimizer.RegisterPass(spvtools::CreateSimplificationPass());
     }
@@ -120,6 +122,7 @@ bool compile_spirv_for_analysis(
 bool compile_spirv(
     const glslang::TIntermediate& intermediate, std::vector<std::uint32_t>& code, std::string& log
 ) {
+    // Compile to SPIR-V first; the optimiser runs on the result.
     if (!compile_spirv_for_analysis(intermediate, code, log)) {
         return false;
     }

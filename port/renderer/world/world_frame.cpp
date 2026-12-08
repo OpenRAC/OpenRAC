@@ -44,6 +44,8 @@ WorldCamera WorldCamera::from(const Camera& camera) {
     c.forward = {-v[2], -v[6], -v[10]};
     const Mat4& p = camera.projection;
 
+    // The view's half-angle tangents come from the projection's scales; a zero scale leaves the
+    // defaults.
     if (p[0] != 0.0f && p[5] != 0.0f) {
         c.tan_x = 1.0f / p[0];
         c.tan_y = 1.0f / p[5];

@@ -36,13 +36,15 @@
 
 namespace openrac::renderer::world {
 
+// The record's draw mode for a culled instance.
 inline constexpr std::uint32_t kTieCulled = 3;
 
+// The LOD TieProc picks for an instance and its morph weights.
 struct TieLodPick {
-    std::uint32_t lod = 0;
-    float k = 0.0f;    // fat vertices are drawn at position + k * delta
-    float w = 0.0f;    // 256 k: the weight of the averaged second and third colours
-    float z = 256.0f;  // 256 - 256 k: the weight of the first colour
+    std::uint32_t lod = 0;  // 0, 1 or 2
+    float k = 0.0f;         // fat vertices are drawn at position + k * delta
+    float w = 0.0f;         // 256 k: the weight of the averaged second and third colours
+    float z = 256.0f;       // 256 - 256 k: the weight of the first colour
 
     bool operator==(const TieLodPick&) const = default;
 };

@@ -29,6 +29,8 @@ Result<void> validate_graph_blit(
         && std::abs(std::int64_t{region.destination_end[1]} - region.destination_begin[1])
                == destination.height;
 
+    // A graph blit takes two separate single-sample colour images with transfer usage, in-bounds
+    // regions, and a write that covers the target or clears it.
     if ((!deferred && (!source.image || !destination.image)) || &source == &destination
         || (source.image && source.image == destination.image)
         || source.aspect != VK_IMAGE_ASPECT_COLOR_BIT
@@ -53,6 +55,7 @@ void record_graph_blit(
 ) {
     namespace graph = renderer::graph;
 
+    // A blit with a clear value clears the destination before the blit.
     if (region.clear) {
         VkClearColorValue clear{};
 
@@ -103,9 +106,11 @@ void record_graph_blit(
 
 namespace openrac::vkgl {
 Result<void> GraphExecution::validate_commands(const graph::CommandBuffer& commands) {
+    // Check each command without recording it.
     for (const auto& command : commands.commands()) {
         const auto checked = transfer_command(command, false);
 
+        // The first invalid command stops the check.
         if (!checked) {
             return checked;
         }
@@ -117,9 +122,11 @@ Result<void> GraphExecution::validate_commands(const graph::CommandBuffer& comma
 Result<void> GraphExecution::execute(const graph::CommandBuffer& commands) {
     graph::BreadcrumbScope operation{"graph commands"};
 
+    // Record each command.
     for (const auto& command : commands.commands()) {
         const auto recorded = transfer_command(command, true);
 
+        // The first failed command stops the recording.
         if (!recorded) {
             return recorded;
         }
@@ -131,14 +138,17 @@ Result<void> GraphExecution::execute(const graph::CommandBuffer& commands) {
 }
 
 Result<void> GraphExecution::transfer_command(const graph::Command& command, bool encode) {
+    // Buffer copies.
     if (const auto* copy = std::get_if<graph::BufferCopy>(&command)) {
         return transfer_buffer(*copy, encode);
     }
 
+    // Buffer to image copies.
     if (const auto* copy = std::get_if<graph::BufferToImageCopy>(&command)) {
         return transfer_buffer_to_image(*copy, encode);
     }
 
+    // Image blits.
     if (const auto* blit = std::get_if<graph::ImageBlit>(&command)) {
         return transfer_image_blit(*blit, encode);
     }
@@ -150,6 +160,7 @@ Result<void> GraphExecution::transfer_buffer(const graph::BufferCopy& copy, bool
     using namespace detail;
     const auto& bindings = m_recording->bindings;
 
+    // Both handles must name bindings of this graph.
     if (copy.source.index >= bindings.size() || copy.destination.index >= bindings.size()) {
         return unexpected(Error{"buffer copy requires valid graph handles"});
     }
@@ -157,6 +168,7 @@ Result<void> GraphExecution::transfer_buffer(const graph::BufferCopy& copy, bool
     const auto source = bindings[copy.source.index].buffer;
     const auto destination = bindings[copy.destination.index].buffer;
 
+    // The ranges must fit both buffers and the offsets must be 4-byte aligned.
     if (!source.buffer || !destination.buffer || !copy.bytes.size || copy.bytes.offset > source.size
         || copy.bytes.size > source.size - copy.bytes.offset
         || copy.destination_offset > destination.size
@@ -166,6 +178,7 @@ Result<void> GraphExecution::transfer_buffer(const graph::BufferCopy& copy, bool
         return unexpected(Error{"buffer copy range or alignment is invalid"});
     }
 
+    // Checking alone records nothing.
     if (encode) {
         const VkBufferCopy region{
             source.offset + copy.bytes.offset,
@@ -186,6 +199,7 @@ Result<void> GraphExecution::transfer_full_image(
     using namespace detail;
     const auto& bindings = m_recording->bindings;
 
+    // A surface transfer needs an open context and handles of this graph.
     if (!g || !g->open || transfer.source.index >= bindings.size()
         || transfer.destination.index >= bindings.size()) {
         return unexpected(Error{"surface transfer requires valid image handles"});
@@ -194,6 +208,7 @@ Result<void> GraphExecution::transfer_full_image(
     const auto& source = bindings[transfer.source.index].image;
     const auto& destination = bindings[transfer.destination.index].image;
 
+    // Both images must exist, differ, and share format and a non-empty size.
     if (!source || !destination || source == destination || source->format != destination->format
         || source->width != destination->width || source->height != destination->height
         || source->width <= 0 || source->height <= 0) {
@@ -208,6 +223,8 @@ Result<void> GraphExecution::transfer_full_image(
     const bool depth_resolve = transfer.kind == Kind::ResolveDepth;
     const auto aspects = static_cast<VkImageAspectFlags>(transfer.aspect);
 
+    // The aspects must exist in both images; copies need equal samples and resolves a single-sample
+    // target.
     if (!aspects || (aspects & source->aspect) != aspects
         || (aspects & destination->aspect) != aspects
         || (copy && source->samples != destination->samples)
@@ -217,6 +234,7 @@ Result<void> GraphExecution::transfer_full_image(
         return unexpected(Error{"surface transfer has incompatible aspects or sample counts"});
     }
 
+    // Checking alone records nothing.
     if (!encode) {
         return {};
     }
@@ -224,6 +242,7 @@ Result<void> GraphExecution::transfer_full_image(
     const auto from = layout_of(attachment_copy_state(depth_resolve, graph::Access::Read).layout);
     const auto to = layout_of(attachment_copy_state(depth_resolve, graph::Access::Write).layout);
 
+    // The images must be in the layouts the plan gave them.
     if (!image_has_layout(*source, {transfer.aspect}, from)
         || !image_has_layout(*destination, {transfer.aspect}, to)) {
         return unexpected(Error{"surface transfer requires the compiled image layouts"});
@@ -234,6 +253,7 @@ Result<void> GraphExecution::transfer_full_image(
     };
     const auto command = m_recording->command();
 
+    // A depth resolve and a copy record different commands.
     if (depth_resolve) {
         record_depth_resolve(
             command, *source, *destination, {{0, 0}, {extent.width, extent.height}}, aspects
@@ -249,6 +269,7 @@ Result<void> GraphExecution::transfer_full_image(
         // Layouts are coupled, but copies must touch only the declared aspects.
         for (auto aspect :
              {VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_ASPECT_STENCIL_BIT}) {
+            // Copy only the aspects asked for.
             if ((aspects & aspect) != 0) {
                 const VkImageSubresourceLayers layer{
                     static_cast<VkImageAspectFlags>(aspect), 0, 0, 1
@@ -267,6 +288,7 @@ Result<void> GraphExecution::transfer_image_blit(const graph::ImageBlit& blit, b
     using namespace detail;
     const auto& bindings = m_recording->bindings;
 
+    // A blit needs an open context and handles of this graph.
     if (!g || !g->open || blit.source.index >= bindings.size()
         || blit.destination.index >= bindings.size()) {
         return unexpected(Error{"graph blit requires valid image handles"});
@@ -275,10 +297,12 @@ Result<void> GraphExecution::transfer_image_blit(const graph::ImageBlit& blit, b
     const auto& source = bindings[blit.source.index].image;
     const auto& destination = bindings[blit.destination.index].image;
 
+    // Both bindings must hold an image.
     if (!source || !destination) {
         return unexpected(Error{"graph blit requires bound image allocations"});
     }
 
+    // When recording, the images must be in the transfer layouts.
     if (encode
         && (!image_has_layout(*source, {}, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
             || !image_has_layout(*destination, {}, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL))) {
@@ -290,6 +314,7 @@ Result<void> GraphExecution::transfer_image_blit(const graph::ImageBlit& blit, b
                               || bindings[blit.destination.index].transient_image);
     const auto valid = validate_graph_blit(blit.region, *source, *destination, deferred);
 
+    // Only a valid blit is recorded, and only when recording.
     if (valid && encode) {
         record_graph_blit(m_recording->command(), blit.region, *source, *destination);
     }
@@ -302,6 +327,7 @@ Result<void> GraphExecution::transfer_buffer_to_image(
 ) {
     using namespace detail;
 
+    // A copy needs an open context and handles of this graph.
     if (!g || !g->open || copy.source.index >= m_recording->bindings.size()
         || copy.destination.index >= m_recording->bindings.size()) {
         return unexpected(Error{"graph copy requires an active recording and valid handles"});
@@ -332,6 +358,7 @@ Result<void> GraphExecution::transfer_buffer_to_image(
         return unexpected(Error{"graph copy buffer offset is not texel-aligned"});
     }
 
+    // Checking alone records nothing.
     if (encode) {
         record_buffer_image_copy(
             {from.buffer, from.offset + copy.bytes.offset, copy.bytes.size}, *to

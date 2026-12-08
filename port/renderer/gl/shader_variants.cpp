@@ -57,6 +57,7 @@ struct Real {
 #define OPENRAC_VARIANT_MEMBER(name) gl::PFN_##name name = nullptr;
     OPENRAC_VARIANT_CALLS(OPENRAC_VARIANT_MEMBER)
 #undef OPENRAC_VARIANT_MEMBER
+    // Kept apart from the list: a GL 4.1 context has no compute entry point.
     gl::PFN_glDispatchCompute glDispatchCompute = nullptr;
 };
 
@@ -75,10 +76,10 @@ enum class Kind {
 // A typed upload retained in CPU storage, with its original order and transpose flag.
 struct UniformWrite {
     Kind kind = Kind::Unwritten;
-    unsigned integer = 0;       // Integer bits, including negative mode values.
-    std::vector<float> values;  // Owned copies of vector and matrix arrays.
-    gl::GLboolean transpose = gl::GL_FALSE;
-    std::uint64_t serial = 0;
+    unsigned integer = 0;                    // Integer bits, including negative mode values.
+    std::vector<float> values;               // Owned copies of vector and matrix arrays.
+    gl::GLboolean transpose = gl::GL_FALSE;  // A matrix write's transpose flag.
+    std::uint64_t serial = 0;                // The program's write counter at this upload.
 };
 
 // One stable location, including any wider writes whose tails the latest upload did not replace.
@@ -91,15 +92,16 @@ struct Uniform {
 
 // One logical uniform block; a variant may optimise it away until a feature needs it.
 struct Block {
-    std::string name;
+    std::string name;                   // The block's name in the GLSL.
     std::optional<gl::GLuint> binding;  // Explicit override. A query alone keeps the GLSL binding.
 };
 
+// One Shader's logical program, defined below.
 struct Program;
 
 // Native handles and their location table belong to their logical program, deleted together.
 struct Variant {
-    gl::GLuint program = 0;
+    gl::GLuint program = 0;      // The native program; 0 for a failed compile.
     std::vector<int> locations;  // Per logical location; populated after the first query.
     Program* owner = nullptr;    // Logical program, which outlives its native variants.
 };
@@ -107,13 +109,13 @@ struct Variant {
 // One Shader's feature values and runtime data, retained across exact program switches.
 struct Program {
     std::string source;  // Uncompiled template used to recognise authored uniform declarations.
-    std::vector<std::string> modes;
-    std::vector<int> values;
-    Compiler compile;
-    program_cache::Key identity;
-    std::unordered_map<std::string, Variant> variants;
-    std::vector<Uniform> uniforms;
-    std::vector<Block> blocks;
+    std::vector<std::string> modes;                     // The feature modes' names.
+    std::vector<int> values;                            // Each mode's current value.
+    Compiler compile;                                   // Builds the variant for a set of values.
+    program_cache::Key identity;                        // The key its observed sets are kept under.
+    std::unordered_map<std::string, Variant> variants;  // The variants by key_bytes of the values.
+    std::vector<Uniform> uniforms;                      // The uniforms by logical location.
+    std::vector<Block> blocks;                          // The blocks by logical index.
     Variant* selected = nullptr;  // Bound variant. Map entries stay at stable addresses.
     std::uint64_t serial = 0;     // Last CPU uniform write.
     bool changed = false;         // An actual feature value changed since the preceding draw.
@@ -128,13 +130,13 @@ std::string key_bytes(const std::vector<int>& values) {
 
 // Owned by Context; callbacks run on the rendering thread and borrow this registry.
 struct Context::State {
-    Real real;
-    bool installed = false;
-    bool replaying = false;
+    Real real;                   // The entry points the hooks wrap.
+    bool installed = false;      // True once install() has wrapped them.
+    bool replaying = false;      // True inside a ReplayScope: calls go to the driver untouched.
     Program* current = nullptr;  // Null while a raw program is bound.
-    std::unordered_map<gl::GLuint, Program> programs;
-    std::unordered_map<gl::GLuint, Variant*> native;  // Borrows variants from programs.
-    Counts counts;
+    std::unordered_map<gl::GLuint, Program> programs;  // The logical programs by their handle.
+    std::unordered_map<gl::GLuint, Variant*> native;   // Borrows variants from programs.
+    Counts counts;                                     // What selection did since the reset.
 };
 
 namespace {
@@ -255,10 +257,12 @@ void replay(const Program& p, Variant& variant) {
     for (std::size_t n = 0; n < p.uniforms.size(); ++n) {
         const auto& uniform = p.uniforms[n];
 
+        // Feature values and locations never written have nothing to replay.
         if (uniform.mode >= 0 || uniform.latest.kind == Kind::Unwritten) {
             continue;
         }
 
+        // The wider writes are older than `latest`, so they go first.
         for (const auto& write : uniform.wider) {
             order.push_back({n, &write});
         }
@@ -268,18 +272,21 @@ void replay(const Program& p, Variant& variant) {
 
     std::ranges::sort(order, {}, [](const PendingWrite& entry) { return entry.write->serial; });
 
+    // Each write goes to its own location in the new variant.
     for (const auto& entry : order) {
         upload(variant, entry.index, p.uniforms[entry.index], *entry.write);
     }
 
     // Block indices can differ between variants; only explicit bindings override GLSL defaults.
     for (const Block& block : p.blocks) {
+        // A block with no explicit binding keeps the binding its GLSL gives it.
         if (!block.binding) {
             continue;
         }
 
         const auto index = state().real.glGetUniformBlockIndex(variant.program, block.name.c_str());
 
+        // A block the variant optimised away has no index to bind.
         if (index != kInvalidIndex) {
             state().real.glUniformBlockBinding(variant.program, index, *block.binding);
         }
@@ -397,6 +404,7 @@ void OPENRAC_GLAPI watch_glDeleteProgram(gl::GLuint program) {
 
     // Every successful variant belongs to this Shader until its explicit release.
     for (const auto& [key, variant] : found->second.variants) {
+        // A failed compile left no native handle to delete.
         if (variant.program != 0) {
             s.native.erase(variant.program);
             s.real.glDeleteProgram(variant.program);
@@ -461,10 +469,12 @@ gl::GLuint OPENRAC_GLAPI watch_glGetUniformBlockIndex(gl::GLuint program, const 
     auto& p = found->second;
     const auto block = std::ranges::find(p.blocks, name, &Block::name);
 
+    // A block already asked for keeps its slot.
     if (block != p.blocks.end()) {
         return static_cast<gl::GLuint>(block - p.blocks.begin());
     }
 
+    // A name the source does not declare as a block has no slot.
     if (!declared(p, name, true)) {
         return kInvalidIndex;
     }
@@ -480,6 +490,7 @@ watch_glUniformBlockBinding(gl::GLuint program, gl::GLuint block, gl::GLuint bin
     auto& s = state();
     const auto found = s.programs.find(program);
 
+    // Warm-up and programs without feature modes use the driver's own blocks.
     if (s.replaying || found == s.programs.end()) {
         s.real.glUniformBlockBinding(program, block, binding);
         return;
@@ -496,6 +507,7 @@ watch_glUniformBlockBinding(gl::GLuint program, gl::GLuint block, gl::GLuint bin
     const gl::GLuint program_id = p.selected->program;
     const auto native = s.real.glGetUniformBlockIndex(program_id, p.blocks[block].name.c_str());
 
+    // The selected variant may have optimised the block away.
     if (native != kInvalidIndex) {
         s.real.glUniformBlockBinding(program_id, native, binding);
     }
@@ -538,6 +550,7 @@ void remember(
             return write.values.size() <= values.size();
         });
 
+        // An older write that is longer keeps the elements past this one's end.
         if (latest.values.size() > values.size()) {
             uniform.wider.push_back(std::move(latest));
         }
@@ -554,6 +567,7 @@ void remember(
 
 // Captures integer mode and sampler writes while raw programs retain the native setter.
 void OPENRAC_GLAPI watch_glUniform1i(gl::GLint location, gl::GLint value) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniform1i(location, value);
         return;
@@ -564,6 +578,7 @@ void OPENRAC_GLAPI watch_glUniform1i(gl::GLint location, gl::GLint value) {
 
 // Captures unsigned runtime data without interpreting it as a signed feature mode.
 void OPENRAC_GLAPI watch_glUniform1ui(gl::GLint location, gl::GLuint value) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniform1ui(location, value);
         return;
@@ -584,6 +599,7 @@ void remember_floats(
 
 // Preserves a scalar float across exact program switches.
 void OPENRAC_GLAPI watch_glUniform1f(gl::GLint location, gl::GLfloat value) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniform1f(location, value);
         return;
@@ -594,6 +610,7 @@ void OPENRAC_GLAPI watch_glUniform1f(gl::GLint location, gl::GLfloat value) {
 
 // Preserves a float pair across exact program switches.
 void OPENRAC_GLAPI watch_glUniform2f(gl::GLint location, gl::GLfloat x, gl::GLfloat y) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniform2f(location, x, y);
         return;
@@ -605,6 +622,7 @@ void OPENRAC_GLAPI watch_glUniform2f(gl::GLint location, gl::GLfloat x, gl::GLfl
 // Preserves a float triple across exact program switches.
 void OPENRAC_GLAPI
 watch_glUniform3f(gl::GLint location, gl::GLfloat x, gl::GLfloat y, gl::GLfloat z) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniform3f(location, x, y, z);
         return;
@@ -616,6 +634,7 @@ watch_glUniform3f(gl::GLint location, gl::GLfloat x, gl::GLfloat y, gl::GLfloat 
 // Preserves a float quadruple across exact program switches.
 void OPENRAC_GLAPI
 watch_glUniform4f(gl::GLint location, gl::GLfloat x, gl::GLfloat y, gl::GLfloat z, gl::GLfloat w) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniform4f(location, x, y, z, w);
         return;
@@ -627,11 +646,13 @@ watch_glUniform4f(gl::GLint location, gl::GLfloat x, gl::GLfloat y, gl::GLfloat 
 // Copies vector arrays before caller-owned memory can change.
 void OPENRAC_GLAPI
 watch_glUniform4fv(gl::GLint location, gl::GLsizei count, const gl::GLfloat* values) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniform4fv(location, count, values);
         return;
     }
 
+    // An empty or null array leaves the stored value as it is.
     if (count > 0 && values) {
         remember_floats(
             location, Kind::Vec4, {values, static_cast<std::size_t>(count) * kVectorComponents}
@@ -643,11 +664,13 @@ watch_glUniform4fv(gl::GLint location, gl::GLsizei count, const gl::GLfloat* val
 void OPENRAC_GLAPI watch_glUniformMatrix4fv(
     gl::GLint location, gl::GLsizei count, gl::GLboolean transpose, const gl::GLfloat* values
 ) {
+    // A program without feature modes goes straight to the driver's setter.
     if (!current_program()) {
         state().real.glUniformMatrix4fv(location, count, transpose, values);
         return;
     }
 
+    // An empty or null array leaves the stored value as it is.
     if (count > 0 && values) {
         remember_floats(
             location,
@@ -662,6 +685,7 @@ void OPENRAC_GLAPI watch_glUniformMatrix4fv(
 
 // Selects an exact feature program before an ordinary triangle or line draw.
 void OPENRAC_GLAPI watch_glDrawArrays(gl::GLenum mode, gl::GLint first, gl::GLsizei count) {
+    // A draw runs only if its exact variant could be selected.
     if (prepare()) {
         state().real.glDrawArrays(mode, first, count);
     }
@@ -671,6 +695,7 @@ void OPENRAC_GLAPI watch_glDrawArrays(gl::GLenum mode, gl::GLint first, gl::GLsi
 void OPENRAC_GLAPI watch_glDrawArraysInstanced(
     gl::GLenum mode, gl::GLint first, gl::GLsizei count, gl::GLsizei instances
 ) {
+    // A draw runs only if its exact variant could be selected.
     if (prepare()) {
         state().real.glDrawArraysInstanced(mode, first, count, instances);
     }
@@ -679,6 +704,7 @@ void OPENRAC_GLAPI watch_glDrawArraysInstanced(
 // Selects an exact feature program before an indexed draw.
 void OPENRAC_GLAPI
 watch_glDrawElements(gl::GLenum mode, gl::GLsizei count, gl::GLenum type, const void* indices) {
+    // A draw runs only if its exact variant could be selected.
     if (prepare()) {
         state().real.glDrawElements(mode, count, type, indices);
     }
@@ -688,6 +714,7 @@ watch_glDrawElements(gl::GLenum mode, gl::GLsizei count, gl::GLenum type, const 
 void OPENRAC_GLAPI watch_glDrawElementsInstanced(
     gl::GLenum mode, gl::GLsizei count, gl::GLenum type, const void* indices, gl::GLsizei instances
 ) {
+    // A draw runs only if its exact variant could be selected.
     if (prepare()) {
         state().real.glDrawElementsInstanced(mode, count, type, indices, instances);
     }
@@ -695,6 +722,7 @@ void OPENRAC_GLAPI watch_glDrawElementsInstanced(
 
 // Selects an exact feature program before compute execution.
 void OPENRAC_GLAPI watch_glDispatchCompute(gl::GLuint x, gl::GLuint y, gl::GLuint z) {
+    // A dispatch runs only if its exact variant could be selected.
     if (prepare()) {
         state().real.glDispatchCompute(x, y, z);
     }
@@ -704,6 +732,7 @@ void OPENRAC_GLAPI watch_glDispatchCompute(gl::GLuint x, gl::GLuint y, gl::GLuin
 void install() {
     auto& s = state();
 
+    // The hooks wrap the context's entry points once.
     if (s.installed) {
         return;
     }
@@ -755,6 +784,7 @@ void register_program(
     for (const auto& values : program_cache::feature_sets(p.identity, p.modes.size())) {
         const std::string key = key_bytes(values);
 
+        // A combination this run already compiled is not compiled again.
         if (p.variants.contains(key)) {
             continue;
         }
@@ -796,6 +826,7 @@ int capture_warmup_bindings(
     std::size_t count = 0;
 
     const auto append = [&](const std::string& name, gl::GLint value, unsigned block) {
+        // A full table, or a name too long for the fixed field, ends the capture.
         if (count == bindings.size() || name.size() >= bindings[count].name.size()) {
             return false;
         }
@@ -813,6 +844,7 @@ int capture_warmup_bindings(
     for (std::size_t n = 0; n < owner.uniforms.size(); ++n) {
         const auto& uniform = owner.uniforms[n];
 
+        // Only integer runtime uniforms, such as sampler units, are captured.
         if (uniform.mode >= 0 || uniform.latest.kind != Kind::Integer) {
             continue;
         }
@@ -829,6 +861,7 @@ int capture_warmup_bindings(
 
         read_uniform(program, location, actual.data());
 
+        // A table that cannot hold the binding fails the whole capture.
         if (!append(uniform.name, actual[0], 0)) {
             return -1;
         }
@@ -836,7 +869,9 @@ int capture_warmup_bindings(
         captured.push_back(location);
     }
 
+    // The block bindings follow the integer uniforms.
     for (const auto& block : owner.blocks) {
+        // Only explicit bindings of blocks the variant still has are recorded; a full table fails.
         if (block.binding
             && state().real.glGetUniformBlockIndex(program, block.name.c_str()) != kInvalidIndex
             && !append(block.name, static_cast<gl::GLint>(*block.binding), 1)) {
@@ -854,6 +889,7 @@ std::string specialise(
     for (std::size_t n = 0; n < modes.size(); ++n) {
         const auto [from, to] = shader_modes::declaration(source, modes[n]);
 
+        // A stage that does not declare the mode is left as it is.
         if (from != std::string::npos) {
             const auto value = static_cast<std::uint32_t>(values[n]);
 

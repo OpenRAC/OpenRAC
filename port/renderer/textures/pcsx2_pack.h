@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// PCSX2 texture packs (docs/port/TEXTURE_PACKS.md, "PCSX2 packs"): a folder of PNG and DDS pictures
+// named as PCSX2 names a texture (its hash, its palette's, and TEXA for 16 and 24-bit colour),
+// found by working out the same names for the port's textures. Also the names of a region a draw's
+// CLAMP limits it to, and old names' crops, put back in the texture as an atlas.
+//
+// Pictures are read into a cache, in the background when asked. Mip level files, depth formats and
+// regions past a texture's edge are not used.
 
 #pragma once
 
@@ -17,9 +25,10 @@ namespace openrac::renderer::pcsx2_pack {
 // A picture of the pack: a DDS's blocks with the mip levels of its file (one or more) when the GPU
 // keeps them (take_blocks), else RGBA8 texels. Both are shared with the pack's cache, not copied.
 struct Picture {
-    std::shared_ptr<const Rgba8Image> image;
-    std::shared_ptr<const CompressedImage> blocks;
+    std::shared_ptr<const Rgba8Image> image;        // The texels, or null when blocks are kept.
+    std::shared_ptr<const CompressedImage> blocks;  // The DDS's blocks, or null.
 
+    // True when the picture has texels or blocks.
     explicit operator bool() const { return image != nullptr || blocks != nullptr; }
 };
 
@@ -31,7 +40,10 @@ enum class Hold : std::uint8_t {
 
 // Called at startup before any scene or upload can request a replacement.
 using LoadPng = std::optional<Rgba8Image> (*)(const std::filesystem::path&);
+// Reads the names of the pack in the folder `replacements`, which `load_png` reads PNGs from; an
+// empty path turns the pack off. Called at startup.
 void configure(const std::filesystem::path& replacements, LoadPng load_png);
+// Returns whether the pack has any replacement.
 bool enabled();
 
 // Before configure(). `in_background`: a picture a texture needs and the cache lacks is read on
@@ -51,6 +63,7 @@ struct CacheStats {
     std::uint64_t read = 0;    // pictures read from storage since configure()
 };
 
+// Returns what the cache holds now.
 CacheStats cache_stats();
 
 // Whether the GPU takes BC1 to BC3 blocks (TexturePool::takes_blocks). When it does, a DDS is kept
@@ -104,7 +117,8 @@ bool replace_indexed8(
 
 // The pack's picture of an indexed `width` x `height` texture, read now and shared with the
 // pack's cache instead of copied: a caller that keeps many big pictures holds each once. Blocks
-// of one level are decoded, as a level texture needs a mip chain. Empty: the pack has none. Safe to call from several threads at once (a level's load reads ahead so).
+// of one level are decoded, as a level texture needs a mip chain. Empty: the pack has none. Safe to
+// call from several threads at once (a level's load reads ahead so).
 Picture find_indexed8(
     int width,
     int height,
@@ -120,7 +134,10 @@ void release_held();
 // Old PCSX2 names carry a rectangle in the source texture. The pool reads any
 // extra texels past TEX0's nominal extent before asking for a composed atlas.
 bool may_have_crops(const gs::Tex0& tex0);
+// Returns the size that holds the texture and every crop named for it; 0 x 0 when it has none.
 std::array<int, 2> crop_extent(const gs::Tex0& tex0, std::span<const std::uint32_t> palette);
+// Draws the pictures of the crops whose indices match `raster` (`extent` wide) over `image`, as
+// one atlas. False when nothing was replaced; `pending` is set when a picture is still being read.
 bool replace_crops(
     Rgba8Image& image,
     const gs::Tex0& tex0,
@@ -133,16 +150,17 @@ bool replace_crops(
 // The part of a texture a draw's CLAMP limits it to, as PCSX2 works it out: the texels from
 // left to right and top to bottom (exclusive) on each side the region sets.
 struct Region {
-    int left = 0;
-    int top = 0;
-    int right = 0;
-    int bottom = 0;
-    bool has_x = false;  // REGION_CLAMP or REGION_REPEAT limits the columns
-    bool has_y = false;  // and the rows
+    int left = 0;        // First column.
+    int top = 0;         // First row.
+    int right = 0;       // Column past the last.
+    int bottom = 0;      // Row past the last.
+    bool has_x = false;  // REGION_CLAMP or REGION_REPEAT limits the columns.
+    bool has_y = false;  // The same for the rows.
 
     // The size PCSX2 names the part by: 0 for a side left whole.
     std::array<int, 2> size() const { return {has_x ? right - left : 0, has_y ? bottom - top : 0}; }
 
+    // True when either side is limited.
     explicit operator bool() const { return has_x || has_y; }
 
     bool operator==(const Region&) const = default;

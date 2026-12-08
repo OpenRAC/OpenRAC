@@ -16,10 +16,10 @@ namespace openrac::renderer::ui::logo {
 // the logo covers, 0 to 255. Its box is what the logo draws, the lombax's ears included, with a
 // pixel of margin around it.
 struct Mask {
-    int width = 0;
-    int height = 0;
-    int name_x = 0;  // where the name starts, in pixels from the left; `width` for the mark alone
-    std::vector<std::uint8_t> alpha;
+    int width = 0;   // Width in pixels.
+    int height = 0;  // Height in pixels.
+    int name_x = 0;  // Where the name starts, in pixels from the left; `width` for the mark alone.
+    std::vector<std::uint8_t> alpha;  // The cover of each pixel, row by row from the top.
 };
 
 // The mark alone, or the whole logo with its name.

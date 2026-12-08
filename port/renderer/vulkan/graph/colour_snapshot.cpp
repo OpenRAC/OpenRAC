@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Implements renderer/frame/colour_graph_backend.h: colour transfers, sample-zero depth resolves and
-// sampled snapshot exports.
+// Implements renderer/frame/colour_graph_backend.h: colour transfers, sample-zero depth resolves
+// and sampled snapshot exports.
 #include <array>
 #include <utility>
 
@@ -144,6 +144,8 @@ Result<void> record_colour_snapshot(
     return execution.run_prepared([record, shared, first = images->first](unsigned index) {
         const bool depth = first + index != 0;
 
+        // Inside a shared surface chain the copy records under the chain's timing; alone it times
+        // itself.
         if (shared) {
             record(depth);
         } else {

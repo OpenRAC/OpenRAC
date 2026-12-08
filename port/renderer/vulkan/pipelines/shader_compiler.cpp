@@ -27,6 +27,7 @@ bool clip_distance() {
 class CompileCount {
 public:
     ~CompileCount() {
+        // Stats are counted only while the renderer's state exists.
         if (detail::g) {
             ++detail::g->submission.shader_compiles;
             detail::g->submission.shader_compile_s += detail::seconds_since(m_start);
@@ -55,10 +56,12 @@ SpirvCache* spirv_cache() {
 // Returns whether the stage of `kind` and `source` compiled before: a kept stage is one that did,
 // so its log was empty of errors and nothing is left to say.
 bool stage_cached(std::string_view kind, std::string_view source) {
+    // A stage in the built-in package compiled when the package was built.
     if (!builtin_shader_package().find(shader_key(kind, {source})).empty()) {
         return true;
     }
 
+    // In strict mode no stage is compiled at run time, so none is checked here.
     if (stats::probe("OPENRAC_SHADER_PACKAGE_STRICT", "Refuse runtime Vulkan shader compilation")) {
         return false;
     }
@@ -112,6 +115,7 @@ bool check_stage(bool vertex, std::string_view source, std::string& log) {
         return true;
     }
 
+    // In strict mode a stage missing from the package is an error, not a runtime compile.
     if (stats::probe("OPENRAC_SHADER_PACKAGE_STRICT", "Refuse runtime Vulkan shader compilation")) {
         log = "missing packaged Vulkan shader stage";
         return false;
@@ -153,6 +157,7 @@ bool check_compute_stage(std::string_view source, std::string& log) {
         return true;
     }
 
+    // In strict mode a stage missing from the package is an error, not a runtime compile.
     if (stats::probe("OPENRAC_SHADER_PACKAGE_STRICT", "Refuse runtime Vulkan shader compilation")) {
         log = "missing packaged Vulkan shader stage";
         return false;
@@ -192,10 +197,12 @@ bool compile_program(
     fragment = precise_fragment;
     compute = precise_compute;
     const auto audit = [&] {
+        // Stats are counted only while the renderer's state exists.
         if (!detail::g) {
             return;
         }
 
+        // Count the half-precision use of each stage.
         for (const auto* module : {&out.vertex, &out.fragment, &out.compute}) {
             const auto precision = spirv_precision(*module);
 
@@ -210,7 +217,9 @@ bool compile_program(
     {
         const auto packaged = builtin_shader_package().find(text);
 
+        // A program found in the built-in package needs no compile.
         if (!packaged.empty() && decode_program(packaged, out)) {
+            // Stats are counted only while the renderer's state exists.
             if (detail::g) {
                 std::atomic_ref(detail::g->submission.shader_package_hits).fetch_add(1);
             }
@@ -220,10 +229,12 @@ bool compile_program(
         }
     }
 
+    // Stats are counted only while the renderer's state exists.
     if (detail::g) {
         std::atomic_ref(detail::g->submission.shader_package_misses).fetch_add(1);
     }
 
+    // In strict mode a program missing from the package is an error, not a runtime compile.
     if (stats::probe("OPENRAC_SHADER_PACKAGE_STRICT", "Refuse runtime Vulkan shader compilation")) {
         log = std::format("missing packaged Vulkan shader variant {:016x}", text.key);
         openrac::log::error("{}", log);
@@ -234,6 +245,7 @@ bool compile_program(
     if (compute.empty() && detail::g
         && (!detail::g->compile_missing_shaders || !OPENRAC_SHADER_RUNTIME_COMPILER)
         && load_error_shader(vertex, out)) {
+        // Log each missing variant once.
         if (detail::g->missing_shader_keys.insert(text.key).second) {
             log = std::format(
                 "missing packaged Vulkan shader variant {:016x}; using magenta/black error "
@@ -271,6 +283,7 @@ bool compile_program(
         cache->insert({text.key, text.check, text.length, encode_program(out)});
     }
 
+    // Only a program that compiled is counted for its precision.
     if (ok) {
         audit();
     }

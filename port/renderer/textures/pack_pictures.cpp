@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Reading a texture pack's KTX2 and SVG pictures (pack_pictures.h): KTX2 through the Basis
+// Universal transcoder, SVG through ThorVG, which is used from one thread at a time under a lock
+// (the port does not start its worker threads).
+
 #include "renderer/textures/pack_pictures.h"
 
 #include <algorithm>
@@ -26,6 +31,7 @@ namespace fs = std::filesystem;
 std::uint64_t le(std::span<const std::uint8_t> bytes, std::size_t at, int size) {
     std::uint64_t value = 0;
 
+    // The value is little-endian: byte i holds bits 8i to 8i+7.
     for (int i = 0; i < size; ++i) {
         value |= std::uint64_t{bytes[at + static_cast<std::size_t>(i)]} << (8 * i);
     }
@@ -46,11 +52,13 @@ std::optional<std::vector<std::uint8_t>> read_file(
     std::error_code e;
     const std::uintmax_t size = fs::file_size(file, e);
 
+    // A file whose size cannot be read is refused with the system's reason.
     if (e) {
         why = e.message();
         return std::nullopt;
     }
 
+    // A file past the cap is refused before any of it is read.
     if (size > cap) {
         why = std::format("it is larger than {} MB", cap >> 20);
         return std::nullopt;
@@ -59,6 +67,7 @@ std::optional<std::vector<std::uint8_t>> read_file(
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
     std::ifstream in(file, std::ios::binary);
 
+    // A file shorter than its size said is refused.
     if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
         why = "it cannot be read";
         return std::nullopt;
@@ -93,12 +102,14 @@ std::shared_ptr<const CompressedImage> transcode_blocks(
     blocks->width = static_cast<int>(transcoder.get_width());
     blocks->height = static_cast<int>(transcoder.get_height());
 
+    // Transcode every mip level the file has, base first.
     for (std::uint32_t level = 0; level < transcoder.get_levels(); ++level) {
         basist::ktx2_image_level_info info{};
         // Each level is half the one before, as KTX2 lays a chain out; one that is not ends it.
         const int width = std::max(blocks->width >> level, 1);
         const int height = std::max(blocks->height >> level, 1);
 
+        // A level the transcoder cannot describe, or of the wrong size, refuses the whole chain.
         if (!transcoder.get_image_level_info(info, level, 0, 0)
             || info.m_orig_width != static_cast<std::uint32_t>(width)
             || info.m_orig_height != static_cast<std::uint32_t>(height)) {
@@ -108,6 +119,7 @@ std::shared_ptr<const CompressedImage> transcode_blocks(
         std::vector<std::uint8_t> bytes(block_bytes(width, height));
         const auto count = static_cast<std::uint32_t>(bytes.size() / 16);
 
+        // A level that fails to transcode refuses the whole chain.
         if (!transcoder.transcode_image_level(level, 0, 0, bytes.data(), count, target)) {
             return nullptr;
         }
@@ -133,6 +145,7 @@ std::optional<Picture> transcode_basis(
     std::call_once(tables, [] { basist::basisu_transcoder_init(); });
     basist::ktx2_transcoder transcoder;
 
+    // Bytes the KTX2 transcoder does not take are not Basis Universal.
     if (!transcoder.init(bytes.data(), static_cast<std::uint32_t>(bytes.size()))) {
         why = "it is not a Basis Universal KTX2 file the port can read";
         return std::nullopt;
@@ -144,6 +157,7 @@ std::optional<Picture> transcode_basis(
         return std::nullopt;
     }
 
+    // The transcoder reads its global data here; data it cannot read is refused.
     if (!transcoder.start_transcoding()) {
         why = "its Basis Universal data cannot be read";
         return std::nullopt;
@@ -153,6 +167,7 @@ std::optional<Picture> transcode_basis(
 
     picture.image = Rgba8Image(static_cast<int>(width), static_cast<int>(height));
 
+    // The RGBA8 copy is always made, whether or not blocks are made too.
     if (!transcoder.transcode_image_level(
             0,
             0,
@@ -168,6 +183,7 @@ std::optional<Picture> transcode_basis(
     // Whole blocks only: the GPU formats are 4x4, and a game texture is a power of two.
     constexpr std::uint32_t kBlockSide = 4;
 
+    // Blocks are made only when the caller wants them, from UASTC or ETC1S, for whole blocks.
     if (blocks != BlockFormat::None && (transcoder.is_uastc() || transcoder.is_etc1s())
         && width % kBlockSide == 0 && height % kBlockSide == 0) {
         picture.blocks = transcode_blocks(transcoder, blocks);
@@ -181,6 +197,8 @@ std::optional<Picture> transcode_basis(
 std::optional<Picture> decode_ktx2(
     std::span<const std::uint8_t> bytes, BlockFormat blocks, std::string& why
 ) {
+    // A file shorter than its header and first level index, or without the KTX2 identifier, is
+    // refused.
     if (bytes.size() < kKtx2HeaderBytes + kKtx2LevelBytes
         || !std::equal(kKtx2Identifier.begin(), kKtx2Identifier.end(), bytes.begin())) {
         why = "it is not a KTX2 file";
@@ -201,6 +219,7 @@ std::optional<Picture> decode_ktx2(
         return std::nullopt;
     }
 
+    // A size past the limits is refused before any texel is read.
     if (!size_ok(width, height)) {
         why = std::format(
             "it is {}x{}; a picture may be up to {} texels a side and {} in all",
@@ -215,6 +234,7 @@ std::optional<Picture> decode_ktx2(
     const auto w = static_cast<std::uint32_t>(width);
     const auto h = static_cast<std::uint32_t>(height);
 
+    // An undefined format marks Basis Universal data.
     if (format == kVkFormatUndefined) {
         return transcode_basis(bytes, w, h, blocks, why);
     }
@@ -230,6 +250,7 @@ std::optional<Picture> decode_ktx2(
         return std::nullopt;
     }
 
+    // Plain RGBA8 is read only uncompressed or with Zstandard.
     if (scheme != kSupercompressionNone && scheme != kSupercompressionZstd) {
         why = std::format("its supercompression ({}) is not Zstandard or none", scheme);
         return std::nullopt;
@@ -240,6 +261,7 @@ std::optional<Picture> decode_ktx2(
     const std::uint64_t length = le(bytes, kKtx2HeaderBytes + 8, 8);
     const std::uint64_t texel_bytes = width * height * 4;
 
+    // The level's bytes must lie inside the file.
     if (offset > bytes.size() || length > bytes.size() - offset) {
         why = "it is cut short";
         return std::nullopt;
@@ -249,15 +271,18 @@ std::optional<Picture> decode_ktx2(
         bytes.subspan(static_cast<std::size_t>(offset), static_cast<std::size_t>(length));
     Rgba8Image image(static_cast<int>(w), static_cast<int>(h));
 
+    // Zstandard data must unpack to exactly the texels; plain data is copied.
     if (scheme == kSupercompressionZstd) {
         const std::size_t made =
             ZSTD_decompress(image.pixels.data(), image.pixels.size(), data.data(), data.size());
 
+        // A stream that fails or gives the wrong size is refused.
         if (ZSTD_isError(made) || made != texel_bytes) {
             why = "its Zstandard data cannot be read";
             return std::nullopt;
         }
     } else {
+        // Plain data must hold every texel.
         if (data.size() < texel_bytes) {
             why = "it is cut short";
             return std::nullopt;
@@ -286,6 +311,7 @@ int svg_max_alpha(std::string_view text) {
     // Only the <svg> tag itself is read: data-max-alpha="N", N from 0 to 255.
     const std::size_t tag = text.find("<svg");
 
+    // A file without an <svg> tag keeps the default top.
     if (tag == std::string_view::npos) {
         return kSvgMaxAlpha;
     }
@@ -294,12 +320,14 @@ int svg_max_alpha(std::string_view text) {
     constexpr std::string_view kName = "data-max-alpha";
     const std::size_t at = head.find(kName);
 
+    // A tag without the attribute keeps the default top.
     if (at == std::string_view::npos) {
         return kSvgMaxAlpha;
     }
 
     std::size_t i = at + kName.size();
 
+    // Skip the spaces, the equals sign and the quote before the number.
     while (i < head.size()
            && (head[i] == ' ' || head[i] == '=' || head[i] == '"' || head[i] == '\'')) {
         ++i;
@@ -308,6 +336,7 @@ int svg_max_alpha(std::string_view text) {
     int value = 0;
     int digits = 0;
 
+    // Read at most four digits of the number.
     for (; i < head.size() && head[i] >= '0' && head[i] <= '9' && digits < 4; ++i, ++digits) {
         value = value * 10 + (head[i] - '0');
     }
@@ -337,6 +366,8 @@ bool thorvg_ready() {
 void add_svg_font(const char* family, std::span<const std::uint8_t> bytes) {
     const std::scoped_lock hold(thorvg_lock());
 
+    // A font is added only when the SVG renderer runs and takes it; otherwise the failure is
+    // logged.
     if (!thorvg_ready()
         || tvg::Text::load(
                family,
@@ -353,6 +384,7 @@ void add_svg_fonts(const fs::path& folder) {
     std::error_code e;
     std::vector<fs::path> files;
 
+    // Collect the folder's regular .ttf and .otf files, the extension compared without case.
     for (const auto& entry : fs::directory_iterator(folder, e)) {
         auto ext = entry.path().extension().string();
 
@@ -360,6 +392,7 @@ void add_svg_fonts(const fs::path& folder) {
             return static_cast<char>(std::tolower(c));
         });
 
+        // Only regular files with a font's extension are kept.
         if (entry.is_regular_file(e) && (ext == ".ttf" || ext == ".otf")) {
             files.push_back(entry.path());
         }
@@ -367,14 +400,17 @@ void add_svg_fonts(const fs::path& folder) {
 
     std::ranges::sort(files);
 
+    // Only the first kMaxSvgFonts fonts by name are loaded.
     if (files.size() > static_cast<std::size_t>(kMaxSvgFonts)) {
         log::warn("texture pack: {} has more than {} fonts", folder.string(), kMaxSvgFonts);
         files.resize(kMaxSvgFonts);
     }
 
+    // Load each font; one that cannot be read is logged and skipped.
     for (const auto& file : files) {
         std::string why;
 
+        // A font file that could be read is added; the reason it could not is logged.
         if (const auto bytes = read_file(file, kMaxSvgFontBytes, why)) {
             add_svg_font(file.stem().string().c_str(), *bytes);
         } else {
@@ -384,6 +420,7 @@ void add_svg_fonts(const fs::path& folder) {
 }
 
 std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height, std::string& why) {
+    // A size past the limits is refused before any drawing.
     if (!size_ok(
             static_cast<std::uint64_t>(std::max(width, 0)),
             static_cast<std::uint64_t>(std::max(height, 0))
@@ -394,6 +431,7 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
 
     const std::scoped_lock hold(thorvg_lock());
 
+    // Nothing is drawn when the SVG renderer cannot start.
     if (!thorvg_ready()) {
         why = "the SVG renderer cannot start";
         return std::nullopt;
@@ -404,6 +442,7 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
     // is set first: ThorVG decodes embedded pictures in the colour order of the last target.
     const std::unique_ptr<tvg::SwCanvas> canvas(tvg::SwCanvas::gen());
 
+    // A canvas that cannot be made or aimed at the image refuses the draw.
     if (canvas == nullptr
         || canvas->target(
                reinterpret_cast<std::uint32_t*>(image.pixels.data()),
@@ -418,6 +457,7 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
 
     auto* picture = tvg::Picture::gen();
 
+    // A picture the canvas did not take is released here.
     if (picture == nullptr || canvas->add(picture) != tvg::Result::Success) {
         tvg::Paint::rel(picture);
         why = "the SVG renderer cannot start";
@@ -428,6 +468,7 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
     float svg_w = 0.0f;
     float svg_h = 0.0f;
 
+    // SVG text that does not load or has no positive size is refused.
     if (picture->load(text.data(), static_cast<std::uint32_t>(text.size()), "svg", "", true)
             != tvg::Result::Success
         || picture->size(&svg_w, &svg_h) != tvg::Result::Success || !(svg_w > 0.0f)
@@ -449,6 +490,7 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
          1.0f}
     );
 
+    // A draw that fails or does not finish is refused.
     if (canvas->draw(true) != tvg::Result::Success || canvas->sync() != tvg::Result::Success) {
         why = "it cannot be drawn";
         return std::nullopt;
@@ -457,6 +499,7 @@ std::optional<Rgba8Image> rasterize_svg(std::string text, int width, int height,
     // The game's alpha: 128 is opaque (kSvgMaxAlpha), unless the file asks for another top.
     const int top = svg_max_alpha(text);
 
+    // Scale each texel's alpha from 0-255 to 0-top, rounded.
     for (std::size_t a = 3; a < image.pixels.size(); a += 4) {
         image.pixels[a] = static_cast<std::uint8_t>((image.pixels[a] * top + 127) / 255);
     }
@@ -468,10 +511,12 @@ std::optional<Picture> load_ktx2(const fs::path& file, BlockFormat blocks) {
     std::string why;
     std::optional<Picture> picture;
 
+    // Decode the file only when it could be read.
     if (const auto bytes = read_file(file, kMaxKtx2Bytes, why)) {
         picture = decode_ktx2(*bytes, blocks, why);
     }
 
+    // A file that gave no picture is logged with the reason.
     if (!picture) {
         log::warn("texture pack: {}: {}", file.string(), why);
     }
@@ -483,11 +528,13 @@ std::optional<Rgba8Image> load_svg(const fs::path& file, int width, int height) 
     std::string why;
     std::optional<Rgba8Image> image;
 
+    // Draw the file only when it could be read.
     if (const auto bytes = read_file(file, kMaxSvgBytes, why)) {
         const auto [w, h] = svg_size(width, height);
         image = rasterize_svg(std::string(bytes->begin(), bytes->end()), w, h, why);
     }
 
+    // A file that gave no picture is logged with the reason.
     if (!image) {
         log::warn("texture pack: {}: {}", file.string(), why);
     }

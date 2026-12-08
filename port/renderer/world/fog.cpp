@@ -38,6 +38,7 @@ std::optional<std::array<float, 4>> scene_fog_params(
 ) {
     const float range = far_dist - near_dist;
 
+    // A zero or negative fog range has no line, and a far intensity of 255 fogs nothing.
     if (!(range > 0.0f) || far_intensity >= 255.0f) {
         return std::nullopt;
     }

@@ -15,6 +15,8 @@ bool material_enabled() {
     return g->bindless_supported && !off;
 }
 
+// Makes the material pages' set layout once: the bindless textures and the records' buffer.
+// False when it cannot be made.
 bool material_layout() {
     if (g->material_layout) {
         return true;
@@ -124,6 +126,7 @@ void material_reset(Frame& f) {
     }
 }
 
+// Returns the key of a texture slot: its view and its sampler.
 std::array<std::uint64_t, 2> material_texture_key(const Sampled& sample) {
     return {
         reinterpret_cast<std::uint64_t>(sample.view),
@@ -226,6 +229,7 @@ MaterialPage& material_page(std::span<const Sampled> textures, unsigned draws, b
     return page;
 }
 
+// Returns the slot of `sample` in `page`, writing its descriptor the first time it is seen.
 unsigned material_texture(MaterialPage& page, const Sampled& sample) {
     validate_material_sampler(sample);
     const auto key = material_texture_key(sample);
@@ -248,9 +252,10 @@ unsigned material_texture(MaterialPage& page, const Sampled& sample) {
     return index;
 }
 
+// What a draw binds for its material: the page's set and its record's draw index.
 struct MaterialBinding {
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    unsigned draw = 0;
+    VkDescriptorSet set = VK_NULL_HANDLE;  // The page's set; null without one.
+    unsigned draw = 0;  // The draw's index in the page.
 };
 
 // Resolves material textures and retains an immutable record for this draw.

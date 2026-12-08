@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The texture packs' code (texture_pack.h): a pack's pictures found by the hash their names spell,
+// ranked SVG, KTX2, then PNG, read on a reader thread, and the dump written for pack makers.
+
 #include "renderer/textures/texture_pack.h"
 
 #include <algorithm>
@@ -95,9 +99,11 @@ std::optional<std::uint64_t> parse_hash(const std::string& stem) {
 
     std::uint64_t value = 0;
 
+    // Read the name as lowercase hex digits.
     for (const char c : stem) {
         const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 
+        // Any other character means the name is not a hash.
         if (digit < 0) {
             return {};
         }
@@ -124,14 +130,17 @@ std::optional<std::uint64_t> hash_of(const fs::path& file) {
 std::optional<int> still_rank(const fs::path& file) {
     const fs::path extension = file.extension();
 
+    // SVG ranks first.
     if (extension == ".svg") {
         return 0;
     }
 
+    // KTX2 ranks second.
     if (extension == ".ktx2") {
         return 1;
     }
 
+    // PNG ranks last.
     if (extension == ".png") {
         return 2;
     }
@@ -144,11 +153,14 @@ std::unordered_map<std::uint64_t, std::vector<fs::path>> pictures_under(const fs
     std::unordered_map<std::uint64_t, std::vector<fs::path>> pictures;
     std::error_code e;
 
+    // Collect every still picture under the pack, by the hash its name gives.
     for (const auto& entry : fs::recursive_directory_iterator(root, e)) {
+        // Only regular files of a still picture's kind count.
         if (!entry.is_regular_file(e) || !still_rank(entry.path())) {
             continue;
         }
 
+        // A file whose name is not a hash is not a replacement.
         if (const auto hash = parse_hash(entry.path().stem().string())) {
             pictures[*hash].push_back(entry.path());
         }
@@ -175,10 +187,12 @@ std::atomic<std::uint64_t> g_shown_version{0};
 bool kept_for_now(const State& s, std::uint64_t hash) {
     const auto kept = s.kept.find(hash);
 
+    // Nothing is kept for this hash.
     if (kept == s.kept.end()) {
         return false;
     }
 
+    // A picture kept in the GPU's current block format is the one to use.
     if (kept->second.blocks == g_block_format.load()) {
         return true;
     }
@@ -194,6 +208,7 @@ std::optional<Picture> load_still(const Io& io, const fs::path& file, int width,
     const fs::path extension = file.extension();
 
     const auto plain = [](std::optional<Rgba8Image> image) -> std::optional<Picture> {
+        // A loader that gave nothing gives no picture.
         if (!image) {
             return std::nullopt;
         }
@@ -201,10 +216,12 @@ std::optional<Picture> load_still(const Io& io, const fs::path& file, int width,
         return Picture{std::move(*image), nullptr};
     };
 
+    // SVGs are drawn at the texture's size; no loader means no picture.
     if (extension == ".svg") {
         return io.load_svg != nullptr ? plain(io.load_svg(file, width, height)) : std::nullopt;
     }
 
+    // KTX2s are read in the GPU's block format; no loader means no picture.
     if (extension == ".ktx2") {
         return io.load_ktx2 != nullptr ? io.load_ktx2(file, g_block_format.load()) : std::nullopt;
     }
@@ -233,6 +250,7 @@ std::optional<unsigned> frame_number(const fs::path& file) {
 bool has_frames(const fs::path& folder) {
     std::error_code e;
 
+    // Look for one numbered PNG in the folder.
     for (const auto& entry : fs::directory_iterator(folder, e)) {
         // One numbered PNG makes it an animation.
         if (entry.is_regular_file(e) && frame_number(entry.path())) {
@@ -248,12 +266,16 @@ std::unordered_map<std::uint64_t, fs::path> files_under(const fs::path& root) {
     std::unordered_map<std::uint64_t, fs::path> files;
     std::error_code e;
 
+    // No dump folder, or one that is not a folder, has no files.
     if (root.empty() || !fs::is_directory(root, e)) {
         return files;
     }
 
+    // Collect every regular file under the dump folder whose name is a hash.
     for (const auto& entry : fs::recursive_directory_iterator(root, e)) {
+        // Only regular files are dumped pictures.
         if (entry.is_regular_file(e)) {
+            // A file whose name is not a hash is not one of the dump's.
             if (const auto hash = hash_of(entry.path())) {
                 files.emplace(*hash, entry.path());
             }
@@ -266,17 +288,21 @@ std::unordered_map<std::uint64_t, fs::path> files_under(const fs::path& root) {
 // A planet's name as a folder name: no separators or characters Windows refuses, no trailing
 // dots or spaces.
 std::string folder_name(std::string name) {
+    // Replace each character a file system refuses with a space.
     for (char& c : name) {
+        // The characters Windows refuses in a name, and control characters.
         if (std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos
             || static_cast<unsigned char>(c) < 32) {
             c = ' ';
         }
     }
 
+    // Drop trailing spaces and dots.
     while (!name.empty() && (name.back() == ' ' || name.back() == '.')) {
         name.pop_back();
     }
 
+    // Drop leading spaces.
     while (!name.empty() && name.front() == ' ') {
         name.erase(name.begin());
     }
@@ -323,14 +349,17 @@ void dump(State& s, std::uint64_t hash, const Rgba8Image& image, const Origin& o
         const Rgba8Image& picture = shown ? *origin.dumped : image;
         Rgba8Image opaque;
 
+        // A texture drawn without its alpha is dumped with every texel opaque (0x80).
         if (origin.opaque) {
             opaque = picture;
 
+            // The alpha byte is the fourth of each texel.
             for (std::size_t a = 3; a < opaque.pixels.size(); a += 4) {
                 opaque.pixels[a] = 0x80;
             }
         }
 
+        // A picture that could not be saved is logged and still counted as dumped.
         if (!s.io.save(file, origin.opaque ? opaque : picture)) {
             log::warn("texture {} could not be dumped", file_name(hash));
         }
@@ -343,6 +372,7 @@ void dump(State& s, std::uint64_t hash, const Rgba8Image& image, const Origin& o
     // A level's texture dumped under another planet is shared: it moves to Shared/.
     const fs::path where = found->second.parent_path().lexically_relative(s.dump);
 
+    // Only a level texture already under another planet's folder moves; the rest stay.
     if (origin.interface || origin.level < 0 || where.empty() || *where.begin() != "Planets"
         || where == folder) {
         return;
@@ -353,6 +383,7 @@ void dump(State& s, std::uint64_t hash, const Rgba8Image& image, const Origin& o
 
     fs::rename(found->second, shared, e);
 
+    // A move that failed is logged and the file stays where it was.
     if (e) {
         log::warn("texture {} could not be moved to Shared: {}", file_name(hash), e.message());
         return;
@@ -365,7 +396,9 @@ void dump(State& s, std::uint64_t hash, const Rgba8Image& image, const Origin& o
 std::size_t picture_bytes(const Picture& picture) {
     std::size_t bytes = picture.image.pixels.size();
 
+    // A picture with blocks counts every block level too.
     if (picture.blocks != nullptr) {
+        // Add each block level.
         for (const auto& level : picture.blocks->levels) {
             bytes += level.size();
         }
@@ -385,10 +418,12 @@ void keep(State& s, std::uint64_t hash, std::shared_ptr<const Picture> picture) 
 
     const std::size_t bytes = picture_bytes(*picture);
 
+    // A picture larger than the whole budget is never kept.
     if (bytes > kMaxKeptPictureBytes) {
         return;
     }
 
+    // Drop the least recently used pictures until this one fits.
     while (s.kept_bytes + bytes > kMaxKeptPictureBytes && !s.kept.empty()) {
         const auto oldest =
             std::min_element(s.kept.begin(), s.kept.end(), [](const auto& a, const auto& b) {
@@ -405,6 +440,7 @@ void keep(State& s, std::uint64_t hash, std::shared_ptr<const Picture> picture) 
 
 // Notes a pack picture met while playing in the play list; the lock is held.
 void learn_play_picture(State& s, std::uint64_t hash) {
+    // Pictures are noted only while a play list is kept, and each once.
     if (s.play_list.empty() || !s.play_pictures.insert(hash).second) {
         return;
     }
@@ -420,6 +456,7 @@ void learn_play_picture(State& s, std::uint64_t hash) {
 std::shared_ptr<const Animation> animation_of(
     State& s, std::uint64_t hash, const fs::path& source
 ) {
+    // An animation already read, or refused, is given back as it was.
     if (const auto found = s.animations.find(hash); found != s.animations.end()) {
         return found->second;
     }
@@ -484,6 +521,7 @@ std::shared_ptr<const Animation> animation_of(
 std::size_t Animation::bytes() const {
     std::size_t total = 0;
 
+    // Add the bytes of every frame.
     for (const Rgba8Image& frame : frames) {
         total += frame.pixels.size();
     }
@@ -502,6 +540,7 @@ std::size_t frame_at(const Animation& animation, std::uint64_t ticks) {
 
     std::uint64_t forward = 0;
 
+    // One forward run lasts the sum of the frames' durations.
     for (const std::uint32_t length : lengths) {
         forward += length;
     }
@@ -523,6 +562,7 @@ std::size_t frame_at(const Animation& animation, std::uint64_t ticks) {
         if (t >= forward) {
             t -= forward;
 
+            // Walk back from the frame before the last to the second.
             for (std::size_t i = count - 2; i > 0; --i) {
                 // The frame whose time holds t.
                 if (t < lengths[i]) {
@@ -538,6 +578,7 @@ std::size_t frame_at(const Animation& animation, std::uint64_t ticks) {
         t %= forward;
     }
 
+    // Find the frame whose time holds t.
     for (std::size_t i = 0; i < count; ++i) {
         // The frame whose time holds t.
         if (t < lengths[i]) {
@@ -554,6 +595,7 @@ std::optional<Animation> load_folder(const fs::path& folder, const Io& io, std::
     std::vector<std::pair<unsigned, fs::path>> numbered;
     std::error_code e;
 
+    // Collect the numbered PNGs in the folder.
     for (const auto& entry : fs::directory_iterator(folder, e)) {
         // Numbered PNGs are the frames; animation.json and anything else are not.
         if (const auto number = frame_number(entry.path()); number && entry.is_regular_file(e)) {
@@ -573,6 +615,7 @@ std::optional<Animation> load_folder(const fs::path& folder, const Io& io, std::
     double fps = kDefaultFps;
     Animation animation;
 
+    // Read fps and mode from animation.json when there is one.
     if (const fs::path settings = folder / "animation.json"; fs::is_regular_file(settings, e)) {
         json::Value root;
         std::string error;
@@ -606,6 +649,7 @@ std::optional<Animation> load_folder(const fs::path& folder, const Io& io, std::
         std::max(1.0, static_cast<double>(kMicrosecondsPerSecond) / fps)
     );
 
+    // Read every frame in number order.
     for (const auto& [number, file] : numbered) {
         auto frame = io.load(file);
 
@@ -644,10 +688,12 @@ fs::path dump_folder(const Origin& origin) {
         return fs::path("Animated") / file_name(origin.cycle).substr(0, kHashDigits);
     }
 
+    // The 2D layer's textures go to Interface.
     if (origin.interface) {
         return "Interface";
     }
 
+    // Textures shared by levels go to Shared.
     if (origin.level < 0) {
         return "Shared";
     }
@@ -655,6 +701,7 @@ fs::path dump_folder(const Origin& origin) {
     const State& s = state();
     std::string name = s.level_name != nullptr ? folder_name(s.level_name(origin.level)) : "";
 
+    // A level the namer does not know is named by its number.
     if (name.empty()) {
         name = std::format("Level {}", origin.level);
     }
@@ -689,9 +736,11 @@ void configure(const fs::path& pack, const fs::path& dump, Io io, LevelNamer lev
     s.dump = dump;
     std::error_code e;
 
+    // Index the pack's pictures and animations when the pack folder exists.
     if (!pack.empty() && fs::is_directory(pack, e)) {
         s.files = pictures_under(pack);
 
+        // Walk the pack's tree for animation folders and GIFs.
         for (auto it = fs::recursive_directory_iterator(pack, e);
              it != fs::recursive_directory_iterator();
              it.increment(e)) {
@@ -715,6 +764,7 @@ void configure(const fs::path& pack, const fs::path& dump, Io io, LevelNamer lev
         );
     }
 
+    // With a dump folder, make it and learn what earlier runs dumped there.
     if (!dump.empty()) {
         fs::create_directories(dump, e);
         // Textures dumped by an earlier run are not written again, but may still move to Shared/.
@@ -731,12 +781,15 @@ std::uint64_t image_hash(const Rgba8Image& image) {
         h *= 1099511628211ull;
     };
 
+    // The size goes into the hash first, four bytes a side, low byte first.
     for (const int side : {image.width, image.height}) {
+        // One byte of the side at a time.
         for (int i = 0; i < 4; ++i) {
             mix(static_cast<std::uint8_t>(static_cast<std::uint32_t>(side) >> (8 * i)));
         }
     }
 
+    // Then every byte of the texels.
     for (const std::uint8_t byte : image.pixels) {
         mix(byte);
     }
@@ -752,6 +805,7 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
     State& s = state();
     std::unique_lock guard(s.lock);
 
+    // With no pack, no animations and no dump, or no texels, there is nothing to do.
     if ((s.files.empty() && s.animated.empty() && s.dump.empty()) || image.pixels.empty()) {
         return false;
     }
@@ -763,10 +817,12 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
         *found_out = Replacement{hash, nullptr, nullptr};
     }
 
+    // The texture is dumped when a dump folder is set and the caller asks for it.
     if (!s.dump.empty() && s.io.save != nullptr && origin.dump) {
         dump(s, hash, image, origin);
     }
 
+    // With the pack hidden, the game's own picture is drawn.
     if (!g_shown.load()) {
         return false;
     }
@@ -791,6 +847,7 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
 
     const auto found = s.files.find(hash);
 
+    // No still picture for this hash: the game's own is drawn.
     if (found == s.files.end()) {
         return false;
     }
@@ -801,10 +858,12 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
         image = kept->second.picture->image;
         ++s.replaced;
 
+        // A caller that draws blocks gets the kept ones.
         if (found_out != nullptr) {
             found_out->blocks = kept->second.picture->blocks;
         }
 
+        // A picture met while playing goes into the play list.
         if (origin.level < 0) {
             learn_play_picture(s, hash);
         }
@@ -821,12 +880,14 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
 
     // A level's picture read ahead with the others of its level.
     if (const auto ahead = s.level_ahead.find(hash); ahead != s.level_ahead.end()) {
+        // Note it as a level's own when a level asks for it.
         if (origin.level >= 0) {
             s.level_pictures.insert(hash);
         }
 
         image = std::move(ahead->second.image);
 
+        // A caller that draws blocks gets them.
         if (found_out != nullptr) {
             found_out->blocks = std::move(ahead->second.blocks);
         }
@@ -843,6 +904,7 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
             return t.hash == hash;
         });
 
+        // Queue the hash once, however many times it is asked for.
         if (!queued) {
             s.urgent.push_back({hash, image.width, image.height});
         }
@@ -856,13 +918,16 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
     const Io io = s.io;
     const unsigned generation = s.generation;
 
+    // Try the texture's pictures in rank order until one reads or none is left.
     for (;;) {
         const auto files = s.files.find(hash);
 
+        // The pack lost this hash while the lock was free.
         if (files == s.files.end()) {
             return false;
         }
 
+        // Every picture of the hash failed to read, so it is forgotten.
         if (files->second.empty()) {
             s.files.erase(files);
             return false;
@@ -880,12 +945,14 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
             return false;
         }
 
+        // A picture with texels replaces the texture.
         if (picture && !picture->image.pixels.empty()) {
             // A level's textures are read once, as it loads; the rest come back while playing.
             if (origin.level >= 0) {
                 s.level_pictures.insert(hash);
                 image = std::move(picture->image);
 
+                // A caller that draws blocks gets them.
                 if (found_out != nullptr) {
                     found_out->blocks = std::move(picture->blocks);
                 }
@@ -896,6 +963,7 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
                 keep(s, hash, shared);
                 image = shared->image;
 
+                // A caller that draws blocks gets the kept ones.
                 if (found_out != nullptr) {
                     found_out->blocks = shared->blocks;
                 }
@@ -908,6 +976,7 @@ bool replace(Rgba8Image& image, const Origin& origin, Replacement* found_out) {
         // A file that cannot be read is not tried again; the next picture of the texture is.
         const auto again = s.files.find(hash);
 
+        // The pack lost this hash while the lock was free.
         if (again == s.files.end()) {
             return false;
         }
@@ -940,6 +1009,7 @@ bool read_and_keep(
     // One that cannot be read is left to replace(), which says why and tries the next picture.
     auto picture = load_still(io, file, texture.width, texture.height);
 
+    // Nothing was read, but the pass goes on.
     if (!picture || picture->image.pixels.empty()) {
         return true;
     }
@@ -948,6 +1018,7 @@ bool read_and_keep(
     const std::size_t size = picture_bytes(*shared);
     const std::lock_guard guard(s.lock);
 
+    // Another pack was configured meanwhile: this picture is dropped and the pass stops.
     if (s.generation != generation) {
         return false;
     }
@@ -957,6 +1028,7 @@ bool read_and_keep(
         return false;
     }
 
+    // A picture kept already, or a level's own, is not kept twice.
     if (!kept_for_now(s, texture.hash) && !s.level_pictures.contains(texture.hash)) {
         keep(s, texture.hash, std::move(shared));
         bytes += size;
@@ -971,12 +1043,14 @@ bool read_and_keep(
 std::optional<std::pair<TextureId, fs::path>> next_urgent(State& s) {
     const std::lock_guard guard(s.lock);
 
+    // Take queued hashes until one still needs reading.
     while (!s.urgent.empty()) {
         const TextureId t = s.urgent.front();
 
         s.urgent.erase(s.urgent.begin());
         const auto files = s.files.find(t.hash);
 
+        // A hash with a picture still to read and none kept is the next job.
         if (files != s.files.end() && !files->second.empty() && !kept_for_now(s, t.hash)) {
             return std::pair{t, files->second.front()};
         }
@@ -998,6 +1072,7 @@ void read_ahead(const std::atomic<bool>& stop) {
         io = s.io;
         generation = s.generation;
 
+        // Gather the guesses: every pack picture not read yet that play may need.
         for (const auto& [hash, candidates] : s.files) {
             // Read already, a level's own, or an SVG (drawn at the size of a texture not met yet).
             if (candidates.empty() || kept_for_now(s, hash) || s.level_pictures.contains(hash)
@@ -1013,6 +1088,7 @@ void read_ahead(const std::atomic<bool>& stop) {
             // A dump's Planets/ folder holds levels' textures (dump_folder()).
             const fs::path where = candidates.front().lexically_relative(s.pack);
 
+            // Skip the levels' textures.
             if (!where.empty() && *where.begin() == "Planets") {
                 continue;
             }
@@ -1029,9 +1105,11 @@ void read_ahead(const std::atomic<bool>& stop) {
     std::size_t next = 0;
     bool full = false;
 
+    // Read until stopped, a pass is refused, the budget is full or the list is done.
     while (!stop) {
         // A picture a texture waits for comes before the next guess.
         if (const auto urgent = next_urgent(s)) {
+            // A picture waited for is read without the budget.
             if (!read_and_keep(
                     s, io, generation, urgent->first, urgent->second, false, read, bytes
                 )) {
@@ -1041,6 +1119,7 @@ void read_ahead(const std::atomic<bool>& stop) {
             continue;
         }
 
+        // With the budget full or every guess read, the pass ends.
         if (full || next == wanted.size()) {
             break;
         }
@@ -1049,12 +1128,14 @@ void read_ahead(const std::atomic<bool>& stop) {
         full = !read_and_keep(s, io, generation, {hash, 0, 0}, file, true, read, bytes);
     }
 
+    // Log the pass only when it read something.
     if (read > 0) {
         log::info("texture pack: {} picture(s) read ahead ({} MB)", read, bytes >> 20);
     }
 }
 
 void start_reader(State& s) {
+    // A reader already running makes one more pass instead of starting another.
     if (s.reading) {
         s.read_again = true;
         return;
@@ -1066,6 +1147,7 @@ void start_reader(State& s) {
     s.reader = JoiningThread([] {
         State& st = state();
 
+        // Read passes until no more are asked for and nothing waits, or until stopped.
         for (;;) {
             read_ahead(st.stop_reading);
             const std::lock_guard guard(st.lock);
@@ -1086,6 +1168,7 @@ void preload() {
     State& s = state();
     const std::lock_guard guard(s.lock);
 
+    // Start reading ahead only when the pack has pictures.
     if (!s.files.empty()) {
         start_reader(s);
     }
@@ -1124,7 +1207,9 @@ void set_play_list(const fs::path& file) {
     s.play_pictures.clear();
     std::ifstream in(file);
 
+    // Read one hash a line; a line that is not a hash is skipped.
     for (std::string line; std::getline(in, line);) {
+        // Lines that are not hashes are skipped.
         if (const auto hash = parse_hash(line)) {
             s.play_pictures.insert(*hash);
         }
@@ -1160,6 +1245,7 @@ void read_level_pictures(std::span<const TextureId> textures) {
         io = s.io;
         generation = s.generation;
 
+        // Gather the level's textures whose pictures still need reading.
         for (const TextureId& t : textures) {
             const auto files = s.files.find(t.hash);
 
@@ -1184,6 +1270,7 @@ void read_level_pictures(std::span<const TextureId> textures) {
         wanted.end()
     );
 
+    // Nothing left to read for the level.
     if (wanted.empty()) {
         return;
     }
@@ -1201,8 +1288,10 @@ void read_level_pictures(std::span<const TextureId> textures) {
     {
         std::vector<JoiningThread> workers;
 
+        // Start the workers, each taking the next picture until none is left.
         for (unsigned i = 0; i < count; ++i) {
             workers.emplace_back([&] {
+                // Each worker reads the next picture no one has taken yet.
                 for (std::size_t at = next++; at < wanted.size(); at = next++) {
                     Wanted& w = wanted[at];
                     w.picture = load_still(io, w.file, w.width, w.height);
@@ -1219,6 +1308,7 @@ void read_level_pictures(std::span<const TextureId> textures) {
 
     // One that cannot be read is left to replace(), which says why and tries the next picture.
     for (Wanted& w : wanted) {
+        // Keep each picture that has texels for replace().
         if (w.picture && !w.picture->image.pixels.empty()) {
             s.level_ahead.insert_or_assign(w.hash, std::move(*w.picture));
         }
@@ -1237,6 +1327,7 @@ void set_block_format(BlockFormat format) {
 }
 
 void set_shown(bool shown) {
+    // Bump the version only on a change, so the textures are made again once.
     if (g_shown.exchange(shown) != shown) {
         g_shown_version.fetch_add(1);
     }
@@ -1278,6 +1369,7 @@ void dump_animated(
     list << "# The frames of one texture the game cycles, in the order it shows them.\n";
     std::set<std::uint64_t> written;
 
+    // List every frame of the cycle in order, and save each picture once.
     for (std::size_t i = 0; i < order.size(); ++i) {
         list << file_name(order[i]) << '\n';
 
@@ -1301,6 +1393,7 @@ void dump_picture(const Rgba8Image& image, const Origin& origin) {
     State& s = state();
     const std::lock_guard guard(s.lock);
 
+    // The picture is dumped only with a dump folder, a saver and texels.
     if (!s.dump.empty() && s.io.save != nullptr && !image.pixels.empty()) {
         dump(s, image_hash(image), image, origin);
     }
@@ -1310,9 +1403,11 @@ void undump(std::span<const std::uint64_t> hashes) {
     State& s = state();
     const std::lock_guard guard(s.lock);
 
+    // Remove from the dump each file this run wrote for these hashes.
     for (const std::uint64_t hash : hashes) {
         const auto found = s.dumped.find(hash);
 
+        // A file this run did not write, or one not in the dump, is left alone.
         if (s.written.erase(hash) == 0 || found == s.dumped.end()) {
             continue;
         }
@@ -1334,6 +1429,7 @@ LiveWatch::Seen LiveWatch::see(std::uint64_t place, std::uint64_t hash, std::uin
 
     Seen seen;
 
+    // A live place stays live; its textures are not dumped.
     if (at.live) {
         at.last_tick = tick;
         seen.live = true;
@@ -1345,12 +1441,14 @@ LiveWatch::Seen LiveWatch::see(std::uint64_t place, std::uint64_t hash, std::uin
         return seen;
     }
 
+    // A new tick counts once, however many new textures it shows.
     if (at.ticks == 0 || tick != at.last_tick) {
         ++at.ticks;
     }
 
     at.last_tick = tick;
 
+    // New textures on kLiveTicks ticks make the place live; what it dumped is taken back.
     if (at.ticks >= kLiveTicks) {
         at.live = true;
         seen.live = true;
@@ -1402,6 +1500,7 @@ std::optional<std::vector<std::uint64_t>> CycleWatch::see(
 
     const std::vector<std::uint64_t>& h = at.hashes;
 
+    // Try each cycle length that fits twice in the changes kept.
     for (std::size_t length = 2; length * 2 <= h.size(); ++length) {
         const auto tail = h.end() - static_cast<std::ptrdiff_t>(length);
         const auto before = tail - static_cast<std::ptrdiff_t>(length);
@@ -1414,6 +1513,7 @@ std::optional<std::vector<std::uint64_t>> CycleWatch::see(
         const std::size_t first = at.ticks.size() - length * 2;
         bool paced = true;
 
+        // Check every change in the two repeats was at an animation's pace.
         for (std::size_t i = first + 1; i < at.ticks.size(); ++i) {
             // A frame shown under kMinFrameGap ticks: two things taking turns in the slot.
             if (at.ticks[i] - at.ticks[i - 1] < kMinFrameGap) {

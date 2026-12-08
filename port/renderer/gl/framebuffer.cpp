@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The off-screen render target's code (framebuffer.h): making its colour and depth storage
+// (multisampled when asked), resolving the samples, reading the pixels back, and scaling the
+// picture into another framebuffer.
 
 #include "renderer/gl/framebuffer.h"
 
@@ -48,6 +52,7 @@ FrameBuffer::~FrameBuffer() {
 int FrameBuffer::max_samples() {
     static int most = 0;
 
+    // The driver is asked once; the answer is kept for every later target.
     if (most == 0) {
         GLint value = 1;
 
@@ -109,12 +114,14 @@ bool FrameBuffer::create_target(
     allocate_colour(float_colour);
     m_texture_depth = texture_depth;
 
+    // Only a single-sample depth can be a texture, so a multisampled one is refused.
     if (texture_depth && m_samples != 1) {
         error = "sampleable depth requires a single-sample target";
         release();
         return false;
     }
 
+    // A depth that is not sampled lives in a renderbuffer, bound here for the storage calls below.
     if (!texture_depth) {
         glGenRenderbuffers(1, &m_depth);
         glBindRenderbuffer(GL_RENDERBUFFER, m_depth);
@@ -132,6 +139,7 @@ bool FrameBuffer::create_target(
                  && glFramebufferTexture2DMultisampleEXT != nullptr
                  && glRenderbufferStorageMultisampleEXT != nullptr;
 
+    // The implicit path falls back to an explicit resolve when the driver rejects its attachments.
     if (m_implicit) {
         // AMD ES can reject the colour attachment despite advertising the extension.
         if (!attach_implicit_samples(m_colour, depth_format, m_samples, width, height)) {
@@ -154,6 +162,7 @@ bool FrameBuffer::create_target(
             GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_multisample
         );
     } else {
+        // A sampleable depth is a texture; otherwise the renderbuffer bound above gets one sample.
         if (texture_depth) {
             glGenTextures(1, &m_depth);
             glBindTexture(GL_TEXTURE_2D, m_depth);
@@ -179,6 +188,7 @@ bool FrameBuffer::create_target(
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colour, 0);
     }
 
+    // The depth attaches as whichever object was made for it above.
     if (texture_depth) {
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, m_depth, 0
@@ -191,6 +201,7 @@ bool FrameBuffer::create_target(
 
     GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 
+    // A multisampled target gets a second framebuffer holding the colour texture to resolve into.
     if (status == GL_FRAMEBUFFER_COMPLETE && m_samples > 1) {
         glGenFramebuffers(1, &m_resolve);
         glBindFramebuffer(GL_FRAMEBUFFER, m_resolve);
@@ -200,12 +211,14 @@ bool FrameBuffer::create_target(
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+    // A driver can still refuse the implicit form here, so retry with an explicit resolve.
     if (status != GL_FRAMEBUFFER_COMPLETE && m_implicit) {
         return create_target(
             width, height, error, samples, texture_depth, float_colour, ResolveMode::ExplicitOnly
         );
     }
 
+    // Any other incomplete target is an error, and its objects are freed.
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         error = std::format(
             "framebuffer {}x{} with {} sample(s) incomplete ({:#x})",
@@ -233,6 +246,7 @@ bool FrameBuffer::create_colour(int width, int height, std::string& error) {
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+    // A target the driver will not complete is an error, and its objects are freed.
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         error =
             std::format("colour-only framebuffer {}x{} incomplete ({:#x})", width, height, status);
@@ -272,6 +286,7 @@ bool FrameBuffer::create_depth(int width, int height, std::string& error) {
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+    // A target the driver will not complete is an error, and its objects are freed.
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         error =
             std::format("depth-only framebuffer {}x{} incomplete ({:#x})", width, height, status);
@@ -283,22 +298,27 @@ bool FrameBuffer::create_depth(int width, int height, std::string& error) {
 }
 
 void FrameBuffer::release() {
+    // Each object exists only if a create made it; 0 means there is nothing to free.
     if (m_framebuffer != 0) {
         glDeleteFramebuffers(1, &m_framebuffer);
         m_framebuffer = 0;
     }
 
+    // The resolve framebuffer exists only for a multisampled target.
     if (m_resolve != 0) {
         glDeleteFramebuffers(1, &m_resolve);
         m_resolve = 0;
     }
 
+    // A depth-only target has no colour texture.
     if (m_colour != 0) {
         glDeleteTextures(1, &m_colour);
         m_colour = 0;
     }
 
+    // A colour-only target has no depth.
     if (m_depth != 0) {
+        // The depth was made as a texture or as a renderbuffer, and each has its own delete.
         if (m_texture_depth) {
             glDeleteTextures(1, &m_depth);
         } else {
@@ -308,6 +328,7 @@ void FrameBuffer::release() {
         m_depth = 0;
     }
 
+    // The multisampled colour buffer exists only for an explicit resolve.
     if (m_multisample != 0) {
         glDeleteRenderbuffers(1, &m_multisample);
         m_multisample = 0;
@@ -322,10 +343,12 @@ void FrameBuffer::release() {
 }
 
 unsigned FrameBuffer::resolved() const {
+    // With one sample a pixel the target is its own resolved form.
     if (m_resolve == 0) {
         return m_framebuffer;
     }
 
+    // The colour texture already holds the resolved colour; no copy is needed.
     if (m_implicit || m_samples_let_go) {
         return m_resolve;  // the texture holds the resolved colour already
     }
@@ -342,6 +365,7 @@ unsigned FrameBuffer::resolved() const {
 }
 
 void FrameBuffer::restore_samples() {
+    // The samples still hold the frame unless they were let go.
     if (!m_samples_let_go) {
         return;
     }

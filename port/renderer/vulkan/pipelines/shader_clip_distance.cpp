@@ -11,6 +11,7 @@ namespace openrac::vkgl::compiler_detail {
 std::string vertex_clip_distance(std::string_view source, bool clip_distance) {
     std::string out(source);
 
+    // The source is kept as it is when it writes no clip distance or the device can use it.
     if (out.find("gl_ClipDistance") == std::string::npos || clip_distance) {
         return out;
     }

@@ -22,6 +22,7 @@ void native_shader_recipes(ShaderRecipes& recipes) {
     );
     recipes.native("shadow depth combine", renderer_vulkan_passes_depth_combine::kCombine);
 
+    // One recipe per HDR output: none, PQ, and PQ into a float target.
     for (auto definitions :
          {"",
           "#define OPENRAC_HDR_PQ 1\n",
@@ -40,9 +41,11 @@ void native_shader_recipes(ShaderRecipes& recipes) {
         true
     );
 
+    // Three variants of the GPU cull shader: plain, MAKE_ARGUMENTS, and SUMMARIZE.
     for (unsigned pass = 0; pass < 3; ++pass) {
         std::string source(renderer_vulkan_draw_gpu_draw::kGpuCullSource);
 
+        // Variants after the first add their define after the source's first line.
         if (pass) {
             source.insert(
                 source.find('\n') + 1,

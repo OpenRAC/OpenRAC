@@ -21,7 +21,8 @@ namespace {
 // The existing kernel takes the nearer reversed-Z depth from cached and dynamic maps.
 using shader_sources::renderer_vulkan_passes_depth_combine::kCombine;
 
-// Stable native bindings and push constants; image owners retain all descriptor views until execution.
+// Stable native bindings and push constants; image owners retain all descriptor views until
+// execution.
 struct ShadowComposition {
     std::array<ImagePtr, 3> images;  // Pins static, dynamic and combined allocations.
     PreparedDispatch dispatch;       // Frame-owned descriptors and context-owned pipeline.
@@ -42,6 +43,7 @@ bool make_combine_layout() {
     sets.bindingCount = static_cast<unsigned>(bindings.size());
     sets.pBindings = bindings.data();
 
+    // Without the descriptor layout no pipeline layout can be made; the caller sees false.
     if (!check(
             vkCreateDescriptorSetLayout(g->device, &sets, nullptr, &combine.descriptors),
             "shadow composition descriptors"
@@ -57,6 +59,7 @@ bool make_combine_layout() {
     layout.pushConstantRangeCount = 1;
     layout.pPushConstantRanges = &push;
 
+    // Without the pipeline layout the pass cannot be built; the caller sees false.
     if (!check(
             vkCreatePipelineLayout(g->device, &layout, nullptr, &combine.layout),
             "shadow composition layout"
@@ -97,6 +100,7 @@ bool make_combine() {
     code.codeSize = shader.code.size() * sizeof(std::uint32_t);
     code.pCode = shader.code.data();
 
+    // A failed module leaves nothing to build the pipeline from, so the partial pass is released.
     if (!check(
             vkCreateShaderModule(g->device, &code, nullptr, &module), "shadow composition module"
         )) {
@@ -288,6 +292,7 @@ bool combine_shadow_depth(
 ) {
     using namespace detail;
 
+    // The pass needs a live context and its compute pipeline, made on first use.
     if (!active() || !make_combine()) {
         return false;
     }
@@ -296,6 +301,7 @@ bool combine_shadow_depth(
     auto* b = g->textures.find(dynamic);
     auto* out = g->textures.find(destination);
 
+    // All three textures must exist with images, and the output may not alias either input.
     if (!a || !b || !out || !a->image || !b->image || !out->image
         || a->image->image == out->image->image || b->image->image == out->image->image) {
         return false;
@@ -303,6 +309,8 @@ bool combine_shadow_depth(
 
     const auto& target = *out->image;
 
+    // The output must be a full-size R32 storage image matching the cached one, and the rect must
+    // fit inside the dynamic image.
     if (target.width <= 0 || target.height <= 0 || target.format != VK_FORMAT_R32_SFLOAT
         || !(target.usage & VK_IMAGE_USAGE_STORAGE_BIT) || a->image->width != target.width
         || a->image->height != target.height || rect[0] < 0 || rect[1] < 0

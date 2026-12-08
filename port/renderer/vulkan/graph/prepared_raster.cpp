@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Implements prepared_raster.h without changing shader arithmetic or borrowing setup stack references.
+// Implements prepared_raster.h without changing shader arithmetic or borrowing setup stack
+// references.
 #include "renderer/vulkan/graph/prepared_raster.h"
 
 #include <stdexcept>

@@ -23,13 +23,21 @@ namespace openrac::renderer {
 // A framebuffer's colour (one sample a pixel) as RGBA bytes, top row first.
 std::vector<std::uint8_t> read_rgba(unsigned framebuffer, int width, int height);
 
+// An off-screen render target: its framebuffers, colour texture and depth, as the file comment
+// describes.
+//
+// Not copyable. The destructor frees nothing: release() frees the GL objects, and it must run
+// while the GL context exists.
 class FrameBuffer {
 public:
     FrameBuffer() = default;
+    // Frees nothing; the owner calls release() while the context exists.
     ~FrameBuffer();
     FrameBuffer(const FrameBuffer&) = delete;
     FrameBuffer& operator=(const FrameBuffer&) = delete;
 
+    // Makes a `width` x `height` target with a colour texture and a depth-stencil, releasing any it
+    // held before. False, with `error` set, when the driver cannot complete it.
     // `samples`: 1 for a plain target; more is held to what the driver offers (max_samples()).
     // texture_depth exposes a sampleable depth/stencil texture (single-sample only).
     // float_colour: the colour in half floats (RGBA16F), for an HDR frame (docs/port/HDR.md).
@@ -41,12 +49,15 @@ public:
         bool texture_depth = false,
         bool float_colour = false
     );
-    // A single-sample RGBA8 target for colour copies and readback.
+    // Makes a single-sample RGBA8 target with no depth, for colour copies and readback. False,
+    // with `error` set, when the driver cannot complete it.
     bool create_colour(int width, int height, std::string& error);
-    // A depth-only target: a sampleable depth texture and no colour or stencil at all, for a map
-    // that only depth is drawn into (the shadow atlas). A tile-based GPU then gives the pass's
-    // tiles no colour storage and has no stencil to keep. colour_texture() is 0.
+    // Makes a depth-only target: a sampleable depth texture and no colour or stencil at all, for
+    // a map that only depth is drawn into (the shadow atlas). A tile-based GPU then gives the
+    // pass's tiles no colour storage and has no stencil to keep. colour_texture() is 0. False,
+    // with `error` set, when the driver cannot complete it.
     bool create_depth(int width, int height, std::string& error);
+    // Frees the GL objects and returns the target to its empty state. The GL context must exist.
     void release();
 
     // The framebuffer to draw into.
@@ -77,6 +88,7 @@ public:
     // Zero for the usual renderbuffer-backed depth target.
     unsigned depth_texture() const { return m_texture_depth ? m_depth : 0; }
 
+    // The samples a pixel the target was made with, after create's clamp.
     int samples() const { return m_samples; }
 
     // The colour is in half floats (create's float_colour).
@@ -93,8 +105,10 @@ public:
     // The most samples a pixel the driver gives a target (1 when it has no multisampling).
     static int max_samples();
 
+    // The target's width in pixels.
     int width() const { return m_width; }
 
+    // The target's height in pixels.
     int height() const { return m_height; }
 
     // The colour buffer as RGBA bytes, top row first.
@@ -122,19 +136,23 @@ private:
         ResolveMode resolve_mode
     );
 
+    // Makes m_colour, a linear-filtered texture of the target's size, RGBA16F when `float_colour`
+    // and RGBA8 otherwise. m_width and m_height must be set first.
     void allocate_colour(bool float_colour);
-    unsigned m_framebuffer = 0;
-    unsigned m_colour = 0;
-    unsigned m_depth = 0;
-    bool m_texture_depth = false;
-    unsigned m_resolve = 0;      // the framebuffer holding m_colour, when multisampled
-    unsigned m_multisample = 0;  // the multisampled colour buffer
-    int m_samples = 1;
-    bool m_implicit = false;        // resolves_itself()
-    bool m_float = false;           // float_colour()
-    bool m_samples_let_go = false;  // samples_let_go()
-    int m_width = 0;
-    int m_height = 0;
+
+    unsigned m_framebuffer = 0;    // The framebuffer drawn into; 0 when empty.
+    unsigned m_colour = 0;         // The colour texture; 0 for a depth-only target.
+    unsigned m_depth = 0;          // The depth, a texture or a renderbuffer by m_texture_depth.
+    bool m_texture_depth = false;  // True when m_depth is a texture.
+    unsigned m_resolve = 0;        // The framebuffer holding m_colour, when multisampled.
+    unsigned m_multisample = 0;    // The multisampled colour buffer of an explicit resolve.
+    int m_samples = 1;             // Samples a pixel, after the clamp to max_samples().
+    bool m_implicit = false;       // True when the GPU resolves itself (resolves_itself()).
+
+    bool m_float = false;           // True for half-float colour (float_colour()).
+    bool m_samples_let_go = false;  // True while the samples are let go (samples_let_go()).
+    int m_width = 0;                // Width in pixels.
+    int m_height = 0;               // Height in pixels.
 };
 
 }  // namespace openrac::renderer

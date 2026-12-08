@@ -16,6 +16,7 @@ std::uint32_t mul_positive(std::uint32_t a, std::uint32_t b) {
     const int ea = static_cast<int>((a >> 23) & 0xff);
     const int eb = static_cast<int>((b >> 23) & 0xff);
 
+    // Exponent 0 is zero on the VU (documented: ReRAC tfrag_lighting.md), so the product is too.
     if (ea == 0 || eb == 0) {
         return 0;
     }
@@ -33,15 +34,18 @@ std::uint32_t mul_positive(std::uint32_t a, std::uint32_t b) {
     std::uint32_t m = top;
     int e = ea + eb - 126;
 
+    // A product under 2.0 normalises one bit lower.
     if (top < 0x800000u) {
         m = (top << 1) | ((low >> 23) & 1u);
         e = ea + eb - 127;
     }
 
+    // Underflow gives zero.
     if (e < 1) {
         return 0;
     }
 
+    // Overflow saturates to the largest value.
     if (e > 255) {
         return kMax;
     }
@@ -53,10 +57,12 @@ std::uint32_t add_positive(std::uint32_t a, std::uint32_t b) {
     const int ea = static_cast<int>(a >> 23);
     const int eb = static_cast<int>(b >> 23);
 
+    // A zero operand leaves the other unchanged.
     if (ea == 0) {
         return b;
     }
 
+    // A zero operand leaves the other unchanged.
     if (eb == 0) {
         return a;
     }
@@ -67,12 +73,14 @@ std::uint32_t add_positive(std::uint32_t a, std::uint32_t b) {
     const int el = ea >= eb ? eb : ea;
     const auto d = static_cast<std::uint32_t>(eh - el);
 
+    // The smaller operand shifts out entirely, so the sum is the larger one.
     if (d >= 25) {
         return hi;
     }
 
     const std::uint32_t s = ((hi & 0x7fffffu) | 0x800000u) + (((lo & 0x7fffffu) | 0x800000u) >> d);
 
+    // A carry out of the mantissa raises the exponent by one.
     if (s >= 0x1000000u) {
         return (static_cast<std::uint32_t>(eh + 1) << 23) | ((s >> 1) & 0x7fffffu);
     }

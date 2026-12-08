@@ -13,8 +13,8 @@ namespace openrac::renderer::ui {
 using namespace openrac::gl;
 
 void PictureBlit::draw(unsigned framebuffer, const PictureView& picture, const PictureRect& to) {
+    // The first draw: the texture and the framebuffer that reads it, kept for the next ones.
     if (m_texture == 0) {
-        // The first draw: the texture and the framebuffer that reads it, kept for the next ones.
         glGenTextures(1, &m_texture);
         glGenFramebuffers(1, &m_framebuffer);
     }

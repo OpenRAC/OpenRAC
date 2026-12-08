@@ -46,6 +46,7 @@ constexpr std::uint64_t kFnvPrime = 0x100000001b3ULL;
 std::uint64_t fnv1a(std::span<const char> data) {
     std::uint64_t hash = kFnvOffset;
 
+    // Each byte is folded into the hash in order.
     for (const char byte : data) {
         hash = (hash ^ std::uint64_t{static_cast<unsigned char>(byte)}) * kFnvPrime;
     }
@@ -55,6 +56,7 @@ std::uint64_t fnv1a(std::span<const char> data) {
 
 // Writes `value` little-endian into the kFieldBytes bytes at `out`: byte n holds bits 8n to 8n+7.
 void put_u64(char* out, std::uint64_t value) {
+    // One byte per step, lowest first.
     for (std::size_t n = 0; n < kFieldBytes; ++n) {
         out[n] = static_cast<char>(static_cast<unsigned char>(value >> (CHAR_BIT * n)));
     }
@@ -64,6 +66,7 @@ void put_u64(char* out, std::uint64_t value) {
 std::uint64_t get_u64(const char* in) {
     std::uint64_t value = 0;
 
+    // One byte per step, lowest first.
     for (std::size_t n = 0; n < kFieldBytes; ++n) {
         value |= std::uint64_t{static_cast<unsigned char>(in[n])} << (CHAR_BIT * n);
     }

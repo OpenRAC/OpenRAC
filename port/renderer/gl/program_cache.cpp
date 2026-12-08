@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The program cache's code (program_cache.h): the files (a header, then the driver's binary, hashed
+// with 64-bit FNV-1a), the per-driver folder chosen once per context, and the pruning of files
+// nobody used. Only the render thread touches the cache.
 
 #include "renderer/gl/program_cache.h"
 
@@ -38,7 +42,9 @@ constexpr std::size_t kHeader = 8 + 4 + 4 + 8 + 8 + 8;
 // A file nobody loaded or wrote for this long goes (an old build's programs, another driver's).
 constexpr auto kUnusedFor = std::chrono::hours(24 * 30);
 
+// Returns `hash` with `bytes` folded in by 64-bit FNV-1a.
 std::uint64_t fnv1a(std::string_view bytes, std::uint64_t hash) {
+    // FNV-1a: each byte is folded in, then multiplied by the 64-bit FNV prime (documented).
     for (const char c : bytes) {
         hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001B3ull;
     }
@@ -46,6 +52,7 @@ std::uint64_t fnv1a(std::string_view bytes, std::uint64_t hash) {
     return hash;
 }
 
+// Returns the 64-bit FNV-1a hash of `bytes`, from the FNV offset basis.
 std::uint64_t fnv1a(const std::vector<std::uint8_t>& bytes) {
     return fnv1a(
         std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()),
@@ -53,56 +60,67 @@ std::uint64_t fnv1a(const std::vector<std::uint8_t>& bytes) {
     );
 }
 
+// One kept program: its binary and what the driver and the key need to take it back.
 struct Entry {
-    GLenum format = 0;
-    std::uint64_t check = 0;
-    std::vector<std::uint8_t> binary;
+    GLenum format = 0;                 // The driver's binary format.
+    std::uint64_t check = 0;           // The key's check, compared on loading.
+    std::vector<std::uint8_t> binary;  // The program binary as the driver gave it.
 };
 
+// The cache's state for the current GL context.
 struct State {
-    bool decided = false;
-    bool on = false;
-    std::filesystem::path folder;  // this driver's; empty: memory only
-    std::unordered_map<std::uint64_t, Entry> memory;
-    Counts counts;
+    bool decided = false;          // True once decide() has run.
+    bool on = false;               // True when programs are kept.
+    std::filesystem::path folder;  // This driver's folder; empty when kept in memory only.
+    std::unordered_map<std::uint64_t, Entry> memory;  // The entries loaded or stored, by name.
+    Counts counts;                                    // What load() and store() did.
     // Variant tracking outlives binary cache resets while the GL context remains current.
     std::unique_ptr<shader_variants::Context> variants;
 };
 
+// The cache of the current GL context. Only the render thread touches it.
 State g;
 
+// Returns GL's string `name`, or an empty string when the driver gives none.
 std::string gl_string(GLenum name) {
     const GLubyte* s = glGetString(name);
 
     return s != nullptr ? reinterpret_cast<const char*>(s) : "";
 }
 
-// Files of `root`'s driver folders that nobody used for kUnusedFor, and folders left empty.
+// Removes the files of `root`'s driver folders that nobody used for kUnusedFor, and the folders
+// left empty.
 void prune(const std::filesystem::path& root) {
     std::error_code ec;
     const auto now = std::filesystem::file_time_type::clock::now();
 
+    // Each subfolder of the root holds one driver's files.
     for (const auto& driver : std::filesystem::directory_iterator(root, ec)) {
+        // Loose files at the root belong to no driver and are left alone.
         if (!driver.is_directory(ec)) {
             continue;
         }
 
+        // A file not written or loaded for kUnusedFor is removed.
         for (const auto& file : std::filesystem::directory_iterator(driver.path(), ec)) {
             const auto written = file.last_write_time(ec);
 
+            // A file whose time cannot be read is kept.
             if (!ec && now - written > kUnusedFor) {
                 std::filesystem::remove(file.path(), ec);
             }
         }
 
+        // A driver folder with nothing left in it goes too.
         if (std::filesystem::is_empty(driver.path(), ec)) {
             std::filesystem::remove(driver.path(), ec);
         }
     }
 }
 
-// Once per context: whether programs are kept, and where.
+// Decides, once per context, whether programs are kept, and where.
 void decide() {
+    // The answer is kept until reset().
     if (g.decided) {
         return;
     }
@@ -111,11 +129,13 @@ void decide() {
     g.on = false;
     const std::optional<std::string_view> chosen = env::value(env::Var::GlProgramCache);
 
+    // The variable's "off" values turn the cache off.
     if (chosen && (*chosen == "off" || *chosen == "0" || *chosen == "none")) {
         log::verbose("OpenGL program cache: off (OPENRAC_GL_PROGRAM_CACHE)");
         return;
     }
 
+    // The driver needs the three program-binary calls to keep programs at all.
     if (glGetProgramBinary == nullptr || glProgramBinary == nullptr
         || glProgramParameteri == nullptr) {
         return;
@@ -125,6 +145,7 @@ void decide() {
 
     glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
 
+    // A driver can have the calls but offer no binary format.
     if (formats <= 0) {
         log::verbose("OpenGL program cache: the driver gives no program binaries");
         return;
@@ -142,10 +163,13 @@ void decide() {
     log::verbose("OpenGL program cache: {}", g.folder.string());
 }
 
+// Returns the path of the file kept under `name`.
 std::filesystem::path file_of(std::uint64_t name) {
     return g.folder / std::format("{:016x}.bin", name);
 }
 
+// Returns the `T` stored at byte `at` of `bytes`, in the machine's order. The caller checks the
+// size.
 template <typename T>
 T read_at(const std::vector<std::uint8_t>& bytes, std::size_t at) {
     T value;
@@ -154,16 +178,18 @@ T read_at(const std::vector<std::uint8_t>& bytes, std::size_t at) {
     return value;
 }
 
-// The entry in `name`'s file, when the file is one whole save.
+// Returns the entry in `name`'s file, when the file is one whole save.
 std::optional<Entry> read_file(std::uint64_t name) {
     std::ifstream in(file_of(name), std::ios::binary);
 
+    // No file: nothing was kept for this program.
     if (!in) {
         return std::nullopt;
     }
 
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
 
+    // A short file, or one of another kind, is not a save.
     if (bytes.size() < kHeader || std::memcmp(bytes.data(), kMagic.data(), kMagic.size()) != 0) {
         return std::nullopt;
     }
@@ -175,12 +201,14 @@ std::optional<Entry> read_file(std::uint64_t name) {
     const auto length = read_at<std::uint64_t>(bytes, 24);
     const auto hash = read_at<std::uint64_t>(bytes, 32);
 
+    // A length that does not match the bytes read means a half-written or cut-off file.
     if (length != bytes.size() - kHeader) {
         return std::nullopt;
     }
 
     e.binary.assign(bytes.begin() + kHeader, bytes.end());
 
+    // A binary whose hash does not match was damaged; it is not handed to the driver.
     if (fnv1a(e.binary) != hash) {
         return std::nullopt;
     }
@@ -188,8 +216,8 @@ std::optional<Entry> read_file(std::uint64_t name) {
     return e;
 }
 
-// Through a temporary file of this save's own, renamed into place: a reader never sees half a
-// file, and two programs saving one at once leave one whole save.
+// Saves `e` as `name`'s file, through a temporary file of this save's own renamed into place: a
+// reader never sees half a file, and two programs saving one at once leave one whole save.
 void write_file(std::uint64_t name, const Entry& e) {
     std::error_code ec;
 
@@ -202,6 +230,7 @@ void write_file(std::uint64_t name, const Entry& e) {
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
 
+        // A temporary file that cannot be opened leaves the save undone.
         if (!out) {
             return;
         }
@@ -220,6 +249,7 @@ void write_file(std::uint64_t name, const Entry& e) {
             reinterpret_cast<const char*>(e.binary.data()), static_cast<std::streamsize>(length)
         );
 
+        // A failed write removes the temporary file and leaves any old save in place.
         if (!out) {
             out.close();
             std::filesystem::remove(temporary, ec);
@@ -228,6 +258,7 @@ void write_file(std::uint64_t name, const Entry& e) {
     }
     std::filesystem::rename(temporary, path, ec);
 
+    // A rename that fails leaves the old save; the temporary file goes.
     if (ec) {
         std::filesystem::remove(temporary, ec);
     }
@@ -252,15 +283,18 @@ bool enabled() {
 }
 
 GLuint load(const Key& key) {
+    // With the cache off there is never a binary to load.
     if (!enabled()) {
         return 0;
     }
 
     auto found = g.memory.find(key.name);
 
+    // A key not yet in memory is read from its file and kept there.
     if (found == g.memory.end()) {
         std::optional<Entry> saved = read_file(key.name);
 
+        // No whole save on disk: the program is compiled.
         if (!saved) {
             return 0;
         }
@@ -276,8 +310,9 @@ GLuint load(const Key& key) {
 
     const Entry& e = found->second;
 
+    // Another program's binary, by a chance of the hash: this one is compiled, and kept over it.
     if (e.check != key.check) {
-        return 0;  // another program's, by a chance of the hash: compiled, and kept over it
+        return 0;
     }
 
     const GLuint program = glCreateProgram();
@@ -287,10 +322,12 @@ GLuint load(const Key& key) {
 
     glGetProgramiv(program, GL_LINK_STATUS, &ok);
 
+    // A refused binary is forgotten in memory and on disk, and its GL errors cleared.
     if (ok == 0) {
         // Refused: a format the driver no longer takes is an error of GL's, which goes with it.
         glDeleteProgram(program);
 
+        // The loop ends once the driver has no error queued.
         while (glGetError() != GL_NO_ERROR) {
         }
 
@@ -308,12 +345,14 @@ GLuint load(const Key& key) {
 }
 
 void prepare(GLuint program) {
+    // The hint only matters when binaries are kept.
     if (enabled()) {
         glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
     }
 }
 
 void store(const Key& key, GLuint program) {
+    // With the cache off nothing is stored.
     if (!enabled()) {
         return;
     }
@@ -322,6 +361,7 @@ void store(const Key& key, GLuint program) {
 
     glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);
 
+    // A driver that gives no binary for this program leaves nothing to store.
     if (length <= 0) {
         return;
     }
@@ -334,6 +374,7 @@ void store(const Key& key, GLuint program) {
 
     glGetProgramBinary(program, length, &written, &e.format, e.binary.data());
 
+    // Nothing written means there is nothing to keep.
     if (written <= 0) {
         return;
     }
@@ -397,7 +438,9 @@ std::vector<std::vector<int>> feature_sets(const Key& key, std::size_t modes) {
 
     // A truncated or malformed set is discarded with the rest of this optional manifest.
     for (auto& set : sets) {
+        // Each set holds one value per mode.
         for (int& value : set) {
+            // A value that does not parse, or a file that ends early, drops the whole manifest.
             if (!(file >> value)) {
                 return {};
             }
@@ -436,6 +479,7 @@ void note_feature_set(const Key& key, const std::vector<int>& values) {
 
     // Each row is one exact key; incomplete writes are rejected by feature_sets.
     for (const auto& set : sets) {
+        // One value per mode, space-separated.
         for (const int value : set) {
             file << value << ' ';
         }

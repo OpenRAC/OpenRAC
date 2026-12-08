@@ -36,7 +36,8 @@ using namespace openrac::gl;
 
 namespace {
 
-// The GL values this file asks for that renderer/gl/gl.h does not list.
+// The GL values this file asks for that renderer/gl/gl.h does not list, with the registry's values
+// (documented).
 constexpr GLenum kBlendSrcRgb = 0x80C9, kBlendDstRgb = 0x80C8, kBlendSrcAlpha = 0x80CB,
                  kBlendDstAlpha = 0x80CA, kBlendEquationRgb = 0x8009, kColourWritemask = 0x0C23,
                  kCurrentProgram = 0x8B8D, kDrawFramebufferBinding = 0x8CA6,
@@ -70,44 +71,53 @@ constexpr std::uint32_t kMostAge = 8;
 constexpr char kMagic[8] = {'O', 'R', 'G', 'L', 'W', 'U', '0', '3'};
 // A recording stores a bounded set of bindings from the draw it describes.
 constexpr std::size_t kMostBindings = 64;
+// GL_UNIFORM_BLOCK_BINDING, and GL_INVALID_INDEX, the index GL gives a name it does not have
+// (documented).
 constexpr GLenum kUniformBlockBinding = 0x8A3F;
 constexpr GLuint kInvalidIndex = 0xFFFFFFFFu;
 
 // One vertex attribute of a noted state, as glVertexAttrib*Pointer and the divisor gave it.
 struct Attribute {
-    std::uint32_t index, size, type, flags, divisor;  // flags: 1 normalised, 2 integer
+    // The attribute's index, component count, GL type, flags (1 normalised, 2 integer) and divisor.
+    std::uint32_t index, size, type, flags, divisor;
 };
 
 // One noted state: the program's sources, what the draw drew and into what. Its bytes are its
 // key; `age` is not part of it. Plain data, written to the file as it is.
 struct State {
-    std::uint64_t program_name = 0, program_check = 0;  // program_cache::Key
-    std::uint32_t mode = 0;  // GL_POINTS, GL_LINES or GL_TRIANGLES: the primitive's kind
+    std::uint64_t program_name = 0, program_check = 0;  // The program's program_cache::Key.
+    std::uint32_t mode = 0;  // GL_POINTS, GL_LINES or GL_TRIANGLES: the primitive's kind.
+    // Blending on (1) or off, its factors and equation; the factors and equation are 0 when off.
     std::uint32_t blend = 0, src_rgb = 0, dst_rgb = 0, src_a = 0, dst_a = 0, equation = 0;
-    std::uint32_t mask = 0;        // The colour mask, a bit per channel.
-    std::uint32_t colour = 0;      // The colour attachment's internal format; 0 for none.
-    std::uint32_t depth = 0;       // The depth (and stencil) attachment's; 0 for none.
-    std::uint32_t samples = 0;     // The target's samples.
-    std::uint32_t attributes = 0;  // How many of `attribute` hold.
-    Attribute attribute[kAttributes] = {};
-    std::uint32_t age = 0;       // Runs since a run drew it; not part of the key.
-    std::uint32_t bindings = 0;  // Uses the observed draw's bindings even on a fresh run.
+    std::uint32_t mask = 0;                 // The colour mask, a bit per channel.
+    std::uint32_t colour = 0;               // The colour attachment's internal format; 0 for none.
+    std::uint32_t depth = 0;                // The depth (and stencil) attachment's; 0 for none.
+    std::uint32_t samples = 0;              // The target's samples.
+    std::uint32_t attributes = 0;           // How many of `attribute` hold.
+    Attribute attribute[kAttributes] = {};  // The enabled attributes, `attributes` of them.
+    std::uint32_t age = 0;                  // Runs since a run drew it; not part of the key.
+    std::uint32_t bindings = 0;             // How many of `binding` hold.
+    // The draw's sampler and block bindings, so a fresh run draws with them too.
     std::array<shader_variants::WarmupBinding, kMostBindings> binding{};
 };
 
+// A state's key is its bytes up to `age`.
 constexpr std::size_t kKeyBytes = offsetof(State, age);
 
 // The state the draws are drawn in as far as the noting needs it, followed through the calls
 // that change it, so that a draw in a state already seen costs a compare.
 struct Current {
+    // The program, draw framebuffer and vertex array bound.
     GLuint program = 0, framebuffer = 0, vertex_array = 0;
+    // Blending, with GL's starting values: GL_ONE, GL_ZERO and GL_FUNC_ADD (documented).
     std::uint32_t blend = 0, src_rgb = 1, dst_rgb = 0, src_a = 1, dst_a = 0, equation = 0x8006;
-    std::uint32_t mask = 0xF;
-    std::uint32_t mode = 0;
-    bool changed = true;  // Something above changed since the last draw noted it.
+    std::uint32_t mask = 0xF;  // The colour mask, a bit per channel; all four on to start.
+    std::uint32_t mode = 0;    // The primitive kind of the last draw noted.
+    bool changed = true;       // Something above changed since the last draw noted it.
 };
 
 // The functions this file stands in front of, and the queries it needs that gl.h does not list.
+// Each member is the GL function of the same name.
 struct Real {
     PFN_glDrawArrays glDrawArrays = nullptr;
     PFN_glDrawArraysInstanced glDrawArraysInstanced = nullptr;
@@ -133,39 +143,45 @@ struct Real {
 
 // A private target warm() draws into: a framebuffer of renderbuffers of one state's formats.
 struct Target {
-    GLuint framebuffer = 0, colour = 0, depth = 0;
-    bool complete = false;
+    GLuint framebuffer = 0, colour = 0, depth = 0;  // The framebuffer and its renderbuffers.
+    bool complete = false;                          // True when the driver can draw into it.
 };
 
+// Everything the warm-up keeps. The render thread touches it all, but for `saving`, which the
+// saver thread clears.
 struct Warmup {
-    bool installed = false;
+    bool installed = false;  // True once install() has run.
     bool replaying = false;  // warm() draws: not noted.
-    Real real;
-    Current current;
+    Real real;               // The functions the watchers forward to.
+    Current current;         // The state draws are drawn in.
     std::unordered_map<GLuint, program_cache::Key> programs;  // Live programs by GL name.
     std::unordered_set<std::uint64_t> seen;  // Hashes of the Current states already noted.
     std::vector<State> states;               // Every state, in the order noted or read.
     std::unordered_map<std::string, std::size_t> index;  // A state's key bytes to its place.
     std::unordered_map<std::string, Target> targets;     // By formats and samples.
     std::filesystem::path file;                          // The driver's file; empty: none is kept.
-    int added = 0;  // States noted this run and not saved since.
-    Counts counts;
-    JoiningThread saver;  // A save of the file while the game draws, if any.
-    std::atomic<bool> saving{false};
-    std::chrono::steady_clock::time_point saved_at{};
+    int added = 0;                    // States noted this run and not saved since.
+    Counts counts;                    // What counts() returns.
+    JoiningThread saver;              // A save of the file while the game draws, if any.
+    std::atomic<bool> saving{false};  // Atomic; true while `saver` writes.
+    std::chrono::steady_clock::time_point saved_at{};  // When the last save began.
 };
 
+// Returns the one Warmup, made on first use.
 Warmup& w() {
     static Warmup warmup;
 
     return warmup;
 }
 
+// Returns the 64-bit FNV-1a hash of `size` bytes at `data`, going on from `hash`; the default and
+// the multiplier are FNV-1a's offset basis and prime (documented).
 std::uint64_t fnv1a(
     const void* data, std::size_t size, std::uint64_t hash = 0xCBF29CE484222325ull
 ) {
     const auto* bytes = static_cast<const unsigned char*>(data);
 
+    // One step per byte: xor it in, then multiply by the prime.
     for (std::size_t n = 0; n < size; ++n) {
         hash = (hash ^ bytes[n]) * 0x100000001B3ull;
     }
@@ -173,6 +189,7 @@ std::uint64_t fnv1a(
     return hash;
 }
 
+// Returns `state`'s key: its bytes up to `age`.
 std::string key_bytes(const State& state) {
     return std::string(reinterpret_cast<const char*>(&state), kKeyBytes);
 }
@@ -184,6 +201,7 @@ bool on() {
 
 // The primitive kind of draw mode `mode`, which is what a driver's variant can follow.
 std::uint32_t mode_kind(GLenum mode) {
+    // The modes up to GL_LINE_STRIP (3) are lines (documented); the rest make triangles.
     return mode == kPoints ? kPoints : mode <= 0x0003 ? kLines : GL_TRIANGLES;
 }
 
@@ -194,6 +212,7 @@ std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLin
         return r == rr && g == gg && b == bb && a == aa;
     };
 
+    // Unsigned normalised formats; the encoding tells sRGB from linear 8-bit.
     if (type == static_cast<GLint>(kUnsignedNormalized)) {
         return is(8, 8, 8, 8)      ? (encoding == static_cast<GLint>(kSrgb) ? kSrgb8Alpha8 : kRgba8)
                : is(10, 10, 10, 2) ? kRgb10A2
@@ -204,6 +223,7 @@ std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLin
                                     : 0;
     }
 
+    // Float formats.
     if (type == static_cast<GLint>(kFloat)) {
         return is(16, 16, 16, 16)   ? kRgba16f
                : is(32, 32, 32, 32) ? kRgba32f
@@ -214,6 +234,7 @@ std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLin
                                     : 0;
     }
 
+    // Unsigned integer formats.
     if (type == static_cast<GLint>(kUnsignedInt)) {
         return is(32, 32, 32, 32) ? kRgba32ui : is(32, 0, 0, 0) ? kR32ui : 0;
     }
@@ -223,10 +244,12 @@ std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLin
 
 // The internal format of a depth attachment of these sizes and type; 0 for none or unknown.
 std::uint32_t depth_format(GLint depth, GLint stencil, GLint type) {
+    // No depth bits means no depth attachment.
     if (depth == 0) {
         return 0;
     }
 
+    // A float depth is 32 bits, with or without stencil.
     if (type == static_cast<GLint>(kFloat)) {
         return stencil != 0 ? kDepth32fStencil8 : kDepth32f;
     }
@@ -243,6 +266,7 @@ bool read_target(State& state) {
     const GLenum depth = window ? kDepth : GL_DEPTH_ATTACHMENT;
     const GLenum stencil = window ? kStencil : GL_STENCIL_ATTACHMENT;
 
+    // Called below for each attachment parameter the target's formats need.
     const auto ask = [&r](GLenum attachment, GLenum what) {
         GLint value = 0;
         r.glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, what, &value);
@@ -338,6 +362,7 @@ void write_file(const std::filesystem::path& file, const std::vector<State>& sta
         );
         out.write(reinterpret_cast<const char*>(&hash), sizeof hash);
 
+        // A write that failed leaves a partial file; remove it and keep the old file.
         if (!out) {
             log::warn("OpenGL state warm-up: could not write {}", partial.string());
             std::filesystem::remove(partial, ec);
@@ -346,6 +371,7 @@ void write_file(const std::filesystem::path& file, const std::vector<State>& sta
     }
     std::filesystem::rename(partial, file, ec);
 
+    // The rename failed: the old file stays, and the partial one goes.
     if (ec) {
         log::warn("OpenGL state warm-up: could not save {}: {}", file.string(), ec.message());
         std::filesystem::remove(partial, ec);
@@ -393,6 +419,7 @@ void read_file() {
 
     // Each state a run older; one too old, or out of range, stays out.
     for (State& state : states) {
+        // Too old, or counts past the arrays: a state left out.
         if (state.age >= kMostAge || state.attributes > kAttributes
             || state.bindings > kMostBindings) {
             continue;
@@ -400,6 +427,7 @@ void read_file() {
 
         ++state.age;
 
+        // A key already read is kept once.
         if (s.index.emplace(key_bytes(state), s.states.size()).second) {
             s.states.push_back(state);
         }
@@ -421,6 +449,7 @@ void save_soon() {
     s.saved_at = std::chrono::steady_clock::now();
     s.saver.join();
     s.saving = true;
+    // Runs on the saver thread with copies of the file name and the states.
     s.saver = JoiningThread([file = s.file, states = s.states] {
         write_file(file, states);
         w().saving = false;
@@ -448,6 +477,7 @@ void note(GLenum mode) {
 
     const auto program = s.programs.find(c.program);
 
+    // Not built by Shader::build: nothing to warm it with.
     if (program == s.programs.end()) {
         return;
     }
@@ -469,6 +499,7 @@ void note(GLenum mode) {
         c.mode,
     };
 
+    // A state already noted this run is not read again.
     if (!s.seen.insert(fnv1a(fields.data(), sizeof fields)).second) {
         return;
     }
@@ -537,27 +568,35 @@ void note(GLenum mode) {
 
 // ---- The watching functions ----
 
+// The watching functions below follow the state draws are drawn in, and note each draw's state,
+// then call the real function. Hot path: they run on every draw and state change.
+
+// Notes the draw's state.
 void OPENRAC_GLAPI watch_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     note(mode);
     w().real.glDrawArrays(mode, first, count);
 }
 
+// Notes the draw's state.
 void OPENRAC_GLAPI watch_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei n) {
     note(mode);
     w().real.glDrawArraysInstanced(mode, first, count, n);
 }
 
+// Notes the draw's state.
 void OPENRAC_GLAPI watch_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* at) {
     note(mode);
     w().real.glDrawElements(mode, count, type, at);
 }
 
+// Notes the draw's state.
 void OPENRAC_GLAPI
 watch_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* at, GLsizei n) {
     note(mode);
     w().real.glDrawElementsInstanced(mode, count, type, at, n);
 }
 
+// Follows the program in use.
 void OPENRAC_GLAPI watch_glUseProgram(GLuint program) {
     Current& c = w().current;
 
@@ -566,11 +605,13 @@ void OPENRAC_GLAPI watch_glUseProgram(GLuint program) {
     w().real.glUseProgram(program);
 }
 
+// Forgets the deleted program's key, as GL may hand its name out again.
 void OPENRAC_GLAPI watch_glDeleteProgram(GLuint program) {
     w().programs.erase(program);
     w().real.glDeleteProgram(program);
 }
 
+// Follows the draw framebuffer.
 void OPENRAC_GLAPI watch_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     Current& c = w().current;
 
@@ -583,6 +624,7 @@ void OPENRAC_GLAPI watch_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     w().real.glBindFramebuffer(target, framebuffer);
 }
 
+// Follows the vertex array bound.
 void OPENRAC_GLAPI watch_glBindVertexArray(GLuint vertex_array) {
     Current& c = w().current;
 
@@ -591,7 +633,9 @@ void OPENRAC_GLAPI watch_glBindVertexArray(GLuint vertex_array) {
     w().real.glBindVertexArray(vertex_array);
 }
 
+// Follows blending being turned on.
 void OPENRAC_GLAPI watch_glEnable(GLenum what) {
+    // Blending is the only capability a state records.
     if (what == GL_BLEND) {
         Current& c = w().current;
 
@@ -602,7 +646,9 @@ void OPENRAC_GLAPI watch_glEnable(GLenum what) {
     w().real.glEnable(what);
 }
 
+// Follows blending being turned off.
 void OPENRAC_GLAPI watch_glDisable(GLenum what) {
+    // Blending is the only capability a state records.
     if (what == GL_BLEND) {
         Current& c = w().current;
 
@@ -613,6 +659,7 @@ void OPENRAC_GLAPI watch_glDisable(GLenum what) {
     w().real.glDisable(what);
 }
 
+// Follows the blend factors.
 void OPENRAC_GLAPI
 watch_glBlendFuncSeparate(GLenum src_rgb, GLenum dst_rgb, GLenum src_a, GLenum dst_a) {
     Current& c = w().current;
@@ -626,6 +673,7 @@ watch_glBlendFuncSeparate(GLenum src_rgb, GLenum dst_rgb, GLenum src_a, GLenum d
     w().real.glBlendFuncSeparate(src_rgb, dst_rgb, src_a, dst_a);
 }
 
+// Follows the blend equation.
 void OPENRAC_GLAPI watch_glBlendEquation(GLenum equation) {
     Current& c = w().current;
 
@@ -634,6 +682,7 @@ void OPENRAC_GLAPI watch_glBlendEquation(GLenum equation) {
     w().real.glBlendEquation(equation);
 }
 
+// Follows the colour mask, as a bit per channel.
 void OPENRAC_GLAPI watch_glColorMask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
     Current& c = w().current;
 
@@ -659,10 +708,13 @@ Target& target_of(const State& state) {
         return t;
     }
 
+    // The target's side in pixels: a draw into it only has to make the driver compile.
     constexpr GLsizei kSide = 4;
     const auto samples = static_cast<GLsizei>(state.samples);
 
+    // Called below for each renderbuffer, to give it storage of `format`.
     const auto storage = [samples](GLenum format) {
+        // A multisampled target needs multisampled storage.
         if (samples > 1) {
             glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, kSide, kSide);
         } else {
@@ -672,6 +724,7 @@ Target& target_of(const State& state) {
     glGenFramebuffers(1, &t.framebuffer);
     s.real.glBindFramebuffer(GL_FRAMEBUFFER, t.framebuffer);
 
+    // A colour renderbuffer, when the state drew into one.
     if (state.colour != 0) {
         glGenRenderbuffers(1, &t.colour);
         glBindRenderbuffer(GL_RENDERBUFFER, t.colour);
@@ -679,6 +732,7 @@ Target& target_of(const State& state) {
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, t.colour);
     }
 
+    // A depth renderbuffer, when the state had one; a stencil format goes on both attachments.
     if (state.depth != 0) {
         const bool stencil = state.depth == kDepth24Stencil8 || state.depth == kDepth32fStencil8;
 
@@ -701,12 +755,15 @@ Target& target_of(const State& state) {
 
 // What warm() changes, read before and given back after.
 struct Saved {
+    // The program, draw and read framebuffers, vertex array and array buffer bound.
     GLint program = 0, draw = 0, read = 0, vertex_array = 0, array_buffer = 0;
-    GLint viewport[4] = {};
+    GLint viewport[4] = {};  // x, y, width, height.
+    // Blending: on or off, its factors and equation.
     GLint blend = 0, src_rgb = 0, dst_rgb = 0, src_a = 0, dst_a = 0, equation = 0;
-    GLint mask[4] = {};
+    GLint mask[4] = {};  // The colour mask, a channel each.
 };
 
+// Reads what warm() is about to change.
 Saved save_state() {
     Saved v;
 
@@ -736,6 +793,7 @@ void restore_state(const Saved& v) {
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(v.array_buffer));
     glViewport(v.viewport[0], v.viewport[1], v.viewport[2], v.viewport[3]);
 
+    // Blending back on or off as it was.
     if (v.blend != 0) {
         glEnable(GL_BLEND);
     } else {
@@ -760,6 +818,7 @@ void restore_state(const Saved& v) {
 // Temporarily applies the observed bindings to a bound native program for a warm-up draw.
 class ObservedBindings {
 public:
+    // Saves and sets each of `bindings` on `program`, which must be bound.
     ObservedBindings(GLuint program, std::span<const shader_variants::WarmupBinding> bindings)
         : m_program(program) {
         const auto& real = w().real;
@@ -775,11 +834,13 @@ public:
         }
     }
 
+    // Puts back every value the constructor changed.
     ~ObservedBindings() {
         // Array aliases can touch a native location twice, so undo the writes in reverse order.
         while (m_count != 0) {
             const auto& saved = m_saved[--m_count];
 
+            // A block binding and a sampler's unit are set with different calls.
             if (saved.block) {
                 glUniformBlockBinding(m_program, saved.index, static_cast<GLuint>(saved.value));
             } else {
@@ -794,9 +855,9 @@ public:
 private:
     // The native entry and value to restore while the same program remains bound.
     struct SavedBinding {
-        GLuint index;
-        GLint value;
-        bool block;
+        GLuint index;  // The block's index, or the uniform's location.
+        GLint value;   // The value it had.
+        bool block;    // True for a uniform block, false for a sampler uniform.
     };
 
     // Saves and applies one valid recorded assignment.
@@ -806,9 +867,11 @@ private:
             return;
         }
 
+        // A uniform block's binding point.
         if (binding.block != 0) {
             const GLuint index = glGetUniformBlockIndex(m_program, binding.name.data());
 
+            // The new code may not have the block.
             if (index != kInvalidIndex) {
                 GLint previous = 0;
 
@@ -822,6 +885,7 @@ private:
 
         const GLint location = glGetUniformLocation(m_program, binding.name.data());
 
+        // A sampler's unit; the new code may not have the uniform.
         if (location >= 0) {
             // Even a corrupted cached name pointing at a mat4 must fit the native query buffer.
             constexpr std::size_t kMaxUniformComponents = 16;
@@ -849,10 +913,12 @@ void warm_one(const State& state, GLuint program, GLuint buffer) {
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, t.framebuffer);
+    // The whole 4x4 target.
     glViewport(0, 0, 4, 4);
     glUseProgram(program);
     const ObservedBindings bindings(program, std::span(state.binding).first(state.bindings));
 
+    // Blending as the noted draw had it.
     if (state.blend != 0) {
         glEnable(GL_BLEND);
         glBlendFuncSeparate(state.src_rgb, state.dst_rgb, state.src_a, state.dst_a);
@@ -875,10 +941,12 @@ void warm_one(const State& state, GLuint program, GLuint buffer) {
     glBindVertexArray(vertex_array);
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
 
+    // Each attribute as the noted draw had it.
     for (std::uint32_t n = 0; n < state.attributes; ++n) {
         const Attribute& a = state.attribute[n];
         const auto size = static_cast<GLint>(a.size);
 
+        // An integer attribute (flag 2) needs the I form, or the shader reads it as float.
         if ((a.flags & 2U) != 0) {
             glVertexAttribIPointer(a.index, size, a.type, 0, nullptr);
         } else {
@@ -889,6 +957,7 @@ void warm_one(const State& state, GLuint program, GLuint buffer) {
         glEnableVertexAttribArray(a.index);
     }
 
+    // One primitive: a point, a line or a triangle.
     const GLsizei count = state.mode == kPoints ? 1 : state.mode == kLines ? 2 : 3;
 
     glDrawArrays(state.mode, 0, count);
@@ -947,6 +1016,7 @@ void install(GetProcAddress get) {
 #undef OPENRAC_GL_WARMUP_WRAP
 
     // The driver's file: its states hold its formats and what its compiles follow.
+    // Called below for each string that names the driver.
     const auto text = [](GLenum what) {
         const auto* got = reinterpret_cast<const char*>(glGetString(what));
         return std::string(got != nullptr ? got : "");
@@ -989,6 +1059,7 @@ void warm() {
     const int before = s.counts.warmed;
     std::unordered_map<std::uint64_t, GLuint> live;  // The programs built now, by their sources.
 
+    // One hash of both parts of the key; the multiplier is the 64-bit golden ratio constant.
     for (const auto& [program, key] : s.programs) {
         live[key.name ^ (key.check * 0x9E3779B97F4A7C15ull)] = program;
     }
@@ -1011,6 +1082,7 @@ void warm() {
         const auto program =
             live.find(state.program_name ^ (state.program_check * 0x9E3779B97F4A7C15ull));
 
+        // A state of a program not built this run waits for a run that builds it.
         if (program != live.end()) {
             warm_one(state, program->second, buffer);
         }

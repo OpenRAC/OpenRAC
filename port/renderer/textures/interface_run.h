@@ -41,6 +41,7 @@ namespace interface_run {
 // tests/interface_run_test.cpp holds the pictures and names this version makes.
 inline constexpr int kConverter = 1;
 
+// The kinds of texture a run notes (the file comment lists them).
 enum class Category : std::uint8_t {
     Font,
     Interface,
@@ -52,6 +53,7 @@ inline constexpr Category kCategories[] = {Category::Font, Category::Interface, 
 
 // "font", "interface", "effects".
 std::string_view category_id(Category category);
+// Returns the category of an id category_id() gives, or nothing for any other.
 std::optional<Category> parse_category(std::string_view id);
 
 // The 2D layer's texture is rebuilt by replaying its uploads into a TexturePool; an effect's from
@@ -63,34 +65,39 @@ enum class Kind : std::uint8_t {
 
 // One image transfer: where in the chip's memory it went, and its bytes by hash (`blob`).
 struct Upload {
-    std::uint32_t dbp = 0;
-    std::uint32_t dbw = 1;
-    std::uint8_t dpsm = 0;
-    std::uint32_t x = 0;
-    std::uint32_t y = 0;
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
-    std::uint64_t blob = 0;
+    std::uint32_t dbp = 0;     // Destination base, in blocks.
+    std::uint32_t dbw = 1;     // Destination width, in 64-pixel units.
+    std::uint8_t dpsm = 0;     // Destination format.
+    std::uint32_t x = 0;       // Left edge in the destination, in pixels.
+    std::uint32_t y = 0;       // Top edge in the destination, in pixels.
+    std::uint32_t width = 0;   // Width in pixels.
+    std::uint32_t height = 0;  // Height in pixels.
+    std::uint64_t blob = 0;    // The hash of its bytes (blob_hash).
 
     bool operator==(const Upload&) const = default;
 };
 
 // How to make one texture again.
 struct Recipe {
-    std::uint64_t name = 0;  // texture_pack::image_hash of the picture
-    Category category = Category::Interface;
-    Kind kind = Kind::Pool;
+    std::uint64_t name = 0;                   // The picture's texture_pack::image_hash.
+    Category category = Category::Interface;  // The kind of texture it is.
+    Kind kind = Kind::Pool;                   // How it is made again.
     // Pool: the uploads in the order the game made them, and the draw's registers.
     std::vector<Upload> uploads;
+    // The draw's TEX0, encoded.
     std::uint64_t tex0 = 0;
+    // The draw's TEXA, encoded.
     std::uint64_t texa = 0;
     // TEX0's base when it is past the chip's 14 bits (the 2D layer keys a transfer drawn as itself
     // at 0x10000 + its block): tex0 holds only the low 14. 0 when tex0's is the whole of it.
     std::uint32_t tbp = 0;
     // Indexed8: the indices and the CLUT (PSMCT32, 16 x 16) by hash, and the picture's size.
     std::uint64_t indices = 0;
+    // The CLUT's blob hash.
     std::uint64_t palette = 0;
+    // The picture's width in texels.
     int width = 0;
+    // The picture's height in texels.
     int height = 0;
 
     bool operator==(const Recipe&) const = default;
@@ -98,6 +105,7 @@ struct Recipe {
 
 // The registers as the chip takes them (gs.h's decode() turned round).
 std::uint64_t encode(const gs::Tex0& tex0);
+// The same for TEXA.
 std::uint64_t encode(const gs::Texa& texa);
 
 // The hash a blob is known by.
@@ -107,14 +115,15 @@ std::uint64_t blob_hash(std::span<const std::uint8_t> bytes);
 
 // Starts noting. Until then every note_* call does nothing.
 void start();
+// Returns whether noting has started.
 bool recording();
 
 // A 2D layer texture `image`, converted for a draw with `tex0` and `texa` from `uploads`: the
 // texture's own first, then any other the conversion read, each with its order (its sequence in
 // the pool); the CLUT as the one it was read as (`clut`, null for a direct colour texture).
 struct PoolUpload {
-    const ImageUpload* upload = nullptr;
-    std::uint64_t sequence = 0;
+    const ImageUpload* upload = nullptr;  // The transfer, owned by the pool; null to skip it.
+    std::uint64_t sequence = 0;           // Its place in the order the pool received transfers.
 };
 
 // Returns the texture's name (texture_pack::image_hash), 0 when not noting.
@@ -145,12 +154,13 @@ void mark_font(std::uint64_t name);
 // 8-byte window of it (`anchor`, at `anchor_at`), the most varied among its first 4 KB. A place
 // where the window matches is then checked by the hash of `size` bytes from there.
 struct BlobKey {
-    std::uint64_t size = 0;
-    std::uint64_t anchor_at = 0;
-    std::uint64_t anchor = 0;
+    std::uint64_t size = 0;       // The blob's size in bytes.
+    std::uint64_t anchor_at = 0;  // Where the anchor starts in the blob.
+    std::uint64_t anchor = 0;     // The anchor's 8 bytes, copied into one word.
     // Windows spread over the blob up to its end (probe_at), checked before the whole blob is
     // hashed: an anchor can be found in many places where the rest differs.
     static constexpr std::size_t kProbes = 16;
+    // The 8 bytes at each probe_at() place.
     std::array<std::uint64_t, kProbes> probes{};
 };
 
@@ -159,12 +169,13 @@ constexpr std::uint64_t probe_at(std::uint64_t size, std::size_t n) {
     return (size - 8) * (n + 1) / BlobKey::kProbes;
 }
 
+// Returns the key of a blob's bytes; a blob under 8 bytes has its size alone.
 BlobKey blob_key(std::span<const std::uint8_t> bytes);
 
 // What was noted: the recipes, by name, and every blob they name.
 struct Noted {
-    std::map<std::uint64_t, Recipe> recipes;
-    std::map<std::uint64_t, BlobKey> blobs;
+    std::map<std::uint64_t, Recipe> recipes;  // Each recipe, by the texture's name.
+    std::map<std::uint64_t, BlobKey> blobs;   // Each blob's key, by its hash.
 };
 
 Noted take();

@@ -147,6 +147,7 @@ bool temporal_compute(
         auto imports = [&]() -> Result<Imports> {
             const profiling::Zone timing("Temporal compute imports");
 
+            // The temporal images must be valid for compute before they are imported.
             if (!valid_compute_images(inputs)) {
                 return unexpected(Error{"invalid temporal compute images"});
             }
@@ -179,7 +180,8 @@ bool temporal_compute(
                 }
             });
         }();
-        // SDK return values and stack-owned dispatch descriptions must be consumed before this call returns.
+        // SDK return values and stack-owned dispatch descriptions must be consumed before this call
+        // returns.
         const auto completed = [] {
             const profiling::Zone timing("Temporal compute flush");
             return detail::flush_surface_chain();

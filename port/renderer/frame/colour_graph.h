@@ -25,6 +25,7 @@ enum class ColourAttachments {
 
 // A depth test with an unconditional result may write without reading prior samples.
 [[nodiscard]] constexpr ColourAttachments colour_with_depth(bool read, bool write) {
+    // A test that reads depth keeps the prior samples; one that does not may skip loading them.
     if (read) {
         return write ? ColourAttachments::ColourDepth : ColourAttachments::ColourDepthRead;
     }
@@ -32,7 +33,8 @@ enum class ColourAttachments {
     return write ? ColourAttachments::ColourDepthWrite : ColourAttachments::Colour;
 }
 
-// Prepared low-level draws restore bound state; ordered bucket callbacks inherit prior bucket state.
+// Prepared low-level draws restore bound state; ordered bucket callbacks inherit prior bucket
+// state.
 enum class ColourRecording {
     Prepared,
     Ordered
@@ -78,6 +80,7 @@ struct ColourInputs {
 // Call after shared lighting/deformation bindings; immutable per-material uploads remain
 // backend-owned.
 [[nodiscard]] Result<void> graphics_shader_reads(std::string_view name);
+// The attachments colour_snapshot copies.
 enum class SnapshotAttachments {
     Colour,
     Depth,

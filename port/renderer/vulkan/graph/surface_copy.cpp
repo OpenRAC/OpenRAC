@@ -80,6 +80,7 @@ Result<bool> prepare_scratch_texture(
     using namespace vkgl::detail;
     const auto* existing = g->textures.find(name);
 
+    // An existing texture of the same format and size is reused.
     if (existing && existing->image->format == format.vk && existing->image->width == size[0]
         && existing->image->height == size[1]) {
         return true;
@@ -87,6 +88,7 @@ Result<bool> prepare_scratch_texture(
 
     auto image = make_image(format, size[0], size[1], 1, VK_SAMPLE_COUNT_1_BIT);
 
+    // An image that cannot be made is an error.
     if (!image) {
         return unexpected(Error{"surface scratch image allocation failed"});
     }
@@ -105,6 +107,7 @@ Result<bool> prepare_scratch_texture(
 void scratch_stats(unsigned texture, bool reused, const char* bytes, const char* allocations) {
     using namespace vkgl::detail;
 
+    // With stats on, count the scratch image's bytes and whether it was reused.
     if (stats::enabled()) {
         VmaAllocationInfo allocation{};
 
@@ -121,6 +124,8 @@ static SurfaceDepthScratch lease_depth(unsigned source, std::array<int, 2> size,
     using namespace vkgl::detail;
     static const bool off = env::flag(env::Var::VkSurfaceScratchOff);
 
+    // Scratch depth is only for surface chains, with scratch on, and not for the chain's own depth
+    // target.
     if (off || !vkgl::detail::collecting_surface_chain()
         || (source != 0 && source == g->surface_depth_framebuffer)) {
         return {};
@@ -128,11 +133,13 @@ static SurfaceDepthScratch lease_depth(unsigned source, std::array<int, 2> size,
 
     const auto* depth = target_of(source).depth;
 
+    // The source depth must have stencil and the requested size.
     if (!depth || depth->width != size[0] || depth->height != size[1]
         || !has_stencil(depth->format)) {
         return {};
     }
 
+    // Only one scratch depth may be held at a time; an overlap is counted and refused.
     if (!g->surface_batch->claim_depth_scratch()) {
         ++g->measures.scratch_overlaps;
         return {};
@@ -144,10 +151,12 @@ static SurfaceDepthScratch lease_depth(unsigned source, std::array<int, 2> size,
     const auto reused =
         prepare_scratch_texture(texture, {depth->format, depth->aspect, 4}, size, gl::GL_NEAREST);
 
+    // A scratch texture that cannot be made gives no lease.
     if (!reused) {
         return {};
     }
 
+    // A new texture needs a new framebuffer to hold it.
     if (!*reused) {
         gl::glDeleteFramebuffers(1, &framebuffer);
         framebuffer = g->framebuffers.add();
@@ -167,6 +176,7 @@ static SurfaceDepthScratch lease_depth(unsigned source, std::array<int, 2> size,
 SurfaceDepthScratch lease_surface_depth(unsigned source, std::array<int, 2> size) {
     const auto depth = lease_depth(source, size, false);
 
+    // Count each depth lease given out.
     if (depth) {
         ++vkgl::detail::g->measures.scratch_depth_leases;
     }
@@ -180,10 +190,12 @@ SurfaceRefractionScratch lease_surface_refraction(
     using namespace vkgl::detail;
     const auto depth = lease_depth(source, size, true);
 
+    // No scratch depth means no refraction lease.
     if (!depth) {
         return {};
     }
 
+    // A depth-only lease is counted on its own.
     if (!with_colour) {
         ++g->measures.scratch_refraction_leases;
         return {depth.framebuffer, {0, depth.texture}};
@@ -195,6 +207,7 @@ SurfaceRefractionScratch lease_surface_refraction(
     const auto reused =
         prepare_scratch_texture(colour, format_of(gl::GL_RGBA8), size, gl::GL_LINEAR);
 
+    // A colour texture that cannot be made gives no lease.
     if (!reused) {
         return {};
     }
@@ -233,6 +246,7 @@ Result<bool> queue_surface_copy(
     // Depth copies distinguish per-sample reuse from sample-zero resolution.
     const bool depth_resolve = images->kind == graph::ImageTransferKind::ResolveDepth;
 
+    // Depth copies take their own pass name.
     if (depth) {
         name = depth_resolve ? "surface depth resolve" : "surface depth reuse copy";
     }
@@ -255,6 +269,7 @@ Result<bool> queue_surface_copy(
     );
     const auto added = execution.add_pass(std::move(pass), std::move(commands));
 
+    // A pass that cannot be added is an error.
     if (!added) {
         return unexpected(added.error());
     }

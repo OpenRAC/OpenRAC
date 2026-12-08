@@ -9,7 +9,8 @@
 
 namespace openrac::renderer::graph::detail {
 namespace {
-// Checks that every requested stage belongs to the permitted scope, including explicit external imports.
+// Checks that every requested stage belongs to the permitted scope, including explicit external
+// imports.
 bool within(Stage stages, Stage allowed) {
     return stages == Stage::All
            || (static_cast<unsigned>(stages) & ~static_cast<unsigned>(allowed)) == 0;
@@ -110,6 +111,7 @@ bool valid_operations(const ImageUse& use, PassKind kind) {
         return false;
     }
 
+    // A partial write must also declare a write access.
     if (use.partial_write && !writes(use.state.access)) {
         return false;
     }
@@ -140,6 +142,7 @@ Result<void> image_uses(
     const auto* image = std::get_if<ImageDesc>(&resources[use.image.index].description);
     const auto& range = use.range;
 
+    // A handle to a buffer, or a range outside the image, is refused.
     if (!image || !valid_range(*image, range)) {
         return unexpected(Error{"invalid image subresource range"});
     }
@@ -158,6 +161,7 @@ Result<void> image_uses(
     return {};
 }
 
+// Orders uses by resource, then by start.
 bool range_order(const Use& a, const Use& b) {
     return std::tie(a.resource, a.begin) < std::tie(b.resource, b.begin);
 }
@@ -166,17 +170,21 @@ bool range_order(const Use& a, const Use& b) {
 bool conflicting_ranges(std::span<const Use> sorted) {
     const Use* furthest = nullptr;
 
+    // Walk the sorted uses, keeping the one that reaches furthest, to find overlaps.
     for (const auto& use : sorted) {
+        // A new resource, or a range past the furthest end, starts a new run with no overlap.
         if (!furthest || furthest->resource != use.resource || furthest->end <= use.begin) {
             furthest = &use;
             continue;
         }
 
+        // Overlapping uses conflict when either writes or their layouts differ.
         if (writes(furthest->state.access) || writes(use.state.access)
             || furthest->state.layout != use.state.layout) {
             return true;
         }
 
+        // Keep the use that reaches furthest, so later overlaps are still seen.
         if (use.end > furthest->end) {
             furthest = &use;
         }
@@ -237,12 +245,14 @@ Result<void> normalise(
     // Validate in range order without changing the order in which barriers are emitted.
     std::span<const Use> sorted = std::span(output).subspan(first);
 
+    // Sort a copy when the uses are out of range order; the output keeps its order.
     if (!std::is_sorted(sorted.begin(), sorted.end(), range_order)) {
         scratch.assign(sorted.begin(), sorted.end());
         std::sort(scratch.begin(), scratch.end(), range_order);
         sorted = scratch;
     }
 
+    // Two uses of the same bytes or subresources in one pass must agree.
     if (conflicting_ranges(sorted)) {
         return unexpected(Error{"overlapping writes or incompatible reads within one pass"});
     }

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The mods' overlay pictures (overlay_images.h): one store, locked, of pictures by id, each with
+// its owner.
 
 #include "renderer/ui/overlay_images.h"
 
@@ -41,6 +44,7 @@ int create(
     Refusal* why
 ) {
     auto refuse = [&](Refusal r) {
+        // The reason is written only for a caller that asked for it.
         if (why != nullptr) {
             *why = r;
         }
@@ -48,6 +52,7 @@ int create(
         return 0;
     };
 
+    // A picture needs an owner and a size inside the limits.
     if (owner == nullptr || width < 1 || height < 1 || width > kSideMax || height > kSideMax) {
         return refuse(Refusal::Bad);
     }
@@ -55,6 +60,7 @@ int create(
     const std::size_t bytes =
         static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kChannels;
 
+    // The pixels given must cover the whole picture.
     if (rgba.size() < bytes) {
         return refuse(Refusal::Bad);
     }
@@ -64,13 +70,16 @@ int create(
     std::size_t kept = 0;
     std::size_t kept_bytes = 0;
 
+    // The owner's pictures and bytes held so far, for its limits.
     for (const auto& [id, entry] : s.pictures) {
+        // Only this owner's pictures count.
         if (entry.owner == owner) {
             ++kept;
             kept_bytes += entry.picture->rgba.size();
         }
     }
 
+    // An owner at its count or byte limit gets no more pictures.
     if (kept >= kPerOwnerMax || kept_bytes + bytes > kBytesPerOwnerMax) {
         return refuse(Refusal::Full);
     }
@@ -86,6 +95,7 @@ int create(
     s.pictures[id] = Entry{owner, std::move(picture)};
     ++s.changes;
 
+    // A caller that asked for the reason learns there was none.
     if (why != nullptr) {
         *why = Refusal::None;
     }
@@ -98,6 +108,7 @@ bool destroy(const void* owner, int id) {
     const std::lock_guard<std::mutex> lock(s.lock);
     const auto it = s.pictures.find(id);
 
+    // Only the picture's owner may let it go.
     if (owner == nullptr || it == s.pictures.end() || it->second.owner != owner) {
         return false;
     }
@@ -115,6 +126,7 @@ void drop(const void* owner) {
 
     std::erase_if(s.pictures, [&](const auto& item) { return item.second.owner == owner; });
 
+    // The draw side sweeps its textures only when a picture went.
     if (s.pictures.size() != before) {
         ++s.changes;
     }

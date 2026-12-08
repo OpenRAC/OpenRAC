@@ -57,7 +57,8 @@ Result<void> GraphExecution::capture_uniform_reads(
 ) {
     using namespace detail;
 
-    // Reflected block bindings track the descriptor path rather than shader-specific slot assumptions.
+    // Reflected block bindings track the descriptor path rather than shader-specific slot
+    // assumptions.
     for (std::size_t index = 0; index < program.compiled.blocks.size(); ++index) {
         const unsigned binding = program.block_bindings[index];
         const auto& block = program.compiled.blocks[index];
@@ -163,6 +164,7 @@ Result<void> GraphExecution::capture_graphics_storage_reads(
 ) {
     using namespace detail;
 
+    // Each storage block the program reads is read through its GL binding.
     for (const auto& block : program.compiled.storage) {
         const unsigned name =
             block.binding >= 0 && block.binding < static_cast<int>(kUniformBindings)
@@ -177,6 +179,7 @@ Result<void> GraphExecution::capture_graphics_storage_reads(
 
         const auto read = read_buffer(block.name, name, kGraphics);
 
+        // A buffer that cannot be read stops the capture.
         if (!read) {
             return unexpected(read.error());
         }
@@ -185,6 +188,8 @@ Result<void> GraphExecution::capture_graphics_storage_reads(
         if (block.read_only && buffer->storage) {
             const auto native = m_recording->bindings[read->buffer.index].buffer.buffer;
 
+            // Visibility is tracked only when the binding resolves to the buffer's own Vulkan
+            // buffer.
             if (native == buffer->own) {
                 g->buffer_visibility.try_emplace(native);
             }
@@ -203,7 +208,9 @@ Result<void> GraphExecution::capture_shader_reads(
     const auto* program = g && g->open ? g->programs.find(g->state.program) : nullptr;
     const bool graphics = stages == kGraphics;
 
+    // A graphics capture needs a program with both stages; a compute one needs a compute pipeline.
     if (graphics) {
+        // Both graphics stages must be compiled.
         if (!program || program->compiled.vertex.empty() || program->compiled.fragment.empty()) {
             return unexpected(Error{"graph graphics capture requires a bound graphics program"});
         }
@@ -218,22 +225,27 @@ Result<void> GraphExecution::capture_shader_reads(
 
     const auto uniforms = capture_uniform_reads(reads, *program, stages);
 
+    // Uniform reads that cannot be captured stop the capture.
     if (!uniforms) {
         return uniforms;
     }
 
-    // Metadata-only branches must not advertise samplers that the selected kernel branch never reads.
+    // Metadata-only branches must not advertise samplers that the selected kernel branch never
+    // reads.
     if (inputs == ComputeInputs::All) {
         const auto sampled = capture_sampled_reads(reads, *program, stages);
 
+        // Sampler reads that cannot be captured stop the capture.
         if (!sampled) {
             return sampled;
         }
     }
 
+    // Graphics programs also read their storage blocks here.
     if (graphics) {
         const auto storage = capture_graphics_storage_reads(reads, *program);
 
+        // Storage reads that cannot be captured stop the capture.
         if (!storage) {
             return storage;
         }
@@ -243,6 +255,7 @@ Result<void> GraphExecution::capture_shader_reads(
     pass.images.insert(pass.images.end(), reads.images.begin(), reads.images.end());
     pass.buffers.insert(pass.buffers.end(), reads.buffers.begin(), reads.buffers.end());
 
+    // A compute pass records whether it reads only uniform blocks.
     if (!graphics) {
         pass.compute_metadata_only = inputs == ComputeInputs::UniformBlocks;
     }

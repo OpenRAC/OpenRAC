@@ -39,6 +39,7 @@ struct State {
 
 struct DrawDataCopy : ImDrawData {
     ~DrawDataCopy() {
+        // The copy owns its cloned lists and frees them with it.
         for (auto* list : CmdLists) {
             IM_DELETE(list);
         }
@@ -156,15 +157,18 @@ void draw_commands(
     const RenderTarget& target,
     std::span<const RasterBuffer> geometry
 ) {
+    // A run of empty commands draws nothing, so no pass is opened.
     if (std::ranges::none_of(commands, [](const ImDrawCmd& cmd) { return cmd.ElemCount != 0; })) {
         return;
     }
 
     std::vector<RasterTexture> textures;
 
+    // The pass binds each texture the run samples, once.
     for (const ImDrawCmd& command : commands) {
         const auto name = static_cast<unsigned>(command.GetTexID());
 
+        // A command with no texture adds none.
         if (name && std::ranges::find(textures, name, &RasterTexture::name) == textures.end()) {
             textures.push_back({name});
         }
@@ -178,12 +182,14 @@ void draw_commands(
         unsigned vertex_offset = commands.front().VtxOffset;
         set_vertex_offset(vertex_offset);
 
+        // Each command draws its indices inside its clip rectangle.
         for (const ImDrawCmd& command : commands) {
             const float x0 = (command.ClipRect.x - origin.x) * scale.x;
             const float y0 = (command.ClipRect.y - origin.y) * scale.y;
             const float x1 = (command.ClipRect.z - origin.x) * scale.x;
             const float y1 = (command.ClipRect.w - origin.y) * scale.y;
 
+            // A command clipped to nothing or with no indices is skipped.
             if (x1 <= x0 || y1 <= y0 || command.ElemCount == 0) {
                 continue;
             }
@@ -215,12 +221,14 @@ void draw_commands(
 }  // namespace
 
 bool init(std::string& error) {
+    // A second init keeps the state it has.
     if (s != nullptr) {
         return true;
     }
 
     s = new State;
 
+    // A shader that fails to build leaves the overlay uninitialised.
     if (!s->shader.build("imgui", kVertex, kFragment, error)) {
         delete s;
         s = nullptr;
@@ -241,6 +249,7 @@ bool init(std::string& error) {
 }
 
 void reload_font() {
+    // Before init there is no font texture to rebuild.
     if (s == nullptr) {
         return;
     }
@@ -259,6 +268,7 @@ std::shared_ptr<const ImDrawData> copy_draw_data(const ImDrawData& data) {
     copy->FramebufferScale = data.FramebufferScale;
     copy->CmdLists.reserve(data.CmdListsCount);
 
+    // Each list is cloned, so the copy outlives ImGui's next frame.
     for (const ImDrawList* list : data.CmdLists) {
         copy->AddDrawList(list->CloneOutput());
     }
@@ -267,6 +277,7 @@ std::shared_ptr<const ImDrawData> copy_draw_data(const ImDrawData& data) {
 }
 
 void render(const ImDrawData* data) {
+    // Before init, or with nothing to draw, the overlay is skipped.
     if (s == nullptr || data == nullptr) {
         return;
     }
@@ -274,6 +285,7 @@ void render(const ImDrawData* data) {
     const int width = static_cast<int>(data->DisplaySize.x * data->FramebufferScale.x);
     const int height = static_cast<int>(data->DisplaySize.y * data->FramebufferScale.y);
 
+    // A minimised window has no pixels to draw into.
     if (width <= 0 || height <= 0) {
         return;
     }
@@ -281,6 +293,7 @@ void render(const ImDrawData* data) {
     set_state(data, width, height);
     const RenderTarget target{0, width, height};
 
+    // Each draw list uploads its vertices and indices, then draws its commands.
     for (const ImDrawList* list : data->CmdLists) {
         const std::size_t vertex_bytes =
             static_cast<std::size_t>(list->VtxBuffer.Size) * sizeof(ImDrawVert);
@@ -309,12 +322,14 @@ void render(const ImDrawData* data) {
         for (std::size_t index = 0; index < commands.size(); ++index) {
             const ImDrawCmd& command = commands[index];
 
+            // Commands without a callback are drawn in runs.
             if (!command.UserCallback) {
                 continue;
             }
 
             draw_commands(commands.subspan(first, index - first), *data, target, geometry);
 
+            // ImGui's reset marker restores the overlay's state; any other callback is run.
             if (command.UserCallback == ImDrawCallback_ResetRenderState) {
                 set_state(data, width, height);
             } else {
@@ -333,6 +348,7 @@ void render(const ImDrawData* data) {
 }
 
 void shutdown() {
+    // Nothing to free before init.
     if (s == nullptr) {
         return;
     }

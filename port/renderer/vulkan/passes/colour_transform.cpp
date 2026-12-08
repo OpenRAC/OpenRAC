@@ -254,6 +254,7 @@ bool transform_colour(unsigned texture, std::string_view source, float parameter
     // Allocate before recording work: failure leaves the original colour untouched for fallback.
     const VkDescriptorSet set = allocate_set(g->colour_transform.descriptors);
 
+    // An empty pool gives no set; the colour stays as it was and the caller falls back.
     if (!set) {
         return false;
     }

@@ -21,10 +21,12 @@ void record_buffer_graph(
 ) {
     namespace graph = renderer::graph;
 
+    // Record each pass of the plan in order.
     for (unsigned index = 0; index < plan.passes.size(); ++index) {
         const auto& pass = plan.passes[index];
         graph::BreadcrumbScope operation{"graph buffer pass", pass.name};
 
+        // Each barrier of the pass comes before its work.
         for (const auto& transition : pass.barriers) {
             const auto& buffer =
                 std::get<graph::BufferDesc>(plan.resources.at(transition.resource).description);

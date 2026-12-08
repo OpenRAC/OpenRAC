@@ -18,17 +18,17 @@ namespace openrac::renderer::sharp_cells {
 
 // An RGBA picture, 4 bytes a texel, top row first.
 struct Picture {
-    int width = 0, height = 0;
-    std::vector<std::uint8_t> pixels;
+    int width = 0, height = 0;         // Size in texels.
+    std::vector<std::uint8_t> pixels;  // The texels.
 };
 
 // A part of a glyph atlas drawn into a cell: the part (atlas texels) and where it goes in the cell
 // (cell texels, may be fractions). A part that `replaces` (a key's own picture) clears its place
 // first when a pack's picture of it has any texel, so the pack's shape is the only one there.
 struct Glyph {
-    int ax = 0, ay = 0, aw = 0, ah = 0;
-    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
-    bool replaces = false;
+    int ax = 0, ay = 0, aw = 0, ah = 0;            // The part of the atlas, in atlas texels.
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;  // Its place in the cell, in cell texels.
+    bool replaces = false;                         // A key's own picture, which clears its place.
 };
 
 // A cell of a texture: where it is (texels), its colours as the game's texels make them (RGB, w x h
@@ -39,30 +39,30 @@ struct Glyph {
 // (`blank`, the same size as `sharp`) and its glyphs, first drawn first. A texture pack's picture
 // of the atlas then draws them, so one picture gives every key its look.
 struct Cell {
-    int x = 0, y = 0, w = 0, h = 0;
-    std::vector<std::uint8_t> rgb;
-    std::vector<std::uint8_t> sharp;
-    std::vector<std::uint8_t> game;
-    std::vector<std::uint8_t> blank;
-    std::vector<Glyph> glyphs;
+    int x = 0, y = 0, w = 0, h = 0;   // Its place in the texture, in texels.
+    std::vector<std::uint8_t> rgb;    // Its colours as the game's texels make them.
+    std::vector<std::uint8_t> sharp;  // Its sharper picture.
+    std::vector<std::uint8_t> game;   // The game's texels before it was painted.
+    std::vector<std::uint8_t> blank;  // Its sharper picture without the glyphs.
+    std::vector<Glyph> glyphs;        // Its glyphs, first drawn first.
 };
 
 // A glyph of a game font that has a square of the glyph atlas: its cell in the font (texels), its
 // square (atlas pixels, as Glyph's ax..ah), and how the square shows the cell: mirrored left to
 // right, and moved down by `first` font texels (and drawn again `second` down, when different).
 struct FontGlyph {
-    int fx = 0, fy = 0, fw = 0, fh = 0;
-    int ax = 0, ay = 0, aw = 0, ah = 0;
-    bool mirror = false;
-    int first = 0, second = 0;
+    int fx = 0, fy = 0, fw = 0, fh = 0;  // Its cell in the font, in font texels.
+    int ax = 0, ay = 0, aw = 0, ah = 0;  // Its square in the atlas, in atlas pixels.
+    bool mirror = false;                 // The cell is shown mirrored left to right.
+    int first = 0, second = 0;           // How far down each copy is moved, in font texels.
 };
 
 // The game font a glyph atlas takes glyphs from: the font as the game made it (RGBA, alpha 0x80
 // opaque), so a texture pack finds its picture of the font, and its glyphs' squares.
 struct GlyphFont {
-    int width = 0, height = 0;
-    std::vector<std::uint8_t> rgba;
-    std::vector<FontGlyph> glyphs;
+    int width = 0, height = 0;       // Size in texels.
+    std::vector<std::uint8_t> rgba;  // The font as the game made it.
+    std::vector<FontGlyph> glyphs;   // The glyphs that have squares in the atlas.
 };
 
 // A texture of `width` x `height` texels with sharper cells, and the atlas its cells' glyphs come
@@ -70,17 +70,18 @@ struct GlyphFont {
 // same size, with this texture's own parts drawn in (none: the atlas itself); a pack still finds
 // its picture by the atlas's name. `font`: the game font some of the atlas's glyphs come from.
 struct Page {
-    int width = 0, height = 0;
-    int scale = 1;
-    std::vector<Cell> cells;
-    std::shared_ptr<const Picture> atlas;
-    std::shared_ptr<const Picture> shown;
-    std::shared_ptr<const GlyphFont> font;
+    int width = 0, height = 0;              // The texture's size in texels.
+    int scale = 1;                          // How many times larger the sharper pictures are.
+    std::vector<Cell> cells;                // The cells.
+    std::shared_ptr<const Picture> atlas;   // The glyph atlas, or null.
+    std::shared_ptr<const Picture> shown;   // The atlas as a dump shows it, or null.
+    std::shared_ptr<const GlyphFont> font;  // The game font of some glyphs, or null.
 };
 
 // Who gave pages: the built-ins (kBuiltIn, the key prompts) or a mod (its handle). Each owner's
 // pages are its own: setting them leaves the others'.
 using Owner = const void*;
+// The owner of the built-ins' pages.
 inline constexpr Owner kBuiltIn = nullptr;
 
 // Replaces `owner`'s pages (none: it has none). Set them before the texels are changed, so the
@@ -101,14 +102,14 @@ bool picture(int width, int height, const std::uint8_t* rgba, Picture& out);
 // A painted cell found by unpainted(): where it is, its sharper picture (RGB, `scale` times as
 // wide and tall), and its blank picture, glyphs, atlas and the atlas as dumped (Cell, Page).
 struct Found {
-    int x = 0, y = 0, w = 0, h = 0;
-    int scale = 1;
-    std::vector<std::uint8_t> sharp;
-    std::vector<std::uint8_t> blank;
-    std::vector<Glyph> glyphs;
-    std::shared_ptr<const Picture> atlas;
-    std::shared_ptr<const Picture> shown;
-    std::shared_ptr<const GlyphFont> font;
+    int x = 0, y = 0, w = 0, h = 0;         // Its place in the texture, in texels.
+    int scale = 1;                          // The page's scale.
+    std::vector<std::uint8_t> sharp;        // Cell::sharp.
+    std::vector<std::uint8_t> blank;        // Cell::blank.
+    std::vector<Glyph> glyphs;              // Cell::glyphs.
+    std::shared_ptr<const Picture> atlas;   // Page::atlas.
+    std::shared_ptr<const Picture> shown;   // Page::shown.
+    std::shared_ptr<const GlyphFont> font;  // Page::font.
 };
 
 // The texture `rgba` (width x height) as the game made it: `game` gets its texels with the cells of

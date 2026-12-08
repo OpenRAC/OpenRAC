@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The on-screen pad's drawing (touch_overlay.h): one quad per control, its shape and symbol drawn
+// by the fragment shader from signed distances; the options button shows the logo's mark (logo.h),
+// and the d-pad's arms sit on one plate drawn first.
 
 #include "renderer/ui/touch_overlay.h"
 
@@ -108,14 +112,17 @@ State s;
 float g_accent[3] = {1.0f, 0.706f, 0.263f};
 
 Look look(const TouchControl& c) {
+    // A control with a known icon draws that icon in white.
     if (!c.icon.empty() && touch_icons::has(c.icon)) {
         return {kIcon, 1.0f, 1.0f, 1.0f};
     }
 
+    // The menu button has its own look.
     if (c.kind == TouchControl::Kind::Menu) {
         return {kMenu, 0.95f, 0.92f, 0.88f};
     }
 
+    // Anything that is not a button is drawn as a stick.
     if (c.kind != TouchControl::Kind::Button) {
         return {kStick, 1.0f, 0.56f, 0.14f};
     }
@@ -160,6 +167,7 @@ Look look(const TouchControl& c) {
 void make_mark(int height) {
     height = std::max(height, 8);
 
+    // A mark already this size is kept.
     if (s.mark != 0 && s.mark_height == height) {
         return;
     }
@@ -167,10 +175,12 @@ void make_mark(int height) {
     const logo::Mask mask = logo::draw(height, false);
     std::vector<std::uint8_t> rgba(mask.alpha.size() * 4, 255);
 
+    // White pixels, with the logo's coverage as their alpha.
     for (std::size_t i = 0; i < mask.alpha.size(); ++i) {
         rgba[i * 4 + 3] = mask.alpha[i];
     }
 
+    // The mark's texture is made on its first use.
     if (s.mark == 0) {
         glGenTextures(1, &s.mark);
     }
@@ -206,13 +216,16 @@ bool is_arm(const TouchControl& c) {
 }
 
 bool ready() {
+    // After a failed build the pad stays off.
     if (s.failed) {
         return false;
     }
 
+    // The shader and vertex array are made on the first draw.
     if (s.vao == 0) {
         std::string error;
 
+        // A shader that fails to build turns the pad off for the session.
         if (!s.shader.build("touch overlay", kVertex, kFragment, error)) {
             log::warn("the on-screen pad cannot be drawn: {}", error);
             s.failed = true;
@@ -398,10 +411,12 @@ void release() {
     touch_icons::release();
     s.shader.release();
 
+    // Each GL object is freed only if it was made.
     if (s.vao != 0) {
         glDeleteVertexArrays(1, &s.vao);
     }
 
+    // The mark texture goes too, if it was made.
     if (s.mark != 0) {
         glDeleteTextures(1, &s.mark);
     }

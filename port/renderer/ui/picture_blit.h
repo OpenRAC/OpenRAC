@@ -27,10 +27,10 @@ struct PictureView {
 // Where a picture lands in the target: its bottom left corner and size, in the target's pixels,
 // rows counted from the bottom as GL counts them.
 struct PictureRect {
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
+    int x = 0;       // From the target's left.
+    int y = 0;       // From the target's bottom.
+    int width = 0;   // Pixels.
+    int height = 0;  // Pixels.
 };
 
 // Draws CPU-made pictures over a framebuffer; one per user, which owns its GL objects.

@@ -14,6 +14,8 @@
 
 namespace openrac::vkgl {
 namespace {
+// The image commands this thread has recorded, counted by note_image_work. Only its own thread
+// reads or writes it.
 thread_local std::uint64_t image_work = 0;
 
 // A tape's handle is its address with the low bit set. Real command buffers are pointers to
@@ -29,6 +31,7 @@ std::vector<Item> copy_of(const Item* items, std::uint32_t count) {
 // Runs `command` on `buffer` now, or keeps it on the tape `buffer` stands in for.
 template <class Command>
 void run_or_keep(VkCommandBuffer buffer, Command command) {
+    // A tape stands in for a pass that has not begun yet, so the command waits on it.
     if (CommandTape* tape = CommandTape::of(buffer); tape != nullptr) {
         tape->keep(std::move(command));
         return;
@@ -40,6 +43,7 @@ void run_or_keep(VkCommandBuffer buffer, Command command) {
 // True for a real command buffer. A tape keeps only commands a pass may hold; anything else is a
 // caller's mistake, logged and not recorded.
 bool real_buffer(VkCommandBuffer buffer, const char* command) {
+    // A real buffer records the command; a tape cannot hold it.
     if (CommandTape::of(buffer) == nullptr) {
         return true;
     }
@@ -72,6 +76,7 @@ void CommandTape::keep(std::function<void(VkCommandBuffer)> command) {
 }
 
 void CommandTape::replay(VkCommandBuffer buffer) {
+    // The kept commands run in the order they were kept, then the tape is emptied for reuse.
     for (const auto& command : m_commands) {
         command(buffer);
     }

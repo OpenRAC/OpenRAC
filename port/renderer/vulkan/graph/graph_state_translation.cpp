@@ -27,7 +27,8 @@ bool has_stage(graph::Stage stages, graph::Stage mask) {
     return (static_cast<unsigned>(stages) & static_cast<unsigned>(mask)) != 0;
 }
 
-// Translates storage, transfer and GPU-driven buffer consumers without invalid cross-stage access flags.
+// Translates storage, transfer and GPU-driven buffer consumers without invalid cross-stage access
+// flags.
 AccessScope buffer_scope(graph::Stage stages, graph::BufferKind kind) {
     AccessScope scope;
 
@@ -55,11 +56,13 @@ AccessScope buffer_scope(graph::Stage stages, graph::BufferKind kind) {
         scope.read |= VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
     }
 
+    // Host stages read and write through the host.
     if (has_stage(stages, graph::Stage::Host)) {
         scope.read |= VK_ACCESS_HOST_READ_BIT;
         scope.write |= VK_ACCESS_HOST_WRITE_BIT;
     }
 
+    // Acceleration structure builds read their inputs by buffer kind.
     if (has_stage(stages, graph::Stage::AccelerationBuild)) {
         // Geometry is shader data; source structures and scratch use acceleration accesses.
         scope.read |= kind == graph::BufferKind::Data
@@ -71,7 +74,8 @@ AccessScope buffer_scope(graph::Stage stages, graph::BufferKind kind) {
     return scope;
 }
 
-// Resolves depth tests, depth resolves and read-only shader consumers into valid Vulkan access flags.
+// Resolves depth tests, depth resolves and read-only shader consumers into valid Vulkan access
+// flags.
 AccessScope depth_scope(graph::State state) {
     AccessScope scope;
 
@@ -248,11 +252,13 @@ namespace {
 graph::State buffer_source_state(const graph::Barrier& transition, bool tight) {
     auto source = transition.before;
 
+    // With tight barriers, an unknown source is narrowed to the stages that can touch a buffer.
     if (source.stages == graph::Stage::All && tight) {
         source.stages = graph::Stage::Host | graph::Stage::Transfer | kShaders
                         | graph::Stage::VertexInput | graph::Stage::DrawIndirect;
     }
 
+    // A read after a read-write only waits for the writes.
     if (source.stages != graph::Stage::All && source.access == graph::Access::ReadWrite
         && transition.after.access == graph::Access::Read) {
         // A buffer read only depends on previous writes. Input fetch and indirect stages

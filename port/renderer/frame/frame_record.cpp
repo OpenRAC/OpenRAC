@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The native frame recorder's code (frame_record.h): the recorder the game's host C appends to, and
+// the recording's checks: each view's commands, and the splice order the window's display list must
+// keep, checked before a recording is used.
 
 #include "renderer/frame/frame_record.h"
 
@@ -27,7 +31,8 @@ Unexpected view_failure(std::uint32_t at, std::string_view reason) {
     );
 }
 
-// Schedules one terminal effect only when its submitted world and payload are available in isolation.
+// Schedules one terminal effect only when its submitted world and payload are available in
+// isolation.
 Result<void> schedule_view_effect(
     const FrameRecording& recording, std::uint32_t at, ViewSubmission& plan
 ) {
@@ -67,7 +72,8 @@ Result<void> schedule_view_command(
         plan.target = command.op == FrameOp::TargetBegin ? command.index : 0;
     }
 
-    // World-in-panel rendering has no split compositor implementation; it cannot refresh the screen view.
+    // World-in-panel rendering has no split compositor implementation; it cannot refresh the screen
+    // view.
     if (command.op == FrameOp::World && command.view != kNoFrameView && plan.target != 0) {
         return unexpected(Error{"frame recorder: split world inside an explicit panel target"});
     }
@@ -91,7 +97,8 @@ Result<void> schedule_view_command(
         return view_failure(at, "world drawing after view post effect");
     }
 
-    // Only terminal world post passes can move into the owner's framebuffer without replaying its UI.
+    // Only terminal world post passes can move into the owner's framebuffer without replaying its
+    // UI.
     if (command.op == FrameOp::ScreenEffect) {
         return schedule_view_effect(recording, at, plan);
     }
@@ -328,7 +335,8 @@ Result<void> FrameRecording::validate_view_effect_context(FrameViewContext conte
         );
     }
 
-    // Moving composite finishing before each view effect needs separate integration and pixel proof.
+    // Moving composite finishing before each view effect needs separate integration and pixel
+    // proof.
     if (context.composite_colour) {
         return unexpected(
             Error{"frame recorder: view post effect with composite colour finishing is unsupported"}
@@ -456,8 +464,9 @@ void FrameRecorder::begin_list(std::uint32_t root) {
     ++m_capture_revision;
     close();
 
-    // Reusing a buffer invalidates its old command ownership, not just its old world anchors.
+    // Reusing a buffer invalidates its old command ownership, not only its old world anchors.
     for (FrameRecording& recording : m_kept) {
+        // Only the recordings built in this buffer lose their commands.
         if (recording.list_root == root) {
             recording.clear();
         }
@@ -509,6 +518,7 @@ void FrameRecorder::view_begin(std::uint32_t view, const std::array<float, 4>& r
 }
 
 void FrameRecorder::view_camera(const FrameViewCamera& camera) {
+    // The first camera named for the open view is kept; later ones are ignored.
     if (m_view_open && !m_open.views.empty() && !m_open.views.back().has_camera) {
         ++m_capture_revision;
         m_open.views.back().camera = camera;
@@ -525,6 +535,7 @@ void FrameRecorder::view_layers(std::uint32_t layers) {
 }
 
 void FrameRecorder::view_end() {
+    // A view end with no open view has nothing to close.
     if (!m_view_open) {
         return;
     }
@@ -560,7 +571,8 @@ void FrameRecorder::close() {
 
     // A residual-only owned build is meaningful: its predecessor was retired by begin_list.
     if (m_open.empty()) {
-        // Legacy capture still releases payloads that have no command; owned builds keep their identity.
+        // Legacy capture still releases payloads that have no command; owned builds keep their
+        // identity.
         if (m_open.list_generation == 0) {
             m_open.clear();
         }
@@ -569,7 +581,8 @@ void FrameRecorder::close() {
         return;
     }
 
-    // Repeated captures without new commands keep the same build and must not consume history slots.
+    // Repeated captures without new commands keep the same build and must not consume history
+    // slots.
     if (m_open.list_generation != 0 && !m_open_dirty) {
         return;
     }
@@ -588,6 +601,7 @@ void FrameRecorder::close() {
                 return recording.list_generation == m_open.list_generation;
             });
 
+        // A kept recording of the same build is replaced rather than the oldest.
         if (same != m_kept.end()) {
             oldest = same;
         }
@@ -605,10 +619,12 @@ void FrameRecorder::close() {
 }
 
 bool FrameRecorder::prepare_capture() {
+    // An open view lacks its final commands, so it cannot be captured yet.
     if (m_view_open) {
         return false;
     }
 
+    // An owned build is snapshotted now; legacy commands close once at commit.
     if (m_owns_lists) {
         close();
     }
@@ -650,6 +666,7 @@ const FrameRecording* FrameRecorder::match(
         return nullptr;
     }
 
+    // A frame that reached no tags matches no recording.
     if (tags.empty()) {
         return nullptr;
     }
@@ -664,6 +681,7 @@ const FrameRecording* FrameRecorder::match(
         });
     };
 
+    // The open recording wins when the frame reached one of its anchors.
     if (pending && reached(*pending)) {
         return pending;
     }
@@ -673,7 +691,10 @@ const FrameRecording* FrameRecorder::match(
         pending ? &*std::ranges::min_element(m_kept, {}, &FrameRecording::serial) : nullptr;
     const FrameRecording* best = nullptr;
 
+    // The newest kept recording the frame reached is the match.
     for (const FrameRecording& r : m_kept) {
+        // Skip the slot a new recording would evict, empty slots and ones older than the best so
+        // far.
         if (&r == evicted || r.serial == 0 || r.empty() || (best && r.serial < best->serial)) {
             continue;
         }
@@ -689,6 +710,7 @@ const FrameRecording* FrameRecorder::match(
             continue;
         }
 
+        // A legacy recording matches when the frame reached one of its anchors.
         if (reached(r)) {
             best = &r;
         }
@@ -698,14 +720,17 @@ const FrameRecording* FrameRecorder::match(
 }
 
 const FrameRecording* FrameRecorder::latest_unanchored() const {
-    // Native commands of owned builds must not bypass list ownership through the standalone fallback.
+    // Native commands of owned builds must not bypass list ownership through the standalone
+    // fallback.
     if (m_owns_lists) {
         return nullptr;
     }
 
     const FrameRecording* best = nullptr;
 
+    // The newest kept recording with no anchors is the one.
     for (const FrameRecording& r : m_kept) {
+        // Only a filled slot with no anchors, newer than the best so far, counts.
         if (r.serial != 0 && !r.empty() && !r.anchored()
             && (best == nullptr || r.serial > best->serial)) {
             best = &r;
@@ -726,6 +751,7 @@ void FrameRecorder::reset() {
     ++m_capture_revision;
     m_open.clear();
 
+    // Every kept recording is emptied too.
     for (FrameRecording& r : m_kept) {
         r.clear();
     }
@@ -758,6 +784,7 @@ std::vector<std::size_t> place_commands(
 
         // A tag reached only before the previous successful placement cannot draw this command.
         for (std::size_t t = at; t < tags.size(); ++t) {
+            // The first tag at or after the last placement that is this command's anchor.
             if (tags[t] == c.anchor) {
                 found = t;
                 break;

@@ -51,8 +51,8 @@ struct ImageUpload {
     std::uint8_t dpsm = gs::kPsmct32;
     std::uint32_t x = 0;  // destination rectangle
     std::uint32_t y = 0;
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
+    std::uint32_t width = 0;         // its width in pixels
+    std::uint32_t height = 0;        // its height in pixels
     std::vector<std::uint8_t> data;  // raster order, in dpsm
     bool generated = false;          // the game produces these pixels at runtime
 
@@ -72,9 +72,13 @@ struct PreparedTextures {
     std::size_t batches = 0;         // Runs of uploads with a glFinish between two of them.
 };
 
+// The game's textures as GL textures: the image transfers it sends, converted per draw, the 2D
+// layer's own images, and a texture pack's pictures in their place. Owns its GL textures.
 class TexturePool {
 public:
+    // Makes the pool with its placeholder, a magenta and black checker.
     TexturePool();
+    // Frees nothing of GL: release_gl() does that while the context exists.
     ~TexturePool();
     TexturePool(const TexturePool&) = delete;
     TexturePool& operator=(const TexturePool&) = delete;
@@ -97,8 +101,10 @@ public:
         std::span<const std::uint8_t> rgba
     );
 
+    // Returns whether a picture (set_picture) is at `block`.
     bool picture_at(std::uint32_t block) const { return m_pictures.contains(block); }
 
+    // Drops the picture at `block` and its texture.
     void forget_picture(std::uint32_t block);
 
     // Same ordering/replacement semantics as upload(). For repeated immutable
@@ -132,8 +138,11 @@ public:
     // textures keep one level. True when the texture has a chain now; false for a texture whose
     // blocks come from a texture pack (they carry the pack's own levels) or an unknown handle.
     bool ensure_mipmaps(TextureHandle texture);
+    // Returns whether `texture` has a mip chain.
     bool has_mipmaps(TextureHandle texture) const;
 
+    // Gives `texture` an animated replacement's frames; one of a single frame, or null, takes them
+    // away.
     void animate(TextureHandle texture, std::shared_ptr<const texture_pack::Animation> animation);
 
     // Gives `texture` a picture its GL texture is made from in place of its image, at any size (a
@@ -192,8 +201,10 @@ public:
     // GPU now are set again; later ones get it as they are uploaded. The context must be current.
     void set_anisotropy(float samples);
 
+    // Returns the anisotropy set now.
     float anisotropy() const { return m_anisotropy; }
 
+    // Returns the most anisotropy the driver offers, 1 when none; asked once per run.
     static float max_anisotropy();
 
     // The game has put `texture` at base pointer `tbp`; draws that sample
@@ -227,6 +238,7 @@ public:
         const gs::Clamp& clamp = {}
     );
 
+    // Returns the texture drawn for one that cannot be found.
     TextureHandle placeholder() const { return m_placeholder; }
 
     // The name a texture pack knows `texture` by (texture_pack.h), when the pool worked it out (a
@@ -262,12 +274,16 @@ public:
     // a fast phone and four times that on a slow one. A 256 x 128 page's field is 2 MB.
     static constexpr std::size_t kRestingFields = 4;
 
+    // Returns the texels of `texture`.
     const Rgba8Image& image(TextureHandle texture) const;
+    // Whether a PCSX2 pack's cropped pictures replaced `texture`.
     bool has_cropped_replacement(TextureHandle texture) const;
     // Whether a texture pack's picture replaced `texture` (an upload's conversion).
     bool has_pack_replacement(TextureHandle texture) const;
-    // Whether a PCSX2 texture has been replaced by a picture from the pack (a DDS or PNG read from disk).
+    // Whether a PCSX2 texture has been replaced by a picture from the pack (a DDS or PNG read from
+    // disk).
     bool has_pcsx2_replacement(TextureHandle texture) const;
+    // Returns what a draw's texture coordinates are multiplied by for `texture`, across and down.
     std::array<float, 2> uv_scale(TextureHandle texture) const;
 
     // Whether `texture` has an animated replacement's frames (animate()).
@@ -275,7 +291,9 @@ public:
         return m_entries[texture - 1].animation != nullptr;
     }
 
+    // Returns the scale the alpha of `texture` is in.
     AlphaScale alpha_scale(TextureHandle texture) const;
+    // Returns the name `texture` is logged by.
     const std::string& name(TextureHandle texture) const;
 
     // ---- The GPU side; the GL context must be current ----
@@ -297,12 +315,13 @@ public:
     // driver holds stays bounded: level_01's 607 textures (26 MB as uploaded) are one run.
     static constexpr std::size_t kPrepareBatchBytes = std::size_t{32} << 20;
 
+    // What a draw samples, from prepare_texture_colours().
     struct PreparedTextureColours {
-        TextureHandle texture;
-        unsigned source;
-        unsigned upscaled;
-        bool repeat_s;
-        bool repeat_t;
+        TextureHandle texture;  // The pool's texture.
+        unsigned source;        // Its GL texture.
+        unsigned upscaled;      // The GL texture of its upscaled colours, or 0.
+        bool repeat_s;          // It repeats across.
+        bool repeat_t;          // It repeats down.
     };
 
     // Resolve the sampled images before a graph pass declares its reads.
@@ -324,10 +343,12 @@ public:
     // Binds `texture` on the active unit with its wrap (a second texture of a draw; unit 0 takes
     // bind_upscaled_texture_colours).
     void bind_wrapped(TextureHandle texture, bool repeat_s, bool repeat_t);
+    // Installs the provider of upscaled colours, releasing the one before.
     void set_upscaled_texture_colours(std::unique_ptr<UpscaledTextureColours> source);
     // Drop cached world colours while keeping the game's source textures.
     void clear_upscaled_texture_colours();
 
+    // Returns whether a provider of upscaled colours is installed.
     bool has_upscaled_texture_colours() const { return m_upscaled_texture_colours != nullptr; }
 
     // Delete every GL texture (before the context goes away).
@@ -337,6 +358,7 @@ public:
     // used for kKeepFrames frames.
     void end_frame();
 
+    // The frames an unused conversion is kept for.
     static constexpr std::uint32_t kKeepFrames = 120;
     // The same for a texture a PCSX2 pack replaced: 10 s at 120 fps. Its picture is big to upload
     // again, and a game that cycles textures (an animation, a palette) brings it back.
@@ -352,50 +374,56 @@ public:
     void set_noting(bool noting) { m_noting = noting; }
 
 private:
-    bool m_noting = true;
+    bool m_noting = true;                                               // set_noting
     std::unordered_map<std::uint64_t, TextureHandle> m_ui_images;       // ui_image(), by hash
     std::unordered_map<std::uint64_t, TextureHandle> m_ui_game_images;  // the same, pack hidden
 
+    // What one conversion of an upload depends on: the same key gives the same texture.
     struct Key {
-        std::uint32_t tbp, tbw, tw, th, cbp;
-        std::uint8_t psm, cpsm;
-        gs::Texa texa;
-        std::uint64_t pixels_hash, clut_hash, crop_border_hash;
+        std::uint32_t tbp, tbw, tw, th, cbp;  // TEX0's base, width, size and CLUT base
+        std::uint8_t psm, cpsm;               // TEX0's formats
+        gs::Texa texa;                        // the TEXA it was converted with
+        std::uint64_t pixels_hash, clut_hash, crop_border_hash;  // the bytes read, by hash
         std::uint64_t region;  // a PCSX2 pack's region of the texture (region_bits), else 0
         // Visible draws must not reuse a conversion that omitted its empty-alpha dump.
         bool skip_empty_alpha;
+        // The upload is one the port made (ImageUpload::generated).
         bool generated;
 
         bool operator==(const Key&) const = default;
     };
 
+    // The hash of a Key, for m_converted.
     struct KeyHash {
         // Hashes the sampling fields and export policy.
         std::size_t operator()(const Key& key) const;
     };
 
+    // An upload kept at its base pointer.
     struct Stored {
-        ImageUpload upload;
-        std::uint64_t hash = 0;
+        ImageUpload upload;          // the upload itself
+        std::uint64_t hash = 0;      // its bytes' hash (hash_bytes)
         std::uint64_t sequence = 0;  // uploads in order: the later of two over one block is there
         std::uint32_t end = 0;       // past the last block its pages reach
     };
 
+    // One 16 x 16 block a PCSX2 crop reads past the texture, and the upload it is in.
     struct CropBlock {
-        int x, y;
-        std::uint32_t offset;
-        const Stored* upload;
+        int x, y;              // its texel corner in the texture
+        std::uint32_t offset;  // how far into the upload, in blocks
+        const Stored* upload;  // the upload, or null when none covers it
     };
 
+    // Returns the blocks the crop extent `extent` covers past the texture's own.
     std::vector<CropBlock> crop_border(const gs::Tex0& tex0, std::array<int, 2> extent) const;
 
     // A CLUT as loaded into the chip's buffer: its rectangle in its format.
     struct Clut {
-        std::vector<std::uint8_t> data;
-        std::uint8_t cpsm = 0;
-        int width = 0;
-        int entries = 0;
-        std::uint64_t hash = 0;
+        std::vector<std::uint8_t> data;  // its texels, in raster order
+        std::uint8_t cpsm = 0;           // its format
+        int width = 0;                   // its row width in pixels
+        int entries = 0;                 // 16 or 256
+        std::uint64_t hash = 0;          // its upload's hash
     };
 
     // The upload a texture or CLUT at `block` is in: the one there, else the latest whose pages
@@ -407,54 +435,65 @@ private:
     // The CLUT at tex0.cbp as it is in memory now; false when nothing was put there.
     bool clut_in_memory(const gs::Tex0& tex0, Clut& out) const;
 
+    // One texture of the pool, by handle.
     struct Entry {
-        bool live = false;
+        bool live = false;             // in use; a free entry is in m_free
         bool from_upload = false;      // converted from game uploads: may be dropped
         bool field = false;            // a distance field (distance_field): may be dropped as well
         std::uint64_t field_hash = 0;  // its key in m_distance_fields
-        bool mipmaps = false;
-        bool linear = false;
+        bool mipmaps = false;          // made with a mip chain
+        bool linear = false;           // filtered linearly
         std::uint8_t wrap = 0;  // the GL texture's clamp: bit 0 across, bit 1 down (0: repeats)
-        Rgba8Image image;
-        bool cropped_replacement = false;
-        bool pack_replacement = false;
-        // A sharper picture of it the GPU draws instead (sharp_cells.h, set_drawn_picture), or null.
+        Rgba8Image image;       // its texels
+        bool cropped_replacement = false;  // has_cropped_replacement
+        bool pack_replacement = false;     // has_pack_replacement
+        // A sharper picture of it the GPU draws instead (sharp_cells.h, set_drawn_picture), or
+        // null.
         std::shared_ptr<const Rgba8Image> sharp;
+        // has_pcsx2_replacement.
         bool pcsx2_replacement = false;
         // Its PCSX2 picture is still being read in the background (pcsx2_pack.h): converted again
         // once ready. A 2D image (not from an upload) is found again by `ui_hash`.
         bool pcsx2_pending = false;
-        std::uint64_t ui_hash = 0;
-        std::array<float, 2> uv_scale{1.0f, 1.0f};
-        AlphaScale scale = AlphaScale::Gs;
-        std::string name;
-        unsigned gl = 0;
-        std::uint64_t last_used = 0;
-        Key key{};
+        std::uint64_t ui_hash = 0;                  // a 2D image's hash, else 0
+        std::array<float, 2> uv_scale{1.0f, 1.0f};  // uv_scale
+        AlphaScale scale = AlphaScale::Gs;          // alpha_scale
+        std::string name;                           // name
+        unsigned gl = 0;                            // its GL texture, 0 until made
+        std::uint64_t last_used = 0;                // the frame it was last drawn in
+        Key key{};                                  // an upload's conversion key
         std::uint64_t pack_hash = 0;  // its texture pack hash (texture_pack::Replacement), or 0
         // Not dumped yet, as LiveWatch held it back on tick `held_tick`: dumped if it is still
         // drawn a while later (it settled, as a fade's last picture does).
         std::shared_ptr<const Rgba8Image> held;
+        // The tick it was held back on.
         std::uint64_t held_tick = 0;
         // An animated replacement's frames (animate()): GL textures of frames past the first
         // (frame_gl[i - 1] is frame i; 0 until drawn) and the tick its clock started at.
         std::shared_ptr<const texture_pack::Animation> animation;
         // A pack KTX2's blocks (set_blocks), and whether the GL texture was made from them.
         std::shared_ptr<const CompressedImage> blocks;
+        // The GL texture was made from `blocks`.
         bool gl_blocks = false;
         bool drawn_blocks = false;  // the blocks are a drawn picture's (set_drawn_blocks)
         bool stale = false;  // a picture whose texels changed since its GL texture was filled
+        // The GL textures of the frames past the first.
         std::vector<unsigned> frame_gl;
+        // The tick the animation's clock started at.
         std::uint64_t animation_start = 0;
+        // True once the animation was first drawn.
         bool animation_started = false;
     };
 
+    // Returns a free entry's handle, a new one when none is free.
     TextureHandle new_entry();
     // A capture's gauges of the PCSX2 pack: its cache, and the textures it replaced.
     void note_pcsx2_cache() const;
     // Creates entry `e`'s GL texture and uploads its texels: the one place a texture is made,
     // for gl_texture() at a first use and for prepare() at a level's load.
     void create_gl(Entry& e);
+    // Returns the GL texture a draw of `entry` samples now, making it if needed; `used` marks it
+    // used this frame and starts its animation.
     unsigned draw_texture(Entry& entry, bool used);
     // A GL texture of `image` as entry `e`'s would be made (its mip chain and filters).
     unsigned upload_gl(const Entry& e, const Rgba8Image& image);
@@ -471,6 +510,7 @@ private:
     unsigned turn_at(std::uint64_t place, std::uint64_t hash);
     // `hash` seen in `slot`: a cycle found there is logged (`where` says where) and dumped.
     void see_cycle(std::uint64_t slot, std::uint64_t hash, const std::string& where);
+    // Sets the bound GL texture's wrap for entry `e`, when it changed.
     void set_wrap(Entry& e, bool repeat_s, bool repeat_t);
     // Converts an uploaded image, applying texture packs only to reusable textures.
     TextureHandle convert_upload(
@@ -479,6 +519,7 @@ private:
         const gs::Alpha* dump_blend,
         const gs::Clamp& clamp
     );
+    // Returns the texture's `width` x `height` texels in raster order, read out of `stored`.
     std::vector<std::uint8_t> texture_raster(
         const Stored& stored, const gs::Tex0& tex0, int width, int height
     ) const;
@@ -497,29 +538,31 @@ private:
 
     // A picture's texture and the buffer width it was put with (set_picture).
     struct Picture {
-        TextureHandle texture = 0;
-        std::uint32_t width_units = 0;
+        TextureHandle texture = 0;      // Its texture.
+        std::uint32_t width_units = 0;  // Its buffer width, in 64-pixel units.
     };
 
+    // The provider of upscaled colours, or null.
     std::unique_ptr<UpscaledTextureColours> m_upscaled_texture_colours;
 
-    std::vector<Entry> m_entries;  // handle - 1
-    float m_anisotropy = 1.0f;
-    std::vector<TextureHandle> m_free;
+    std::vector<Entry> m_entries;                           // handle - 1
+    float m_anisotropy = 1.0f;                              // set_anisotropy
+    std::vector<TextureHandle> m_free;                      // handles free for new_entry
     std::unordered_map<std::uint32_t, Stored> m_uploads;    // by base pointer
     std::unordered_map<std::uint32_t, Picture> m_pictures;  // set_picture's, by block
-    std::uint64_t m_sequence = 0;
-    std::unordered_map<std::uint32_t, Clut> m_cluts;            // loaded, by CBP (load_clut)
-    std::unordered_map<std::uint32_t, TextureHandle> m_placed;  // by base pointer
-    std::unordered_map<Key, TextureHandle, KeyHash> m_converted;
-    TextureHandle m_placeholder = 0;
-    std::uint64_t m_frame = 0;
+    std::uint64_t m_sequence = 0;                           // the next upload's Stored::sequence
+    std::unordered_map<std::uint32_t, Clut> m_cluts;        // loaded, by CBP (load_clut)
+    std::unordered_map<std::uint32_t, TextureHandle> m_placed;    // by base pointer
+    std::unordered_map<Key, TextureHandle, KeyHash> m_converted;  // conversions, by key
+    TextureHandle m_placeholder = 0;                              // placeholder
+    std::uint64_t m_frame = 0;  // frames since the pool was made (end_frame)
     // texture_pack::kept_version() when the conversions were last checked against it.
     std::uint64_t m_pack_version = 0;
     // pcsx2_pack::ready_version() when the conversions were last checked against it.
     std::uint64_t m_pcsx2_version = 0;
     // Where the check of the entries waiting for a PCSX2 picture stands (end_frame).
     std::size_t m_pcsx2_cursor = 0;
+    // The check of the entries waiting for a PCSX2 picture is under way.
     bool m_pcsx2_checking = false;
     // texture_pack::shown_version() when the conversions were last made.
     std::uint64_t m_shown_version = 0;
@@ -527,8 +570,8 @@ private:
     // Textures drawn at each base pointer this frame, in order, and the cycles found among them:
     // only while textures are dumped (texture_pack::dumping).
     std::unordered_map<std::uint64_t, std::pair<std::uint64_t, unsigned>> m_slot_turns;
-    texture_pack::CycleWatch m_cycles;
-    texture_pack::LiveWatch m_live;  // uploads the game makes anew each tick: not dumped
+    texture_pack::CycleWatch m_cycles;  // the cycles found among them
+    texture_pack::LiveWatch m_live;     // uploads the game makes anew each tick: not dumped
     std::unordered_map<std::uint64_t, TextureHandle> m_distance_fields;  // by the source's content
     // The field last given for a handle, with a sample of its texels (distance_field).
     std::unordered_map<TextureHandle, std::pair<std::uint64_t, TextureHandle>> m_field_of_handle;
@@ -536,12 +579,12 @@ private:
     // Dropped fields, the oldest first (kRestingFields).
     struct RestingField {
         std::uint64_t hash = 0;  // the source's content, as m_distance_fields keys it
-        Rgba8Image image;
-        std::string name;
+        Rgba8Image image;        // the field's texels
+        std::string name;        // the field's name
     };
 
-    std::vector<RestingField> m_resting_fields;
-    std::size_t m_fields_made = 0;
+    std::vector<RestingField> m_resting_fields;  // kRestingFields at most
+    std::size_t m_fields_made = 0;               // fields made from texels (fields_made)
 };
 
 // A 64-bit hash of the bytes, for the cache keys.

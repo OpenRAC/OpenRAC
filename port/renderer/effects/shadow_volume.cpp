@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The shadow volumes of shadow_volume.h: each capsule's outline across the light, as a prism.
+
 #include "renderer/effects/shadow_volume.h"
 
 #include <algorithm>
@@ -8,7 +11,9 @@
 
 namespace openrac::renderer {
 namespace {
+// Returns `a` plus `b` times `scale`.
 Vec3 add(Vec3 a, Vec3 b, float scale = 1) {
+    // One axis at a time.
     for (int i = 0; i < 3; ++i) {
         a[i] += scale * b[i];
     }
@@ -16,27 +21,35 @@ Vec3 add(Vec3 a, Vec3 b, float scale = 1) {
     return a;
 }
 
+// Returns whether every coordinate of `v` is a finite number.
 bool finite(Vec3 v) {
     return std::all_of(v.begin(), v.end(), [](float x) { return std::isfinite(x); });
 }
 
+// A point on the plane across the extrusion, in its `u` and `v` axes.
 using Point = std::array<float, 2>;
 
+// Returns twice the signed area of `a`, `b`, `c`: positive when they turn counter-clockwise.
 float turn(Point a, Point b, Point c) {
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
+// Returns the convex hull of `p`, counter-clockwise without repeated points (the monotone
+// chain); empty when fewer than three distinct points are left.
 std::vector<Point> hull(std::vector<Point> p) {
     std::sort(p.begin(), p.end());
     p.erase(std::unique(p.begin(), p.end()), p.end());
 
+    // Fewer than three distinct points enclose nothing.
     if (p.size() < 3) {
         return {};
     }
 
     std::vector<Point> out;
 
+    // The lower half of the hull, left to right.
     for (const auto& v : p) {
+        // A point that does not turn counter-clockwise from the last two is not on the hull.
         while (out.size() >= 2 && turn(out[out.size() - 2], out.back(), v) <= 0) {
             out.pop_back();
         }
@@ -46,7 +59,9 @@ std::vector<Point> hull(std::vector<Point> p) {
 
     const auto lower = out.size();
 
+    // The upper half, right to left, back toward the first point.
     for (std::size_t i = p.size() - 1; i-- > 0;) {
+        // The same test, without reaching back into the lower half.
         while (out.size() > lower && turn(out[out.size() - 2], out.back(), p[i]) <= 0) {
             out.pop_back();
         }
@@ -67,10 +82,12 @@ std::vector<Vec3> shadow_volumes(
 ) {
     std::vector<Vec3> triangles;
 
+    // A zero or broken extrusion has no direction to cast along.
     if (!finite(extrusion) || dot(extrusion, extrusion) < 1.0e-8f) {
         return triangles;
     }
 
+    // Receiver planes must be finite and in order, and the extrusion must point down to reach them.
     if (heights
         && (!std::isfinite((*heights)[0]) || !std::isfinite((*heights)[1])
             || (*heights)[0] >= (*heights)[1] || extrusion[2] >= -1e-5f)) {
@@ -85,7 +102,9 @@ std::vector<Vec3> shadow_volumes(
         triangles.insert(triangles.end(), {a, b, c});
     };
 
+    // Each capsule is cast on its own: its outline across the extrusion, swept into a prism.
     for (const auto& c : capsules) {
+        // A capsule with a broken end or no radius casts nothing.
         if (!finite(c.a) || !finite(c.b) || !std::isfinite(c.radius_a) || !std::isfinite(c.radius_b)
             || c.radius_a < 0 || c.radius_b < 0 || std::max(c.radius_a, c.radius_b) <= 0) {
             continue;
@@ -94,16 +113,19 @@ std::vector<Vec3> shadow_volumes(
         Vec3 a = c.a, b = c.b;
         const Vec3 delta = add(b, a, -1);
 
+        // A negative segment count moves that end along the capsule by count/256 of its length.
         if (c.segments_a < 0) {
             a = add(a, delta, static_cast<float>(c.segments_a) / 256.0f);
         }
 
+        // The same for the other end, moved the other way.
         if (c.segments_b < 0) {
             b = add(b, delta, -static_cast<float>(c.segments_b) / 256.0f);
         }
 
         Vec3 side = normalize(cross(d, delta));
 
+        // A capsule along the extrusion has no side of its own; any axis across it will do.
         if (dot(side, side) < 0.5f) {
             side = u;
         }
@@ -113,9 +135,11 @@ std::vector<Vec3> shadow_volumes(
         const auto end = [&](Vec3 p, float radius, int segments) {
             const int n = segments > 0 ? std::clamp(segments, 3, 64) : 2;
 
+            // A flat end gives two points at its sides; a round end gives a ring of 3 to 64 points.
             for (int i = 0; i < n; ++i) {
                 Vec3 q;
 
+                // Segments of zero or less make a flat end.
                 if (segments <= 0) {
                     q = add(p, side, i == 0 ? radius : -radius);
                 } else {
@@ -131,6 +155,7 @@ std::vector<Vec3> shadow_volumes(
         end(b, c.radius_b, c.segments_b);
         const auto outline = hull(std::move(points));
 
+        // An outline of fewer than three points encloses nothing, so the capsule casts nothing.
         if (outline.size() < 3) {
             continue;
         }
@@ -139,13 +164,15 @@ std::vector<Vec3> shadow_volumes(
 
         std::vector<Vec3> near, far;
 
+        // Each outline point gives one edge of the prism, from its near cap to its far cap.
         for (const auto& p : outline) {
             const Vec3 q = add(add(Vec3{}, u, p[0]), v, p[1]);
             const auto origin = add(q, d, start);
 
+            // With receiver planes the prism runs between them; else for the extrusion's length.
             if (heights) {
-                // Retail 0x228520 intersects both ends of every extrusion ray
-                // with the moby's upper and lower receiver planes.
+                // Both ends of every ray meet the moby's upper and lower receiver planes (seen in
+                // game code: 0x228520).
                 near.push_back(add(origin, d, ((*heights)[1] - origin[2]) / d[2]));
                 far.push_back(add(origin, d, ((*heights)[0] - origin[2]) / d[2]));
             } else {
@@ -154,11 +181,13 @@ std::vector<Vec3> shadow_volumes(
             }
         }
 
+        // The two caps as fans, wound opposite ways as the two ends of one closed prism.
         for (std::size_t i = 1; i + 1 < near.size(); ++i) {
             tri(near[0], near[i + 1], near[i]);
             tri(far[0], far[i], far[i + 1]);
         }
 
+        // The sides: two triangles per outline edge.
         for (std::size_t i = 0; i < near.size(); ++i) {
             const auto j = (i + 1) % near.size();
 

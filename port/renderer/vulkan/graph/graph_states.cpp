@@ -22,13 +22,17 @@ std::size_t cell(const Image& image, graph::Aspect aspect, unsigned mip, unsigne
 
 template <typename Function>
 void visit_range(const graph::ImageRange& range, Function visit) {
+    // Visit every aspect, layer and mip the range covers.
     for (auto aspect : kAspects) {
+        // Aspects outside the range are skipped.
         if (!(static_cast<unsigned>(range.aspects) & static_cast<unsigned>(aspect))) {
             continue;
         }
 
+        // Each layer of the range.
         for (unsigned layer = range.first_layer; layer < range.first_layer + range.layer_count;
              ++layer) {
+            // Each mip of the layer.
             for (unsigned mip = range.first_mip; mip < range.first_mip + range.mip_count; ++mip) {
                 visit(aspect, mip, layer);
             }
@@ -38,15 +42,18 @@ void visit_range(const graph::ImageRange& range, Function visit) {
 
 template <typename Function>
 void update_range(Image& image, const graph::ImageRange& range, Function update) {
+    // While the whole image is in one state, a change may keep it so.
     if (image.subresource_contents.empty()) {
         auto updated = image.uniform_contents;
 
         update(updated);
 
+        // A change that leaves the state as it was needs nothing.
         if (updated == image.uniform_contents) {
             return;
         }
 
+        // A change to the whole image keeps one state for all of it.
         if (range == whole_image(image)) {
             image.uniform_contents = updated;
             image.layout = layout_of(updated.state.layout);
@@ -73,6 +80,7 @@ void update_range(Image& image, const graph::ImageRange& range, Function update)
     });
     image.layout = uniform_layout ? layout_of(first.state.layout) : VK_IMAGE_LAYOUT_MAX_ENUM;
 
+    // When every subresource agrees again, the image goes back to one state.
     if (uniform) {
         image.uniform_contents = first;
         image.subresource_contents.clear();
@@ -106,6 +114,7 @@ graph::ImageContents image_contents(
 }
 
 bool image_has_layout(const Image& image, const graph::ImageRange& range, VkImageLayout layout) {
+    // An image in one known layout answers at once; otherwise each subresource is checked.
     if (image.layout != VK_IMAGE_LAYOUT_MAX_ENUM) {
         return image.layout == layout;
     }
@@ -120,11 +129,13 @@ bool image_has_layout(const Image& image, const graph::ImageRange& range, VkImag
 }
 
 bool image_contents_defined(const Image& image, const graph::ImageRange& range) {
+    // An image without per-subresource tracking keeps a layout and a discarded mask.
     if (!tracks_subresources(image)) {
         return image.layout != VK_IMAGE_LAYOUT_UNDEFINED
                && !(image.discarded & static_cast<VkImageAspectFlags>(range.aspects));
     }
 
+    // An image in one state answers from that state.
     if (image.subresource_contents.empty()) {
         return image.uniform_contents.defined;
     }
@@ -142,6 +153,7 @@ void set_whole_image_state(Image& image, graph::State state) {
     update_range(image, whole_image(image), [state](auto& contents) {
         contents.state = state;
 
+        // A move to the undefined layout drops the contents.
         if (state.layout == graph::Layout::Undefined) {
             contents.defined = false;
         }
@@ -149,6 +161,7 @@ void set_whole_image_state(Image& image, graph::State state) {
 }
 
 void discard_image_contents(Image& image, const graph::ImageRange& range) {
+    // Tracked images mark the range undefined; others mark the discarded aspects.
     if (tracks_subresources(image)) {
         update_range(image, range, [](auto& contents) { contents.defined = false; });
     } else {
@@ -157,7 +170,9 @@ void discard_image_contents(Image& image, const graph::ImageRange& range) {
 }
 
 void record_graph_image_access(Image& image, const graph::ImageUse& use, bool completed) {
+    // An image without per-subresource tracking keeps only its discarded aspects.
     if (!tracks_subresources(image)) {
+        // Only writes change what is defined.
         if (use.state.access != graph::Access::Write
             && use.state.access != graph::Access::ReadWrite) {
             return;
@@ -165,6 +180,7 @@ void record_graph_image_access(Image& image, const graph::ImageUse& use, bool co
 
         const auto aspects = static_cast<VkImageAspectFlags>(use.range.aspects);
 
+        // A failed, discarded or partly discarded write leaves the aspects undefined.
         if (!completed || use.store == graph::Store::Discard
             || (use.partial_write && use.load == graph::Load::Discard)) {
             // The deferred pass still needs its original load state. Discard at the store so
@@ -188,11 +204,14 @@ void record_graph_image_access(Image& image, const graph::ImageUse& use, bool co
     update_range(image, use.range, [&](auto& contents) {
         auto state = use.state;
 
+        // Reads in the same layout add their stages to the readers already there.
         if (contents.state.layout == state.layout && contents.state.access == graph::Access::Read
             && state.access == graph::Access::Read) {
             state.stages = state.stages | contents.state.stages;
         }
 
+        // A write defines the contents only when it is done, stored, and covers or loads what it
+        // keeps.
         if (state.access == graph::Access::Write || state.access == graph::Access::ReadWrite) {
             contents.defined = completed && use.store != graph::Store::Discard
                                && (use.load == graph::Load::Clear || !use.partial_write
@@ -213,6 +232,7 @@ graph::ImageRange sampled_range(const Image& image, int base, int top) {
     top = std::clamp(top, base, image.levels - 1);
     auto range = whole_image(image);
 
+    // A depth-stencil image is sampled through its depth aspect.
     if (image.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) {
         range.aspects = graph::Aspect::Depth;
     }
@@ -240,6 +260,7 @@ GraphBarrierBatch::~GraphBarrierBatch() {
 }
 
 void GraphBarrierBatch::flush() {
+    // An empty batch records no barrier.
     if (m_image_count == 0 && m_buffer_count == 0 && m_writes.sType == 0) {
         return;
     }
@@ -260,6 +281,7 @@ void GraphBarrierBatch::flush() {
 }
 
 void GraphBarrierBatch::add(const BufferWritesBarrier& writes) {
+    // Without synchronization2 the barrier is recorded at once.
     if (!g->synchronization2) {
         NativeCommandEncoder{m_command}.pipeline_barrier(
             writes.source, writes.destination, 0, 1, &writes.memory, 0, nullptr, 0, nullptr
@@ -284,6 +306,7 @@ void GraphBarrierBatch::add(
     VkPipelineStageFlags destination,
     const VkImageMemoryBarrier& barrier
 ) {
+    // Without synchronization2 the barrier is recorded at once.
     if (!g->synchronization2) {
         NativeCommandEncoder{m_command}
             .pipeline_barrier(source, destination, 0, 0, nullptr, 0, nullptr, 1, &barrier);
@@ -324,6 +347,7 @@ void GraphBarrierBatch::add(
     VkPipelineStageFlags destination,
     const VkBufferMemoryBarrier& barrier
 ) {
+    // Without synchronization2 the barrier is recorded at once.
     if (!g->synchronization2) {
         NativeCommandEncoder{m_command}
             .pipeline_barrier(source, destination, 0, 0, nullptr, 1, &barrier, 0, nullptr);
@@ -331,6 +355,7 @@ void GraphBarrierBatch::add(
         return;
     }
 
+    // A full batch, or one with an overlapping barrier on the same buffer, is flushed first.
     if (m_buffer_count == m_buffers.size()
         || std::any_of(
             m_buffers.begin(), m_buffers.begin() + m_buffer_count, [&](const auto& pending) {
@@ -368,6 +393,8 @@ void record_graph_image_barrier(
     const bool tracked = tracks_subresources(image);
     const bool packed = has_stencil(image.format);
 
+    // A tracked depth-stencil range over several mips or layers may hold mixed layouts, so each
+    // subresource gets its own barrier.
     if (tracked && packed && (range.mip_count > 1 || range.layer_count > 1)) {
         // Prior aspect transitions may have left different physical layouts in this range.
         visit_range(range, [&](auto aspect, auto mip, auto layer) {
@@ -404,9 +431,11 @@ void record_graph_image_barrier(
                                     .state.layout)
                     : image.layout;
 
+        // The tracked layout differs from the one the plan expected.
         if (barrier.oldLayout != old_layout) {
             barrier.oldLayout = old_layout;
 
+            // Add the accesses the actual layout allows to the barrier's source.
             if (const auto actual = imported_state(old_layout)) {
                 // Keep the logical producer and include accesses allowed by the actual layout
                 // after the other aspect's transition.
@@ -424,6 +453,7 @@ void record_graph_image_barrier(
 
     // A later graph may sample the same layout in a shader stage absent from this plan.
     if (after.access == graph::Access::Read) {
+        // Sampled and general reads add every shader stage; depth reads add the depth tests too.
         if (after.layout == graph::Layout::Sampled || after.layout == graph::Layout::General) {
             after.stages = after.stages | kShaderStages;
         } else if (after.layout == graph::Layout::DepthReadOnly) {
@@ -436,6 +466,7 @@ void record_graph_image_barrier(
                                            ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT
                                            : stages_of(after.stages);
 
+    // Moving a depth-stencil image's layout moves both aspects, so the barrier covers all memory.
     if (packed && barrier.oldLayout != barrier.newLayout) {
         // A layout change also synchronizes the other aspect's accesses, including its writes.
         constexpr auto memory = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
@@ -445,6 +476,7 @@ void record_graph_image_barrier(
         source = destination = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     }
 
+    // A batch collects the barrier; without one it is recorded at once.
     if (batch) {
         batch->add(source, destination, barrier);
     } else {
@@ -453,6 +485,7 @@ void record_graph_image_barrier(
         count_barrier(source, destination);
     }
 
+    // An image without per-subresource tracking keeps only its layout.
     if (!tracked) {
         image.layout = barrier.newLayout;
         return;
@@ -462,6 +495,7 @@ void record_graph_image_barrier(
 
     transitioned.aspects = static_cast<graph::Aspect>(aspects);
     update_range(image, transitioned, [&](auto& contents) {
+        // A subresource that changes layout loses its last access.
         if (contents.state.layout != after.layout) {
             contents.state = {graph::Stage::None, graph::Access::None, after.layout};
         }
@@ -487,6 +521,7 @@ void record_coupled_image_layout(
     visit_range(range, [&](auto aspect, auto mip, auto layer) {
         const auto old = image_contents(image, aspect, mip, layer).state;
 
+        // Only subresources not yet in the layout need a barrier.
         if (layout_of(old.layout) != layout) {
             record_graph_image_barrier(
                 command, {0, graph::ImageRange{aspect, mip, 1, layer}, old, use.state}, image
@@ -496,12 +531,14 @@ void record_coupled_image_layout(
 }
 
 bool graph_buffer_reads_visible(VkBuffer buffer, const graph::Barrier& transition) {
+    // Only a read of an imported buffer can be already visible.
     if (!transition.from_import || transition.after.access != graph::Access::Read) {
         return false;
     }
 
     const auto found = g->buffer_visibility.find(buffer);
 
+    // Visibility recorded in another recording does not count.
     if (found == g->buffer_visibility.end() || found->second.recording != g->recording) {
         return false;
     }
@@ -524,6 +561,7 @@ bool graph_buffer_reads_visible(VkBuffer buffer, const graph::Barrier& transitio
 void invalidate_graph_buffer_reads(VkBuffer buffer, graph::BufferRange bytes) {
     const auto found = g->buffer_visibility.find(buffer);
 
+    // Visibility recorded in another recording has nothing to drop.
     if (found == g->buffer_visibility.end() || found->second.recording != g->recording) {
         return;
     }
@@ -534,25 +572,30 @@ void invalidate_graph_buffer_reads(VkBuffer buffer, graph::BufferRange bytes) {
 
     remaining.count = 0;
     const auto keep = [&](graph::BufferRange range, graph::Stage stages) {
+        // Ranges past the fixed table's size are dropped.
         if (remaining.count < remaining.ranges.size()) {
             remaining.ranges[remaining.count++] = {range, stages};
         }
     };
 
+    // Drop the written bytes from each visible range and keep what is left.
     for (unsigned i = 0; i < visibility.count; ++i) {
         const auto& range = visibility.ranges[i];
         const auto first = range.bytes.offset;
         const auto last = first + range.bytes.size;
 
+        // A range outside the written bytes stays as it is.
         if (last <= bytes.offset || first >= end) {
             keep(range.bytes, range.stages);
             continue;
         }
 
+        // Keep the part before the written bytes.
         if (first < bytes.offset) {
             keep({first, bytes.offset - first}, range.stages);
         }
 
+        // Keep the part after the written bytes.
         if (last > end) {
             keep({end, last - end}, range.stages);
         }
@@ -567,6 +610,7 @@ void publish_graph_buffer_reads(VkBuffer buffer, const graph::Barrier& transitio
         graph::Stage::VertexShader | graph::Stage::FragmentShader | graph::Stage::ComputeShader;
     const auto stages = static_cast<unsigned>(transition.after.stages);
 
+    // Only a write followed by a shader read is recorded as visible.
     if ((transition.before.access != graph::Access::Write
          && transition.before.access != graph::Access::ReadWrite)
         || transition.after.access != graph::Access::Read
@@ -576,12 +620,14 @@ void publish_graph_buffer_reads(VkBuffer buffer, const graph::Barrier& transitio
 
     const auto found = g->buffer_visibility.find(buffer);
 
+    // Only buffers that track visibility are recorded.
     if (found == g->buffer_visibility.end()) {
         return;
     }
 
     auto& visibility = found->second;
 
+    // The first record in a new recording clears the old ones.
     if (visibility.recording != g->recording) {
         visibility.recording = g->recording;
         visibility.count = 0;
@@ -589,15 +635,18 @@ void publish_graph_buffer_reads(VkBuffer buffer, const graph::Barrier& transitio
 
     const auto& bytes = std::get<graph::BufferRange>(transition.range);
 
+    // The same range adds the new stages to what it has.
     for (unsigned i = 0; i < visibility.count; ++i) {
         auto& range = visibility.ranges[i];
 
+        // The same bytes as this barrier.
         if (range.bytes.offset == bytes.offset && range.bytes.size == bytes.size) {
             range.stages = range.stages | transition.after.stages;
             return;
         }
     }
 
+    // New ranges past the fixed table's size are not recorded.
     if (visibility.count < visibility.ranges.size()) {
         visibility.ranges[visibility.count++] = {bytes, transition.after.stages};
     }
@@ -619,6 +668,7 @@ void record_graph_buffer_barrier(
 
     batch.add(source, destination, barrier);
 
+    // Only barriers on the main stream count as visible to later main-stream reads.
     if (!g->buffer_visibility.empty() && batch.command() == frame().main) {
         publish_graph_buffer_reads(buffer.buffer, transition);
     }

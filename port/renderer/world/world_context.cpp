@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The world renderers' shared state (world_context.h): the std140 layouts of the WorldView and
+// WorldLights blocks the world shaders read, and the frame's values put into them.
 
 #include "renderer/world/world_context.h"
 
@@ -43,10 +46,12 @@ WorldContext::WorldContext() = default;
 WorldContext::~WorldContext() = default;
 
 bool WorldContext::init(std::string& error) {
+    // Every world renderer calls init; only the first does the work.
     if (m_initialised) {
         return true;
     }
 
+    // The world renderers draw through the GL functions world::gl::load() fetched.
     if (!gl::loaded()) {
         error =
             "world renderers: world::gl::load() has not been called (renderer/world/gl_world.h)";
@@ -92,6 +97,7 @@ void WorldContext::prepare(const FrameInput& input, const RenderTarget& target) 
 
     LightsBlock l{};
 
+    // Copy the frame's point lights into the lights block, radius and intensity in w.
     for (std::size_t i = 0; i < kPointLightSlots; ++i) {
         const PointLight& p = f.lights[i];
 
@@ -136,6 +142,7 @@ void WorldContext::bind_texture(
             const Rgba8Image& m = texture.mip_levels[i];
             const int level = static_cast<int>(i) + 1;
 
+            // A level of the wrong size ends the chain here.
             if (m.width != std::max(1, base.width >> level)
                 || m.height != std::max(1, base.height >> level)
                 || m.pixels.size() != static_cast<std::size_t>(m.width * m.height * 4)) {
@@ -160,6 +167,7 @@ void WorldContext::bind_texture(
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels);
     }
 
+    // Remember a new texture, or the new GL id of a known one, so its levels upload once.
     if (known == m_uploaded.end()) {
         m_uploaded.push_back({id, handle});
     } else if (fresh) {
@@ -168,6 +176,7 @@ void WorldContext::bind_texture(
 
     SamplerState s = sampler;
 
+    // A texture with no mip chain samples level 0 only.
     if (texture.mip_levels.empty()) {
         s.mipmapped = false;
     }

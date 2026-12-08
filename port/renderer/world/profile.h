@@ -20,7 +20,9 @@
 
 namespace openrac::renderer::world {
 
+// The values one game and region's world draws depend on.
 struct WorldProfile {
+    // The values the world renderers replay (WorldConstants).
     WorldConstants constants;
     // The game's draw buffer, in pixels: particle and star sprites, the HUD
     // and the overlays are sized in it.
@@ -30,7 +32,9 @@ struct WorldProfile {
     float frame_y_ratio = 0.756f;
 };
 
+// Returns the profile for a game and region; none when it is not known yet.
 std::optional<WorldProfile> world_profile(assets::Game game, assets::Region region);
+// The same for a version.
 std::optional<WorldProfile> world_profile(const assets::GameVersion& version);
 
 }  // namespace openrac::renderer::world

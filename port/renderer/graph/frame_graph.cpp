@@ -45,19 +45,24 @@ bool valid_initial(State state, bool defined, bool image) {
     return image ? state.layout != Layout::Buffer : state.layout == Layout::Buffer;
 }
 
+// Checks that each initial range fits the image, has a valid state and overlaps no other.
 bool valid_initial_ranges(const ImageDesc& image) {
+    // Each initial range must be valid alone and must not overlap an earlier one.
     for (std::size_t i = 0; i < image.initial_ranges.size(); ++i) {
         const auto& [range, contents] = image.initial_ranges[i];
 
+        // A range outside the image, or with a state its aspects cannot take, is refused.
         if (!detail::valid_range(image, range)
             || !valid_initial(contents.state, contents.defined, true)
             || !detail::valid_aspects(contents.state.layout, range.aspects)) {
             return false;
         }
 
+        // Two ranges that share an aspect, a mip and a layer would give one subresource two states.
         for (const auto& previous : std::span(image.initial_ranges).first(i)) {
             const auto& other = previous.range;
 
+            // Ranges overlap when their aspects, mips and layers all intersect.
             if ((static_cast<unsigned>(other.aspects) & static_cast<unsigned>(range.aspects))
                 && other.first_mip < range.first_mip + range.mip_count
                 && range.first_mip < other.first_mip + other.mip_count
@@ -100,10 +105,12 @@ Result<Handle> Graph::import_resource(std::string_view name, const Description& 
     // Public handles must represent every canonical resource index.
     const auto count = m_resource_lookup.size();
 
+    // Every index must stay below the largest unsigned value.
     if (count >= std::numeric_limits<unsigned>::max()) {
         return unexpected(Error{"frame graph has too many resources"});
     }
 
+    // A new slot is added at the end; a slot kept from an earlier clear is reused.
     if (count == m_resources.size()) {
         // The label may refer to a resource in this vector.
         m_resources.push_back({std::string(name), description, {}, {}});
@@ -131,6 +138,7 @@ Graph::Graph(Graph&& other) noexcept
 }
 
 Graph& Graph::operator=(Graph&& other) noexcept {
+    // Moving onto itself would empty the graph.
     if (this != &other) {
         m_resources = std::move(other.m_resources);
         m_resource_lookup = std::move(other.m_resource_lookup);
@@ -158,6 +166,7 @@ Result<ImageHandle> Graph::import_image(std::string_view name, const ImageDesc& 
         return unexpected(Error{std::string("invalid image import: ").append(name)});
     }
 
+    // The first import gives the graph its owner id, which its handles carry.
     if (!m_owner) {
         m_owner = next_owner();
     }
@@ -172,6 +181,7 @@ Result<BufferHandle> Graph::import_buffer(std::string_view name, BufferDesc desc
         return unexpected(Error{std::string("invalid buffer import: ").append(name)});
     }
 
+    // The first import gives the graph its owner id, which its handles carry.
     if (!m_owner) {
         m_owner = next_owner();
     }
@@ -180,7 +190,9 @@ Result<BufferHandle> Graph::import_buffer(std::string_view name, BufferDesc desc
 }
 
 Result<void> Graph::validate_handles(const Pass& pass) const {
+    // Each image handle must come from this graph and name one of its resources.
     for (const auto& use : pass.images) {
+        // A handle from another graph, or past this graph's resources, is refused.
         if (!m_owner || use.image.owner != m_owner || use.image.index >= m_resource_lookup.size()) {
             return unexpected(
                 Error{pass.name + ": image handle does not belong to this recording"}
@@ -188,7 +200,9 @@ Result<void> Graph::validate_handles(const Pass& pass) const {
         }
     }
 
+    // Each buffer handle must come from this graph and name one of its resources.
     for (const auto& use : pass.buffers) {
+        // A handle from another graph, or past this graph's resources, is refused.
         if (!m_owner || use.buffer.owner != m_owner
             || use.buffer.index >= m_resource_lookup.size()) {
             return unexpected(
@@ -201,7 +215,9 @@ Result<void> Graph::validate_handles(const Pass& pass) const {
 }
 
 Result<void> ResourceRemap::apply(Pass& pass) const {
+    // Move each image handle onto the destination graph.
     for (auto& use : pass.images) {
+        // A handle the remap does not cover is refused.
         if (!rebind(use.image)) {
             return unexpected(
                 Error{pass.name + ": cannot remap image handle from another recording"}
@@ -209,7 +225,9 @@ Result<void> ResourceRemap::apply(Pass& pass) const {
         }
     }
 
+    // Move each buffer handle onto the destination graph.
     for (auto& use : pass.buffers) {
+        // A handle the remap does not cover is refused.
         if (!rebind(use.buffer)) {
             return unexpected(
                 Error{pass.name + ": cannot remap buffer handle from another recording"}
@@ -221,6 +239,7 @@ Result<void> ResourceRemap::apply(Pass& pass) const {
 }
 
 bool Resource::same_shape(const Resource& other) const {
+    // Images match on key, mips, layers and aspects; buffers on key, size and kind.
     if (const auto* image = std::get_if<ImageDesc>(&description)) {
         const auto* next = std::get_if<ImageDesc>(&other.description);
 
@@ -272,6 +291,7 @@ void Graph::add_pass(Pass pass) {
 }
 
 Pass Graph::make_pass(std::string_view name) {
+    // Reuse a pass kept by clear() so its vectors keep their capacity.
     if (m_spare_passes.empty()) {
         return {std::string(name)};
     }
@@ -287,11 +307,13 @@ Pass Graph::make_pass(std::string_view name) {
 }
 
 void Graph::clear() noexcept {
+    // Keep the old passes as spares, cleared, so the next frame reuses their storage.
     if (!m_passes.empty()) {
         m_spare_passes.clear();
         m_spare_passes.swap(m_passes);
         std::ranges::reverse(m_spare_passes);
 
+        // Reset each spare to a plain work pass with no uses.
         for (auto& pass : m_spare_passes) {
             pass.images.clear();
             pass.buffers.clear();

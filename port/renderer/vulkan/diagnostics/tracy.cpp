@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Optional GPU timing segments follow command-buffer recording, not CPU scope lifetimes.
 #include <algorithm>
 #include <array>
@@ -21,19 +22,20 @@ struct GpuState;
 
 // The CPU zone owns this handle; the state borrows it until end_zone unregisters it.
 struct GpuZone {
-    GpuState* owner = nullptr;
-    std::string name;
-    std::source_location location;
-    unsigned stream = 0;
-    std::optional<tracy::VkCtxScope> segment;
+    GpuState* owner = nullptr;                 // The state it is listed in; null after close.
+    std::string name;                          // The scope's name, kept for each new segment.
+    std::source_location location;             // Where the scope was opened.
+    unsigned stream = 0;                       // The context it times on: 0 uploads, 1 graphics.
+    std::optional<tracy::VkCtxScope> segment;  // The open segment, while recording.
 };
 
 // Query contexts and borrowed handles belong to the graphics owner.
 struct GpuState {
-    // Uploads execute before main commands, even when their CPU scopes were nested the other way.
+    // One context per timeline: uploads, graphics, presentation. Uploads execute before main
+    // commands, even when their CPU scopes were nested the other way.
     std::array<TracyVkCtx, 3> contexts{};
-    std::vector<GpuZone*> live;
-    bool recording = false;
+    std::vector<GpuZone*> live;  // The zones not yet ended, oldest first.
+    bool recording = false;      // True between tracy_gpu_collect and tracy_gpu_end_commands.
 };
 
 // Starts one segment using the scope's original source location and stable name.
@@ -54,28 +56,33 @@ void open_segment(GpuZone& zone) {
     );
 }
 
-// Scope timestamps stay in the primary buffer, after any deferred secondary work has executed.
+// Flushes deferred draws before a timestamp. Scope timestamps stay in the primary buffer, after any
+// deferred secondary work has executed.
 void timestamp_boundary() {
     gpu_flush_draws();
 
+    // Timestamps cannot go inside a pass whose draws are deferred, so that pass is ended first.
     if (g->rendering && g->pass.deferred) {
         end_rendering();
     }
 }
 
-// Called only by GPU scopes on the graphics owner; deferred batches precede their timestamps.
+// Opens a GPU zone for a CPU scope and returns its handle, or null when none is timed. Called
+// only by GPU scopes on the graphics owner; deferred batches precede their timestamps.
 void* begin_zone(std::string_view name, std::source_location location) {
-    // Prepared packets receive GPU scopes only when the compiled chain actually executes.
+    // Prepared packets receive GPU scopes only when the compiled chain executes.
     if (collecting_surface_chain()) {
         return nullptr;
     }
 
+    // Tracy's GPU state exists only while the renderer is up and the profiler opened it.
     if (!g || !g->tracy_state) {
         return nullptr;
     }
 
     auto& state = *static_cast<GpuState*>(g->tracy_state);
 
+    // Outside recording there is no buffer yet; collection opens the segment later.
     if (state.recording) {
         timestamp_boundary();
     }
@@ -87,6 +94,7 @@ void* begin_zone(std::string_view name, std::source_location location) {
     zone->location = location;
     zone->stream = g->gpu.timing_upload ? 0u : 1u;
 
+    // Outside recording the zone waits in `live` until tracy_gpu_collect opens its segment.
     if (state.recording) {
         open_segment(*zone);
     }
@@ -96,26 +104,31 @@ void* begin_zone(std::string_view name, std::source_location location) {
     return zone.release();
 }
 
-// Submission may already have ended the segment; then this only releases the CPU zone's handle.
+// Ends the zone `handle` names and frees it. Submission may already have ended the segment;
+// then this only releases the CPU zone's handle.
 void end_zone(void* handle) {
     const std::unique_ptr<GpuZone> zone(static_cast<GpuZone*>(handle));
 
+    // A zone whose segment is still open writes its end timestamp now.
     if (zone->segment) {
         timestamp_boundary();
         zone->segment.reset();
     }
 
+    // A zone the state has already let go of (at close) has nothing to unregister.
     if (zone->owner) {
         std::erase(zone->owner->live, zone.get());
     }
 }
 
+// The hooks the profiler calls to open and close GPU zones.
 constexpr profiling::GpuHooks kGpuHooks{begin_zone, end_zone};
 }  // namespace
 
 TracyPresentZone::TracyPresentZone(
     VkCommandBuffer command, std::string_view name, std::source_location location
 ) {
+    // With no GPU timing or no profiler listening, the zone records nothing.
     if (!g->tracy_state || !tracy::GetProfiler().IsConnected()) {
         return;
     }
@@ -143,6 +156,7 @@ TracyPresentZone::~TracyPresentZone() {
 
 // Creates separate upload and graphics timelines for the same hardware queue.
 void tracy_gpu_open() {
+    // Without timestamp support on the queue there is nothing to time.
     if (!g->timestamp_bits) {
         return;
     }
@@ -153,6 +167,7 @@ void tracy_gpu_open() {
     pool_info.queueFamilyIndex = g->family;
     VkCommandPool pool = VK_NULL_HANDLE;
 
+    // The calibration needs a pool and a buffer; without them GPU timing stays off.
     if (!check(
             vkCreateCommandPool(g->device, &pool_info, nullptr, &pool), "Tracy calibration pool"
         )) {
@@ -166,6 +181,7 @@ void tracy_gpu_open() {
     alloc.commandBufferCount = 1;
     VkCommandBuffer command = VK_NULL_HANDLE;
 
+    // Without the buffer the pool is freed and GPU timing stays off.
     if (!check(vkAllocateCommandBuffers(g->device, &alloc, &command), "Tracy calibration buffer")) {
         vkDestroyCommandPool(g->device, pool, nullptr);
         return;
@@ -181,6 +197,7 @@ void tracy_gpu_open() {
         vkGetDeviceProcAddr(g->device, "vkGetCalibratedTimestampsEXT")
     );
 
+    // Each of the three timelines (uploads, graphics, presentation) gets its own context.
     for (auto& context : state->contexts) {
         // Initial clock calibration waits only at startup, never during frame collection.
         context =
@@ -188,6 +205,7 @@ void tracy_gpu_open() {
     }
 
     vkDestroyCommandPool(g->device, pool, nullptr);
+    // Names Tracy shows for the timelines, each with its length.
     state->contexts[0]->Name("Vulkan uploads", 14);
     state->contexts[1]->Name("Vulkan graphics", 15);
     state->contexts[2]->Name("Vulkan presentation", 19);
@@ -197,12 +215,14 @@ void tracy_gpu_open() {
 
 // Collects ready timestamps and resumes live scopes on the newly begun buffers.
 void tracy_gpu_collect() {
+    // Without GPU timing there is nothing to collect.
     if (!g->tracy_state) {
         return;
     }
 
     auto& state = *static_cast<GpuState*>(g->tracy_state);
 
+    // All contexts collect on the upload buffer, which runs first in the frame.
     for (const auto context : state.contexts) {
         // Query resets must execute before uploads as well as graphics.
         context->Collect(frame().upload);
@@ -210,6 +230,7 @@ void tracy_gpu_collect() {
 
     state.recording = true;
 
+    // Scopes still open from the last frame start a new segment on this frame's buffers.
     for (auto* zone : state.live) {
         open_segment(*zone);
     }
@@ -217,16 +238,19 @@ void tracy_gpu_collect() {
 
 // Finishes all current segments before either command buffer leaves the recording state.
 void tracy_gpu_end_commands() {
+    // Without GPU timing there are no segments.
     if (!g->tracy_state) {
         return;
     }
 
     auto& state = *static_cast<GpuState*>(g->tracy_state);
 
+    // Segments are open only while recording, so there are none to end.
     if (!state.recording) {
         return;
     }
 
+    // The end timestamps must come after any deferred draws, as for a single zone.
     if (!state.live.empty()) {
         timestamp_boundary();
     }
@@ -243,6 +267,7 @@ void tracy_gpu_end_commands() {
 void tracy_gpu_close() {
     profiling::set_gpu_hooks(nullptr);
 
+    // Without GPU timing there is nothing to free.
     if (!g->tracy_state) {
         return;
     }
@@ -250,10 +275,12 @@ void tracy_gpu_close() {
     tracy_gpu_end_commands();
     const std::unique_ptr<GpuState> state(static_cast<GpuState*>(g->tracy_state));
 
+    // CPU zones still alive stop pointing at the state that is about to go.
     for (auto* zone : state->live) {
         zone->owner = nullptr;
     }
 
+    // Each context owns query pools that are freed with it.
     for (const auto context : state->contexts) {
         tracy::DestroyVkContext(context);
     }

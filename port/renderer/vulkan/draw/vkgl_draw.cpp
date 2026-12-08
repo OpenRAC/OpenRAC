@@ -39,7 +39,9 @@
 
 namespace openrac::vkgl {
 namespace {
+// The profile a ScopedDrawSubmissionProfile lent this thread, or null; the caller owns it.
 thread_local DrawSubmissionProfile* submission_profile = nullptr;
+// True when the draw before on this thread was a GPU-driven draw in the lent profile.
 thread_local bool previous_profile_draw = false;
 }  // namespace
 
@@ -426,6 +428,7 @@ void record_fixed_state(VkCommandBuffer cmd, bool dynamic, const FixedState& f) 
 // ---- Draws ----
 
 VertexArray& vertex_array() {
+    // With no vertex array bound, GL's default one is used.
     if (VertexArray* va = g->vertex_arrays.find(g->state.vertex_array)) {
         return *va;
     }
@@ -450,6 +453,7 @@ void draw(
 ) {
     require_surface_execution();
 
+    // A draw of no vertices or no instances draws nothing.
     if (count <= 0 || instances <= 0) {
         return;
     }
@@ -479,6 +483,7 @@ void draw(
     auto stage_start = profile ? Clock::now() : Clock::time_point{};
 
     const auto end_stage = [&](Clock::duration DrawSubmissionProfile::* metric) {
+        // Time is taken only while a profile is borrowed.
         if (profile) {
             const auto now = Clock::now();
 
@@ -489,6 +494,7 @@ void draw(
 
     Program* p = g->programs.find(g->state.program);
 
+    // Without a linked program there is nothing to draw with.
     if (p == nullptr || !p->linked || count <= 0 || instances <= 0) {
         return;
     }
@@ -496,12 +502,14 @@ void draw(
     prepare_frame();
     const Target t = target_of(g->state.draw_framebuffer);
 
+    // A target with no image or no area takes no draw.
     if ((t.colour == nullptr && t.depth == nullptr) || t.width <= 0 || t.height <= 0) {
         return;
     }
 
     const State& s = g->state;
 
+    // An empty viewport covers no pixel.
     if (s.viewport[2] <= 0 || s.viewport[3] <= 0) {
         return;
     }
@@ -515,6 +523,7 @@ void draw(
 
     // Unknown geometry cannot contribute depth. Defer its diagnostic to a writable colour pass.
     if (p->compiled.fallback == GraphicsFallback::Fullscreen) {
+        // Without a colour write the stand-in has nowhere to show, so the draw is dropped.
         if (!graph_colour_write_allowed(t)) {
             return;
         }
@@ -549,9 +558,11 @@ void draw(
         }
     }
 
+    // Each sampled image is checked against the target and moved to a readable layout.
     for (Sampled& sm : samplers) {
         Image* image = sm.image;
 
+        // A texture the draw also writes cannot be sampled in Vulkan.
         if (image != nullptr && (image == t.colour || image == t.depth)) {
             // A texture that is also what the draw writes, left bound to a unit the draw does not
             // read (the 2D path's untextured quads keep the frame's texture on unit 0): GL leaves
@@ -562,10 +573,12 @@ void draw(
             continue;
         }
 
+        // A buffer texture has no image to move.
         if (image == nullptr) {
             continue;
         }
 
+        // An image not yet in the read layout leaves the pass for the barrier that moves it.
         if (!image_has_layout(*image, sm.range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)) {
             end_rendering(PassEnd::Sample);
             barrier(frame().main, *image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -586,7 +599,9 @@ void draw(
     VkDeviceSize offsets[kAttributes];
     std::uint32_t n = 0;
 
+    // One vertex input per attribute the program reads, up to kAttributes.
     for (const CompiledProgram::Attribute& a : p->compiled.attributes) {
+        // An attribute at no valid location, or past the inputs there is room for, is skipped.
         if (a.location < 0 || a.location >= kAttributes || n >= kAttributes) {
             continue;
         }
@@ -595,11 +610,13 @@ void draw(
         Buffer* b = attr.enabled ? g->buffers.find(attr.buffer) : nullptr;
         const VkFormat format = attr.enabled ? attr.format : VK_FORMAT_UNDEFINED;
 
+        // An enabled attribute with a buffer reads it; any other reads the dummy buffer's defaults.
         if (b != nullptr && format != VK_FORMAT_UNDEFINED) {
             // Small persistent instance buffers corrupt vertex fetches on the
             // AMD Windows driver. Keep instance data in the frame ring; large
             // per-vertex and index buffers can still use persistent storage.
-            // Compute-written storage must keep its device backing rather than upload a stale CPU mirror.
+            // Compute-written storage must keep its device backing rather than upload a stale CPU
+            // mirror.
             const BufferRef r = gpu_page && attr.divisor
                                     ? BufferRef{gpu_page->output.buffer, 0, gpu_page->output.size}
                                     : resolve(*b, attr.divisor == 0 || b->storage);
@@ -640,6 +657,7 @@ void draw(
 
     end_stage(&DrawSubmissionProfile::pipelines);
 
+    // No pipeline could be made for this state, so the draw is dropped.
     if (pipeline == VK_NULL_HANDLE) {
         return;
     }
@@ -652,6 +670,7 @@ void draw(
     const auto descriptor_start = profile ? Clock::now() : Clock::time_point{};
     const VkDescriptorSet set = descriptors(*p, samplers);
 
+    // The descriptor time and counts go into the borrowed profile.
     if (profile) {
         profile->descriptor_lookup += Clock::now() - descriptor_start;
         ++profile->draws;
@@ -663,11 +682,13 @@ void draw(
 
     // Graphics storage descriptors can write through bindings outside the declared read set.
     if (!g->buffer_visibility.empty()) {
+        // Storage blocks the program may write are each marked as no longer visible to graph reads.
         for (const auto& block : p->compiled.storage) {
             const auto* buffer = !block.read_only && block.binding < kUniformBindings
                                      ? g->buffers.find(g->state.storage_bindings[block.binding])
                                      : nullptr;
 
+            // Only a buffer with a copy of its own is tracked for graph reads.
             if (buffer && buffer->own) {
                 invalidate_graph_buffer_reads(buffer->own, {0, buffer->size});
             }
@@ -678,13 +699,16 @@ void draw(
     VkIndexType vk_index = VK_INDEX_TYPE_UINT32;
     std::uint32_t first_index = 0;
 
+    // An indexed draw binds the element buffer, made 16-bit first when it holds bytes.
     if (indexed) {
         Buffer* eb = g->buffers.find(va.elements);
 
+        // With no element buffer, or an empty one, there is nothing to index.
         if (eb == nullptr || eb->size == 0) {
             return;
         }
 
+        // Vulkan has no core 8-bit index type.
         if (index_type == GL_UNSIGNED_BYTE) {
             // No renderer draws 8-bit indices (REPORT C6): said once if one ever does, so the
             // emulation below can go when nothing has said it.
@@ -702,6 +726,7 @@ void draw(
             Slice sl = ring(static_cast<VkDeviceSize>(have * 2));
             auto* out = reinterpret_cast<std::uint16_t*>(sl.data);
 
+            // Each byte becomes a 16-bit index; 0xFF, the 8-bit restart index, becomes 0xFFFF.
             for (std::size_t i = 0; i < have; ++i) {
                 const std::uint8_t v = bytes[from + i];
 
@@ -726,6 +751,7 @@ void draw(
     if (indirect_buffer) {
         auto* arguments = g->buffers.find(indirect_buffer);
 
+        // The command must be a whole VkDrawIndexedIndirectCommand in GPU-written storage.
         if (!arguments || !arguments->storage
             || arguments->size < sizeof(VkDrawIndexedIndirectCommand)) {
             return;
@@ -741,12 +767,14 @@ void draw(
     GpuEngine::Bindings gpu_bindings;
     VkDeviceSize argument_offset = VkDeviceSize(kGpuPageGroups + 5 * gpu_command) * 4;
 
+    // A GPU-driven draw is merged with the pending indirect draws when their bindings match.
     if (gpu_page) {
         gpu_bindings.pipeline = pipeline;
         gpu_bindings.descriptors = set;
         gpu_bindings.materials = material.set;
         gpu_bindings.dynamic_offset = static_cast<std::uint32_t>(p->uniforms_offset);
 
+        // The opted-in draw integer is part of the bindings: draws with other values do not merge.
         if (p->draw_uniform_offset >= 0) {
             std::memcpy(&gpu_bindings.draw_uniform, p->uniforms.data() + p->draw_uniform_offset, 4);
         }
@@ -768,9 +796,11 @@ void draw(
         gpu_bindings.fixed = fixed;
         auto& pending = g->gpu;
 
+        // With a profile, the reasons this draw did not merge with the one before are counted.
         if (profile) {
             previous_profile_draw = true;
 
+            // The neighbour counts only when both draws are in the profile's scope.
             if (previous_in_scope && pending.pending_count) {
                 const auto& before = pending.pending_bindings;
 
@@ -793,6 +823,7 @@ void draw(
             }
         }
 
+        // With stats on, each reason the batch broke is counted.
         if (stats::enabled() && pending.pending_count) {
             const auto& before = pending.pending_bindings;
             const auto& after = gpu_bindings;
@@ -813,11 +844,13 @@ void draw(
                  material.set
                      && material.draw != pending.pending_material_base + pending.pending_count};
 
+            // One count per reason that held.
             for (std::size_t i = 0; i < pending.batch_breaks.size(); ++i) {
                 pending.batch_breaks[i] += reasons[i] ? 1u : 0u;
             }
         }
 
+        // The draw joins the pending ones when one call can draw them all and nothing differs.
         if (g->features.multiDrawIndirect && pending.pending_count
             && pending.pending_count + gpu_draw_count <= g->properties.limits.maxDrawIndirectCount
             && pending.pending_arguments == gpu_page->arguments.buffer
@@ -829,6 +862,7 @@ void draw(
             pending.pending_argument_range = gpu_page->indirect_range();
             pending.merged += gpu_draw_count;
 
+            // Merged draws count in the profile only within its scope.
             if (profile && previous_in_scope) {
                 profile->merged += gpu_draw_count;
             }
@@ -839,6 +873,7 @@ void draw(
 
     gpu_flush_draws();
 
+    // The pipeline is bound only when it changed.
     if (pipeline != g->bound_pipeline) {
         NativeCommandEncoder{cmd}.bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         count_command(Command::BindPipeline);
@@ -875,9 +910,11 @@ void draw(
     record_viewports(cmd, t);
     record_blend_and_stencil(cmd);
 
+    // Indexed draws take the index buffer and one of three indexed draw forms.
     if (indexed) {
         record_index_buffer(cmd, index, vk_index);
 
+        // A compute-written command, a pending GPU-driven draw, or a plain indexed draw.
         if (indirect.buffer) {
             record_pipeline_command(
                 cmd,

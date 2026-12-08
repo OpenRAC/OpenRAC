@@ -8,6 +8,8 @@
 #include "renderer_shaders.h"
 
 namespace openrac::renderer::effect_sources {
+// Returns direct.frag set up for effects (upscaled texture colours, effect fog); with `fixed`,
+// the fixed variant with texturing on and distance fields and alpha tests compiled out.
 inline std::string base_fragment(bool fixed) {
     std::string fragment(shaders::direct_frag);
 
@@ -28,9 +30,11 @@ inline std::string base_fragment(bool fixed) {
     return fragment;
 }
 
+// Returns effect.vert, with `extension` (GLSL that moves the position) put before its main.
 inline std::string vertex(std::string_view extension) {
     std::string out(shaders::effect_vert);
 
+    // An empty extension leaves the plain vertex shader.
     if (!extension.empty()) {
         out.insert(out.find("void main()"), extension);
         out.insert(out.find('\n') + 1, "#define OPENRAC_EFFECT_POSITION 1\n");
@@ -39,7 +43,9 @@ inline std::string vertex(std::string_view extension) {
     return out;
 }
 
+// Returns the fragment source `out` with `material`'s GLSL put before its main.
 inline std::string fragment(std::string out, std::string_view material) {
+    // An empty material leaves the source as it is.
     if (!material.empty()) {
         out.insert(out.find("void main()"), material);
         out.insert(out.find('\n') + 1, "#define OPENRAC_EFFECT_MATERIAL 1\n");
@@ -48,12 +54,13 @@ inline std::string fragment(std::string out, std::string_view material) {
     return out;
 }
 
-// A shader source with `define` set (inserted after its #version line).
+// Returns `source` with `define` set to 1 (inserted after its #version line).
 inline std::string with_define(std::string source, std::string_view define) {
     source.insert(source.find('\n') + 1, "#define " + std::string(define) + " 1\n");
     return source;
 }
 
+// Returns direct.frag for untextured effects: upscaled texture colours only.
 inline std::string untextured() {
     std::string out(shaders::direct_frag);
 

@@ -20,6 +20,8 @@ Result<graph::ImageHandle> GraphExecution::create_transient_colour(
 ) {
     using namespace detail;
 
+    // A transient image needs an open context, a graph not yet run and not being collected, and a
+    // valid size.
     if (!g || !g->open || m_recording->executed || detail::collecting_surface_chain()
         || !image_extent_valid(extent[0], extent[1])) {
         return unexpected(Error{"invalid transient colour image or recording scope"});
@@ -35,6 +37,7 @@ Result<graph::ImageHandle> GraphExecution::create_transient_colour(
     image->height = extent[1];
     const auto handle = m_recording->import_image(name, std::move(image), false);
 
+    // Only an imported image is marked transient.
     if (handle) {
         m_recording->transient_images.push_back(handle->index);
         m_recording->bindings[handle->index].transient_image = true;
@@ -47,8 +50,11 @@ Result<void> GraphExecution::Recording::allocate_transient_images(const graph::P
     using namespace detail;
     const profiling::Zone timing("Allocate transient graph images");
 
+    // Check every use of a transient image before any memory is given out.
     for (const auto& pass : graph.passes()) {
+        // Each image use of the pass.
         for (const auto& use : pass.images) {
+            // Other images are not checked here.
             if (!bindings[use.image.index].transient_image) {
                 continue;
             }
@@ -56,6 +62,7 @@ Result<void> GraphExecution::Recording::allocate_transient_images(const graph::P
             const bool transfer = use.state.layout == graph::Layout::TransferSource
                                   || use.state.layout == graph::Layout::TransferDestination;
 
+            // A transient image may only be the full target or source of a transfer in a work pass.
             if (pass.kind != graph::PassKind::Work || !transfer || use.partial_write) {
                 return unexpected(
                     Error{pass.name + ": transient images require complete owned transfers"}
@@ -81,9 +88,11 @@ Result<void> GraphExecution::Recording::allocate_transient_images(const graph::P
 
     placements.reserve(transient_images.size());
 
+    // Place each transient image in the first slot whose last use is before its first.
     for (const auto index : transient_images) {
         const auto& lifetime = plan.resources[index];
 
+        // An image the plan never uses needs no memory.
         if (!lifetime.first) {
             continue;
         }
@@ -95,11 +104,13 @@ Result<void> GraphExecution::Recording::allocate_transient_images(const graph::P
                    && candidate.image->height == request.height;
         });
 
+        // No free slot of the same size, so a new image is made.
         if (slot == slots.end()) {
             auto image = make_image(
                 format_of(gl::GL_RGBA8), request.width, request.height, 1, VK_SAMPLE_COUNT_1_BIT
             );
 
+            // An image that cannot be made stops the run.
             if (!image) {
                 return unexpected(Error{"could not allocate transient graph image"});
             }
@@ -117,9 +128,11 @@ Result<void> GraphExecution::Recording::allocate_transient_images(const graph::P
         bindings[index].image = slots[slot].image;
     }
 
+    // With stats on, count the memory of the transient images.
     if (stats::enabled()) {
         VkDeviceSize bytes = 0;
 
+        // Add each slot's allocation size.
         for (const auto& slot : slots) {
             VmaAllocationInfo info{};
 
@@ -147,10 +160,12 @@ Result<graph::ImageHandle> GraphExecution::import_image(
 
     const auto* found = g->textures.find(texture);
 
+    // Pending attachment work on the image ends before its state is read.
     if (found && found->image) {
         end_rendering_for(found->image.get());
     }
 
+    // Only a texture with an image can be imported.
     if (!found || !found->image) {
         return unexpected(Error{"graph image import requires a texture allocation"});
     }
@@ -177,29 +192,38 @@ Result<graph::ImageHandle> GraphExecution::Recording::import_image(
     description.aspects = aspect;
     description.initial_ranges.clear();
 
+    // Tracked images import their per-subresource states.
     if (tracks_subresources(*image)) {
         description.initial = image->uniform_contents.state;
         description.defined = defined && image->uniform_contents.defined;
 
+        // With mixed states, each run of matching mips becomes an initial range.
         if (!image->subresource_contents.empty()) {
+            // Each aspect the image has.
             for (auto plane :
                  {graph::Aspect::Colour, graph::Aspect::Depth, graph::Aspect::Stencil}) {
+                // Aspects the image lacks are skipped.
                 if (!(image->aspect & static_cast<unsigned>(plane))) {
                     continue;
                 }
 
+                // Each layer of the image.
                 for (unsigned layer = 0; layer < description.layers; ++layer) {
+                    // Group mips with the same contents into one range; `mip` moves in the inner
+                    // loop.
                     for (unsigned mip = 0; mip < description.mips;) {
                         auto entry = image_contents(*image, plane, mip, layer);
 
                         entry.defined &= defined;
                         const unsigned first = mip++;
 
+                        // Extend the run while the next mip has the same contents.
                         while (mip < description.mips) {
                             auto next = image_contents(*image, plane, mip, layer);
 
                             next.defined &= defined;
 
+                            // A different mip ends the run.
                             if (next != entry) {
                                 break;
                             }
@@ -207,6 +231,7 @@ Result<graph::ImageHandle> GraphExecution::Recording::import_image(
                             ++mip;
                         }
 
+                        // A run that differs from the image's default state is recorded.
                         if (entry
                             != graph::ImageContents{description.initial, description.defined}) {
                             description.initial_ranges.push_back(
@@ -220,6 +245,7 @@ Result<graph::ImageHandle> GraphExecution::Recording::import_image(
     } else {
         const auto state = imported_state(image->layout);
 
+        // A layout the graph cannot import is an error.
         if (!state) {
             return unexpected(state.error());
         }
@@ -232,9 +258,11 @@ Result<graph::ImageHandle> GraphExecution::Recording::import_image(
         };
         description.defined = has_contents(sampled);
 
+        // A stencil aspect whose contents differ from depth gets its own initial range.
         if (image->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) {
             const bool stencil = has_contents(VK_IMAGE_ASPECT_STENCIL_BIT);
 
+            // The stencil differs from the depth's defined state.
             if (stencil != description.defined) {
                 description.initial_ranges.push_back({{graph::Aspect::Stencil}, {*state, stencil}});
             }
@@ -264,7 +292,8 @@ Result<graph::ImageHandle> GraphExecution::import_attachment(
         return unexpected(Error{"graph attachment import requires Vulkan"});
     }
 
-    // Framebuffer lookup supports one colour or depth attachment, not arbitrary aspect combinations.
+    // Framebuffer lookup supports one colour or depth attachment, not arbitrary aspect
+    // combinations.
     if (aspect != graph::Aspect::Colour && aspect != graph::Aspect::Depth) {
         return unexpected(Error{"graph framebuffer import requires colour or depth aspect"});
     }
@@ -313,6 +342,7 @@ Result<graph::ImageHandle> GraphExecution::import_attachment(
     const bool colour_active = !pass.drop_colour && (pass.used_colour || pass.clear_colour);
     VkImageAspectFlags written = 0;
 
+    // An attachment the open pass has used keeps the aspects that pass wrote.
     if (open && (depth ? depth_active : colour_active)) {
         written = depth ? pass.written_depth | (pass.clear_depth ? VK_IMAGE_ASPECT_DEPTH_BIT : 0u)
                               | (pass.clear_stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u)
@@ -347,6 +377,7 @@ Result<graph::BufferHandle> GraphExecution::import_buffer(
 
     auto handle = m_recording->import_buffer(name, region, contents == InitialContents::Preserve);
 
+    // Buffers that track shader reads get a visibility entry.
     if (handle && visibility == BufferVisibility::TrackShaderReads) {
         g->buffer_visibility.try_emplace(region.buffer);
     }
@@ -363,12 +394,15 @@ Result<graph::BufferHandle> GraphExecution::Recording::import_buffer(
 
     // Read-only upload regions share ring allocations; canonicalise the allocation, not each view.
     for (const auto& slot : g->frames) {
+        // The frame's bulk texture staging buffer is a read-only upload.
         if (slot.bulk_texture_staging.buffer == region.buffer) {
             allocation_size = slot.bulk_texture_staging.size;
             read_only = true;
         }
 
+        // Ring chunks are read-only uploads.
         for (const auto& chunk : slot.chunks) {
+            // The region is in this ring chunk.
             if (chunk.buffer == region.buffer) {
                 allocation_size = chunk.size;
                 read_only = true;
@@ -381,6 +415,7 @@ Result<graph::BufferHandle> GraphExecution::Recording::import_buffer(
 
     read_only |= known && !owned->second;
 
+    // The region must lie inside its allocation.
     if (region.offset > allocation_size || region.size > allocation_size - region.offset) {
         return unexpected(Error{"graph buffer region exceeds its allocation"});
     }
@@ -400,6 +435,7 @@ Result<graph::BufferHandle> GraphExecution::Recording::import_buffer(
         graph::Layout::Buffer
     };
 
+    // Writable buffers take their entry state from an earlier import or what is known of them.
     if (!read_only) {
         // An earlier import owns the allocation's entry state, including when shader and
         // writable views of the same buffer appear in different passes.
@@ -410,6 +446,7 @@ Result<graph::BufferHandle> GraphExecution::Recording::import_buffer(
             return buffer && buffer->key == key;
         });
 
+        // An earlier import of the same allocation sets the state.
         if (previous != resources.end()) {
             initial = std::get<graph::BufferDesc>(previous->description).initial;
         } else if (known && shader_read && defined && buffer_writes_visible()) {

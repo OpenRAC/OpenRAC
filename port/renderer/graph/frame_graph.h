@@ -71,6 +71,8 @@ enum class Load : std::uint8_t {
     Clear,
     Discard
 };
+
+// Attachment contents kept or dropped at the end of a pass.
 enum class Store : std::uint8_t {
     Preserve,
     Discard
@@ -87,6 +89,7 @@ constexpr Stage operator|(Stage a, Stage b) {
     return static_cast<Stage>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
 }
 
+// Returns the union of two aspect sets.
 constexpr Aspect operator|(Aspect a, Aspect b) {
     return static_cast<Aspect>(static_cast<unsigned>(a) | static_cast<unsigned>(b));
 }
@@ -109,35 +112,38 @@ struct ResourceKey {
 // Typed handles are valid only for the recording that imported them.
 struct ImageHandle {
     unsigned index = std::numeric_limits<unsigned>::max();  // Unbound until imported.
-    std::uint64_t owner = 0;
+    std::uint64_t owner = 0;  // Owner id of the graph that imported it; 0 for none.
     bool operator==(const ImageHandle&) const = default;
 };
 
+// A buffer of one recording, like ImageHandle.
 struct BufferHandle {
     unsigned index = std::numeric_limits<unsigned>::max();  // Unbound until imported.
-    std::uint64_t owner = 0;
+    std::uint64_t owner = 0;  // Owner id of the graph that imported it; 0 for none.
     bool operator==(const BufferHandle&) const = default;
 };
 
 // Exact image subresources. Empty ranges are rejected.
 struct ImageRange {
-    Aspect aspects = Aspect::Colour;
-    unsigned first_mip = 0;
-    unsigned mip_count = 1;
-    unsigned first_layer = 0;
-    unsigned layer_count = 1;
+    Aspect aspects = Aspect::Colour;  // Aspects covered.
+    unsigned first_mip = 0;           // First mip level covered.
+    unsigned mip_count = 1;           // Number of mip levels covered.
+    unsigned first_layer = 0;         // First array layer covered.
+    unsigned layer_count = 1;         // Number of array layers covered.
     bool operator==(const ImageRange&) const = default;
 };
 
+// The entry state of some subresources of an imported image.
 struct ImageContents {
-    State state{};
-    bool defined = false;
+    State state{};         // Access completed or pending before graph recording.
+    bool defined = false;  // Whether the contents can be read.
     bool operator==(const ImageContents&) const = default;
 };
 
+// Subresources of an imported image whose entry state differs from the image's default.
 struct ImageInitialRange {
-    ImageRange range;
-    ImageContents contents;
+    ImageRange range;        // Subresources covered.
+    ImageContents contents;  // Their entry state.
     bool operator==(const ImageInitialRange&) const = default;
 };
 
@@ -160,6 +166,7 @@ enum class BufferKind : std::uint8_t {
     AccelerationScratch
 };
 
+// An imported buffer: its allocation, size, role and entry state.
 struct BufferDesc {
     ResourceKey key;         // Shared by aliases of this allocation.
     std::uint64_t size = 0;  // Allocation size in bytes.
@@ -176,7 +183,8 @@ struct BufferRange {
     bool operator==(const BufferRange&) const = default;
 };
 
-// A write-only declaration promises to initialise the entire declared range unless stored as Discard.
+// One pass's use of image subresources. A write-only declaration promises to initialise the
+// entire declared range unless stored as Discard.
 struct ImageUse {
     ImageHandle image;              // Imported allocation, independent of the selected view.
     ImageRange range;               // Subresources accessed by this pass.
@@ -188,6 +196,7 @@ struct ImageUse {
     bool operator==(const ImageUse&) const = default;
 };
 
+// One pass's use of a buffer's bytes.
 struct BufferUse {
     BufferHandle buffer;  // Imported allocation.
     BufferRange range;    // Byte interval accessed by this pass.
@@ -195,7 +204,8 @@ struct BufferUse {
     bool operator==(const BufferUse&) const = default;
 };
 
-// Owned pass declarations, executed in insertion order; no draw packets or resource owners are retained.
+// Owned pass declarations, executed in insertion order; no draw packets or resource owners are
+// retained.
 struct Pass {
     std::string name;                  // Stable diagnostic label, not a per-draw label.
     std::vector<ImageUse> images{};    // All image accesses, including attachments.
@@ -205,20 +215,22 @@ struct Pass {
     // Only opt in for work whose outputs and effects are fully visible to this graph.
     bool cull_if_unused = false;
     // Metadata kernels bind dummy samplers. Indexed kernels address explicit storage intervals.
-    bool compute_metadata_only = false;
-    bool compute_indexed_storage = false;
-    bool separate = false;  // Never joins the open render pass on its attachments.
+    bool compute_metadata_only = false;    // The kernel binds dummy samplers.
+    bool compute_indexed_storage = false;  // The kernel addresses explicit storage intervals.
+    bool separate = false;                 // Never joins the open render pass on its attachments.
     bool operator==(const Pass&) const = default;
 };
 
 // Changes ownership as well as indices when composing graph declarations.
 struct ResourceRemap {
-    std::span<const unsigned> indices;
-    std::uint64_t source_owner;
-    std::uint64_t destination_owner;
+    std::span<const unsigned> indices;  // Destination index per source index; borrowed.
+    std::uint64_t source_owner;         // Owner id of the graph the handles come from.
+    std::uint64_t destination_owner;    // Owner id of the graph they move to.
 
+    // Moves `handle` to the destination graph; false, with `handle` unchanged, when not covered.
     template <typename Handle>
     [[nodiscard]] bool rebind(Handle& handle) const {
+        // Only a handle of the source graph, inside the mapped range, can be moved over.
         if (!source_owner || handle.owner != source_owner || handle.index >= indices.size()) {
             return false;
         }
@@ -228,10 +240,12 @@ struct ResourceRemap {
         return true;
     }
 
+    // Moves every handle of `pass`; an error for the first one not covered.
     [[nodiscard]] Result<void> apply(Pass& pass) const;
 };
 
-// Copies a pass's ranges into a read-only shader export, preserving its sampled input and output coverage.
+// Copies a pass's ranges into a read-only shader export, preserving its sampled input and output
+// coverage.
 // Images become sampled with no attachment operations; buffers retain their exact byte ranges.
 [[nodiscard]] Pass shader_read_export(std::string name, const Pass& source, Stage stages);
 // Fills a pass with the export contract, reusing its declaration storage.
@@ -240,6 +254,7 @@ void shader_read_export(Pass& destination, const Pass& source, Stage stages);
 // A barrier covers one aspect/layer's mip interval, or one contiguous buffer interval.
 using Range = std::variant<ImageRange, BufferRange>;
 
+// One state change a pass needs before it runs.
 struct Barrier {
     unsigned resource = 0;     // Canonical resource index in Plan::resources.
     Range range;               // Exact overlapping subresources or bytes.
@@ -262,6 +277,7 @@ struct Resource {
     std::variant<ImageDesc, BufferDesc> description;  // Allocation metadata, never a GPU owner.
     std::optional<unsigned> first;                    // Empty for an unused import.
     std::optional<unsigned> last;                     // Final consuming or exporting pass.
+    // True when `other` is the same allocation with the same size or shape, whatever its state.
     [[nodiscard]] bool same_shape(const Resource& other) const;
 };
 
@@ -287,7 +303,7 @@ struct Plan {
     std::vector<Dependency> dependencies;  // Unique allocation-specific ordering edges.
     std::vector<Pass> declarations;  // Empty unless diagnostic composition requested retention.
     std::uint64_t owner = 0;         // Owner of the retained declarations' handles.
-    unsigned culled_passes = 0;
+    unsigned culled_passes = 0;      // Number of passes culled as unused.
     // Returns a deterministic text dump; does no logging or file I/O.
     [[nodiscard]] std::string describe() const;
 };
@@ -298,14 +314,18 @@ public:
     Graph() = default;
     Graph(const Graph&) = delete;
     Graph& operator=(const Graph&) = delete;
+    // Takes `other`'s declarations, leaving it with none.
     Graph(Graph&& other) noexcept;
+    // Takes `other`'s declarations, leaving it with none.
     Graph& operator=(Graph&& other) noexcept;
 
-    // Imports an image, coalescing compatible aliases of the same key; rejects inconsistent imports.
+    // Imports an image, coalescing compatible aliases of the same key; rejects inconsistent
+    // imports.
     [[nodiscard]] Result<ImageHandle> import_image(
         std::string_view name, const ImageDesc& description
     );
-    // Imports a buffer, coalescing compatible aliases of the same key; rejects inconsistent imports.
+    // Imports a buffer, coalescing compatible aliases of the same key; rejects inconsistent
+    // imports.
     [[nodiscard]] Result<BufferHandle> import_buffer(std::string_view name, BufferDesc description);
     // Appends one owned pass; invalid accesses are reported together with its label by compile().
     void add_pass(Pass pass);
@@ -321,10 +341,13 @@ public:
         return std::span(m_resources).first(m_resource_lookup.size());
     }
 
+    // Returns the declared passes in order.
     [[nodiscard]] std::span<const Pass> passes() const { return m_passes; }
 
+    // Returns the owner id the graph's handles carry; 0 before the first import.
     [[nodiscard]] std::uint64_t owner() const { return m_owner; }
 
+    // Checks that every handle of `pass` comes from this graph and names one of its resources.
     [[nodiscard]] Result<void> validate_handles(const Pass& pass) const;
 
     // Validates access, tracks partial initialisation and plans barriers without modifying imports.
@@ -335,32 +358,38 @@ public:
     [[nodiscard]] Result<void> compile_into(Plan& plan, DeclarationRetention retention) const;
 
 private:
+    // Imports a resource of either kind for import_image() and import_buffer().
     template <typename Handle, typename Description>
     Result<Handle> import_resource(std::string_view name, const Description& description);
 
+    // One alias lookup entry: an allocation key and its canonical index.
     struct ResourceIndex {
-        ResourceKey key;
-        unsigned index;
+        ResourceKey key;  // Allocation identity.
+        unsigned index;   // Index in m_resources.
     };
 
     std::vector<Resource> m_resources;  // Canonical image and buffer declarations.
     // Keep alias lookup separate from the declaration and handle order.
     std::vector<ResourceIndex> m_resource_lookup;
-    std::vector<Pass> m_passes;  // Ordered work and export declarations.
-    std::vector<Pass> m_spare_passes;
+    std::vector<Pass> m_passes;        // Ordered work and export declarations.
+    std::vector<Pass> m_spare_passes;  // Passes kept by clear() for make_pass() to reuse.
     std::uint64_t m_owner = 0;  // Assigned on the first import and reset when the graph is cleared.
 };
 
 // Per recording thread. Retaining a plan keeps it valid across nested recordings and eviction.
 class PlanCache {
 public:
+    // How a cached plan's imports must match the graph's.
     enum class Imports {
-        Exact,
-        Rebind
+        Exact,  // Same names and descriptions.
+        Rebind  // Same shape and entry state; keys, owner and buffer ranges come from the graph.
     };
+
+    // Makes a cache of `capacity` plans, at least one.
     explicit PlanCache(std::size_t capacity = 32);
     PlanCache(const PlanCache&) = delete;
     PlanCache& operator=(const PlanCache&) = delete;
+    // Returns a plan for `graph`, cached or compiled; it stays valid while the pointer is held.
     [[nodiscard]] Result<std::shared_ptr<const Plan>> compile(const Graph& graph);
     // The caller must finish recording before this cache is used again. An exclusively
     // borrowed plan may be rebound to equivalent imports at the same canonical indices.
@@ -369,16 +398,18 @@ public:
     );
 
 private:
+    // One cached plan.
     struct Entry {
-        std::shared_ptr<Plan> plan;
-        std::uint64_t last_used = 0;
-        bool shared = false;
+        std::shared_ptr<Plan> plan;   // Empty until first filled.
+        std::uint64_t last_used = 0;  // m_clock when last used; the lowest is evicted first.
+        bool shared = false;          // Handed out by compile(), so it is never rebound.
     };
 
+    // Returns the entry matching `graph`, or compiles it into the least recently used entry.
     [[nodiscard]] Result<Entry*> find_or_compile(const Graph& graph, Imports imports);
 
-    std::vector<Entry> m_entries;
-    std::shared_ptr<Plan> m_scratch;
-    std::uint64_t m_clock = 0;
+    std::vector<Entry> m_entries;     // Fixed number of cache slots.
+    std::shared_ptr<Plan> m_scratch;  // Storage the next compile fills before it joins the cache.
+    std::uint64_t m_clock = 0;        // Counts uses (hits and compiles), to order entries.
 };
 }  // namespace openrac::renderer::graph

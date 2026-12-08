@@ -21,17 +21,23 @@ enum class SurfaceWork {
     Raster,
     Ordered
 };
+// A surface callback, taking a pass index or nothing.
 using SurfaceCallback = std::variant<std::function<void(unsigned)>, std::function<void()>>;
 
 // Borrows setup callbacks; a deferred node copies the original callable without wrapping it.
 struct SurfaceRecord {
+    // Borrows a callback that takes the pass index.
     SurfaceRecord(const std::function<void(unsigned)>& record) : indexed(&record) {}
 
+    // Borrows a callback that takes no argument.
     SurfaceRecord(const std::function<void()>& record) : plain(&record) {}
 
+    // Returns whether the borrowed callback is non-empty.
     explicit operator bool() const { return indexed ? bool(*indexed) : bool(*plain); }
 
+    // Calls the callback, passing `index` when it takes one.
     void operator()(unsigned index) const {
+        // Call whichever callback was given.
         if (indexed) {
             (*indexed)(index);
         } else {
@@ -39,13 +45,14 @@ struct SurfaceRecord {
         }
     }
 
+    // Returns a copy of the callback that outlives the borrow.
     [[nodiscard]] SurfaceCallback own() const {
         return indexed ? SurfaceCallback{*indexed} : SurfaceCallback{*plain};
     }
 
 private:
-    const std::function<void(unsigned)>* indexed = nullptr;
-    const std::function<void()>* plain = nullptr;
+    const std::function<void(unsigned)>* indexed = nullptr;  // The indexed callback, or null.
+    const std::function<void()>* plain = nullptr;            // The plain callback, or null.
 };
 
 // Returns true only while a scoped chain collects its resource and binding declarations.

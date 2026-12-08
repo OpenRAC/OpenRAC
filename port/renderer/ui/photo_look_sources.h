@@ -8,6 +8,7 @@
 #include "renderer/gl/fullscreen_sources.h"
 
 namespace openrac::shader_sources::renderer_ui_photo_look {
+// The vertex shader of photo mode's look, the shared full-screen triangle.
 inline constexpr const char* kVertex = fullscreen::kVertex;
 
 // The steps, in order: the lens (blur, aberration, sharpen), then in linear light the glow,

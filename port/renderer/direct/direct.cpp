@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The direct renderer's code (direct.h): the GIF interpreter and the bucket renderer that draws its
+// groups, with the helpers they share: reading the packets' words, turning native clips into
+// pixels, and the text of the draw dumps.
 
 #include "renderer/direct/direct.h"
 
@@ -44,7 +48,8 @@ bool tests_depth(const DirectState& s) {
                || s.depth.compare == DepthCompare::Greater);
 }
 
-// Converts an exclusive native clip to bounded inclusive pixels; malformed or empty clips stay empty.
+// Converts an exclusive native clip to bounded inclusive pixels; malformed or empty clips stay
+// empty.
 PixelRect native_clip(
     std::span<const float, 4> rect, float sx, float sy, float width, float height
 ) {
@@ -118,8 +123,7 @@ std::string test_text(const gs::Test& t) {
 
 }  // namespace
 
-// ---------------------------------------------------------------------------
-// GifInterpreter
+// ---- GifInterpreter ----
 
 GifInterpreter::GifInterpreter(TexturePool& textures, DirectConfig config)
     : m_textures(textures),
@@ -185,6 +189,7 @@ bool GifInterpreter::gif(std::span<const std::uint8_t> input) {
     std::vector<std::uint8_t> joined;
     std::span<const std::uint8_t> packet = input;
 
+    // The bytes left over from the last packet come first.
     if (!m_gif_pending.empty()) {
         joined.swap(m_gif_pending);
         joined.insert(joined.end(), input.begin(), input.end());
@@ -201,6 +206,7 @@ bool GifInterpreter::gif(std::span<const std::uint8_t> input) {
     // is not GIF data (a reference to memory the port has put other bytes in). Dropped, so that
     // the next DIRECT is read from its first tag again.
     const auto cut = [&](std::size_t from) {
+        // Outside a VIF DIRECT the packet is kept whole for the next call.
         if (!m_in_direct) {
             return carry(from);
         }
@@ -213,31 +219,38 @@ bool GifInterpreter::gif(std::span<const std::uint8_t> input) {
     };
     std::size_t at = 0;
 
+    // Read one tag and its data per pass, while a whole tag header is left.
     while (at + 16 <= packet.size()) {
         const gs::GifTag tag = gs::GifTag::decode(read64(packet, at), read64(packet, at + 8));
         const std::size_t tag_at = at;
 
         at += 16;
 
+        // Each data format of the tag is read its own way.
         switch (tag.flg) {
             case gs::GifTag::kPacked: {
                 const std::size_t size = std::size_t{tag.nloop} * tag.nreg * 16;
 
+                // A PACKED tag whose data is not all here is cut off.
                 if (at + size > packet.size()) {
                     return cut(tag_at);
                 }
 
+                // With PRE set, the tag's PRIM field is written first.
                 if (tag.pre) {
                     write_prim(tag.prim);
                 }
 
+                // NLOOP loops of NREG registers, one quadword each.
                 for (std::uint32_t loop = 0; loop < tag.nloop; ++loop) {
+                    // Each register of the tag's list in turn.
                     for (std::uint32_t r = 0; r < tag.nreg; ++r) {
                         const std::uint64_t lo = read64(packet, at);
                         const std::uint64_t hi = read64(packet, at + 8);
 
                         at += 16;
 
+                        // Each packed descriptor decodes its quadword its own way.
                         switch (tag.reg(r)) {
                             case gs::kPackedPrim:
                                 write_prim(lo & 0x7FF);
@@ -302,10 +315,12 @@ bool GifInterpreter::gif(std::span<const std::uint8_t> input) {
                 const std::size_t words = std::size_t{tag.nloop} * tag.nreg;
                 const std::size_t size = ((words + 1) / 2) * 16;  // padded to whole quadwords
 
+                // A REGLIST tag whose data is not all here is cut off.
                 if (at + size > packet.size()) {
                     return cut(tag_at);
                 }
 
+                // Each 64-bit word goes to the register its place in the list names.
                 for (std::size_t i = 0; i < words; ++i) {
                     const auto reg = static_cast<std::uint8_t>(
                         tag.reg(static_cast<std::uint32_t>(i % tag.nreg))
@@ -325,6 +340,7 @@ bool GifInterpreter::gif(std::span<const std::uint8_t> input) {
             case gs::GifTag::kDisable: {
                 const std::size_t size = std::size_t{tag.nloop} * 16;
 
+                // Image data not all here runs on, or is cut off.
                 if (at + size > packet.size()) {
                     // Image data runs on into the next DIRECT only for a transfer the game opened
                     // (TRXDIR); without one this is not GIF data either.
@@ -338,6 +354,7 @@ bool GifInterpreter::gif(std::span<const std::uint8_t> input) {
         }
     }
 
+    // Bytes left after the last whole tag are not GIF data.
     if (at != packet.size()) {
         return fail(std::format("GIF packet of {} bytes ends inside a tag", packet.size()));
     }
@@ -348,6 +365,7 @@ bool GifInterpreter::gif(std::span<const std::uint8_t> input) {
 bool GifInterpreter::vif(std::span<const std::uint8_t> stream) {
     std::size_t at = 0;
 
+    // Read one VIF code per pass, while a whole code is left.
     while (at + 4 <= stream.size()) {
         const std::uint32_t code = read32(stream, at);
         const std::size_t code_at = at;
@@ -357,6 +375,7 @@ bool GifInterpreter::vif(std::span<const std::uint8_t> stream) {
         const std::uint32_t command = (code >> 24) & 0x7F;
         const std::uint32_t immediate = code & 0xFFFF;
 
+        // Only DIRECT carries data the renderer reads; the other codes are stepped over.
         switch (command) {
             case 0x00:  // NOP
             case 0x01:  // STCYCL
@@ -381,6 +400,7 @@ bool GifInterpreter::vif(std::span<const std::uint8_t> stream) {
             case 0x51: {  // DIRECTHL
                 const std::size_t size = std::size_t{immediate == 0 ? 65536u : immediate} * 16;
 
+                // A DIRECT whose data runs past the stream is a broken stream.
                 if (at + size > stream.size()) {
                     return fail(std::format("VIF DIRECT at {:#x} runs past the stream", code_at));
                 }
@@ -389,6 +409,7 @@ bool GifInterpreter::vif(std::span<const std::uint8_t> stream) {
                 const bool read = gif(stream.subspan(at, size));
                 m_in_direct = false;
 
+                // A GIF packet that failed stops the stream too.
                 if (!read) {
                     return false;
                 }
@@ -419,6 +440,7 @@ void GifInterpreter::write_prim(std::uint64_t value) {
 }
 
 void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
+    // With draw dumping on, the registers that place draws and transfers are logged.
     if (g_dump_draws
         && (address == gs::kFrame1 || address == gs::kFrame2 || address == gs::kTrxdir
             || address == gs::kXyoffset1 || address == gs::kScissor1 || address == gs::kTex0_1
@@ -439,6 +461,7 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
             m_trxreg.rrh
         );
 
+        // A texture register is logged decoded too.
         if (address == gs::kTex0_1 || address == gs::kTex0_2) {
             const gs::Tex0 t = gs::Tex0::decode(value);
 
@@ -456,8 +479,10 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
     Context& c1 = m_context[0];
     Context& c2 = m_context[1];
 
+    // Each register updates its piece of the drawing state.
     switch (address) {
         case 0x7F:  // NOP; the port's marker for a quad of the 2D layer drawn natively
+            // The low bits of a marker carry its argument.
             if ((value >> 48) == kUiQuadMarker && (value & 0xFFFFFFu) < m_ui_quads.size()) {
                 native_quad(m_ui_quads[value & 0xFFFFFFu]);
             } else if ((value >> 48) == kFrameMarker) {
@@ -487,6 +512,7 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
             write_prim(value);
             return;
         case gs::kRgbaq:
+            // RGBAQ holds one byte per colour channel in its low word.
             for (int i = 0; i < 4; ++i) {
                 m_current.rgba[i] = static_cast<std::uint8_t>(value >> (i * 8));
             }
@@ -581,6 +607,7 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
             c1.frame = gs::Frame::decode(value);
             m_targets.push_back(c1.frame.fbp * 32);
 
+            // A frame buffer on screen is noted once, by its block.
             if (!is_offscreen(c1.frame)
                 && std::none_of(
                     m_frame_buffers.begin(), m_frame_buffers.end(), [&](const FrameBuffer& f) {
@@ -595,6 +622,7 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
             c2.frame = gs::Frame::decode(value);
             m_targets.push_back(c2.frame.fbp * 32);
 
+            // A frame buffer on screen is noted once, by its block.
             if (!is_offscreen(c2.frame)
                 && std::none_of(
                     m_frame_buffers.begin(), m_frame_buffers.end(), [&](const FrameBuffer& f) {
@@ -635,6 +663,7 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
         case gs::kTrxdir: {
             const std::uint32_t direction = gs::bits(value, 0, 2);
 
+            // The direction picks an upload from the host, or a copy inside the chip.
             if (direction == 0) {
                 // Host to chip: the IMAGE data that follows is the rectangle.
                 m_upload = ImageUpload{
@@ -668,9 +697,11 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
                     m_trxreg.rrh
                 );  // copied over, as an upload (image_data)
 
+                // A copy out of the frame is kept as where the texture is in the frame.
                 if (frame_source(m_bitbltbuf.sbp, x, y)) {
                     static log::Capped told(100);
 
+                    // Logged at most 100 times, and only with verbose logging.
                     if (log::verbose_on() && told()) {
                         log::verbose(
                             "2D: part of the frame copied to block {:#x} ({}x{})",
@@ -707,6 +738,7 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
 }
 
 void GifInterpreter::image_data(std::span<const std::uint8_t> data) {
+    // Image data with no transfer open has nowhere to go.
     if (m_upload_bytes == 0) {
         log::debug("GIF IMAGE data without a transfer ({} bytes)", data.size());
         return;
@@ -718,7 +750,9 @@ void GifInterpreter::image_data(std::span<const std::uint8_t> data) {
         m_upload.data.end(), data.begin(), data.begin() + static_cast<std::ptrdiff_t>(take)
     );
 
+    // The transfer is complete once all its bytes are here.
     if (m_upload.data.size() >= m_upload_bytes) {
+        // With draw dumping on, each upload is logged.
         if (g_dump_draws) {
             log::info(
                 "upload to block {:#x} width {} psm {:#x} at {},{} size {}x{}",
@@ -733,11 +767,12 @@ void GifInterpreter::image_data(std::span<const std::uint8_t> data) {
         }
 
         // What the game drew off-screen, or copied out of the frame, where this rectangle now is is
-        // gone: a texture read from there now is the one uploaded. Such a block stayed a target for
-        // good, and every draw of a texture the game later put there (its HUD's and menus' pages
-        // reuse that memory) showed the old target, blank: the 2D layer flickered or went.
+        // gone: a texture read from there now is the one uploaded. Kept as a target, every draw of
+        // a texture the game later puts there (its HUD's and menus' pages reuse that memory) would
+        // show the old target, blank.
         overwritten(m_upload.dbp, m_upload.dbw, m_upload.dpsm, m_upload.y, m_upload.height);
 
+        // A 32-bit upload into the draw buffer is drawn into the frame too.
         if (m_upload.dpsm == gs::kPsmct32 && m_upload.dbp >= g_draw_buffer_block
             && m_upload.dbp
                    < g_draw_buffer_block + kDrawBufferWidth * (g_draw_buffer_lines / 32) * 32) {
@@ -754,6 +789,7 @@ void GifInterpreter::image_data(std::span<const std::uint8_t> data) {
 bool frame_pixel(
     std::uint32_t base, std::uint32_t width, int x, int y, int& frame_x, int& frame_y
 ) {
+    // Only a block inside the draw buffer, on a page start, with a width, is in the frame.
     if (base < g_draw_buffer_block || (base - g_draw_buffer_block) % 32 != 0 || width == 0) {
         return false;
     }
@@ -773,6 +809,7 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
     // where it crosses the middle third.
     constexpr float kMiddle = 56.0f / 256.0f;
 
+    // A HUD side open since an earlier marker is moved out now.
     if (m_hud_side != 0) {
         const float move =
             static_cast<float>(m_hud_side) * 2.0f / static_cast<float>(m_config.screen_width);
@@ -785,13 +822,16 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
 
         std::vector<Triangle> triangles;
 
+        // Collect the frame's triangles drawn since the side opened, newest draw first.
         for (auto d = m_draws.rbegin();
              d != m_draws.rend() && d->first + d->count > m_hud_side_first;
              ++d) {
+            // Draws to an off-screen target, or with nothing in them, are skipped.
             if (d->state.target != 0 || d->count == 0) {
                 continue;
             }
 
+            // Each triangle of the draw since the side opened.
             for (std::uint32_t i = std::max(d->first, m_hud_side_first);
                  i + 3 <= d->first + d->count;
                  i += 3) {
@@ -811,6 +851,7 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
         }
 
         const auto root = [&](int n) {
+            // Follow the parents to the root, halving the path as it goes.
             while (triangles[static_cast<std::size_t>(n)].parent != n) {
                 auto& parent = triangles[static_cast<std::size_t>(n)].parent;
 
@@ -821,11 +862,14 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             return n;
         };
 
+        // Join every two triangles whose bounding boxes overlap.
         for (std::size_t i = 0; i < triangles.size(); ++i) {
+            // Each later triangle against this one.
             for (std::size_t k = i + 1; k < triangles.size(); ++k) {
                 const Triangle& p = triangles[i];
                 const Triangle& q = triangles[k];
 
+                // Overlapping boxes put the two in one element.
                 if (p.left <= q.right && q.left <= p.right && p.top <= q.bottom
                     && q.top <= p.bottom) {
                     triangles[static_cast<std::size_t>(root(static_cast<int>(k)))].parent =
@@ -834,6 +878,7 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             }
         }
 
+        // With a split line, each piece goes to the block on its side, and the whole block moves.
         if (m_hud_split >= 0 && !triangles.empty()) {
             // Two blocks, either side of the line, each out to its edge whole.
             constexpr float kBlockMargin = 16.0f / 320.0f;
@@ -846,6 +891,7 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             constexpr float kBand = 0.03f;
             std::vector<std::size_t> order(triangles.size());
 
+            // Number the triangles, then sort them by the order they were drawn in.
             for (std::size_t i = 0; i < order.size(); ++i) {
                 order[i] = i;
             }
@@ -855,27 +901,34 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             });
             std::vector<int> to(triangles.size(), 0);  // -1 left, 1 right
 
+            // A piece clear of the line goes to the side its centre is on.
             for (std::size_t i = 0; i < triangles.size(); ++i) {
                 const float centre = (triangles[i].left + triangles[i].right) / 2.0f;
 
+                // A piece inside the band is decided below.
                 if (std::abs(centre - line) > kBand) {
                     to[i] = centre < line ? -1 : 1;
                 }
             }
 
+            // A piece in the band takes the side of the nearest clear piece drawn before it, else
+            // after it.
             for (std::size_t n = 0; n < order.size(); ++n) {
                 const std::size_t i = order[n];
 
+                // A piece already on a side keeps it.
                 if (to[i] != 0) {
                     continue;
                 }
 
                 int side = 0;
 
+                // Look back for the nearest piece drawn before it with a side.
                 for (std::size_t back = n; back-- > 0 && side == 0;) {
                     side = to[order[back]];
                 }
 
+                // Then forward, when none came before.
                 for (std::size_t on = n + 1; on < order.size() && side == 0; ++on) {
                     side = to[order[on]];
                 }
@@ -888,7 +941,9 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             float left = std::numeric_limits<float>::max();
             float right = std::numeric_limits<float>::lowest();
 
+            // Find each block's outer edge.
             for (std::size_t i = 0; i < triangles.size(); ++i) {
+                // Left pieces set the left edge; right pieces the right.
                 if (to[i] < 0) {
                     left = std::min(left, triangles[i].left);
                 } else {
@@ -899,9 +954,11 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             const float to_left = -(move + std::max(0.0f, left + 1.0f - kBlockMargin));
             const float to_right = move + std::max(0.0f, 1.0f - right - kBlockMargin);
 
+            // Move every triangle by its block's shift.
             for (std::size_t i = 0; i < triangles.size(); ++i) {
                 const float shift = to[i] < 0 ? to_left : to_right;
 
+                // The three vertices of the triangle.
                 for (std::uint32_t k = triangles[i].first; k < triangles[i].first + 3; ++k) {
                     m_vertices[k].x += shift;
                 }
@@ -915,6 +972,7 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             {std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()}
         );
 
+        // Find each element's left and right edge.
         for (std::size_t i = 0; i < triangles.size(); ++i) {
             auto& e = extent[static_cast<std::size_t>(root(static_cast<int>(i)))];
 
@@ -930,12 +988,15 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
         std::vector<int> run(triangles.size());
         std::vector<std::pair<float, float>> run_extent;
 
+        // With stretching on, the glyphs of one line are joined into runs.
         if (m_hud_stretch) {
+            // Each triangle starts as its own run.
             for (std::size_t i = 0; i < run.size(); ++i) {
                 run[i] = static_cast<int>(i);
             }
 
             const auto run_root = [&](int n) {
+                // Follow the links to the run's first triangle.
                 while (run[static_cast<std::size_t>(n)] != n) {
                     n = run[static_cast<std::size_t>(n)];
                 }
@@ -946,18 +1007,23 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
                 return t.right - t.left < kMiddle && t.bottom - t.top < kGlyphHeight;
             };
 
+            // Join every two glyphs on one line that are close together.
             for (std::size_t i = 0; i < triangles.size(); ++i) {
                 const Triangle& p = triangles[i];
 
+                // Only glyphs join runs.
                 if (!glyph(p)) {
                     continue;
                 }
 
+                // Each later triangle against this one.
                 for (std::size_t k = i + 1; k < triangles.size(); ++k) {
                     const Triangle& q = triangles[k];
                     const float shared = std::min(p.bottom, q.bottom) - std::max(p.top, q.top);
                     const float lower = std::min(p.bottom - p.top, q.bottom - q.top) / 2.0f;
 
+                    // Two glyphs sharing over half their height and within kRunGap of each other
+                    // are one run.
                     if (glyph(q) && shared > lower && p.left <= q.right + kRunGap
                         && q.left <= p.right + kRunGap) {
                         run[static_cast<std::size_t>(run_root(static_cast<int>(k)))] =
@@ -971,6 +1037,7 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
                 {std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()}
             );
 
+            // Find each run's left and right edge.
             for (std::size_t i = 0; i < triangles.size(); ++i) {
                 auto& e = run_extent[static_cast<std::size_t>(run_root(static_cast<int>(i)))];
 
@@ -980,10 +1047,12 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
             }
         }
 
+        // Move each triangle by its element's place.
         for (std::size_t i = 0; i < triangles.size(); ++i) {
             const auto& e = extent[static_cast<std::size_t>(root(static_cast<int>(i)))];
             const float mid = (e.first + e.second) / 2.0f;
 
+            // With stretching on, an element across the middle third is a frame round the screen.
             if (m_hud_stretch && e.first < -kMiddle && e.second > kMiddle) {
                 // A frame round the screen. A small part (a glyph, a corner) goes out whole by
                 // where it is, so it keeps its shape; a line of glyphs by where the line is; a
@@ -998,9 +1067,11 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
                     r.first <= r.second ? (r.first + r.second) / 2.0f : (t.left + t.right) / 2.0f;
                 const bool whole = t.right - t.left < kMiddle;
 
+                // Each vertex past kStretchMiddle moves out to its side.
                 for (std::uint32_t k = t.first; k < t.first + 3; ++k) {
                     const float x = whole ? centre : m_vertices[k].x;
 
+                    // Vertices near the middle stay.
                     if (std::abs(x) >= kStretchMiddle) {
                         m_vertices[k].x += x < 0.0f ? -move : move;
                     }
@@ -1009,10 +1080,12 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
                 continue;
             }
 
+            // An element whose middle is in the middle third stays.
             if (std::abs(mid) < kMiddle) {
                 continue;
             }
 
+            // The element moves whole to its side.
             for (std::uint32_t k = triangles[i].first; k < triangles[i].first + 3; ++k) {
                 m_vertices[k].x += mid < 0.0f ? -move : move;
             }
@@ -1026,6 +1099,7 @@ void GifInterpreter::hud_side(int side, bool stretch, int split) {
 }
 
 void GifInterpreter::draw_frame_snapshot() {
+    // With no snapshot of the frame there is nothing to draw.
     if (g_frame_snapshot.texture == 0) {
         return;
     }
@@ -1047,6 +1121,7 @@ void GifInterpreter::draw_frame_snapshot() {
     m_draws.push_back({s, static_cast<std::uint32_t>(m_vertices.size()), 6});
     DirectVertex corners[4]{};
 
+    // The four corners of the screen, with texel coordinates across the snapshot.
     for (int k = 0; k < 4; ++k) {
         DirectVertex& v = corners[k];
         const float x = static_cast<float>(k & 1);
@@ -1072,6 +1147,7 @@ void GifInterpreter::draw_frame_upload(const ImageUpload& upload) {
     int fx = 0;
     int fy = 0;
 
+    // An upload outside the frame is not drawn into it.
     if (!frame_pixel(
             upload.dbp, upload.dbw, static_cast<int>(upload.x), static_cast<int>(upload.y), fx, fy
         )) {
@@ -1086,6 +1162,7 @@ void GifInterpreter::draw_frame_upload(const ImageUpload& upload) {
                                  hash_bytes(upload.data.data(), upload.data.size())
                              ) != g_frame_snapshot.answered.end();
 
+    // With draw dumping on, each frame upload is logged.
     if (g_dump_draws) {
         log::info(
             "frame upload to block {:#x}: frame pixel {},{}, {} (snapshot of {} blocks)",
@@ -1102,6 +1179,7 @@ void GifInterpreter::draw_frame_upload(const ImageUpload& upload) {
     s.textured = true;
     s.snapshot = snapshot;
 
+    // Without a snapshot, the upload is drawn from a texture of its own.
     if (!snapshot) {
         // The transfer itself, as a texture of its own size at its block.
         gs::Tex0 t{};
@@ -1145,9 +1223,11 @@ void GifInterpreter::draw_frame_upload(const ImageUpload& upload) {
     for (std::uint32_t y0 = 0; y0 < upload.height; y0 = (y0 / 32 + 1) * 32) {
         const std::uint32_t y1 = std::min(upload.height, (y0 / 32 + 1) * 32);
 
+        // Walk the upload's columns, one page column at a time.
         for (std::uint32_t x0 = 0; x0 < upload.width; x0 = (x0 / 64 + 1) * 64) {
             const std::uint32_t x1 = std::min(upload.width, (x0 / 64 + 1) * 64);
 
+            // A page outside the frame is not drawn.
             if (!frame_pixel(
                     upload.dbp,
                     upload.dbw,
@@ -1169,16 +1249,19 @@ void GifInterpreter::draw_frame_upload(const ImageUpload& upload) {
             const float us[2] = {static_cast<float>(x0), static_cast<float>(x1)};
             const float vs[2] = {static_cast<float>(y0), static_cast<float>(y1)};
 
+            // The four corners of the run.
             for (int k = 0; k < 4; ++k) {
                 DirectVertex& v = corners[k];
                 const int i = k & 1;
                 const int j = k >> 1;
 
                 v.x = xs[i] / static_cast<float>(m_config.screen_width) * 2.0f - 1.0f;
-                // The draw buffer fills the picture whatever its height (416 lines in a 60 Hz mode).
+                // The draw buffer fills the picture whatever its height (416 lines in a 60 Hz
+                // mode).
                 v.y = 1.0f - ys[j] / static_cast<float>(g_draw_buffer_lines) * 2.0f;
                 v.z = -1.0f;
 
+                // A snapshot is read at the frame's place; the upload's own texture at its own.
                 if (snapshot) {
                     v.s = xs[i] / static_cast<float>(m_config.screen_width);
                     v.t = 1.0f - ys[j] / static_cast<float>(g_draw_buffer_lines);
@@ -1208,10 +1291,12 @@ void GifInterpreter::native_quad(const UiQuad& quad) {
     const bool flat = (quad.flags & kUiFlat) != 0;
     const bool corners = (quad.flags & kUiCorners) != 0;
 
+    // A quad that sets its clamp writes CLAMP_1 first.
     if ((quad.flags & kUiClamp) != 0) {
         write_register(gs::kClamp1, quad.clamp);
     }
 
+    // A textured quad writes its TEX0_1.
     if (!flat) {
         write_register(gs::kTex0_1, quad.tex0);
     }
@@ -1221,10 +1306,12 @@ void GifInterpreter::native_quad(const UiQuad& quad) {
     // unless flat, Gouraud (8) when shaded.
     std::uint64_t prim = sprite ? 0x146 : 0x144;
 
+    // Textured unless flat.
     if (!flat) {
         prim |= 0x110;
     }
 
+    // Gouraud when shaded.
     if ((quad.flags & kUiShaded) != 0) {
         prim |= 0x8;
     }
@@ -1233,11 +1320,12 @@ void GifInterpreter::native_quad(const UiQuad& quad) {
     m_glyph = (quad.flags & kUiGlyph) != 0;
     m_in_native = true;
     // A glyph's top and bottom sit half a texel inside its cell. Its distance field is smooth and
-    // reaches across the cell's edge, so at the very edge it read the next row of the font page: a
-    // descender of the glyph above drew as a short line on top of this one.
+    // reaches across the cell's edge, so at the edge it would read the next row of the font
+    // page, and a descender of the glyph above would show as a short line on top of this one.
     float glyph_top = quad.v[0];
     float glyph_bottom = quad.v[0];
 
+    // Find the top and bottom of the glyph's texel rows.
     for (const auto v : quad.v) {
         glyph_top = std::min(glyph_top, static_cast<float>(v));
         glyph_bottom = std::max(glyph_bottom, static_cast<float>(v));
@@ -1245,7 +1333,9 @@ void GifInterpreter::native_quad(const UiQuad& quad) {
 
     const float glyph_inset = m_glyph && glyph_bottom - glyph_top > 16.0f ? 8.0f : 0.0f;
 
+    // Kick each corner as a vertex.
     for (int i = 0; i < 4; ++i) {
+        // A sprite takes only the first and last corners.
         if (sprite && (i == 1 || i == 2)) {
             continue;
         }
@@ -1269,6 +1359,7 @@ void GifInterpreter::native_quad(const UiQuad& quad) {
 
     m_in_native = false;
 
+    // The glyph flag ends with the quad, and the next primitive's state is its own again.
     if (m_glyph) {
         m_glyph = false;
         m_state_dirty = true;
@@ -1282,8 +1373,11 @@ void GifInterpreter::moby_draw(std::uint64_t value) {
     // its moby after the panel is closed.
     bool aliased = false;
 
+    // Outside a recorded panel, a block a panel was drawn through is that panel.
     if (m_recorded_target == 0 && target != 0) {
+        // Look the block up among the panels' blocks.
         for (const auto& [block, id] : m_panel_alias) {
+            // The first panel drawn through this block is the one.
             if (block == target) {
                 target = id;
                 aliased = true;
@@ -1292,6 +1386,7 @@ void GifInterpreter::moby_draw(std::uint64_t value) {
         }
     }
 
+    // A target off-screen gets its mobys drawn into it.
     if (target != 0) {
         DirectDraw d;
 
@@ -1299,6 +1394,7 @@ void GifInterpreter::moby_draw(std::uint64_t value) {
         d.first = static_cast<std::uint32_t>(m_vertices.size());
         d.mobys = value;
 
+        // A recorded panel's centre is its own; else the context's offset gives it.
         if (m_recorded_target != 0) {
             d.centre_x = m_recorded_centre[0];
             d.centre_y = m_recorded_centre[1];
@@ -1309,7 +1405,9 @@ void GifInterpreter::moby_draw(std::uint64_t value) {
 
         d.clear_depth = true;
 
+        // Depth is cleared unless the latest draw to this target was mobys.
         for (auto it = m_draws.rbegin(); it != m_draws.rend(); ++it) {
+            // The latest draw to the target with anything in it decides.
             if (it->state.target == d.state.target && (it->count != 0 || it->mobys != 0)) {
                 d.clear_depth = it->mobys == 0;
                 break;
@@ -1321,6 +1419,7 @@ void GifInterpreter::moby_draw(std::uint64_t value) {
             m_drawn.push_back(target);
         }
 
+        // The target is noted once among the off-screen ones.
         if (!aliased
             && std::find(m_offscreen.begin(), m_offscreen.end(), target) == m_offscreen.end()) {
             m_offscreen.push_back(target);
@@ -1341,15 +1440,18 @@ void GifInterpreter::moby_draw(std::uint64_t value) {
     }
 }
 
-// ---------------------------------------------------------------------------
+// ---- Frame recorder commands ----
+
 // The frame recorder's commands (docs/port/FRAME_RECORDER.md): drawn from their own native state,
 // in the same draw list as what the stream draws, so one flush keeps their order.
 
 void GifInterpreter::run_splices(std::size_t at) {
+    // Run every recorded command whose place the stream has reached.
     while (m_recording != nullptr && m_next_splice < m_splices.size()
            && m_splices[m_next_splice].offset <= m_splice_base + at) {
         const std::uint32_t index = m_splices[m_next_splice++].command;
 
+        // A command index past the recording is skipped.
         if (index < m_recording->commands.size()) {
             run_command(m_recording->commands[index]);
         }
@@ -1367,6 +1469,7 @@ void GifInterpreter::finish_commands() {
 void GifInterpreter::run_command(const FrameCommand& c) {
     const FrameRecording& r = *m_recording;
 
+    // Each recorded command acts its own way.
     switch (c.op) {
         case FrameOp::World:
             // Split screen: that player's picture goes here, over what the game drew in the view
@@ -1403,12 +1506,14 @@ void GifInterpreter::run_command(const FrameCommand& c) {
             moby_draw(c.value);
             break;
         case FrameOp::UiQuad:
+            // A quad index past the recording is skipped.
             if (c.index < r.ui_quads.size()) {
                 native_quad(r.ui_quads[c.index]);
             }
 
             break;
         case FrameOp::UiItem:
+            // An item index past the recording is skipped.
             if (c.index < r.ui_items.size()) {
                 native_item(r.ui_items[c.index], r.images);
             }
@@ -1416,8 +1521,8 @@ void GifInterpreter::run_command(const FrameCommand& c) {
             break;
         case FrameOp::Fill: {
             // A plain fill neither tests nor writes depth (depth_bits 0); a depth fill
-            // (openrac_frame_fill_depth) tests and writes as its producer asked, at its depth placed
-            // as a residual vertex's would be, so the two compare equal at the same value.
+            // (openrac_frame_fill_depth) tests and writes as its producer asked, at its depth
+            // placed as a residual vertex's would be, so the two compare equal at the same value.
             DirectState s;
             s.blend = Blend::of(c.blend);
             s.depth = c.depth;
@@ -1475,9 +1580,11 @@ void GifInterpreter::run_command(const FrameCommand& c) {
             s.blend = Blend::of(c.blend);
             s.depth_write = false;
 
+            // A value names an image of the recording (1-based); 0 means the snapshot picture.
             if (c.value != 0) {
                 const std::size_t i = static_cast<std::size_t>(c.value - 1);
 
+                // An image that is not there draws nothing.
                 if (i >= r.images.size() || !r.images[i].image) {
                     break;
                 }
@@ -1519,6 +1626,7 @@ void GifInterpreter::run_command(const FrameCommand& c) {
                 break;
             }
 
+            // An effect index past the recording is skipped.
             if (c.index >= r.screen_effects.size()) {
                 break;
             }
@@ -1543,6 +1651,7 @@ void GifInterpreter::run_command(const FrameCommand& c) {
         case FrameOp::Scissor:
             m_recorded_scissor_set = !c.whole;
 
+            // A scissor that is not the whole target is scaled to the target.
             if (!c.whole) {
                 const bool panel = m_recorded_target != 0;
 
@@ -1584,12 +1693,14 @@ void GifInterpreter::native_rect(const FrameCommand& c, const DirectState& given
     // The whole target (a fade, a backdrop) on a target wider than the picture.
     s.whole = c.wide;
 
+    // A new draw starts unless the last one has the same state and vertices to add to.
     if (m_draws.empty() || !(m_draws.back().state == s) || m_draws.back().vertexless()) {
         m_draws.push_back({s, static_cast<std::uint32_t>(m_vertices.size()), 0});
     }
 
     float x0 = 0.0f, y0 = 0.0f, x1 = tw, y1 = th;
 
+    // A rectangle that is not the whole target is scaled to it.
     if (!c.whole) {
         const float kx = (panel ? 1.0f : tw / c.screen_width);
         const float ky = (panel ? 1.0f : th / c.screen_height);
@@ -1604,6 +1715,7 @@ void GifInterpreter::native_rect(const FrameCommand& c, const DirectState& given
     const float xs[2] = {x0, x1};
     const float ys[2] = {y0, y1};
 
+    // The four corners of the rectangle, in clip space.
     for (int i = 0; i < 4; ++i) {
         DirectVertex& v = corners[i];
 
@@ -1665,7 +1777,9 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     const bool glyph = (item.flags & kUiItemGlyph) != 0;
     const UiImage* image = nullptr;
 
+    // A textured item needs its image.
     if (!flat) {
+        // An image index past the list, or an image not there, draws nothing.
         if (item.image >= images.size() || !images[item.image].image) {
             return;
         }
@@ -1691,6 +1805,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     s.depth_write = false;
     s.textured = !flat;
 
+    // A textured item samples its image, coloured by its corners.
     if (image != nullptr) {
         s.texture = m_textures.ui_image(image->hash, *image->image, image->indexed.get());
         s.tcc = true;
@@ -1710,6 +1825,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
         s.clamp_s = !repeat || (u_lo >= 0.0f && u_hi <= iw);
         s.clamp_t = !repeat || (v_lo >= 0.0f && v_hi <= ih);
 
+        // A glyph is drawn from its distance field, smoothed.
         if (glyph) {
             s.field = m_textures.distance_field(s.texture);
             s.distance_field = s.field != s.texture;
@@ -1724,6 +1840,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     const float kx = target != 0 ? 1.0f : tw / std::max(item.screen_width, 1.0f);
     const float ky = target != 0 ? 1.0f : th / std::max(item.screen_height, 1.0f);
 
+    // An item with its own clip has it as its scissor; else the recorder's, else the whole target.
     if ((item.flags & kUiItemClip) != 0) {
         s.scissor = native_clip(item.clip, kx, ky, tw, th);
 
@@ -1741,6 +1858,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
         s.scissor = {0, static_cast<std::uint32_t>(tw) - 1, 0, static_cast<std::uint32_t>(th) - 1};
     }
 
+    // A new draw starts unless the last one has the same state and vertices to add to.
     if (m_draws.empty() || !(m_draws.back().state == s) || m_draws.back().vertexless()) {
         m_draws.push_back({s, static_cast<std::uint32_t>(m_vertices.size()), 0});
     }
@@ -1755,12 +1873,14 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     const float bottom = *std::max_element(item.v, item.v + 4);
     const float inset = glyph && bottom - top > 1.0f ? 0.5f : 0.0f;
 
+    // A new place ends the last one: its items are moved before the new one starts.
     if (item.place != m_place) {
         place_items();
         m_place = item.place;
         m_place_move = item.side * 2.0f / std::max(item.screen_width, 1.0f);
     }
 
+    // On screen, each item of a place is noted for place_items().
     if (m_place != 0 && target == 0) {
         m_place_first.push_back(static_cast<std::uint32_t>(m_vertices.size()));
     }
@@ -1776,6 +1896,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
     };
     DirectVertex corners[4]{};
 
+    // The four corners of the item, in clip space.
     for (int i = 0; i < 4; ++i) {
         DirectVertex& v = corners[i];
 
@@ -1789,16 +1910,19 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
         v.fog = 1.0f;
     }
 
+    // An unshaded item is two triangles each of one colour; a shaded one blends its corners.
     if ((item.flags & kUiItemShaded) == 0) {
         // Unshaded, each triangle takes the colour of its last corner (2, then 3), as the game's
         // quads are drawn.
         DirectVertex first[3] = {corners[0], corners[1], corners[2]};
         DirectVertex second[3] = {corners[1], corners[3], corners[2]};
 
+        // The first triangle takes corner 2's colour.
         for (DirectVertex& v : first) {
             std::memcpy(v.rgba, corners[2].rgba, 4);
         }
 
+        // The second takes corner 3's.
         for (DirectVertex& v : second) {
             std::memcpy(v.rgba, corners[3].rgba, 4);
         }
@@ -1817,6 +1941,7 @@ void GifInterpreter::native_item(const UiItem& item, std::span<const UiImage> im
 // the placement's width, as hud_side moves what lies between two kHudSideMarker markers. Each item
 // is two triangles (six vertices) from its first.
 void GifInterpreter::place_items() {
+    // No place, no items or no move leaves the items where they are.
     if (m_place == 0 || m_place_first.empty() || m_place_move == 0.0f) {
         m_place_first.clear();
         m_place = 0;
@@ -1834,6 +1959,7 @@ void GifInterpreter::place_items() {
 
     items.reserve(m_place_first.size());
 
+    // Find each item's bounding box from its six vertices.
     for (const std::uint32_t first : m_place_first) {
         Element e{
             std::numeric_limits<float>::max(),
@@ -1843,6 +1969,7 @@ void GifInterpreter::place_items() {
             static_cast<int>(items.size())
         };
 
+        // The item's vertices, as far as the list goes.
         for (std::uint32_t k = first; k < first + 6 && k < m_vertices.size(); ++k) {
             e.left = std::min(e.left, m_vertices[k].x);
             e.right = std::max(e.right, m_vertices[k].x);
@@ -1854,6 +1981,7 @@ void GifInterpreter::place_items() {
     }
 
     const auto root = [&](int n) {
+        // Follow the parents to the root, halving the path as it goes.
         while (items[static_cast<std::size_t>(n)].parent != n) {
             auto& parent = items[static_cast<std::size_t>(n)].parent;
 
@@ -1864,11 +1992,14 @@ void GifInterpreter::place_items() {
         return n;
     };
 
+    // Join every two items whose boxes overlap.
     for (std::size_t i = 0; i < items.size(); ++i) {
+        // Each later item against this one.
         for (std::size_t k = i + 1; k < items.size(); ++k) {
             const Element& p = items[i];
             const Element& q = items[k];
 
+            // Overlapping boxes put the two in one element.
             if (p.left <= q.right && q.left <= p.right && p.top <= q.bottom && q.top <= p.bottom) {
                 items[static_cast<std::size_t>(root(static_cast<int>(k)))].parent =
                     root(static_cast<int>(i));
@@ -1880,6 +2011,7 @@ void GifInterpreter::place_items() {
         items.size(), {std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()}
     );
 
+    // Find each element's left and right edge.
     for (std::size_t i = 0; i < items.size(); ++i) {
         auto& e = extent[static_cast<std::size_t>(root(static_cast<int>(i)))];
 
@@ -1887,16 +2019,19 @@ void GifInterpreter::place_items() {
         e.second = std::max(e.second, items[i].right);
     }
 
+    // Move each item by its element's place.
     for (std::size_t i = 0; i < items.size(); ++i) {
         const auto& e = extent[static_cast<std::size_t>(root(static_cast<int>(i)))];
         const float mid = (e.first + e.second) / 2.0f;
 
+        // An element whose middle is in the middle third stays.
         if (std::abs(mid) < kMiddle) {
             continue;
         }
 
         const std::uint32_t first = m_place_first[i];
 
+        // The item's vertices move whole to its side.
         for (std::uint32_t k = first; k < first + 6 && k < m_vertices.size(); ++k) {
             m_vertices[k].x += mid < 0.0f ? -m_place_move : m_place_move;
         }
@@ -1909,6 +2044,7 @@ void GifInterpreter::place_items() {
 // OPENRAC_UI_RESIDUAL: each kind of 2D primitive still drawn from the game's packets (not a native
 // quad), once: what is left to move off the GS packets.
 static void log_residual(const gs::Prim& prim, const gs::Tex0& tex0, bool native) {
+    // Only with OPENRAC_UI_RESIDUAL set, and only for what the packets draw.
     if (native || !env::flag(env::Var::UiResidual)) {
         return;
     }
@@ -1919,6 +2055,7 @@ static void log_residual(const gs::Prim& prim, const gs::Tex0& tex0, bool native
                               | (static_cast<std::uint64_t>(prim.tme) << 4)
                               | (static_cast<std::uint64_t>(prim.tme ? tex0.tbp0 : 0) << 8);
 
+    // Each kind is logged once.
     if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
         return;
     }
@@ -1933,8 +2070,9 @@ static void log_residual(const gs::Prim& prim, const gs::Tex0& tex0, bool native
     );
 }
 
-// OPENRAC_UI_RESIDUAL: where each residual draw lands (its vertex in 12.4, colour and the draws so far),
-// once per distinct place, so a residual kind can be tied to the routine of the game that sent it.
+// OPENRAC_UI_RESIDUAL: where each residual draw lands (its vertex in 12.4, colour and the draws so
+// far), once per distinct place, so a residual kind can be tied to the routine of the game that
+// sent it.
 static void log_residual_vertex(
     const gs::Prim& prim,
     const gs::Tex0& tex0,
@@ -1944,6 +2082,7 @@ static void log_residual_vertex(
     const std::uint8_t* rgba,
     bool native
 ) {
+    // Only with OPENRAC_UI_RESIDUAL set, and only for what the packets draw.
     if (native || !env::flag(env::Var::UiResidual)) {
         return;
     }
@@ -1958,6 +2097,7 @@ static void log_residual_vertex(
                               | (static_cast<std::uint64_t>(x & 0xFFFF) << 24)
                               | (static_cast<std::uint64_t>(y & 0xFFFF) << 40);
 
+    // At most 400 vertices are logged, each once.
     if (seen.size() >= 400 || std::find(seen.begin(), seen.end(), key) != seen.end()) {
         return;
     }
@@ -1989,6 +2129,7 @@ static void log_residual_vertex(
 }
 
 void GifInterpreter::kick(bool draw) {
+    // A drawing kick logs what the packets still draw, when asked.
     if (draw) {
         log_residual(attributes(), context().tex0, m_in_native);
         log_residual_vertex(
@@ -2004,6 +2145,7 @@ void GifInterpreter::kick(bool draw) {
 
     m_queue[m_queued++] = m_current;
 
+    // With draw dumping on, every primitive but sprites is logged.
     if (g_dump_draws && m_prim.kind != gs::PrimKind::Sprite) {
         const gs::Alpha& al = context().alpha;
 
@@ -2043,8 +2185,11 @@ void GifInterpreter::kick(bool draw) {
         );
     }
 
+    // Each primitive kind draws once it has its vertices, and keeps the ones its next primitive
+    // shares.
     switch (m_prim.kind) {
         case gs::PrimKind::Point:
+            // A point needs one vertex.
             if (draw) {
                 emit_point(m_queue[0]);
             }
@@ -2052,7 +2197,9 @@ void GifInterpreter::kick(bool draw) {
             m_queued = 0;
             break;
         case gs::PrimKind::Line:
+            // A line needs two.
             if (m_queued == 2) {
+                // A kick that does not draw only queues the vertex.
                 if (draw) {
                     emit_line(m_queue[0], m_queue[1]);
                 }
@@ -2062,7 +2209,9 @@ void GifInterpreter::kick(bool draw) {
 
             break;
         case gs::PrimKind::LineStrip:
+            // A line strip needs two; the last carries on.
             if (m_queued == 2) {
+                // A kick that does not draw only queues the vertex.
                 if (draw) {
                     emit_line(m_queue[0], m_queue[1]);
                 }
@@ -2073,7 +2222,9 @@ void GifInterpreter::kick(bool draw) {
 
             break;
         case gs::PrimKind::Triangle:
+            // A triangle needs three.
             if (m_queued == 3) {
+                // A kick that does not draw only queues the vertex.
                 if (draw) {
                     emit_triangle(m_queue[0], m_queue[1], m_queue[2], m_queue[2]);
                 }
@@ -2083,8 +2234,11 @@ void GifInterpreter::kick(bool draw) {
 
             break;
         case gs::PrimKind::TriangleStrip:
+            // A strip needs three; the last two carry on.
             if (m_queued == 3) {
+                // A kick that does not draw only queues the vertex.
                 if (draw) {
+                    // The strip's first triangle notes where it starts.
                     if (m_strip_triangles == 0) {
                         m_strip_first = m_queue[0];
                         m_strip_begin = m_vertices.size();
@@ -2092,6 +2246,7 @@ void GifInterpreter::kick(bool draw) {
 
                     emit_triangle(m_queue[0], m_queue[1], m_queue[2], m_queue[2]);
 
+                    // With its second triangle, the strip may be a rectangle.
                     if (++m_strip_triangles == 2) {
                         note_strip_rect(m_queue[2]);
                     }
@@ -2104,7 +2259,9 @@ void GifInterpreter::kick(bool draw) {
 
             break;
         case gs::PrimKind::TriangleFan:
+            // A fan needs three; the first and the last carry on.
             if (m_queued == 3) {
+                // A kick that does not draw only queues the vertex.
                 if (draw) {
                     emit_triangle(m_queue[0], m_queue[1], m_queue[2], m_queue[2]);
                 }
@@ -2115,7 +2272,9 @@ void GifInterpreter::kick(bool draw) {
 
             break;
         case gs::PrimKind::Sprite:
+            // A sprite needs two corners.
             if (m_queued == 2) {
+                // A kick that does not draw only queues the vertex.
                 if (draw) {
                     emit_sprite(m_queue[0], m_queue[1]);
                 }
@@ -2131,12 +2290,14 @@ void GifInterpreter::kick(bool draw) {
 }
 
 std::uint32_t GifInterpreter::sampled_target(std::uint32_t tbp) const {
+    // A block drawn into off-screen is that target.
     if (std::find(m_offscreen.begin(), m_offscreen.end(), tbp) != m_offscreen.end()) {
         return tbp;
     }
 
     // A texture at the GS block a recorded panel was drawn through is that panel.
     for (const auto& [block, id] : m_panel_alias) {
+        // The first alias of the block wins.
         if (block == tbp) {
             return id;
         }
@@ -2194,6 +2355,7 @@ void GifInterpreter::overwritten(
     std::erase(m_drawn, dbp);
     static log::Capped told(100);
 
+    // Logged at most 100 times, and only with verbose logging.
     if (m_offscreen.size() != targets && log::verbose_on() && told()) {
         log::verbose(
             "2D: a transfer to block {:#x} took {} off-screen target(s) back as texture memory",
@@ -2208,6 +2370,7 @@ void GifInterpreter::clut_load(const gs::Tex0& t) {
     // the one kept there, then keep it.
     bool load = false;
 
+    // CLD decides whether the CLUT loads and where CBP is kept (documented).
     switch (t.cld) {
         case 1:
             load = true;
@@ -2241,11 +2404,13 @@ void GifInterpreter::note_texture_kind(std::uint32_t tbp, std::uint8_t psm, Text
     // and as what. A texture drawn as itself the first time is what is expected, and not logged.
     const auto [at, added] = m_texture_kind.try_emplace(tbp, kind);
 
+    // A first texture drawn as itself, or a kind that did not change, is not logged.
     if (added ? kind == TextureKind::Texture : at->second == kind) {
         return;
     }
 
     const auto name = [](TextureKind k) {
+        // Each kind's name in the log.
         switch (k) {
             case TextureKind::Texture:
                 return "its texture";
@@ -2261,6 +2426,7 @@ void GifInterpreter::note_texture_kind(std::uint32_t tbp, std::uint8_t psm, Text
     };
     static log::Capped told(400);
 
+    // Logged at most 400 times, and only with verbose logging.
     if (log::verbose_on() && told()) {
         log::verbose(
             "2D: the texture at block {:#x} (psm {:#x}) draws as {}{}{}",
@@ -2283,7 +2449,9 @@ bool GifInterpreter::frame_source(std::uint32_t tbp, int& x, int& y) const {
         return false;
     }
 
+    // A copy out of the frame places the texture where it was copied from.
     for (const FrameCopy& f : m_frame_copies) {
+        // The copy made to this block.
         if (f.dbp == tbp) {
             x = f.x;
             y = f.y;
@@ -2291,10 +2459,11 @@ bool GifInterpreter::frame_source(std::uint32_t tbp, int& x, int& y) const {
         }
     }
 
+    // Then a block inside a frame buffer, on a page row start, is that row of the frame.
     for (const FrameBuffer& f : m_frame_buffers) {
-        // Only the buffers the frame is in now (a mode change moves the draw buffer: where it was is
-        // texture memory again), and only the lines the frame fills: the game keeps textures in the
-        // pages under a 448-line draw buffer, and those drew as the frame.
+        // Only the buffers the frame is in now (a mode change moves the draw buffer: where it was
+        // is texture memory again), and only the lines the frame fills: the game keeps textures in
+        // the pages under a 448-line draw buffer, and those would draw as the frame.
         if (f.block != m_config.display_block && f.block != g_draw_buffer_block) {
             continue;
         }
@@ -2306,6 +2475,7 @@ bool GifInterpreter::frame_source(std::uint32_t tbp, int& x, int& y) const {
         // a texture that starts on one of its page rows is the frame from that row down.
         const std::uint32_t row = std::max<std::uint32_t>(f.width, 1) * 32;
 
+        // A block on the start of a page row inside the lines the frame fills.
         if (tbp >= f.block && tbp < f.block + row * rows && (tbp - f.block) % row == 0) {
             x = 0;
             y = static_cast<int>((tbp - f.block) / row * 32);
@@ -2326,6 +2496,7 @@ void GifInterpreter::screen_position(const GsVertex& v, float& x, float& y) cons
     const float ofx = static_cast<float>(c.xyoffset.ofx) / 16.0f;
     const float ofy = static_cast<float>(c.xyoffset.ofy) / 16.0f;
 
+    // Off-screen, the target's pixels are its own.
     if (offscreen_target() != 0) {
         // An off-screen target keeps its own pixels (convert maps them onto its square).
         x = static_cast<float>(v.x) / 16.0f - ofx;
@@ -2341,10 +2512,12 @@ void GifInterpreter::screen_position(const GsVertex& v, float& x, float& y) cons
     x = static_cast<float>(v.x) / 16.0f - ofx;
     y = static_cast<float>(v.y) / 16.0f - ofy;
 
+    // A buffer 64 to 1024 pixels wide is scaled to the screen; other offsets are left as they are.
     if (width >= 64.0f && width <= 1024.0f) {
         x *= sw / width;
     }
 
+    // The same for a buffer 64 to 1024 lines tall.
     if (height >= 64.0f && height <= 1024.0f) {
         y *= sh / height;
     }
@@ -2378,6 +2551,7 @@ DirectVertex GifInterpreter::convert(const GsVertex& v) const {
     int frame_x = 0;
     int frame_y = 0;
 
+    // A texel of an off-screen target maps onto the target's square.
     if (attributes().tme && sampled_target(c.tex0.tbp0) != 0) {
         // A texel of an off-screen target: its pixel, over the target's square (first row on top,
         // as it was drawn).
@@ -2429,6 +2603,7 @@ DirectVertex GifInterpreter::convert(const GsVertex& v) const {
 }
 
 void GifInterpreter::ensure_draw() {
+    // The state is worked out again only after a register that changes it.
     if (m_state_dirty) {
         const gs::Prim& p = attributes();
         const Context& c = context();
@@ -2454,6 +2629,7 @@ void GifInterpreter::ensure_draw() {
                     return a.first == block;
                 });
 
+            // A new alias is added; an old one is pointed at this panel.
             if (at == m_panel_alias.end()) {
                 m_panel_alias.emplace_back(block, m_recorded_target);
             } else {
@@ -2467,6 +2643,7 @@ void GifInterpreter::ensure_draw() {
         s.frame_source = s.source == 0 && s.textured && is_colour_format(c.tex0.psm)
                          && frame_source(c.tex0.tbp0, frame_x, frame_y);
 
+        // A texture that is a target or part of the frame takes its sampling from TEX0 and TEX1.
         if (s.source != 0 || s.frame_source) {
             s.tcc = c.tex0.tcc;
             s.combine = static_cast<TextureCombine>(c.tex0.tfx);
@@ -2475,7 +2652,8 @@ void GifInterpreter::ensure_draw() {
             s.clamp_s = true;
             s.clamp_t = true;
         } else if (s.textured) {
-            // Unblended draws can use RGB under zero alpha, so only active blending permits filtering.
+            // Unblended draws can use RGB under zero alpha, so only active blending permits
+            // filtering.
             const gs::Alpha* dump_blend = p.abe ? &c.alpha : nullptr;
 
             s.texture = m_textures.resolve(c.tex0, m_texa, dump_blend, c.clamp);
@@ -2500,6 +2678,7 @@ void GifInterpreter::ensure_draw() {
             s.linear_mag = c.tex1.mmag;
             s.linear_min = c.tex1.mmin == 1 || c.tex1.mmin == 4 || c.tex1.mmin == 5;
 
+            // A distance field is always read smoothly.
             if (s.distance_field) {
                 s.linear_mag = true;
                 s.linear_min = true;
@@ -2512,6 +2691,7 @@ void GifInterpreter::ensure_draw() {
             s.clamp_t = c.clamp.wmt != gs::Wrap::Repeat || m_within_t;
         }
 
+        // With ABE set, the context's ALPHA gives the blend.
         if (p.abe) {
             s.blend = blend_from_gs(c.alpha);
         }
@@ -2533,12 +2713,14 @@ void GifInterpreter::ensure_draw() {
         // the placeholder's 0) and is drawn.
         const bool show_missing = env::flag(env::Var::ShowMissing);
 
+        // A missing texture writes nothing, unless OPENRAC_SHOW_MISSING asks to see it.
         if (s.textured && s.source == 0 && !s.frame_source && s.texture == m_textures.placeholder()
             && !show_missing) {
             s.colour_writes = 0;
             s.depth_write = false;
         }
 
+        // What each textured draw's texture turned out to be is noted for the log.
         if (s.textured) {
             note_texture_kind(
                 c.tex0.tbp0,
@@ -2582,6 +2764,7 @@ void GifInterpreter::ensure_draw() {
         }
         s.fog = p.fge;
 
+        // Fogged draws take the FOGCOL colour.
         if (s.fog) {
             s.fog_colour = m_fog_colour;
         }
@@ -2592,18 +2775,20 @@ void GifInterpreter::ensure_draw() {
 
     // An off-screen target is one once something is drawn into it, not when FRAME merely names it:
     // the game sets FRAME to blocks it then uploads textures to (its register sets name a panel's
-    // target whether or not that panel is drawn), and a block taken for a target made every texture
-    // the game put there later draw as that target, blank.
+    // target whether or not that panel is drawn), and a block taken for a target would make every
+    // texture the game put there later draw as that target, blank.
     if (m_state.target != 0
         && std::find(m_drawn.begin(), m_drawn.end(), m_state.target) == m_drawn.end()) {
         m_drawn.push_back(m_state.target);
     }
 
+    // A target is noted once among the off-screen ones, and logged.
     if (m_state.target != 0
         && std::find(m_offscreen.begin(), m_offscreen.end(), m_state.target) == m_offscreen.end()) {
         m_offscreen.push_back(m_state.target);
         static log::Capped told(100);
 
+        // Logged at most 100 times, and only with verbose logging.
         if (log::verbose_on() && told()) {
             log::verbose(
                 "2D: drawn off-screen into block {:#x} (FRAME width {})",
@@ -2613,6 +2798,7 @@ void GifInterpreter::ensure_draw() {
         }
     }
 
+    // A new draw starts unless the last one has the same state and vertices to add to.
     if (m_draws.empty() || !(m_draws.back().state == m_state) || m_draws.back().vertexless()) {
         m_draws.push_back({m_state, static_cast<std::uint32_t>(m_vertices.size()), 0});
     }
@@ -2625,13 +2811,14 @@ bool GifInterpreter::covers_no_pixel(std::initializer_list<const GsVertex*> corn
     // its 2D edges half a pixel before a pixel's sample (the -8 in its 12.4 positions), so a
     // sprite moved just past the screen's last column (the HUD's air meter slid away, from 511.5
     // on) covers no sample and the chip draws nothing; drawn bigger than the chip's picture, the
-    // half pixel up to the screen's edge is a line of window pixels of its own, and GL filled it:
-    // a line where the meter had gone.
+    // half pixel up to the screen's edge is a line of window pixels of its own, which GL would
+    // fill: a line where the meter has gone.
     const Context& c = context();
     const std::int64_t ofx = c.xyoffset.ofx;
     const std::int64_t ofy = c.xyoffset.ofy;
     std::int64_t x_lo = INT64_MAX, x_hi = INT64_MIN, y_lo = INT64_MAX, y_hi = INT64_MIN;
 
+    // The corners' box, relative to the offset.
     for (const GsVertex* v : corners) {
         const std::int64_t x = static_cast<std::int64_t>(v->x) - ofx;
         const std::int64_t y = static_cast<std::int64_t>(v->y) - ofy;
@@ -2652,6 +2839,7 @@ bool GifInterpreter::covers_no_pixel(std::initializer_list<const GsVertex*> corn
     // past the television's, and the part of a pixel the target has beyond it shows no more of it.
     const std::int64_t width = 2 * (2048 - ofx / 16);
 
+    // On a wide target with the HUD at its sides, a whole-width scissor reaches past the picture.
     if (m_wide_2d && !m_picture && m_picture_scale_x > 0.0f && m_picture_scale_x < 1.0f
         && offscreen_target() == 0 && width >= 64 && width <= 1024 && sx0 <= 0
         && sx1 + 1 >= width) {
@@ -2682,16 +2870,19 @@ void GifInterpreter::note_texel_span(std::initializer_list<const GsVertex*> corn
     bool within_s = false;
     bool within_t = false;
 
+    // Only a textured primitive can stay within one copy of its texture.
     if (attributes().tme) {
         const Context& c = context();
         const float w = static_cast<float>(c.tex0.width());
         const float h = static_cast<float>(c.tex0.height());
         float s_lo = INFINITY, s_hi = -INFINITY, t_lo = INFINITY, t_hi = -INFINITY;
 
+        // Find the range of S and T the corners cover, in texture widths.
         for (const GsVertex* v : corners) {
             float s = 0.0f;
             float t = 0.0f;
 
+            // ST from UV in 16ths of a texel, or from STQ by Q.
             if (attributes().fst) {
                 s = static_cast<float>(v->u) / 16.0f / w;
                 t = static_cast<float>(v->v) / 16.0f / h;
@@ -2713,10 +2904,12 @@ void GifInterpreter::note_texel_span(std::initializer_list<const GsVertex*> corn
         within_t = t_lo >= 0.0f && t_hi <= 1.0f;
     }
 
+    // A change matters only to a texture that repeats.
     if (within_s != m_within_s || within_t != m_within_t) {
         m_within_s = within_s;
         m_within_t = within_t;
 
+        // Only a repeating texture changes how it is sampled.
         if (context().clamp.wms == gs::Wrap::Repeat || context().clamp.wmt == gs::Wrap::Repeat) {
             m_state_dirty = true;
         }
@@ -2726,6 +2919,7 @@ void GifInterpreter::note_texel_span(std::initializer_list<const GsVertex*> corn
 void GifInterpreter::emit_triangle(
     const GsVertex& a, const GsVertex& b, const GsVertex& c, const GsVertex& colour_from
 ) {
+    // A triangle that covers no pixel of the chip is not drawn.
     if (covers_no_pixel({&a, &b, &c})) {
         return;
     }
@@ -2734,6 +2928,7 @@ void GifInterpreter::emit_triangle(
     ensure_draw();
     DirectVertex v[3] = {convert(a), convert(b), convert(c)};
 
+    // Without IIP the triangle is flat shaded.
     if (!attributes().iip) {
         // Flat shading: the colour of the vertex that completed the primitive.
         for (DirectVertex& x : v) {
@@ -2758,10 +2953,13 @@ void GifInterpreter::append_vertices(std::span<const DirectVertex> vertices) {
 
     m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());
 
+    // A texture whose picture is smaller than the draw's texture scales its coordinates.
     if (texture) {
         const auto [s, t] = m_textures.uv_scale(texture);
 
+        // A scale of 1 needs no change.
         if (s != 1.0f || t != 1.0f) {
+            // Scale the coordinates of the vertices added here.
             for (std::size_t i = first; i < m_vertices.size(); ++i) {
                 m_vertices[i].s *= s;
                 m_vertices[i].t *= t;
@@ -2773,6 +2971,7 @@ void GifInterpreter::append_vertices(std::span<const DirectVertex> vertices) {
 }
 
 void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
+    // With draw dumping on, each sprite is logged.
     if (g_dump_draws) {
         const gs::Alpha& al = context().alpha;
         const gs::Scissor& sc = context().scissor;
@@ -2816,12 +3015,13 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
         );
     }
 
+    // A sprite that covers no pixel of the chip is not drawn.
     if (covers_no_pixel({&a, &b})) {
         return;
     }
 
-    // An untextured sprite as tall as a whole-frame scissor fills the frame (a clear, in strips, or a
-    // full-screen fade). The game draws those before its world; the port's world renderers draw
+    // An untextured sprite as tall as a whole-frame scissor fills the frame (a clear, in strips, or
+    // a full-screen fade). The game draws those before its world; the port's world renderers draw
     // before the 2D path, which would put the fill on top. The frame is cleared by the renderer,
     // so fills are left out until the direct path is ordered with the world buckets. A sprite
     // clipped to a smaller scissor is an ordinary rectangle and is drawn, and so is one blended
@@ -2855,20 +3055,22 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
         const std::int64_t height =
             std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16;
 
+        // A plain fill of the whole scissor is the game's clear, not drawn.
         if (scissor_height >= kFrameFillLines && height + 2 >= scissor_height) {
             return;
         }
     }
 
-    // The copy of the finished draw buffer into the display buffer, in strips: stretched in the menus,
-    // 1:1 between borders in play. The picture already is that frame (both buffers map onto it by
-    // their sizes), so drawing the copy would only shrink it into the middle of itself.
+    // The copy of the finished draw buffer into the display buffer, in strips: stretched in the
+    // menus, 1:1 between borders in play. The picture already is that frame (both buffers map onto
+    // it by their sizes), so drawing the copy would only shrink it into the middle of itself.
     // The same for a copy of the draw buffer onto itself in strips, which the game makes in its
     // 448-line (60 Hz) mode: the picture already holds it, and the pool has no texture for it,
-    // so drawn it laid stripes of stale texels over the world. A movie's picture put in the draw
-    // buffer (frontend::upload_picture) is not the frame: its strips are drawn.
+    // so drawn it would lay stripes of stale texels over the world. A movie's picture put in the
+    // draw buffer (frontend::upload_picture) is not the frame: its strips are drawn.
     const std::uint32_t target = context().frame.fbp * 32;
 
+    // A copy of the draw buffer to the display buffer, or onto itself, is the frame already.
     if (attributes().tme && context().tex0.tbp0 == g_draw_buffer_block
         && !m_textures.picture_at(context().tex0.tbp0)
         && (target == m_config.display_block || target == g_draw_buffer_block)
@@ -2884,24 +3086,27 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
     DirectVertex p = convert(a);
     DirectVertex q = convert(b);
 
+    // A plain fill on screen goes on to the screen's edge it reaches.
     if (!attributes().tme && offscreen_target() == 0) {
         // A plain fill that covers the screen's last column or line (the chip fills a pixel from
         // ceil(x0) to ceil(x1) - 1) goes on to the screen's edge. The game's fills and fades run
-        // from -0.5 to 511.5; drawn there, the last half pixel of the right and bottom was never
-        // filled, and a fade left the old picture showing in a line along them (before the
-        // captions on black). Only those edges move, so nothing inside the screen shifts. A fill
-        // wholly past the edge stays where it is: with "HUD: Edges" the Suck Cannon's tube is
-        // drawn there, and pulled to the edge its fill had no width.
+        // from -0.5 to 511.5; drawn there, the last half pixel of the right and bottom would never
+        // be filled, and a fade would leave the old picture showing in a line along them. Only
+        // those edges move, so nothing inside the screen shifts. A fill wholly past the edge stays
+        // where it is: with "HUD: Edges" the Suck Cannon's tube is drawn there, and pulled to the
+        // edge its fill would have no width.
         const std::int64_t ofx = context().xyoffset.ofx;
         const std::int64_t ofy = context().xyoffset.ofy;
         const std::int64_t width = 2 * (2048 - ofx / 16);
         const std::int64_t height = 2 * (2048 - ofy / 16);
 
         auto to_edge = [&](GsVertex v) {
+            // A corner on the last column moves to the edge.
             if (ceil16(static_cast<std::int64_t>(v.x) - ofx) == width) {
                 v.x = static_cast<decltype(v.x)>(ofx + width * 16);
             }
 
+            // A corner on the last line moves to the edge.
             if (ceil16(static_cast<std::int64_t>(v.y) - ofy) == height) {
                 v.y = static_cast<decltype(v.y)>(ofy + height * 16);
             }
@@ -2923,6 +3128,7 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
     const float t1 = q.t / q.q;
     DirectVertex corners[4];
 
+    // Every corner starts from the second vertex's depth, colour and fog.
     for (int i = 0; i < 4; ++i) {
         corners[i] = q;
         corners[i].q = 1.0f;
@@ -2949,11 +3155,11 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
 
 // The bevelled frame the games draw behind their text boxes (rac1's DrawUIFrame) is seven flat
 // rectangles of one colour (each a strip of two triangles): the box, then on each side three bars
-// that grow 1, 2 and 4 pixels outward and 1, 2 and 4 pixels shorter. At the window's size each step is several pixels wide.
-// When the newest seven sprites are exactly that, they are replaced by one rectangle, the bars'
-// outer edges and the box's height, whose corners are quarter circles of the bevel's 4 pixels.
-// A flat strip of two triangles that is an axis-aligned rectangle (corners 0 and 3 opposite) goes
-// on the list of the last rectangles; `last` is the strip's fourth vertex.
+// that grow 1, 2 and 4 pixels outward and 1, 2 and 4 pixels shorter. At the window's size each step
+// is several pixels wide. When the newest seven sprites are exactly that, they are replaced by one
+// rectangle, the bars' outer edges and the box's height, whose corners are quarter circles of the
+// bevel's 4 pixels. A flat strip of two triangles that is an axis-aligned rectangle (corners 0 and
+// 3 opposite) goes on the list of the last rectangles; `last` is the strip's fourth vertex.
 void GifInterpreter::note_strip_rect(const GsVertex& last) {
     const GsVertex& first = m_strip_first;
 
@@ -2962,17 +3168,20 @@ void GifInterpreter::note_strip_rect(const GsVertex& last) {
                            && m_queue[0].y == first.y && m_queue[1].x == first.x
                            && m_queue[1].y == last.y;
 
+    // Anything but a flat rectangle ends the run.
     if (!rectangle) {
         m_flat_sprites.clear();
         return;
     }
 
+    // A rectangle that does not follow the last one's vertices starts a new run.
     if (!m_flat_sprites.empty() && m_flat_sprites.back().end != m_strip_begin) {
         m_flat_sprites.clear();
     }
 
     m_flat_sprites.push_back({first, last, m_strip_begin, m_vertices.size()});
 
+    // Only the last seven rectangles are kept.
     if (m_flat_sprites.size() > 7) {
         m_flat_sprites.erase(m_flat_sprites.begin());
     }
@@ -2986,6 +3195,7 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
     constexpr std::int64_t kBevel = 4 * kPixel;
     constexpr int kArcSteps = 8;
 
+    // A frame takes seven rectangles in one draw.
     if (m_flat_sprites.size() < kSprites || m_draws.empty()) {
         return;
     }
@@ -2994,6 +3204,7 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
     const DirectDraw& draw = m_draws.back();
     const std::size_t first = run[0].begin;
 
+    // The seven rectangles must be the last vertices of the last draw.
     if (first < draw.first || draw.first + draw.count != m_vertices.size()
         || run[kSprites - 1].end != m_vertices.size()) {
         return;
@@ -3004,11 +3215,13 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
     const auto x1 = static_cast<std::int64_t>(run[0].b.x);
     const auto y1 = static_cast<std::int64_t>(run[0].b.y);
 
+    // A box too small for two bevels is not a frame.
     if (y1 - y0 < 2 * kBevel || x1 - x0 < 2 * kBevel) {
         return;
     }
 
-    // Bars: inset along the box's edge, and where they run across it (from the outer to the inner x).
+    // Bars: inset along the box's edge, and where they run across it (from the outer to the inner
+    // x).
     struct Bar {
         std::int64_t inset, from, to;
     };
@@ -3022,10 +3235,12 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
         {4 * kPixel, x1 + 3 * kPixel, x1 + 4 * kPixel},
     };
 
+    // Each of the six bars must sit where a frame's stepped corner puts it.
     for (std::size_t i = 0; i < 6; ++i) {
         const GsVertex& a = run[i + 1].a;
         const GsVertex& b = run[i + 1].b;
 
+        // A bar out of place means this is no frame.
         if (static_cast<std::int64_t>(a.y) != y0 + bars[i].inset
             || static_cast<std::int64_t>(b.y) != y1 - bars[i].inset
             || static_cast<std::int64_t>(a.x) != bars[i].from
@@ -3034,7 +3249,9 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
         }
     }
 
+    // All seven share the last vertex's depth and colour.
     for (std::size_t i = 0; i < kSprites; ++i) {
+        // A rectangle of another depth or colour means this is no frame.
         if (run[i].b.z != last.z || std::memcmp(run[i].b.rgba, last.rgba, 4) != 0) {
             return;
         }
@@ -3057,10 +3274,12 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
         {right - radius, bottom - radius},  // bottom right
     };
 
+    // Each of the four corners is an arc of kArcSteps steps.
     for (int corner = 0; corner < 4; ++corner) {
         // Counter-clockwise on the screen, starting up and turning left from the top right.
         const double start = (pi / 2.0) * corner;
 
+        // The points along the arc.
         for (int step = 0; step <= kArcSteps; ++step) {
             const double angle = start + (pi / 2.0) * step / kArcSteps;
             GsVertex v = last;
@@ -3086,6 +3305,7 @@ void GifInterpreter::round_ui_frame(const GsVertex& last) {
     std::vector<DirectVertex> fan;
     const DirectVertex middle = convert(centre);
 
+    // One triangle from the centre to each pair of neighbouring points on the ring.
     for (std::size_t i = 0; i < ring.size(); ++i) {
         fan.push_back(middle);
         fan.push_back(convert(ring[i]));
@@ -3110,6 +3330,7 @@ void GifInterpreter::emit_line(const GsVertex& a, const GsVertex& b) {
     float ny = bx - ax;
     const float length = std::sqrt(nx * nx + ny * ny);
 
+    // A line of some length gets a normal half a pixel long; one of no length gets a fixed one.
     if (length > 0.0f) {
         nx = nx / length * 0.5f;
         ny = ny / length * 0.5f;
@@ -3123,6 +3344,7 @@ void GifInterpreter::emit_line(const GsVertex& a, const GsVertex& b) {
     DirectVertex p = convert(a);
     DirectVertex q = convert(b);
 
+    // Without IIP the line takes its second vertex's colour.
     if (!attributes().iip) {
         std::memcpy(p.rgba, q.rgba, 4);
     }
@@ -3154,8 +3376,7 @@ void GifInterpreter::emit_point(const GsVertex& a) {
     emit_quad(corners);
 }
 
-// ---------------------------------------------------------------------------
-// DirectRenderer
+// ---- DirectRenderer ----
 
 Blend blend_from_gs(const gs::Alpha& alpha) {
     auto coefficient = [&](std::uint8_t which, std::int8_t& k, std::uint8_t& m) {
@@ -3179,6 +3400,7 @@ Blend blend_from_gs(const gs::Alpha& alpha) {
 AlphaTest alpha_test_from_gs(const gs::Test& test) {
     AlphaTest out;
 
+    // The alpha test is read only when ATE is set.
     if (test.ate) {
         out.compare = static_cast<Compare>(test.atst);
         out.reference = test.aref;
@@ -3193,6 +3415,7 @@ DepthTest depth_test_from_gs(const gs::Test& test) {
 
     out.enabled = test.zte;
 
+    // Each of the chip's depth tests has its GL compare.
     switch (test.ztst) {
         case gs::DepthTest::Never:
             out.compare = DepthCompare::Never;
@@ -3223,6 +3446,7 @@ GlBlend translate_blend(const Blend& blend) {
     GLenum factor = GL_SRC_ALPHA;
     GLenum one_minus = GL_ONE_MINUS_SRC_ALPHA;
 
+    // The weight picks GL's factor: the source's alpha, the destination's, or the constant.
     if (blend.weight == BlendWeight::DestinationAlpha) {
         factor = GL_DST_ALPHA;
         one_minus = GL_ONE_MINUS_DST_ALPHA;
@@ -3236,6 +3460,8 @@ GlBlend translate_blend(const Blend& blend) {
     auto term = [&](int k, int m, GLenum& f, int& sign) {
         sign = 1;
 
+        // A coefficient of 0, (w), (1 - w) or (-w) maps onto one GL factor; anything else is
+        // approximated.
         if (k == 0) {
             f = m != 0 ? GL_ONE : GL_ZERO;
         } else if (k == 1 && m == 0) {
@@ -3287,6 +3513,7 @@ GlBlend translate_blend(const Blend& blend) {
         out.source_scale = SourceScale::Over;
     }
 
+    // The signs of the two terms pick GL's equation.
     if (src_sign > 0 && dst_sign > 0) {
         out.equation = GL_FUNC_ADD;
     } else if (src_sign < 0 && dst_sign > 0) {
@@ -3306,6 +3533,7 @@ GlBlend translate_blend(const Blend& blend) {
 namespace {
 
 GLenum depth_func(DepthCompare test) {
+    // Each compare has its GL function.
     switch (test) {
         case DepthCompare::Never:
             return GL_NEVER;
@@ -3335,11 +3563,13 @@ bool DirectRenderer::init(RenderState& state, std::string& error) {
 
     masked.insert(masked.find('\n') + 1, "#define OPENRAC_SAMPLE_MASK 1\n");
 
+    // Both programs must build: one plain, one that writes the sample mask.
     if (!m_shader.build("direct", shaders::direct_vert, shaders::direct_frag, error)
         || !m_shader_masked.build("direct masked", shaders::direct_vert, masked, error)) {
         return false;
     }
 
+    // Look up the uniforms of both programs.
     for (int k = 0; k < 2; ++k) {
         const Shader& p = k == 0 ? m_shader : m_shader_masked;
         Uniforms& u = m_program_uniforms[static_cast<std::size_t>(k)];
@@ -3395,6 +3625,7 @@ bool DirectRenderer::init(RenderState& state, std::string& error) {
 
     glGenSamplers(16, m_samplers.data());
 
+    // One sampler for each mix of linear magnify, linear minify, clamp S and clamp T.
     for (int i = 0; i < 16; ++i) {
         const bool linear_mag = (i & 1) != 0;
         const bool linear_min = (i & 2) != 0;
@@ -3430,16 +3661,19 @@ void DirectRenderer::release() {
     m_shader.release();
     m_shader_masked.release();
 
+    // Free each GL object that was made.
     if (m_vbo != 0) {
         glDeleteBuffers(1, &m_vbo);
         m_vbo = 0;
     }
 
+    // Free each GL object that was made.
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;
     }
 
+    // Free each GL object that was made.
     if (m_frame_copy != 0) {
         glDeleteTextures(1, &m_frame_copy);
         m_frame_copy = 0;
@@ -3447,6 +3681,7 @@ void DirectRenderer::release() {
 
     release_offscreen();
 
+    // Free every kept picture's texture.
     for (auto& [id, p] : m_pictures) {
         (void)id;
         glDeleteTextures(1, &p.texture);
@@ -3455,6 +3690,7 @@ void DirectRenderer::release() {
     m_pictures.clear();
     m_screen_effects.release();
 
+    // The samplers were made together and are freed together.
     if (m_samplers[0] != 0) {
         glDeleteSamplers(16, m_samplers.data());
         m_samplers.fill(0);
@@ -3467,6 +3703,7 @@ bool DirectRenderer::submit(std::span<const std::uint8_t> packets) {
     const bool ok =
         m_input == Input::Vif ? m_interpreter->vif(packets) : m_interpreter->gif(packets);
 
+    // A new error is logged once; the same error again is not.
     if (!ok && m_interpreter->error() != m_last_error) {
         m_last_error = m_interpreter->error();
         log::warn("{}: {}", name(), m_last_error);
@@ -3495,6 +3732,7 @@ void DirectRenderer::prepare(const FrameInput& input, RenderState& state) {
         input.splices.subspan(std::min(input.splices_before_world, input.splices.size()));
     m_nothing = packets.empty() && m_interpreter->draws().empty() && after_world.empty();
 
+    // Nothing to draw this frame.
     if (m_nothing) {
         return;
     }
@@ -3550,6 +3788,7 @@ bool DirectRenderer::reads_frame_depth() const {
     // Until a draw changes the frame's depth, it holds only the world's.
     bool world_depth = true;
 
+    // Walk the draws in order, following what the frame's depth holds.
     for (const DirectDraw& d : m_interpreter->draws()) {
         // Draws into a panel neither read nor change the frame's depth.
         if (d.state.target != 0) {
@@ -3576,11 +3815,13 @@ bool DirectRenderer::reads_frame_depth() const {
 }
 
 void DirectRenderer::render(const FrameInput& input, RenderState& state) {
+    // A renderer not prepared this frame prepares itself now.
     if (!std::exchange(m_prepared, false)) {
         prepare(input, state);
         m_prepared = false;
     }
 
+    // Nothing to draw this frame.
     if (m_nothing) {
         return;
     }
@@ -3592,6 +3833,7 @@ void DirectRenderer::render(const FrameInput& input, RenderState& state) {
 }
 
 void DirectRenderer::release_offscreen() {
+    // Free every off-screen target's GL objects.
     for (auto& [block, o] : m_offscreen_targets) {
         (void)block;
         glDeleteFramebuffers(1, &o.framebuffer);
@@ -3611,6 +3853,7 @@ void DirectRenderer::fit_offscreen(int frame_height) {
         std::clamp((frame_height + kChipRows - 1) / kChipRows, kOffscreenScale, kOffscreenMaxScale);
     const int side = kOffscreenPixels * scale;
 
+    // A new side makes every target again at the next use.
     if (side != m_offscreen_side) {
         release_offscreen();
         m_offscreen_side = side;
@@ -3618,7 +3861,9 @@ void DirectRenderer::fit_offscreen(int frame_height) {
 }
 
 const DirectRenderer::Offscreen& DirectRenderer::offscreen(std::uint32_t block) {
+    // A target made already is used again.
     for (const auto& [b, o] : m_offscreen_targets) {
+        // The target for this block.
         if (b == block) {
             return o;
         }
@@ -3667,6 +3912,7 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 #else
     const bool masked = s.target == 0 && render_state.target.resolve_framebuffer != 0;
 #endif
+    // Switch programs only when the mask use changes.
     if (masked != m_masked) {
         use_program(masked);
     }
@@ -3692,9 +3938,12 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 
     glUniform1i(m_uniforms.textured, s.textured ? 1 : 0);
 
+    // A textured draw binds what it samples on unit 0.
     if (s.textured) {
         glActiveTexture(GL_TEXTURE0);
 
+        // The texture comes from the snapshot, a view picture, a kept picture, a target, the frame
+        // or the pool.
         if (s.snapshot) {
             textures[0] = g_frame_snapshot.texture;
         } else if (s.view_picture != 0) {
@@ -3717,6 +3966,7 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
             const int w = render_state.target.width;
             const int h = render_state.target.height;
 
+            // The frame copy's texture is made on its first use.
             if (m_frame_copy == 0) {
                 glGenTextures(1, &m_frame_copy);
             }
@@ -3724,6 +3974,7 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
             textures[0] = m_frame_copy;
             glBindTexture(GL_TEXTURE_2D, m_frame_copy);
 
+            // A new size gives the copy new storage.
             if (w != m_frame_copy_width || h != m_frame_copy_height) {
                 glTexImage2D(
                     GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr
@@ -3744,6 +3995,7 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
                                      | (s.clamp_s ? 4u : 0u) | (s.clamp_t ? 8u : 0u);
         const unsigned sampler = m_samplers[sampler_idx];
 
+        // Bind the sampler only when it changes.
         if (sampler != m_bound_sampler) {
             glBindSampler(0, sampler);
             m_bound_sampler = sampler;
@@ -3755,6 +4007,7 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         glUniform1i(m_uniforms.distance_field, s.distance_field ? 1 : 0);
         glUniform1i(m_uniforms.sharp_scale, s.sharp_scale ? 1 : 0);
 
+        // A glyph's distance field goes on unit 1, read smoothly and clamped.
         if (s.distance_field) {
             glActiveTexture(GL_TEXTURE0 + 1);
             textures[1] = render_state.textures.gl_texture(s.field);
@@ -3766,11 +4019,13 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
     }
 
     // The units this draw does not read hold the placeholder, never a texture left there by an
-    // earlier draw: that was often what this one draws into (an off-screen panel just composed, the
-    // frame), a feedback loop GL leaves undefined, and on a phone's GPU the 2D path flickered.
+    // earlier draw: that is often what this one draws into (an off-screen panel composed before it,
+    // the frame), a feedback loop GL leaves undefined, which makes the 2D path flicker on a phone's
+    // GPU.
     if (!s.textured || !s.distance_field) {
         const GLuint none = render_state.textures.gl_texture(render_state.textures.placeholder());
 
+        // An untextured draw binds the placeholder on unit 0 too.
         if (!s.textured) {
             textures[0] = none;
             glActiveTexture(GL_TEXTURE0);
@@ -3794,9 +4049,11 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         static_cast<float>((s.fog_colour >> 16) & 0xFF)
     );
 
+    // Blending follows the draw's blend; an equation GL cannot match exactly is logged.
     if (s.blend.enabled) {
         const GlBlend b = translate_blend(s.blend);
 
+        // Logged at debug level, as an approximation.
         if (!b.exact) {
             log::debug(
                 "blend ({} w + {}) Cs + ({} w + {}) Cd, weight {} {}, approximated",
@@ -3842,6 +4099,7 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
     // target's middle (flush() says which triangles are the whole target's instead).
     const float k = render_state.target.picture_scale_x;
 
+    // On a wide target, the picture's scissor is moved into the target's middle.
     if (s.target == 0 && k < 1.0f && !m_whole_target) {
         const float middle = 0.5f * static_cast<float>(target_width);
 
@@ -3884,12 +4142,14 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 void DirectRenderer::keep_snapshot(std::uint32_t id, const RenderTarget& target) {
     Picture& p = m_pictures[id];
 
+    // The picture's texture is made on first use.
     if (p.texture == 0) {
         glGenTextures(1, &p.texture);
     }
 
     glBindTexture(GL_TEXTURE_2D, p.texture);
 
+    // A new size gives the texture new storage.
     if (p.width != target.width || p.height != target.height) {
         glTexImage2D(
             GL_TEXTURE_2D,
@@ -3915,6 +4175,7 @@ void DirectRenderer::keep_snapshot(std::uint32_t id, const RenderTarget& target)
 void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     const DirectState& s = d.state;
 
+    // A screen effect draws over the target as drawn so far.
     if (d.screen.kind != ScreenEffectKind::None) {
         // A screen effect over the target as drawn so far, then this renderer's own state again.
         RenderTarget target = render_state.target;
@@ -3936,10 +4197,12 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         return;
     }
 
+    // A snapshot keeps the target as drawn so far.
     if (d.snapshot != 0) {
         // The target as drawn so far, kept as the recorder's picture.
         RenderTarget target = render_state.target;
 
+        // An off-screen target is read from its own framebuffer.
         if (s.target != 0) {
             const Offscreen& o = offscreen(s.target);
 
@@ -3951,6 +4214,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         return;
     }
 
+    // A moby draw hands its mobys to the frontend.
     if (d.mobys != 0) {
         // Mobys on the frame write its depth.
         if (s.target == 0) {
@@ -3958,12 +4222,13 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
         }
 
         // Mobys the game drew into this target: the frontend draws them, with the target bound;
-        // then this renderer's own state again. Our samplers are unbound first: they clamp, and the
-        // Pyrocitor needs its texture repeated (it was grey in the vendor's menu).
+        // then this renderer's own state again. This renderer's samplers are unbound first: they
+        // clamp, and the Pyrocitor needs its texture repeated.
         glBindSampler(0, 0);
         glBindSampler(1, 0);
         m_bound_sampler = 0xFFFFFFFF;
 
+        // With a target and a frontend that draws into it, the mobys go there.
         if (m_frame != nullptr && m_frame->target_mobys && s.target != 0) {
             const Offscreen& o = offscreen(s.target);
 
@@ -4064,6 +4329,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
 
     const bool testing = s.alpha_test.compare != Compare::Always;
 
+    // Without an alpha test, one draw writes everything.
     if (!testing) {
         call(0, false, GL_TRUE, GL_TRUE, GL_TRUE);
         return;
@@ -4074,6 +4340,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     GLboolean fail_alpha = GL_FALSE;
     GLboolean fail_depth = GL_FALSE;
 
+    // AFAIL picks what a failing pixel still writes.
     switch (s.alpha_test.fail) {
         case FailWrites::Nothing:
             break;
@@ -4089,6 +4356,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
             break;
     }
 
+    // NEVER fails every pixel: only the fail mode's writes are drawn.
     if (s.alpha_test.compare == Compare::Never) {
         // Every pixel fails: one draw with the fail mode's writes (the
         // game's quads use NEVER with FB_ONLY for colour without depth).
@@ -4103,6 +4371,7 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     // failing ones still write something, those with only that.
     call(static_cast<int>(s.alpha_test.compare), false, GL_TRUE, GL_TRUE, GL_TRUE);
 
+    // A fail mode that writes something takes a second pass for the failing pixels.
     if (s.alpha_test.fail != FailWrites::Nothing) {
         call(static_cast<int>(s.alpha_test.compare), true, fail_colour, fail_alpha, fail_depth);
     }
@@ -4118,14 +4387,19 @@ void DirectRenderer::publish_offscreen() {
     // read it: taken back, the quads found nothing at its block and drew a black disc.
     std::vector<std::uint32_t> blocks = m_interpreter->offscreen_blocks();
 
+    // Add the blocks drawn into this frame that are not listed yet.
     for (const std::uint32_t block : m_interpreter->take_drawn_blocks()) {
+        // Each block is listed once.
         if (std::find(blocks.begin(), blocks.end(), block) == blocks.end()) {
             blocks.push_back(block);
         }
     }
 
+    // Publish each listed target's texture under its block.
     for (const std::uint32_t block : blocks) {
+        // Find the target made for this block.
         for (const auto& [b, o] : m_offscreen_targets) {
+            // The target for this block.
             if (b == block) {
                 g_offscreen_textures.push_back({block, o.texture});
             }
@@ -4134,7 +4408,9 @@ void DirectRenderer::publish_offscreen() {
 
     // The GS blocks recorded panels were drawn through: the world's quads sample them by block.
     for (const auto& [block, id] : m_interpreter->panel_aliases()) {
+        // Find the target of each panel.
         for (const auto& [b, o] : m_offscreen_targets) {
+            // The panel's own target.
             if (b == id) {
                 g_offscreen_textures.push_back({block, o.texture});
             }
@@ -4153,6 +4429,7 @@ void DirectRenderer::flush(RenderState& state, bool background) {
         }
     );
 
+    // Nothing to draw and no snapshot to keep: the list is cleared and the flush ends.
     if (vertices.empty() && !snapshots) {
         m_interpreter->clear();
         return;
@@ -4161,14 +4438,16 @@ void DirectRenderer::flush(RenderState& state, bool background) {
     // Off-screen draws held back from the part before the world to the part after it (Going
     // Commando, g_quads_sample_targets). The cockpit screen's buffer (block 0x3BE0) is cleared in
     // the 2D list before the world's marker and Fizzwidget is drawn into it after: drawn where they
-    // come, the clear wiped the picture before the world's quad of that block sampled it, and the
-    // screen was black (level 0's opening scene; the closing one has no world marker, so all of it
-    // came after). Held back, the buffer keeps the last frame's picture, as the quad expects. A
-    // buffer something before the world samples is drawn where it comes.
+    // come, the clear would wipe the picture before the world's quad of that block samples it, and
+    // the screen would be black. Held back, the buffer keeps the last frame's picture, as the quad
+    // expects. A buffer something before the world samples is drawn where it comes.
     std::vector<std::uint32_t> hold_targets;
 
+    // Before the world, with quads that sample targets, each target drawn into is held back.
     if (background && g_quads_sample_targets) {
+        // Collect every target drawn into.
         for (const DirectDraw& d : m_interpreter->draws()) {
+            // Each target once.
             if (d.state.target != 0
                 && std::find(hold_targets.begin(), hold_targets.end(), d.state.target)
                        == hold_targets.end()) {
@@ -4205,8 +4484,8 @@ void DirectRenderer::flush(RenderState& state, bool background) {
     // A plain fill out to the picture's top or left edge (a cutscene bar, a fade) reaches the
     // target's edge itself. apply()'s pixel_offset moves every vertex a quarter of a pixel right
     // and down, which leaves the top row and left column a quarter uncovered: no pixel's centre
-    // is there, but with multisampling a sample is, and that row showed the world through the
-    // bar. Such a vertex is put back on the edge (the offset undone); every other is as it was.
+    // is there, but with multisampling a sample is, and that row would show the world through
+    // the bar. Such a vertex is put back on the edge (the offset undone); every other is as it was.
     // Only in a triangle of one colour and depth, so that nothing interpolated across it changes
     // (a gradient's shades stay where they were). `sides`: the target's left edge is the
     // picture's (not a picture narrower than the target).
@@ -4216,18 +4495,23 @@ void DirectRenderer::flush(RenderState& state, bool background) {
     auto to_edges = [edge_x, edge_y](DirectVertex* v, bool sides) {
         constexpr float kOn = 1.0f - 1.0f / 65536.0f;
 
+        // Only a triangle of one colour, depth and fog moves.
         for (int j = 1; j < 3; ++j) {
+            // Any corner that differs leaves the triangle as it is.
             if (std::memcmp(v[j].rgba, v[0].rgba, 4) != 0 || v[j].z != v[0].z
                 || v[j].fog != v[0].fog) {
                 return;
             }
         }
 
+        // Move the corners on the top or left edge out by the offset.
         for (int j = 0; j < 3; ++j) {
+            // A corner on the top edge moves out by half a pixel.
             if (v[j].y >= kOn) {
                 v[j].y = 1.0f + edge_y;
             }
 
+            // With `sides`, a corner on the left edge moves out too.
             if (sides && v[j].x <= -kOn) {
                 v[j].x = -1.0f - edge_x;
             }
@@ -4244,6 +4528,7 @@ void DirectRenderer::flush(RenderState& state, bool background) {
 
     std::vector<Run> runs;
 
+    // On a wide target the picture's triangles are placed in its middle; the whole target's stay.
     if (k < 1.0f) {
         // The picture goes to the target's middle, at its own shape, and is cut at its own sides
         // as the television's edge cut it (apply()'s scissor). A triangle is moved whole, so
@@ -4254,14 +4539,18 @@ void DirectRenderer::flush(RenderState& state, bool background) {
         // still picture's backdrop) is the whole target's.
         std::vector<DirectVertex> placed(vertices.begin(), vertices.end());
 
+        // Sort every triangle into runs, each of the picture or of the whole target.
         for (const DirectDraw& d : m_interpreter->draws()) {
             const DirectState& s = d.state;
 
+            // A held draw waits for the part after the world.
             if (held(d)) {
                 continue;
             }
 
+            // An off-screen draw, or one with no vertices, goes as it is.
             if (s.target != 0 || d.count == 0) {
+                // Only a draw that draws anything is run.
                 if (d.draws()) {
                     runs.push_back(
                         {&d, d.first, d.count, true}
@@ -4275,6 +4564,7 @@ void DirectRenderer::flush(RenderState& state, bool background) {
             // whole screen: each is its part of the whole target.
             const bool of_frame = s.snapshot || s.frame_source;
 
+            // Look at each triangle of the draw.
             for (std::uint32_t i = d.first; i + 3 <= d.first + d.count && i + 3 <= placed.size();
                  i += 3) {
                 const float lo = std::min({placed[i].x, placed[i + 1].x, placed[i + 2].x});
@@ -4296,24 +4586,29 @@ void DirectRenderer::flush(RenderState& state, bool background) {
                 constexpr float kEdge = 1.0f - 3.0f / 512.0f;
                 constexpr float kOut = 1.0f + 1.0f / 512.0f;
 
+                // A plain fill inside the band along a side of the picture is left out.
                 if (!s.textured && ((lo >= -kOut && hi <= -kEdge) || (lo >= kEdge && hi <= kOut))) {
                     continue;
                 }
 
+                // A triangle of the same draw and kind joins the last run.
                 if (!runs.empty() && runs.back().draw == &d && runs.back().whole == whole) {
                     runs.back().count += 3;
                 } else {
                     runs.push_back({&d, i, 3, whole});
                 }
 
+                // A plain fill is moved out to the edges.
                 if (!s.textured) {
                     to_edges(&placed[i], whole);
                 }
 
+                // The whole target's triangles are not narrowed.
                 if (whole) {
                     continue;
                 }
 
+                // The picture's triangles are narrowed into its middle.
                 for (std::uint32_t j = i; j < i + 3; ++j) {
                     placed[j].x *= k;
                 }
@@ -4324,11 +4619,14 @@ void DirectRenderer::flush(RenderState& state, bool background) {
     } else {
         std::vector<DirectVertex> placed(vertices.begin(), vertices.end());
 
+        // On a picture as wide as the target, only the plain fills move out to the edges.
         for (const DirectDraw& d : m_interpreter->draws()) {
+            // Off-screen and textured draws stay as they are.
             if (d.state.target != 0 || d.state.textured) {
                 continue;
             }
 
+            // Each triangle of the fill.
             for (std::uint32_t i = d.first; i + 3 <= d.first + d.count && i + 3 <= placed.size();
                  i += 3) {
                 to_edges(&placed[i], true);
@@ -4341,7 +4639,9 @@ void DirectRenderer::flush(RenderState& state, bool background) {
     m_vbo_bytes = std::max(bytes, m_vbo_bytes);
     use_program(m_masked);
 
+    // On a wide target the runs are drawn; else the draws as they are.
     if (k < 1.0f) {
+        // Each run draws its part of its draw, with its own scissor.
         for (const Run& r : runs) {
             m_whole_target = r.whole;
             draw(
@@ -4362,7 +4662,9 @@ void DirectRenderer::flush(RenderState& state, bool background) {
 
         m_whole_target = true;
     } else {
+        // Draw each draw that draws anything and is not held.
         for (const DirectDraw& d : m_interpreter->draws()) {
+            // A held draw waits for the part after the world.
             if (d.draws() && !held(d)) {
                 draw(d, state);
             }
@@ -4385,7 +4687,9 @@ void DirectRenderer::flush(RenderState& state, bool background) {
     std::vector<DirectDraw> carried;
     std::vector<DirectVertex> carried_vertices;
 
+    // Carry the held draws, with their vertices, to the part after the world.
     for (const DirectDraw& d : m_interpreter->draws()) {
+        // Only a held draw is carried.
         if (held(d)) {
             DirectDraw c = d;
 
@@ -4401,6 +4705,7 @@ void DirectRenderer::flush(RenderState& state, bool background) {
 
     m_interpreter->clear();
 
+    // Hand the carried draws back to the interpreter.
     if (!carried.empty()) {
         m_interpreter->carry(std::move(carried), std::move(carried_vertices));
     }

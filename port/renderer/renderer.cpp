@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The renderer's code (renderer.h): the bucket names, the renderers added in the game's order, and
+// the frame: the world's depth prepass when a pass needs it, then each bucket's renderer in turn.
 
 #include "renderer/renderer.h"
 
@@ -23,6 +26,7 @@ namespace openrac::renderer {
 using namespace openrac::gl;
 
 const char* bucket_name(Bucket bucket) {
+    // Each bucket maps to its short name.
     switch (bucket) {
         case Bucket::Sky:
             return "sky";
@@ -46,10 +50,12 @@ const char* bucket_name(Bucket bucket) {
 }
 
 unsigned readable(const RenderTarget& target) {
+    // A target with no resolve framebuffer is read where it was drawn.
     if (target.resolve_framebuffer == 0) {
         return target.framebuffer;
     }
 
+    // A target that resolves itself already holds the result in its resolve framebuffer.
     if (target.resolves_itself) {
         return target.resolve_framebuffer;
     }
@@ -105,6 +111,8 @@ bool Renderer::begin_surface_prepass(RenderState& state) {
     glBindFramebuffer(GL_FRAMEBUFFER, m_surface_prepass.id());
     m_surface_prepass_shared_depth = share_depth;
 
+    // Shared depth attaches the frame's depth texture to the prepass; a single-sampled prepass with
+    // its own depth hands that depth to the frame.
     if (share_depth) {
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, target.depth_texture, 0
@@ -120,6 +128,7 @@ bool Renderer::begin_surface_prepass(RenderState& state) {
 }
 
 void Renderer::finish_surface_prepass(const RenderTarget& target) {
+    // With shared depth the prepass wrote the frame's own depth, so there is nothing to copy back.
     if (m_surface_prepass_shared_depth) {
         glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
         return;
@@ -181,7 +190,9 @@ void Renderer::finish_surface_prepass(const RenderTarget& target) {
 bool Renderer::init(std::string& error) {
     RenderState state{m_textures, {}, {}};
 
+    // Every renderer sets up its GL objects; the first that fails stops the init.
     for (auto& r : m_renderers) {
+        // A renderer that cannot start fails the whole renderer with its error.
         if (!r->init(state, error)) {
             return false;
         }
@@ -193,9 +204,11 @@ bool Renderer::init(std::string& error) {
 }
 
 BucketRenderer* Renderer::add(std::unique_ptr<BucketRenderer> renderer, std::string& error) {
+    // A renderer added after init starts now; one added before waits for init.
     if (m_initialised) {
         RenderState state{m_textures, {}, {}};
 
+        // A renderer that fails to start is not added.
         if (!renderer->init(state, error)) {
             return nullptr;
         }
@@ -249,6 +262,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
     // The world's passes clamp depth when the frame asks (FrameInput::depth_clamp), up to the HUD.
     const bool depth_clamp = input.depth_clamp && gl::depth_clamp_available();
 
+    // Depth clamp stays on for the world's passes and is turned off at the HUD.
     if (depth_clamp) {
         glEnable(GL_DEPTH_CLAMP);
     }
@@ -263,7 +277,9 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
     const bool gtao = input.gtao && enhanced_available && m_ambient_occlusion != nullptr;
     bool scoped_ao = false, needs_indirect_ao = false;
 
+    // Find whether any enabled world renderer lights with scoped or indirect AO.
     for (const auto& r : m_renderers) {
+        // Only enabled world buckets (terrain to mobys) choose an AO lighting mode.
         if (!r->enabled || r->bucket() < Bucket::Terrain || r->bucket() > Bucket::Mobys) {
             continue;
         }
@@ -294,6 +310,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
     std::size_t hud = m_renderers.size();
     std::size_t ao_before = 0;
 
+    // Find the last world pass and the HUD's renderer.
     for (std::size_t i = 0; i < m_renderers.size(); ++i) {
         const Bucket bucket = m_renderers[i]->bucket();
 
@@ -303,6 +320,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             ao_before = i + 1;
         }
 
+        // The last renderer in the HUD bucket is the HUD's.
         if (m_renderers[i]->bucket() == Bucket::Hud) {
             hud = i;
         }
@@ -318,6 +336,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
     std::vector<std::uint8_t> extra_flags;
     std::span<std::uint8_t> opaque_prepared;
 
+    // Up to 32 renderers keep their flags on the stack; more use a vector.
     if (m_renderers.size() <= local_flags.size()) {
         opaque_prepared = std::span(local_flags).first(m_renderers.size());
     } else {
@@ -325,6 +344,8 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
         opaque_prepared = extra_flags;
     }
 
+    // Each renderer's pass in bucket order; a world recording may cover several renderers and skip
+    // past them.
     for (std::size_t i = 0; i < m_renderers.size(); ++i) {
         const auto bucket = m_renderers[i]->bucket();
 
@@ -341,11 +362,13 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
         std::size_t colour_end = i;
 
         const auto prepare_colour = [&] {
+            // A world that can be recorded through to the HUD is recorded and resolved in one go.
             if (can_prepare_world_tail(i, hud, input)) {
                 colour_end = hud;
                 const auto recorded =
                     record_world_tail(i, hud, input, target, state, opaque_prepared);
 
+                // A recording that failed stops the frame with its message.
                 if (!recorded) {
                     throw std::runtime_error(recorded.error().message);
                 }
@@ -357,11 +380,13 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             colour_end = world_colour_end(i);
             const auto recorded = record_world_colour(i, colour_end, input, state, opaque_prepared);
 
+            // A recording that failed stops the frame with its message.
             if (!recorded) {
                 throw std::runtime_error(recorded.error().message);
             }
         };
 
+        // The first enabled world pass runs the depth prepass once, before any world colour.
         if (needs_prepass) {
             // Compose supported fused lighting, including explicit multisample resolves.
             if (shared_prepass) {
@@ -415,12 +440,16 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
         if (colour_chain && colour_end == i) {
             const auto recorded = run_surface_chain(std::cref(prepare_colour));
 
+            // A recording that failed stops the frame with its message.
             if (!recorded) {
                 throw std::runtime_error(recorded.error().message);
             }
         }
 
+        // The colour recording covered the renderers up to colour_end, so the loop goes on after
+        // them.
         if (colour_end != i) {
+            // A world recorded through to its resolve counts as having its AO applied.
             if (resolved_world) {
                 ao_applied = true;
             }
@@ -429,11 +458,14 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             continue;
         }
 
+        // Opaque colour no prepass batched is batched now, for this renderer and the ones that join
+        // it.
         if (!opaque_prepared[i] && state.reuse_prepass_depth && m_renderers[i]->enabled
             && m_renderers[i]->batches_opaque_colour()) {
             const std::size_t end = opaque_colour_end(i);
             const auto recorded = record_opaque_colour(i, end, input, state);
 
+            // A recording that failed stops the frame with its message.
             if (!recorded) {
                 throw std::runtime_error(recorded.error().message);
             }
@@ -443,7 +475,9 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
 
         state.opaque_colour_batched = opaque_prepared[i];
 
+        // AO is drawn once, right after the last world pass.
         if (ao_before != 0 && i == ao_before) {
+            // AO no renderer took into its own lighting is drawn here over the world.
             if (!scoped_ao && gtao
                 && m_ambient_occlusion->render(input, state.target, true, false)) {
                 state.stats.draw_calls += 1;
@@ -457,13 +491,16 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
         if (!particles_started && bucket == Bucket::Particles) {
             particles_started = capture_particle_background(input, state, m_renderers[i]->enabled);
 
+            // Capturing the background binds other framebuffers, so the frame's target is bound
+            // again.
             if (particles_started) {
                 glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
                 glViewport(0, 0, target.width, target.height);
             }
         }
 
-        // Temporal reconstruction finishes before any HUD geometry uses display-resolution coordinates.
+        // Temporal reconstruction finishes before any HUD geometry uses display-resolution
+        // coordinates.
         if (i == hud && input.world_resolve.record) {
             // Joined colour/temporal sections have already resolved before this HUD boundary.
             if (resolved_world) {
@@ -489,6 +526,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             m_hud_reads_depth = m_renderers[i]->reads_frame_depth() || (gtao && !scoped_ao);
         }
 
+        // The HUD pass draws when its renderer, AO or any enabled renderer after it has something.
         if (i == hud) {
             m_hud_draws =
                 (m_renderers[i]->enabled && !m_renderers[i]->draws_nothing()) || gtao
@@ -497,10 +535,12 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
                    });
         }
 
+        // Depth clamp ends where the HUD begins.
         if (i == hud && depth_clamp) {
             glDisable(GL_DEPTH_CLAMP);
         }
 
+        // The frame's hook runs before the HUD; the frame's target is bound again after it.
         if (i == hud && input.before_hud) {
             input.before_hud(target);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
@@ -509,10 +549,12 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
 
         auto& r = m_renderers[i];
 
+        // A disabled renderer draws nothing this frame.
         if (r->enabled) {
             // One marker per subsystem pass, never per mesh, draw or particle.
             crash::breadcrumb(r->name());
-            // [debug tools] The pass, timed and counted for the overlay and the dump (common/stats.h).
+            // [debug tools] The pass, timed and counted for the overlay and the dump
+            // (common/stats.h).
             const stats::Scope pass(r->name(), r->owns_gpu_timing() ? 0 : stats::kGpu);
 
             // World buckets preserve their attachments; UI may redirect its target and keeps its
@@ -520,6 +562,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             if (bucket <= Bucket::Particles) {
                 const auto recorded = record_bucket_colour(i, input, state, opaque_prepared[i]);
 
+                // A recording that failed stops the frame with its message.
                 if (!recorded) {
                     throw std::runtime_error(recorded.error().message);
                 }
@@ -527,16 +570,19 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
                 r->render(input, state);
             }
 
+            // The colour from before the particles is only valid for the particle pass.
             if (bucket == Bucket::Particles) {
                 state.pre_particle_colour_texture = 0;
             }
         }
     }
 
+    // Depth clamp is turned off here when no HUD pass did it.
     if (depth_clamp) {
         glDisable(GL_DEPTH_CLAMP);
     }
 
+    // AO the loop did not reach is drawn after the last pass.
     if (!scoped_ao && !ao_applied && ao_before != 0 && gtao
         && m_ambient_occlusion->render(input, state.target, true, false)) {
         state.stats.draw_calls += 1;
@@ -569,6 +615,7 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
 }
 
 void Renderer::clear_renderers() {
+    // Each renderer frees its GL objects before it is dropped.
     for (auto& r : m_renderers) {
         r->release();
     }
@@ -585,6 +632,7 @@ void Renderer::release() {
         m_ambient_occlusion->release();
     }
 
+    // Each renderer frees its GL objects; the renderers stay registered.
     for (auto& r : m_renderers) {
         r->release();
     }

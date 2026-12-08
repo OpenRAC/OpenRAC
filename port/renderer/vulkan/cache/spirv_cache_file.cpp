@@ -33,9 +33,10 @@ public:
         }
     }
 
-    // Appends a 32-bit and a 64-bit number.
+    // Appends a 32-bit number.
     void u32(std::uint64_t value) { number(value, sizeof(std::uint32_t)); }
 
+    // Appends a 64-bit number.
     void u64(std::uint64_t value) { number(value, sizeof(std::uint64_t)); }
 
     // Appends a signed number as its 32-bit two's complement.
@@ -67,6 +68,7 @@ private:
 // Reads what a Writer wrote, failing (and staying failed) at the first read past the end.
 class Reader {
 public:
+    // Reads from the start of `in`, which must outlive the reader.
     explicit Reader(std::span<const char> in) : m_in(in) {}
 
     // Reads a little-endian number of `bytes` bytes; 0 once failed.
@@ -89,11 +91,13 @@ public:
         return value;
     }
 
-    // Reads a 32-bit, a 64-bit and a signed 32-bit number.
+    // Reads a 32-bit number.
     std::uint32_t u32() { return static_cast<std::uint32_t>(number(sizeof(std::uint32_t))); }
 
+    // Reads a 64-bit number.
     std::uint64_t u64() { return number(sizeof(std::uint64_t)); }
 
+    // Reads a signed 32-bit number.
     int i32() { return static_cast<int>(u32()); }
 
     // Reads bytes after their count.

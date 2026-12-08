@@ -15,6 +15,7 @@ namespace openrac::renderer::world {
 using namespace openrac::renderer::world::gl;
 
 AlphaRange AlphaRange::of(std::span<const std::uint8_t> values) {
+    // An empty set has no alpha to read, so it counts as opaque.
     if (values.empty()) {
         return opaque();
     }
@@ -33,6 +34,7 @@ AlphaRange AlphaRange::united(AlphaRange other) const {
 }
 
 GsState state_of(GsPass pass) {
+    // Each pass's blend, Z write, Z test and alpha discard (header: GsPass).
     switch (pass) {
         case GsPass::Opaque:
             return {BlendEquation::None, true, true, AlphaDiscard::None};
@@ -57,6 +59,7 @@ GsState state_of(GsPass pass) {
 }
 
 std::vector<GsDraw> draws(std::uint8_t aref, AlphaRange texel, AlphaRange vertex) {
+    // Fully opaque texels and vertices pass any alpha test, so one plain draw does.
     if (texel.is_opaque() && vertex.is_opaque()) {
         return {{GsPass::Opaque, 0}};
     }
@@ -65,10 +68,12 @@ std::vector<GsDraw> draws(std::uint8_t aref, AlphaRange texel, AlphaRange vertex
     const unsigned hi = std::min(0xffu, (unsigned{texel.max} * vertex.max) >> 7);
     std::vector<GsDraw> out;
 
+    // Some fragments can reach AREF: draw the half that passes the test and writes Z.
     if (hi >= aref) {
         out.push_back({GsPass::OpaqueTested, aref});
     }
 
+    // Some fragments can fall below AREF: draw the half that fails, colour only.
     if (lo < aref) {
         out.push_back({GsPass::ColorOnlyLowAlpha, aref});
     }
@@ -77,6 +82,7 @@ std::vector<GsDraw> draws(std::uint8_t aref, AlphaRange texel, AlphaRange vertex
 }
 
 int alpha_test_mode(const GsDraw& draw) {
+    // The shader's alpha test mode for the pass's discard rule.
     switch (state_of(draw.pass).discard) {
         case AlphaDiscard::None:
             return 0;
@@ -98,6 +104,7 @@ int output_mode(const GsDraw& draw) {
 void apply(const GsDraw& draw) {
     const GsState s = state_of(draw.pass);
 
+    // Set GL's blend state to the pass's equation before the draw.
     switch (s.blend) {
         case BlendEquation::None:
             glDisable(GL_BLEND);

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's prints (photo_prints.h): one texture per slot, made at its first picture and
+// uploaded smooth with mipmaps.
 
 #include "renderer/ui/photo_prints.h"
 

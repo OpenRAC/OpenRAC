@@ -21,6 +21,7 @@ bool compile_native_compute(
     const auto key = shader_key("native", {source, definitions});
 
     const auto audit = [&] {
+        // Stats are counted only while the renderer's state exists.
         if (!detail::g) {
             return;
         }
@@ -32,7 +33,9 @@ bool compile_native_compute(
     };
     const auto packaged = builtin_shader_package().find(key);
 
+    // A shader found in the built-in package needs no compile.
     if (!packaged.empty() && decode_native_shader(packaged, out)) {
+        // Stats are counted only while the renderer's state exists.
         if (detail::g) {
             std::atomic_ref(detail::g->submission.shader_package_hits).fetch_add(1);
         }
@@ -41,10 +44,12 @@ bool compile_native_compute(
         return true;
     }
 
+    // Stats are counted only while the renderer's state exists.
     if (detail::g) {
         std::atomic_ref(detail::g->submission.shader_package_misses).fetch_add(1);
     }
 
+    // In strict mode a shader missing from the package is an error, not a runtime compile.
     if (stats::probe("OPENRAC_SHADER_PACKAGE_STRICT", "Refuse runtime Vulkan shader compilation")) {
         error = std::format("missing packaged native Vulkan shader {:016x}", key.key);
         return false;
@@ -53,12 +58,14 @@ bool compile_native_compute(
     const auto start = detail::Clock::now();
     const bool ok = compiler_detail::compile_native_fresh(source, definitions, include, out, error);
 
+    // Stats are counted only while the renderer's state exists.
     if (detail::g) {
         std::atomic_ref(detail::g->submission.shader_compiles).fetch_add(1);
         std::atomic_ref(detail::g->submission.shader_compile_s)
             .fetch_add(detail::seconds_since(start));
     }
 
+    // Only a shader that compiled is counted for its precision.
     if (ok) {
         audit();
     }

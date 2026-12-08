@@ -41,6 +41,7 @@ void append_attachment(
          .defined = preserve}
     );
 
+    // A target the graph cannot import stops the pass with its message.
     if (!attachment) {
         throw std::runtime_error(attachment.error().message);
     }
@@ -59,7 +60,9 @@ void append_inputs(graph::Graph& graph, graph::Pass& pass, RasterInputs inputs) 
         graph::Layout::Sampled
     };
 
+    // Each sampled texture is imported once, read by the vertex and fragment shaders.
     for (const RasterTexture& texture : inputs.textures) {
+        // A zero name is an unbound slot with nothing to import.
         if (!texture.name) {
             continue;
         }
@@ -69,6 +72,7 @@ void append_inputs(graph::Graph& graph, graph::Pass& pass, RasterInputs inputs) 
             {.key = {texture.name}, .mips = texture.mip_levels, .initial = sampled, .defined = true}
         );
 
+        // A texture the graph cannot import stops the pass with its message.
         if (!handle) {
             throw std::runtime_error(handle.error().message);
         }
@@ -80,11 +84,13 @@ void append_inputs(graph::Graph& graph, graph::Pass& pass, RasterInputs inputs) 
         graph::Stage::VertexInput, graph::Access::Read, graph::Layout::Buffer
     };
 
+    // Each vertex or index buffer is imported for reading as vertex input.
     for (const RasterBuffer& buffer : inputs.geometry) {
         const auto handle = graph.import_buffer(
             "raster geometry", {{kBuffer + buffer.name}, buffer.size, vertex, true}
         );
 
+        // A buffer the graph cannot import stops the pass with its message.
         if (!handle) {
             throw std::runtime_error(handle.error().message);
         }
@@ -115,9 +121,11 @@ void record_gl(
         overwrite ? graph::Load::Discard : graph::Load::Preserve
     );
 
+    // Depth joins the pass unless the pass is colour only or overwrites the whole target.
     if (inputs.attachments != ColourAttachments::Colour && !overwrite) {
         auto access = graph::Access::ReadWrite;
 
+        // Depth is read and written unless the attachments say read only or write only.
         if (inputs.attachments == ColourAttachments::ColourDepthRead) {
             access = graph::Access::Read;
         } else if (inputs.attachments == ColourAttachments::ColourDepthWrite) {
@@ -141,6 +149,7 @@ void record_gl(
     graph.add_pass(std::move(pass));
     const auto plan = graph.compile();
 
+    // A plan that does not compile stops the pass with its message.
     if (!plan) {
         throw std::runtime_error(plan.error().message);
     }
@@ -169,12 +178,14 @@ void record_vulkan(
              .bound_shader_reads = inputs.bound_shader_reads}
         );
 
+        // A colour pass that fails stops the raster pass with its message.
         if (!drawn) {
             throw std::runtime_error(drawn.error().message);
         }
     };
     const auto result = run_surface_setup(std::cref(setup));
 
+    // A setup that fails stops the raster pass with its message.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -187,6 +198,7 @@ void raster_pass(
     RasterInputs inputs,
     const std::function<void()>& record
 ) {
+    // Vulkan records through the colour executor; GL compiles its own graph.
     if (gl::is_vulkan()) {
         record_vulkan(name, target, inputs, record);
         return;
@@ -197,6 +209,7 @@ void raster_pass(
 
 Result<void> raster_reads(std::string_view name, RasterInputs inputs) {
 #if defined(OPENRAC_VULKAN)
+    // Only Vulkan orders the reads; under GL there is nothing to do.
     if (gl::is_vulkan()) {
         return backend::prepare_raster_reads(name, inputs);
     }

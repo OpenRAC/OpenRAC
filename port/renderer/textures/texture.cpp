@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Texture conversion's code (texture.h): each pixel format read in raster order to RGBA8, the alpha
+// scaled, and the chip's block, column and page layout (namespace swizzle) for reinterpret().
 
 #include "renderer/textures/texture.h"
 
@@ -20,6 +23,7 @@ void Rgba8Image::set_texel(int x, int y, std::uint32_t v) {
 }
 
 std::uint32_t scale_alpha(std::uint32_t colour, AlphaScale scale) {
+    // GS scale is what the texels hold already; full scale doubles alpha, capped at 255.
     if (scale == AlphaScale::Gs) {
         return colour;
     }
@@ -36,6 +40,7 @@ std::uint32_t ct16_to_rgba(std::uint16_t pixel, const gs::Texa& texa) {
     const std::uint32_t b = ((pixel >> 10) & 0x1Fu) << 3;
     std::uint32_t a = 0;
 
+    // The top bit picks TA1; without it TA0, unless AEM makes black transparent.
     if ((pixel & 0x8000u) != 0) {
         a = texa.ta1;
     } else if (!(texa.aem && r == 0 && g == 0 && b == 0)) {
@@ -50,6 +55,7 @@ namespace {
 std::uint32_t read32(std::span<const std::uint8_t> data, std::size_t offset) {
     std::uint32_t v = 0;
 
+    // Bytes past the end of the data read as 0.
     if (offset + 4 <= data.size()) {
         std::memcpy(&v, data.data() + offset, 4);
     }
@@ -58,6 +64,7 @@ std::uint32_t read32(std::span<const std::uint8_t> data, std::size_t offset) {
 }
 
 std::uint16_t read16(std::span<const std::uint8_t> data, std::size_t offset) {
+    // Bytes past the end of the data read as 0.
     if (offset + 2 > data.size()) {
         return 0;
     }
@@ -82,7 +89,9 @@ Rgba8Image convert_ct32(
 ) {
     Rgba8Image out(width, height);
 
+    // Copy every texel, row by row.
     for (int y = 0; y < height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
             const auto i = static_cast<std::size_t>(y * width + x);
 
@@ -102,7 +111,9 @@ Rgba8Image convert_ct24(
 ) {
     Rgba8Image out(width, height);
 
+    // Widen every 3-byte texel, row by row.
     for (int y = 0; y < height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
             const auto i = static_cast<std::size_t>(y * width + x) * 3;
             const std::uint32_t r = read8(data, i);
@@ -126,7 +137,9 @@ Rgba8Image convert_ct16(
 ) {
     Rgba8Image out(width, height);
 
+    // Widen every 16-bit texel, row by row.
     for (int y = 0; y < height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
             const auto i = static_cast<std::size_t>(y * width + x) * 2;
 
@@ -150,6 +163,7 @@ std::vector<std::uint32_t> clut_csm1(
     // with bits 3 and 4 of the index swapped.
     const std::uint32_t row = entries == 256 ? 16 : 8;
 
+    // Read each entry from its place in the CLUT image.
     for (int i = 0; i < entries; ++i) {
         const std::uint32_t position = entries == 256 ? csm1_position(static_cast<std::uint32_t>(i))
                                                       : static_cast<std::uint32_t>(i);
@@ -171,7 +185,9 @@ Rgba8Image convert_t8(
 ) {
     Rgba8Image out(width, height);
 
+    // Look every index up in the palette, row by row; an index past it gives 0.
     for (int y = 0; y < height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
             const std::uint8_t index = read8(indices, static_cast<std::size_t>(y * width + x));
             const std::uint32_t colour = index < palette.size() ? palette[index] : 0;
@@ -192,7 +208,9 @@ Rgba8Image convert_t4(
 ) {
     Rgba8Image out(width, height);
 
+    // Look every 4-bit index up in the palette, row by row; an index past it gives 0.
     for (int y = 0; y < height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < width; ++x) {
             const std::uint8_t index = read4(indices, static_cast<std::size_t>(y * width + x));
             const std::uint32_t colour = index < palette.size() ? palette[index] : 0;
@@ -205,6 +223,7 @@ Rgba8Image convert_t4(
 }
 
 int palette_entries(std::uint8_t psm) {
+    // Only indexed formats have a palette; its size follows the index width.
     switch (psm) {
         case gs::kPsmt8:
         case gs::kPsmt8h:
@@ -227,10 +246,12 @@ Rgba8Image convert(
     const gs::Texa& texa,
     AlphaScale scale
 ) {
+    // A size of zero or less, or past the largest side, gives an empty image.
     if (width <= 0 || height <= 0 || width > kMaxTextureSide || height > kMaxTextureSide) {
         return {};
     }
 
+    // Each storage format has its own converter; any other gives a blank image of the size.
     switch (psm) {
         case gs::kPsmct32:
             return convert_ct32(data, width, height, scale);
@@ -252,6 +273,7 @@ Rgba8Image convert(
 }
 
 int raster_bits(std::uint8_t psm) {
+    // The bits each pixel takes in a transfer, by format.
     switch (psm) {
         case gs::kPsmct24:
         case gs::kPsmz24:
@@ -304,6 +326,7 @@ constexpr std::uint8_t kColumnWords[2][8] = {
 
 // Within a block, in 4-bit units.
 std::uint32_t in_block(std::uint8_t psm, std::uint32_t x, std::uint32_t y) {
+    // Each family of formats has its own layout inside a block.
     switch (psm) {
         case gs::kPsmct32:
         case gs::kPsmct24:
@@ -360,6 +383,7 @@ std::uint64_t nibble_address(std::uint8_t psm, int x, int y, std::uint32_t bp, s
     const auto uy = static_cast<std::uint32_t>(y);
     std::uint64_t block = bp;
 
+    // Each family of formats has its own block and page layout.
     switch (psm) {
         case gs::kPsmct32:
         case gs::kPsmct24:
@@ -405,6 +429,7 @@ namespace {
 // The layout a format is read through: the "H" formats are indices kept in
 // the top bits of 32-bit pixels.
 std::uint8_t layout_of(std::uint8_t psm) {
+    // The "H" formats are laid out as 32-bit pixels; the rest as themselves.
     switch (psm) {
         case gs::kPsmt8h:
         case gs::kPsmt4hl:
@@ -417,6 +442,7 @@ std::uint8_t layout_of(std::uint8_t psm) {
 
 // The nibble of a 32-bit pixel where an "H" format's index starts.
 std::uint32_t high_offset(std::uint8_t psm) {
+    // Each "H" format's index sits at its own place in the 32-bit pixel.
     switch (psm) {
         case gs::kPsmt8h:
             return 6;
@@ -433,6 +459,7 @@ std::uint32_t high_offset(std::uint8_t psm) {
 // six nibbles are the pixel's: as many as its raster carries, so a rectangle read as PSMZ24 fills
 // exactly its raster and no nibble of the next pixel lands in the slot's top byte).
 int stored_nibbles(std::uint8_t psm) {
+    // How many nibbles of each pixel the format writes, by format.
     switch (psm) {
         case gs::kPsmct24:
         case gs::kPsmz24:
@@ -455,6 +482,7 @@ int raster_nibbles(std::uint8_t psm) {
 std::uint8_t get_nibble(std::span<const std::uint8_t> data, std::uint64_t index) {
     const std::uint64_t byte = index / 2;
 
+    // A nibble past the end of the data reads as 0.
     if (byte >= data.size()) {
         return 0;
     }
@@ -465,6 +493,7 @@ std::uint8_t get_nibble(std::span<const std::uint8_t> data, std::uint64_t index)
 void put_nibble(std::vector<std::uint8_t>& data, std::uint64_t index, std::uint8_t value) {
     std::uint8_t& byte = data[static_cast<std::size_t>(index / 2)];
 
+    // An odd index is the byte's high nibble.
     if ((index & 1) != 0) {
         byte = static_cast<std::uint8_t>((byte & 0x0F) | (value << 4));
     } else {
@@ -525,7 +554,9 @@ std::vector<std::uint8_t> reinterpret_at(
     // Only the span both rectangles touch is held, for this one texture.
     std::uint64_t end = 0;
 
+    // Find the furthest nibble the source rectangle touches.
     for (int y = 0; y < from_height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < from_width; ++x) {
             end = std::max(
                 end, swizzle::nibble_address(from_layout, x + from_x, y + from_y, 0, from_bw) + 8
@@ -533,7 +564,9 @@ std::vector<std::uint8_t> reinterpret_at(
         }
     }
 
+    // And the furthest nibble the destination rectangle touches.
     for (int y = 0; y < to_height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < to_width; ++x) {
             end = std::max(end, swizzle::nibble_address(to_layout, x, y, to_block, to_bw) + 8);
         }
@@ -543,7 +576,9 @@ std::vector<std::uint8_t> reinterpret_at(
 
     const int from_raster = raster_nibbles(from_psm);
 
+    // Write the source texels into the scratch memory at their swizzled places.
     for (int y = 0; y < from_height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < from_width; ++x) {
             const std::uint64_t at =
                 swizzle::nibble_address(from_layout, x + from_x, y + from_y, 0, from_bw)
@@ -551,6 +586,7 @@ std::vector<std::uint8_t> reinterpret_at(
             const auto source = static_cast<std::uint64_t>(y * from_width + x)
                                 * static_cast<std::uint64_t>(from_raster);
 
+            // Copy the nibbles the source format stores.
             for (int n = 0; n < from_nibbles; ++n) {
                 put_nibble(
                     scratch,
@@ -570,13 +606,16 @@ std::vector<std::uint8_t> reinterpret_at(
         / 2
     );
 
+    // Read the destination texels back out of the scratch memory in the new format.
     for (int y = 0; y < to_height; ++y) {
+        // Walk the texels of this row.
         for (int x = 0; x < to_width; ++x) {
             const std::uint64_t at =
                 swizzle::nibble_address(to_layout, x, y, to_block, to_bw) + to_high;
             const auto dest = static_cast<std::uint64_t>(y * to_width + x)
                               * static_cast<std::uint64_t>(to_raster);
 
+            // Copy the nibbles the destination format stores.
             for (int n = 0; n < to_nibbles; ++n) {
                 put_nibble(
                     out,

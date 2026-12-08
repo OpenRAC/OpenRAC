@@ -11,10 +11,13 @@
 namespace openrac::vkgl::detail {
 
 void setup_gpu_breadcrumbs() {
+    // The renderer turned breadcrumbs off for this run, so none are set up.
     if (!g->allow_gpu_breadcrumbs) {
         return;
     }
 
+    // Markers need either AMD's buffer marker or NVIDIA's checkpoints with the query to read them
+    // back.
     if (!NativeCommandEncoder::supports_write_buffer_marker()
         && !(NativeCommandEncoder::supports_set_checkpoint() && vkGetQueueCheckpointDataNV)) {
         diagnostic("GPU breadcrumbs unavailable on this Vulkan device");
@@ -25,6 +28,8 @@ void setup_gpu_breadcrumbs() {
 
     state->nvidia = NativeCommandEncoder::supports_set_checkpoint() && vkGetQueueCheckpointDataNV;
 
+    // NVIDIA checkpoints carry the ID themselves; AMD markers need a host-visible buffer to write
+    // into.
     if (!state->nvidia) {
         VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 
@@ -43,6 +48,7 @@ void setup_gpu_breadcrumbs() {
             g->allocator, &buffer, &allocation, &state->buffer, &state->allocation, &memory
         );
 
+        // Without the marker buffer there is nowhere for the GPU to write, so breadcrumbs stay off.
         if (result != VK_SUCCESS) {
             diagnostic(
                 std::format(
@@ -69,6 +75,7 @@ void record_gpu_breadcrumb(VkCommandBuffer command, std::string_view pass, bool 
     auto& state = *g->gpu_breadcrumbs;
     const std::scoped_lock lock(state.mutex);
 
+    // ID 0 means an empty slot, so the counter skips it when it wraps.
     if (++state.next == 0) {
         ++state.next;
     }
@@ -81,6 +88,7 @@ void record_gpu_breadcrumb(VkCommandBuffer command, std::string_view pass, bool 
     // Inspect the slot directly: frame() can start a recording and re-enter this function.
     const auto& current = g->frames[static_cast<std::size_t>(g->frame)];
 
+    // Name the frame's command buffer the marker went into, for the report.
     if (command == current.upload) {
         marker.buffer = "upload";
     } else if (command == current.main) {
@@ -96,6 +104,8 @@ void record_gpu_breadcrumb(VkCommandBuffer command, std::string_view pass, bool 
 
     marker.pass[length] = '\0';
 
+    // NVIDIA takes the ID as a checkpoint; AMD writes it into the marker's slot of the buffer, at
+    // the top of the pipe for a begin and the bottom for an end.
     if (state.nvidia) {
         // The driver uses this integer token as opaque data and never dereferences it.
         // NOLINTNEXTLINE(performance-no-int-to-ptr)
@@ -122,6 +132,7 @@ void report_gpu_breadcrumbs() {
         )
     );
 
+    // Breadcrumbs were never set up, so there is nothing more to read.
     if (!g->gpu_breadcrumbs) {
         diagnostic("GPU progress markers unavailable or disabled");
         return;
@@ -146,9 +157,12 @@ void report_gpu_breadcrumbs() {
     };
     bool found = false;
 
+    // NVIDIA reports its last checkpoints; AMD leaves the IDs the GPU wrote in the mapped buffer.
     if (state.nvidia) {
         std::array<VkCheckpointDataNV, 64> checkpoints{};
 
+        // Every entry needs its type set before the driver fills it. 64 is how many checkpoints are
+        // read.
         for (auto& checkpoint : checkpoints) {
             checkpoint.sType = VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV;
         }
@@ -157,11 +171,13 @@ void report_gpu_breadcrumbs() {
 
         vkGetQueueCheckpointDataNV(g->queue, &count, checkpoints.data());
 
+        // Report each checkpoint whose ID still matches the marker in its slot.
         for (std::size_t i = 0; i < std::min<std::size_t>(count, checkpoints.size()); ++i) {
             const auto& checkpoint = checkpoints[i];
             const auto id = reinterpret_cast<std::uintptr_t>(checkpoint.pCheckpointMarker);
             const auto& marker = state.markers[id % state.markers.size()];
 
+            // An ID of 0 or one whose slot was reused since has no marker to report.
             if (id && id == marker.id) {
                 report(marker, checkpoint.stage);
                 found = true;
@@ -170,11 +186,13 @@ void report_gpu_breadcrumbs() {
     } else {
         diagnostic("GPU breadcrumbs: newest CPU marker ID first; GPU execution order may differ");
         // Keep both kinds of boundary: top of pipe can be ahead of completed work.
-        // A short history also retains the previous recording when a submit fails outright.
+        // A short history (eight of each) also keeps the previous recording when a submit fails.
         std::array<unsigned, 2> remaining{8, 8};
         auto id = state.next;
 
+        // Walk the slots from the newest ID back, once round the ring at most.
         for (std::size_t i = 0; i < state.markers.size(); ++i, --id) {
+            // ID 0 is never used, so step over it.
             if (id == 0) {
                 --id;
             }
@@ -193,12 +211,14 @@ void report_gpu_breadcrumbs() {
                 --remaining[marker.end];
             }
 
+            // Stop once enough of both begins and ends are reported.
             if (remaining[0] == 0 && remaining[1] == 0) {
                 break;
             }
         }
     }
 
+    // Say so when neither path found a marker the GPU had reached.
     if (!found) {
         diagnostic("GPU breadcrumbs: no recent executed markers recovered");
     }

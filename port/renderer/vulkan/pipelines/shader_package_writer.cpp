@@ -80,6 +80,7 @@ public:
                                  : std::vector<char>{};
         const auto value = entry.uncompressed_size ? std::span<const char>(decoded) : entry.value;
 
+        // Entries that are empty or over the size limit are rejected when the package is built.
         if (value.empty() || value.size() > kMaxShaderBytes) {
             throw std::runtime_error("shader entry exceeds package limit");
         }
@@ -100,6 +101,8 @@ public:
 
         // Concatenating all referenced blocks still reconstructs the original codec verbatim.
         for (const auto section : sections) {
+            // Each section is stored in chunks of at most kChunkBytes, each shared with equal
+            // chunks.
             for (std::size_t at = 0; at < section.size(); at += kChunkBytes) {
                 const auto part = section.subspan(at, std::min(kChunkBytes, section.size() - at));
 
@@ -118,6 +121,7 @@ public:
         number(out, m_chunks.size());
         out.insert(out.end(), m_index.begin(), m_index.end());
 
+        // Each stored chunk is written with its compressed size, raw size and hash.
         for (const auto& part : m_chunks) {
             number(out, part.bytes.size());
             number(out, part.size);
@@ -139,15 +143,18 @@ private:
     std::uint32_t chunk(std::span<const char> part) {
         auto& candidates = m_by_hash[hash(part)];
 
+        // Check each chunk with the same hash for the same bytes.
         for (auto candidate : candidates) {
             const auto& previous = m_chunks[candidate];
 
+            // A different raw size cannot be the same bytes.
             if (previous.size != part.size()) {
                 continue;
             }
 
             const auto decoded = decompress_shader_blob(previous.bytes, previous.size);
 
+            // The same bytes reuse the stored chunk.
             if (std::equal(decoded.begin(), decoded.end(), part.begin(), part.end())) {
                 return candidate;
             }
@@ -177,6 +184,7 @@ std::vector<char> encode_shader_package(
     });
     PackageBuilder builder;
 
+    // Entries are added in key order, so the same input gives the same package.
     for (const auto& entry : sorted) {
         builder.add(entry);
     }

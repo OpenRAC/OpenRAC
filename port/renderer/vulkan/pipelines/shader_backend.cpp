@@ -77,7 +77,8 @@ std::string vertex_source(std::string_view source) {
 }
 
 // A stage and its source: glslang keeps pointers to the text and to the array of its strings, not
-// copies, until it is parsed; they live beside the shader, where moving the Stage does not move them.
+// copies, until it is parsed; they live beside the shader, where moving the Stage does not move
+// them.
 struct Stage {
     struct Text {
         std::string source;
@@ -133,6 +134,7 @@ Stage make_shader(EShLanguage stage, std::string source) {
 }
 
 bool parse(glslang::TShader& shader, std::string& log) {
+    // Parse as GLSL 4.10 core; on failure the caller gets glslang's log.
     if (!shader.parse(
             GetDefaultResources(), 410, ECoreProfile, false, false, compiler_detail::kMessages
         )) {
@@ -156,12 +158,14 @@ bool link_program(glslang::TProgram& program, EShLanguage stage, std::string& lo
     const std::unique_ptr<glslang::TIoMapper> mapper(glslang::GetGlslIoMapper());
     glslang::TDefaultGlslIoResolver resolver(*program.getIntermediate(stage));
 
+    // Assign locations and bindings across the linked stages.
     if (!program.mapIO(&resolver, mapper.get())) {
         log += program.getInfoLog();
         log += program.getInfoDebugLog();
         return false;
     }
 
+    // Reflection gives the uniforms and blocks the renderer binds later.
     if (!program.buildReflection(EShReflectionDefault | EShReflectionSeparateBuffers)) {
         log += "could not reflect the program's uniforms";
         return false;
@@ -226,10 +230,12 @@ bool compile_program_fresh(
     Stage vs, fs, cs;
     glslang::TProgram program;
 
+    // With no compute source, this is a vertex and fragment program.
     if (compute.empty()) {
         vs = make_shader(EShLangVertex, vertex_source(vertex));
         fs = make_shader(EShLangFragment, std::string(fragment));
 
+        // A stage that does not parse stops the compile with its log.
         if (!parse(*vs, log) || !parse(*fs, log)) {
             return false;
         }
@@ -239,6 +245,7 @@ bool compile_program_fresh(
     } else {
         cs = make_shader(EShLangCompute, std::string(compute));
 
+        // A compute shader that does not parse stops the compile with its log.
         if (!parse(*cs, log)) {
             return false;
         }
@@ -248,6 +255,7 @@ bool compile_program_fresh(
 
     const EShLanguage stage = compute.empty() ? EShLangVertex : EShLangCompute;
 
+    // Linking joins the stages and fills in the reflection.
     if (!link_program(program, stage, log)) {
         return false;
     }
@@ -256,6 +264,7 @@ bool compile_program_fresh(
 
     // Both graphics stages must pass optimization before shared reflection is published.
     if (compute.empty()) {
+        // A failure in either stage fails the whole program.
         if (!compile_spirv(*program.getIntermediate(EShLangVertex), out.vertex, log)
             || !compile_spirv(*program.getIntermediate(EShLangFragment), out.fragment, log)) {
             return false;

@@ -24,10 +24,12 @@ const ShaderPackage& builtin_shader_package() {
         ShaderPackage out;
         std::string error;
 
+        // A build with no embedded package returns an empty one.
         if (embedded_shader_package().empty()) {
             return out;
         }
 
+        // An embedded package that fails to load is a build error, so it throws.
         if (!out.load(embedded_shader_package(), shader_package_fingerprint(), error)) {
             throw std::runtime_error(error);
         }

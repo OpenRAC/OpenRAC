@@ -31,23 +31,24 @@ enum class SamplerKind {
     Buffer
 };
 
+// One uniform of a linked program, as reflection reports it.
 struct ProgramUniform {
-    std::string name;           // without "[0]"
-    std::uint32_t gl_type = 0;  // GL_FLOAT_VEC4, GL_SAMPLER_2D...
-    int offset = -1;            // in the default block; -1 for a sampler
-    int array_size = 1;
-    int array_stride = 0;  // bytes between elements (std140)
-    // A sampler: its binding and kind.
-    bool sampler = false;
-    int binding = -1;
-    SamplerKind kind = SamplerKind::Texture2D;
+    std::string name;                           // The name, without "[0]" for an array.
+    std::uint32_t gl_type = 0;                  // The GL type value, such as GL_FLOAT_VEC4.
+    int offset = -1;                            // Offset in the default block; -1 for a sampler.
+    int array_size = 1;                         // Element count; 1 for a non-array.
+    int array_stride = 0;                       // Bytes between elements (std140).
+    bool sampler = false;                       // True for a sampler uniform.
+    int binding = -1;                           // A sampler's binding; -1 when it has none.
+    SamplerKind kind = SamplerKind::Texture2D;  // A sampler's descriptor kind.
 };
 
+// One uniform or storage block of a linked program.
 struct ProgramBlock {
-    std::string name;
-    int binding = -1;
-    int size = 0;
-    bool read_only = false;
+    std::string name;        // The block's name.
+    int binding = -1;        // Its binding in set 0; -1 when it has none.
+    int size = 0;            // Its size in bytes.
+    bool read_only = false;  // True for a storage block declared readonly.
 };
 
 // Distinguishes retained vertex geometry from an unknown-interface viewport diagnostic.
@@ -57,34 +58,36 @@ enum class GraphicsFallback {
     Fullscreen
 };
 
+// A compiled program: the SPIR-V of its stages and what reflection found in them.
 struct CompiledProgram {
     // Runtime substitution state; never written to the SPIR-V cache or package codec.
     GraphicsFallback fallback = GraphicsFallback::None;
-    std::vector<std::uint32_t> vertex;
-    std::vector<std::uint32_t> fragment;
-    std::vector<std::uint32_t> compute;
-    int default_binding =
-        -1;  // the default block's binding; -1 when the program has no loose uniforms
-    int default_size = 0;
-    std::vector<ProgramUniform> uniforms;
-    std::vector<ProgramBlock> blocks;
-    std::vector<ProgramBlock> storage;
+    std::vector<std::uint32_t> vertex;    // Vertex SPIR-V; empty for a compute program.
+    std::vector<std::uint32_t> fragment;  // Fragment SPIR-V; empty for a compute program.
+    std::vector<std::uint32_t> compute;   // Compute SPIR-V; empty for a graphics program.
+    // The default block's binding; -1 when the program has no loose uniforms.
+    int default_binding = -1;
+    int default_size = 0;                  // The default block's size in bytes.
+    std::vector<ProgramUniform> uniforms;  // Loose uniforms and samplers.
+    std::vector<ProgramBlock> blocks;      // Uniform blocks other than the default one.
+    std::vector<ProgramBlock> storage;     // Storage blocks.
 
     // The vertex stage's inputs (glBindAttribLocation is not used by the renderer: its shaders
     // give every input a location), with their GL type: one the vertex array does not feed reads
     // GL's default (0, 0, 0, 1) of that kind.
     struct Attribute {
-        std::string name;
-        int location = -1;
-        std::uint32_t gl_type = 0;
+        std::string name;           // The input's name.
+        int location = -1;          // Its location; a matrix has one per column.
+        std::uint32_t gl_type = 0;  // Its GL type; a matrix gives its column type.
     };
 
-    std::vector<Attribute> attributes;
+    std::vector<Attribute> attributes;  // One per location the vertex stage reads.
 };
 
 // Compiles one stage alone, for glCompileShader's status and log (no SPIR-V is kept). A stage
 // that compiled before is known from the SPIR-V cache and not compiled again (R-12).
 bool check_stage(bool vertex, std::string_view source, std::string& log);
+// Same as check_stage, for a compute stage.
 bool check_compute_stage(std::string_view source, std::string& log);
 
 // Returns the compiler's version text the SPIR-V cache is made for: glslang's version and the

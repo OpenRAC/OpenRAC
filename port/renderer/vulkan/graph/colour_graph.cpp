@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Implements renderer/frame/colour_graph_backend.h: preserved world attachments and shared graphics read
-// dependencies.
+// Implements renderer/frame/colour_graph_backend.h: preserved world attachments and shared graphics
+// read dependencies.
 #include "renderer/frame/colour_graph.h"
 
 #include <algorithm>
@@ -26,6 +26,7 @@ struct ColourLabel {
     std::string overflow{};
 
     std::string_view with_suffix(std::string_view suffix) {
+        // A name and suffix too long for the inline buffer go into the heap string.
         if (suffix.size() > storage.size() || name.size() > storage.size() - suffix.size()) {
             overflow.assign(name);
             return overflow.append(suffix);
@@ -73,6 +74,7 @@ Result<void> colour_inputs(
     const auto append_texture = [&](unsigned texture, std::string_view label) -> Result<void> {
         const auto image = execution.read_image(label, texture, kShaders);
 
+        // A texture that cannot be read stops the pass.
         if (!image) {
             return unexpected(image.error());
         }
@@ -83,13 +85,17 @@ Result<void> colour_inputs(
 
     // Refraction reads must follow their complete colour/depth snapshot producers.
     for (unsigned texture : inputs.textures) {
+        // Each sampled input texture is read by the shaders.
         if (const auto read = append_texture(texture, "sampled input"); !read) {
             return read;
         }
     }
 
+    // Each named raster texture is read under its own label.
     for (const auto& texture : inputs.raster_textures) {
+        // Raster texture slots with no texture are skipped.
         if (texture.name) {
+            // A texture that cannot be read stops the pass.
             if (const auto read = append_texture(texture.name, texture.label); !read) {
                 return read;
             }
@@ -152,6 +158,7 @@ Result<void> record_colour(
 
         auto access = graph::Access::ReadWrite;
 
+        // The attachment mode picks read, write, or both for depth.
         if (attachments == ColourAttachments::ColourDepthRead) {
             access = graph::Access::Read;
         } else if (attachments == ColourAttachments::ColourDepthWrite) {
@@ -182,6 +189,7 @@ Result<void> record_colour(
     if (inputs.bound_shader_reads) {
         const auto captured = execution.capture_graphics_reads(pass);
 
+        // Reads that cannot be captured stop the pass.
         if (!captured) {
             return unexpected(captured.error());
         }
@@ -195,6 +203,7 @@ Result<void> record_colour(
             record();
         };
 
+        // Geometry or raster inputs change each frame, so the graph is not cached.
         if (!inputs.geometry.empty() || !inputs.raster_textures.empty()) {
             // Raster inputs follow the visible geometry and materials.
             return execution.run_uncached(draw);
@@ -203,7 +212,8 @@ Result<void> record_colour(
         return execution.run(draw);
     }
 
-    // Full bucket recorders preserve state inherited between ordered draws, including their outgoing state.
+    // Full bucket recorders preserve state inherited between ordered draws, including their
+    // outgoing state.
     if (inputs.recording == ColourRecording::Ordered) {
         return execution.run_ordered(record);
     }
@@ -242,6 +252,7 @@ Result<void> prepare_raster_reads(std::string_view name, RasterInputs inputs) {
             "vertex input", geometry.name, graph::Stage::VertexInput, geometry.instanced
         );
 
+        // A geometry buffer that cannot be read stops the pass.
         if (!read) {
             return unexpected(read.error());
         }
@@ -251,13 +262,16 @@ Result<void> prepare_raster_reads(std::string_view name, RasterInputs inputs) {
 
     constexpr auto shaders = graph::Stage::VertexShader | graph::Stage::FragmentShader;
 
+    // Each sampled input texture is read by the shaders.
     for (const auto& texture : inputs.textures) {
+        // Texture slots with no texture are skipped.
         if (!texture.name) {
             continue;
         }
 
         const auto read = execution.read_image("sampled input", texture.name, shaders);
 
+        // A texture that cannot be read stops the pass.
         if (!read) {
             return unexpected(read.error());
         }
@@ -288,6 +302,7 @@ Result<void> record_surface_prepass(
     const auto depth =
         execution.import_attachment("prepass depth", framebuffer, graph::Aspect::Depth, discard);
 
+    // A depth attachment that cannot be imported stops the prepass.
     if (!depth) {
         return unexpected(depth.error());
     }
@@ -309,6 +324,7 @@ Result<void> record_surface_prepass(
             "prepass normals", framebuffer, graph::Aspect::Colour, discard
         );
 
+        // A normal attachment that cannot be imported stops the prepass.
         if (!normal) {
             return unexpected(normal.error());
         }

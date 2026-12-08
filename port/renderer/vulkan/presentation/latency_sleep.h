@@ -18,6 +18,10 @@
 
 namespace openrac::vkgl {
 
+// The sleep a low-latency frame takes before it begins, from smoothed measures of the card's
+// and the processor's frame times.
+//
+// Copied freely. Used by the render thread only.
 class LatencySleep {
 public:
     // What the frame begins earlier than the prediction says: the times move from frame to frame,
@@ -30,6 +34,8 @@ public:
 
     // A frame's time on the graphics card, in seconds (its timestamps).
     void gpu_frame(double seconds) {
+        // A frame with no time measured is skipped. The first measure seeds the smoothed time;
+        // later ones move it by kWeight.
         if (seconds > 0.0) {
             m_gpu = m_gpu < 0.0 ? seconds : m_gpu + kWeight * (seconds - m_gpu);
         }
@@ -39,12 +45,15 @@ public:
     // for the card (`work`), what it slept before it began (`slept`), and the wait for the frame
     // before it to finish that was left when it was queued (`wait`): seconds.
     void cpu_frame(double work, double slept, double wait) {
+        // A frame with no work measured is skipped. The first measure seeds the smoothed time;
+        // later ones move it by kWeight.
         if (work <= 0.0) {
             return;
         }
 
         m_cpu = m_cpu < 0.0 ? work : m_cpu + kWeight * (work - m_cpu);
 
+        // With either time still unmeasured there is nothing to predict from, so the delay is kept.
         if (!known()) {
             return;
         }
@@ -67,9 +76,9 @@ public:
     double delay() const { return known() ? m_delay : 0.0; }
 
 private:
-    double m_gpu = -1.0;
-    double m_cpu = -1.0;
-    double m_delay = 0.0;
+    double m_gpu = -1.0;   // Smoothed card frame time in seconds; negative until measured.
+    double m_cpu = -1.0;   // Smoothed processor work in seconds; negative until measured.
+    double m_delay = 0.0;  // The sleep last worked out, in seconds.
 };
 
 }  // namespace openrac::vkgl

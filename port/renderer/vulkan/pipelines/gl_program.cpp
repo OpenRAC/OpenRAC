@@ -53,13 +53,16 @@ void VKGL
 shader_source(GLuint name, GLsizei count, const GLchar* const* strings, const GLint* lengths) {
     Shader* sh = g->shaders.find(name);
 
+    // GL ignores a source call for a name that is not a shader.
     if (sh == nullptr) {
         return;
     }
 
     sh->source.clear();
 
+    // Join the strings into one source, as glShaderSource does.
     for (GLsizei i = 0; i < count; ++i) {
+        // A non-negative length bounds the string; otherwise it ends at its zero byte.
         if (lengths != nullptr && lengths[i] >= 0) {
             sh->source.append(strings[i], static_cast<std::size_t>(lengths[i]));
         } else {
@@ -70,6 +73,7 @@ shader_source(GLuint name, GLsizei count, const GLchar* const* strings, const GL
 
 // Checks one stage and retains diagnostics for GL shader queries.
 void VKGL compile_shader(GLuint name) {
+    // An unknown name compiles nothing.
     if (Shader* sh = g->shaders.find(name)) {
         sh->log.clear();
         sh->compiled = sh->type == GL_COMPUTE_SHADER
@@ -84,11 +88,13 @@ namespace {
 void write_log(const std::string& log, GLsizei size, GLsizei* length, GLchar* out) {
     const GLsizei n = size > 0 ? std::min<GLsizei>(size - 1, static_cast<GLsizei>(log.size())) : 0;
 
+    // Copy only when there is a buffer with room for at least the terminator.
     if (out != nullptr && size > 0) {
         std::memcpy(out, log.data(), static_cast<std::size_t>(n));
         out[n] = '\0';
     }
 
+    // The length written leaves out the terminator.
     if (length != nullptr) {
         *length = n;
     }
@@ -102,10 +108,12 @@ void VKGL get_shader_iv(GLuint name, GLenum what, GLint* out) {
 
     *out = 0;
 
+    // A name that is not a shader reports 0.
     if (sh == nullptr) {
         return;
     }
 
+    // Answer the GL query asked for.
     if (what == GL_COMPILE_STATUS) {
         *out = sh->compiled ? GL_TRUE : GL_FALSE;
     } else if (what == GL_INFO_LOG_LENGTH) {
@@ -132,6 +140,7 @@ GLuint VKGL create_program() {
 
 // Associates an existing stage with the program that will link it.
 void VKGL attach_shader(GLuint program, GLuint shader) {
+    // Attaching to a name that is not a program does nothing.
     if (Program* p = g->programs.find(program)) {
         p->shaders.push_back(shader);
     }
@@ -163,6 +172,7 @@ VkShaderModule module_of(Program& program, const std::vector<std::uint32_t>& cod
     info.pCode = code.data();
     VkShaderModule module = VK_NULL_HANDLE;
 
+    // A module that fails to create is reported in the program's link log.
     if (!link_step(
             program, vkCreateShaderModule(g->device, &info, nullptr, &module), "a shader module"
         )) {
@@ -198,6 +208,7 @@ void place_modes(Program& p, const std::vector<std::string>& names) {
 void separate_draw_uniform(Program& p, const std::string& vertex, const std::string& fragment) {
     p.draw_uniform_offset = -1;
 
+    // Only ordinary graphics programs with the marker and the option on take the push constant.
     if (p.gpu_materials || p.compiled.fallback != GraphicsFallback::None
         || !p.compiled.compute.empty()
         || vertex.find("#define OPENRAC_DRAW_INT") == std::string::npos
@@ -207,6 +218,7 @@ void separate_draw_uniform(Program& p, const std::string& vertex, const std::str
 
     const std::string name = shader_transforms::draw_uniform_name(vertex);
 
+    // A marker with no name names no uniform.
     if (name.empty()) {
         return;
     }
@@ -216,6 +228,7 @@ void separate_draw_uniform(Program& p, const std::string& vertex, const std::str
             return u.name == name;
         });
 
+    // Only a single loose int uniform fits the 4-byte push constant.
     if (uniform == p.compiled.uniforms.end() || uniform->sampler || uniform->gl_type != GL_INT
         || uniform->array_size != 1) {
         return;
@@ -223,6 +236,7 @@ void separate_draw_uniform(Program& p, const std::string& vertex, const std::str
 
     const auto source = shader_transforms::draw_uniform_source(vertex, fragment, name);
 
+    // The shaders do not meet the conditions for moving the uniform.
     if (!source) {
         return;
     }
@@ -230,19 +244,23 @@ void separate_draw_uniform(Program& p, const std::string& vertex, const std::str
     CompiledProgram compiled;
     std::string error;
 
+    // If the moved version does not compile, the original program is kept.
     if (!compile_program(*source, fragment, compiled, error)) {
         return;  // An optional optimisation never prevents the original program from linking.
     }
 
+    // A fallback program keeps the compile error for the link log.
     if (compiled.fallback != GraphicsFallback::None && !error.empty()) {
         p.log = std::move(error);
     }
 
+    // A fullscreen fallback is used as it is.
     if (compiled.fallback == GraphicsFallback::Fullscreen) {
         p.compiled = std::move(compiled);
         return;
     }
 
+    // The uniform must be gone from the default block once moved to the push constant.
     if (std::any_of(compiled.uniforms.begin(), compiled.uniforms.end(), [&](const auto& u) {
             return u.name == name;
         })) {
@@ -291,7 +309,9 @@ std::unordered_map<std::uint32_t, VkShaderStageFlags> binding_stages(const Compi
          {&c.fragment, VK_SHADER_STAGE_FRAGMENT_BIT},
          {&c.compute, VK_SHADER_STAGE_COMPUTE_BIT}};
 
+    // Gather, for each set 0 binding, the stages that read it.
     for (const auto& [code, stage] : modules) {
+        // Each binding of this stage adds this stage to its mask.
         for (const std::uint32_t binding : spirv_set0_bindings(*code)) {
             stages[binding] |= stage;
         }
@@ -307,6 +327,7 @@ std::vector<VkDescriptorSetLayoutBinding> program_bindings(Program& program) {
     std::vector<VkDescriptorSetLayoutBinding> bindings;
 
     auto add = [&](int binding, VkDescriptorType type) {
+        // A negative binding is a resource no stage uses.
         if (binding < 0) {
             return;
         }
@@ -324,15 +345,19 @@ std::vector<VkDescriptorSetLayoutBinding> program_bindings(Program& program) {
         program.dynamic_uniforms ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
                                  : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
 
+    // Each uniform block takes a uniform buffer.
     for (const ProgramBlock& b : c.blocks) {
         add(b.binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
     }
 
+    // Each storage block takes a storage buffer.
     for (const auto& b : c.storage) {
         add(b.binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     }
 
+    // Each bound sampler takes a texel buffer or an image sampler.
     for (const ProgramUniform& u : c.uniforms) {
+        // Samplers with no binding are not used by any stage.
         if (u.sampler && u.binding >= 0) {
             add(u.binding,
                 u.kind == SamplerKind::Buffer ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER
@@ -340,6 +365,7 @@ std::vector<VkDescriptorSetLayoutBinding> program_bindings(Program& program) {
         }
     }
 
+    // Program reuse compares all bindings, so they are kept when it can happen.
     if (g->test_program_reuse || keeps_programs()) {
         program.test_layout_bindings = bindings;
     }
@@ -352,6 +378,7 @@ std::vector<VkDescriptorSetLayoutBinding> program_bindings(Program& program) {
 void check_sampler_limit(const std::vector<VkDescriptorSetLayoutBinding>& bindings) {
     const std::uint32_t limit = g->properties.limits.maxPerStageDescriptorSamplers;
 
+    // Check each stage on its own, as the limit is per stage.
     for (const VkShaderStageFlagBits stage :
          {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_COMPUTE_BIT}) {
         const auto count = std::count_if(bindings.begin(), bindings.end(), [&](const auto& b) {
@@ -359,6 +386,7 @@ void check_sampler_limit(const std::vector<VkDescriptorSetLayoutBinding>& bindin
                    && b.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         });
 
+        // Over the limit only warns; the program is still built.
         if (static_cast<std::uint32_t>(count) > limit) {
             log::warn(
                 "vulkan: a program's stage {:#x} uses {} samplers, over the device's {}",
@@ -380,6 +408,7 @@ bool make_program_layouts(Program& program) {
     set_info.bindingCount = static_cast<std::uint32_t>(bindings.size());
     set_info.pBindings = bindings.data();
 
+    // A layout that fails to create is reported in the program's link log.
     if (!link_step(
             program,
             vkCreateDescriptorSetLayout(g->device, &set_info, nullptr, &program.set_layout),
@@ -395,11 +424,13 @@ bool make_program_layouts(Program& program) {
     layout_info.setLayoutCount = program.gpu_materials ? 2u : 1u;
     layout_info.pSetLayouts = layouts;
 
+    // Material programs and moved draw uniforms read the 4-byte push constant.
     if (program.gpu_materials || program.draw_uniform_offset >= 0) {
         layout_info.pushConstantRangeCount = 1;
         layout_info.pPushConstantRanges = &draw_push;
     }
 
+    // A layout that fails to create is reported in the program's link log.
     if (!link_step(
             program,
             vkCreatePipelineLayout(g->device, &layout_info, nullptr, &program.layout),
@@ -436,6 +467,7 @@ bool finish_program_link(Program& program) {
     program.last_key.clear();
     program.descriptor_sets.clear();
 
+    // A compute program's pipeline is made once, at link time.
     if (program.compute && !program.compute_pipeline) {
         VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
 
@@ -445,10 +477,12 @@ bool finish_program_link(Program& program) {
         info.stage.pName = "main";
         info.layout = program.layout;
 
+        // With pipeline stats on, the driver keeps the statistics for the log.
         if (g->pipeline_stats) {
             info.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
         }
 
+        // A pipeline that fails to create is reported in the program's link log.
         if (!link_step(
                 program,
                 timed_pipeline_creation([&] {
@@ -463,6 +497,7 @@ bool finish_program_link(Program& program) {
 
         count_pipeline();
 
+        // With pipeline stats on, the new pipeline's statistics are logged.
         if (g->pipeline_stats) {
             log_executable_statistics(
                 program.compute_pipeline, std::format("compute program {}", program.serial)
@@ -511,6 +546,7 @@ bool same_layout(const Program& a, const Program& b) {
 
 // Outside the anonymous namespace: vkgl_pipelines.cpp asks for it (vkgl_internal.h).
 VkShaderModule clamped_fragment(Program& p) {
+    // The clamped variant is built at most once per program, even when it fails.
     if (p.clamped_tried) {
         return p.fragment_clamped;
     }
@@ -521,6 +557,7 @@ VkShaderModule clamped_fragment(Program& p) {
         && renderer::render_opt::enabled(renderer::render_opt::Opt::ShaderFloat16);
     const auto clamped_source = shader_transforms::clamped_fragment_source(p.fragment_source);
 
+    // A source with no colour output cannot be clamped.
     if (!clamped_source) {
         log::warn("vulkan: a program's colour cannot be clamped (no colour output found)");
         return VK_NULL_HANDLE;
@@ -531,6 +568,7 @@ VkShaderModule clamped_fragment(Program& p) {
     Program variant;
     std::string error;
 
+    // The clamped source compiles and links like the program, or the draw stays unclamped.
     if (!compile_program(p.vertex_source, fs, variant.compiled, error)
         || !material_program(variant, p.vertex_source, fs)) {
         log::warn("vulkan: a program's colour cannot be clamped: {}", error);
@@ -554,6 +592,7 @@ VkShaderModule clamped_fragment(Program& p) {
 
     place_modes(variant, modes);
 
+    // The clamped module must bind its resources where the program's own layout has them.
     if (!same_layout(variant, p)) {
         log::warn("vulkan: a program's clamped colour stage has another layout; drawn unclamped");
         return VK_NULL_HANDLE;
@@ -568,13 +607,16 @@ VkShaderModule clamped_fragment(Program& p) {
 void VKGL link_program(GLuint name) {
     Program* p = g->programs.find(name);
 
+    // Linking a name that is not a program does nothing.
     if (p == nullptr) {
         return;
     }
 
     std::string vs, fs, cs;
 
+    // Collect the source of each attached stage.
     for (GLuint s : p->shaders) {
+        // Names of deleted shaders are skipped.
         if (Shader* sh = g->shaders.find(s)) {
             // The attached stage determines which source the compiler receives.
             switch (sh->type) {
@@ -591,6 +633,7 @@ void VKGL link_program(GLuint name) {
         }
     }
 
+    // Relinking frees the objects of the program's last link first.
     if (p->serial != 0) {
         release_program(*p);
     }
@@ -602,6 +645,7 @@ void VKGL link_program(GLuint name) {
     // Feature modes are mandatory variants; a compile error is reported through the link log.
     std::vector<std::string> modes;
 
+    // Feature modes apply to graphics programs only.
     if (cs.empty()) {
         auto with_modes = shader_transforms::mode_sources(vs, fs, material_enabled());
 
@@ -624,6 +668,7 @@ void VKGL link_program(GLuint name) {
         }
     }
 
+    // A program with no modes compiles its sources as they are.
     if (modes.empty() && !compile_program(vs, fs, p->compiled, p->log, cs)) {
         return;
     }
@@ -634,6 +679,7 @@ void VKGL link_program(GLuint name) {
         p->fragment_source = fs;
     }
 
+    // Material programs get their material inputs; a failure leaves the program unlinked.
     if (!material_program(*p, vs, fs)) {
         return;
     }
@@ -660,6 +706,7 @@ void VKGL link_program(GLuint name) {
         // A compute program by its first comment line past the licence header.
         auto comment = cs.find("\n//");
 
+        // Skip the licence header's comment lines.
         while (comment != std::string::npos
                && (cs.compare(comment + 1, 7, "// SPDX") == 0
                    || cs.compare(comment + 1, 12, "// Copyright") == 0)) {
@@ -678,9 +725,11 @@ void VKGL link_program(GLuint name) {
         );
     }
 
+    // With pipeline stats on, a graphics program is named by its defines and modes.
     if (g->pipeline_stats && cs.empty()) {
         std::string defines;
 
+        // List each OPENRAC_ define of the fragment source by name.
         for (std::size_t at = fs.find("#define OPENRAC_"); at != std::string::npos;
              at = fs.find("#define OPENRAC_", at + 1)) {
             defines += ' ';
@@ -689,6 +738,7 @@ void VKGL link_program(GLuint name) {
 
         std::string names;
 
+        // Join the mode names with commas.
         for (const auto& mode_name : modes) {
             names += names.empty() ? mode_name : "," + mode_name;
         }
@@ -715,10 +765,12 @@ void VKGL get_program_iv(GLuint name, GLenum what, GLint* out) {
 
     *out = 0;
 
+    // A name that is not a program reports 0.
     if (p == nullptr) {
         return;
     }
 
+    // Answer the GL query asked for.
     if (what == GL_LINK_STATUS) {
         *out = p->linked ? GL_TRUE : GL_FALSE;
     } else if (what == GL_INFO_LOG_LENGTH) {
@@ -739,16 +791,19 @@ void VKGL get_program_info_log(GLuint name, GLsizei size, GLsizei* length, GLcha
 void VKGL delete_program(GLuint name) {
     auto it = g->programs.objects.find(name);
 
+    // GL ignores deleting a name that is not a program.
     if (it == g->programs.objects.end()) {
         return;
     }
 
+    // A linked program hands its objects to the retire queue.
     if (it->second.serial != 0) {
         release_program(it->second);
     }
 
     g->programs.objects.erase(it);
 
+    // Deleting the bound program unbinds it.
     if (g->state.program == name) {
         g->state.program = 0;
     }
@@ -770,6 +825,7 @@ constexpr int kElementBits = 12;
 GLint VKGL get_uniform_location(GLuint program, const GLchar* name) {
     Program* p = g->programs.find(program);
 
+    // Only a linked program has uniform locations.
     if (p == nullptr || !p->linked || name == nullptr) {
         return -1;
     }
@@ -777,6 +833,7 @@ GLint VKGL get_uniform_location(GLuint program, const GLchar* name) {
     std::string_view n(name);
     int element = 0;
 
+    // `name[n]` asks for element n of an array.
     if (const std::size_t bracket = n.find('['); bracket != std::string_view::npos) {
         element = std::atoi(std::string(n.substr(bracket + 1)).c_str());
         n = n.substr(0, bracket);
@@ -784,7 +841,9 @@ GLint VKGL get_uniform_location(GLuint program, const GLchar* name) {
 
     const auto& list = p->compiled.uniforms;
 
+    // A location packs the uniform's index above kElementBits and the element below.
     for (std::size_t i = 0; i < list.size(); ++i) {
+        // The element must be inside the array.
         if (list[i].name == n && element >= 0 && element < list[i].array_size) {
             return static_cast<GLint>(i << kElementBits | static_cast<std::size_t>(element));
         }
@@ -804,6 +863,7 @@ std::uint8_t* uniform_at(
 ) {
     Program* p = g->programs.find(g->state.program);
 
+    // Writes with no linked program or to location -1 are ignored, as GL does.
     if (p == nullptr || !p->linked || location < 0) {
         return nullptr;
     }
@@ -811,20 +871,24 @@ std::uint8_t* uniform_at(
     const std::size_t index = static_cast<std::size_t>(location) >> kElementBits;
     const int element = location & ((1 << kElementBits) - 1);
 
+    // A location past the uniform list is not one this program gave out.
     if (index >= p->compiled.uniforms.size()) {
         return nullptr;
     }
 
     const ProgramUniform& u = p->compiled.uniforms[index];
 
+    // The caller may ask for the uniform itself.
     if (out_uniform != nullptr) {
         *out_uniform = &u;
     }
 
+    // The caller may ask for the uniform's index.
     if (out_index != nullptr) {
         *out_index = static_cast<int>(index);
     }
 
+    // Samplers and uniforms outside the default block have no bytes here.
     if (u.sampler || u.offset < 0) {
         return nullptr;
     }
@@ -833,10 +897,12 @@ std::uint8_t* uniform_at(
         static_cast<std::size_t>(u.offset)
         + static_cast<std::size_t>(element) * static_cast<std::size_t>(u.array_stride);
 
+    // A write past the end of the default block is dropped.
     if (at + static_cast<std::size_t>(count_bytes) > p->uniforms.size()) {
         return nullptr;
     }
 
+    // An element past the array's end is dropped.
     if (element >= u.array_size) {
         return nullptr;
     }
@@ -861,6 +927,8 @@ void write_uniform(std::uint8_t* destination, const void* source, std::size_t by
     p->key_modes_stale = p->key_modes_stale || bytes == sizeof(std::int32_t);
     const auto offset = static_cast<std::size_t>(destination - p->uniforms.data());
 
+    // Only writes into the default block's buffer mark it for upload; material fields and the draw
+    // push constant are sent apart from it.
     if ((!p->gpu_materials || offset < p->material_start)
         && (p->draw_uniform_offset < 0 || offset < static_cast<unsigned>(p->draw_uniform_offset))) {
         p->uniforms_dirty = true;
@@ -874,6 +942,7 @@ void VKGL uniform_1i(GLint location, GLint v) {
     const ProgramUniform* u = nullptr;
     int index = -1;
 
+    // A sampler uniform's value is its texture unit; other ints go into the default block.
     if (std::uint8_t* at = uniform_at(location, 4, &u, &index)) {
         write_uniform(at, &v, 4);
     } else if (u != nullptr && u->sampler) {
@@ -883,6 +952,7 @@ void VKGL uniform_1i(GLint location, GLint v) {
 
 // Writes an unsigned integer into the reflected default block.
 void VKGL uniform_1ui(GLint location, GLuint v) {
+    // Writes to a location with no bytes are ignored.
     if (std::uint8_t* at = uniform_at(location, 4)) {
         write_uniform(at, &v, 4);
     }
@@ -890,6 +960,7 @@ void VKGL uniform_1ui(GLint location, GLuint v) {
 
 // Writes one float into the reflected default block.
 void VKGL uniform_1f(GLint location, GLfloat v) {
+    // Writes to a location with no bytes are ignored.
     if (std::uint8_t* at = uniform_at(location, 4)) {
         write_uniform(at, &v, 4);
     }
@@ -899,6 +970,7 @@ void VKGL uniform_1f(GLint location, GLfloat v) {
 void VKGL uniform_2f(GLint location, GLfloat a, GLfloat b) {
     const float v[] = {a, b};
 
+    // Writes to a location with no bytes are ignored.
     if (std::uint8_t* at = uniform_at(location, 8)) {
         write_uniform(at, v, 8);
     }
@@ -908,6 +980,7 @@ void VKGL uniform_2f(GLint location, GLfloat a, GLfloat b) {
 void VKGL uniform_3f(GLint location, GLfloat a, GLfloat b, GLfloat c) {
     const float v[] = {a, b, c};
 
+    // Writes to a location with no bytes are ignored.
     if (std::uint8_t* at = uniform_at(location, 12)) {
         write_uniform(at, v, 12);
     }
@@ -917,6 +990,7 @@ void VKGL uniform_3f(GLint location, GLfloat a, GLfloat b, GLfloat c) {
 void VKGL uniform_4f(GLint location, GLfloat a, GLfloat b, GLfloat c, GLfloat d) {
     const float v[] = {a, b, c, d};
 
+    // Writes to a location with no bytes are ignored.
     if (std::uint8_t* at = uniform_at(location, 16)) {
         write_uniform(at, v, 16);
     }
@@ -924,11 +998,14 @@ void VKGL uniform_4f(GLint location, GLfloat a, GLfloat b, GLfloat c, GLfloat d)
 
 // Writes vector array elements using the reflected stride.
 void VKGL uniform_4fv(GLint location, GLsizei count, const GLfloat* v) {
+    // An empty or invalid array write does nothing.
     if (location < 0 || count <= 0 || !v) {
         return;
     }
 
+    // Each array element has its own location, at the reflected stride.
     for (GLsizei i = 0; i < count; ++i) {
+        // Elements past the array's end are dropped.
         if (std::uint8_t* at = uniform_at(location + i, 16)) {
             write_uniform(at, v + static_cast<std::size_t>(i) * 4, 16);
         }
@@ -947,7 +1024,9 @@ void write_matrix(std::uint8_t* destination, const GLfloat* matrix, GLboolean tr
 
     std::array<GLfloat, 16> transposed;
 
+    // Swap rows and columns.
     for (std::size_t row = 0; row < 4; ++row) {
+        // Copy one row into one column.
         for (std::size_t column = 0; column < 4; ++column) {
             transposed[column * 4 + row] = matrix[row * 4 + column];
         }
@@ -960,13 +1039,16 @@ void write_matrix(std::uint8_t* destination, const GLfloat* matrix, GLboolean tr
 
 // Writes matrix array elements, transposing when requested by GL.
 void VKGL uniform_matrix_4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* v) {
+    // An empty or invalid array write does nothing.
     if (location < 0 || count <= 0 || !v) {
         return;
     }
 
+    // Each matrix of the array has its own location.
     for (GLsizei i = 0; i < count; ++i) {
         std::uint8_t* at = uniform_at(location + i, 64);
 
+        // Matrices past the array's end are dropped.
         if (at == nullptr) {
             continue;
         }
@@ -979,11 +1061,14 @@ void VKGL uniform_matrix_4fv(GLint location, GLsizei count, GLboolean transpose,
 GLuint VKGL get_uniform_block_index(GLuint program, const GLchar* name) {
     Program* p = g->programs.find(program);
 
+    // Only a linked program has blocks.
     if (p == nullptr || !p->linked || name == nullptr) {
         return wgl::GL_INVALID_INDEX;
     }
 
+    // A block's index is its place in the reflected list.
     for (std::size_t i = 0; i < p->compiled.blocks.size(); ++i) {
+        // Names are matched exactly.
         if (p->compiled.blocks[i].name == name) {
             return static_cast<GLuint>(i);
         }
@@ -996,6 +1081,7 @@ GLuint VKGL get_uniform_block_index(GLuint program, const GLchar* name) {
 void VKGL uniform_block_binding(GLuint program, GLuint block, GLuint binding) {
     Program* p = g->programs.find(program);
 
+    // A block index the program does not have is ignored.
     if (p != nullptr && block < p->block_bindings.size()) {
         p->block_bindings[block] = binding;
     }

@@ -23,6 +23,7 @@ bool compatible(const Program& a, const Program& b) {
             g->shader_float16
             && renderer::render_opt::enabled(renderer::render_opt::Opt::ShaderFloat16);
 
+        // A different precision or source would give a different clamped stage, so the two differ.
         if (half != b.clamped_half_precision || a.vertex_source != b.vertex_source
             || a.fragment_source != b.fragment_source) {
             return false;
@@ -129,6 +130,7 @@ bool retain_test_program(Program& program) {
     retained.dynamic_uniforms = program.dynamic_uniforms;
     retained.draw_uniform_offset = program.draw_uniform_offset;
 
+    // The sources are kept only when the clamped stage may be compiled later from them.
     if (program.clamped_tried) {
         retained.vertex_source = program.vertex_source;
         retained.fragment_source = program.fragment_source;
@@ -151,6 +153,7 @@ void clear_test_programs() {
     g->test_program_borrow = false;
     g->keep_programs = false;
 
+    // Each kept program's Vulkan objects go back through the ordinary release path.
     for (auto& program : g->test_programs) {
         release_program(program);
     }
@@ -178,6 +181,7 @@ void keep_programs(bool on) {
 }
 
 void set_texture_lod_bias(float bias) {
+    // The bias is stored only once a context exists; with none there is nothing to set.
     if (detail::g) {
         detail::g->texture_lod_bias = bias;
     }

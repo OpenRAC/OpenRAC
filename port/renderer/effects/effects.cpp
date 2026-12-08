@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The effect renderer's code (effects.h): the effect quads, the strips and the liquids, drawn
+// through the direct renderer's GS state. Also here: the off-screen targets the 2D path drew,
+// sampled where an effect's TEX0 names them, and the haze patches that move the picture behind
+// them.
 
 #include "renderer/effects/effects.h"
 
@@ -32,13 +37,16 @@ namespace openrac::renderer {
 // The GL texture of the off-screen target the 2D path drew at TEX0's block (g_offscreen_textures),
 // or 0.
 unsigned EffectRenderer::offscreen_texture(std::uint64_t tex0_bits, std::uint32_t tbp) {
+    // Without sampled targets the 2D path keeps no off-screen textures to look up.
     if (!g_quads_sample_targets) {
         return 0;
     }
 
     const std::uint32_t block = tbp != 0 ? tbp : gs::Tex0::decode(tex0_bits).tbp0;
 
+    // The texture block is the target's key: the one whose block matches is the one drawn there.
     for (const OffscreenTexture& o : g_offscreen_textures) {
+        // This target was drawn at the block the quad samples.
         if (o.block == block) {
             return o.texture;
         }
@@ -102,15 +110,18 @@ void frame_copy_haze(
     const auto mask_of = [&](std::size_t i) -> std::optional<std::size_t> {
         const EffectStrip& copy = strips[i];
 
+        // Look back at most four strips for the copy's mask, skipping strips already paired.
         for (std::size_t j = i; j-- > 0 && i - j <= 4;) {
             const EffectStrip& mask = strips[j];
 
+            // Only an alpha-only strip in range with as many corners as the copy can be its mask.
             if (drop[j] || !alpha_only_strip(mask) || !in_range(mask) || mask.count != copy.count) {
                 continue;
             }
 
             bool same = true;
 
+            // Compare the two strips corner by corner, to a thousandth of a unit.
             for (std::uint32_t k = 0; k < copy.count; ++k) {
                 const EffectVertex& a = vertices[copy.first + k];
                 const EffectVertex& b = vertices[mask.first + k];
@@ -119,6 +130,7 @@ void frame_copy_haze(
                        && std::abs(a.z - b.z) < 1e-3f;
             }
 
+            // Every corner matched: this strip is the copy's mask.
             if (same) {
                 return j;
             }
@@ -127,15 +139,18 @@ void frame_copy_haze(
         return std::nullopt;
     };
 
+    // Each frame copy after the first strip may be a haze patch over its mask.
     for (std::size_t i = 1; i < strips.size(); ++i) {
         const EffectStrip& copy = strips[i];
 
+        // A strip that is no frame copy, or reads past the vertices, is not a patch.
         if (!copy.frame_copy || !in_range(copy)) {
             continue;
         }
 
         const auto m = mask_of(i);
 
+        // A copy with no mask over the same corners stays a strip.
         if (!m) {
             continue;
         }
@@ -145,6 +160,7 @@ void frame_copy_haze(
         const auto masked = vertices.subspan(mask.first, mask.count);
         float cx = 0.0f, cy = 0.0f, cz = 0.0f;
 
+        // Sum the corners to find the patch's centre.
         for (const EffectVertex& v : corners) {
             cx += v.x;
             cy += v.y;
@@ -160,6 +176,7 @@ void frame_copy_haze(
         // the square root of two, the circle inside the square.
         float reach = 0.0f;
 
+        // The farthest corner from the centre gives the patch's reach.
         for (const EffectVertex& v : corners) {
             reach = std::max(reach, std::hypot(v.x - cx, v.y - cy, v.z - cz));
         }
@@ -167,6 +184,7 @@ void frame_copy_haze(
         // The mask's alpha (0x80 opaque): how much of the copy the patch lets through.
         float fade = 0.0f;
 
+        // The strongest mask alpha is how much of the copy shows.
         for (const EffectVertex& v : masked) {
             fade = std::max(fade, static_cast<float>(v.rgba >> 24) / 128.0f);
         }
@@ -174,6 +192,7 @@ void frame_copy_haze(
         fade = std::clamp(fade, 0.0f, 1.0f);
         drop[*m] = drop[i] = true;
 
+        // A patch with no size or no strength is dropped with no haze left in its place.
         if (reach > 0.0f && fade > 0.0f) {
             haze.push_back({cx, cy, cz, reach / std::sqrt(2.0f), kFrameCopyHazeStrength * fade});
         }
@@ -181,7 +200,9 @@ void frame_copy_haze(
 
     std::size_t kept = 0;
 
+    // Keep the strips not turned into haze, in their order.
     for (std::size_t i = 0; i < strips.size(); ++i) {
+        // A patch's copy and mask were both turned into haze; the rest stay.
         if (!drop[i]) {
             strips[kept++] = std::move(strips[i]);
         }
@@ -207,10 +228,12 @@ bool liquid_strip(std::uint64_t alpha, std::uint64_t test) {
 }
 
 bool before_mobys_writes_z(const EffectStrip& strip) {
+    // A strip with its Z masked, or a test that keeps no Z, writes no depth.
     if (strip.z_masked || !test_writes_z(strip.test)) {
         return false;
     }
 
+    // A liquid, or a strip whose ZBUF writes Z, writes its depth.
     if (liquid_strip(strip.alpha, strip.test) || strip.z_written) {
         return true;
     }
@@ -224,13 +247,14 @@ bool before_mobys_writes_z(const EffectStrip& strip) {
 }
 
 bool liquid_pass_strip(const EffectStrip& strip) {
+    // A native strip's place was decided when it was sent: before the mobys or after them.
     if (strip.native) {
         return strip.before_mobys;
     }
 
     // A strip sent before the world's mobys is drawn where the game drew it, with the liquids:
-    // Dobbo's water (ALPHA 0x44, TEST 0x5310B, from the draw callback list after the ties), drawn
-    // after the mobys, covered the Dynamo's platforms over it.
+    // Dobbo's water (ALPHA 0x44, TEST 0x5310B, from the draw callback list after the ties) is one;
+    // drawn after the mobys it would cover the Dynamo's platforms over it.
     return strip.before_mobys || liquid_strip(strip.alpha, strip.test);
 }
 
@@ -240,6 +264,8 @@ namespace {
 bool opaque_effect(std::uint64_t alpha, std::uint64_t test, bool full_vertex_alpha) {
     const auto t = gs::Test::decode(test);
 
+    // Only a GEQUAL depth test with no destination alpha test, and an alpha test every opaque pixel
+    // passes, may write the depth early.
     if (!t.zte || t.ztst != gs::DepthTest::Gequal || t.date
         || (t.ate && t.atst != gs::AlphaTest::Always
             && !(full_vertex_alpha && t.atst == gs::AlphaTest::Gequal && t.aref <= 0x80))) {
@@ -277,6 +303,7 @@ bool opaque_effect_strip(const EffectStrip& strip, std::span<const EffectVertex>
         return false;
     }
 
+    // Strips with a surface, no Z write, too few or out of range vertices are not opaque surfaces.
     if (strip.surface != 0 || strip.z_masked || strip.count < 3 || strip.first > vertices.size()
         || strip.count > vertices.size() - strip.first
         || (!strip.z_written && !liquid_strip(strip.alpha, strip.test))) {
@@ -285,6 +312,7 @@ bool opaque_effect_strip(const EffectStrip& strip, std::span<const EffectVertex>
 
     const auto alpha = strip.blend_disabled ? 0 : strip.alpha;
 
+    // The blend leaves the colour opaque whatever the vertex alpha is.
     if (opaque_effect(alpha, strip.test, false)) {
         return true;
     }
@@ -315,6 +343,8 @@ bool opaque_effect_quad(const EffectQuad& quad) {
 bool EffectRenderer::draws(const EffectStrip& strip, const FrameInput& input) const {
     const bool uploads = strip.uploads >= 0 && strip.upload_count > 0;
 
+    // An opaque strip that neither uploads nor samples this frame's uploads goes to the opaque
+    // pass.
     if (input.opaque_effects && (m_split_opaque || m_part == EffectPart::Opaque)
         && opaque_effect_strip(strip, input.strip_vertices) && !uploads
         && !uses_frame_uploads(gs::Tex0::decode(strip.tex0), input)) {
@@ -325,6 +355,7 @@ bool EffectRenderer::draws(const EffectStrip& strip, const FrameInput& input) co
 
     const bool liquid = liquid_pass_strip(strip);
 
+    // The other parts split the rest between the liquid pass and the rest pass.
     switch (m_part) {
         case EffectPart::Opaque:
             return false;
@@ -345,6 +376,7 @@ bool EffectRenderer::draws(const EffectQuad& quad, const FrameInput& input) cons
         return m_part == EffectPart::All || m_part == EffectPart::Rest;
     }
 
+    // An opaque quad with no off-screen target may go to the opaque pass.
     if (input.opaque_effects && (m_split_opaque || m_part == EffectPart::Opaque)
         && opaque_effect_quad(quad) && offscreen_texture(quad.tex0, quad.tbp) == 0) {
         // Content keys are placed before rendering. Raw GS addresses must stay with the original
@@ -352,11 +384,14 @@ bool EffectRenderer::draws(const EffectQuad& quad, const FrameInput& input) cons
         auto tex = gs::Tex0::decode(quad.tex0);
         const auto pixels = quad.tbp != 0 ? quad.tbp : tex.tbp0;
 
+        // A quad with its own block samples there, and its palette at its own CLUT block.
         if (quad.tbp != 0) {
             tex.tbp0 = quad.tbp;
             tex.cbp = quad.cbp;
         }
 
+        // A content key (past GS memory), or a quad that neither uploads nor samples this frame's
+        // uploads, may move.
         if (pixels > 0x3FFF || (quad.uploads < 0 && !uses_frame_uploads(tex, input))) {
             return m_part == EffectPart::Opaque;
         }
@@ -372,6 +407,7 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
     m_untextured_shader.release();
     m_depth_shader.release();
 
+    // Only the opaque part draws the depth-only pass, so only it builds that shader.
     if (m_part == EffectPart::Opaque
         && !m_depth_shader.build(
             "opaque effects depth", shaders::effect_vert, shaders::effect_depth_frag, error
@@ -388,7 +424,9 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
     const std::string original_fragment = fragment;
     std::string vertex_source(shaders::effect_vert);
 
+    // A material that fails to start is dropped and the plain shaders are used.
     if (m_material) {
+        // The material could not set itself up: log it and go on without it.
         if (!m_material->init(error)) {
             log::warn("Optional effect material unavailable: {}", error);
             m_material->release();
@@ -403,13 +441,16 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
     // Without a material the quads are drawn by m_shader and may go in pair runs (pair_quads).
     m_pair_shader = !m_material;
 
+    // The pair shader reads a second texture for quads in pair runs; both stages get the define.
     if (m_pair_shader) {
         vertex_source =
             effect_sources::with_define(std::move(vertex_source), "OPENRAC_EFFECT_PAIR");
         fragment = effect_sources::with_define(std::move(fragment), "OPENRAC_EFFECT_PAIR");
     }
 
+    // A shader with the material's sources that fails to build falls back to the plain one.
     if (!m_shader.build("effect", vertex_source, fragment, error)) {
+        // The plain shader failed: nothing to fall back to.
         if (!m_material) {
             return false;
         }
@@ -418,6 +459,7 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
         m_material->release();
         m_material.reset();
 
+        // The plain shader failed too: no effects can be drawn.
         if (!m_shader.build("effect", shaders::effect_vert, original_fragment, error)) {
             return false;
         }
@@ -426,13 +468,17 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
         error.clear();
     }
 
+    // A material with a separate plain quad source gets its own quad shader.
     if (m_material) {
         const auto plain = m_material->quad_fragment_source();
 
+        // A plain source that differs from the full one, or a material vertex stage, needs its own
+        // program.
         if (plain
             && (*plain != m_material->fragment_source() || !m_material->vertex_source().empty())) {
             const auto quad_fragment = effect_sources::fragment(original_fragment, *plain);
 
+            // Without the quad shader the quads keep the material's full shader.
             if (!m_quad_shader.build("effect quads", shaders::effect_vert, quad_fragment, error)) {
                 log::warn("Original effect quad shader retained: {}", error);
                 error.clear();
@@ -446,6 +492,8 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
         std::string tested = tested_fragment;
         std::string tested_vertex(shaders::effect_vert);
 
+        // The tested quads take the material's sources too, the plain ones when the quad shader
+        // uses them.
         if (m_material) {
             const auto plain = m_material->quad_fragment_source();
 
@@ -457,6 +505,7 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
             );
         }
 
+        // Without the tested shader the quads are drawn with no alpha test.
         if (!m_test_shader.build("effect tested quads", tested_vertex, tested, error)) {
             log::warn("Effect quads keep no alpha test: {}", error);
             m_test_shader.release();
@@ -472,11 +521,13 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
         const auto untextured_vertex =
             effect_sources::vertex(m_material ? m_material->vertex_source() : std::string{});
 
+        // A material's fragment source is added to the untextured shader too.
         if (m_material) {
             untextured =
                 effect_sources::fragment(std::move(untextured), m_material->fragment_source());
         }
 
+        // Without this shader the effect lines are not drawn.
         if (!m_untextured_shader.build("effect untextured", untextured_vertex, untextured, error)) {
             log::warn("Effect lines are not drawn: {}", error);
             m_untextured_shader.release();
@@ -488,6 +539,7 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
     glGenBuffers(1, &m_vbo);
     bind_vertex_stream(m_vao, 0);
 
+    // On Vulkan the quads are drawn from an index buffer, with four vertices a quad, not six.
     if (gl::is_vulkan()) {
         glGenVertexArrays(1, &m_quad_vao);
         glGenBuffers(1, &m_quad_indices);
@@ -547,6 +599,7 @@ void EffectRenderer::bind_vertex_stream(unsigned vao, std::size_t first) {
 }
 
 void EffectRenderer::reserve_quad_indices(std::size_t quads) {
+    // The index buffer already covers this many quads.
     if (quads <= m_quad_capacity) {
         return;
     }
@@ -556,9 +609,11 @@ void EffectRenderer::reserve_quad_indices(std::size_t quads) {
 
     indices.reserve(capacity * 6);
 
+    // Two triangles a quad, over its four vertices.
     for (std::size_t quad = 0; quad < capacity; ++quad) {
         const auto first = static_cast<std::uint32_t>(quad * 4);
 
+        // The triangles' corners: 0 1 2 and 1 2 3, as the quad's strip order has them.
         for (unsigned corner : {0u, 1u, 2u, 1u, 2u, 3u}) {
             indices.push_back(first + corner);
         }
@@ -612,6 +667,7 @@ void EffectRenderer::prepare_colour_reads() {
 
     const auto reads = graphics_shader_reads("effect colour inputs");
 
+    // The reads could not be ordered before the draws: the pass fails with that error.
     if (!reads) {
         throw std::runtime_error(reads.error().message);
     }
@@ -630,6 +686,7 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
                          return draws(strip, input);
                      });
 
+    // A material prepares its meshes before any effect draws, so it sees the scene untouched.
     if (m_material) {
         const profiling::Zone prepare("Effects material prepare");
         const auto setup = run_surface_setup([this, &input] { m_material->prepare(input); });
@@ -640,7 +697,9 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
         }
     }
 
+    // Nothing to draw this pass: the material still closes its pass.
     if (!any) {
+        // The material's pass ends even when no effect is drawn.
         if (m_material) {
             m_material->finish_pass();
         }
@@ -686,7 +745,9 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
     std::vector<GLsizei> strip_counts;
     std::vector<std::optional<EffectMesh>> material_meshes;
 
+    // Each strip in range that this part draws goes into the shared buffer as triangles.
     for (const EffectStrip& strip : input.strips) {
+        // A strip with too few vertices, past the vertex list, or drawn by another part is skipped.
         if (strip.count < 3
             || static_cast<std::size_t>(strip.first) + strip.count > input.strip_vertices.size()
             || !draws(strip, input)) {
@@ -705,32 +766,37 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
         // Resident material meshes never enter the core's expanded vertex upload.
         if (!mesh) {
             // A strip that samples an off-screen target the 2D path drew takes the target's
-            // coordinates, as the quads below do. Up Your Arsenal's heat haze (the Galactic
-            // Rangers' dropship's thrusters on Veldin, its strip routine fx_strip through the frame
-            // copy, effect texture -1, blended in by the destination alpha a mask strip wrote)
-            // sampled the whole target with the copy's own coordinates: a black square with a
-            // corner of the picture in it, upside down.
+            // coordinates, as the quads below do. Up Your Arsenal's heat haze is such a strip: the
+            // Galactic Rangers' dropship's thrusters on Veldin, drawn through the frame copy
+            // (effect texture -1) and blended in by the destination alpha a mask strip wrote
+            // (seen in game code: fx_strip).
             // A frame-copy strip samples the pass's native snapshot of the target instead
             // (frame_copy_st), never the chip's copy the 2D path may have drawn at its block.
             const bool target =
                 !strip.native && !strip.frame_copy && offscreen_texture(strip.tex0, 0) != 0;
             const bool cut = !target && cut_strip(strip, input);
 
+            // A strip the VU would cut takes the triangles the cut left.
             if (cut) {
+                // The cut triangles go in as they are.
                 for (const EffectVertex& e : m_cut_vertices) {
                     m_vertices.push_back(vertex(e));
                 }
             }
 
+            // An uncut strip is split into its triangles, three vertices each.
             for (std::uint32_t k = 0; !cut && k + 2 < strip.count; ++k) {
+                // The three corners of triangle k.
                 for (std::uint32_t c = 0; c < 3; ++c) {
                     Vertex v = vertex(input.strip_vertices[strip.first + k + c]);
 
+                    // Frame-copy and off-screen target strips take that texture's coordinates.
                     if (strip.frame_copy) {
                         const auto [s, t] = frame_copy_st(v.s, v.t, state.target.picture_scale_x);
                         v.s = s;
                         v.t = t;
                     } else if (target) {
+                        // An off-screen target's coordinates are over the target texture.
                         const auto [s, t] = offscreen_target_st(strip.tex0, v.s, v.t);
                         v.s = s;
                         v.t = t;
@@ -745,6 +811,7 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
         strip_counts.push_back(static_cast<GLsizei>(m_vertices.size() - start));
     }
 
+    // The material uploads its meshes, then the core shader is bound again.
     if (m_material) {
         m_material->upload_meshes();
         m_shader.use();
@@ -752,6 +819,7 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
 
     const std::size_t quads_from = m_vertices.size();
 
+    // The size of the quads' vertices, for the stats overlay.
     if (quads) {
         stats::gauge(
             "effect quad vertex bytes",
@@ -766,9 +834,11 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
         m_quad_indices ? std::span<const int>(indexed_corners) : std::span<const int>(corners);
     std::vector<QuadPair> quad_pairs = quads ? pair_quads(input, state) : std::vector<QuadPair>{};
 
+    // Each quad this part draws goes into the buffer after the strips.
     for (std::size_t i = 0; i < (quads ? input.effects.size() : 0); ++i) {
         const EffectQuad& q = input.effects[i];
 
+        // A quad drawn by another part is skipped.
         if (!draws(q, input)) {
             continue;
         }
@@ -814,6 +884,7 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
         GL_STREAM_DRAW
     );
 
+    // The index buffer must cover every quad before the quads are drawn indexed.
     if (quads && m_quad_indices) {
         reserve_quad_indices(input.effects.size());
     }
@@ -831,12 +902,14 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
 }
 
 bool EffectRenderer::cut_strip(const EffectStrip& strip, const FrameInput& input) {
+    // Only a strip the VU cuts, and no frame copy, is cut here.
     if (!strip.vu_cut || strip.frame_copy) {
         return false;
     }
 
     m_cut_vertices.clear();
 
+    // Each triangle of the strip is clipped against the strip's VU clip planes.
     for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
         const auto* at = &input.strip_vertices[strip.first + k];
 
@@ -847,13 +920,16 @@ bool EffectRenderer::cut_strip(const EffectStrip& strip, const FrameInput& input
 }
 
 void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
+    // Only the opaque part draws a depth prepass, and only when opaque effects are on.
     if (m_part != EffectPart::Opaque || !input.opaque_effects) {
         return;
     }
 
     m_vertices.clear();
 
+    // The strips this part draws, as triangles with only a position.
     for (const EffectStrip& strip : input.strips) {
+        // A strip drawn by another part is skipped.
         if (!draws(strip, input)) {
             continue;
         }
@@ -862,7 +938,9 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
         const bool target =
             !strip.native && !strip.frame_copy && offscreen_texture(strip.tex0, 0) != 0;
 
+        // A strip the VU would cut gives the triangles the cut left.
         if (!target && cut_strip(strip, input)) {
+            // The cut triangles go in with only a position.
             for (const EffectVertex& v : m_cut_vertices) {
                 m_vertices.push_back({v.x, v.y, v.z, 0, 0, 0, 0, 0, 0});
             }
@@ -870,7 +948,9 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
             continue;
         }
 
+        // An uncut strip is split into its triangles.
         for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
+            // The three corners of triangle k, position only.
             for (const auto& v : input.strip_vertices.subspan(strip.first + k, 3)) {
                 m_vertices.push_back({v.x, v.y, v.z, 0, 0, 0, 0, 0, 0});
             }
@@ -879,13 +959,16 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
 
     const auto quad_start = static_cast<GLint>(m_vertices.size());
 
+    // The quads this part draws, after the strips.
     for (const EffectQuad& q : input.effects) {
+        // A quad drawn by another part is skipped.
         if (!draws(q, input)) {
             continue;
         }
 
         auto tex = gs::Tex0::decode(q.tex0);
 
+        // A quad with its own block samples there, and its palette at its own CLUT block.
         if (q.tbp != 0) {
             tex.tbp0 = q.tbp;
             tex.cbp = q.cbp;
@@ -897,6 +980,7 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
             continue;
         }
 
+        // Two triangles a quad, 0 1 2 and 1 2 3.
         for (int corner : {0, 1, 2, 1, 2, 3}) {
             const auto& v = q.corner[corner];
 
@@ -904,6 +988,7 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
         }
     }
 
+    // Nothing to draw into the depth buffer.
     if (m_vertices.empty()) {
         return;
     }
@@ -936,6 +1021,7 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     const RasterBuffer geometry{m_vbo, m_vertices.size() * sizeof(Vertex)};
     const auto reads = raster_reads("depth prepass effect inputs", {{&geometry, 1}});
 
+    // The reads could not be ordered before the draws: the pass fails with that error.
     if (!reads) {
         throw std::runtime_error(reads.error().message);
     }
@@ -945,6 +1031,7 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     // Vulkan cuts at the distances the shader writes without being asked.
     const bool cut = gl::clip_distance_available();
 
+    // Turn the clip distance on only where the driver has it.
     if (cut) {
         glEnable(GL_CLIP_DISTANCE0);
     }
@@ -952,26 +1039,31 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     const bool clamp =
         !input.depth_clamp && gl::depth_clamp_available() && (cut || gl::is_vulkan());
 
+    // Turn the depth clamp on when the frame has not and the driver has it.
     if (clamp) {
         glEnable(GL_DEPTH_CLAMP);
     }
 
     const GLint near_cut = m_depth_shader.uniform("near_cut");
 
+    // The strips, before quad_start, are drawn with the near cut off.
     if (quad_start != 0) {
         glUniform1i(near_cut, 0);
         draw(0, quad_start);
     }
 
+    // The quads, after quad_start, are drawn with the near cut on.
     if (quad_start < static_cast<GLint>(m_vertices.size())) {
         glUniform1i(near_cut, 1);
         draw(quad_start, static_cast<GLsizei>(m_vertices.size()) - quad_start);
     }
 
+    // Put the clip distance back as it was.
     if (cut) {
         glDisable(GL_CLIP_DISTANCE0);
     }
 
+    // Put the depth clamp back as it was.
     if (clamp) {
         glDisable(GL_DEPTH_CLAMP);
     }
@@ -993,6 +1085,7 @@ bool EffectRenderer::draws_frame_copy(const FrameInput& input) const {
 }
 
 unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
+    // An empty target has nothing to copy.
     if (target.width <= 0 || target.height <= 0) {
         return 0;
     }
@@ -1002,6 +1095,7 @@ unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
     if (m_frame_copy.width() != target.width || m_frame_copy.height() != target.height) {
         std::string error;
 
+        // Without the copy's texture there is no frame copy: put the target back and give up.
         if (!m_frame_copy.create_colour(target.width, target.height, error)) {
             log::warn("Effect frame copy unavailable: {}", error);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
@@ -1023,6 +1117,7 @@ unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
         m_frame_copy.id(),
         std::max(1, samples),
         [width, height](bool depth) {
+            // Only the colour is copied; the snapshot asks for no depth.
             if (!depth) {
                 glBlitFramebuffer(
                     0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST
@@ -1033,6 +1128,7 @@ unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
     );
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
 
+    // Without the copy the strips that read it are left out.
     if (!copied) {
         log::warn("Effect frame copy failed: {}", copied.error().message);
         return 0;
@@ -1055,6 +1151,7 @@ bool EffectRenderer::apply(
     const gs::Texa texa{0, false, 0x80};
     gs::Tex0 tex0 = gs::Tex0::decode(tex0_bits);
 
+    // A quad with its own block samples there, and its palette at its own CLUT block.
     if (tbp != 0) {
         tex0.tbp0 = tbp;
         tex0.cbp = cbp;
@@ -1065,11 +1162,14 @@ bool EffectRenderer::apply(
     // Otherwise an off-screen target the 2D path drew, sampled from the texture it was drawn in.
     const unsigned target = frame_copy ? *frame_copy : offscreen_texture(tex0_bits, tbp);
 
+    // A frame copy with no snapshot is left out.
     if (frame_copy && target == 0) {
         return false;
     }
 
+    // A target texture is bound as it is, clamped and linear, in place of a pool texture.
     if (target != 0) {
+        // The target is bound again only when it or the clamp changed since the last draw.
         if (m_applied.texture != kOffscreenHandle || m_applied.offscreen != target
             || clamp_bits != m_applied.clamp_bits) {
             glActiveTexture(GL_TEXTURE0);
@@ -1096,9 +1196,11 @@ bool EffectRenderer::apply(
         texture = state.textures.resolve(tex0, texa);
     }
 
+    // At debug level each effect texture is logged once, the first time it is drawn.
     if (log::level() <= log::Level::Debug) {
         static std::set<std::uint64_t> seen;
 
+        // A TEX0 not seen before.
         if (seen.insert(tex0_bits).second) {
             const Rgba8Image& image = state.textures.image(texture);
 
@@ -1115,19 +1217,21 @@ bool EffectRenderer::apply(
     }
 
     // The filter and the wrap are the bound texture's own state (glTexParameteri): set again for
-    // each texture bound, not only when the bits change. A second texture with the same bits kept
-    // the filter it had: the sea's second layer was magnified pixel by pixel (Pokitaru). The wrap
-    // is set by the bind (TexturePool::set_wrap), the filter here.
+    // each texture bound, not only when the bits change, or a second texture with the same bits
+    // keeps the filter it had (the sea's second layer on Pokitaru). The wrap is set by the bind
+    // (TexturePool::set_wrap), the filter here.
     const bool rebound = texture != m_applied.texture || clamp_bits != m_applied.clamp_bits;
     // A strip whose TEX1 asks for mip levels (the water planes' surface, tiled across the world)
     // gets a chain made natively from the picture; the UI's and the quads' textures keep one level.
     const bool mipmapped = gs::Tex1::decode(tex1_bits).mipmapped();
     bool chain_made = false;
 
+    // The first time a mipmapped strip draws its texture, the pool makes the chain.
     if (mipmapped && !state.textures.has_mipmaps(texture)) {
         chain_made = state.textures.ensure_mipmaps(texture);  // its GL texture is made anew
     }
 
+    // A texture bound anew, or remade with a chain, takes its wrap and colours again.
     if (rebound || chain_made) {
         const auto wrap = gs::Clamp::decode(clamp_bits);
 
@@ -1142,6 +1246,7 @@ bool EffectRenderer::apply(
 
     m_applied.texture = texture;
 
+    // The filter is set when the texture, its chain or TEX1 changed.
     if (rebound || chain_made || tex1_bits != m_applied.tex1_bits) {
         const gs::Tex1 tex1 = gs::Tex1::decode(tex1_bits);
 
@@ -1191,6 +1296,7 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
 
     // A quad's own texture: a pool key past the GS's blocks, placed before rendering, not animated.
     const auto own_texture = [&](const EffectQuad& q) -> std::optional<TextureHandle> {
+        // Untextured quads, GS blocks, and off-screen targets are not the quad's own texture.
         if (q.untextured || q.tbp <= 0x3FFF || offscreen_texture(q.tex0, q.tbp) != 0) {
             return std::nullopt;
         }
@@ -1199,6 +1305,7 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
         if (q.registers) {
             const gs::Test t = gs::Test::decode(q.test);
 
+            // A test that may drop pixels: the quad is not paired.
             if (t.ate && t.atst != gs::AlphaTest::Always && t.atst != gs::AlphaTest::Never) {
                 return std::nullopt;
             }
@@ -1206,6 +1313,7 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
 
         const auto placed = state.textures.placed(q.tbp);
 
+        // Only a placed texture that does not animate can be paired.
         if (!placed || state.textures.animated(*placed)) {
             return std::nullopt;
         }
@@ -1228,7 +1336,9 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
     AlphaScale scale{};
 
     const auto close = [&] {
+        // A run with two textures becomes a pair run; a run of one keeps its plain draws.
         if (textures[1] != 0) {
+            // Every quad of the run gets the run's two textures.
             for (const std::size_t i : run) {
                 pairs[i] = {textures[0], textures[1], input.effects[run.front()].tex0};
             }
@@ -1239,6 +1349,7 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
     };
     bool any = false;
 
+    // Grow runs of quads in draw order, each with at most two textures and one GS state.
     for (std::size_t i = 0; i < input.effects.size(); ++i) {
         const EffectQuad& q = input.effects[i];
 
@@ -1249,6 +1360,7 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
 
         const auto texture = own_texture(q);
 
+        // A quad without its own texture ends the run and joins none.
         if (!texture) {
             close();
             continue;
@@ -1259,11 +1371,13 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
             && (q.tbp == textures[0] || q.tbp == textures[1]
                 || (textures[1] == 0 && state.textures.alpha_scale(*texture) == scale));
 
+        // A quad that cannot join starts a new run with its texture first.
         if (!joins) {
             close();
             textures[0] = q.tbp;
             scale = state.textures.alpha_scale(*texture);
         } else if (q.tbp != textures[0] && textures[1] == 0) {
+            // The run's second texture is the first other texture to join it.
             textures[1] = q.tbp;
             any = true;
         }
@@ -1273,6 +1387,7 @@ std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
 
     close();
 
+    // No run had two textures: no pair runs this frame.
     if (!any) {
         return {};
     }
@@ -1317,6 +1432,7 @@ void EffectRenderer::apply_colour_state(
 ) {
     const int tcc_val = tex0.tcc ? 1 : 0;
 
+    // Each uniform is set only when it changed since the last draw.
     if (tcc_val != m_applied.tcc) {
         glUniform1i(m_tcc, tcc_val);
         m_applied.tcc = tcc_val;
@@ -1324,16 +1440,19 @@ void EffectRenderer::apply_colour_state(
 
     const int tfx_val = static_cast<GLint>(tex0.tfx);
 
+    // The texture function, set only when it changed.
     if (tfx_val != m_applied.tfx) {
         glUniform1i(m_tfx, tfx_val);
         m_applied.tfx = tfx_val;
     }
 
+    // The texture alpha scale, set only when it changed.
     if (scale != m_applied.alpha_scale) {
         glUniform1f(m_tex_alpha_scale, scale);
         m_applied.alpha_scale = scale;
     }
 
+    // The blend is set again only when ALPHA changed.
     if (alpha_bits != m_applied.alpha_bits) {
         const GlBlend b = translate_blend(gs::Alpha::decode(alpha_bits));
 
@@ -1343,6 +1462,7 @@ void EffectRenderer::apply_colour_state(
             m_active_shader->uniform("atmosphere_inscatter"), (alpha_bits & 0xCFu) == 0x44u ? 1 : 0
         );
 
+        // The opaque part draws with no blend.
         if (m_part == EffectPart::Opaque) {
             glDisable(GL_BLEND);
         } else {
@@ -1440,6 +1560,7 @@ void EffectRenderer::set_depth_function(unsigned function) {
 }
 
 void EffectRenderer::release() {
+    // The material frees its own objects.
     if (m_material) {
         m_material->release();
     }
@@ -1451,6 +1572,7 @@ void EffectRenderer::release() {
     m_untextured_shader.release();
     m_active_shader = nullptr;
 
+    // The quad index buffer exists only on Vulkan.
     if (m_quad_indices) {
         glDeleteVertexArrays(1, &m_quad_vao);
         glDeleteBuffers(1, &m_quad_indices);
@@ -1458,11 +1580,13 @@ void EffectRenderer::release() {
         m_quad_capacity = 0;
     }
 
+    // The vertex buffer, if init made it.
     if (m_vbo != 0) {
         glDeleteBuffers(1, &m_vbo);
         m_vbo = 0;
     }
 
+    // The vertex array, if init made it.
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;

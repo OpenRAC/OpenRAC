@@ -55,6 +55,7 @@ bool DebugLines::prepare(std::string& error) {
         return true;
     }
 
+    // A shader that fails to build leaves the overlay undrawn; `error` says why.
     if (!m_shader.build(
             "world debug lines", shaders::debug_lines_vert, shaders::debug_lines_frag, error
         )) {
@@ -75,7 +76,7 @@ bool DebugLines::prepare(std::string& error) {
         GL_FLOAT,
         GL_FALSE,
         sizeof(DebugLineVertex),
-        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a byte offset in this pointer argument.
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a byte offset in this pointer.
         reinterpret_cast<const void*>(offsetof(DebugLineVertex, colour))
     );
 
@@ -92,6 +93,7 @@ bool DebugLines::draw(
         return true;
     }
 
+    // Without a shader and buffers there is nothing to draw with.
     if (!prepare(error)) {
         return false;
     }
@@ -108,7 +110,8 @@ bool DebugLines::draw(
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    // Reversed depth separates faint hidden edges from opaque visible edges without changing world depth.
+    // Reversed depth separates faint hidden edges from opaque visible edges without changing world
+    // depth.
     const RasterBuffer geometry{m_buffer, m_vertices.size() * sizeof(DebugLineVertex)};
 
     raster_pass(
@@ -142,6 +145,7 @@ void DebugLines::release() {
         glDeleteVertexArrays(1, &m_vao);
     }
 
+    // The endpoint buffer exists only once prepare() has made it.
     if (m_buffer != 0) {
         glDeleteBuffers(1, &m_buffer);
     }

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The menu icons' code (menu_icons.h): the texture of two cells per icon, drawn by
+// touch_icons::raster, with empty texels around each cell so the mip levels the menu samples do not
+// bleed into the next.
 
 #include "renderer/ui/menu_icons.h"
 
@@ -48,6 +52,7 @@ void make_texture() {
     // White everywhere; each ink's coverage in its cell's alpha.
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4, 0xFF);
 
+    // Every alpha byte starts at zero, so the gutters stay clear.
     for (std::size_t i = 3; i < pixels.size(); i += 4) {
         pixels[i] = 0;
     }
@@ -67,7 +72,9 @@ void make_texture() {
         };
     };
 
+    // Each icon takes the next pair of cells in the grid.
     for (const auto& [name, svg] : s.svgs) {
+        // An SVG nanosvg cannot draw is left out of the texture.
         if (!touch_icons::raster(svg, raster)) {
             continue;
         }
@@ -75,8 +82,11 @@ void make_texture() {
         const int cx = (index % kColumns) * 2 * kStride + kGutter;
         const int cy = (index / kColumns) * kStride + kGutter;
 
+        // The white ink goes in the first cell, the accent in the second.
         for (int ink = 0; ink < 2; ++ink) {
+            // Each row of the icon's cell.
             for (int y = 0; y < kCell; ++y) {
+                // Each pixel of the row takes that ink's coverage as its alpha.
                 for (int x = 0; x < kCell; ++x) {
                     const std::size_t from = (static_cast<std::size_t>(y) * kCell + x) * 2;
 
@@ -91,6 +101,7 @@ void make_texture() {
         ++index;
     }
 
+    // The texture is made on the first build and reused after.
     if (s.texture == 0) {
         glGenTextures(1, &s.texture);
     }
@@ -104,12 +115,14 @@ void make_texture() {
 void set(const std::vector<std::pair<std::string, std::string>>& icons) {
     std::map<std::string, std::string, std::less<>> svgs;
 
+    // The new set, keyed by name, to compare with the one held.
     for (const auto& [name, svg] : icons) {
         svgs[name] = svg;
     }
 
     State& s = state();
 
+    // Only a changed set rebuilds the texture.
     if (svgs != s.svgs) {
         s.svgs = std::move(svgs);
         s.dirty = true;
@@ -119,10 +132,12 @@ void set(const std::vector<std::pair<std::string, std::string>>& icons) {
 std::optional<Icon> find(std::string_view name) {
     State& s = state();
 
+    // An unknown name has no icon.
     if (name.empty() || !s.svgs.contains(name)) {
         return std::nullopt;
     }
 
+    // The texture is built on first use and again after the set changed.
     if (s.dirty || s.texture == 0) {
         make_texture();
     }
@@ -139,6 +154,7 @@ unsigned texture() {
 void release() {
     State& s = state();
 
+    // Only a texture that was made is freed.
     if (s.texture != 0) {
         glDeleteTextures(1, &s.texture);
         s.texture = 0;

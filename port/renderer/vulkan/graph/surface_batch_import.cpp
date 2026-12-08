@@ -100,6 +100,7 @@ Result<void> SurfaceBatch::import(
         target.bindings.resize(std::max(target.bindings.size(), std::size_t(*imported) + 1));
         auto& binding = target.bindings[*imported];
 
+        // A binding the target does not have yet takes the source's.
         if (!binding.image && !binding.buffer.buffer) {
             binding = source.bindings.at(index);
         }
