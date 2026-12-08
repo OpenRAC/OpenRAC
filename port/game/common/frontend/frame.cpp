@@ -3873,9 +3873,21 @@ void choose_repeat_frame(int level, bool debug) {
     // A movie's tick starts from a cleared frame: the game's picture before it does not show
     // around the movie.
     k.movie = g->movie_playing;
-    k.prev_scene_crop = g->scene_crop;
-    g->scene_crop = scene_crop_step(g->scene_crop, g->scene_crop_wanted);
-    k.scene_crop = g->scene_crop;
+    // The scene crop moves at a camera cut, where its change is not seen (geometry.h).
+    const bool cut = !k.has_prev_state
+                     || camera_cut(
+                         {k.prev_state.camera_position,
+                          k.prev_state.forward,
+                          k.prev_state.left,
+                          k.prev_state.up},
+                         {k.state.camera_position, k.state.forward, k.state.left, k.state.up},
+                         k.camera_pace ? &*k.camera_pace : nullptr
+                     );
+    const SceneCrop crop = scene_crop_step(g->scene_crop, g->scene_crop_wanted, cut);
+    // Across a cut the frames between ticks do not blend it either.
+    k.prev_scene_crop = cut ? crop.value : g->scene_crop.value;
+    g->scene_crop = crop;
+    k.scene_crop = crop.value;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block

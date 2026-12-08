@@ -512,7 +512,7 @@ struct State {
     TickPictures tick_pictures;
     bool movie_playing = false;  // set_movie_playing
     bool scene_crop_wanted = false;  // set_scene_crop
-    float scene_crop = 0.0f;         // The scene crop eased tick by tick, 0-1 (geometry.h)
+    SceneCrop scene_crop;            // The scene crop, tick by tick (geometry.h)
     // What the window is in now of the player's settings (apply_settings): the display mode, the
     // display; the picture's shape; the swap's wait as asked and as the
     // driver took it; whether the sound is held silent (the window lost the keyboard).

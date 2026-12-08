@@ -23,8 +23,12 @@ So on the console, a 4:3 cutscene is the same 4:3 view with its top and bottom c
 
 - `host/cutscene_wide.c` reads the flag each tick and passes it on (`openrac_game_scene_crop`).
   It writes nothing to the game.
-- The frame eases a value from 0 to 1 over 15 ticks while the flag is on, and back while it is
-  off (`frontend/geometry.h`, `scene_crop_step`). Frames between ticks blend it.
+- The frame moves a value toward 1 while the flag is on and toward 0 while it is off
+  (`frontend/geometry.h`, `scene_crop_step`). At a camera cut it goes all the way at once: the
+  shot changes anyway, so no jump is seen. With no cut for 20 ticks (a camera whose bars slide
+  in), it eases over 15 ticks instead, blended in the frames between ticks.
+- On the Aranos route every change falls on a cut: the scene's first shot (tick 519) and the
+  first gameplay frame after the rail camera (tick 1171, in the fade from black).
 - At 1 the world camera's tangents are zoomed so the 4:3 view's width fills the picture: the top
   and bottom are cut, as the console's bars cut them (`scene_crop_zoom`, `set_camera`).
 - `host/letterbox.c` takes the bars' packet back while the setting is on. The game still counts
@@ -45,7 +49,7 @@ The first version set the game's 16:9 byte around `UpdateViewContext` and `DrawL
 
 ## Checks
 
-- `frontend_geometry_test`: the crop's steps and zoom.
+- `frontend_geometry_test`: the crop's wait, ease, jump at a cut, and zoom.
 - Aranos route (NTSC, new game, `--level 0`, ticks 500-1300), setting on and off: shots match
   the part between the bars; RAM at tick 1300 differs in 1 byte (a timer that differs between
   any two runs).

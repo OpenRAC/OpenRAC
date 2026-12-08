@@ -25,11 +25,13 @@ using openrac::frontend::CameraPose;
 using openrac::frontend::frame_box;
 using openrac::frontend::frame_size;
 using openrac::frontend::kSceneCropTicks;
+using openrac::frontend::kSceneCropWaitTicks;
 using openrac::frontend::kTvAspect;
 using openrac::frontend::moby_sphere_envelope;
 using openrac::frontend::same_moby;
 using openrac::frontend::scene_crop_step;
 using openrac::frontend::scene_crop_zoom;
+using openrac::frontend::SceneCrop;
 using openrac::frontend::usable_camera;
 using openrac::frontend::usable_view;
 using openrac::renderer::Mat4;
@@ -78,19 +80,30 @@ CameraPose camera(Vec3 position, Vec3 forward) {
     return pose;
 }
 
-// The scene crop comes in over kSceneCropTicks ticks, goes out as fast, and stays in 0-1.
-void test_the_scene_crop_steps_in_and_out() {
-    float crop = 0.0f;
-    for (int i = 0; i < kSceneCropTicks; ++i) {
-        crop = scene_crop_step(crop, true);
+// The scene crop waits for a cut, then eases in over kSceneCropTicks ticks and out as fast.
+void test_the_scene_crop_waits_then_eases() {
+    SceneCrop crop;
+    for (int i = 0; i < kSceneCropWaitTicks; ++i) {
+        crop = scene_crop_step(crop, true, false);
     }
-    CHECK(near(crop, 1.0f));
-    CHECK(near(scene_crop_step(crop, true), 1.0f));
+    CHECK(near(crop.value, 0.0f));
     for (int i = 0; i < kSceneCropTicks; ++i) {
-        crop = scene_crop_step(crop, false);
+        crop = scene_crop_step(crop, true, false);
     }
-    CHECK(near(crop, 0.0f));
-    CHECK(near(scene_crop_step(crop, false), 0.0f));
+    CHECK(near(crop.value, 1.0f));
+    CHECK(near(scene_crop_step(crop, true, false).value, 1.0f));
+    for (int i = 0; i < kSceneCropWaitTicks + kSceneCropTicks; ++i) {
+        crop = scene_crop_step(crop, false, false);
+    }
+    CHECK(near(crop.value, 0.0f));
+}
+
+// A camera cut takes the scene crop to its target at once, also part way through an ease.
+void test_the_scene_crop_jumps_at_a_cut() {
+    CHECK(near(scene_crop_step({}, true, true).value, 1.0f));
+    CHECK(near(scene_crop_step({0.5f, kSceneCropWaitTicks}, false, true).value, 0.0f));
+    // A cut with nothing to change moves nothing.
+    CHECK(near(scene_crop_step({}, false, true).value, 0.0f));
 }
 
 // The crop's zoom: the wide view at 0, the 4:3 view's width at 1, half way at a half, none on 4:3.
@@ -451,7 +464,8 @@ int main() {
     test_attached_effects_agree_across_source_ticks();
     test_attached_effects_follow_rotating_parents();
     test_attached_effects_allow_singular_parents();
-    test_the_scene_crop_steps_in_and_out();
+    test_the_scene_crop_waits_then_eases();
+    test_the_scene_crop_jumps_at_a_cut();
     test_the_scene_crop_zooms_to_the_four_by_three_width();
     test_a_four_by_three_window_is_filled();
     test_a_wide_window_centres_a_full_height_box();
