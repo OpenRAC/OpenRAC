@@ -1426,6 +1426,69 @@ class Translate(unittest.TestCase):
         self.assertEqual(out, ["2"])
         self.assertEqual(self.last_report["inline_assembly_skipped"], {})
 
+    def test_stores_of_arguments_written_as_assembly_run(self):
+        # Up Your Arsenal's front end (func_003BA4E0, func_003BABD0) stores its arguments with asm
+        # on the registers they arrive in; as a barrier the stores never ran.
+        out = self.run_program({"a.c": """
+            void put(char *p, int b, float x, float y) {
+                __asm__ volatile("sb $5, 0x4($4)\\n"
+                                 "swc1 $12, 0x8($4)\\n"
+                                 "swc1 $13, 0xc($4)\\n"
+                                 :: "r"(p), "r"(b));
+                *(float *)(p + 0x10) = y + x;
+            }
+            int test_main(void) {
+                char buf[32];
+                int i;
+                for (i = 0; i < 32; i++)
+                    buf[i] = 0;
+                put(buf, 0x1234, 1.5f, 2.25f);
+                test_print(buf[4]);
+                test_print((int)(*(float *)(buf + 8) * 100));
+                test_print((int)(*(float *)(buf + 0xc) * 100));
+                test_print((int)(*(float *)(buf + 0x10) * 100));
+                return 0;
+            }
+        """})
+        self.assertEqual(out, ["52", "150", "225", "375"])
+        self.assertEqual(self.last_report["inline_assembly_skipped"], {})
+
+    def test_a_quadword_cleared_and_a_pointer_moved_in_assembly_run(self):
+        # The front end's QZERO (func_003A8220, `sq $0,0x0(%0)`) and func_003AAB68's
+        # `daddu %0, %1, $0` into a register variable.
+        out = self.run_program({"a.c": """
+            void clear(int *q) { __asm__ __volatile__("sq $0,0x0(%0)" : : "r"(q)); }
+            void set(int *a0) {
+                register int *dest __asm__("$2");
+                __asm__ volatile("daddu %0, %1, $0" : "=r"(dest) : "r"(a0));
+                *dest = 7;
+            }
+            int test_main(void) {
+                int q[12] __attribute__((aligned(16)));
+                int i;
+                for (i = 0; i < 12; i++)
+                    q[i] = -1;
+                clear(&q[4]);
+                set(&q[9]);
+                test_print(q[3] + q[4] + q[5] + q[6] + q[7] + q[8]);
+                test_print(q[9]);
+                return 0;
+            }
+        """})
+        self.assertEqual(out, ["-2", "7"])
+        self.assertEqual(self.last_report["inline_assembly_skipped"], {})
+
+    def test_a_store_from_a_register_written_later_stays_a_barrier(self):
+        # An argument register is the argument only in the function's first statement.
+        self.run_program({"a.c": """
+            void put(char *p, int b) {
+                b = b + 1;
+                __asm__ volatile("sb $5, 0x0($4)" :: "r"(p), "r"(b));
+            }
+            int test_main(void) { char c[4]; put(c, 1); return 0; }
+        """})
+        self.assertEqual(self.last_report["inline_assembly_skipped"], {"put": "sb"})
+
     def test_call_hook_runs_the_hook(self):
         # rac2-decomp's call_hook (include/common.h), with which its moby update loops (func_002B6658,
         # func_L00_0032CF60) call each object's update hook: as a barrier no hook ran, and Hrugis
