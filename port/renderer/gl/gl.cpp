@@ -81,6 +81,8 @@ constexpr std::size_t kMaxTexUnits = 32;
 
 struct RawGl {
     PFN_glUseProgram glUseProgram = nullptr;
+    PFN_glLinkProgram glLinkProgram = nullptr;
+    PFN_glProgramBinary glProgramBinary = nullptr;
     PFN_glDeleteProgram glDeleteProgram = nullptr;
     PFN_glBindVertexArray glBindVertexArray = nullptr;
     PFN_glDeleteVertexArrays glDeleteVertexArrays = nullptr;
@@ -141,6 +143,14 @@ std::optional<bool>* cap_slot(GLenum cap) {
 }
 
 void OPENRAC_GLAPI cached_glUseProgram(GLuint p) { if (!same_or_set(g_cache.program, p)) g_raw.glUseProgram(p); }
+void OPENRAC_GLAPI cached_glLinkProgram(GLuint p) {
+    if (g_cache.program == p) g_cache.program.reset();
+    g_raw.glLinkProgram(p);
+}
+void OPENRAC_GLAPI cached_glProgramBinary(GLuint p, GLenum fmt, const void* bin, GLsizei len) {
+    if (g_cache.program == p) g_cache.program.reset();
+    g_raw.glProgramBinary(p, fmt, bin, len);
+}
 void OPENRAC_GLAPI cached_glDeleteProgram(GLuint p) { if (g_cache.program == p) g_cache.program.reset(); g_raw.glDeleteProgram(p); }
 void OPENRAC_GLAPI cached_glBindVertexArray(GLuint a) { if (!same_or_set(g_cache.vao, a)) g_raw.glBindVertexArray(a); }
 void OPENRAC_GLAPI cached_glDeleteVertexArrays(GLsizei n, const GLuint* a) {
@@ -195,12 +205,16 @@ void OPENRAC_GLAPI cached_glViewport(GLint x, GLint y, GLsizei w, GLsizei h) {
 void install_state_cache() {
     g_cache.reset();
 #define WRAP(fn) g_raw.fn = fn; fn = cached_##fn;
-    WRAP(glUseProgram) WRAP(glDeleteProgram) WRAP(glBindVertexArray) WRAP(glDeleteVertexArrays)
-    WRAP(glActiveTexture) WRAP(glBindTexture) WRAP(glDeleteTextures) WRAP(glBindSampler)
-    WRAP(glDeleteSamplers) WRAP(glEnable) WRAP(glDisable) WRAP(glBlendFuncSeparate)
-    WRAP(glBlendEquation) WRAP(glColorMask) WRAP(glDepthMask) WRAP(glDepthFunc)
-    WRAP(glCullFace) WRAP(glFrontFace) WRAP(glScissor) WRAP(glViewport)
+    WRAP(glUseProgram) WRAP(glLinkProgram) WRAP(glDeleteProgram) WRAP(glBindVertexArray)
+    WRAP(glDeleteVertexArrays) WRAP(glActiveTexture) WRAP(glBindTexture) WRAP(glDeleteTextures)
+    WRAP(glBindSampler) WRAP(glDeleteSamplers) WRAP(glEnable) WRAP(glDisable)
+    WRAP(glBlendFuncSeparate) WRAP(glBlendEquation) WRAP(glColorMask) WRAP(glDepthMask)
+    WRAP(glDepthFunc) WRAP(glCullFace) WRAP(glFrontFace) WRAP(glScissor) WRAP(glViewport)
 #undef WRAP
+    if (glProgramBinary != nullptr) {
+        g_raw.glProgramBinary = glProgramBinary;
+        glProgramBinary = cached_glProgramBinary;
+    }
 }
 
 }  // namespace
