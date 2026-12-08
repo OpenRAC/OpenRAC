@@ -88,6 +88,11 @@ describe("snow", () => {
     ]);
 
     expect(spans).toEqual([[300, 700]]);
+    const row = bulbs(spans);
+    const first = row[0]?.x ?? 0;
+    const last = row.at(-1)?.x ?? 0;
+
+    expect(first - 300).toBeCloseTo(700 - last);
     for (const b of bulbs(spans)) expect(b.x > 300 && b.x < 700).toBe(true);
   });
 

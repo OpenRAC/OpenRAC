@@ -124,13 +124,17 @@ export interface Bulb {
   phase: number;
 }
 
-/** The lights in the free `spans` of the wire, the colours in turn, clear of each span's ends. */
+/** The lights in the free `spans` of the wire, evenly spread, the colours in turn. */
 export function bulbs(spans: readonly Span[], sag = SAG, loop = LOOP, step = BULB_STEP): Bulb[] {
   const out: Bulb[] = [];
   let i = 0;
 
   for (const [start, end] of spans) {
-    for (let x = start + step / 2; x < end - step / 2; i++, x += step) {
+    // Spread evenly, about `step` apart: the same margin at both ends of the span.
+    const count = Math.max(1, Math.round((end - start) / step));
+    const gap = (end - start) / count;
+
+    for (let k = 0, x = start + gap / 2; k < count; k++, i++, x += gap) {
       out.push({
         x,
         y: wireY(x, sag, loop) + 5,
