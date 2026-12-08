@@ -1200,6 +1200,10 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     paths += [config]
     paths += sorted(p for p in config.parent.rglob("*")
                     if p.is_file() and p.suffix in (".json", ".tsv", ".c", ".h", ".txt", ".inc"))
+    # The port's own copies of headers of the decompilation ("headers"), which can be another
+    # version's folder (rac3-ntsc reads ../rac3-pal/headers).
+    if cfg.get("headers"):
+        paths.append(config.parent / cfg["headers"])
     paths += [config.parent / cfg.get("library_api", "../common/libraries.tsv"), HERE / "include"]
     for shared in [config.parent / d for d in cfg.get("host_shared", [])] or [
             config.parent.parent / str(cfg.get("game", "")) / "host"]:
