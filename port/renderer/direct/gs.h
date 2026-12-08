@@ -164,7 +164,9 @@ struct GifTag {
     }
 
     // Returns the descriptor of the `i`th register of the list.
-    std::uint32_t reg(std::uint32_t i) const { return bits(regs, static_cast<int>(i * 4), 4); }
+    [[nodiscard]] std::uint32_t reg(std::uint32_t i) const {
+        return bits(regs, static_cast<int>(i * 4), 4);
+    }
 };
 
 // PACKED register descriptors (the 4-bit codes of GifTag::regs).
@@ -272,10 +274,10 @@ struct Tex0 {
     }
 
     // Returns the width in texels.
-    int width() const { return 1 << tw; }
+    [[nodiscard]] int width() const { return 1 << tw; }
 
     // Returns the height in texels.
-    int height() const { return 1 << th; }
+    [[nodiscard]] int height() const { return 1 << th; }
 };
 
 // TEX1: how a texture is filtered and how its mip level is picked (documented).
@@ -292,7 +294,7 @@ struct Tex1 {
 
     // The sampler reads a mipmap chain: a minification filter of the MIPMAP kinds (2 to 5) with
     // more than the base level (MXL).
-    bool mipmapped() const { return mxl > 0 && mmin >= 2; }
+    [[nodiscard]] bool mipmapped() const { return mxl > 0 && mmin >= 2; }
 };
 
 // Wrap modes (CLAMP.WMS/WMT).
@@ -414,7 +416,7 @@ struct Zbuf {
     }
 
     // The largest depth value the format holds.
-    double max_z() const {
+    [[nodiscard]] double max_z() const {
         // The low four bits of PSM pick the depth width: 0 is 32-bit, 1 is 24-bit, the rest 16-bit
         // (documented).
         switch (psm & 0xF) {
