@@ -5,7 +5,8 @@
 # does otherwise than the PS2 game, each entry a "fix" (a setting the player can switch back to the
 # console's behaviour), a "guard" (keeps the game from crashing where the console carried on), an
 # "always" (a fix that is always on: a soft lock, a missing feature) or a
-# "port" (a PC difference, for the record). The launcher reads the same file
+# "port" (a PC difference, for the record). A fix and an always name their "group" (widescreen, hud,
+# gameplay or limits), which the launcher lists them by. The launcher reads the same file
 # (launcher/core/src/differences.rs); docs/port/SETTINGS.md section 8 says how to add an entry.
 #
 # openrac_write_fixes(GAME VERSION OUT [READERS files...]) checks the file and writes OUT, a C++
@@ -22,8 +23,7 @@ include_guard(GLOBAL)
 
 set(OPENRAC_DIFFERENCES_DIR "${CMAKE_CURRENT_LIST_DIR}/../game")
 
-# The longest name a fix may have: a row of the game's Options page holds about this many letters
-# beside its value.
+# The longest name a fix may have: one short line beside its switch in the launcher.
 set(OPENRAC_FIX_NAME_MAX 22)
 
 # `text` as the inside of a C string literal.
@@ -72,6 +72,14 @@ function(openrac_write_fixes game version out)
         list(APPEND ids "${id}")
         if(NOT kind MATCHES "^(fix|guard|always|port)$")
           message(FATAL_ERROR "${file}: ${id}: kind \"${kind}\" is not fix, guard, always or port")
+        endif()
+        string(JSON group ERROR_VARIABLE no_group GET "${entry}" group)
+        if(kind MATCHES "^(fix|always)$")
+          if(no_group OR NOT group MATCHES "^(widescreen|hud|gameplay|limits)$")
+            message(FATAL_ERROR "${file}: ${id}: a ${kind} needs \"group\": widescreen, hud, gameplay or limits")
+          endif()
+        elseif(NOT no_group)
+          message(FATAL_ERROR "${file}: ${id}: only a fix or an always has a \"group\"")
         endif()
         string(JSON discs_n ERROR_VARIABLE bad LENGTH "${entry}" discs)
         if(bad OR discs_n EQUAL 0)
@@ -146,8 +154,7 @@ function(openrac_write_fixes game version out)
         endif()
         string(LENGTH "${name}" name_length)
         if(name_length GREATER OPENRAC_FIX_NAME_MAX)
-          message(FATAL_ERROR "${file}: ${id}: a fix's name is a row of the game's Options page: "
-                              "at most ${OPENRAC_FIX_NAME_MAX} letters")
+          message(FATAL_ERROR "${file}: ${id}: a fix's name is at most ${OPENRAC_FIX_NAME_MAX} letters")
         endif()
         if(NOT applies)
           continue()
