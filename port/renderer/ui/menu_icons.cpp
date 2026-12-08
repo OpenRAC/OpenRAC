@@ -33,11 +33,13 @@ struct State {
 
 State& state() {
     static State s;
+
     return s;
 }
 
 void make_texture() {
     State& s = state();
+
     s.icons.clear();
     const int count = std::max(1, static_cast<int>(s.svgs.size()));
     const int rows = (count + kColumns - 1) / kColumns;
@@ -45,13 +47,16 @@ void make_texture() {
     const int height = rows * kStride;
     // White everywhere; each ink's coverage in its cell's alpha.
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4, 0xFF);
+
     for (std::size_t i = 3; i < pixels.size(); i += 4) {
         pixels[i] = 0;
     }
+
     std::vector<std::uint8_t> raster;
     int index = 0;
     const float half_u = 0.5f / static_cast<float>(width);
     const float half_v = 0.5f / static_cast<float>(height);
+
     const auto cell = [&](int cx, int cy) {
         // Half a texel in; the gutter keeps the coarser levels from reading the next cell.
         return Cell{
@@ -61,28 +66,35 @@ void make_texture() {
             static_cast<float>(cy + kCell) / height - half_v
         };
     };
+
     for (const auto& [name, svg] : s.svgs) {
         if (!touch_icons::raster(svg, raster)) {
             continue;
         }
+
         const int cx = (index % kColumns) * 2 * kStride + kGutter;
         const int cy = (index / kColumns) * kStride + kGutter;
+
         for (int ink = 0; ink < 2; ++ink) {
             for (int y = 0; y < kCell; ++y) {
                 for (int x = 0; x < kCell; ++x) {
                     const std::size_t from = (static_cast<std::size_t>(y) * kCell + x) * 2;
+
                     const std::size_t to =
                         (static_cast<std::size_t>(cy + y) * width + cx + ink * kStride + x) * 4;
                     pixels[to + 3] = raster[from + static_cast<std::size_t>(ink)];
                 }
             }
         }
+
         s.icons[name] = Icon{cell(cx, cy), cell(cx + kStride, cy)};
         ++index;
     }
+
     if (s.texture == 0) {
         glGenTextures(1, &s.texture);
     }
+
     upload_rgba8_smooth(s.texture, width, height, pixels);
     s.dirty = false;
 }
@@ -91,10 +103,13 @@ void make_texture() {
 
 void set(const std::vector<std::pair<std::string, std::string>>& icons) {
     std::map<std::string, std::string, std::less<>> svgs;
+
     for (const auto& [name, svg] : icons) {
         svgs[name] = svg;
     }
+
     State& s = state();
+
     if (svgs != s.svgs) {
         s.svgs = std::move(svgs);
         s.dirty = true;
@@ -103,13 +118,17 @@ void set(const std::vector<std::pair<std::string, std::string>>& icons) {
 
 std::optional<Icon> find(std::string_view name) {
     State& s = state();
+
     if (name.empty() || !s.svgs.contains(name)) {
         return std::nullopt;
     }
+
     if (s.dirty || s.texture == 0) {
         make_texture();
     }
+
     const auto it = s.icons.find(name);
+
     return it != s.icons.end() ? std::optional<Icon>(it->second) : std::nullopt;
 }
 
@@ -119,10 +138,12 @@ unsigned texture() {
 
 void release() {
     State& s = state();
+
     if (s.texture != 0) {
         glDeleteTextures(1, &s.texture);
         s.texture = 0;
     }
+
     s.dirty = true;
 }
 

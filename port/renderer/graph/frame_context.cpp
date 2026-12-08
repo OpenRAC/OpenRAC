@@ -59,15 +59,19 @@ void append_opaque_image(Pass& pass, ImageHandle handle, const ImageDesc& image)
              defined ? Store::Preserve : Store::Discard}
         );
     };
+
     if (image.initial_ranges.empty()) {
         append({image.aspects, 0, image.mips, 0, image.layers}, image.defined);
         return;
     }
+
     for (const auto aspect : {Aspect::Colour, Aspect::Depth, Aspect::Stencil}) {
         const auto bit = static_cast<unsigned>(aspect);
+
         if (!(static_cast<unsigned>(image.aspects) & bit)) {
             continue;
         }
+
         for (unsigned layer = 0; layer < image.layers; ++layer) {
             for (unsigned mip = 0; mip < image.mips; ++mip) {
                 const auto initial =
@@ -93,6 +97,7 @@ void append_opaque_image(Pass& pass, ImageHandle handle, const ImageDesc& image)
 
 Result<std::vector<unsigned>> FrameContext::import(const Plan& source) {
     std::vector<unsigned> handles;
+
     handles.reserve(source.resources.size());
 
     // Imports from later subgraphs reuse the first frame-local identity, even with different entry
@@ -102,6 +107,7 @@ Result<std::vector<unsigned>> FrameContext::import(const Plan& source) {
             handles.push_back(std::numeric_limits<unsigned>::max());
             continue;
         }
+
         const auto found =
             std::find_if(m_resources.begin(), m_resources.end(), [&](const auto& item) {
                 return key_of(item) == key_of(resource);
@@ -119,6 +125,7 @@ Result<std::vector<unsigned>> FrameContext::import(const Plan& source) {
         }
 
         const auto imported = import_new(m_graph, resource);
+
         // Invalid imports must stop diagnostic compilation before adding dependent frame accesses.
         if (!imported) {
             return unexpected(imported.error());
@@ -148,6 +155,7 @@ void FrameContext::opaque_boundary(const Plan& source, const std::vector<unsigne
     // subgraphs.
     for (unsigned index = 0; index < source.resources.size(); ++index) {
         const auto& resource = source.resources[index];
+
         if (source.culled_passes != 0 && !resource.first) {
             continue;
         }
@@ -181,6 +189,7 @@ Result<unsigned> FrameContext::record_event(const Plan& source, unsigned pass, F
     if (source.declarations.size() != source.passes.size() || pass >= source.declarations.size()) {
         return unexpected(Error{"frame capture requires retained source declarations"});
     }
+
     if (source.passes[pass].culled) {
         return unexpected(Error{"cannot capture a culled pass"});
     }
@@ -194,6 +203,7 @@ Result<unsigned> FrameContext::record_event(const Plan& source, unsigned pass, F
 
     auto declaration = source.declarations[pass];
     const ResourceRemap remap{*handles, source.owner, m_graph.owner()};
+
     if (auto remapped = remap.apply(declaration); !remapped) {
         return unexpected(remapped.error());
     }
@@ -204,7 +214,9 @@ Result<unsigned> FrameContext::record_event(const Plan& source, unsigned pass, F
     }
 
     const unsigned event = static_cast<unsigned>(m_kinds.size());
+
     append(std::move(declaration));
+
     return event;
 }
 
@@ -235,6 +247,7 @@ Result<void> FrameContext::complete_event(const Plan& source, unsigned pass, uns
 
     auto completion = source.declarations[pass];
     const ResourceRemap remap{*handles, source.owner, m_graph.owner()};
+
     if (auto remapped = remap.apply(completion); !remapped) {
         return unexpected(remapped.error());
     }
@@ -242,6 +255,7 @@ Result<void> FrameContext::complete_event(const Plan& source, unsigned pass, uns
     completion.name += " (callback completion)";
     append(std::move(completion));
     m_closed.back() = true;
+
     return {};
 }
 

@@ -11,6 +11,7 @@ namespace openrac::vkgl::shader_transforms {
 inline std::string draw_uniform_name(const std::string& vertex) {
     static const std::regex marker(R"(#define\s+OPENRAC_DRAW_INT\s+([A-Za-z_][A-Za-z_0-9]*))");
     std::smatch match;
+
     return std::regex_search(vertex, match, marker) ? match[1].str() : std::string{};
 }
 

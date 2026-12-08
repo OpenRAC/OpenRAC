@@ -102,6 +102,7 @@ public:
         for (const auto section : sections) {
             for (std::size_t at = 0; at < section.size(); at += kChunkBytes) {
                 const auto part = section.subspan(at, std::min(kChunkBytes, section.size() - at));
+
                 number(m_index, chunk(part));
             }
         }
@@ -110,6 +111,7 @@ public:
     // Writes the header, entry index and compressed chunks in their insertion order.
     std::vector<char> finish(std::string_view fingerprint, std::size_t count) const {
         std::vector<char> out(kMagic.begin(), kMagic.end());
+
         number(out, fingerprint.size());
         out.insert(out.end(), fingerprint.begin(), fingerprint.end());
         number(out, count);
@@ -152,8 +154,10 @@ private:
         }
 
         const auto id = static_cast<std::uint32_t>(m_chunks.size());
+
         candidates.push_back(id);
         m_chunks.push_back({compress_shader_blob(part), part.size()});
+
         return id;
     }
 
@@ -167,6 +171,7 @@ std::vector<char> encode_shader_package(
     std::string_view fingerprint, std::span<const ShaderPackageEntry> entries
 ) {
     std::vector<ShaderPackageEntry> sorted(entries.begin(), entries.end());
+
     std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
         return a.key.key < b.key.key;
     });

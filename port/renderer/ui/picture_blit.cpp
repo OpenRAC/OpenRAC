@@ -18,6 +18,7 @@ void PictureBlit::draw(unsigned framebuffer, const PictureView& picture, const P
         glGenTextures(1, &m_texture);
         glGenFramebuffers(1, &m_framebuffer);
     }
+
     upload_rgba8(m_texture, picture.width, picture.height, picture.rgba);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_NEAREST));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_NEAREST));
@@ -37,6 +38,7 @@ void PictureBlit::release() {
     if (m_texture == 0) {
         return;
     }
+
     glDeleteTextures(1, &m_texture);
     glDeleteFramebuffers(1, &m_framebuffer);
     m_texture = 0;

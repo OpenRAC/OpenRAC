@@ -225,12 +225,13 @@ inline bool g_quads_sample_targets = false;
 // pixel of a transfer is), and keeps that frame at full resolution here: a transfer back into the
 // draw buffer whose pixels are ones it answered with is drawn from this texture instead.
 struct FrameSnapshot {
-    unsigned texture = 0;                   // GL, the frame as drawn (first row at the bottom)
-    int width = 0, height = 0;              // its size
+    unsigned texture = 0;                 // GL, the frame as drawn (first row at the bottom)
+    int width = 0, height = 0;            // its size
     std::vector<std::uint64_t> answered;  // hash_bytes() of each block of pixels handed back
     // The port picture id it is drawn as (openrac_frame_snapshot_world), 0 for none.
     std::uint32_t picture = 0;
 };
+
 inline FrameSnapshot g_frame_snapshot;
 
 // The draw buffer the games draw the frame in, read back and write into: 8 x 64 pixels wide, right
@@ -240,6 +241,7 @@ inline FrameSnapshot g_frame_snapshot;
 inline std::uint32_t g_draw_buffer_block = 0x1000;
 inline int g_draw_buffer_lines = 448;
 inline constexpr std::uint32_t kDrawBufferWidth = 8;
+
 inline void set_draw_buffer_block(std::uint32_t block, int lines) {
     g_draw_buffer_block = block;
     g_draw_buffer_lines = lines;
@@ -261,6 +263,7 @@ public:
     const std::vector<std::pair<std::uint32_t, std::uint32_t>>& panel_aliases() const {
         return m_panel_alias;
     }
+
     // The off-screen targets drawn to since the last call, but those a transfer has since started at
     // (their GS block), and none from then on: what the world's effect quads drawn in between may
     // have sampled, even when a later transfer took the target back as texture memory.
@@ -314,6 +317,7 @@ public:
     void set_over_last_picture(bool on) { m_over_last_picture = on; }
 
     static constexpr std::uint64_t kUiQuadMarker = 0x4E55;
+
     // The target the frame is drawn into (RenderTarget): the picture's width as a part of it, and
     // whether a scissor of the screen's whole width is cut at the target's sides instead
     // (wide_2d). Says which of the chip's pixel columns a draw in the frame can reach
@@ -322,6 +326,7 @@ public:
         m_picture_scale_x = picture_scale_x;
         m_wide_2d = wide_2d;
     }
+
     // Mobys the game drew while rendering to a texture: a marker of the same form, kMobyMarker in
     // the top 16 bits, the mobys' count in bits 32-47 and the first's address in the low 32,
     // becomes a draw of no vertices (DirectDraw::mobys) in the target being drawn.
@@ -435,11 +440,11 @@ private:
     bool m_recorded_scissor_set = false;
     PixelRect m_recorded_scissor{};
     std::span<const UiQuad> m_ui_quads{};
-    bool m_screen_mobys = false;  // set_screen_mobys
-    bool m_over_world = false;    // set_over_world
+    bool m_screen_mobys = false;       // set_screen_mobys
+    bool m_over_world = false;         // set_over_world
     bool m_over_last_picture = false;  // set_over_last_picture
-    bool m_glyph = false;  // native_quad: drawing a glyph
-    bool m_in_native = false;  // native_quad: its own vertices
+    bool m_glyph = false;              // native_quad: drawing a glyph
+    bool m_in_native = false;          // native_quad: its own vertices
     void emit_triangle(
         const GsVertex& a, const GsVertex& b, const GsVertex& c, const GsVertex& colour_from
     );
@@ -508,15 +513,18 @@ private:
     // primitive textured from one of them reads back what was drawn (a full-screen blur, a
     // copy). Without render-to-texture those are left out rather than drawn with a wrong texture.
     std::vector<std::uint32_t> m_targets;
+
     // Frame buffers ever drawn to (block, width in 64 pixels), and copies the game made of parts
     // of them inside the chip: a texel (u, v) at `dbp` is the frame's pixel (u + x, v + y).
     struct FrameBuffer {
         std::uint32_t block, width;
     };
+
     struct FrameCopy {
         std::uint32_t dbp;
         int x, y;
     };
+
     std::vector<FrameBuffer> m_frame_buffers;
     std::vector<FrameCopy> m_frame_copies;
     // Off-screen targets ever drawn to (their GS block): a FRAME narrower than the screen, which the
@@ -528,7 +536,12 @@ private:
     std::vector<std::uint32_t> m_drawn;
     // What each block's texture was last drawn as, for the log: a texture that stops being drawn
     // from the pool is what a 2D layer that flickers or goes shows.
-    enum class TextureKind : std::uint8_t { Texture, Missing, Offscreen, Frame };
+    enum class TextureKind : std::uint8_t {
+        Texture,
+        Missing,
+        Offscreen,
+        Frame
+    };
     std::unordered_map<std::uint32_t, TextureKind> m_texture_kind;
     void note_texture_kind(std::uint32_t tbp, std::uint8_t psm, TextureKind kind);
     // A TEX0 or TEX2 write's CLUT load (CLD), into the pool's copy of the chip's CLUT buffer.
@@ -546,7 +559,13 @@ private:
     bool frame_source(std::uint32_t tbp, int& x, int& y) const;
     // A transfer has put a rectangle of `height` lines from line `y` at `dbp`: the off-screen
     // targets and frame copies in the memory it covers are gone.
-    void overwritten(std::uint32_t dbp, std::uint32_t dbw, std::uint8_t psm, std::uint32_t y, std::uint32_t height);
+    void overwritten(
+        std::uint32_t dbp,
+        std::uint32_t dbw,
+        std::uint8_t psm,
+        std::uint32_t y,
+        std::uint32_t height
+    );
 
     Context m_context[2];
     gs::Prim m_prim{};
@@ -613,6 +632,7 @@ public:
     void flush(RenderState& state, bool background = false);
 
     GifInterpreter& interpreter() { return *m_interpreter; }
+
     // The frame being drawn, for its moby markers (FrameInput::target_mobys).
     void set_frame_input(const FrameInput* input) { m_frame = input; }
 
@@ -654,12 +674,14 @@ private:
     unsigned m_frame_copy = 0;
     int m_frame_copy_width = 0;
     int m_frame_copy_height = 0;
+
     // The off-screen targets' GL side, by GS block: a square of kOffscreenPixels chip pixels.
     struct Offscreen {
         unsigned framebuffer = 0;
         unsigned texture = 0;
         unsigned depth = 0;
     };
+
     std::vector<std::pair<std::uint32_t, Offscreen>> m_offscreen_targets;
     // The targets' side in texels (kOffscreenPixels times the scale fit_offscreen chose).
     int m_offscreen_side = kOffscreenPixels * kOffscreenScale;

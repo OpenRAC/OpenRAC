@@ -61,23 +61,30 @@ Result<graph::Plan> presentation_plan(
     }
 
     auto copy_source = *from;
+
     if (encode.record) {
         auto encoded = *to;
+
         if (encode.staging) {
             const auto staging_state = imported_state(encode.staging->layout);
+
             if (!staging_state) {
                 return unexpected(staging_state.error());
             }
+
             const auto staging = builder.import_image(
                 "HDR staging",
                 {{encode.staging->serial, 0}, 1, 1, graph::Aspect::Colour, *staging_state, false}
             );
+
             if (!staging) {
                 return unexpected(staging.error());
             }
+
             encoded = *staging;
             copy_source = encoded;
         }
+
         builder.add_pass(
             {"HDR encode",
              {{*from,
@@ -88,6 +95,7 @@ Result<graph::Plan> presentation_plan(
                {graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::General}}}}
         );
     }
+
     if (!encode.record || encode.staging) {
         graph::Pass copy{
             screen ? "swapchain copy" : "offscreen presentation copy",
@@ -98,15 +106,19 @@ Result<graph::Plan> presentation_plan(
               {},
               {graph::Stage::Transfer, graph::Access::Write, graph::Layout::TransferDestination}}}
         };
+
         if (blit) {
             commands.blit(copy_source, *to, *blit);
             const auto valid = commands.validate(copy);
+
             if (!valid) {
                 return unexpected(valid.error());
             }
         }
+
         builder.add_pass(std::move(copy));
     }
+
     builder.add_pass(
         {"presentation consumer",
          {{*to,
@@ -117,6 +129,7 @@ Result<graph::Plan> presentation_plan(
          {},
          graph::PassKind::Export}
     );
+
     return builder.compile(graph::DeclarationRetention::Retain);
 }
 }  // namespace
@@ -142,10 +155,12 @@ static Result<void> record_presentation_impl(
 
     if (blit) {
         const auto valid = validate_graph_blit(*blit, *source, destination);
+
         if (!valid) {
             return valid;
         }
     }
+
     graph::CommandBuffer commands;
     const auto plan = presentation_plan(*source, destination, screen, encode, blit, commands);
 
@@ -157,14 +172,18 @@ static Result<void> record_presentation_impl(
     // Owners and swapchain fences outlive this synchronous callback, even if its recording fails.
     source->touched = g->recording;
     destination.touched = g->recording;
+
     if (encode.staging) {
         encode.staging->touched = g->recording;
     }
+
     const auto bound_image = [&](unsigned resource) -> Image& {
         const auto& description = std::get<graph::ImageDesc>(plan->resources[resource].description);
+
         if (description.key.generation == 2) {
             return destination;
         }
+
         return description.key.identity == source->serial ? *source : *encode.staging;
     };
 
@@ -173,12 +192,15 @@ static Result<void> record_presentation_impl(
         // The acquired image is fully copied before its external consumer can see it.
         for (unsigned index = 0; index < plan->passes.size(); ++index) {
             const auto& pass = plan->passes[index];
+
             const auto event =
                 capture_graph_pass(*plan, index, index == 0, CaptureDomain::Presentation);
+
             // Apply each compiled transition on the already chosen main or presentation command
             // buffer.
             for (const auto& transition : pass.barriers) {
                 auto& image = bound_image(transition.resource);
+
                 // The first screen transition joins the semaphore wait on its submission.
                 const VkPipelineStageFlags wait_stage = encode.record
                                                             ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
@@ -188,6 +210,7 @@ static Result<void> record_presentation_impl(
                             && transition.before.layout == graph::Layout::Undefined
                         ? wait_stage
                         : 0;
+
                 if (screen && &image == &destination) {
                     const TracyPresentZone timing(
                         command,
@@ -205,33 +228,42 @@ static Result<void> record_presentation_impl(
                     plan->declarations[index], {}, pass, command
                 };
                 crash::breadcrumb(pass.name);
+
                 if (g->gpu_breadcrumbs) {
                     record_gpu_breadcrumb(command, pass.name, false);
                 }
+
                 if (encode.record && index == 0) {
                     const TracyPresentZone timing(command, "HDR encode");
+
                     encode.record();
                 } else if (!commands.commands().empty()) {
                     const auto& transfer = std::get<graph::ImageBlit>(commands.commands().front());
+
                     if (screen) {
                         const TracyPresentZone timing(command, "Swapchain copy");
+
                         record_graph_blit(command, transfer.region, *source, destination);
                     } else {
                         record_graph_blit(command, transfer.region, *source, destination);
                     }
                 } else if (screen) {
                     const TracyPresentZone timing(command, "Swapchain copy");
+
                     copy();
                 } else {
                     copy();
                 }
+
                 for (const auto& use : plan->declarations[index].images) {
                     record_graph_image_access(bound_image(use.image.index), use, true);
                 }
+
                 if (g->gpu_breadcrumbs) {
                     record_gpu_breadcrumb(command, pass.name, true);
                 }
             }
+
             complete_graph_pass(*plan, index, event);
         }
 

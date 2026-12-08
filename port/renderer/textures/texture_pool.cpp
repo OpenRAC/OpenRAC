@@ -49,6 +49,7 @@ std::uint64_t region_bits(const pcsx2_pack::Region& region) {
 // The bytes of an RGBA8 image of `width` by `height` texels.
 std::size_t texel_bytes(int width, int height) {
     constexpr std::size_t kRgba8Bytes = 4;
+
     return static_cast<std::size_t>(std::max(width, 0))
            * static_cast<std::size_t>(std::max(height, 0)) * kRgba8Bytes;
 }
@@ -73,6 +74,7 @@ void put_scaled(Rgba8Image& to, int x, int y, int w, int h, const Rgba8Image& fr
     if (from.width <= 0 || from.height <= 0) {
         return;
     }
+
     for (int ty = std::max(y, 0); ty < std::min(y + h, to.height); ++ty) {
         const double fy = std::clamp(
             (ty - y + 0.5) * from.height / h - 0.5, 0.0, static_cast<double>(from.height - 1)
@@ -80,6 +82,7 @@ void put_scaled(Rgba8Image& to, int x, int y, int w, int h, const Rgba8Image& fr
         const int y0 = static_cast<int>(fy);
         const int y1 = std::min(y0 + 1, from.height - 1);
         const double wy = fy - y0;
+
         for (int tx = std::max(x, 0); tx < std::min(x + w, to.width); ++tx) {
             const double fx = std::clamp(
                 (tx - x + 0.5) * from.width / w - 0.5, 0.0, static_cast<double>(from.width - 1)
@@ -87,14 +90,17 @@ void put_scaled(Rgba8Image& to, int x, int y, int w, int h, const Rgba8Image& fr
             const int x0 = static_cast<int>(fx);
             const int x1 = std::min(x0 + 1, from.width - 1);
             const double wx = fx - x0;
+
             const auto texel = [&](int sx, int sy, int c) {
                 return static_cast<double>(
                     from.pixels[(static_cast<std::size_t>(sy) * from.width + sx) * 4 + c]
                 );
             };
+
             for (int c = 0; c < 4; ++c) {
                 const double top = texel(x0, y0, c) * (1 - wx) + texel(x1, y0, c) * wx;
                 const double bottom = texel(x0, y1, c) * (1 - wx) + texel(x1, y1, c) * wx;
+
                 to.pixels[(static_cast<std::size_t>(ty) * to.width + tx) * 4 + c] =
                     static_cast<std::uint8_t>(std::lround(top * (1 - wy) + bottom * wy));
             }
@@ -109,42 +115,57 @@ std::optional<Rgba8Image> packed_atlas(const std::vector<sharp_cells::Found>& ce
     const auto with = std::find_if(cells.begin(), cells.end(), [](const sharp_cells::Found& c) {
         return c.atlas != nullptr && !c.glyphs.empty();
     });
+
     if (with == cells.end()) {
         return std::nullopt;
     }
+
     Rgba8Image atlas(with->atlas->width, with->atlas->height);
+
     atlas.pixels = with->atlas->pixels;
     // The dump shows the atlas with the game's own parts drawn in (the keys), under its own name.
     std::optional<Rgba8Image> shown;
+
     // A page with no such picture dumps the atlas itself.
     if (with->shown != nullptr) {
         shown.emplace(with->shown->width, with->shown->height);
         shown->pixels = with->shown->pixels;
     }
+
     std::optional<sharp_cells::Picture> packed;
+
     if (texture_pack::replace(
             atlas,
             {.interface = true, .dump = dump, .dumped = shown.has_value() ? &*shown : nullptr}
         )) {
         packed = sharp_cells::Picture{atlas.width, atlas.height, std::move(atlas.pixels)};
     }
+
     // The pack's picture of the game font, found by the font as the game made it.
     std::optional<sharp_cells::Picture> font;
+
     if (with->font != nullptr) {
         Rgba8Image game(with->font->width, with->font->height);
+
         game.pixels = with->font->rgba;
+
         if (texture_pack::replace(game, {.interface = true, .dump = false})) {
             font = sharp_cells::Picture{game.width, game.height, std::move(game.pixels)};
         }
     }
+
     sharp_cells::Picture out;
+
     if (!sharp_cells::packed_atlas(
             cells, packed ? &*packed : nullptr, font ? &*font : nullptr, out
         )) {
         return std::nullopt;
     }
+
     Rgba8Image drawn(out.width, out.height);
+
     drawn.pixels = std::move(out.pixels);
+
     return drawn;
 }
 
@@ -160,8 +181,10 @@ void draw_cells(
     bool only_packed
 ) {
     const std::optional<Rgba8Image> atlas = packed_atlas(cells, dump);
+
     for (const sharp_cells::Found& c : cells) {
         Rgba8Image cell(c.w, c.h);
+
         for (int y = 0; y < c.h; ++y) {
             std::copy_n(
                 painted.pixels.data()
@@ -170,26 +193,35 @@ void draw_cells(
                 cell.pixels.data() + static_cast<std::size_t>(y * c.w) * 4
             );
         }
+
         const std::size_t sharp_size = static_cast<std::size_t>(c.w * c.scale * c.h * c.scale * 3);
+
         const bool from_atlas =
             atlas.has_value() && !c.glyphs.empty() && c.blank.size() == sharp_size;
+
         if (!from_atlas && only_packed) {
             continue;
         }
+
         const std::vector<std::uint8_t>& rgb = from_atlas ? c.blank : c.sharp;
+
         if (rgb.size() == sharp_size) {
             // The sharper picture's colours, with the cell's own opacity.
             Rgba8Image sharp(c.w * c.scale, c.h * c.scale);
+
             for (int y = 0; y < sharp.height; ++y) {
                 for (int x = 0; x < sharp.width; ++x) {
                     const std::size_t at = static_cast<std::size_t>(y * sharp.width + x);
+
                     std::copy_n(rgb.data() + at * 3, 3, sharp.pixels.data() + at * 4);
                     sharp.pixels[at * 4 + 3] =
                         cell.pixels
                             [(static_cast<std::size_t>(y / c.scale) * c.w + x / c.scale) * 4 + 3];
                 }
             }
+
             cell = std::move(sharp);
+
             if (from_atlas) {
                 sharp_cells::draw_glyphs(
                     c,
@@ -202,6 +234,7 @@ void draw_cells(
                 );
             }
         }
+
         put_scaled(
             picture,
             c.x * picture.width / painted.width,
@@ -226,22 +259,28 @@ bool replace_painted(
     Rgba8Image& game
 ) {
     std::vector<std::uint8_t> texels;
+
     if (!sharp_cells::unpainted(image.width, image.height, image.pixels.data(), texels, cells)) {
         return texture_pack::replace(image, origin, replaced);
     }
+
     game = Rgba8Image(image.width, image.height);
     game.pixels = std::move(texels);
     Rgba8Image picture = game;
+
     if (!texture_pack::replace(picture, origin, replaced)) {
         return false;
     }
+
     // The cells go into its texels: its GPU blocks and frames have none of them.
     if (replaced != nullptr) {
         replaced->blocks = nullptr;
         replaced->animation = nullptr;
     }
+
     draw_cells(picture, image, cells, origin.dump, false);
     image = std::move(picture);
+
     return true;
 }
 
@@ -262,6 +301,7 @@ GLenum gl_block_format(BlockFormat format) {
         case BlockFormat::None:
             return 0;
     }
+
     return 0;
 }
 
@@ -273,9 +313,11 @@ std::size_t block_levels(const CompressedImage& blocks, bool mipmaps) {
 // Their bytes.
 std::size_t uploaded_block_bytes(const CompressedImage& blocks, bool mipmaps) {
     std::size_t bytes = 0;
+
     for (std::size_t level = 0; level < block_levels(blocks, mipmaps); ++level) {
         bytes += blocks.levels[level].size();
     }
+
     return bytes;
 }
 
@@ -300,26 +342,33 @@ std::uint64_t hash_bytes(const std::uint8_t* data, std::size_t size) {
     constexpr std::uint64_t kMul = 0x9E3779B97F4A7C15ull;
     std::uint64_t h = 0xcbf29ce484222325ull ^ (size * kMul);
     std::size_t i = 0;
+
     for (; i + 8 <= size; i += 8) {
         std::uint64_t w;
+
         std::memcpy(&w, data + i, 8);
         h = std::rotl(h ^ (w * kMul), 29) * 0xBF58476D1CE4E5B9ull;
     }
+
     if (i < size) {
         std::uint64_t w = 0;
+
         std::memcpy(&w, data + i, size - i);
         h = std::rotl(h ^ (w * kMul), 29) * 0xBF58476D1CE4E5B9ull;
     }
+
     h ^= h >> 30;
     h *= 0xBF58476D1CE4E5B9ull;
     h ^= h >> 27;
     h *= 0x94D049BB133111EBull;
+
     return h ^ (h >> 31);
 }
 
 std::size_t TexturePool::KeyHash::operator()(const Key& key) const {
     // The highest bit distinguishes draws allowed to omit empty-alpha exports.
     constexpr int kSkipEmptyAlphaShift = 63;
+
     const std::uint64_t words[] = {
         key.tbp | (std::uint64_t{key.tbw} << 16) | (std::uint64_t{key.tw} << 32)
             | (std::uint64_t{key.th} << 40) | (std::uint64_t{key.psm} << 48)
@@ -340,12 +389,15 @@ std::size_t TexturePool::KeyHash::operator()(const Key& key) const {
 TexturePool::TexturePool() {
     // Magenta and black, 8 x 8 texels of 4 x 4: obviously wrong on screen.
     Rgba8Image checker(8, 8);
+
     for (int y = 0; y < 8; ++y) {
         for (int x = 0; x < 8; ++x) {
             const bool on = ((x / 4) + (y / 4)) % 2 == 0;
+
             checker.set_texel(x, y, on ? rgba(0xFF, 0x00, 0xFF, 0x80) : rgba(0, 0, 0, 0x80));
         }
     }
+
     m_placeholder = add(std::move(checker), AlphaScale::Gs, "placeholder");
 }
 
@@ -357,10 +409,13 @@ TexturePool::~TexturePool() {
 TextureHandle TexturePool::new_entry() {
     if (!m_free.empty()) {
         const TextureHandle h = m_free.back();
+
         m_free.pop_back();
         return h;
     }
+
     m_entries.emplace_back();
+
     return static_cast<TextureHandle>(m_entries.size());
 }
 
@@ -369,6 +424,7 @@ TextureHandle TexturePool::add(
 ) {
     const TextureHandle h = new_entry();
     Entry& e = m_entries[h - 1];
+
     e = Entry{};
     e.live = true;
     e.image = std::move(image);
@@ -377,6 +433,7 @@ TextureHandle TexturePool::add(
     e.mipmaps = mipmaps;
     e.linear = linear;
     e.last_used = m_frame;
+
     return h;
 }
 
@@ -385,11 +442,14 @@ void TexturePool::remove(TextureHandle texture) {
     if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
         return;
     }
+
     Entry& e = m_entries[texture - 1];
+
     // Without a context (the app in the background) there is no GL texture to delete.
     if (e.gl != 0 && gl::loaded()) {
         delete_gl(e);
     }
+
     // Nothing finds the handle again: a placement, conversion or 2D image of it goes with it.
     std::erase_if(m_placed, [&](const auto& placed) { return placed.second == texture; });
     std::erase_if(m_converted, [&](const auto& converted) { return converted.second == texture; });
@@ -407,13 +467,17 @@ void TexturePool::set_drawn_picture(
     if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
         return;
     }
+
     Entry& e = m_entries[texture - 1];
+
     e.sharp = std::move(picture);
+
     // A drawn picture's blocks give way to the picture.
     if (e.drawn_blocks) {
         e.blocks = nullptr;
         e.drawn_blocks = false;
     }
+
     // A GL texture made from the image is made again from the picture at its next use.
     if (e.gl != 0 && gl::loaded()) {
         delete_gl(e);
@@ -427,10 +491,13 @@ void TexturePool::set_drawn_blocks(
     if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
         return;
     }
+
     Entry& e = m_entries[texture - 1];
+
     e.drawn_blocks = blocks != nullptr;
     e.blocks = std::move(blocks);
     e.sharp = nullptr;
+
     // A GL texture made from the image is made again from the blocks at its next use.
     if (e.gl != 0 && gl::loaded()) {
         delete_gl(e);
@@ -446,17 +513,23 @@ bool TexturePool::ensure_mipmaps(TextureHandle texture) {
     if (texture == 0 || texture > m_entries.size() || !m_entries[texture - 1].live) {
         return false;
     }
+
     Entry& e = m_entries[texture - 1];
+
     if (e.mipmaps) {
         return true;
     }
+
     if (e.blocks != nullptr || e.field) {
         return false;
     }
+
     e.mipmaps = true;
+
     if (e.gl != 0 || !e.frame_gl.empty()) {
         delete_gl(e);  // made again with its chain at the next use
     }
+
     return true;
 }
 
@@ -465,10 +538,12 @@ TextureHandle TexturePool::ui_image(
 ) {
     // Kept apart while the pack is hidden (texture_pack::set_shown), so both stay made.
     auto& images = texture_pack::shown() ? m_ui_images : m_ui_game_images;
+
     if (const auto found = images.find(hash); found != images.end()) {
         m_entries[found->second - 1].last_used = m_frame;
         return found->second;
     }
+
     // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md): named, as every texture of the
     // 2D layer always was, by the hash of its size and RGBA texels, which the game's image decodes
     // to the same as its upload did; else a PCSX2-format pack's, by its indices and palette (sent
@@ -478,6 +553,7 @@ TextureHandle TexturePool::ui_image(
     texture_pack::Replacement replaced;
     std::vector<sharp_cells::Found> painted;
     Rgba8Image game;
+
     const bool packed =
         replace_painted(picture, {.interface = true, .opaque = opaque}, &replaced, painted, game);
     bool pcsx2 = false;
@@ -486,13 +562,16 @@ TextureHandle TexturePool::ui_image(
     bool pending = false;
     // A PCSX2 picture in blocks is drawn as it is; the image keeps the game's texels.
     std::shared_ptr<const CompressedImage> drawn;
+
     // The indices as 8-bit texels first, then as the top byte of 32-bit words.
     for (const bool high : {false, true}) {
         const auto tex0 = pcsx2_pack::indexed8_tex0(picture.width, picture.height, high);
+
         // No pack, another one already found it, or a size PCSX2 never names.
         if (packed || pcsx2 || indexed == nullptr || !texture_pack::shown() || !tex0) {
             continue;
         }
+
         pcsx2 = pcsx2_pack::take(
             picture,
             pcsx2_pack::find_drawn(
@@ -501,8 +580,10 @@ TextureHandle TexturePool::ui_image(
             drawn
         );
     }
+
     const TextureHandle handle = add(std::move(picture), AlphaScale::Gs, "2D image", false, true);
     Entry& entry = m_entries[handle - 1];
+
     entry.pack_replacement = packed;
     entry.pcsx2_replacement = pcsx2;
     entry.pcsx2_pending = pending && !pcsx2;
@@ -510,11 +591,14 @@ TextureHandle TexturePool::ui_image(
     entry.pack_hash = replaced.hash;
     animate(handle, std::move(replaced.animation));
     set_blocks(handle, std::move(replaced.blocks));
+
     // After set_blocks, which would clear them.
     if (drawn != nullptr) {
         set_drawn_blocks(handle, std::move(drawn));
     }
+
     images.emplace(hash, handle);
+
     return handle;
 }
 
@@ -526,30 +610,37 @@ void TexturePool::place(std::uint32_t tbp, TextureHandle texture) {
 
 bool TexturePool::repeat_upload(const ImageUpload& upload) {
     auto found = m_uploads.find(upload.dbp);
+
     if (found == m_uploads.end()) {
         return false;
     }
+
     Stored& stored = found->second;
     const ImageUpload& old = stored.upload;
+
     if (old.dbw != upload.dbw || old.dpsm != upload.dpsm || old.x != upload.x || old.y != upload.y
         || old.width != upload.width || old.height != upload.height
         || old.generated != upload.generated || old.data != upload.data) {
         return false;
     }
+
     // Even unchanged transfers are ordering events. A later overlapping upload must not hide this
     // one, nor can a placement survive it.
     stored.sequence = ++m_sequence;
     m_placed.erase(upload.dbp);
+
     return true;
 }
 
 // Match the page coverage used when resolving an address inside an uploaded rectangle.
 std::uint32_t ImageUpload::end_block() const {
     const int bits = std::max(gs::bits_per_pixel(dpsm), 4);
+
     const std::uint64_t line =
         static_cast<std::uint64_t>(std::max<std::uint32_t>(dbw, 1)) * 64 * bits / 8;
     const std::uint64_t bytes =
         (static_cast<std::uint64_t>(y) + std::max<std::uint32_t>(height, 1)) * line;
+
     return dbp + static_cast<std::uint32_t>((bytes + 8191) / 8192 * 32);
 }
 
@@ -559,7 +650,9 @@ void TexturePool::upload(ImageUpload upload) {
     if (repeat_upload(upload)) {
         return;
     }
+
     Stored stored;
+
     const std::uint64_t shape[] =
         {upload.width, upload.height, upload.dpsm, upload.dbw, upload.x, upload.y};
     stored.hash = hash_bytes(upload.data.data(), upload.data.size())
@@ -570,6 +663,7 @@ void TexturePool::upload(ImageUpload upload) {
     stored.end = upload.end_block();
     stored.upload = std::move(upload);
     const std::uint32_t dbp = stored.upload.dbp;
+
     m_uploads[dbp] = std::move(stored);
     // An upload replaces a texture placed at the same base pointer.
     m_placed.erase(dbp);
@@ -585,22 +679,30 @@ void TexturePool::set_picture(
     if (width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * height * 4) {
         return;
     }
+
     Picture& picture = m_pictures[block];
+
     picture.width_units = width_units;
+
     if (picture.texture == 0) {
         // Kept until forget_picture: neither from_upload nor a field, so end_frame leaves it.
         picture.texture = add(Rgba8Image(width, height), AlphaScale::Gs, "picture");
     }
+
     Entry& e = m_entries[picture.texture - 1];
+
     e.last_used = m_frame;
+
     if (e.image.width != width || e.image.height != height) {
         // Another size: a new GL texture at the next use.
         if (e.gl != 0 && gl::loaded()) {
             delete_gl(e);
         }
+
         e.gl = 0;
         e.image = Rgba8Image(width, height);
     }
+
     std::copy_n(rgba.begin(), e.image.pixels.size(), e.image.pixels.begin());
     e.stale = e.gl != 0;
     // What the game uploaded there before is not what the memory holds now.
@@ -610,15 +712,20 @@ void TexturePool::set_picture(
 
 void TexturePool::forget_picture(std::uint32_t block) {
     const auto found = m_pictures.find(block);
+
     if (found == m_pictures.end()) {
         return;
     }
+
     const TextureHandle handle = found->second.texture;
+
     m_pictures.erase(found);
     Entry& e = m_entries[handle - 1];
+
     if (e.gl != 0 && gl::loaded()) {
         delete_gl(e);
     }
+
     e = Entry{};
     m_free.push_back(handle);
 }
@@ -627,7 +734,9 @@ bool TexturePool::upload_cached(const ImageUpload& upload) {
     if (repeat_upload(upload)) {
         return true;
     }
+
     this->upload(upload);
+
     return false;
 }
 
@@ -635,19 +744,24 @@ const TexturePool::Stored* TexturePool::upload_at(
     std::uint32_t block, std::uint32_t& offset
 ) const {
     offset = 0;
+
     if (auto it = m_uploads.find(block); it != m_uploads.end()) {
         return &it->second;
     }
+
     const Stored* best = nullptr;
+
     for (const auto& [base, stored] : m_uploads) {
         if (base < block && block < stored.end && base < 0x10000u
             && (best == nullptr || stored.sequence > best->sequence)) {
             best = &stored;
         }
     }
+
     if (best != nullptr) {
         offset = block - best->upload.dbp;
     }
+
     return best;
 }
 
@@ -657,6 +771,7 @@ std::vector<std::uint8_t> TexturePool::texture_raster(
     const ImageUpload& up = stored.upload;
     const int up_w = static_cast<int>(up.width);
     const int up_h = static_cast<int>(up.height);
+
     if (tex0.tbp0 != up.dbp || up.x != 0 || up.y != 0) {
         // Inside a larger transfer, or a transfer into the middle of a buffer: through the chip's
         // layout, from where the rectangle lies to where the texture starts.
@@ -675,7 +790,9 @@ std::vector<std::uint8_t> TexturePool::texture_raster(
             std::max<std::uint32_t>(tex0.tbw, 1)
         );
     }
+
     const bool both_16 = gs::bits_per_pixel(up.dpsm) == 16 && gs::bits_per_pixel(tex0.psm) == 16;
+
     if ((up.dpsm != tex0.psm && !both_16) || tw > tex0.width() || th > tex0.height()) {
         // Sent in one format and read in another (an 8-bit texture sent as
         // 32-bit pixels, say): the only case that needs the chip's layout.
@@ -691,15 +808,19 @@ std::vector<std::uint8_t> TexturePool::texture_raster(
             std::max<std::uint32_t>(tex0.tbw, 1)
         );
     }
+
     // Same format: the rectangle, cropped or padded to the texture's size.
     std::vector<std::uint8_t> out(image_bytes(tex0.psm, tw, th));
     const int raster = raster_bits(tex0.psm);
+
     if (raster % 8 == 0) {
         const auto bytes = static_cast<std::size_t>(raster / 8);
+
         for (int y = 0; y < std::min(th, up_h); ++y) {
             const std::size_t src = static_cast<std::size_t>(y * up_w) * bytes;
             const std::size_t dst = static_cast<std::size_t>(y * tw) * bytes;
             const std::size_t count = static_cast<std::size_t>(std::min(tw, up_w)) * bytes;
+
             if (src + count <= up.data.size()) {
                 std::copy_n(
                     up.data.begin() + static_cast<std::ptrdiff_t>(src),
@@ -714,16 +835,20 @@ std::vector<std::uint8_t> TexturePool::texture_raster(
             for (int x = 0; x < std::min(tw, up_w); ++x) {
                 const auto s = static_cast<std::size_t>(y * up_w + x);
                 const auto d = static_cast<std::size_t>(y * tw + x);
+
                 if (s / 2 >= up.data.size()) {
                     continue;
                 }
+
                 const std::uint8_t v = (s & 1) != 0 ? up.data[s / 2] >> 4 : up.data[s / 2] & 0x0F;
+
                 out[d / 2] = static_cast<std::uint8_t>(
                     (d & 1) != 0 ? (out[d / 2] & 0x0F) | (v << 4) : (out[d / 2] & 0xF0) | v
                 );
             }
         }
     }
+
     return out;
 }
 
@@ -731,18 +856,22 @@ std::vector<TexturePool::CropBlock> TexturePool::crop_border(
     const gs::Tex0& tex0, std::array<int, 2> extent
 ) const {
     std::vector<CropBlock> border;
+
     // PSMT8 is arranged in 16x16 blocks. A crop may include texels written by
     // the next upload, even though the draw's TEX0 still names the atlas.
     for (int y = 0; y < extent[1]; y += 16) {
         const int left = y + 16 <= tex0.height() ? tex0.width() & ~15 : 0;
+
         for (int x = left; x < extent[0]; x += 16) {
             const auto address = swizzle::nibble_address(tex0.psm, x, y, tex0.tbp0, tex0.tbw);
             std::uint32_t offset = 0;
+
             const auto* upload =
                 upload_at(static_cast<std::uint32_t>(address / 512) & 0x3fff, offset);
             border.push_back({x, y, offset, upload});
         }
     }
+
     return border;
 }
 
@@ -750,12 +879,16 @@ bool TexturePool::clut_in_memory(const gs::Tex0& tex0, Clut& out) const {
     const int entries = palette_entries(tex0.psm);
     std::uint32_t offset = 0;
     const Stored* stored = entries == 0 ? nullptr : upload_at(tex0.cbp, offset);
+
     if (stored == nullptr) {
         return false;
     }
+
     const ImageUpload& up = stored->upload;
+
     out.cpsm = tex0.cpsm;
     out.entries = entries;
+
     if (offset == 0 && up.x == 0 && up.y == 0) {
         out.data = up.data;
         out.cpsm = up.dpsm;
@@ -763,10 +896,12 @@ bool TexturePool::clut_in_memory(const gs::Tex0& tex0, Clut& out) const {
         out.hash = stored->hash;
         return true;
     }
+
     // Inside a larger transfer: the CLUT's own rectangle (16 x 16 for 256 entries, 8 x 2 for 16),
     // read out of it through the chip's layout.
     out.width = entries == 256 ? 16 : 8;
     const int height = entries == 256 ? 16 : 2;
+
     out.data = reinterpret_at(
         up.data,
         up.dpsm,
@@ -782,11 +917,13 @@ bool TexturePool::clut_in_memory(const gs::Tex0& tex0, Clut& out) const {
         1
     );
     out.hash = stored->hash ^ (static_cast<std::uint64_t>(offset) * 0x9E3779B97F4A7C15ull);
+
     return true;
 }
 
 void TexturePool::load_clut(const gs::Tex0& tex0) {
     Clut clut;
+
     if (clut_in_memory(tex0, clut)) {
         m_cluts[tex0.cbp] = std::move(clut);
     } else {
@@ -797,19 +934,24 @@ void TexturePool::load_clut(const gs::Tex0& tex0) {
 
 const TexturePool::Clut* TexturePool::palette_clut(const gs::Tex0& tex0, Clut& now) {
     const int entries = palette_entries(tex0.psm);
+
     if (tex0.csm) {
         // CSM2 (a CLUT as one row of a larger image, placed by TEXCLUT) is
         // not used by the games read so far.
         log::debug("CSM2 CLUT at block {:#x} read as CSM1", tex0.cbp);
     }
+
     // The CLUT as last loaded from this block, else as memory holds it now.
     if (auto it = m_cluts.find(tex0.cbp); it != m_cluts.end() && it->second.entries >= entries) {
         return &it->second;
     }
+
     if (clut_in_memory(tex0, now)) {
         return &now;
     }
+
     static log::Capped told(50);
+
     if (log::verbose_on() && told()) {
         log::verbose(
             "2D: no CLUT at block {:#x} for the texture at {:#x}: drawn transparent",
@@ -817,6 +959,7 @@ const TexturePool::Clut* TexturePool::palette_clut(const gs::Tex0& tex0, Clut& n
             tex0.tbp0
         );
     }
+
     return nullptr;
 }
 
@@ -835,11 +978,14 @@ TextureHandle TexturePool::convert_upload(
         );
         return 0;
     }
+
     std::uint32_t offset = 0;
     const Stored* stored = upload_at(tex0.tbp0, offset);
+
     if (stored == nullptr) {
         return 0;
     }
+
     // The palette's identity is part of the key; its colours are worked out only for a conversion.
     const int entries = palette_entries(tex0.psm);
     const bool indexed = entries != 0;
@@ -850,11 +996,14 @@ TextureHandle TexturePool::convert_upload(
     std::array<int, 2> extent{};
     std::vector<CropBlock> border;
     std::uint64_t border_hash = 0;
+
     if (clut != nullptr && pcsx2_pack::may_have_crops(tex0)) {
         colours = clut_csm1(clut->data, clut->cpsm, clut->width, entries, texa);
         extent = pcsx2_pack::crop_extent(tex0, colours);
+
         if (extent[0] > tex0.width() || extent[1] > tex0.height()) {
             border = crop_border(tex0, extent);
+
             for (const auto& block : border) {
                 const std::uint64_t value =
                     block.upload ? block.upload->hash ^ (std::uint64_t{block.offset} << 32) : 0;
@@ -886,9 +1035,11 @@ TextureHandle TexturePool::convert_upload(
         empty_alpha_is_invisible(tex0, dump_blend) && texture_pack::dumping(),
         stored->upload.generated
     };
+
     if (auto found = m_converted.find(key); found != m_converted.end()) {
         // A held texture still drawn after the place went quiet is a still picture: dumped now.
         Entry& e = m_entries[found->second - 1];
+
         if (e.held != nullptr
             && (m_tick < e.held_tick || m_tick - e.held_tick > texture_pack::LiveWatch::kMaxGap)) {
             texture_pack::dump_picture(
@@ -896,35 +1047,44 @@ TextureHandle TexturePool::convert_upload(
             );
             e.held = nullptr;
         }
+
         return found->second;
     }
+
     if (indexed && colours.empty()) {
         colours = clut != nullptr
                       ? clut_csm1(clut->data, clut->cpsm, clut->width, entries, texa)
                       : std::vector<std::uint32_t>(static_cast<std::size_t>(entries), 0);
     }
+
     const std::vector<std::uint8_t> raster =
         texture_raster(*stored, tex0, tex0.width(), tex0.height());
     Rgba8Image image =
         convert(raster, tex0.psm, tex0.width(), tex0.height(), colours, texa, AlphaScale::Gs);
+
     if (image.pixels.empty()) {
         return 0;  // no texture the chip could sample (convert())
     }
+
     // OPENRAC_DUMP_TEXTURE=BLOCK (hex): each conversion of a texture at that block is written as
     // a PPM (RGB) and its alpha as a PGM, for checking uploads and palettes.
     // Unset, it names no block, which is never negative.
     constexpr std::int64_t kNoBlock = -1;
+
     if (env::integer(env::Var::DumpTexture, kNoBlock) == tex0.tbp0) {
         static int n = 0;
         const std::string base = std::format("texture_{:04x}_{}", tex0.tbp0, n++);
         std::FILE* rgb = std::fopen((base + ".ppm").c_str(), "wb");
         std::FILE* a = std::fopen((base + ".pgm").c_str(), "wb");
+
         if (rgb != nullptr && a != nullptr) {
             std::fprintf(rgb, "P6 %d %d 255\n", image.width, image.height);
             std::fprintf(a, "P5 %d %d 255\n", image.width, image.height);
+
             for (int y = 0; y < image.height; ++y) {
                 for (int x = 0; x < image.width; ++x) {
                     const std::uint32_t t = image.texel(x, y);
+
                     const unsigned char px[3] =
                         {static_cast<unsigned char>(t),
                          static_cast<unsigned char>(t >> 8),
@@ -933,6 +1093,7 @@ TextureHandle TexturePool::convert_upload(
                     std::fputc(static_cast<int>(t >> 24), a);
                 }
             }
+
             log::info(
                 "texture {:#x} ({}x{}, psm {:#x}, clut {:#x} cpsm {:#x}) written to {}",
                 tex0.tbp0,
@@ -944,29 +1105,37 @@ TextureHandle TexturePool::convert_upload(
                 base
             );
         }
+
         if (rgb != nullptr) {
             std::fclose(rgb);
         }
+
         if (a != nullptr) {
             std::fclose(a);
         }
     }
+
     // An interface texture run (interface_run.h): what the picture was made from, for an export
     // that rebuilds it from the player's disc.
     std::uint64_t noted = 0;
+
     if (!key.generated && m_noting && interface_run::recording()) {
         std::vector<interface_run::PoolUpload> used{{&stored->upload, stored->sequence}};
+
         for (const auto& block : border) {
             if (block.upload != nullptr) {
                 used.push_back({&block.upload->upload, block.upload->sequence});
             }
         }
+
         std::optional<ImageUpload> clut_upload;
+
         if (clut != nullptr && clut->width > 0) {
             // The CLUT as the conversion read it, as an upload of its own at its block.
             const std::size_t row = static_cast<std::size_t>(clut->width)
                                     * static_cast<std::size_t>(gs::bits_per_pixel(clut->cpsm)) / 8;
             const auto rows = static_cast<std::uint32_t>(row == 0 ? 0 : clut->data.size() / row);
+
             clut_upload = ImageUpload{
                 tex0.cbp,
                 1,
@@ -978,10 +1147,12 @@ TextureHandle TexturePool::convert_upload(
                 clut->data
             };
         }
+
         noted = interface_run::note_pool(
             image, tex0, texa, used, clut_upload ? &*clut_upload : nullptr
         );
     }
+
     // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), at any size: the 2D layer's
     // texture coordinates are fractions of the chip's size, not of the picture's.
     // An animated one gives its frames as well.
@@ -997,6 +1168,7 @@ TextureHandle TexturePool::convert_upload(
     // tick's would be a file of its own, and no pack can replace them.
     bool dump = !key.generated;
     std::vector<std::uint64_t> taken_back;
+
     if (dump && texture_pack::dumping()) {
         const auto seen = m_live.see(
             std::uint64_t{tex0.tbp0} | (std::uint64_t{tex0.tw} << 20)
@@ -1005,6 +1177,7 @@ TextureHandle TexturePool::convert_upload(
             m_tick
         );
         dump = !seen.live;
+
         if (!seen.undump.empty()) {
             texture_pack::undump(seen.undump);
             taken_back = seen.undump;
@@ -1018,12 +1191,14 @@ TextureHandle TexturePool::convert_upload(
             );
         }
     }
+
     // The original, for a dump later (Entry::held): a texture pack of PCSX2's may change `image`.
     std::shared_ptr<const Rgba8Image> held =
         !dump && !key.generated ? std::make_shared<const Rgba8Image>(image) : nullptr;
     // A texture a built-in painted (the key prompts) is the game's own to a pack and its dump.
     std::vector<sharp_cells::Found> painted;
     Rgba8Image game;
+
     const bool packed = replace_painted(
         image,
         {.interface = true, .later = true, .dump = dump, .skip_empty_alpha = key.skip_empty_alpha},
@@ -1031,9 +1206,11 @@ TextureHandle TexturePool::convert_upload(
         painted,
         game
     );
+
     if (held != nullptr && !painted.empty()) {
         held = std::make_shared<const Rgba8Image>(game);
     }
+
     // A PCSX2 picture in blocks is drawn as it is, unless crops are put over its texels.
     std::shared_ptr<const CompressedImage> drawn;
     // PCSX2 names indexed textures with their palette, colour ones without: one needs a CLUT.
@@ -1054,14 +1231,18 @@ TextureHandle TexturePool::convert_upload(
         );
     } else if (pcsx2_named && !pcsx2) {
         pcsx2 = pcsx2_pack::replace(image, tex0, raster, colours, AlphaScale::Gs, &pending);
+
         if (extent[0] != 0) {
             auto extended = border.empty() ? std::vector<std::uint8_t>{}
                                            : texture_raster(*stored, tex0, extent[0], extent[1]);
+
             for (const auto& block : border) {
                 if (block.upload == nullptr || block.upload == stored) {
                     continue;
                 }
+
                 const auto& source = block.upload->upload;
+
                 const auto pixels = reinterpret_at(
                     source.data,
                     source.dpsm,
@@ -1076,6 +1257,7 @@ TextureHandle TexturePool::convert_upload(
                     16,
                     2
                 );
+
                 for (int y = block.y; y < std::min(block.y + 16, extent[1]); ++y) {
                     for (int x = block.x; x < std::min(block.x + 16, extent[0]); ++x) {
                         if (x >= tex0.width() || y >= tex0.height()) {
@@ -1084,9 +1266,11 @@ TextureHandle TexturePool::convert_upload(
                     }
                 }
             }
+
             cropped = pcsx2_pack::replace_crops(
                 image, tex0, extended.empty() ? raster : extended, colours, extent, &pending
             );
+
             if (cropped) {
                 uv_scale =
                     {static_cast<float>(tex0.width()) / static_cast<float>(extent[0]),
@@ -1094,12 +1278,16 @@ TextureHandle TexturePool::convert_upload(
             }
         }
     }
+
     // A built-in's sharper picture of a texture it painted (the key prompts): only on the GPU.
     std::shared_ptr<const Rgba8Image> sharp;
+
     if (!packed && !cropped && drawn == nullptr) {
         sharp_cells::Picture picture;
+
         if (sharp_cells::picture(image.width, image.height, image.pixels.data(), picture)) {
             auto big = std::make_shared<Rgba8Image>();
+
             big->width = picture.width;
             big->height = picture.height;
             big->pixels = std::move(picture.pixels);
@@ -1114,8 +1302,10 @@ TextureHandle TexturePool::convert_upload(
             sharp = std::move(big);
         }
     }
+
     const TextureHandle h = add(std::move(image), AlphaScale::Gs, "upload");
     auto& entry = m_entries[h - 1];
+
     entry.sharp = std::move(sharp);
     entry.cropped_replacement = cropped;
     entry.pack_replacement = packed;
@@ -1125,13 +1315,16 @@ TextureHandle TexturePool::convert_upload(
     entry.from_upload = true;
     entry.key = key;
     entry.pack_hash = replaced.hash != 0 ? replaced.hash : noted;
+
     if (!packed && held != nullptr) {
         entry.held = std::move(held);
         entry.held_tick = m_tick;
     }
+
     // The place's earlier textures taken back from the dump: held too, in case one settles.
     if (!taken_back.empty()) {
         const std::set<std::uint64_t> back(taken_back.begin(), taken_back.end());
+
         for (Entry& other : m_entries) {
             if (other.live && other.from_upload && !other.key.generated && other.held == nullptr
                 && !other.pack_replacement && back.contains(other.pack_hash) && &other != &entry
@@ -1141,13 +1334,17 @@ TextureHandle TexturePool::convert_upload(
             }
         }
     }
+
     animate(h, std::move(replaced.animation));
     set_blocks(h, std::move(replaced.blocks));
+
     // After set_blocks, which would clear them.
     if (drawn != nullptr) {
         set_drawn_blocks(h, std::move(drawn));
     }
+
     m_converted.emplace(key, h);
+
     return h;
 }
 
@@ -1155,6 +1352,7 @@ TextureHandle TexturePool::resolve(
     const gs::Tex0& tex0, const gs::Texa& texa, const gs::Alpha* dump_blend, const gs::Clamp& clamp
 ) {
     TextureHandle h = 0;
+
     // A picture (set_picture) is what a draw reads from its block in its format and buffer width,
     // as the movie's sprites do: its rows are the top left of the draw's texture, which can be
     // bigger (Going Commando's strips read 1024 x 1024 over the 512 x 512 picture). The picture's
@@ -1162,6 +1360,7 @@ TextureHandle TexturePool::resolve(
     // Another view of that memory finds no upload there.
     if (auto picture = m_pictures.find(tex0.tbp0); picture != m_pictures.end()) {
         Entry& e = m_entries[picture->second.texture - 1];
+
         if (tex0.psm == gs::kPsmct32 && tex0.tbw == picture->second.width_units
             && tex0.width() >= e.image.width && tex0.height() >= e.image.height) {
             h = picture->second.texture;
@@ -1173,15 +1372,19 @@ TextureHandle TexturePool::resolve(
         h = placed->second;
     } else {
         h = convert_upload(tex0, texa, dump_blend, clamp);
+
         // A pack maker's dump groups the textures the game cycles in one place.
         if (h != 0 && !m_entries[h - 1].key.generated && texture_pack::dumping()) {
             watch_cycle(tex0, h);
         }
     }
+
     if (h == 0) {
         h = m_placeholder;
     }
+
     m_entries[h - 1].last_used = m_frame;
+
     return h;
 }
 
@@ -1217,6 +1420,7 @@ void TexturePool::animate(
     TextureHandle texture, std::shared_ptr<const texture_pack::Animation> animation
 ) {
     Entry& e = m_entries[texture - 1];
+
     // Frames made for an earlier animation are not this one's.
     for (unsigned& frame : e.frame_gl) {
         // Only frames that were drawn have a texture.
@@ -1224,6 +1428,7 @@ void TexturePool::animate(
             glDeleteTextures(1, &frame);
         }
     }
+
     e.frame_gl.clear();
     e.animation_started = false;
     // One frame is a still picture: the image is all of it.
@@ -1233,16 +1438,19 @@ void TexturePool::animate(
 
 void TexturePool::watch_cycle(const gs::Tex0& tex0, TextureHandle texture) {
     const std::uint64_t hash = m_entries[texture - 1].pack_hash;
+
     // A texture the pack code never saw has no name to write it under.
     if (hash == 0) {
         return;
     }
+
     // The base pointer's turn this frame: the HUD sends many pictures through one base pointer a
     // frame, in the same order each frame, so the nth picture there is one place on the screen.
     const unsigned turn = turn_at(tex0.tbp0, hash);
     constexpr int kSizeShift = 20;  // above the base pointer's 14 bits
     constexpr int kPsmShift = 28;   // above the two sides' 4 bits each
     constexpr int kTurnShift = 36;  // above the format's 6 bits
+
     const std::uint64_t slot = std::uint64_t{tex0.tbp0} | (std::uint64_t{tex0.tw} << kSizeShift)
                                | (std::uint64_t{tex0.th} << (kSizeShift + 4))
                                | (std::uint64_t{tex0.psm} << kPsmShift)
@@ -1267,28 +1475,34 @@ void TexturePool::set_replacement(
     std::uint64_t palette_hash
 ) {
     Entry& e = m_entries[texture - 1];
+
     e.pack_hash = replacement.hash;
+
     // Only an upload's conversion is found by its key; the owner's texture keeps the two hashes.
     if (!e.from_upload) {
         e.key.pixels_hash = texels_hash;
         e.key.clut_hash = palette_hash;
     }
+
     animate(texture, std::move(replacement.animation));
     set_blocks(texture, std::move(replacement.blocks));
 }
 
 void TexturePool::set_blocks(TextureHandle texture, std::shared_ptr<const CompressedImage> blocks) {
     Entry& e = m_entries[texture - 1];
+
     if (blocks != nullptr
         && (blocks->format == BlockFormat::None || blocks->levels.empty()
             || blocks->width != e.image.width || blocks->height != e.image.height)) {
         blocks = nullptr;
     }
+
     // A chain cannot be made from blocks on the GPU (glGenerateMipmap takes no compressed
     // texture): a world texture whose file has one level is RGBA8, with the chain made from it.
     if (blocks != nullptr && e.mipmaps && blocks->levels.size() == 1
         && (blocks->width > 1 || blocks->height > 1)) {
         static bool told = false;
+
         if (!told) {
             told = true;
             log::info(
@@ -1296,9 +1510,12 @@ void TexturePool::set_blocks(TextureHandle texture, std::shared_ptr<const Compre
                 "as RGBA8 (four times the GPU memory); make such files with basisu -mipmap"
             );
         }
+
         blocks = nullptr;
     }
+
     e.blocks = std::move(blocks);
+
     // A texture already on the GPU is made again, of what it now holds.
     if (e.gl != 0 && gl::loaded()) {
         delete_gl(e);
@@ -1310,9 +1527,11 @@ BlockFormat TexturePool::gpu_block_format() {
     if (takes_blocks(BlockFormat::Bc7)) {
         return BlockFormat::Bc7;
     }
+
     if (takes_blocks(BlockFormat::Astc4x4)) {
         return BlockFormat::Astc4x4;
     }
+
     return BlockFormat::None;
 }
 
@@ -1321,6 +1540,7 @@ bool TexturePool::takes_blocks(BlockFormat format) {
     if (!gl::loaded()) {
         return false;
     }
+
     switch (format) {
         case BlockFormat::None:
             return false;
@@ -1335,15 +1555,18 @@ bool TexturePool::takes_blocks(BlockFormat format) {
         case BlockFormat::Bc3:
             return gl::has_extension("GL_EXT_texture_compression_s3tc");
     }
+
     return false;
 }
 
 void TexturePool::watch(std::uint64_t slot, TextureHandle texture) {
     const std::uint64_t hash = m_entries[texture - 1].pack_hash;
+
     // Only while dumping, and only a texture the pack code saw (it has a name to write).
     if (hash == 0 || !texture_pack::dumping()) {
         return;
     }
+
     // The frames of one animation are one size: a slot shared by textures of other sizes (a
     // block several effects page through) is told apart by size, and by turn as watch_cycle does.
     const Rgba8Image& image = m_entries[texture - 1].image;
@@ -1351,44 +1574,53 @@ void TexturePool::watch(std::uint64_t slot, TextureHandle texture) {
     constexpr int kHeightShift = 46;  // 12 bits of width below
     constexpr int kTurnShift = 58;    // 12 bits of height below
     constexpr std::uint64_t kSideMask = 0xFFF;
+
     const std::uint64_t place = slot | (std::uint64_t(image.width) & kSideMask) << kWidthShift
                                 | (std::uint64_t(image.height) & kSideMask) << kHeightShift;
     // Apart from the base pointers' slots (watch_cycle), which never reach the top bit.
     constexpr std::uint64_t kOwnerSlots = std::uint64_t{1} << 63;
     constexpr std::uint64_t kTurnMask = 0x1F;
     const std::uint64_t turn = turn_at(place | kOwnerSlots, hash) & kTurnMask;
+
     see_cycle(place | turn << kTurnShift | kOwnerSlots, hash, m_entries[texture - 1].name);
 }
 
 unsigned TexturePool::turn_at(std::uint64_t place, std::uint64_t hash) {
     auto [turn, fresh] = m_slot_turns.try_emplace(place, hash, 0u);
+
     // A different texture there than the draw before: the next turn.
     if (!fresh && turn->second.first != hash) {
         turn->second = {hash, turn->second.second + 1};
     }
+
     return turn->second.second;
 }
 
 void TexturePool::see_cycle(std::uint64_t slot, std::uint64_t hash, const std::string& where) {
     const auto cycle = m_cycles.see(slot, hash, m_tick);
+
     // Found cycling: its frames' pictures, from the textures converted from them.
     if (!cycle) {
         return;
     }
+
     std::vector<const Rgba8Image*> images;
     std::set<std::uint64_t> texels;
     std::set<std::uint64_t> palettes;
+
     for (const std::uint64_t frame : *cycle) {
         const auto found = std::find_if(m_entries.begin(), m_entries.end(), [&](const Entry& e) {
             return e.live && e.pack_hash == frame;
         });
         images.push_back(found != m_entries.end() ? &found->image : nullptr);
+
         // What changed between the frames: the texels the game sent, or only their palette.
         if (found != m_entries.end()) {
             texels.insert(found->key.pixels_hash);
             palettes.insert(found->key.clut_hash);
         }
     }
+
     log::info(
         "textures: {} cycles through {} frames: {}",
         where,
@@ -1408,9 +1640,11 @@ unsigned TexturePool::gl_texture(TextureHandle texture) {
 std::pair<unsigned, unsigned> TexturePool::prepare_draw_texture(TextureHandle texture) {
     Entry& entry = m_entries[texture - 1];
     const unsigned name = draw_texture(entry, false);
+
     if (name == entry.gl && entry.gl_blocks) {
         return {name, static_cast<unsigned>(block_levels(*entry.blocks, entry.mipmaps))};
     }
+
     const auto& image =
         name == entry.gl ? entry.image
                          : entry.animation->frames[texture_pack::frame_at(
@@ -1448,9 +1682,11 @@ unsigned TexturePool::draw_texture(Entry& e, bool used) {
             GL_UNSIGNED_BYTE,
             e.image.pixels.data()
         );
+
         if (m_upscaled_texture_colours) {
             m_upscaled_texture_colours->forget(e.gl);
         }
+
         e.stale = false;
     }
 
@@ -1464,22 +1700,28 @@ unsigned TexturePool::draw_texture(Entry& e, bool used) {
         if (!used) {
             return e.gl;
         }
+
         e.animation_start = m_tick;
         e.animation_started = true;
     }
+
     const std::size_t frame = texture_pack::frame_at(
         *e.animation, m_tick >= e.animation_start ? m_tick - e.animation_start : 0
     );
+
     // The first frame is the entry's own image.
     if (frame == 0) {
         return e.gl;
     }
+
     e.frame_gl.resize(e.animation->frames.size() - 1, 0);
     unsigned& made = e.frame_gl[frame - 1];
+
     // A frame's texture is made at its first draw, as the first frame's is.
     if (made == 0) {
         made = upload_gl(e, e.animation->frames[frame]);
     }
+
     return made;
 }
 
@@ -1517,59 +1759,73 @@ PreparedTextures TexturePool::prepare(std::span<const TextureHandle> textures) {
 
         create_gl(e);
         ++made.textures;
+
         // A pack KTX2's blocks are all its levels, as they lie on the GPU.
         if (e.gl_blocks) {
             const std::size_t block_bytes = uploaded_block_bytes(*e.blocks, e.mipmaps);
+
             batch_bytes += block_bytes;
             made.staged_bytes += block_bytes;
             made.resident_bytes += block_bytes;
             continue;
         }
+
         batch_bytes += bytes;
         made.staged_bytes += bytes;
         made.resident_bytes += e.mipmaps ? chain_bytes(e.image.width, e.image.height) : bytes;
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
+
     return made;
 }
 
 void TexturePool::create_gl(Entry& e) {
     e.gl = 0;
     e.gl_blocks = false;
+
     // A pack's blocks, when this GPU takes their format (the context may not be the one the
     // file was transcoded for); else, or when the upload fails, RGBA8 as any other texture.
     if (e.blocks != nullptr) {
         // A drawn picture's blocks of one level cannot give a world texture its chain.
         const bool chain_missing = e.drawn_blocks && e.mipmaps && e.blocks->levels.size() == 1
                                    && (e.blocks->width > 1 || e.blocks->height > 1);
+
         if (!chain_missing && takes_blocks(e.blocks->format)) {
             e.gl = upload_blocks(e);
         }
+
         e.gl_blocks = e.gl != 0;
+
         if (!e.gl_blocks) {
             static bool told = false;
+
             if (!told) {
                 told = true;
                 log::warn("texture pack: the GPU did not take a picture's blocks; RGBA8 is used");
             }
+
             // A drawn picture's texels come from its blocks: the image is the game's own.
             if (e.drawn_blocks) {
                 e.sharp = std::make_shared<const Rgba8Image>(pcsx2_pack::decode_blocks(*e.blocks));
                 e.drawn_blocks = false;
             }
+
             e.blocks = nullptr;
         }
     }
+
     if (e.gl == 0) {
         e.gl = upload_gl(e, e.sharp != nullptr ? *e.sharp : e.image);
     }
+
     e.wrap = 0;  // a new texture repeats (set_wrap)
     e.stale = false;
 }
 
 unsigned TexturePool::upload_gl(const Entry& e, const Rgba8Image& image) {
     unsigned gl = 0;
+
     glGenTextures(1, &gl);
     glBindTexture(GL_TEXTURE_2D, gl);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);  // rows of whole RGBA8 texels, four bytes each
@@ -1589,7 +1845,9 @@ unsigned TexturePool::upload_gl(const Entry& e, const Rgba8Image& image) {
     if (e.mipmaps) {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
+
     set_filters(e, 0);
+
     return gl;
 }
 
@@ -1597,14 +1855,19 @@ unsigned TexturePool::upload_blocks(const Entry& e) {
     const CompressedImage& blocks = *e.blocks;
     const GLenum internal = gl_block_format(blocks.format);
     const std::size_t levels = block_levels(blocks, e.mipmaps);
+
     // Errors left by other code are not this upload's.
     while (glGetError() != GL_NO_ERROR) {
     }
+
     unsigned gl = 0;
+
     glGenTextures(1, &gl);
     glBindTexture(GL_TEXTURE_2D, gl);
+
     for (std::size_t level = 0; level < levels; ++level) {
         const int shift = static_cast<int>(level);
+
         glCompressedTexImage2D(
             GL_TEXTURE_2D,
             static_cast<GLint>(level),
@@ -1616,11 +1879,14 @@ unsigned TexturePool::upload_blocks(const Entry& e) {
             blocks.levels[level].data()
         );
     }
+
     if (glGetError() != GL_NO_ERROR) {
         glDeleteTextures(1, &gl);
         return 0;
     }
+
     set_filters(e, static_cast<int>(levels));
+
     return gl;
 }
 
@@ -1631,6 +1897,7 @@ void TexturePool::set_filters(const Entry& e, int levels) {
         if (levels > 0) {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
         }
+
         glTexParameteri(
             GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_LINEAR_MIPMAP_LINEAR)
         );
@@ -1646,6 +1913,7 @@ void TexturePool::set_filters(const Entry& e, int levels) {
         // One level, nearest or bilinear as add() said, until a draw sets its own filter.
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         const GLint filter = static_cast<GLint>(e.linear ? GL_LINEAR : GL_NEAREST);
+
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     }
@@ -1655,14 +1923,17 @@ void TexturePool::delete_gl(Entry& e) {
     if (m_upscaled_texture_colours) {
         m_upscaled_texture_colours->forget(e.gl);
     }
+
     glDeleteTextures(1, &e.gl);
     e.gl = 0;
+
     for (unsigned& frame : e.frame_gl) {
         // Only frames that were drawn have a texture.
         if (frame != 0) {
             if (m_upscaled_texture_colours) {
                 m_upscaled_texture_colours->forget(frame);
             }
+
             glDeleteTextures(1, &frame);
             frame = 0;
         }
@@ -1673,10 +1944,12 @@ void TexturePool::delete_gl(Entry& e) {
 // texture as the game's GS setup does, and materials share textures.
 void TexturePool::set_wrap(Entry& e, bool repeat_s, bool repeat_t) {
     const std::uint8_t wrap = (repeat_s ? 0 : 1) | (repeat_t ? 0 : 2);
+
     // An animation's frames are GL textures of their own, each with its wrap: set every time.
     if (e.wrap == wrap && e.animation == nullptr) {
         return;
     }
+
     const auto mode = [](bool repeat) {
         return static_cast<GLint>(repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     };
@@ -1687,6 +1960,7 @@ void TexturePool::set_wrap(Entry& e, bool repeat_s, bool repeat_t) {
 
 void TexturePool::bind_wrapped(TextureHandle texture, bool repeat_s, bool repeat_t) {
     glBindTexture(GL_TEXTURE_2D, gl_texture(texture));
+
     if (texture != 0 && texture <= m_entries.size()) {
         set_wrap(m_entries[texture - 1], repeat_s, repeat_t);
     }
@@ -1698,6 +1972,7 @@ void TexturePool::set_upscaled_texture_colours(std::unique_ptr<UpscaledTextureCo
     if (m_upscaled_texture_colours) {
         m_upscaled_texture_colours->release();
     }
+
     m_upscaled_texture_colours = std::move(source);
 }
 
@@ -1714,14 +1989,17 @@ TexturePool::PreparedTextureColours TexturePool::prepare_texture_colours(
     const unsigned source = gl_texture(texture);
     Entry& entry = m_entries[texture - 1];
     unsigned upscaled = 0;
+
     if (m_upscaled_texture_colours && filter != TextureFilter::Normal && !entry.field
         && !entry.sharp && !entry.drawn_blocks) {
         glBindTexture(GL_TEXTURE_2D, source);
         set_wrap(entry, repeat_s, repeat_t);
         const unsigned wrap = (repeat_s ? 1u : 0u) | (repeat_t ? 2u : 0u);
+
         upscaled = m_upscaled_texture_colours
                        ->prepare(source, entry.image.width, entry.image.height, wrap, m_frame);
     }
+
     return {texture, source, upscaled, repeat_s, repeat_t};
 }
 
@@ -1732,6 +2010,7 @@ void TexturePool::bind_texture_colours(
         glActiveTexture(GL_TEXTURE0 + kUpscaledTextureColoursUnit);
         glBindTexture(GL_TEXTURE_2D, colours.upscaled ? colours.upscaled : colours.source);
     }
+
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, colours.source);
     set_wrap(m_entries[colours.texture - 1], colours.repeat_s, colours.repeat_t);
@@ -1742,10 +2021,12 @@ void TexturePool::bind_upscaled_texture_colours(
     TextureHandle texture, const Shader& shader, TextureFilter filter, bool repeat_s, bool repeat_t
 ) {
     const auto colours = prepare_texture_colours(texture, filter, repeat_s, repeat_t);
+
     // Cache creation uses its compute program. Restore the material before its uniforms.
     if (m_upscaled_texture_colours) {
         shader.use();
     }
+
     bind_texture_colours(colours, shader);
 }
 
@@ -1753,28 +2034,36 @@ float TexturePool::max_anisotropy() {
     // The filter is an extension every desktop driver has (core since OpenGL 4.6); one without it
     // answers the query with an error and leaves the value alone.
     static float most = -1.0f;
+
     if (most < 0.0f) {
         while (glGetError() != GL_NO_ERROR) {
         }
+
         GLfloat value = 1.0f;
+
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &value);
         most = glGetError() == GL_NO_ERROR && value >= 1.0f ? value : 1.0f;
     }
+
     return most;
 }
 
 void TexturePool::set_anisotropy(float samples) {
     samples = std::clamp(samples, 1.0f, max_anisotropy());
+
     if (samples == m_anisotropy) {
         return;
     }
+
     m_anisotropy = samples;
+
     for (const Entry& e : m_entries) {
         if (e.live && e.mipmaps && e.gl != 0) {
             glBindTexture(GL_TEXTURE_2D, e.gl);
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, m_anisotropy);
         }
     }
+
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
@@ -1782,11 +2071,13 @@ void TexturePool::release_gl() {
     if (m_upscaled_texture_colours) {
         m_upscaled_texture_colours->release();
     }
+
     for (Entry& e : m_entries) {
         if (e.gl != 0) {
             glDeleteTextures(1, &e.gl);
             e.gl = 0;
         }
+
         // An animation's frames, those that were drawn.
         for (unsigned& frame : e.frame_gl) {
             // Only frames that were drawn have a texture.
@@ -1805,8 +2096,10 @@ void TexturePool::note_pcsx2_cache() const {
     if (!stats::enabled() || !pcsx2_pack::enabled()) {
         return;
     }
+
     constexpr double kMegabyte = 1024.0 * 1024.0;
     const pcsx2_pack::CacheStats cache = pcsx2_pack::cache_stats();
+
     stats::gauge("pcsx2 pack cache MB", static_cast<double>(cache.bytes) / kMegabyte);
     stats::gauge("pcsx2 pack cache limit MB", static_cast<double>(cache.limit) / kMegabyte);
     stats::gauge("pcsx2 pack pictures cached", static_cast<double>(cache.pictures));
@@ -1814,10 +2107,12 @@ void TexturePool::note_pcsx2_cache() const {
     stats::gauge("pcsx2 pack pictures read", static_cast<double>(cache.read));
     std::size_t drawn_blocks = 0;
     std::size_t replaced = 0;
+
     for (const Entry& e : m_entries) {
         drawn_blocks += e.live && e.drawn_blocks ? 1 : 0;
         replaced += e.live && e.pcsx2_replacement ? 1 : 0;
     }
+
     stats::gauge("pcsx2 pack textures in blocks", static_cast<double>(drawn_blocks));
     stats::gauge("pcsx2 pack textures replaced", static_cast<double>(replaced));
 }
@@ -1825,18 +2120,22 @@ void TexturePool::note_pcsx2_cache() const {
 void TexturePool::end_frame() {
     ++m_frame;
     m_slot_turns.clear();
+
     // The pack shown or hidden since: every upload is converted again at its next use, and the
     // old conversions retire when unused.
     if (const std::uint64_t version = texture_pack::shown_version(); version != m_shown_version) {
         m_shown_version = version;
         m_converted.clear();
     }
+
     // Pack pictures read in the background since: the uploads drawn as their originals meanwhile
     // are converted again at their next use.
     if (const std::uint64_t version = texture_pack::kept_version(); version != m_pack_version) {
         m_pack_version = version;
+
         for (std::size_t i = 0; i < m_entries.size(); ++i) {
             const Entry& e = m_entries[i];
+
             if (e.live && e.from_upload && !e.pack_replacement && e.pack_hash != 0
                 && texture_pack::is_kept(e.pack_hash)) {
                 if (const auto found = m_converted.find(e.key);
@@ -1847,6 +2146,7 @@ void TexturePool::end_frame() {
             }
         }
     }
+
     // PCSX2 pack pictures read in the background since: what was drawn as the original is converted
     // again at its next use. A few a frame (kPcsx2RemakesPerFrame): each is an upload of a big
     // picture to the GPU, and many in one frame would hitch.
@@ -1855,17 +2155,22 @@ void TexturePool::end_frame() {
         m_pcsx2_cursor = 0;
         m_pcsx2_checking = true;
     }
+
     if (m_pcsx2_checking) {
         int remade = 0;
+
         for (; m_pcsx2_cursor < m_entries.size() && remade < kPcsx2RemakesPerFrame;
              ++m_pcsx2_cursor) {
             Entry& e = m_entries[m_pcsx2_cursor];
+
             if (!e.live || !e.pcsx2_pending) {
                 continue;
             }
+
             e.pcsx2_pending = false;
             ++remade;
             const auto handle = static_cast<TextureHandle>(m_pcsx2_cursor + 1);
+
             if (e.from_upload) {
                 if (const auto found = m_converted.find(e.key);
                     found != m_converted.end() && found->second == handle) {
@@ -1876,26 +2181,34 @@ void TexturePool::end_frame() {
                 m_ui_images.erase(found);
             }
         }
+
         m_pcsx2_checking = m_pcsx2_cursor < m_entries.size();
     }
+
     note_pcsx2_cache();
+
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
         Entry& e = m_entries[i];
         // A PCSX2 picture stays longer: making it again is a big upload, where the game's own
         // texture is a small one.
         const std::uint64_t keep = e.pcsx2_replacement ? kKeepPcsx2Frames : kKeepFrames;
+
         if (!e.live || !(e.from_upload || e.field) || m_frame - e.last_used < keep) {
             continue;
         }
+
         if (e.gl != 0 && gl::loaded()) {
             delete_gl(e);
         }
+
         const auto handle = static_cast<TextureHandle>(i + 1);
+
         // Only its own: a conversion made again since (end_frame()) has the same key.
         if (const auto found = m_converted.find(e.key);
             e.from_upload && found != m_converted.end() && found->second == handle) {
             m_converted.erase(found);
         }
+
         if (e.field) {
             // A field nobody drew with for a while: made again if its glyphs come back. Kept for
             // good, every content a text texture ever had took a field four times its size, for
@@ -1904,15 +2217,18 @@ void TexturePool::end_frame() {
                 it != m_distance_fields.end() && it->second == handle) {
                 m_distance_fields.erase(it);
             }
+
             // Its texels rest a while, in case the text comes back (kRestingFields).
             if (m_resting_fields.size() == kRestingFields) {
                 m_resting_fields.erase(m_resting_fields.begin());
             }
+
             m_resting_fields.push_back({e.field_hash, std::move(e.image), std::move(e.name)});
             std::erase_if(m_field_of_handle, [&](const auto& seen) {
                 return seen.second.second == handle;
             });
         }
+
         // The handle goes to the next conversion, and the field found by it (distance_field) with
         // it: a glyph page of the same size, whose sparse texels sampled the same, was drawn with
         // this one's field (the HUD's digits as letters, or as nothing).
@@ -1937,11 +2253,13 @@ namespace {
 // Runs body(begin, end) over [0, n) in bands, on the threads of common/parallel.h.
 void in_bands(int n, const std::function<void(int, int)>& body) {
     constexpr int kBands = 16;
+
     parallel::for_each(kBands, [&](std::size_t band) {
         const int begin =
             static_cast<int>(static_cast<long long>(n) * static_cast<int>(band) / kBands);
         const int end =
             static_cast<int>(static_cast<long long>(n) * (static_cast<int>(band) + 1) / kBands);
+
         if (begin < end) {
             body(begin, end);
         }
@@ -1957,9 +2275,11 @@ void in_bands(int n, const std::function<void(int, int)>& body) {
 std::vector<float> distance_2d(const std::vector<std::uint8_t>& inside, int w, int h, int reach) {
     const int far = reach + 1;
     std::vector<int> column(static_cast<std::size_t>(w * h));
+
     // Columns, a band of them on each thread: down, then up.
     in_bands(w, [&](int x0, int x1) {
         std::vector<int> run(static_cast<std::size_t>(x1 - x0), far);
+
         for (int y = 0; y < h; ++y) {
             for (int x = x0; x < x1; ++x) {
                 const std::size_t i = static_cast<std::size_t>(y * w + x);
@@ -1969,6 +2289,7 @@ std::vector<float> distance_2d(const std::vector<std::uint8_t>& inside, int w, i
             }
         }
         std::fill(run.begin(), run.end(), far);
+
         for (int y = h - 1; y >= 0; --y) {
             for (int x = x0; x < x1; ++x) {
                 const std::size_t i = static_cast<std::size_t>(y * w + x);
@@ -1981,30 +2302,38 @@ std::vector<float> distance_2d(const std::vector<std::uint8_t>& inside, int w, i
     });
     // Rows, a band of them on each thread.
     std::vector<float> grid(static_cast<std::size_t>(w * h));
+
     in_bands(h, [&](int y0, int y1) {
         std::vector<int> gap(static_cast<std::size_t>(w));  // to the nearest column within reach
+
         for (int y = y0; y < y1; ++y) {
             const int* row = &column[static_cast<std::size_t>(y * w)];
             int last = far;
+
             for (int x = 0; x < w; ++x) {
                 last = row[x] < far * far ? 0 : std::min(last + 1, far);
                 gap[static_cast<std::size_t>(x)] = last;
             }
             last = far;
+
             for (int x = w - 1; x >= 0; --x) {
                 last = row[x] < far * far ? 0 : std::min(last + 1, far);
                 gap[static_cast<std::size_t>(x)] = std::min(gap[static_cast<std::size_t>(x)], last);
             }
+
             for (int x = 0; x < w; ++x) {
                 int best = row[x];
+
                 if (gap[static_cast<std::size_t>(x)] == far) {
                     grid[static_cast<std::size_t>(y * w + x)] = static_cast<float>(best);
                     continue;  // no set texel within reach
                 }
+
                 for (int dx = 1; dx <= reach && dx * dx < best; ++dx) {
                     if (x >= dx) {
                         best = std::min(best, dx * dx + row[x - dx]);
                     }
+
                     if (x + dx < w) {
                         best = std::min(best, dx * dx + row[x + dx]);
                     }
@@ -2013,6 +2342,7 @@ std::vector<float> distance_2d(const std::vector<std::uint8_t>& inside, int w, i
             }
         }
     });
+
     return grid;
 }
 
@@ -2020,9 +2350,11 @@ std::vector<float> distance_2d(const std::vector<std::uint8_t>& inside, int w, i
 
 TextureHandle TexturePool::distance_field(TextureHandle source) {
     const Rgba8Image& src = image(source);
+
     if (src.width <= 0 || src.height <= 0) {
         return source;
     }
+
     // Looked up first by the handle and a sample of its texels (cheap: this runs for every text
     // draw), then by the source's whole contents: the pool gives the same glyph page a new handle
     // whenever it converts the page again, and a field keyed by handle alone was made again each
@@ -2030,43 +2362,53 @@ TextureHandle TexturePool::distance_field(TextureHandle source) {
     // 30 ms where two pages came back at once). The full field is made only for new contents.
     std::uint64_t sample = static_cast<std::uint64_t>(src.width * 65536 + src.height);
     const std::size_t step = std::max<std::size_t>(4, src.pixels.size() / 256 / 4 * 4);
+
     for (std::size_t i = 0; i < src.pixels.size(); i += step) {
         std::uint32_t texel_word;
+
         std::memcpy(&texel_word, &src.pixels[i], 4);
         sample = (sample ^ texel_word) * 1099511628211ull;
     }
+
     if (auto seen = m_field_of_handle.find(source);
         seen != m_field_of_handle.end() && seen->second.first == sample) {
         m_entries[seen->second.second - 1].last_used = m_frame;
         return seen->second.second;
     }
+
     const std::uint64_t shape = static_cast<std::uint64_t>(src.width) << 32
                                 | static_cast<std::uint64_t>(src.height) << 1
                                 | (alpha_scale(source) == AlphaScale::Full ? 1u : 0u);
     const std::uint64_t hash =
         hash_bytes(src.pixels.data(), src.pixels.size()) ^ (shape * 0x9E3779B97F4A7C15ull);
+
     if (auto it = m_distance_fields.find(hash); it != m_distance_fields.end()) {
         m_field_of_handle[source] = {sample, it->second};
         m_entries[it->second - 1].last_used = m_frame;
         return it->second;
     }
+
     // Dropped a little while ago: its texels are kept.
     const auto resting = std::find_if(
         m_resting_fields.begin(), m_resting_fields.end(), [hash](const RestingField& field) {
             return field.hash == hash;
         }
     );
+
     if (resting != m_resting_fields.end()) {
         RestingField field = std::move(*resting);
+
         m_resting_fields.erase(resting);
         return add_field(std::move(field.image), std::move(field.name), hash, sample, source);
     }
+
     // Timed apart in a capture: the HUD's frame that makes one is a hitch.
     const stats::Scope timing("distance field");
     constexpr int kScale = 4;
     const int w = src.width * kScale;
     const int h = src.height * kScale;
     const float opaque = alpha_scale(source) == AlphaScale::Full ? 255.0f : 128.0f;
+
     auto texel = [&](int x, int y, int c) {
         x = std::clamp(x, 0, src.width - 1);
         y = std::clamp(y, 0, src.height - 1);
@@ -2078,17 +2420,21 @@ TextureHandle TexturePool::distance_field(TextureHandle source) {
     // neighbourhood), so a font that fades its glyphs downwards in their alpha keeps its lower part
     // and one that does not keeps its weight; below a 32nd of opaque is always outside.
     std::vector<float> local(static_cast<std::size_t>(src.width * src.height));
+
     for (int y = 0; y < src.height; ++y) {
         for (int x = 0; x < src.width; ++x) {
             float m = 0.0f;
+
             for (int dy = -2; dy <= 2; ++dy) {
                 for (int dx = -2; dx <= 2; ++dx) {
                     m = std::max(m, texel(x + dx, y + dy, 3));
                 }
             }
+
             local[static_cast<std::size_t>(y * src.width + x)] = m;
         }
     }
+
     auto local_at = [&](int x, int y) {
         x = std::clamp(x, 0, src.width - 1);
         y = std::clamp(y, 0, src.height - 1);
@@ -2112,31 +2458,40 @@ TextureHandle TexturePool::distance_field(TextureHandle source) {
         weights(fx, wx);
         weights(fy, wy);
         float sum = 0.0f;
+
         for (int j = 0; j < 4; ++j) {
             float row = 0.0f;
+
             for (int i = 0; i < 4; ++i) {
                 row += wx[i] * texel(x0 - 1 + i, y0 - 1 + j, 3);
             }
+
             sum += wy[j] * row;
         }
+
         return sum;
     };
     Rgba8Image out(w, h);
+
     std::vector<std::uint8_t> inside(static_cast<std::size_t>(w * h)),
         outside(static_cast<std::size_t>(w * h));
     // Each field column's two source columns and its weight, the same in every row.
     std::vector<int> column0(static_cast<std::size_t>(w));
     std::vector<float> column_weight(static_cast<std::size_t>(w));
+
     for (int x = 0; x < w; ++x) {
         const float sx = (static_cast<float>(x) + 0.5f) / kScale - 0.5f;
+
         column0[static_cast<std::size_t>(x)] = static_cast<int>(std::floor(sx));
         column_weight[static_cast<std::size_t>(x)] = sx - std::floor(sx);
     }
+
     in_bands(h, [&](int band_begin, int band_end) {
         for (int y = band_begin; y < band_end; ++y) {
             const float sy = (static_cast<float>(y) + 0.5f) / kScale - 0.5f;
             const int y0 = static_cast<int>(std::floor(sy));
             const float fy = sy - static_cast<float>(y0);
+
             for (int x = 0; x < w; ++x) {
                 const int x0 = column0[static_cast<std::size_t>(x)];
                 const float fx = column_weight[static_cast<std::size_t>(x)];
@@ -2167,6 +2522,7 @@ TextureHandle TexturePool::distance_field(TextureHandle source) {
     const float spread = 2.0f * kScale;  // two source texels either side of the edge
     const std::vector<float> to_inside = distance_2d(inside, w, h, 2 * kScale);
     const std::vector<float> to_outside = distance_2d(outside, w, h, 2 * kScale);
+
     in_bands(h, [&](int band_begin, int band_end) {
         for (std::size_t i = static_cast<std::size_t>(band_begin * w);
              i < static_cast<std::size_t>(band_end * w);
@@ -2179,6 +2535,7 @@ TextureHandle TexturePool::distance_field(TextureHandle source) {
         }
     });
     ++m_fields_made;
+
     return add_field(std::move(out), name(source) + " (distance field)", hash, sample, source);
 }
 
@@ -2190,10 +2547,12 @@ TextureHandle TexturePool::add_field(
     TextureHandle source
 ) {
     const TextureHandle handle = add(std::move(image), AlphaScale::Full, std::move(name));
+
     m_entries[handle - 1].field = true;
     m_entries[handle - 1].field_hash = hash;
     m_distance_fields.emplace(hash, handle);
     m_field_of_handle[source] = {sample, handle};
+
     return handle;
 }
 

@@ -70,6 +70,7 @@ void PreparedRaster::exchange_targets() {
         // Default targets have no mutable named attachment description.
         if (m_attachments[n]) {
             auto* target = g->framebuffers.find(m_targets[n]);
+
             std::swap(*target, *m_attachments[n]);
         }
     }

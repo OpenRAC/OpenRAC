@@ -36,6 +36,7 @@ SurfaceDepthScratch lease_surface_depth(unsigned source, std::array<int, 2> size
     (void)source;
     (void)size;
 #endif
+
     return {};
 }
 
@@ -51,6 +52,7 @@ SurfaceRefractionScratch lease_surface_refraction(
     (void)size;
     (void)with_colour;
 #endif
+
     return {};
 }
 
@@ -61,6 +63,7 @@ Result<void> run_surface_chain(
     if (!prepare) {
         return unexpected(Error{"surface chain requires preparation"});
     }
+
     // Preparation and recording failures stay inside this synchronous renderer boundary.
     try {
 #if defined(OPENRAC_VULKAN)
@@ -92,6 +95,7 @@ Result<bool> queue_surface_copy(
     (void)size;
     (void)aspect;
 #endif
+
     return false;
 }
 
@@ -125,6 +129,7 @@ bool Renderer::can_prepare_surface_chain(const FrameInput& input, const RenderSt
         || (input.after_world_depth && !input.prepares_world_depth)) {
         return false;
     }
+
     // Every early provider must prepare stable shadow and lighting declarations before execution.
     for (const auto& renderer : m_renderers) {
         // One unsupported provider prevents retaining the complete chain.
@@ -133,6 +138,7 @@ bool Renderer::can_prepare_surface_chain(const FrameInput& input, const RenderSt
             return false;
         }
     }
+
     return true;
 }
 }  // namespace openrac::renderer

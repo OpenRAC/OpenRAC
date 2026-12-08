@@ -110,8 +110,13 @@ public:
     // `mipmaps` gives its GL texture a mipmap chain and trilinear filtering
     // (3D geometry), otherwise it has one level, filtered as each draw says (nearest until then;
     // `linear`: bilinear, as the GS samples a texture whose TEX1 has MXL 0 and linear filters).
-    TextureHandle add(Rgba8Image image, AlphaScale scale, std::string name, bool mipmaps = false,
-                      bool linear = false);
+    TextureHandle add(
+        Rgba8Image image,
+        AlphaScale scale,
+        std::string name,
+        bool mipmaps = false,
+        bool linear = false
+    );
 
     // Frees a texture made with add(): its texels, its GL textures and any placement of it. The
     // pool keeps added textures until this is called, so a level's own textures go with the level.
@@ -186,7 +191,9 @@ public:
     // what the driver offers (max_anisotropy(); 1 when it has no such filter). The textures on the
     // GPU now are set again; later ones get it as they are uploaded. The context must be current.
     void set_anisotropy(float samples);
+
     float anisotropy() const { return m_anisotropy; }
+
     static float max_anisotropy();
 
     // The game has put `texture` at base pointer `tbp`; draws that sample
@@ -196,6 +203,7 @@ public:
     // The texture placed at `tbp`, if any.
     std::optional<TextureHandle> placed(std::uint32_t tbp) const {
         const auto found = m_placed.find(tbp);
+
         return found != m_placed.end() ? std::optional<TextureHandle>(found->second) : std::nullopt;
     }
 
@@ -266,6 +274,7 @@ public:
     bool animated(TextureHandle texture) const {
         return m_entries[texture - 1].animation != nullptr;
     }
+
     AlphaScale alpha_scale(TextureHandle texture) const;
     const std::string& name(TextureHandle texture) const;
 
@@ -344,8 +353,9 @@ public:
 
 private:
     bool m_noting = true;
-    std::unordered_map<std::uint64_t, TextureHandle> m_ui_images;  // ui_image(), by hash
+    std::unordered_map<std::uint64_t, TextureHandle> m_ui_images;       // ui_image(), by hash
     std::unordered_map<std::uint64_t, TextureHandle> m_ui_game_images;  // the same, pack hidden
+
     struct Key {
         std::uint32_t tbp, tbw, tw, th, cbp;
         std::uint8_t psm, cpsm;
@@ -399,8 +409,8 @@ private:
 
     struct Entry {
         bool live = false;
-        bool from_upload = false;  // converted from game uploads: may be dropped
-        bool field = false;        // a distance field (distance_field): may be dropped as well
+        bool from_upload = false;      // converted from game uploads: may be dropped
+        bool field = false;            // a distance field (distance_field): may be dropped as well
         std::uint64_t field_hash = 0;  // its key in m_distance_fields
         bool mipmaps = false;
         bool linear = false;
@@ -496,8 +506,8 @@ private:
     std::vector<Entry> m_entries;  // handle - 1
     float m_anisotropy = 1.0f;
     std::vector<TextureHandle> m_free;
-    std::unordered_map<std::uint32_t, Stored> m_uploads;        // by base pointer
-    std::unordered_map<std::uint32_t, Picture> m_pictures;      // set_picture's, by block
+    std::unordered_map<std::uint32_t, Stored> m_uploads;    // by base pointer
+    std::unordered_map<std::uint32_t, Picture> m_pictures;  // set_picture's, by block
     std::uint64_t m_sequence = 0;
     std::unordered_map<std::uint32_t, Clut> m_cluts;            // loaded, by CBP (load_clut)
     std::unordered_map<std::uint32_t, TextureHandle> m_placed;  // by base pointer

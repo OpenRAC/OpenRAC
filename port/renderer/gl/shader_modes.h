@@ -38,11 +38,13 @@ inline void append_names(const std::string& source, std::vector<std::string>& na
             }
 
             const std::size_t from = i;
+
             while (i < source.size() && glsl_name_char(source[i])) {
                 ++i;
             }
 
             std::string name = source.substr(from, i - from);
+
             if (std::find(names.begin(), names.end(), name) == names.end()) {
                 names.push_back(std::move(name));
             }
@@ -57,6 +59,7 @@ inline std::pair<std::size_t, std::size_t> declaration(
 ) {
     constexpr std::string_view keyword = "uniform";
     constexpr std::string_view integer = "int";
+
     const auto space = [&](std::size_t i) {
         return i < source.size() && std::isspace(static_cast<unsigned char>(source[i])) != 0;
     };
@@ -64,26 +67,35 @@ inline std::pair<std::size_t, std::size_t> declaration(
     for (std::size_t at = source.find(keyword); at != std::string::npos;
          at = source.find(keyword, at + 1)) {
         std::size_t i = at + keyword.size();
+
         if ((at > 0 && glsl_name_char(source[at - 1])) || !space(i)) {
             continue;
         }
+
         while (space(i)) {
             ++i;
         }
+
         if (source.compare(i, integer.size(), integer) != 0 || !space(i + integer.size())) {
             continue;
         }
+
         i += integer.size();
+
         while (space(i)) {
             ++i;
         }
+
         if (source.compare(i, name.size(), name) != 0) {
             continue;
         }
+
         i += name.size();
+
         while (space(i)) {
             ++i;
         }
+
         if (i < source.size() && source[i] == ';') {
             return {at, i + 1};
         }

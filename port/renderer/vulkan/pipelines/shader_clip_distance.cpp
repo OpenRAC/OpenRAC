@@ -17,6 +17,7 @@ std::string vertex_clip_distance(std::string_view source, bool clip_distance) {
 
     static const std::regex clip(R"(\bgl_ClipDistance\b)");
     static const std::regex main_decl(R"(\bvoid\s+main\s*\()");
+
     out = std::regex_replace(out, clip, "openrac_clip_distance");
     std::smatch at;
 

@@ -127,11 +127,11 @@ private:
     unsigned m_colour = 0;
     unsigned m_depth = 0;
     bool m_texture_depth = false;
-    unsigned m_resolve = 0;       // the framebuffer holding m_colour, when multisampled
-    unsigned m_multisample = 0;   // the multisampled colour buffer
+    unsigned m_resolve = 0;      // the framebuffer holding m_colour, when multisampled
+    unsigned m_multisample = 0;  // the multisampled colour buffer
     int m_samples = 1;
-    bool m_implicit = false;      // resolves_itself()
-    bool m_float = false;         // float_colour()
+    bool m_implicit = false;        // resolves_itself()
+    bool m_float = false;           // float_colour()
     bool m_samples_let_go = false;  // samples_let_go()
     int m_width = 0;
     int m_height = 0;

@@ -48,6 +48,7 @@ std::unordered_set<std::uint32_t> crop_formats;
 // Pack names and diagnostics use UTF-8 without passing through the Windows ANSI code page.
 std::string path_text(const fs::path& path) {
     const auto utf8 = path.u8string();
+
     return {utf8.begin(), utf8.end()};
 }
 
@@ -55,6 +56,7 @@ std::string lowercase(std::string value) {
     for (char& c : value) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
+
     return value;
 }
 
@@ -78,6 +80,7 @@ template <class Integer>
 bool hex(std::string_view part, Integer& value) {
     const auto end = part.data() + part.size();
     const auto result = std::from_chars(part.data(), end, value, 16);
+
     return result.ec == std::errc{} && result.ptr == end;
 }
 
@@ -151,6 +154,7 @@ void add_crop(
     if (crop.left == 0 && crop.right == 0) {
         crop.right = 1 << tw;
     }
+
     if (crop.top == 0 && crop.bottom == 0) {
         crop.bottom = 1 << th;
     }
@@ -322,6 +326,7 @@ std::array<std::uint8_t, 4> expanded_colour(
     // 16-bit texels widen each field to its top bits; the alpha bit picks TA1 or TA0, and AEM
     // clears it for a texel that is all zero.
     const std::uint32_t c = raster[n * 2] | (std::uint32_t{raster[n * 2 + 1]} << 8);
+
     const auto field = [c](int shift) {
         return static_cast<std::uint8_t>(((c >> shift) & kField5) << 3);
     };
@@ -350,6 +355,7 @@ std::optional<std::uint64_t> block_hash(
     const auto& order = four ? order4 : eight ? order8 : order32;
     const std::size_t bytes_per_unit = four || eight ? 1 : 4;
     const int bits = four ? 4 : eight ? 8 : 32;
+
     const std::size_t height =
         raster.size() * 8 / static_cast<std::size_t>(bits) / static_cast<std::size_t>(width);
 
@@ -359,6 +365,7 @@ std::optional<std::uint64_t> block_hash(
     }
 
     XXH3_state_t state;
+
     XXH3_64bits_reset(&state);
     std::array<std::uint8_t, kBlockBytes> bytes{};
 
@@ -372,6 +379,7 @@ std::optional<std::uint64_t> block_hash(
             for (std::size_t unit = 0; unit < order.size(); ++unit) {
                 const int x = bx + order[unit] % block[0];
                 const int y = by + order[unit] / block[0];
+
                 const auto n = static_cast<std::size_t>(y) * static_cast<std::size_t>(width)
                                + static_cast<std::size_t>(x);
 
@@ -474,6 +482,7 @@ std::optional<std::uint64_t> texture_hash(
 
         XXH3_64bits_update(&state, row.data(), row.size());
     }
+
     return XXH3_64bits_digest(&state);
 }
 
@@ -496,23 +505,29 @@ std::atomic<bool> told_one_level{false};
 // chain gets texels instead (find_indexed8).
 std::optional<Picture> dds_blocks(const fs::path& path, AlphaScale alpha) {
     auto blocks = read_dds_blocks(path);
+
     if (!blocks) {
         return std::nullopt;
     }
+
     // Packs made without mip levels cost a decode for every level texture: the log says so once.
     if (blocks->levels.size() == 1 && !told_one_level.exchange(true, std::memory_order_relaxed)) {
         log::info(
             "PCSX2 texture pack: DDS files without mip levels; level textures are decoded to RGBA8"
         );
     }
+
     if (alpha != AlphaScale::Full || double_block_alpha(*blocks)) {
         return Picture{nullptr, std::make_shared<const CompressedImage>(std::move(*blocks))};
     }
+
     auto image = decode_blocks(*blocks);
+
     // The blocks were left as the file has them: the decoded texels take the doubled alpha.
     if (alpha == AlphaScale::Full) {
         double_alpha(image);
     }
+
     return Picture{std::make_shared<const Rgba8Image>(std::move(image)), nullptr};
 }
 
@@ -523,18 +538,23 @@ std::atomic<std::uint64_t> pictures_read{0};
 Picture load(const fs::path& path, AlphaScale alpha) {
     pictures_read.fetch_add(1, std::memory_order_relaxed);
     const bool dds = lowercase(path_text(path.extension())) == ".dds";
+
     if (dds && blocks_taken.load(std::memory_order_relaxed)) {
         if (auto picture = dds_blocks(path, alpha)) {
             return *picture;
         }
     }
+
     auto image = dds ? load_dds(path) : read_png ? read_png(path) : std::nullopt;
+
     if (!image || image->pixels.empty()) {
         return {};
     }
+
     if (alpha == AlphaScale::Full) {
         double_alpha(*image);
     }
+
     return {std::make_shared<const Rgba8Image>(std::move(*image)), nullptr};
 }
 
@@ -561,6 +581,7 @@ constexpr std::uint64_t kKeptForTheRest = std::uint64_t{4} << 30;
 std::size_t cache_limit_for() {
     const std::uint64_t memory = system_info::memory_bytes();
     const std::uint64_t left = memory > kKeptForTheRest ? memory - kKeptForTheRest : 0;
+
     return static_cast<std::size_t>(std::max(std::min(left, memory / 2), kCacheBytes));
 }
 
@@ -594,17 +615,20 @@ std::string cache_key(const fs::path& path, AlphaScale alpha) {
 void make_room(std::size_t bytes) {
     while (cached_bytes + bytes > cache_limit) {
         auto oldest = cached_pictures.end();
+
         for (auto it = cached_pictures.begin(); it != cached_pictures.end(); ++it) {
             if (!it->second.held
                 && (oldest == cached_pictures.end() || it->second.used < oldest->second.used)) {
                 oldest = it;
             }
         }
+
         // Every picture left is held by a level that is loading: the cache goes past its limit
         // until release_held(), as the level keeps them all anyway.
         if (oldest == cached_pictures.end()) {
             return;
         }
+
         if (!told_full) {
             told_full = true;
             log::warn(
@@ -613,6 +637,7 @@ void make_room(std::size_t bytes) {
                 cache_limit >> 20
             );
         }
+
         cached_bytes -= oldest->second.bytes;
         cached_pictures.erase(oldest);
     }
@@ -623,40 +648,51 @@ Picture read_cached(const fs::path& path, AlphaScale alpha, Hold hold = Hold::No
     const std::string key = cache_key(path, alpha);
     const bool held = hold == Hold::UntilReleased;
     std::uint64_t generation = 0;
+
     {
         const std::lock_guard guard(cache_lock);
+
         if (const auto found = cached_pictures.find(key); found != cached_pictures.end()) {
             found->second.used = ++cached_uses;
             found->second.held = found->second.held || held;
             return found->second.picture;
         }
+
         generation = pack_generation;
     }
     auto picture = load(path, alpha);
+
     if (!picture) {
         return {};
     }
+
     const std::size_t bytes = picture_bytes(picture);
     const std::lock_guard guard(cache_lock);
+
     // Too big for the cache, or read for a pack (or block support) that has changed since.
     if ((bytes > cache_limit && !held) || generation != pack_generation) {
         return picture;
     }
+
     make_room(bytes);
     const auto [found, added] =
         cached_pictures.try_emplace(key, CachedPicture{picture, bytes, ++cached_uses, held});
+
     if (added) {
         cached_bytes += bytes;
     }
+
     return found->second.picture;
 }
 
 Picture cached_only(const std::string& key) {
     const std::lock_guard guard(cache_lock);
+
     if (const auto found = cached_pictures.find(key); found != cached_pictures.end()) {
         found->second.used = ++cached_uses;
         return found->second.picture;
     }
+
     return {};
 }
 
@@ -669,17 +705,21 @@ std::shared_ptr<const Rgba8Image> texels(
     if (picture.image != nullptr || picture.blocks == nullptr) {
         return picture.image;
     }
+
     auto image = std::make_shared<const Rgba8Image>(decode_blocks(*picture.blocks));
     const std::lock_guard guard(cache_lock);
     const auto found = cached_pictures.find(cache_key(path, alpha));
+
     // Kept only in place of the same blocks: the cache may have dropped or replaced them meanwhile.
     if (found == cached_pictures.end() || found->second.picture.blocks != picture.blocks) {
         return image;
     }
+
     cached_bytes -= found->second.bytes;
     found->second.picture = {image, nullptr};
     found->second.bytes = image->pixels.size();
     cached_bytes += found->second.bytes;
+
     return image;
 }
 
@@ -693,21 +733,27 @@ public:
     // once ready_version() changes.
     Picture get(const fs::path& path, AlphaScale alpha, bool& pending) {
         const std::string key = cache_key(path, alpha);
+
         if (auto found = cached_only(key)) {
             return found;
         }
+
         {
             const std::lock_guard guard(m_lock);
+
             if (m_failed.contains(key)) {
                 return {};
             }
+
             if (m_wanted.insert(key).second) {
                 m_urgent.push_back({path, alpha, key});
             }
+
             start();
         }
         m_wake.notify_one();
         pending = true;
+
         return {};
     }
 
@@ -724,6 +770,7 @@ public:
     // Forgets what is queued and failed: a new pack.
     void reset() {
         const std::lock_guard guard(m_lock);
+
         m_urgent.clear();
         m_wanted.clear();
         m_failed.clear();
@@ -738,6 +785,7 @@ public:
             m_stop = true;
         }
         m_wake.notify_all();
+
         for (JoiningThread& thread : m_threads) {
             thread.join();
         }
@@ -748,6 +796,7 @@ public:
     // The pictures waiting to be read for a texture.
     std::size_t queued() {
         const std::lock_guard guard(m_lock);
+
         return m_urgent.size();
     }
 
@@ -762,6 +811,7 @@ private:
         // Several readers: a picture waits less behind a big one, and storage reads overlap.
         if (!m_started) {
             m_started = true;
+
             for (unsigned n = 0; n < kReaders; ++n) {
                 m_threads.emplace_back([this] { run(); });
             }
@@ -772,14 +822,17 @@ private:
         for (;;) {
             Job job;
             bool urgent = false;
+
             {
                 std::unique_lock guard(m_lock);
                 m_wake.wait(guard, [&] {
                     return m_stop || !m_urgent.empty() || (precaching && m_next < m_ahead.size());
                 });
+
                 if (m_stop) {
                     return;
                 }
+
                 if (!m_urgent.empty()) {
                     job = std::move(m_urgent.front());
                     m_urgent.pop_front();
@@ -789,22 +842,29 @@ private:
                     job.key = cache_key(job.path, job.alpha);
                 }
             }
+
             if (!urgent && !room_left()) {
                 const std::lock_guard guard(m_lock);
+
                 m_next = m_ahead.size();
                 continue;
             }
+
             const bool ok = static_cast<bool>(cached_only(job.key))
                             || static_cast<bool>(read_cached(job.path, job.alpha));
             const std::lock_guard guard(m_lock);
+
             if (!ok) {
                 m_failed.insert(job.key);
             }
+
             // A picture a texture waits for: its conversion is made again. Once the queue is
             // empty, or at most every 50 ms, so that a burst of pictures does not have every
             // waiting texture made again for each one.
             const auto now = std::chrono::steady_clock::now();
+
             m_dirty = m_wanted.erase(job.key) != 0 || m_dirty;
+
             if (m_dirty
                 && (m_urgent.empty() || now - m_last_bump >= std::chrono::milliseconds(50))) {
                 m_version.fetch_add(1, std::memory_order_relaxed);
@@ -816,6 +876,7 @@ private:
 
     static bool room_left() {
         const std::lock_guard guard(cache_lock);
+
         return cached_bytes + (std::size_t{16} << 20) <= cache_limit;
     }
 
@@ -844,6 +905,7 @@ Picture picture_for(const fs::path& path, AlphaScale alpha, bool* pending, Hold 
     if (pending != nullptr && async_loading) {
         return loader.get(path, alpha, *pending);
     }
+
     return read_cached(path, alpha, hold);
 }
 
@@ -851,8 +913,10 @@ const std::vector<Crop>* crops_for(const gs::Tex0& tex0, std::span<const std::ui
     if (tex0.psm != gs::kPsmt8 || palette.size() != 256) {
         return nullptr;
     }
+
     const auto found =
         crops.find(key(0, XXH3_64bits(palette.data(), palette.size_bytes()), texture_bits(tex0)));
+
     return found != crops.end() ? &found->second : nullptr;
 }
 
@@ -878,12 +942,14 @@ std::uint64_t atlas_generation = 0;
 
 std::shared_ptr<const Rgba8Image> composed_atlas(std::uint64_t key) {
     const std::lock_guard guard(atlas_lock);
+
     for (auto& atlas : composed_atlases) {
         if (atlas.key == key) {
             atlas.used = ++atlas_uses;
             return atlas.image;
         }
     }
+
     return nullptr;
 }
 
@@ -891,19 +957,23 @@ void keep_atlas(
     std::uint64_t key, std::uint64_t generation, std::shared_ptr<const Rgba8Image> image
 ) {
     const std::lock_guard guard(atlas_lock);
+
     if (generation != atlas_generation) {
         return;
     }
+
     if (composed_atlases.size() >= kAtlasesKept) {
         composed_atlases.erase(
             std::ranges::min_element(composed_atlases, {}, &ComposedAtlas::used)
         );
     }
+
     composed_atlases.push_back({key, std::move(image), ++atlas_uses});
 }
 
 void forget_atlases() {
     const std::lock_guard guard(atlas_lock);
+
     composed_atlases.clear();
     ++atlas_generation;
 }
@@ -914,16 +984,20 @@ void blit_scaled(
     Rgba8Image& atlas, int x, int y, int width, int height, const Rgba8Image& picture
 ) {
     std::vector<int> columns(static_cast<std::size_t>(width));
+
     for (int i = 0; i < width; ++i) {
         columns[i] = static_cast<int>(std::int64_t{i} * picture.width / width);
     }
+
     for (int row = 0; row < height; ++row) {
         const int from = static_cast<int>(std::int64_t{row} * picture.height / height);
+
         const std::uint8_t* in =
             picture.pixels.data() + static_cast<std::size_t>(from) * picture.width * 4;
         std::uint8_t* out =
             atlas.pixels.data()
             + (static_cast<std::size_t>(y + row) * atlas.width + static_cast<std::size_t>(x)) * 4;
+
         for (int i = 0; i < width; ++i) {
             std::memcpy(
                 out + static_cast<std::size_t>(i) * 4,
@@ -965,14 +1039,18 @@ void configure(const fs::path& replacements, LoadPng load_png) {
     crop_formats.clear();
     region_sizes.clear();
     told_first_use = false;
+
     if (replacements.empty()) {
         return;
     }
+
     std::error_code error;
+
     if (!fs::is_directory(replacements, error)) {
         log::warn("PCSX2 texture pack {}: the folder cannot be read", path_text(replacements));
         return;
     }
+
     for (fs::recursive_directory_iterator
              it(replacements, fs::directory_options::skip_permission_denied, error),
          end;
@@ -980,33 +1058,46 @@ void configure(const fs::path& replacements, LoadPng load_png) {
          it.increment(error)) {
         const auto& path = it->path();
         const auto ext = lowercase(path_text(path.extension()));
+
         if ((ext != ".dds" && ext != ".png") || !it->is_regular_file(error)) {
             continue;
         }
+
         if (auto name = parse_key(path_text(path.stem()), path)) {
             auto [found, inserted] = files.try_emplace(*name, path);
+
             if (!inserted && path < found->second) {
                 found->second = path;
             }
         }
     }
+
     if (precaching && async_loading && !files.empty()) {
         // Smallest files first: most pictures fit the cache that way.
         std::vector<std::pair<std::uintmax_t, fs::path>> sized;
+
         sized.reserve(files.size());
+
         for (const auto& [name, file] : files) {
             std::error_code ignored;
+
             sized.emplace_back(fs::file_size(file, ignored), file);
         }
+
         std::ranges::sort(sized);
         std::vector<fs::path> list;
+
         list.reserve(sized.size());
+
         for (auto& [size, file] : sized) {
             list.push_back(std::move(file));
         }
+
         loader.precache(std::move(list));
     }
+
     std::size_t crop_count = 0;
+
     for (auto& [group, entries] : crops) {
         // Shared one-texel margins belong to the next cell, where that cell starts.
         std::ranges::sort(entries, {}, [](const Crop& crop) {
@@ -1014,6 +1105,7 @@ void configure(const fs::path& replacements, LoadPng load_png) {
         });
         crop_count += entries.size();
     }
+
     if (!files.empty() || crop_count) {
         log::info(
             "PCSX2 texture pack {}: {} indexed replacements, {} cropped",
@@ -1039,6 +1131,7 @@ void take_blocks(bool s3tc) {
 
     // Pictures read for the other kind are read again; one being read now is not kept (generation).
     const std::lock_guard guard(cache_lock);
+
     cached_pictures.clear();
     cached_bytes = 0;
     ++pack_generation;
@@ -1050,12 +1143,15 @@ std::uint64_t ready_version() {
 
 CacheStats cache_stats() {
     CacheStats stats;
+
     stats.queued = loader.queued();
     stats.read = pictures_read.load(std::memory_order_relaxed);
     const std::lock_guard guard(cache_lock);
+
     stats.bytes = cached_bytes;
     stats.limit = cache_limit;
     stats.pictures = cached_pictures.size();
+
     return stats;
 }
 
@@ -1098,10 +1194,12 @@ const fs::path* file_for(
         region ? region_key(*hash, palette_hash, region.size(), bits)
                : key(*hash, palette_hash, bits)
     );
+
     // A texture the pack has no picture of stays the game's.
     if (found == files.end()) {
         return nullptr;
     }
+
     return &found->second;
 }
 
@@ -1110,10 +1208,12 @@ const fs::path* file_for(
 Picture find(const fs::path& file, AlphaScale alpha, bool* pending, Hold hold = Hold::No) {
     // Get the replacement picture from the cache or load it from disk and cache it.
     auto replacement = picture_for(file, alpha, pending, hold);
+
     // Missing or invalid files leave the original texture intact.
     if (replacement) {
         note_use();
     }
+
     return replacement;
 }
 
@@ -1122,14 +1222,18 @@ Picture find(const fs::path& file, AlphaScale alpha, bool* pending, Hold hold = 
 std::optional<gs::Tex0> indexed8_tex0(int width, int height, bool high) {
     const auto across = static_cast<unsigned>(width);
     const auto down = static_cast<unsigned>(height);
+
     if (!enabled() || across > kMaxTextureSide || down > kMaxTextureSide
         || !std::has_single_bit(across) || !std::has_single_bit(down)) {
         return std::nullopt;
     }
+
     gs::Tex0 tex0{};
+
     tex0.psm = high ? gs::kPsmt8h : gs::kPsmt8;
     tex0.tw = static_cast<std::uint32_t>(std::countr_zero(across));
     tex0.th = static_cast<std::uint32_t>(std::countr_zero(down));
+
     return tex0;
 }
 
@@ -1154,10 +1258,12 @@ bool take(
         drawn = picture.blocks;
         return true;
     }
+
     if (picture.image != nullptr) {
         image = *picture.image;
         return true;
     }
+
     return false;
 }
 
@@ -1171,13 +1277,17 @@ bool replace(
 ) {
     // Only indexed textures come here (crops and level images), whose names take no TEXA.
     const fs::path* file = file_for(tex0, {}, raster, palette);
+
     const auto replacement =
         file != nullptr ? texels(*file, alpha, find(*file, alpha, pending)) : nullptr;
+
     // Without a picture the image stays as it is.
     if (!replacement) {
         return false;
     }
+
     image = *replacement;
+
     return true;
 }
 
@@ -1187,14 +1297,18 @@ bool may_have_crops(const gs::Tex0& tex0) {
 
 std::array<int, 2> crop_extent(const gs::Tex0& tex0, std::span<const std::uint32_t> palette) {
     const auto* entries = crops_for(tex0, palette);
+
     if (!entries) {
         return {};
     }
+
     std::array extent{tex0.width(), tex0.height()};
+
     for (const auto& crop : *entries) {
         extent[0] = std::max(extent[0], crop.right);
         extent[1] = std::max(extent[1], crop.bottom);
     }
+
     return extent;
 }
 
@@ -1207,14 +1321,18 @@ bool replace_crops(
     bool* pending
 ) {
     const auto* entries = crops_for(tex0, palette);
+
     const auto [width, height] = extent;
+
     if (!entries || width < tex0.width() || height < tex0.height()
         || raster.size() != static_cast<std::size_t>(width) * height || image.pixels.empty()) {
         return false;
     }
+
     // What the atlas is made of: the texels it covers, their colours and the picture under the
     // crops (the original or a whole-texture replacement).
     XXH3_state_t state;
+
     XXH3_64bits_reset(&state);
     const std::array<std::int32_t, 6> sizes{
         width, height, tex0.width(), tex0.height(), image.width, image.height
@@ -1224,12 +1342,15 @@ bool replace_crops(
     XXH3_64bits_update(&state, palette.data(), palette.size_bytes());
     XXH3_64bits_update(&state, image.pixels.data(), image.pixels.size());
     const std::uint64_t atlas_key = XXH3_64bits_digest(&state);
+
     if (auto found = composed_atlas(atlas_key)) {
         image = *found;
         note_use();
         return true;
     }
+
     std::uint64_t generation = 0;
+
     {
         const std::lock_guard guard(atlas_lock);
         generation = atlas_generation;
@@ -1245,40 +1366,52 @@ bool replace_crops(
 
     std::vector<Match> matches;
     bool waiting = false;
+
     for (const auto& crop : *entries) {
         if (crop.right > width || crop.bottom > height) {
             continue;
         }
+
         const int w = crop.right - crop.left;
         // PCSX2 hashes a region's expanded indices row by row, even for swizzled textures.
         XXH3_state_t hash;
+
         XXH3_64bits_reset(&hash);
+
         for (int y = crop.top; y < crop.bottom; ++y) {
             XXH3_64bits_update(&hash, raster.data() + y * width + crop.left, w);
         }
+
         if (XXH3_64bits_digest(&hash) != crop.hash) {
             continue;
         }
+
         bool later = false;
+
         auto picture = texels(
             crop.file,
             AlphaScale::Gs,
             picture_for(crop.file, AlphaScale::Gs, pending != nullptr ? &later : nullptr)
         );
         waiting = waiting || later;
+
         if (picture) {
             matches.push_back({&crop, std::move(picture)});
         }
     }
+
     if (waiting) {
         *pending = true;
         return false;
     }
+
     Rgba8Image atlas;
     int scale_x = 0, scale_y = 0;
+
     for (const auto& [crop, picture] : matches) {
         const int w = crop->right - crop->left;
         const int h = crop->bottom - crop->top;
+
         if (atlas.pixels.empty()) {
             scale_x = std::max({1, (picture->width + w - 1) / w, image.width / tex0.width()});
             scale_y = std::max({1, (picture->height + h - 1) / h, image.height / tex0.height()});
@@ -1287,27 +1420,34 @@ bool replace_crops(
                 || kMaxAtlasTexels < static_cast<std::size_t>(width * scale_x) * height * scale_y) {
                 continue;
             }
+
             atlas = Rgba8Image(width * scale_x, height * scale_y);
             // Under the crops: the texture's own picture over its extent, the palette's colours
             // past it.
             blit_scaled(atlas, 0, 0, tex0.width() * scale_x, tex0.height() * scale_y, image);
+
             for (int y = 0; y < atlas.height; ++y) {
                 const int sy = y / scale_y;
                 const int from = sy < tex0.height() ? tex0.width() * scale_x : 0;
+
                 for (int x = from; x < atlas.width; ++x) {
                     atlas.set_texel(x, y, palette[raster[sy * width + x / scale_x]]);
                 }
             }
         }
+
         blit_scaled(
             atlas, crop->left * scale_x, crop->top * scale_y, w * scale_x, h * scale_y, *picture
         );
         log::verbose("PCSX2 cropped texture: {}", path_text(crop->file.filename()));
     }
+
     if (atlas.pixels.empty()) {
         return false;
     }
+
     auto shared = std::make_shared<const Rgba8Image>(std::move(atlas));
+
     image = *shared;
     keep_atlas(atlas_key, generation, std::move(shared));
     note_use();
@@ -1469,6 +1609,7 @@ bool replace_indexed8(
     bool* pending
 ) {
     const auto tex0 = indexed8_tex0(image.width, image.height, high);
+
     return tex0 && replace(image, *tex0, indices, palette, alpha, pending);
 }
 
@@ -1486,21 +1627,26 @@ Picture find_indexed8(
     if (file == nullptr) {
         return {};
     }
+
     auto picture = find(*file, alpha, nullptr, hold);
+
     // A level texture has a mip chain, which the GPU cannot make from blocks: one level alone is
     // decoded here, on the load's reading threads, not on the render thread.
     if (picture.blocks != nullptr && picture.blocks->levels.size() == 1
         && (picture.blocks->width > 1 || picture.blocks->height > 1)) {
         return {texels(*file, alpha, picture), nullptr};
     }
+
     return picture;
 }
 
 void release_held() {
     const std::lock_guard guard(cache_lock);
+
     for (auto& [key, cached] : cached_pictures) {
         cached.held = false;
     }
+
     make_room(0);
 }
 

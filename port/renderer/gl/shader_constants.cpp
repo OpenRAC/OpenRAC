@@ -9,6 +9,7 @@ namespace openrac::renderer {
 std::string shader_constants(std::string source, std::initializer_list<ShaderIntConstant> values) {
     for (const auto& [name, value] : values) {
         const std::string declaration = "uniform int " + std::string(name) + ";";
+
         const std::string constant =
             "const int " + std::string(name) + " = " + std::to_string(value) + ";";
 

@@ -16,13 +16,15 @@ using namespace openrac::renderer::world::gl;
 // ---- GpuBuffer ----
 
 GpuBuffer::GpuBuffer(GpuBuffer&& other) noexcept
-    : m_buffer(std::exchange(other.m_buffer, 0)), m_size(std::exchange(other.m_size, 0)) {}
+    : m_buffer(std::exchange(other.m_buffer, 0)),
+      m_size(std::exchange(other.m_size, 0)) {}
 
 GpuBuffer& GpuBuffer::operator=(GpuBuffer&& other) noexcept {
     if (this != &other) {
         m_buffer = std::exchange(other.m_buffer, 0);
         m_size = std::exchange(other.m_size, 0);
     }
+
     return *this;
 }
 
@@ -30,10 +32,13 @@ void GpuBuffer::upload(unsigned target, const void* data, std::size_t bytes, boo
     if (m_buffer == 0) {
         glGenBuffers(1, &m_buffer);
     }
+
     glBindBuffer(target, m_buffer);
+
     if (bytes > m_size || !dynamic) {
         // Never a zero-sized store: a buffer texture needs at least a texel.
         const std::size_t size = bytes == 0 ? 16 : bytes;
+
         glBufferData(
             target,
             static_cast<GLsizeiptr>(size),
@@ -60,20 +65,27 @@ void RecordBuffer::upload(std::span<const std::uint32_t> words, Format format, b
     std::vector<std::uint32_t> padded;
     std::span<const std::uint32_t> data = words;
     const std::size_t per_texel = format == Format::Rgba32ui ? 4 : 1;
+
     if (words.empty() || words.size() % per_texel != 0) {
         padded.assign(words.begin(), words.end());
         padded.resize((words.size() / per_texel + 1) * per_texel, 0);
         data = padded;
     }
+
     m_buffer.upload(GL_TEXTURE_BUFFER, data, dynamic);
+
     if (m_texture == 0 || m_format != format) {
         if (m_texture == 0) {
             glGenTextures(1, &m_texture);
         }
+
         m_format = format;
     }
+
     glBindTexture(GL_TEXTURE_BUFFER, m_texture);
-    glTexBuffer(GL_TEXTURE_BUFFER, format == Format::Rgba32ui ? GL_RGBA32UI : GL_R32UI, m_buffer.id());
+    glTexBuffer(
+        GL_TEXTURE_BUFFER, format == Format::Rgba32ui ? GL_RGBA32UI : GL_R32UI, m_buffer.id()
+    );
     glBindTexture(GL_TEXTURE_BUFFER, 0);
 }
 
@@ -87,6 +99,7 @@ void RecordBuffer::release() {
         glDeleteTextures(1, &m_texture);
         m_texture = 0;
     }
+
     m_buffer.release();
 }
 
@@ -106,6 +119,7 @@ Words& Words::f(std::initializer_list<float> v) {
     for (const float x : v) {
         f(x);
     }
+
     return *this;
 }
 
@@ -118,6 +132,7 @@ Words& Words::mat(const Mat4& m) {
     for (const float x : m) {
         f(x);
     }
+
     return *this;
 }
 
@@ -125,6 +140,7 @@ Words& Words::align4() {
     while (m_words.size() % 4 != 0) {
         m_words.push_back(0);
     }
+
     return *this;
 }
 
@@ -151,6 +167,7 @@ Mesh& Mesh::operator=(Mesh&& other) noexcept {
         m_stride = other.m_stride;
         m_dynamic = other.m_dynamic;
     }
+
     return *this;
 }
 
@@ -164,24 +181,31 @@ void Mesh::create(
     if (m_vao == 0) {
         glGenVertexArrays(1, &m_vao);
     }
+
     m_stride = stride;
     m_dynamic = dynamic;
     glBindVertexArray(m_vao);
     m_vertices.upload(GL_ARRAY_BUFFER, vertices.data(), vertices.size(), dynamic);
+
     for (const Attribute& a : attributes) {
         glEnableVertexAttribArray(a.location);
         const auto* offset = reinterpret_cast<const void*>(a.offset);
+
         if (a.integer) {
-            glVertexAttribIPointer(a.location, a.components, a.type, static_cast<GLsizei>(stride), offset);
+            glVertexAttribIPointer(
+                a.location, a.components, a.type, static_cast<GLsizei>(stride), offset
+            );
         } else {
             glVertexAttribPointer(
                 a.location, a.components, a.type, GL_FALSE, static_cast<GLsizei>(stride), offset
             );
         }
     }
+
     if (!indices.empty()) {
         m_indices.upload(GL_ELEMENT_ARRAY_BUFFER, indices, dynamic);
     }
+
     glBindVertexArray(0);
     m_vertex_count = stride == 0 ? 0 : vertices.size() / stride;
     m_index_count = indices.size();
@@ -190,9 +214,11 @@ void Mesh::create(
 void Mesh::update(std::span<const std::uint8_t> vertices, std::span<const std::uint32_t> indices) {
     glBindVertexArray(m_vao);
     m_vertices.upload(GL_ARRAY_BUFFER, vertices.data(), vertices.size(), true);
+
     if (!indices.empty()) {
         m_indices.upload(GL_ELEMENT_ARRAY_BUFFER, indices, true);
     }
+
     glBindVertexArray(0);
     m_vertex_count = m_stride == 0 ? 0 : vertices.size() / m_stride;
     m_index_count = indices.size();
@@ -223,6 +249,7 @@ void Mesh::draw_instanced(int instances, unsigned mode) const {
     if (instances <= 0) {
         return;
     }
+
     if (m_index_count > 0) {
         glDrawElementsInstanced(
             mode, static_cast<GLsizei>(m_index_count), GL_UNSIGNED_INT, nullptr, instances
@@ -237,6 +264,7 @@ void Mesh::release() {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;
     }
+
     m_vertices.release();
     m_indices.release();
     m_instances.release();
@@ -257,14 +285,19 @@ bool build_world_shader(
     if (!shader.build(name, compose(vertex, parts), compose(fragment, parts), error)) {
         return false;
     }
+
     const GLuint view = glGetUniformBlockIndex(shader.id(), "WorldView");
+
     if (view != GL_INVALID_INDEX) {
         glUniformBlockBinding(shader.id(), view, kWorldViewBinding);
     }
+
     const GLuint lights = glGetUniformBlockIndex(shader.id(), "WorldLights");
+
     if (lights != GL_INVALID_INDEX) {
         glUniformBlockBinding(shader.id(), lights, kWorldLightsBinding);
     }
+
     return true;
 }
 
@@ -276,7 +309,9 @@ unsigned SamplerCache::get(const SamplerState& state) {
             return e.sampler;
         }
     }
+
     GLuint s = 0;
+
     glGenSamplers(1, &s);
     const auto wrap = [](bool clamp) {
         return static_cast<GLint>(clamp ? GL_CLAMP_TO_EDGE : GL_REPEAT);
@@ -285,13 +320,16 @@ unsigned SamplerCache::get(const SamplerState& state) {
     glSamplerParameteri(s, GL_TEXTURE_WRAP_T, wrap(state.clamp_t));
     GLenum mag = state.nearest ? GL_NEAREST : GL_LINEAR;
     GLenum min = mag;
+
     if (state.mipmapped) {
         // LINEAR_MIPMAP_NEAREST: bilinear inside the level the shader picks.
         min = state.nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_NEAREST;
     }
+
     glSamplerParameteri(s, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(mag));
     glSamplerParameteri(s, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(min));
     m_entries.push_back({state, s});
+
     return s;
 }
 
@@ -299,6 +337,7 @@ void SamplerCache::release() {
     for (const Entry& e : m_entries) {
         glDeleteSamplers(1, &e.sampler);
     }
+
     m_entries.clear();
 }
 

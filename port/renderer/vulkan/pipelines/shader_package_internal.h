@@ -67,7 +67,9 @@ public:
         }
 
         const auto out = m_bytes.subspan(m_at, static_cast<std::size_t>(count));
+
         m_at += static_cast<std::size_t>(count);
+
         return out;
     }
 

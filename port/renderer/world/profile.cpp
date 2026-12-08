@@ -9,6 +9,7 @@ std::optional<WorldProfile> world_profile(assets::Game game, assets::Region regi
     if (game != assets::Game::Rac1) {
         return std::nullopt;  // not known yet
     }
+
     switch (region) {
         case assets::Region::Pal:
             return WorldProfile{kRac1Constants, 512.0f, 448.0f, 0.756f};
@@ -17,6 +18,7 @@ std::optional<WorldProfile> world_profile(assets::Game game, assets::Region regi
         case assets::Region::NtscJ:
             return std::nullopt;
     }
+
     return std::nullopt;
 }
 

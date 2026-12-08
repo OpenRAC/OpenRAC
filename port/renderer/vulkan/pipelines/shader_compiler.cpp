@@ -48,6 +48,7 @@ SpirvCache* spirv_cache() {
     }
 
     SpirvCache& cache = detail::g->spirv_cache;
+
     return cache.active() ? &cache : nullptr;
 }
 
@@ -57,9 +58,11 @@ bool stage_cached(std::string_view kind, std::string_view source) {
     if (!builtin_shader_package().find(shader_key(kind, {source})).empty()) {
         return true;
     }
+
     if (stats::probe("OPENRAC_SHADER_PACKAGE_STRICT", "Refuse runtime Vulkan shader compilation")) {
         return false;
     }
+
     const SpirvCache* cache = spirv_cache();
 
     // No cache: the stage is compiled.
@@ -68,6 +71,7 @@ bool stage_cached(std::string_view kind, std::string_view source) {
     }
 
     const ShaderKey text = shader_key(kind, {source});
+
     return cache->find(text.key, text.check, text.length) != nullptr;
 }
 
@@ -81,6 +85,7 @@ void keep_stage(std::string_view kind, std::string_view source) {
     }
 
     const ShaderKey text = shader_key(kind, {source});
+
     cache->insert({text.key, text.check, text.length, {}});
 }
 
@@ -111,6 +116,7 @@ bool check_stage(bool vertex, std::string_view source, std::string& log) {
         log = "missing packaged Vulkan shader stage";
         return false;
     }
+
     // Vulkan links complete programs; let an unknown graphics stage reach the error linker.
     if (detail::g && (!detail::g->compile_missing_shaders || !OPENRAC_SHADER_RUNTIME_COMPILER)
         && error_shader_available()) {
@@ -181,6 +187,7 @@ bool compile_program(
     );
     const auto precise_fragment = renderer::shader_precision_source(fragment, half);
     const auto precise_compute = renderer::shader_precision_source(compute, half);
+
     vertex = precise_vertex;
     fragment = precise_fragment;
     compute = precise_compute;
@@ -188,8 +195,10 @@ bool compile_program(
         if (!detail::g) {
             return;
         }
+
         for (const auto* module : {&out.vertex, &out.fragment, &out.compute}) {
             const auto precision = spirv_precision(*module);
+
             detail::g->submission.shader_fp16_ops += precision.fp16;
             detail::g->submission.shader_fp32_ops += precision.fp32;
             detail::g->submission.shader_fp16_modules += precision.fp16 != 0;
@@ -200,22 +209,27 @@ bool compile_program(
 
     {
         const auto packaged = builtin_shader_package().find(text);
+
         if (!packaged.empty() && decode_program(packaged, out)) {
             if (detail::g) {
                 std::atomic_ref(detail::g->submission.shader_package_hits).fetch_add(1);
             }
+
             audit();
             return true;
         }
     }
+
     if (detail::g) {
         std::atomic_ref(detail::g->submission.shader_package_misses).fetch_add(1);
     }
+
     if (stats::probe("OPENRAC_SHADER_PACKAGE_STRICT", "Refuse runtime Vulkan shader compilation")) {
         log = std::format("missing packaged Vulkan shader variant {:016x}", text.key);
         openrac::log::error("{}", log);
         return false;
     }
+
     // Missing graphics stay visible even in development builds, before either writable cache.
     if (compute.empty() && detail::g
         && (!detail::g->compile_missing_shaders || !OPENRAC_SHADER_RUNTIME_COMPILER)
@@ -233,9 +247,11 @@ bool compile_program(
         } else {
             log.clear();
         }
+
         audit();
         return true;
     }
+
     // Compiled before, and its encoding whole: glslang does not run.
     if (cache != nullptr) {
         // The kept program, unless its bytes are not one (it is then compiled and replaced).
@@ -258,6 +274,7 @@ bool compile_program(
     if (ok) {
         audit();
     }
+
     return ok;
 #else
     log = std::format(

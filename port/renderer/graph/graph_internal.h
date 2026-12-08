@@ -41,6 +41,7 @@ void for_each_image_interval(const ImageDesc& image, const ImageRange& range, Fu
         if ((static_cast<unsigned>(range.aspects) & (1u << aspect)) == 0) {
             continue;
         }
+
         for (unsigned layer = range.first_layer; layer < range.first_layer + range.layer_count;
              ++layer) {
             const auto begin =
@@ -49,6 +50,7 @@ void for_each_image_interval(const ImageDesc& image, const ImageRange& range, Fu
         }
     }
 }
+
 // Returns the normalised byte/cell extent of a validated descriptor.
 std::uint64_t extent(const Resource& resource);
 // Appends checked intervals and rejects overlapping writers within the pass.

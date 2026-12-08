@@ -16,6 +16,7 @@ namespace openrac::renderer::graph {
 namespace {
 std::uint64_t next_owner() {
     static std::atomic<std::uint64_t> next{1};
+
     return next.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -47,13 +48,16 @@ bool valid_initial(State state, bool defined, bool image) {
 bool valid_initial_ranges(const ImageDesc& image) {
     for (std::size_t i = 0; i < image.initial_ranges.size(); ++i) {
         const auto& [range, contents] = image.initial_ranges[i];
+
         if (!detail::valid_range(image, range)
             || !valid_initial(contents.state, contents.defined, true)
             || !detail::valid_aspects(contents.state.layout, range.aspects)) {
             return false;
         }
+
         for (const auto& previous : std::span(image.initial_ranges).first(i)) {
             const auto& other = previous.range;
+
             if ((static_cast<unsigned>(other.aspects) & static_cast<unsigned>(range.aspects))
                 && other.first_mip < range.first_mip + range.mip_count
                 && range.first_mip < other.first_mip + other.mip_count
@@ -63,6 +67,7 @@ bool valid_initial_ranges(const ImageDesc& image) {
             }
         }
     }
+
     return true;
 }
 
@@ -79,9 +84,11 @@ Result<Handle> Graph::import_resource(std::string_view name, const Description& 
             return std::tie(resource.key.identity, resource.key.generation);
         }
     );
+
     // All views of one live allocation must share metadata and initial state.
     if (entry != m_resource_lookup.end() && entry->key == description.key) {
         const auto* existing = std::get_if<Description>(&m_resources[entry->index].description);
+
         // Conflicting aliases would create two incompatible histories for the same memory.
         if (!existing || *existing != description) {
             return unexpected(Error{std::string("inconsistent alias import: ").append(name)});
@@ -92,6 +99,7 @@ Result<Handle> Graph::import_resource(std::string_view name, const Description& 
 
     // Public handles must represent every canonical resource index.
     const auto count = m_resource_lookup.size();
+
     if (count >= std::numeric_limits<unsigned>::max()) {
         return unexpected(Error{"frame graph has too many resources"});
     }
@@ -101,11 +109,15 @@ Result<Handle> Graph::import_resource(std::string_view name, const Description& 
         m_resources.push_back({std::string(name), description, {}, {}});
     } else {
         auto& resource = m_resources[count];
+
         resource.name.assign(name);
         resource.description = description;
     }
+
     const auto index = static_cast<unsigned>(count);
+
     m_resource_lookup.insert(entry, {description.key, index});
+
     return Handle{index, m_owner};
 }
 
@@ -127,6 +139,7 @@ Graph& Graph::operator=(Graph&& other) noexcept {
         m_spare_passes = std::move(other.m_spare_passes);
         m_owner = std::exchange(other.m_owner, 0);
     }
+
     return *this;
 }
 
@@ -148,6 +161,7 @@ Result<ImageHandle> Graph::import_image(std::string_view name, const ImageDesc& 
     if (!m_owner) {
         m_owner = next_owner();
     }
+
     return import_resource<ImageHandle>(name, description);
 }
 
@@ -161,6 +175,7 @@ Result<BufferHandle> Graph::import_buffer(std::string_view name, BufferDesc desc
     if (!m_owner) {
         m_owner = next_owner();
     }
+
     return import_resource<BufferHandle>(name, description);
 }
 
@@ -172,6 +187,7 @@ Result<void> Graph::validate_handles(const Pass& pass) const {
             );
         }
     }
+
     for (const auto& use : pass.buffers) {
         if (!m_owner || use.buffer.owner != m_owner
             || use.buffer.index >= m_resource_lookup.size()) {
@@ -180,6 +196,7 @@ Result<void> Graph::validate_handles(const Pass& pass) const {
             );
         }
     }
+
     return {};
 }
 
@@ -191,6 +208,7 @@ Result<void> ResourceRemap::apply(Pass& pass) const {
             );
         }
     }
+
     for (auto& use : pass.buffers) {
         if (!rebind(use.buffer)) {
             return unexpected(
@@ -198,23 +216,28 @@ Result<void> ResourceRemap::apply(Pass& pass) const {
             );
         }
     }
+
     return {};
 }
 
 bool Resource::same_shape(const Resource& other) const {
     if (const auto* image = std::get_if<ImageDesc>(&description)) {
         const auto* next = std::get_if<ImageDesc>(&other.description);
+
         return next && image->key == next->key && image->mips == next->mips
                && image->layers == next->layers && image->aspects == next->aspects;
     }
+
     const auto& buffer = std::get<BufferDesc>(description);
     const auto* next = std::get_if<BufferDesc>(&other.description);
+
     return next && buffer.key == next->key && buffer.size == next->size
            && buffer.kind == next->kind;
 }
 
 Pass shader_read_export(std::string name, const Pass& source, Stage stages) {
     Pass result{std::move(name)};
+
     shader_read_export(result, source, stages);
     return result;
 }
@@ -228,6 +251,7 @@ void shader_read_export(Pass& result, const Pass& source, Stage stages) {
     result.compute_indexed_storage = false;
     result.images = source.images;
     result.buffers = source.buffers;
+
     // Attachment operations belong to the producer, never to its later sampling contract.
     for (auto& image : result.images) {
         image.state = {stages, Access::Read, Layout::Sampled};
@@ -251,10 +275,14 @@ Pass Graph::make_pass(std::string_view name) {
     if (m_spare_passes.empty()) {
         return {std::string(name)};
     }
+
     auto& spare = m_spare_passes.back();
+
     spare.name.assign(name);
     auto pass = std::move(spare);
+
     m_spare_passes.pop_back();
+
     return pass;
 }
 
@@ -263,6 +291,7 @@ void Graph::clear() noexcept {
         m_spare_passes.clear();
         m_spare_passes.swap(m_passes);
         std::ranges::reverse(m_spare_passes);
+
         for (auto& pass : m_spare_passes) {
             pass.images.clear();
             pass.buffers.clear();
@@ -274,6 +303,7 @@ void Graph::clear() noexcept {
             pass.compute_indexed_storage = false;
         }
     }
+
     m_resource_lookup.clear();
     m_owner = 0;
 }

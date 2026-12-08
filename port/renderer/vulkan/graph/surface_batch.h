@@ -26,9 +26,11 @@ using SurfaceCallback = std::variant<std::function<void(unsigned)>, std::functio
 // Borrows setup callbacks; a deferred node copies the original callable without wrapping it.
 struct SurfaceRecord {
     SurfaceRecord(const std::function<void(unsigned)>& record) : indexed(&record) {}
+
     SurfaceRecord(const std::function<void()>& record) : plain(&record) {}
 
     explicit operator bool() const { return indexed ? bool(*indexed) : bool(*plain); }
+
     void operator()(unsigned index) const {
         if (indexed) {
             (*indexed)(index);
@@ -36,6 +38,7 @@ struct SurfaceRecord {
             (*plain)();
         }
     }
+
     [[nodiscard]] SurfaceCallback own() const {
         return indexed ? SurfaceCallback{*indexed} : SurfaceCallback{*plain};
     }
@@ -44,6 +47,7 @@ private:
     const std::function<void(unsigned)>* indexed = nullptr;
     const std::function<void()>* plain = nullptr;
 };
+
 // Returns true only while a scoped chain collects its resource and binding declarations.
 bool collecting_surface_chain();
 // Executes pending declarations before a synchronous native provider returns its dispatch result.

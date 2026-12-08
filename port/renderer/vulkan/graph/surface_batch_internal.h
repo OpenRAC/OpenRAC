@@ -34,7 +34,9 @@ public:
         if (g->surface_depth_owner) {
             return false;
         }
+
         g->surface_depth_owner = this;
+
         return true;
     }
 
@@ -68,16 +70,11 @@ private:
     );
     // Freezes native dispatch state during the original synchronous setup callback.
     [[nodiscard]] Result<SurfaceNode> prepare_node(
-        const renderer::graph::Pass& pass,
-        unsigned index,
-        SurfaceRecord record,
-        SurfaceWork kind
+        const renderer::graph::Pass& pass, unsigned index, SurfaceRecord record, SurfaceWork kind
     );
     // Runs compute setup once and retains its single immutable dispatch for later execution.
     [[nodiscard]] Result<PreparedDispatch> prepare_dispatch(
-        const renderer::graph::Pass& pass,
-        unsigned index,
-        SurfaceRecord record
+        const renderer::graph::Pass& pass, unsigned index, SurfaceRecord record
     );
     GraphExecution m_execution;  // Owns the complete shared plan and its borrowed image bindings.
     std::vector<SurfaceNode>

@@ -49,15 +49,15 @@ Textures textures();
 
 struct Program {
     unsigned id = 0;
-    std::string name;            // from its sources' files ("direct.vert + direct.frag"), or its number
+    std::string name;  // from its sources' files ("direct.vert + direct.frag"), or its number
     bool linked = false;
-    std::string log;             // the link's (or a failed reload's) log
-    std::string vertex_file;     // under port/; empty when the source is not one built-in file
+    std::string log;          // the link's (or a failed reload's) log
+    std::string vertex_file;  // under port/; empty when the source is not one built-in file
     std::string fragment_file;
-    std::uint64_t binds = 0;     // since reset_binds()
+    std::uint64_t binds = 0;  // since reset_binds()
     std::uint64_t binds_total = 0;
     int reloads = 0;
-    std::string reload_status;   // what the last reload said
+    std::string reload_status;  // what the last reload said
 };
 
 // The programs alive, in the order they were made.

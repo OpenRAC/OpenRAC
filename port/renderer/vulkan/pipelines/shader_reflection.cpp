@@ -83,6 +83,7 @@ void reflect_storage(glslang::TProgram& program, CompiledProgram& out) {
     for (int i = 0; i < program.getNumBufferBlocks(); ++i) {
         const auto& b = program.getBufferBlock(i);
         const auto* type = b.getType();
+
         out.storage.push_back(
             {b.name, b.getBinding(), b.size, type && type->getQualifier().isReadOnly()}
         );
@@ -102,6 +103,7 @@ int reflect_blocks(glslang::TProgram& program, CompiledProgram& out) {
             out.default_size = b.size;
         } else {
             std::string name = b.name;
+
             out.blocks.push_back(ProgramBlock{name, b.getBinding(), b.size});
         }
     }
@@ -114,6 +116,7 @@ void reflect_uniforms(glslang::TProgram& program, CompiledProgram& out, int defa
     for (int i = 0; i < program.getNumUniformVariables(); ++i) {
         const glslang::TObjectReflection& u = program.getUniform(i);
         ProgramUniform pu;
+
         pu.name = u.name;
 
         if (const auto bracket = pu.name.find('['); bracket != std::string::npos) {
@@ -133,6 +136,7 @@ void reflect_uniforms(glslang::TProgram& program, CompiledProgram& out, int defa
 
             pu.offset = u.offset;
             const int bytes = element_bytes(u.glDefineType);
+
             pu.array_stride = u.arrayStride > 0 ? u.arrayStride : (bytes + 15) / 16 * 16;
         }
 
@@ -177,6 +181,7 @@ void reflect_attributes(glslang::TProgram& program, CompiledProgram& out) {
 void reflect_program(glslang::TProgram& program, CompiledProgram& out, EShLanguage stage) {
     reflect_storage(program, out);
     const int default_index = reflect_blocks(program, out);
+
     reflect_uniforms(program, out, default_index);
 
     if (stage == EShLangVertex) {

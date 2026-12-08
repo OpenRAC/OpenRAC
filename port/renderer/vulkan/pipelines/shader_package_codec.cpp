@@ -51,6 +51,7 @@ std::vector<char> compress_shader_blob(std::span<const char> bytes) {
 
     const int size = static_cast<int>(bytes.size());
     std::vector<char> out(static_cast<std::size_t>(LZ4_compressBound(size)));
+
     const int written = LZ4_compress_HC(
         bytes.data(), out.data(), size, static_cast<int>(out.size()), LZ4HC_CLEVEL_MAX
     );
@@ -60,6 +61,7 @@ std::vector<char> compress_shader_blob(std::span<const char> bytes) {
     }
 
     out.resize(static_cast<std::size_t>(written));
+
     return out;
 }
 
@@ -82,10 +84,12 @@ std::vector<char> decompress_shader_blob(std::span<const char> bytes, std::uint6
 
 std::vector<char> encode_native_shader(const NativeComputeShader& shader) {
     CompiledProgram encoded;
+
     encoded.compute = shader.code;
 
     for (const auto& binding : shader.bindings) {
         ProgramUniform uniform;
+
         uniform.name = binding.name;
         uniform.gl_type = static_cast<unsigned>(binding.kind);
         uniform.binding = static_cast<int>(binding.binding);
@@ -104,6 +108,7 @@ bool decode_native_shader(std::span<const char> bytes, NativeComputeShader& shad
     }
 
     NativeComputeShader out;
+
     out.code = std::move(encoded.compute);
 
     for (const auto& uniform : encoded.uniforms) {
@@ -122,6 +127,7 @@ bool decode_native_shader(std::span<const char> bytes, NativeComputeShader& shad
     }
 
     shader = std::move(out);
+
     return true;
 }
 }  // namespace openrac::vkgl

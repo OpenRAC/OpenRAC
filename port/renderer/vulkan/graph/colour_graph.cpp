@@ -30,7 +30,10 @@ struct ColourLabel {
             overflow.assign(name);
             return overflow.append(suffix);
         }
-        const auto end = std::ranges::copy(suffix, std::ranges::copy(name, storage.begin()).out).out;
+
+        const auto end =
+            std::ranges::copy(suffix, std::ranges::copy(name, storage.begin()).out).out;
+
         return {storage.data(), static_cast<std::size_t>(end - storage.begin())};
     }
 };
@@ -40,40 +43,51 @@ Result<void> colour_inputs(
     vkgl::GraphExecution& execution, graph::Pass& pass, ColourInputs inputs
 ) {
     constexpr auto kShaders = graph::Stage::VertexShader | graph::Stage::FragmentShader;
+
     // Buffer imports retain the native descriptor's actual allocation range.
     for (unsigned buffer : inputs.buffers) {
         const auto read = execution.read_buffer("shader input", buffer, kShaders);
+
         // Missing storage must reject preparation rather than omit a dependency.
         if (!read) {
             return unexpected(read.error());
         }
+
         pass.buffers.push_back(*read);
     }
+
     // Geometry is resolved before the draw so the plan sees its native allocation range.
     for (const auto& buffer : inputs.geometry) {
         const auto read = execution.read_buffer(
             "vertex input", buffer.name, graph::Stage::VertexInput, buffer.instanced
         );
+
         // Missing geometry cannot produce a valid raster command.
         if (!read) {
             return unexpected(read.error());
         }
+
         pass.buffers.push_back(*read);
     }
+
     const auto append_texture = [&](unsigned texture, std::string_view label) -> Result<void> {
         const auto image = execution.read_image(label, texture, kShaders);
+
         if (!image) {
             return unexpected(image.error());
         }
+
         pass.images.push_back(*image);
         return {};
     };
+
     // Refraction reads must follow their complete colour/depth snapshot producers.
     for (unsigned texture : inputs.textures) {
         if (const auto read = append_texture(texture, "sampled input"); !read) {
             return read;
         }
     }
+
     for (const auto& texture : inputs.raster_textures) {
         if (texture.name) {
             if (const auto read = append_texture(texture.name, texture.label); !read) {
@@ -81,6 +95,7 @@ Result<void> colour_inputs(
             }
         }
     }
+
     return {};
 }
 }  // namespace
@@ -97,18 +112,22 @@ Result<void> record_colour(
     vkgl::GraphExecution execution;
     ColourLabel label{name, {}};
     const bool overwrite = attachments == ColourAttachments::ColourOverwrite;
+
     const auto colour = execution.import_attachment(
         label.with_suffix(" colour"),
         target.framebuffer,
         graph::Aspect::Colour,
         overwrite ? vkgl::InitialContents::Discard : vkgl::InitialContents::Preserve
     );
+
     // Partial geometry and blending require the incoming colour image.
     if (!colour) {
         return unexpected(colour.error());
     }
+
     auto pass = execution.make_pass(name);
     const bool has_depth = attachments != ColourAttachments::Colour && !overwrite;
+
     pass.images.reserve(1 + has_depth + inputs.textures.size() + inputs.raster_textures.size());
     pass.buffers.reserve(inputs.buffers.size() + inputs.geometry.size());
     pass.images.push_back(
@@ -119,21 +138,26 @@ Result<void> record_colour(
           graph::Layout::ColourAttachment},
          overwrite ? graph::Load::Discard : graph::Load::Preserve}
     );
+
     // Depth-free sky must not require initialized depth or advertise a depth writer.
     if (has_depth) {
         const auto depth = execution.import_attachment(
             label.with_suffix(" depth"), target.framebuffer, graph::Aspect::Depth
         );
+
         // World colour retains the depth established by its prepass.
         if (!depth) {
             return unexpected(depth.error());
         }
+
         auto access = graph::Access::ReadWrite;
+
         if (attachments == ColourAttachments::ColourDepthRead) {
             access = graph::Access::Read;
         } else if (attachments == ColourAttachments::ColourDepthWrite) {
             access = graph::Access::Write;
         }
+
         // An unconditional depth write can change only part of the attachment.
         pass.images.push_back(
             {*depth,
@@ -146,35 +170,44 @@ Result<void> record_colour(
              access == graph::Access::Write}
         );
     }
+
     const auto declared = colour_inputs(execution, pass, inputs);
+
     // A rejected input prevents the enclosing plan from issuing any deferred commands.
     if (!declared) {
         return unexpected(declared.error());
     }
+
     // Prepared diagnostic shaders can borrow their already bound probe data.
     if (inputs.bound_shader_reads) {
         const auto captured = execution.capture_graphics_reads(pass);
+
         if (!captured) {
             return unexpected(captured.error());
         }
     }
 
     execution.add_pass(std::move(pass));
+
     // Synchronous recording can borrow the callback through run().
     if (!backend::collecting_surface_chain()) {
         const auto draw = [&record](unsigned) {
             record();
         };
+
         if (!inputs.geometry.empty() || !inputs.raster_textures.empty()) {
             // Raster inputs follow the visible geometry and materials.
             return execution.run_uncached(draw);
         }
+
         return execution.run(draw);
     }
+
     // Full bucket recorders preserve state inherited between ordered draws, including their outgoing state.
     if (inputs.recording == ColourRecording::Ordered) {
         return execution.run_ordered(record);
     }
+
     // Low-level draws retain the bindings prepared specifically for this callback.
     return execution.run_prepared(record);
 }
@@ -190,6 +223,7 @@ Result<void> prepare_colour_reads(std::string_view name) {
     }
 
     execution.add_pass(std::move(reads));
+
     // The work here is visibility preparation; geometry follows with the same bound inputs.
     return execution.run_prepared([](unsigned) {}, graph::PlanCache::Imports::Rebind);
 }
@@ -197,6 +231,7 @@ Result<void> prepare_colour_reads(std::string_view name) {
 Result<void> prepare_raster_reads(std::string_view name, RasterInputs inputs) {
     vkgl::GraphExecution execution;
     auto pass = execution.make_pass(name);
+
     pass.kind = graph::PassKind::Export;
     pass.images.reserve(inputs.textures.size());
     pass.buffers.reserve(inputs.geometry.size());
@@ -206,24 +241,32 @@ Result<void> prepare_raster_reads(std::string_view name, RasterInputs inputs) {
         const auto read = execution.read_buffer(
             "vertex input", geometry.name, graph::Stage::VertexInput, geometry.instanced
         );
+
         if (!read) {
             return unexpected(read.error());
         }
+
         pass.buffers.push_back(*read);
     }
+
     constexpr auto shaders = graph::Stage::VertexShader | graph::Stage::FragmentShader;
+
     for (const auto& texture : inputs.textures) {
         if (!texture.name) {
             continue;
         }
+
         const auto read = execution.read_image("sampled input", texture.name, shaders);
+
         if (!read) {
             return unexpected(read.error());
         }
+
         pass.images.push_back(*read);
     }
 
     execution.add_pass(std::move(pass));
+
     // The selected geometry and textures can change with visibility.
     return execution.run_uncached();
 }
@@ -241,6 +284,7 @@ Result<void> record_surface_prepass(
 
     vkgl::GraphExecution execution;
     constexpr auto discard = vkgl::InitialContents::Discard;
+
     const auto depth =
         execution.import_attachment("prepass depth", framebuffer, graph::Aspect::Depth, discard);
 
@@ -249,6 +293,7 @@ Result<void> record_surface_prepass(
     }
 
     auto pass = execution.make_pass(normals ? "depth/normal prepass" : "depth prepass");
+
     pass.images.push_back(
         {*depth,
          {static_cast<graph::Aspect>(target_depth->aspect)},
@@ -257,6 +302,7 @@ Result<void> record_surface_prepass(
     );
 
     std::optional<graph::ImageHandle> normals_image;
+
     // Normal output has a separate colour attachment on the prepass framebuffer.
     if (normals) {
         const auto normal = execution.import_attachment(
@@ -281,6 +327,7 @@ Result<void> record_surface_prepass(
     // Lighting samples single-sample normals. Multisample attachments are resolved first.
     if (normals_image && !multisample) {
         auto consumers = execution.make_pass("prepass consumers");
+
         consumers.images.push_back(
             {*normals_image,
              {},

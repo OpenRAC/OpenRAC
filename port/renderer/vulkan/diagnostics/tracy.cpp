@@ -39,6 +39,7 @@ struct GpuState {
 // Starts one segment using the scope's original source location and stable name.
 void open_segment(GpuZone& zone) {
     const auto location = zone.location;
+
     zone.segment.emplace(
         zone.owner->contexts[zone.stream],
         location.line(),
@@ -56,6 +57,7 @@ void open_segment(GpuZone& zone) {
 // Scope timestamps stay in the primary buffer, after any deferred secondary work has executed.
 void timestamp_boundary() {
     gpu_flush_draws();
+
     if (g->rendering && g->pass.deferred) {
         end_rendering();
     }
@@ -67,32 +69,42 @@ void* begin_zone(std::string_view name, std::source_location location) {
     if (collecting_surface_chain()) {
         return nullptr;
     }
+
     if (!g || !g->tracy_state) {
         return nullptr;
     }
+
     auto& state = *static_cast<GpuState*>(g->tracy_state);
+
     if (state.recording) {
         timestamp_boundary();
     }
+
     auto zone = std::make_unique<GpuZone>();
+
     zone->owner = &state;
     zone->name = name;
     zone->location = location;
     zone->stream = g->gpu.timing_upload ? 0u : 1u;
+
     if (state.recording) {
         open_segment(*zone);
     }
+
     state.live.push_back(zone.get());
+
     return zone.release();
 }
 
 // Submission may already have ended the segment; then this only releases the CPU zone's handle.
 void end_zone(void* handle) {
     const std::unique_ptr<GpuZone> zone(static_cast<GpuZone*>(handle));
+
     if (zone->segment) {
         timestamp_boundary();
         zone->segment.reset();
     }
+
     if (zone->owner) {
         std::erase(zone->owner->live, zone.get());
     }
@@ -107,7 +119,9 @@ TracyPresentZone::TracyPresentZone(
     if (!g->tracy_state || !tracy::GetProfiler().IsConnected()) {
         return;
     }
+
     auto& state = *static_cast<GpuState*>(g->tracy_state);
+
     // Present can be recorded before the last uploads, but executes after the main buffer.
     m_scope = new tracy::VkCtxScope(
         state.contexts[2],
@@ -132,25 +146,33 @@ void tracy_gpu_open() {
     if (!g->timestamp_bits) {
         return;
     }
+
     VkCommandPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+
     pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     pool_info.queueFamilyIndex = g->family;
     VkCommandPool pool = VK_NULL_HANDLE;
+
     if (!check(
             vkCreateCommandPool(g->device, &pool_info, nullptr, &pool), "Tracy calibration pool"
         )) {
         return;
     }
+
     VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+
     alloc.commandPool = pool;
     alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     alloc.commandBufferCount = 1;
     VkCommandBuffer command = VK_NULL_HANDLE;
+
     if (!check(vkAllocateCommandBuffers(g->device, &alloc, &command), "Tracy calibration buffer")) {
         vkDestroyCommandPool(g->device, pool, nullptr);
         return;
     }
+
     auto state = std::make_unique<GpuState>();
+
     // When the driver exposes both queries, Tracy can keep the CPU and GPU clocks aligned.
     const auto domains = reinterpret_cast<PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT>(
         vkGetInstanceProcAddr(g->instance, "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT")
@@ -158,11 +180,13 @@ void tracy_gpu_open() {
     const auto timestamps = reinterpret_cast<PFN_vkGetCalibratedTimestampsEXT>(
         vkGetDeviceProcAddr(g->device, "vkGetCalibratedTimestampsEXT")
     );
+
     for (auto& context : state->contexts) {
         // Initial clock calibration waits only at startup, never during frame collection.
         context =
             tracy::CreateVkContext(g->physical, g->device, g->queue, command, domains, timestamps);
     }
+
     vkDestroyCommandPool(g->device, pool, nullptr);
     state->contexts[0]->Name("Vulkan uploads", 14);
     state->contexts[1]->Name("Vulkan graphics", 15);
@@ -176,12 +200,16 @@ void tracy_gpu_collect() {
     if (!g->tracy_state) {
         return;
     }
+
     auto& state = *static_cast<GpuState*>(g->tracy_state);
+
     for (const auto context : state.contexts) {
         // Query resets must execute before uploads as well as graphics.
         context->Collect(frame().upload);
     }
+
     state.recording = true;
+
     for (auto* zone : state.live) {
         open_segment(*zone);
     }
@@ -192,34 +220,44 @@ void tracy_gpu_end_commands() {
     if (!g->tracy_state) {
         return;
     }
+
     auto& state = *static_cast<GpuState*>(g->tracy_state);
+
     if (!state.recording) {
         return;
     }
+
     if (!state.live.empty()) {
         timestamp_boundary();
     }
+
     // Close children before parents, while both command buffers still accept timestamps.
     for (auto at = state.live.rbegin(); at != state.live.rend(); ++at) {
         (*at)->segment.reset();
     }
+
     state.recording = false;
 }
 
 // Detaches surviving CPU handles and releases the query pools after the device is idle.
 void tracy_gpu_close() {
     profiling::set_gpu_hooks(nullptr);
+
     if (!g->tracy_state) {
         return;
     }
+
     tracy_gpu_end_commands();
     const std::unique_ptr<GpuState> state(static_cast<GpuState*>(g->tracy_state));
+
     for (auto* zone : state->live) {
         zone->owner = nullptr;
     }
+
     for (const auto context : state->contexts) {
         tracy::DestroyVkContext(context);
     }
+
     g->tracy_state = nullptr;
 }
 }  // namespace openrac::vkgl::detail

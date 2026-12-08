@@ -14,6 +14,7 @@ namespace openrac::vkgl {
 inline std::vector<std::uint32_t> spirv_set0_bindings(std::span<const std::uint32_t> code) {
     // SPIR-V OpDecorate, Binding and DescriptorSet (instruction and Decoration tables).
     constexpr std::uint32_t kHeaderWords = 5, kOpDecorate = 71, kBinding = 33, kDescriptorSet = 34;
+
     std::unordered_map<std::uint32_t, std::uint32_t> binding_of, set_of;
 
     for (std::size_t at = kHeaderWords; at < code.size();) {

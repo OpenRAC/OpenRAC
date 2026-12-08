@@ -24,7 +24,8 @@ namespace openrac::renderer::world {
 class WorldRenderer : public BucketRenderer {
 public:
     WorldRenderer(std::string name, Bucket bucket, std::shared_ptr<WorldContext> context)
-        : BucketRenderer(std::move(name), bucket), m_context(std::move(context)) {}
+        : BucketRenderer(std::move(name), bucket),
+          m_context(std::move(context)) {}
 
     WorldContext& context() { return *m_context; }
 

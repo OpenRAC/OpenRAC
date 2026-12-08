@@ -54,10 +54,12 @@ void Renderer::render_surface_prepass(const FrameInput& input, RenderState& stat
             normals && m_surface_prepass.samples() > 1,
             record
         );
+
         // Fail the frame if its depth producer could not record.
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
+
         return;
     }
 #endif
@@ -81,26 +83,32 @@ void Renderer::prepare_world_lighting(
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     glViewport(0, 0, target.width, target.height);
     const bool surface_prepass = (early_lighting || gtao) && begin_surface_prepass(state);
+
     render_surface_prepass(input, state, surface_prepass);
+
     // Reuse the prepass depth without overwriting previously drawn sky or background.
     if (surface_prepass) {
         finish_surface_prepass(target);
     }
+
     glClearColor(
         input.clear_colour[0], input.clear_colour[1], input.clear_colour[2], input.clear_colour[3]
     );
     state.reuse_prepass_depth = true;
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     auto& surface = state.surface_lighting;
+
     surface.normals = state.target.normal_texture;
     surface.depth =
         surface_prepass && m_surface_prepass.samples() == 1 ? state.target.depth_texture : 0;
+
     // The known selector only samples depth. A depth-only prepass already wrote the
     // world attachment when that target exposes it as a single-sample texture.
     if (!surface_prepass && input.prepares_world_depth && is_vulkan()
         && render_opt::enabled(render_opt::Opt::ProbeSelectionDirectDepth)) {
         surface.depth = target.depth_texture;
     }
+
     if (indirect_ao && m_ambient_occlusion->render(input, state.target, false, early_lighting)) {
         if (early_lighting) {
             surface.raw_ambient_visibility = m_ambient_occlusion->raw_texture();
@@ -109,14 +117,17 @@ void Renderer::prepare_world_lighting(
         } else {
             surface.ambient_visibility = m_ambient_occlusion->visibility_texture();
         }
+
         state.stats.draw_calls += early_lighting ? 0 : 1;
         state.stats.triangles += early_lighting ? 0 : 1;
         surface.depth = m_ambient_occlusion->depth_texture();
     }
+
     if (input.after_world_depth || early_lighting) {
         crash::breadcrumb("probe coverage selection");
         const stats::Scope selection("probe coverage selection", stats::kGpu);
         std::string error;
+
         if (!surface.depth
             && ((m_selection_depth.width() == target.width
                  && m_selection_depth.height() == target.height)
@@ -137,26 +148,32 @@ void Renderer::prepare_world_lighting(
             );
             surface.depth = m_selection_depth.depth_texture();
         }
+
         if (surface.depth && input.after_world_depth) {
             input.after_world_depth({surface.depth, target.width, target.height});
         }
     }
+
     if (surface.depth && early_lighting) {
         crash::breadcrumb("early lighting");
+
         for (const auto& r : m_renderers) {
             if (r->enabled && r->needs_early_lighting(input)) {
                 r->render_early_lighting(surface, input, state);
             }
         }
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     glViewport(0, 0, target.width, target.height);
     glDepthMask(GL_TRUE);
+
     if (discard_prepass) {
         glClearDepth(0);
         glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
         state.reuse_prepass_depth = false;
     }
+
     stats::gauge("world depth reused", state.reuse_prepass_depth ? 1 : 0);
 }
 }  // namespace openrac::renderer

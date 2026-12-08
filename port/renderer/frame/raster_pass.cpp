@@ -32,6 +32,7 @@ void append_attachment(
     graph::Load load = graph::Load::Preserve
 ) {
     const bool preserve = load != graph::Load::Discard;
+
     const auto attachment = graph.import_image(
         "raster attachment",
         {.key = {key},
@@ -39,11 +40,14 @@ void append_attachment(
          .initial = preserve ? state : graph::State{},
          .defined = preserve}
     );
+
     if (!attachment) {
         throw std::runtime_error(attachment.error().message);
     }
+
     // Writing depth can cover only part of the existing attachment.
     const bool partial = aspect == graph::Aspect::Depth && state.access == graph::Access::Write;
+
     pass.images.push_back({*attachment, {aspect}, state, load, graph::Store::Preserve, partial});
 }
 
@@ -54,29 +58,37 @@ void append_inputs(graph::Graph& graph, graph::Pass& pass, RasterInputs inputs) 
         graph::Access::Read,
         graph::Layout::Sampled
     };
+
     for (const RasterTexture& texture : inputs.textures) {
         if (!texture.name) {
             continue;
         }
+
         const auto handle = graph.import_image(
             "raster texture",
             {.key = {texture.name}, .mips = texture.mip_levels, .initial = sampled, .defined = true}
         );
+
         if (!handle) {
             throw std::runtime_error(handle.error().message);
         }
+
         pass.images.push_back({*handle, {graph::Aspect::Colour, 0, texture.mip_levels}, sampled});
     }
+
     constexpr graph::State vertex{
         graph::Stage::VertexInput, graph::Access::Read, graph::Layout::Buffer
     };
+
     for (const RasterBuffer& buffer : inputs.geometry) {
         const auto handle = graph.import_buffer(
             "raster geometry", {{kBuffer + buffer.name}, buffer.size, vertex, true}
         );
+
         if (!handle) {
             throw std::runtime_error(handle.error().message);
         }
+
         pass.buffers.push_back({*handle, {0, buffer.size}, vertex});
     }
 }
@@ -91,6 +103,7 @@ void record_gl(
     graph::Graph graph;
     auto pass = graph.make_pass(name);
     const bool overwrite = inputs.attachments == ColourAttachments::ColourOverwrite;
+
     append_attachment(
         graph,
         pass,
@@ -101,13 +114,16 @@ void record_gl(
          graph::Layout::ColourAttachment},
         overwrite ? graph::Load::Discard : graph::Load::Preserve
     );
+
     if (inputs.attachments != ColourAttachments::Colour && !overwrite) {
         auto access = graph::Access::ReadWrite;
+
         if (inputs.attachments == ColourAttachments::ColourDepthRead) {
             access = graph::Access::Read;
         } else if (inputs.attachments == ColourAttachments::ColourDepthWrite) {
             access = graph::Access::Write;
         }
+
         const auto aspect = inputs.attachments == ColourAttachments::ColourDepthStencil
                                 ? graph::Aspect::Depth | graph::Aspect::Stencil
                                 : graph::Aspect::Depth;
@@ -120,13 +136,17 @@ void record_gl(
             access == graph::Access::Write ? graph::Load::None : graph::Load::Preserve
         );
     }
+
     append_inputs(graph, pass, inputs);
     graph.add_pass(std::move(pass));
     const auto plan = graph.compile();
+
     if (!plan) {
         throw std::runtime_error(plan.error().message);
     }
+
     const graph::RecordingScope scope{plan->passes.front()};
+
     record();
 }
 
@@ -148,11 +168,13 @@ void record_vulkan(
              .raster_textures = inputs.textures,
              .bound_shader_reads = inputs.bound_shader_reads}
         );
+
         if (!drawn) {
             throw std::runtime_error(drawn.error().message);
         }
     };
     const auto result = run_surface_setup(std::cref(setup));
+
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -169,6 +191,7 @@ void raster_pass(
         record_vulkan(name, target, inputs, record);
         return;
     }
+
     record_gl(name, target, inputs, record);
 }
 
@@ -181,6 +204,7 @@ Result<void> raster_reads(std::string_view name, RasterInputs inputs) {
     (void)name;
     (void)inputs;
 #endif
+
     return {};
 }
 

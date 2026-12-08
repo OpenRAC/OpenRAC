@@ -37,12 +37,16 @@ Result<void> colour_snapshot(
 #endif
         if (attachments != SnapshotAttachments::Depth) {
             const stats::Scope timing("refraction colour snapshot", stats::kGpu);
+
             record(false);
         }
+
         if (attachments != SnapshotAttachments::Colour) {
             const stats::Scope timing("refraction depth snapshot", stats::kGpu);
+
             record(true);
         }
+
         return {};
     } catch (const std::exception& failure) {
         return unexpected(Error{failure.what()});

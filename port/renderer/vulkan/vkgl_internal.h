@@ -172,21 +172,27 @@ public:
     // Returns the index, plus whether its GPU record or descriptor needs to be written.
     std::pair<unsigned, bool> intern(const Key& key) {
         const auto hash = hash_key(key);
+
         if (m_slots.empty()) {
             m_slots.resize(16);
         }
+
         auto slot = slot_for(key, hash);
+
         if (m_slots[slot] != 0) {
             return {m_slots[slot] - 1, false};
         }
+
         if (m_entries.size() == m_slots.size() / 2) {
             grow();
             slot = slot_for(key, hash);
         }
 
         const auto index = static_cast<unsigned>(m_entries.size());
+
         m_entries.push_back({key, hash});
         m_slots[slot] = index + 1;
+
         return {index, true};
     }
 
@@ -198,6 +204,7 @@ private:
 
     std::size_t hash_key(const Key& key) const {
         std::uint64_t hash = 1469598103934665603ull;
+
         if constexpr (sizeof(T) == 4 && N % 2 == 0) {
             if (m_packed_hash) {
                 for (std::size_t word = 0; word < N; word += 2) {
@@ -205,12 +212,15 @@ private:
                         std::uint64_t(key[word]) | (std::uint64_t(key[word + 1]) << 32);
                     hash = (hash ^ pair) * 1099511628211ull;
                 }
+
                 return static_cast<std::size_t>(hash ^ (hash >> 32));
             }
         }
+
         for (auto value : key) {
             hash = (hash ^ std::uint64_t(value)) * 1099511628211ull;
         }
+
         // Fold the high bits into the bucket index, including for aligned Vulkan handles.
         return static_cast<std::size_t>(hash ^ (hash >> 32));
     }
@@ -218,21 +228,27 @@ private:
     std::size_t slot_for(const Key& key, std::size_t hash) const {
         const auto mask = m_slots.size() - 1;
         auto slot = hash & mask;
+
         while (const auto stored = m_slots[slot]) {
             const auto& entry = m_entries[stored - 1];
+
             if (entry.hash == hash && entry.key == key) {
                 break;
             }
+
             slot = (slot + 1) & mask;
         }
+
         return slot;
     }
 
     void grow() {
         m_slots.resize(m_slots.size() * 2);
         std::ranges::fill(m_slots, 0u);
+
         for (unsigned index = 0; index < m_entries.size(); ++index) {
             const auto& entry = m_entries[index];
+
             m_slots[slot_for(entry.key, entry.hash)] = index + 1;
         }
     }
@@ -367,7 +383,7 @@ struct Frame {
         std::uint64_t serial;
         int section;
         std::uint32_t first;
-        bool split = false;  // its render pass ended around it (split_for)
+        bool split = false;    // its render pass ended around it (split_for)
         bool counted = false;  // its fragments counted in `fragments`, at query first / 2
         bool complete = false, reported = false;
     };
@@ -557,9 +573,11 @@ struct Shader {
 struct DescriptorKeyHash {
     std::size_t operator()(const std::vector<std::uint64_t>& key) const {
         std::size_t hash = 0;
+
         for (auto value : key) {
             hash ^= std::hash<std::uint64_t>{}(value) + 0x9e3779b9u + (hash << 6) + (hash >> 2);
         }
+
         return hash;
     }
 };
@@ -571,6 +589,7 @@ inline bool reuse_uniforms() {
         "OPENRAC_VK_UNIFORM_REUSE_OFF",
         "Profiling reference: upload repeated uniforms and recreate descriptors"
     );
+
     return !off;
 }
 
@@ -648,7 +667,7 @@ struct SampledImageLookup {
 // capacity stays and a draw allocates nothing once they have grown (vk-draw-cache). Each user
 // clears what it uses first; none is used by two functions at once.
 struct DrawScratch {
-    std::vector<Sampled> samplers;                     // The draw's sampled textures.
+    std::vector<Sampled> samplers;  // The draw's sampled textures.
     // One previous graphics lookup per texture unit. The serial is unique within the context.
     std::array<SampledImageLookup, kUnits> sampled_images;
     std::vector<Sampled> compute_samplers;
@@ -728,7 +747,7 @@ struct Program {
     VkPipeline compute_pipeline = VK_NULL_HANDLE;
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    std::vector<std::uint8_t> uniforms;  // the default block, std140
+    std::vector<std::uint8_t> uniforms;      // the default block, std140
     int upscaled_colours_ready_offset = -1;  // The guard for the optional upscaled sampler.
     // One opted-in vertex draw integer, appended to the CPU shadow but excluded from its UBO.
     int draw_uniform_offset = -1;
@@ -894,6 +913,7 @@ struct Names {
 
     GLuint add() {
         const GLuint name = next++;
+
         objects.emplace(name, T{});
         return name;
     }
@@ -902,7 +922,9 @@ struct Names {
         if (name == 0) {
             return nullptr;
         }
+
         auto it = objects.find(name);
+
         return it == objects.end() ? nullptr : &it->second;
     }
 };
@@ -930,9 +952,9 @@ struct Measures {
     unsigned scratch_cross_reuses = 0, scratch_overlaps = 0, scratch_allocations = 0;
     unsigned ring_allocations = 0, ring_retirements = 0;
     VkDeviceSize ring_retired_bytes = 0;
-    double draw_s = 0.0;           // in draw(): state to pipeline, descriptors, uploads, recording
-    double wait_s = 0.0;           // for the frame two back to finish
-    double present_s = 0.0;        // acquiring, copying to the screen, submitting
+    double draw_s = 0.0;     // in draw(): state to pipeline, descriptors, uploads, recording
+    double wait_s = 0.0;     // for the frame two back to finish
+    double present_s = 0.0;  // acquiring, copying to the screen, submitting
 };
 
 // The clock the measures are taken with.
@@ -1046,7 +1068,7 @@ private:
     // Makes both indexes again from the entries, the slots at least twice the entries' count.
     void rebuild();
 
-    std::vector<Entry> m_entries;         // Every pipeline, in the order they were made.
+    std::vector<Entry> m_entries;                   // Every pipeline, in the order they were made.
     static constexpr std::size_t kNone = SIZE_MAX;  // find_index's answer for a key not made.
 
     // Returns the place in m_entries of the pipeline made for `key`, or kNone.
@@ -1107,8 +1129,8 @@ struct PipelinePrewarm {
     std::uint64_t made = 0;  // Pipelines and parts the workers have made since the backend opened.
     // Optional upgrades discovered during gameplay are recorded for the next load.
     bool level_loaded = false;
-    bool stop = false;       // Set at close: the workers return.
-    bool started = false;    // The workers have been started.
+    bool stop = false;                   // Set at close: the workers return.
+    bool started = false;                // The workers have been started.
     std::vector<JoiningThread> workers;  // Started with the first job.
 };
 
@@ -1434,11 +1456,11 @@ struct Context {
     Names<Program> programs;
     std::uint64_t program_serial = 0;
 
-    PipelineTable pipelines;           // Every graphics pipeline, by key (pipeline_for).
-    PipelineManifest manifest;         // The keys to make ahead, by program identity (R-10).
-    PipelinePrewarm prewarm;           // The workers that make them (R-10).
-    PipelineLibraries libraries;       // Parts linked at a draw (vk-pipeline-library).
-    JoiningThread cache_saver;         // A save of the caches on its own thread, if any.
+    PipelineTable pipelines;                // Every graphics pipeline, by key (pipeline_for).
+    PipelineManifest manifest;              // The keys to make ahead, by program identity (R-10).
+    PipelinePrewarm prewarm;                // The workers that make them (R-10).
+    PipelineLibraries libraries;            // Parts linked at a draw (vk-pipeline-library).
+    JoiningThread cache_saver;              // A save of the caches on its own thread, if any.
     std::atomic<bool> cache_saving{false};  // The saver is still writing.
     // The manifest's keys added and the clock at the last save, for save_pipeline_caches_soon.
     std::uint64_t saved_keys = 0;
@@ -1493,8 +1515,10 @@ template <typename Create>
 VkResult timed_pipeline_creation(Create&& create) {
     const auto start = Clock::now();
     const VkResult result = std::forward<Create>(create)();
+
     g->pipeline_compile_s.fetch_add(seconds_since(start), std::memory_order_relaxed);
     g->pipeline_creation_calls.fetch_add(1, std::memory_order_relaxed);
+
     return result;
 }
 
@@ -1563,6 +1587,7 @@ inline Frame& frame() {
     if (g->frame_pending) {
         prepare_frame();
     }
+
     return g->frames[static_cast<std::size_t>(g->frame)];
 }
 
@@ -1611,6 +1636,7 @@ inline void count_copy(std::uint32_t width, std::uint32_t height) {
     // The whole picture read and written again, the costliest copy on a tiled GPU.
     if (frame_sized || screen_sized) {
         ++g->submission.fullscreen_copies;
+
         if (stats::enabled()) {
             count_where("vk_fullscreen_copy");
         }

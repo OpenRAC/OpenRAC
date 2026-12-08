@@ -28,6 +28,7 @@ enum class ColourAttachments {
     if (read) {
         return write ? ColourAttachments::ColourDepth : ColourAttachments::ColourDepthRead;
     }
+
     return write ? ColourAttachments::ColourDepthWrite : ColourAttachments::Colour;
 }
 
@@ -46,8 +47,8 @@ struct RasterBuffer {
 
 // A sampled 2D texture kept stable through recording.
 struct RasterTexture {
-    unsigned name = 0;        // Zero leaves the texture unbound.
-    unsigned mip_levels = 1;  // Defined levels, beginning with base level.
+    unsigned name = 0;                         // Zero leaves the texture unbound.
+    unsigned mip_levels = 1;                   // Defined levels, beginning with base level.
     std::string_view label = "sampled input";  // Semantic name in Vulkan captures.
 };
 
@@ -77,7 +78,11 @@ struct ColourInputs {
 // Call after shared lighting/deformation bindings; immutable per-material uploads remain
 // backend-owned.
 [[nodiscard]] Result<void> graphics_shader_reads(std::string_view name);
-enum class SnapshotAttachments { Colour, Depth, ColourDepth };
+enum class SnapshotAttachments {
+    Colour,
+    Depth,
+    ColourDepth
+};
 
 // Snapshots the requested attachments into a separate single-sample framebuffer before refraction.
 // `samples` is the source sample count; callbacks receive false for colour, true for depth.

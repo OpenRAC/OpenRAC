@@ -47,9 +47,9 @@ struct GraphExecution::Recording {
         Work work;
     };
 
-    std::vector<Packet> packets;       // Owned work, appended in pass order and retained for reuse.
-    bool executed = false;             // A compiled entry state can be consumed only once.
-    bool trusted_reads = false;  // A shader-only import used the current buffer visibility epoch.
+    std::vector<Packet> packets;  // Owned work, appended in pass order and retained for reuse.
+    bool executed = false;        // A compiled entry state can be consumed only once.
+    bool trusted_reads = false;   // A shader-only import used the current buffer visibility epoch.
     VkCommandBuffer target = VK_NULL_HANDLE;  // Independent upload/readback stream, when supplied.
 
     [[nodiscard]] VkCommandBuffer command() const {

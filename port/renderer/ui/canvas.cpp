@@ -67,6 +67,7 @@ constexpr Glyph kPadFont[] = {
 std::uint8_t channel(std::uint32_t colour, int channel) {
     constexpr int kBitsPerChannel = 8;
     constexpr int kLastChannel = 3;
+
     return static_cast<std::uint8_t>(colour >> (kBitsPerChannel * (kLastChannel - channel)));
 }
 
@@ -82,6 +83,7 @@ const char* glyph_rows(char c) {
             return g.rows;
         }
     }
+
     for (const Glyph& g : kPadFont) {
         if (g.c == c) {
             return g.rows;
@@ -132,12 +134,14 @@ void Canvas::fill(int x, int y, int w, int h, std::uint32_t colour) {
                 // Over: the colour by its alpha, what was there by the rest.
                 const int under = m_rgba[at + static_cast<std::size_t>(c)];
                 const int over = channel(colour, c);
+
                 m_rgba[at + static_cast<std::size_t>(c)] = static_cast<std::uint8_t>(
                     (over * alpha + under * (kOpaque - alpha) + kOpaque / 2) / kOpaque
                 );
             }
 
             const int under_alpha = m_rgba[at + 3];
+
             m_rgba[at + 3] = static_cast<std::uint8_t>(
                 alpha + (under_alpha * (kOpaque - alpha) + kOpaque / 2) / kOpaque
             );
@@ -185,6 +189,7 @@ std::uint32_t Canvas::pixel(int x, int y) const {
     const std::size_t at = (static_cast<std::size_t>(y) * static_cast<std::size_t>(m_width)
                             + static_cast<std::size_t>(x))
                            * kBytesPerPixel;
+
     return rgba(m_rgba[at], m_rgba[at + 1], m_rgba[at + 2], m_rgba[at + 3]);
 }
 

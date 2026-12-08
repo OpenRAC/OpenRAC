@@ -18,10 +18,12 @@ class BreadcrumbScope {
 public:
     explicit BreadcrumbScope(std::string_view operation, std::string_view name = {}) noexcept {
         append(m_label, m_size, operation);
+
         if (!name.empty()) {
             append(m_label, m_size, ": ");
             append(m_label, m_size, name);
         }
+
         write("begin", false);
     }
 
@@ -48,6 +50,7 @@ private:
     // Reserve the terminating NUL even when a label fills the entire crash-history message.
     static void append(Message& message, std::size_t& used, std::string_view text) noexcept {
         const auto count = std::min(text.size(), message.size() - 1 - used);
+
         if (count != 0) {
             std::copy_n(text.begin(), count, message.begin() + used);
             used += count;
@@ -58,10 +61,12 @@ private:
     void write(std::string_view phase, bool failed) const noexcept {
         Message message{};
         std::size_t used = 0;
+
         append(message, used, phase);
         append(message, used, " ");
         append(message, used, {m_label.data(), m_size});
         const std::string_view event{message.data(), used};
+
         if (failed) {
             crash::failure_breadcrumb(event);
         } else {

@@ -90,7 +90,7 @@ struct State {
     std::uint32_t samples = 0;     // The target's samples.
     std::uint32_t attributes = 0;  // How many of `attribute` hold.
     Attribute attribute[kAttributes] = {};
-    std::uint32_t age = 0;  // Runs since a run drew it; not part of the key.
+    std::uint32_t age = 0;       // Runs since a run drew it; not part of the key.
     std::uint32_t bindings = 0;  // Uses the observed draw's bindings even on a fresh run.
     std::array<shader_variants::WarmupBinding, kMostBindings> binding{};
 };
@@ -157,6 +157,7 @@ struct Warmup {
 
 Warmup& w() {
     static Warmup warmup;
+
     return warmup;
 }
 
@@ -164,9 +165,11 @@ std::uint64_t fnv1a(
     const void* data, std::size_t size, std::uint64_t hash = 0xCBF29CE484222325ull
 ) {
     const auto* bytes = static_cast<const unsigned char*>(data);
+
     for (std::size_t n = 0; n < size; ++n) {
         hash = (hash ^ bytes[n]) * 0x100000001B3ull;
     }
+
     return hash;
 }
 
@@ -190,6 +193,7 @@ std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLin
     const auto is = [&](GLint rr, GLint gg, GLint bb, GLint aa) {
         return r == rr && g == gg && b == bb && a == aa;
     };
+
     if (type == static_cast<GLint>(kUnsignedNormalized)) {
         return is(8, 8, 8, 8)      ? (encoding == static_cast<GLint>(kSrgb) ? kSrgb8Alpha8 : kRgba8)
                : is(10, 10, 10, 2) ? kRgb10A2
@@ -199,6 +203,7 @@ std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLin
                : is(8, 8, 8, 0)     ? kRgba8
                                     : 0;
     }
+
     if (type == static_cast<GLint>(kFloat)) {
         return is(16, 16, 16, 16)   ? kRgba16f
                : is(32, 32, 32, 32) ? kRgba32f
@@ -208,9 +213,11 @@ std::uint32_t colour_format(GLint r, GLint g, GLint b, GLint a, GLint type, GLin
                : is(32, 0, 0, 0)    ? kR32f
                                     : 0;
     }
+
     if (type == static_cast<GLint>(kUnsignedInt)) {
         return is(32, 32, 32, 32) ? kRgba32ui : is(32, 0, 0, 0) ? kR32ui : 0;
     }
+
     return 0;
 }
 
@@ -219,9 +226,11 @@ std::uint32_t depth_format(GLint depth, GLint stencil, GLint type) {
     if (depth == 0) {
         return 0;
     }
+
     if (type == static_cast<GLint>(kFloat)) {
         return stencil != 0 ? kDepth32fStencil8 : kDepth32f;
     }
+
     return depth == 24 ? (stencil != 0 ? kDepth24Stencil8 : kDepth24) : depth == 16 ? kDepth16 : 0;
 }
 
@@ -233,6 +242,7 @@ bool read_target(State& state) {
     const GLenum colour = window ? (is_es() ? kBack : kBackLeft) : GL_COLOR_ATTACHMENT0;
     const GLenum depth = window ? kDepth : GL_DEPTH_ATTACHMENT;
     const GLenum stencil = window ? kStencil : GL_STENCIL_ATTACHMENT;
+
     const auto ask = [&r](GLenum attachment, GLenum what) {
         GLint value = 0;
         r.glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, what, &value);
@@ -267,8 +277,10 @@ bool read_target(State& state) {
     }
 
     GLint samples = 0;
+
     glGetIntegerv(kSamples, &samples);
     state.samples = static_cast<std::uint32_t>(std::max(samples, 0));
+
     return true;
 }
 
@@ -279,6 +291,7 @@ void read_attributes(State& state) {
     // Each enabled attribute, as its pointer was given.
     for (GLuint index = 0; index < kAttributes; ++index) {
         GLint enabled = 0;
+
         r.glGetVertexAttribiv(index, kAttribEnabled, &enabled);
 
         // Not read by the draw.
@@ -287,6 +300,7 @@ void read_attributes(State& state) {
         }
 
         GLint size = 0, type = 0, normalised = 0, integer = 0, divisor = 0;
+
         r.glGetVertexAttribiv(index, kAttribSize, &size);
         r.glGetVertexAttribiv(index, kAttribType, &type);
         r.glGetVertexAttribiv(index, kAttribNormalized, &normalised);
@@ -304,10 +318,12 @@ void read_attributes(State& state) {
 // Writes `states` to `file`, whole: a file of its own renamed into place. Any thread.
 void write_file(const std::filesystem::path& file, const std::vector<State>& states) {
     std::error_code ec;
+
     std::filesystem::create_directories(file.parent_path(), ec);
     // A name of this save's own: two programs (tests run in parallel) may save the file at once.
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto thread = std::hash<std::thread::id>{}(std::this_thread::get_id());
+
     const std::filesystem::path partial =
         file.string() + std::format(".{:x}{:x}.part", stamp, thread);
     {
@@ -321,6 +337,7 @@ void write_file(const std::filesystem::path& file, const std::vector<State>& sta
             static_cast<std::streamsize>(states.size() * sizeof(State))
         );
         out.write(reinterpret_cast<const char*>(&hash), sizeof hash);
+
         if (!out) {
             log::warn("OpenGL state warm-up: could not write {}", partial.string());
             std::filesystem::remove(partial, ec);
@@ -328,6 +345,7 @@ void write_file(const std::filesystem::path& file, const std::vector<State>& sta
         }
     }
     std::filesystem::rename(partial, file, ec);
+
     if (ec) {
         log::warn("OpenGL state warm-up: could not save {}: {}", file.string(), ec.message());
         std::filesystem::remove(partial, ec);
@@ -347,6 +365,7 @@ void read_file() {
 
     char magic[sizeof kMagic] = {};
     std::uint64_t count = 0;
+
     in.read(magic, sizeof magic);
     in.read(reinterpret_cast<char*>(&count), sizeof count);
 
@@ -360,6 +379,7 @@ void read_file() {
 
     std::vector<State> states(count);
     std::uint64_t hash = 0;
+
     in.read(
         reinterpret_cast<char*>(states.data()), static_cast<std::streamsize>(count * sizeof(State))
     );
@@ -377,7 +397,9 @@ void read_file() {
             || state.bindings > kMostBindings) {
             continue;
         }
+
         ++state.age;
+
         if (s.index.emplace(key_bytes(state), s.states.size()).second) {
             s.states.push_back(state);
         }
@@ -425,6 +447,7 @@ void note(GLenum mode) {
     }
 
     const auto program = s.programs.find(c.program);
+
     if (program == s.programs.end()) {
         return;
     }
@@ -445,11 +468,13 @@ void note(GLenum mode) {
         c.mask,
         c.mode,
     };
+
     if (!s.seen.insert(fnv1a(fields.data(), sizeof fields)).second) {
         return;
     }
 
     State state{};
+
     state.program_name = program->second.name;
     state.program_check = program->second.check;
     state.mode = kind;
@@ -481,6 +506,7 @@ void note(GLenum mode) {
     // Known from an earlier run: drawn again in this one.
     if (const auto found = s.index.find(bytes); found != s.index.end()) {
         auto& previous = s.states[found->second];
+
         previous.age = 0;
 
         // Keep the latest observed bindings when they differ from the saved example.
@@ -489,6 +515,7 @@ void note(GLenum mode) {
             previous.binding = state.binding;
             ++s.added;
         }
+
         return;
     }
 
@@ -533,6 +560,7 @@ watch_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const voi
 
 void OPENRAC_GLAPI watch_glUseProgram(GLuint program) {
     Current& c = w().current;
+
     c.changed = c.changed || c.program != program;
     c.program = program;
     w().real.glUseProgram(program);
@@ -545,16 +573,19 @@ void OPENRAC_GLAPI watch_glDeleteProgram(GLuint program) {
 
 void OPENRAC_GLAPI watch_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     Current& c = w().current;
+
     // The read framebuffer alone draws nothing.
     if (target != GL_READ_FRAMEBUFFER) {
         c.changed = c.changed || c.framebuffer != framebuffer;
         c.framebuffer = framebuffer;
     }
+
     w().real.glBindFramebuffer(target, framebuffer);
 }
 
 void OPENRAC_GLAPI watch_glBindVertexArray(GLuint vertex_array) {
     Current& c = w().current;
+
     c.changed = c.changed || c.vertex_array != vertex_array;
     c.vertex_array = vertex_array;
     w().real.glBindVertexArray(vertex_array);
@@ -563,24 +594,29 @@ void OPENRAC_GLAPI watch_glBindVertexArray(GLuint vertex_array) {
 void OPENRAC_GLAPI watch_glEnable(GLenum what) {
     if (what == GL_BLEND) {
         Current& c = w().current;
+
         c.changed = c.changed || c.blend != 1;
         c.blend = 1;
     }
+
     w().real.glEnable(what);
 }
 
 void OPENRAC_GLAPI watch_glDisable(GLenum what) {
     if (what == GL_BLEND) {
         Current& c = w().current;
+
         c.changed = c.changed || c.blend != 0;
         c.blend = 0;
     }
+
     w().real.glDisable(what);
 }
 
 void OPENRAC_GLAPI
 watch_glBlendFuncSeparate(GLenum src_rgb, GLenum dst_rgb, GLenum src_a, GLenum dst_a) {
     Current& c = w().current;
+
     c.changed = c.changed || c.src_rgb != src_rgb || c.dst_rgb != dst_rgb || c.src_a != src_a
                 || c.dst_a != dst_a;
     c.src_rgb = src_rgb;
@@ -592,6 +628,7 @@ watch_glBlendFuncSeparate(GLenum src_rgb, GLenum dst_rgb, GLenum src_a, GLenum d
 
 void OPENRAC_GLAPI watch_glBlendEquation(GLenum equation) {
     Current& c = w().current;
+
     c.changed = c.changed || c.equation != equation;
     c.equation = equation;
     w().real.glBlendEquation(equation);
@@ -599,6 +636,7 @@ void OPENRAC_GLAPI watch_glBlendEquation(GLenum equation) {
 
 void OPENRAC_GLAPI watch_glColorMask(GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
     Current& c = w().current;
+
     const std::uint32_t mask =
         (r != 0 ? 1U : 0U) | (g != 0 ? 2U : 0U) | (b != 0 ? 4U : 0U) | (a != 0 ? 8U : 0U);
     c.changed = c.changed || c.mask != mask;
@@ -612,6 +650,7 @@ void OPENRAC_GLAPI watch_glColorMask(GLboolean r, GLboolean g, GLboolean b, GLbo
 Target& target_of(const State& state) {
     Warmup& s = w();
     const std::string key = std::format("{}/{}/{}", state.colour, state.depth, state.samples);
+
     auto [at, added] = s.targets.try_emplace(key);
     Target& t = at->second;
 
@@ -622,6 +661,7 @@ Target& target_of(const State& state) {
 
     constexpr GLsizei kSide = 4;
     const auto samples = static_cast<GLsizei>(state.samples);
+
     const auto storage = [samples](GLenum format) {
         if (samples > 1) {
             glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, kSide, kSide);
@@ -631,14 +671,17 @@ Target& target_of(const State& state) {
     };
     glGenFramebuffers(1, &t.framebuffer);
     s.real.glBindFramebuffer(GL_FRAMEBUFFER, t.framebuffer);
+
     if (state.colour != 0) {
         glGenRenderbuffers(1, &t.colour);
         glBindRenderbuffer(GL_RENDERBUFFER, t.colour);
         storage(state.colour);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, t.colour);
     }
+
     if (state.depth != 0) {
         const bool stencil = state.depth == kDepth24Stencil8 || state.depth == kDepth32fStencil8;
+
         glGenRenderbuffers(1, &t.depth);
         glBindRenderbuffer(GL_RENDERBUFFER, t.depth);
         storage(state.depth);
@@ -649,8 +692,10 @@ Target& target_of(const State& state) {
             t.depth
         );
     }
+
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
     t.complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == kFramebufferComplete;
+
     return t;
 }
 
@@ -664,6 +709,7 @@ struct Saved {
 
 Saved save_state() {
     Saved v;
+
     glGetIntegerv(kCurrentProgram, &v.program);
     glGetIntegerv(kDrawFramebufferBinding, &v.draw);
     glGetIntegerv(kReadFramebufferBinding, &v.read);
@@ -677,6 +723,7 @@ Saved save_state() {
     glGetIntegerv(kBlendDstAlpha, &v.dst_a);
     glGetIntegerv(kBlendEquationRgb, &v.equation);
     glGetIntegerv(kColourWritemask, v.mask);
+
     return v;
 }
 
@@ -688,11 +735,13 @@ void restore_state(const Saved& v) {
     glBindVertexArray(static_cast<GLuint>(v.vertex_array));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(v.array_buffer));
     glViewport(v.viewport[0], v.viewport[1], v.viewport[2], v.viewport[3]);
+
     if (v.blend != 0) {
         glEnable(GL_BLEND);
     } else {
         glDisable(GL_BLEND);
     }
+
     glBlendFuncSeparate(
         static_cast<GLenum>(v.src_rgb),
         static_cast<GLenum>(v.dst_rgb),
@@ -762,6 +811,7 @@ private:
 
             if (index != kInvalidIndex) {
                 GLint previous = 0;
+
                 real.glGetActiveUniformBlockiv(m_program, index, kUniformBlockBinding, &previous);
                 m_saved[m_count++] = {index, previous, true};
                 glUniformBlockBinding(m_program, index, static_cast<GLuint>(binding.value));
@@ -776,6 +826,7 @@ private:
             // Even a corrupted cached name pointing at a mat4 must fit the native query buffer.
             constexpr std::size_t kMaxUniformComponents = 16;
             std::array<GLint, kMaxUniformComponents> previous{};
+
             real.glGetUniformiv(m_program, location, previous.data());
             m_saved[m_count++] = {static_cast<GLuint>(location), previous[0], false};
             glUniform1i(location, binding.value);
@@ -801,6 +852,7 @@ void warm_one(const State& state, GLuint program, GLuint buffer) {
     glViewport(0, 0, 4, 4);
     glUseProgram(program);
     const ObservedBindings bindings(program, std::span(state.binding).first(state.bindings));
+
     if (state.blend != 0) {
         glEnable(GL_BLEND);
         glBlendFuncSeparate(state.src_rgb, state.dst_rgb, state.src_a, state.dst_a);
@@ -808,6 +860,7 @@ void warm_one(const State& state, GLuint program, GLuint buffer) {
     } else {
         glDisable(GL_BLEND);
     }
+
     glColorMask(
         static_cast<GLboolean>((state.mask & 1U) != 0),
         static_cast<GLboolean>((state.mask & 2U) != 0),
@@ -817,21 +870,27 @@ void warm_one(const State& state, GLuint program, GLuint buffer) {
 
     // The attributes in the noted formats, all reading the zeros of `buffer`.
     GLuint vertex_array = 0;
+
     glGenVertexArrays(1, &vertex_array);
     glBindVertexArray(vertex_array);
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
+
     for (std::uint32_t n = 0; n < state.attributes; ++n) {
         const Attribute& a = state.attribute[n];
         const auto size = static_cast<GLint>(a.size);
+
         if ((a.flags & 2U) != 0) {
             glVertexAttribIPointer(a.index, size, a.type, 0, nullptr);
         } else {
             glVertexAttribPointer(a.index, size, a.type, (a.flags & 1U) != 0, 0, nullptr);
         }
+
         glVertexAttribDivisor(a.index, a.divisor);
         glEnableVertexAttribArray(a.index);
     }
+
     const GLsizei count = state.mode == kPoints ? 1 : state.mode == kLines ? 2 : 3;
+
     glDrawArrays(state.mode, 0, count);
     glBindVertexArray(0);
     glDeleteVertexArrays(1, &vertex_array);
@@ -893,6 +952,7 @@ void install(GetProcAddress get) {
         return std::string(got != nullptr ? got : "");
     };
     const std::string driver = text(GL_VENDOR) + '\n' + text(GL_RENDERER) + '\n' + text(GL_VERSION);
+
     s.file = cache_folder() / "gl_states"
              / std::format("{:016x}.bin", fnv1a(driver.data(), driver.size()));
     s.saved_at = std::chrono::steady_clock::now();
@@ -928,6 +988,7 @@ void warm() {
     const auto start = std::chrono::steady_clock::now();
     const int before = s.counts.warmed;
     std::unordered_map<std::uint64_t, GLuint> live;  // The programs built now, by their sources.
+
     for (const auto& [program, key] : s.programs) {
         live[key.name ^ (key.check * 0x9E3779B97F4A7C15ull)] = program;
     }
@@ -937,6 +998,7 @@ void warm() {
     GLuint buffer = 0;
     const Saved saved = save_state();
     const shader_variants::ReplayScope native_programs;
+
     s.replaying = true;
     glGenBuffers(1, &buffer);
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -948,6 +1010,7 @@ void warm() {
     for (const State& state : s.states) {
         const auto program =
             live.find(state.program_name ^ (state.program_check * 0x9E3779B97F4A7C15ull));
+
         if (program != live.end()) {
             warm_one(state, program->second, buffer);
         }

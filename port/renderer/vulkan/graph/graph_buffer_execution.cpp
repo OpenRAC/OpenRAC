@@ -20,9 +20,11 @@ void record_buffer_graph(
     const std::function<void(unsigned)>& record
 ) {
     namespace graph = renderer::graph;
+
     for (unsigned index = 0; index < plan.passes.size(); ++index) {
         const auto& pass = plan.passes[index];
         graph::BreadcrumbScope operation{"graph buffer pass", pass.name};
+
         for (const auto& transition : pass.barriers) {
             const auto& buffer =
                 std::get<graph::BufferDesc>(plan.resources.at(transition.resource).description);
@@ -41,11 +43,14 @@ void record_buffer_graph(
                 nullptr
             );
         }
+
         // Exports carry dependencies without authorizing native work.
         if (pass.kind == graph::PassKind::Work) {
             const graph::RecordingScope work(pass);
+
             record(index);
         }
+
         operation.complete();
     }
 }

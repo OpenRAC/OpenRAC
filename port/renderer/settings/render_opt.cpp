@@ -286,6 +286,7 @@ std::string_view trimmed(std::string_view text) {
     }
 
     const std::size_t last = text.find_last_not_of(kBlank);
+
     return text.substr(first, last - first + 1);
 }
 
@@ -320,6 +321,7 @@ public:
     // Returns whether `opt` is on: its switch, and for a lossy entry the effects detail.
     [[nodiscard]] bool enabled(Opt opt) const {
         const std::size_t n = index(opt);
+
         return m_on[n].load(std::memory_order_relaxed)
                && (m_forced[n].load(std::memory_order_relaxed)
                    || m_detail.load(std::memory_order_relaxed) <= kEntries[n].highest);
@@ -353,12 +355,13 @@ private:
     std::array<std::atomic<bool>, kOptCount> m_on{};      // Each entry's switch, by its place.
     std::array<std::atomic<bool>, kOptCount> m_forced{};  // set() switched it on: any detail.
     std::atomic<EffectsDetail> m_detail{EffectsDetail::High};
-    OffList m_environment;                            // OPENRAC_RENDER_OPT_OFF, parsed.
+    OffList m_environment;  // OPENRAC_RENDER_OPT_OFF, parsed.
 };
 
 // Returns the registry, made at the first call with the environment read.
 Registry& registry() {
     static Registry state(read_environment());
+
     return state;
 }
 
@@ -385,6 +388,7 @@ OffList parse_off_list(std::string_view text) {
     while (!text.empty()) {
         const std::size_t comma = text.find(',');
         const std::string_view item = trimmed(text.substr(0, comma));
+
         text = comma == std::string_view::npos ? std::string_view{} : text.substr(comma + 1);
 
         // Two commas in a row, or one at an end: nothing named.

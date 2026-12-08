@@ -78,6 +78,7 @@ bool DebugLines::prepare(std::string& error) {
         // NOLINTNEXTLINE(performance-no-int-to-ptr): GL takes a byte offset in this pointer argument.
         reinterpret_cast<const void*>(offsetof(DebugLineVertex, colour))
     );
+
     return true;
 }
 
@@ -99,6 +100,7 @@ bool DebugLines::draw(
     glBindVertexArray(m_vao);
     m_shader.use();
     const auto matrix = renderer::multiply(input.camera.projection, input.camera.view);
+
     glUniformMatrix4fv(m_shader.uniform("view_projection"), 1, GL_FALSE, matrix.data());
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -108,6 +110,7 @@ bool DebugLines::draw(
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     // Reversed depth separates faint hidden edges from opaque visible edges without changing world depth.
     const RasterBuffer geometry{m_buffer, m_vertices.size() * sizeof(DebugLineVertex)};
+
     raster_pass(
         "viewer debug lines",
         state.target,
@@ -126,6 +129,7 @@ bool DebugLines::draw(
     glDisable(GL_BLEND);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+
     return true;
 }
 

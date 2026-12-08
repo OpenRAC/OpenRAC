@@ -35,6 +35,7 @@ inline bool is_sdr(const VkSurfaceFormatKHR& f) {
 // The one format of each HDR kind the encode pass writes (GLSL's rgb10_a2 and rgba16f).
 inline bool is(const VkSurfaceFormatKHR& f, hdr::Output output) {
     using hdr::Output;
+
     switch (output) {
         case Output::Hdr10:
             return f.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT
@@ -47,6 +48,7 @@ inline bool is(const VkSurfaceFormatKHR& f, hdr::Output output) {
         case Output::Count:
             break;
     }
+
     return false;
 }
 
@@ -64,8 +66,10 @@ inline SurfaceChoice choose_surface_format(
 ) {
     using hdr::Output;
     namespace d = surface_format_detail;
+
     if (wanted != Output::Sdr) {
         const Output other = wanted == Output::Hdr10 ? Output::ScRgb : Output::Hdr10;
+
         for (const Output kind : {wanted, other}) {
             for (const VkSurfaceFormatKHR& f : formats) {
                 if (d::is(f, kind) && storage != nullptr && storage(user, f.format)) {
@@ -74,28 +78,33 @@ inline SurfaceChoice choose_surface_format(
             }
         }
     }
+
     for (const VkSurfaceFormatKHR& f : formats) {
         if (d::is_sdr(f)) {
             return {f, Output::Sdr};
         }
     }
+
     // Nothing known: the first SDR colour space offered, else the first format at all.
     for (const VkSurfaceFormatKHR& f : formats) {
         if (f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
             return {f, Output::Sdr};
         }
     }
+
     return {formats.front(), Output::Sdr};
 }
 
 // Whether the surface offers either HDR kind at all (for the settings' "not offered" line).
 inline bool offers_hdr(std::span<const VkSurfaceFormatKHR> formats) {
     namespace d = surface_format_detail;
+
     for (const VkSurfaceFormatKHR& f : formats) {
         if (d::is(f, hdr::Output::Hdr10) || d::is(f, hdr::Output::ScRgb)) {
             return true;
         }
     }
+
     return false;
 }
 

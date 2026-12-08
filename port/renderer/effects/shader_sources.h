@@ -10,6 +10,7 @@
 namespace openrac::renderer::effect_sources {
 inline std::string base_fragment(bool fixed) {
     std::string fragment(shaders::direct_frag);
+
     fragment.insert(
         fragment.find('\n') + 1,
         "#define OPENRAC_UPSCALED_TEXTURE_COLOURS 1\n#define OPENRAC_EFFECT_FOG 1\n"
@@ -55,6 +56,7 @@ inline std::string with_define(std::string source, std::string_view define) {
 
 inline std::string untextured() {
     std::string out(shaders::direct_frag);
+
     out.insert(out.find('\n') + 1, "#define OPENRAC_UPSCALED_TEXTURE_COLOURS 1\n");
     return out;
 }

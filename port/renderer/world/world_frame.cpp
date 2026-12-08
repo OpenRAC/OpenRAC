@@ -29,22 +29,26 @@ std::array<Vec3, 3> WorldCamera::vu_rows() const {
 Vec3 WorldCamera::to_camera(const Vec3& p) const {
     const Vec3 d{p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]};
     const auto rows = vu_rows();
+
     return {dot(rows[0], d), dot(rows[1], d), dot(rows[2], d)};
 }
 
 WorldCamera WorldCamera::from(const Camera& camera) {
     const Mat4& v = camera.view;
     WorldCamera c;
+
     c.eye = camera.position;
     // The view's rows are right, up and -forward (renderer/math.h look_along).
     c.left = {-v[0], -v[4], -v[8]};
     c.up = {v[1], v[5], v[9]};
     c.forward = {-v[2], -v[6], -v[10]};
     const Mat4& p = camera.projection;
+
     if (p[0] != 0.0f && p[5] != 0.0f) {
         c.tan_x = 1.0f / p[0];
         c.tan_y = 1.0f / p[5];
     }
+
     return c;
 }
 
@@ -62,6 +66,7 @@ Mat4 game_projection(float tan_x, float tan_y) {
     const double b = n * c_m / kUnits;
     const auto z_coefficient = static_cast<float>(-(2.0 * a * kDepthScale - 1.0));
     const auto z_constant = static_cast<float>(2.0 * b * kDepthScale);
+
     return {
         1.0f / tan_x,
         0,
@@ -84,9 +89,11 @@ Mat4 game_projection(float tan_x, float tan_y) {
 
 Camera game_camera(const Vec3& eye, const Vec3& forward, const Vec3& up, float tan_x, float tan_y) {
     Camera c;
+
     c.view = look_along(eye, forward, up);
     c.projection = game_projection(tan_x, tan_y);
     c.position = eye;
+
     return c;
 }
 

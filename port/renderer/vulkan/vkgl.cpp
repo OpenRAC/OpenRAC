@@ -79,32 +79,40 @@ void report_device_fault() {
     if (!g || g->device_fault_reported.test_and_set(std::memory_order_relaxed)) {
         return;
     }
+
     report_gpu_breadcrumbs();
+
     if (!g->device || !g->device_fault_enabled || !vkGetDeviceFaultInfoEXT) {
         diagnostic("GPU fault: cause unavailable (VK_EXT_device_fault unavailable)");
         return;
     }
+
     crash::failure_breadcrumb("Vulkan query device fault");
     std::array<VkDeviceFaultAddressInfoEXT, 8> addresses{};
     std::array<VkDeviceFaultVendorInfoEXT, 4> vendor{};
     VkDeviceFaultCountsEXT counts{VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
+
     counts.addressInfoCount = addresses.size();
     counts.vendorInfoCount = vendor.size();
     VkDeviceFaultInfoEXT info{VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT};
+
     info.pAddressInfos = addresses.data();
     info.pVendorInfos = vendor.data();
     const auto result = vkGetDeviceFaultInfoEXT(g->device, &counts, &info);
+
     if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
         diagnostic(
             std::format("GPU fault: cause unavailable (driver query failed: {})", int(result))
         );
         return;
     }
+
     const auto description = [](const auto& field) {
         const std::string_view bytes(field, sizeof(field));
         return bytes.substr(0, bytes.find('\0'));
     };
     const auto summary = description(info.description);
+
     diagnostic(
         std::format(
             "GPU fault: driver description: {}; {} address record(s), {} vendor record(s){}",
@@ -114,9 +122,11 @@ void report_device_fault() {
             result == VK_INCOMPLETE ? " (partial details)" : ""
         )
     );
+
     for (std::size_t i = 0; i < std::min<std::size_t>(counts.addressInfoCount, addresses.size());
          ++i) {
         const auto& address = addresses[i];
+
         diagnostic(
             std::format(
                 "GPU fault address: {} (type {}), reported {:#x}, precision {:#x}",
@@ -127,8 +137,10 @@ void report_device_fault() {
             )
         );
     }
+
     for (std::size_t i = 0; i < std::min<std::size_t>(counts.vendorInfoCount, vendor.size()); ++i) {
         const auto& entry = vendor[i];
+
         diagnostic(
             std::format(
                 "GPU fault vendor: {}, code {:#x}, data {:#x}",
@@ -146,7 +158,9 @@ bool check(VkResult result, const char* what) {
     if (result == VK_SUCCESS) {
         return true;
     }
+
     const char* name = "VkResult";
+
     switch (result) {
         case VK_ERROR_DEVICE_LOST:
             name = "VK_ERROR_DEVICE_LOST";
@@ -172,13 +186,17 @@ bool check(VkResult result, const char* what) {
         default:
             break;
     }
+
     const auto message = std::format("Vulkan {}: {} ({})", what, name, int(result));
+
     crash::failure_breadcrumb(message);
     crash::note_vulkan(message);
     log::error("{}", message);
+
     if (result == VK_ERROR_DEVICE_LOST) {
         report_device_fault();
     }
+
     return false;
 }
 
@@ -188,8 +206,10 @@ using namespace detail;
 
 BulkTextureUpload::BulkTextureUpload(std::size_t estimated_bytes) {
     static const bool disabled = env::flag(env::Var::VkBulkTextureUploadOff);
+
     m_enabled =
         g && !disabled && estimated_bytes > kBulkTextureBatchBytes && !g->bulk_texture_upload;
+
     if (m_enabled) {
         g->bulk_texture_upload = true;
     }
@@ -215,6 +235,7 @@ bool SDLCALL on_event(void*, SDL_Event* event) {
     if (g != nullptr && event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
         g->surface_lost = true;
     }
+
     return true;
 }
 
@@ -224,7 +245,9 @@ bool guess_tile_based(std::uint32_t vendor) {
     if (const auto chosen = env::value(env::Var::TileBased)) {
         return *chosen == "1";
     }
+
     constexpr std::array<std::uint32_t, 4> kTiled = {0x13B5, 0x5143, 0x106B, 0x1010};
+
     return std::find(kTiled.begin(), kTiled.end(), vendor) != kTiled.end();
 }
 
@@ -250,7 +273,9 @@ bool guess_pass_tape(std::uint32_t vendor, std::string_view name) {
     constexpr int kFirstSecondaryLrz = 650;
     int model = 0;
     const char* digits = name.data() + at + kAdreno.size();
+
     std::from_chars(digits, name.data() + name.size(), model);
+
     return model > 0 && model < kFirstSecondaryLrz;
 }
 
@@ -285,7 +310,9 @@ bool open(const Config& config, std::string& error) {
         error = "a Vulkan context is open already";
         return false;
     }
+
     const crash::BreadcrumbScope breadcrumbs(-1);
+
     crash::breadcrumb("Vulkan loader");
     const VkResult loaded =
         config.get_instance_proc_addr != nullptr
@@ -294,10 +321,12 @@ bool open(const Config& config, std::string& error) {
                ),
                VK_SUCCESS)
             : volkInitialize();
+
     if (!check(loaded, "initialize loader")) {
         error = "no Vulkan loader on this system";
         return false;
     }
+
     g = new Context();
     g->window = config.window;
     g->compile_missing_shaders = config.compile_missing_shaders;
@@ -306,42 +335,53 @@ bool open(const Config& config, std::string& error) {
                             && layer_available("VK_LAYER_KHRONOS_validation");
     crash::breadcrumb("Vulkan instance");
     bool ok = make_instance(config, validation, error);
+
     if (ok && config.window != nullptr) {
         ok = make_surface(config.window, error);
     }
+
     int width = config.width, height = config.height;
+
     if (ok && config.window != nullptr) {
         SDL_GetWindowSizeInPixels(config.window, &width, &height);
     }
+
     const auto create_device_and_frames = [&] {
         crash::breadcrumb("Vulkan device and frame slots");
         ok = ok && pick_device(error) && make_device(error) && make_frames()
              && begin_initial_frame(width, height, error);
+
         if (ok && config.window != nullptr && !make_swapchain()) {
             // Minimised at the start: the swapchain comes with the first frame shown.
             g->swapchain_stale = true;
         }
+
         if (!ok) {
             destroy_all();
         }
     };
+
     if (ok && config.device_work != nullptr) {
         config.device_work(create_device_and_frames);
     } else {
         create_device_and_frames();
     }
+
     if (!ok) {
         delete g;
         g = nullptr;
         return false;
     }
+
     describe_device();
     g->tile_based = guess_tile_based(g->properties.vendorID);
     g->pass_tape = guess_pass_tape(g->properties.vendorID, g->properties.deviceName);
     g->split_pass_timing = env::flag(env::Var::GpuPassTiming);
+
     if (g->timestamp_bits) {
         stats::set_gpu_hooks({timing_begin, timing_end, nullptr});
     }
+
     // GL's defaults that are not zero.
     g->state.viewport[2] = g->state.scissor[2] = g->default_width;
     g->state.viewport[3] = g->state.scissor[3] = g->default_height;
@@ -373,6 +413,7 @@ bool open(const Config& config, std::string& error) {
             g->default_height
         )
     );
+
     return true;
 }
 
@@ -396,9 +437,11 @@ bool gpu_driven_active() {
     if (!active() || !g->features.drawIndirectFirstInstance) {
         return false;
     }
+
     static const bool& off = stats::probe(
         "OPENRAC_GPU_DRIVEN_OFF", "Reference: CPU instance visibility and direct mesh draws"
     );
+
     return !off && gpu_make_engine();
 }
 
@@ -410,6 +453,7 @@ std::uint64_t gpu_instance_recording() {
     }
 
     prepare_frame();
+
     return g->recording;
 }
 
@@ -431,6 +475,7 @@ void indexed_viewports(std::span<const std::array<int, 4>> rectangles) {
         && !indexed_viewports_supported(static_cast<unsigned>(rectangles.size()))) {
         throw std::runtime_error("indexed viewports unavailable");
     }
+
     gpu_flush_draws();
     g->indexed_viewports.assign(rectangles.begin(), rectangles.end());
     g->bound_pipeline = VK_NULL_HANDLE;
@@ -444,6 +489,7 @@ renderer::GpuInstanceBatch gpu_instances(
     if (view.plane_count > 6) {
         throw std::runtime_error("invalid GPU culling plane count");
     }
+
     return gpu_make_batch(source, bounds, view);
 }
 
@@ -483,6 +529,7 @@ bool draw_indexed_indirect(unsigned arguments, unsigned index_count) {
         0,
         arguments
     );
+
     return true;
 }
 
@@ -513,6 +560,7 @@ GpuMaterialCounters gpu_material_counters() {
 void report_measures() {
     const auto& current = g->submission;
     const auto& previous = g->reported_submission;
+
     stats::gauge(
         "vk_buffer_zero_fill_bytes",
         double(current.buffer_zero_fill_bytes - previous.buffer_zero_fill_bytes)
@@ -536,6 +584,7 @@ void report_measures() {
     );
     g->reported_submission = current;
     Measures& m = g->measures;
+
     stats::gauge("vk_draws", static_cast<double>(m.draws));
     stats::gauge("vk_draw_api_calls", double(m.native_draws));
     stats::gauge("vk_material_draws", double(g->material_draws));
@@ -558,11 +607,13 @@ void report_measures() {
          "dynamic",
          "arguments",
          "material_gap"};
+
     for (std::size_t i = 0; i < g->gpu.batch_breaks.size(); ++i) {
         stats::gauge(
             std::string("vk_gpu_batch_break_") + break_names[i], double(g->gpu.batch_breaks[i])
         );
     }
+
     g->gpu.batch_breaks.fill(0);
     stats::gauge("vk_gpu_completed_recording", double(g->gpu.completed.recording));
     stats::gauge("vk_gpu_completed_draws", double(g->gpu.completed.draws));
@@ -581,31 +632,41 @@ void report_measures() {
     stats::gauge("vk_present_ms", m.present_s * 1000.0);
     stats::gauge("vk_wait_ms", m.wait_s * 1000.0);
     static const bool scratch_stats = env::flag(env::Var::VkSurfaceScratchStats);
+
     if (scratch_stats) {
         const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+
         vmaGetMemoryProperties(g->allocator, &memory);
         std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+
         vmaGetHeapBudgets(g->allocator, budgets.data());
         VkDeviceSize allocated = 0;
+
         for (unsigned heap = 0; heap < memory->memoryHeapCount; ++heap) {
             if (memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
                 allocated += budgets[heap].statistics.allocationBytes;
             }
         }
+
         stats::gauge("vk device local allocation bytes", double(allocated));
         VkDeviceSize ring = 0;
         VkDeviceSize bulk_staging = 0;
+
         for (const auto& slot : g->frames) {
             bulk_staging += slot.bulk_texture_staging.size;
+
             for (const auto& chunk : slot.chunks) {
                 VmaAllocationInfo allocation{};
+
                 vmaGetAllocationInfo(g->allocator, chunk.allocation, &allocation);
                 const auto heap = memory->memoryTypes[allocation.memoryType].heapIndex;
+
                 if (memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
                     ring += allocation.size;
                 }
             }
         }
+
         stats::gauge("vk device local upload ring bytes", double(ring));
         stats::gauge("vk bulk texture staging bytes", double(bulk_staging));
         stats::gauge("vk upload ring allocations", m.ring_allocations);
@@ -617,6 +678,7 @@ void report_measures() {
         stats::gauge("surface scratch overlap fallbacks", m.scratch_overlaps);
         stats::gauge("surface scratch allocations", m.scratch_allocations);
     }
+
     m = Measures{};
 }
 
@@ -624,18 +686,23 @@ SubmissionCounters submission_counters() {
     if (!g) {
         return {};
     }
+
     auto counters = g->submission;
+
     counters.validation_errors = g->validation_errors.load();
     counters.pipeline_compile_s = g->pipeline_compile_s.load(std::memory_order_relaxed);
     counters.pipeline_creation_calls = g->pipeline_creation_calls.load(std::memory_order_relaxed);
+
     return counters;
 }
 
 void present() {
     int width = 0, height = 0;
+
     if (active() && g->window != nullptr) {
         SDL_GetWindowSizeInPixels(g->window, &width, &height);
     }
+
     present(width, height);
 }
 
@@ -643,25 +710,32 @@ void present(int width, int height) {
     if (!active()) {
         return;
     }
+
     const Clock::time_point start = Clock::now();
+
     g->drawable_width = width;
     g->drawable_height = height;
     queue_after_previous();
     const bool shown = g->window != nullptr && width > 0 && height > 0 && present_to_screen();
+
     if (!shown) {
         submit(VK_NULL_HANDLE, VK_NULL_HANDLE, false);
     }
+
     finish_frame_capture();
     g->measures.present_s += seconds_since(start);
     report_measures();
     publish_counters();
     advance();
+
     // A window of another size: the default framebuffer follows, as a GL window's does; and
     // in half floats from when HDR is shown, in 8 bits from when it no longer is.
     if (g->window != nullptr) {
         const bool want_float = g->hdr.shown != hdr::Output::Sdr;
+
         const bool is_float =
             g->default_colour && g->default_colour->format == VK_FORMAT_R16G16B16A16_SFLOAT;
+
         if (width > 0 && height > 0
             && (width != g->default_width || height != g->default_height
                 || want_float != is_float)) {
@@ -677,13 +751,18 @@ int set_swap_interval(int interval) {
     if (!active()) {
         return interval;
     }
+
     g->interval = interval;
     g->swapchain_stale = true;
+
     if (g->surface == VK_NULL_HANDLE) {
         return interval;
     }
+
     const VkPresentModeKHR mode = present_mode();
+
     g->shows_at_once = mode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+
     return mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? -1 : mode == VK_PRESENT_MODE_FIFO_KHR ? 1 : 0;
 }
 
@@ -695,6 +774,7 @@ void set_low_latency(bool on) {
     if (!active() || g->low_latency == on) {
         return;
     }
+
     g->low_latency = on;
     g->latency = {};  // the times are measured again from the first low-latency frame
     g->swapchain_stale = true;
@@ -714,17 +794,23 @@ double latency_sleep(std::chrono::steady_clock::time_point limit) {
     if (!latency_frame()) {
         return 0.0;
     }
+
     const double delay = g->latency.sleep.delay();
     const Clock::time_point start = Clock::now();
+
     const Clock::time_point until = std::min(
         limit,
         start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(delay))
     );
+
     if (delay <= 0.0 || until <= start) {
         return 0.0;
     }
+
     const stats::Scope sleep("latency sleep");
+
     precise_wait::until(until);
+
     return seconds_since(start);
 }
 
@@ -732,6 +818,7 @@ void latency_begin(double slept) {
     if (!latency_frame()) {
         return;
     }
+
     g->latency.began = Clock::now();
     g->latency.marked = true;
     g->latency.slept = slept;
@@ -740,16 +827,19 @@ void latency_begin(double slept) {
 
 const std::string& device_name() {
     static const std::string none;
+
     return g != nullptr ? g->device_name : none;
 }
 
 const std::string& driver_version() {
     static const std::string none;
+
     return g != nullptr ? g->driver_version : none;
 }
 
 const std::string& api_version() {
     static const std::string none;
+
     return g != nullptr ? g->api_version : none;
 }
 

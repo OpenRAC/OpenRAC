@@ -85,6 +85,7 @@ public:
         }
 
         m_at += bytes;
+
         return value;
     }
 
@@ -110,12 +111,14 @@ public:
             m_in.begin() + static_cast<std::ptrdiff_t>(m_at + count)
         );
         m_at += count;
+
         return out;
     }
 
     // Reads a text after its count.
     std::string text() {
         const std::vector<char> raw = bytes();
+
         return std::string(raw.begin(), raw.end());
     }
 
@@ -174,9 +177,11 @@ void write_block(Writer& out, const ProgramBlock& block) {
 // Reads what write_block wrote.
 ProgramBlock read_block(Reader& in) {
     ProgramBlock block;
+
     block.name = in.text();
     block.binding = in.i32();
     block.size = in.i32();
+
     return block;
 }
 
@@ -184,6 +189,7 @@ ProgramBlock read_block(Reader& in) {
 
 std::vector<char> encode_program(const CompiledProgram& program) {
     Writer out;
+
     out.words(program.vertex);
     out.words(program.fragment);
     out.words(program.compute);
@@ -232,6 +238,7 @@ std::vector<char> encode_program(const CompiledProgram& program) {
 
 bool decode_program(std::span<const char> bytes, CompiledProgram& program) {
     Reader in(bytes);
+
     program = CompiledProgram{};
     program.vertex = in.words();
     program.fragment = in.words();
@@ -304,6 +311,7 @@ SavedSpirvCache read_spirv_cache(const std::filesystem::path& path, std::string_
     }
 
     SavedSpirvCache saved{CacheFileState::Intact, {}};
+
     saved.entries.resize(in.count());
 
     // Each entry.
@@ -329,6 +337,7 @@ bool write_spirv_cache(
     std::string& error
 ) {
     Writer out;
+
     out.u32(kSpirvCacheFormat);
     out.bytes(compiler);
     out.u32(entries.size());
@@ -342,6 +351,7 @@ bool write_spirv_cache(
     }
 
     const std::vector<char> data = out.take();
+
     return write_cache_file(path, kMagic, data, error);
 }
 
@@ -372,6 +382,7 @@ CacheFileState SpirvCache::open(const std::filesystem::path& path, std::string c
 
     // A damaged or stale file is replaced at close even if nothing is added.
     m_changed = saved.state == CacheFileState::Damaged;
+
     return saved.state;
 }
 
@@ -419,6 +430,7 @@ bool SpirvCache::save(std::string& error) {
     }
 
     m_changed = false;
+
     return write_spirv_cache(m_path, m_compiler, m_entries, error);
 }
 

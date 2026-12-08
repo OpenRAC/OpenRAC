@@ -164,7 +164,7 @@ struct BufferDesc {
     ResourceKey key;         // Shared by aliases of this allocation.
     std::uint64_t size = 0;  // Allocation size in bytes.
     State initial{Stage::None, Access::None, Layout::Buffer};  // Prior GPU access.
-    bool defined = false;  // Whether every byte contains valid data.
+    bool defined = false;                // Whether every byte contains valid data.
     BufferKind kind = BufferKind::Data;  // Fixed allocation role, independent of execution stage.
     bool operator==(const BufferDesc&) const = default;
 };
@@ -222,7 +222,9 @@ struct ResourceRemap {
         if (!source_owner || handle.owner != source_owner || handle.index >= indices.size()) {
             return false;
         }
+
         handle = {indices[handle.index], destination_owner};
+
         return true;
     }
 
@@ -239,10 +241,10 @@ void shader_read_export(Pass& destination, const Pass& source, Stage stages);
 using Range = std::variant<ImageRange, BufferRange>;
 
 struct Barrier {
-    unsigned resource = 0;  // Canonical resource index in Plan::resources.
-    Range range;            // Exact overlapping subresources or bytes.
-    State before;           // Includes all prior overlapping readers.
-    State after;            // State required by the next use.
+    unsigned resource = 0;     // Canonical resource index in Plan::resources.
+    Range range;               // Exact overlapping subresources or bytes.
+    State before;              // Includes all prior overlapping readers.
+    State after;               // State required by the next use.
     bool from_import = false;  // No earlier use in this plan touched the range.
 };
 

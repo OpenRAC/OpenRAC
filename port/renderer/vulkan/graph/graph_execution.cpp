@@ -39,12 +39,15 @@ Result<void> validate_coupled_layouts(
         for (std::size_t index = 0; index < pass.images.size(); ++index) {
             const auto& use = pass.images[index];
             const auto& image = *bindings[use.image.index].image;
+
             if (!detail::has_stencil(image.format)) {
                 continue;
             }
+
             for (const auto& previous : std::span(pass.images).first(index)) {
                 const auto& a = previous.range;
                 const auto& b = use.range;
+
                 if (previous.image == use.image && previous.state.layout != use.state.layout
                     && a.first_mip < b.first_mip + b.mip_count
                     && b.first_mip < a.first_mip + a.mip_count
@@ -55,6 +58,7 @@ Result<void> validate_coupled_layouts(
             }
         }
     }
+
     return {};
 }
 }  // namespace
@@ -62,21 +66,25 @@ Result<void> validate_coupled_layouts(
 std::array<std::unique_ptr<GraphExecution::Recording>, GraphExecution::Recording::kSpareCount>&
 GraphExecution::Recording::spares() {
     thread_local std::array<std::unique_ptr<Recording>, kSpareCount> recordings;
+
     return recordings;
 }
 
 GraphExecution::GraphExecution(std::source_location site) {
     auto& spares = Recording::spares();
+
     // Builders from different call sites often have very different pass and binding capacities.
     const auto spare = std::ranges::find_if(spares, [site](const auto& recording) {
         return recording && recording->site.line() == site.line()
                && recording->site.column() == site.column()
                && std::string_view(recording->site.file_name()) == site.file_name();
     });
+
     if (spare != spares.end()) {
         m_recording = std::move(*spare);
         return;
     }
+
     m_recording = std::make_unique<Recording>();
     m_recording->site = site;
 }
@@ -85,10 +93,13 @@ GraphExecution::~GraphExecution() {
     if (!m_recording || !reusable_recording(m_recording->graph)) {
         return;
     }
+
     auto& spares = Recording::spares();
+
     const auto spare =
         std::ranges::find_if(spares, [](const auto& recording) { return !recording; });
     m_recording->reset();
+
     if (spare == spares.end()) {
         std::rotate(spares.begin(), spares.begin() + 1, spares.end());
         spares.back() = std::move(m_recording);
@@ -119,6 +130,7 @@ void GraphExecution::add_pass(graph::Pass pass) {
     if (m_recording->executed) {
         throw std::logic_error("cannot append to an executed graph");
     }
+
     m_recording->graph.add_pass(std::move(pass));
 }
 
@@ -126,25 +138,34 @@ Result<void> GraphExecution::add_pass(graph::Pass pass, graph::CommandBuffer com
     if (m_recording->executed || commands.commands().empty()) {
         return unexpected(Error{pass.name + ": cannot attach an empty or late command buffer"});
     }
+
     if (auto owned = m_recording->graph.validate_handles(pass); !owned) {
         return owned;
     }
+
     auto valid = commands.validate(pass);
+
     if (!valid) {
         return valid;
     }
+
     auto bindings = validate_commands(commands);
+
     if (!bindings) {
         return bindings;
     }
+
     const auto index = static_cast<unsigned>(m_recording->graph.passes().size());
+
     m_recording->packets.push_back({index, std::move(commands)});
+
     try {
         add_pass(std::move(pass));
     } catch (...) {
         m_recording->packets.pop_back();
         throw;
     }
+
     return {};
 }
 
@@ -152,19 +173,25 @@ Result<void> GraphExecution::add_dispatch_pass(graph::Pass pass, detail::Prepare
     if (auto owned = m_recording->graph.validate_handles(pass); !owned) {
         return owned;
     }
+
     auto valid = graph::validate_pipeline_command(pass, packet.command);
+
     if (!valid) {
         return valid;
     }
+
     // Surface preparation validated the immutable descriptors against this same pass.
     const auto index = static_cast<unsigned>(m_recording->graph.passes().size());
+
     m_recording->packets.push_back({index, std::move(packet)});
+
     try {
         add_pass(std::move(pass));
     } catch (...) {
         m_recording->packets.pop_back();
         throw;
     }
+
     return {};
 }
 
@@ -182,13 +209,16 @@ Result<void> GraphExecution::record_work(
         main_stream ? VK_NULL_HANDLE : m_recording->target
     };
     const auto* work = m_recording->work_at(index);
+
     if (const auto* commands = std::get_if<graph::CommandBuffer>(work)) {
         const auto recorded = execute(*commands);
+
         if (!recorded) {
             return recorded;
         }
     } else {
         const auto* dispatch = std::get_if<detail::PreparedDispatch>(work);
+
         if (!dispatch) {
             try {
                 record(index);
@@ -199,14 +229,17 @@ Result<void> GraphExecution::record_work(
             }
         } else {
             const stats::Scope timing(pass.name, stats::kGpu);
+
             record_prepared_dispatch(*dispatch);
         }
+
         // A deferred indirect batch belongs to this pass, even if the next pass
         // retains the same attachments and does not end rendering.
         if (main_stream) {
             gpu_flush_draws();
         }
     }
+
     return {};
 }
 
@@ -217,6 +250,7 @@ Result<void> GraphExecution::record_plan(
     using namespace detail;
     const profiling::Zone timing("Record graph plan");
     const bool main_stream = m_recording->command() == frame().main;
+
     // Finish any batch queued by the enclosing draw before entering a nested pass.
     // Its commands belong to the enclosing scope and must precede the new plan's barriers.
     if (main_stream && std::ranges::any_of(plan.passes, [](const auto& pass) {
@@ -224,47 +258,62 @@ Result<void> GraphExecution::record_plan(
         })) {
         gpu_flush_draws();
     }
+
     // Barriers retain imported images even if a later callback throws before binding descriptors.
     for (std::size_t index = 0; index < m_recording->bindings.size(); ++index) {
         const auto& image = m_recording->bindings[index].image;
+
         if (!image || !plan.resources[index].first) {
             continue;
         }
+
         // Upload-only images can stay on the upload stream until the main stream uses them.
         if (main_stream) {
             image->touched = g->recording;
         }
+
         frame().lifetime.retain(image);
     }
 
     // Legacy attachment recording may remain active between declared graphics passes.
     bool entry = true;
+
     for (unsigned index = 0; index < plan.passes.size(); ++index) {
         const auto& pass = plan.passes[index];
+
         if (pass.culled) {
             continue;
         }
+
         const profiling::Zone pass_timing(pass.name);
+
         graph::BreadcrumbScope operation{
             pass.kind == graph::PassKind::Work ? "graph pass" : "graph export", pass.name
         };
+
         if (pass.kind == graph::PassKind::Work && g->gpu_breadcrumbs) {
             record_gpu_breadcrumb(frame().main, pass.name, false);
         }
+
         const auto event = capture_graph_pass(plan, index, entry);
+
         entry = false;
         const auto& declared = m_recording->graph.passes()[index];
         const auto& images = declared.images;
+
         for (const auto& use : images) {
             auto& binding = m_recording->bindings[use.image.index];
+
             if (std::exchange(binding.discard_image, false)) {
                 // Finish deferred stores before discarding at the image's first use.
                 if (main_stream) {
                     end_rendering_for(binding.image.get());
                 }
+
                 discard_image_contents(*binding.image, whole_image(*binding.image));
             }
         }
+
         m_recording->enter(pass);
         const auto track_accesses = [&](bool completed) {
             for (const auto& use : images) {
@@ -273,14 +322,17 @@ Result<void> GraphExecution::record_plan(
                 );
             }
         };
+
         if (coupled_layouts) {
             for (const auto& use : images) {
                 auto& image = *m_recording->bindings[use.image.index].image;
+
                 if (has_stencil(image.format)
                     && !image_has_layout(image, use.range, layout_of(use.state.layout))) {
                     if (main_stream) {
                         end_rendering();
                     }
+
                     record_coupled_image_layout(m_recording->command(), image, use);
                 }
             }
@@ -294,16 +346,20 @@ Result<void> GraphExecution::record_plan(
                 })) {
                 note_buffer_write();
             }
+
             if (!g->buffer_visibility.empty()) {
                 for (const auto& use : declared.buffers) {
                     if (use.state.access != graph::Access::Read) {
                         const auto buffer = m_recording->bindings[use.buffer.index].buffer.buffer;
+
                         invalidate_graph_buffer_reads(buffer, use.range);
                     }
                 }
             }
+
             Result<void> recorded;
             const auto image_work = NativeCommandEncoder::image_work_count();
+
             const auto invalidate_failed_writes = [&] {
                 // Rejected operations can emit barriers before validation fails. Only work
                 // that could have written an image invalidates the declared outputs.
@@ -311,26 +367,31 @@ Result<void> GraphExecution::record_plan(
                     track_accesses(false);
                 }
             };
+
             try {
                 recorded = record_work(index, pass, record);
             } catch (...) {
                 invalidate_failed_writes();
                 throw;
             }
+
             if (!recorded) {
                 invalidate_failed_writes();
                 abort_frame_capture(recorded.error().message);
                 return recorded;
             }
+
             if (g->gpu_breadcrumbs) {
                 record_gpu_breadcrumb(frame().main, pass.name, true);
             }
         }
+
         // A compatible read may have no barrier, but still participates in the next scope's hazards.
         track_accesses(true);
         complete_graph_pass(plan, index, event);
         operation.complete();
     }
+
     return {};
 }
 
@@ -352,9 +413,11 @@ Result<void> GraphExecution::run(
     // Surface preparation freezes compute bindings now and executes only after the shared compile.
     if (m_recording->target == VK_NULL_HANDLE && detail::collecting_surface_chain()) {
         auto collected = detail::collect_surface_graph(*this, record, detail::SurfaceWork::Compute);
+
         if (collected) {
             operation.complete();
         }
+
         return collected;
     }
 
@@ -362,29 +425,35 @@ Result<void> GraphExecution::run(
         // All callbacks and barriers belong to one active renderer context.
         const bool backend_recording =
             g && g->device != VK_NULL_HANDLE && m_recording->target != VK_NULL_HANDLE;
+
         if (!g || (!g->open && !backend_recording)
             || (!record && m_recording->needs_callback(&plan))) {
             return unexpected(
                 Error{"graph execution requires an active context and work for every pass"}
             );
         }
+
         if (!m_recording->transient_images.empty()
             && (record || m_recording->target != VK_NULL_HANDLE)) {
             return unexpected(
                 Error{"transient images require an owned main-stream transfer graph"}
             );
         }
+
         const bool coupled_layouts =
             std::ranges::any_of(m_recording->bindings, [](const auto& binding) {
                 return binding.image && has_stencil(binding.image->format);
             });
+
         if (coupled_layouts) {
             const auto layouts =
                 validate_coupled_layouts(m_recording->graph.passes(), m_recording->bindings);
+
             if (!layouts) {
                 return layouts;
             }
         }
+
         // Backend errors stay inside this module and are returned to the provider as diagnostics.
         try {
             if (!m_recording->transient_images.empty()) {
@@ -392,18 +461,22 @@ Result<void> GraphExecution::run(
                     return allocated;
                 }
             }
+
             if (plan.culled_passes != 0 && plan.culled_passes == plan.passes.size()) {
                 m_recording->executed = true;
                 operation.complete();
                 return {};
             }
+
             prepare_frame();
             m_recording->executed = true;
 
             auto recorded = record_plan(plan, record, coupled_layouts);
+
             if (recorded) {
                 operation.complete();
             }
+
             return recorded;
         } catch (const RecordingFailure& failure) {
             abort_frame_capture(failure.what());
@@ -419,6 +492,7 @@ Result<void> GraphExecution::run(
 
     const auto& builder = m_recording->graph;
     const auto retention = frame_capture_retention();
+
     // Leave transient upload ranges and diagnostic captures outside the recurring draw cache.
     if (imports && g && g->open && retention == graph::DeclarationRetention::Discard
         && (m_recording->target == VK_NULL_HANDLE || m_recording->target == frame().main)
@@ -426,34 +500,42 @@ Result<void> GraphExecution::run(
         if (!m_recording->cache) {
             m_recording->cache.emplace(8);
         }
+
         // This recording owns the cache throughout execution, including nested callbacks.
         const auto compiled = m_recording->cache->compile_borrowed(builder, *imports);
+
         if (!compiled) {
             return unexpected(compiled.error());
         }
+
         return execute_plan(**compiled);
     }
 
     const auto compiled = builder.compile_into(m_recording->compiled, retention);
+
     if (!compiled) {
         return unexpected(compiled.error());
     }
+
     return execute_plan(m_recording->compiled);
 }
 
 const GraphExecution::Recording::Work* GraphExecution::Recording::work_at(unsigned index) const {
     const auto found = std::ranges::lower_bound(packets, index, {}, &Packet::index);
+
     return found != packets.end() && found->index == index ? &found->work : nullptr;
 }
 
 bool GraphExecution::Recording::needs_callback(const graph::Plan* plan) const {
     const auto passes = graph.passes();
+
     for (unsigned index = 0; index < passes.size(); ++index) {
         if (passes[index].kind == graph::PassKind::Work && (!plan || !plan->passes[index].culled)
             && !work_at(index)) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -464,6 +546,7 @@ Result<void> GraphExecution::run_prepared(
     if (detail::collecting_surface_chain()) {
         return detail::collect_surface_graph(*this, record, detail::SurfaceWork::Prepared);
     }
+
     return run(record, imports);
 }
 
@@ -471,9 +554,11 @@ Result<void> GraphExecution::run_prepared(const std::function<void()>& record) {
     if (detail::collecting_surface_chain()) {
         return detail::collect_surface_graph(*this, record, detail::SurfaceWork::Prepared);
     }
+
     if (!record) {
         return run();
     }
+
     return run([&record](unsigned) { record(); });
 }
 
@@ -482,6 +567,7 @@ Result<void> GraphExecution::run_raster(const std::function<void(unsigned)>& rec
     if (detail::collecting_surface_chain()) {
         return detail::collect_surface_graph(*this, record, detail::SurfaceWork::Raster);
     }
+
     return run(record);
 }
 
@@ -490,15 +576,18 @@ Result<void> GraphExecution::run_ordered(const std::function<void()>& record) {
     if (detail::collecting_surface_chain()) {
         return detail::collect_surface_graph(*this, record, detail::SurfaceWork::Ordered);
     }
+
     if (!record) {
         return run();
     }
+
     return run([&record](unsigned) { record(); });
 }
 
 void GraphExecution::Recording::enter(const graph::PlannedPass& pass) {
     using namespace detail;
     const bool main_stream = target == VK_NULL_HANDLE || target == frame().main;
+
     const auto already_visible = [&](const graph::Barrier& barrier) {
         return main_stream && !g->buffer_visibility.empty()
                && std::holds_alternative<graph::BufferRange>(barrier.range)
@@ -516,19 +605,24 @@ void GraphExecution::Recording::enter(const graph::PlannedPass& pass) {
                    || image.get() == g->rendering_target.depth);
     };
     const bool stale = main_stream && trusted_reads && !buffer_writes_visible();
+
     if (!stale && !(main_stream && pass.separate)
         && std::all_of(pass.barriers.begin(), pass.barriers.end(), [&](const auto& barrier) {
                return continues(barrier) || already_visible(barrier);
            })) {
         return;
     }
+
     const profiling::Zone timing("Record graph barriers");
+
     // Independent uploads/readbacks do not interrupt an open main-stream pass.
     if (main_stream) {
         end_rendering(PassEnd::Graph);
     }
+
     const auto command = this->command();
     GraphBarrierBatch batch(command);
+
     if (main_stream
         && (stale
             || (!buffer_writes_visible()
@@ -551,6 +645,7 @@ void GraphExecution::Recording::enter(const graph::PlannedPass& pass) {
                 // The graph sees undefined contents at each logical first use. The backing image
                 // must finish its previous transfer accesses before the next lifetime writes it.
                 auto handoff = transition;
+
                 handoff.before = imported_state(binding.image->layout).value();
                 handoff.before.access = graph::Access::ReadWrite;
                 record_graph_image_barrier(command, handoff, *binding.image, 0, &batch);

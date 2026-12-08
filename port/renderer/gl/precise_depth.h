@@ -28,9 +28,11 @@ bool precise_depth();
 // between 1 and 2.
 inline Mat4 zero_to_one(const Mat4& projection) {
     Mat4 out = projection;
+
     for (int column = 0; column < 4; ++column) {
         out[column * 4 + 2] = 0.5f * (projection[column * 4 + 2] + projection[column * 4 + 3]);
     }
+
     return out;
 }
 

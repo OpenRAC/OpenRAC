@@ -36,7 +36,10 @@ namespace backend {
 // Records complete colour/depth snapshot copies or resolves; callbacks receive false for colour,
 // true for depth.
 [[nodiscard]] Result<void> record_colour_snapshot(
-    unsigned source, unsigned destination, int samples, const std::function<void(bool)>& record,
+    unsigned source,
+    unsigned destination,
+    int samples,
+    const std::function<void(bool)>& record,
     SnapshotAttachments attachments
 );
 }  // namespace backend

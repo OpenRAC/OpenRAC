@@ -68,7 +68,9 @@ struct WorldConstants {
 
 // RAC1 (NTSC-U as read by ReRAC; the PAL executable is assumed to set the
 // same values, not checked).
-inline constexpr WorldConstants kRac1Constants{720.0f, 500.0f, 16.0f, 500, 512000.0f, 500 << 12, 24.0f};
+inline constexpr WorldConstants kRac1Constants{
+    720.0f, 500.0f, 16.0f, 500, 512000.0f, 500 << 12, 24.0f
+};
 
 // An object's load-time occlusion word (tfrags, ties, mobys): the high byte
 // selects a byte of the frame's 1,024-bit visibility mask, the low byte the
@@ -87,6 +89,7 @@ struct OcclusionBits {
         if (mask.empty()) {
             return true;
         }
+
         return byte() < mask.size() && (mask[byte()] & bits()) != 0;
     }
 };
@@ -172,9 +175,9 @@ struct TfragBatch {
 
 // What TfragProc reads of one tfrag.
 struct TfragCull {
-    std::array<float, 4> sphere{};                    // centre and radius, integer units
-    std::array<std::array<float, 3>, 8> corners{};    // the clip box, integer units
-    bool base_only = false;                           // header flag: always LOD 2
+    std::array<float, 4> sphere{};                  // centre and radius, integer units
+    std::array<std::array<float, 3>, 8> corners{};  // the clip box, integer units
+    bool base_only = false;                         // header flag: always LOD 2
     OcclusionBits occlusion;
 };
 
@@ -194,7 +197,7 @@ struct TfragDrawData {
 
 struct TieVertex {
     std::array<float, 3> position{};  // class space, game units (position x scale / 1024)
-    std::array<float, 3> delta{};     // morph delta, same units (fat vertices: position + k * delta)
+    std::array<float, 3> delta{};  // morph delta, same units (fat vertices: position + k * delta)
     float s = 0.0f;
     float t = 0.0f;
     std::uint8_t slot = 0;  // light slot 0..63 of the instance's colour table
@@ -222,9 +225,9 @@ struct TieClass {
 
 struct TieInstance {
     std::uint32_t tie_class = 0;
-    Mat4 matrix = identity();          // class to world (may scale, shear, mirror)
-    std::array<float, 4> sphere{};     // world centre and radius (LightTies' instance centre)
-    float draw_distance = 0.0f;        // the instance's s32 distance as float; 0 never drawn
+    Mat4 matrix = identity();       // class to world (may scale, shear, mirror)
+    std::array<float, 4> sphere{};  // world centre and radius (LightTies' instance centre)
+    float draw_distance = 0.0f;     // the instance's s32 distance as float; 0 never drawn
     std::array<std::uint32_t, 64> colours{};  // LightTies' result per slot
     // The class normals LightTies lights with (s16, / 32768), per slot, for
     // the point lights.
@@ -258,8 +261,8 @@ struct ShrubPart {
 
 struct ShrubClass {
     std::vector<ShrubPart> parts;
-    bool skipped = false;           // class mode bit 0: never drawn
-    std::uint8_t sway_mode = 0;     // (mode bits & 6) >> 1: 0 no wind sway
+    bool skipped = false;        // class mode bit 0: never drawn
+    std::uint8_t sway_mode = 0;  // (mode bits & 6) >> 1: 0 no wind sway
     // The billboard (far LOD) when the class has one: its fade distance F
     // (trunc(fade_distance) & 0xff; 0 = billboard only), texture, MXL and K.
     bool has_billboard = false;
@@ -272,8 +275,8 @@ struct ShrubClass {
 struct ShrubInstance {
     std::uint32_t shrub_class = 0;
     Mat4 matrix = identity();
-    std::array<float, 4> sphere{};  // world centre and radius (LightShrubs' centre)
-    float draw_distance = 0.0f;     // the instance's f32, before the loader's rules
+    std::array<float, 4> sphere{};            // world centre and radius (LightShrubs' centre)
+    float draw_distance = 0.0f;               // the instance's f32, before the loader's rules
     std::array<std::uint32_t, 24> palette{};  // LightShrubs' result
     std::array<std::array<std::int16_t, 3>, 24> normals{};
     // The billboard's world extent (width, height, z offset), from the
@@ -329,19 +332,19 @@ struct MobyClass {
     std::vector<MobyPart> high;
     std::vector<MobyPart> low;  // empty: no low LOD
     std::vector<MobyMetalPart> metal;
-    std::uint8_t lod_trans = 0xff;     // class byte 0xe: the LOD switch, in units of 1024
-    std::array<float, 4> sphere{};     // class header sphere, packed units
-    bool caster = false;               // has a shadow block: deferred after the shadow pass
-    std::uint32_t glow_rgba = 0;       // class glow colour (0: none)
+    std::uint8_t lod_trans = 0xff;  // class byte 0xe: the LOD switch, in units of 1024
+    std::array<float, 4> sphere{};  // class header sphere, packed units
+    bool caster = false;            // has a shadow block: deferred after the shadow pass
+    std::uint32_t glow_rgba = 0;    // class glow colour (0: none)
 };
 
 // The light block MobyProc builds per moby (ReRAC's moby_light, f32): three
 // directional lights in model space, their colours, back-light factors and
 // the ambient colour.
 struct MobyLights {
-    std::array<std::array<float, 4>, 3> rows{};    // row j = (L0[j], L1[j], L2[j], 0)
-    std::array<std::array<float, 4>, 3> colours{};  // C0..C2 (1.0 adds 128)
-    std::array<float, 4> neg_k{0, 0, 0, 1};         // (-|K0|, -|K1|, -|K2|, 1)
+    std::array<std::array<float, 4>, 3> rows{};        // row j = (L0[j], L1[j], L2[j], 0)
+    std::array<std::array<float, 4>, 3> colours{};     // C0..C2 (1.0 adds 128)
+    std::array<float, 4> neg_k{0, 0, 0, 1};            // (-|K0|, -|K1|, -|K2|, 1)
     std::array<float, 4> ambient{128, 128, 128, 128};  // colour counts 0..255, alpha
 };
 
@@ -354,12 +357,12 @@ struct MobyInstance {
     std::uint32_t moby_class = 0;
     std::array<float, 3> position{};
     std::array<std::array<float, 3>, 3> rows{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};  // moby+0xc0
-    float scale = 1.0f;                 // class scale x instance scale
-    std::int32_t draw_distance = 0;     // moby+0x32
+    float scale = 1.0f;              // class scale x instance scale
+    std::int32_t draw_distance = 0;  // moby+0x32
     MobyLights lights;
     MobyColourMode colour_mode = MobyColourMode::GpuLight;
     OcclusionBits occlusion;
-    std::uint32_t palette_base = 0;     // first joint matrix of this instance
+    std::uint32_t palette_base = 0;  // first joint matrix of this instance
     std::uint32_t palette_slots = 1;
 };
 
@@ -389,7 +392,7 @@ struct SkyVertex {
 struct SkyDraw {
     std::uint32_t shell = 0;
     bool textured = false;
-    std::uint32_t texture = 0;  // index into SkyDrawData::textures (sky texture index)
+    std::uint32_t texture = 0;        // index into SkyDrawData::textures (sky texture index)
     std::vector<SkyVertex> vertices;  // triangle list
 };
 

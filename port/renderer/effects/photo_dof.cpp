@@ -33,10 +33,12 @@ void PhotoDof::release() {
     m_focus[1].release();
     m_focus_shader.release();
     m_shader.release();
+
     // Its vertex array, once made.
     if (m_vao) {
         glDeleteVertexArrays(1, &m_vao);
     }
+
     m_vao = 0;
     m_focus_known = false;
     m_failed = false;
@@ -56,8 +58,10 @@ void PhotoDof::apply(
         m_focus_known = false;
         return;
     }
+
     const stats::Scope timing("Photo depth blur", stats::kGpu);
     std::string error;
+
     const bool built =
         (m_shader.id() || m_shader.build("Photo depth blur", kVertex, kFragment, error))
         && (m_focus_shader.id()
@@ -74,16 +78,19 @@ void PhotoDof::apply(
                    .create(output.width(), output.height(), error, 1, false, output.float_colour()))
         && (m_focus[0].id() || m_focus[0].create(1, 1, error, 1, false, true))
         && (m_focus[1].id() || m_focus[1].create(1, 1, error, 1, false, true));
+
     // Without its shaders or targets the picture stays as drawn.
     if (!sized) {
         log::error("photo mode: depth blur off: {}", error);
         m_failed = true;
         return;
     }
+
     // The first use: its vertex array.
     if (!m_vao) {
         glGenVertexArrays(1, &m_vao);
     }
+
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_BLEND);
@@ -93,12 +100,14 @@ void PhotoDof::apply(
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindVertexArray(m_vao);
     const float lens[4] = {projection[10], projection[11], projection[14], projection[15]};
+
     const float texel[2] =
         {1.0f / static_cast<float>(output.width()), 1.0f / static_cast<float>(output.height())};
 
     // The focus pull: from the last frame's distance, at once on the first frame.
     const FrameBuffer& last = m_focus[m_focus_now];
     FrameBuffer& next = m_focus[1 - m_focus_now];
+
     const float follow =
         m_focus_known ? 1.0f - std::exp(-kFocusRate * std::max(seconds, 0.0f)) : 1.0f;
     m_focus_shader.use();
@@ -113,6 +122,7 @@ void PhotoDof::apply(
     glBindFramebuffer(GL_FRAMEBUFFER, next.id());
     glViewport(0, 0, 1, 1);
     const RasterTexture focus_reads[2] = {{output.depth_texture()}, {last.colour_texture()}};
+
     raster_pass("photo focus", {next.id(), 1, 1}, {{}, focus_reads}, [] {
         glDrawArrays(GL_TRIANGLES, 0, 3);
     });

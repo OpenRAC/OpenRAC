@@ -17,6 +17,7 @@ T checked(Result<T> result) {
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     return std::move(*result);
 }
 
@@ -34,7 +35,9 @@ void GraphImmediateWork::capture_attachment(
     if (!image) {
         return;
     }
+
     auto& label = execution.m_recording->attachment_label;
+
     label.assign(pass.name).append(" attachment");
     const auto handle = checked(execution.import_attachment(
         label,
@@ -76,18 +79,24 @@ void GraphImmediateWork::copy_buffer(
         count_command(Command::Copy);
         return;
     }
+
     const profiling::Zone timing("Immediate graph buffer transfer");
     GraphExecution execution;
     auto& recording = *execution.m_recording;
+
     recording.target = command;
     const auto from = checked(recording.import_buffer("copy source", source, true));
+
     const auto to = checked(recording.import_buffer(
         "copy destination", destination, source.buffer == destination.buffer
     ));
     graph::CommandBuffer commands;
+
     commands.copy_buffer(from, {region.srcOffset, region.size}, to, region.dstOffset);
     auto pass = commands.declarations("buffer transfer");
+
     checked(execution.add_pass(std::move(pass), std::move(commands)));
+
     if (export_read) {
         execution.add_pass(
             {"consume immutable buffer upload",
@@ -98,6 +107,7 @@ void GraphImmediateWork::copy_buffer(
              graph::PassKind::Export}
         );
     }
+
     checked(execution.run());
 }
 }  // namespace openrac::vkgl::detail

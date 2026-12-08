@@ -84,12 +84,12 @@ inline constexpr std::uint16_t kNoLights = 0xffff;
 // What MobyProc reads of a moby at run time besides its placement. Absent
 // (an empty WorldFrame::mobys), every instance uses its load-time values.
 struct MobyState {
-    bool hidden = false;          // deleted, mode bit 1, or not drawn by the moby loop
-    std::uint8_t alpha = 0x80;    // moby+0x23
-    std::uint16_t mode = 0;       // moby+0x34: 0x10 glow list, 0x200 additive, 8 fading
-    std::uint32_t glow = 0;       // moby+0x90 (RGB)
+    bool hidden = false;              // deleted, mode bit 1, or not drawn by the moby loop
+    std::uint8_t alpha = 0x80;        // moby+0x23
+    std::uint16_t mode = 0;           // moby+0x34: 0x10 glow list, 0x200 additive, 8 fading
+    std::uint32_t glow = 0;           // moby+0x90 (RGB)
     std::uint8_t shine_distance = 0;  // moby+0x73 (0: no metal pass)
-    std::optional<std::int16_t> draw_distance;  // moby+0x32 when the game rewrote it
+    std::optional<std::int16_t> draw_distance;            // moby+0x32 when the game rewrote it
     std::optional<std::array<float, 4>> sequence_sphere;  // packed units; else the class sphere
     bool late = true;  // a caster's draws after the shadow pass (MobyProc's deferral)
     // A moving moby's placement (else the instance's).
@@ -102,7 +102,9 @@ struct MobyState {
 // One joint matrix of the palette: rows 0..2 are the images of the model axes,
 // row 3 the translation (MobyAnimEval's layout), packed model units.
 struct JointMatrix {
-    std::array<std::array<float, 4>, 4> rows{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}};
+    std::array<std::array<float, 4>, 4> rows{
+        {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}
+    };
 };
 
 // A sky star sprite record (the star step's generators write them; SkySpriteProc
@@ -121,7 +123,7 @@ struct SkyStar {
 struct ParticleRecord {
     std::uint8_t kind = 0;  // 0 sprite, 1 flat quad, 2 line, 3 ribbon
     std::uint8_t layer = 0;
-    bool additive = false;     // ALPHA 0x48 (else 0x44)
+    bool additive = false;      // ALPHA 0x48 (else 0x44)
     std::uint8_t alpha = 0x80;  // record byte 7
     std::uint8_t rotation = 0;  // record byte 8: 256 steps a turn
     std::uint8_t near_far = 0;  // record byte 9: near nibble low, far nibble high
@@ -202,7 +204,7 @@ struct MissileView {
 
 struct PostFrame {
     // In the game's order: the world's tints, the underwater tint, the fade.
-    std::vector<ScreenTint> tints;  // at most four
+    std::vector<ScreenTint> tints;            // at most four
     std::optional<std::uint32_t> underwater;  // RGBA
     std::optional<MissileView> missile_view;
     bool mirror = false;
@@ -217,9 +219,9 @@ struct HudPrim {
     std::array<std::array<float, 2>, 4> uv{};
     std::uint32_t rgba = 0x80808080;
     std::array<std::int32_t, 4> scissor{0, 511, 0, 415};  // x0, x1, y0, y1 inclusive
-    bool repeat = false;   // CLAMP_1 = 0: texel coordinates wrap
-    bool nearest = false;  // TEX1 point sampling
-    bool additive = false;  // ALPHA_1 0x48
+    bool repeat = false;                                  // CLAMP_1 = 0: texel coordinates wrap
+    bool nearest = false;                                 // TEX1 point sampling
+    bool additive = false;                                // ALPHA_1 0x48
 };
 
 struct WorldFrame {

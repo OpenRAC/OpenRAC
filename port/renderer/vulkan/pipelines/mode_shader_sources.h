@@ -22,6 +22,7 @@ inline ModeSources mode_sources(
 ) {
     ModeSources out;
     std::vector<std::string> marked;
+
     renderer::shader_modes::append_names(vertex, marked);
     renderer::shader_modes::append_names(fragment, marked);
 

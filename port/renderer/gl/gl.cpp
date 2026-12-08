@@ -53,11 +53,13 @@ void OPENRAC_GLAPI es_polygon_mode(GLenum face, GLenum mode) {
 // Whether a desktop GL_VERSION ("4.6.0 NVIDIA ...") is at least major.minor.
 bool desktop_version_at_least(const GLubyte* version, int major, int minor) {
     int got_major = 0, got_minor = 0;
+
     if (version == nullptr
         || std::sscanf(reinterpret_cast<const char*>(version), "%d.%d", &got_major, &got_minor)
                != 2) {
         return false;
     }
+
     return got_major > major || (got_major == major && got_minor >= minor);
 }
 
@@ -79,6 +81,7 @@ bool load(GetProcAddress get, std::string& missing) {
 
     // "OpenGL ES 3.2 ..." on an ES context, by the specification's own wording of GL_VERSION.
     const GLubyte* version = glGetString != nullptr ? glGetString(GL_VERSION) : nullptr;
+
     g_vulkan =
         version != nullptr
         && std::strstr(reinterpret_cast<const char*>(version), "OpenRAC on Vulkan") != nullptr;
@@ -87,26 +90,34 @@ bool load(GetProcAddress get, std::string& missing) {
                 ? Api::ES
                 : Api::Desktop;
     g_extensions.clear();
+
     if (glGetStringi != nullptr && glGetIntegerv != nullptr) {
         GLint count = 0;
+
         glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+
         for (GLint i = 0; i < count; ++i) {
             if (const GLubyte* name = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i))) {
                 g_extensions.emplace(reinterpret_cast<const char*>(name));
             }
         }
     }
+
     // OPENRAC_GL_HIDE_EXTENSIONS=GL_A,GL_B: the renderer acts as if the driver lacked them, to try
     // its fallbacks on a driver that has them (a phone's driver that lacks one, on a desktop).
     bool desktop_clip_control_hidden = false;
+
     if (const std::optional<std::string_view> hide = env::value(env::Var::GlHideExtensions)) {
         std::string_view list = *hide;
+
         while (!list.empty()) {
             const std::size_t comma = list.find(',');
             const std::string_view name = list.substr(0, comma);
+
             if (const auto found = g_extensions.find(name); found != g_extensions.end()) {
                 g_extensions.erase(found);
             }
+
             desktop_clip_control_hidden =
                 desktop_clip_control_hidden || name == "GL_ARB_clip_control";
             list = comma == std::string_view::npos ? std::string_view() : list.substr(comma + 1);
@@ -127,8 +138,10 @@ bool load(GetProcAddress get, std::string& missing) {
     // The driver may compile on as many threads as it likes: Shader::build hands over both stages
     // before it asks how either went.
     g_parallel_compile = false;
+
     if (!g_vulkan) {
         PFN_glMaxShaderCompilerThreads threads = nullptr;
+
         if (has_extension("GL_KHR_parallel_shader_compile")) {
             threads = reinterpret_cast<PFN_glMaxShaderCompilerThreads>(
                 get("glMaxShaderCompilerThreadsKHR")
@@ -138,30 +151,37 @@ bool load(GetProcAddress get, std::string& missing) {
                 get("glMaxShaderCompilerThreadsARB")
             );
         }
+
         if (threads != nullptr) {
             threads(0xFFFFFFFFu);
             g_parallel_compile = true;
         }
     }
+
     if (!has_extension("GL_EXT_multisampled_render_to_texture")) {
         glFramebufferTexture2DMultisampleEXT = nullptr;
         glRenderbufferStorageMultisampleEXT = nullptr;
     }
+
     if (g_api == Api::Desktop) {
         OPENRAC_GL_DESKTOP_FUNCTIONS(OPENRAC_GL_LOAD)
     } else {
         g_clear_depthf = reinterpret_cast<PFN_glClearDepthf>(get("glClearDepthf"));
+
         if (g_clear_depthf == nullptr) {
             missing += missing.empty() ? "glClearDepthf" : " glClearDepthf";
         }
+
         glClearDepth = es_clear_depth;
         g_polygon_mode_extension = nullptr;
+
         if (has_extension("GL_NV_polygon_mode")) {
             g_polygon_mode_extension = reinterpret_cast<PFN_glPolygonMode>(get("glPolygonModeNV"));
         } else if (has_extension("GL_ANGLE_polygon_mode")) {
             g_polygon_mode_extension =
                 reinterpret_cast<PFN_glPolygonMode>(get("glPolygonModeANGLE"));
         }
+
         glPolygonMode = es_polygon_mode;
     }
 #undef OPENRAC_GL_LOAD
@@ -171,15 +191,18 @@ bool load(GetProcAddress get, std::string& missing) {
         g_api == Api::Desktop && !desktop_clip_control_hidden
         && (desktop_version_at_least(version, 4, 5) || has_extension("GL_ARB_clip_control"));
     glClipControl = nullptr;
+
     if (g_vulkan || desktop_clip_control) {
         glClipControl = reinterpret_cast<PFN_glClipControl>(get("glClipControl"));
     } else if (g_api == Api::ES && has_extension("GL_EXT_clip_control")) {
         glClipControl = reinterpret_cast<PFN_glClipControl>(get("glClipControlEXT"));
     }
+
     // A new context: the programs kept in memory may be another driver's.
     renderer::program_cache::reset();
     renderer::program_cache::variant_context().reset();
     g_loaded = missing.empty();
+
     return g_loaded;
 }
 
@@ -208,7 +231,9 @@ bool enhanced_from_environment() {
     if (!env::value(env::Var::Enhanced).value_or("").empty()) {
         return env::flag(env::Var::Enhanced);
     }
+
     const std::string_view probes = env::value(env::Var::ProbeGi).value_or("");
+
     return !probes.empty() && probes != "0";
 }
 }  // namespace
@@ -217,6 +242,7 @@ bool enhanced_rendering_enabled() {
     if (g_enhanced < 0) {
         g_enhanced = enhanced_from_environment() ? 1 : 0;
     }
+
     return g_enhanced == 1;
 }
 

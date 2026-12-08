@@ -37,6 +37,7 @@ namespace compiler_detail {
 
 void initialise() {
     static std::once_flag once;
+
     std::call_once(once, [] { glslang::InitializeProcess(); });
 }
 
@@ -58,6 +59,7 @@ namespace {
 // constant kClipZeroToOneConstant, vkgl_pipelines.cpp).
 std::string vertex_source(std::string_view source) {
     static const std::regex main_decl(R"(\bvoid\s+main\s*\(\s*(void)?\s*\))");
+
     std::string out = std::regex_replace(
         std::string(source),
         main_decl,
@@ -70,6 +72,7 @@ std::string vertex_source(std::string_view source) {
              "void main() {\n    gl_PointSize = 1.0;\n    openrac_vk_main();\n"
              "    if (!openrac_vk_clip_zero_to_one) {\n"
              "        gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n    }\n}\n";
+
     return out;
 }
 
@@ -100,10 +103,12 @@ Stage make_shader(EShLanguage stage, std::string source) {
     }
 
     Stage out{std::make_unique<Stage::Text>(), std::make_unique<glslang::TShader>(stage)};
+
     out.text->source = std::move(source);
     out.text->pointer = out.text->source.c_str();
     out.text->length = static_cast<int>(out.text->source.size());
     glslang::TShader* shader = out.get();
+
     shader->setStringsWithLengths(&out.text->pointer, &out.text->length, 1);
     shader->setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 100);
     // Vertex viewport outputs use the Vulkan 1.2 / SPIR-V 1.5 core
@@ -123,6 +128,7 @@ Stage make_shader(EShLanguage stage, std::string source) {
     shader->setGlobalUniformSet(0);
     shader->setAutoMapBindings(true);
     shader->setAutoMapLocations(true);
+
     return out;
 }
 
@@ -170,6 +176,7 @@ bool check_stage_fresh(bool vertex, std::string_view source, std::string& log) {
     compiler_detail::initialise();
     const EShLanguage stage = vertex ? EShLangVertex : EShLangFragment;
     auto shader = make_shader(stage, vertex ? vertex_source(source) : std::string(source));
+
     return parse(*shader, log);
 }
 
@@ -177,6 +184,7 @@ bool check_stage_fresh(bool vertex, std::string_view source, std::string& log) {
 bool check_compute_stage_fresh(std::string_view source, std::string& log) {
     compiler_detail::initialise();
     auto shader = make_shader(EShLangCompute, std::string(source));
+
     return parse(*shader, log);
 }
 
@@ -193,6 +201,7 @@ bool compile_compute_for_analysis(
     }
 
     glslang::TProgram program;
+
     program.addShader(shader.get());
 
     // Analysis uses the same Vulkan binding and interface rules as production compilation.
@@ -201,6 +210,7 @@ bool compile_compute_for_analysis(
     }
 
     code.clear();
+
     return compile_spirv_for_analysis(*program.getIntermediate(EShLangCompute), code, log);
 }
 

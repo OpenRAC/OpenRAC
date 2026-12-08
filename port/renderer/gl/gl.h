@@ -423,7 +423,10 @@ inline bool enhanced_rendering_available() {
 
 // Which OpenGL the context is, as load() read it from GL_VERSION: the desktop's 4.1 core, or
 // OpenGL ES 3.2 (Android's, or a desktop driver's ES context: OPENRAC_GL_API=es, platform/window.h).
-enum class Api { Desktop, ES };
+enum class Api {
+    Desktop,
+    ES
+};
 Api api();
 
 inline bool is_es() {

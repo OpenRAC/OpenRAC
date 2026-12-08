@@ -40,7 +40,10 @@ struct Rgba8Image {
     Rgba8Image(int w, int h)
         : width(std::max(w, 0)),
           height(std::max(h, 0)),
-          pixels(static_cast<std::size_t>(std::max(w, 0)) * static_cast<std::size_t>(std::max(h, 0)) * 4) {}
+          pixels(
+              static_cast<std::size_t>(std::max(w, 0)) * static_cast<std::size_t>(std::max(h, 0))
+              * 4
+          ) {}
 
     std::uint32_t texel(int x, int y) const;  // R in the low byte
     void set_texel(int x, int y, std::uint32_t rgba);
@@ -210,6 +213,7 @@ enum class BlockFormat : std::uint8_t {
 inline std::size_t bytes_per_block(BlockFormat format) {
     constexpr std::size_t kHalfBlock = 8;
     constexpr std::size_t kFullBlock = 16;
+
     return format == BlockFormat::Bc1 ? kHalfBlock : kFullBlock;
 }
 
@@ -237,9 +241,11 @@ struct CompressedImage {
     // The bytes of all its levels.
     std::size_t bytes() const {
         std::size_t total = 0;
+
         for (const auto& level : levels) {
             total += level.size();
         }
+
         return total;
     }
 };

@@ -31,6 +31,7 @@ bool attach_implicit_samples(
     glFramebufferTexture2DMultisampleEXT(
         GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colour, 0, samples
     );
+
     return glGetError() == GL_NO_ERROR;
 }
 
@@ -46,16 +47,20 @@ FrameBuffer::~FrameBuffer() {
 
 int FrameBuffer::max_samples() {
     static int most = 0;
+
     if (most == 0) {
         GLint value = 1;
+
         glGetIntegerv(GL_MAX_SAMPLES, &value);
         most = std::max(1, static_cast<int>(value));
     }
+
     return most;
 }
 
 void FrameBuffer::allocate_colour(bool float_colour) {
     const GLenum colour_format = float_colour ? GL_RGBA16F : GL_RGBA8;
+
     glGenTextures(1, &m_colour);
     glBindTexture(GL_TEXTURE_2D, m_colour);
     glTexImage2D(
@@ -100,17 +105,21 @@ bool FrameBuffer::create_target(
     const GLenum colour_format = float_colour ? GL_RGBA16F : GL_RGBA8;
     const bool float_depth = precise_depth();
     const GLenum depth_format = float_depth ? GL_DEPTH32F_STENCIL8 : GL_DEPTH24_STENCIL8;
+
     allocate_colour(float_colour);
     m_texture_depth = texture_depth;
+
     if (texture_depth && m_samples != 1) {
         error = "sampleable depth requires a single-sample target";
         release();
         return false;
     }
+
     if (!texture_depth) {
         glGenRenderbuffers(1, &m_depth);
         glBindRenderbuffer(GL_RENDERBUFFER, m_depth);
     }
+
     glGenFramebuffers(1, &m_framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     // On a tiled GPU with GL_EXT_multisampled_render_to_texture (a phone's) the samples never
@@ -122,6 +131,7 @@ bool FrameBuffer::create_target(
     m_implicit = m_samples > 1 && resolve_mode == ResolveMode::AllowImplicit
                  && glFramebufferTexture2DMultisampleEXT != nullptr
                  && glRenderbufferStorageMultisampleEXT != nullptr;
+
     if (m_implicit) {
         // AMD ES can reject the colour attachment despite advertising the extension.
         if (!attach_implicit_samples(m_colour, depth_format, m_samples, width, height)) {
@@ -140,7 +150,9 @@ bool FrameBuffer::create_target(
         glGenRenderbuffers(1, &m_multisample);
         glBindRenderbuffer(GL_RENDERBUFFER, m_multisample);
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, m_samples, colour_format, width, height);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_multisample);
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_multisample
+        );
     } else {
         if (texture_depth) {
             glGenTextures(1, &m_depth);
@@ -163,8 +175,10 @@ bool FrameBuffer::create_target(
         } else {
             glRenderbufferStorage(GL_RENDERBUFFER, depth_format, width, height);
         }
+
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colour, 0);
     }
+
     if (texture_depth) {
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, m_depth, 0
@@ -174,25 +188,36 @@ bool FrameBuffer::create_target(
             GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_depth
         );
     }
+
     GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
     if (status == GL_FRAMEBUFFER_COMPLETE && m_samples > 1) {
         glGenFramebuffers(1, &m_resolve);
         glBindFramebuffer(GL_FRAMEBUFFER, m_resolve);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colour, 0);
         status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
     if (status != GL_FRAMEBUFFER_COMPLETE && m_implicit) {
         return create_target(
             width, height, error, samples, texture_depth, float_colour, ResolveMode::ExplicitOnly
         );
     }
+
     if (status != GL_FRAMEBUFFER_COMPLETE) {
-        error = std::format("framebuffer {}x{} with {} sample(s) incomplete ({:#x})", width, height, m_samples,
-                            status);
+        error = std::format(
+            "framebuffer {}x{} with {} sample(s) incomplete ({:#x})",
+            width,
+            height,
+            m_samples,
+            status
+        );
         release();
         return false;
     }
+
     return true;
 }
 
@@ -205,13 +230,16 @@ bool FrameBuffer::create_colour(int width, int height, std::string& error) {
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colour, 0);
     const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         error =
             std::format("colour-only framebuffer {}x{} incomplete ({:#x})", width, height, status);
         release();
         return false;
     }
+
     return true;
 }
 
@@ -241,13 +269,16 @@ bool FrameBuffer::create_depth(int width, int height, std::string& error) {
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_depth, 0);
     const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
     if (status != GL_FRAMEBUFFER_COMPLETE) {
         error =
             std::format("depth-only framebuffer {}x{} incomplete ({:#x})", width, height, status);
         release();
         return false;
     }
+
     return true;
 }
 
@@ -256,26 +287,32 @@ void FrameBuffer::release() {
         glDeleteFramebuffers(1, &m_framebuffer);
         m_framebuffer = 0;
     }
+
     if (m_resolve != 0) {
         glDeleteFramebuffers(1, &m_resolve);
         m_resolve = 0;
     }
+
     if (m_colour != 0) {
         glDeleteTextures(1, &m_colour);
         m_colour = 0;
     }
+
     if (m_depth != 0) {
         if (m_texture_depth) {
             glDeleteTextures(1, &m_depth);
         } else {
             glDeleteRenderbuffers(1, &m_depth);
         }
+
         m_depth = 0;
     }
+
     if (m_multisample != 0) {
         glDeleteRenderbuffers(1, &m_multisample);
         m_multisample = 0;
     }
+
     m_texture_depth = false;
     m_samples = 1;
     m_implicit = false;
@@ -288,9 +325,11 @@ unsigned FrameBuffer::resolved() const {
     if (m_resolve == 0) {
         return m_framebuffer;
     }
+
     if (m_implicit || m_samples_let_go) {
         return m_resolve;  // the texture holds the resolved colour already
     }
+
     blit_colour(
         "framebuffer resolve",
         m_framebuffer,
@@ -298,6 +337,7 @@ unsigned FrameBuffer::resolved() const {
         {{0, 0}, {m_width, m_height}, {0, 0}, {m_width, m_height}},
         true
     );
+
     return m_resolve;
 }
 
@@ -305,6 +345,7 @@ void FrameBuffer::restore_samples() {
     if (!m_samples_let_go) {
         return;
     }
+
     m_samples_let_go = false;
     // As blit_to: neither the scissor nor the colour mask applies to a copy.
     glDisable(GL_SCISSOR_TEST);
@@ -323,17 +364,21 @@ std::vector<std::uint8_t> read_rgba(unsigned framebuffer, int width, int height)
     if (width <= 0 || height <= 0) {
         return {};
     }
+
     const auto row = static_cast<std::size_t>(width) * 4;
     std::vector<std::uint8_t> pixels(row * static_cast<std::size_t>(height));
+
     read_colour(framebuffer, width, height, pixels);
+
     // GL's rows run bottom to top.
     for (int y = 0; y < height / 2; ++y) {
         auto top = pixels.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * row);
-        auto bottom =
-            pixels.begin()
-            + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(height - 1 - y) * row);
+
+        auto bottom = pixels.begin()
+                      + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(height - 1 - y) * row);
         std::swap_ranges(top, top + static_cast<std::ptrdiff_t>(row), bottom);
     }
+
     return pixels;
 }
 

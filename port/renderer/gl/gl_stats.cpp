@@ -137,6 +137,7 @@ struct State {
 
 State& state() {
     static State s;
+
     return s;
 }
 
@@ -146,12 +147,15 @@ std::uint64_t bytes_of(const Texture& t) {
 
 void add_failure(std::string text) {
     State& s = state();
+
     while (!text.empty() && (text.back() == '\n' || text.back() == '\0' || text.back() == ' ')) {
         text.pop_back();
     }
+
     if (s.failures.size() >= kMaxFailures) {
         s.failures.erase(s.failures.begin());
     }
+
     s.failures.push_back(std::move(text));
 }
 
@@ -162,11 +166,13 @@ const stats::ShaderFile* file_of(const std::string& source) {
             return &f;
         }
     }
+
     return nullptr;
 }
 
 std::string base_name(const std::string& path) {
     const std::size_t slash = path.find_last_of('/');
+
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
@@ -176,6 +182,7 @@ std::uint64_t triangles_of(GLenum mode, GLsizei count) {
     if (count < 3) {
         return 0;
     }
+
     switch (mode) {
         case GL_TRIANGLES:
             return static_cast<std::uint64_t>(count) / 3;
@@ -193,107 +200,143 @@ void OPENRAC_GLAPI counted_glDrawArrays(GLenum mode, GLint first, GLsizei count)
     state().real.glDrawArrays(mode, first, count);
 }
 
-void OPENRAC_GLAPI counted_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
+void OPENRAC_GLAPI
+counted_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
     stats::count(stats::Counter::DrawCalls);
     stats::count(stats::Counter::Triangles, triangles_of(mode, count));
     state().real.glDrawElements(mode, count, type, indices);
 }
 
-void OPENRAC_GLAPI counted_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* indices,
-                                                   GLsizei instances) {
+void OPENRAC_GLAPI counted_glDrawElementsInstanced(
+    GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances
+) {
     stats::count(stats::Counter::DrawCalls);
-    stats::count(stats::Counter::Triangles,
-                 triangles_of(mode, count) * static_cast<std::uint64_t>(std::max(instances, 0)));
+    stats::count(
+        stats::Counter::Triangles,
+        triangles_of(mode, count) * static_cast<std::uint64_t>(std::max(instances, 0))
+    );
     state().real.glDrawElementsInstanced(mode, count, type, indices, instances);
 }
 
 void OPENRAC_GLAPI counted_glActiveTexture(GLenum texture) {
     State& s = state();
     const int unit = static_cast<int>(texture - GL_TEXTURE0);
+
     s.unit = unit >= 0 && unit < kUnits ? unit : 0;
     s.real.glActiveTexture(texture);
 }
 
 void OPENRAC_GLAPI counted_glBindTexture(GLenum target, GLuint texture) {
     State& s = state();
+
     if (target == GL_TEXTURE_2D) {
         s.bound[s.unit] = texture;
     }
+
     s.real.glBindTexture(target, texture);
 }
 
-void OPENRAC_GLAPI counted_glTexImage2D(GLenum target, GLint level, GLint internal_format, GLsizei w, GLsizei h,
-                                        GLint border, GLenum format, GLenum type, const void* pixels) {
+void OPENRAC_GLAPI counted_glTexImage2D(
+    GLenum target,
+    GLint level,
+    GLint internal_format,
+    GLsizei w,
+    GLsizei h,
+    GLint border,
+    GLenum format,
+    GLenum type,
+    const void* pixels
+) {
     State& s = state();
-    const std::uint64_t bytes = static_cast<std::uint64_t>(std::max(w, 0)) * static_cast<std::uint64_t>(std::max(h, 0)) * 4;
+
+    const std::uint64_t bytes =
+        static_cast<std::uint64_t>(std::max(w, 0)) * static_cast<std::uint64_t>(std::max(h, 0)) * 4;
+
     if (target == GL_TEXTURE_2D && level == 0 && s.bound[s.unit] != 0) {
         Texture& t = s.textures[s.bound[s.unit]];
+
         s.texture_bytes -= bytes_of(t);
         t.base = bytes;
         s.texture_bytes += bytes_of(t);
     }
+
     if (pixels != nullptr) {
         stats::count(stats::Counter::TextureUploads);
         stats::count(stats::Counter::TextureUploadBytes, bytes);
     }
+
     s.real.glTexImage2D(target, level, internal_format, w, h, border, format, type, pixels);
 }
 
 void OPENRAC_GLAPI counted_glGenerateMipmap(GLenum target) {
     State& s = state();
+
     if (target == GL_TEXTURE_2D) {
         auto found = s.textures.find(s.bound[s.unit]);
+
         if (found != s.textures.end() && !found->second.mipmaps) {
             s.texture_bytes -= bytes_of(found->second);
             found->second.mipmaps = true;
             s.texture_bytes += bytes_of(found->second);
         }
     }
+
     s.real.glGenerateMipmap(target);
 }
 
 void OPENRAC_GLAPI counted_glDeleteTextures(GLsizei n, const GLuint* textures) {
     State& s = state();
+
     for (GLsizei i = 0; i < n; ++i) {
         auto found = s.textures.find(textures[i]);
+
         if (found != s.textures.end()) {
             s.texture_bytes -= bytes_of(found->second);
             s.textures.erase(found);
         }
+
         for (GLuint& bound : s.bound) {
             if (bound == textures[i]) {
                 bound = 0;
             }
         }
     }
+
     s.real.glDeleteTextures(n, textures);
 }
 
-void OPENRAC_GLAPI counted_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
+void OPENRAC_GLAPI
+counted_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
     if (data != nullptr && size > 0) {
         stats::count(stats::Counter::BufferUploadBytes, static_cast<std::uint64_t>(size));
     }
+
     state().real.glBufferData(target, size, data, usage);
 }
 
-void OPENRAC_GLAPI counted_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
+void OPENRAC_GLAPI
+counted_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
     if (size > 0) {
         stats::count(stats::Counter::BufferUploadBytes, static_cast<std::uint64_t>(size));
     }
+
     state().real.glBufferSubData(target, offset, size, data);
 }
 
 void OPENRAC_GLAPI counted_glUseProgram(GLuint program) {
     State& s = state();
+
     if (program != s.program) {
         s.program = program;
         stats::count(stats::Counter::ProgramBinds);
         auto found = s.programs.find(program);
+
         if (found != s.programs.end()) {
             found->second.shown.binds++;
             found->second.shown.binds_total++;
         }
     }
+
     s.real.glUseProgram(program);
 }
 
@@ -305,18 +348,23 @@ void OPENRAC_GLAPI counted_glBindFramebuffer(GLenum target, GLuint framebuffer) 
 GLuint OPENRAC_GLAPI counted_glCreateShader(GLenum type) {
     State& s = state();
     const GLuint shader = s.real.glCreateShader(type);
+
     if (shader != 0) {
         s.shaders[shader].type = type;
     }
+
     return shader;
 }
 
-void OPENRAC_GLAPI counted_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* strings,
-                                          const GLint* lengths) {
+void OPENRAC_GLAPI counted_glShaderSource(
+    GLuint shader, GLsizei count, const GLchar* const* strings, const GLint* lengths
+) {
     State& s = state();
     auto found = s.shaders.find(shader);
+
     if (found != s.shaders.end()) {
         found->second.source.clear();
+
         for (GLsizei i = 0; i < count; ++i) {
             if (lengths != nullptr && lengths[i] >= 0) {
                 found->second.source.append(strings[i], static_cast<std::size_t>(lengths[i]));
@@ -325,44 +373,62 @@ void OPENRAC_GLAPI counted_glShaderSource(GLuint shader, GLsizei count, const GL
             }
         }
     }
+
     s.real.glShaderSource(shader, count, strings, lengths);
 }
 
 std::string shader_log(GLuint shader) {
     GLint size = 0;
+
     glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &size);
     std::string log(static_cast<std::size_t>(size > 0 ? size : 1), '\0');
+
     glGetShaderInfoLog(shader, size, nullptr, log.data());
+
     return log;
 }
 
 std::string program_log(GLuint program) {
     GLint size = 0;
+
     glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
     std::string log(static_cast<std::size_t>(size > 0 ? size : 1), '\0');
+
     glGetProgramInfoLog(program, size, nullptr, log.data());
+
     while (!log.empty() && (log.back() == '\0' || log.back() == '\n')) {
         log.pop_back();
     }
+
     return log;
 }
 
 void OPENRAC_GLAPI counted_glCompileShader(GLuint shader) {
     State& s = state();
+
     s.real.glCompileShader(shader);
     GLint ok = 0;
+
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+
     if (ok == 0) {
         auto found = s.shaders.find(shader);
-        const stats::ShaderFile* file = found != s.shaders.end() ? file_of(found->second.source) : nullptr;
-        const char* kind = found != s.shaders.end() && found->second.type == GL_VERTEX_SHADER ? "vertex" : "fragment";
-        add_failure(std::string(file != nullptr ? file->path : "a") + " (" + kind + " shader) did not compile: "
-                    + shader_log(shader));
+
+        const stats::ShaderFile* file =
+            found != s.shaders.end() ? file_of(found->second.source) : nullptr;
+        const char* kind = found != s.shaders.end() && found->second.type == GL_VERTEX_SHADER
+                               ? "vertex"
+                               : "fragment";
+        add_failure(
+            std::string(file != nullptr ? file->path : "a") + " (" + kind
+            + " shader) did not compile: " + shader_log(shader)
+        );
     }
 }
 
 void OPENRAC_GLAPI counted_glDeleteShader(GLuint shader) {
     State& s = state();
+
     s.shaders.erase(shader);
     s.real.glDeleteShader(shader);
 }
@@ -370,8 +436,10 @@ void OPENRAC_GLAPI counted_glDeleteShader(GLuint shader) {
 void name_program(ProgramRecord& p) {
     const stats::ShaderFile* vertex = file_of(p.vertex_source);
     const stats::ShaderFile* fragment = file_of(p.fragment_source);
+
     p.shown.vertex_file = vertex != nullptr ? vertex->path : "";
     p.shown.fragment_file = fragment != nullptr ? fragment->path : "";
+
     if (vertex != nullptr || fragment != nullptr) {
         p.shown.name = (vertex != nullptr ? base_name(vertex->path) : std::string("?")) + " + "
                        + (fragment != nullptr ? base_name(fragment->path) : std::string("?"));
@@ -383,24 +451,32 @@ void name_program(ProgramRecord& p) {
 void OPENRAC_GLAPI counted_glAttachShader(GLuint program, GLuint shader) {
     State& s = state();
     auto found = s.shaders.find(shader);
+
     if (found != s.shaders.end()) {
         ProgramRecord& p = s.programs[program];
+
         p.shown.id = program;
-        (found->second.type == GL_VERTEX_SHADER ? p.vertex_source : p.fragment_source) = found->second.source;
+        (found->second.type == GL_VERTEX_SHADER ? p.vertex_source : p.fragment_source) =
+            found->second.source;
     }
+
     s.real.glAttachShader(program, shader);
 }
 
 void OPENRAC_GLAPI counted_glLinkProgram(GLuint program) {
     State& s = state();
+
     s.real.glLinkProgram(program);
     ProgramRecord& p = s.programs[program];
+
     p.shown.id = program;
     name_program(p);
     GLint ok = 0;
+
     glGetProgramiv(program, GL_LINK_STATUS, &ok);
     p.shown.linked = ok != 0;
     p.shown.log = program_log(program);
+
     if (ok == 0) {
         add_failure(p.shown.name + " did not link: " + p.shown.log);
     }
@@ -408,10 +484,13 @@ void OPENRAC_GLAPI counted_glLinkProgram(GLuint program) {
 
 void OPENRAC_GLAPI counted_glDeleteProgram(GLuint program) {
     State& s = state();
+
     s.programs.erase(program);
+
     if (s.program == program) {
         s.program = 0;
     }
+
     s.real.glDeleteProgram(program);
 }
 
@@ -419,27 +498,34 @@ void OPENRAC_GLAPI counted_glDeleteProgram(GLuint program) {
 
 bool timer_begin(std::uint64_t serial, int section) {
     State& s = state();
+
     if (!s.info.timer_queries || s.query_running) {
         return false;
     }
+
     GLuint query = 0;
+
     if (!s.free_queries.empty()) {
         query = s.free_queries.back();
         s.free_queries.pop_back();
     } else {
         glGenQueries(1, &query);
     }
+
     if (query == 0) {
         return false;
     }
+
     glBeginQuery(GL_TIME_ELAPSED, query);
     s.query_running = true;
     s.pending.push_back({query, serial, section});
+
     return true;
 }
 
 void timer_end() {
     State& s = state();
+
     if (s.query_running) {
         glEndQuery(GL_TIME_ELAPSED);
         s.query_running = false;
@@ -450,34 +536,46 @@ void timer_poll() {
     State& s = state();
     // In the order they were asked: a result is not back before an earlier one's.
     std::size_t done = 0;
+
     for (; done < s.pending.size(); ++done) {
         const Pending& p = s.pending[done];
+
         if (s.query_running && done + 1 == s.pending.size()) {
             break;  // still being timed
         }
+
         GLuint available = 0;
+
         glGetQueryObjectuiv(p.query, GL_QUERY_RESULT_AVAILABLE, &available);
+
         if (available == 0) {
             break;
         }
+
         GLuint64 ns = 0;
+
         glGetQueryObjectui64v(p.query, GL_QUERY_RESULT, &ns);
         stats::gpu_result(p.serial, p.section, static_cast<double>(ns) * 1.0e-6);
         s.free_queries.push_back(p.query);
     }
+
     s.pending.erase(s.pending.begin(), s.pending.begin() + static_cast<std::ptrdiff_t>(done));
 }
 
 bool contains_no_case(const std::string& text, const char* word) {
     const auto lower = [](std::string t) {
-        std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
         return t;
     };
+
     return lower(text).find(lower(word)) != std::string::npos;
 }
 
 std::string gl_string(GLenum name) {
     const GLubyte* text = glGetString(name);
+
     return text != nullptr ? reinterpret_cast<const char*>(text) : "";
 }
 
@@ -485,12 +583,16 @@ std::string gl_string(GLenum name) {
 
 bool read_text(const std::string& path, std::string& out) {
     std::ifstream in(path, std::ios::binary);
+
     if (!in) {
         return false;
     }
+
     std::ostringstream text;
+
     text << in.rdbuf();
     out = text.str();
+
     return true;
 }
 
@@ -500,15 +602,19 @@ GLuint compile_plain(GLenum type, const std::string& source, std::string& log) {
     const GLuint shader = s.real.glCreateShader(type);
     const GLchar* text = source.data();
     const GLint length = static_cast<GLint>(source.size());
+
     s.real.glShaderSource(shader, 1, &text, &length);
     s.real.glCompileShader(shader);
     GLint ok = 0;
+
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+
     if (ok == 0) {
         log = shader_log(shader);
         s.real.glDeleteShader(shader);
         return 0;
     }
+
     return shader;
 }
 
@@ -520,40 +626,52 @@ struct UniformValue {
 };
 
 bool is_float_type(GLenum type) {
-    return type == GL_FLOAT || type == GL_FLOAT_VEC2 || type == GL_FLOAT_VEC3 || type == GL_FLOAT_VEC4
-           || type == GL_FLOAT_MAT3 || type == GL_FLOAT_MAT4;
+    return type == GL_FLOAT || type == GL_FLOAT_VEC2 || type == GL_FLOAT_VEC3
+           || type == GL_FLOAT_VEC4 || type == GL_FLOAT_MAT3 || type == GL_FLOAT_MAT4;
 }
 
 std::vector<UniformValue> read_uniforms(GLuint program) {
     std::vector<UniformValue> values;
     GLint count = 0;
+
     glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &count);
+
     for (GLint index = 0; index < count; ++index) {
         GLchar name[256] = {};
         GLsizei length = 0;
         GLint size = 0;
         GLenum type = 0;
-        glGetActiveUniform(program, static_cast<GLuint>(index), sizeof(name), &length, &size, &type, name);
+
+        glGetActiveUniform(
+            program, static_cast<GLuint>(index), sizeof(name), &length, &size, &type, name
+        );
         std::string base(name, static_cast<std::size_t>(std::max(length, 0)));
+
         if (base.size() > 3 && base.ends_with("[0]")) {
             base.resize(base.size() - 3);
         }
+
         for (GLint element = 0; element < size; ++element) {
             UniformValue v;
+
             v.name = size > 1 ? base + "[" + std::to_string(element) + "]" : base;
             v.type = type;
             const GLint location = glGetUniformLocation(program, v.name.c_str());
+
             if (location < 0) {
                 continue;  // in a uniform block
             }
+
             if (is_float_type(type)) {
                 glGetUniformfv(program, location, v.f);
             } else {
                 glGetUniformiv(program, location, v.i);
             }
+
             values.push_back(std::move(v));
         }
     }
+
     return values;
 }
 
@@ -561,20 +679,42 @@ std::vector<UniformValue> read_uniforms(GLuint program) {
 void write_uniforms(GLuint program, const std::vector<UniformValue>& values) {
     for (const UniformValue& v : values) {
         const GLint location = glGetUniformLocation(program, v.name.c_str());
+
         if (location < 0) {
             continue;  // the new code has no such uniform
         }
+
         switch (v.type) {
-            case GL_FLOAT: glUniform1fv(location, 1, v.f); break;
-            case GL_FLOAT_VEC2: glUniform2fv(location, 1, v.f); break;
-            case GL_FLOAT_VEC3: glUniform3fv(location, 1, v.f); break;
-            case GL_FLOAT_VEC4: glUniform4fv(location, 1, v.f); break;
-            case GL_FLOAT_MAT3: glUniformMatrix3fv(location, 1, GL_FALSE, v.f); break;
-            case GL_FLOAT_MAT4: glUniformMatrix4fv(location, 1, GL_FALSE, v.f); break;
-            case GL_INT_VEC2: glUniform2iv(location, 1, v.i); break;
-            case GL_INT_VEC3: glUniform3iv(location, 1, v.i); break;
-            case GL_INT_VEC4: glUniform4iv(location, 1, v.i); break;
-            default: glUniform1iv(location, 1, v.i); break;  // int, bool, the samplers
+            case GL_FLOAT:
+                glUniform1fv(location, 1, v.f);
+                break;
+            case GL_FLOAT_VEC2:
+                glUniform2fv(location, 1, v.f);
+                break;
+            case GL_FLOAT_VEC3:
+                glUniform3fv(location, 1, v.f);
+                break;
+            case GL_FLOAT_VEC4:
+                glUniform4fv(location, 1, v.f);
+                break;
+            case GL_FLOAT_MAT3:
+                glUniformMatrix3fv(location, 1, GL_FALSE, v.f);
+                break;
+            case GL_FLOAT_MAT4:
+                glUniformMatrix4fv(location, 1, GL_FALSE, v.f);
+                break;
+            case GL_INT_VEC2:
+                glUniform2iv(location, 1, v.i);
+                break;
+            case GL_INT_VEC3:
+                glUniform3iv(location, 1, v.i);
+                break;
+            case GL_INT_VEC4:
+                glUniform4iv(location, 1, v.i);
+                break;
+            default:
+                glUniform1iv(location, 1, v.i);
+                break;  // int, bool, the samplers
         }
     }
 }
@@ -583,9 +723,11 @@ void write_uniforms(GLuint program, const std::vector<UniformValue>& values) {
 
 void install(gl::GetProcAddress get) {
     State& s = state();
+
     if (s.installed || !gl::loaded()) {
         return;
     }
+
     s.installed = true;
     bool all = true;
 #define OPENRAC_GL_STATS_LOAD(ret, name, params)                                                   \
@@ -597,7 +739,8 @@ void install(gl::GetProcAddress get) {
     // whose 64-bit result is read with the EXT form: without it the overlay's GPU times stay
     // "not measured" on a phone, where the GPU is what most often holds the frame up.
     if (gl::is_es() && gl::has_extension("GL_EXT_disjoint_timer_query")) {
-        glGetQueryObjectui64v = reinterpret_cast<PFN_glGetQueryObjectui64v>(get("glGetQueryObjectui64vEXT"));
+        glGetQueryObjectui64v =
+            reinterpret_cast<PFN_glGetQueryObjectui64v>(get("glGetQueryObjectui64vEXT"));
     } else if (gl::is_es()) {
         glGetQueryObjectui64v = nullptr;
     }
@@ -607,11 +750,15 @@ void install(gl::GetProcAddress get) {
     s.info.version = gl_string(GL_VERSION);
     s.info.glsl = gl_string(GL_SHADING_LANGUAGE_VERSION);
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &s.info.max_texture_size);
-    for (const char* word : {"llvmpipe", "softpipe", "swiftshader", "software", "swrast", "basic render"}) {
+
+    for (const char* word :
+         {"llvmpipe", "softpipe", "swiftshader", "software", "swrast", "basic render"}) {
         s.info.software = s.info.software || contains_no_case(s.info.renderer, word);
     }
-    s.info.timer_queries = glGenQueries != nullptr && glBeginQuery != nullptr && glEndQuery != nullptr
-                           && glGetQueryObjectuiv != nullptr && glGetQueryObjectui64v != nullptr;
+
+    s.info.timer_queries = glGenQueries != nullptr && glBeginQuery != nullptr
+                           && glEndQuery != nullptr && glGetQueryObjectuiv != nullptr
+                           && glGetQueryObjectui64v != nullptr;
     (void)all;
 
 #define OPENRAC_GL_STATS_WRAP(name)                                                                \
@@ -641,8 +788,14 @@ void install(gl::GetProcAddress get) {
     if (s.info.timer_queries) {
         stats::set_gpu_hooks({timer_begin, timer_end, timer_poll});
     }
-    log::info("OpenGL: {} / {} / {}{}", s.info.vendor, s.info.renderer, s.info.version,
-              s.info.software ? " (a software rasteriser)" : "");
+
+    log::info(
+        "OpenGL: {} / {} / {}{}",
+        s.info.vendor,
+        s.info.renderer,
+        s.info.version,
+        s.info.software ? " (a software rasteriser)" : ""
+    );
 }
 
 bool installed() {
@@ -655,14 +808,17 @@ const Info& info() {
 
 Textures textures() {
     const State& s = state();
+
     return {s.textures.size(), s.texture_bytes};
 }
 
 std::vector<Program> programs() {
     std::vector<Program> list;
+
     for (const auto& [id, p] : state().programs) {
         list.push_back(p.shown);
     }
+
     return list;
 }
 
@@ -685,50 +841,66 @@ bool reload(unsigned program, const std::string& root, std::string& message) {
 
     State& s = state();
     auto found = s.programs.find(program);
+
     if (found == s.programs.end()) {
         message = "no such program";
         return false;
     }
+
     ProgramRecord& p = found->second;
+
     const auto fail = [&](std::string why) {
         message = p.shown.name + ": " + why;
         p.shown.reload_status = why;
         return false;
     };
-    if (glGetAttachedShaders == nullptr || glDetachShader == nullptr || glGetActiveUniform == nullptr
-        || glGetUniformfv == nullptr || glGetUniformiv == nullptr || glUniform1fv == nullptr
-        || glUniformMatrix3fv == nullptr || glUniform4iv == nullptr) {
+
+    if (glGetAttachedShaders == nullptr || glDetachShader == nullptr
+        || glGetActiveUniform == nullptr || glGetUniformfv == nullptr || glGetUniformiv == nullptr
+        || glUniform1fv == nullptr || glUniformMatrix3fv == nullptr || glUniform4iv == nullptr) {
         return fail("this OpenGL context lacks what a reload needs");
     }
+
     if (p.shown.vertex_file.empty() || p.shown.fragment_file.empty()) {
         return fail("its sources are not two built-in files (put together at run time)");
     }
+
     std::string vertex, fragment;
     const std::string vertex_path = root + "/" + p.shown.vertex_file;
     const std::string fragment_path = root + "/" + p.shown.fragment_file;
+
     if (!read_text(vertex_path, vertex)) {
         return fail("cannot read " + vertex_path);
     }
+
     if (!read_text(fragment_path, fragment)) {
         return fail("cannot read " + fragment_path);
     }
+
     std::string log;
     const GLuint vs = compile_plain(GL_VERTEX_SHADER, vertex, log);
+
     if (vs == 0) {
         return fail(p.shown.vertex_file + ": " + log);
     }
+
     const GLuint fs = compile_plain(GL_FRAGMENT_SHADER, fragment, log);
+
     if (fs == 0) {
         s.real.glDeleteShader(vs);
         return fail(p.shown.fragment_file + ": " + log);
     }
+
     // A trial link, so that the program in use is only linked again with code that links.
     const GLuint trial = glCreateProgram();
+
     s.real.glAttachShader(trial, vs);
     s.real.glAttachShader(trial, fs);
     s.real.glLinkProgram(trial);
     GLint ok = 0;
+
     glGetProgramiv(trial, GL_LINK_STATUS, &ok);
+
     if (ok == 0) {
         log = program_log(trial);
         s.real.glDeleteProgram(trial);
@@ -736,6 +908,7 @@ bool reload(unsigned program, const std::string& root, std::string& message) {
         s.real.glDeleteShader(fs);
         return fail("link: " + log);
     }
+
     s.real.glDeleteProgram(trial);
 
     // The program itself: its uniforms' values kept, its old shaders taken off, the new ones linked
@@ -743,10 +916,13 @@ bool reload(unsigned program, const std::string& root, std::string& message) {
     const std::vector<UniformValue> values = read_uniforms(program);
     GLuint old[8] = {};
     GLsizei old_count = 0;
+
     glGetAttachedShaders(program, 8, &old_count, old);
+
     for (GLsizei i = 0; i < old_count; ++i) {
         glDetachShader(program, old[i]);
     }
+
     s.real.glAttachShader(program, vs);
     s.real.glAttachShader(program, fs);
     s.real.glLinkProgram(program);
@@ -755,9 +931,11 @@ bool reload(unsigned program, const std::string& root, std::string& message) {
     glGetProgramiv(program, GL_LINK_STATUS, &ok);
     p.shown.linked = ok != 0;
     p.shown.log = program_log(program);
+
     if (ok == 0) {
         return fail("link: " + p.shown.log);
     }
+
     s.real.glUseProgram(program);
     write_uniforms(program, values);
     s.real.glUseProgram(s.program);
@@ -767,26 +945,33 @@ bool reload(unsigned program, const std::string& root, std::string& message) {
     p.shown.reload_status = "reloaded (" + std::to_string(p.shown.reloads) + ")";
     message = p.shown.name + ": reloaded";
     log::info("shader program {} ({}) reloaded from {}", program, p.shown.name, root);
+
     return true;
 }
 
 int reload_all(const std::string& root, std::string& message) {
     std::vector<unsigned> ids;
+
     for (const auto& [id, p] : state().programs) {
         if (!p.shown.vertex_file.empty() && !p.shown.fragment_file.empty()) {
             ids.push_back(id);
         }
     }
+
     int done = 0;
+
     message.clear();
+
     for (const unsigned id : ids) {
         std::string one;
+
         if (reload(id, root, one)) {
             ++done;
         } else {
             message += (message.empty() ? "" : "\n") + one;
         }
     }
+
     return done;
 }
 

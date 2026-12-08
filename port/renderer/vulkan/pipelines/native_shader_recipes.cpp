@@ -30,6 +30,7 @@ void native_shader_recipes(ShaderRecipes& recipes) {
     }
 
     std::string agx(shaders::agx_frag);
+
     agx.replace(0, agx.find('\n'), "#version 450\n#define OPENRAC_AGX_COMPUTE 1");
     recipes.native("AgX compute", agx);
     recipes.graphics(

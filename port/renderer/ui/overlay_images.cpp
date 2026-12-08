@@ -26,6 +26,7 @@ struct Store {
 
 Store& store() {
     static Store s;
+
     return s;
 }
 
@@ -75,11 +76,13 @@ int create(
     }
 
     auto picture = std::make_shared<Picture>();
+
     picture->width = width;
     picture->height = height;
     picture->smooth = smooth;
     picture->rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(bytes));
     const int id = s.next++;
+
     s.pictures[id] = Entry{owner, std::move(picture)};
     ++s.changes;
 
@@ -101,6 +104,7 @@ bool destroy(const void* owner, int id) {
 
     s.pictures.erase(it);
     ++s.changes;
+
     return true;
 }
 
@@ -108,6 +112,7 @@ void drop(const void* owner) {
     Store& s = store();
     const std::lock_guard<std::mutex> lock(s.lock);
     const std::size_t before = s.pictures.size();
+
     std::erase_if(s.pictures, [&](const auto& item) { return item.second.owner == owner; });
 
     if (s.pictures.size() != before) {
@@ -119,6 +124,7 @@ std::shared_ptr<const Picture> find(int id) {
     Store& s = store();
     const std::lock_guard<std::mutex> lock(s.lock);
     const auto it = s.pictures.find(id);
+
     return it != s.pictures.end() ? it->second.picture : nullptr;
 }
 
@@ -126,18 +132,21 @@ bool owns(const void* owner, int id) {
     Store& s = store();
     const std::lock_guard<std::mutex> lock(s.lock);
     const auto it = s.pictures.find(id);
+
     return owner != nullptr && it != s.pictures.end() && it->second.owner == owner;
 }
 
 std::size_t count() {
     Store& s = store();
     const std::lock_guard<std::mutex> lock(s.lock);
+
     return s.pictures.size();
 }
 
 std::uint64_t changes() {
     Store& s = store();
     const std::lock_guard<std::mutex> lock(s.lock);
+
     return s.changes;
 }
 

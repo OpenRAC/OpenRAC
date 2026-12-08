@@ -55,6 +55,7 @@ Result<void> sampled_inputs(
         // Depth texture names still denote depth aspects even when their sampled values are scalar
         // floats.
         const auto& image = detail::g->textures.find(texture)->image;
+
         const auto aspect = image->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? graph::Aspect::Depth
                                                                       : graph::Aspect::Colour;
         pass.images.push_back(
@@ -71,6 +72,7 @@ Result<graph::Pass> raster_output(
     GraphExecution& execution, std::string_view name, const TemporalTarget& target
 ) {
     const bool preserve = target.contents == TemporalContents::Preserve;
+
     const auto output = execution.import_attachment(
         std::string(name),
         target.framebuffer,
@@ -84,6 +86,7 @@ Result<graph::Pass> raster_output(
     }
 
     const bool depth = target.aspect == graph::Aspect::Depth;
+
     return graph::Pass{
         std::string(name),
         {{*output,
@@ -120,6 +123,7 @@ Result<void> depth_input(
          {graph::Stage::DepthTests, graph::Access::Read, graph::Layout::DepthAttachment},
          graph::Load::Preserve}
     );
+
     return {};
 }
 
@@ -153,10 +157,12 @@ Result<void> graph_raster(
     }
 
     const auto output = pass->images.front().image;
+
     execution.add_pass(std::move(*pass));
     execution.add_pass(
         output_consumer(std::string(name) + " consumers", output, target.aspect, target.consumer)
     );
+
     // All draws remain synchronous on the render thread, with no allocation changes during the
     // callback.
     return execution.run_raster([record](unsigned) { record(); });
@@ -172,6 +178,7 @@ Result<void> graph_blit(
     const std::function<void()>& record
 ) {
     GraphExecution execution;
+
     const auto from =
         execution.import_attachment("temporal copy source", source, graph::Aspect::Colour);
     const auto to = execution.import_attachment(
@@ -185,9 +192,11 @@ Result<void> graph_blit(
 
     const auto source_target = detail::target_of(source);
     const auto destination_target = detail::target_of(destination);
+
     const bool broadcast = source_target.colour->samples == VK_SAMPLE_COUNT_1_BIT
                            && destination_target.colour->samples != VK_SAMPLE_COUNT_1_BIT;
     graph::State read{graph::Stage::Transfer, graph::Access::Read, graph::Layout::TransferSource};
+
     graph::State write{
         graph::Stage::Transfer, graph::Access::Write, graph::Layout::TransferDestination
     };
@@ -203,6 +212,7 @@ Result<void> graph_blit(
     execution.add_pass(
         output_consumer(std::string(name) + " consumers", *to, graph::Aspect::Colour, consumer)
     );
+
     // Native blit commands retain their original coordinates, filtering and sample-conversion
     // behavior.
     return execution.run_prepared(record);
@@ -214,11 +224,13 @@ Result<void> temporal_chain(const std::function<void()>& prepare) {
     if (!prepare) {
         return unexpected(Error{"temporal chain requires preparation"});
     }
+
     // Nested temporal work finishes before history state is committed.
     try {
         if (active() && !detail::collecting_surface_chain()) {
             return renderer::backend::run_surface_chain(prepare);
         }
+
         prepare();
         // An enclosing world chain must finish before its caller commits temporal history.
         return detail::flush_surface_chain();

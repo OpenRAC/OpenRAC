@@ -87,6 +87,7 @@ std::string range_name(const Range& range) {
     }
 
     const auto& buffer = std::get<BufferRange>(range);
+
     return std::format("bytes {}+{}", buffer.offset, buffer.size);
 }
 }  // namespace
@@ -97,6 +98,7 @@ std::string Plan::describe() const {
     // Include unused resources to make accidental missing declarations visible.
     for (unsigned index = 0; index < resources.size(); ++index) {
         const auto& resource = resources[index];
+
         const auto key =
             std::visit([](const auto& value) { return value.key; }, resource.description);
         text += std::format(
@@ -113,6 +115,7 @@ std::string Plan::describe() const {
     // Show barriers at the pass entry where an executor must record them.
     for (unsigned index = 0; index < passes.size(); ++index) {
         const auto& pass = passes[index];
+
         text += std::format(
             "pass {} {} {}\n",
             index,

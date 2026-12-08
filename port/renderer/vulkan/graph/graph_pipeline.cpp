@@ -72,14 +72,18 @@ bool material_read_declared(const Sampled& sample) {
     if (!sample.image || sample.image == g->dummy_image.get()) {
         return true;
     }
+
     if (!active_pass) {
         return false;
     }
+
     auto& image = *sample.image;
+
     if (image.material_scope == active_pass->material_scope
         && covers(image.material_range, sample.range)) {
         return true;
     }
+
     for (const auto& use : active_pass->pass.images) {
         if (active_pass->bindings[use.image.index].image.get() == &image
             && covers(use.range, sample.range) && covers(use.state, kMaterialRead)) {
@@ -88,6 +92,7 @@ bool material_read_declared(const Sampled& sample) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -101,28 +106,36 @@ void validate_indirect_arguments(
     // The argument declaration constrains both the allocation and byte range.
     bool matches = false;
     constexpr std::uint64_t kArgumentSize = sizeof(VkDrawIndexedIndirectCommand);
+
     const auto bytes =
         args.count == 0 ? 0 : std::uint64_t{args.count - 1} * args.stride + kArgumentSize;
+
     // The frame-slot culling graph exports this exact range on the upload stream.
     if (generated_arguments && args.offset >= generated_arguments->offset) {
         const auto offset = args.offset - generated_arguments->offset;
+
         if (offset <= generated_arguments->size && bytes <= generated_arguments->size - offset) {
             return;
         }
     }
+
     for (const auto& use : scope.pass.buffers) {
         if (!covers(
                 use.state, {graph::Stage::DrawIndirect, graph::Access::Read, graph::Layout::Buffer}
             )) {
             continue;
         }
+
         const auto& binding = scope.bindings[use.buffer.index].buffer;
+
         if (indirect == binding.buffer && args.offset >= binding.offset) {
             const auto offset = args.offset - binding.offset;
+
             matches |= offset >= use.range.offset && offset - use.range.offset <= use.range.size
                        && bytes <= use.range.size - (offset - use.range.offset);
         }
     }
+
     if (!matches) {
         throw std::runtime_error(
             scope.pass.name + ": indirect arguments are outside their declared range"
@@ -134,17 +147,21 @@ bool attachment_access_allowed(const Image* image, graph::Aspect aspect, bool wr
     if (!image) {
         return false;
     }
+
     if (active_pass) {
         const bool colour = aspect == graph::Aspect::Colour;
         const auto stage = colour ? graph::Stage::ColourOutput : graph::Stage::DepthTests;
+
         for (const auto& use : active_pass->pass.images) {
             const auto& bound = active_pass->bindings[use.image.index].image;
+
             const bool layout =
                 use.state.layout
                     == (colour ? graph::Layout::ColourAttachment : graph::Layout::DepthAttachment)
                 || (!colour && !write && use.state.layout == graph::Layout::DepthReadOnly);
             const bool writable = use.state.access == graph::Access::Write
                                   || use.state.access == graph::Access::ReadWrite;
+
             // A write pass may read contents it cleared or produced earlier in the same pass.
             if (bound && bound->image == image->image && layout && covers(use.range, {aspect})
                 && use.state.access != graph::Access::None && (!write || writable)
@@ -153,6 +170,7 @@ bool attachment_access_allowed(const Image* image, graph::Aspect aspect, bool wr
             }
         }
     }
+
     return false;
 }
 
@@ -161,6 +179,7 @@ void validate_attachment_access(const Image* image, graph::Aspect aspect, bool w
     if (!image || attachment_access_allowed(image, aspect, write)) {
         return;
     }
+
     throw std::runtime_error(
         (active_pass ? active_pass->pass.name : "native work")
         + std::string{": attachment access is outside the owning graph pass declaration"}
@@ -197,15 +216,19 @@ ComputeBindingScope::~ComputeBindingScope() {
 
 bool compute_metadata_only() {
     const auto* pass = compute_pass();
+
     return pass && pass->compute_metadata_only;
 }
 
 void validate_compute_sampler(const Sampled& sampled) {
     const auto* pass = compute_pass();
+
     if (!pass || !sampled.image || sampled.image == g->dummy_image.get()) {
         return;
     }
+
     const auto bindings = compute_bindings();
+
     constexpr graph::State required{
         graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Sampled
     };
@@ -214,6 +237,7 @@ void validate_compute_sampler(const Sampled& sampled) {
                && bindings[use.image.index].image.get() == sampled.image
                && covers(use.range, sampled.range) && covers(use.state, required);
     });
+
     if (!declared) {
         throw std::runtime_error(pass->name + ": dispatch samples an undeclared image or range");
     }
@@ -226,6 +250,7 @@ void validate_material_sampler(const Sampled& sample) {
             + std::string{": bindless material samples an undeclared image or range"}
         );
     }
+
     if (sample.image && sample.image != g->dummy_image.get()
         && !image_contents_defined(*sample.image, sample.range)) {
         throw std::runtime_error(
@@ -244,9 +269,11 @@ void GraphImmediateWork::prepare_material_reads(std::span<const Sampled> texture
                    )
                    || !image_contents_defined(*sample.image, sample.range));
     };
+
     if (std::ranges::none_of(textures, missing)) {
         return;
     }
+
     if (!active_pass) {
         throw std::logic_error("material preparation requires an owning raster pass");
     }
@@ -254,29 +281,39 @@ void GraphImmediateWork::prepare_material_reads(std::span<const Sampled> texture
     const auto scope = active_pass->material_scope;
     GraphExecution execution;
     auto pass = execution.make_pass("bindless material reads");
+
     pass.kind = graph::PassKind::Export;
+
     for (const auto& sample : textures) {
         if (!missing(sample)) {
             continue;
         }
+
         end_rendering_for(sample.image);
         auto owner = sample.image->owner.lock();
+
         if (!owner) {
             throw std::logic_error("bindless material requires a renderer-owned image");
         }
+
         // This label is copied into each compiled plan. Keep it short enough for inline storage.
         const auto image =
             execution.m_recording->import_image("material image", std::move(owner), true);
+
         if (!image) {
             throw std::runtime_error(image.error().message);
         }
+
         pass.images.push_back({*image, sample.range, kMaterialRead});
     }
+
     execution.add_pass(std::move(pass));
     const auto result = execution.run();
+
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     // Each real selection now belongs to the owning raster scope, even if a later
     // ordered draw selects the same texture before the bucket ends.
     for (const auto& sample : textures) {
@@ -289,10 +326,13 @@ void GraphImmediateWork::prepare_material_reads(std::span<const Sampled> texture
 
 BufferRef compute_storage_binding(const ProgramBlock& block, BufferRef buffer) {
     const auto* pass = compute_pass();
+
     if (!pass || buffer.buffer == g->dummy_buffer) {
         return buffer;
     }
+
     const auto bindings = compute_bindings();
+
     constexpr graph::State read{
         graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer
     };
@@ -312,6 +352,7 @@ BufferRef compute_storage_binding(const ProgramBlock& block, BufferRef buffer) {
     VkDeviceSize end = 0;
     unsigned intervals = 0;
     bool writable = false;
+
     for (const auto& use : pass->buffers) {
         if (matches(use)) {
             if (use.range.offset < buffer.offset || use.range.offset - buffer.offset >= buffer.size
@@ -321,37 +362,45 @@ BufferRef compute_storage_binding(const ProgramBlock& block, BufferRef buffer) {
                     pass->name + ": storage declaration exceeds its bound buffer"
                 );
             }
+
             first = std::min(first, use.range.offset);
             end = std::max(end, use.range.offset + use.range.size);
             ++intervals;
             writable |= covers(use.state, write);
         }
     }
+
     if (intervals == 0) {
         throw std::runtime_error(
             pass->name + ": dispatch binds an undeclared storage buffer or lacks matching access"
         );
     }
+
     if (!block.read_only && !writable) {
         throw std::runtime_error(
             pass->name + ": writable shader storage requires a write declaration"
         );
     }
+
     if (first != buffer.offset && !pass->compute_indexed_storage) {
         throw std::runtime_error(
             pass->name + ": storage declaration must cover the descriptor base"
         );
     }
+
     // Join adjacent declarations for kernels that read one interval and write the next.
     if (intervals > 1) {
         auto covered = first;
+
         while (covered < end) {
             const auto previous = covered;
+
             for (const auto& use : pass->buffers) {
                 if (use.range.offset <= covered && matches(use)) {
                     covered = std::max(covered, use.range.offset + use.range.size);
                 }
             }
+
             if (covered == previous) {
                 throw std::runtime_error(
                     pass->name + ": dispatch storage range has an undeclared gap"
@@ -359,25 +408,32 @@ BufferRef compute_storage_binding(const ProgramBlock& block, BufferRef buffer) {
             }
         }
     }
+
     if (end - buffer.offset < static_cast<VkDeviceSize>(std::max(block.size, 1))) {
         throw std::runtime_error(
             pass->name + ": dispatch storage range does not cover its shader block"
         );
     }
+
     buffer.size = end - buffer.offset;
+
     return buffer;
 }
 
 void validate_compute_outputs(std::span<const BufferRef> storage) {
     const auto* pass = compute_pass();
+
     if (!pass) {
         return;
     }
+
     const auto bindings = compute_bindings();
+
     for (const auto& use : pass->buffers) {
         if (use.state.access == graph::Access::Read || use.state.access == graph::Access::None) {
             continue;
         }
+
         if (use.buffer.index >= bindings.size()
             || std::ranges::find(
                    storage, bindings[use.buffer.index].buffer.buffer, &BufferRef::buffer
@@ -397,7 +453,9 @@ void validate_graph_image_access(
             if (use.image.index >= active_pass->bindings.size()) {
                 continue;
             }
+
             const auto& bound = active_pass->bindings[use.image.index].image;
+
             if (bound && bound->image == image.image && covers(use.range, range)
                 && covers(use.state, state)) {
                 if (partial_write && !use.partial_write) {
@@ -406,10 +464,12 @@ void validate_graph_image_access(
                         + ": partial image write requires a partial declaration"
                     );
                 }
+
                 return;
             }
         }
     }
+
     throw std::runtime_error("transfer image access is outside the owning graph pass declaration");
 }
 
@@ -419,18 +479,23 @@ void validate_graph_buffer_access(VkBuffer buffer, graph::BufferRange range, gra
             if (use.buffer.index >= active_pass->bindings.size()) {
                 continue;
             }
+
             const auto& bound = active_pass->bindings[use.buffer.index].buffer;
+
             if (bound.buffer != buffer || range.offset < bound.offset
                 || !covers(use.state, state)) {
                 continue;
             }
+
             const auto offset = range.offset - bound.offset;
+
             if (offset >= use.range.offset && offset - use.range.offset <= use.range.size
                 && range.size <= use.range.size - (offset - use.range.offset)) {
                 return;
             }
         }
     }
+
     throw std::runtime_error("transfer buffer access is outside the owning graph pass declaration");
 }
 
@@ -449,6 +514,7 @@ GraphPipelineScope::GraphPipelineScope(
     if (declaration.name != scheduled.name || declaration.kind != scheduled.kind) {
         throw std::logic_error("recording declaration does not match its compiled pass");
     }
+
     active_pass = this;
 }
 
@@ -460,9 +526,11 @@ void validate_pipeline_draw(const Target& target) {
     if (!active_pass) {
         return;
     }
+
     const auto& state = g->state;
     const bool colour_write = std::ranges::any_of(state.colour_mask, std::identity{});
     const bool stencil = state.stencil_test && target.depth && has_stencil(target.depth->format);
+
     const auto modifies = [](const StencilFace& face) {
         return face.sfail != gl::GL_KEEP || face.dpfail != gl::GL_KEEP
                || face.dppass != gl::GL_KEEP;
@@ -479,30 +547,39 @@ void validate_pipeline_draw(const Target& target) {
             | (state.depth_test && state.depth_mask ? 4u : 0u) | (stencil ? 8u : 0u)
             | (stencil_write ? 16u : 0u)
     };
+
     if (check == last_draw_check
         && renderer::render_opt::enabled(renderer::render_opt::Opt::VkDrawCheckReuse)) {
         return;
     }
+
     for (const auto& use : active_pass->pass.images) {
         const auto layout = use.state.layout;
+
         if (layout != graph::Layout::ColourAttachment && layout != graph::Layout::DepthAttachment) {
             continue;
         }
+
         const auto* declared = active_pass->bindings[use.image.index].image.get();
+
         if (declared
             != (layout == graph::Layout::ColourAttachment ? target.colour : target.depth)) {
             throw std::runtime_error(active_pass->pass.name + ": draw uses a different attachment");
         }
     }
+
     if (colour_write) {
         validate_attachment_access(target.colour, graph::Aspect::Colour, true);
     }
+
     if (state.depth_test) {
         validate_attachment_access(target.depth, graph::Aspect::Depth, state.depth_mask);
     }
+
     if (stencil) {
         validate_attachment_access(target.depth, graph::Aspect::Stencil, stencil_write);
     }
+
     last_draw_check = check;
 }
 
@@ -511,9 +588,11 @@ void validate_pipeline_clear(const Target& target, VkImageAspectFlags aspects) {
     if (aspects & VK_IMAGE_ASPECT_COLOR_BIT) {
         validate_attachment_access(target.colour, graph::Aspect::Colour, true);
     }
+
     if (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
         validate_attachment_access(target.depth, graph::Aspect::Depth, true);
     }
+
     if (aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
         validate_attachment_access(target.depth, graph::Aspect::Stencil, true);
     }
@@ -528,14 +607,19 @@ void record_pipeline_command(
     if (!graph_pipeline_records(buffer)) {
         throw std::logic_error("pipeline command requires an owning graph pass on its stream");
     }
+
     const auto valid = graph::validate_pipeline_command(active_pass->pass, command);
+
     if (!valid) {
         throw std::runtime_error(valid.error().message);
     }
+
     if (const auto* args = std::get_if<graph::DrawIndexedIndirect>(&command)) {
         validate_indirect_arguments(*active_pass, *args, indirect, generated_arguments);
     }
+
     NativeCommandEncoder encoder{buffer};
+
     if (const auto* draw = std::get_if<graph::Draw>(&command)) {
         encoder.draw(draw->vertices, draw->instances, draw->first_vertex, draw->first_instance);
     } else if (const auto* indexed = std::get_if<graph::DrawIndexed>(&command)) {
@@ -550,9 +634,11 @@ void record_pipeline_command(
         if (!indirect) {
             throw std::runtime_error("indirect draw requires a native argument buffer");
         }
+
         encoder.draw_indexed_indirect(indirect, args->offset, args->count, args->stride);
     } else {
         const auto& groups = std::get<graph::Dispatch>(command).groups;
+
         encoder.dispatch(groups[0], groups[1], groups[2]);
     }
 }

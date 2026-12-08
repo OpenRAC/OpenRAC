@@ -56,7 +56,7 @@ enum class Opt : std::uint8_t {
     SpirvDiskCache,      // spirv-disk-cache: SPIR-V kept between runs, glslang not run again
     // vk-persistent-descriptors: descriptor sets of long-lived resources kept across frames
     VkPersistentDescriptors,
-    VkLastPipeline,   // vk-last-pipeline: a program's last pipeline taken again by its key
+    VkLastPipeline,            // vk-last-pipeline: a program's last pipeline taken again by its key
     VkSampledImageReuse,       // vk-sampled-image-reuse: reuse image view and sampler lookups
     VkMaterialRecordFastPath,  // vk-material-record-fast-path: cheaper native material indexing
     ShadowDrawCache,  // shadow-draw-cache: static shadow ranges prepared with level geometry

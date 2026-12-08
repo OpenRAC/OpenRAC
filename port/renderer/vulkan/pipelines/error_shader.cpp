@@ -34,6 +34,7 @@ bool load_error_shader(std::string_view vertex, CompiledProgram& out) {
     if (decode_program(builtin_shader_package().find(shader_key("error vertex", {vertex})), out)) {
         out.fragment = std::move(generic.fragment);
         const auto bindings = spirv_set0_bindings(out.vertex);
+
         const auto active = [&](int binding) {
             return binding >= 0
                    && std::find(
@@ -61,6 +62,7 @@ bool load_error_shader(std::string_view vertex, CompiledProgram& out) {
 
     out = std::move(generic);
     out.fallback = GraphicsFallback::Fullscreen;
+
     return true;
 }
 }  // namespace openrac::vkgl

@@ -45,6 +45,7 @@ bool real_buffer(VkCommandBuffer buffer, const char* command) {
     }
 
     log::error("vulkan: {} cannot be kept for a pass's end; it is left out", command);
+
     return false;
 }
 }  // namespace
@@ -110,6 +111,7 @@ void NativeCommandEncoder::begin_debug_utils_label(const VkDebugUtilsLabelEXT* p
     // A tape keeps the label's name and colour.
     if (CommandTape* tape = CommandTape::of(m_buffer); tape != nullptr) {
         VkDebugUtilsLabelEXT label = *p_label_info;
+
         label.pNext = nullptr;
         // Run by CommandTape::replay at the pass's end, on the recording thread.
         tape->keep([label, name = std::string(p_label_info->pLabelName)](VkCommandBuffer cmd) {
@@ -293,6 +295,7 @@ void NativeCommandEncoder::clear_color_image(
     const VkImageSubresourceRange* p_ranges
 ) {
     note_image_work();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "a colour image clear")) {
         return;
@@ -309,6 +312,7 @@ void NativeCommandEncoder::clear_depth_stencil_image(
     const VkImageSubresourceRange* p_ranges
 ) {
     note_image_work();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "a depth image clear")) {
         return;
@@ -326,6 +330,7 @@ void NativeCommandEncoder::copy_buffer(
     const VkBufferCopy* p_regions
 ) {
     renderer::graph::require_recording();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "a buffer copy")) {
         return;
@@ -342,6 +347,7 @@ void NativeCommandEncoder::copy_buffer_to_image(
     const VkBufferImageCopy* p_regions
 ) {
     note_image_work();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "a buffer to image copy")) {
         return;
@@ -362,6 +368,7 @@ void NativeCommandEncoder::copy_image(
     const VkImageCopy* p_regions
 ) {
     note_image_work();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "an image copy")) {
         return;
@@ -380,6 +387,7 @@ void NativeCommandEncoder::copy_image_to_buffer(
     const VkBufferImageCopy* p_regions
 ) {
     renderer::graph::require_recording();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "an image to buffer copy")) {
         return;
@@ -394,6 +402,7 @@ void NativeCommandEncoder::dispatch(
     std::uint32_t group_count_x, std::uint32_t group_count_y, std::uint32_t group_count_z
 ) {
     note_image_work();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "a dispatch")) {
         return;
@@ -574,6 +583,7 @@ void NativeCommandEncoder::push_constants(
     // A tape keeps a copy of the values.
     if (CommandTape* tape = CommandTape::of(m_buffer); tape != nullptr) {
         const auto* bytes = static_cast<const std::byte*>(p_values);
+
         // Run by CommandTape::replay at the pass's end, on the recording thread.
         tape->keep(
             [layout, stage_flags, offset, values = copy_of(bytes, size)](VkCommandBuffer cmd) {
@@ -614,6 +624,7 @@ void NativeCommandEncoder::resolve_image(
     const VkImageResolve* p_regions
 ) {
     note_image_work();
+
     // Never inside a pass.
     if (!real_buffer(m_buffer, "a resolve")) {
         return;

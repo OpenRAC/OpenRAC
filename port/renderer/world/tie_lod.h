@@ -40,8 +40,8 @@ inline constexpr std::uint32_t kTieCulled = 3;
 
 struct TieLodPick {
     std::uint32_t lod = 0;
-    float k = 0.0f;  // fat vertices are drawn at position + k * delta
-    float w = 0.0f;  // 256 k: the weight of the averaged second and third colours
+    float k = 0.0f;    // fat vertices are drawn at position + k * delta
+    float w = 0.0f;    // 256 k: the weight of the averaged second and third colours
     float z = 256.0f;  // 256 - 256 k: the weight of the first colour
 
     bool operator==(const TieLodPick&) const = default;
@@ -54,7 +54,9 @@ TieLodPick tie_lod(float depth, const std::array<float, 3>& distances);
 // TieProc pass 1: `p` the camera-space sphere centre (x right, y down, z
 // forward; game units), `radius`, `draw_distance` (capped). Returns the depth
 // pass 2 uses, or nothing when culled.
-std::optional<float> tie_cull(const Vec3& p, float radius, float draw_distance, float tan_x, float tan_y);
+std::optional<float> tie_cull(
+    const Vec3& p, float radius, float draw_distance, float tan_x, float tan_y
+);
 
 // The per-instance record the tie shader reads: LOD (kTieCulled: not
 // drawn) | F << 8, then k, w, z as float bits.

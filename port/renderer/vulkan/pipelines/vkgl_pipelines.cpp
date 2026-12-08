@@ -177,29 +177,38 @@ VkDescriptorPool new_pool() {
          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4096},
          {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 32}};
     VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+
     info.maxSets = 2048;
     info.poolSizeCount = static_cast<std::uint32_t>(std::size(sizes));
     info.pPoolSizes = sizes;
     VkDescriptorPool pool = VK_NULL_HANDLE;
+
     check(vkCreateDescriptorPool(g->device, &info, nullptr, &pool), "a descriptor pool");
+
     return pool;
 }
 
 BufferRef block_buffer(GLuint binding, int size) {
     Buffer* b =
         binding < kUniformBindings ? g->buffers.find(g->state.uniform_bindings[binding]) : nullptr;
+
     if (b == nullptr || b->data.empty()) {
         return {g->dummy_buffer, 0, 256};
     }
+
     if (b->data.size() < static_cast<std::size_t>(size)) {
         // Shorter than the block: the rest reads as zeros.
         Slice s = ring(static_cast<VkDeviceSize>(size));
+
         std::memset(s.data, 0, static_cast<std::size_t>(size));
         std::memcpy(s.data, b->data.data(), b->data.size());
         return {s.buffer, s.offset, static_cast<VkDeviceSize>(size)};
     }
+
     BufferRef r = resolve(*b);
+
     r.size = static_cast<VkDeviceSize>(size);
+
     return r;
 }
 
@@ -236,12 +245,14 @@ std::uint64_t hash_words(std::span<const std::uint64_t> words) {
 
     hash = (hash ^ (hash >> kMixShiftFirst)) * kMixFirst;
     hash = (hash ^ (hash >> kMixShiftSecond)) * kMixSecond;
+
     return hash ^ (hash >> kMixShiftLast);
 }
 
 std::uint64_t hash_key(const PipelineKey& key) {
     constexpr std::size_t kWords = sizeof(PipelineKey) / sizeof(std::uint64_t);
     std::array<std::uint64_t, kWords> words{};
+
     std::memcpy(words.data(), &key, sizeof key);
     return hash_words(words);
 }
@@ -277,11 +288,13 @@ std::size_t PipelineTable::find_index(const PipelineKey& key, std::uint64_t hash
 
 const VkPipeline* PipelineTable::find(const PipelineKey& key, std::uint64_t hash) const {
     const std::size_t index = find_index(key, hash);
+
     return index != kNone ? &m_entries[index].second : nullptr;
 }
 
 const VkPipeline* PipelineTable::find_reference(const std::string& key) const {
     const auto found = m_reference.find(key);
+
     return found != m_reference.end() ? &m_entries[found->second].second : nullptr;
 }
 
@@ -296,6 +309,7 @@ void PipelineTable::insert(const PipelineKey& key, std::uint64_t hash, VkPipelin
     }
 
     const std::size_t index = m_entries.size() - 1;
+
     place(index, hash);
     m_reference.emplace(
         std::string(reinterpret_cast<const char*>(&m_entries[index].first), sizeof key), index
@@ -311,6 +325,7 @@ VkPipeline PipelineTable::replace(const PipelineKey& key, std::uint64_t hash, Vk
 
 void PipelineTable::rename_program(std::uint64_t from, std::uint64_t to) {
     bool changed = false;
+
     for (auto& [key, pipeline] : m_entries) {
         // Only the deleted GL owner's immutable pipelines change ownership.
         if (key.program == from) {
@@ -318,6 +333,7 @@ void PipelineTable::rename_program(std::uint64_t from, std::uint64_t to) {
             changed = true;
         }
     }
+
     // Compute-only and never-drawn programs have no graphics keys to reindex.
     if (changed) {
         rebuild();
@@ -351,6 +367,7 @@ void PipelineTable::rebuild() {
     // Each entry into both indexes again.
     for (std::size_t index = 0; index < m_entries.size(); ++index) {
         const PipelineKey& key = m_entries[index].first;
+
         m_hashes[index] = hash_key(key);
         place(index, m_hashes[index]);
         m_reference.emplace(std::string(reinterpret_cast<const char*>(&key), sizeof key), index);
@@ -423,6 +440,7 @@ VkFormat vertex_format(GLenum type, int size, bool normalized, bool integer) {
         const VkFormat f[] = {a, b, c, d};
         return f[size - 1];
     };
+
     switch (type) {
         case GL_FLOAT:
             return pick(
@@ -447,6 +465,7 @@ VkFormat vertex_format(GLenum type, int size, bool normalized, bool integer) {
                     VK_FORMAT_R8G8B8A8_UINT
                 );
             }
+
             return normalized ? pick(
                                     VK_FORMAT_R8_UNORM,
                                     VK_FORMAT_R8G8_UNORM,
@@ -468,6 +487,7 @@ VkFormat vertex_format(GLenum type, int size, bool normalized, bool integer) {
                     VK_FORMAT_R8G8B8A8_SINT
                 );
             }
+
             return normalized ? pick(
                                     VK_FORMAT_R8_SNORM,
                                     VK_FORMAT_R8G8_SNORM,
@@ -489,6 +509,7 @@ VkFormat vertex_format(GLenum type, int size, bool normalized, bool integer) {
                     VK_FORMAT_R16G16B16A16_UINT
                 );
             }
+
             return normalized ? pick(
                                     VK_FORMAT_R16_UNORM,
                                     VK_FORMAT_R16G16_UNORM,
@@ -510,6 +531,7 @@ VkFormat vertex_format(GLenum type, int size, bool normalized, bool integer) {
                     VK_FORMAT_R16G16B16A16_SINT
                 );
             }
+
             return normalized ? pick(
                                     VK_FORMAT_R16_SNORM,
                                     VK_FORMAT_R16G16_SNORM,
@@ -578,29 +600,38 @@ int input_kind(std::uint32_t gl_type) {
 // its modes, or a compute program) (OPENRAC_VK_PIPELINE_STATS).
 void log_executable_statistics(VkPipeline pipeline, std::string_view what) {
     VkPipelineInfoKHR asked{VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR};
+
     asked.pipeline = pipeline;
     std::uint32_t count = 0;
+
     if (vkGetPipelineExecutablePropertiesKHR(g->device, &asked, &count, nullptr) != VK_SUCCESS) {
         return;
     }
+
     std::vector<VkPipelineExecutablePropertiesKHR> stages(
         count, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR}
     );
     vkGetPipelineExecutablePropertiesKHR(g->device, &asked, &count, stages.data());
+
     for (std::uint32_t index = 0; index < count; ++index) {
         VkPipelineExecutableInfoKHR which{VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR};
+
         which.pipeline = pipeline;
         which.executableIndex = index;
         std::uint32_t n = 0;
+
         vkGetPipelineExecutableStatisticsKHR(g->device, &which, &n, nullptr);
         std::vector<VkPipelineExecutableStatisticKHR> stats(
             n, {VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR}
         );
         vkGetPipelineExecutableStatisticsKHR(g->device, &which, &n, stats.data());
         std::string line;
+
         for (std::uint32_t s = 0; s < n; ++s) {
             const auto& stat = stats[s];
+
             line += std::format(" {}=", std::string_view(stat.name));
+
             switch (stat.format) {
                 case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR:
                     line += stat.value.b32 ? "1" : "0";
@@ -616,6 +647,7 @@ void log_executable_statistics(VkPipeline pipeline, std::string_view what) {
                     break;
             }
         }
+
         log::info(
             "vulkan: pipeline stats {} {}:{}", what, std::string_view(stages[index].name), line
         );
@@ -665,10 +697,12 @@ bool plausible_key(const PipelineKey& key) {
 // the program's serial and its mode constants, which a program's link line names.
 void log_pipeline_statistics(VkPipeline pipeline, const PipelineKey& k) {
     std::string modes;
+
     for (std::uint32_t n = 0; n < k.mode_count && n < kModeConstants; ++n) {
         modes += std::to_string(k.mode[n]);
         modes += n + 1 < k.mode_count ? "," : "";
     }
+
     log_executable_statistics(pipeline, std::format("program {} modes [{}]", k.program, modes));
 }
 
@@ -698,9 +732,11 @@ VkPipeline create_graphics_pipeline(
     };
 
     Constants constants{};
+
     constants.zero_to_one = (k.depth_mode & kClipZeroToOne) != 0 ? VK_TRUE : VK_FALSE;
     constants.material_textures = std::max(1u, g->material_texture_capacity);
     VkSpecializationMapEntry entries[2 + kModeConstants];
+
     entries[0] = {kClipZeroToOneConstant, offsetof(Constants, zero_to_one), sizeof(VkBool32)};
     std::uint32_t entry_count = 1;
 
@@ -718,10 +754,12 @@ VkPipeline create_graphics_pipeline(
          offsetof(Constants, material_textures),
          sizeof(std::uint32_t)};
     const VkSpecializationInfo vertex_constants{entry_count, entries, sizeof constants, &constants};
+
     const VkSpecializationInfo fragment_constants{
         entry_count - 1, entries + 1, sizeof constants, &constants
     };
     VkPipelineShaderStageCreateInfo stages[2]{};
+
     stages[0] =
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
          nullptr,
@@ -740,6 +778,7 @@ VkPipeline create_graphics_pipeline(
          entry_count > 1 ? &fragment_constants : nullptr};
     VkVertexInputBindingDescription bindings[kAttributes]{};
     VkVertexInputAttributeDescription attributes[kAttributes]{};
+
     for (std::uint32_t i = 0; i < k.inputs; ++i) {
         bindings[i] = {
             i,
@@ -748,6 +787,7 @@ VkPipeline create_graphics_pipeline(
         };
         attributes[i] = {k.input[i].location, i, static_cast<VkFormat>(k.input[i].format), 0};
     }
+
     VkPipelineVertexInputStateCreateInfo vertex{
         VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO
     };
@@ -803,6 +843,7 @@ VkPipeline create_graphics_pipeline(
          0};
     depth.maxDepthBounds = 1.0f;
     VkPipelineColorBlendAttachmentState blend{};
+
     blend.blendEnable = k.blend;
     blend.srcColorBlendFactor = static_cast<VkBlendFactor>(k.src_rgb);
     blend.dstColorBlendFactor = static_cast<VkBlendFactor>(k.dst_rgb);
@@ -834,24 +875,28 @@ VkPipeline create_graphics_pipeline(
          VK_DYNAMIC_STATE_STENCIL_OP};
     constexpr std::uint32_t kAlwaysDynamic = 6;
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+
     dynamic.dynamicStateCount = k.dynamic_fixed != 0
                                     ? static_cast<std::uint32_t>(std::size(dynamic_states))
                                     : kAlwaysDynamic;
     dynamic.pDynamicStates = dynamic_states;
     const VkFormat colour_format = static_cast<VkFormat>(k.colour_format);
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+
     rendering.colorAttachmentCount = colour ? 1 : 0;
     rendering.pColorAttachmentFormats = &colour_format;
     rendering.depthAttachmentFormat = static_cast<VkFormat>(k.depth_format);
     rendering.stencilAttachmentFormat =
         has_stencil(depth_format) ? depth_format : VK_FORMAT_UNDEFINED;
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+
     info.pNext = &rendering;
     info.stageCount = 2;
     info.pStages = stages;
     VkGraphicsPipelineLibraryCreateInfoEXT part{
         VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT
     };
+
     if (g->pipeline_stats && library == 0) {
         info.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
     }
@@ -865,6 +910,7 @@ VkPipeline create_graphics_pipeline(
         const bool pre_raster =
             (library & VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT) != 0;
         const bool fragment = (library & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) != 0;
+
         info.stageCount = pre_raster ? 1 : fragment ? 1 : 0;
         info.pStages = pre_raster ? &stages[0] : fragment ? &stages[1] : nullptr;
 
@@ -898,6 +944,7 @@ VkPipeline create_graphics_pipeline(
         const bool pre_raster = has(VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT);
         const bool fragment = has(VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT);
         const bool output = has(VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT);
+
         info.pVertexInputState = vertex_input ? &vertex : nullptr;
         info.pInputAssemblyState = vertex_input ? &assembly : nullptr;
         info.pViewportState = pre_raster ? &viewport : nullptr;
@@ -926,6 +973,7 @@ VkPipeline create_graphics_pipeline(
     if (g->pipeline_stats && library == 0 && pipeline != VK_NULL_HANDLE) {
         log_pipeline_statistics(pipeline, k);
     }
+
     return pipeline;
 }
 
@@ -956,6 +1004,7 @@ VkGraphicsPipelineLibraryFlagsEXT library_flag(LibraryPart part) {
         case LibraryPart::Output:
             return VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT;
     }
+
     return 0;
 }
 
@@ -964,6 +1013,7 @@ VkGraphicsPipelineLibraryFlagsEXT library_flag(LibraryPart part) {
 // keep the program's serial; the vertex input and the output are any program's.
 PipelineKey library_key(const PipelineKey& k, LibraryPart part) {
     PipelineKey l;
+
     std::memset(&l, 0, sizeof l);
     l.dynamic_fixed = k.dynamic_fixed;
 
@@ -1017,6 +1067,7 @@ PipelineKey library_key(const PipelineKey& k, LibraryPart part) {
 // Returns the table of program-independent or program-owned parts `part` is kept in.
 std::unordered_map<std::string, VkPipeline>& library_table(LibraryPart part) {
     PipelineLibraries& l = g->libraries;
+
     switch (part) {
         case LibraryPart::VertexInput:
             return l.vertex_input;
@@ -1027,6 +1078,7 @@ std::unordered_map<std::string, VkPipeline>& library_table(LibraryPart part) {
         case LibraryPart::Output:
             return l.output;
     }
+
     return l.output;
 }
 
@@ -1054,6 +1106,7 @@ bool replace_linked(const PipelineKey& key, std::uint64_t hash, VkPipeline pipel
     }
 
     const VkPipeline old = g->pipelines.replace(key, hash, pipeline);
+
     l.linked.erase(old);
     ++l.replacements;
 
@@ -1066,6 +1119,7 @@ bool replace_linked(const PipelineKey& key, std::uint64_t hash, VkPipeline pipel
     }
 
     defer([old] { vkDestroyPipeline(g->device, old, nullptr); });
+
     return true;
 }
 
@@ -1084,6 +1138,7 @@ void take_ready(PipelinePrewarm& w) {
         // A part, kept until its program goes.
         if (done.part != PrewarmPart::Whole) {
             auto& table = library_table(library_part(done.part));
+
             const auto [at, added] = table.try_emplace(key_bytes(done.key), done.pipeline);
 
             // A draw made it first.
@@ -1130,8 +1185,10 @@ bool move_to_front(std::deque<PrewarmJob>& queue, const PipelineKey& k, PrewarmP
     }
 
     const PrewarmJob job = *found;
+
     queue.erase(found);
     queue.push_front(job);
+
     return true;
 }
 
@@ -1225,6 +1282,7 @@ VkPipeline library_for(
 
     // The vertex input and the output name no program, so no layout is theirs.
     const bool shader = part == LibraryPart::PreRaster || part == LibraryPart::Fragment;
+
     const VkPipeline made = create_graphics_pipeline(
         k, p.vertex, fragment, shader ? p.layout : VK_NULL_HANDLE, library_flag(part)
     );
@@ -1264,9 +1322,11 @@ VkPipeline link_pipeline(Program& p, const PipelineKey& k, VkShaderModule fragme
     }
 
     VkPipelineLibraryCreateInfoKHR libraries{VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR};
+
     libraries.libraryCount = static_cast<std::uint32_t>(parts.size());
     libraries.pLibraries = parts.data();
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+
     info.pNext = &libraries;
     info.layout = p.layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
@@ -1292,6 +1352,7 @@ VkPipeline link_pipeline(Program& p, const PipelineKey& k, VkShaderModule fragme
     if (prewarm_enabled()) {
         PipelinePrewarm& w = g->prewarm;
         std::lock_guard lock(w.mutex);
+
         if (!w.level_loaded && !is_making(w, k, PrewarmPart::Whole)
             && std::ranges::none_of(w.queue, [&k](const PrewarmJob& job) {
                    return job.part == PrewarmPart::Whole && same_key(job.key, k);
@@ -1316,6 +1377,7 @@ void record_manifest_key(const Program& p, const PipelineKey& k) {
 
     PipelineManifest& manifest = g->manifest;
     ManifestKey entry{k, 0};
+
     entry.key.program = p.identity;
     std::string bytes = key_bytes(entry.key);
 
@@ -1351,6 +1413,7 @@ void run_prewarm_worker(PipelinePrewarm& w) {
         }
 
         const PrewarmJob job = w.queue.front();
+
         w.queue.pop_front();
         w.making.emplace_back(job.key, job.part);
 
@@ -1406,6 +1469,7 @@ std::uint64_t pipeline_identity(const Program& p) {
         // Each pair of words as one, the odd last one alone.
         for (std::size_t n = 0; n < words.size(); n += 2) {
             const std::uint64_t high = n + 1 < words.size() ? words[n + 1] : 0;
+
             hash = (hash ^ (words[n] | (high << 32U))) * kFnvPrime;
         }
 
@@ -1414,6 +1478,7 @@ std::uint64_t pipeline_identity(const Program& p) {
 
     // The layout follows the material pages and the dynamic uniforms, so they are part of it.
     const std::uint64_t layout = (p.gpu_materials ? 1U : 0U) | (p.dynamic_uniforms ? 2U : 0U);
+
     const std::array<std::uint64_t, 3> parts =
         {stage_hash(c.vertex), stage_hash(c.fragment), layout};
     const std::uint64_t identity = hash_words(parts);
@@ -1424,6 +1489,7 @@ std::uint64_t pipeline_identity(const Program& p) {
 
 void prewarm_program(Program& p) {
     const bool graphics = p.linked && p.vertex != VK_NULL_HANDLE && p.fragment != VK_NULL_HANDLE;
+
     p.identity = graphics ? pipeline_identity(p) : 0;
 
     // A compute program has no graphics pipelines; off, nothing is made ahead.
@@ -1441,6 +1507,7 @@ void prewarm_program(Program& p) {
     // A program linked from kept objects has them already (vk-program-keep).
     if (libraries_enabled() && p.modes.empty()) {
         PipelineKey part;
+
         std::memset(&part, 0, sizeof part);
         part.program = p.serial;
         part.polygon = 0;
@@ -1466,6 +1533,7 @@ void prewarm_program(Program& p) {
         }
 
         PrewarmJob job{entry.key, p.vertex, p.fragment, p.layout, PrewarmPart::Whole};
+
         job.key.program = p.serial;
         entry.age = 0;
 
@@ -1511,6 +1579,7 @@ void prewarm_program(Program& p) {
 void prewarm_forget(std::uint64_t serial, bool keep) {
     PipelinePrewarm& w = g->prewarm;
     std::unique_lock lock(w.mutex);
+
     std::erase_if(w.queue, [serial](const PrewarmJob& job) { return job.key.program == serial; });
 
     // The program's modules must outlive the jobs that use them.
@@ -1614,6 +1683,7 @@ void rename_program_libraries(std::uint64_t from, std::uint64_t to) {
         // Each part of `from`, taken out under its old key.
         for (auto at = table->begin(); at != table->end();) {
             PipelineKey key;
+
             std::memcpy(&key, at->first.data(), sizeof key);
 
             // Another program's.
@@ -1636,17 +1706,21 @@ void rename_program_libraries(std::uint64_t from, std::uint64_t to) {
 
 void destroy_pipeline_libraries() {
     PipelineLibraries& l = g->libraries;
+
     for (auto* table : {&l.vertex_input, &l.pre_raster, &l.fragment, &l.output}) {
         for (const auto& [key, part] : *table) {
             vkDestroyPipeline(g->device, part, nullptr);
         }
+
         table->clear();
     }
+
     l.linked.clear();
 }
 
 void load_pipeline_manifest(const std::filesystem::path& cache) {
     PipelineManifest& manifest = g->manifest;
+
     manifest.path.clear();
 
     // No cache file, so no manifest beside it; or the pre-warm is off.
@@ -1674,6 +1748,7 @@ void load_pipeline_manifest(const std::filesystem::path& cache) {
     // Each key, a run older, unless a key cannot be this device's.
     for (const ManifestEntry& entry : saved.entries) {
         ManifestKey key{};
+
         std::memcpy(&key.key, entry.key.data(), sizeof key.key);
         key.key.program = entry.program;
         key.age = entry.age + 1;
@@ -1713,6 +1788,7 @@ std::vector<ManifestEntry> manifest_entries() {
         }
 
         const auto* bytes = reinterpret_cast<const char*>(&key.key);
+
         entries.push_back(
             {key.key.program, key.age, std::vector<char>(bytes, bytes + sizeof key.key)}
         );
@@ -1745,6 +1821,7 @@ bool fixed_state_dynamic() {
 FixedState fixed_state(const Target& t) {
     const State& s = g->state;
     FixedState f{};
+
     f.cull = !s.cull                            ? VK_CULL_MODE_NONE
              : s.cull_face == GL_FRONT          ? VK_CULL_MODE_FRONT_BIT
              : s.cull_face == GL_FRONT_AND_BACK ? VK_CULL_MODE_FRONT_AND_BACK
@@ -1807,11 +1884,13 @@ void key_modes(Program& p, PipelineKey& k) {
 VkPipeline find_pipeline(const PipelineKey& k, std::uint64_t hash) {
     if (renderer::render_opt::enabled(renderer::render_opt::Opt::VkDrawCache)) {
         const VkPipeline* made = g->pipelines.find(k, hash);
+
         return made != nullptr ? *made : VK_NULL_HANDLE;
     }
 
     const VkPipeline* made =
         g->pipelines.find_reference(std::string(reinterpret_cast<const char*>(&k), sizeof k));
+
     return made != nullptr ? *made : VK_NULL_HANDLE;
 }
 
@@ -1831,6 +1910,7 @@ VkShaderModule fragment_stage(Program& p, const PipelineKey& k) {
 VkPipeline make_pipeline(Program& p, const PipelineKey& k, std::uint64_t hash) {
     // A queued exact variant is taken from its worker rather than compiled twice on two threads.
     const bool link = libraries_enabled();
+
     if (const std::optional<VkPipeline> warmed = prewarm_take(k, hash)) {
         return *warmed;
     }
@@ -1846,11 +1926,14 @@ VkPipeline make_pipeline(Program& p, const PipelineKey& k, std::uint64_t hash) {
             return linked;
         }
     }
+
     const VkPipeline pipeline = create_graphics_pipeline(k, p.vertex, fragment, p.layout);
+
     ++g->measures.pipelines;
     count_pipeline();
     record_manifest_key(p, k);
     g->pipelines.insert(k, hash, pipeline);
+
     return pipeline;
 }
 
@@ -1863,6 +1946,7 @@ VkPipeline pipeline_for(
 
     const State& s = g->state;
     PipelineKey k;
+
     std::memset(&k, 0, sizeof k);
     k.program = p.serial;
     k.topology = static_cast<std::uint32_t>(topology_of(mode));
@@ -1881,6 +1965,7 @@ VkPipeline pipeline_for(
 
     if (t.colour != nullptr) {
         k.blend = s.blend ? 1 : 0;
+
         if (s.blend) {
             k.src_rgb = blend_factor(s.blend_src_rgb);
             k.dst_rgb = blend_factor(s.blend_dst_rgb);
@@ -1888,14 +1973,17 @@ VkPipeline pipeline_for(
             k.dst_a = blend_factor(s.blend_dst_a);
             k.equation = blend_op(s.blend_equation);
         }
+
         k.colour_mask = (s.colour_mask[0] ? 1u : 0u) | (s.colour_mask[1] ? 2u : 0u)
                         | (s.colour_mask[2] ? 4u : 0u) | (s.colour_mask[3] ? 8u : 0u);
         k.colour_format = t.colour->format;
         k.clamp_colour = t.colour->clamp_writes ? 1 : 0;
     }
+
     if (t.depth != nullptr) {
         k.depth_format = t.depth->format;
     }
+
     k.samples = t.samples;
     k.inputs = count;
     k.viewports = static_cast<std::uint32_t>(std::max<std::size_t>(1, g->indexed_viewports.size()));
@@ -1904,10 +1992,12 @@ VkPipeline pipeline_for(
     // Repeated draws bypass hashing only when every baked graphics field matches
     // (vk-last-pipeline); off, every draw looks its key up in the table.
     const std::string_view bytes(reinterpret_cast<const char*>(&k), sizeof k);
+
     if (p.last_pipeline != VK_NULL_HANDLE && bytes == p.last_pipeline_key
         && renderer::render_opt::enabled(renderer::render_opt::Opt::VkLastPipeline)) {
         return p.last_pipeline;
     }
+
     const std::uint64_t hash = hash_key(k);
 
     // A key made before.
@@ -1927,55 +2017,71 @@ VkPipeline pipeline_for(
 
 VkDescriptorSet allocate_set(VkDescriptorSetLayout layout) {
     Frame& f = frame();
+
     while (true) {
         const bool fresh = f.pool_at >= f.pools.size();
+
         if (f.pool_at >= f.pools.size()) {
             const VkDescriptorPool pool = new_pool();
+
             if (pool == VK_NULL_HANDLE) {
                 throw std::runtime_error("cannot allocate Vulkan descriptor pool");
             }
+
             f.pools.push_back(pool);
         }
+
         VkDescriptorSetAllocateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+
         info.descriptorPool = f.pools[f.pool_at];
         info.descriptorSetCount = 1;
         info.pSetLayouts = &layout;
         VkDescriptorSet set = VK_NULL_HANDLE;
         const VkResult result = vkAllocateDescriptorSets(g->device, &info, &set);
+
         if (result == VK_SUCCESS) {
             ++g->submission.descriptor_sets_allocated;
             return set;
         }
+
         // Only exhausted/fragmented existing pools justify retrying with a fresh pool.
         if (fresh
             || (result != VK_ERROR_OUT_OF_POOL_MEMORY && result != VK_ERROR_FRAGMENTED_POOL)) {
             require_success(result, "allocate frame descriptors");
         }
+
         ++f.pool_at;
     }
 }
 
 Texture* sampled_texture(const Program& p, std::size_t i) {
     const ProgramUniform& uniform = p.compiled.uniforms[i];
+
     // The shader samples unit 13 only when the upscaled material is ready.
     // Use the same dummy descriptor for capture and binding when that branch is inactive.
     if (p.upscaled_colours_ready_offset >= 0 && uniform.name == "upscaled_texture_colours") {
         std::int32_t ready;
+
         std::memcpy(&ready, p.uniforms.data() + p.upscaled_colours_ready_offset, sizeof(ready));
+
         if (ready == 0) {
             return nullptr;
         }
     }
+
     const int unit = std::clamp(p.units[i], 0, kUnits - 1);
     const auto& state = g->state;
+
     // Match the descriptor path's separate bindings for texel buffers, array images and ordinary textures.
     if (uniform.kind == SamplerKind::Buffer) {
         return g->textures.find(state.unit_buffer[static_cast<std::size_t>(unit)]);
     }
+
     // Array images have independent GL bindings even when they share a texture unit with 2D data.
     if (uniform.kind == SamplerKind::Texture2DArray) {
         return g->textures.find(state.unit_array[static_cast<std::size_t>(unit)]);
     }
+
     return g->textures.find(state.unit_2d[static_cast<std::size_t>(unit)]);
 }
 
@@ -1991,6 +2097,7 @@ Sampled sampled(
     const State& s = g->state;
     Texture* t = fallback_only ? nullptr : sampled_texture(p, i);
     Sampled out;
+
     if (u.kind == SamplerKind::Buffer) {
         // An absent/incomplete texture must still supply a descriptor with
         // the shader's numeric type, including uniforms behind disabled paths.
@@ -2001,44 +2108,56 @@ Sampled sampled(
         out.texels = t != nullptr ? texel_view(t->buffer, t->buffer_format, fallback) : fallback;
         return out;
     }
+
     Image* image = t != nullptr && t->image ? t->image.get() : g->dummy_image.get();
     SamplerParams params = t != nullptr ? t->params : SamplerParams{};
+
     if (const SamplerParams* own =
             g->samplers.find(s.unit_sampler[static_cast<std::size_t>(unit)])) {
         params = *own;
     }
+
     const bool integer =
         image->format == VK_FORMAT_R32_UINT || image->format == VK_FORMAT_R32G32B32A32_UINT;
+
     // Mipmapped textures take the upscaler's mip bias (set_texture_lod_bias).
     if (params.min != GL_NEAREST && params.min != GL_LINEAR && !integer) {
         params.lod_bias = g->texture_lod_bias;
     }
+
     const int base = t != nullptr ? t->base_level : 0;
     const int top = t != nullptr ? t->max_level : 0;
     SampledImageLookup* lookup = nullptr;
+
     if ((reuse_image || profile) && image->serial != 0) {
         lookup = &g->scratch.sampled_images[static_cast<std::size_t>(unit)];
         const bool same = lookup->image_serial == image->serial && lookup->base == base
                           && lookup->top == top && lookup->params == params;
+
         if (profile) {
             ++profile->image_lookups;
             profile->image_lookup_matches += same;
         }
+
         if (same) {
             if (reuse_image) {
                 return lookup->resolved;
             }
+
             // The audit reference still resolves the image, without rewriting an unchanged key.
             lookup = nullptr;
         }
     }
+
     out.image = image;
     out.view = sample_view(*image, base, top);
     out.range = sampled_range(*image, base, top);
     out.sampler = sampler_for(params, integer);
+
     if (lookup) {
         *lookup = {image->serial, base, top, params, out};
     }
+
     return out;
 }
 
@@ -2060,6 +2179,7 @@ void begin_program_sets(Program& p) {
     // The default uniforms go into the frame's ring when they changed, or once a frame.
     if (c.default_binding >= 0 && (p.uniforms_dirty || p.uniforms_frame != g->frame_count)) {
         const Slice s = ring_copy(p.uniforms.data(), static_cast<std::size_t>(c.default_size));
+
         p.uniforms_buffer = s.buffer;
         p.uniforms_offset = s.offset;
         p.uniforms_frame = g->frame_count;
@@ -2080,6 +2200,7 @@ void descriptor_key(
     std::span<const BufferRef> storage
 ) {
     const CompiledProgram& c = p.compiled;
+
     blocks.clear();
     key.clear();
 
@@ -2092,6 +2213,7 @@ void descriptor_key(
     if (!storage.empty()) {
         blocks.insert(blocks.end(), storage.begin(), storage.end());
     }
+
     for (const auto& block : std::span(c.storage).subspan(storage.size())) {
         auto* b = block.binding >= 0 && block.binding < kUniformBindings
                       ? g->buffers.find(g->state.storage_bindings[block.binding])
@@ -2131,6 +2253,7 @@ void write_set(
     std::vector<VkWriteDescriptorSet>& writes = scratch.writes;
     std::vector<VkDescriptorBufferInfo>& buffer_infos = scratch.buffer_infos;
     std::vector<VkDescriptorImageInfo>& image_infos = scratch.image_infos;
+
     writes.clear();
     buffer_infos.clear();
     image_infos.clear();
@@ -2175,6 +2298,7 @@ void write_set(
     // The storage blocks, after the uniform blocks in `blocks`.
     for (std::size_t i = 0; i < c.storage.size(); ++i) {
         const auto& b = blocks[c.blocks.size() + i];
+
         buffer_infos.push_back({b.buffer, b.offset, b.size});
         write(c.storage[i].binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo =
             &buffer_infos.back();
@@ -2215,40 +2339,53 @@ VkDescriptorSet descriptors_reference(
     if (p.set_layout == VK_NULL_HANDLE) {
         return VK_NULL_HANDLE;
     }
+
     const CompiledProgram& c = p.compiled;
+
     begin_program_sets(p);
     std::vector<BufferRef> blocks;
+
     blocks.reserve(c.blocks.size());
+
     for (std::size_t i = 0; i < c.blocks.size(); ++i) {
         blocks.push_back(block_buffer(p.block_bindings[i], c.blocks[i].size));
     }
+
     blocks.insert(blocks.end(), storage.begin(), storage.end());
+
     for (const auto& block : std::span(c.storage).subspan(storage.size())) {
         auto* b = block.binding >= 0 && block.binding < kUniformBindings
                       ? g->buffers.find(g->state.storage_bindings[block.binding])
                       : nullptr;
         blocks.push_back(b ? resolve(*b) : dummy_buffer_ref());
     }
+
     std::vector<std::uint64_t> key;
+
     key.reserve(4 + blocks.size() * 3 + samplers.size() * 3);
     key.push_back(reinterpret_cast<std::uint64_t>(p.uniforms_buffer));
     key.push_back(p.dynamic_uniforms ? 0 : p.uniforms_offset);
+
     for (const BufferRef& b : blocks) {
         key.push_back(reinterpret_cast<std::uint64_t>(b.buffer));
         key.push_back(b.offset);
         key.push_back(b.size);
     }
+
     for (const Sampled& s : samplers) {
         key.push_back(reinterpret_cast<std::uint64_t>(s.view));
         key.push_back(reinterpret_cast<std::uint64_t>(s.sampler));
         key.push_back(reinterpret_cast<std::uint64_t>(s.texels));
     }
+
     if (p.last_set != VK_NULL_HANDLE && p.last_set_frame == g->frame_count && key == p.last_key) {
         ++g->submission.descriptor_reuses;
         return p.last_set;
     }
+
     if (reuse_uniforms()) {
         const auto found = p.descriptor_sets.find(key);
+
         if (found != p.descriptor_sets.end()) {
             p.last_key = std::move(key);
             p.last_set = found->second;
@@ -2256,13 +2393,17 @@ VkDescriptorSet descriptors_reference(
             return p.last_set;
         }
     }
+
     const VkDescriptorSet set = allocate_set(p.set_layout);
+
     if (set == VK_NULL_HANDLE) {
         return VK_NULL_HANDLE;
     }
+
     std::vector<VkWriteDescriptorSet> writes;
     std::vector<VkDescriptorBufferInfo> buffer_infos;
     std::vector<VkDescriptorImageInfo> image_infos;
+
     buffer_infos.reserve(blocks.size() + 1);
     image_infos.reserve(samplers.size());
     auto write = [&](int binding, VkDescriptorType type) -> VkWriteDescriptorSet& {
@@ -2274,6 +2415,7 @@ VkDescriptorSet descriptors_reference(
         writes.push_back(w);
         return writes.back();
     };
+
     if (c.default_binding >= 0) {
         buffer_infos.push_back(
             {p.uniforms_buffer,
@@ -2287,23 +2429,30 @@ VkDescriptorSet descriptors_reference(
         )
             .pBufferInfo = &buffer_infos.back();
     }
+
     for (std::size_t i = 0; i < c.blocks.size(); ++i) {
         buffer_infos.push_back({blocks[i].buffer, blocks[i].offset, blocks[i].size});
         write(c.blocks[i].binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo =
             &buffer_infos.back();
     }
+
     for (std::size_t i = 0; i < c.storage.size(); ++i) {
         const auto& b = blocks[c.blocks.size() + i];
+
         buffer_infos.push_back({b.buffer, b.offset, b.size});
         write(c.storage[i].binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo =
             &buffer_infos.back();
     }
+
     std::size_t at = 0;
+
     for (const ProgramUniform& u : c.uniforms) {
         if (!u.sampler || u.binding < 0) {
             continue;
         }
+
         const Sampled& s = samplers[at++];
+
         if (u.kind == SamplerKind::Buffer) {
             write(u.binding, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).pTexelBufferView = &s.texels;
         } else {
@@ -2312,17 +2461,21 @@ VkDescriptorSet descriptors_reference(
                 &image_infos.back();
         }
     }
+
     vkUpdateDescriptorSets(
         g->device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr
     );
     g->submission.descriptor_writes += writes.size();
     ++g->submission.descriptor_sets;
+
     if (reuse_uniforms() && p.descriptor_sets.size() < 256) {
         p.descriptor_sets.emplace(key, set);
     }
+
     p.last_key = std::move(key);
     p.last_set = set;
     p.last_set_frame = g->frame_count;
+
     return set;
 }
 
@@ -2344,8 +2497,10 @@ bool long_lived_buffer(VkBuffer buffer) {
                 && f.chunks.front().buffer == buffer) {
                 return true;
             }
+
             continue;
         }
+
         for (const Chunk& c : f.chunks) {
             // This one.
             if (c.buffer == buffer) {
@@ -2410,6 +2565,7 @@ bool persistent_key(
 // Makes a pool for kept sets, of PersistentSets::kPoolSets sets that can be freed one by one.
 VkDescriptorPool new_persistent_pool() {
     constexpr std::uint32_t kSets = PersistentSets::kPoolSets;
+
     // Each set binds a few of each kind at most (assumed: the port's programs bind up to a
     // handful of blocks and samplers), so twice the sets of each.
     const VkDescriptorPoolSize sizes[] =
@@ -2419,12 +2575,15 @@ VkDescriptorPool new_persistent_pool() {
          {VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, kSets},
          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSets}};
     VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+
     info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
     info.maxSets = kSets;
     info.poolSizeCount = static_cast<std::uint32_t>(std::size(sizes));
     info.pPoolSizes = sizes;
     VkDescriptorPool pool = VK_NULL_HANDLE;
+
     check(vkCreateDescriptorPool(g->device, &info, nullptr, &pool), "a descriptor pool");
+
     return pool;
 }
 
@@ -2433,6 +2592,7 @@ VkDescriptorPool new_persistent_pool() {
 VkDescriptorSet allocate_persistent(VkDescriptorSetLayout layout, VkDescriptorPool& pool) {
     PersistentSets& kept = g->persistent_sets;
     VkDescriptorSetAllocateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+
     info.descriptorSetCount = 1;
     info.pSetLayouts = &layout;
 
@@ -2486,6 +2646,7 @@ bool evict_persistent_set() {
 
     vkFreeDescriptorSets(g->device, oldest->second.pool, 1, &oldest->second.set);
     kept.sets.erase(oldest);
+
     return true;
 }
 
@@ -2532,6 +2693,7 @@ VkDescriptorSet persistent_set(
     write_set(p, set, blocks, samplers, g->scratch);
     ++g->submission.descriptor_sets;
     kept.sets.emplace(std::string(bytes), PersistentSet{set, pool, g->frame_count});
+
     return set;
 }
 
@@ -2542,6 +2704,7 @@ VkDescriptorSet descriptors_cached(
 ) {
     begin_program_sets(p);
     DrawScratch& scratch = g->scratch;
+
     descriptor_key(p, samplers, scratch.blocks, scratch.key, storage);
     const std::span<const std::uint64_t> key = scratch.key;
 
@@ -2595,6 +2758,7 @@ VkDescriptorSet descriptors_cached(
     p.last_key.assign(key.begin(), key.end());
     p.last_set = set;
     p.last_set_frame = g->frame_count;
+
     return set;
 }
 
@@ -2623,6 +2787,7 @@ void record_prepared_dispatch(const PreparedDispatch& packet) {
         .bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, packet.pipeline);
     count_command(Command::BindPipeline);
     const auto dynamic_offset = packet.uniform_offset;
+
     NativeCommandEncoder{frame().main}.bind_descriptor_sets(
         VK_PIPELINE_BIND_POINT_COMPUTE,
         packet.layout,
@@ -2641,13 +2806,16 @@ void record_prepared_dispatch(const PreparedDispatch& packet) {
 
 void OPENRAC_GLAPI dispatch_compute(GLuint x, GLuint y, GLuint z) {
     const auto& limits = g->properties.limits.maxComputeWorkGroupCount;
+
     // Reject oversized grids before recording an invalid dispatch for any enhanced pass.
     if (x > limits[0] || y > limits[1] || z > limits[2]) {
         fail(kGlInvalidValue);
         return;
     }
+
     const bool collecting = collecting_surface_chain();
     auto* p = g->programs.find(g->state.program);
+
     if (!p || !p->linked || !p->compute_pipeline || !x || !y || !z) {
         return;
     }
@@ -2660,55 +2828,69 @@ void OPENRAC_GLAPI dispatch_compute(GLuint x, GLuint y, GLuint z) {
     prepare_frame();
     end_rendering(PassEnd::Compute);
     auto& samplers = g->scratch.compute_samplers;
+
     samplers.clear();
     const bool metadata_only = compute_metadata_only();
+
     for (std::size_t i = 0; i < p->compiled.uniforms.size(); ++i) {
         const auto& u = p->compiled.uniforms[i];
+
         if (!u.sampler || u.binding < 0) {
             continue;
         }
+
         auto sm = sampled(*p, i, metadata_only);
+
         validate_compute_sampler(sm);
         samplers.push_back(sm);
     }
+
     std::array<BufferRef, kUniformBindings> storage;
+
     if (p->compiled.storage.size() > storage.size()) {
         throw std::runtime_error("compute shader exceeds the storage binding limit");
     }
+
     PreparedDispatch packet{
-        p->compute_pipeline,
-        p->layout,
-        VK_NULL_HANDLE,
-        0,
-        p->dynamic_uniforms,
-        {{x, y, z}}
+        p->compute_pipeline, p->layout, VK_NULL_HANDLE, 0, p->dynamic_uniforms, {{x, y, z}}
     };
+
     for (std::size_t index = 0; index < p->compiled.storage.size(); ++index) {
         const auto& block = p->compiled.storage[index];
+
         auto* bound = block.binding >= 0 && block.binding < kUniformBindings
                           ? g->buffers.find(g->state.storage_bindings[block.binding])
                           : nullptr;
         storage[index] = bound ? resolve(*bound) : dummy_buffer_ref();
     }
+
     validate_compute_outputs(std::span(storage).first(p->compiled.storage.size()));
+
     for (std::size_t index = 0; index < p->compiled.storage.size(); ++index) {
         storage[index] = compute_storage_binding(p->compiled.storage[index], storage[index]);
     }
+
     for (const auto& sm : samplers) {
         if (!sm.image) {
             continue;
         }
+
         // The shared plan supplies transitions after all dispatch bindings are frozen.
         if (!collecting) {
             if (!image_has_layout(*sm.image, sm.range, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)) {
                 barrier(frame().main, *sm.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
+
             record_sampled_image_access(sm, renderer::graph::Stage::ComputeShader);
         }
+
         sm.image->touched = g->recording;
     }
-    packet.descriptors = descriptors(*p, samplers, std::span(storage).first(p->compiled.storage.size()));
+
+    packet.descriptors =
+        descriptors(*p, samplers, std::span(storage).first(p->compiled.storage.size()));
     packet.uniform_offset = static_cast<std::uint32_t>(p->uniforms_offset);
+
     // Without a collector, preserve immediate native recording.
     if (!collect_surface_dispatch(packet)) {
         record_prepared_dispatch(packet);
@@ -2719,6 +2901,7 @@ void OPENRAC_GLAPI memory_barrier(GLbitfield bits) {
     require_surface_execution();
     prepare_frame();
     end_rendering(PassEnd::Barrier);
+
     // GPU-generated geometry needs read/write ordering across repeated draws and subsequent dispatches.
     if (bits & (GL_COMMAND_BARRIER_BIT | GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT)) {
         constexpr VkPipelineStageFlags kStages =
@@ -2729,6 +2912,7 @@ void OPENRAC_GLAPI memory_barrier(GLbitfield bits) {
                                           | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
                                           | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
         VkMemoryBarrier dependency{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+
         dependency.srcAccessMask = kAccess;
         dependency.dstAccessMask = kAccess;
         NativeCommandEncoder{frame().main}
@@ -2741,15 +2925,18 @@ void OPENRAC_GLAPI memory_barrier(GLbitfield bits) {
     // wrote: shader and uniform reads, vertices and indices, indirect arguments, copies (the R-08
     // table). The reference path: every stage.
     const bool tight = renderer::render_opt::enabled(renderer::render_opt::Opt::VkTightSync);
+
     const VkPipelineStageFlags shaders = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
                                          | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
                                          | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     const VkPipelineStageFlags source = tight ? shaders : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+
     const VkPipelineStageFlags destination = tight ? shaders | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT
                                                          | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
                                                          | VK_PIPELINE_STAGE_TRANSFER_BIT
                                                    : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+
     b.srcAccessMask =
         VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
     b.dstAccessMask =
@@ -2788,7 +2975,9 @@ std::uint64_t wait_for_pipeline_prewarm() {
 
     detail::PipelinePrewarm& w = detail::g->prewarm;
     std::unique_lock lock(w.mutex);
+
     w.changed.wait(lock, [&w] { return w.queue.empty() && w.making.empty(); });
+
     return w.made;
 }
 
@@ -2800,6 +2989,7 @@ bool pipeline_prewarm_busy() {
 
     detail::PipelinePrewarm& w = detail::g->prewarm;
     std::lock_guard lock(w.mutex);
+
     return !w.queue.empty() || !w.making.empty();
 }
 
@@ -2813,11 +3003,14 @@ void finish_pipelines(void (*pump_events)()) {
     auto& prewarm = detail::g->prewarm;
     std::unique_lock lock(prewarm.mutex);
     const auto before = prewarm.made;
+
     const auto finished = [&] {
         return prewarm.queue.empty() && prewarm.making.empty();
     };
+
     if (pump_events != nullptr) {
         using namespace std::chrono_literals;
+
         while (!prewarm.changed.wait_for(lock, 50ms, finished)) {
             lock.unlock();
             pump_events();
@@ -2826,8 +3019,10 @@ void finish_pipelines(void (*pump_events)()) {
     } else {
         prewarm.changed.wait(lock, finished);
     }
+
     prewarm.level_loaded = true;
     const auto made = prewarm.made - before;
+
     lock.unlock();
 
     // Said with the time it took, which the loading screen covered.

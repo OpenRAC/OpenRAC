@@ -14,10 +14,12 @@ Result<graph::ImageUse> GraphExecution::read_image(
     std::string_view name, unsigned texture, graph::Stage stages
 ) {
     const auto* found = detail::g && detail::g->open ? detail::g->textures.find(texture) : nullptr;
+
     // Explicit reads cannot substitute an immutable dummy for a missing producer.
     if (!found || !found->image) {
         return unexpected(Error{"graph image read requires a texture allocation"});
     }
+
     return m_recording->sampled_image(name, *found, stages);
 }
 
@@ -34,6 +36,7 @@ Result<graph::BufferUse> GraphExecution::read_buffer(
 
     prepare_frame();
     const BufferRef region = resolve(*found, !instanced || found->storage);
+
     constexpr auto shaders =
         graph::Stage::VertexShader | graph::Stage::FragmentShader | graph::Stage::ComputeShader;
     const bool shader_read = stages != graph::Stage::None && (stages | shaders) == shaders;
@@ -85,6 +88,7 @@ Result<graph::ImageUse> GraphExecution::Recording::sampled_image(
     std::string_view name, const detail::Texture& texture, graph::Stage stages
 ) {
     const auto& image = texture.image;
+
     // Only an attachment of the open pass waits for its end; the world's layers keep one pass.
     detail::end_rendering_for(image.get());
     const auto handle = import_image(name, image, true);
@@ -109,6 +113,7 @@ Result<void> GraphExecution::capture_sampled_reads(
     // Reflected samplers include only bindings used by the linked shader.
     for (std::size_t index = 0; index < program.compiled.uniforms.size(); ++index) {
         const auto& uniform = program.compiled.uniforms[index];
+
         // Bindless selections declare their reads when the material is resolved.
         if (!uniform.sampler || uniform.binding < 0) {
             continue;
@@ -140,10 +145,12 @@ Result<void> GraphExecution::capture_sampled_reads(
             pass.buffers.push_back(*use);
         } else if (texture->image) {
             const auto read = m_recording->sampled_image(uniform.name, *texture, stages);
+
             // Sampled images must have one representable whole-image layout and defined contents.
             if (!read) {
                 return unexpected(read.error());
             }
+
             pass.images.push_back(*read);
         }
     }
@@ -155,29 +162,37 @@ Result<void> GraphExecution::capture_graphics_storage_reads(
     graph::Pass& pass, const detail::Program& program
 ) {
     using namespace detail;
+
     for (const auto& block : program.compiled.storage) {
         const unsigned name =
             block.binding >= 0 && block.binding < static_cast<int>(kUniformBindings)
                 ? g->state.storage_bindings[block.binding]
                 : 0;
         const auto* buffer = g->buffers.find(name);
+
         // Missing bindings use the same immutable dummy descriptor as the native writer.
         if (!buffer || !buffer->size) {
             continue;
         }
+
         const auto read = read_buffer(block.name, name, kGraphics);
+
         if (!read) {
             return unexpected(read.error());
         }
+
         // A reflected read-only block can reuse visibility for stable storage across scopes.
         if (block.read_only && buffer->storage) {
             const auto native = m_recording->bindings[read->buffer.index].buffer.buffer;
+
             if (native == buffer->own) {
                 g->buffer_visibility.try_emplace(native);
             }
         }
+
         pass.buffers.push_back(*read);
     }
+
     return {};
 }
 
@@ -187,6 +202,7 @@ Result<void> GraphExecution::capture_shader_reads(
     using namespace detail;
     const auto* program = g && g->open ? g->programs.find(g->state.program) : nullptr;
     const bool graphics = stages == kGraphics;
+
     if (graphics) {
         if (!program || program->compiled.vertex.empty() || program->compiled.fragment.empty()) {
             return unexpected(Error{"graph graphics capture requires a bound graphics program"});
@@ -196,10 +212,12 @@ Result<void> GraphExecution::capture_shader_reads(
     }
 
     auto& reads = m_recording->captured_reads;
+
     reads.images.clear();
     reads.buffers.clear();
 
     const auto uniforms = capture_uniform_reads(reads, *program, stages);
+
     if (!uniforms) {
         return uniforms;
     }
@@ -207,22 +225,28 @@ Result<void> GraphExecution::capture_shader_reads(
     // Metadata-only branches must not advertise samplers that the selected kernel branch never reads.
     if (inputs == ComputeInputs::All) {
         const auto sampled = capture_sampled_reads(reads, *program, stages);
+
         if (!sampled) {
             return sampled;
         }
     }
+
     if (graphics) {
         const auto storage = capture_graphics_storage_reads(reads, *program);
+
         if (!storage) {
             return storage;
         }
     }
+
     // Publish only after validation, keeping scratch capacity for the next recording.
     pass.images.insert(pass.images.end(), reads.images.begin(), reads.images.end());
     pass.buffers.insert(pass.buffers.end(), reads.buffers.begin(), reads.buffers.end());
+
     if (!graphics) {
         pass.compute_metadata_only = inputs == ComputeInputs::UniformBlocks;
     }
+
     return {};
 }
 

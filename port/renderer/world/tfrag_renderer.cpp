@@ -30,9 +30,11 @@ constexpr std::uint32_t tier_code(TfragTier tier) {
 
 bool TfragRenderer::init(RenderState& state, std::string& error) {
     (void)state;
+
     if (!context().init(error)) {
         return false;
     }
+
     return build_world_shader(
         m_shader,
         "tfrag",
@@ -51,6 +53,7 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
     m_textures = data.textures;
 
     Words slots;
+
     for (const TfragSlot& s : data.slots) {
         const std::uint32_t normal =
             s.has_normal ? (s.azimuth | (std::uint32_t{s.elevation} << 8) | (1u << 16)) : 0u;
@@ -58,30 +61,40 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
             .u(s.rgba)
             .u({s.parent1, s.parent2, tier_code(s.tier), normal});
     }
+
     m_slots.upload(slots.data(), RecordBuffer::Format::Rgba32ui, false);
 
     Words infos;
+
     for (const TfragVertexInfo& e : data.infos) {
         infos.f({e.s, e.t}).u({e.slot, tier_code(e.tier), e.parent1_info, e.parent2_slot, 0, 0});
     }
+
     m_infos.upload(infos.data(), RecordBuffer::Format::Rgba32ui, false);
 
     static constexpr std::array<Mesh::Attribute, 1> kAttributes{{{0, 2, GL_UNSIGNED_INT, true, 0}}};
+
     for (const TfragBatch& b : data.batches) {
         if (b.texture >= m_textures.size() && !m_textures.empty()) {
             error = "tfrag batch names a texture past the table";
             unload();
             return false;
         }
+
         std::vector<GpuVertex> vertices;
+
         vertices.reserve(b.vertices.size());
+
         for (const TfragVertex& v : b.vertices) {
-            const auto k12 = static_cast<std::uint32_t>(static_cast<std::uint16_t>(v.lod_k)) & 0xfffu;
+            const auto k12 =
+                static_cast<std::uint32_t>(static_cast<std::uint16_t>(v.lod_k)) & 0xfffu;
             vertices.push_back(
                 {v.info, std::uint32_t{v.tfrag} | (std::uint32_t{v.list & 3u} << 16) | (k12 << 18)}
             );
         }
+
         Batch batch;
+
         batch.mesh.create(bytes_of(vertices), sizeof(GpuVertex), kAttributes, b.indices);
         batch.texture = b.texture;
         batch.sampler = b.sampler;
@@ -90,7 +103,9 @@ bool TfragRenderer::load(const TfragDrawData& data, std::string& error) {
         batch.draws = draws(kArefWorld, texel, b.vertex_alpha);
         m_batches.push_back(std::move(batch));
     }
+
     m_modes.assign(m_tfrags.size(), kTfragCulled);
+
     return true;
 }
 
@@ -98,6 +113,7 @@ void TfragRenderer::unload() {
     for (Batch& b : m_batches) {
         b.mesh.release();
     }
+
     m_batches.clear();
     m_tfrags.clear();
     m_textures.clear();
@@ -108,7 +124,9 @@ void TfragRenderer::render(const FrameInput& input, RenderState& state) {
     if (m_batches.empty()) {
         return;
     }
+
     WorldContext& ctx = context();
+
     ctx.prepare(input, state.target);
     const WorldFrame& frame = ctx.frame();
 
@@ -116,13 +134,17 @@ void TfragRenderer::render(const FrameInput& input, RenderState& state) {
         m_tfrags, m_lod_base, ctx.camera(), frame.occlusion, m_constants.tfrag_far_cull, m_modes
     );
     m_frame_words.assign(m_tfrags.size() * 4, 0);
+
     for (std::size_t i = 0; i < m_tfrags.size(); ++i) {
         m_frame_words[i * 4] = m_modes[i];
-        m_frame_words[i * 4 + 1] = i < frame.tfrag_lights.size() ? frame.tfrag_lights[i] : kNoLights;
+        m_frame_words[i * 4 + 1] =
+            i < frame.tfrag_lights.size() ? frame.tfrag_lights[i] : kNoLights;
     }
+
     m_frame.upload(m_frame_words, RecordBuffer::Format::Rgba32ui, true);
 
     const TfragLodConstants k = tfrag_lod_constants(m_lod_base, frame.fog);
+
     m_shader.use();
     glUniform4f(m_shader.uniform("u_k666"), k.k666[0], k.k666[1], k.k666[2], k.k666[3]);
     glUniform4f(m_shader.uniform("u_k667"), k.k667[0], k.k667[1], k.k667[2], k.k667[3]);
@@ -135,18 +157,22 @@ void TfragRenderer::render(const FrameInput& input, RenderState& state) {
     // The GS draws both faces: the program emits every strip triangle.
     glDisable(GL_CULL_FACE);
     const int max_level_uniform = m_shader.uniform("u_max_level");
+
     for (const Batch& b : m_batches) {
         const WorldTexture empty;
         const WorldTexture& t = b.texture < m_textures.size() ? m_textures[b.texture] : empty;
+
         ctx.bind_texture(state.textures, t, b.sampler, 0);
         glUniform1f(max_level_uniform, static_cast<float>(t.mip_levels.size()));
         b.mesh.bind();
+
         for (const GsDraw& d : b.draws) {
             set_gs_draw(m_shader, d);
             b.mesh.draw();
             count_draw(state, b.mesh.index_count());
         }
     }
+
     reset_state();
 }
 

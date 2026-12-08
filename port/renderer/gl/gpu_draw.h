@@ -79,6 +79,7 @@ inline bool covers_a_sample(
         // Each axis to the viewport's pixels.
         for (int k = 0; k < 2; ++k) {
             const float pixel = view.viewport[k] + (ndc[k] * 0.5f + 0.5f) * view.viewport[k + 2];
+
             least[k] = std::min(least[k], pixel);
             most[k] = std::max(most[k], pixel);
         }

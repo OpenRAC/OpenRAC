@@ -22,10 +22,12 @@ constexpr VolumetricGrid volumetric_grid(VolumetricQuality quality, int width, i
         || height <= 0) {
         return {};
     }
+
     const bool high = quality == VolumetricQuality::High;
     const int pixels = high ? 12 : 16;
     const int max_width = high ? 176 : 160;
     const int max_height = high ? 99 : 90;
+
     return {
         std::clamp(1 + (width - 1) / pixels, 1, max_width),
         std::clamp(1 + (height - 1) / pixels, 1, max_height),

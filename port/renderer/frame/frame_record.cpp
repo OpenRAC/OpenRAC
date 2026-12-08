@@ -259,6 +259,7 @@ std::optional<FrameCommand> depth_fill_command(
     // The games' depth buffers are 16, 24 or 32 bits; a depth past the buffer's largest value
     // would be clamped where the producer asked for an exact one.
     constexpr int kDepth16 = 16, kDepth24 = 24, kDepth32 = 32;
+
     const bool known_bits =
         depth_bits == kDepth16 || depth_bits == kDepth24 || depth_bits == kDepth32;
 
@@ -274,6 +275,7 @@ std::optional<FrameCommand> depth_fill_command(
     }
 
     FrameCommand c;
+
     c.op = FrameOp::Fill;
     c.whole = rect == nullptr;
 
@@ -291,6 +293,7 @@ std::optional<FrameCommand> depth_fill_command(
     c.depth_bits = static_cast<std::uint8_t>(depth_bits);
     c.depth_value = depth;
     c.writes = writes;
+
     return c;
 }
 
@@ -391,6 +394,7 @@ void FrameRecording::clear() {
 
 std::uint32_t FrameRecorder::push(FrameCommand command) {
     ++m_capture_revision;
+
     // A game that records and is never captured (no window frame for a long while) keeps the last
     // ones only.
     if (m_open.commands.size() >= kMostCommands) {
@@ -408,6 +412,7 @@ std::uint32_t FrameRecorder::push(FrameCommand command) {
         }
 
         const std::uint32_t anchor = m_anchor;
+
         m_view_open = false;
         close();
         m_anchor = anchor;
@@ -422,6 +427,7 @@ std::uint32_t FrameRecorder::push(FrameCommand command) {
             m_view_open = true;
         }
     }
+
     command.anchor = m_anchor;
     command.screen_width = m_screen[0];
     command.screen_height = m_screen[1];
@@ -442,6 +448,7 @@ std::uint32_t FrameRecorder::push(FrameCommand command) {
 
     m_open.commands.push_back(command);
     m_open_dirty = true;
+
     return static_cast<std::uint32_t>(m_open.commands.size() - 1);
 }
 
@@ -472,6 +479,7 @@ void FrameRecorder::set_screen(float width, float height) {
 
 void FrameRecorder::view_begin(std::uint32_t view, const std::array<float, 4>& rect) {
     FrameView v;
+
     v.view = view;
     v.rect = rect;
     v.screen_width = m_screen[0];
@@ -488,11 +496,13 @@ void FrameRecorder::view_begin(std::uint32_t view, const std::array<float, 4>& r
     }
 
     FrameCommand c;
+
     c.op = FrameOp::ViewBegin;
     c.index = view;
     c.rect = rect;
     c.whole = false;
     const std::uint32_t at = push(c);
+
     m_open.commands[at].view = static_cast<std::uint32_t>(m_open.views.size());
     m_open.views.push_back(v);
     m_view_open = true;
@@ -518,8 +528,10 @@ void FrameRecorder::view_end() {
     if (!m_view_open) {
         return;
     }
+
     m_view_open = false;
     FrameCommand c;
+
     c.op = FrameOp::ViewEnd;
     c.index = m_open.views.empty() ? 0 : m_open.views.back().view;
     push(c);
@@ -527,6 +539,7 @@ void FrameRecorder::view_end() {
 
 void FrameRecorder::push_screen_effect(const ScreenEffect& effect) {
     FrameCommand command;
+
     command.op = FrameOp::ScreenEffect;
     const std::uint32_t at = push(command);
 
@@ -537,11 +550,14 @@ void FrameRecorder::push_screen_effect(const ScreenEffect& effect) {
 
 void FrameRecorder::close() {
     m_anchor = 0;
+
     // A view still open when the frame closes ends with it.
     if (m_view_open && m_open.commands.size() < kMostCommands) {
         view_end();
     }
+
     m_view_open = false;
+
     // A residual-only owned build is meaningful: its predecessor was retired by begin_list.
     if (m_open.empty()) {
         // Legacy capture still releases payloads that have no command; owned builds keep their identity.
@@ -592,9 +608,11 @@ bool FrameRecorder::prepare_capture() {
     if (m_view_open) {
         return false;
     }
+
     if (m_owns_lists) {
         close();
     }
+
     return true;
 }
 
@@ -604,6 +622,7 @@ FrameRecorder::Capture FrameRecorder::capture(
     const auto* pending = preview && !m_owns_lists && !m_open.empty() ? &m_open : nullptr;
     const auto* selected = match(root, tags, pending);
     const auto* last = pending ? pending : latest();
+
     return {
         selected,
         last,
@@ -634,7 +653,9 @@ const FrameRecording* FrameRecorder::match(
     if (tags.empty()) {
         return nullptr;
     }
+
     std::vector<std::uint32_t> sorted(tags.begin(), tags.end());
+
     std::sort(sorted.begin(), sorted.end());
     const auto reached = [&](const FrameRecording& recording) {
         return std::ranges::any_of(recording.commands, [&](const FrameCommand& command) {
@@ -642,13 +663,16 @@ const FrameRecording* FrameRecorder::match(
                    && std::binary_search(sorted.begin(), sorted.end(), command.anchor);
         });
     };
+
     if (pending && reached(*pending)) {
         return pending;
     }
+
     // Closing a new legacy recording would evict this slot before matching any older anchors.
     const auto* evicted =
         pending ? &*std::ranges::min_element(m_kept, {}, &FrameRecording::serial) : nullptr;
     const FrameRecording* best = nullptr;
+
     for (const FrameRecording& r : m_kept) {
         if (&r == evicted || r.serial == 0 || r.empty() || (best && r.serial < best->serial)) {
             continue;
@@ -669,6 +693,7 @@ const FrameRecording* FrameRecorder::match(
             best = &r;
         }
     }
+
     return best;
 }
 
@@ -679,12 +704,14 @@ const FrameRecording* FrameRecorder::latest_unanchored() const {
     }
 
     const FrameRecording* best = nullptr;
+
     for (const FrameRecording& r : m_kept) {
         if (r.serial != 0 && !r.empty() && !r.anchored()
             && (best == nullptr || r.serial > best->serial)) {
             best = &r;
         }
     }
+
     return best;
 }
 
@@ -698,9 +725,11 @@ const FrameRecording* FrameRecorder::latest() const {
 void FrameRecorder::reset() {
     ++m_capture_revision;
     m_open.clear();
+
     for (FrameRecording& r : m_kept) {
         r.clear();
     }
+
     m_anchor = 0;
     m_owns_lists = false;
     m_open_dirty = false;
@@ -712,6 +741,7 @@ std::vector<std::size_t> place_commands(
     const FrameRecording& recording, std::span<const std::uint32_t> tags
 ) {
     std::vector<std::size_t> out;
+
     out.reserve(recording.commands.size());
     std::size_t at = 0;
     std::size_t previous = 0;
@@ -742,6 +772,7 @@ std::vector<std::size_t> place_commands(
         previous = found;
         out.push_back(found);
     }
+
     return out;
 }
 

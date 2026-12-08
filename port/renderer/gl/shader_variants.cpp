@@ -147,6 +147,7 @@ Context::State& state() {
 // Returns the logical program for intercepted GL calls outside native warm-up.
 Program* current_program() {
     auto& s = state();
+
     return s.replaying ? nullptr : s.current;
 }
 
@@ -171,6 +172,7 @@ bool declared(const Program& p, std::string_view name, bool block = false) {
 // Resolves one stable logical location against the selected native program.
 int native_location(Variant& variant, std::size_t index, const Uniform& uniform) {
     constexpr int kUnqueried = -2;  // GL's ordinary absent location is -1.
+
     variant.locations.resize(std::max(variant.locations.size(), index + 1), kUnqueried);
     int& location = variant.locations[index];
 
@@ -246,6 +248,7 @@ void replay(const Program& p, Variant& variant) {
     };
 
     std::vector<PendingWrite> order;
+
     order.reserve(p.uniforms.size());
 
     // Keep writes through different array offsets in the order the renderer issued them.
@@ -310,6 +313,7 @@ Variant& exact_variant(Context::State& s, Program& p, const std::string& key) {
     std::string error;
     const gl::GLuint program = p.compile(p.values, error);
     auto& variant = add_variant(s, p, key, program);
+
     ++s.counts.selected;
 
     // A refused variant never draws with a different feature program.
@@ -320,6 +324,7 @@ Variant& exact_variant(Context::State& s, Program& p, const std::string& key) {
     }
 
     program_cache::note_feature_set(p.identity, p.values);
+
     return variant;
 }
 
@@ -357,6 +362,7 @@ bool prepare() {
     }
 
     p->changed = false;
+
     return true;
 }
 
@@ -371,6 +377,7 @@ void OPENRAC_GLAPI watch_glUseProgram(gl::GLuint program) {
     }
 
     const auto found = s.native.find(program);
+
     s.current = found == s.native.end() ? nullptr : found->second->owner;
 
     // Logical uses bind the last exact executable until the next draw selects a variant.
@@ -430,11 +437,14 @@ gl::GLint OPENRAC_GLAPI watch_glGetUniformLocation(gl::GLuint program, const gl:
     }
 
     Uniform added;
+
     added.name = name;
     const auto mode = std::ranges::find(p.modes, added.name);
+
     // Resolve feature membership once, rather than comparing every name at each uniform write.
     added.mode = mode == p.modes.end() ? -1 : static_cast<int>(mode - p.modes.begin());
     p.uniforms.push_back(std::move(added));
+
     return static_cast<int>(p.uniforms.size() - 1);
 }
 
@@ -460,6 +470,7 @@ gl::GLuint OPENRAC_GLAPI watch_glGetUniformBlockIndex(gl::GLuint program, const 
     }
 
     p.blocks.push_back(Block{std::string(name), std::nullopt});
+
     return static_cast<gl::GLuint>(p.blocks.size() - 1);
 }
 
@@ -507,10 +518,12 @@ void remember(
 
     const auto index = static_cast<std::size_t>(location);
     auto& uniform = p->uniforms[index];
+
     // Feature writes select an exact executable and never enter the upload history.
     if (uniform.mode >= 0 && kind == Kind::Integer) {
         auto& value = p->values[static_cast<std::size_t>(uniform.mode)];
         const int next = std::bit_cast<int>(integer);
+
         p->changed = p->changed || value != next;
         value = next;
         return;
@@ -730,6 +743,7 @@ void register_program(
     install();
     auto& s = state();
     auto& p = s.programs.try_emplace(program).first->second;
+
     p.identity = program_cache::key(source, "OpenRAC exact GL variants v1");
     p.source = std::move(source);
     p.values.assign(modes.size(), 0);
@@ -780,6 +794,7 @@ int capture_warmup_bindings(
     }
 
     std::size_t count = 0;
+
     const auto append = [&](const std::string& name, gl::GLint value, unsigned block) {
         if (count == bindings.size() || name.size() >= bindings[count].name.size()) {
             return false;
@@ -811,6 +826,7 @@ int capture_warmup_bindings(
 
         // Allow space for a mat4 if the caller passed an integer setter to the wrong uniform type.
         std::array<gl::GLint, kMatrixComponents> actual{};
+
         read_uniform(program, location, actual.data());
 
         if (!append(uniform.name, actual[0], 0)) {
@@ -840,6 +856,7 @@ std::string specialise(
 
         if (from != std::string::npos) {
             const auto value = static_cast<std::uint32_t>(values[n]);
+
             source.replace(
                 from, to - from, std::format("const int {} = int(0x{:08x}u);", modes[n], value)
             );

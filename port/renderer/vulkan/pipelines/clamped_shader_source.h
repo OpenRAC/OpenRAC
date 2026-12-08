@@ -40,6 +40,7 @@ inline std::optional<std::string> clamped_fragment_source(const std::string& sou
         colour + " = vec4(max(" + colour + ".rgb, 0.0), clamp(" + colour + ".a, 0.0, 1.0));";
     const std::string all_clamped = colour + " = clamp(" + colour + ", 0.0, 1.0);";
     std::string fs = std::regex_replace(source, entry, "void openrac_unclamped_main()");
+
     fs += "\nvoid main() {\n    openrac_unclamped_main();\n#ifdef OPENRAC_LIGHT_ABOVE_WHITE\n    "
           + rgb_kept + "\n#else\n    " + all_clamped + "\n#endif\n}\n";
 

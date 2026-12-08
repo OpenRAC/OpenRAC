@@ -45,9 +45,11 @@ constexpr std::uint64_t kFnvPrime = 0x100000001b3ULL;
 // Returns the 64-bit FNV-1a hash of `data`.
 std::uint64_t fnv1a(std::span<const char> data) {
     std::uint64_t hash = kFnvOffset;
+
     for (const char byte : data) {
         hash = (hash ^ std::uint64_t{static_cast<unsigned char>(byte)}) * kFnvPrime;
     }
+
     return hash;
 }
 
@@ -61,9 +63,11 @@ void put_u64(char* out, std::uint64_t value) {
 // Returns the little-endian value of the kFieldBytes bytes at `in`.
 std::uint64_t get_u64(const char* in) {
     std::uint64_t value = 0;
+
     for (std::size_t n = 0; n < kFieldBytes; ++n) {
         value |= std::uint64_t{static_cast<unsigned char>(in[n])} << (CHAR_BIT * n);
     }
+
     return value;
 }
 
@@ -75,7 +79,9 @@ std::filesystem::path temporary_beside(const std::filesystem::path& path) {
     const std::uint64_t random = (std::uint64_t{device()} << 32U) ^ std::uint64_t{device()};
     const std::uint64_t thread = std::hash<std::thread::id>{}(std::this_thread::get_id());
     std::filesystem::path temporary = path;
+
     temporary += std::format(".{:016x}.tmp", random ^ thread);
+
     return temporary;
 }
 
@@ -85,14 +91,17 @@ bool write_file(
     const std::filesystem::path& path, const CacheMagic& magic, std::span<const char> data
 ) {
     std::array<char, kEnvelopeBytes> envelope{};
+
     std::copy(magic.begin(), magic.end(), envelope.begin());
     put_u64(envelope.data() + kLengthAt, data.size());
     put_u64(envelope.data() + kHashAt, fnv1a(data));
 
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
+
     out.write(envelope.data(), static_cast<std::streamsize>(envelope.size()));
     out.write(data.data(), static_cast<std::streamsize>(data.size()));
     out.close();
+
     return !out.fail();
 }
 
@@ -116,6 +125,7 @@ CacheFile read_cache_file(const std::filesystem::path& path, const CacheMagic& m
     }
 
     std::vector<char> bytes(static_cast<std::size_t>(size));
+
     in.seekg(0);
     in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 
@@ -143,6 +153,7 @@ bool write_cache_file(
     std::string& error
 ) {
     std::error_code ec;
+
     std::filesystem::create_directories(path.parent_path(), ec);
 
     // Without its folder there is nowhere to save; the next run starts without the file.
@@ -167,6 +178,7 @@ bool write_cache_file(
     // On Windows a reader holding `path` open refuses the rename; that save is lost, not the file.
     if (ec) {
         const std::string reason = ec.message();
+
         std::filesystem::remove(temporary, ec);
         error =
             std::format("cannot rename {} to {}: {}", temporary.string(), path.string(), reason);

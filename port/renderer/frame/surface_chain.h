@@ -44,7 +44,8 @@ struct SurfaceRefractionScratch {
 // Prepares stable resources and dispatch bindings, compiles once, then records in declared order.
 // The callback and its deferred raster captures must remain alive until this call returns.
 [[nodiscard]] Result<void> run_surface_chain(
-    const std::function<void()>& prepare, std::source_location site = std::source_location::current()
+    const std::function<void()>& prepare,
+    std::source_location site = std::source_location::current()
 );
 // Finishes pending work and runs synchronous provider setup outside collection, then resumes it.
 // Borrowed simulation/copy callbacks must complete before this call returns.
@@ -64,7 +65,8 @@ namespace backend {
 [[nodiscard]] bool collecting_surface_chain();
 // Implements scoped Vulkan collection without exposing native state in the core renderer.
 [[nodiscard]] Result<void> run_surface_chain(
-    const std::function<void()>& prepare, std::source_location site = std::source_location::current()
+    const std::function<void()>& prepare,
+    std::source_location site = std::source_location::current()
 );
 // Preserves the active collector around synchronous setup and propagates pending-section failures.
 [[nodiscard]] Result<void> run_surface_setup(const std::function<void()>& prepare);

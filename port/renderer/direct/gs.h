@@ -143,14 +143,17 @@ struct GifTag {
 
     static GifTag decode(u64 low, u64 high) {
         GifTag t{};
+
         t.nloop = bits(low, 0, 15);
         t.eop = bits(low, 15, 1) != 0;
         t.pre = bits(low, 46, 1) != 0;
         t.prim = bits(low, 47, 11);
         t.flg = static_cast<Format>(bits(low, 58, 2));
         const std::uint32_t n = bits(low, 60, 4);
+
         t.nreg = n == 0 ? 16 : n;
         t.regs = high;
+
         return t;
     }
 

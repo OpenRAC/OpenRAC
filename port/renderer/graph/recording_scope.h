@@ -21,6 +21,7 @@ public:
         if (pass.kind != PassKind::Work || pass.name.empty()) {
             throw std::logic_error("native GPU work requires a named graph work pass");
         }
+
         ++detail::recording_depth;
     }
 

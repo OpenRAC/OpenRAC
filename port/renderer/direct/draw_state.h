@@ -47,6 +47,7 @@ struct Blend {
     // One of the named modes, weighed by the source's alpha.
     static Blend of(BlendMode mode) {
         Blend b;
+
         switch (mode) {
             case BlendMode::Opaque:
                 return b;
@@ -67,6 +68,7 @@ struct Blend {
                 b.source_k = 0;
                 return b;
         }
+
         return b;
     }
 
@@ -127,6 +129,7 @@ inline double depth_max(int bits) {
 // compare equal at the same value. 0 is the far value a depth clear leaves.
 inline float depth_clip(double z, double max) {
     const double depth = std::clamp(z / max, 0.0, 1.0);
+
     return static_cast<float>(depth * 2.0 - 1.0);
 }
 

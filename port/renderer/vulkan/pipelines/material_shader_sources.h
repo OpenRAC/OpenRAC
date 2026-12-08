@@ -72,6 +72,7 @@ inline std::size_t uniform_declaration_end(
 
     i += name.size();
     skip_uniform_spaces(source, i, false);
+
     return i < source.size() && source[i] == ';' ? i + 1 : std::string::npos;
 }
 
@@ -84,6 +85,7 @@ inline std::string remove_uniform(
     const std::string& source, std::span<const std::string_view> types, std::string_view name
 ) {
     std::string out;
+
     out.reserve(source.size());
     std::size_t copied = 0;
     std::size_t at = source.find(kUniformKeyword);
@@ -102,6 +104,7 @@ inline std::string remove_uniform(
     }
 
     out.append(source, copied, std::string::npos);
+
     return out;
 }
 
@@ -170,6 +173,7 @@ inline bool material_takes(const std::string& vertex, std::string_view name) {
             return name == f.name;
         }
     );
+
     return field && material_per_draw(material_specialised(vertex), name);
 }
 
@@ -182,6 +186,7 @@ inline bool material_sources(
     std::string& error
 ) {
     const bool specialised = material_specialised(vertex);
+
     const auto per_draw = [&](std::string_view name) {
         return material_per_draw(specialised, name);
     };
@@ -201,6 +206,7 @@ inline bool material_sources(
         }
 
         constexpr std::array<std::string_view, 4> types = {"vec4", "vec3", "float", "int"};
+
         vs = remove_uniform(vs, types, field.name);
         fs = remove_uniform(fs, types, field.name);
         macros += std::string("#define ") + field.name + " (" + field.value + ")\n";
@@ -209,6 +215,7 @@ inline bool material_sources(
     // Upscaled colour sampling must not split otherwise compatible mesh draws.
     for (const auto name : kMaterialSamplers) {
         constexpr std::array<std::string_view, 1> samplers = {"sampler2D"};
+
         fs = remove_uniform(fs, samplers, name);
     }
     const std::string vertex_header = R"(#extension GL_ARB_shader_draw_parameters : require
@@ -295,6 +302,7 @@ layout(set=1,binding=0) uniform sampler2D openrac_textures[openrac_material_text
         const auto begin = fragment_header.find("struct OpenracMaterial");
         const auto end = fragment_header.find("layout(set=1,binding=0)");
         const auto main_at = vs.find("void main() {");
+
         vs.insert(
             main_at,
             fragment_header.substr(begin, end - begin)
@@ -314,6 +322,7 @@ layout(set=1,binding=0) uniform sampler2D openrac_textures[openrac_material_text
         main + std::strlen("void main() {"),
         "\nopenrac_draw = openrac_base.base + uint(gl_DrawIDARB);\n"
     );
+
     return true;
 }
 }  // namespace openrac::vkgl::shader_transforms

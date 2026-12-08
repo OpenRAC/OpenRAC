@@ -97,6 +97,7 @@ void flatten(const char* d, std::vector<Loop>& loops) {
     char command = 0;
     double x = 0.0, y = 0.0, start_x = 0.0, start_y = 0.0;
     Loop loop;
+
     const auto finish = [&] {
         if (loop.size() > 2) {
             loops.push_back(loop);
@@ -105,6 +106,7 @@ void flatten(const char* d, std::vector<Loop>& loops) {
         loop.clear();
     };
     const char* at = d;
+
     const auto number = [&] {
         char* end = nullptr;
         const double v = std::strtod(at, &end);
@@ -165,6 +167,7 @@ void flatten(const char* d, std::vector<Loop>& loops) {
 
                 for (int i = 1; i <= kPieces; ++i) {
                     const double t = static_cast<double>(i) / kPieces, u = 1.0 - t;
+
                     const double a = u * u * u, b = 3.0 * u * u * t, c = 3.0 * u * t * t,
                                  e = t * t * t;
                     loop.push_back(
@@ -220,6 +223,7 @@ Mask draw(int height, bool with_name) {
 
     std::vector<Loop> shapes = loops(kMark);
     Box mark;
+
     mark.add(shapes);
     Box box = mark;
     double name_left = mark.right;
@@ -227,6 +231,7 @@ Mask draw(int height, bool with_name) {
     if (with_name) {
         const std::vector<Loop> name = loops(kName);
         Box n;
+
         n.add(name);
         box.add(name);
         name_left = (mark.right + n.left) * 0.5;  // the gap between the "O" and the "p"
@@ -234,6 +239,7 @@ Mask draw(int height, bool with_name) {
     }
 
     const double scale = (height - 2) / (box.bottom - box.top);
+
     mask.height = height;
     mask.width = static_cast<int>(std::ceil((box.right - box.left) * scale)) + 2;
     mask.name_x =
@@ -249,12 +255,14 @@ Mask draw(int height, bool with_name) {
 
         for (int k = 0; k < kRows; ++k) {
             const double sy = row + (k + 0.5) / kRows;
+
             crossings.clear();
 
             for (const Loop& l : shapes) {
                 for (std::size_t i = 0; i < l.size(); ++i) {
                     const Point& p = l[i];
                     const Point& q = l[(i + 1) % l.size()];
+
                     const double py = (p.y - box.top) * scale + 1.0,
                                  qy = (q.y - box.top) * scale + 1.0;
 

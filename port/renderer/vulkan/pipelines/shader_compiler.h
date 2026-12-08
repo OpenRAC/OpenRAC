@@ -24,14 +24,19 @@
 namespace openrac::vkgl {
 
 // What a sampler uniform reads: Vulkan's descriptor and image view kind.
-enum class SamplerKind { Texture2D, Texture2DArray, Cube, Buffer };
+enum class SamplerKind {
+    Texture2D,
+    Texture2DArray,
+    Cube,
+    Buffer
+};
 
 struct ProgramUniform {
-    std::string name;          // without "[0]"
+    std::string name;           // without "[0]"
     std::uint32_t gl_type = 0;  // GL_FLOAT_VEC4, GL_SAMPLER_2D...
-    int offset = -1;           // in the default block; -1 for a sampler
+    int offset = -1;            // in the default block; -1 for a sampler
     int array_size = 1;
-    int array_stride = 0;      // bytes between elements (std140)
+    int array_stride = 0;  // bytes between elements (std140)
     // A sampler: its binding and kind.
     bool sampler = false;
     int binding = -1;
@@ -58,11 +63,13 @@ struct CompiledProgram {
     std::vector<std::uint32_t> vertex;
     std::vector<std::uint32_t> fragment;
     std::vector<std::uint32_t> compute;
-    int default_binding = -1;  // the default block's binding; -1 when the program has no loose uniforms
+    int default_binding =
+        -1;  // the default block's binding; -1 when the program has no loose uniforms
     int default_size = 0;
     std::vector<ProgramUniform> uniforms;
     std::vector<ProgramBlock> blocks;
     std::vector<ProgramBlock> storage;
+
     // The vertex stage's inputs (glBindAttribLocation is not used by the renderer: its shaders
     // give every input a location), with their GL type: one the vertex array does not feed reads
     // GL's default (0, 0, 0, 1) of that kind.
@@ -71,6 +78,7 @@ struct CompiledProgram {
         int location = -1;
         std::uint32_t gl_type = 0;
     };
+
     std::vector<Attribute> attributes;
 };
 

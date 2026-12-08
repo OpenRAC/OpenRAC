@@ -134,6 +134,7 @@ std::vector<char> ShaderPackage::find(ShaderKey key) const {
     }
 
     std::vector<char> out;
+
     out.reserve(static_cast<std::size_t>(found->size));
 
     for (auto id : found->chunks) {

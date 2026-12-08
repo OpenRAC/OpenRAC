@@ -80,6 +80,7 @@ private:
     struct AddressHash {
         std::size_t operator()(const char* name) const noexcept {
             const auto at = reinterpret_cast<std::uintptr_t>(name);
+
             return static_cast<std::size_t>(at ^ (at >> 4) ^ (at >> 17));
         }
     };

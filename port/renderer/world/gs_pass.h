@@ -58,7 +58,8 @@ namespace openrac::renderer::world {
 // The GS TEST_1 register's fields (public GS documentation, register 0x47).
 struct Test1 {
     bool ate = false;
-    std::uint8_t atst = 0;  // 0 NEVER, 1 ALWAYS, 2 LESS, 3 LEQUAL, 4 EQUAL, 5 GEQUAL, 6 GREATER, 7 NOTEQUAL
+    std::uint8_t atst =
+        0;  // 0 NEVER, 1 ALWAYS, 2 LESS, 3 LEQUAL, 4 EQUAL, 5 GEQUAL, 6 GREATER, 7 NOTEQUAL
     std::uint8_t aref = 0;
     std::uint8_t afail = 0;  // 0 KEEP, 1 FB_ONLY, 2 ZB_ONLY, 3 RGB_ONLY
     bool zte = false;

@@ -85,16 +85,19 @@ SavedManifest read_pipeline_manifest(const std::filesystem::path& path, std::siz
     }
 
     SavedManifest manifest{CacheFileState::Intact, {}};
+
     manifest.entries.reserve(count);
 
     // Each entry: its program, its age, its key.
     for (std::size_t at = kHeaderBytes; at < data.size(); at += entry_bytes) {
         ManifestEntry& entry = manifest.entries.emplace_back();
+
         entry.program = get(data.data() + at, sizeof(std::uint64_t));
         entry.age = static_cast<std::uint32_t>(
             get(data.data() + at + sizeof(std::uint64_t), sizeof(std::uint32_t))
         );
         const char* key = data.data() + at + kEntryNumberBytes;
+
         entry.key.assign(key, key + key_bytes);
     }
 
@@ -108,6 +111,7 @@ bool write_pipeline_manifest(
     std::string& error
 ) {
     std::vector<char> data;
+
     data.reserve(kHeaderBytes + entries.size() * (kEntryNumberBytes + key_bytes));
     put(data, kManifestFormat, sizeof(std::uint32_t));
     put(data, key_bytes, sizeof(std::uint32_t));

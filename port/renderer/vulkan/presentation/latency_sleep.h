@@ -42,16 +42,20 @@ public:
         if (work <= 0.0) {
             return;
         }
+
         m_cpu = m_cpu < 0.0 ? work : m_cpu + kWeight * (work - m_cpu);
+
         if (!known()) {
             return;
         }
+
         // What the measures foretell: the card's frame less the processor's, the margin early.
         const double predicted = m_gpu - m_cpu - kMargin;
         // What this frame showed: had it slept the wait it was left with as well, less the margin,
         // it would have been queued just as the card was free. A frame that had no wait left came
         // after the card was free: the sleep shrinks by the margin a frame until one waits again.
         const double shown = slept + wait - kMargin;
+
         m_delay = std::clamp(std::min(predicted, shown), 0.0, kMaxDelay);
     }
 

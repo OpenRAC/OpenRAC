@@ -21,7 +21,7 @@ struct PreparedDispatch;
 struct Program;
 class GraphImmediateWork;
 class GraphFixture;
-}
+}  // namespace detail
 // Preserves valid incoming contents, or requires each imported range to be written before its first read.
 enum class InitialContents : std::uint8_t {
     Preserve,
@@ -53,7 +53,9 @@ public:
 
     // Imports a renderer texture's actual allocation and entry state, with an explicit contents policy.
     [[nodiscard]] Result<renderer::graph::ImageHandle> import_image(
-        std::string_view name, unsigned texture, InitialContents contents = InitialContents::Preserve
+        std::string_view name,
+        unsigned texture,
+        InitialContents contents = InitialContents::Preserve
     );
     // An undefined RGBA8 image for owned transfers within this recording. A compatible
     // temporary can reuse its backing image after its last declared use.
@@ -136,7 +138,8 @@ private:
         const std::function<void(unsigned)>& record
     );
     [[nodiscard]] Result<void> record_plan(
-        const renderer::graph::Plan& plan, const std::function<void(unsigned)>& record,
+        const renderer::graph::Plan& plan,
+        const std::function<void(unsigned)>& record,
         bool coupled_layouts
     );
     [[nodiscard]] Result<void> validate_commands(const renderer::graph::CommandBuffer& commands);
