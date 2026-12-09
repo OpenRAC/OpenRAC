@@ -283,15 +283,17 @@ static void arc_rows(float rows[3][3], const float a[3], float angle) {
     const float c = rac3_cos(angle), s = rac3_sin(angle);
     const float as[3] = {a[0] * s, a[1] * s, a[2] * s};
     const float f[3] = {1.0f - a[0] * c, 1.0f - a[1] * c, 1.0f - a[2] * c};
-    rows[0][0] = c + f[0] * a[0];
-    rows[0][1] = (0.0f - as[2]) + f[1] * a[0];
-    rows[0][2] = as[1] + f[2] * a[0];
-    rows[1][0] = as[2] + f[0] * a[1];
-    rows[1][1] = c + f[1] * a[1];
-    rows[1][2] = (0.0f - as[0]) + f[2] * a[1];
-    rows[2][0] = (0.0f - as[1]) + f[0] * a[2];
-    rows[2][1] = as[0] + f[1] * a[2];
-    rows[2][2] = c + f[2] * a[2];
+    /* cos on the diagonal and the sine's cross terms off it; each then gains f[j] a[i]. */
+    const float turn[3][3] = {
+        {c, 0.0f - as[2], as[1]},
+        {as[2], c, 0.0f - as[0]},
+        {0.0f - as[1], as[0], c},
+    };
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            rows[i][j] = turn[i][j] + f[j] * a[i];
+        }
+    }
 }
 
 /* func_003D21AC: `count` pairs from `to`, each the point v plus the centre and that plus the offset,

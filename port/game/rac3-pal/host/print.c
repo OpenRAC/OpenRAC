@@ -20,8 +20,6 @@
  */
 #include <stdarg.h>
 #include <stdint.h>
-#include <stdio.h>
-#include <string.h>
 
 #include "game/common/lib/guest_format.h"
 #include "game_protos.h"
@@ -29,27 +27,23 @@
 
 /* sprintf: the text is written into game memory at BUFFER. */
 int func_0011B2E8(gaddr buffer, gaddr format, ...) {
-    char out[1024];
     int n;
     va_list args;
 
     va_start(args, format);
-    n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
+    n = openrac_guest_vsprintf(buffer, (const char*)G(format), args);
     va_end(args);
-    memcpy(G(buffer), out, (size_t)n + 1);
     return n;
 }
 
 /* printf: the text to the log; the count of characters. */
 int func_0011AF48(gaddr format, ...) {
-    char out[1024];
     int n;
     va_list args;
 
     va_start(args, format);
-    n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
+    n = openrac_guest_vprint((const char*)G(format), args);
     va_end(args);
-    fprintf(stderr, "[game] %s", out);
     return n;
 }
 

@@ -1078,8 +1078,6 @@ port/game/rac1/host/destinations.c	port/game/rac1/host/destinations.c	a1f5730871
 port/game/rac1/host/effect_quad.c	port/game/rac2/host/render.c	36cf87c20fb379479da42010
 port/game/rac1/host/effect_quad.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
 port/game/rac1/host/hand.c	port/game/rac2/host/print.c	4f0e17bcb8740ab30cdf4f0f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac1/host/item_pose.c	port/game/rac1/host/item_pose.c	9cf85b1ef032fc3ef55e0b61
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	8e6ff0a86f4fd37ae27b948e
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	df538e0ce8eb43bef5c73aea
@@ -1451,8 +1449,6 @@ port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	c4dba5318a68fc92b99cf7
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	d143d1896aacc90fa2938839
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	f4854a49165bd9fae7866a49
 port/game/rac2/host/print.c	port/game/rac2/host/print.c	508f1ea2a5cfc9c18d4ecb28
-port/game/rac2/host/print.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac2/host/print.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	0c5621de82e1a597669cad42
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39cc1bd9
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
@@ -1488,7 +1484,6 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
-port/game/rac3-pal/host/mp.c	port/game/rac3-pal/host/print.c	4237b355ceb156588e3b0a6f
 port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133

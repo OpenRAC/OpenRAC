@@ -329,14 +329,12 @@ int mp_func_0028BBE0(int source, int destination) {
 
 /* sprintf, formatted by the port (print.c). */
 int mp_func_00120048(unsigned int buffer, unsigned int format, ...) {
-    char out[1024];
     int n;
     va_list args;
 
     va_start(args, format);
-    n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
+    n = openrac_guest_vsprintf(buffer, (const char*)G(format), args);
     va_end(args);
-    memcpy(G(buffer), out, (size_t)n + 1);
     return n;
 }
 
