@@ -289,6 +289,37 @@ struct MobyRecordingProfile {
     }
 };
 
+// Cached per-group uniform locations and last-uploaded values for the active program.
+struct GroupUniforms {
+    int cutout = -1;
+    int colour = -1;
+    int effect_additive = -1;
+    int effect_reference = -1;
+    int probe_effect = -1;
+    int hero_shadow_receiver = -1;
+    int gameplay_rim_enabled = -1;
+    int last_additive = -1;
+    float last_reference = -1.0f;
+    int last_probe_effect = -1;
+    int last_hero_receiver = -1;
+    int last_rim_enabled = -1;
+};
+
+// Resolves the per-group uniform locations on `shader` and resets cached values.
+GroupUniforms resolve_group_uniforms(const renderer::Shader& shader) {
+    GroupUniforms uniforms;
+
+    uniforms.cutout = shader.uniform("cutout");
+    uniforms.colour = shader.uniform("material_colour");
+    uniforms.effect_additive = shader.uniform("effect_additive");
+    uniforms.effect_reference = shader.uniform("effect_reference");
+    uniforms.probe_effect = shader.uniform("probe_effect");
+    uniforms.hero_shadow_receiver = shader.uniform("hero_shadow_receiver");
+    uniforms.gameplay_rim_enabled = shader.uniform("gameplay_rim_enabled");
+
+    return uniforms;
+}
+
 // Returns the moby colour steps: the list with the opaque effects split out when `opaque_effects`.
 std::span<const MobyPassStep> moby_colour_steps(bool opaque_effects) {
     return opaque_effects ? std::span<const MobyPassStep>(kMobyOpaqueSplitSteps)
@@ -2939,6 +2970,7 @@ void LevelScene::draw_visible_layer(
     decltype(Material::colour) set_colour{};
     bool colour_set = false;
     const renderer::Shader* program = nullptr;
+    GroupUniforms uniforms;
     bool program_depth_matched = false;
     bool program_prepared = false;
     std::uint64_t rigid_prepass_draws = 0;
@@ -3148,6 +3180,7 @@ void LevelScene::draw_visible_layer(
             }
 
             program = &wanted;
+            uniforms = resolve_group_uniforms(*program);
             program_depth_matched = depth_matched;
             program_prepared = prepared != nullptr;
             set_material = -1;
@@ -3164,8 +3197,6 @@ void LevelScene::draw_visible_layer(
             glUniform1i(program->uniform("hero_shadow_enabled"), 0);
         }
 
-        int cutout = program->uniform("cutout");
-        int colour = program->uniform("material_colour");
         // The cutout materials' opaque texels (static layers).
         const bool cutouts = !mobys && pass == 1;
         // The blended mobys' pass: their whole models, all texels, at their alpha (blend 1, and 3
@@ -3301,13 +3332,12 @@ void LevelScene::draw_visible_layer(
                     if (program != depth_program) {
                         use(*depth_program, depth_matched, false);
                         program = depth_program;
+                        uniforms = resolve_group_uniforms(*program);
                         set_material = -1;
                         set_texture = 0;
                         set_wrap = -1;
                         set_cutout = -1;
                         colour_set = false;
-                        cutout = program->uniform("cutout");
-                        colour = program->uniform("material_colour");
                     }
                 }
 
@@ -3340,7 +3370,14 @@ void LevelScene::draw_visible_layer(
                     );
                 }
 
-                glUniform1i(program->uniform("effect_additive"), effects && g.blend == 2 ? 1 : 0);
+                const auto additive = static_cast<int>(effects && g.blend == 2);
+
+                // Upload `effect_additive` only when it changes between groups.
+                if (additive != uniforms.last_additive) {
+                    glUniform1i(uniforms.effect_additive, additive);
+                    uniforms.last_additive = additive;
+                }
+
                 // The blended moby's TEST_1 reference (mesh.frag's split): AREF 0x08 while it fades at
                 // its draw distance (blend 3), a fading shrub's 0x0C (4), none for a billboard's
                 // second pass (5: ATST NEVER, colour only), else the world's 0x60.
@@ -3348,15 +3385,38 @@ void LevelScene::draw_visible_layer(
                                       : g.blend == 4 ? renderer::world::kArefShrubFading
                                       : g.blend == 5 ? 0x100
                                                      : renderer::world::kArefWorld;
-                glUniform1f(
-                    program->uniform("effect_reference"), static_cast<float>(reference) / 128.0f
-                );
-                glUniform1i(program->uniform("probe_effect"), g.blend == 2 ? 1 : 0);
-                glUniform1i(program->uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
-                glUniform1i(
-                    program->uniform("gameplay_rim_enabled"),
-                    mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0
-                );
+                const float effect_ref = static_cast<float>(reference) / 128.0f;
+
+                // Upload `effect_reference` only when it changes between groups.
+                if (effect_ref != uniforms.last_reference) {
+                    glUniform1f(uniforms.effect_reference, effect_ref);
+                    uniforms.last_reference = effect_ref;
+                }
+
+                const auto probe_effect = static_cast<int>(g.blend == 2);
+
+                // Upload `probe_effect` only when it changes between groups.
+                if (probe_effect != uniforms.last_probe_effect) {
+                    glUniform1i(uniforms.probe_effect, probe_effect);
+                    uniforms.last_probe_effect = probe_effect;
+                }
+
+                const auto hero_receiver = static_cast<int>(g.hero_shadow_caster);
+
+                // Upload `hero_shadow_receiver` only when it changes between groups.
+                if (hero_receiver != uniforms.last_hero_receiver) {
+                    glUniform1i(uniforms.hero_shadow_receiver, hero_receiver);
+                    uniforms.last_hero_receiver = hero_receiver;
+                }
+
+                const auto rim_enabled =
+                    static_cast<int>(mobys && g.gameplay_essential && m_gameplay_rim[0] > 0);
+
+                // Upload `gameplay_rim_enabled` only when it changes between groups.
+                if (rim_enabled != uniforms.last_rim_enabled) {
+                    glUniform1i(uniforms.gameplay_rim_enabled, rim_enabled);
+                    uniforms.last_rim_enabled = rim_enabled;
+                }
                 glBindVertexArray(instances == g.count ? g.vao : culled ? g.camera_vao : g.pvs_vao);
                 auto batch = g.gpu_camera;
 
@@ -3533,13 +3593,15 @@ void LevelScene::draw_visible_layer(
 
                         // The cutout flag is set only when it changes.
                         if (static_cast<int>(m.cutout) != set_cutout) {
-                            glUniform1i(cutout, m.cutout ? 1 : 0);
+                            glUniform1i(uniforms.cutout, m.cutout ? 1 : 0);
                             set_cutout = static_cast<int>(m.cutout);
                         }
 
                         // The material colour is set only when it changes.
                         if (!colour_set || m.colour != set_colour) {
-                            glUniform4f(colour, m.colour[0], m.colour[1], m.colour[2], m.colour[3]);
+                            glUniform4f(
+                                uniforms.colour, m.colour[0], m.colour[1], m.colour[2], m.colour[3]
+                            );
                             set_colour = m.colour;
                             colour_set = true;
                         }
