@@ -1,0 +1,200 @@
+# A stable release, started by hand (Actions, stable_release, Run workflow, from develop): the dev
+# release players have now, as a stable release of the version given. Its games are the dev
+# release's own files (kept by launcher.yml in master's queue): only the launcher is built again,
+# for the new version. No commit, no branch: the tag launcher-vX.Y.Z goes on the dev release's
+# commit, which is on master already.
+#
+#   1. preflight: the version and the dev release are checked (tools/stable_release.py).
+#   2. build: launcher.yml with stable_version, every system.
+#   3. draft: installers, latest.json and notes on the draft release launcher-vX.Y.Z.
+#   4. publish (not on a dry run): waits for approval (the environment "stable"), then tags the
+#      commit and makes the draft the latest release. The tag starts sdk.yml, which publishes the
+#      stable mod SDK when the interface grew.
+#
+# A dry run stops at the draft, which a later run makes again. Every step can run again: a draft
+# is made again, a tag already on the same commit is kept.
+name: stable_release
+run-name: >-
+  ${{ format('stable_release {0}{1} · by {2}', inputs.version, inputs.dry_run && ' (dry run)' || '', github.actor) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The new version, X.Y.Z (for example 1.3.0)
+        type: string
+        required: true
+      dry_run:
+        description: Dry run, stop at the draft release
+        type: boolean
+        default: true
+      dev_run:
+        description: A dev release's launcher run id (empty for the one players have now)
+        type: string
+        default: ""
+      allow_skip:
+        description: Allow a version that skips versions (for example 1.2.0 to 1.5.0)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: preflight
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+      run_id: ${{ steps.check.outputs.run_id }}
+      run_number: ${{ steps.check.outputs.run_number }}
+      previous: ${{ steps.check.outputs.previous }}
+    steps:
+      # The environment "stable" lets only develop's runs publish, so a branch's own copy of this
+      # workflow cannot.
+      - name: Started from develop
+        if: github.ref != 'refs/heads/develop'
+        run: |
+          echo "::error::start stable_release from develop, not ${GITHUB_REF_NAME}"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The keys
+        env:
+          SIGNING: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          ANDROID: ${{ secrets.ANDROID_KEYSTORE != '' }}
+          TAG_TOKEN: ${{ secrets.DEV_RELEASE_TOKEN != '' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          missing=()
+          [ "$SIGNING" = true ] || missing+=(TAURI_SIGNING_PRIVATE_KEY)
+          [ "$ANDROID" = true ] || missing+=(ANDROID_KEYSTORE)
+          [ "$TAG_TOKEN" = true ] || missing+=(DEV_RELEASE_TOKEN)
+          [ ${#missing[@]} = 0 ] && exit 0
+          if [ "$DRY_RUN" = true ]; then
+            echo "::warning::secrets missing: ${missing[*]} (a dry run goes on; a release would stop here)"
+          else
+            echo "::error::secrets missing: ${missing[*]}"
+            exit 1
+          fi
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          DEV_RUN: ${{ inputs.dev_run }}
+          ALLOW_SKIP: ${{ inputs.allow_skip }}
+        run: |
+          flags=()
+          [ "$ALLOW_SKIP" != true ] || flags+=(--allow-skip)
+          python3 tools/stable_release.py preflight "$VERSION" --dev-run "$DEV_RUN" "${flags[@]}"
+
+  build:
+    name: build
+    needs: preflight
+    uses: ./.github/workflows/launcher.yml
+    # launcher.yml's jobs ask for these (the dev channel's, skipped here, included).
+    permissions:
+      contents: write
+      actions: write
+    secrets: inherit
+    with:
+      stable_version: ${{ inputs.version }}
+      dev_sha: ${{ needs.preflight.outputs.sha }}
+      dev_run: ${{ needs.preflight.outputs.run_id }}
+      dev_run_number: ${{ needs.preflight.outputs.run_number }}
+
+  draft:
+    name: draft
+    needs: [preflight, build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openrac-launcher-*
+          path: installers
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ needs.preflight.outputs.sha }}
+          PREVIOUS: ${{ needs.preflight.outputs.previous }}
+          RUN_NUMBER: ${{ needs.preflight.outputs.run_number }}
+        run: |
+          tag="launcher-v$VERSION"
+          notes="$RUNNER_TEMP/notes.md"
+          python3 tools/stable_release.py notes "$VERSION" "$SHA" "$PREVIOUS" "$RUN_NUMBER" --output "$notes"
+          python3 tools/updater_manifest.py installers --tag "$tag" --repo "$GH_REPO" --output installers/latest.json
+          # The installers' names have spaces in them: an array, not a word list.
+          mapfile -d '' files < <(find installers -type f -print0 | sort -z)
+          echo "::group::${#files[@]} files"; printf '%s\n' "${files[@]}"; echo "::endgroup::"
+          state=$(gh release view "$tag" --json isDraft -q '.isDraft' 2>/dev/null || echo none)
+          if [ "$state" = false ]; then
+            echo "::error::$tag is published already: a published release is never changed"
+            exit 1
+          elif [ "$state" = true ]; then
+            # A draft left by an earlier run (a dry run, say): made again.
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --draft --title "v$VERSION" --target "$SHA" --notes-file "$notes" "${files[@]}"
+          echo "Draft: $(gh release view "$tag" --json url -q .url)" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: publish
+    needs: [preflight, draft]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # Waits for a reviewer's approval (Settings, Environments, stable).
+    environment: stable
+    permissions:
+      contents: write
+    steps:
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The tag's own token: GITHUB_TOKEN may not point a ref at a commit whose workflows
+          # differ from develop's (HTTP 403), and a tag it makes starts no workflow (sdk.yml).
+          TAG_TOKEN: ${{ secrets.DEV_RELEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ needs.preflight.outputs.sha }}
+        run: |
+          tag="launcher-v$VERSION"
+          # A newer release made by hand since the preflight.
+          newest=$(gh api "repos/$GH_REPO/git/matching-refs/tags/launcher-v" -q '.[].ref' |
+                   sed -n 's#^refs/tags/launcher-v##p' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
+                   sort -t. -k1,1n -k2,2n -k3,3n | tail -1 || true)
+          if [ -n "$newest" ] && [ "$newest" != "$VERSION" ] &&
+             [ "$(printf '%s\n' "$newest" "$VERSION" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$newest" ]; then
+            echo "::error::launcher-v$newest was released meanwhile: start again with a newer version"
+            exit 1
+          fi
+          at=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" -q .object.sha 2>/dev/null || true)
+          if [ -z "$at" ]; then
+            GH_TOKEN=$TAG_TOKEN gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" > /dev/null
+          elif [ "$at" != "$SHA" ]; then
+            echo "::error::$tag is on $at already, not on the dev release's $SHA"
+            exit 1
+          fi
+          gh release edit "$tag" --draft=false --latest
+          echo "Published: $(gh release view "$tag" --json url -q .url)" >> "$GITHUB_STEP_SUMMARY"
