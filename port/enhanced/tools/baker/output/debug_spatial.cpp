@@ -157,7 +157,7 @@ void write_debug_spatial(const std::filesystem::path& level, const std::filesyst
         geometry, field, outdoor_height, settings.ray_bias
     );
     placement.air_height = settings.traversal.player_height * options.air_height_scale;
-    placement.gi.settings.kind = bake_detail::SpatialVolumeKind::gi;
+    placement.gi.settings.kind = bake_detail::SpatialVolumeKind::Gi;
     {
         const bake_detail::SpatialVolumeFitData fit_data(field);
         placement.gi = bake_detail::fit_spatial_volumes(fit_data, placement.gi.settings);

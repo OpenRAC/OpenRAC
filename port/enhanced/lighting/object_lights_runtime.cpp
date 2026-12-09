@@ -40,7 +40,7 @@ void ObjectLights::load(const scene::LevelData& level) {
         }
 
         // Record each model once.
-        for (unsigned model : models) {
+        for (const unsigned model : models) {
             // Only valid new models.
             if (model < level.models.size() && !m_models[layer].contains(model)) {
                 m_models[layer][model] = {

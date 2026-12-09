@@ -37,186 +37,345 @@ bool checked_path(
 
 // A short detour can follow uneven ground where the endpoint chord crosses a ledge.
 // Every edge still requires actual support and the normal player clearance checks.
-std::vector<Float3> local_floor_path(
-    const Scene& scene, Float3 a, Float3 b, const BakeSettings& settings
-) {
-    struct Node {
-        Float3 p;
-        float cost;
-        unsigned parent;
-    };
+class FloorSearch {
+public:
+    // Searches from `a` to `b`.
+    FloorSearch(const Scene& scene, Float3 a, Float3 b, const BakeSettings& settings)
+        : m_scene(scene),
+          m_a(a),
+          m_b(b),
+          m_settings(settings) {}
 
-    std::vector<Node> nodes{{a, 0, 0}};
+    // Returns the floor path from `a` to `b`, or nothing.
+    std::vector<Float3> run() {
+        const auto& scene = m_scene;
+        const auto a = m_a;
+        const auto b = m_b;
+        const auto& settings = m_settings;
+        auto& nodes = m_nodes;
+        auto& costs = m_costs;
+        auto& pending = m_pending;
+
+        nodes.push_back({a, 0, 0});
+
+        costs[key(a)] = 0;
+        pending.push({distance(a, b), 0});
+
+        // Search outward, up to 4096 nodes.
+        while (!pending.empty() && nodes.size() < 4096) {
+            const unsigned index = pending.top().second;
+
+            pending.pop();
+            const auto current = nodes[index];
+
+            // Stale entries are skipped.
+            if (current.cost > costs[key(current.p)]) {
+                continue;
+            }
+
+            // Within a unit of the end, finish with a clear step.
+            if (distance(current.p, b) <= 1 && checked_path(scene, {current.p, b}, settings)) {
+                return path_to(index);
+            }
+
+            // Try each nearby offset.
+            for (int x = -3; x <= 3; ++x) {
+                // And on Y.
+                for (int y = -3; y <= 3; ++y) {
+                    try_offset(current, index, x, y);
+                }
+            }
+        }
+
+        return {};
+    }
+
+private:
+    // A visited floor point.
+    struct Node {
+        Float3 p;         // Its position.
+        float cost;       // Path length from the start.
+        unsigned parent;  // Previous node.
+    };
 
     using Key = std::array<int, 3>;
-    std::map<Key, float> costs;
-
     using Entry = std::pair<float, unsigned>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> pending;
 
-    const auto distance = [](Float3 p, Float3 q) {
+    // Returns the distance from `p` to `q`.
+    static float distance(Float3 p, Float3 q) {
         const auto d = add(p, mul(q, -1));
+
         return std::sqrt(dot(d, d));
-    };
-    const auto key = [&](Float3 p) {
+    }
+
+    // Returns the quarter-unit cell of `p`, relative to the start.
+    [[nodiscard]] Key key(Float3 p) const {
+        const auto a = m_a;
+
         return Key{
             int(std::round((p[0] - a[0]) * 4)),
             int(std::round((p[1] - a[1]) * 4)),
             int(std::round(p[2] * 4))
         };
-    };
-    costs[key(a)] = 0;
-    pending.push({distance(a, b), 0});
-
-    // Search outward, up to 4096 nodes.
-    while (!pending.empty() && nodes.size() < 4096) {
-        const unsigned index = pending.top().second;
-
-        pending.pop();
-        const auto current = nodes[index];
-
-        // Stale entries are skipped.
-        if (current.cost > costs[key(current.p)]) {
-            continue;
-        }
-
-        // Within a unit of the end, finish with a clear step.
-        if (distance(current.p, b) <= 1 && checked_path(scene, {current.p, b}, settings)) {
-            std::vector<Float3> path{b};
-
-            // Walk back to the start.
-            for (unsigned i = index;; i = nodes[i].parent) {
-                path.push_back(nodes[i].p);
-
-                // Stop at the start.
-                if (i == 0) {
-                    break;
-                }
-            }
-
-            std::reverse(path.begin(), path.end());
-            return path;
-        }
-
-        // Try each nearby offset.
-        for (int x = -3; x <= 3; ++x) {
-            // And on Y.
-            for (int y = -3; y <= 3; ++y) {
-                // Only offsets within three units, not zero.
-                if ((!x && !y) || x * x + y * y > 9) {
-                    continue;
-                }
-
-                auto target = add(current.p, Float3{float(x) * .25f, float(y) * .25f, 0});
-
-                // Stay within two units of the box around the ends.
-                if (target[0] < std::min(a[0], b[0]) - 2 || target[0] > std::max(a[0], b[0]) + 2
-                    || target[1] < std::min(a[1], b[1]) - 2
-                    || target[1] > std::max(a[1], b[1]) + 2) {
-                    continue;
-                }
-
-                target[2] += 2;
-                const auto hit = scene.trace(target, {0, 0, -1}, settings.ray_bias, 4);
-
-                // A miss is no floor.
-                if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
-                    continue;
-                }
-
-                target[2] -= hit.ray.tfar;
-                const auto floor = room_floor_position(scene, target, settings);
-
-                // The floor must be within three units of both ends' heights.
-                if (!floor || std::abs((*floor)[2] - a[2]) > 3
-                    || std::abs((*floor)[2] - b[2]) > 3) {
-                    continue;
-                }
-
-                const float cost = current.cost + distance(current.p, *floor);
-
-                // Paths are capped at 18 units.
-                if (cost + distance(*floor, b) > 18) {
-                    continue;
-                }
-
-                const auto k = key(*floor);
-                const auto found = costs.find(k);
-
-                // Keep only a cheaper visit.
-                if (found != costs.end() && found->second <= cost) {
-                    continue;
-                }
-
-                // The step must be clear.
-                if (!checked_path(scene, {current.p, *floor}, settings)) {
-                    continue;
-                }
-
-                costs[k] = cost;
-                nodes.push_back({*floor, cost, index});
-                pending.push({cost + distance(*floor, b), unsigned(nodes.size() - 1)});
-            }
-        }
     }
 
-    return {};
-}
-}  // namespace
+    // Returns the path from the start through node `index` to the end.
+    [[nodiscard]] std::vector<Float3> path_to(unsigned index) const {
+        const auto& nodes = m_nodes;
 
-void repair_backbone_floor_gaps(
-    RoomDistanceField& field, const Scene& scene, const BakeSettings& settings
+        std::vector<Float3> path{m_b};
+
+        // Walk back to the start.
+        for (unsigned i = index;; i = nodes[i].parent) {
+            path.push_back(nodes[i].p);
+
+            // Stop at the start.
+            if (i == 0) {
+                break;
+            }
+        }
+
+        std::reverse(path.begin(), path.end());
+
+        return path;
+    }
+
+    // Returns the supported floor at offset `x`, `y` quarter units from `from`, within two units of
+    // the box around the ends and three units of both ends' heights, or nothing.
+    [[nodiscard]] std::optional<Float3> offset_floor(Float3 from, int x, int y) const {
+        const auto& scene = m_scene;
+        const auto a = m_a;
+        const auto b = m_b;
+        const auto& settings = m_settings;
+
+        auto target = add(from, Float3{float(x) * .25f, float(y) * .25f, 0});
+
+        // Stay within two units of the box around the ends.
+        if (target[0] < std::min(a[0], b[0]) - 2 || target[0] > std::max(a[0], b[0]) + 2
+            || target[1] < std::min(a[1], b[1]) - 2 || target[1] > std::max(a[1], b[1]) + 2) {
+            return std::nullopt;
+        }
+
+        target[2] += 2;
+        const auto hit = scene.trace(target, {0, 0, -1}, settings.ray_bias, 4);
+
+        // A miss is no floor.
+        if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
+            return std::nullopt;
+        }
+
+        target[2] -= hit.ray.tfar;
+        const auto floor = room_floor_position(scene, target, settings);
+
+        // The floor must be within three units of both ends' heights.
+        if (!floor || std::abs((*floor)[2] - a[2]) > 3 || std::abs((*floor)[2] - b[2]) > 3) {
+            return std::nullopt;
+        }
+
+        return floor;
+    }
+
+    // Visits the floor at offset `x`, `y` from node `index`, at `current`, when it is a cheaper,
+    // clear step.
+    void try_offset(const Node& current, unsigned index, int x, int y) {
+        const auto& scene = m_scene;
+        const auto b = m_b;
+        const auto& settings = m_settings;
+        auto& nodes = m_nodes;
+        auto& costs = m_costs;
+        auto& pending = m_pending;
+
+        // Only offsets within three units, not zero.
+        if ((!x && !y) || x * x + y * y > 9) {
+            return;
+        }
+
+        const auto floor = offset_floor(current.p, x, y);
+
+        // Only a supported floor.
+        if (!floor) {
+            return;
+        }
+
+        const float cost = current.cost + distance(current.p, *floor);
+
+        // Paths are capped at 18 units.
+        if (cost + distance(*floor, b) > 18) {
+            return;
+        }
+
+        const auto k = key(*floor);
+        const auto found = costs.find(k);
+
+        // Keep only a cheaper visit.
+        if (found != costs.end() && found->second <= cost) {
+            return;
+        }
+
+        // The step must be clear.
+        if (!checked_path(scene, {current.p, *floor}, settings)) {
+            return;
+        }
+
+        costs[k] = cost;
+        nodes.push_back({*floor, cost, index});
+        pending.push({cost + distance(*floor, b), unsigned(nodes.size() - 1)});
+    }
+
+    const Scene& m_scene;            // Collision.
+    Float3 m_a;                      // Start.
+    Float3 m_b;                      // End.
+    const BakeSettings& m_settings;  // Traversal limits.
+    std::vector<Node> m_nodes;       // Visited points.
+    std::map<Key, float> m_costs;    // Cheapest cost of each cell.
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> m_pending;  // To visit.
+};
+
+// Returns a floor path from `a` to `b` that may detour over uneven ground, or nothing.
+std::vector<Float3> local_floor_path(
+    const Scene& scene, Float3 a, Float3 b, const BakeSettings& settings
 ) {
-    // Only water footprints need repair.
-    if (!field.water_footprint) {
-        return;
+    return FloorSearch(scene, a, b, settings).run();
+}
+
+// A pair of nearby nodes in different parts.
+struct Candidate {
+    unsigned a, b;
+    float squared;
+};
+
+// Joins the parts of the field that a checked floor path connects.
+class GapRepair {
+public:
+    // Repairs `field` through `scene`.
+    GapRepair(RoomDistanceField& field, const Scene& scene, const BakeSettings& settings)
+        : m_field(field),
+          m_scene(scene),
+          m_settings(settings),
+          m_parent(field.nodes.size()) {
+        auto& parent = m_parent;
+        const unsigned count = unsigned(field.nodes.size());
+
+        std::iota(parent.begin(), parent.end(), 0u);
+
+        // Join the connected nodes.
+        for (unsigned a = 0; a < count; ++a) {
+            // Each neighbour.
+            for (auto b : field.nodes[a].neighbours) {
+                parent[root(b)] = root(a);
+            }
+        }
     }
 
-    const unsigned count = unsigned(field.nodes.size());
-    std::vector<unsigned> parent(count);
+    // Returns the pairs of nearby nodes in other parts, nearest first.
+    std::vector<Candidate> find_candidates() {
+        auto& field = m_field;
+        const unsigned count = unsigned(field.nodes.size());
 
-    std::iota(parent.begin(), parent.end(), 0u);
-    const auto root = [&](unsigned a) {
-        // Find the root, halving the path.
+        std::vector<Candidate> candidates;
+        constexpr float kRange = 8;
+        std::map<Key, std::vector<unsigned>> bins;
+
+        // Find nearby nodes in other parts.
+        for (unsigned a = 0; a < count; ++a) {
+            const auto& node = field.nodes[a];
+
+            // Surface swimming nodes are skipped.
+            if (field.swimming_rooms[node.room] && !field.submerged_rooms[node.room]) {
+                continue;
+            }
+
+            const auto p = node.position;
+            const Key bin{int(std::floor(p[0] / kRange)), int(std::floor(p[1] / kRange))};
+
+            add_nearby_candidates(bins, bin, a, p, candidates);
+            bins[bin].push_back(a);
+        }
+
+        std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+            // Nearer pairs first.
+            if (a.squared != b.squared) {
+                return a.squared < b.squared;
+            }
+            return std::pair{a.a, a.b} < std::pair{b.a, b.b};
+        });
+
+        return candidates;
+    }
+
+    // Tries to join the parts of each candidate pair.
+    void repair(const std::vector<Candidate>& candidates) {
+        auto& field = m_field;
+        const auto& scene = m_scene;
+        const auto& settings = m_settings;
+        auto& parent = m_parent;
+
+        std::map<std::pair<unsigned, unsigned>, unsigned> trials;
+
+        // Try each pair.
+        for (const auto& candidate : candidates) {
+            const auto a = candidate.a;
+            const auto b = candidate.b;
+            const auto ra = root(a);
+            const auto rb = root(b);
+
+            // Pairs already joined are skipped.
+            if (ra == rb) {
+                continue;
+            }
+
+            // At most 32 tries per pair of parts.
+            if (trials[{std::min(ra, rb), std::max(ra, rb)}]++ >= 32) {
+                continue;
+            }
+
+            const auto p = field.nodes[a].position;
+            const auto q = field.nodes[b].position;
+            auto path = room_floor_path(scene, p, q, settings);
+
+            // A blocked straight path tries a floor path.
+            if (!checked_path(scene, path, settings)) {
+                path = local_floor_path(scene, p, q, settings);
+            }
+
+            // No path, no repair.
+            if (path.size() < 2) {
+                continue;
+            }
+
+            const unsigned room = field.nodes[a].room;
+
+            record_route(path, room);
+            connect_path(path, a, b, room);
+
+            parent[rb] = ra;
+        }
+    }
+
+private:
+    // Finds the root of `a`, halving the path.
+    unsigned root(unsigned a) {
+        auto& parent = m_parent;
+
+        // Find the root.
         while (parent[a] != a) {
             parent[a] = parent[parent[a]];
             a = parent[a];
         }
 
         return a;
-    };
-
-    // Join the connected nodes.
-    for (unsigned a = 0; a < count; ++a) {
-        // Each neighbour.
-        for (auto b : field.nodes[a].neighbours) {
-            parent[root(b)] = root(a);
-        }
     }
 
-    struct Candidate {
-        unsigned a, b;
-        float squared;
-    };
-
-    std::vector<Candidate> candidates;
-    constexpr float range = 8;
-
     using Key = std::array<int, 2>;
-    std::map<Key, std::vector<unsigned>> bins;
 
-    // Find nearby nodes in other parts.
-    for (unsigned a = 0; a < count; ++a) {
-        const auto& node = field.nodes[a];
-
-        // Surface swimming nodes are skipped.
-        if (field.swimming_rooms[node.room] && !field.submerged_rooms[node.room]) {
-            continue;
-        }
-
-        const auto p = node.position;
-        const Key bin{int(std::floor(p[0] / range)), int(std::floor(p[1] / range))};
-
+    // Adds the candidates of node `a`, at `p`, among the nodes of `bins` around `bin`.
+    void add_nearby_candidates(
+        const std::map<Key, std::vector<unsigned>>& bins,
+        const Key& bin,
+        unsigned a,
+        Float3 p,
+        std::vector<Candidate>& candidates
+    ) {
         // Each bin on X.
         for (int x = -1; x <= 1; ++x) {
             // And on Y.
@@ -229,67 +388,42 @@ void repair_backbone_floor_gaps(
                 }
 
                 // Each node of the bin.
-                for (auto b : found->second) {
-                    // Nodes in the same part are skipped.
-                    if (root(a) == root(b)) {
-                        continue;
-                    }
-
-                    const auto d = add(p, mul(field.nodes[b].position, -1));
-                    const float squared = dot(d, d);
-
-                    // Within range and two units of height.
-                    if (std::abs(d[2]) <= 2 && squared <= range * range) {
-                        candidates.push_back({a, b, squared});
-                    }
-                }
+                add_bin_candidates(a, p, found->second, candidates);
             }
         }
-
-        bins[bin].push_back(a);
     }
 
-    std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
-        // Nearer pairs first.
-        if (a.squared != b.squared) {
-            return a.squared < b.squared;
+    // Adds each node of `nodes` in another part than node `a`, at `p`, within range and two
+    // units of height.
+    void add_bin_candidates(
+        unsigned a, Float3 p, const std::vector<unsigned>& nodes, std::vector<Candidate>& candidates
+    ) {
+        constexpr float kRange = 8;
+        const auto& field = m_field;
+
+        // Each node.
+        for (auto b : nodes) {
+            // Nodes in the same part are skipped.
+            if (root(a) == root(b)) {
+                continue;
+            }
+
+            const auto d = add(p, mul(field.nodes[b].position, -1));
+            const float squared = dot(d, d);
+
+            // Within range and two units of height.
+            if (std::abs(d[2]) <= 2 && squared <= kRange * kRange) {
+                candidates.push_back({a, b, squared});
+            }
         }
-        return std::pair{a.a, a.b} < std::pair{b.a, b.b};
-    });
-    std::map<std::pair<unsigned, unsigned>, unsigned> trials;
+    }
 
-    // Try each pair.
-    for (const auto& candidate : candidates) {
-        const auto a = candidate.a, b = candidate.b;
-        const auto ra = root(a), rb = root(b);
+    // The source mask has no columns in this repaired gap. Record the checked route densely enough
+    // that smoothing can follow ramps and legal steps too.
+    void record_route(const std::vector<Float3>& path, unsigned room) {
+        auto& field = m_field;
 
-        // Pairs already joined are skipped.
-        if (ra == rb) {
-            continue;
-        }
-
-        // At most 32 tries per pair of parts.
-        if (trials[{std::min(ra, rb), std::max(ra, rb)}]++ >= 32) {
-            continue;
-        }
-
-        const auto p = field.nodes[a].position, q = field.nodes[b].position;
-        auto path = room_floor_path(scene, p, q, settings);
-
-        // A blocked straight path tries a floor path.
-        if (!checked_path(scene, path, settings)) {
-            path = local_floor_path(scene, p, q, settings);
-        }
-
-        // No path, no repair.
-        if (path.size() < 2) {
-            continue;
-        }
-
-        const unsigned room = field.nodes[a].room;
-
-        // The source mask has no columns in this repaired gap. Record the checked
-        // route densely enough that smoothing can follow ramps and legal steps too.
+        // Each step of the path.
         for (unsigned i = 1; i < path.size(); ++i) {
             const auto d = add(path[i], mul(path[i - 1], -1));
 
@@ -307,6 +441,12 @@ void repair_backbone_floor_gaps(
                     .push_back(p[2]);
             }
         }
+    }
+
+    // Adds the inner points of `path` as nodes of `room`, linking `a` through them to `b`.
+    void connect_path(const std::vector<Float3>& path, unsigned a, unsigned b, unsigned room) {
+        auto& field = m_field;
+        const auto& scene = m_scene;
 
         unsigned previous = a;
 
@@ -337,8 +477,26 @@ void repair_backbone_floor_gaps(
 
         field.nodes[previous].neighbours.push_back(b);
         field.nodes[b].neighbours.push_back(previous);
-        parent[rb] = ra;
     }
+
+    RoomDistanceField& m_field;      // The field.
+    const Scene& m_scene;            // Collision.
+    const BakeSettings& m_settings;  // Traversal limits.
+    std::vector<unsigned> m_parent;  // Part of each node.
+};
+}  // namespace
+
+void repair_backbone_floor_gaps(
+    RoomDistanceField& field, const Scene& scene, const BakeSettings& settings
+) {
+    // Only water footprints need repair.
+    if (!field.water_footprint) {
+        return;
+    }
+
+    GapRepair repair(field, scene, settings);
+
+    repair.repair(repair.find_candidates());
 
     scene.check_error();
 }

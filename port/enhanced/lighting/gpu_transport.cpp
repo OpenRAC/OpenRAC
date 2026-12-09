@@ -72,7 +72,7 @@ Vec4 v4(Float3 v, float w = 0) {
 }
 
 float bits(std::int32_t value) {
-    float f;
+    float f = 0;
 
     std::memcpy(&f, &value, sizeof f);
     return f;
@@ -200,6 +200,43 @@ std::vector<std::uint32_t> compile(bool placement, std::string& error) {
 
     return code;
 }
+
+// Returns how much a device of `type` is preferred: discrete, integrated, other, then CPU.
+int device_score(VkPhysicalDeviceType type) {
+    // By device type.
+    switch (type) {
+        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+            return 4;
+        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+            return 3;
+        case VK_PHYSICAL_DEVICE_TYPE_CPU:
+            return 1;
+        case VK_PHYSICAL_DEVICE_TYPE_OTHER:
+        case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+        case VK_PHYSICAL_DEVICE_TYPE_MAX_ENUM:
+            break;
+    }
+
+    return 2;
+}
+
+// Returns the kind of emitter `triangle` (0 a triangle, 1 a point, 2 a rectangle) and its index
+// among its kind; points start at `points_start` and rectangles at `rectangles_start`.
+std::array<std::uint32_t, 2> emitter_source(
+    std::size_t triangle, std::size_t points_start, std::size_t rectangles_start
+) {
+    // Rectangles come last.
+    if (triangle >= rectangles_start) {
+        return {2, static_cast<std::uint32_t>(triangle - rectangles_start)};
+    }
+
+    // Then points.
+    if (triangle >= points_start) {
+        return {1, static_cast<std::uint32_t>(triangle - points_start)};
+    }
+
+    return {0, static_cast<std::uint32_t>(triangle)};
+}
 }  // namespace
 
 struct GpuTransport::Impl {
@@ -241,6 +278,12 @@ struct GpuTransport::Impl {
 
     Impl(const Scene& s, const BakeSettings& b) : scene(s), settings(b) {}
 
+    // Owns Vulkan handles, so it is neither copied nor moved.
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
+
     ~Impl() {
         // Wait for the device.
         if (device) {
@@ -278,7 +321,8 @@ struct GpuTransport::Impl {
     }
 
     // ---- Device ----
-    bool open(std::string& reason) {
+    // Creates the Vulkan 1.2 instance; returns false, with `reason`, without one.
+    bool create_instance(std::string& reason) {
         // A missing loader means no GPU bake.
         if (volkInitialize() != VK_SUCCESS) {
             reason = "no Vulkan loader";
@@ -302,6 +346,36 @@ struct GpuTransport::Impl {
         }
 
         volkLoadInstanceOnly(instance);
+
+        return true;
+    }
+
+    // True when `candidate` has Vulkan 1.2, ray queries and acceleration structures.
+    static bool supports_ray_queries(
+        VkPhysicalDevice candidate, const VkPhysicalDeviceProperties& properties
+    ) {
+        std::uint32_t extension_count = 0;
+
+        vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extension_count, nullptr);
+        std::vector<VkExtensionProperties> extensions(extension_count);
+
+        vkEnumerateDeviceExtensionProperties(
+            candidate, nullptr, &extension_count, extensions.data()
+        );
+        auto has = [&](const char* wanted) {
+            return std::any_of(extensions.begin(), extensions.end(), [&](const auto& e) {
+                return std::strcmp(e.extensionName, wanted) == 0;
+            });
+        };
+
+        // Devices need Vulkan 1.2, ray queries and acceleration structures.
+        return properties.apiVersion >= VK_API_VERSION_1_2 && has(VK_KHR_RAY_QUERY_EXTENSION_NAME)
+               && has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)
+               && has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+    }
+
+    // Picks the best device with ray queries, if any.
+    void pick_device() {
         std::uint32_t count = 0;
 
         vkEnumeratePhysicalDevices(instance, &count, nullptr);
@@ -315,31 +389,13 @@ struct GpuTransport::Impl {
             VkPhysicalDeviceProperties properties;
 
             vkGetPhysicalDeviceProperties(candidate, &properties);
-            std::uint32_t extension_count = 0;
-
-            vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extension_count, nullptr);
-            std::vector<VkExtensionProperties> extensions(extension_count);
-
-            vkEnumerateDeviceExtensionProperties(
-                candidate, nullptr, &extension_count, extensions.data()
-            );
-            auto has = [&](const char* wanted) {
-                return std::any_of(extensions.begin(), extensions.end(), [&](const auto& e) {
-                    return std::strcmp(e.extensionName, wanted) == 0;
-                });
-            };
 
             // Devices need Vulkan 1.2, ray queries and acceleration structures.
-            if (properties.apiVersion < VK_API_VERSION_1_2 || !has(VK_KHR_RAY_QUERY_EXTENSION_NAME)
-                || !has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)
-                || !has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)) {
+            if (!supports_ray_queries(candidate, properties)) {
                 continue;
             }
 
-            const int score = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 4
-                              : properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 3
-                              : properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU            ? 1
-                                                                                                : 2;
+            const int score = device_score(properties.deviceType);
 
             // Keep the best.
             if (score > best) {
@@ -348,13 +404,10 @@ struct GpuTransport::Impl {
                 name = properties.deviceName;
             }
         }
+    }
 
-        // No usable device means no GPU bake.
-        if (!physical) {
-            reason = "no Vulkan device with ray queries";
-            return false;
-        }
-
+    // Finds the first queue family with compute; returns false without one.
+    bool find_compute_queue() {
         std::uint32_t family_count = 0;
 
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, nullptr);
@@ -372,12 +425,11 @@ struct GpuTransport::Impl {
             }
         }
 
-        // No compute queue means no GPU bake.
-        if (family == family_count) {
-            reason = "no compute queue";
-            return false;
-        }
+        return family != family_count;
+    }
 
+    // Creates the ray-query device and its queue; returns false, with `reason`, on failure.
+    bool create_device(std::string& reason) {
         VkPhysicalDeviceRayQueryFeaturesKHR ray_query{};
 
         ray_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
@@ -399,7 +451,7 @@ struct GpuTransport::Impl {
         queue_info.queueFamilyIndex = family;
         queue_info.queueCount = 1;
         queue_info.pQueuePriorities = &priority;
-        const char* extensions[] = {
+        const char* const extensions[] = {
             VK_KHR_RAY_QUERY_EXTENSION_NAME,
             VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
             VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
@@ -422,6 +474,12 @@ struct GpuTransport::Impl {
         volkLoadDevice(device);
         vkGetDeviceQueue(device, family, 0, &queue);
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
+
+        return true;
+    }
+
+    // Creates the command pool, command buffer and fence.
+    void create_commands() {
         VkCommandPoolCreateInfo pool_info{};
 
         pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
@@ -439,11 +497,41 @@ struct GpuTransport::Impl {
 
         fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         check(vkCreateFence(device, &fence_info, nullptr, &fence), "fence");
+    }
+
+    bool open(std::string& reason) {
+        // A missing loader or instance means no GPU bake.
+        if (!create_instance(reason)) {
+            return false;
+        }
+
+        pick_device();
+
+        // No usable device means no GPU bake.
+        if (!physical) {
+            reason = "no Vulkan device with ray queries";
+            return false;
+        }
+
+        // No compute queue means no GPU bake.
+        if (!find_compute_queue()) {
+            reason = "no compute queue";
+            return false;
+        }
+
+        // A failed device is no GPU bake.
+        if (!create_device(reason)) {
+            return false;
+        }
+
+        create_commands();
 
         return true;
     }
 
-    std::uint32_t memory_type(std::uint32_t allowed, VkMemoryPropertyFlags wanted) const {
+    [[nodiscard]] std::uint32_t memory_type(
+        std::uint32_t allowed, VkMemoryPropertyFlags wanted
+    ) const {
         // Find a memory type with the wanted flags.
         for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
             // The first allowed match.
@@ -592,59 +680,10 @@ struct GpuTransport::Impl {
     }
 
     // ---- Acceleration ----
-    VkAccelerationStructureKHR build(
-        VkAccelerationStructureTypeKHR type,
-        std::vector<VkAccelerationStructureGeometryKHR>& geometries,
-        const std::vector<std::uint32_t>& primitives
+    // Returns a pass of `builder` that reads the build inputs and writes `storage` and `scratch`.
+    graph::Pass acceleration_pass(
+        graph::Graph& builder, const Buffer& storage, const Buffer& scratch
     ) {
-        VkAccelerationStructureBuildGeometryInfoKHR info{};
-
-        info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-        info.type = type;
-        info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
-        info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-        info.geometryCount = static_cast<std::uint32_t>(geometries.size());
-        info.pGeometries = geometries.data();
-        VkAccelerationStructureBuildSizesInfoKHR sizes{};
-
-        sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-        vkGetAccelerationStructureBuildSizesKHR(
-            device,
-            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-            &info,
-            primitives.data(),
-            &sizes
-        );
-        const auto storage = make_buffer(
-            sizes.accelerationStructureSize,
-            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-            false
-        );
-        const auto scratch =
-            make_buffer(sizes.buildScratchSize + 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
-        VkAccelerationStructureCreateInfoKHR create{};
-
-        create.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-        create.buffer = storage.buffer;
-        create.size = sizes.accelerationStructureSize;
-        create.type = type;
-        VkAccelerationStructureKHR acceleration;
-
-        check(
-            vkCreateAccelerationStructureKHR(device, &create, nullptr, &acceleration),
-            "acceleration structure"
-        );
-        info.dstAccelerationStructure = acceleration;
-        info.scratchData.deviceAddress = (scratch.address + 255) & ~VkDeviceAddress{255};
-        std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
-
-        // One range per geometry.
-        for (auto count : primitives) {
-            ranges.push_back({count, 0, 0, 0});
-        }
-
-        const auto* range = ranges.data();
-        graph::Graph builder;
         graph::Pass pass{"build acceleration structure"};
 
         pass.execution = graph::Stage::AccelerationBuild;
@@ -690,7 +729,75 @@ struct GpuTransport::Impl {
             );
         }
 
-        builder.add_pass(std::move(pass));
+        return pass;
+    }
+
+    // Returns one build range per geometry of `primitives` each.
+    static std::vector<VkAccelerationStructureBuildRangeInfoKHR> build_ranges(
+        const std::vector<std::uint32_t>& primitives
+    ) {
+        std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
+
+        ranges.reserve(primitives.size());
+
+        // One range per geometry.
+        for (auto count : primitives) {
+            ranges.push_back({count, 0, 0, 0});
+        }
+
+        return ranges;
+    }
+
+    // Builds an acceleration structure of `type` over `geometries` of `primitives` each.
+    VkAccelerationStructureKHR build(
+        VkAccelerationStructureTypeKHR type,
+        std::vector<VkAccelerationStructureGeometryKHR>& geometries,
+        const std::vector<std::uint32_t>& primitives
+    ) {
+        VkAccelerationStructureBuildGeometryInfoKHR info{};
+
+        info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+        info.type = type;
+        info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+        info.geometryCount = static_cast<std::uint32_t>(geometries.size());
+        info.pGeometries = geometries.data();
+        VkAccelerationStructureBuildSizesInfoKHR sizes{};
+
+        sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+        vkGetAccelerationStructureBuildSizesKHR(
+            device,
+            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+            &info,
+            primitives.data(),
+            &sizes
+        );
+        const auto storage = make_buffer(
+            sizes.accelerationStructureSize,
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+            false
+        );
+        const auto scratch =
+            make_buffer(sizes.buildScratchSize + 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
+        VkAccelerationStructureCreateInfoKHR create{};
+
+        create.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+        create.buffer = storage.buffer;
+        create.size = sizes.accelerationStructureSize;
+        create.type = type;
+        VkAccelerationStructureKHR acceleration = VK_NULL_HANDLE;
+
+        check(
+            vkCreateAccelerationStructureKHR(device, &create, nullptr, &acceleration),
+            "acceleration structure"
+        );
+        info.dstAccelerationStructure = acceleration;
+        info.scratchData.deviceAddress = (scratch.address + 255) & ~VkDeviceAddress{255};
+        const auto ranges = build_ranges(primitives);
+        const auto* range = ranges.data();
+        graph::Graph builder;
+
+        builder.add_pass(acceleration_pass(builder, storage, scratch));
         const auto plan = compile_graph(builder);
 
         submit([&](VkCommandBuffer c) {
@@ -702,57 +809,52 @@ struct GpuTransport::Impl {
         return acceleration;
     }
 
-    void build_acceleration() {
-        std::vector<VkAccelerationStructureGeometryKHR> geometries;
-        std::vector<std::uint32_t> primitives;
+    // Adds triangle group `group` of the scene, if not empty, to `geometries` and `primitives`.
+    void add_triangle_group(
+        unsigned group,
+        std::vector<VkAccelerationStructureGeometryKHR>& geometries,
+        std::vector<std::uint32_t>& primitives
+    ) {
+        const auto& ids = scene.triangle_ids[group];
 
-        // Build each triangle group.
-        for (unsigned group = 0; group < 2; ++group) {
-            const auto& ids = scene.triangle_ids[group];
-
-            // Empty groups are skipped.
-            if (ids.empty()) {
-                continue;
-            }
-
-            std::vector<float> vertices;
-
-            vertices.reserve(ids.size() * 9);
-
-            // Copy the vertices.
-            for (auto id : ids) {
-                // Each corner.
-                for (const auto& p : scene.input.triangles[id].vertices) {
-                    vertices.insert(vertices.end(), p.begin(), p.end());
-                }
-            }
-
-            const auto buffer = upload(
-                vertices, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
-            );
-            VkAccelerationStructureGeometryKHR geometry{};
-
-            geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-            geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-            geometry.flags = group == 0 ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
-            auto& triangles = geometry.geometry.triangles;
-
-            triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-            triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-            triangles.vertexData.deviceAddress = buffer.address;
-            triangles.vertexStride = 12;
-            triangles.maxVertex = static_cast<std::uint32_t>(ids.size() * 3 - 1);
-            triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
-            geometries.push_back(geometry);
-            primitives.push_back(static_cast<std::uint32_t>(ids.size()));
+        // Empty groups are skipped.
+        if (ids.empty()) {
+            return;
         }
 
-        // A scene with no triangles cannot be traced.
-        if (geometries.empty()) {
-            throw std::runtime_error("GPU bake: the scene has no traceable triangles");
+        std::vector<float> vertices;
+
+        vertices.reserve(ids.size() * 9);
+
+        // Copy the vertices.
+        for (auto id : ids) {
+            // Each corner.
+            for (const auto& p : scene.input.triangles[id].vertices) {
+                vertices.insert(vertices.end(), p.begin(), p.end());
+            }
         }
 
-        blas = build(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometries, primitives);
+        const auto buffer =
+            upload(vertices, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+        VkAccelerationStructureGeometryKHR geometry{};
+
+        geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+        geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+        geometry.flags = group == 0 ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
+        auto& triangles = geometry.geometry.triangles;
+
+        triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+        triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+        triangles.vertexData.deviceAddress = buffer.address;
+        triangles.vertexStride = 12;
+        triangles.maxVertex = static_cast<std::uint32_t>(ids.size() * 3 - 1);
+        triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
+        geometries.push_back(geometry);
+        primitives.push_back(static_cast<std::uint32_t>(ids.size()));
+    }
+
+    // Builds the top level over one instance of the bottom level.
+    void build_top_level() {
         VkAccelerationStructureDeviceAddressInfoKHR address{};
 
         address.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
@@ -782,15 +884,98 @@ struct GpuTransport::Impl {
         tlas = build(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, tops, {1});
     }
 
+    void build_acceleration() {
+        std::vector<VkAccelerationStructureGeometryKHR> geometries;
+        std::vector<std::uint32_t> primitives;
+
+        // Build each triangle group.
+        for (unsigned group = 0; group < 2; ++group) {
+            add_triangle_group(group, geometries, primitives);
+        }
+
+        // A scene with no triangles cannot be traced.
+        if (geometries.empty()) {
+            throw std::runtime_error("GPU bake: the scene has no traceable triangles");
+        }
+
+        blas = build(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometries, primitives);
+        build_top_level();
+    }
+
     // ---- Scene tables ----
-    void build_tables() {
-        constexpr auto kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    // The scene tables the kernels read.
+    struct Tables {
+        std::vector<float> positions;        // Triangle corners.
+        std::vector<Material> materials;     // Each triangle's material.
+        std::vector<Terrain> terrains;       // Terrain prelighting records.
+        std::vector<Emission> emissions;     // Emissive triangle records.
+        std::vector<std::uint32_t> sources;  // Triangle of each traced primitive.
+        std::vector<Emitter> emitters;       // Light sampling table.
+        std::vector<AreaLight> areas;        // Area emitters.
+        std::vector<Rectangle> rectangles;   // Rectangle emitters.
+        std::vector<PointLight> points;      // Point emitters.
+        std::vector<Sun> suns;               // Suns.
+        std::vector<UVec4> textures;         // Each texture's texel offset and size.
+        std::vector<std::uint32_t> texels;   // Every texture's texels.
+        std::vector<Vec4> sky;               // Sky radiance.
+        std::vector<Vec4> primary;           // Primary ray spiral.
+    };
+
+    // Returns the material of triangle `t`, emitter `emitter`, adding its terrain and emission
+    // records to `tables`.
+    Material pack_material(const BakeTriangle& t, std::int32_t emitter, Tables& tables) const {
+        auto& terrains = tables.terrains;
+        auto& emissions = tables.emissions;
+
+        Material m{};
+
+        m.diffuse = v4(t.diffuse, t.diffuse_scale);
+        m.uv01 = {t.uv[0][0], t.uv[0][1], t.uv[1][0], t.uv[1][1]};
+        m.uv2 = {t.uv[2][0], t.uv[2][1], bits(t.texture), t.alpha_cutoff};
+
+        // Its multipliers.
+        for (unsigned k = 0; k < 3; ++k) {
+            m.multiplier[k] = t.multipliers[k];
+        }
+
+        m.extra = {-1, -1, emitter, 0};
+
+        // Terrain prelighting adds a terrain record.
+        if (t.terrain_prelighting) {
+            m.extra[0] = static_cast<std::int32_t>(terrains.size());
+            terrains.push_back(
+                {{v4(t.authored_colours[0]), v4(t.authored_colours[1]), v4(t.authored_colours[2])}}
+            );
+        }
+
+        // Emitting triangles add their emitter.
+        if (t.emission != Float3{}) {
+            const auto index = emitter;
+
+            const auto average =
+                index < 0 ? std::optional<Float3>{}
+                          : scene.emitters[static_cast<std::size_t>(index)].average_emission;
+            m.extra[1] = static_cast<std::int32_t>(emissions.size());
+            emissions.push_back(
+                {v4(average.value_or(t.emission), t.emission_contrast),
+                 {v4(t.emission_colours[0]), v4(t.emission_colours[1]), v4(t.emission_colours[2])},
+                 {t.emission_texture,
+                  t.emission_vertex_colour ? 1 : 0,
+                  (average || t.mesh_emission) ? 1 : 0,
+                  t.emission_uses_cutout ? 1 : 0},
+                 {emission_scale(t, settings), 0, 0, 0}}
+            );
+        }
+
+        return m;
+    }
+
+    // Packs each triangle's corners and material.
+    void pack_triangles(Tables& tables) const {
         const auto& input = scene.input;
         const auto triangle_count = input.triangles.size();
-        std::vector<float> positions;
-        std::vector<Material> materials;
-        std::vector<Terrain> terrains;
-        std::vector<Emission> emissions;
+        auto& positions = tables.positions;
+        auto& materials = tables.materials;
 
         positions.reserve(triangle_count * 9);
         materials.reserve(triangle_count);
@@ -813,56 +998,15 @@ struct GpuTransport::Impl {
                 positions.insert(positions.end(), p.begin(), p.end());
             }
 
-            Material m{};
-
-            m.diffuse = v4(t.diffuse, t.diffuse_scale);
-            m.uv01 = {t.uv[0][0], t.uv[0][1], t.uv[1][0], t.uv[1][1]};
-            m.uv2 = {t.uv[2][0], t.uv[2][1], bits(t.texture), t.alpha_cutoff};
-
-            // Its multipliers.
-            for (unsigned k = 0; k < 3; ++k) {
-                m.multiplier[k] = t.multipliers[k];
-            }
-
-            m.extra = {-1, -1, emitter_of[i], 0};
-
-            // Terrain prelighting adds a terrain record.
-            if (t.terrain_prelighting) {
-                m.extra[0] = static_cast<std::int32_t>(terrains.size());
-                terrains.push_back(
-                    {{v4(t.authored_colours[0]),
-                      v4(t.authored_colours[1]),
-                      v4(t.authored_colours[2])}}
-                );
-            }
-
-            // Emitting triangles add their emitter.
-            if (t.emission != Float3{}) {
-                const auto index = emitter_of[i];
-
-                const auto average =
-                    index < 0 ? std::optional<Float3>{}
-                              : scene.emitters[static_cast<std::size_t>(index)].average_emission;
-                m.extra[1] = static_cast<std::int32_t>(emissions.size());
-                emissions.push_back(
-                    {v4(average.value_or(t.emission), t.emission_contrast),
-                     {v4(t.emission_colours[0]),
-                      v4(t.emission_colours[1]),
-                      v4(t.emission_colours[2])},
-                     {t.emission_texture,
-                      t.emission_vertex_colour ? 1 : 0,
-                      (average || t.mesh_emission) ? 1 : 0,
-                      t.emission_uses_cutout ? 1 : 0},
-                     {emission_scale(t, settings), 0, 0, 0}}
-                );
-            }
-
-            materials.push_back(m);
+            materials.push_back(pack_material(t, emitter_of[i], tables));
         }
+    }
 
-        std::vector<std::uint32_t> sources(scene.triangle_ids[0]);
+    // Packs the light sampling table.
+    [[nodiscard]] std::vector<Emitter> pack_emitters() const {
+        const auto& input = scene.input;
+        const auto triangle_count = input.triangles.size();
 
-        sources.insert(sources.end(), scene.triangle_ids[1].begin(), scene.triangle_ids[1].end());
         std::vector<Emitter> emitters;
         const auto points_start = triangle_count;
         const auto rectangles_start = triangle_count + input.point_emitters.size();
@@ -873,14 +1017,7 @@ struct GpuTransport::Impl {
             const double previous = i == 0 ? 0 : scene.emitters[i - 1].cumulative;
             const double probability = (e.cumulative - previous) / scene.emission_weight;
 
-            const std::uint32_t kind = e.triangle >= rectangles_start ? 2
-                                       : e.triangle >= points_start   ? 1
-                                                                      : 0;
-            const auto source = static_cast<std::uint32_t>(
-                kind == 2   ? e.triangle - rectangles_start
-                : kind == 1 ? e.triangle - points_start
-                            : e.triangle
-            );
+            const auto [kind, source] = emitter_source(e.triangle, points_start, rectangles_start);
             emitters.push_back(
                 {v4(e.normal, e.area),
                  {kind, source, 0, 0},
@@ -891,15 +1028,25 @@ struct GpuTransport::Impl {
             );
         }
 
-        emitter_count = static_cast<std::uint32_t>(emitters.size());
-        std::vector<AreaLight> areas;
+        return emitters;
+    }
+
+    // Packs the area, rectangle and point emitters and the suns.
+    void pack_lights(Tables& tables) const {
+        const auto& input = scene.input;
+        auto& areas = tables.areas;
+        auto& rectangles = tables.rectangles;
+        auto& points = tables.points;
+        auto& suns = tables.suns;
+
+        areas.reserve(input.area_emitters.size());
 
         // Pack each area emitter.
         for (const auto& a : input.area_emitters) {
             areas.push_back({v4(a.position), v4(a.axis_u), v4(a.axis_v), v4(a.radiance)});
         }
 
-        std::vector<Rectangle> rectangles;
+        rectangles.reserve(scene.rectangles.size());
 
         // Pack each rectangle.
         for (const auto& r : scene.rectangles) {
@@ -913,14 +1060,14 @@ struct GpuTransport::Impl {
             );
         }
 
-        std::vector<PointLight> points;
+        points.reserve(input.point_emitters.size());
 
         // Pack each point emitter.
         for (const auto& p : input.point_emitters) {
             points.push_back({v4(p.position), v4(p.intensity)});
         }
 
-        std::vector<Sun> suns;
+        suns.reserve(input.suns.size());
 
         // Pack each sun.
         for (std::size_t i = 0; i < input.suns.size(); ++i) {
@@ -929,9 +1076,14 @@ struct GpuTransport::Impl {
                  v4(input.suns[i].irradiance)}
             );
         }
+    }
 
-        std::vector<UVec4> textures;
-        std::vector<std::uint32_t> texels;
+    // Packs the textures and the sky.
+    void pack_textures(Tables& tables) const {
+        const auto& input = scene.input;
+        auto& textures = tables.textures;
+        auto& texels = tables.texels;
+        auto& sky = tables.sky;
 
         // Pack each texture.
         for (const auto& t : input.textures) {
@@ -942,17 +1094,20 @@ struct GpuTransport::Impl {
             std::memcpy(texels.data() + offset, t.rgba.data(), t.rgba.size());
         }
 
-        std::vector<Vec4> sky;
+        sky.reserve(input.sky_radiance.size());
 
         // Pack the sky.
         for (const auto& s : input.sky_radiance) {
             sky.push_back(v4(s));
         }
+    }
 
+    // The CPU's spiral (bake.cpp BakeDirections), computed with the same float steps.
+    [[nodiscard]] std::vector<Vec4> primary_directions() const {
         std::vector<Vec4> primary;
         const auto rays = settings.rays_per_probe;
 
-        // The CPU's spiral (bake.cpp BakeDirections), computed with the same float steps.
+        // Each ray.
         for (std::uint32_t i = 0; i < rays; ++i) {
             const float z = 1 - 2 * (static_cast<float>(i) + 0.5f) / static_cast<float>(rays);
 
@@ -960,6 +1115,16 @@ struct GpuTransport::Impl {
                 {z, std::sqrt(std::max(0.0f, 1 - z * z)), static_cast<float>(i) * 2.39996323f, 0}
             );
         }
+
+        return primary;
+    }
+
+    // Returns the kernel parameters for `tables`.
+    [[nodiscard]] Params make_params(const Tables& tables) const {
+        const auto& input = scene.input;
+        const auto rays = settings.rays_per_probe;
+        const auto& suns = tables.suns;
+        const auto& rectangles = tables.rectangles;
 
         Params params{};
 
@@ -980,20 +1145,28 @@ struct GpuTransport::Impl {
         params.emission_weight = {static_cast<float>(scene.emission_weight), 0, 0, 0};
         params.groups = {static_cast<std::uint32_t>(scene.triangle_ids[0].size()), 0, 0, 0};
 
-        bound[1] = upload(positions, kStorage);
-        bound[2] = upload(materials, kStorage);
-        bound[3] = upload(sources, kStorage);
-        bound[4] = upload(terrains, kStorage);
-        bound[5] = upload(emissions, kStorage);
-        bound[6] = upload(emitters, kStorage);
-        bound[7] = upload(areas, kStorage);
-        bound[8] = upload(rectangles, kStorage);
-        bound[9] = upload(points, kStorage);
-        bound[10] = upload(suns, kStorage);
-        bound[11] = upload(textures, kStorage);
-        bound[12] = upload(texels, kStorage);
-        bound[13] = upload(sky, kStorage);
-        bound[14] = upload(primary, kStorage);
+        return params;
+    }
+
+    // Uploads `tables` and makes the kernels' work buffers.
+    void upload_tables(const Tables& tables, const Params& params) {
+        constexpr auto kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        const auto rays = settings.rays_per_probe;
+
+        bound[1] = upload(tables.positions, kStorage);
+        bound[2] = upload(tables.materials, kStorage);
+        bound[3] = upload(tables.sources, kStorage);
+        bound[4] = upload(tables.terrains, kStorage);
+        bound[5] = upload(tables.emissions, kStorage);
+        bound[6] = upload(tables.emitters, kStorage);
+        bound[7] = upload(tables.areas, kStorage);
+        bound[8] = upload(tables.rectangles, kStorage);
+        bound[9] = upload(tables.points, kStorage);
+        bound[10] = upload(tables.suns, kStorage);
+        bound[11] = upload(tables.textures, kStorage);
+        bound[12] = upload(tables.texels, kStorage);
+        bound[13] = upload(tables.sky, kStorage);
+        bound[14] = upload(tables.primary, kStorage);
         bound[18] = upload(std::vector<Params>{params}, kStorage);
         const VkDeviceSize ray_bytes = VkDeviceSize{kChunk} * rays * 2 * sizeof(Vec4);
 
@@ -1001,6 +1174,25 @@ struct GpuTransport::Impl {
         bound[16] = make_buffer(ray_bytes, kStorage);
         bound[17] = make_buffer(emitter_count ? ray_bytes : 16, kStorage);
         bound[19] = make_buffer(VkDeviceSize{kMaxPairs} * 2 * sizeof(Vec4), kStorage);
+    }
+
+    void build_tables() {
+        Tables tables;
+
+        pack_triangles(tables);
+
+        tables.sources = scene.triangle_ids[0];
+
+        tables.sources.insert(
+            tables.sources.end(), scene.triangle_ids[1].begin(), scene.triangle_ids[1].end()
+        );
+        tables.emitters = pack_emitters();
+
+        emitter_count = static_cast<std::uint32_t>(tables.emitters.size());
+        pack_lights(tables);
+        pack_textures(tables);
+        tables.primary = primary_directions();
+        upload_tables(tables, make_params(tables));
     }
 
     // ---- Pipeline ----
@@ -1018,7 +1210,7 @@ struct GpuTransport::Impl {
         module_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         module_info.codeSize = code.size() * 4;
         module_info.pCode = code.data();
-        VkShaderModule module;
+        VkShaderModule module = VK_NULL_HANDLE;
 
         check(vkCreateShaderModule(device, &module_info, nullptr, &module), "shader module");
         VkComputePipelineCreateInfo pipeline_info{};
@@ -1041,85 +1233,107 @@ struct GpuTransport::Impl {
     }
 
     // Runs one bound kernel over count invocations and waits for its results on the host.
-    void dispatch(VkPipeline kernel, const Push& push) {
-        graph::Graph builder;
-        graph::Pass pass{kernel == placement ? "probe placement" : "probe trace"};
+    // A dispatch's graph, its compute pass and its host readback pass.
+    struct DispatchPasses {
+        graph::Graph builder;  // The graph.
+        graph::Pass pass;      // The kernel's pass.
+        graph::Pass host;      // The readback pass.
+    };
 
-        pass.execution = graph::Stage::ComputeShader;
-        graph::Pass host{"baker host readback", {}, {}, graph::PassKind::Export};
+    // Adds bound buffer `index` to the passes of a dispatch of `kernel` over `push`.
+    void add_binding(DispatchPasses& d, VkPipeline kernel, const Push& push, unsigned index) {
+        // Binding 17 is skipped for placement or without emitters; binding 19 is for placement
+        // only.
+        if ((index == 17 && (kernel == placement || !emitter_count))
+            || (index == 19 && kernel != placement)) {
+            return;
+        }
 
-        // Add each bound buffer to the readback pass.
-        for (unsigned index = 1; index < bound.size(); ++index) {
-            // Binding 17 is skipped for placement or without emitters; binding 19 is for placement
-            // only.
-            if ((index == 17 && (kernel == placement || !emitter_count))
-                || (index == 19 && kernel != placement)) {
-                continue;
-            }
+        const auto& buffer = bound[index];
+        const bool output = index == 16 || index == 17;
 
-            const auto& buffer = bound[index];
-            const bool output = index == 16 || index == 17;
+        const auto handle = graph_buffer(
+            d.builder,
+            buffer,
+            !output,
+            {output ? graph::Stage::ComputeShader : graph::Stage::Host,
+             graph::Access::Write,
+             graph::Layout::Buffer}
+        );
+        auto size = buffer.size;
 
-            const auto handle = graph_buffer(
-                builder,
-                buffer,
-                !output,
-                {output ? graph::Stage::ComputeShader : graph::Stage::Host,
-                 graph::Access::Write,
-                 graph::Layout::Buffer}
-            );
-            auto size = buffer.size;
+        // Output buffers are sized by the count.
+        if (output) {
+            size = VkDeviceSize{push.count} * 2 * sizeof(Vec4)
+                   * (kernel == placement ? 1 : settings.rays_per_probe);
+        } else if (index == 15) {
+            size = VkDeviceSize{push.count} * sizeof(Vec4);
+        } else if (index == 19) {
+            size = VkDeviceSize{push.pair_count} * 2 * sizeof(Vec4);
 
-            // Output buffers are sized by the count.
-            if (output) {
-                size = VkDeviceSize{push.count} * 2 * sizeof(Vec4)
-                       * (kernel == placement ? 1 : settings.rays_per_probe);
-            } else if (index == 15) {
-                size = VkDeviceSize{push.count} * sizeof(Vec4);
-            } else if (index == 19) {
-                size = VkDeviceSize{push.pair_count} * 2 * sizeof(Vec4);
-
-                // Empty buffers are skipped.
-                if (!size) {
-                    continue;
-                }
-            }
-
-            pass.buffers.push_back(
-                {handle,
-                 {0, size},
-                 {graph::Stage::ComputeShader,
-                  output ? graph::Access::Write : graph::Access::Read,
-                  graph::Layout::Buffer}}
-            );
-
-            // Outputs are read back on the host.
-            if (output) {
-                host.buffers.push_back(
-                    {handle,
-                     {0, size},
-                     {graph::Stage::Host, graph::Access::Read, graph::Layout::Buffer}}
-                );
+            // Empty buffers are skipped.
+            if (!size) {
+                return;
             }
         }
 
-        // Track the acceleration structure buffers.
+        d.pass.buffers.push_back(
+            {handle,
+             {0, size},
+             {graph::Stage::ComputeShader,
+              output ? graph::Access::Write : graph::Access::Read,
+              graph::Layout::Buffer}}
+        );
+
+        // Outputs are read back on the host.
+        if (output) {
+            d.host.buffers.push_back(
+                {handle,
+                 {0, size},
+                 {graph::Stage::Host, graph::Access::Read, graph::Layout::Buffer}}
+            );
+        }
+    }
+
+    // Track the acceleration structure buffers.
+    void add_acceleration_buffers(DispatchPasses& d) {
+        // Each owned buffer.
         for (const auto& buffer : owned) {
             // Only those.
             if (buffer.usage & VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR) {
                 const auto handle = graph_buffer(
-                    builder,
+                    d.builder,
                     buffer,
                     true,
                     {graph::Stage::AccelerationBuild, graph::Access::Write, graph::Layout::Buffer}
                 );
-                pass.buffers.push_back(
+                d.pass.buffers.push_back(
                     {handle,
                      {0, buffer.size},
                      {graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer}}
                 );
             }
         }
+    }
+
+    void dispatch(VkPipeline kernel, const Push& push) {
+        DispatchPasses d{
+            {},
+            graph::Pass{kernel == placement ? "probe placement" : "probe trace"},
+            graph::Pass{"baker host readback", {}, {}, graph::PassKind::Export}
+        };
+        auto& builder = d.builder;
+        auto& pass = d.pass;
+        auto& host = d.host;
+
+        pass.execution = graph::Stage::ComputeShader;
+
+        // Add each bound buffer to the readback pass.
+        for (unsigned index = 1; index < bound.size(); ++index) {
+            add_binding(d, kernel, push, index);
+        }
+
+        add_acceleration_buffers(d);
 
         builder.add_pass(std::move(pass));
         builder.add_pass(std::move(host));
@@ -1145,7 +1359,8 @@ struct GpuTransport::Impl {
         });
     }
 
-    void build_pipeline() {
+    // Creates the descriptor set layout and the pipeline layout.
+    void create_layouts() {
         std::array<VkDescriptorSetLayoutBinding, kBindings> bindings{};
 
         // One binding per buffer.
@@ -1174,28 +1389,10 @@ struct GpuTransport::Impl {
         layout_info.pushConstantRangeCount = 1;
         layout_info.pPushConstantRanges = &range;
         check(vkCreatePipelineLayout(device, &layout_info, nullptr, &layout), "pipeline layout");
-        pipeline = make_pipeline(false);
-        placement = make_pipeline(true);
+    }
 
-        const std::array<VkDescriptorPoolSize, 2> sizes{
-            {{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kBindings - 1}}
-        };
-        VkDescriptorPoolCreateInfo pool_info{};
-
-        pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pool_info.maxSets = 1;
-        pool_info.poolSizeCount = 2;
-        pool_info.pPoolSizes = sizes.data();
-        check(vkCreateDescriptorPool(device, &pool_info, nullptr, &descriptors), "descriptor pool");
-        VkDescriptorSetAllocateInfo allocate{};
-
-        allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocate.descriptorPool = descriptors;
-        allocate.descriptorSetCount = 1;
-        allocate.pSetLayouts = &set_layout;
-        check(vkAllocateDescriptorSets(device, &allocate, &set), "descriptor set");
-
+    // Points each binding at its buffer, and binding 0 at the top structure.
+    void write_descriptors() {
         std::array<VkDescriptorBufferInfo, kBindings> infos{};
         std::array<VkWriteDescriptorSet, kBindings> writes{};
         VkWriteDescriptorSetAccelerationStructureKHR acceleration{};
@@ -1224,6 +1421,31 @@ struct GpuTransport::Impl {
         }
 
         vkUpdateDescriptorSets(device, kBindings, writes.data(), 0, nullptr);
+    }
+
+    void build_pipeline() {
+        create_layouts();
+        pipeline = make_pipeline(false);
+        placement = make_pipeline(true);
+
+        const std::array<VkDescriptorPoolSize, 2> sizes{
+            {{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
+             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kBindings - 1}}
+        };
+        VkDescriptorPoolCreateInfo pool_info{};
+
+        pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pool_info.maxSets = 1;
+        pool_info.poolSizeCount = 2;
+        pool_info.pPoolSizes = sizes.data();
+        check(vkCreateDescriptorPool(device, &pool_info, nullptr, &descriptors), "descriptor pool");
+        VkDescriptorSetAllocateInfo allocate{};
+
+        allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        allocate.descriptorPool = descriptors;
+        allocate.descriptorSetCount = 1;
+        allocate.pSetLayouts = &set_layout;
+        check(vkAllocateDescriptorSets(device, &allocate, &set), "descriptor set");
     }
 };
 
@@ -1361,8 +1583,8 @@ std::vector<GpuPlacement> GpuTransport::place(
 
         // Read back each result.
         for (std::uint32_t i = 0; i < count; ++i) {
-            const auto& a = out[2 * i];
-            const auto& b = out[2 * i + 1];
+            const auto& a = out[2 * std::size_t(i)];
+            const auto& b = out[2 * std::size_t(i) + 1];
 
             result[start + i] = {a[3], {a[0], a[1], a[2]}, static_cast<std::uint32_t>(b[0]), b[1]};
         }

@@ -27,7 +27,7 @@ struct Query {
 // Intersect a triangle with the query's horizontal plane, retaining barycentric coordinates
 // so alpha cutouts use the same material mask as ray traversal.
 unsigned section(const BakeTriangle& triangle, float height, std::array<SectionPoint, 3>& points) {
-    constexpr std::array<Float2, 3> uv{Float2{0, 0}, Float2{1, 0}, Float2{0, 1}};
+    constexpr std::array<Float2, 3> kUv{Float2{0, 0}, Float2{1, 0}, Float2{0, 1}};
 
     // A triangle lying in the plane has no section.
     if (std::all_of(triangle.vertices.begin(), triangle.vertices.end(), [&](auto p) {
@@ -57,12 +57,14 @@ unsigned section(const BakeTriangle& triangle, float height, std::array<SectionP
 
     // Cut each edge at the height.
     for (unsigned i = 0; i < 3; ++i) {
-        const auto a = triangle.vertices[i], b = triangle.vertices[(i + 1) % 3];
-        const float da = a[2] - height, db = b[2] - height;
+        const auto a = triangle.vertices[i];
+        const auto b = triangle.vertices[(i + 1) % 3];
+        const float da = a[2] - height;
+        const float db = b[2] - height;
 
         // Corners on the plane are added.
         if (std::abs(da) < 1e-5f) {
-            append({a, uv[i]});
+            append({a, kUv[i]});
         }
 
         // Edges that cross the plane add their crossing.
@@ -71,8 +73,8 @@ unsigned section(const BakeTriangle& triangle, float height, std::array<SectionP
 
             append(
                 {add(a, mul(add(b, mul(a, -1)), t)),
-                 {uv[i][0] + t * (uv[(i + 1) % 3][0] - uv[i][0]),
-                  uv[i][1] + t * (uv[(i + 1) % 3][1] - uv[i][1])}}
+                 {kUv[i][0] + t * (kUv[(i + 1) % 3][0] - kUv[i][0]),
+                  kUv[i][1] + t * (kUv[(i + 1) % 3][1] - kUv[i][1])}}
             );
         }
     }

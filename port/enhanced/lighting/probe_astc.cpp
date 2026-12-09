@@ -26,9 +26,12 @@ using EndpointColours = std::array<Float3, 65>;
 
 // Decodes the colour of every interpolation weight for the block's first endpoint pair.
 EndpointColours endpoint_colours(const symbolic_compressed_block& scb) {
-    bool hdr = false, alpha = false;
+    bool hdr = false;
+    bool alpha = false;
 
-    vint4 a, b;
+    vint4 a;
+    vint4 b;
+
     unpack_color_endpoints(
         ASTCENC_PRF_HDR_RGB_LDR_A, scb.color_formats[0], scb.color_values[0], hdr, alpha, a, b
     );
@@ -84,12 +87,13 @@ struct SeamBudget {
     }
 
     // One bright channel cannot hide a mismatch in another colour channel.
-    double pair_ratio(const Tile& output, unsigned p) const {
+    [[nodiscard]] double pair_ratio(const Tile& output, unsigned p) const {
         double value = 0;
 
         // Each channel.
         for (unsigned c = 0; c < 3; c++) {
-            const double a = linear(output[p][c]), b = linear(output[gutter_source(p)][c]);
+            const double a = linear(output[p][c]);
+            const double b = linear(output[gutter_source(p)][c]);
 
             // Non-finite values fail.
             if (!std::isfinite(a) || !std::isfinite(b)) {
@@ -103,7 +107,7 @@ struct SeamBudget {
     }
 
     // Exact and relaxed passes share the same paired-texel addressing.
-    bool accepts(const Tile& output, double tolerance) const {
+    [[nodiscard]] bool accepts(const Tile& output, double tolerance) const {
         // Zero tolerance needs exact matches.
         if (tolerance == 0) {
             return seams_match(output);
@@ -270,8 +274,11 @@ struct AstcFitter {
     ) {
         const auto& mode = bsd.get_block_mode(scb.block_mode);
         const auto& di = bsd.get_decimation_info(mode.decimation_mode);
-        double aa = 0, ab = 0, bb = 0;
-        std::array<double, 3> ay{}, by{};
+        double aa = 0;
+        double ab = 0;
+        double bb = 0;
+        std::array<double, 3> ay{};
+        std::array<double, 3> by{};
 
         // Each texel's weight.
         for (unsigned p = 0; p < 64; p++) {
@@ -304,7 +311,8 @@ struct AstcFitter {
             return scb;
         }
 
-        Float3 a{}, b{};
+        Float3 a{};
+        Float3 b{};
 
         // Solve each channel.
         for (unsigned c = 0; c < 3; c++) {
@@ -326,19 +334,12 @@ struct AstcFitter {
         float error = INFINITY;  // Unset candidates cannot win a strict error comparison.
     };
 
-    // Accept finite colours within the border budget; lower error never overrides the seam constraint.
-    void consider(
-        AstcFit& best,
-        const Tile& input,
-        const block_size_descriptor& bsd,
-        const symbolic_compressed_block& candidate
-    ) {
-        auto& tables = endpoint_tables(candidate);
-        const auto& mode = bsd.get_block_mode(candidate.block_mode);
-        const auto& di = bsd.get_decimation_info(mode.decimation_mode);
-        const auto& index = texel_indices(di, mode.decimation_mode, candidate);
-
-        // Same test as SeamBudget::accepts, read from the per-weight tables.
+    // Same test as SeamBudget::accepts, read from the per-weight tables: true when each gutter
+    // texel of `tables` at `index` is within the seam budget of its source.
+    [[nodiscard]] bool seams_within_budget(
+        const EndpointCache& tables, const std::array<std::uint8_t, 64>& index
+    ) const {
+        // Each pixel.
         for (unsigned p = 0; p < 64; p++) {
             const unsigned source = gutter_source(p);
 
@@ -346,7 +347,7 @@ struct AstcFitter {
             if (seam_relative_tolerance == 0) {
                 // A mismatch fails.
                 if (tables.colours[index[p]] != tables.colours[index[source]]) {
-                    return;
+                    return false;
                 }
 
                 continue;
@@ -365,7 +366,7 @@ struct AstcFitter {
             for (unsigned c = 0; c < 3; c++) {
                 // Non-finite values fail.
                 if (!std::isfinite(a[c]) || !std::isfinite(b[c])) {
-                    return;
+                    return false;
                 }
 
                 ratio = std::max(ratio, std::abs(a[c] - b[c]) / active_seam_budget.scale[p]);
@@ -373,19 +374,18 @@ struct AstcFitter {
 
             // Past the tolerance fails.
             if (ratio > seam_relative_tolerance) {
-                return;
+                return false;
             }
         }
 
-        // Each texel.
-        for (unsigned p = 0; p < 64; p++) {
-            // Non-finite colours fail.
-            if (!tables.finite[index[p]]) {
-                return;
-            }
-        }
+        return true;
+    }
 
-        // Same terms in the same texel order as tile_error.
+    // Same terms in the same texel order as tile_error: returns the error of `tables` at `index`
+    // for `input`, filling the error table.
+    static float candidate_error(
+        EndpointCache& tables, const std::array<std::uint8_t, 64>& index, const Tile& input
+    ) {
         float value = 0;
 
         // Sum each texel's error.
@@ -401,6 +401,36 @@ struct AstcFitter {
 
             value += tables.error[p][w];
         }
+
+        return value;
+    }
+
+    // Accept finite colours within the border budget; lower error never overrides the seam constraint.
+    void consider(
+        AstcFit& best,
+        const Tile& input,
+        const block_size_descriptor& bsd,
+        const symbolic_compressed_block& candidate
+    ) {
+        auto& tables = endpoint_tables(candidate);
+        const auto& mode = bsd.get_block_mode(candidate.block_mode);
+        const auto& di = bsd.get_decimation_info(mode.decimation_mode);
+        const auto& index = texel_indices(di, mode.decimation_mode, candidate);
+
+        // The seams must stay within budget.
+        if (!seams_within_budget(tables, index)) {
+            return;
+        }
+
+        // Each texel.
+        for (unsigned p = 0; p < 64; p++) {
+            // Non-finite colours fail.
+            if (!tables.finite[index[p]]) {
+                return;
+            }
+        }
+
+        const float value = candidate_error(tables, index, input);
 
         // Keep a better candidate.
         if (value < best.error) {
@@ -443,7 +473,7 @@ struct AstcFitter {
             const auto first = di.texel_weights_tr[0][pixel];
 
             // The texel and its gutter source.
-            for (unsigned paired : {pixel, gutter_source(pixel)}) {
+            for (const unsigned paired : {pixel, gutter_source(pixel)}) {
                 // Join the weights of both.
                 for (unsigned i = 0; i < di.texel_weight_count[paired]; ++i) {
                     parent[group_root(parent, di.texel_weights_tr[i][paired])] =
@@ -464,9 +494,12 @@ struct AstcFitter {
         block.block_mode = mode.mode_index;
         block.partition_count = 1;
         block.plane2_component = -1;
-        bool hdr = false, alpha = false;
+        bool hdr = false;
+        bool alpha = false;
 
-        vint4 low, high;
+        vint4 low;
+        vint4 high;
+
         unpack_color_endpoints(
             ASTCENC_PRF_HDR_RGB_LDR_A,
             original.color_formats[0],
@@ -476,7 +509,8 @@ struct AstcFitter {
             low,
             high
         );
-        auto start = int_to_float(low), end = int_to_float(high);
+        auto start = int_to_float(low);
+        auto end = int_to_float(high);
 
         // LDR endpoints first need conversion to the HDR interpolation domain.
         if (!hdr) {
@@ -712,9 +746,12 @@ struct AstcEncoder::Impl : AstcFitter {
     // Uses the upstream decoder to validate the physical bytes selected by custom fitting.
     Tile decode(Block block) {
         std::array<float, 256> pixels{};
+
+        // NOLINTNEXTLINE(misc-const-correctness): astcenc_image's slices are a mutable void**
         void* slices[]{pixels.data()};
         astcenc_image image{8, 8, 1, ASTCENC_TYPE_F32, slices};
-        astcenc_swizzle sw{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_1};
+
+        const astcenc_swizzle sw{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_1};
 
         // A failed decode is an error.
         if (astcenc_decompress_image(ctx.get(), block.data(), 16, &image, &sw, 0)) {
@@ -746,6 +783,7 @@ struct AstcEncoder::Impl : AstcFitter {
             pixels[pixel * 4 + 3] = 1;
         }
 
+        // NOLINTNEXTLINE(misc-const-correctness): astcenc_image's slices are a mutable void**
         void* slices[]{pixels.data()};
         astcenc_image image{8, 8, 1, ASTCENC_TYPE_F32, slices};
         const astcenc_swizzle swizzle{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_1};
@@ -809,7 +847,7 @@ struct AstcEncoder::Impl : AstcFitter {
     }
 
     // Limit constrained search to practical single-plane grids and representable weight alphabets.
-    bool supported_mode(const block_mode& mode) const {
+    [[nodiscard]] bool supported_mode(const block_mode& mode) const {
         const auto& grid = bsd->get_decimation_info(mode.decimation_mode);
         const unsigned levels = get_quant_level(mode.get_weight_quant_mode());
 

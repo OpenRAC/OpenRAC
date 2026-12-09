@@ -45,8 +45,6 @@ port/enhanced/lighting/environment_filter.cpp	port/renderer/math.h	61b1b2e80d0c1
 port/enhanced/lighting/environment_filter.cpp	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_gi.h	port/game/rac1/host/collision.c	211d8be55125a0e35cd30f4f
 port/enhanced/lighting/environment_gi.h	port/game/rac2/host/collision_triangles.c	211d8be55125a0e35cd30f4f
-port/enhanced/lighting/environment_influence_coverage.cpp	port/enhanced/lighting/spatial_volume_fit.cpp	f894b81d6df79c6d4f02eabf
-port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	3502c62a591575e8f6a38669
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/environment_surface_coverage.cpp	port/renderer/math.h	61b1b2e80d0c15be400bf7c5
@@ -56,14 +54,11 @@ port/enhanced/lighting/environment_water.cpp	port/enhanced/tools/water/water_ras
 port/enhanced/lighting/interior_inference_internal.h	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/interior_inference_internal.h	port/renderer/math.h	5b54b8ff491742edde9959e3
 port/enhanced/lighting/interior_inference_internal.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
-port/enhanced/lighting/interiors.cpp	port/enhanced/lighting/room_backbone_connections.cpp	245a600f3de33e2e170e5bd8
-port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	e40799178bee67b126536719
+port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	0e746bfc40d425e141879d6d	the same known copy; a const on its loop variable changed the hash
 port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	4fd247bab9dc20629ce93512
 port/enhanced/lighting/probe_fit.cpp	port/enhanced/lighting/room_grid.cpp	3202dc7368831a38ebdbe1ca
 port/enhanced/lighting/probe_texture_encode.cpp	port/enhanced/tools/baker/sources/emission_catalog.cpp	584b112fa74e603e7fb96791
-port/enhanced/lighting/room_backbone.cpp	port/enhanced/lighting/room_backbone_connections.cpp	0256e1693c2c0c120ac489ff
 port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	46442ed5418a95e7a515bfc0
-port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	e3e0a458a54570dc863d00f0
 port/enhanced/lighting/room_grid.cpp	port/enhanced/lighting/room_grid.cpp	674b315723d1dec1d0c69c68
 port/enhanced/lighting/surface_coverage_queries.cpp	port/enhanced/tools/baker/planning/region_seeds.cpp	66eabf907c23f75659a2e869
 port/enhanced/renderer/agx.cpp	port/renderer/effects/haze.cpp	770be103df7a86bd8b9ef157	a full-screen pass sets the GL state it draws with; haze keeps depth writes off
