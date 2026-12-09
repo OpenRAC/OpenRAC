@@ -24,6 +24,14 @@ class LevelScene;
 namespace openrac::enhanced {
 // The fog and sky scattering controls.
 using renderer::AtmosphereSettings;
+
+// The fog volumes with density, packed for the transport shader: up to eight.
+struct FogVolumes {
+    std::array<float, 32> centres{};  // Centre and radius of each.
+    std::array<float, 32> media{};    // Colour and density of each.
+    int count = 0;                    // Volumes in use.
+};
+
 // Returns the session's settings, or with `profile`, that level profile with any edits made to it.
 AtmosphereSettings atmosphere_settings(
     const std::shared_ptr<const AtmosphereSettings>& profile = {}
@@ -72,6 +80,37 @@ public:
     void release();
 
 private:
+    // Creates the light buffer, its texel view and the stand-in depth texture.
+    void create_objects();
+    // Uploads the blurred `sky_panorama` as the fog's colour source, when it is valid.
+    void upload_sky_panorama(const renderer::Rgba8Image& sky_panorama);
+    // Clears a grid buffer that held fog, so the shader sees none.
+    void clear_grid();
+    // Returns the transport shader for `volume_count` volumes, built on first use; null when the
+    // build fails, which keeps the original fog for the session.
+    renderer::Shader* transport_shader(int volume_count);
+    // Sizes the grid buffer for a new grid. Returns false when it does not fit the device.
+    bool resize_grid(int width, int height, int slices);
+    // Sets the grid and camera uniforms of `compute`.
+    void set_view_uniforms(
+        const renderer::Shader& compute,
+        const scene::LevelScene& scene,
+        const renderer::FrameInput& input
+    ) const;
+    // Sets the fog medium uniforms of `compute`: colours, height, scattering and volumes.
+    void set_medium_uniforms(
+        const renderer::Shader& compute,
+        const AtmosphereSettings& controls,
+        const std::array<float, 4>& colour,
+        const std::array<float, 4>& fog,
+        const FogVolumes& volumes
+    );
+    // Runs the transport pass over the grid. Returns false when its graph cannot run.
+    bool dispatch_transport(int width, int height, int slices);
+    // Builds the sky shader on first use. Returns false, turning the sky fog off, when it fails.
+    bool build_sky();
+    // Sets the target and the blend state of the sky pass.
+    void set_sky_state(const renderer::RenderTarget& target) const;
     // The level's settings; null for the session's.
     std::shared_ptr<const AtmosphereSettings> m_profile;
     // Volume compute, without and with local volumes.

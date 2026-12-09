@@ -20,6 +20,7 @@
 #include "renderer/world/gl_world.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 #ifdef OPENRAC_VULKAN
@@ -436,6 +437,8 @@ int main() {
         return test::kSkip;
     }
 
+    const test::GlTrace trace;  // Records the GL calls while it lives.
+
     // Exercise the actual controller with synthetic data, not a game process.
     // Duplicate frames, pause, original-mode fallback and re-enable must agree.
     test::WaterTestBake fixture;
@@ -616,6 +619,8 @@ int main() {
     glDeleteTextures(1, &mask_texture);
     glDeleteBuffers(1, &mask_buffer);
     CHECK(vkgl::submission_counters().validation_errors == 0);
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    test::check_trace(trace, "water runtime", "0c5432a45c81975b");
     return test::result();
 #endif
 }

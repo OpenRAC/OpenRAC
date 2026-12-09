@@ -28,6 +28,7 @@
 #include "renderer/vulkan/vkgl.h"
 #endif
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 using namespace openrac;
@@ -70,6 +71,8 @@ int main() {
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
+
+    const test::GlTrace trace;  // Records the GL calls while it lives.
 
     renderer::Shader compute, read;
     bool built = compute.build_compute("water fixture", lighting::shaders::water_comp, error);
@@ -1263,6 +1266,8 @@ void main() {
 #ifdef OPENRAC_VULKAN
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    test::check_trace(trace, "water passes", "41240854089b9b99");
 
     return test::result();
 }

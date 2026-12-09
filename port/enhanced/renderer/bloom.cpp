@@ -44,7 +44,7 @@ void Bloom::release() {
 }
 
 #if defined(OPENRAC_VULKAN)
-bool Bloom::prepare(int width, int height, std::string& error) {
+bool Bloom::build(std::string& error) {
     // Both bloom programs are built on first use.
     if (!m_downsample.id()
         && (!m_downsample.build(
@@ -76,6 +76,15 @@ bool Bloom::prepare(int width, int height, std::string& error) {
     // Without a vertex array the bloom cannot draw.
     if (!m_vao) {
         error = "bloom vertex array allocation failed";
+        return false;
+    }
+
+    return true;
+}
+
+bool Bloom::prepare(int width, int height, std::string& error) {
+    // The programs and the vertex array must be ready.
+    if (!build(error)) {
         return false;
     }
 

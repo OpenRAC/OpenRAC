@@ -69,6 +69,65 @@ ReflectionMaterialSettings reflection_response(
 
     return result;
 }
+
+// Reads the thin glass fields of `properties` into `glass`, keeping those it leaves out.
+void read_glass(const materials::Properties& properties, ThinGlassSettings& glass) {
+    glass.transmission = number(properties, "glass.transmission", glass.transmission);
+    glass.tint = materials::colour_value(properties, "glass.tint", glass.tint);
+    glass.texture_colour = number(properties, "glass.texture_colour", glass.texture_colour);
+    glass.texture_alpha =
+        materials::bool_value(properties, "glass.texture_alpha", glass.texture_alpha);
+}
+
+// Reads the wetness fields of `properties` into `wetness`, keeping those it leaves out.
+void read_wetness(const materials::Properties& properties, WetnessMaterialSettings& wetness) {
+    wetness.diffuse_scale = number(properties, "wetness.diffuse_scale", wetness.diffuse_scale);
+    wetness.specular_strength =
+        number(properties, "wetness.specular_strength", wetness.specular_strength);
+    wetness.dry_roughness = number(properties, "wetness.dry_roughness", wetness.dry_roughness);
+    wetness.wet_roughness = number(properties, "wetness.wet_roughness", wetness.wet_roughness);
+    wetness.reflectivity = number(properties, "wetness.reflectivity", wetness.reflectivity);
+}
+
+// Returns the packed foliage response of `properties`.
+std::array<std::uint32_t, 2> foliage_response(const materials::Properties& properties) {
+    FoliageMaterial foliage;
+
+    foliage.transmission = number(properties, "foliage.transmission", foliage.transmission);
+    foliage.thickness = number(properties, "foliage.thickness", foliage.thickness);
+    foliage.normal_bend = number(properties, "foliage.normal_bend", foliage.normal_bend);
+    foliage.roughness = number(properties, "surface.roughness", foliage.roughness);
+
+    return pack_foliage_material(foliage);
+}
+
+// Returns the fallback channels `properties` overrides: 1 for diffuse, 2 for emission.
+int overridden_channels(const materials::Properties& properties) {
+    int channels = 0;
+    constexpr int kDiffuse = 1;
+    constexpr int kEmission = 2;
+
+    // A diffuse scale marks the diffuse channel as overridden.
+    if (properties.contains("surface.diffuse_scale")) {
+        channels |= kDiffuse;
+    }
+
+    // Any emission field marks the emission channel as overridden.
+    if (properties.contains("emission.runtime_intensity") || properties.contains("emission.texture")
+        || properties.contains("emission.contrast") || properties.contains("emission.vertex_colour")
+        || properties.contains("emission.use_base_texture")) {
+        channels |= kEmission;
+    }
+
+    return channels;
+}
+
+// Returns true when `properties` has a field starting with `prefix`.
+bool has_prefix(const materials::Properties& properties, std::string_view prefix) {
+    const auto field = properties.lower_bound(prefix);
+
+    return field != properties.end() && field->first.starts_with(prefix);
+}
 }  // namespace
 
 MaterialResponse material_response(
@@ -92,45 +151,22 @@ MaterialResponse material_response(
     }
 
     result.family_override = properties.contains("shading");
-    constexpr int kDiffuse = 1;
-    constexpr int kEmission = 2;
-
-    // A diffuse scale marks the diffuse channel as overridden.
-    if (properties.contains("surface.diffuse_scale")) {
-        result.fallback_channels |= kDiffuse;
-    }
-
-    // Any emission field marks the emission channel as overridden.
-    if (properties.contains("emission.runtime_intensity") || properties.contains("emission.texture")
-        || properties.contains("emission.contrast") || properties.contains("emission.vertex_colour")
-        || properties.contains("emission.use_base_texture")) {
-        result.fallback_channels |= kEmission;
-    }
+    result.fallback_channels |= overridden_channels(properties);
 
     result.sky_tint = materials::colour_value(properties, "surface.tint", result.sky_tint);
     result.reflection = reflection_response(source, properties);
-    result.glass.transmission = number(properties, "glass.transmission", result.glass.transmission);
-    result.glass.tint = materials::colour_value(properties, "glass.tint", result.glass.tint);
-    result.glass.texture_colour =
-        number(properties, "glass.texture_colour", result.glass.texture_colour);
-    result.glass.texture_alpha =
-        materials::bool_value(properties, "glass.texture_alpha", result.glass.texture_alpha);
-    const auto reflection = properties.lower_bound("reflection.");
-
+    read_glass(properties, result.glass);
     result.metallic = number(properties, "surface.metallic", -1.f);
-    const bool optical_override =
-        result.metallic >= 0.f || properties.contains("surface.roughness")
-        || properties.contains("surface.reflectivity")
-        || (reflection != properties.end() && reflection->first.starts_with("reflection."));
+    const bool optical_override = result.metallic >= 0.f || properties.contains("surface.roughness")
+                                  || properties.contains("surface.reflectivity")
+                                  || has_prefix(properties, "reflection.");
     result.reflection_override = result.family_override || optical_override;
     const auto family = materials::text_value(properties, "shading");
 
     result.dielectric_specular = !source.identity.metal && optical_override
                                  && (family.empty() || family == "standard" || family == "foliage");
     result.fur = fur_response(properties);
-    const auto fur = properties.lower_bound("fur.");
-
-    result.fur_override = fur != properties.end() && fur->first.starts_with("fur.");
+    result.fur_override = has_prefix(properties, "fur.");
 
     // A typed material decides the fur itself; only fur types keep it on.
     if (!type.empty()) {
@@ -139,28 +175,13 @@ MaterialResponse material_response(
         result.fur.lighting_enabled &= result.fur.enabled;
     }
 
-    const auto wet = properties.lower_bound("wetness.");
-
-    result.wetness_override = wet != properties.end() && wet->first.starts_with("wetness.");
-    auto& wetness = result.wetness;
-
-    wetness.diffuse_scale = number(properties, "wetness.diffuse_scale", wetness.diffuse_scale);
-    wetness.specular_strength =
-        number(properties, "wetness.specular_strength", wetness.specular_strength);
-    wetness.dry_roughness = number(properties, "wetness.dry_roughness", wetness.dry_roughness);
-    wetness.wet_roughness = number(properties, "wetness.wet_roughness", wetness.wet_roughness);
-    wetness.reflectivity = number(properties, "wetness.reflectivity", wetness.reflectivity);
+    result.wetness_override = has_prefix(properties, "wetness.");
+    read_wetness(properties, result.wetness);
 
     // Explicit family selection never changes original coverage or reflective packet eligibility.
     if (materials::text_value(properties, "shading") == "foliage" && !source.identity.metal) {
         result.reflection.reflectivity = number(properties, "surface.reflectivity", .04f);
-        FoliageMaterial foliage;
-
-        foliage.transmission = number(properties, "foliage.transmission", foliage.transmission);
-        foliage.thickness = number(properties, "foliage.thickness", foliage.thickness);
-        foliage.normal_bend = number(properties, "foliage.normal_bend", foliage.normal_bend);
-        foliage.roughness = number(properties, "surface.roughness", foliage.roughness);
-        result.foliage = pack_foliage_material(foliage);
+        result.foliage = foliage_response(properties);
     }
 
     return result;

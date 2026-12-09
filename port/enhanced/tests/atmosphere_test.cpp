@@ -23,6 +23,7 @@
 #include "renderer_shaders.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 #ifdef OPENRAC_VULKAN
@@ -102,6 +103,7 @@ int main(int argc, char** argv) {
         return test::result();
     }
 
+    const test::GlTrace trace;  // Records the GL calls while it lives.
     enhanced::Atmosphere atmosphere;
 
     atmosphere.load({});
@@ -624,6 +626,12 @@ void main(){
 #ifdef OPENRAC_VULKAN
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
+
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order. A profiled
+    // run draws for as long as the profiler watches, so only the plain run is pinned.
+    if (!profile) {
+        test::check_trace(trace, "atmosphere", "d4a2b0f4273f29a6");
+    }
 
     return test::result();
 }

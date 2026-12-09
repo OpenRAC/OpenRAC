@@ -27,6 +27,7 @@
 #include "renderer/settings/render_opt.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/renderer_gl_context.h"
 #ifdef OPENRAC_VULKAN
 #include "renderer/vulkan/graph/temporal_graph.h"
@@ -588,6 +589,7 @@ int main(int argc, char** argv) {
     }
 
     const std::string_view mode = argc == 2 ? argv[1] : "";
+    const test::GlTrace trace;  // Records the GL calls while it lives.
 
     // Only the opaque effects.
     if (mode == "--opaque-effects") {
@@ -622,6 +624,10 @@ int main(int argc, char** argv) {
 #endif
         scene.release();
         renderer.release();
+        // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+        test::check_trace(
+            trace, mode, mode == "--ocean-spectrum" ? "53fe8c9b50d34ad3" : "cd01045528bbdbcd"
+        );
         return test::result();
     }
 
@@ -1237,6 +1243,8 @@ int main(int argc, char** argv) {
 #ifdef OPENRAC_VULKAN
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    test::check_trace(trace, "effect materials", "543301115157bd34");
 
     return test::result();
 }
