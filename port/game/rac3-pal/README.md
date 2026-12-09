@@ -424,6 +424,22 @@ share the boot program's addresses but not their code) and `asm.signatures` (a t
 function's arguments and result the decompilation's declarations do not give: the text widget's
 draw hands its second argument on, and the font's width wrappers return the width they forward).
 
+A function hostgen cannot translate from the disc (a system call, COP0, a VU0 microprogram, a
+variadic function, a register no caller passes), C it cannot translate, or a name no code is at,
+becomes a stub that returns 0 and does nothing. With the disc, the build stops when the program's code calls one that
+has neither C of the port's own (a host row) nor a row with its reason in `checks/stub_allow.tsv`
+(hostgen's `stub_allow` guard), as Ratchet & Clank's and Going Commando's builds stop on their
+`assembly_allow` guard. The multiplayer levels' calls (39 to 55, which this program's sources hold
+too) are set apart (`stub_callers_left_out`): the multiplayer executable runs that code, where
+its calls into the engine core reach its own functions. The kernel's start-up and cache routines
+are bound to the port's (`libraries.tsv`), sbrk and printf are `host/kernel.c`'s and
+`host/print.c`'s, and the outline about two circles (VU0 microprogram 0xF10, an arc sine) is
+`host/trig.c`'s, in the boot program and in level 39's and each map's copies.
+NTSC-U's build does not run the guard yet (its `release.json` `stub_allow_why`): its code calls
+stubs PAL's does not, which want C or a reason each first. Nor does the multiplayer program
+(`mp/`): most of the stubs its report lists as reached are addresses of the maps' data
+(0x0028xxxx to 0x0029xxxx) that its code passes as arguments and never calls.
+
 ## Signatures of the code from assembly
 
 The functions with no C are translated from their instructions, with the signature hostgen

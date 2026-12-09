@@ -45,8 +45,6 @@ port/enhanced/lighting/environment_filter.cpp	port/renderer/math.h	61b1b2e80d0c1
 port/enhanced/lighting/environment_filter.cpp	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_gi.h	port/game/rac1/host/collision.c	211d8be55125a0e35cd30f4f
 port/enhanced/lighting/environment_gi.h	port/game/rac2/host/collision_triangles.c	211d8be55125a0e35cd30f4f
-port/enhanced/lighting/environment_influence_coverage.cpp	port/enhanced/lighting/spatial_volume_fit.cpp	f894b81d6df79c6d4f02eabf
-port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	3502c62a591575e8f6a38669
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/environment_surface_coverage.cpp	port/renderer/math.h	61b1b2e80d0c15be400bf7c5
@@ -56,14 +54,11 @@ port/enhanced/lighting/environment_water.cpp	port/enhanced/tools/water/water_ras
 port/enhanced/lighting/interior_inference_internal.h	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/interior_inference_internal.h	port/renderer/math.h	5b54b8ff491742edde9959e3
 port/enhanced/lighting/interior_inference_internal.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
-port/enhanced/lighting/interiors.cpp	port/enhanced/lighting/room_backbone_connections.cpp	245a600f3de33e2e170e5bd8
-port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	e40799178bee67b126536719
-port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	4fd247bab9dc20629ce93512
+port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	0e746bfc40d425e141879d6d	the same known copy; a const on its loop variable changed the hash
+port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	793de1b7ee3afe4ae914cd19	the same walk over a probe grid's cells; the split moved it into mark_box_probes
 port/enhanced/lighting/probe_fit.cpp	port/enhanced/lighting/room_grid.cpp	3202dc7368831a38ebdbe1ca
 port/enhanced/lighting/probe_texture_encode.cpp	port/enhanced/tools/baker/sources/emission_catalog.cpp	584b112fa74e603e7fb96791
-port/enhanced/lighting/room_backbone.cpp	port/enhanced/lighting/room_backbone_connections.cpp	0256e1693c2c0c120ac489ff
 port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	46442ed5418a95e7a515bfc0
-port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	e3e0a458a54570dc863d00f0
 port/enhanced/lighting/room_grid.cpp	port/enhanced/lighting/room_grid.cpp	674b315723d1dec1d0c69c68
 port/enhanced/lighting/surface_coverage_queries.cpp	port/enhanced/tools/baker/planning/region_seeds.cpp	66eabf907c23f75659a2e869
 port/enhanced/renderer/agx.cpp	port/renderer/effects/haze.cpp	770be103df7a86bd8b9ef157	a full-screen pass sets the GL state it draws with; haze keeps depth writes off
@@ -87,7 +82,6 @@ port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/tools/baker/out
 port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	49cde0f25a45bae7b52839cf
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	0d2bbaaf01c39ec45766e949
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_water_inputs.cpp	5019b1b9dcabf9a64e6791e9
-port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/planning/batch_grids.cpp	21621943d29ea9381f2346b0
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	e98928882f760bdae88457cd
 port/enhanced/tools/baker/pipeline/coordinator_protocol.cpp	port/enhanced/tools/water/water_source_image.cpp	a3535cea6f734ebb4eea90ed
 port/enhanced/tools/baker/pipeline/pipeline_config.cpp	port/enhanced/viewer/probe_lighting.cpp	5685e08d39220ffdb96d690a
@@ -95,10 +89,6 @@ port/enhanced/tools/baker/planning/coverage_stage.cpp	port/enhanced/tools/baker/
 port/enhanced/tools/baker/sources/activation.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	a121e4bff33912077e04a05e
 port/enhanced/tools/baker/sources/level_scene.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	fb5d8b005dc90206f2bb68ba
 port/enhanced/tools/baker/sources/level_scene.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	fd5e9e5fe88cd06679232c93
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	0634e72ec2733abc049d9e5f
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	33de57eec2b20388afba11b7
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	4311a8f1dfc5a33e6a7e52fb
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	66d004bc8cf88c0d0585d6f0
 port/enhanced/tools/water/water_raster.cpp	port/enhanced/tools/water/water_raster.cpp	3ed8c3350684bf2e3becf87e
 port/enhanced/tools/water/water_source_strips.cpp	port/renderer/math.h	102b213d2c7ea2444b7d78a9
 port/enhanced/tools/water/water_source_strips.cpp	port/scene/mesh_winding.cpp	102b213d2c7ea2444b7d78a9
@@ -1083,8 +1073,6 @@ port/game/rac1/host/destinations.c	port/game/rac1/host/destinations.c	a1f5730871
 port/game/rac1/host/effect_quad.c	port/game/rac2/host/render.c	36cf87c20fb379479da42010
 port/game/rac1/host/effect_quad.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
 port/game/rac1/host/hand.c	port/game/rac2/host/print.c	4f0e17bcb8740ab30cdf4f0f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac1/host/item_pose.c	port/game/rac1/host/item_pose.c	9cf85b1ef032fc3ef55e0b61
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	8e6ff0a86f4fd37ae27b948e
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	df538e0ce8eb43bef5c73aea
@@ -1456,8 +1444,6 @@ port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	c4dba5318a68fc92b99cf7
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	d143d1896aacc90fa2938839
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	f4854a49165bd9fae7866a49
 port/game/rac2/host/print.c	port/game/rac2/host/print.c	508f1ea2a5cfc9c18d4ecb28
-port/game/rac2/host/print.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac2/host/print.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	0c5621de82e1a597669cad42
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39cc1bd9
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
@@ -1493,7 +1479,6 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
-port/game/rac3-pal/host/mp.c	port/game/rac3-pal/host/print.c	4237b355ceb156588e3b0a6f
 port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133

@@ -191,7 +191,7 @@ void export_suns(const scene::LevelData& level, unsigned light_set, BakeScene& t
     }
 
     // The level's two suns: light 0 and light 2.
-    for (unsigned which : {0u, 2u}) {
+    for (const unsigned which : {0u, 2u}) {
         const auto at = light_set * 16 + which * 4;
         BakeSun sun;
 

@@ -237,6 +237,32 @@ class CarryEncoding(unittest.TestCase):
             if path.is_file():
                 self.assertNotIn(b"\r\n", path.read_bytes(), str(path))
 
+    def test_stub_allow_rows_are_carried_in_ntsc_names(self):
+        (self.primary / "hostgen.json").write_text(json.dumps({"stub_allow": "checks/stub_allow.tsv"}),
+                                                   encoding="utf-8")
+        (self.primary / "checks/stub_allow.tsv").write_text(
+            "# " + self.note + "\nfunc_00100000\ta system call\n", encoding="utf-8")
+        with self.default_encoding("utf-8"):
+            self.assertEqual(carry.main(["--source", str(self.source)]), 0)
+        rows = (self.release / "checks/stub_allow.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertIn("func_00100004\ta system call", rows)
+        self.assertIn("# " + self.note, rows)
+        self.assertEqual(json.loads((self.release / "hostgen.json").read_text(encoding="utf-8"))["stub_allow"],
+                         "checks/stub_allow.tsv")
+
+    def test_a_release_that_turns_the_stub_guard_off_gets_no_table(self):
+        (self.primary / "hostgen.json").write_text(json.dumps({"stub_allow": "checks/stub_allow.tsv"}),
+                                                   encoding="utf-8")
+        (self.primary / "checks/stub_allow.tsv").write_text("func_00100000\ta system call\n", encoding="utf-8")
+        release = self.release / "release/release.json"
+        hand = json.loads(release.read_text(encoding="utf-8"))
+        hand["hostgen"] = {"stub_allow": None}
+        release.write_text(json.dumps(hand), encoding="utf-8")
+        with self.default_encoding("utf-8"):
+            self.assertEqual(carry.main(["--source", str(self.source)]), 0)
+        self.assertNotIn("stub_allow", json.loads((self.release / "hostgen.json").read_text(encoding="utf-8")))
+        self.assertFalse((self.release / "checks/stub_allow.tsv").exists())
+
     def test_check_reports_stale_utf8_output_without_rewriting_it(self):
         with self.default_encoding("utf-8"):
             self.assertEqual(carry.main(["--source", str(self.source)]), 0)

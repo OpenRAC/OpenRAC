@@ -71,6 +71,8 @@ if(OPENRAC_PROBE_BAKER)
                   LIBS openrac_probe_bake embree)
   openrac_add_test(probe_visibility SOURCES enhanced/tests/probe_visibility_test.cpp LIBS openrac_probe_bake)
   openrac_add_test(probe_mis SOURCES enhanced/tests/probe_mis_test.cpp LIBS openrac_probe_bake embree)
+  openrac_add_test(lighting_baker_pin SOURCES enhanced/tests/lighting/baker_pin.cpp
+                   LIBS openrac_probe_bake embree)
   openrac_add_test(probe_lighting SOURCES enhanced/tests/probe_lighting_test.cpp LIBS openrac_probe_bake)
   openrac_add_test(probe_bake_parallel SOURCES enhanced/tests/probe_bake_parallel_test.cpp
                    LIBS openrac_probe_bake)
@@ -85,7 +87,7 @@ if(OPENRAC_PROBE_BAKER)
   if(WIN32)
     # The official binary package keeps Embree and its TBB DLLs together.
     set_tests_properties(environment_bake environment_merge environment_floor_groups room_layout room_traversal probe_density probe_density_stage probe_field_sampling probe_bake probe_alignment probe_bake_parallel probe_integration
-      probe_visibility probe_lighting probe_mis interior_inference interior_lights PROPERTIES
+      probe_visibility probe_lighting probe_mis lighting_baker_pin interior_inference interior_lights PROPERTIES
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:embree>")
   endif()
   get_property(probe_bake_tests DIRECTORY PROPERTY TESTS)

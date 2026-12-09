@@ -40,7 +40,7 @@ public:
     [[nodiscard]] Result<void> finish();
 
     // Returns queued jobs, including completed jobs awaiting ordered report publication.
-    std::size_t size() const { return m_pending.size(); }
+    [[nodiscard]] std::size_t size() const { return m_pending.size(); }
 
 private:
     // Worker and controller share this result until its completion future is consumed.

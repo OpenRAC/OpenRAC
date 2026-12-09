@@ -191,7 +191,7 @@ void large_grid() {
     const auto field = shape(cells);
     SpatialVolumeFitSettings settings;
 
-    settings.kind = SpatialVolumeKind::gi;
+    settings.kind = SpatialVolumeKind::Gi;
     settings.spacing = {2, 2, 2};
     const auto fitted = fit_spatial_volumes(field, settings);
 
@@ -259,7 +259,7 @@ void shared_gi_budget() {
 
     SpatialVolumeFitSettings settings;
 
-    settings.kind = SpatialVolumeKind::gi;
+    settings.kind = SpatialVolumeKind::Gi;
     settings.spacing = {1, 1, 1};
     settings.maximum_dimension = 8;
     settings.maximum_parts = 0;
@@ -374,7 +374,7 @@ void reflection_coverage() {
     CHECK(plan.volumes[0].coverage_growth < 1);
     CHECK(!contains(plan.volumes[0], upper.position));
     plan = original;
-    plan.settings.kind = SpatialVolumeKind::gi;
+    plan.settings.kind = SpatialVolumeKind::Gi;
     extend_spatial_reflection_coverage(field, plan, std::array{30.f});
     CHECK(plan.volumes[0].origin == before.origin && plan.volumes[0].extent == before.extent);
 }

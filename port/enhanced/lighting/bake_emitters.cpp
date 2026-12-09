@@ -444,38 +444,38 @@ ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin
         for (int y = -1; y <= 1; ++y) {
             // On Z.
             for (int z = -1; z <= 1; ++z) {
-                const std::array key{home[0] + x, home[1] + y, home[2] + z};
-
-                const auto cell = std::lower_bound(
-                    scene.emitter_cells.begin(),
-                    scene.emitter_cells.end(),
-                    key,
-                    [](const Scene::EmitterCell& candidate, const auto& value) {
-                        return candidate.key < value;
-                    }
-                );
-
-                // Missing cells, other keys and dark cells are skipped.
-                if (cell == scene.emitter_cells.end() || cell->key != key
-                    || cell->entries.back().cumulative <= 0) {
-                    continue;
-                }
-
-                const auto delta = add(cell->center, mul(origin, -1));
-
-                // Half a cell of softening avoids an abrupt preference at the cell center.
-                const double distance_squared = double(delta[0]) * delta[0]
-                                                + double(delta[1]) * delta[1]
-                                                + double(delta[2]) * delta[2];
-                const double scale =
-                    1 / (distance_squared + kEmitterCellSize * kEmitterCellSize / 4);
-                cumulative += cell->entries.back().cumulative * scale;
-                m_cells[m_size++] = {
-                    static_cast<std::size_t>(cell - scene.emitter_cells.begin()), scale, cumulative
-                };
+                add_cell({home[0] + x, home[1] + y, home[2] + z}, origin, cumulative);
             }
         }
     }
+}
+
+void ProbeLightDistribution::add_cell(std::array<int, 3> key, Float3 origin, double& cumulative) {
+    const auto& scene = m_scene;
+
+    const auto cell = std::lower_bound(
+        scene.emitter_cells.begin(),
+        scene.emitter_cells.end(),
+        key,
+        [](const Scene::EmitterCell& candidate, const auto& value) { return candidate.key < value; }
+    );
+
+    // Missing cells, other keys and dark cells are skipped.
+    if (cell == scene.emitter_cells.end() || cell->key != key
+        || cell->entries.back().cumulative <= 0) {
+        return;
+    }
+
+    const auto delta = add(cell->center, mul(origin, -1));
+
+    // Half a cell of softening avoids an abrupt preference at the cell center.
+    const double distance_squared =
+        double(delta[0]) * delta[0] + double(delta[1]) * delta[1] + double(delta[2]) * delta[2];
+    const double scale = 1 / (distance_squared + kEmitterCellSize * kEmitterCellSize / 4);
+
+    cumulative += cell->entries.back().cumulative * scale;
+    m_cells[m_size++] =
+        {static_cast<std::size_t>(cell - scene.emitter_cells.begin()), scale, cumulative};
 }
 
 std::size_t ProbeLightDistribution::pick(double choice) const {
@@ -550,6 +550,7 @@ double ProbeLightDistribution::probability(std::size_t emitter) const {
 // Area/power selection and uniform triangle barycentrics. The returned value
 // is Le / pdf(solid angle); multiply by the receiving cosine and average.
 // Two-sided emission deliberately does not depend on authored normals/winding.
+// NOLINTNEXTLINE(readability-function-size): six inputs, a public API the baker and tests call
 EmissionSample sample_emitter(
     const Scene& scene,
     Float3 origin,

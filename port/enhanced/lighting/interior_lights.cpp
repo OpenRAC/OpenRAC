@@ -358,7 +358,7 @@ InteriorLightReport generate_lights(
     std::span<const InteriorLightSeed> seeds,
     const InteriorLightSettings& settings
 ) {
-    bake_detail::Scene acceleration(scene, {}, {.prepare_emission_averages = false});
+    const bake_detail::Scene acceleration(scene, {}, {.prepare_emission_averages = false});
     InteriorLightReport report;
     std::map<unsigned, unsigned> counts;
     std::vector<InteriorLightSeed> accepted;

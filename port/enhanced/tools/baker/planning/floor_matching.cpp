@@ -25,13 +25,14 @@ public:
         std::iota(m_order.begin(), m_order.end(), 0u);
         // Stable floor IDs break equal-coordinate ties independently of the sorting implementation.
         std::sort(m_order.begin(), m_order.end(), [&](unsigned first, unsigned second) {
-            const float a = m_floors[first].position[0], b = m_floors[second].position[0];
+            const float a = m_floors[first].position[0];
+            const float b = m_floors[second].position[0];
             return a < b || (a == b && first < second);
         });
     }
 
     // Returns only floors in the inclusive X interval; callers retain exact Y/Z and distance tests.
-    std::span<const unsigned> candidates(double low, double high) const {
+    [[nodiscard]] std::span<const unsigned> candidates(double low, double high) const {
         // Reversed or nonnumeric bounds contain no finite floor positions.
         if (!(low <= high)) {
             return {};
@@ -58,7 +59,9 @@ private:
 // Selects the same closest supported storey and original-index winner as exhaustive floor order.
 void mark_anchor(std::span<EnvironmentFloorSample> floors, const FloorIndex& index, Float3 anchor) {
     constexpr float kMaximumScore = 16;  // Original weighted squared-distance threshold.
-    constexpr float kRadius = 4, kHeightTolerance = 1.25f;  // Existing anchor search envelope.
+    // The existing anchor search envelope.
+    constexpr float kRadius = 4;
+    constexpr float kHeightTolerance = 1.25f;
     float best = kMaximumScore;
     unsigned selected = ~0u;
 
@@ -66,7 +69,8 @@ void mark_anchor(std::span<EnvironmentFloorSample> floors, const FloorIndex& ind
     for (const unsigned id :
          index.candidates(double(anchor[0]) - kRadius, double(anchor[0]) + kRadius)) {
         const auto position = floors[id].position;
-        const float dx = position[0] - anchor[0], dy = position[1] - anchor[1];
+        const float dx = position[0] - anchor[0];
+        const float dy = position[1] - anchor[1];
         const float dz = position[2] - anchor[2];
         const float score = dx * dx + dy * dy + 4 * dz * dz;  // Original vertical weighting.
 

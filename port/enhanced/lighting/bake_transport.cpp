@@ -12,8 +12,10 @@ namespace openrac::lighting::bake_detail {
 namespace {
 // Cosine-weighted continuation uses only the incoming ray and geometric normal.
 Float3 hemisphere(Float3 n, Random& random) {
-    const float u = random.next(), angle = 2 * kPi * random.next();
-    const float r = std::sqrt(u), z = std::sqrt(1 - u);
+    const float u = random.next();
+    const float angle = 2 * kPi * random.next();
+    const float r = std::sqrt(u);
+    const float z = std::sqrt(1 - u);
     const auto tangent = unit(cross(std::abs(n[2]) < 0.99f ? Float3{0, 0, 1} : Float3{0, 1, 0}, n));
     const auto bitangent = cross(n, tangent);
 

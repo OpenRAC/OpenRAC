@@ -48,7 +48,7 @@ public:
     }
 
     // A merge may only fill cells already occupied by the complete original field.
-    bool contains(const Box& box) const {
+    [[nodiscard]] bool contains(const Box& box) const {
         // Bounds checks keep every prefix corner within its allocated shape.
         for (unsigned axis = 0; axis < 3; ++axis) {
             // A union cannot contain cells outside its own bounding extent.
@@ -88,11 +88,11 @@ public:
     }
 
     // Returns the exact original union's cell count for compaction diagnostics.
-    std::size_t size() const { return m_cells.size(); }
+    [[nodiscard]] std::size_t size() const { return m_cells.size(); }
 
 private:
     // Converts a local prefix corner into its X-major array index.
-    std::size_t index(Cell cell) const {
+    [[nodiscard]] std::size_t index(Cell cell) const {
         return (static_cast<std::size_t>(cell[0]) * m_shape[1] + cell[1]) * m_shape[2] + cell[2];
     }
 
@@ -283,7 +283,9 @@ public:
 
 private:
     // Rejects new empty height columns and separation before considering allocation cost.
-    bool compatible(const Bounds& first, const Bounds& second, const Bounds& bounds) const {
+    [[nodiscard]] bool compatible(
+        const Bounds& first, const Bounds& second, const Bounds& bounds
+    ) const {
         // A taller footprint must not spread over unsupported lower columns.
         if (m_preserve_height && !m_world && first[5] != second[5]) {
             const auto& high = first[5] > second[5] ? first : second;
@@ -317,7 +319,9 @@ private:
     }
 
     // Float snapping must neither lose a source grid nor add unsupported cells.
-    bool exact_contains(const Bounds& bounds, const Bounds& first, const Bounds& second) const {
+    [[nodiscard]] bool exact_contains(
+        const Bounds& bounds, const Bounds& first, const Bounds& second
+    ) const {
         // Seed merging has no complete-union evidence to test.
         if (!m_world || !m_native) {
             return true;

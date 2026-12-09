@@ -457,16 +457,9 @@ void complete_batch(
     }
 }
 
-// Keeps one scene alive through native planning, transport and verified output registration.
-void execute(
-    const Request& request,
-    std::istream& input,
-    std::ostream& output,
-    BakeThreadPool* pool,
-    ProbeSourceHashes* sources
-) {
-    ProbeBatchOptions options;
-
+// Reads the level folder of `request` and its override folder, which must be a folder, into
+// `options`.
+void read_level_folders(const Request& request, ProbeBatchOptions& options) {
     options.level_directory = request.values.at("--level-dir");
 
     // Overrides must be a folder.
@@ -479,9 +472,16 @@ void execute(
             throw std::runtime_error("expected a level overrides directory");
         }
     }
+}
 
-    const auto profile = resolved_profile(request, options);
-
+// Fills the output, solver and worker options of `options` from `request` and `profile`; `pool`
+// is the coordinator's workers, or null.
+void read_batch_options(
+    const Request& request,
+    const LevelBakeProfile& profile,
+    BakeThreadPool* pool,
+    ProbeBatchOptions& options
+) {
     options.output_directory = request.values.at("--batch-output");
     options.settings = profile.activation.bake;
     options.light_set = profile.activation.light_set;
@@ -489,6 +489,43 @@ void execute(
         request.values.contains("--threads") ? integer(request.values.at("--threads")) : 0;
     options.pool = pool;
     options.resume = request.resume;
+}
+
+// Resolves the region plan into `options` from the planner on `streams`.
+void plan_regions(
+    const Request& request,
+    ProbeBatchOptions& options,
+    const LevelBakeProfile& profile,
+    const std::string& inspection,
+    PlanStreams streams
+) {
+    const profiling::Zone zone("Prepare region plan");
+
+    const auto plan = resolve_plan(request, options, profile, inspection, streams);
+
+    // Invalid automatic metadata cannot reach transport or registration.
+    if (!plan) {
+        throw std::runtime_error(plan.error().message);
+    }
+
+    options.plan = *plan;
+    options.register_outputs = options.register_outputs || request.automatic;
+}
+
+// Keeps one scene alive through native planning, transport and verified output registration.
+void execute(
+    const Request& request,
+    std::istream& input,
+    std::ostream& output,
+    BakeThreadPool* pool,
+    ProbeSourceHashes* sources
+) {
+    ProbeBatchOptions options;
+
+    read_level_folders(request, options);
+    const auto profile = resolved_profile(request, options);
+
+    read_batch_options(request, profile, pool, options);
     const auto identity = game_version(options.level_directory);
 
     prepare_batch_inputs(request, options, output, sources);
@@ -509,20 +546,7 @@ void execute(
     output << inspection;
     options.scene_hash = exported.scene_hash;
     output << "Probe batch ready\n" << std::flush;
-
-    {
-        const profiling::Zone zone("Prepare region plan");
-
-        const auto plan = resolve_plan(request, options, profile, inspection, {input, output});
-
-        // Invalid automatic metadata cannot reach transport or registration.
-        if (!plan) {
-            throw std::runtime_error(plan.error().message);
-        }
-
-        options.plan = *plan;
-        options.register_outputs = options.register_outputs || request.automatic;
-    }
+    plan_regions(request, options, profile, inspection, {input, output});
 
     // An automatic run registers density results only if this run produced them.
     if (options.register_outputs) {

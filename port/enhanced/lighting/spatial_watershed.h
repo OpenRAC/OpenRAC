@@ -68,7 +68,7 @@ struct SpatialLink {
     float aperture;  // Narrowest opening along the link.
 
     // Returns the cell at the other end from `cell`.
-    unsigned other(unsigned cell) const { return cell == a ? b : a; }
+    [[nodiscard]] unsigned other(unsigned cell) const { return cell == a ? b : a; }
 };
 
 // A basin of the watershed: one open space.
@@ -157,13 +157,15 @@ struct SpatialWatershed {
     std::vector<unsigned> incident;
 
     // Returns the number of links.
-    std::size_t link_count() const { return m_tiled_links ? m_tiled_links->size() : links.size(); }
+    [[nodiscard]] std::size_t link_count() const {
+        return m_tiled_links ? m_tiled_links->size() : links.size();
+    }
 
     // Returns true when the links live in tiles.
-    bool uses_tiled_links() const { return bool(m_tiled_links); }
+    [[nodiscard]] bool uses_tiled_links() const { return bool(m_tiled_links); }
 
     // Returns link `id`.
-    SpatialLink link(unsigned id) const {
+    [[nodiscard]] SpatialLink link(unsigned id) const {
         return m_tiled_links ? m_tiled_links->link(id) : links[id];
     }
 
@@ -175,24 +177,24 @@ struct SpatialWatershed {
     void index_links();
 
     // Returns the links that touch `cell`.
-    std::span<const unsigned> incident_links(unsigned cell) const {
+    [[nodiscard]] std::span<const unsigned> incident_links(unsigned cell) const {
         return std::span(incident).subspan(offsets[cell], offsets[cell + 1] - offsets[cell]);
     }
 
     // Returns the cells linked to `cell`.
-    auto neighbours(unsigned cell) const {
+    [[nodiscard]] auto neighbours(unsigned cell) const {
         return incident_links(cell) | std::views::transform([this, cell](unsigned link) {
                    return this->link(link).other(cell);
                });
     }
 
     // Returns the narrowest clearance along link `e`.
-    float clearance(SpatialLink e) const {
+    [[nodiscard]] float clearance(SpatialLink e) const {
         return std::min({cells[e.a].lateral_clearance, cells[e.b].lateral_clearance, e.aperture});
     }
 
     // Returns the narrowest clearance along link `id`.
-    float clearance(unsigned id) const { return clearance(link(id)); }
+    [[nodiscard]] float clearance(unsigned id) const { return clearance(link(id)); }
 
 private:
     // Tiled link storage; null when links are in `links`.

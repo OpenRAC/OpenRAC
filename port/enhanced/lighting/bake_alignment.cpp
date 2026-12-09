@@ -147,44 +147,34 @@ SampleScore score_sample(const PhaseWork& work, std::size_t sample) {
     return sample_score(work, nearest, placement.inside);
 }
 
-// Runs bounded sample chunks on shared workers, inheriting the controller's arithmetic environment.
-void trace_samples(
-    const PhaseWork& work, std::span<SampleScore> scores, const BakeExecution& execution
-) {
 #if OPENRAC_GPU_BAKE
-    // The same rays on a ray-query device, all samples in one query.
-    if (execution.gpu) {
-        std::vector<Float3> positions(scores.size());
+// The same rays on a ray-query device, all samples in one query.
+void trace_samples_on_gpu(
+    const PhaseWork& work, std::span<SampleScore> scores, bake_detail::GpuTransport& gpu
+) {
+    std::vector<Float3> positions(scores.size());
 
-        // Each sample's position.
-        for (std::size_t sample = 0; sample < scores.size(); ++sample) {
-            positions[sample] = sample_position(work, sample);
-        }
-
-        const auto placed = execution.gpu->place(positions, work.directions, work.cap);
-
-        // Score each sample.
-        for (std::size_t sample = 0; sample < scores.size(); ++sample) {
-            const bool inside = static_cast<float>(placed[sample].inside_pairs)
-                                    / static_cast<float>(work.directions.size())
-                                >= work.settings.min_inside_fraction;
-            scores[sample] = sample_score(work, placed[sample].clearance, inside);
-        }
-
-        return;
+    // Each sample's position.
+    for (std::size_t sample = 0; sample < scores.size(); ++sample) {
+        positions[sample] = sample_position(work, sample);
     }
+
+    const auto placed = gpu.place(positions, work.directions, work.cap);
+
+    // Score each sample.
+    for (std::size_t sample = 0; sample < scores.size(); ++sample) {
+        const bool inside = static_cast<float>(placed[sample].inside_pairs)
+                                / static_cast<float>(work.directions.size())
+                            >= work.settings.min_inside_fraction;
+        scores[sample] = sample_score(work, placed[sample].clearance, inside);
+    }
+}
 #endif
 
-    // Direct fixtures and standalone serial bakes retain caller-thread evaluation.
-    if (!execution.pool) {
-        // Serial callers retain the same sample order without scheduling overhead.
-        for (std::size_t sample = 0; sample < scores.size(); ++sample) {
-            scores[sample] = score_sample(work, sample);
-        }
-
-        return;
-    }
-
+// Scores the samples in claimed chunks on the shared pool's workers.
+void trace_samples_on_pool(
+    const PhaseWork& work, std::span<SampleScore> scores, const BakeExecution& execution
+) {
     std::fenv_t environment;
 
     // Worker reuse must not inherit a preceding job's arithmetic environment.
@@ -231,6 +221,31 @@ void trace_samples(
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+}
+
+// Runs bounded sample chunks on shared workers, inheriting the controller's arithmetic environment.
+void trace_samples(
+    const PhaseWork& work, std::span<SampleScore> scores, const BakeExecution& execution
+) {
+#if OPENRAC_GPU_BAKE
+    // The same rays on a ray-query device, all samples in one query.
+    if (execution.gpu) {
+        trace_samples_on_gpu(work, scores, *execution.gpu);
+        return;
+    }
+#endif
+
+    // Direct fixtures and standalone serial bakes retain caller-thread evaluation.
+    if (!execution.pool) {
+        // Serial callers retain the same sample order without scheduling overhead.
+        for (std::size_t sample = 0; sample < scores.size(); ++sample) {
+            scores[sample] = score_sample(work, sample);
+        }
+
+        return;
+    }
+
+    trace_samples_on_pool(work, scores, execution);
 }
 
 // Preserves the original summation order and comparisons after parallel collision queries drain.

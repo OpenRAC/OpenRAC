@@ -41,6 +41,83 @@ void save(const std::filesystem::path& path, const json::Value& value) {
     }
 }
 
+namespace {
+// The resolved profile's description, as the launcher's existing profile digest reads it.
+std::string profile_description(const LevelBakeProfile& resolved) {
+    auto description = describe_level_bake_profile(resolved);
+
+    // The launcher's existing profile digest excludes trailing command-line whitespace.
+    while (!description.empty() && (description.back() == '\n' || description.back() == '\r')) {
+        description.pop_back();
+    }
+
+    return description;
+}
+
+// True when `profile` authors a global reflection probe or reflection volumes.
+bool authored_reflections(const json::Value& profile) {
+    return profile["global_reflection_probe"].is_object()
+           || !profile["authored_reflection_volumes"].items().empty();
+}
+
+// Adds the registered grid `names` to `assets`. False when a name escapes the cache directory.
+bool add_registered_grids(const json::Value& names, std::vector<std::string>& assets) {
+    // Every registered grid must be present before a level can be retained.
+    for (const auto& value : names.items()) {
+        const auto& name = value.string();
+
+        // Registry names cannot escape their cache directory.
+        if (name.empty() || std::filesystem::path(name).filename() != name
+            || !name.ends_with(".orpg")) {
+            return false;
+        }
+
+        assets.push_back(name);
+    }
+
+    return true;
+}
+
+// Adds the reflection asset to `assets` when the cache needs one or its `result` names one.
+// `authored` is true for authored reflections. False when the result names another asset.
+bool add_environment(
+    const json::Value& identity,
+    const json::Value& result,
+    bool authored,
+    std::vector<std::string>& assets
+) {
+    const bool needs_environment =
+        authored
+        || (identity["reflections"].boolean() && !result["environment_unavailable"].boolean());
+
+    // Reflections need their asset.
+    if (needs_environment || result.members().contains("environment")) {
+        // It must be environment.orpe.
+        if (result["environment"].string() != "environment.orpe") {
+            return false;
+        }
+
+        assets.push_back("environment.orpe");
+    }
+
+    return true;
+}
+
+// True when every one of `assets` is a non-empty file in `output`.
+bool assets_present(const std::filesystem::path& output, const std::vector<std::string>& assets) {
+    // Missing or empty assets invalidate an otherwise matching stamp.
+    for (const auto& name : assets) {
+        // A verified flag cannot stand in for actual output bytes.
+        if (!std::filesystem::is_regular_file(output / name)
+            || !std::filesystem::file_size(output / name)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+}  // namespace
+
 json::Value stamp(
     const Options& options, const std::filesystem::path& level, std::optional<std::uint64_t> source
 ) {
@@ -56,13 +133,7 @@ json::Value stamp(
                 && std::filesystem::is_regular_file(whitelist)
             ? coordinator_string(bake_json::file_hash(whitelist))
             : "null";
-    auto description = describe_level_bake_profile(resolved);
-
-    // The launcher's existing profile digest excludes trailing command-line whitespace.
-    while (!description.empty() && (description.back() == '\n' || description.back() == '\r')) {
-        description.pop_back();
-    }
-
+    const auto description = profile_description(resolved);
     assets::disc::Sha256 profile_digest;
 
     profile_digest.update(description);
@@ -136,15 +207,11 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
             return false;
         }
 
-        const auto& profile = identity["profile"];
-
-        const bool authored_reflections =
-            profile["global_reflection_probe"].is_object()
-            || !profile["authored_reflection_volumes"].items().empty();
+        const bool authored = authored_reflections(identity["profile"]);
 
         // A sky-only scene can skip lighting unless it explicitly requests a capture.
         if (result["empty"].boolean()) {
-            return !authored_reflections;
+            return !authored;
         }
 
         const auto& names = result["regions"];
@@ -166,43 +233,13 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
             assets.push_back(kStructurePlacementReport);
         }
 
-        // Every registered grid must be present before a level can be retained.
-        for (const auto& value : names.items()) {
-            const auto& name = value.string();
-
-            // Registry names cannot escape their cache directory.
-            if (name.empty() || std::filesystem::path(name).filename() != name
-                || !name.ends_with(".orpg")) {
-                return false;
-            }
-
-            assets.push_back(name);
+        // Grid names and the reflection asset must be valid.
+        if (!add_registered_grids(names, assets)
+            || !add_environment(identity, result, authored, assets)) {
+            return false;
         }
 
-        const bool needs_environment =
-            authored_reflections
-            || (identity["reflections"].boolean() && !result["environment_unavailable"].boolean());
-
-        // Reflections need their asset.
-        if (needs_environment || result.members().contains("environment")) {
-            // It must be environment.orpe.
-            if (result["environment"].string() != "environment.orpe") {
-                return false;
-            }
-
-            assets.push_back("environment.orpe");
-        }
-
-        // Missing or empty assets invalidate an otherwise matching stamp.
-        for (const auto& name : assets) {
-            // A verified flag cannot stand in for actual output bytes.
-            if (!std::filesystem::is_regular_file(output / name)
-                || !std::filesystem::file_size(output / name)) {
-                return false;
-            }
-        }
-
-        return true;
+        return assets_present(output, assets);
     } catch (const std::exception&) {
         return false;
     }

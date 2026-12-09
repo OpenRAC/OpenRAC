@@ -54,7 +54,7 @@ bool reserve_scratch_file(std::FILE* file) {
         return false;
     }
 #endif
-    const std::array<char, 64 * 1024> zeros{};
+    const std::array<char, std::size_t{64} * 1024> zeros{};
 
     // Write the segment in blocks.
     for (unsigned offset = 0; offset < kSegmentBytes; offset += zeros.size()) {
@@ -104,12 +104,14 @@ public:
             throw std::runtime_error("cannot allocate watershed tile scratch storage");
         }
 #else
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): raw FILE*, closed by the destructor
         m_file = std::tmpfile();
 
         // Reserve backing space before exposing pages to avoid a fault on a full disk.
         if (!m_file || !reserve_scratch_file(m_file)) {
             // Close the file.
             if (m_file) {
+                // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): raw FILE* from std::tmpfile
                 std::fclose(m_file);
             }
 
@@ -123,6 +125,7 @@ public:
         CloseHandle(m_mapping);
         CloseHandle(m_file);
 #else
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): raw FILE* from std::tmpfile
         std::fclose(m_file);
 #endif
     }
@@ -130,7 +133,7 @@ public:
     ScratchMapping(const ScratchMapping&) = delete;
     ScratchMapping& operator=(const ScratchMapping&) = delete;
 
-    char* map(unsigned window) const {
+    [[nodiscard]] char* map(unsigned window) const {
         const unsigned offset = window * kWindowBytes;
 #ifdef _WIN32
         auto* view =
@@ -172,14 +175,14 @@ private:
 }  // namespace
 
 struct TiledSpatialLinks::Storage {
-    static constexpr unsigned links_per_page = kPageBytes / sizeof(SpatialLink);
-    static constexpr unsigned locations_per_page = kPageBytes / sizeof(unsigned);
+    static constexpr unsigned kLinksPerPage = kPageBytes / sizeof(SpatialLink);
+    static constexpr unsigned kLocationsPerPage = kPageBytes / sizeof(unsigned);
 
     struct Tile {
-        unsigned page = 0, next = links_per_page;
+        unsigned page = 0, next = kLinksPerPage;
     };
 
-    static constexpr unsigned max_ways = 4;
+    static constexpr unsigned kMaxWays = 4;
 
     struct Window {
         unsigned id = ~0u;
@@ -187,15 +190,20 @@ struct TiledSpatialLinks::Storage {
     };
 
     struct CacheSet {
-        std::array<Window, max_ways> windows;
+        std::array<Window, kMaxWays> windows;
         mutable std::shared_mutex mutex;
         unsigned next = 0;
     };
 
     Storage(double size, std::size_t cache_bytes)
         : tile_size(size),
-          ways(unsigned(std::min<std::size_t>(max_ways, cache_bytes / kWindowBytes))),
-          cache(cache_bytes / (ways * kWindowBytes)) {}
+          ways(unsigned(std::min<std::size_t>(kMaxWays, cache_bytes / kWindowBytes))),
+          cache(cache_bytes / (std::size_t{ways} * kWindowBytes)) {}
+
+    Storage(const Storage&) = delete;
+    Storage& operator=(const Storage&) = delete;
+    Storage(Storage&&) = delete;
+    Storage& operator=(Storage&&) = delete;
 
     ~Storage() {
         // Unmap each cached window.
@@ -232,7 +240,7 @@ struct TiledSpatialLinks::Storage {
         for (unsigned i = 0; i < ways; ++i) {
             // A cached window gives the page.
             if (set.windows[i].id == window) {
-                return set.windows[i].view + (page % kPagesPerWindow) * kPageBytes;
+                return set.windows[i].view + std::size_t{page % kPagesPerWindow} * kPageBytes;
             }
         }
 
@@ -260,7 +268,7 @@ struct TiledSpatialLinks::Storage {
         entry = {window, view};
         set.next = (set.next + 1) % ways;
 
-        return view + (page % kPagesPerWindow) * kPageBytes;
+        return view + std::size_t{page % kPagesPerWindow} * kPageBytes;
     }
 
     int coordinate(float value) const {
@@ -295,22 +303,22 @@ void TiledSpatialLinks::append(SpatialLink link, Float3 source) {
     auto& tile = storage.tiles[{storage.coordinate(source[0]), storage.coordinate(source[1])}];
 
     // A full tile takes a new page.
-    if (tile.next == Storage::links_per_page) {
+    if (tile.next == Storage::kLinksPerPage) {
         tile.page = storage.allocate_page();
         tile.next = 0;
     }
 
-    const auto index_slot = storage.count % Storage::locations_per_page;
+    const auto index_slot = storage.count % Storage::kLocationsPerPage;
 
     // A new index slot adds an index page.
     if (!index_slot) {
         storage.index_pages.push_back(
-            std::make_unique_for_overwrite<unsigned[]>(Storage::locations_per_page)
+            std::make_unique_for_overwrite<unsigned[]>(Storage::kLocationsPerPage)
         );
     }
 
     // The page index must not overflow.
-    if (tile.page > (std::numeric_limits<unsigned>::max() - tile.next) / Storage::links_per_page) {
+    if (tile.page > (std::numeric_limits<unsigned>::max() - tile.next) / Storage::kLinksPerPage) {
         throw std::runtime_error("watershed tile scratch index is too large");
     }
 
@@ -318,7 +326,7 @@ void TiledSpatialLinks::append(SpatialLink link, Float3 source) {
 
     // The builder appends on one thread, before readers can access the graph.
     std::memcpy(storage.load_page(tile.page) + slot * sizeof(link), &link, sizeof(link));
-    storage.index_pages.back()[index_slot] = tile.page * Storage::links_per_page + slot;
+    storage.index_pages.back()[index_slot] = tile.page * Storage::kLinksPerPage + slot;
     ++storage.count;
 }
 
@@ -326,10 +334,9 @@ SpatialLink TiledSpatialLinks::link(unsigned index) const {
     const auto& storage = *m_storage;
 
     const auto location =
-        storage
-            .index_pages[index / Storage::locations_per_page][index % Storage::locations_per_page];
-    const auto page = location / Storage::links_per_page;
-    const auto slot = location % Storage::links_per_page;
+        storage.index_pages[index / Storage::kLocationsPerPage][index % Storage::kLocationsPerPage];
+    const auto page = location / Storage::kLinksPerPage;
+    const auto slot = location % Storage::kLinksPerPage;
 
     const auto read_edge = [&](const char* bytes) {
         SpatialLink edge;
@@ -339,14 +346,14 @@ SpatialLink TiledSpatialLinks::link(unsigned index) const {
     auto& mutex = storage.cache_set(page).mutex;
 
     {
-        std::shared_lock lock(mutex);
+        const std::shared_lock lock(mutex);
 
         // A cached page is read in place.
         if (const auto* cached = storage.find_page(page)) {
             return read_edge(cached);
         }
     }
-    std::unique_lock lock(mutex);
+    const std::unique_lock lock(mutex);
 
     return read_edge(storage.load_page(page));
 }
@@ -360,10 +367,10 @@ std::size_t TiledSpatialLinks::cache_capacity() const {
 }
 
 std::size_t TiledSpatialLinks::cache_size(std::uint64_t graph_budget) {
-    constexpr std::uint64_t maximum_windows = 64 * 1024 * 1024 / kWindowBytes;
+    constexpr std::uint64_t kMaximumWindows = 64 * 1024 * 1024 / kWindowBytes;
 
     return std::size_t(
-               std::clamp<std::uint64_t>(graph_budget / 8 / kWindowBytes, 1, maximum_windows)
+               std::clamp<std::uint64_t>(graph_budget / 8 / kWindowBytes, 1, kMaximumWindows)
            )
            * kWindowBytes;
 }

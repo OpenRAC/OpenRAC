@@ -61,14 +61,14 @@ std::string png_name(std::string_view name) {
 }
 
 std::filesystem::path source_texture(std::string_view path) {
-    constexpr std::string_view folder = "textures/";
+    constexpr std::string_view kFolder = "textures/";
 
     // Sources must be exported textures of the level.
-    if (!path.starts_with(folder)) {
+    if (!path.starts_with(kFolder)) {
         throw std::runtime_error("emission source must be a local exported texture");
     }
 
-    return std::filesystem::path(folder) / png_name(path.substr(folder.size()));
+    return std::filesystem::path(kFolder) / png_name(path.substr(kFolder.size()));
 }
 
 Image read_image(const std::filesystem::path& path, int requested_channels) {
@@ -149,11 +149,8 @@ void append_png(void* context, void* bytes, int size) {
         ->append(static_cast<const char*>(bytes), static_cast<std::size_t>(size));
 }
 
-std::string generate_png(
-    const std::filesystem::path& level,
-    const std::filesystem::path& profile,
-    const json::Value& recipe
-) {
+// Checks the recipe's fields and the mode against its colour and source, and returns the mode.
+const std::string& recipe_mode(const json::Value& recipe) {
     check_fields(recipe, {"output", "mask", "cyan_range", "mode", "source", "colour", "gain"});
     const auto& mode = recipe["mode"].string();
 
@@ -168,29 +165,27 @@ std::string generate_png(
         throw std::runtime_error("emission colour or source does not apply to this mode");
     }
 
-    const bool cyan = !recipe["cyan_range"].is_null();
-    std::array<double, 2> range{};
-    Image mask;
+    return mode;
+}
 
-    // A cyan range picks the glowing texels by colour instead of a mask.
-    if (cyan) {
-        const auto& limits = recipe["cyan_range"];
+// Reads the recipe's cyan range, which picks glowing texels by colour; `mode` is the recipe's mode.
+std::array<double, 2> cyan_range(const json::Value& recipe, std::string_view mode) {
+    const auto& limits = recipe["cyan_range"];
+    const std::array<double, 2> range{limits[0].number(-1), limits[1].number(-1)};
 
-        range = {limits[0].number(-1), limits[1].number(-1)};
-
-        // The range needs source mode, no mask and two rising thresholds.
-        if (mode != "source" || !recipe["mask"].is_null() || limits.items().size() != 2
-            || !(0 <= range[0] && range[0] < range[1] && range[1] <= 255)) {
-            throw std::runtime_error(
-                "cyan_range requires source mode and two increasing thresholds from 0 to 255"
-            );
-        }
-    } else {
-        mask = read_image(profile / "emission-masks" / png_name(recipe["mask"].string()), 1);
+    // The range needs source mode, no mask and two rising thresholds.
+    if (mode != "source" || !recipe["mask"].is_null() || limits.items().size() != 2
+        || !(0 <= range[0] && range[0] < range[1] && range[1] <= 255)) {
+        throw std::runtime_error(
+            "cyan_range requires source mode and two increasing thresholds from 0 to 255"
+        );
     }
 
-    const auto colour =
-        mode == "source" ? std::array<double, 3>{255, 255, 255} : recipe_colour(recipe["colour"]);
+    return range;
+}
+
+// Reads the recipe's gain, 1 when it has none.
+double recipe_gain(const json::Value& recipe) {
     const double gain = recipe["gain"].is_null() ? 1.0 : recipe["gain"].number(-1);
 
     // The gain is from 0 to 16.
@@ -198,48 +193,96 @@ std::string generate_png(
         throw std::runtime_error("emission texture gain must be in the range 0 to 16");
     }
 
-    Image source;
+    return gain;
+}
 
-    // Solid mode has no source image.
-    if (mode != "solid") {
-        source = read_image(level / source_texture(recipe["source"].string()), 3);
+// What one recipe's pixels are made from.
+struct Composition {
+    bool cyan = false;               // True when the cyan range, not the mask, sets the weight.
+    std::array<double, 2> range{};   // The cyan range's thresholds.
+    Image mask;                      // The mask, without a cyan range.
+    Image source;                    // The source image, but in solid mode.
+    std::array<double, 3> colour{};  // The colour each channel is scaled by.
+    double gain = 1;                 // The recipe's gain.
+};
 
-        // Without a cyan range the source must match the mask's size.
-        if (!cyan && (source.width != mask.width || source.height != mask.height)) {
-            throw std::runtime_error("emission source and mask dimensions differ");
-        }
+// Returns the weight of texel `pixel`: from its cyan score with a cyan range, else from the mask.
+double pixel_weight(const Composition& composition, std::size_t pixel) {
+    // The cyan score sets the weight; otherwise the mask does.
+    if (composition.cyan) {
+        const auto* rgb_source = composition.source.pixels.get() + pixel * 3;
+        const int score = std::min(rgb_source[1], rgb_source[2]) - rgb_source[0];
+        const auto& range = composition.range;
+        const double t = std::clamp((score - range[0]) / (range[1] - range[0]), 0.0, 1.0);
+
+        return std::pow(t * t * (3 - 2 * t), 1.0 / 2.2);
     }
 
-    const int width = cyan ? source.width : mask.width;
-    const int height = cyan ? source.height : mask.height;
+    return composition.mask.pixels.get()[pixel] / 255.0;
+}
+
+// Works out the RGB bytes of every texel of a `width` by `height` texture.
+std::vector<std::uint8_t> compose_rgb(const Composition& composition, int width, int height) {
     const auto count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     std::vector<std::uint8_t> rgb(count * 3);
+    const auto& colour = composition.colour;
 
     // Work out each output pixel.
     for (std::size_t pixel = 0; pixel < count; ++pixel) {
-        double weight;
-
-        // The cyan score sets the weight; otherwise the mask does.
-        if (cyan) {
-            const auto* rgb_source = source.pixels.get() + pixel * 3;
-            const int score = std::min(rgb_source[1], rgb_source[2]) - rgb_source[0];
-            const double t = std::clamp((score - range[0]) / (range[1] - range[0]), 0.0, 1.0);
-
-            weight = std::pow(t * t * (3 - 2 * t), 1.0 / 2.2);
-        } else {
-            weight = mask.pixels.get()[pixel] / 255.0;
-        }
+        const double weight = pixel_weight(composition, pixel);
 
         // Scale each channel by the colour and the weight.
         for (std::size_t channel = 0; channel < colour.size(); ++channel) {
             const std::size_t at = pixel * 3 + channel;
 
-            const double base = source.pixels ? source.pixels.get()[at] * (colour[channel] / 255.0)
-                                              : colour[channel];
-            rgb[at] = colour_byte(base * gain * weight);
+            const double base = composition.source.pixels ? composition.source.pixels.get()[at]
+                                                                * (colour[channel] / 255.0)
+                                                          : colour[channel];
+            rgb[at] = colour_byte(base * composition.gain * weight);
         }
     }
 
+    return rgb;
+}
+
+std::string generate_png(
+    const std::filesystem::path& level,
+    const std::filesystem::path& profile,
+    const json::Value& recipe
+) {
+    const auto& mode = recipe_mode(recipe);
+    Composition composition;
+
+    composition.cyan = !recipe["cyan_range"].is_null();
+
+    // A cyan range picks the glowing texels by colour instead of a mask.
+    if (composition.cyan) {
+        composition.range = cyan_range(recipe, mode);
+    } else {
+        composition.mask =
+            read_image(profile / "emission-masks" / png_name(recipe["mask"].string()), 1);
+    }
+
+    composition.colour =
+        mode == "source" ? std::array<double, 3>{255, 255, 255} : recipe_colour(recipe["colour"]);
+    composition.gain = recipe_gain(recipe);
+
+    // Solid mode has no source image.
+    if (mode != "solid") {
+        composition.source = read_image(level / source_texture(recipe["source"].string()), 3);
+
+        // Without a cyan range the source must match the mask's size.
+        if (!composition.cyan
+            && (composition.source.width != composition.mask.width
+                || composition.source.height != composition.mask.height)) {
+            throw std::runtime_error("emission source and mask dimensions differ");
+        }
+    }
+
+    const auto& size = composition.cyan ? composition.source : composition.mask;
+    const int width = size.width;
+    const int height = size.height;
+    const auto rgb = compose_rgb(composition, width, height);
     std::string png;
 
     // A failed encode is an error.
@@ -322,6 +365,44 @@ void install_texture(const std::filesystem::path& destination, std::string_view 
         throw std::runtime_error(written.error().message);
     }
 }
+
+// Adds the recipes of `layer`, read from `profile`, and every file they read to `fingerprint`.
+void fingerprint_layer(
+    assets::disc::Sha256& fingerprint,
+    const std::filesystem::path& level,
+    std::string_view layer,
+    const std::filesystem::path& profile
+) {
+    const auto path = profile / "emission-textures.json";
+    const auto installed = level / "materials" / layer;
+
+    fingerprint.update(layer);
+    fingerprint.update(bake_json::file_hash(path));
+    fingerprint.update(bake_json::file_hash(profile / "material-overrides.json"));
+    fingerprint.update(bake_json::file_hash(installed / "material-overrides.json"));
+    const auto document = bake_json::document(path);
+
+    // Hash each recipe's inputs.
+    for (const auto& recipe : recipe_list(document, path).items()) {
+        // Without a cyan range the mask is an input.
+        if (recipe["cyan_range"].is_null()) {
+            fingerprint.update(
+                bake_json::file_hash(profile / "emission-masks" / png_name(recipe["mask"].string()))
+            );
+        }
+
+        // Every mode but solid has a source image.
+        if (recipe["mode"].string() != "solid") {
+            fingerprint.update(
+                bake_json::file_hash(level / source_texture(recipe["source"].string()))
+            );
+        }
+
+        fingerprint.update(
+            bake_json::file_hash(installed / "textures" / png_name(recipe["output"].string()))
+        );
+    }
+}
 }  // namespace
 
 void prepare_material_textures(
@@ -385,44 +466,13 @@ std::string emission_texture_fingerprint(
 
     // Hash every layer's recipes.
     for (const auto& [layer, profile] : layers) {
-        const auto path = profile / "emission-textures.json";
-
         // A layer without recipes adds nothing.
-        if (!std::filesystem::is_regular_file(path)) {
+        if (!std::filesystem::is_regular_file(profile / "emission-textures.json")) {
             continue;
         }
 
         has_recipes = true;
-        const auto installed = level / "materials" / layer;
-
-        fingerprint.update(layer);
-        fingerprint.update(bake_json::file_hash(path));
-        fingerprint.update(bake_json::file_hash(profile / "material-overrides.json"));
-        fingerprint.update(bake_json::file_hash(installed / "material-overrides.json"));
-        const auto document = bake_json::document(path);
-
-        // Hash each recipe's inputs.
-        for (const auto& recipe : recipe_list(document, path).items()) {
-            // Without a cyan range the mask is an input.
-            if (recipe["cyan_range"].is_null()) {
-                fingerprint.update(
-                    bake_json::file_hash(
-                        profile / "emission-masks" / png_name(recipe["mask"].string())
-                    )
-                );
-            }
-
-            // Every mode but solid has a source image.
-            if (recipe["mode"].string() != "solid") {
-                fingerprint.update(
-                    bake_json::file_hash(level / source_texture(recipe["source"].string()))
-                );
-            }
-
-            fingerprint.update(
-                bake_json::file_hash(installed / "textures" / png_name(recipe["output"].string()))
-            );
-        }
+        fingerprint_layer(fingerprint, level, layer, profile);
     }
 
     return has_recipes ? assets::disc::to_hex(fingerprint.finish()) : std::string{};

@@ -280,10 +280,12 @@ class Program:
         and fe_func_003D3CB0 its coll_line. Read as a name of its own it had no C, and every call did
         nothing: the camera's line test in func_L01_003E4198 never hit a wall. An fe_ name the
         catalogue has no front-end row for (fe_func_00443948, an address in level 1 itself) is the
-        bare name, which the file's level then places (level_short_name)."""
+        bare name, which the file's level then places (level_short_name). The calling function's
+        address may follow it too, where a file declares the function twice with clashing
+        prototypes: fe_func_0038CB00_003D0910 in func_L20_003D0910 is fe_func_0038CB00."""
         if not level_unit(unit):
             return None
-        fe = re.fullmatch(r"fe_(func_([0-9A-Fa-f]{8}))", name)
+        fe = re.fullmatch(r"fe_(func_([0-9A-Fa-f]{8}))(?:_[0-9A-Fa-f]{8})?", name)
         if fe:
             bare = f"func_{fe.group(2).upper()}"
             return self.kind_renames.get(bare, bare)

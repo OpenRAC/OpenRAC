@@ -40,47 +40,11 @@ public:
         // Rank the volumes in the point's bin.
         if (const auto found = m_bins.find(bin(p)); found != m_bins.end()) {
             // First by score, then by support if the slots overflow.
-            for (bool rank_by_support : {false, true}) {
-                selected = {};
-                std::array<float, kDenseProbeSlots> scores{};
-                bool overflow = false;
-
-                // Each volume of the bin.
-                for (unsigned id : found->second) {
-                    const auto& volume = m_volumes[id];
-                    const auto& spacing = volume.grid.spacing;
-
-                    float score = probe_boundary_weight(volume.grid, p)
-                                  / (spacing[0] * spacing[1] * spacing[2]);
-
-                    // Zero scores are skipped.
-                    if (score <= 0) {
-                        continue;
-                    }
-
-                    // A full set of slots overflows.
-                    if (!rank_by_support && selected.back().volume) {
-                        overflow = true;
-                        break;
-                    }
-
-                    // Scores below the last slot are skipped.
-                    if (score <= scores.back()) {
-                        continue;
-                    }
-
-                    // Support ranking weighs in the probe support.
-                    if (rank_by_support) {
-                        score *= probe_support_weight(
-                            probe_grid_support(volume, p, n, options.normal_bias, view_offset)
-                        );
-                    }
-
-                    insert(selected, scores, score, volume);
-                }
+            for (const bool rank_by_support : {false, true}) {
+                const SampleQuery query{p, n, options, view_offset};
 
                 // Without overflow the first ranking is enough.
-                if (!overflow) {
+                if (!rank(found->second, query, rank_by_support, selected)) {
                     break;
                 }
             }
@@ -92,13 +56,74 @@ public:
     }
 
     // Returns the GI irradiance at `p` facing `n`, seen from `view`.
-    Float3 sample(Float3 p, Float3 n, Float3 view, const EnvironmentBakeSettings& options) const {
+    [[nodiscard]] Float3 sample(
+        Float3 p, Float3 n, Float3 view, const EnvironmentBakeSettings& options
+    ) const {
         const auto value = sample_result(p, n, view, options);
 
         return value ? value->irradiance : Float3{};
     }
 
 private:
+    // Where and how a sample ranks the volumes.
+    struct SampleQuery {
+        Float3 p;                                // Sample point.
+        Float3 n;                                // Its normal.
+        const EnvironmentBakeSettings& options;  // Biases.
+        Float3 view_offset;                      // View bias offset.
+    };
+
+    // Ranks volumes `ids` at the query into `selected`, by score or, with `rank_by_support`, by
+    // support too. Returns true when the score ranking overflowed the slots.
+    bool rank(
+        const std::vector<unsigned>& ids,
+        const SampleQuery& query,
+        bool rank_by_support,
+        std::array<WeightedProbeRegion, kDenseProbeSlots>& selected
+    ) const {
+        const auto& [p, n, options, view_offset] = query;
+
+        selected = {};
+        std::array<float, kDenseProbeSlots> scores{};
+        bool overflow = false;
+
+        // Each volume of the bin.
+        for (const unsigned id : ids) {
+            const auto& volume = m_volumes[id];
+            const auto& spacing = volume.grid.spacing;
+
+            float score =
+                probe_boundary_weight(volume.grid, p) / (spacing[0] * spacing[1] * spacing[2]);
+
+            // Zero scores are skipped.
+            if (score <= 0) {
+                continue;
+            }
+
+            // A full set of slots overflows.
+            if (!rank_by_support && selected.back().volume) {
+                overflow = true;
+                break;
+            }
+
+            // Scores below the last slot are skipped.
+            if (score <= scores.back()) {
+                continue;
+            }
+
+            // Support ranking weighs in the probe support.
+            if (rank_by_support) {
+                score *= probe_support_weight(
+                    probe_grid_support(volume, p, n, options.normal_bias, view_offset)
+                );
+            }
+
+            insert(selected, scores, score, volume);
+        }
+
+        return overflow;
+    }
+
     // Each volume contributes its stable ID to the bins intersecting its nominal bounds.
     void index_volume(unsigned id) {
         const auto& grid = m_volumes[id].grid;
@@ -123,7 +148,8 @@ private:
             }
         }
 
-        const auto lo = bin(minimum), hi = bin(maximum);
+        const auto lo = bin(minimum);
+        const auto hi = bin(maximum);
 
         // Add the volume to every bin it covers.
         for (int z = lo[2]; z <= hi[2]; ++z) {
