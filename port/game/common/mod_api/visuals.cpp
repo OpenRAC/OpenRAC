@@ -908,6 +908,7 @@ int api_sharp_cells(openrac_mod* mod, const openrac_sharp_page* pages, int count
 
 static_assert(OPENRAC_TEXT_ID == OPENRAC_GAME_TEXT_ID);
 static_assert(OPENRAC_TEXT_LINE == OPENRAC_GAME_TEXT_LINE);
+static_assert(OPENRAC_TEXT_CAPTION == OPENRAC_GAME_TEXT_CAPTION);
 
 namespace {
 
@@ -951,7 +952,7 @@ int api_text_table(openrac_mod* mod, const openrac_text* texts, int count) {
     if (mod == nullptr || count < 0 || (texts == nullptr && count > 0)) {
         return OPENRAC_E_UNKNOWN;
     }
-    // Only Ratchet & Clank shows them so far (rac1/host/options.c and texts.c).
+    // Only Ratchet & Clank shows them so far (rac1/host/options.c, texts.c and flight_pictures.c).
     if (g_host == nullptr || g_host->game != "rac1") {
         return OPENRAC_E_UNKNOWN;
     }
@@ -960,7 +961,7 @@ int api_text_table(openrac_mod* mod, const openrac_text* texts, int count) {
     table.reserve(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {
         const openrac_text& t = texts[i];
-        if (t.text == nullptr || (t.kind != OPENRAC_TEXT_ID && t.kind != OPENRAC_TEXT_LINE)) {
+        if (t.text == nullptr || t.kind > OPENRAC_TEXT_CAPTION) {
             return OPENRAC_E_UNKNOWN;
         }
         const std::size_t length = strnlen(t.text, kTextMax + 1);

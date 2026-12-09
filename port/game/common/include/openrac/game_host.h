@@ -1373,6 +1373,7 @@ gaddr openrac_game_text(int id);
  * they agree). */
 #define OPENRAC_GAME_TEXT_ID 0u
 #define OPENRAC_GAME_TEXT_LINE 1u
+#define OPENRAC_GAME_TEXT_CAPTION 2u
 
 /* The mods' text (openrac_api.text_table) of `kind` (OPENRAC_GAME_TEXT_*) and `key`:
  * its game address, or 0 when no mod has it (the game's own text stays). */

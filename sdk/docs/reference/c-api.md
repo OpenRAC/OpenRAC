@@ -207,6 +207,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_AIR_BACKGROUND` | `0x2u` | the colour behind the world, where no sky covers |
 | `OPENRAC_TEXT_ID` | `0u` | A text id of the game's (Ratchet & Clank: msg_string's, the help messages'). |
 | `OPENRAC_TEXT_LINE` | `1u` | A line the game has no id for (Ratchet & Clank: the subtitles of the travel scenes), by its text in the disc's first language: the 32-bit FNV-1a of its bytes, without the 0 that ends it (offset basis 2166136261, prime 16777619). |
+| `OPENRAC_TEXT_CAPTION` | `2u` | A level's name the game shows as a picture, by the level's number (Ratchet & Clank: the caption of the flight to level `key`, 0 to 18, "Planet Novalis"): the port draws the text in the game's large font, as the disc's captions are drawn, for every language. |
 | `OPENRAC_JOINT_OFFSETS_MAX` | `128` | The most joints one hero_set_joints call turns. Since 1.12. |
 | `OPENRAC_SOUNDS_MAX` | `64` | The most sounds a mod loads (openrac_api.sound_load), and the most voices the mods play at once (openrac_api.sound_play). Since 1.12. |
 | `OPENRAC_SOUND_VOICES_MAX` | `16` |  |
@@ -1004,7 +1005,7 @@ One text of a mod's table (openrac_api.text_table). Since 1.43.
 
 | Member | |
 |---|---|
-| `uint32_t kind` | OPENRAC_TEXT_ID or OPENRAC_TEXT_LINE. |
+| `uint32_t kind` | OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE or OPENRAC_TEXT_CAPTION. |
 | `uint32_t key` | The id, or the line's hash. |
 | `const char* text` | What the game shows instead, in its own bytes, ending with a 0. |
 

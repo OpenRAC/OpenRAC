@@ -101,8 +101,11 @@ int main() {
         const openrac_text texts[] = {
             {OPENRAC_TEXT_ID, 0x523Eu, "Koup\x94 zlat\x90 \x9Arou\x81\x65k"},
             {OPENRAC_TEXT_LINE, 0x811C9DC5u, "Prvn\x94 \x9F\xE1\x64\x65k"},
+            {OPENRAC_TEXT_CAPTION, 3u, "Planeta Novalis"},
         };
-        CHECK(api_text_table(first, texts, 2) == OPENRAC_OK);
+        CHECK(api_text_table(first, texts, 3) == OPENRAC_OK);
+        CHECK(mods::text(OPENRAC_TEXT_CAPTION, 3u) != 0);
+        CHECK(mods::text(OPENRAC_TEXT_ID, 3u) == 0);
         CHECK(mods::text(OPENRAC_TEXT_ID, 0x523Eu) != 0);
         CHECK(
             std::strcmp(

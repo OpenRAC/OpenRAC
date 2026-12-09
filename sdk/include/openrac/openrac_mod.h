@@ -1232,12 +1232,16 @@ typedef struct openrac_sharp_page {
  * text in the disc's first language: the 32-bit FNV-1a of its bytes, without the 0 that ends it
  * (offset basis 2166136261, prime 16777619). */
 #define OPENRAC_TEXT_LINE 1u
+/* A level's name the game shows as a picture, by the level's number (Ratchet & Clank: the caption
+ * of the flight to level `key`, 0 to 18, "Planet Novalis"): the port draws the text in the game's
+ * large font, as the disc's captions are drawn, for every language. */
+#define OPENRAC_TEXT_CAPTION 2u
 
 /* One text of a mod's table (openrac_api.text_table). Since 1.43. */
 typedef struct openrac_text {
-    /* OPENRAC_TEXT_ID or OPENRAC_TEXT_LINE. */
+    /* OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE or OPENRAC_TEXT_CAPTION. */
     uint32_t kind;
-    /* The id, or the line's hash. */
+    /* The id, the line's hash, or the level. */
     uint32_t key;
     /* What the game shows instead, in its own bytes, ending with a 0. */
     const char* text;
