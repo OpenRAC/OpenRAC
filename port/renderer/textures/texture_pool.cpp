@@ -757,7 +757,7 @@ std::uint32_t ImageUpload::end_block() const {
     return dbp + static_cast<std::uint32_t>((bytes + 8191) / 8192 * 32);
 }
 
-void (ImageUpload upload) {
+void TexturePool::upload(ImageUpload upload) {
     // The same transfer again (the 2D layer sends its pages every frame): only its order changes,
     // without hashing the bytes again.
     if (repeat_upload(upload)) {
