@@ -489,6 +489,23 @@ def main(argv: list[str] | None = None) -> int:
                 allow.append("\t".join([*pair.split(" ", 1), why]))
         put(primary["result_allow"], "\n".join(allow) + "\n")
 
+    # checks/stub_allow.tsv: PAL's rows (function, why) in NTSC-U's names; the engine core's stubs
+    # are at the same addresses on both discs. Not when release.json turns the guard off.
+    if primary.get("stub_allow") and out.get("stub_allow"):
+        allow = ["# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;",
+                 "# do not edit."]
+        for line in (PRIMARY / primary["stub_allow"]).read_text(encoding="utf-8").splitlines():
+            cols = line.split("\t")
+            if line.startswith("#") or len(cols) < 2:
+                if line.startswith("#"):
+                    allow.append(line)
+                continue
+            new = names.function(cols[0])[0] if one_name(cols[0]) else cols[0]
+            if absent(new, names):
+                continue
+            allow.append("\t".join([new, *cols[1:]]))
+        put(primary["stub_allow"], "\n".join(allow) + "\n")
+
     # libraries.tsv: the rows renamed.
     lines = (PRIMARY / "libraries.tsv").read_text(encoding="utf-8").splitlines()
     rows = ["# Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/libraries.tsv in",

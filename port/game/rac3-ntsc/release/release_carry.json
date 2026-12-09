@@ -350,6 +350,10 @@
    "is": "0x001BBC40",
    "why": "Veldin's program (rac3_level_pairs.py): the same instruction of the same code: func_L01_00317C48 (NTSC-U func_L01_003177F8) +0x78, 24 of 24 places agree"
   },
+  "0x0013DBEC": {
+   "is": "0x0013DBEC",
+   "why": "newlib's heap end, which sbrk moves (host/kernel.c, func_0011F4F0): NTSC-U's sbrk is the same code at the same place (config/us/map.tsv match) and reads and writes it as PAL's does, lui 0x14 and -0x2414 (asm/us/boot_elf/2_core_text/f_0011F4F0.s at 0x0011F514 and 0x0011F538)"
+  },
   "0x001D4CF4": {
    "is": "0x001D4CF4",
    "why": "the active pad's not-ready flag the pad update writes ($gp - 0x7BBC: NTSC-U's func_003A3A00 stores to it as PAL's func_003A3B40 does, asm/us/boot_elf/13_text/f_003A3A00.s at 0x003A3A64, and both programs' $gp is 0x001DC8B0, config/gp.tsv)"

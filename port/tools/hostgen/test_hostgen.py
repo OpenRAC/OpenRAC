@@ -5835,6 +5835,64 @@ class AssemblyGuard(unittest.TestCase):
         self.assertEqual(got["assembly_allow_unused"], [])
 
 
+class StubGuard(unittest.TestCase):
+    """hostgen.json "stub_allow": a stub left in a build that translated the disc, which code calls."""
+
+    def summary(self):
+        # func_A: a VU0 microprogram; func_L01_0032FE90: a name no code is at (a level calling
+        # func_L01_003303B8 by the wrong address); func_T: translated from the disc, not a stub.
+        return {"assembly_unsupported": {"func_A": "a VU0 microprogram (vcallms) at 00100008",
+                                         "func_B": "a system call at 00100104"},
+                "without_c_or_assembly": ["func_L01_0032FE90"],
+                "call_graph": {"func_X": ["func_A", "func_T"], "func_L14_003547F8": ["func_L01_0032FE90"],
+                               "func_B": ["func_B"]}}
+
+    def test_a_called_stub_fails_and_an_uncalled_one_does_not(self):
+        # func_B calls only itself: nothing else reaches it.
+        got = hostgen.stub_guard(self.summary(), {})
+        self.assertEqual(got["stub_reached"], {"func_A": ["func_X"], "func_L01_0032FE90": ["func_L14_003547F8"]})
+        self.assertEqual(got["stub_unallowed"], ["func_A", "func_L01_0032FE90"])
+        self.assertEqual(got["stub_allow_unused"], [])
+
+    def test_an_allowed_row_stands_and_one_that_allows_nothing_is_said(self):
+        got = hostgen.stub_guard(self.summary(), {"func_A": "why", "func_B": "why"})
+        self.assertEqual(got["stub_unallowed"], ["func_L01_0032FE90"])
+        # func_B is a stub nothing calls: its row allows nothing.
+        self.assertEqual(got["stub_allow_unused"], ["func_B"])
+
+    def test_a_stub_given_c_leaves_its_row_unused(self):
+        summary = self.summary()
+        del summary["assembly_unsupported"]["func_A"]
+        got = hostgen.stub_guard(summary, {"func_A": "why"})
+        self.assertEqual(got["stub_allow_unused"], ["func_A"])
+
+    def test_c_that_could_not_be_translated_is_a_stub_too(self):
+        summary = self.summary()
+        summary["stubbed"] = {"func_S": "call to func_00000000_00100200, which the program does not know"}
+        summary["call_graph"]["func_Y"] = ["func_S"]
+        got = hostgen.stub_guard(summary, {"func_A": "why", "func_L01_0032FE90": "why"})
+        self.assertEqual(got["stub_unallowed"], ["func_S"])
+
+    def test_callers_left_out_by_their_file_or_their_name(self):
+        # A multiplayer level's static (by its C file) and one of its functions translated from the
+        # disc (by its name, no file): their calls do not count, and a row for what only they reach
+        # allows nothing. A stub another caller reaches still fails.
+        summary = self.summary()
+        # The last is in a C file of NTSC-U's own the pattern's file part does not name: its name does.
+        summary["call_graph"].update({"Send_0064EA40": ["func_C"], "func_L39_004B59D8": ["func_D"],
+                                      "func_L39_00500990": ["func_A"]})
+        summary["assembly_unsupported"].update({"func_C": "why", "func_D": "why"})
+        left_out = {r"^src/levels/shared/L39_|^func_L39_": "the multiplayer executable runs them"}
+        units = {"Send_0064EA40": "src/levels/shared/L39_0064EA40.c", "func_X": "src/boot_elf/x.c",
+                 "func_L39_00500990": "src/us/levels/func_L39_00500990.c"}
+        got = hostgen.stub_guard(summary, {"func_C": "why"}, left_out, units)
+        self.assertEqual(got["stub_reached_left_out"], {"func_A": ["func_L39_00500990"],
+                                                        "func_C": ["Send_0064EA40"], "func_D": ["func_L39_004B59D8"]})
+        self.assertEqual(got["stub_reached"]["func_A"], ["func_X"])
+        self.assertEqual(got["stub_unallowed"], ["func_A", "func_L01_0032FE90"])
+        self.assertEqual(got["stub_allow_unused"], ["func_C"])
+
+
 class DataGuard(unittest.TestCase):
     """hostgen.json "data_allow": a function with no C that a global's initializer or a wrap row reaches."""
 
