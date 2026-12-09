@@ -1,14 +1,15 @@
 # The launcher's installers, built for Windows, Linux, macOS and Android and kept as
-# the run's artifacts (Actions, the run, "Artifacts"). A tag `launcher-v*`
-# also puts them on a draft release of that name, to be looked over and
-# published by hand. Each build's updater reads the repository that built it:
-# a tag's, that repository's latest release; a build of a branch, the
+# the run's artifacts (Actions, the run, "Artifacts"). Each build's updater reads the repository
+# that built it: a stable release's, that repository's latest release; a build of a branch, the
 # pre-release launcher-dev-<branch> that the publish_dev_channel job keeps current
 # (launcher/docs/RELEASING.md). The development build players get is a dev release's: its pull
 # request (.github/workflows/dev-release.yml) goes through master's merge queue, which builds
 # every installer here and publishes them on launcher-dev-develop (the launcher's Development
 # channel) once checks.yml's run of the same commit is green. The pull request merges only after
-# that.
+# that. It also keeps each system's games (openrac-copy-<system>, tools/release_copy.py).
+#
+# A stable release (stable-release.yml) calls this workflow with stable_version: it takes a dev
+# release's commit and games as they are and builds only the launcher, for that version.
 #
 # They are not signed: Windows SmartScreen and macOS Gatekeeper warn about
 # them until the project has certificates.
@@ -33,17 +34,11 @@
 name: launcher
 # A unique title for each run: the run number, what started it, where, and what.
 run-name: >-
-  ${{ github.ref_type == 'tag'
-      && format('launcher #{0} · tag {1}', github.run_number, github.ref_name)
-  || github.event_name == 'merge_group'
+  ${{ github.event_name == 'merge_group'
       && format('launcher #{0} · queue → master', github.run_number)
-  || github.event_name == 'push'
-      && format('launcher #{0} · push {1}', github.run_number, github.ref_name)
   || format('launcher #{0} · manual {1} · by {2}', github.run_number, github.ref_name, github.actor) }}
 
 on:
-  push:
-    tags: ["launcher-v*"]
   # Pull requests and develop build nothing here: each build is five installers of up to two
   # hours. master's merge queue (a dev release) builds and publishes them; develop's queue starts
   # no run. A branch can still be built by hand (workflow_dispatch).
@@ -54,12 +49,31 @@ on:
   merge_group:
     branches: [master]
   workflow_dispatch:
+  # A stable release (stable-release.yml): the dev release's games, the launcher built again.
+  workflow_call:
+    inputs:
+      stable_version:
+        description: The launcher's version, X.Y.Z
+        type: string
+        required: true
+      dev_sha:
+        description: The dev release's commit
+        type: string
+        required: true
+      dev_run:
+        description: The dev release's run of this workflow (its id), which kept the games
+        type: string
+        required: true
+      dev_run_number:
+        description: That run's number, the Android version code's
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: launcher-${{ github.ref }}
+  group: launcher-${{ github.ref }}${{ inputs.stable_version && '-stable' || '' }}
   # A newer run of the same branch cancels the older one. Each queue entry has a ref of its own.
   cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
@@ -87,8 +101,11 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: launcher
+      # A stable release's is its own.
       - id: base
-        run: echo "base=$(launcher/scripts/dev_version.sh launcher/src-tauri/tauri.conf.json "$GITHUB_REPOSITORY")" >> "$GITHUB_OUTPUT"
+        env:
+          STABLE_VERSION: ${{ inputs.stable_version }}
+        run: echo "base=${STABLE_VERSION:-$(launcher/scripts/dev_version.sh launcher/src-tauri/tauri.conf.json "$GITHUB_REPOSITORY")}" >> "$GITHUB_OUTPUT"
       # The version the installers carry, for this run's publish (publish_dev_channel below).
       - run: echo "${{ steps.base.outputs.base }}-dev.$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/version.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -103,8 +120,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Three hours for every row: a cold compiler cache can take a build past two hours.
     timeout-minutes: 180
+    # actions: read, for a stable release's download of the dev release's games.
+    permissions:
+      contents: read
+      actions: read
     env:
       NAME: ${{ matrix.name }}
+      # A stable release (workflow_call): empty in every other run.
+      STABLE_VERSION: ${{ inputs.stable_version }}
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       # python-build-standalone, a fixed release, each archive checked against its SHA-256.
       PYTHON_RELEASE: "20261009"
@@ -196,16 +219,21 @@ jobs:
       run:
         shell: bash
     steps:
+      # A stable release builds the dev release's commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/decomp-sources
+          ref: ${{ inputs.dev_sha }}
+      # The games' sources: not for a stable release, which takes the games built.
+      - if: ${{ !inputs.stable_version }}
+        uses: ./.github/actions/decomp-sources
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       # Each key's prefix is no other job's: "linux-" was the start of "linux-arm64-" too, and the
       # x86 build restored the ARM one's configuration (its Python) and objects.
-      - uses: ./.github/actions/compiler-cache
+      - if: ${{ !inputs.stable_version }}
+        uses: ./.github/actions/compiler-cache
         with:
           key: ${{ matrix.name }}-game
           max-size: 1G
@@ -220,6 +248,7 @@ jobs:
       # Only restored here: the end of the job saves it, or in a merge queue hands it on to
       # develop (cache-out), whose caches the next dev release and a tag's build read.
       - id: port-cache
+        if: ${{ !inputs.stable_version }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: &port-cache-paths |
@@ -293,7 +322,7 @@ jobs:
       # MoltenVK: the Vulkan renderer's driver on macOS, carried in each game's application bundle
       # (port/cmake/MacApp.cmake).
       - name: Ninja and MoltenVK (macOS)
-        if: matrix.name == 'macos'
+        if: matrix.name == 'macos' && !inputs.stable_version
         uses: ./.github/actions/macos-vulkan
 
       - name: Clang (Windows)
@@ -338,7 +367,7 @@ jobs:
       # Its own limit, under the job's: a build that runs too long fails here, and the steps
       # that save what it compiled still run.
       - name: Build the game
-        if: matrix.name != 'android'
+        if: matrix.name != 'android' && !inputs.stable_version
         timeout-minutes: 150
         run: |
           # Going Commando's three discs are built here too, whole: their code is all C, so the copy
@@ -353,7 +382,7 @@ jobs:
           }
 
       - name: A Python for the tools
-        if: matrix.name != 'android'
+        if: matrix.name != 'android' && !inputs.stable_version
         run: |
           file="cpython-${PYTHON_VERSION}+${PYTHON_RELEASE}-${PYTHON}-install_only_stripped.tar.gz"
           curl -sSfL --retry 5 --retry-delay 5 -o "$RUNNER_TEMP/python.tar.gz" \
@@ -367,7 +396,7 @@ jobs:
           cd "$RUNNER_TEMP" && mkdir -p python && tar -xzf python.tar.gz -C python
 
       - name: Put the copy together and try it
-        if: matrix.name != 'android'
+        if: matrix.name != 'android' && !inputs.stable_version
         run: |
           python tools/bundle_standalone.py "$COPY" --game-build port/build/standalone \
             --python "$RUNNER_TEMP/python/python"
@@ -442,7 +471,7 @@ jobs:
 
       # The libraries, SDL's Java and the carried copy, in the launcher's Android project.
       - name: Build the game, the libraries and the copy (Android)
-        if: matrix.name == 'android'
+        if: matrix.name == 'android' && !inputs.stable_version
         timeout-minutes: 150
         run: |
           python tools/build_android.py --no-apk || {
@@ -461,6 +490,40 @@ jobs:
             echo "$lib:"; "$llvm/llvm-readelf" -d "launcher/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/$lib" | grep NEEDED
           done
           echo "::endgroup::"
+
+      # A dev release keeps each system's games for a stable release, which carries them as they
+      # are (stable-release.yml). In a tar: it keeps the programs' modes and links.
+      - name: Keep the games for a stable release
+        if: github.event_name == 'merge_group'
+        run: |
+          paths=("$COPY")
+          if [ "$NAME" = android ]; then
+            app=launcher/src-tauri/gen/android/app/src/main
+            paths=("$app/jniLibs" "$app/sdl-java" "$app/assets/openrac.zip")
+          fi
+          python tools/release_copy.py pack --commit "$GITHUB_SHA" --system "$NAME" \
+            "$RUNNER_TEMP/openrac-copy.tar" "${paths[@]}"
+      - if: github.event_name == 'merge_group'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openrac-copy-${{ matrix.name }}
+          path: ${{ runner.temp }}/openrac-copy.tar
+          retention-days: 30
+          if-no-files-found: error
+
+      # A stable release: the dev release's games, every file checked against its hash.
+      - if: inputs.stable_version
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openrac-copy-${{ matrix.name }}
+          path: ${{ runner.temp }}/copy
+          run-id: ${{ inputs.dev_run }}
+          github-token: ${{ github.token }}
+      - name: The dev release's games
+        if: inputs.stable_version
+        env:
+          DEV_SHA: ${{ inputs.dev_sha }}
+        run: python tools/release_copy.py unpack --commit "$DEV_SHA" --system "$NAME" "$RUNNER_TEMP/copy/openrac-copy.tar"
 
       # The cache keeps target/, and with it the installers of the last version: without this a
       # release carried 0.2.0's files beside 0.3.0's.
@@ -482,6 +545,7 @@ jobs:
           OPENRAC_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           TAURI: ${{ matrix.tauri }}
           UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          DEV_RUN_NUMBER: ${{ inputs.dev_run_number }}
         run: |
           create_updater=false
           if [ -n "$RAW_KEY" ]; then
@@ -497,15 +561,19 @@ jobs:
             create_updater=true
           fi
           # The launcher looks for its updates where it was built: this repository's releases, a
-          # fork's in a fork. A tag's build reads the latest release; a build of a branch is
+          # fork's in a fork. A stable release's build reads the latest release; a build of a branch is
           # X.Y.Z-dev.<run> and reads that branch's rolling release (launcher-dev-<branch>, the
           # publish_dev_channel job), so each build of a branch updates the last. The desktop packages keep
           # X.Y.Z (an MSI takes no "-dev", RPM no "-"): the run goes into the program instead
           # (OPENRAC_LAUNCHER_BUILD), which its updater compares with.
-          base=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          version=$base
           endpoint="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json"
-          if [[ "$GITHUB_REF" != refs/tags/launcher-v* ]]; then
+          if [ -n "$STABLE_VERSION" ]; then
+            # A stable release: its version in the launcher's four files too, in this checkout only
+            # (the launcher tells the games Cargo's).
+            python ../tools/launcher_version.py "$STABLE_VERSION"
+            base=$STABLE_VERSION
+            version=$base
+          else
             # Newer than any release, also when master was not raised after one (scripts/dev_version.sh).
             base="${{ needs.version.outputs.base }}"
             version=$base
@@ -531,8 +599,9 @@ jobs:
           process.stdout.write(JSON.stringify(c));')
           echo "updates: $version from $endpoint"
           # Every build a version code of its own, above any version's own (Tauri's major*10^6 +
-          # minor*10^3 + patch): a home screen takes a new icon only from a new version code.
-          export OPENRAC_ANDROID_VERSION_CODE=$((1000000000 + GITHUB_RUN_NUMBER))
+          # minor*10^3 + patch): a home screen takes a new icon only from a new version code. A
+          # stable release's is its dev release's: higher than every earlier release's.
+          export OPENRAC_ANDROID_VERSION_CODE=$((1000000000 + ${DEV_RUN_NUMBER:-$GITHUB_RUN_NUMBER}))
           # The launcher's library without debug information (a debug build has it otherwise); Gradle
           # strips the others (app/build.gradle.kts).
           if [ "$NAME" = android ]; then
@@ -626,6 +695,11 @@ jobs:
           fi
           rm -f "$RUNNER_TEMP/updater.key" "$RUNNER_TEMP/openrac.jks"
 
+      # A stable release: the launcher's build changed none of the dev release's games.
+      - name: The games are still the dev release's
+        if: inputs.stable_version
+        run: python tools/release_copy.py verify "$RUNNER_TEMP/copy/openrac-copy.tar"
+
       # The keys written for the build go with it, whatever happened to the build.
       - name: Forget the keys
         if: always()
@@ -638,14 +712,14 @@ jobs:
           if-no-files-found: error
 
       # What compiled before a failure still saves the next run the time.
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && !inputs.stable_version }}
         uses: ./.github/actions/compiler-cache/save
       # Cargo's cache, only after a whole build (a failed one could leave an empty target/).
       - uses: ./.github/actions/launcher-toolchain/save
       # The caches restored above, when this run made new ones: saved on a branch, handed on to
       # develop in a merge queue (cache-out), never on a pull request or a tag (no later run reads
       # them). Only after a whole build: a half-made translation would be restored as complete.
-      - if: steps.port-cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group' && github.event_name != 'pull_request' && github.ref_type != 'tag'
+      - if: steps.port-cache.outputs.cache-hit != 'true' && !inputs.stable_version && github.event_name != 'merge_group' && github.event_name != 'pull_request' && github.ref_type != 'tag'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *port-cache-paths
@@ -695,16 +769,17 @@ jobs:
     name: publish_dev_channel
     # In master's queue it always runs, so that a failed build fails it (a skipped check would pass).
     if: >-
-      ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/')
+      ${{ !cancelled() && !inputs.stable_version
       && (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/master'
           || github.event_name != 'merge_group' && needs.installer.result != 'skipped') }}
     needs: [version, installer]
     runs-on: ubuntu-26.04
     # The queue waits here for its checks (the games), which can take as long as the builds.
     timeout-minutes: 240
+    # actions: write, to delete older dev releases' games.
     permissions:
       contents: write
-      actions: read
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -793,61 +868,26 @@ jobs:
           done
           gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$channel" -f sha="$GITHUB_SHA" -F force=true > /dev/null
           gh release edit "$channel" --prerelease --title "$title" --notes "$notes"
-
-  # A tag `launcher-v*`: the installers of all the builds on a draft
-  # release. Nothing is published until someone publishes the draft.
-  release_draft:
-    name: release_draft
-    if: startsWith(github.ref, 'refs/tags/launcher-v')
-    needs: installer
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: openrac-launcher-*
-          path: installers
-          merge-multiple: true
-      - name: Generate updater manifest
-        env:
-          TAG: ${{ github.ref_name }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # latest.json takes its version from the tag, the launchers from tauri.conf.json: when they
-          # differ, every launcher sees an update that never brings it to the tag's version.
-          conf=$(node -p "require('./launcher/src-tauri/tauri.conf.json').version")
-          if [ "${TAG#launcher-v}" != "$conf" ]; then
-            echo "::error::the tag $TAG does not match tauri.conf.json's version $conf"
-            exit 1
-          fi
-          python3 tools/updater_manifest.py installers --tag "$TAG" --repo "$GH_REPO" --output installers/latest.json
-      - name: Draft release
+      # The games of the last two dev releases stay, for a stable release (this one's, and the one
+      # before for a stable release that started before this one ended); older ones go. Never
+      # fails the queue: they also go by themselves after 30 days.
+      - name: Only the last two dev releases' games
+        if: github.event_name == 'merge_group' && steps.source.outputs.skip != 'true'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
         run: |
-          # The installers' names have spaces in them: an array, not a word list.
-          mapfile -d '' files < <(find installers -type f -print0 | sort -z)
-          echo "::group::${#files[@]} files"; printf '%s\n' "${files[@]}"; echo "::endgroup::"
-          # The release's text is its notes (launcher/release-notes/X.Y.Z.md), which the launcher's
-          # update prompt shows, then the commit the installers were built from.
-          notes="$RUNNER_TEMP/notes.md"
-          version_notes="launcher/release-notes/${TAG#launcher-v}.md"
-          if [ -f "$version_notes" ]; then
-            { cat "$version_notes"; printf '\n---\n\n'; } > "$notes"
-          else
-            echo "::warning::no $version_notes: the release says only what it was built from"
-            : > "$notes"
-          fi
-          echo "Installers built by the launcher workflow from $GITHUB_SHA." >> "$notes"
-          gh release create "$TAG" --draft --title "v${TAG#launcher-v}" \
-            --notes-file "$notes" "${files[@]}"
+          for system in windows linux linux-arm64 macos android; do
+            # Newest first; every artifact of the third newest run and older goes.
+            gh api "repos/$GH_REPO/actions/artifacts?name=openrac-copy-$system&per_page=100" \
+              -q '.artifacts | sort_by(.created_at) | reverse | .[] | "\(.id) \(.workflow_run.id)"' |
+              awk '!($2 in runs) { runs[$2]; n++ } n > 2 { print $1 }' |
+              while read -r id; do
+                gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id"
+                echo "deleted openrac-copy-$system artifact $id"
+              done
+          done
 
   # Each system's caches, handed on to develop (cache-handoff.yml, started on develop), where the
   # next dev release and a tag's build read them. Also after a failure or a cancel: what compiled

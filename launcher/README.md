@@ -297,7 +297,8 @@ which games are set up and what a job prints (`src/lib/mock.ts`). Add
 
 GitHub builds installers for Windows, Linux and macOS on every change to
 `launcher/`, on `master` and on pull requests. They are the run's artifacts
-under Actions. A `launcher-v<version>` tag also puts them on a draft release.
+under Actions. A stable release puts them on a release
+([RELEASING.md](docs/RELEASING.md)).
 The installers are not signed
 ([launcher.yml](../.github/workflows/launcher.yml)).
 
