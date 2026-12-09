@@ -772,7 +772,7 @@ bool load(GetProcAddress get, std::string& missing) {
     state().loaded = missing.empty();
 
     // Install the state cache on native OpenGL and ES contexts; Vulkan tracks its own state.
-    if (state().loaded && !is_vulkan) {
+    if (state().loaded && !is_vulkan()) {
         install_state_cache();
     } else {
         g_cache.reset();
