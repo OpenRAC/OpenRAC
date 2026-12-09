@@ -4,7 +4,6 @@
 #include "game/common/frontend/photo_capture.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -36,18 +35,14 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
     renderer::ui::photo_look::apply_to(g_copy.id(), width, height, 0, 0, width, height, shot.look);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
     renderer::read_colour(g_copy.id(), width, height, pixels);
-    // The crop: the bars cut off, OpenGL's rows turned top first.
-    const auto edge = [](float share, int size) {
-        return std::clamp(static_cast<int>(std::lround(share * static_cast<float>(size))), 0, size);
-    };
-    const int left = edge(shot.bars[0], width);
-    const int right = width - edge(shot.bars[1], width);
-    const int top = edge(shot.bars[2], height);
-    const int bottom = height - edge(shot.bars[3], height);
+    // The photo: its size from the frame's middle (never more than the frame), OpenGL's rows
+    // turned top first.
     PhotoCapture capture;
     capture.serial = shot.serial;
-    capture.width = std::max(1, right - left);
-    capture.height = std::max(1, bottom - top);
+    capture.width = std::clamp(shot.size[0], 1, width);
+    capture.height = std::clamp(shot.size[1], 1, height);
+    const int left = (width - capture.width) / 2;
+    const int top = (height - capture.height) / 2;
     capture.rgba.resize(static_cast<std::size_t>(capture.width) * capture.height * 4);
     // Each kept row, from the top: GL's row `height - 1 - y`.
     for (int y = 0; y < capture.height; ++y) {

@@ -26,6 +26,7 @@ constexpr int kUnsignedSampler2DArray = 0x8DD7;
 constexpr int kUnsignedSamplerBuffer = 0x8DD8;
 
 bool sampler_kind(int type, SamplerKind& kind) {
+    // GL sampler type values map to the sampler kinds the renderer binds.
     switch (type) {
         case kSampler2D:
         case kIntSampler2D:
@@ -54,6 +55,7 @@ bool sampler_kind(int type, SamplerKind& kind) {
 
 // Bytes of one element of a non-opaque uniform type, for an array's std140 stride.
 int element_bytes(int type) {
+    // GL type values of the non-opaque uniform types the shaders use.
     switch (type) {
         case 0x8B5C:
             return 64;  // mat4
@@ -80,9 +82,11 @@ int element_bytes(int type) {
 
 // Retains named storage blocks and their read-only qualifiers.
 void reflect_storage(glslang::TProgram& program, CompiledProgram& out) {
+    // Keep every storage block with its binding.
     for (int i = 0; i < program.getNumBufferBlocks(); ++i) {
         const auto& b = program.getBufferBlock(i);
         const auto* type = b.getType();
+
         out.storage.push_back(
             {b.name, b.getBinding(), b.size, type && type->getQualifier().isReadOnly()}
         );
@@ -93,15 +97,18 @@ void reflect_storage(glslang::TProgram& program, CompiledProgram& out) {
 int reflect_blocks(glslang::TProgram& program, CompiledProgram& out) {
     int default_index = -1;
 
+    // Keep every uniform block's binding; one of them is GL's default block.
     for (int i = 0; i < program.getNumUniformBlocks(); ++i) {
         const glslang::TObjectReflection& b = program.getUniformBlock(i);
 
+        // Loose uniforms live in this block, so its index is returned.
         if (b.name == "gl_DefaultUniformBlock") {
             default_index = i;
             out.default_binding = b.getBinding();
             out.default_size = b.size;
         } else {
-            std::string name = b.name;
+            const std::string name = b.name;
+
             out.blocks.push_back(ProgramBlock{name, b.getBinding(), b.size});
         }
     }
@@ -111,11 +118,14 @@ int reflect_blocks(glslang::TProgram& program, CompiledProgram& out) {
 
 // Retains sampler locations and the original std140 offsets of loose uniforms.
 void reflect_uniforms(glslang::TProgram& program, CompiledProgram& out, int default_index) {
+    // Each reflected uniform is either a sampler or a loose uniform of the default block.
     for (int i = 0; i < program.getNumUniformVariables(); ++i) {
         const glslang::TObjectReflection& u = program.getUniform(i);
         ProgramUniform pu;
+
         pu.name = u.name;
 
+        // An array is reported as `name[0]`; keep the bare name.
         if (const auto bracket = pu.name.find('['); bracket != std::string::npos) {
             pu.name.resize(bracket);
         }
@@ -123,16 +133,19 @@ void reflect_uniforms(glslang::TProgram& program, CompiledProgram& out, int defa
         pu.gl_type = static_cast<std::uint32_t>(u.glDefineType);
         pu.array_size = u.size > 0 ? u.size : 1;
 
+        // Samplers carry a binding; other uniforms carry an offset in the default block.
         if (sampler_kind(u.glDefineType, pu.kind)) {
             pu.sampler = true;
             pu.binding = u.getBinding();
         } else {
+            // Only the default block's uniforms are kept here.
             if (u.index != default_index || default_index < 0) {
                 continue;  // a member of a named block: read through the block's buffer
             }
 
             pu.offset = u.offset;
             const int bytes = element_bytes(u.glDefineType);
+
             pu.array_stride = u.arrayStride > 0 ? u.arrayStride : (bytes + 15) / 16 * 16;
         }
 
@@ -142,12 +155,14 @@ void reflect_uniforms(glslang::TProgram& program, CompiledProgram& out, int defa
 
 // Expands matrix inputs into the per-column locations consumed by GL vertex arrays.
 void reflect_attributes(glslang::TProgram& program, CompiledProgram& out) {
+    // Each vertex input becomes one attribute per location.
     for (int i = 0; i < program.getNumPipeInputs(); ++i) {
         const glslang::TObjectReflection& a = program.getPipeInput(i);
         // A matrix takes a location for each column, as GL's attributes do.
         int columns = 1;
         std::uint32_t type = static_cast<std::uint32_t>(a.glDefineType);
 
+        // Matrix types take one location per column, each a vector of the column type.
         switch (type) {
             case 0x8B5C:
                 columns = 4;
@@ -167,6 +182,7 @@ void reflect_attributes(glslang::TProgram& program, CompiledProgram& out) {
 
         const int location = static_cast<int>(a.layoutLocation());
 
+        // Add one attribute for each location the input takes.
         for (int c = 0; c < columns; ++c) {
             out.attributes.push_back({a.name, location + c, type});
         }
@@ -177,8 +193,10 @@ void reflect_attributes(glslang::TProgram& program, CompiledProgram& out) {
 void reflect_program(glslang::TProgram& program, CompiledProgram& out, EShLanguage stage) {
     reflect_storage(program, out);
     const int default_index = reflect_blocks(program, out);
+
     reflect_uniforms(program, out, default_index);
 
+    // Only the vertex stage has attribute inputs.
     if (stage == EShLangVertex) {
         reflect_attributes(program, out);
     }

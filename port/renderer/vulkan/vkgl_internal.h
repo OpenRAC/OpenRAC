@@ -52,11 +52,14 @@
 #include "renderer/vulkan/vkgl.h"
 #include "renderer/world/gl_world.h"
 
+// NOLINTNEXTLINE(readability-identifier-naming): VMA's own switch
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
+// NOLINTNEXTLINE(readability-identifier-naming): VMA's own switch
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
 #include <vk_mem_alloc.h>
 
 namespace openrac::vkgl::detail {
+// The batched surface draws (graph/surface_batch.h).
 class SurfaceBatch;
 
 // The names of renderer/gl/gl.h this header uses (a header has no `using namespace`).
@@ -89,6 +92,8 @@ inline constexpr int kUnits = 32;
 inline constexpr int kAttributes = 16;
 inline constexpr int kUniformBindings = 16;
 inline constexpr VkDeviceSize kChunk = 8u << 20;
+// The size of a frame slot's bulk texture staging buffer, and the upload past which a
+// BulkTextureUpload batches.
 inline constexpr VkDeviceSize kBulkTextureBatchBytes = 16u << 20;
 // A frame slot's timestamp queries; the last two time the whole frame (Frame::frame_timing).
 inline constexpr std::uint32_t kTimestamps = 512;
@@ -128,10 +133,10 @@ inline constexpr GLenum kGlStaticCopy = 0x88E6;
 // A buffer and its memory, mapped when the host writes it: a piece of a frame's ring, or a page
 // of GPU-driven or material data. Plain data: whoever made it destroys it.
 struct Chunk {
-    VkBuffer buffer = VK_NULL_HANDLE;
-    VmaAllocation allocation = nullptr;
-    std::uint8_t* mapped = nullptr;
-    VkDeviceSize size = 0;
+    VkBuffer buffer = VK_NULL_HANDLE;    // The buffer.
+    VmaAllocation allocation = nullptr;  // Its memory.
+    std::uint8_t* mapped = nullptr;      // The host's view of it, or null when not mapped.
+    VkDeviceSize size = 0;               // Its size in bytes.
 };
 
 // Bounded, fence-owned pages. Growing a frame adds a page rather than moving
@@ -151,20 +156,25 @@ inline constexpr unsigned kMaterialBytes = kMaterialWords * sizeof(std::uint32_t
 template <class T, std::size_t N>
 class MaterialIndex {
 public:
+    // The words that make one entry.
     using Key = std::array<T, N>;
 
+    // Forgets every entry and keeps the capacity.
     void clear() {
         m_entries.clear();
         std::ranges::fill(m_slots, 0u);
     }
 
+    // Hashes two 32-bit words per step when `packed`; set only while the index is empty.
     void set_packed_hash(bool packed) {
         assert(m_entries.empty());
         m_packed_hash = packed;
     }
 
+    // Returns the number of entries.
     [[nodiscard]] std::size_t size() const { return m_entries.size(); }
 
+    // True when `key` has an entry.
     [[nodiscard]] bool contains(const Key& key) const {
         return !m_entries.empty() && m_slots[slot_for(key, hash_key(key))] != 0;
     }
@@ -172,96 +182,130 @@ public:
     // Returns the index, plus whether its GPU record or descriptor needs to be written.
     std::pair<unsigned, bool> intern(const Key& key) {
         const auto hash = hash_key(key);
+
+        // The probe table is made on first use, at a power-of-two size.
         if (m_slots.empty()) {
             m_slots.resize(16);
         }
+
         auto slot = slot_for(key, hash);
+
+        // A filled slot means the probe stopped on this key, so it is already interned.
         if (m_slots[slot] != 0) {
             return {m_slots[slot] - 1, false};
         }
+
+        // The table doubles when half full, which keeps the probe runs short.
         if (m_entries.size() == m_slots.size() / 2) {
             grow();
             slot = slot_for(key, hash);
         }
 
         const auto index = static_cast<unsigned>(m_entries.size());
+
         m_entries.push_back({key, hash});
         m_slots[slot] = index + 1;
+
         return {index, true};
     }
 
 private:
+    // One entry: its key and the key's hash.
     struct Entry {
-        Key key;
-        std::size_t hash;
+        Key key;           // The key.
+        std::size_t hash;  // Its hash_key.
     };
 
-    std::size_t hash_key(const Key& key) const {
+    // Returns the FNV-1a hash of `key`, its high bits folded into the low ones.
+    [[nodiscard]] std::size_t hash_key(const Key& key) const {
         std::uint64_t hash = 1469598103934665603ull;
+
+        // Four-byte keys of an even length can be hashed two words at a time.
         if constexpr (sizeof(T) == 4 && N % 2 == 0) {
+            // Packed hashing is chosen per index by set_packed_hash.
             if (m_packed_hash) {
+                // Two 32-bit words make one 64-bit value per FNV-1a step.
                 for (std::size_t word = 0; word < N; word += 2) {
                     const auto pair =
                         std::uint64_t(key[word]) | (std::uint64_t(key[word + 1]) << 32);
                     hash = (hash ^ pair) * 1099511628211ull;
                 }
+
                 return static_cast<std::size_t>(hash ^ (hash >> 32));
             }
         }
+
+        // One FNV-1a step per key value.
         for (auto value : key) {
             hash = (hash ^ std::uint64_t(value)) * 1099511628211ull;
         }
+
         // Fold the high bits into the bucket index, including for aligned Vulkan handles.
         return static_cast<std::size_t>(hash ^ (hash >> 32));
     }
 
-    std::size_t slot_for(const Key& key, std::size_t hash) const {
+    // Returns the slot of `key`: the one that holds it, or the empty one where it would go.
+    [[nodiscard]] std::size_t slot_for(const Key& key, std::size_t hash) const {
         const auto mask = m_slots.size() - 1;
         auto slot = hash & mask;
+
+        // Linear probing: walk on until an empty slot or the key's own slot.
         while (const auto stored = m_slots[slot]) {
             const auto& entry = m_entries[stored - 1];
+
+            // The stored hash is compared first, so most keys are rejected without a full compare.
             if (entry.hash == hash && entry.key == key) {
                 break;
             }
+
             slot = (slot + 1) & mask;
         }
+
         return slot;
     }
 
+    // Doubles the probe table and places every entry again.
     void grow() {
         m_slots.resize(m_slots.size() * 2);
         std::ranges::fill(m_slots, 0u);
+
+        // Every entry is placed again, since its slot depends on the table size.
         for (unsigned index = 0; index < m_entries.size(); ++index) {
             const auto& entry = m_entries[index];
+
             m_slots[slot_for(entry.key, entry.hash)] = index + 1;
         }
     }
 
+    // The entries in first-seen order; the index of each is its position.
     std::vector<Entry> m_entries;
     std::vector<unsigned> m_slots;  // Zero for empty, otherwise the entry index plus one.
-    bool m_packed_hash = false;
+    bool m_packed_hash = false;     // True when the key hashes two words per step.
 };
 
 // One page of the native material path: the material records and texture slots of up to
 // kMaterialDraws draws, their buffer and the descriptor set that binds them.
 struct MaterialPage {
-    Chunk data;
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    MaterialIndex<std::uint64_t, 2> textures;
-    MaterialIndex<std::uint32_t, kMaterialWords> materials;
-    unsigned draws = 0;
+    Chunk data;                                              // The records' buffer.
+    VkDescriptorPool pool = VK_NULL_HANDLE;                  // The pool `set` comes from.
+    VkDescriptorSet set = VK_NULL_HANDLE;                    // The set that binds the page.
+    MaterialIndex<std::uint64_t, 2> textures;                // The page's texture slots.
+    MaterialIndex<std::uint32_t, kMaterialWords> materials;  // The page's material records.
+    unsigned draws = 0;                                      // The draws the page holds.
 };
 
 // One page of GPU-driven instances in a frame: the culling input and output, the indirect
 // arguments and their readback, and the groups and draw commands recorded into it.
 struct GpuPage {
+    // The culling input and output, the indirect arguments and their readback.
     Chunk input, output, arguments, readback;
+    // The group records and the draw commands, four words each.
     std::vector<std::array<std::uint32_t, 4>> groups, commands;
-    std::vector<std::uint32_t> payload;
-    unsigned instances = 0;
-    VkDescriptorSet descriptors = VK_NULL_HANDLE;
+    std::vector<std::uint32_t> payload;            // The views' and instances' words.
+    unsigned instances = 0;                        // The instances in the page.
+    VkDescriptorSet descriptors = VK_NULL_HANDLE;  // The set the culling reads the page by.
 
+    // Returns where the draw commands are in `arguments`: after a word per group.
     [[nodiscard]] renderer::graph::BufferRange indirect_range() const {
         return {
             kGpuPageGroups * sizeof(std::uint32_t),
@@ -272,9 +316,10 @@ struct GpuPage {
 
 // A frame slot's GPU-driven pages, how many this recording used, and its counters' state.
 struct GpuFrame {
-    std::vector<GpuPage> pages;
-    unsigned used = 0;
-    bool counters = false;
+    std::vector<GpuPage> pages;  // The pages, kept for the next use of the slot.
+    unsigned used = 0;           // The pages this recording used.
+    bool counters = false;       // True when stats were on as this slot's culling was recorded.
+    // The recording this slot last held, and the last one whose counters were read.
     std::uint64_t recording = 0, reported = 0;
     // The resident instance buffer this recording's culling reads (GpuResident), null until a
     // batch of it is made; a later upload of another one waits for the next recording.
@@ -320,9 +365,11 @@ struct FixedState {
 // The GPU-driven engine (gpu_draw.inc): the culling pipelines, the indirect draws merged while
 // they share their bindings, and the counters.
 struct GpuEngine {
-    GpuDrawCounters completed;
+    GpuDrawCounters completed;  // The counters of the last recording read back.
+    // Recordings up to this one were made with stats off; their counters are never read.
     std::uint64_t counter_floor = 0;
 
+    // What an indirect draw binds and sets: draws merge while these are equal.
     struct Bindings {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkDescriptorSet descriptors = VK_NULL_HANDLE;
@@ -341,11 +388,14 @@ struct GpuEngine {
         bool operator==(const Bindings&) const = default;
     };
 
+    // The indirect draws merged so far and not yet recorded (gpu_flush_draws): their bindings,
+    // their arguments, the first one's offset, their count and their first material.
     Bindings pending_bindings;
     VkBuffer pending_arguments = VK_NULL_HANDLE;
     renderer::graph::BufferRange pending_argument_range{};
     VkDeviceSize pending_offset = 0;
     unsigned pending_count = 0, pending_material_base = 0;
+    // The culling's layouts and pipelines.
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline compact = VK_NULL_HANDLE, arguments = VK_NULL_HANDLE, summary = VK_NULL_HANDLE;
@@ -359,24 +409,25 @@ struct GpuEngine {
 // semaphore, timestamp queries, descriptor pools, the ring's chunks, the deferred work, and its
 // GPU-driven and material pages. Reused when its fence has signalled.
 struct Frame {
-    GpuFrame gpu;
-    std::vector<MaterialPage> material_pages;
-    unsigned material_pages_used = 0;
+    GpuFrame gpu;                              // The slot's GPU-driven pages.
+    std::vector<MaterialPage> material_pages;  // The slot's material pages.
+    unsigned material_pages_used = 0;          // The material pages this recording used.
 
+    // One timed section of the frame (stats::Scope): its first timestamp query and its state.
     struct Timing {
-        std::uint64_t serial;
-        int section;
-        std::uint32_t first;
-        bool split = false;  // its render pass ended around it (split_for)
+        std::uint64_t serial;  // The stats frame it belongs to.
+        int section;           // The stats section it times.
+        std::uint32_t first;   // Its first timestamp query in `timestamps`.
+        bool split = false;    // its render pass ended around it (split_for)
         bool counted = false;  // its fragments counted in `fragments`, at query first / 2
         bool complete = false, reported = false;
     };
 
-    VkQueryPool timestamps = VK_NULL_HANDLE;
+    VkQueryPool timestamps = VK_NULL_HANDLE;  // kTimestamps queries.
     // Fragment shader invocations of each split timed section (pipelineStatisticsQuery), one
     // query for each pair of timestamps; null where the device cannot count them.
     VkQueryPool fragments = VK_NULL_HANDLE;
-    std::uint32_t timestamp_used = 0;
+    std::uint32_t timestamp_used = 0;  // The queries this recording used.
     // The whole frame's two timestamps, the pool's last two (kFrameTimestamp): written at the start
     // of `upload` and after `main`'s last render pass, for the stats frame `frame_serial`.
     enum class FrameTiming : std::uint8_t {
@@ -385,27 +436,31 @@ struct Frame {
         Ended
     } frame_timing = FrameTiming::None;
     std::uint64_t frame_serial = 0;
-    int active_timing = -1;
-    std::vector<Timing> timings;
+    int active_timing = -1;       // The open entry of `timings`, or -1 for none.
+    std::vector<Timing> timings;  // This recording's timed sections.
+    // The command pool, and the buffer of copies run first and the buffer everything else is in.
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer upload = VK_NULL_HANDLE;
     VkCommandBuffer main = VK_NULL_HANDLE;
     VkCommandBuffer present = VK_NULL_HANDLE;  // The copy to the screen's (present_cmd), if made.
-    VkFence fence = VK_NULL_HANDLE;
-    VkSemaphore acquired = VK_NULL_HANDLE;
-    std::vector<VkDescriptorPool> pools;
-    std::size_t pool_at = 0;
+    VkFence fence = VK_NULL_HANDLE;            // Signalled when the slot's submission is done.
+    VkSemaphore acquired = VK_NULL_HANDLE;     // Signalled when the swapchain image is acquired.
+    std::vector<VkDescriptorPool> pools;       // The slot's descriptor pools.
+    std::size_t pool_at = 0;                   // The pool sets are taken from now.
 
+    // A chunk of the ring, with how far this recording filled it and how many resets in a row
+    // found it idle (reset_upload_ring frees it after enough).
     struct UploadChunk : Chunk {
-        VkDeviceSize high_water = 0;
-        unsigned idle_reuses = 0;
+        VkDeviceSize high_water = 0;  // The bytes this recording used.
+        unsigned idle_reuses = 0;     // The resets in a row that found it idle.
     };
 
-    std::vector<UploadChunk> chunks;
-    Chunk bulk_texture_staging;
-    VkDeviceSize bulk_texture_used = 0;
-    std::size_t chunk_at = 0;
-    VkDeviceSize chunk_used = 0;
+    std::vector<UploadChunk> chunks;     // The ring's chunks.
+    Chunk bulk_texture_staging;          // The bulk staging buffer (texture_staging), once made.
+    VkDeviceSize bulk_texture_used = 0;  // The bytes of it this batch used.
+    std::size_t chunk_at = 0;            // The chunk the ring takes from now.
+    VkDeviceSize chunk_used = 0;         // The bytes of that chunk used.
+    // The resources the slot owns until its fence (or idle) shows its work done.
     renderer::graph::SubmissionLifetime lifetime;
     bool submitted = false;  // the fence will be signalled
     // Secondary command buffers the passes of attachment-discard are recorded into, from `pool`;
@@ -455,31 +510,31 @@ using ImagePtr = std::shared_ptr<Image>;
 
 // GL's sampler parameters for a texture or a sampler object.
 struct SamplerParams {
-    GLenum min = GL_NEAREST;
-    GLenum mag = GL_LINEAR;
-    GLenum wrap_s = GL_REPEAT;
-    GLenum wrap_t = GL_REPEAT;
-    float anisotropy = 1.0f;
-    float lod_bias = 0.0f;  // set_texture_lod_bias's, on mipmapped textures only
+    GLenum min = GL_NEAREST;    // GL_TEXTURE_MIN_FILTER
+    GLenum mag = GL_LINEAR;     // GL_TEXTURE_MAG_FILTER
+    GLenum wrap_s = GL_REPEAT;  // GL_TEXTURE_WRAP_S
+    GLenum wrap_t = GL_REPEAT;  // GL_TEXTURE_WRAP_T
+    float anisotropy = 1.0f;    // GL_TEXTURE_MAX_ANISOTROPY
+    float lod_bias = 0.0f;      // set_texture_lod_bias's, on mipmapped textures only
     bool operator==(const SamplerParams&) const = default;
 };
 
 // A GL texture: its image and format, sampler parameters and levels, or a buffer texture's
 // buffer and format.
 struct Texture {
-    GLenum target = 0;
-    ImagePtr image;
-    GLenum internal = 0;
+    GLenum target = 0;    // The target it was first bound to.
+    ImagePtr image;       // The image; null for a buffer texture or before its storage.
+    GLenum internal = 0;  // Its GL internal format.
     SamplerParams params{kGlNearestMipmapLinear, GL_LINEAR};  // GL's defaults
-    int base_level = 0;
-    int max_level = 1000;
+    int base_level = 0;                                       // GL_TEXTURE_BASE_LEVEL
+    int max_level = 1000;                                     // GL_TEXTURE_MAX_LEVEL, GL's default
     GLuint buffer = 0;  // a buffer texture's buffer and format
     GLenum buffer_format = 0;
 };
 
 // A GL renderbuffer: its image.
 struct Renderbuffer {
-    ImagePtr image;
+    ImagePtr image;  // The image its storage call made.
 };
 
 // A GL buffer: the data as GL was given it, the version that changes with each write, where that
@@ -500,66 +555,71 @@ struct Buffer {
     bool mirror_freed = false;  // `data` was let go; `own` holds this version.
     std::uint8_t* staged = nullptr;      // The staging copy that fills `own`, while it is alive.
     std::uint64_t staged_recording = 0;  // The recording whose `upload` copies `staged` into `own`.
-    std::uint64_t version = 1;
-    std::uint64_t changed_frame = 0;
+    std::uint64_t version = 1;           // Changes with each write.
+    std::uint64_t changed_frame = 0;     // The frame of the last write.
     // Where this version is on the GPU: a frame's ring (valid during that recording), or a copy
     // of its own once it stays the same.
-    VkBuffer gpu = VK_NULL_HANDLE;
-    VkDeviceSize gpu_offset = 0;
-    std::uint64_t gpu_version = 0;
-    std::uint64_t gpu_frame = 0;
-    VkBuffer own = VK_NULL_HANDLE;
-    VmaAllocation own_allocation = nullptr;
-    std::uint64_t own_version = 0;
+    VkBuffer gpu = VK_NULL_HANDLE;           // The buffer this version is in.
+    VkDeviceSize gpu_offset = 0;             // Its offset in `gpu`.
+    std::uint64_t gpu_version = 0;           // The version `gpu` holds.
+    std::uint64_t gpu_frame = 0;             // The frame `gpu` was written in.
+    VkBuffer own = VK_NULL_HANDLE;           // The copy of its own, once made.
+    VmaAllocation own_allocation = nullptr;  // The memory of `own`.
+    std::uint64_t own_version = 0;           // The version `own` holds.
     std::uint8_t* own_mapped = nullptr;  // Where the host sees `own`; null in device-only memory.
 
+    // A texel view made of the buffer: its format, the buffer and offset it views, and the view.
     struct View {
-        VkFormat format;
-        VkBuffer buffer;
-        VkDeviceSize offset;
-        VkBufferView view;
+        VkFormat format;      // The texel format.
+        VkBuffer buffer;      // The buffer viewed.
+        VkDeviceSize offset;  // Where the view starts in it.
+        VkBufferView view;    // The view.
     };
 
-    std::vector<View> views;
-    std::uint64_t views_frame = 0;
+    std::vector<View> views;        // The texel views made this frame.
+    std::uint64_t views_frame = 0;  // The frame `views` were made in; older ones are let go.
 };
 
 // One vertex attribute of a vertex array, as glVertexAttribPointer set it.
 struct Attribute {
-    bool enabled = false;
-    GLint size = 4;
-    GLenum type = GL_FLOAT;
-    bool normalized = false;
-    bool integer = false;
+    bool enabled = false;     // glEnableVertexAttribArray
+    GLint size = 4;           // Components per vertex.
+    GLenum type = GL_FLOAT;   // The components' type.
+    bool normalized = false;  // Integers read as 0..1 or -1..1.
+    bool integer = false;     // Set by glVertexAttribIPointer: read as integers.
     // vertex_format() of the four above, worked out when they are set rather than at every draw.
     VkFormat format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    GLsizei stride = 0;
-    std::uintptr_t offset = 0;
-    GLuint buffer = 0;
-    GLuint divisor = 0;
+    GLsizei stride = 0;         // Bytes between vertices; 0 for tightly packed.
+    std::uintptr_t offset = 0;  // Where the first vertex is in `buffer`.
+    GLuint buffer = 0;          // The array buffer bound when it was set.
+    GLuint divisor = 0;         // glVertexAttribDivisor: 0 per vertex, else per instance.
 };
 
 // A GL vertex array: its attributes and its element buffer.
 struct VertexArray {
-    std::array<Attribute, kAttributes> attributes{};
-    GLuint elements = 0;
+    std::array<Attribute, kAttributes> attributes{};  // The attributes by location.
+    GLuint elements = 0;                              // The element (index) buffer.
 };
 
 // A GL shader: its type and source, and whether it compiled with what log.
 struct Shader {
-    GLenum type = 0;
-    std::string source;
-    bool compiled = false;
-    std::string log;
+    GLenum type = 0;        // The shader type glCreateShader was given.
+    std::string source;     // The GLSL as glShaderSource gave it.
+    bool compiled = false;  // GL_COMPILE_STATUS
+    std::string log;        // The compile log.
 };
 
 // A hash of a descriptor set's key (the resources it binds), for Program::descriptor_sets.
 struct DescriptorKeyHash {
+    // Returns the hash of `key`.
     std::size_t operator()(const std::vector<std::uint64_t>& key) const {
         std::size_t hash = 0;
+
+        // Each value is mixed into the hash in order (the boost hash_combine form).
         for (auto value : key) {
             hash ^= std::hash<std::uint64_t>{}(value) + 0x9e3779b9u + (hash << 6) + (hash >> 2);
         }
+
         return hash;
     }
 };
@@ -571,6 +631,7 @@ inline bool reuse_uniforms() {
         "OPENRAC_VK_UNIFORM_REUSE_OFF",
         "Profiling reference: upload repeated uniforms and recreate descriptors"
     );
+
     return !off;
 }
 
@@ -611,47 +672,52 @@ struct DescriptorCache {
 
 // A range of a buffer on the GPU that a draw binds.
 struct BufferRef {
-    VkBuffer buffer = VK_NULL_HANDLE;
-    VkDeviceSize offset = 0;
-    VkDeviceSize size = 0;
+    VkBuffer buffer = VK_NULL_HANDLE;  // The buffer.
+    VkDeviceSize offset = 0;           // Where the range starts.
+    VkDeviceSize size = 0;             // Its bytes.
 };
 
+// The ranges of an imported buffer already made visible to reads in this recording, and the
+// stages each is visible to, so a later read of them needs no barrier of its own.
 struct BufferReadVisibility {
+    // One range and the stages that may read it.
     struct Range {
-        renderer::graph::BufferRange bytes;
-        renderer::graph::Stage stages;
+        renderer::graph::BufferRange bytes;  // The bytes.
+        renderer::graph::Stage stages;       // The stages they are visible to.
     };
 
     // Excess fragmentation can fall back to recording a barrier.
     std::array<Range, 8> ranges{};
-    unsigned count = 0;
-    std::uint64_t recording = 0;
+    unsigned count = 0;           // The ranges in use.
+    std::uint64_t recording = 0;  // The recording they hold for; another clears them.
 };
 
 // What a sampler uniform reads now: its image (null for a buffer texture) and the descriptor.
 struct Sampled {
-    Image* image = nullptr;
-    VkImageView view = VK_NULL_HANDLE;
-    VkSampler sampler = VK_NULL_HANDLE;
-    VkBufferView texels = VK_NULL_HANDLE;
-    renderer::graph::ImageRange range;
+    Image* image = nullptr;                // The image; the texture owns it.
+    VkImageView view = VK_NULL_HANDLE;     // The view sampled.
+    VkSampler sampler = VK_NULL_HANDLE;    // The sampler.
+    VkBufferView texels = VK_NULL_HANDLE;  // A buffer texture's texel view.
+    renderer::graph::ImageRange range;     // The levels and layers sampled.
 };
 
+// One texture unit's last lookup: what it asked for and what it resolved to, reused while the
+// next lookup asks the same.
 struct SampledImageLookup {
-    std::uint64_t image_serial = 0;
-    int base = 0, top = 0;
-    SamplerParams params;
-    Sampled resolved;
+    std::uint64_t image_serial = 0;  // The image looked up.
+    int base = 0, top = 0;           // Its levels.
+    SamplerParams params;            // Its sampler parameters.
+    Sampled resolved;                // The result.
 };
 
 // The arrays a draw and descriptors() fill afresh each time, kept in the Context so that their
 // capacity stays and a draw allocates nothing once they have grown (vk-draw-cache). Each user
 // clears what it uses first; none is used by two functions at once.
 struct DrawScratch {
-    std::vector<Sampled> samplers;                     // The draw's sampled textures.
+    std::vector<Sampled> samplers;  // The draw's sampled textures.
     // One previous graphics lookup per texture unit. The serial is unique within the context.
     std::array<SampledImageLookup, kUnits> sampled_images;
-    std::vector<Sampled> compute_samplers;
+    std::vector<Sampled> compute_samplers;             // A compute dispatch's sampled textures.
     std::vector<BufferRef> blocks;                     // descriptors(): the blocks it binds.
     std::vector<std::uint64_t> key;                    // descriptors(): the set's key.
     std::vector<VkWriteDescriptorSet> writes;          // descriptors(): a new set's writes.
@@ -663,7 +729,8 @@ struct DrawScratch {
 
 // A hash of a descriptor set's key bytes for PersistentSets, which looks keys up as views.
 struct KeyBytesHash {
-    using is_transparent = void;
+    // NOLINTNEXTLINE(readability-identifier-naming): the standard library's name for it
+    using is_transparent = void;  // Lets lookups take a string_view.
 
     // Returns std::hash of the bytes.
     std::size_t operator()(std::string_view bytes) const {
@@ -701,10 +768,10 @@ struct PersistentSets {
 // A GL program: its shaders, the compiled SPIR-V and what it declares (shader_compiler.h), its
 // shader modules and layouts, the default uniform block, and the descriptor sets made this frame.
 struct Program {
-    std::vector<GLuint> shaders;
-    bool linked = false;
-    std::string log;
-    std::uint64_t serial = 0;  // a new one each link, for the pipelines' keys
+    std::vector<GLuint> shaders;  // The shaders attached.
+    bool linked = false;          // GL_LINK_STATUS
+    std::string log;              // The link log.
+    std::uint64_t serial = 0;     // a new one each link, for the pipelines' keys
     // What the program is across runs, for the pipeline manifest: a hash of its SPIR-V and of
     // what its layout depends on (pipeline_identity); 0 for a compute program or before a link.
     std::uint64_t identity = 0;
@@ -714,21 +781,22 @@ struct Program {
     CompiledProgram compiled;
     // Retention also compares every reflected descriptor binding, including inactive resources.
     std::vector<VkDescriptorSetLayoutBinding> test_layout_bindings;
-    bool gpu_materials = false;
-    unsigned material_start = 0;
-    VkShaderModule vertex = VK_NULL_HANDLE;
-    VkShaderModule fragment = VK_NULL_HANDLE;
+    bool gpu_materials = false;                // True when it reads the native material pages.
+    unsigned material_start = 0;               // Where its material record starts in `uniforms`.
+    VkShaderModule vertex = VK_NULL_HANDLE;    // The vertex stage.
+    VkShaderModule fragment = VK_NULL_HANDLE;  // The fragment stage.
     // The fragment stage with its colour clamped to 0..1 (Image::clamp_writes), made the first
     // time a draw needs it from the sources kept here; null when it could not be made.
     std::string vertex_source, fragment_source;
     VkShaderModule fragment_clamped = VK_NULL_HANDLE;
     bool clamped_tried = false;
     bool clamped_half_precision = false;  // Compiler mode used by the test program pool.
+    // A compute program's stage and pipeline, and the layouts every program has.
     VkShaderModule compute = VK_NULL_HANDLE;
     VkPipeline compute_pipeline = VK_NULL_HANDLE;
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    std::vector<std::uint8_t> uniforms;  // the default block, std140
+    std::vector<std::uint8_t> uniforms;      // the default block, std140
     int upscaled_colours_ready_offset = -1;  // The guard for the optional upscaled sampler.
     // One opted-in vertex draw integer, appended to the CPU shadow but excluded from its UBO.
     int draw_uniform_offset = -1;
@@ -738,7 +806,7 @@ struct Program {
         int offset = -1;  // Byte offset in the program's CPU uniform shadow.
     };
 
-    std::vector<Mode> modes;
+    std::vector<Mode> modes;  // One per feature constant.
     // The modes of the program's keys as last worked out (key_modes), and whether an integer
     // uniform was written since: draws between two such writes share them.
     std::array<std::int32_t, kModeConstants> key_modes{};
@@ -746,26 +814,28 @@ struct Program {
     bool key_modes_stale = true;
     std::vector<int> units;              // per entry of compiled.uniforms: a sampler's unit
     std::vector<GLuint> block_bindings;  // per entry of compiled.blocks: its GL binding point
+    // The default block's copy on the GPU: whether `uniforms` changed since, where it is, and the
+    // frame it was written in (it is written again in each frame that draws).
     bool uniforms_dirty = true;
     VkBuffer uniforms_buffer = VK_NULL_HANDLE;
     VkDeviceSize uniforms_offset = 0;
     std::uint64_t uniforms_frame = 0;
-    bool dynamic_uniforms = false;
+    bool dynamic_uniforms = false;  // Set at link: a default block, with reuse_uniforms on.
     // At most 256 resource combinations per program, valid only this frame.
     std::unordered_map<std::vector<std::uint64_t>, VkDescriptorSet, DescriptorKeyHash>
         descriptor_sets;
     DescriptorCache set_cache;            // The same sets as descriptor_sets, for vk-draw-cache.
     std::vector<std::uint64_t> last_key;  // what the last descriptor set held
-    VkDescriptorSet last_set = VK_NULL_HANDLE;
-    std::uint64_t last_set_frame = 0;
+    VkDescriptorSet last_set = VK_NULL_HANDLE;  // The set made for `last_key`.
+    std::uint64_t last_set_frame = 0;           // The frame `last_set` is valid in.
 };
 
 // A GL framebuffer object: the textures or renderbuffers attached as colour and depth.
 struct Framebuffer {
-    GLuint colour_texture = 0;
-    GLuint colour_renderbuffer = 0;
-    GLuint depth_texture = 0;
-    GLuint depth_renderbuffer = 0;
+    GLuint colour_texture = 0;       // The colour texture, or 0.
+    GLuint colour_renderbuffer = 0;  // The colour renderbuffer, or 0.
+    GLuint depth_texture = 0;        // The depth texture, or 0.
+    GLuint depth_renderbuffer = 0;   // The depth renderbuffer, or 0.
 };
 
 // What a pass of attachment-discard has to know when it ends, which is when its load and store
@@ -787,7 +857,7 @@ struct OpenPass {
     std::uint64_t commands_at_begin = 0;
     // A single-sampled image the pass's multisampled colour is resolved into as the pass ends
     // (msaa-pass-resolve): a blit that resolves the whole of it, made part of the pass, so that
-    // the samples are not read back from memory by a copy of their own. Set just before the end.
+    // the samples are not read back from memory by a copy of their own. Set right before the end.
     Image* resolve_colour = nullptr;
     // Whether a draw or clear of the pass touched its colour or its depth and stencil
     // (attachment-untouched): an untouched one is neither loaded nor stored.
@@ -810,33 +880,34 @@ struct OpenPass {
 // framebuffer whose rest was cleared to `clear`. present_to_screen makes it one blit into the
 // screen; anything else that touches the default framebuffer or the picture makes it first.
 struct PendingPresent {
-    bool pending = false;
-    ImagePtr source;       // The picture, kept until the copy is made.
-    VkImageBlit region{};  // From the picture into the default framebuffer.
-    VkFilter filter = VK_FILTER_NEAREST;
-    VkClearColorValue clear{};  // The default framebuffer's colour around the box.
+    bool pending = false;                 // True while a copy waits.
+    ImagePtr source;                      // The picture, kept until the copy is made.
+    VkImageBlit region{};                 // From the picture into the default framebuffer.
+    VkFilter filter = VK_FILTER_NEAREST;  // The blit's filter.
+    VkClearColorValue clear{};            // The default framebuffer's colour around the box.
 };
 
 // What a draw or a clear draws into.
 struct Target {
-    Image* colour = nullptr;
-    Image* depth = nullptr;
-    int width = 0;
+    Image* colour = nullptr;  // The colour image, or null; its texture or renderbuffer owns it.
+    Image* depth = nullptr;   // The depth image, or null; owned the same way.
+    int width = 0;            // The size drawn, in pixels.
     int height = 0;
-    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+    VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;  // The images' sample count.
     bool operator==(const Target&) const = default;
 };
 
 // The stencil operations of one face, as glStencilOpSeparate set them.
 struct StencilFace {
-    GLenum sfail = wgl::GL_KEEP;
-    GLenum dpfail = wgl::GL_KEEP;
-    GLenum dppass = wgl::GL_KEEP;
+    GLenum sfail = wgl::GL_KEEP;   // When the stencil test fails.
+    GLenum dpfail = wgl::GL_KEEP;  // When it passes and the depth test fails.
+    GLenum dppass = wgl::GL_KEEP;  // When both pass.
 };
 
 // GL's state as the GL functions set it: capabilities, blending, depth, stencil, viewport and
 // scissor, pixel store, and the bindings of units, buffers, program and framebuffers.
 struct State {
+    // The capabilities glEnable and glDisable switch.
     bool blend = false, depth_test = false, cull = false, scissor_test = false,
          stencil_test = false;
     bool primitive_restart = false;
@@ -845,34 +916,41 @@ struct State {
     // glClipControl's GL_ZERO_TO_ONE: clip-space z goes to Vulkan's depth as it is, not as GL's
     // (z + w) / 2 (the vertex stage's specialisation constant, shader_compiler.cpp).
     bool clip_zero_to_one = false;
+    // glBlendFuncSeparate, glBlendEquation and glBlendColor.
     GLenum blend_src_rgb = GL_ONE, blend_dst_rgb = GL_ZERO, blend_src_a = GL_ONE,
            blend_dst_a = GL_ZERO;
     GLenum blend_equation = GL_FUNC_ADD;
     float blend_colour[4] = {0, 0, 0, 0};
-    GLenum depth_func = GL_LESS;
-    bool depth_mask = true;
-    bool colour_mask[4] = {true, true, true, true};
-    GLenum cull_face = GL_BACK;
-    GLenum front_face = GL_CCW;
-    GLenum polygon_mode = GL_FILL;
-    int viewport[4] = {0, 0, 0, 0};
-    int scissor[4] = {0, 0, 0, 0};
+    GLenum depth_func = GL_LESS;                     // glDepthFunc
+    bool depth_mask = true;                          // glDepthMask
+    bool colour_mask[4] = {true, true, true, true};  // glColorMask
+    GLenum cull_face = GL_BACK;                      // glCullFace
+    GLenum front_face = GL_CCW;                      // glFrontFace
+    GLenum polygon_mode = GL_FILL;                   // glPolygonMode
+    int viewport[4] = {0, 0, 0, 0};                  // glViewport: x, y, width, height
+    int scissor[4] = {0, 0, 0, 0};                   // glScissor: x, y, width, height
+    // glClearColor, glClearDepth and glClearStencil.
     float clear_colour[4] = {0, 0, 0, 0};
     float clear_depth = 1.0f;
     int clear_stencil = 0;
+    // glStencilFunc's function, reference and mask, glStencilMask, and each face's operations.
     GLenum stencil_func = GL_ALWAYS;
     int stencil_ref = 0;
     GLuint stencil_value_mask = 0xFFFFFFFFu;
     GLuint stencil_write_mask = 0xFFFFFFFFu;
     StencilFace stencil_front, stencil_back;
+    // glPixelStorei's GL_UNPACK_ALIGNMENT, GL_PACK_ALIGNMENT and GL_UNPACK_ROW_LENGTH.
     int unpack_alignment = 4;
     int pack_alignment = 4;
     int unpack_row_length = 0;
+    // glActiveTexture's unit, and each unit's bound 2D, buffer and array textures and sampler.
     GLuint active_unit = 0;
     std::array<GLuint, kUnits> unit_2d{};
     std::array<GLuint, kUnits> unit_buffer{};
     std::array<GLuint, kUnits> unit_array{};
     std::array<GLuint, kUnits> unit_sampler{};
+    // The bound vertex array, the buffers bound to each target and to each indexed binding point,
+    // the program in use, and the bound framebuffers and renderbuffer.
     GLuint vertex_array = 0;
     GLuint array_buffer = 0;
     GLuint uniform_buffer = 0;
@@ -889,20 +967,26 @@ struct State {
 // GL's names for one kind of object: a map from name to object, and the next name to give.
 template <class T>
 struct Names {
-    std::unordered_map<GLuint, T> objects;
-    GLuint next = 1;
+    std::unordered_map<GLuint, T> objects;  // The objects by name.
+    GLuint next = 1;                        // The name add gives next; 0 is never given.
 
+    // Makes a new object and returns its name.
     GLuint add() {
         const GLuint name = next++;
+
         objects.emplace(name, T{});
         return name;
     }
 
+    // Returns the object named `name`, or null.
     T* find(GLuint name) {
+        // Name 0 is GL's "no object", which never has an entry.
         if (name == 0) {
             return nullptr;
         }
+
         auto it = objects.find(name);
+
         return it == objects.end() ? nullptr : &it->second;
     }
 };
@@ -921,18 +1005,19 @@ struct StaticMemory {
 // What the layer cost in a frame, given to the debug tools (common/stats.h) at present(): the
 // measure of whether a path of the renderer should be written for Vulkan itself.
 struct Measures {
-    std::uint64_t draws = 0;
-    std::uint64_t native_draws = 0;
-    std::uint64_t pipelines = 0;   // made this frame (each a compile on the driver)
-    std::uint64_t ring_bytes = 0;  // uploaded through the frame's ring
-    std::uint64_t flushes = 0;     // waits for the GPU inside the frame (glReadPixels)
+    std::uint64_t draws = 0;         // draw() calls
+    std::uint64_t native_draws = 0;  // merged indirect draw calls recorded
+    std::uint64_t pipelines = 0;     // made this frame (each a compile on the driver)
+    std::uint64_t ring_bytes = 0;    // uploaded through the frame's ring
+    std::uint64_t flushes = 0;       // waits for the GPU inside the frame (glReadPixels)
+    // Surface scratch and upload ring counts, published only with the scratch stats variable set.
     unsigned scratch_depth_leases = 0, scratch_refraction_leases = 0;
     unsigned scratch_cross_reuses = 0, scratch_overlaps = 0, scratch_allocations = 0;
     unsigned ring_allocations = 0, ring_retirements = 0;
     VkDeviceSize ring_retired_bytes = 0;
-    double draw_s = 0.0;           // in draw(): state to pipeline, descriptors, uploads, recording
-    double wait_s = 0.0;           // for the frame two back to finish
-    double present_s = 0.0;        // acquiring, copying to the screen, submitting
+    double draw_s = 0.0;     // in draw(): state to pipeline, descriptors, uploads, recording
+    double wait_s = 0.0;     // for the frame two back to finish
+    double present_s = 0.0;  // acquiring, copying to the screen, submitting
 };
 
 // The clock the measures are taken with.
@@ -947,7 +1032,7 @@ inline double seconds_since(Clock::time_point start) {
 
 // One vertex input of a pipeline's key: location, format, stride and whether it is per instance.
 struct Input {
-    std::uint32_t location, format, stride, instanced;
+    std::uint32_t location, format, stride, instanced;  // The fields the comment above lists.
 };
 
 // PipelineKey::depth_mode's bits: the rasteriser's depth clamp (GL_DEPTH_CLAMP), and the vertex
@@ -959,23 +1044,26 @@ inline constexpr std::uint32_t kClipZeroToOne = 2;
 // before it fills it, so its bytes (padding included) are the key: it is compared and hashed as
 // bytes. Trivially copyable, with no padding between its 8-byte words.
 struct PipelineKey {
-    std::uint64_t program;
+    std::uint64_t program;  // The program's serial.
+    // The primitive topology, primitive restart and polygon mode.
     std::uint32_t topology, restart, polygon;
     std::uint32_t depth_mode;  // kDepthClamp | kClipZeroToOne
     // The rasteriser's cull and depth and stencil state; all 0 in the key when `dynamic_fixed`,
     // where a draw records it instead (vk-extended-dynamic-state, R-11).
     FixedState fixed;
+    // The blend state: on or off, the factors, the equation and the colour write mask.
     std::uint32_t blend, src_rgb, dst_rgb, src_a, dst_a, equation, colour_mask;
+    // The target's formats and sample count.
     std::uint32_t colour_format, depth_format, samples;
-    std::uint32_t inputs;
-    std::uint32_t viewports;
+    std::uint32_t inputs;         // The entries of `input` in use.
+    std::uint32_t viewports;      // The viewports the pipeline has.
     std::uint32_t dynamic_fixed;  // 1: `fixed` is dynamic state of the pipeline (R-11).
     std::uint32_t clamp_colour;   // 1: the fragment stage clamps its colour (Image::clamp_writes).
     // Exact feature values fixed by this pipeline variant; zero modes for shaders without features.
     // Each value belongs to its corresponding specialisation constant, never a dynamic uniform.
     std::uint32_t mode_count;
     std::int32_t mode[kModeConstants];
-    Input input[kAttributes];
+    Input input[kAttributes];  // The vertex inputs.
 };
 
 static_assert(sizeof(PipelineKey) % sizeof(std::uint64_t) == 0, "PipelineKey hashes as words");
@@ -1037,6 +1125,7 @@ public:
     // The entries, for destroying every pipeline at close.
     [[nodiscard]] std::vector<Entry>::iterator begin() { return m_entries.begin(); }
 
+    // The end of the entries.
     [[nodiscard]] std::vector<Entry>::iterator end() { return m_entries.end(); }
 
 private:
@@ -1046,7 +1135,7 @@ private:
     // Makes both indexes again from the entries, the slots at least twice the entries' count.
     void rebuild();
 
-    std::vector<Entry> m_entries;         // Every pipeline, in the order they were made.
+    std::vector<Entry> m_entries;                   // Every pipeline, in the order they were made.
     static constexpr std::size_t kNone = SIZE_MAX;  // find_index's answer for a key not made.
 
     // Returns the place in m_entries of the pipeline made for `key`, or kNone.
@@ -1082,9 +1171,9 @@ struct PrewarmJob {
 
 // What a worker made for a job: null when the driver refused it.
 struct PrewarmDone {
-    PipelineKey key{};
-    PrewarmPart part = PrewarmPart::Whole;
-    VkPipeline pipeline = VK_NULL_HANDLE;
+    PipelineKey key{};                      // The job's key.
+    PrewarmPart part = PrewarmPart::Whole;  // The job's part.
+    VkPipeline pipeline = VK_NULL_HANDLE;   // What was made, or null.
 };
 
 // The pre-warm workers and what passes between them and the thread that draws
@@ -1107,8 +1196,8 @@ struct PipelinePrewarm {
     std::uint64_t made = 0;  // Pipelines and parts the workers have made since the backend opened.
     // Optional upgrades discovered during gameplay are recorded for the next load.
     bool level_loaded = false;
-    bool stop = false;       // Set at close: the workers return.
-    bool started = false;    // The workers have been started.
+    bool stop = false;                   // Set at close: the workers return.
+    bool started = false;                // The workers have been started.
     std::vector<JoiningThread> workers;  // Started with the first job.
 };
 
@@ -1211,39 +1300,49 @@ struct RecordedState {
     }
 };
 
-// All of the backend's state, one of it while the backend is open (`g`).
+// The GPU breadcrumbs (gpu_breadcrumbs.cpp): a ring of markers recorded into the command buffers,
+// with NVIDIA checkpoints or AMD buffer markers, read back to report where a lost device was.
+// Made by setup_gpu_breadcrumbs and owned by the Context; `mutex` guards the markers.
 struct GpuBreadcrumbs {
+    // One marker: what the report names it by.
     struct Marker {
-        std::uint32_t id = 0;
-        std::uint64_t recording = 0;
-        std::string_view buffer;
-        bool end = false;
-        std::array<char, 96> pass{};
+        std::uint32_t id = 0;         // Its ID, never 0 (0 is a free slot).
+        std::uint64_t recording = 0;  // The recording it was recorded in.
+        std::string_view buffer;      // The command buffer: upload, main, present or other.
+        bool end = false;             // True for the end of a pass, false for its start.
+        std::array<char, 96> pass{};  // The pass's name, cut to fit and ended with a zero.
     };
 
-    std::mutex mutex;
-    std::array<Marker, 1024> markers{};
-    std::uint32_t next = 0;
+    std::mutex mutex;                    // Guards the markers.
+    std::array<Marker, 1024> markers{};  // The ring; a marker's slot is its ID modulo the size.
+    std::uint32_t next = 0;              // The last ID given.
+    // AMD's marker buffer, one word per slot, and the host's view of it; null on NVIDIA.
     VkBuffer buffer = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     const volatile std::uint32_t* mapped = nullptr;
-    bool nvidia = false;
+    bool nvidia = false;  // True for NVIDIA checkpoints, false for AMD buffer markers.
 };
 
+// All of the backend's state, one of it while the backend is open (`g`).
 struct Context {
-    GpuEngine gpu;
+    GpuEngine gpu;  // The GPU-driven engine.
+    // The native material path: whether the device can bind its textures bindlessly, the texture
+    // slots one page has, its set layout, and its counts.
     bool bindless_supported = false;
     unsigned material_texture_capacity = 0;
     VkDescriptorSetLayout material_layout = VK_NULL_HANDLE;
     std::uint64_t material_draws = 0, material_records = 0, material_textures = 0;
-    bool open = false;
+    bool open = false;  // True once open() has finished.
 
+    // The shadow depth composition pass (depth_combine.cpp), made on first use.
     struct DepthCombine {
         VkDescriptorSetLayout descriptors = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
         VkPipeline pipeline = VK_NULL_HANDLE;
     } depth_combine;
 
+    // The colour transform pass (colour_transform.cpp): one shader source per context, made on
+    // first use; `failed` stops further tries after one fails.
     struct ColourTransform {
         VkDescriptorSetLayout descriptors = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -1255,18 +1354,19 @@ struct Context {
     // HDR output (hdr_output.cpp): what the frontend asked, what the swapchain was made for, the
     // extensions that allow it, and the encode pass with its views of the swapchain's images.
     struct Hdr {
-        HdrRequest asked;
-        hdr::Output shown = hdr::Output::Sdr;
+        HdrRequest asked;                         // What set_hdr asked for last.
+        hdr::Output shown = hdr::Output::Sdr;     // What the screen is sent now.
         hdr::Output made_for = hdr::Output::Sdr;  // the asked of the swapchain
-        bool offered = false;
+        bool offered = false;        // The surface offers an HDR colour space (choose_hdr_format).
         bool colour_spaces = false;  // VK_EXT_swapchain_colorspace on the instance
         bool metadata = false;       // VK_EXT_hdr_metadata on the device
+        // The encode pass's layouts and pipeline, and the output it was made for.
         VkDescriptorSetLayout descriptors = VK_NULL_HANDLE;
         VkPipelineLayout layout = VK_NULL_HANDLE;
         VkPipeline pipeline = VK_NULL_HANDLE;
         hdr::Output pipeline_for = hdr::Output::Sdr;
         bool pipeline_float = false;  // the pipeline writes `through_float`'s half floats
-        bool failed = false;
+        bool failed = false;          // The encode pass could not be made; release_hdr clears it.
         std::vector<VkImageView> views;  // per swapchain image, while HDR is shown
         // The swapchain's images can be storage images (else the pass writes `staging`, copied).
         bool direct = true;
@@ -1286,7 +1386,8 @@ struct Context {
     // measuring; kept at 0 between frames so that each frame shows each one.
     std::unordered_map<std::string, double> where;
     std::string where_key;
-    // The frames_presented at which begin_pipeline_warmup's warm-up ends; never, until it is called.
+    // The frames_presented at which begin_pipeline_warmup's warm-up ends; never, until it is
+    // called.
     std::uint64_t warmup_end = UINT64_MAX;
     SDL_Window* window = nullptr;
     VkInstance instance = VK_NULL_HANDLE;
@@ -1298,7 +1399,7 @@ struct Context {
     bool astc_hdr = false;                 // Enabled Vulkan 1.3 HDR ASTC sampling.
     bool synchronization2 = false;         // Enabled per-barrier Vulkan stage masks.
     bool subgroup_extended_types = false;  // Subgroup operations on 16-bit values, enabled.
-    bool shader_float16 = false;     // Actually enabled arithmetic, not 16-bit storage support.
+    bool shader_float16 = false;           // Enabled arithmetic, not 16-bit storage support.
     bool tile_based = false;         // tile_based(): the vendor's guess or OPENRAC_TILE_BASED.
     bool pass_tape = false;          // guess_pass_tape(): Adreno before 650, or OPENRAC_PASS_TAPE.
     bool split_pass_timing = false;  // OPENRAC_GPU_PASS_TIMING: timed sections end their pass.
@@ -1356,15 +1457,15 @@ struct Context {
     // call (prepare_frame); `deferred`: prepare_frame left it so. `slept`: what it slept before it
     // began; `waited`: Measures::wait_s then, the waits before it that are not its own.
     struct Latency {
-        LatencySleep sleep;
-        Clock::time_point began{};
+        LatencySleep sleep;         // The sleep's model.
+        Clock::time_point began{};  // When the frame being drawn began.
         bool marked = false;
         bool deferred = false;
         double slept = 0.0;
         double waited = 0.0;
     } latency;
 
-    VkFormat depth_format = VK_FORMAT_UNDEFINED;
+    VkFormat depth_format = VK_FORMAT_UNDEFINED;  // The depth and stencil format targets use.
     // GL_DEPTH32F_STENCIL8's: D32_SFLOAT_S8_UINT where the device has it, else depth_format.
     VkFormat float_depth_format = VK_FORMAT_UNDEFINED;
     VkPipelineCache pipeline_cache = VK_NULL_HANDLE;
@@ -1372,8 +1473,9 @@ struct Context {
     // The presentation extensions (R-09): what Config allowed, what the device was given, and
     // the presents counted and seen finished since the swapchain was made.
     bool allow_present_id = true;
-    bool allow_gpu_breadcrumbs = true;
-    bool compile_missing_shaders = false;
+    bool allow_gpu_breadcrumbs = true;     // Config::gpu_breadcrumbs.
+    bool compile_missing_shaders = false;  // Config::compile_missing_shaders.
+    // The keys of shaders missing from the package, each reported once.
     std::unordered_set<std::uint64_t> missing_shader_keys;
     bool allow_present_wait = true;
     bool allow_latest_ready = true;
@@ -1395,50 +1497,53 @@ struct Context {
     bool upload_used = false;
     bool bulk_texture_upload = false;
 
+    // The default framebuffer's images and size.
     ImagePtr default_colour, default_depth;
     bool default_depth_detached = false;  // default_framebuffer_depth(false): passes leave it out
     int default_width = 0, default_height = 0;
 
-    bool rendering = false;
+    bool rendering = false;  // True while `main` is inside a render pass.
     // GPU writes into buffers recorded so far (note_buffer_write), and the count at which a
     // barrier last made them all visible to later reads. While the
     // two are equal a graph's read-only buffer import needs no barrier of its own, so the pass
     // that reads it goes on in the open render pass.
     std::uint64_t buffer_writes = 1;
     std::uint64_t buffer_writes_visible = 0;
-    Target rendering_target;
+    Target rendering_target;       // The target of the open render pass.
     OpenPass pass;                 // The pass `main` renders in, while `rendering`.
     PendingPresent present_copy;   // The copy to the default framebuffer that waits, if any.
     bool poison_discards = false;  // test_poison_discards (vkgl.h): discarded data made garbage.
     VkPipeline bound_pipeline = VK_NULL_HANDLE;
     RecordedState recorded;  // What the main command buffer holds of a draw's state (R-03).
 
-    State state;
-    Names<Texture> textures;
-    Names<Buffer> buffers;
+    State state;              // The GL state.
+    Names<Texture> textures;  // The GL textures by name.
+    Names<Buffer> buffers;    // The GL buffers by name.
     // Native allocations made for GL buffers, with whether they can be GPU-written.
     std::unordered_map<VkBuffer, bool> owned_buffer_writable;
+    // The read visibility of imported buffers in this recording, by buffer.
     std::unordered_map<VkBuffer, BufferReadVisibility> buffer_visibility;
-    Names<VertexArray> vertex_arrays;
+    Names<VertexArray> vertex_arrays;  // The GL vertex arrays by name.
     // Internal fullscreen copy resources live in the ordinary owned program and texture tables.
     GLuint multisample_blit_program = 0;
     GLuint multisample_blit_texture = 0;
-    Names<Framebuffer> framebuffers;
+    Names<Framebuffer> framebuffers;  // The GL framebuffers by name.
+    // The surface batch's depth and refraction targets, and the batch that holds them now.
     GLuint surface_depth_framebuffer = 0, surface_depth_texture = 0;
     GLuint surface_refraction_colour = 0;
     bool surface_depth_last_refraction = false;
     SurfaceBatch* surface_depth_owner = nullptr;
-    Names<Renderbuffer> renderbuffers;
-    Names<SamplerParams> samplers;
-    Names<Shader> shaders;
-    Names<Program> programs;
-    std::uint64_t program_serial = 0;
+    Names<Renderbuffer> renderbuffers;  // The GL renderbuffers by name.
+    Names<SamplerParams> samplers;      // The GL sampler objects by name.
+    Names<Shader> shaders;              // The GL shaders by name.
+    Names<Program> programs;            // The GL programs by name.
+    std::uint64_t program_serial = 0;   // The last Program::serial given out.
 
-    PipelineTable pipelines;           // Every graphics pipeline, by key (pipeline_for).
-    PipelineManifest manifest;         // The keys to make ahead, by program identity (R-10).
-    PipelinePrewarm prewarm;           // The workers that make them (R-10).
-    PipelineLibraries libraries;       // Parts linked at a draw (vk-pipeline-library).
-    JoiningThread cache_saver;         // A save of the caches on its own thread, if any.
+    PipelineTable pipelines;                // Every graphics pipeline, by key (pipeline_for).
+    PipelineManifest manifest;              // The keys to make ahead, by program identity (R-10).
+    PipelinePrewarm prewarm;                // The workers that make them (R-10).
+    PipelineLibraries libraries;            // Parts linked at a draw (vk-pipeline-library).
+    JoiningThread cache_saver;              // A save of the caches on its own thread, if any.
     std::atomic<bool> cache_saving{false};  // The saver is still writing.
     // The manifest's keys added and the clock at the last save, for save_pipeline_caches_soon.
     std::uint64_t saved_keys = 0;
@@ -1452,23 +1557,24 @@ struct Context {
 
     // The samplers asked for last, by their parameters: most draws ask for one of a few.
     struct SamplerHit {
-        SamplerParams params;
-        bool integer = false;
-        VkSampler sampler = VK_NULL_HANDLE;
+        SamplerParams params;                // The parameters asked for.
+        bool integer = false;                // True for an integer texture's sampler.
+        VkSampler sampler = VK_NULL_HANDLE;  // The sampler made for them.
     };
 
-    std::array<SamplerHit, 4> sampler_hits{};
-    std::size_t sampler_hit_next = 0;
+    std::array<SamplerHit, 4> sampler_hits{};  // The last few, replaced in turn.
+    std::size_t sampler_hit_next = 0;          // The entry replaced next.
 
-    ImagePtr dummy_image;
+    ImagePtr dummy_image;                    // The 1 by 1 image bound where nothing else is.
     VkBuffer dummy_buffer = VK_NULL_HANDLE;  // zeros, and the default attributes' (0, 0, 0, 1)
     VmaAllocation dummy_allocation = nullptr;
     VkBufferView dummy_views[4] = {};  // R32UI, RGBA32UI, RGBA32F, RGBA32I
 
+    // The device's names for the log and for glGetString (describe_device).
     std::string device_name, driver_version, api_version, gl_renderer, gl_version;
-    bool software = false;
-    bool lavapipe = false;
-    bool viewport_index_supported = false;
+    bool software = false;                  // The device is a CPU.
+    bool lavapipe = false;                  // The device is Mesa's lavapipe.
+    bool viewport_index_supported = false;  // The vertex stage can pick a viewport.
     // VK_EXT/KHR_load_store_op_none: an attachment a pass leaves alone is neither loaded nor
     // stored (attachment-untouched).
     bool load_store_none = false;
@@ -1480,12 +1586,13 @@ struct Context {
     // The device takes cull, front face, depth and stencil state as dynamic state (Vulkan 1.3's
     // core extended dynamic state), so pipelines need not bake them (R-11).
     bool extended_dynamic_state = false;
-    std::vector<std::array<int, 4>> indexed_viewports;
-    GLenum error = GL_NO_ERROR;
+    std::vector<std::array<int, 4>> indexed_viewports;  // The rectangles indexed_viewports set.
+    GLenum error = GL_NO_ERROR;                         // The error glGetError returns next (fail).
 };
 
 // The backend's state: made by open() and destroyed by close() (vkgl.cpp), null while closed.
 // The thread that draws uses it; on_event, from SDL's event thread, only sets `surface_lost`.
+// NOLINTNEXTLINE(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): the open context, shared by every file of the backend; its move to a state object is P3-03
 extern Context* g;
 
 // Measures only the driver's pipeline creation call; worker durations may overlap host work.
@@ -1493,8 +1600,10 @@ template <typename Create>
 VkResult timed_pipeline_creation(Create&& create) {
     const auto start = Clock::now();
     const VkResult result = std::forward<Create>(create)();
+
     g->pipeline_compile_s.fetch_add(seconds_since(start), std::memory_order_relaxed);
     g->pipeline_creation_calls.fetch_add(1, std::memory_order_relaxed);
+
     return result;
 }
 
@@ -1513,6 +1622,7 @@ void destroy_program(Program& p);
 
 // Releases the optional depth-composition pipeline after device idle at context teardown.
 void release_depth_combine();
+// Releases the colour transform's pipeline objects at context teardown.
 void release_colour_transform();
 
 // ---- hdr_output.cpp ----
@@ -1526,6 +1636,7 @@ VkSurfaceFormatKHR choose_hdr_format(
 void hdr_swapchain_made(const VkSurfaceFormatKHR& format);
 // The views let go (before the swapchain they view goes), and everything at close.
 void release_hdr_views();
+// Releases the HDR views and the encode pipeline, and clears the failed flag.
 void release_hdr();
 // Records the encode of the default framebuffer into swapchain image `index` (UNDEFINED to
 // PRESENT_SRC). False when it cannot, the image then left in TRANSFER_DST for the SDR copy the
@@ -1534,6 +1645,7 @@ bool hdr_encode_into(VkCommandBuffer cmd, std::uint32_t index);
 
 // Records `error` for glGetError, unless an earlier one is still waiting to be read.
 inline void fail(GLenum error) {
+    // GL keeps the first error until glGetError reads it.
     if (g->error == GL_NO_ERROR) {
         g->error = error;
     }
@@ -1541,9 +1653,15 @@ inline void fail(GLenum error) {
 
 // True when `result` is VK_SUCCESS; otherwise logs that `what` failed and returns false.
 bool check(VkResult result, const char* what);
+// Writes `message` to the verbose log and to the crash report's Vulkan notes.
 void diagnostic(std::string_view message);
+// Sets up GPU breadcrumbs where the device offers NVIDIA checkpoints or AMD buffer markers,
+// unless the renderer turned them off.
 void setup_gpu_breadcrumbs();
+// Records into `command` a marker for the start or `end` of `pass`. Needs setup_gpu_breadcrumbs
+// to have made the breadcrumbs.
 void record_gpu_breadcrumb(VkCommandBuffer command, std::string_view pass, bool end);
+// Writes to the diagnostics what the breadcrumbs say the GPU reached, for a lost device.
 void report_gpu_breadcrumbs();
 
 // Stops recording on a failed Vulkan operation; the owning frame boundary reports the exception.
@@ -1560,9 +1678,11 @@ void queue_after_previous();
 
 // The frame slot being recorded; its first use may wait for the previous GPU submission.
 inline Frame& frame() {
+    // The slot is reclaimed lazily, on the frame's first use of it.
     if (g->frame_pending) {
         prepare_frame();
     }
+
     return g->frames[static_cast<std::size_t>(g->frame)];
 }
 
@@ -1593,6 +1713,7 @@ inline void count_barrier(
     if (((source | destination) & VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) != 0) {
         ++g->submission.barriers_all_commands;
 
+        // Where it happened is counted only with stats on, since that builds a string key.
         if (stats::enabled()) {
             count_where("vk_barrier_all ", site);
         }
@@ -1611,6 +1732,8 @@ inline void count_copy(std::uint32_t width, std::uint32_t height) {
     // The whole picture read and written again, the costliest copy on a tiled GPU.
     if (frame_sized || screen_sized) {
         ++g->submission.fullscreen_copies;
+
+        // Where it happened is counted only with stats on, since that builds a string key.
         if (stats::enabled()) {
             count_where("vk_fullscreen_copy");
         }
@@ -1627,7 +1750,7 @@ inline void count_render_pass() {
 // (OPENRAC_VK_PIPELINE_STATS; vkgl_pipelines.cpp).
 void log_executable_statistics(VkPipeline pipeline, std::string_view what);
 
-// Counts a graphics or compute pipeline just made, after the warm-up as well when it has passed.
+// Counts a graphics or compute pipeline made now, after the warm-up as well when it has passed.
 inline void count_pipeline() {
     ++g->submission.pipelines_created;
 
@@ -1646,17 +1769,17 @@ void count_attachment(const Image& image, VkExtent2D area, bool load, bool store
 
 // A piece of a frame's ring: the buffer, the offset into it, and where the host writes it.
 struct Slice {
-    VkBuffer buffer = VK_NULL_HANDLE;
-    VkDeviceSize offset = 0;
-    std::uint8_t* data = nullptr;
+    VkBuffer buffer = VK_NULL_HANDLE;  // The buffer.
+    VkDeviceSize offset = 0;           // Where the piece starts in it.
+    std::uint8_t* data = nullptr;      // Where the host writes the piece.
     VkDeviceSize size = 0;  // Exact initialized upload interval retained by graph declarations.
 };
 
 // A GL internal format as Vulkan has it: the format, its aspect, the bytes of one texel.
 struct Format {
-    VkFormat vk = VK_FORMAT_UNDEFINED;
-    VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-    int bytes = 4;  // a texel's
+    VkFormat vk = VK_FORMAT_UNDEFINED;                      // The Vulkan format.
+    VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;  // Its aspects.
+    int bytes = 4;                                          // a texel's
 };
 
 inline constexpr VkDeviceSize kDefaultFloat = 256;    // in the dummy buffer: (0, 0, 0, 1) as floats
@@ -1682,8 +1805,13 @@ void retire(ImagePtr image);
 // Takes `size` bytes (at least 4) of this frame's ring, aligned for any use, adding a chunk
 // when the ones there are full. An empty Slice when no chunk can be made.
 Slice ring(VkDeviceSize size);
+// Takes `size` bytes for a texture upload: from the bulk staging buffer while a
+// BulkTextureUpload batches and the size fits, else from the ring. Throws std::runtime_error when
+// the staging buffer cannot be made.
 Slice texture_staging(VkDeviceSize size);
+// Copies `size` bytes of compressed texture blocks to texture staging and returns where.
 Slice stage_compressed_pixels(const void* pixels, VkDeviceSize size);
+// Frees the frame slot's bulk staging buffer. Only after its fence, or at teardown.
 void release_bulk_texture_staging(Frame& frame);
 
 // Takes `size` bytes of the ring (ring) and copies `data` into them, when `data` is not null.
@@ -1732,18 +1860,18 @@ inline bool buffer_writes_visible() {
 // stages it waits on and for. A caller that records it with its own barriers in one command
 // calls note_buffer_writes_visible after.
 struct BufferWritesBarrier {
-    VkMemoryBarrier memory;
-    VkPipelineStageFlags source;
-    VkPipelineStageFlags destination;
+    VkMemoryBarrier memory;            // The barrier.
+    VkPipelineStageFlags source;       // The stages it waits on.
+    VkPipelineStageFlags destination;  // The stages that wait for it.
 };
 
+// Returns the barrier that makes every GPU buffer write so far visible.
 BufferWritesBarrier buffer_writes_barrier();
 
+// Notes that every GPU buffer write so far is visible, after the caller recorded the barrier.
 inline void note_buffer_writes_visible() {
     g->buffer_writes_visible = g->buffer_writes;
 }
-
-// Records that barrier in a command of its own, outside a render pass.
 
 // Ends the open pass only when `image` is one of its attachments, whose layout and contents are
 // settled as the pass ends. Any other image is untouched by it: the pass goes on.
@@ -1757,11 +1885,14 @@ VkCommandBuffer cmd_for(Image* image, bool force_main = false);
 // notes `to` in `image`. It waits on all stages and all memory: correct, not narrow.
 void barrier(VkCommandBuffer cmd, Image& image, VkImageLayout to);
 
+// True unless OPENRAC_VK_RING_TRIM_OFF is set.
+bool ring_trim_enabled();
+// Gives the frame slot its first ring chunk of kChunk bytes. False when it cannot be made.
+bool reserve_upload_ring(Frame& frame);
+// Rewinds the frame slot's ring for reuse and frees its bulk staging buffer.
+void reset_upload_ring(Frame& frame);
 // Begins this frame's two command buffers afresh, empties its GPU-driven and material pages,
 // resets its timestamp queries when unused, and counts a new recording.
-bool ring_trim_enabled();
-bool reserve_upload_ring(Frame& frame);
-void reset_upload_ring(Frame& frame);
 void begin_buffers();
 
 // Native timestamp pairs back the existing non-nesting stats::Scope API.
@@ -2000,7 +2131,8 @@ Sampled sampled(
     bool reuse_image = false,
     DrawSubmissionProfile* profile = nullptr
 );
-// Returns the byte extent of a supported complete buffer-to-image transfer, or zero for unsupported storage.
+// Returns the byte extent of a supported complete buffer-to-image transfer, or zero for
+// unsupported storage.
 VkDeviceSize buffer_image_bytes(const Image& image);
 // Records the validated full-image copy without adding barriers or submissions.
 void record_buffer_image_copy(const BufferRef& source, Image& destination);
@@ -2034,7 +2166,8 @@ VertexArray& vertex_array();
 // indices of `index_type` at `index_offset` when `indexed`, `instances` times. With `gpu_page`
 // it is command `gpu_command` of that GPU-driven page: the instances come from the page's
 // culled output and the draw is indirect, merged with its neighbours where it can be.
-// `indirect_buffer`, when nonzero, supplies an independent compute-written indexed command at offset zero.
+// `indirect_buffer`, when nonzero, supplies an independent compute-written indexed command at
+// offset zero.
 void draw(
     GLenum mode,
     GLsizei count,
@@ -2104,6 +2237,8 @@ void gpu_release_resident();
 // `batch` the culling keeps. False for a batch of another recording, or nothing to draw.
 bool gpu_submit_draw(renderer::GpuInstanceBatch batch, unsigned first, unsigned count);
 
+// draw_gpu_instance_ranges (vkgl.h) carried out. False for a batch of another recording, an
+// empty list or a range with no indices.
 bool gpu_submit_ranges(
     renderer::GpuInstanceBatch batch, std::span<const renderer::GpuIndexRange> ranges
 );
@@ -2194,31 +2329,40 @@ void destroy_all();
 // Optional profiling resources, owned by the Vulkan context and accessed on the graphics owner.
 class TracyPresentZone {
 public:
+    // Opens a GPU zone named `name` in `command`, at `location`; nothing without GPU timing or
+    // without a profiler connected.
     TracyPresentZone(
         VkCommandBuffer command,
         std::string_view name,
         std::source_location location = std::source_location::current()
     );
+#ifdef OPENRAC_TRACY
+    // Closes the zone.
     ~TracyPresentZone();
+#else
+    ~TracyPresentZone() = default;
+#endif
     TracyPresentZone(const TracyPresentZone&) = delete;
     TracyPresentZone& operator=(const TracyPresentZone&) = delete;
 
 private:
 #ifdef OPENRAC_TRACY
-    void* m_scope = nullptr;
+    void* m_scope = nullptr;  // The Tracy zone, or null when none was opened.
 #endif
 };
 
 #ifdef OPENRAC_TRACY
+// Makes the Tracy GPU timelines; nothing without timestamp support.
 void tracy_gpu_open();
+// Collects finished GPU zones into the frame's upload buffer and reopens live zones.
 void tracy_gpu_collect();
+// Ends every open GPU zone segment before the command buffers end.
 void tracy_gpu_end_commands();
+// Frees the Tracy GPU timelines after the device is idle.
 void tracy_gpu_close();
 #else
 inline TracyPresentZone::TracyPresentZone(VkCommandBuffer, std::string_view, std::source_location) {
 }
-
-inline TracyPresentZone::~TracyPresentZone() = default;
 
 inline void tracy_gpu_open() {}
 

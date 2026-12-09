@@ -101,3 +101,17 @@ int openrac_guest_vformat(char* out, size_t size, const char* f, va_list args) {
     out[n] = '\0';
     return (int)n;
 }
+
+int openrac_guest_vsprintf(uint32_t buffer, const char* format, va_list args) {
+    char out[1024];
+    const int n = openrac_guest_vformat(out, sizeof(out), format, args);
+    memcpy(G(buffer), out, (size_t)n + 1);
+    return n;
+}
+
+int openrac_guest_vprint(const char* format, va_list args) {
+    char out[1024];
+    const int n = openrac_guest_vformat(out, sizeof(out), format, args);
+    fprintf(stderr, "[game] %s", out);
+    return n;
+}

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Admits largest ready levels within an estimated memory budget and shares one tracing pool.
+
 #include "enhanced/tools/baker/pipeline/coordinator.h"
 
 #include <algorithm>
@@ -25,13 +26,16 @@ constexpr unsigned kMaximumJobs = 256;
 
 // Validates command tokens before publishing a controller's immutable request.
 std::vector<std::string> read_arguments(const json::Value& message) {
+    // A command needs a list of arguments.
     if (!message["arguments"].is_array() || message["arguments"].items().empty()) {
         throw std::runtime_error("missing coordinated command arguments");
     }
 
     std::vector<std::string> arguments;
 
+    // Read each argument.
     for (const auto& value : message["arguments"].items()) {
+        // Each must be a string.
         if (value.type() != json::Value::Type::String) {
             throw std::runtime_error("invalid coordinated command argument");
         }
@@ -56,6 +60,7 @@ public:
           m_pool(static_cast<unsigned>(coordinator_integer(schedule["threads"], kMaximumJobs))),
           m_limit(static_cast<unsigned>(coordinator_integer(schedule["jobs"], kMaximumJobs))),
           m_budget(coordinator_integer(schedule["memory"], kMaximumBytes)) {
+        // The schedule is version 1 with limits and up to the maximum of levels.
         if (schedule["version"].number() != 1 || m_limit == 0 || m_budget == 0
             || !schedule["levels"].is_array() || schedule["levels"].items().empty()
             || schedule["levels"].items().size() > kMaximumJobs) {
@@ -77,18 +82,21 @@ public:
     // Starts the first memory-admitted set after every record has been validated.
     void start() {
         const std::lock_guard lock(m_mutex);
+
         admit();
     }
 
     // Distinguishes a completed session from an interrupted planner connection.
     bool finished() {
         const std::lock_guard lock(m_mutex);
+
         return m_completed == m_jobs.size();
     }
 
     // Waits for all native controllers; the destructor then joins outside the admission lock.
     void wait() {
         std::unique_lock lock(m_mutex);
+
         m_changed.wait(lock, [this] { return m_completed == m_jobs.size() || m_failed; });
 
         // A failed admission must wake native callers instead of leaving queued levels unfinished.
@@ -134,12 +142,15 @@ private:
 };
 
 void Coordinator::read_jobs(const json::Value& levels) {
+    // Read each level job.
     for (const auto& record : levels.items()) {
         auto job = std::make_unique<CoordinatorJob>();
+
         job->id = static_cast<unsigned>(coordinator_integer(record["id"], kMaximumJobs));
         job->memory = coordinator_integer(record["memory"], kMaximumBytes);
         job->weight = coordinator_integer(record["weight"], kMaximumBytes);
 
+        // IDs run in order, and each scene must fit the budget.
         if (job->id != m_jobs.size() || job->memory == 0 || job->memory > m_budget) {
             throw std::runtime_error("invalid level ID or scene reservation exceeds memory budget");
         }
@@ -155,6 +166,7 @@ void Coordinator::read_jobs(const json::Value& levels) {
 }
 
 void Coordinator::admit() {
+    // Start pending jobs while there are free slots.
     for (auto next = m_pending.begin(); next != m_pending.end() && m_active < m_limit;) {
         auto& job = *m_jobs[*next];
 
@@ -177,22 +189,27 @@ void Coordinator::admit() {
 
 void Coordinator::execute_command(CoordinatorJob& job) {
     std::vector<std::string> arguments;
+
     {
         std::unique_lock lock(job.mutex);
         job.changed.wait(lock, [&job] { return job.configured || job.closed; });
 
+        // A closed job has no command.
         if (!job.closed) {
             arguments = job.arguments;
         }
     }
 
+    // Run the command when there is one.
     if (!arguments.empty()) {
         CoordinatorOutput output_buffer(m_events, job);
         CoordinatorInput input_buffer(job);
         std::ostream output(&output_buffer);
+
         output.exceptions(std::ios::badbit | std::ios::failbit);
         std::istream input(&input_buffer);
         const int status = run_batch_command(arguments, input, output, &m_pool);
+
         output_buffer.finish();
         m_events.emit("exit", job.id, {}, status);
     }
@@ -201,6 +218,7 @@ void Coordinator::execute_command(CoordinatorJob& job) {
 void Coordinator::controller(CoordinatorJob& job) {
     profiling::thread_name("Level controller");
 
+    // A thrown error is reported for the job.
     try {
         // Native flows own preparation and publication without a client mailbox.
         if (m_task) {
@@ -218,9 +236,11 @@ void Coordinator::controller(CoordinatorJob& job) {
     // Protocol clients retain their reservation through publication; native callbacks already published.
     if (!m_task) {
         std::unique_lock lock(job.mutex);
+
         job.changed.wait(lock, [&job] { return job.closed; });
     }
 
+    // Release the job even after a failure.
     try {
         release(job);
     } catch (const std::exception& error) {
@@ -242,17 +262,20 @@ void Coordinator::controller(CoordinatorJob& job) {
 
 void Coordinator::release(CoordinatorJob& job) {
     const std::lock_guard lock(m_mutex);
+
     m_reserved -= job.memory;
     --m_active;
     ++m_completed;
     m_events.emit("released", job.id, std::to_string(m_reserved));
 
+    // Nothing more starts after a stop.
     if (m_stopping) {
         return;
     }
 
     admit();
 
+    // Report when every job is done.
     if (m_completed == m_jobs.size()) {
         m_events.emit("done", 0);
         m_changed.notify_all();
@@ -262,15 +285,18 @@ void Coordinator::release(CoordinatorJob& job) {
 void Coordinator::message(const json::Value& message) {
     const auto id = coordinator_integer(message["id"], kMaximumJobs);
 
+    // The message must name a known level.
     if (id >= m_jobs.size()) {
         throw std::runtime_error("coordinator message has unknown level ID");
     }
 
     auto& job = *m_jobs[static_cast<std::size_t>(id)];
     const auto& type = message["type"].string();
+
     {
         const std::lock_guard lock(job.mutex);
 
+        // The first command configures the job.
         if (type == "command" && !job.configured && !job.closed) {
             job.arguments = read_arguments(message);
             job.configured = true;
@@ -296,6 +322,7 @@ void Coordinator::stop() {
         m_stopping = true;
     }
 
+    // Close each job.
     for (auto& job : m_jobs) {
         {
             const std::lock_guard lock(job->mutex);
@@ -315,6 +342,7 @@ Result<void> schedule_native_levels(const json::Value& schedule, const NativeLev
     try {
         std::ostringstream events;
         Coordinator coordinator(schedule, events, &task);
+
         coordinator.start();
         coordinator.wait();
         return {};
@@ -324,21 +352,26 @@ Result<void> schedule_native_levels(const json::Value& schedule, const NativeLev
 }
 
 int coordinate_levels(std::istream& input, std::ostream& output) {
+    // A thrown error is printed and the run fails.
     try {
         json::Value schedule;
 
+        // The schedule comes first.
         if (!read_coordinator_message(input, schedule)) {
             throw std::runtime_error("missing coordinator schedule");
         }
 
         Coordinator coordinator(schedule, output);
+
         coordinator.start();
         json::Value message;
 
+        // Handle each message until the input ends.
         while (read_coordinator_message(input, message)) {
             coordinator.message(message);
         }
 
+        // Every level must finish before the input closes.
         if (!coordinator.finished()) {
             throw std::runtime_error("coordinator input closed before every level completed");
         }

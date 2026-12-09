@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Static shadow-cache decisions and graph-backed updates/copies, retaining the existing cascade keys.
+// The static shadow cache, a slice of LevelScene (level_renderer.h): static shadow-cache decisions
+// and graph-backed updates/copies, retaining the existing cascade keys. The cache is Vulkan only;
+// on other back ends draw_cached_cascades draws nothing from it.
+
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -21,14 +24,18 @@ using namespace gl;
 
 LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
     StaticShadowUpdate update;
+
     update.fresh = !m_static_shadow || !m_static_shadow->id();
 
-    unsigned matrix_changes = 0, volume_changes = 0, generation_changes = 0;
+    unsigned matrix_changes = 0;
+    unsigned volume_changes = 0;
+    unsigned generation_changes = 0;
 
     // Every changed caster view invalidates its rectangle independently of the other cascades.
     for (unsigned i = 0; i < kSunCascades; ++i) {
         const auto& volume = m_sun_cascades.casters[i];
         auto& key = update.keys[i];
+
         key.valid = true;
         key.matrix = m_sun_cascades.matrices[i];
         key.planes = volume.planes;
@@ -36,6 +43,7 @@ LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
         key.separate_hero = m_hero_ready;
         key.generation = m_static_generation;
         const auto& previous = m_static_keys[i];
+
         matrix_changes += key.matrix != previous.matrix;
         volume_changes += key.planes != previous.planes || key.plane_count != previous.plane_count;
         generation_changes += key.generation != previous.generation;
@@ -52,6 +60,7 @@ LevelScene::StaticShadowUpdate LevelScene::static_shadow_update() const {
     stats::gauge("shadow static volume changes", volume_changes);
     stats::gauge("shadow static generation changes", generation_changes);
     stats::gauge("shadow static fresh target", update.fresh ? 1 : 0);
+
     return update;
 }
 
@@ -94,6 +103,7 @@ void LevelScene::clear_static_shadow_updates(const StaticShadowUpdate& update) {
         }
 
         const auto& rect = m_shadow_layout.rects[i];
+
         glScissor(rect[0], rect[1], rect[2], rect[3]);
         glClear(GL_DEPTH_BUFFER_BIT);
     }
@@ -116,16 +126,16 @@ void LevelScene::record_static_shadow_updates(
         }
 
         draw_shadow_map(
-            m_static_shadow->id(),
-            m_shadow_layout.rects[i][2],
-            m_sun_cascades.matrices[i],
-            false,
-            m_hero_ready,
-            state,
-            i,
-            static_cast<int>(i),
-            i == update.last,
-            ShadowCasters::Static
+            {.target = m_static_shadow->id(),
+             .resolution = m_shadow_layout.rects[i][2],
+             .matrix = m_sun_cascades.matrices[i],
+             .hero = false,
+             .separate_hero = m_hero_ready,
+             .cascade = i,
+             .atlas_view = static_cast<int>(i),
+             .flush_atlas = i == update.last,
+             .casters = ShadowCasters::Static},
+            state
         );
     }
 

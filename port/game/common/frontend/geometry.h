@@ -40,6 +40,31 @@ struct CameraPose {
 // setting, settings.h), which shows more of the world to the sides.
 Box frame_box(int window_width, int window_height, float aspect = kTvAspect);
 
+// Ticks the scene crop takes to come in or go out (Going Commando's cutscenes in 16:9).
+constexpr int kSceneCropTicks = 15;
+
+// Ticks the scene crop waits for a camera cut before it starts to ease: a cutscene's first shot
+// often comes a few ticks after the game asks for its bars.
+constexpr int kSceneCropWaitTicks = 20;
+
+// The scene crop (Going Commando's cutscenes in 16:9): how far it is in, 0-1, and how many ticks
+// it has waited for a cut.
+struct SceneCrop {
+    float value = 0.0f;  // 0: the wide view; 1: the 4:3 view across the picture.
+    int waited = 0;      // Ticks waited for a cut since `value` last met its target.
+};
+
+// The scene crop one tick later. Where it is not at its target (1 when `wanted`, else 0): at a
+// camera cut (`cut`) it goes there at once, where nobody sees a jump; else it waits up to
+// kSceneCropWaitTicks ticks for one, then eases there in kSceneCropTicks steps.
+SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut);
+
+// The world view's zoom for a scene crop of `crop` (0-1) on a picture whose 4:3 part is
+// `picture_scale` of its width: 1 (the wide view) at 0, `picture_scale` (the 4:3 view's width
+// across the picture, its top and bottom cut) at 1, eased between. Both tangents are multiplied by
+// it. A picture no wider than 4:3 (`picture_scale` 1 or more) keeps 1.
+float scene_crop_zoom(float crop, float picture_scale);
+
 // The size the frame is drawn at for a picture of box_width x box_height window pixels: the
 // player's render scale of it, held to what a texture can be on any card the port runs on.
 // `render_scale`: the player's render scale in percent (settings.h), held to 25-400. The size goes
@@ -77,6 +102,10 @@ renderer::Mat4 blend_matrix(
     float t,
     const renderer::Vec3* pace = nullptr
 );
+
+// Whether a camera moving from `from` to `to` in a tick is a cut (another shot), as blend_pose
+// judges it: it moved more than 8 units off `pace`, or turned too far.
+bool camera_cut(const CameraPose& from, const CameraPose& to, const renderer::Vec3* pace = nullptr);
 
 // The camera part way from the last tick's to this one's (a cut is not blended): a camera that
 // moved more than 8 units (64 is that squared), or turned so far that its forward axes' cosine is

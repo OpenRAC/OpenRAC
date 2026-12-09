@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's depth blur of photo_dof.h: the focus pull into a 1x1 target, then the blur.
+
 #include "renderer/effects/photo_dof.h"
 
 #include <algorithm>
@@ -33,31 +36,20 @@ void PhotoDof::release() {
     m_focus[1].release();
     m_focus_shader.release();
     m_shader.release();
+
     // Its vertex array, once made.
     if (m_vao) {
         glDeleteVertexArrays(1, &m_vao);
     }
+
     m_vao = 0;
     m_focus_known = false;
     m_failed = false;
 }
 
-void PhotoDof::apply(
-    FrameBuffer& output,
-    const Mat4& projection,
-    float amount,
-    float range,
-    std::array<float, 2> focus,
-    float seconds
-) {
-    // Off, failed before, or nothing to read.
-    if (m_failed || !(amount > 0.0f) || output.width() <= 0 || output.height() <= 0
-        || output.depth_texture() == 0) {
-        m_focus_known = false;
-        return;
-    }
-    const stats::Scope timing("Photo depth blur", stats::kGpu);
+bool PhotoDof::prepare(const FrameBuffer& output) {
     std::string error;
+
     const bool built =
         (m_shader.id() || m_shader.build("Photo depth blur", kVertex, kFragment, error))
         && (m_focus_shader.id()
@@ -74,16 +66,23 @@ void PhotoDof::apply(
                    .create(output.width(), output.height(), error, 1, false, output.float_colour()))
         && (m_focus[0].id() || m_focus[0].create(1, 1, error, 1, false, true))
         && (m_focus[1].id() || m_focus[1].create(1, 1, error, 1, false, true));
+
     // Without its shaders or targets the picture stays as drawn.
     if (!sized) {
         log::error("photo mode: depth blur off: {}", error);
         m_failed = true;
-        return;
+        return false;
     }
+
+    return true;
+}
+
+void PhotoDof::bind_state() {
     // The first use: its vertex array.
     if (!m_vao) {
         glGenVertexArrays(1, &m_vao);
     }
+
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_BLEND);
@@ -92,17 +91,32 @@ void PhotoDof::apply(
     glDepthMask(GL_FALSE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindVertexArray(m_vao);
-    const float lens[4] = {projection[10], projection[11], projection[14], projection[15]};
-    const float texel[2] =
-        {1.0f / static_cast<float>(output.width()), 1.0f / static_cast<float>(output.height())};
+}
 
+void PhotoDof::pull_focus(
+    const FrameBuffer& output,
+    const std::array<float, 4>& lens,
+    std::array<float, 2> focus,
+    std::array<float, 2> texel,
+    float seconds
+) {
     // The focus pull: from the last frame's distance, at once on the first frame.
     const FrameBuffer& last = m_focus[m_focus_now];
-    FrameBuffer& next = m_focus[1 - m_focus_now];
+    const FrameBuffer& next = m_focus[1 - m_focus_now];
+
+    // The first frame reads a target nothing has written yet: it is cleared first, since Vulkan
+    // refuses to sample undefined contents.
+    if (!m_focus_known) {
+        glBindFramebuffer(GL_FRAMEBUFFER, last.id());
+        glViewport(0, 0, 1, 1);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+
     const float follow =
         m_focus_known ? 1.0f - std::exp(-kFocusRate * std::max(seconds, 0.0f)) : 1.0f;
     m_focus_shader.use();
-    glUniform4fv(m_focus_shader.uniform("lens"), 1, lens);
+    glUniform4fv(m_focus_shader.uniform("lens"), 1, lens.data());
     glUniform2f(m_focus_shader.uniform("focus"), focus[0], focus[1]);
     glUniform2f(m_focus_shader.uniform("texel"), texel[0], texel[1]);
     glUniform1f(m_focus_shader.uniform("follow"), follow);
@@ -113,16 +127,31 @@ void PhotoDof::apply(
     glBindFramebuffer(GL_FRAMEBUFFER, next.id());
     glViewport(0, 0, 1, 1);
     const RasterTexture focus_reads[2] = {{output.depth_texture()}, {last.colour_texture()}};
-    raster_pass("photo focus", {next.id(), 1, 1}, {{}, focus_reads}, [] {
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    });
+
+    // The pass writes every pixel of its target, so it keeps nothing of what was there.
+    raster_pass(
+        "photo focus",
+        {next.id(), 1, 1},
+        {{}, focus_reads, ColourAttachments::ColourOverwrite},
+        [] { glDrawArrays(GL_TRIANGLES, 0, 3); }
+    );
     m_focus_now = 1 - m_focus_now;
     m_focus_known = true;
+}
 
-    // The blur: read from a copy, drawn to its own target, copied back (the picture's depth is read).
+void PhotoDof::blur(
+    FrameBuffer& output,
+    const std::array<float, 4>& lens,
+    std::array<float, 2> texel,
+    float amount,
+    float range
+) {
+    const FrameBuffer& next = m_focus[m_focus_now];
+
+    // The blur: read from a copy, drawn to its own target, copied back (reading the depth too).
     output.blit_to(m_copy.id(), output.width(), output.height());
     m_shader.use();
-    glUniform4fv(m_shader.uniform("lens"), 1, lens);
+    glUniform4fv(m_shader.uniform("lens"), 1, lens.data());
     glUniform2f(m_shader.uniform("texel"), texel[0], texel[1]);
     glUniform1f(
         m_shader.uniform("radius"),
@@ -139,10 +168,48 @@ void PhotoDof::apply(
     glViewport(0, 0, output.width(), output.height());
     const RasterTexture reads[3] =
         {{m_copy.colour_texture()}, {output.depth_texture()}, {next.colour_texture()}};
-    raster_pass("photo depth blur", {m_out.id(), output.width(), output.height()}, {{}, reads}, [] {
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    });
+    // The blur also writes every pixel of its own target.
+    raster_pass(
+        "photo depth blur",
+        {m_out.id(), output.width(), output.height()},
+        {{}, reads, ColourAttachments::ColourOverwrite},
+        [] { glDrawArrays(GL_TRIANGLES, 0, 3); }
+    );
     m_out.blit_to(output.id(), output.width(), output.height());
+}
+
+// NOLINTNEXTLINE(readability-function-size): public API with six inputs, kept for its callers
+void PhotoDof::apply(
+    FrameBuffer& output,
+    const Mat4& projection,
+    float amount,
+    float range,
+    std::array<float, 2> focus,
+    float seconds
+) {
+    // Off, failed before, or nothing to read.
+    if (m_failed || !(amount > 0.0f) || output.width() <= 0 || output.height() <= 0
+        || output.depth_texture() == 0) {
+        m_focus_known = false;
+        return;
+    }
+
+    const stats::Scope timing("Photo depth blur", stats::kGpu);
+
+    // Without its shaders or targets the picture stays as drawn.
+    if (!prepare(output)) {
+        return;
+    }
+
+    bind_state();
+    const std::array<float, 4> lens{projection[10], projection[11], projection[14], projection[15]};
+
+    const std::array<float, 2> texel{
+        1.0f / static_cast<float>(output.width()), 1.0f / static_cast<float>(output.height())
+    };
+
+    pull_focus(output, lens, focus, texel, seconds);
+    blur(output, lens, texel, amount, range);
     glActiveTexture(GL_TEXTURE0 + 2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0 + 1);

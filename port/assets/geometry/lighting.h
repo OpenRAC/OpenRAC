@@ -43,16 +43,16 @@ constexpr u32 kNtscNormalTableAddress = 0x0016'5500;
 // becomes max(d, d * w).
 struct DirLightSet {
     std::array<f32, 4> color_a{};  // 1.0 adds 128 to a colour byte
-    std::array<f32, 4> dir_a{};
-    std::array<f32, 4> color_b{};
-    std::array<f32, 4> dir_b{};
+    std::array<f32, 4> dir_a{};    // the direction light A travels
+    std::array<f32, 4> color_b{};  // light B's colour, as color_a
+    std::array<f32, 4> dir_b{};    // the direction light B travels
 };
 
 static_assert(sizeof(DirLightSet) == 0x40);
 
 // The EE directional light bank; sets past the level's count are zero.
 struct LightBank {
-    std::array<DirLightSet, kLightBankSets> sets{};
+    std::array<DirLightSet, kLightBankSets> sets{};  // the sets, in gameplay file order
     std::size_t count = 0;  // sets the gameplay file provided, after the cap of 12
 };
 
@@ -70,10 +70,12 @@ struct PointLight {
 
 static_assert(sizeof(PointLight) == 0x20);
 
+// The EE's point light slots, in slot order; a light list names them by slot.
 using PointLightBank = std::array<PointLight, kPointLightSlots>;
 
 // 256 (cos, sin) pairs for angle i * 2 pi / 256 as raw float bits.
 struct NormalTable {
+    // Entry i is (cos, sin) of angle i, as float bits.
     std::array<std::array<u32, 2>, 256> entries{};
 
     // The table at `address` in a little-endian ELF32 (the boot ELF).
@@ -123,11 +125,40 @@ constexpr u32 kInstanceColorClamp = 0x4780'00f3;
 // over the lights in `list` (low nibble first, 0xf ends) whose radius reaches
 // `centre`, the direction renormalised only when at least two contributed.
 struct MergedPointLight {
-    ps2::V4 direction{};
-    ps2::V4 color{};
+    ps2::V4 direction{};  // the summed direction, renormalised as above
+    ps2::V4 color{};      // the summed colours
 };
 
+// Merges the point lights of `list` into one light as seen from `centre`. `list` is a nibble list
+// of slots in `bank`; no light that reaches `centre` gives a zero direction and colour.
 MergedPointLight merge_point_lights(const ps2::V4& centre, const PointLightBank& bank, u16 list);
+
+// The two directional lights an instance's selector picks, as raw VU0 words.
+struct SelectedLights {
+    ps2::V4 color_a{};  // light A's colour, its back factor in w
+    ps2::V4 dir_a{};    // light A's direction
+    ps2::V4 color_b{};  // light B's colour, its back factor in w
+    ps2::V4 dir_b{};    // light B's direction
+};
+
+// What a blend of two light sets does to the w lanes; xyz are always A * (1 - t) + B * t.
+enum class LightBlendW : u8 {
+    Sum,       // w = A.w + B.w, unscaled (the shrub pass: vmulw.xyz / vmulx.xyz, vadd.xyzw)
+    Weighted,  // w = A.w * (1 - t) + B.w * t, like xyz (the tie and tfrag passes)
+};
+
+// Picks the lights `select` names: one set when its high byte is zero, else a blend of set
+// `select & 0xf` and set `(select >> 4) & 0xf` with the weight t in bits 8..15, the w lanes as
+// `w_lane` says and the directions renormalised.
+SelectedLights select_dir_lights(const LightBank& bank, u16 select, LightBlendW w_lane);
+
+// Direction `d` in class space, pointing toward the light: vf4..vf6 = the rows of -N (N = the
+// unit columns `n`), then L = vf4 * d.x + vf5 * d.y + vf6 * d.z, i.e. L = -N^T d.
+ps2::V4 to_class_space(const std::array<ps2::V4, 3>& n, const ps2::V4& d);
+
+// Takes the back-face factor out of `color`: returns 0 + color.w (vaddw into vf30 / vf31) and
+// clears the w lane (vsubw.w color = 1 - 1).
+u32 take_back_factor(ps2::V4& color);
 
 // The colour bytes as floats 65536 + c / 128 (pextlb / pextlh to words,
 // padduw with 0x47800000).

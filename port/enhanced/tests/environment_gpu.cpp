@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Production reflection shader: atlas addressing, two-box blending, BRDF lookup and fallback.
+
 #include <bit>
 #include <cmath>
 
@@ -21,10 +22,12 @@ namespace openrac::test::water {
 void check_environment(Context& fixture) {
     using namespace gl;
     lighting::EnvironmentAsset asset;
+
     asset.resolution = 8;
     asset.probes = {{{-1, 0, 0}, {-5, -5, -5}, {5, 5, 5}}, {{1, 0, 0}, {-5, -5, -5}, {5, 5, 5}}};
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
 
+    // Two probes.
     for (unsigned i = 0; i < 2; ++i) {
         const std::vector<lighting::Float3> faces(
             6 * 8 * 8, i == 0 ? lighting::Float3{1, 0, 0} : lighting::Float3{0, 0, 1}
@@ -71,11 +74,14 @@ void main() {
     result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;
 })";
     renderer::Shader shader;
+
     CHECK(shader.build("environment box blending", fixture.vertex, source, fixture.error));
     shader.use();
     lighting::EnvironmentSelection reference_selection;
+
     reference_selection.bind(shader);
     unsigned texture = 0;
+
     glGenTextures(1, &texture);
     glActiveTexture(GL_TEXTURE0 + 20);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -96,10 +102,13 @@ void main() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     unsigned brdf_texture = 0;
+
     glGenTextures(1, &brdf_texture);
     glActiveTexture(GL_TEXTURE0 + 24);
     glBindTexture(GL_TEXTURE_2D, brdf_texture);
     std::vector<std::uint32_t> lookup(64 * 64);
+
+    // Copy each row.
     for (unsigned y = 0; y < 64; ++y) {
         std::copy_n(
             asset.pixels.begin() + std::size_t(asset.brdf_row() + y) * asset.width(),
@@ -107,6 +116,7 @@ void main() {
             lookup.begin() + y * 64
         );
     }
+
     glTexImage2D(
         GL_TEXTURE_2D,
         0,
@@ -138,6 +148,7 @@ void main() {
     );
     const float captured = (brdf[0] * .04f + brdf[1]) * .5f;
     const float edge_coverage = (1.f / 3) * (1.f / 3) * (3 - 2.f / 3);
+
     const std::array<float, 11> expected{
         .02f,
         .2f,
@@ -152,14 +163,17 @@ void main() {
         captured
     };
 
+    // Check each pixel.
     for (unsigned x = 0; x < kWidth; ++x) {
         unsigned bits = 0;
 
+        // Pack its bytes.
         for (unsigned c = 0; c < 4; ++c) {
             bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
         }
 
         const auto value = std::bit_cast<float>(bits);
+
         CHECK(std::isfinite(value));
         CHECK(std::abs(value - expected[x % 11]) < .001f);
     }
@@ -167,6 +181,7 @@ void main() {
     // Two overlapping regions of one photograph must not occupy both blend
     // slots or change the result relative to the original two photographs.
     const auto original_pixels = fixture.pixels;
+
     // Equidistant red/blue captures swap preference when only the geometric
     // normal flips. Reflection direction and the BRDF remain identical.
     const auto facing_pixels = [&](int normal_case, int count) {
@@ -176,27 +191,35 @@ void main() {
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
     };
     const auto check_facing = [&](std::array<float, 3> wanted) {
+        // Check each pixel.
         for (unsigned x = 0; x < kWidth; ++x) {
             unsigned bits = 0;
+
+            // Pack its bytes.
             for (unsigned c = 0; c < 4; ++c) {
                 bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
             }
+
             const float value = std::bit_cast<float>(bits);
+
             CHECK(std::isfinite(value));
             CHECK(std::abs(value - wanted[x % 3]) < .001f);
         }
     };
     const float full_capture = 2 * captured;
+
     facing_pixels(1, 2);
     check_facing({full_capture / 7, 0, full_capture * 6 / 7});
     facing_pixels(2, 2);
     check_facing({full_capture * 6 / 7, 0, full_capture / 7});
+
     // A lone back-facing capture retains full radiance, as do zero normals and
     // a receiver coincident with the capture. No NaNs or fallback holes.
     for (int normal_case : {1, 2, 3, 4}) {
         facing_pixels(normal_case, 1);
         check_facing({full_capture, 0, 0});
     }
+
     glUniform1i(shader.uniform("facing_case"), 0);
     glUniform1i(shader.uniform("environment_count"), 2);
 
@@ -222,11 +245,16 @@ void main() {
     reference_selection.bind(shader);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
+
+    // Check every eleventh pixel.
     for (unsigned x = 2; x < kWidth; x += 11) {
         unsigned bits = 0;
+
+        // Pack its bytes.
         for (unsigned c = 0; c < 4; ++c) {
             bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
         }
+
         CHECK(std::abs(std::bit_cast<float>(bits) - 6.f) < .001f);
     }
 
@@ -239,39 +267,57 @@ void main() {
     glUniform1i(shader.uniform("projection_remote"), 1);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
+
+    // Check the pixel pairs.
     for (unsigned x = 0; x < kWidth; ++x) {
+        // Only columns 2 and 3 of each 11.
         if (x % 11 != 2 && x % 11 != 3) {
             continue;
         }
+
         unsigned bits = 0;
+
+        // Pack its bytes.
         for (unsigned c = 0; c < 4; ++c) {
             bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
         }
+
         CHECK(std::abs(std::bit_cast<float>(bits) - (x % 11 == 2 ? 14.f : 1.f)) < .001f);
     }
+
     glUniform1i(shader.uniform("projection_remote"), 0);
 
     // An interface overlaps the floor fade bands of two differently coloured reflection media.
     // Select the viewing side without moving the true surface/parallax origin.
     auto media = asset.probes;
+
     media[0].minimum[2] = -.25f;
     media[1].maximum[2] = .25f;
     CHECK(reference_selection.prepare(lighting::environment_metadata(media), fixture.error));
     reference_selection.bind(shader);
+
+    // Both sides.
     for (const int side : {1, -1}) {
         glUniform1i(shader.uniform("interface_side"), side);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
+
+        // Check each pixel.
         for (unsigned x = 0; x < kWidth; ++x) {
             unsigned bits = 0;
+
+            // Pack its bytes.
             for (unsigned c = 0; c < 4; ++c) {
                 bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
             }
+
             const float value = std::bit_cast<float>(bits);
             const float expected_medium = x % 3 == (side == 1 ? 0u : 2u) ? captured * 2 : 0;
+
             CHECK(std::isfinite(value) && std::abs(value - expected_medium) < .001f);
         }
     }
+
     glUniform1i(shader.uniform("interface_side"), 0);
     CHECK(reference_selection.prepare(metadata, fixture.error));
     reference_selection.bind(shader);
@@ -290,6 +336,7 @@ void main() {
     v_script_emission=vec3(0); v_probe_ambient=vec3(0); v_emission_colour=vec3(1); v_fog_w=vec2(1.);
 })";
     renderer::Shader chrome;
+
     CHECK(chrome.build(
         "environment material reflections",
         metal_vertex,
@@ -297,10 +344,12 @@ void main() {
         fixture.error
     ));
     lighting::ProbeGrid gi_grid;
+
     gi_grid.origin = {-8, -8, -8};
     gi_grid.spacing = {16, 16, 16};
     auto volume = lighting::ProbeVolume::allocate(gi_grid);
     lighting::ProbeLighting probes;
+
     CHECK(probes.upload(gpu_probes(volume), fixture.error));
     chrome.use();
     probes.bind(chrome, scene::Layer::Mobys, false);
@@ -309,6 +358,7 @@ void main() {
     glBindTexture(GL_TEXTURE_2D, brdf_texture);
     glActiveTexture(GL_TEXTURE0);
     const auto view = renderer::identity();
+
     glUniformMatrix4fv(chrome.uniform("view"), 1, GL_FALSE, view.data());
     glUniform1i(chrome.uniform("metal_pass"), 1);
     glUniform4f(chrome.uniform("material_colour"), 1, 1, 1, 1);
@@ -318,6 +368,7 @@ void main() {
     glUniform1i(chrome.uniform("probe_mode"), 1);
     // The Enhanced shader uses direct light even when diffuse probes do not cover a receiver.
     std::array<float, 16> green_light{};
+
     green_light[1] = 1;
     green_light[6] = -1;
     glUniform4fv(chrome.uniform("level_directional_lights"), 4, green_light.data());
@@ -329,10 +380,12 @@ void main() {
     glActiveTexture(GL_TEXTURE0 + 20);
     glBindTexture(GL_TEXTURE_2D, texture);
     unsigned original = 0;
+
     glGenTextures(1, &original);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, original);
     const std::array<std::uint8_t, 4> green{0, 255, 0, 255};
+
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, green.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -348,21 +401,27 @@ void main() {
         return draw(chrome, count);
     };
     const auto reflected = draw_chrome(true, 1, 2);
+
     CHECK(reflected[0] > 80 && reflected[1] > 100 && reflected[2] > 80);
     const auto legacy = draw_chrome(false, 1, 2);
+
     CHECK(legacy[0] == 0 && legacy[1] == 255 && legacy[2] == 0);
     const auto no_capture = draw_chrome(true, 1, 0);
+
     CHECK(no_capture[0] == 0 && no_capture[1] > 100 && no_capture[2] == 0);
     const auto no_reflections = draw_chrome(true, 0, 2);
+
     CHECK(no_reflections[0] == 0 && no_reflections[1] > 100 && no_reflections[2] == 0);
 
     auto solid_source = std::string(scene::shaders::mesh_frag);
+
     solid_source.insert(
         solid_source.find('\n') + 1,
         "#define OPENRAC_SOLID 1\n#define OPENRAC_COLOUR_SPECIALISED 1\n"
         "#define OPENRAC_STATIC_COLOUR 1\n"
     );
     renderer::Shader solid;
+
     CHECK(solid.build(
         "solid static dielectric",
         metal_vertex,
@@ -387,6 +446,8 @@ void main() {
     // Both colour variants retain capture and direct highlights without valid diffuse GI.
     chrome.use();
     glUniform1i(chrome.uniform("metal_pass"), 0);
+
+    // Both programs.
     for (const auto* program : {&chrome, &solid}) {
         program->use();
         glUniform4f(program->uniform("material_colour"), 1, 1, 1, 1);
@@ -398,26 +459,31 @@ void main() {
         glUniform4fv(program->uniform("level_directional_lights"), 4, green_light.data());
         const auto capture = draw(*program, 2);
         const auto no_specular = draw(*program, 0);
+
         CHECK(capture[0] > no_specular[0] && capture[2] > no_specular[2]);
         CHECK(no_specular[0] == 0 && no_specular[1] > 240 && no_specular[2] == 0);
         auto dielectric_lights = green_light;
+
         dielectric_lights[0] = .5f;
         dielectric_lights[6] = -1;
         glUniform4fv(program->uniform("level_directional_lights"), 4, dielectric_lights.data());
         CHECK(draw(*program, 0)[0] > no_specular[0]);
         glUniform4fv(program->uniform("level_directional_lights"), 4, green_light.data());
     }
+
     chrome.use();
     glUniform1i(chrome.uniform("metal_pass"), 1);
 
     // The actual opaque shader selects on the visible geometric side of a wall.
     // At the wall itself both boxes have zero fade; the inward lookup must pick red.
     auto sided_probes = asset.probes;
+
     sided_probes[0].minimum[2] = -2;
     sided_probes[1].maximum[2] = -2;
     CHECK(reference_selection.prepare(lighting::environment_metadata(sided_probes), fixture.error));
     reference_selection.bind(chrome);
     const auto wall_reflection = draw_chrome(true, 1, 2);
+
     CHECK(wall_reflection[0] > 40 && wall_reflection[2] == 0);
     CHECK(reference_selection.prepare(metadata, fixture.error));
     reference_selection.bind(chrome);
@@ -427,10 +493,12 @@ void main() {
         probe.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& pixel : volume.irradiance) {
         pixel = {0, 0, 3.14159265f * .2f};
     }
 
+    // Set every moment far.
     for (auto& moment : volume.distance_moments) {
         moment = {100, 10000};
     }
@@ -449,15 +517,19 @@ void main() {
     glUniform4f(chrome.uniform("object_reflection_tint"), 1, 1, 1, 1);
     glUniform1f(chrome.uniform("material_diffuse_scale"), 0);
     const std::array<float, 16> unlit{};
+
     glUniform4fv(chrome.uniform("level_directional_lights"), 4, unlit.data());
     const auto gi_fallback = draw_chrome(true, 1, 0);
+
     CHECK(gi_fallback[0] == 0 && gi_fallback[1] == 0 && gi_fallback[2] > 80);
     glUniform1f(chrome.uniform("probe_gi_multiplier"), 2);
     const auto brighter_gi = draw_chrome(true, 1, 0);
+
     CHECK(brighter_gi[2] > gi_fallback[2] && brighter_gi[0] == 0 && brighter_gi[1] == 0);
     glUniform1f(chrome.uniform("probe_gi_multiplier"), 1);
     auto remote = metadata;
 
+    // Move the remote rows.
     for (auto& row : remote) {
         row[0] += 50;
     }
@@ -487,6 +559,7 @@ void main() {
         asset.pixels.data()
     );
     std::array<float, 16> lights{};
+
     lights[0] = lights[1] = lights[2] = .5f;
     lights[6] = -1;
     glUniform4fv(chrome.uniform("level_directional_lights"), 4, lights.data());
@@ -498,20 +571,25 @@ void main() {
     glUniform1f(chrome.uniform("material_metallic"), 2);
     glUniform4f(chrome.uniform("object_reflection_tint"), 1, 1, 1, .3f);
     const auto green_metal = draw(chrome, 2);
+
     CHECK(green_metal[0] == 0 && green_metal[1] > 0 && green_metal[2] == 0);
     CHECK(fixture.pixels[3] == 255);
     const std::array<std::uint8_t, 4> red{255, 0, 0, 255};
+
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, original);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, red.data());
     const auto red_metal = draw(chrome, 2);
+
     CHECK(red_metal[0] > 0 && red_metal[1] == 0 && red_metal[2] == 0);
     // Full metallic retains measured F0 magnitude instead of replacing it with white artwork.
     glUniform3f(chrome.uniform("material_dielectric"), .5f, .8f, 1);
     const auto bright_metal = draw(chrome, 2);
+
     CHECK(bright_metal[0] > red_metal[0]);
     glUniform3f(chrome.uniform("material_dielectric"), .5f, .4f, 1);
     const auto darker_metal = draw(chrome, 2);
+
     CHECK(darker_metal[0] > red_metal[0] && darker_metal[0] < bright_metal[0]);
     glUniform3f(chrome.uniform("material_dielectric"), .5f, .04f, 0);
     CHECK((draw(chrome, 2) == std::array<std::uint8_t, 3>{0, 0, 0}));
@@ -531,6 +609,7 @@ void main() {
                 1
             );
         }
+
         glActiveTexture(GL_TEXTURE0 + 20);
         glBindTexture(GL_TEXTURE_2D, texture);
         glTexImage2D(
@@ -580,10 +659,13 @@ void main() {
         openrac::test::graph_draw(glDrawArraysInstanced, GL_TRIANGLES, 0, 24 * 16 * 6, 2);
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
         bool red = false, blue = false;
+
+        // Look for red pixels.
         for (unsigned i = 0; i < kCount; ++i) {
             red |= fixture.pixels[i * 4] > 32 && fixture.pixels[i * 4 + 2] < 8;
             blue |= fixture.pixels[i * 4 + 2] > 32 && fixture.pixels[i * 4] < 8;
         }
+
         CHECK(red && blue);
         glBindVertexArray(static_cast<unsigned>(previous_vao));
         glDeleteBuffers(1, &buffer);

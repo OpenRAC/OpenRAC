@@ -40,6 +40,8 @@
 
 namespace openrac::assets {
 
+// The arithmetic a query runs in: the host's floats, or a copy of the console's rounding so a
+// result matches the game's bit for bit.
 enum class FloatModel : u8 {
     Native,   // IEEE single precision
     Console,  // the console's truncating arithmetic (common/ps2_float.h)
@@ -48,6 +50,7 @@ enum class FloatModel : u8 {
 // The kernels' flags argument (the same bits in the line, sphere and capsule).
 namespace collision_flags {
 
+// No flags: test the world mesh one-sided, every face.
 inline constexpr u32 kNone = 0;
 // Skip the world mesh (the game then tests mobys only, so here nothing hits).
 inline constexpr u32 kSkipWorld = 0x1;
@@ -90,16 +93,20 @@ struct CollisionHit {
     float best = 0;
 
     // The game's getters (NTSC-U level01 0x2151d8, 0x215208) on the kind.
-    int surface_id() const;
-    int sound_class() const;
+    [[nodiscard]] int surface_id() const;
+    // The footstep sound class of the hit face, from the kind as surface_id reads it.
+    [[nodiscard]] int sound_class() const;
 
-    std::optional<u8> face_type() const;
+    // The hit face's type byte (the kind's low byte), or nothing for a kind below 0x1000, which is
+    // not a world face.
+    [[nodiscard]] std::optional<u8> face_type() const;
 };
 
 // One cell of a segment's walk and the parameter at which it is entered.
 struct CollisionLineCell {
-    float t_enter = 0;
-    std::array<s32, 3> cell{};
+    float t_enter = 0;  // the segment parameter t at which the cell is entered
+
+    std::array<s32, 3> cell{};  // the cell's coordinates
 };
 
 // The segment query p0 -> p1 (CollLine_Fix): the hit nearest p0, or nothing.

@@ -46,6 +46,7 @@ std::optional<unsigned> capture_graph_pass(
     // Diagnostic failures remain separate from the command recording they describe.
     try {
         const bool opaque = entry && capture.observed_commands != command_count();
+
         const auto event = capture.frame->record(
             plan, pass, opaque ? graph::FrameEntry::Opaque : graph::FrameEntry::Declared
         );
@@ -188,6 +189,7 @@ Result<void> capture_frame_graph() {
     capture = {};
     capture.frame = std::make_unique<renderer::graph::FrameContext>();
     capture.observed_commands = detail::command_count();
+
     return {};
 }
 

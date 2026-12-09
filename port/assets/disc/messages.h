@@ -38,32 +38,36 @@ enum class Language : u32 {
     Italian = 5,
 };
 
+// The language slots of a gameplay file's header, of which RAC1 fills five (seen in game code: the
+// level loader at NTSC-U 0x255958).
 inline constexpr u32 kLanguageSlots = 8;
 
+// The text the game shows for an id it cannot find (seen in game code: msg_string__Fi).
 inline constexpr std::string_view kMissingMessage = "Paradox! This message does not exist";
 
+// One message of a text block.
 struct Message {
-    s32 id;
+    s32 id;            // the id the game asks for it by
     std::string text;  // up to the NUL, control codes kept
     s32 help_audio;    // -1: none
 
     bool operator==(const Message&) const = default;
 };
 
-// One text block starting at byte 0 of `block`.
+// Reads the text block starting at byte 0 of `block`; throws when it runs past the end.
 std::vector<Message> parse_text_block(ByteView block);
 
-// The messages of `language` (a slot number, 0..7) of a decompressed gameplay file.
+// Reads the messages of `language` (a slot number, 0..7) of a decompressed gameplay file.
 std::vector<Message> parse_messages(ByteView gameplay, u32 language);
 
-// The index of the first message with `id`.
+// Returns the index of the first message with `id`, or nothing, as the game's scan finds it.
 std::optional<std::size_t> find_message(const std::vector<Message>& messages, s32 id);
 
-// The text of `id`, or the "Paradox!" fallback.
+// Returns the text of `id`, or kMissingMessage when there is none.
 std::string_view message_text(const std::vector<Message>& messages, s32 id);
 
-// Printable ASCII as is, everything else (colour codes 0x08..0x0f, pad icons
-// 0x10..0x19, the newline 0x01, accented letters 0x80..) as \xNN.
+// Returns `text` for a log or a test: printable ASCII as is, everything else (colour codes
+// 0x08..0x0f, pad icons 0x10..0x19, the newline 0x01, accented letters 0x80..) as \xNN.
 std::string printable(std::string_view text);
 
 }  // namespace openrac::assets::disc

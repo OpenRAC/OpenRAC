@@ -15,86 +15,141 @@ constexpr unsigned kGpuViewWords = 58;
 // arguments reserve kGpuPageGroups count words before five-word indexed draws.
 using shader_sources::renderer_vulkan_draw_gpu_draw::kGpuCullSource;
 
-bool gpu_make_engine() {
-    auto& engine = g->gpu;
-    if (engine.failed) {
-        return false;
-    }
-    if (engine.compact && engine.arguments && engine.summary) {
-        return true;
-    }
-    engine.failed = true;
+// Makes the GPU draw engine's set and pipeline layouts; false when the device could not.
+bool gpu_make_layouts(GpuEngine& engine) {
     // The page's input, output and arguments, and the resident words.
-    VkDescriptorSetLayoutBinding bindings[4]{};
+    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+
+    // Each binding a storage buffer of the compute stage.
     for (unsigned i = 0; i < 4; ++i) {
         bindings[i] =
             {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     }
+
     VkDescriptorSetLayoutCreateInfo sets{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+
     sets.bindingCount = 4;
-    sets.pBindings = bindings;
+    sets.pBindings = bindings.data();
+
+    // Without the set layout there is no pipeline layout.
     if (!check(
             vkCreateDescriptorSetLayout(g->device, &sets, nullptr, &engine.set_layout),
             "GPU draw bindings"
         )) {
         return false;
     }
+
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+
     layout.setLayoutCount = 1;
     layout.pSetLayouts = &engine.set_layout;
+    return check(
+        vkCreatePipelineLayout(g->device, &layout, nullptr, &engine.layout), "GPU draw layout"
+    );
+}
+
+// The cull shader's source for `pass`: 0 compacts, 1 makes the arguments, 2 summarises.
+std::string gpu_pass_source(unsigned pass) {
+    std::string source(kGpuCullSource);
+
+    // The compacting pass takes the source as it is.
+    if (pass == 0) {
+        return source;
+    }
+
+    const std::string defines = pass == 1 ? std::string("#define MAKE_ARGUMENTS 1\n")
+                                          : "#define SUMMARIZE 1\n#define SUMMARY_AT "
+                                                + std::to_string(kGpuSummaryAt) + "\n";
+
+    source.insert(source.find('\n') + 1, defines);
+    return source;
+}
+
+// The engine's pipeline `pass` makes: 0 compacts, 1 makes the arguments, 2 summarises.
+VkPipeline* gpu_pass_pipeline(GpuEngine& engine, unsigned pass) {
+    // The summary, the arguments, or the compaction.
+    if (pass == 2) {
+        return &engine.summary;
+    }
+
+    return pass == 1 ? &engine.arguments : &engine.compact;
+}
+
+// Compiles the cull shader for `pass` and makes its pipeline; false when it could not.
+bool gpu_make_pass(GpuEngine& engine, unsigned pass) {
+    const std::string source = gpu_pass_source(pass);
+    std::string error;
+    CompiledProgram compiled;
+
+    // A shader that does not compile leaves the engine failed.
+    if (!compile_program({}, {}, compiled, error, source)) {
+        log::error("GPU instance shader: {}", error);
+        return false;
+    }
+
+    VkShaderModuleCreateInfo module_info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+
+    module_info.codeSize = compiled.compute.size() * sizeof(std::uint32_t);
+    module_info.pCode = compiled.compute.data();
+    VkShaderModule module = VK_NULL_HANDLE;
+
+    // Without the module there is no pipeline.
     if (!check(
-            vkCreatePipelineLayout(g->device, &layout, nullptr, &engine.layout), "GPU draw layout"
+            vkCreateShaderModule(g->device, &module_info, nullptr, &module), "GPU instance shader"
         )) {
         return false;
     }
-    for (unsigned pass = 0; pass < 3; ++pass) {
-        std::string source(kGpuCullSource), error;
-        if (pass) {
-            source.insert(
-                source.find('\n') + 1,
-                pass == 1 ? "#define MAKE_ARGUMENTS 1\n"
-                          : "#define SUMMARIZE 1\n#define SUMMARY_AT "
-                                + std::to_string(kGpuSummaryAt) + "\n"
+
+    VkComputePipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+
+    pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    pipeline.stage.module = module;
+    pipeline.stage.pName = "main";
+    pipeline.layout = engine.layout;
+    VkPipeline* result = gpu_pass_pipeline(engine, pass);
+    const bool ok = check(
+        timed_pipeline_creation([&] {
+            return vkCreateComputePipelines(
+                g->device, g->pipeline_cache, 1, &pipeline, nullptr, result
             );
-        }
-        CompiledProgram compiled;
-        if (!compile_program({}, {}, compiled, error, source)) {
-            log::error("GPU instance shader: {}", error);
-            return false;
-        }
-        VkShaderModuleCreateInfo module_info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        module_info.codeSize = compiled.compute.size() * sizeof(std::uint32_t);
-        module_info.pCode = compiled.compute.data();
-        VkShaderModule module = VK_NULL_HANDLE;
-        if (!check(
-                vkCreateShaderModule(g->device, &module_info, nullptr, &module),
-                "GPU instance shader"
-            )) {
-            return false;
-        }
-        VkComputePipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-        pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        pipeline.stage.module = module;
-        pipeline.stage.pName = "main";
-        pipeline.layout = engine.layout;
-        auto* result = pass == 2   ? &engine.summary
-                       : pass == 1 ? &engine.arguments
-                                   : &engine.compact;
-        const bool ok = check(
-            timed_pipeline_creation([&] {
-                return vkCreateComputePipelines(
-                    g->device, g->pipeline_cache, 1, &pipeline, nullptr, result
-                );
-            }),
-            "GPU instance pipeline"
-        );
-        count_pipeline();
-        vkDestroyShaderModule(g->device, module, nullptr);
-        if (!ok) {
+        }),
+        "GPU instance pipeline"
+    );
+
+    count_pipeline();
+    vkDestroyShaderModule(g->device, module, nullptr);
+    return ok;
+}
+
+bool gpu_make_engine() {
+    auto& engine = g->gpu;
+
+    // An engine that failed once is not tried again.
+    if (engine.failed) {
+        return false;
+    }
+
+    // Made already.
+    if (engine.compact && engine.arguments && engine.summary) {
+        return true;
+    }
+
+    engine.failed = true;
+
+    // Without the layouts there are no pipelines.
+    if (!gpu_make_layouts(engine)) {
+        return false;
+    }
+
+    // The three passes' pipelines, each needed.
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        // A pass that could not be made leaves the engine failed.
+        if (!gpu_make_pass(engine, pass)) {
             return false;
         }
     }
+
     engine.failed = false;
     log::info("Vulkan GPU instance culling and indirect draws enabled");
     return true;
@@ -131,7 +186,7 @@ Chunk gpu_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool mapped) {
 // https://gpuopen-librariesandsdks.github.io/VulkanMemoryAllocator/html/usage_patterns.html
 Chunk gpu_counter_readback() {
     Chunk result;
-    result.size = kGpuSummaryWords * 4;
+    result.size = VkDeviceSize{kGpuSummaryWords} * 4;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     info.size = result.size;
     info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -176,8 +231,9 @@ GpuPage& gpu_page_for(unsigned count, unsigned words) {
     // The page's header, group records, commands and summary are 4 words each beside the payload.
     auto fits = [&](const GpuPage& page) {
         return page.instances + count <= kGpuPageInstances && page.groups.size() < kGpuPageGroups
-               && (page.payload.size() + words + 4 * (page.groups.size() + 1) + 4 * kGpuPageDraws
-                   + 4) * 4
+               && (page.payload.size() + words + 4 * (page.groups.size() + 1)
+                   + std::size_t{4} * kGpuPageDraws + 4)
+                          * 4
                       <= kGpuInputBytes;
     };
 
@@ -244,7 +300,7 @@ bool gpu_resident_ready() {
             return false;
         }
 
-        Chunk copy = gpu_buffer(
+        const Chunk copy = gpu_buffer(
             bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false
         );
         const VkCommandBuffer cmd = upload_cmd();
@@ -345,10 +401,14 @@ renderer::GpuInstanceBatch gpu_make_batch(
     auto& page = gpu_page_for(count, kGpuViewWords + count * kGpuCandidateWords);
     const unsigned view_at = gpu_write_view(page, view);
     const auto first = static_cast<unsigned>(page.payload.size());
-    page.payload.resize(page.payload.size() + count * 38);
+    page.payload.resize(page.payload.size() + std::size_t{count} * 38);
+
+    // Each candidate: its bounds, then its instance data.
     for (unsigned i = 0; i < count; ++i) {
-        std::memcpy(page.payload.data() + first + i * 38, &bounds[i], sizeof(bounds[i]));
-        std::memcpy(page.payload.data() + first + i * 38 + 8, source->data.data() + i * 120, 120);
+        std::uint32_t* at = page.payload.data() + first + std::size_t{i} * 38;
+
+        std::memcpy(at, &bounds[i], sizeof(bounds[i]));
+        std::memcpy(at + 8, source->data.data() + std::size_t{i} * 120, 120);
     }
     const auto group = static_cast<unsigned>(page.groups.size());
     page.groups.push_back({first, page.instances, count, view_at});
@@ -358,6 +418,64 @@ renderer::GpuInstanceBatch gpu_make_batch(
     ++g->gpu.batches;
     g->gpu.candidates += count;
     return {g->recording, work.used - 1, group};
+}
+
+// Packs the resident groups together again, the unused words dropped, so that the words stay
+// bounded.
+void gpu_pack_resident(GpuResident& resident) {
+    std::vector<std::uint32_t> packed;
+
+    packed.reserve(resident.words.size() - resident.unused);
+
+    // Each group's words moved to the end of the packed ones.
+    for (auto& [name, held] : resident.groups) {
+        const auto from = resident.words.begin() + held.first;
+
+        held.first = static_cast<std::uint32_t>(packed.size());
+        packed.insert(packed.end(), from, from + std::ptrdiff_t{held.room} * kGpuCandidateWords);
+    }
+
+    resident.words = std::move(packed);
+    resident.unused = 0;
+    resident.dirty = true;
+}
+
+// The first resident word for `count` instances of `buffer`, with the instances there is room for
+// in `room`: its own words while they have room, else new ones at the end, the old ones left
+// unused. Empty when the culling could not name the words.
+std::optional<std::size_t> gpu_resident_place(
+    GpuResident& resident, unsigned buffer, unsigned count, std::uint32_t& room
+) {
+    const auto known = resident.groups.find(buffer);
+
+    // Registered again (a static layer grouped anew, LevelScene::choose_scenery): into its own
+    // words while they have room.
+    if (known != resident.groups.end() && known->second.room >= count) {
+        room = known->second.room;
+        return known->second.first;
+    }
+
+    // The old words are left unused.
+    if (known != resident.groups.end()) {
+        resident.unused += std::size_t{known->second.room} * kGpuCandidateWords;
+        resident.groups.erase(known);
+    }
+
+    // Mostly unused: the groups packed together again, so that the words stay bounded.
+    if (resident.unused > resident.words.size() / 2) {
+        gpu_pack_resident(resident);
+    }
+
+    const std::size_t first = resident.words.size();
+
+    // The culling names a resident word with 31 bits.
+    if (first + std::size_t{count} * kGpuCandidateWords >= kGpuResidentBit) {
+        return std::nullopt;
+    }
+
+    resident.words.resize(first + std::size_t{count} * kGpuCandidateWords);
+    room = count;
+    return first;
 }
 
 bool gpu_register(unsigned buffer, std::span<const renderer::GpuCullBounds> bounds) {
@@ -376,54 +494,26 @@ bool gpu_register(unsigned buffer, std::span<const renderer::GpuCullBounds> boun
     }
 
     auto& resident = g->gpu.resident;
-    auto known = resident.groups.find(buffer);
-    std::size_t first = resident.words.size();
     std::uint32_t room = count;
+    const std::optional<std::size_t> place = gpu_resident_place(resident, buffer, count, room);
 
-    // Registered again (a static layer grouped anew, LevelScene::choose_scenery): into its own
-    // words while they have room, else to the end, the old ones left unused.
-    if (known != resident.groups.end() && known->second.room >= count) {
-        first = known->second.first;
-        room = known->second.room;
-    } else {
-        if (known != resident.groups.end()) {
-            resident.unused += std::size_t{known->second.room} * kGpuCandidateWords;
-            resident.groups.erase(known);
-        }
-
-        // Mostly unused: the groups packed together again, so that the words stay bounded.
-        if (resident.unused > resident.words.size() / 2) {
-            std::vector<std::uint32_t> packed;
-            packed.reserve(resident.words.size() - resident.unused);
-            for (auto& [name, held] : resident.groups) {
-                const auto from = resident.words.begin() + held.first;
-                held.first = static_cast<std::uint32_t>(packed.size());
-                packed.insert(
-                    packed.end(), from, from + std::ptrdiff_t{held.room} * kGpuCandidateWords
-                );
-            }
-            resident.words = std::move(packed);
-            resident.unused = 0;
-            resident.dirty = true;
-        }
-        first = resident.words.size();
-
-        // The culling names a resident word with 31 bits.
-        if (first + std::size_t{count} * kGpuCandidateWords >= kGpuResidentBit) {
-            return false;
-        }
-
-        resident.words.resize(first + std::size_t{count} * kGpuCandidateWords);
+    // No word the culling can name.
+    if (!place) {
+        return false;
     }
+
+    const std::size_t first = *place;
+    constexpr std::size_t kBoundsWords = sizeof(renderer::GpuCullBounds) / 4;
 
     // Each instance as a candidate of the payload is laid out: its bounds, then its data.
     for (unsigned i = 0; i < count; ++i) {
         std::uint32_t* at = resident.words.data() + first + std::size_t{i} * kGpuCandidateWords;
+
         std::memcpy(at, &bounds[i], sizeof(bounds[i]));
         std::memcpy(
-            at + sizeof(bounds[i]) / 4,
+            at + kBoundsWords,
             source->data.data() + std::size_t{i} * 120,
-            (kGpuCandidateWords - sizeof(bounds[i]) / 4) * 4
+            (kGpuCandidateWords - kBoundsWords) * 4
         );
     }
 
@@ -528,6 +618,109 @@ bool gpu_submit_ranges(
 
 namespace {
 
+// The stage, layout and accesses a page plan's uses name.
+constexpr auto kGpuCompute = renderer::graph::Stage::ComputeShader;
+constexpr auto kGpuLayout = renderer::graph::Layout::Buffer;
+constexpr auto kGpuRead = renderer::graph::Access::Read;
+constexpr auto kGpuWrite = renderer::graph::Access::Write;
+// The summary's words in the arguments buffer.
+constexpr renderer::graph::BufferRange kGpuSummary{
+    kGpuSummaryAt * sizeof(std::uint32_t), kGpuSummaryWords * sizeof(std::uint32_t)
+};
+
+// The ranges of a page's arguments buffer its plan's passes use.
+struct GpuArgumentRanges {
+    renderer::graph::BufferRange counts;  // The visible counts, one per group.
+    renderer::graph::BufferRange draws;   // The indirect draws.
+};
+
+// Adds to `builder` the passes that summarise a page's draws into its counter readback, which it
+// imports; returns the readback's handle.
+Result<renderer::graph::BufferHandle> gpu_counter_passes(
+    renderer::graph::Graph& builder,
+    const GpuPage& page,
+    renderer::graph::BufferHandle arguments,
+    const GpuArgumentRanges& ranges
+) {
+    namespace graph = renderer::graph;
+    const auto output = builder.import_buffer(
+        "GPU counter readback",
+        {{std::bit_cast<std::uint64_t>(page.readback.buffer), 1}, page.readback.size}
+    );
+
+    // Without the readback there is nothing to copy the counters into.
+    if (!output) {
+        return unexpected(output.error());
+    }
+
+    builder.add_pass(
+        {"summarize indirect draws",
+         {},
+         {{arguments, ranges.counts, {kGpuCompute, kGpuRead, kGpuLayout}},
+          {arguments, ranges.draws, {kGpuCompute, kGpuRead, kGpuLayout}},
+          {arguments, kGpuSummary, {kGpuCompute, kGpuWrite, kGpuLayout}}}}
+    );
+    builder.add_pass(
+        {"copy indirect counters",
+         {},
+         {{arguments, kGpuSummary, {graph::Stage::Transfer, kGpuRead, kGpuLayout}},
+          {*output, {0, kGpuSummary.size}, {graph::Stage::Transfer, kGpuWrite, kGpuLayout}}}}
+    );
+    return *output;
+}
+
+// A page plan's imported buffers and the ranges its passes use.
+struct GpuPageBuffers {
+    renderer::graph::BufferHandle instances;  // The visible instances.
+    renderer::graph::BufferHandle arguments;  // The indirect arguments.
+    renderer::graph::BufferRange visible;     // The whole of the visible instances.
+    GpuArgumentRanges ranges;                 // The arguments' counts and draws.
+};
+
+// Adds to `builder` the compaction and argument passes of a page.
+void gpu_compute_passes(renderer::graph::Graph& builder, const GpuPageBuffers& b) {
+    builder.add_pass(
+        {"compact visible instances",
+         {},
+         {{b.instances, b.visible, {kGpuCompute, kGpuWrite, kGpuLayout}},
+          {b.arguments, b.ranges.counts, {kGpuCompute, kGpuWrite, kGpuLayout}}}}
+    );
+    builder.add_pass(
+        {"generate indirect draws",
+         {},
+         {{b.arguments, b.ranges.counts, {kGpuCompute, kGpuRead, kGpuLayout}},
+          {b.arguments, b.ranges.draws, {kGpuCompute, kGpuWrite, kGpuLayout}}}}
+    );
+}
+
+// Adds to `builder` the passes that hand a page's draws, and its counters in `readback` when
+// there is one, to their readers.
+void gpu_consume_passes(
+    renderer::graph::Graph& builder,
+    const GpuPageBuffers& b,
+    std::optional<renderer::graph::BufferHandle> readback
+) {
+    namespace graph = renderer::graph;
+
+    builder.add_pass(
+        {"consume indirect draws",
+         {},
+         {{b.instances, b.visible, {graph::Stage::VertexInput, kGpuRead, kGpuLayout}},
+          {b.arguments, b.ranges.draws, {graph::Stage::DrawIndirect, kGpuRead, kGpuLayout}}},
+         graph::PassKind::Export}
+    );
+
+    // The host reads the counters once the frame is done.
+    if (readback) {
+        builder.add_pass(
+            {"consume indirect counters",
+             {},
+             {{*readback, {0, kGpuSummary.size}, {graph::Stage::Host, kGpuRead, kGpuLayout}}},
+             graph::PassKind::Export}
+        );
+    }
+}
+
 // The upload command buffer produces these ranges before the main command buffer draws them.
 Result<renderer::graph::Plan> gpu_page_plan(const GpuPage& page, bool counters) {
     namespace graph = renderer::graph;
@@ -546,72 +739,37 @@ Result<renderer::graph::Plan> gpu_page_plan(const GpuPage& page, bool counters) 
         return unexpected(!instances ? instances.error() : arguments.error());
     }
 
-    constexpr auto compute = graph::Stage::ComputeShader;
-    constexpr auto layout = graph::Layout::Buffer;
-    constexpr auto read = graph::Access::Read;
-    constexpr auto write = graph::Access::Write;
-    const graph::BufferRange counts{0, page.groups.size() * sizeof(std::uint32_t)};
-    // The native vertex format reserves 120 bytes per candidate. Only the prefix published
-    // by each group's indirect instance count is defined and can be fetched by its draws.
-    const graph::BufferRange visible{0, VkDeviceSize(page.instances) * 120};
-    const auto draws = page.indirect_range();
-    constexpr graph::BufferRange summary{
-        kGpuSummaryAt * sizeof(std::uint32_t), kGpuSummaryWords * sizeof(std::uint32_t)
+    // 120 bytes per candidate. The draws read only the prefix their counts give, but they bind the
+    // whole buffer and the cull writes through a whole-buffer binding, so the barrier covers it
+    // all.
+    const GpuPageBuffers buffers{
+        *instances,
+        *arguments,
+        {0, page.output.size},
+        {{0, page.groups.size() * sizeof(std::uint32_t)}, page.indirect_range()}
     };
     std::optional<graph::BufferHandle> readback;
-    builder.add_pass(
-        {"compact visible instances",
-         {},
-         {{*instances, visible, {compute, write, layout}},
-          {*arguments, counts, {compute, write, layout}}}}
-    );
-    builder.add_pass(
-        {"generate indirect draws",
-         {},
-         {{*arguments, counts, {compute, read, layout}},
-          {*arguments, draws, {compute, write, layout}}}}
-    );
+
+    gpu_compute_passes(builder, buffers);
+
+    // With counters on, the draws are summarised and copied back.
     if (counters) {
-        const auto output = builder.import_buffer(
-            "GPU counter readback",
-            {{std::bit_cast<std::uint64_t>(page.readback.buffer), 1}, page.readback.size}
-        );
+        const auto output = gpu_counter_passes(builder, page, *arguments, buffers.ranges);
+
+        // Without the readback the plan cannot be made.
         if (!output) {
             return unexpected(output.error());
         }
+
         readback = *output;
-        builder.add_pass(
-            {"summarize indirect draws",
-             {},
-             {{*arguments, counts, {compute, read, layout}},
-              {*arguments, draws, {compute, read, layout}},
-              {*arguments, summary, {compute, write, layout}}}}
-        );
-        builder.add_pass(
-            {"copy indirect counters",
-             {},
-             {{*arguments, summary, {graph::Stage::Transfer, read, layout}},
-              {*readback, {0, summary.size}, {graph::Stage::Transfer, write, layout}}}}
-        );
     }
-    builder.add_pass(
-        {"consume indirect draws",
-         {},
-         {{*instances, visible, {graph::Stage::VertexInput, read, layout}},
-          {*arguments, draws, {graph::Stage::DrawIndirect, read, layout}}},
-         graph::PassKind::Export}
-    );
-    if (readback) {
-        builder.add_pass(
-            {"consume indirect counters",
-             {},
-             {{*readback, {0, summary.size}, {graph::Stage::Host, read, layout}}},
-             graph::PassKind::Export}
-        );
-    }
+
+    gpu_consume_passes(builder, buffers, readback);
     return builder.compile(graph::DeclarationRetention::Retain);
 }
 
+// Records into `command` the dispatch of pass `pass` of a page's plan, `groups` workgroups wide,
+// with the pass's pipeline and bindings.
 void gpu_page_dispatch(
     VkCommandBuffer command, const renderer::graph::Plan& plan, unsigned pass, unsigned groups
 ) {
@@ -620,12 +778,40 @@ void gpu_page_dispatch(
     record_pipeline_command(command, renderer::graph::Dispatch{{groups, 1, 1}});
 }
 
+// The stages of the passes from `pass` on that read the part of resource `resource` in `range`.
+renderer::graph::Stage gpu_later_readers(
+    const renderer::graph::Plan& plan,
+    unsigned pass,
+    unsigned resource,
+    const renderer::graph::BufferRange& range
+) {
+    namespace graph = renderer::graph;
+    auto readers = graph::Stage::None;
+
+    // Each later pass's buffer uses.
+    for (const auto& declaration : std::span(plan.declarations).subspan(pass)) {
+        // A read of an overlapping part of the same buffer.
+        for (const auto& use : declaration.buffers) {
+            // Only reads that overlap count.
+            if (use.buffer.index == resource && use.state.access == graph::Access::Read
+                && use.range.offset < range.offset + range.size
+                && range.offset < use.range.offset + use.range.size) {
+                readers = readers | use.state.stages;
+            }
+        }
+    }
+
+    return readers;
+}
+
 // Emits the page plan's barriers on upload, before the already recorded main draws execute.
 void gpu_page_barriers(VkCommandBuffer command, const renderer::graph::Plan& plan, unsigned pass) {
     namespace graph = renderer::graph;
     // Each page phase touches at most two contiguous output ranges.
     std::array<VkBufferMemoryBarrier, 2> barriers{};
     const auto& transitions = plan.passes[pass].barriers;
+
+    // More would not fit the barrier array.
     if (transitions.size() > barriers.size()) {
         throw std::runtime_error("GPU page has too many buffer transitions");
     }
@@ -633,30 +819,26 @@ void gpu_page_barriers(VkCommandBuffer command, const renderer::graph::Plan& pla
     VkPipelineStageFlags source = 0;
     VkPipelineStageFlags destination = 0;
     unsigned count = 0;
+
+    // One buffer barrier per transition.
     for (auto transition : transitions) {
         const auto& resource =
             std::get<graph::BufferDesc>(plan.resources[transition.resource].description);
+
+        // The counter copy reads a disjoint tail of the indirect buffer. Keep its transfer stage
+        // out of the barriers for the visible counts and draw arguments.
         if (transition.after.access == graph::Access::Read) {
-            // The counter copy reads a disjoint tail of the indirect buffer. Keep its transfer
-            // stage out of the barriers for the visible counts and draw arguments.
-            const auto range = std::get<graph::BufferRange>(transition.range);
-            auto readers = graph::Stage::None;
-            for (const auto& declaration : std::span(plan.declarations).subspan(pass)) {
-                for (const auto& use : declaration.buffers) {
-                    if (use.buffer.index == transition.resource && use.state.access == graph::Access::Read
-                        && use.range.offset < range.offset + range.size
-                        && range.offset < use.range.offset + use.range.size) {
-                        readers = readers | use.state.stages;
-                    }
-                }
-            }
-            transition.after.stages = readers;
+            transition.after.stages = gpu_later_readers(
+                plan, pass, transition.resource, std::get<graph::BufferRange>(transition.range)
+            );
         }
+
         barriers[count++] =
             graph_buffer_barrier(transition, std::bit_cast<VkBuffer>(resource.key.identity));
         source |= graph_buffer_source_stages(transition);
         destination |= stages_of(transition.after.stages);
     }
+
     // A page phase needs one barrier command even when it exports both output buffers.
     if (count != 0) {
         NativeCommandEncoder{command}.pipeline_barrier(
@@ -667,123 +849,188 @@ void gpu_page_barriers(VkCommandBuffer command, const renderer::graph::Plan& pla
 }
 }  // namespace
 
+namespace {
+
+// Writes a page's header, group records, commands and payload into its mapped input; returns
+// the word where its payload starts.
+unsigned gpu_write_page_input(GpuPage& page) {
+    const auto groups = static_cast<unsigned>(page.groups.size());
+    const auto commands = static_cast<unsigned>(page.commands.size());
+    const unsigned command_at = 4 + groups * 4;
+    const unsigned payload_at = command_at + commands * 4;
+    auto* input = reinterpret_cast<std::uint32_t*>(page.input.mapped);
+
+    input[0] = groups;
+    input[1] = commands;
+    input[2] = command_at;
+    input[3] = 0;
+
+    // Each group record, its words moved past the commands.
+    for (unsigned n = 0; n < groups; ++n) {
+        auto group = page.groups[n];
+
+        // A resident group's candidates are in the resident words, not after the commands.
+        if ((group[0] & kGpuResidentBit) == 0) {
+            group[0] += payload_at;
+        }
+
+        group[3] += payload_at;
+        std::memcpy(input + 4 + std::size_t{n} * 4, group.data(), 16);
+    }
+
+    std::memcpy(input + command_at, page.commands.data(), std::size_t{commands} * 16);
+    std::memcpy(input + payload_at, page.payload.data(), page.payload.size() * 4);
+    return payload_at;
+}
+
+// Allocates a page's descriptor set, writes its four buffers and binds it into `cmd`.
+void gpu_bind_page_descriptors(VkCommandBuffer cmd, const GpuFrame& work, GpuPage& page) {
+    page.descriptors = allocate_set(g->gpu.set_layout);
+
+    // Without a set the page cannot be culled.
+    if (!page.descriptors) {
+        throw std::runtime_error("cannot allocate GPU draw descriptors");
+    }
+
+    // Binding 3, the resident words, is the input page again where none are read.
+    const VkDescriptorBufferInfo resident =
+        work.resident != VK_NULL_HANDLE
+            ? VkDescriptorBufferInfo{work.resident, 0, VK_WHOLE_SIZE}
+            : VkDescriptorBufferInfo{page.input.buffer, 0, page.input.size};
+    const std::array<VkDescriptorBufferInfo, 4> buffers = {{
+        {page.input.buffer, 0, page.input.size},
+        {page.output.buffer, 0, page.output.size},
+        {page.arguments.buffer, 0, page.arguments.size},
+        resident,
+    }};
+    std::array<VkWriteDescriptorSet, 4> writes{};
+
+    // One storage buffer per binding.
+    for (unsigned n = 0; n < 4; ++n) {
+        writes[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[n].dstSet = page.descriptors;
+        writes[n].dstBinding = n;
+        writes[n].descriptorCount = 1;
+        writes[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[n].pBufferInfo = &buffers[n];
+    }
+
+    vkUpdateDescriptorSets(g->device, 4, writes.data(), 0, nullptr);
+    g->submission.descriptor_writes += writes.size();
+    NativeCommandEncoder{cmd}.bind_descriptor_sets(
+        VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.layout, 0, 1, &page.descriptors, 0, nullptr
+    );
+    count_command(Command::BindDescriptors);
+}
+
+// Records into `cmd` the summary of a page's draws and its copy into the counter readback.
+void gpu_record_counters(
+    VkCommandBuffer cmd, const GpuPage& page, const renderer::graph::Plan& plan
+) {
+    NativeCommandEncoder{cmd}.bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.summary);
+    count_command(Command::BindPipeline);
+    gpu_page_dispatch(cmd, plan, 2, 1);
+    count_command(Command::Dispatch);
+    // Draw visibility and the counter transfer cover disjoint output ranges.
+    gpu_page_barriers(cmd, plan, 4);
+    gpu_page_barriers(cmd, plan, 3);
+
+    // The copy inside its pass's scope.
+    {
+        const GraphPipelineScope pass{plan.declarations[3], {}, plan.passes[3], cmd};
+        const VkBufferCopy region{
+            VkDeviceSize{kGpuSummaryAt} * 4, 0, VkDeviceSize{kGpuSummaryWords} * 4
+        };
+
+        NativeCommandEncoder{cmd}
+            .copy_buffer(page.arguments.buffer, page.readback.buffer, 1, &region);
+        count_command(Command::Copy);
+    }
+
+    gpu_page_barriers(cmd, plan, 5);
+    ++g->submission.gpu_counter_dispatches;
+    ++g->submission.gpu_counter_copies;
+}
+
+// Records into `cmd` the culling of one page: its input written, its set bound, and its
+// compaction, arguments and, with counters, summary dispatches.
+void gpu_record_page(VkCommandBuffer cmd, GpuFrame& work, GpuPage& page) {
+    const auto groups = static_cast<unsigned>(page.groups.size());
+    const auto commands = static_cast<unsigned>(page.commands.size());
+    const unsigned payload_at = gpu_write_page_input(page);
+
+    // The header, groups, commands and payload written into the mapped page.
+    g->submission.gpu_payload_bytes += std::uint64_t{payload_at} * 4 + page.payload.size() * 4;
+    gpu_bind_page_descriptors(cmd, work, page);
+
+    // The readback is made on the first page that counts.
+    if (work.counters && !page.readback.buffer) {
+        page.readback = gpu_counter_readback();
+    }
+
+    const auto plan = gpu_page_plan(page, work.counters);
+
+    // Reject invalid ranges before either compute kernel writes the page.
+    if (!plan) {
+        throw std::runtime_error(plan.error().message);
+    }
+
+    NativeCommandEncoder{cmd}.bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.compact);
+    count_command(Command::BindPipeline);
+    gpu_page_dispatch(cmd, *plan, 0, groups);
+    count_command(Command::Dispatch);
+    gpu_page_barriers(cmd, *plan, 1);
+    NativeCommandEncoder{cmd}.bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.arguments);
+    count_command(Command::BindPipeline);
+    gpu_page_dispatch(cmd, *plan, 1, (commands + 63) / 64);
+    count_command(Command::Dispatch);
+    gpu_page_barriers(cmd, *plan, 2);
+
+    // With counters on, the draws are summarised and copied back.
+    if (work.counters) {
+        gpu_record_counters(cmd, page, *plan);
+    }
+}
+
+}  // namespace
+
 void gpu_record() {
     auto& work = frame().gpu;
     // Empty recordings publish zero totals too, rather than retaining a stale scene.
     work.recording = g->recording;
     work.counters = stats::enabled();
+
+    // Without counters nothing older is reported.
     if (!work.counters) {
         g->gpu.completed = {};
         g->gpu.counter_floor = work.recording;
     }
+
+    // No page was used this recording.
     if (!work.used) {
         return;
     }
+
     g->gpu.timing_upload = true;
+
+    // The pages' culling, timed together.
     {
         const stats::Scope timing("GPU instance visibility", stats::kGpu);
         const auto cmd = upload_cmd();
+
+        // Each used page with commands.
         for (unsigned i = 0; i < work.used; ++i) {
             auto& page = work.pages[i];
+
+            // A page with no draws has nothing to cull.
             if (page.commands.empty()) {
                 continue;
             }
-            const auto groups = static_cast<unsigned>(page.groups.size());
-            const auto commands = static_cast<unsigned>(page.commands.size());
-            const unsigned command_at = 4 + groups * 4, payload_at = command_at + commands * 4;
-            auto* input = reinterpret_cast<std::uint32_t*>(page.input.mapped);
-            input[0] = groups;
-            input[1] = commands;
-            input[2] = command_at;
-            input[3] = 0;
-            for (unsigned n = 0; n < groups; ++n) {
-                auto group = page.groups[n];
 
-                // A resident group's candidates are in the resident words, not after the commands.
-                if ((group[0] & kGpuResidentBit) == 0) {
-                    group[0] += payload_at;
-                }
-
-                group[3] += payload_at;
-                std::memcpy(input + 4 + n * 4, group.data(), 16);
-            }
-            std::memcpy(input + command_at, page.commands.data(), commands * 16);
-            std::memcpy(input + payload_at, page.payload.data(), page.payload.size() * 4);
-            // The header, groups, commands and payload just written into the mapped page.
-            g->submission.gpu_payload_bytes +=
-                std::uint64_t{payload_at} * 4 + page.payload.size() * 4;
-            page.descriptors = allocate_set(g->gpu.set_layout);
-            if (!page.descriptors) {
-                throw std::runtime_error("cannot allocate GPU draw descriptors");
-            }
-            // Binding 3, the resident words, is the input page again where none are read.
-            const VkDescriptorBufferInfo resident =
-                work.resident != VK_NULL_HANDLE
-                    ? VkDescriptorBufferInfo{work.resident, 0, VK_WHOLE_SIZE}
-                    : VkDescriptorBufferInfo{page.input.buffer, 0, page.input.size};
-            VkDescriptorBufferInfo buffers[4] =
-                {{page.input.buffer, 0, page.input.size},
-                 {page.output.buffer, 0, page.output.size},
-                 {page.arguments.buffer, 0, page.arguments.size},
-                 resident};
-            VkWriteDescriptorSet writes[4]{};
-            for (unsigned n = 0; n < 4; ++n) {
-                writes[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-                writes[n].dstSet = page.descriptors;
-                writes[n].dstBinding = n;
-                writes[n].descriptorCount = 1;
-                writes[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                writes[n].pBufferInfo = &buffers[n];
-            }
-            vkUpdateDescriptorSets(g->device, 4, writes, 0, nullptr);
-            g->submission.descriptor_writes += std::size(writes);
-            NativeCommandEncoder{cmd}.bind_descriptor_sets(
-                VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.layout, 0, 1, &page.descriptors, 0, nullptr
-            );
-            count_command(Command::BindDescriptors);
-            if (work.counters && !page.readback.buffer) {
-                page.readback = gpu_counter_readback();
-            }
-            const auto plan = gpu_page_plan(page, work.counters);
-            // Reject invalid ranges before either compute kernel writes the page.
-            if (!plan) {
-                throw std::runtime_error(plan.error().message);
-            }
-
-            NativeCommandEncoder{cmd}.bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.compact);
-            count_command(Command::BindPipeline);
-            gpu_page_dispatch(cmd, *plan, 0, groups);
-            count_command(Command::Dispatch);
-            gpu_page_barriers(cmd, *plan, 1);
-            NativeCommandEncoder{cmd}
-                .bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.arguments);
-            count_command(Command::BindPipeline);
-            gpu_page_dispatch(cmd, *plan, 1, (commands + 63) / 64);
-            count_command(Command::Dispatch);
-            gpu_page_barriers(cmd, *plan, 2);
-            if (work.counters) {
-                NativeCommandEncoder{cmd}
-                    .bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, g->gpu.summary);
-                count_command(Command::BindPipeline);
-                gpu_page_dispatch(cmd, *plan, 2, 1);
-                count_command(Command::Dispatch);
-                // Draw visibility and the counter transfer cover disjoint output ranges.
-                gpu_page_barriers(cmd, *plan, 4);
-                gpu_page_barriers(cmd, *plan, 3);
-                {
-                    const GraphPipelineScope pass{plan->declarations[3], {}, plan->passes[3], cmd};
-                    const VkBufferCopy region{kGpuSummaryAt * 4, 0, kGpuSummaryWords * 4};
-                    NativeCommandEncoder{cmd}.copy_buffer(
-                        page.arguments.buffer, page.readback.buffer, 1, &region
-                    );
-                    count_command(Command::Copy);
-                }
-                gpu_page_barriers(cmd, *plan, 5);
-                ++g->submission.gpu_counter_dispatches;
-                ++g->submission.gpu_counter_copies;
-            }
+            gpu_record_page(cmd, work, page);
         }
     }
+
     g->gpu.timing_upload = false;
 }
 
@@ -825,22 +1072,39 @@ void gpu_results(Frame& f) {
     g->gpu.completed = result;
 }
 
-void gpu_release() {
-    for (auto& slot : g->frames) {
-        for (auto& page : slot.gpu.pages) {
-            for (auto* buffer : {&page.input, &page.output, &page.arguments, &page.readback}) {
-                if (buffer->buffer) {
-                    vmaDestroyBuffer(g->allocator, buffer->buffer, buffer->allocation);
-                }
+namespace {
+
+// Destroys the buffers of a frame slot's pages and forgets the pages.
+void gpu_release_pages(GpuFrame& work) {
+    // Each page's four buffers.
+    for (auto& page : work.pages) {
+        // Each buffer that was made.
+        for (auto* buffer : {&page.input, &page.output, &page.arguments, &page.readback}) {
+            // A buffer never made has nothing to destroy.
+            if (buffer->buffer) {
+                vmaDestroyBuffer(g->allocator, buffer->buffer, buffer->allocation);
             }
         }
-        slot.gpu.pages.clear();
     }
+
+    work.pages.clear();
+}
+
+}  // namespace
+
+void gpu_release() {
+    // Each frame slot's pages.
+    for (auto& slot : g->frames) {
+        gpu_release_pages(slot.gpu);
+    }
+
+    // The resident words' copy, when there is one.
     if (g->gpu.resident.buffer.buffer) {
         vmaDestroyBuffer(
             g->allocator, g->gpu.resident.buffer.buffer, g->gpu.resident.buffer.allocation
         );
     }
+
     g->gpu.resident = GpuResident{};
     vkDestroyPipeline(g->device, g->gpu.compact, nullptr);
     vkDestroyPipeline(g->device, g->gpu.arguments, nullptr);

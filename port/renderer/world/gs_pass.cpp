@@ -15,10 +15,13 @@ namespace openrac::renderer::world {
 using namespace openrac::renderer::world::gl;
 
 AlphaRange AlphaRange::of(std::span<const std::uint8_t> values) {
+    // An empty set has no alpha to read, so it counts as opaque.
     if (values.empty()) {
         return opaque();
     }
+
     const auto [lo, hi] = std::minmax_element(values.begin(), values.end());
+
     return {*lo, *hi};
 }
 
@@ -31,6 +34,7 @@ AlphaRange AlphaRange::united(AlphaRange other) const {
 }
 
 GsState state_of(GsPass pass) {
+    // Each pass's blend, Z write, Z test and alpha discard (header: GsPass).
     switch (pass) {
         case GsPass::Opaque:
             return {BlendEquation::None, true, true, AlphaDiscard::None};
@@ -50,26 +54,35 @@ GsState state_of(GsPass pass) {
         case GsPass::Hud:
             return {BlendEquation::Mix, false, false, AlphaDiscard::None};
     }
+
     return {};
 }
 
 std::vector<GsDraw> draws(std::uint8_t aref, AlphaRange texel, AlphaRange vertex) {
+    // Fully opaque texels and vertices pass any alpha test, so one plain draw does.
     if (texel.is_opaque() && vertex.is_opaque()) {
         return {{GsPass::Opaque, 0}};
     }
+
     const unsigned lo = std::min(0xffu, (unsigned{texel.min} * vertex.min) >> 7);
     const unsigned hi = std::min(0xffu, (unsigned{texel.max} * vertex.max) >> 7);
     std::vector<GsDraw> out;
+
+    // Some fragments can reach AREF: draw the half that passes the test and writes Z.
     if (hi >= aref) {
         out.push_back({GsPass::OpaqueTested, aref});
     }
+
+    // Some fragments can fall below AREF: draw the half that fails, colour only.
     if (lo < aref) {
         out.push_back({GsPass::ColorOnlyLowAlpha, aref});
     }
+
     return out;
 }
 
 int alpha_test_mode(const GsDraw& draw) {
+    // The shader's alpha test mode for the pass's discard rule.
     switch (state_of(draw.pass).discard) {
         case AlphaDiscard::None:
             return 0;
@@ -78,16 +91,20 @@ int alpha_test_mode(const GsDraw& draw) {
         case AlphaDiscard::AtOrAbove:
             return 2;
     }
+
     return 0;
 }
 
 int output_mode(const GsDraw& draw) {
     const BlendEquation b = state_of(draw.pass).blend;
+
     return b == BlendEquation::Add || b == BlendEquation::Subtract ? 1 : 0;
 }
 
 void apply(const GsDraw& draw) {
     const GsState s = state_of(draw.pass);
+
+    // Set GL's blend state to the pass's equation before the draw.
     switch (s.blend) {
         case BlendEquation::None:
             glDisable(GL_BLEND);
@@ -104,6 +121,7 @@ void apply(const GsDraw& draw) {
             glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
             break;
     }
+
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(s.depth_test ? GL_GEQUAL : GL_ALWAYS);
     glDepthMask(s.depth_write ? GL_TRUE : GL_FALSE);
@@ -120,11 +138,13 @@ void reset_state() {
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
     glBindVertexArray(0);
+
     // Sampler objects override a texture's own filtering; the renderers that
     // follow (the direct renderer) set theirs on the texture.
     for (GLuint unit = 0; unit < 8; ++unit) {
         glBindSampler(unit, 0);
     }
+
     glActiveTexture(GL_TEXTURE0);
 }
 

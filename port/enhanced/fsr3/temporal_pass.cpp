@@ -3,6 +3,7 @@
 //
 // Implements temporal_pass.h with synchronous native graph recording and the renderer's existing
 // frame error boundary.
+
 #include "enhanced/fsr3/temporal_pass.h"
 
 #include <stdexcept>

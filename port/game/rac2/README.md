@@ -25,7 +25,7 @@ Game facts the port relies on (level hooks, layouts, flights, credits, the Barlo
 
 ## Optional Greatest Hits corrections
 
-The earlier USA and PAL discs can enable two Greatest Hits behaviors in **Game fixes**:
+The earlier USA and PAL discs can enable two Greatest Hits behaviors in the launcher's game fixes:
 **Planet platinum bolts** shows collected/total bolts for the selected planet in the ship,
 including the Jamming Array in Maktar's count; **Mining vehicle reverse** uses the magnitude
 of acceleration for the second thrust normalization, allowing Circle to reverse. **Original**
@@ -140,7 +140,7 @@ overrides are not part of these hook declarations.
 
 ## Gameplay decision queries
 
-The proposed SDK 1.40 adds synchronous, unload-safe decision queries to twenty
+The proposed SDK 1.40 adds synchronous, unload-safe decision queries to twenty-two
 native source locations on all three discs. Unowned queries preserve the original
 game values. Source hashes and edit counts in `play_queries.json` are checked at
 build time; the decompilation remains untouched. See the

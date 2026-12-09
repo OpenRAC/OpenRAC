@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Probe storage, runtime sampling and versioned GPU-format serialisation.
+
 #include "enhanced/lighting/probes.h"
 
 #include <algorithm>
@@ -34,10 +35,12 @@ Float3 subtract(Float3 a, Float3 b) {
 Float3 unit(Float3 v) {
     const float length = std::sqrt(dot(v, v));
 
+    // The direction must be finite and not zero.
     if (!(length > 0) || !std::isfinite(length)) {
         invalid("probe direction must be finite and nonzero");
     }
 
+    // Divide each component.
     for (float& x : v) {
         x /= length;
     }
@@ -55,6 +58,7 @@ bool finite(const std::array<float, N>& v) {
 }
 
 std::size_t product(std::size_t a, std::size_t b) {
+    // The product must not overflow.
     if (b && a > std::numeric_limits<std::size_t>::max() / b) {
         invalid("probe size overflow");
     }
@@ -75,20 +79,24 @@ std::array<float, N> map_sample(
     const float py = uv[1] * static_cast<float>(grid.map_resolution) + 0.5f;
     const auto x = static_cast<std::size_t>(px);
     const auto y = static_cast<std::size_t>(py);
-    const float tx = px - static_cast<float>(x), ty = py - static_cast<float>(y);
+    const float tx = px - static_cast<float>(x);
+    const float ty = py - static_cast<float>(y);
     std::array<float, N> result{};
 
-    for (std::size_t j = 0; j < 2; ++j) {
-        for (std::size_t i = 0; i < 2; ++i) {
-            const float w = (i ? tx : 1 - tx) * (j ? ty : 1 - ty);
-            const auto& value = maps[probe * side * side + (y + j) * side + x + i];
+    // Blend the four nearest texels, row by row.
+    for (std::size_t texel = 0; texel < 4; ++texel) {
+        const std::size_t j = texel / 2;
+        const std::size_t i = texel % 2;
+        const float w = (i ? tx : 1 - tx) * (j ? ty : 1 - ty);
+        const auto& value = maps[probe * side * side + (y + j) * side + x + i];
 
-            for (std::size_t c = 0; c < N; ++c) {
-                if constexpr (EncodeIrradiance) {
-                    result[c] += encode_probe_irradiance(value[c]) * w;
-                } else {
-                    result[c] += value[c] * w;
-                }
+        // Each channel.
+        for (std::size_t c = 0; c < N; ++c) {
+            // Irradiance is blended in its encoded form.
+            if constexpr (EncodeIrradiance) {
+                result[c] += encode_probe_irradiance(value[c]) * w;
+            } else {
+                result[c] += value[c] * w;
             }
         }
     }
@@ -97,6 +105,7 @@ std::array<float, N> map_sample(
 }
 
 void write_u32(std::vector<std::uint8_t>& out, std::uint32_t v) {
+    // Low byte first.
     for (unsigned i = 0; i < 4; ++i) {
         out.push_back(static_cast<std::uint8_t>(v >> (i * 8)));
     }
@@ -116,12 +125,14 @@ struct Reader {
     std::size_t offset = 0;
 
     std::uint32_t u32() {
+        // Four bytes must be left.
         if (bytes.size() - offset < 4) {
             invalid("truncated probe asset");
         }
 
         std::uint32_t v = 0;
 
+        // Low byte first.
         for (unsigned i = 0; i < 4; ++i) {
             v |= std::uint32_t{bytes[offset++]} << (8 * i);
         }
@@ -131,15 +142,25 @@ struct Reader {
 
     std::uint64_t u64() {
         const auto lo = u32();
+
         return lo | (std::uint64_t{u32()} << 32);
     }
 
     float f32() { return std::bit_cast<float>(u32()); }
+
+    // Reads one float per element of `values`.
+    void floats(std::span<float> values) {
+        // In order.
+        for (float& value : values) {
+            value = f32();
+        }
+    }
 };
 
 // Reads grid geometry and identity once, before packed or expanded payload validation.
 ProbeGrid read_probe_grid(Reader& reader, unsigned format) {
     ProbeGrid grid;
+
     grid.bake_version = reader.u32();
     const auto size = reader.u32();
     // The portable format bounds game identity strings to 64 bytes.
@@ -158,29 +179,22 @@ ProbeGrid read_probe_grid(Reader& reader, unsigned format) {
     grid.settings_hash = reader.u64();
 
     // Serialized axes retain their original read and arithmetic order.
-    for (float& value : grid.origin) {
-        value = reader.f32();
+    reader.floats(grid.origin);
+    // The upright frame is stored as its two horizontal axis components.
+    reader.floats(grid.frame.axis);
+
+    // Format 9 adds the pitch.
+    if (format >= 9) {
+        reader.floats(grid.frame.pitch);
     }
 
-    // The upright frame is stored as its two horizontal axis components.
-    for (float& value : grid.frame.axis) {
-        value = reader.f32();
-    }
-    if (format >= 9) {
-        for (float& value : grid.frame.pitch) {
-            value = reader.f32();
-        }
-    }
+    // Format 10 adds the roll.
     if (format >= 10) {
-        for (float& value : grid.frame.roll) {
-            value = reader.f32();
-        }
+        reader.floats(grid.frame.roll);
     }
 
     // Spacing and dimensions determine the payload size validated by the caller.
-    for (float& value : grid.spacing) {
-        value = reader.f32();
-    }
+    reader.floats(grid.spacing);
 
     // Read each dimension before validating the complete extent.
     for (auto& value : grid.dimensions) {
@@ -213,6 +227,7 @@ ProbeVolume read_probe_header(std::vector<std::uint8_t> bytes) {
 
     const ProbeGrid grid = read_probe_grid(reader, format);
     ProbeVolume volume;
+
     volume.grid = grid;
 
     // Canonical atlas dimensions must agree with the decoded grid.
@@ -224,9 +239,12 @@ ProbeVolume read_probe_header(std::vector<std::uint8_t> bytes) {
     if (format >= 7) {
         volume.depth_format = static_cast<ProbeDepthFormat>(reader.u32());
     }
+
     volume.colour_format = static_cast<ProbeTextureFormat>(reader.u32());
     const auto sizes = volume.plane_sizes();
     std::size_t expected = 0;
+
+    // Sum the plane sizes.
     for (const auto size : sizes) {
         expected += size;
     }
@@ -247,12 +265,15 @@ Float3 ProbeFrame::to_local(Float3 p) const {
     const float x = axis[0] * p[0] + axis[1] * p[1];
     const float y = -axis[1] * p[0] + axis[0] * p[1];
     const float z = -pitch[1] * x + pitch[0] * p[2];
+
     return {pitch[0] * x + pitch[1] * p[2], roll[0] * y + roll[1] * z, -roll[1] * y + roll[0] * z};
 }
 
 Float3 ProbeFrame::to_world(Float3 p) const {
-    const float y = roll[0] * p[1] - roll[1] * p[2], z = roll[1] * p[1] + roll[0] * p[2];
+    const float y = roll[0] * p[1] - roll[1] * p[2];
+    const float z = roll[1] * p[1] + roll[0] * p[2];
     const float x = pitch[0] * p[0] - pitch[1] * z;
+
     return {axis[0] * x - axis[1] * y, axis[1] * x + axis[0] * y, pitch[1] * p[0] + pitch[0] * z};
 }
 
@@ -261,14 +282,21 @@ bool ProbeFrame::valid() const {
         return std::isfinite(v[0]) && std::isfinite(v[1])
                && std::abs(v[0] * v[0] + v[1] * v[1] - 1) < .0001f;
     };
+
     return unit(axis) && unit(pitch) && unit(roll);
 }
 
 std::array<float, 4> ProbeFrame::quaternion() const {
-    const double y = std::atan2(axis[1], axis[0]) * .5, p = std::atan2(pitch[1], pitch[0]) * .5,
-                 r = std::atan2(roll[1], roll[0]) * .5;
-    const double cy = std::cos(y), sy = std::sin(y), cp = std::cos(p), sp = std::sin(p),
-                 cr = std::cos(r), sr = std::sin(r);
+    const double y = std::atan2(axis[1], axis[0]) * .5;
+    const double p = std::atan2(pitch[1], pitch[0]) * .5;
+    const double r = std::atan2(roll[1], roll[0]) * .5;
+    const double cy = std::cos(y);
+    const double sy = std::sin(y);
+    const double cp = std::cos(p);
+    const double sp = std::sin(p);
+    const double cr = std::cos(r);
+    const double sr = std::sin(r);
+
     return {
         float(sr * cp * cy + cr * sp * sy),
         float(-cr * sp * cy + sr * cp * sy),
@@ -290,17 +318,21 @@ std::size_t ProbeGrid::texels_per_probe() const {
 }
 
 void ProbeGrid::validate() const {
+    // The bake version must match.
     if (bake_version != kProbeBakeVersion) {
         invalid("unsupported probe bake revision; rebake with this version of the baker");
     }
 
+    // The frame, origin, spacing and distance must be finite and in range.
     if (!frame.valid() || !finite(origin) || !finite(spacing) || !std::isfinite(max_distance)
         || max_distance <= 0
         || max_distance > std::sqrt(std::numeric_limits<float>::max()) * 0.5f) {
         invalid("invalid probe world units or distance");
     }
 
+    // Check each axis.
     for (std::size_t axis = 0; axis < 3; ++axis) {
+        // At least two probes, positive spacing, and a finite far corner.
         if (dimensions[axis] < 2 || !(spacing[axis] > 0)
             || !std::isfinite(
                 origin[axis] + spacing[axis] * static_cast<float>(dimensions[axis] - 1)
@@ -309,6 +341,7 @@ void ProbeGrid::validate() const {
         }
     }
 
+    // The map size and game version must be in range.
     if (map_resolution < 2 || map_resolution > 256 || game_version.empty()
         || game_version.size() > 64) {
         invalid("invalid probe map resolution or game version");
@@ -323,27 +356,33 @@ void ProbeGrid::validate() const {
 ProbeVolume ProbeVolume::allocate(const ProbeGrid& grid) {
     grid.validate();
     ProbeVolume out;
+
     out.grid = grid;
     out.probes.resize(grid.probe_count());
     const auto count = product(grid.probe_count(), grid.texels_per_probe());
+
     out.irradiance.resize(count);
     out.distance_moments.resize(count, {grid.max_distance, grid.max_distance * grid.max_distance});
+
     return out;
 }
 
 Float3 ProbeVolume::position(std::size_t probe) const {
     const auto& d = grid.dimensions;
+
     const std::array<std::size_t, 3> index{
         probe % d[0], (probe / d[0]) % d[1], probe / (std::size_t{d[0]} * d[1])
     };
     Float3 out{};
 
+    // The grid position per axis.
     for (std::size_t i = 0; i < 3; ++i) {
         out[i] = grid.spacing[i] * static_cast<float>(index[i]);
     }
 
     out = grid.frame.to_world(out);
 
+    // Add the origin and the probe's offset.
     for (unsigned a = 0; a < 3; ++a) {
         out[a] += grid.origin[a] + probes.at(probe).offset[a];
     }
@@ -356,36 +395,46 @@ void ProbeVolume::validate() const {
 
     grid.validate();
     const auto count = product(grid.probe_count(), grid.texels_per_probe());
+
     // A decoded field cannot advertise physical ASTC planes that it does not own.
     if (gpu_bytes.empty() && depth_format != ProbeDepthFormat::Moments) {
         invalid("decoded probe field has a compressed depth tag");
     }
 
+    // The payload sizes must match the grid.
     if (probes.size() != grid.probe_count()
         || (gpu_bytes.empty() ? (irradiance.size() != count || distance_moments.size() != count)
                               : (!irradiance.empty() || !distance_moments.empty()))) {
         invalid("probe payload size disagrees with grid");
     }
 
+    // Check each probe.
     for (const auto& p : probes) {
+        // Its offset must be finite.
         if (!finite(p.offset)) {
             invalid("nonfinite probe relocation");
         }
 
+        // Check each axis.
         for (std::size_t i = 0; i < 3; ++i) {
+            // The offset stays within 0.45 of a cell.
             if (std::abs(grid.frame.to_local(p.offset)[i]) > grid.spacing[i] * 0.45f) {
                 invalid("probe relocation exceeds cell limit");
             }
         }
     }
 
+    // Check each irradiance texel.
     for (const auto& e : irradiance) {
+        // It must be finite and not negative.
         if (!finite(e) || *std::min_element(e.begin(), e.end()) < 0) {
             invalid("invalid probe irradiance");
         }
     }
 
+    // Check each moment texel.
     for (const auto& m : distance_moments) {
+        // Both moments must be finite and within the distance range.
         if (!finite(m) || m[0] < 0 || m[0] > grid.max_distance || m[1] < 0
             || m[1] > grid.max_distance * grid.max_distance * 1.001f) {
             invalid("invalid probe distance moments");
@@ -396,10 +445,13 @@ void ProbeVolume::validate() const {
 Float2 oct_encode(Float3 direction) {
     auto n = unit(direction);
     const float scale = std::abs(n[0]) + std::abs(n[1]) + std::abs(n[2]);
-    float x = n[0] / scale, y = n[1] / scale;
+    float x = n[0] / scale;
+    float y = n[1] / scale;
 
+    // The lower half folds over the diagonals.
     if (n[2] < 0) {
         const float old = x;
+
         x = (1 - std::abs(y)) * sign(old);
         y = (1 - std::abs(old)) * sign(y);
     }
@@ -408,43 +460,76 @@ Float2 oct_encode(Float3 direction) {
 }
 
 Float3 oct_decode(Float2 uv) {
-    const float x = uv[0] * 2 - 1, y = uv[1] * 2 - 1;
+    const float x = uv[0] * 2 - 1;
+    const float y = uv[1] * 2 - 1;
     Float3 n{x, y, 1 - std::abs(x) - std::abs(y)};
     const float t = std::max(-n[2], 0.0f);
+
     n[0] -= sign(x) * t;
     n[1] -= sign(y) * t;
+
     return unit(n);
 }
 
+namespace {
+// One gutter texel of a probe's map and the interior texel it copies, as indices within the map.
+struct GutterCopy {
+    std::size_t target;  // The gutter texel.
+    std::size_t source;  // The interior texel.
+};
+
+// Returns the gutter copies of an `n`-texel map, row by row.
+std::vector<GutterCopy> gutter_copies(std::size_t n) {
+    const std::size_t side = n + 2;
+    std::vector<GutterCopy> copies;
+
+    // Each border texel, row by row.
+    for (std::size_t at = 0; at < side * side; ++at) {
+        const std::size_t x = at % side;
+        const std::size_t y = at / side;
+
+        // Inner texels are skipped.
+        if (x != 0 && y != 0 && x != side - 1 && y != side - 1) {
+            continue;
+        }
+
+        std::size_t sx = x;
+        std::size_t sy = y;
+
+        // Corners copy the far corner.
+        if ((x == 0 || x == n + 1) && (y == 0 || y == n + 1)) {
+            sx = x == 0 ? n : 1;
+            sy = y == 0 ? n : 1;
+        } else if (x == 0 || x == n + 1) {
+            sx = x == 0 ? 1 : n;
+            sy = n + 1 - y;
+        } else {
+            sx = n + 1 - x;
+            sy = y == 0 ? 1 : n;
+        }
+
+        copies.push_back({y * side + x, sy * side + sx});
+    }
+
+    return copies;
+}
+}  // namespace
+
 void update_probe_gutters(ProbeVolume& v) {
     v.encoded_irradiance.clear();  // the maps change; a cached encoding would be stale
-    const auto n = static_cast<std::size_t>(v.grid.map_resolution), side = n + 2;
+    const auto n = static_cast<std::size_t>(v.grid.map_resolution);
+    const auto side = n + 2;
+    const auto copies = gutter_copies(n);
 
+    // Fill each probe's border.
     for (std::size_t p = 0; p < v.probes.size(); ++p) {
-        for (std::size_t y = 0; y < side; ++y) {
-            for (std::size_t x = 0; x < side; ++x) {
-                if (x != 0 && y != 0 && x != side - 1 && y != side - 1) {
-                    continue;
-                }
+        // Each gutter texel.
+        for (const auto& copy : copies) {
+            const auto dst = p * side * side + copy.target;
+            const auto src = p * side * side + copy.source;
 
-                std::size_t sx = x, sy = y;
-
-                if ((x == 0 || x == n + 1) && (y == 0 || y == n + 1)) {
-                    sx = x == 0 ? n : 1;
-                    sy = y == 0 ? n : 1;
-                } else if (x == 0 || x == n + 1) {
-                    sx = x == 0 ? 1 : n;
-                    sy = n + 1 - y;
-                } else {
-                    sx = n + 1 - x;
-                    sy = y == 0 ? 1 : n;
-                }
-
-                const auto dst = p * side * side + y * side + x,
-                           src = p * side * side + sy * side + sx;
-                v.irradiance[dst] = v.irradiance[src];
-                v.distance_moments[dst] = v.distance_moments[src];
-            }
+            v.irradiance[dst] = v.irradiance[src];
+            v.distance_moments[dst] = v.distance_moments[src];
         }
     }
 }
@@ -456,15 +541,19 @@ struct ProbeCell {
 };
 
 Float3 biased_receiver(Float3 p, Float3 normal, float bias, Float3 view_offset) {
+    // Offset the point per axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         p[axis] += normal[axis] * bias + view_offset[axis];
     }
+
     return p;
 }
 
 ProbeCell probe_cell(const ProbeGrid& grid, Float3 receiver) {
     const auto local = grid.frame.to_local(subtract(receiver, grid.origin));
     ProbeCell cell;
+
+    // The cell and fraction per axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         const float coordinate =
             std::clamp(local[axis] / grid.spacing[axis], 0.f, float(grid.dimensions[axis] - 1));
@@ -472,6 +561,7 @@ ProbeCell probe_cell(const ProbeGrid& grid, Float3 receiver) {
             std::min(static_cast<std::size_t>(coordinate), std::size_t{grid.dimensions[axis] - 2});
         cell.fraction[axis] = coordinate - float(cell.lower[axis]);
     }
+
     return cell;
 }
 
@@ -483,22 +573,31 @@ struct ProbeTap {
 ProbeTap probe_tap(const ProbeGrid& grid, const ProbeCell& cell, unsigned corner) {
     auto at = cell.lower;
     float weight = 1;
+
+    // Pick the corner per axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         const bool high = (corner & (1u << axis)) != 0;
+
         at[axis] += high ? 1 : 0;
         weight *= high ? cell.fraction[axis] : 1 - cell.fraction[axis];
     }
+
     return {at[0] + grid.dimensions[0] * (at[1] + grid.dimensions[1] * at[2]), weight};
 }
 
 float probe_wrap_weight(Float3 delta, float distance, Float3 normal) {
+    // A probe at the point gets full weight.
     if (distance <= 1e-6f) {
         return 1;
     }
+
+    // Normalise the offset.
     for (auto& axis : delta) {
         axis /= distance;
     }
+
     const float wrap = std::max(.05f, (1 - dot(delta, normal)) * .5f);
+
     return wrap * wrap;
 }
 }  // namespace
@@ -506,126 +605,153 @@ float probe_wrap_weight(Float3 delta, float distance, Float3 normal) {
 float probe_grid_support(
     const ProbeVolume& volume, Float3 p, Float3 n, float bias, Float3 view_offset
 ) {
+    // Bad inputs have no support.
     if (!finite(p) || !finite(n) || !finite(view_offset) || !std::isfinite(bias) || bias < 0
         || !(dot(n, n) > 0)) {
         return 0;
     }
+
     n = unit(n);
     const auto receiver = biased_receiver(p, n, bias, view_offset);
     const auto cell = probe_cell(volume.grid, receiver);
-    float support = 0, valid_support = 0;
+    float support = 0;
+    float valid_support = 0;
+
+    // Each corner probe.
     for (unsigned corner = 0; corner < 8; ++corner) {
         const auto tap = probe_tap(volume.grid, cell, corner);
+
+        // Zero weights are skipped.
         if (tap.weight <= 0) {
             continue;
         }
+
         const auto delta = subtract(receiver, volume.position(tap.index));
         const auto weight = tap.weight * probe_wrap_weight(delta, std::sqrt(dot(delta, delta)), n);
+
         support += weight;
+
+        // Count valid probes as support.
         if (volume.probes[tap.index].valid) {
             valid_support += weight;
         }
     }
+
     return support > 0 ? std::clamp(valid_support / support, 0.f, 1.f) : 0;
 }
 
-static std::optional<ProbeSample> sample_probe_grid(
-    const ProbeVolume& v,
-    Float3 p,
-    Float3 n,
-    float bias,
-    bool conservative_visibility,
-    Float3 view_offset = {}
-) {
-    if (v.irradiance.empty()) {
-        invalid("CPU probe sampling requires expanded offline maps");
-    }
+namespace {
+// One receiver to sample.
+struct ProbeQuery {
+    Float3 position;               // The receiver.
+    Float3 normal;                 // Its normal.
+    float bias;                    // Offset along the normal.
+    bool conservative_visibility;  // True to halve the variance past the mean blocker.
+    Float3 view_offset;            // Offset towards the eye.
+};
 
-    if (!finite(p) || !finite(n) || !finite(view_offset) || !std::isfinite(bias) || bias < 0
-        || !(dot(n, n) > 0)) {
-        return {};
-    }
+// The running sums over the eight corner probes.
+struct ProbeSums {
+    ProbeSample out;           // Weighted gamma-space irradiance and weight.
+    float support = 0;         // Weight of every corner.
+    float valid_support = 0;   // Weight of the valid corners.
+    float facing_support = 0;  // Weight of the valid corners in front of the receiver.
+};
 
-    n = unit(n);
-    const auto receiver = biased_receiver(p, n, bias, view_offset);
-    const auto local = v.grid.frame.to_local(subtract(p, v.grid.origin));
+// Returns true when `p` lies inside the grid's box.
+bool inside_grid(const ProbeGrid& grid, Float3 p) {
+    const auto local = grid.frame.to_local(subtract(p, grid.origin));
 
+    // The cell per axis.
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        const float coordinate = local[axis] / v.grid.spacing[axis];
+        const float coordinate = local[axis] / grid.spacing[axis];
 
-        if (coordinate < 0 || coordinate > static_cast<float>(v.grid.dimensions[axis] - 1)) {
-            return {};
+        // Points outside the grid have no sample.
+        if (coordinate < 0 || coordinate > static_cast<float>(grid.dimensions[axis] - 1)) {
+            return false;
         }
     }
-    const auto cell = probe_cell(v.grid, receiver);
 
-    ProbeSample out;
-    float support = 0;
-    float valid_support = 0;
-    float facing_support = 0;
+    return true;
+}
 
-    for (unsigned corner = 0; corner < 8; ++corner) {
-        auto [index, weight] = probe_tap(v.grid, cell, corner);
+// Adds one corner probe to the sums, weighed by its wrap, validity, side and moments.
+void add_corner(
+    ProbeSums& sums, const ProbeVolume& v, const ProbeQuery& q, Float3 receiver, ProbeTap tap
+) {
+    auto [index, weight] = tap;
 
-        if (weight <= 0) {
-            continue;
-        }
-
-        const auto position = v.position(index);
-        const auto delta = subtract(receiver, position);
-        const float distance = std::sqrt(dot(delta, delta));
-
-        weight *= probe_wrap_weight(delta, distance, n);
-
-        support += weight;
-
-        if (!v.probes[index].valid) {
-            continue;
-        }
-
-        valid_support += weight;
-        // Filtered distance moments can mix floor hits with sky. Keep probes
-        // behind the receiver plane from lighting its front, with a small
-        // smooth tolerance for coplanar probes and floating-point error.
-        const float side = dot(subtract(position, p), n);
-        float facing = std::clamp((side + 0.1f) / 0.1f, 0.0f, 1.0f);
-        facing = facing * facing * (3 - 2 * facing);
-        weight *= facing;
-        facing_support += weight;
-
-        if (distance > 1e-6f) {
-            const auto moments = map_sample(v.distance_moments, v.grid, index, unit(delta));
-
-            if (distance > moments[0]) {
-                // Sparse variance is reduced only beyond the mean blocker distance, preserving unobstructed fill.
-                constexpr float kSparseVarianceScale = .5f;
-                const float variance = std::max(0.0f, moments[1] - moments[0] * moments[0])
-                                       * (conservative_visibility ? kSparseVarianceScale : 1.f);
-                const float difference = distance - moments[0];
-                const float visibility = variance / (variance + difference * difference);
-                weight *= visibility * visibility * visibility;
-            }
-        }
-
-        const auto e = v.encoded_irradiance.size() == v.irradiance.size()
-                           ? map_sample(v.encoded_irradiance, v.grid, index, n)
-                           : map_sample<3, true>(v.irradiance, v.grid, index, n);
-
-        for (std::size_t c = 0; c < 3; ++c) {
-            out.irradiance[c] += std::pow(e[c], kProbeIrradianceGamma * 0.5f) * weight;
-        }
-
-        out.weight += weight;
+    // Zero weights are skipped.
+    if (weight <= 0) {
+        return;
     }
 
-    if (!(valid_support > 0)) {
+    const auto position = v.position(index);
+    const auto delta = subtract(receiver, position);
+    const float distance = std::sqrt(dot(delta, delta));
+
+    weight *= probe_wrap_weight(delta, distance, q.normal);
+
+    sums.support += weight;
+
+    // Invalid probes are skipped.
+    if (!v.probes[index].valid) {
+        return;
+    }
+
+    sums.valid_support += weight;
+    // Filtered distance moments can mix floor hits with sky. Keep probes
+    // behind the receiver plane from lighting its front, with a small
+    // smooth tolerance for coplanar probes and floating-point error.
+    const float side = dot(subtract(position, q.position), q.normal);
+    float facing = std::clamp((side + 0.1f) / 0.1f, 0.0f, 1.0f);
+
+    facing = facing * facing * (3 - 2 * facing);
+    weight *= facing;
+    sums.facing_support += weight;
+    const auto moments =
+        distance > 1e-6f ? map_sample(v.distance_moments, v.grid, index, unit(delta)) : Float2{};
+
+    // Moments weigh in visibility past the mean distance, when the probe is apart from the point.
+    if (distance > 1e-6f && distance > moments[0]) {
+        // Sparse variance is reduced only beyond the mean blocker distance, preserving unobstructed fill.
+        constexpr float kSparseVarianceScale = .5f;
+
+        const float variance = std::max(0.0f, moments[1] - moments[0] * moments[0])
+                               * (q.conservative_visibility ? kSparseVarianceScale : 1.f);
+        const float difference = distance - moments[0];
+        const float visibility = variance / (variance + difference * difference);
+
+        weight *= visibility * visibility * visibility;
+    }
+
+    const auto e = v.encoded_irradiance.size() == v.irradiance.size()
+                       ? map_sample(v.encoded_irradiance, v.grid, index, q.normal)
+                       : map_sample<3, true>(v.irradiance, v.grid, index, q.normal);
+
+    // Blend each channel in gamma space.
+    for (std::size_t c = 0; c < 3; ++c) {
+        sums.out.irradiance[c] += std::pow(e[c], kProbeIrradianceGamma * 0.5f) * weight;
+    }
+
+    sums.out.weight += weight;
+}
+
+// Returns the sample the sums make, none without valid support.
+std::optional<ProbeSample> finish_sample(ProbeSums sums) {
+    auto& out = sums.out;
+
+    // Without valid support there is no sample.
+    if (!(sums.valid_support > 0)) {
         return {};
     }
 
-    out.coverage = std::clamp(valid_support / support, 0.0f, 1.0f);
-    out.confidence = std::clamp(out.weight / support, 0.0f, 1.0f);
-    out.visibility = facing_support > 0 ? std::clamp(out.weight / facing_support, 0.f, 1.f) : 0;
+    out.coverage = std::clamp(sums.valid_support / sums.support, 0.0f, 1.0f);
+    out.confidence = std::clamp(out.weight / sums.support, 0.0f, 1.0f);
+    out.visibility =
+        sums.facing_support > 0 ? std::clamp(out.weight / sums.facing_support, 0.f, 1.f) : 0;
 
+    // A tiny total weight gives black.
     if (!(out.weight > 1e-8f)) {
         out.irradiance = {};
         return out;
@@ -634,23 +760,59 @@ static std::optional<ProbeSample> sample_probe_grid(
     // A valid local grid's occlusion is not missing data. Keep its irradiance
     // normalized normally, but smoothly darken the last 10% of visible support
     // so normalization cannot amplify a vanishing contribution into a hard edge.
-    float visibility = std::clamp(out.weight / facing_support / 0.1f, 0.0f, 1.0f);
+    float visibility = std::clamp(out.weight / sums.facing_support / 0.1f, 0.0f, 1.0f);
+
     visibility = visibility * visibility * (3 - 2 * visibility);
 
+    // Undo the gamma per channel.
     for (float& c : out.irradiance) {
         const float root = c / out.weight;
+
         c = root * root * visibility;
     }
 
     return out;
 }
 
+// Samples the grid at the receiver of `q`.
+std::optional<ProbeSample> sample_probe_grid(const ProbeVolume& v, ProbeQuery q) {
+    // CPU sampling needs the expanded maps.
+    if (v.irradiance.empty()) {
+        invalid("CPU probe sampling requires expanded offline maps");
+    }
+
+    // Bad inputs have no sample.
+    if (!finite(q.position) || !finite(q.normal) || !finite(q.view_offset) || !std::isfinite(q.bias)
+        || q.bias < 0 || !(dot(q.normal, q.normal) > 0)) {
+        return {};
+    }
+
+    q.normal = unit(q.normal);
+    const auto receiver = biased_receiver(q.position, q.normal, q.bias, q.view_offset);
+
+    // Points outside the grid have no sample.
+    if (!inside_grid(v.grid, q.position)) {
+        return {};
+    }
+
+    const auto cell = probe_cell(v.grid, receiver);
+    ProbeSums sums;
+
+    // Each corner probe.
+    for (unsigned corner = 0; corner < 8; ++corner) {
+        add_corner(sums, v, q, receiver, probe_tap(v.grid, cell, corner));
+    }
+
+    return finish_sample(sums);
+}
+}  // namespace
+
 std::optional<ProbeSample> sample_probes(
     const ProbeVolume& v, Float3 p, Float3 n, float bias, Float3 view_offset
 ) {
     // Sparse support can also lie across walls, especially with large cells.
     // Occluded valid probes are darkness, not missing data or full-bright GI.
-    return sample_probe_grid(v, p, n, bias, true, view_offset);
+    return sample_probe_grid(v, {p, n, bias, true, view_offset});
 }
 
 void validate_probe_pair(const ProbeVolume& coarse, const ProbeVolume& dense) {
@@ -659,20 +821,25 @@ void validate_probe_pair(const ProbeVolume& coarse, const ProbeVolume& dense) {
     const auto& a = coarse.grid;
     const auto& b = dense.grid;
 
+    // Both grids must be of the same level and map layout.
     if (a.game_version != b.game_version || a.level != b.level || a.scene_hash != b.scene_hash
         || a.map_resolution != b.map_resolution) {
         invalid("local probe identity or map layout differs from level volume");
     }
 
+    // Check each axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
+        // The local grid must be finer.
         if (b.spacing[axis] >= a.spacing[axis]) {
             invalid("local probe volume must be finer");
         }
     }
 
+    // Check each corner of the local grid.
     for (unsigned corner = 0; corner < 8; ++corner) {
         Float3 local{};
 
+        // Per axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             local[axis] =
                 (corner & (1u << axis)) ? b.spacing[axis] * float(b.dimensions[axis] - 1) : 0;
@@ -680,13 +847,16 @@ void validate_probe_pair(const ProbeVolume& coarse, const ProbeVolume& dense) {
 
         auto point = b.frame.to_world(local);
 
+        // Move it into the level grid's frame.
         for (unsigned axis = 0; axis < 3; ++axis) {
             point[axis] += b.origin[axis] - a.origin[axis];
         }
 
         point = a.frame.to_local(point);
 
+        // Check each axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
+            // The corner must be inside the level grid.
             if (point[axis] < -.001f
                 || point[axis] > a.spacing[axis] * float(a.dimensions[axis] - 1) + .001f) {
                 invalid("local probe volume must be contained in level volume");
@@ -698,24 +868,29 @@ void validate_probe_pair(const ProbeVolume& coarse, const ProbeVolume& dense) {
 std::optional<ProbeSample> sample_local_probes(
     const ProbeVolume& volume, Float3 p, Float3 n, float normal_bias, Float3 view_offset
 ) {
-    return sample_probe_grid(volume, p, n, normal_bias, false, view_offset);
+    return sample_probe_grid(volume, {p, n, normal_bias, false, view_offset});
 }
 
 float probe_boundary_weight(const ProbeGrid& grid, Float3 p) {
     float edge = 1;
+
     p = grid.frame.to_local(subtract(p, grid.origin));
 
+    // The distance to the nearest face per axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         const float coordinate = p[axis] / grid.spacing[axis];
         const float upper = static_cast<float>(grid.dimensions[axis] - 1) - coordinate;
+
         // A taller top apron lets surfaces leave a local grid without a visible horizontal seam.
         edge = std::min(edge, std::min(coordinate, upper * (axis == 2 ? .5f : 1.f)));
     }
 
     edge = std::clamp(edge, 0.0f, 1.0f);
+
     return edge * edge * (3 - 2 * edge);
 }
 
+// NOLINTNEXTLINE(readability-function-size): six inputs, a public API the viewer and tests call
 std::optional<ProbeSample> sample_probe_volumes(
     const ProbeVolume& coarse,
     const ProbeVolume* dense,
@@ -725,28 +900,33 @@ std::optional<ProbeSample> sample_probe_volumes(
     Float3 view_offset
 ) {
     const auto local =
-        dense ? sample_probe_grid(*dense, p, n, normal_bias, false, view_offset) : std::nullopt;
+        dense ? sample_probe_grid(*dense, {p, n, normal_bias, false, view_offset}) : std::nullopt;
     // Missing local probes fade to coarse; blocked local visibility does not.
     const float confidence = local ? local->coverage : 0;
+
     const float blend =
         local ? probe_boundary_weight(dense->grid, p) * probe_support_weight(confidence) : 0;
 
+    // A local sample at full blend wins.
     if (local && blend >= 1) {
         return local;
     }
 
     const auto base = sample_probes(coarse, p, n, normal_bias, view_offset);
 
+    // Without the base, the local sample.
     if (!base) {
         return local;
     }
 
+    // Without the local, the base sample.
     if (!local) {
         return base;
     }
 
     ProbeSample result = *base;
 
+    // Blend each channel.
     for (unsigned c = 0; c < 3; ++c) {
         result.irradiance[c] = base->irradiance[c] * (1 - blend) + local->irradiance[c] * blend;
     }
@@ -754,6 +934,7 @@ std::optional<ProbeSample> sample_probe_volumes(
     result.weight = base->weight * (1 - blend) + local->weight * blend;
     result.confidence = base->confidence * (1 - blend) + local->confidence * blend;
     result.coverage = base->coverage * (1 - blend) + local->coverage * blend;
+
     return result;
 }
 
@@ -762,11 +943,13 @@ std::vector<std::uint8_t> encode_probe_header(
 ) {
     v.validate();
     std::vector<std::uint8_t> out;
+
     write_u32(out, kMagic);
     write_u32(out, kProbeFormatVersion);
     write_u32(out, v.grid.bake_version);
     write_u32(out, static_cast<std::uint32_t>(v.grid.game_version.size()));
 
+    // Write the game version's bytes.
     for (char c : v.grid.game_version) {
         out.push_back(static_cast<std::uint8_t>(c));
     }
@@ -776,25 +959,32 @@ std::vector<std::uint8_t> encode_probe_header(
     write_u64(out, v.grid.settings_hash);
 
     // Supported asset revisions store origin before the upright frame and spacing.
-    for (float x : v.grid.origin) {
+    for (const float x : v.grid.origin) {
         write_float(out, x);
     }
 
-    for (float x : v.grid.frame.axis) {
-        write_float(out, x);
-    }
-    for (float x : v.grid.frame.pitch) {
-        write_float(out, x);
-    }
-    for (float x : v.grid.frame.roll) {
+    // The axis.
+    for (const float x : v.grid.frame.axis) {
         write_float(out, x);
     }
 
-    for (float x : v.grid.spacing) {
+    // The pitch.
+    for (const float x : v.grid.frame.pitch) {
         write_float(out, x);
     }
 
-    for (std::uint32_t dimension : v.grid.dimensions) {
+    // The roll.
+    for (const float x : v.grid.frame.roll) {
+        write_float(out, x);
+    }
+
+    // The spacing.
+    for (const float x : v.grid.spacing) {
+        write_float(out, x);
+    }
+
+    // The dimensions.
+    for (const std::uint32_t dimension : v.grid.dimensions) {
         write_u32(out, dimension);
     }
 
@@ -812,12 +1002,16 @@ std::vector<std::uint8_t> encode_probes(const ProbeVolume& v) {
     const profiling::Zone timing("Encode probe asset");
     auto out = encode_probe_header(v, v.colour_format, v.depth_format);
 
+    // Expanded maps are packed first.
     if (v.gpu_bytes.empty()) {
         const auto planes = pack_probe_planes(v);
+
         out.insert(out.end(), planes.begin(), planes.end());
     } else {
+        // Write each plane.
         for (unsigned i = 0; i < v.plane_sizes().size(); ++i) {
             const auto plane = v.gpu_plane(i);
+
             out.insert(out.end(), plane.begin(), plane.end());
         }
     }
@@ -827,10 +1021,14 @@ std::vector<std::uint8_t> encode_probes(const ProbeVolume& v) {
 
 ProbeVolume decode_gpu_probes(std::vector<std::uint8_t> bytes) {
     const profiling::Zone timing("Decode GPU probe asset");
+
+    // A compressed asset is unpacked first.
     if (is_lz4_bake_asset(bytes)) {
         bytes = decompress_bake_asset(bytes, kMaxProbeAssetBytes);
     }
+
     auto volume = read_probe_header(std::move(bytes));
+
     read_probe_planes(volume, false);
     volume.validate();
 
@@ -839,6 +1037,7 @@ ProbeVolume decode_gpu_probes(std::vector<std::uint8_t> bytes) {
 
 ProbeVolume decode_probes(std::span<const std::uint8_t> bytes) {
     const profiling::Zone timing("Expand CPU probe asset");
+
     auto volume = read_probe_header(
         is_lz4_bake_asset(bytes) ? decompress_bake_asset(bytes, kMaxProbeAssetBytes)
                                  : std::vector<std::uint8_t>(bytes.begin(), bytes.end())
@@ -853,7 +1052,9 @@ ProbeVolume decode_probes(std::span<const std::uint8_t> bytes) {
     volume.validate();
     volume.encoded_irradiance.resize(volume.irradiance.size());
 
+    // Encode each irradiance texel.
     for (std::size_t i = 0; i < volume.irradiance.size(); ++i) {
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             volume.encoded_irradiance[i][c] = encode_probe_irradiance(volume.irradiance[i][c]);
         }

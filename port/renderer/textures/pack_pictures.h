@@ -10,7 +10,8 @@
 // - SVG, drawn at four times the size of the texture it replaces (ThorVG), with blur, text and
 //   pictures embedded in the file. It cannot reach outside its file: no links to other files,
 //   fonts or scripts are read. Its alpha is scaled to the game's: full opacity is 128.
-// Pack files are untrusted: sizes are capped, and a bad file gives nothing, with the reason in `why`.
+// Pack files are untrusted: sizes are capped, and a bad file gives nothing, with the reason in
+// `why`.
 #pragma once
 
 #include <cstdint>
@@ -26,6 +27,7 @@
 
 namespace openrac::renderer::pack_pictures {
 
+// A pack picture: RGBA8 texels, and GPU blocks when made.
 using texture_pack::Picture;
 
 // The largest picture side and texel count read (4096 x 4096 is 64 MB of RGBA8).
@@ -74,6 +76,7 @@ std::pair<int, int> svg_size(int width, int height);
 // The files, read with the caps above; the log says why one fails. An SVG is drawn at svg_size()
 // of the texture it replaces, `width` x `height`.
 std::optional<Picture> load_ktx2(const std::filesystem::path& file, BlockFormat blocks);
+// The same for an SVG, drawn for a texture of `width` x `height`.
 std::optional<Rgba8Image> load_svg(const std::filesystem::path& file, int width, int height);
 
 }  // namespace openrac::renderer::pack_pictures

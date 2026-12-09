@@ -25,16 +25,19 @@ constexpr std::size_t kBytesPerOwnerMax = std::size_t{128} << 20;
 
 // One picture: `width` x `height` pixels, R G B A bytes, top row first, straight alpha.
 struct Picture {
+    // The width in pixels.
     int width = 0;
+    // The height in pixels.
     int height = 0;
     // Sampled smoothly (bilinear, with mipmaps); otherwise the nearest pixel.
     bool smooth = true;
+    // The pixels, width * height * 4 bytes.
     std::vector<std::uint8_t> rgba;
 };
 
 // Why create refused.
 enum class Refusal {
-    None,
+    None,  // created
     Bad,   // no owner, a side out of 1..kSideMax, or no pixels
     Full,  // the owner keeps kPerOwnerMax pictures or kBytesPerOwnerMax bytes already
 };
@@ -63,9 +66,11 @@ std::shared_ptr<const Picture> find(int id);
 // Whether `owner` has picture `id`: only its own picture is drawn for a mod.
 bool owns(const void* owner, int id);
 
-// How many pictures there are, and how many changes (creations and let-gos) so far: a texture
-// cache sweeps its textures when the count of changes moves.
+// Returns how many pictures there are.
 std::size_t count();
+
+// Returns how many changes (creations and let-gos) there were so far: a texture cache sweeps its
+// textures when this moves.
 std::uint64_t changes();
 
 }  // namespace openrac::renderer::ui::overlay_images

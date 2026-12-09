@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // One fixed-order water graph: window/history preparation, alternating substeps, transfer and shader exports.
+
 #include <array>
 #include <exception>
 #include <stdexcept>
@@ -50,6 +51,7 @@ Result<Imports> import_resources(
         "water window hydraulics"
     };
     Imports result;
+
     result.bytes = resources.bytes;
 
     // The lighting binding is not part of simulation; its zero extent deliberately leaves it unimported.
@@ -87,6 +89,7 @@ Result<Imports> import_resources(
     }
 
     result.map = *map;
+
     return result;
 }
 
@@ -104,12 +107,12 @@ graph::Pass window_pass(const Imports& imports, bool reset) {
     graph::Pass pass{"water window preparation"};
 
     // Metadata preparation samples the immutable authored fields.
-    for (unsigned index : {kCoast, kBodies, kHydraulics}) {
+    for (const unsigned index : {kCoast, kBodies, kHydraulics}) {
         pass.buffers.push_back(storage(imports, index, graph::Access::Read));
     }
 
     // Both histories preserve retained torus slots while newly exposed slots are seeded.
-    for (unsigned index : {kStateA, kStateB}) {
+    for (const unsigned index : {kStateA, kStateB}) {
         pass.buffers.push_back(storage(imports, index, graph::Access::ReadWrite));
     }
 
@@ -117,6 +120,7 @@ graph::Pass window_pass(const Imports& imports, bool reset) {
         storage(imports, kWindowCoast, reset ? graph::Access::Write : graph::Access::ReadWrite)
     );
     pass.buffers.push_back(storage(imports, kWindowHydraulics, graph::Access::Write));
+
     return pass;
 }
 
@@ -125,13 +129,14 @@ graph::Pass step_pass(const Imports& imports, unsigned current, unsigned step) {
     graph::Pass pass{"water substep " + std::to_string(step)};
 
     // Solver geometry and hydraulic fields stay read-only across all substeps.
-    for (unsigned index : {kCoast, kBodies, kHydraulics, kWindowCoast, kWindowHydraulics}) {
+    for (const unsigned index : {kCoast, kBodies, kHydraulics, kWindowCoast, kWindowHydraulics}) {
         pass.buffers.push_back(storage(imports, index, graph::Access::Read));
     }
 
     pass.buffers.push_back(storage(imports, current, graph::Access::Read));
     pass.buffers.push_back(storage(imports, 1 - current, graph::Access::Write));
     pass.buffers.push_back(storage(imports, kRenderPixels, graph::Access::Write));
+
     return pass;
 }
 
@@ -143,8 +148,9 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
         {graph::Stage::Transfer, graph::Access::Read, graph::Layout::Buffer}
     };
     graph::CommandBuffer commands;
+
     commands.copy_buffer_to_image(pixels.buffer, pixels.range, imports.map);
-    const auto added = execution.add_pass(
+    auto added = execution.add_pass(
         {"water wave-map copy",
          {{imports.map,
            {},
@@ -152,9 +158,12 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
          {pixels}},
         std::move(commands)
     );
+
+    // A failed pass is passed on.
     if (!added) {
         return added;
     }
+
     graph::Pass consumers{
         "water simulation consumers",
         {{imports.map, {}, {kShaders, graph::Access::Read, graph::Layout::Sampled}}},
@@ -163,11 +172,12 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
     };
 
     // The next update reads retained history and metadata before writing new values.
-    for (unsigned index : {kStateA, kStateB, kWindowCoast, kWindowHydraulics}) {
+    for (const unsigned index : {kStateA, kStateB, kWindowCoast, kWindowHydraulics}) {
         consumers.buffers.push_back(storage(imports, index, graph::Access::Read));
     }
 
     execution.add_pass(std::move(consumers));
+
     return {};
 }
 
@@ -195,11 +205,15 @@ Result<void> graph_simulation(
         execution.add_pass(step_pass(*imports, (plan.current + step) % 2, step));
     }
 
-    const auto copied = declare_copy(execution, *imports);
+    auto copied = declare_copy(execution, *imports);
+
+    // A failed copy is passed on.
     if (!copied) {
         return copied;
     }
+
     const unsigned first_step = plan.prepare_window ? 1 : 0;
+
     // The executor invokes each callback synchronously on the render thread, after its entry barriers.
     return execution.run([&](unsigned index) {
         // Only the optional first work pass prepares history and metadata.
@@ -239,7 +253,9 @@ Result<void> compatibility_simulation(
         record(SimulationPhase::Step, step);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
     }
+
     (void)resources;
+
     return {};
 }
 }  // namespace
@@ -252,6 +268,7 @@ Result<void> water_simulation_passes(
     // One game update has at most four caught-up ticks, with four existing substeps per tick.
     constexpr unsigned kMaxSubsteps = 16;
 
+    // The graph needs every buffer and at most 16 substeps.
     if (!record || resources.buffers.size() != kBufferCount
         || resources.bytes.size() != kBufferCount || !resources.side || plan.current > 1
         || !plan.substeps || plan.substeps > kMaxSubsteps) {

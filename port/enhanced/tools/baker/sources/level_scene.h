@@ -15,21 +15,27 @@ namespace openrac::lighting {
 // A level with nothing for light to bounce off (the flight between planets, level 98: only its
 // sky): no bake to make, not a failure. The tool exits with kNothingToBake for it.
 struct NothingToBake : std::runtime_error {
+    // Takes the message of `std::runtime_error`.
     using std::runtime_error::runtime_error;
 };
 
+// Exit code of a level with nothing to bake.
 inline constexpr int kNothingToBake = 3;
 
+// A level's bake scene and what went into it.
 struct BakeSceneExport {
-    BakeScene scene;
+    BakeScene scene;  // The bake scene.
+    // Bounds of the receivers.
     Float3 bounds_min{}, bounds_max{};
-    std::array<std::size_t, 4> instances{};  // terrain, ties, shrubs, selected static mobys
-    std::size_t automatic_liquid_triangles = 0;
-    std::size_t surface_instances = 0;  // animated surfaces supplied for static transport
+    std::array<std::size_t, 4> instances{};      // terrain, ties, shrubs, selected static mobys
+    std::size_t automatic_liquid_triangles = 0;  // Liquid triangles found without authoring.
+    std::size_t surface_instances = 0;           // animated surfaces supplied for static transport
+    // Packets skipped as blended or reflective, and faces skipped as degenerate.
     std::size_t skipped_blended = 0, skipped_degenerate = 0;
+    // Mobys skipped as moving, and glow skipped as not emitting.
     std::size_t skipped_mobys = 0, skipped_glow = 0;
-    std::size_t emissive_triangles = 0;
-    std::uint64_t scene_hash = 0;
+    std::size_t emissive_triangles = 0;  // Triangles that emit light.
+    std::uint64_t scene_hash = 0;        // Hash of the scene.
 };
 
 // Static exported render meshes plus explicitly selected unskinned mobys.

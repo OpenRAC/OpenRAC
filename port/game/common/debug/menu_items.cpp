@@ -22,7 +22,6 @@
 #include "common/slow_cpu.h"
 #include "debug/menu_ui.h"
 #include "enhanced/fsr3/fsr3.h"
-#include "fixes.h"
 #include "frontend.h"
 #include "game/common/frontend/active_input.h"
 #include "mod_touch.h"
@@ -462,15 +461,14 @@ Item own_item(Id id, std::uint8_t where) {
             it.on = set.cutscene_widescreen;
             it.shown = set.aspect != settings::Aspect::Standard;
             return it;
-        case Id::GameFixes:
-            it.shown = fixes::count() > 0;
-            return it;
-        case Id::PhotoMode:
-            // The menu opened over photo mode ends it.
-            if (s.photo.on) {
-                it.label = "Leave photo mode";
-            }
-            return it;
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
+        // case Id::PhotoMode:
+        //     // The menu opened over photo mode ends it.
+        //     if (s.photo.on) {
+        //         it.label = "Leave photo mode";
+        //     }
+        //     return it;
+        // hidden end
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -644,6 +642,16 @@ Item own_item(Id id, std::uint8_t where) {
                            "to far). Objects not submitted by the game cannot be revealed here.";
             }
             return it;
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
+        // case Id::PhotoModeKeys:
+        //     // The keys are drawn as a list (photo_mode_keys); the words are only for culling.
+        //     it.value = "";
+        //     if (s.camera_tools.mode == CameraDebugMode::CullingInspection) {
+        //         it.value = "Yellow: culling frustum. Shadow maps: red, green, blue, purple (near "
+        //                    "to far). Objects not submitted by the game cannot be revealed here.";
+        //     }
+        //     return it;
+        // hidden end
 
         // ---- Files ----
         case Id::FilePlaces:
@@ -921,16 +929,16 @@ bool act(Id id, int by) {
         case Id::CutsceneWidescreen:
             change_setting(kCutsceneWidescreen, 1);
             return false;
-        case Id::GameFixes:
-            return false;  // its switches, one a fix (draw_fixes)
-        case Id::PhotoMode:
-            // Photo mode starts or ends once the menu closes; it needs the picture free.
-            if (s.photo.on) {
-                leave_photo_mode();
-            } else {
-                enter_photo_mode();
-            }
-            return true;
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
+        // case Id::PhotoMode:
+        //     // Photo mode starts or ends once the menu closes; it needs the picture free.
+        //     if (s.photo.on) {
+        //         leave_photo_mode();
+        //     } else {
+        //         enter_photo_mode();
+        //     }
+        //     return true;
+        // hidden end
 
         // ---- Controls ----
         case Id::ControlsFile:
@@ -1086,6 +1094,10 @@ bool act(Id id, int by) {
             return false;
         case Id::FreecamHelp:
             return false;
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
+        // case Id::PhotoModeKeys:
+        //     return false;
+        // hidden end
 
         // ---- Files ----
         case Id::FilePlaces:
@@ -1101,16 +1113,6 @@ bool act(Id id, int by) {
             break;
     }
     return false;
-}
-
-// The game fixes (fixes.h): a switch each. On is the port's fix, off the console's behaviour.
-void draw_fixes() {
-    for (int i = 0; i < fixes::count(); ++i) {
-        if (menu_switch(fixes::fix(i).name, fixes::on(i))) {
-            change_setting(options_menu::kRows + 1 + i, 1);
-        }
-        note_hover(static_cast<int>(Id::GameFixes));
-    }
 }
 
 }  // namespace
@@ -1286,6 +1288,64 @@ void freecam_help(std::uint8_t where) {
     }
 }
 
+// hidden: Photo mode waits for a later release; the freecam is back until then.
+// // Photo mode's keys, for the device in hand: the controller's (on Android always, it has no keys
+// // of its own) or the keyboard and mouse.
+// void photo_mode_keys(std::uint8_t where) {
+//     // The Controls tab's sub tab says which, when it has a Keyboard and mouse one; else the device
+//     // used last.
+//     const bool sub_tabs = where == menu::kDesktop && keyboard_mouse_shown();
+//     if (where == menu::kTouch || (sub_tabs ? s.controls_sub_tab == 0 : s.menu_motion.pad)) {
+//         const SDL_GamepadType type = pad_type();
+//         const bool sony = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4
+//                           || type == SDL_GAMEPAD_TYPE_PS5;
+//         const bool nintendo = type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+//                               || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+//         const std::string l2 = sony ? "L2" : nintendo ? "ZL" : "LT";
+//         const std::string r2 = sony ? "R2" : nintendo ? "ZR" : "RT";
+//         const std::string l3 = sony ? "L3" : "LS";
+//         const std::string r3 = sony ? "R3" : "RS";
+//         const auto name = [type](SDL_GamepadButton b) {
+//             return pad_name(type, b);
+//         };
+//         menu_key_rows({
+//             {{l3}, "Move"},
+//             {{r3}, "Look"},
+//             {{r2, l2}, "Up, down"},
+//             {{name(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER), name(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
+//              "Tabs"},
+//             {{name(SDL_GAMEPAD_BUTTON_DPAD_UP), name(SDL_GAMEPAD_BUTTON_DPAD_DOWN)}, "Pick a line"},
+//             {{name(SDL_GAMEPAD_BUTTON_DPAD_LEFT), name(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)},
+//              "Change it"},
+//             {{name(SDL_GAMEPAD_BUTTON_SOUTH)}, "Take photo"},
+//             {{name(SDL_GAMEPAD_BUTTON_WEST)}, "Hide the panel"},
+//             {{name(SDL_GAMEPAD_BUTTON_NORTH)}, "Game HUD"},
+//             {{name(SDL_GAMEPAD_BUTTON_EAST)}, "Leave"},
+//             {{l3, r3}, "Both: photo mode on and off"},
+//         });
+//     } else {
+//         menu_key_rows({
+//             {{"W", "A", "S", "D"}, "Move"},
+//             {{"Mouse"}, "Drag to look (or hold Alt)"},
+//             {{"E", "Q"}, "Up, down"},
+//             {{"Shift", "Ctrl"}, "Faster, slower"},
+//             {{"Wheel"}, "Zoom"},
+//             {{"Z", "C"}, "Roll"},
+//             {{"Tab"}, "Next tab (Shift: last)"},
+//             {{"Up", "Down"}, "Pick a line"},
+//             {{"Left", "Right"}, "Change it"},
+//             {{"Enter"}, "Take photo"},
+//             {{"H"}, "Hide the panel"},
+//             {{"U"}, "Game HUD"},
+//             {{"N"}, "Next tick"},
+//             {{"G"}, "Your photos"},
+//             {{"1", "4"}, "Go to a view (Shift: save)"},
+//             {{"Esc"}, "Leave"},
+//         });
+//     }
+// }
+// hidden end
+
 }  // namespace
 
 bool option_off(Id id) {
@@ -1358,9 +1418,6 @@ void draw_entry(Id id, std::uint8_t where) {
                 }
             }
             menu_note(it.value.c_str());
-            return;
-        case menu::Kind::Fixes:
-            draw_fixes();
             return;
         case menu::Kind::Panel:
             draw_controls_panel(id);

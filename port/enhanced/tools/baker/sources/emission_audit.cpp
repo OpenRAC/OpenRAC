@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // emission_audit.h's native inventory, preserving the Python report's thresholds and source order.
+
 #include "enhanced/tools/baker/sources/emission_audit.h"
 
 #include <array>
@@ -157,9 +158,11 @@ void inspect_primitive(
 
     const auto& key = texture_key(inventory, material.image);
     const auto edit = inventory.edits.find(key);
+
     const bool defined =
         material.authored_emission || (edit != inventory.edits.end() && edit->second.is_object());
     const auto found = inventory.candidates.try_emplace(key, Candidate{0, 0, defined}).first;
+
     found->second.triangles += count;
     found->second.layers |= layer.bit;
 }
@@ -185,6 +188,7 @@ void inspect_layer(Inventory& inventory, const AuditLayer& layer) {
 // Emits the unchanged diagnostic schema with deterministic texture and layer ordering.
 std::string report(const std::map<std::string, Candidate>& candidates) {
     std::ostringstream output;
+
     output << "{\"version\":1,\"note\":\"Review candidates only; brightness does not prove "
               "emission.\",\"candidates\":[";
     bool comma = false;

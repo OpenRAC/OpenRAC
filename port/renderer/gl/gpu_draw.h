@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The inputs of the GPU instance culling the Vulkan backend runs: each instance's bounds, the view
+// they are culled against, and the CPU reference of the cull shader's zero-coverage test
+// (gpu_draw.inc). Geometry and materials stay in the scene renderer; the Vulkan backend allocates
+// and submits.
+
 #pragma once
 
 #include <algorithm>
@@ -11,20 +17,27 @@ namespace openrac::renderer {
 
 // Native GPU instance-culling inputs. Geometry and material policy stay in
 // the scene renderer; the Vulkan backend owns allocation and submission.
+//
+// GpuCullBounds is one instance's entry: its world box and its visibility word, 32 bytes as the
+// cull shader reads them.
 struct GpuCullBounds {
+    // The instance's world box, least and greatest corner.
     std::array<float, 3> low{}, high{};
+    // The instance's occlusion word (OcclusionBits in world/draw_data.h); 0x7f80 is always visible.
     std::uint32_t occlusion = 0x7f80;
     std::uint32_t flags = 0;  // 1: valid box, 2: UI (bypass world visibility)
 };
 
 static_assert(sizeof(GpuCullBounds) == 32);
 
+// The view the GPU culls a batch's instances against: its frustum planes, the frame's
+// visibility mask, and the zero-coverage test's inputs.
 struct GpuCullView {
-    std::array<std::array<float, 4>, 6> planes{};
-    std::array<std::uint8_t, 128> pvs{};
-    unsigned plane_count = 0;
-    bool use_pvs = false;
-    bool bypass_ui = true;
+    std::array<std::array<float, 4>, 6> planes{};  // The frustum planes; plane_count are used.
+    std::array<std::uint8_t, 128> pvs{};           // The frame's 1,024-bit visibility mask.
+    unsigned plane_count = 0;                      // How many of `planes` the test uses.
+    bool use_pvs = false;   // True to test each occlusion word against `pvs`.
+    bool bypass_ui = true;  // True to let UI instances skip the world visibility tests.
     // The zero-coverage cull (cull-zero-coverage, docs/port/RENDER_PERF.md, R-19): an instance
     // whose projected bounds hold no sample position of the view is not drawn. The caller sets
     // `coverage` once it has filled in what the view's draws rasterise with.
@@ -79,6 +92,7 @@ inline bool covers_a_sample(
         // Each axis to the viewport's pixels.
         for (int k = 0; k < 2; ++k) {
             const float pixel = view.viewport[k] + (ndc[k] * 0.5f + 0.5f) * view.viewport[k + 2];
+
             least[k] = std::min(least[k], pixel);
             most[k] = std::max(most[k], pixel);
         }
@@ -98,15 +112,21 @@ inline bool covers_a_sample(
     return true;
 }
 
+// A handle to instances the Vulkan backend culls on the GPU (vkgl::gpu_instances), valid only
+// in the recording it was made in. An empty batch (recording 0) when GPU-driven drawing is off.
 struct GpuInstanceBatch {
+    // The recording the batch belongs to; 0 for an empty batch.
     std::uint64_t recording = 0;
+    // The frame's GPU-driven page and the instance group within it.
     std::uint32_t page = 0, group = 0;
 
+    // Returns whether the batch holds instances.
     explicit operator bool() const { return recording != 0; }
 };
 
+// A run of indices to draw: the first index and how many.
 struct GpuIndexRange {
-    unsigned first, count;
+    unsigned first, count;  // The first index and the index count.
 };
 
 }  // namespace openrac::renderer

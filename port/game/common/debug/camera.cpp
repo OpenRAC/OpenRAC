@@ -150,23 +150,29 @@ void place_review_camera(
 // The same framing on any planet of either game: the hero's position and yaw (the game's own
 // rotation z) and the two Face the hero settings. The left stick then moves the hero.
 bool face_the_hero() {
+    scene::Vec3 eye{};
+    scene::Vec3 forward{};
+
+    // No hero to face.
+    if (!hero_face(s.camera_tools.face_distance, s.camera_tools.face_height, eye, forward)) {
+        return false;
+    }
+
+    place_review_camera(s.level, eye, forward);
+    return true;
+}
+
+bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forward) {
     float position[3]{};
     float rotation[3]{};
     std::int32_t state = 0;
+
+    // No hero now (a loading screen).
     if (openrac_game_hero == nullptr || openrac_game_hero(position, rotation, &state) == 0) {
         return false;
     }
-    scene::Vec3 eye{};
-    scene::Vec3 forward{};
-    face_hero(
-        {position[0], position[1], position[2]},
-        rotation[2],
-        s.camera_tools.face_distance,
-        s.camera_tools.face_height,
-        eye,
-        forward
-    );
-    place_review_camera(s.level, eye, forward);
+
+    face_hero({position[0], position[1], position[2]}, rotation[2], distance, height, eye, forward);
     return true;
 }
 
@@ -216,6 +222,13 @@ void camera_pad_chord() {
         if (s.menu_open) {
             set_menu(false);  // holds back what is held, as below
         }
+        // hidden: Photo mode waits for a later release; the freecam is back until then.
+        // if (s.camera_tools.enabled) {
+        //     exit_freecam();
+        // } else {
+        //     enter_photo_mode();
+        // }
+        // hidden end
         set_freecam_enabled(!s.camera_tools.enabled);
         if (platform::Input* input = frontend::input()) {
             input->hold_back_held();

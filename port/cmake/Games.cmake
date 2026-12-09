@@ -152,6 +152,18 @@ function(openrac_fix_source id ID default)
   endif()
 endfunction()
 
+# The port's own copies of headers of the decompilation that a hostgen.json names ("headers", which
+# hostgen finds before the decompilation's), in OUT: an edit there changes the C hostgen writes, so
+# hostgen runs again. The folder can be another version's (rac3-ntsc: ../rac3-pal/headers).
+function(openrac_port_headers out json config_dir)
+  string(JSON headers ERROR_VARIABLE no_headers GET "${json}" headers)
+  set(files "")
+  if(NOT no_headers)
+    file(GLOB_RECURSE files CONFIGURE_DEPENDS "${config_dir}/${headers}/*.h")
+  endif()
+  set(${out} ${files} PARENT_SCOPE)
+endfunction()
+
 function(openrac_add_game config)
   file(READ "${config}" json)
   string(JSON id GET "${json}" id)
@@ -308,6 +320,8 @@ function(openrac_add_game config)
   if(NOT no_query_points)
     list(APPEND tables "${config_dir}/${query_points}")
   endif()
+  openrac_port_headers(port_headers "${json}" "${config_dir}")
+  list(APPEND tables ${port_headers})
   # hostgen rewrites only the files whose text changed, so after an edit only
   # those recompile: the stamp says when it last ran, the files are byproducts
   # whose times the build looks at again.
@@ -382,6 +396,9 @@ function(openrac_add_game config)
         endif()
       endforeach()
       file(GLOB exe_tables CONFIGURE_DEPENDS "${exe_dir}/*.json" "${exe_dir}/*.tsv")
+      file(READ "${exe_config}" exe_json)
+      openrac_port_headers(exe_headers "${exe_json}" "${exe_dir}")
+      list(APPEND exe_tables ${exe_headers})
       add_custom_command(
         OUTPUT "${exe_gen}/hostgen.stamp"
         BYPRODUCTS ${exe_outputs}

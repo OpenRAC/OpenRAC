@@ -87,7 +87,18 @@ std::string range_name(const Range& range) {
     }
 
     const auto& buffer = std::get<BufferRange>(range);
+
     return std::format("bytes {}+{}", buffer.offset, buffer.size);
+}
+
+// Returns how a pass is listed: culled, export or work.
+const char* pass_kind_name(bool culled, PassKind kind) {
+    // A culled pass is listed as culled whatever its kind.
+    if (culled) {
+        return "culled";
+    }
+
+    return kind == PassKind::Export ? "export" : "work";
 }
 }  // namespace
 
@@ -97,6 +108,7 @@ std::string Plan::describe() const {
     // Include unused resources to make accidental missing declarations visible.
     for (unsigned index = 0; index < resources.size(); ++index) {
         const auto& resource = resources[index];
+
         const auto key =
             std::visit([](const auto& value) { return value.key; }, resource.description);
         text += std::format(
@@ -113,13 +125,9 @@ std::string Plan::describe() const {
     // Show barriers at the pass entry where an executor must record them.
     for (unsigned index = 0; index < passes.size(); ++index) {
         const auto& pass = passes[index];
+
         text += std::format(
-            "pass {} {} {}\n",
-            index,
-            pass.culled                     ? "culled"
-            : pass.kind == PassKind::Export ? "export"
-                                            : "work",
-            pass.name
+            "pass {} {} {}\n", index, pass_kind_name(pass.culled, pass.kind), pass.name
         );
 
         // Exact ranges explain which overlapping accesses caused the dependency.

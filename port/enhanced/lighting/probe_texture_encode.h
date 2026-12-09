@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Offline HDR encoding; encoded planes remain directly uploadable by the game.
+
 #pragma once
 
 #include "enhanced/lighting/bake_workers.h"

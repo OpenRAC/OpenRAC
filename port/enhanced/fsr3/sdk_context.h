@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // GPU lifetime and dispatch of AMD's temporal upscaler, independent of game and HUD orchestration.
+
 #pragma once
 #include <array>
 #include <memory>
@@ -12,11 +13,11 @@
 namespace openrac::enhanced::fsr3_detail {
 // Prepared single-sample resources shared by both temporal backends.
 struct ReconstructionImages {
-    unsigned world_colour;
-    unsigned float_depth;
-    unsigned motion_vectors;
-    unsigned reactive_mask;
-    unsigned output_colour;
+    unsigned world_colour;    // Render-resolution colour.
+    unsigned float_depth;     // Float depth.
+    unsigned motion_vectors;  // Motion vectors.
+    unsigned reactive_mask;   // Reactive mask.
+    unsigned output_colour;   // Upscaled output.
 };
 
 // Per-displayed-frame inputs; motion is unjittered, current-to-previous in render-pixel units.

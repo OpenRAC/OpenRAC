@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Final adaptive field validation against the runtime three-volume GI selection and blending.
+
 #include "enhanced/tools/baker/output/density_stage.h"
 
 #include <algorithm>
@@ -55,11 +56,13 @@ ProbeVolume read_volume(const fs::path& path) {
     // Match the runtime loader's maximum file size before allocating readback storage.
     constexpr std::streamoff kMaximumAssetBytes = 512ll * 1024 * 1024;
 
+    // Assets are up to 512 MiB.
     if (!file || file.tellg() <= 0 || file.tellg() > kMaximumAssetBytes) {
         throw std::runtime_error("cannot read adaptive probe volume");
     }
 
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(file.tellg()));
+
     file.seekg(0);
 
     // A single bounded read replaces byte-at-a-time iterator growth.
@@ -94,6 +97,7 @@ std::vector<ProbeFieldSamples> reference_samples(
         // Fine references exist only for grids whose density was reduced.
         if (fs::exists(reference)) {
             auto fine = read_volume(reference);
+
             candidates.emplace_back(index, std::move(volumes[index]));
             volumes[index] = std::move(fine);
         }
@@ -103,6 +107,7 @@ std::vector<ProbeFieldSamples> reference_samples(
 
     const CaptureGi field(volumes);
     std::vector<ProbeFieldSamples> values(receivers.size());
+
     sample_checked({field, receivers, values}, execution);
 
     // Reference workers have drained; return the same candidate objects to their original slots.
@@ -146,6 +151,7 @@ void compare_receiver(
 
     // The short-circuit order also preserves which errors contribute to the reported maximum.
     for (unsigned view = 0; view < actual.size(); ++view) {
+        // Matching support and irradiance is a pass.
         if (expected[view].supported == actual[view].supported
             && probe_density_matches(
                 expected[view].irradiance,
@@ -169,6 +175,7 @@ std::set<unsigned> failed_regions(
     const CaptureGi field(comparison.volumes);
     // Five views of 512 receivers require about 40 KiB, independent of level size.
     constexpr std::size_t kComparisonReceivers = 512;
+
     std::vector<ProbeFieldSamples> samples(
         std::min(kComparisonReceivers, comparison.receivers.size())
     );
@@ -179,6 +186,7 @@ std::set<unsigned> failed_regions(
          begin += kComparisonReceivers) {
         const auto count = std::min(kComparisonReceivers, comparison.receivers.size() - begin);
         const auto output = std::span(samples).first(count);
+
         sample_checked({field, comparison.receivers.subspan(begin, count), output}, execution);
 
         // Only this serial reduction updates maxima, failure counts and restoration IDs.
@@ -188,6 +196,82 @@ std::set<unsigned> failed_regions(
     }
 
     return rejected;
+}
+
+// Returns the IDs of the dense regions of `paths` that kept a reference copy, so changed.
+std::set<unsigned> changed_regions(std::span<const fs::path> paths) {
+    std::set<unsigned> changed;
+
+    // Regions with a reference copy changed.
+    for (unsigned i = 1; i < paths.size(); ++i) {
+        // Only those with one.
+        if (fs::exists(reference_path(paths[i]))) {
+            changed.insert(i);
+        }
+    }
+
+    return changed;
+}
+
+// Puts the reference copy of the region at `path` back in place and decodes it into `volume`.
+void restore_reference(const fs::path& path, ProbeVolume& volume) {
+    const auto reference = reference_path(path);
+
+    fs::copy_file(reference, path, fs::copy_options::overwrite_existing);
+    fs::copy_file(
+        reference.string() + ".txt", path.string() + ".txt", fs::copy_options::overwrite_existing
+    );
+    volume = read_volume(path);
+    fs::remove(reference);
+    fs::remove(reference.string() + ".txt");
+}
+
+// The totals the density report states.
+struct DensityTotals {
+    std::size_t original_probes = 0;  // Probes before the reduction.
+    std::size_t final_probes = 0;     // Probes in the final assets.
+    std::size_t candidates = 0;       // Regions the reduction changed.
+    std::size_t reduced = 0;          // Changed regions kept reduced.
+    std::size_t restored = 0;         // Changed regions put back.
+    std::size_t checks = 0;           // Receiver views checked.
+};
+
+// Writes probe-density-report.json beside the sparse grid at `sparse` and a summary to `output`.
+void write_density_report(
+    const fs::path& sparse,
+    const DensityTotals& totals,
+    const FieldErrors& errors,
+    const ProbeDensitySettings& settings,
+    std::ostream& output
+) {
+    // The report describes actual final assets, including reductions rejected by overlap checks.
+    const auto text = std::format(
+        "{{\n  \"version\": 1,\n  \"original_probes\": {},\n  \"final_probes\": {},\n"
+        "  \"candidate_volumes\": {},\n  \"reduced_volumes\": {},\n  \"restored_volumes\": {},\n"
+        "  \"receiver_checks\": {},\n  \"rejected_checks\": {},\n  \"maximum_final_error\": {},\n"
+        "  \"relative_error_limit\": {},\n  \"absolute_error_limit\": {},\n  \"verified\": "
+        "true\n}}\n",
+        totals.original_probes,
+        totals.final_probes,
+        totals.candidates,
+        totals.reduced,
+        totals.restored,
+        totals.checks,
+        errors.failures,
+        errors.maximum,
+        settings.relative_error,
+        settings.absolute_error
+    );
+    fs::remove(sparse.parent_path() / "probe-density-report.json");
+    fs::remove(sparse.parent_path() / "probe-density-report.json.tmp");
+    write_bake_file(
+        sparse.parent_path() / "probe-density-report.json",
+        std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())
+    );
+    output << "Verified adaptive field " << totals.original_probes << " -> " << totals.final_probes
+           << " probes, " << totals.restored << " reductions restored, max RGB error "
+           << errors.maximum << '\n'
+           << std::flush;
 }
 }  // namespace
 
@@ -202,88 +286,53 @@ std::vector<ProbeVolume> verify_probe_density_field(
 
     settings.validate();
 
+    // The sparse grid is needed.
     if (paths.empty()) {
         throw std::runtime_error("adaptive field verification requires a sparse grid");
     }
 
-    std::set<unsigned> changed;
-
-    for (unsigned i = 1; i < paths.size(); ++i) {
-        if (fs::exists(reference_path(paths[i]))) {
-            changed.insert(i);
-        }
-    }
-
-    std::size_t original_probes = 0;
+    auto changed = changed_regions(paths);
+    DensityTotals totals;
     std::vector<ProbeVolume> volumes;
 
+    // Read each grid.
     for (const auto& path : paths) {
         volumes.push_back(read_volume(path));
     }
 
-    const auto expected = reference_samples(volumes, paths, receivers, original_probes, execution);
-    const auto candidates = changed.size();
-    std::size_t restored = 0;
+    const auto expected =
+        reference_samples(volumes, paths, receivers, totals.original_probes, execution);
+    totals.candidates = changed.size();
     FieldErrors errors;
 
+    // Revert failing regions until none fail.
     for (;;) {
         errors.maximum = 0;
         const auto rejected =
             failed_regions({volumes, changed, receivers, expected, settings}, errors, execution);
 
+        // Stop when every region passes.
         if (rejected.empty()) {
             break;
         }
 
+        // Restore each failed region's reference.
         for (auto id : rejected) {
-            const auto reference = reference_path(paths[id]);
-            fs::copy_file(reference, paths[id], fs::copy_options::overwrite_existing);
-            fs::copy_file(
-                reference.string() + ".txt",
-                paths[id].string() + ".txt",
-                fs::copy_options::overwrite_existing
-            );
-            volumes[id] = read_volume(paths[id]);
-            fs::remove(reference);
-            fs::remove(reference.string() + ".txt");
+            restore_reference(paths[id], volumes[id]);
             changed.erase(id);
-            ++restored;
+            ++totals.restored;
         }
     }
 
-    std::size_t final_probes = 0;
-
+    // Count the final probes.
     for (const auto& volume : volumes) {
-        final_probes += volume.probes.size();
+        totals.final_probes += volume.probes.size();
     }
 
-    // The report describes actual final assets, including reductions rejected by overlap checks.
-    const auto text = std::format(
-        "{{\n  \"version\": 1,\n  \"original_probes\": {},\n  \"final_probes\": {},\n"
-        "  \"candidate_volumes\": {},\n  \"reduced_volumes\": {},\n  \"restored_volumes\": {},\n"
-        "  \"receiver_checks\": {},\n  \"rejected_checks\": {},\n  \"maximum_final_error\": {},\n"
-        "  \"relative_error_limit\": {},\n  \"absolute_error_limit\": {},\n  \"verified\": "
-        "true\n}}\n",
-        original_probes,
-        final_probes,
-        candidates,
-        changed.size(),
-        restored,
-        receivers.size() * 5,
-        errors.failures,
-        errors.maximum,
-        settings.relative_error,
-        settings.absolute_error
-    );
-    fs::remove(paths.front().parent_path() / "probe-density-report.json");
-    fs::remove(paths.front().parent_path() / "probe-density-report.json.tmp");
-    write_bake_file(
-        paths.front().parent_path() / "probe-density-report.json",
-        std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())
-    );
-    output << "Verified adaptive field " << original_probes << " -> " << final_probes << " probes, "
-           << restored << " reductions restored, max RGB error " << errors.maximum << '\n'
-           << std::flush;
+    totals.reduced = changed.size();
+    totals.checks = receivers.size() * 5;  // Five views per receiver.
+    write_density_report(paths.front(), totals, errors, settings, output);
+
     return volumes;
 }
 }  // namespace openrac::lighting

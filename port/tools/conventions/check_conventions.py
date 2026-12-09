@@ -27,6 +27,9 @@ Three kinds of rule (CODING_CONVENTIONS.md, "What the machines check"):
   decimal of five digits or more (10.3); a log message starts lower case, no full stop (17.3);
 - a line added since REF to a .md, .py or CMake file under port/, docs/, tools/ or sdk/: no em
   or en dash;
+- a C or C++ line added or changed since REF: no commented-out code outside a hidden block
+  (`// hidden: why` ... `// hidden end`, CODING_CONVENTIONS.md 6.1), and every hidden block says
+  why and is closed; with --touched (advisory unless --strict-touched) on files that existed;
 - a C file added since REF: the copyright line and clang-format, reported as advisories.
   The port's C is on its way into games/ and the gate for it is the one above.
 
@@ -91,6 +94,26 @@ HEX_LITERAL = re.compile(r"(?<![\w.'])0[xX][\dA-Fa-f']+[uUlL]*\b")
 LONG_DECIMAL = re.compile(r"(?<![\w.'])\d{5,}(?![\w'.])")
 # 17.3: a log message starts with a lower-case word (an acronym may lead) and has no full stop.
 LOG_MESSAGE = re.compile(r'\blog::(?:debug|verbose|info|warn|error|fatal)\s*\(\s*"((?:\\.|[^"\\])*)"')
+
+# 6.1: code hidden for a short time sits between these two lines, each of its lines behind `// `.
+HIDDEN_START = re.compile(r"^\s*// hidden:(.*)$")
+HIDDEN_END = re.compile(r"^\s*// hidden end\s*$")
+# A `//` comment line, and what it says.
+LINE_COMMENT = re.compile(r"^\s*//(?!/)\s?(.*)$")
+# A comment that reads as code: it ends a block or a call (`{`, `}`, `};`, `},`, `);`), or starts
+# with a label, a control statement, an include or a return.
+CODE_SHAPE = re.compile(
+    r"(?:[{}]|\};|\},|\);)\s*$"
+    r"|^(?:case\s+[\w:]+\s*:|default:|#\s*include\b|(?:if|for|while|switch)\s*\(|\}\s*else\b|return\b.*;$)"
+)
+# Prose has runs of plain words; code has them only of keywords (`const auto name`).
+WORD_RUN = re.compile(r"\b[a-z]+(?: [a-z]+){2,}\b")
+STRING_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"')
+KEYWORDS = frozenset(
+    "auto bool break case char class const constexpr continue default delete do double else enum "
+    "false float for if inline int long namespace new nullptr return short signed static struct "
+    "switch template this true typename unsigned using void while".split()
+)
 
 # A call of the C library's or SDL's getenv, up to its first argument; not a member, not fegetenv.
 GETENV_CALL = re.compile(r"(?<![\w.>:])(?:std::|::)?(?:SDL_)?getenv\s*\(\s*")
@@ -403,6 +426,61 @@ def check_prose_dashes(root, since):
                     findings.append(Finding(path, number, "dash", message))
 
     return findings
+
+
+def looks_like_code(comment):
+    """True when a comment's text has the shape of code and no run of plain words."""
+    if not CODE_SHAPE.search(comment):
+        return False
+    bare = STRING_LITERAL.sub('""', comment)
+    for run in WORD_RUN.finditer(bare):
+        plain = [word for word in run.group(0).split() if word not in KEYWORDS]
+
+        # Two plain words in a row outside a literal: a sentence.
+        if len(plain) >= 2:
+            return False
+    return True
+
+
+def commented_code(path, text, lines=None, gating=True):
+    """Commented-out code outside a hidden block (6.1), and hidden blocks that say no why or are
+    not closed. `lines`: only these line numbers are reported (the changed ones); None: every one.
+    """
+    findings = []
+    start = 0
+    for number, line in enumerate(text.splitlines(), 1):
+        wanted = lines is None or number in lines
+        if start:
+            # Inside a hidden block: comment lines only, up to its end.
+            if HIDDEN_END.match(line):
+                start = 0
+            elif not LINE_COMMENT.match(line) and wanted:
+                findings.append(
+                    Finding(path, number, "hidden", "a hidden block holds only // lines", gating)
+                )
+            continue
+        opened = HIDDEN_START.match(line)
+        if opened:
+            start = number
+            if not opened.group(1).strip() and wanted:
+                message = "say why it is hidden and when it comes back"
+                findings.append(Finding(path, number, "hidden", message, gating))
+            continue
+        said = LINE_COMMENT.match(line)
+        if said and wanted and looks_like_code(said.group(1).strip()):
+            message = "no commented-out code; to hide it for a while, use a hidden block (6.1)"
+            findings.append(Finding(path, number, "commented-code", message, gating))
+    if start and (lines is None or start in lines):
+        findings.append(Finding(path, start, "hidden", "close the block with // hidden end", gating))
+    return findings
+
+
+def changed_lines(root, since, paths):
+    """Returns `{path: {line, ...}}` for the lines added or changed since `since`."""
+    return {
+        path: {n for first, last in hunks for n in range(first, last + 1)}
+        for path, hunks in changed_line_ranges(root, since, paths).items()
+    }
 
 
 def check_new_cpp(path, text, contract_stems):
@@ -727,6 +805,8 @@ def run(
         findings += check_new_cpp(path, texts[path], stems)
     for path in new_c:
         findings += check_new_c(path, texts[path])
+    for path in sorted(added):
+        findings += commented_code(path, texts[path])
 
     tool = find_clang_format(clang_format)
     if tool is None:
@@ -741,6 +821,8 @@ def run(
         changed = git(root, "diff", "--name-only", "--diff-filter=M", since, "--", "port")
         changed = [path for path in changed if path in texts and not is_generated(texts[path])]
         findings += touched_line_findings(root, tool, since, changed, gating=strict_touched)
+        for path, lines in sorted(changed_lines(root, since, changed).items()):
+            findings += commented_code(path, texts[path], lines, gating=strict_touched)
 
     return findings
 

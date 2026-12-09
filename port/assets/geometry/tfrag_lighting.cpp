@@ -38,6 +38,7 @@ V4 color_float(const std::array<u8, 4>& c) {
 // vminibcx.xyz with 0x478000ff, then ppach / ppacb: the low byte of each lane.
 std::array<u8, 4> pack_color(const V4& v) {
     constexpr u32 kClamp = 0x4780'00ff;
+
     return {
         static_cast<u8>(ps2::min(v[0], kClamp)),
         static_cast<u8>(ps2::min(v[1], kClamp)),
@@ -49,49 +50,24 @@ std::array<u8, 4> pack_color(const V4& v) {
 // The light set of one vertex as the VU registers hold it, with the back-face
 // factors taken out and the colour w lanes cleared.
 struct ActiveSet {
-    V4 ca, da, cb, db;
-    u32 wa, wb;
+    V4 ca, da, cb, db;  // Set A's colour and direction, then set B's.
+    u32 wa, wb;         // The back-face factors of A and B.
 };
 
 // A vertex's selector either names one set (high byte zero) or two sets to blend, with the blend
 // weight in bits 8..15; the blended directions are renormalised.
 ActiveSet active_set(const LightBank& bank, u16 select) {
-    auto set = [&](u32 i) -> const DirLightSet& {
-        return bank.sets[i & 0xf];
-    };
+    SelectedLights lights = select_dir_lights(bank, select, LightBlendW::Weighted);
     ActiveSet s{};
 
-    // A zero high byte means one plain set; anything else is a blend of two.
-    if ((select & 0xff00) == 0) {
-        const DirLightSet& d = set(select);
-        s.ca = ps2::bits(d.color_a);
-        s.da = ps2::bits(d.dir_a);
-        s.cb = ps2::bits(d.color_b);
-        s.db = ps2::bits(d.dir_b);
-    } else {
-        // t = itof12((sel >> 4) & 0xff0) = hi / 256; w = 1 - t.
-        const u32 t = ps2::itof12(static_cast<s32>((u32{select} >> 4) & 0xff0));
-        const u32 w = ps2::sub(ps2::kOne, t);
-        const DirLightSet& a = set(select);
-        const DirLightSet& b = set(u32{select} >> 4);
-        auto blend = [&](const std::array<f32, 4>& x, const std::array<f32, 4>& y) {
-            return ps2::add(ps2::scale(ps2::bits(x), w), ps2::scale(ps2::bits(y), t));
-        };
-        auto normalise = [](const V4& v) {
-            const u32 q = ps2::rsqrt(ps2::kOne, ps2::dot3(v, v));
-            return V4{ps2::mul(v[0], q), ps2::mul(v[1], q), ps2::mul(v[2], q), v[3]};
-        };
-        s.ca = blend(a.color_a, b.color_a);
-        s.cb = blend(a.color_b, b.color_b);
-        s.da = normalise(blend(a.dir_a, b.dir_a));
-        s.db = normalise(blend(a.dir_b, b.dir_b));
-    }
-
+    s.da = lights.dir_a;
+    s.db = lights.dir_b;
     // vaddw.x / .y vf31 = 0 + colour.w; vsubw.w colour = 1 - 1.
-    s.wa = ps2::add(0, s.ca[3]);
-    s.wb = ps2::add(0, s.cb[3]);
-    s.ca[3] = 0;
-    s.cb[3] = 0;
+    s.wa = take_back_factor(lights.color_a);
+    s.wb = take_back_factor(lights.color_b);
+    s.ca = lights.color_a;
+    s.cb = lights.color_b;
+
     return s;
 }
 
@@ -101,10 +77,13 @@ std::array<u8, 4> light_with_normal(const LightBank& bank, const V4& n, u16 colo
     const ActiveSet s = active_set(bank, select);
     u32 da = ps2::dot3(n, s.da);
     u32 db = ps2::dot3(n, s.db);
+
     da = ps2::max(da, ps2::mul(da, s.wa));
     db = ps2::max(db, ps2::mul(db, s.wb));
     V4 acc = ps2::scale(color_float(pext5(color)), ps2::kOne);
+
     acc = madd(acc, s.ca, da);
+
     return pack_color(madd(acc, s.cb, db));
 }
 
@@ -119,6 +98,7 @@ ps2::V4 tfrag_stored_normal(const NormalTable& table, u8 azimuth, u8 elevation) 
     const u32 x = ps2::mul(ca, ce);
     const u32 y = ps2::mul(sa, ce);
     const u32 z = ps2::add(0, se);
+
     return {ps2::sub(0, x), ps2::sub(0, y), ps2::sub(0, z), se};
 }
 
@@ -163,10 +143,57 @@ std::optional<std::array<u8, 4>> light_tfrag_point(
     const u32 scale = ps2::mul(falloff, ps2::div(ps2::kOne, dist));
     const V4 v = {ps2::mul(dv[0], scale), ps2::mul(dv[1], scale), ps2::mul(dv[2], scale), 0};
     u32 d = ps2::dot3(n, v);
+
     d = ps2::max(d, ps2::mul(d, c[3]));
     const V4 acc = ps2::scale(color_float(rgba), ps2::kOne);
+
     return pack_color(madd(acc, c, d));
 }
+
+namespace {
+
+// Applies the listed point lights to the first `rgba.size()` vertices, one light at a time in
+// list order; a light listed twice is applied twice. `normals` are the vertices' stored normals.
+void apply_point_lights(
+    const Tfrag& t,
+    const TfragPointLights& points,
+    const std::vector<V4>& normals,
+    std::vector<std::array<u8, 4>>& rgba
+) {
+    const std::size_t n = rgba.size();
+    std::array<u32, 3> base{};
+
+    // The tfrag origin as floats, in the same units as the vertex positions.
+    for (std::size_t k = 0; k < 3; ++k) {
+        base[k] = ps2::itof12(static_cast<s32>(static_cast<u32>(points.origin[k]) << 2));
+    }
+
+    u32 list = u32{points.list} | 0xf'0000;
+
+    // Visit each listed light until the 0xf terminator reaches the low nibble.
+    while ((list & 0xf) != 0xf) {
+        const PointLight& light = (*points.bank)[(list & 0xf) % kPointLightSlots];
+
+        list >>= 4;
+
+        // Apply this light to every vertex.
+        for (std::size_t i = 0; i < n; ++i) {
+            std::array<s16, 3> q{};
+
+            // A tfrag with fewer positions than lit vertices treats the extras as the origin.
+            if (i < t.positions.size()) {
+                q = {t.positions[i].x, t.positions[i].y, t.positions[i].z};
+            }
+
+            // Take the new colour only when the vertex is inside the light's radius.
+            if (const auto lit = light_tfrag_point(light, base, q, normals[i], rgba[i])) {
+                rgba[i] = *lit;
+            }
+        }
+    }
+}
+
+}  // namespace
 
 // The directional pass runs for every vertex first; the point lights then refine the results one
 // light at a time, in list order, because each light reads the colour the previous one left.
@@ -187,42 +214,16 @@ std::vector<TfragRgba> light_tfrag(
     // Light every vertex with the directional sets and keep its normal for the point lights.
     for (std::size_t i = 0; i < n; ++i) {
         const TfragLight& l = t.lights[i];
+
         normals[i] = tfrag_stored_normal(table, l.azimuth, l.elevation);
         const u16 select = single >= 0 ? static_cast<u16>(single & 0xf) : l.light_select;
+
         rgba[i] = light_with_normal(bank, normals[i], l.color, select);
     }
 
     // Point lights only apply when the caller supplied a slot bank for this tfrag.
     if (points && points->bank != nullptr) {
-        std::array<u32, 3> base{};
-
-        // The tfrag origin as floats, in the same units as the vertex positions.
-        for (std::size_t k = 0; k < 3; ++k) {
-            base[k] = ps2::itof12(static_cast<s32>(static_cast<u32>(points->origin[k]) << 2));
-        }
-
-        u32 list = u32{points->list} | 0xf'0000;
-
-        // Visit each listed light until the 0xf terminator reaches the low nibble.
-        while ((list & 0xf) != 0xf) {
-            const PointLight& light = (*points->bank)[(list & 0xf) % kPointLightSlots];
-            list >>= 4;
-
-            // Apply this light to every vertex.
-            for (std::size_t i = 0; i < n; ++i) {
-                std::array<s16, 3> q{};
-
-                // A tfrag with fewer positions than lit vertices treats the extras as the origin.
-                if (i < t.positions.size()) {
-                    q = {t.positions[i].x, t.positions[i].y, t.positions[i].z};
-                }
-
-                // Take the new colour only when the vertex is inside the light's radius.
-                if (const auto lit = light_tfrag_point(light, base, q, normals[i], rgba[i])) {
-                    rgba[i] = *lit;
-                }
-            }
-        }
+        apply_point_lights(t, *points, normals, rgba);
     }
 
     // Write the lit colours over the stored ones; entries past n keep their stored values.

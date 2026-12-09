@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Production surface-pass regression cases, called with the test runner's graphics context current.
+
 #pragma once
 
 namespace openrac::test {

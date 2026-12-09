@@ -32,6 +32,7 @@ struct Shade {
 // `height`, with a Gaussian of `sigma` pixels. The picture stays good until the next call.
 Picture blur(int width, int height, int rows, float sigma, const Shade& shade = {});
 
+// Frees the blur's shader and targets (the context is current); the next blur makes them again.
 void release();
 
 }  // namespace openrac::renderer::ui::backdrop_blur

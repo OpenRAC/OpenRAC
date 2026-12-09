@@ -852,6 +852,8 @@ def write_report(out: Path, reports: list[UnitReport], program: Program, extra: 
     allow = extra.pop("assembly_allow", {})
     result_allow = extra.pop("result_allow", None)
     data_allow = extra.pop("data_allow", None)
+    stub_allow = extra.pop("stub_allow", None)
+    stub_callers_left_out = extra.pop("stub_callers_left_out", {})
     wrapped = extra.pop("wrapped", [])
     data_places = extra.pop("data_places", {})
     result_unjudged = set(extra.pop("result_unjudged", []))
@@ -936,6 +938,11 @@ def write_report(out: Path, reports: list[UnitReport], program: Program, extra: 
         summary.update(result_guard(summary, result_allow, result_unjudged))
     if data_allow is not None:
         summary.update(data_guard(summary, data_allow, wrapped, data_places))
+    # The guard judges a build that translated the disc's assembly: without it (OPENRAC_HOSTGEN_NO_DISC,
+    # CI) every function with no C is a stub, so its findings would be those of the missing disc.
+    if stub_allow is not None and summary["functions_from_assembly"]:
+        summary.update(stub_guard(summary, stub_allow, stub_callers_left_out,
+                                  {f.name: r.unit for r in reports for f in r.functions}))
     (out / "report.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
     md = [
         f"# hostgen report: {game}",
@@ -1200,11 +1207,15 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     paths += [config]
     paths += sorted(p for p in config.parent.rglob("*")
                     if p.is_file() and p.suffix in (".json", ".tsv", ".c", ".h", ".txt", ".inc"))
+    # The port's own copies of headers of the decompilation ("headers"), which can be another
+    # version's folder (rac3-ntsc reads ../rac3-pal/headers).
+    if cfg.get("headers"):
+        paths.append(config.parent / cfg["headers"])
     paths += [config.parent / cfg.get("library_api", "../common/libraries.tsv"), HERE / "include"]
     for shared in [config.parent / d for d in cfg.get("host_shared", [])] or [
             config.parent.parent / str(cfg.get("game", "")) / "host"]:
         paths += sorted(shared.glob("*.c"))
-    for key in ("libraries", "hand", "assembly_allow", "result_allow", "data_allow", "overrides", "split_places", "call_copies", "data_copies", "level_twins", "folded_wrappers", "play_queries"):
+    for key in ("libraries", "hand", "assembly_allow", "stub_allow", "result_allow", "data_allow", "overrides", "split_places", "call_copies", "data_copies", "level_twins", "folded_wrappers", "play_queries"):
         if cfg.get(key):
             paths.append(config.parent / cfg[key])
     if cfg.get("drafts"):
@@ -1951,6 +1962,9 @@ def write_outputs(out: Path, args: argparse.Namespace, cfg: dict, program: Progr
             # The places the disc's data holds (data_refs.py): what the port has at each now.
             extra["data_places"] = {f"{'boot' if ov < 0 else f'{ov:02d}'}:{a:08X}": program.function_at(ov, a)
                                     for ov, a in data_refs.read(args.game.parent / cfg["data_refs"])}
+    if cfg.get("stub_allow"):
+        extra["stub_allow"] = read_reason_table(args.game.parent, cfg["stub_allow"])
+        extra["stub_callers_left_out"] = cfg.get("stub_callers_left_out", {})
     if cfg.get("result_allow"):
         extra["result_allow"] = read_result_allow(args.game.parent, cfg)
         if asm_stage is not None and not asm_stage.translated and not asm_stage.external:
@@ -2025,6 +2039,40 @@ def assembly_guard(summary: dict, allow: dict[str, str]) -> dict:
     return {"assembly_reached": {n: sorted(v) for n, v in sorted(reached.items())},
             "assembly_unallowed": sorted(n for n, by in reached.items() if by and not places(n) & allowed),
             "assembly_allow_unused": sorted(n for n in allow if not places(n) & (reached_at | without_c))}
+
+
+def stub_guard(summary: dict, allow: dict[str, str], callers_left_out: dict[str, str] | None = None,
+               unit_of: dict[str, str] | None = None) -> dict:
+    """The stubs that code the port runs calls, for a game whose port translates the disc's assembly
+    (rac3). assembly_guard is for a build without it, where every function with no C is a stub. With
+    it, the stubs left are what hostgen cannot translate (assembly_unsupported: system calls, COP0,
+    VU0 microprograms, a register no caller passes), C it could not translate (stubbed) and the
+    names no code is at (without_c_or_assembly), and each returns 0 having done nothing: two of rac3's levels called
+    their particle spawner by names like that, and nothing said so.
+    Each stub a translated function calls needs C (a host row) or a row of "stub_allow" saying why it
+    may stay. main() fails the run on any other, and on a row for a function that is no longer a stub
+    such code calls. Only calls count, as in call_graph: an address taken in data is data_guard's.
+
+    "stub_callers_left_out" maps a pattern to its reason: a caller whose C file (unit_of) or own name
+    matches one is code this program never runs (rac3's multiplayer levels, which the other
+    executable runs), so its calls do not count: the report lists them apart, in
+    stub_reached_left_out."""
+    stubs = (set(summary.get("assembly_unsupported", {})) | set(summary.get("stubbed", {}))
+             | set(summary.get("without_c_or_assembly", [])))
+    patterns = [re.compile(p) for p in (callers_left_out or {})]
+    unit_of = unit_of or {}
+    reached: dict[str, set[str]] = {}
+    left_out: dict[str, set[str]] = {}
+    for caller, callees in summary["call_graph"].items():
+        where = (unit_of.get(caller, ""), caller)
+        into = left_out if any(p.search(w) for p in patterns for w in where) else reached
+        for c in callees:
+            if c in stubs and c != caller:
+                into.setdefault(c, set()).add(caller)
+    return {"stub_reached": {n: sorted(v) for n, v in sorted(reached.items())},
+            "stub_reached_left_out": {n: sorted(v) for n, v in sorted(left_out.items())},
+            "stub_unallowed": sorted(n for n in reached if n not in allow),
+            "stub_allow_unused": sorted(n for n in allow if n not in reached)}
 
 
 def read_reason_table(config_dir: Path, table: str) -> dict[str, str]:
@@ -2338,6 +2386,19 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
                   f"and {', '.join(by[:3]) or 'the program'}{' and more' if len(by) > 3 else ''} reach it: give it C "
                   "(hand/hand.tsv, or a host row) or a row with the reason in hostgen.json \"assembly_allow\"",
                   file=sys.stderr)
+        return 1
+    if summary.get("stub_unallowed") or summary.get("stub_allow_unused"):
+        # stub_guard: before the stamp, so the next build says it again.
+        for name in summary["stub_allow_unused"]:
+            print(f"hostgen: error: {cfg['stub_allow']} allows {name}, which is no longer a stub that "
+                  "translated code calls: remove the row", file=sys.stderr)
+        for name in summary["stub_unallowed"]:
+            by = summary["stub_reached"][name]
+            why = (summary["assembly_unsupported"].get(name) or summary.get("stubbed", {}).get(name)
+                   or "no code at that name")
+            print(f"hostgen: error: {name} is a stub that does nothing ({why}), and "
+                  f"{', '.join(by[:3])}{' and more' if len(by) > 3 else ''} call it: give it C (a host row) "
+                  f"or a row with the reason in {cfg['stub_allow']}", file=sys.stderr)
         return 1
     a_cfg = cfg.get("asm") or {}
     # The guard judges code translated from the disc: a build without it (OPENRAC_HOSTGEN_NO_DISC,

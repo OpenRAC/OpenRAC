@@ -25,7 +25,9 @@ to its own original value. Invalid boolean or negative reward outputs are ignore
 | MENU_ACTION | subject 0; shortcut menu action 0 | permit the original action (1) / cancel (0) |
 | HERO_OVERRIDE | moving gate moby; relevant item ID (50) | hero override guard / 0 |
 
-Challenge queries apply only to boolean prerequisite conditions. Spaceship completion
+Challenge queries apply only to boolean prerequisite conditions. The spaceship
+challenges are asked on each of their planets' menus (Feltzin's, Hrugis Cloud's and
+Gorn's, each its own copy) and in the input shared by all three. Spaceship completion
 records also select reward-table entries (0, 1 or 2); those numeric reads remain
 unchanged and never pass through the boolean query.
 
@@ -36,7 +38,7 @@ localized values. `subject` is an offset in game memory, not a native pointer.
 These points are synchronous and may occur during level loading or paused menus;
 a mod should keep its handler short and avoid network operations there.
 
-The twenty native source locations and verified definition hashes are recorded
+The twenty-two native source locations and verified definition hashes are recorded
 in `port/game/rac2/play_queries.json`. Hostgen inserts neutral queries into build
 copies only. Every definition hash and expected insertion count must match; source
 drift stops generation rather than silently losing part of a feature. No generated

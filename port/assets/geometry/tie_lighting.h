@@ -42,8 +42,8 @@ std::array<u32, 3> tie_column_lengths(const TieInstance& instance);
 // Point lights for one instance: the slot bank and the run-time record's
 // nibble list (0xffff = none, the load-time value).
 struct TiePointLights {
-    const PointLightBank* bank = nullptr;
-    u16 list = 0xffff;
+    const PointLightBank* bank = nullptr;  // the slots; not owned, outlives the call
+    u16 list = 0xffff;                     // the nibble list
 };
 
 // The EE half of LightTies for one instance: light set select and blend

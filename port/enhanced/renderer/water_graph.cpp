@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Water lighting, poses and authored UVs use explicit storage access and descriptor-matched sampled inputs.
+
 #include "enhanced/renderer/water_graph.h"
 
 #include <exception>

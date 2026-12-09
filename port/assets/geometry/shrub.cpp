@@ -62,7 +62,7 @@ s32 trunc_s32(f32 x) {
 class InputBuffer {
 public:
     // The quadword at `a`; `what` names the reader in the error if the address is bad or unwritten.
-    std::array<u32, 4> at(std::size_t a, std::string_view what) const {
+    [[nodiscard]] std::array<u32, 4> at(std::size_t a, std::string_view what) const {
         // An address past the 0x76-quadword buffer would wrap on VU1, which no packet relies on.
         if (a >= kShrubInputQwc) {
             packet_fail("{} outside the input buffer", what);
@@ -78,17 +78,20 @@ public:
 
     // The quadword at `a` as a 16-byte record type.
     template <typename T>
-    T record(std::size_t a, std::string_view what) const {
+    [[nodiscard]] T record(std::size_t a, std::string_view what) const {
         static_assert(sizeof(T) == 16);
         const auto q = at(a, what);
         T value;
+
         std::memcpy(&value, q.data(), sizeof(T));
+
         return value;
     }
 
     // The four lanes truncated to 16 bits: the V4_16 view of a vertex.
-    std::array<s16, 4> halves(std::size_t a, std::string_view what) const {
+    [[nodiscard]] std::array<s16, 4> halves(std::size_t a, std::string_view what) const {
         const auto q = at(a, what);
+
         return {
             static_cast<s16>(q[0]),
             static_cast<s16>(q[1]),
@@ -104,9 +107,50 @@ public:
     }
 
 private:
-    std::array<std::array<u32, 4>, kShrubInputQwc> m_qw{};
-    std::array<bool, kShrubInputQwc> m_written{};
+    std::array<std::array<u32, 4>, kShrubInputQwc> m_qw{};  // The quadwords by address.
+    std::array<bool, kShrubInputQwc> m_written{};           // True once a quadword is written.
 };
+
+// Widens one unpack's quadwords into the buffer at its address. The unpack must be a TOPS-relative
+// V4_32 or V4_16 that fits the buffer; anything else throws.
+void unpack_into(InputBuffer& buffer, const vif::Code& c) {
+    const bool v4_32 = c.vn() == 3 && c.vl() == 0;
+    const bool v4_16 = c.vn() == 3 && c.vl() == 1;
+
+    // Shrub data is only ever V4_32 or V4_16.
+    if (!v4_32 && !v4_16) {
+        packet_fail("unpack is neither V4_32 nor V4_16");
+    }
+
+    // The packet is double buffered, so every address must be relative to TOPS.
+    if (!c.flg()) {
+        packet_fail("unpack without FLG (not TOPS-relative)");
+    }
+
+    // The unpack must fit the input buffer.
+    if (std::size_t{c.addr()} + c.count() > kShrubInputQwc) {
+        packet_fail("unpack runs past the 0x76-qw input buffer");
+    }
+
+    // Widen each quadword to four 32-bit lanes.
+    for (std::size_t i = 0; i < c.count(); ++i) {
+        std::array<u32, 4> q{};
+
+        // Fill the four lanes of this quadword.
+        for (std::size_t k = 0; k < 4; ++k) {
+            // V4_32 copies the words; V4_16 widens them, sign-extending unless USN is set.
+            if (v4_32) {
+                q[k] = c.data.u32_at(i * 16 + k * 4);
+            } else {
+                const u16 h = c.data.u16_at(i * 8 + k * 2);
+
+                q[k] = c.usn() ? u32{h} : static_cast<u32>(s32{static_cast<s16>(h)});
+            }
+        }
+
+        buffer.write(c.addr() + i, q);
+    }
+}
 
 // Replays a packet's VIF list into an input buffer. A shrub packet is exactly three unpacks, all
 // TOPS-relative V4_32 or V4_16, and anything else is rejected.
@@ -119,41 +163,7 @@ InputBuffer run_vif(ByteView list) {
         // An unpack carries data into the buffer.
         if (c.is_unpack()) {
             ++unpacks;
-            const bool v4_32 = c.vn() == 3 && c.vl() == 0;
-            const bool v4_16 = c.vn() == 3 && c.vl() == 1;
-
-            // Shrub data is only ever V4_32 or V4_16.
-            if (!v4_32 && !v4_16) {
-                packet_fail("unpack is neither V4_32 nor V4_16");
-            }
-
-            // The packet is double buffered, so every address must be relative to TOPS.
-            if (!c.flg()) {
-                packet_fail("unpack without FLG (not TOPS-relative)");
-            }
-
-            // The unpack must fit the input buffer.
-            if (std::size_t{c.addr()} + c.count() > kShrubInputQwc) {
-                packet_fail("unpack runs past the 0x76-qw input buffer");
-            }
-
-            // Widen each quadword to four 32-bit lanes.
-            for (std::size_t i = 0; i < c.count(); ++i) {
-                std::array<u32, 4> q{};
-
-                // Fill the four lanes of this quadword.
-                for (std::size_t k = 0; k < 4; ++k) {
-                    // V4_32 copies the words; V4_16 widens them, sign-extending unless USN is set.
-                    if (v4_32) {
-                        q[k] = c.data.u32_at(i * 16 + k * 4);
-                    } else {
-                        const u16 h = c.data.u16_at(i * 8 + k * 2);
-                        q[k] = c.usn() ? u32{h} : static_cast<u32>(s32{static_cast<s16>(h)});
-                    }
-                }
-
-                buffer.write(c.addr() + i, q);
-            }
+            unpack_into(buffer, c);
         } else if (c.cmd == vif::kStcycl) {
             // The unpacks assume contiguous writes, which needs the cycle length to equal the
             // write length.
@@ -182,6 +192,7 @@ InputBuffer run_vif(ByteView list) {
 // What a GS-packet quadword holds after VU1's writes: a GIF tag, a part of an ad-gif block, or a
 // part of a vertex (ST, RGBAQ or XYZF2), with the index of its owner.
 struct Slot {
+    // What kind of data the slot holds.
     enum class Kind : u8 {
         Unwritten,
         Tag,
@@ -189,9 +200,9 @@ struct Slot {
         Vertex,
     };
 
-    Kind kind = Kind::Unwritten;
-    u16 index = 0;
-    u8 part = 0;
+    Kind kind = Kind::Unwritten;  // what the slot holds
+    u16 index = 0;                // the owner: its GIF tag, ad-gif block or vertex
+    u8 part = 0;                  // which quadword of the owner
 
     bool operator==(const Slot&) const = default;
 };
@@ -203,6 +214,7 @@ struct Slot {
 // Packed positions are s16 in units of scale / 1024, so this converts them to class units.
 std::array<f32, 3> ShrubVertex::class_position(f32 class_scale) const {
     const f32 k = class_scale / 1024.0f;
+
     return {position[0] * k, position[1] * k, position[2] * k};
 }
 
@@ -229,6 +241,7 @@ ShrubBillboardRegisters ShrubBillboard::gs_registers(
     const CoreBillboardInfo& info, u32 gs_base
 ) const {
     const s64 base = static_cast<s32>(gs_base) >> 8;
+
     auto tbw = [&](int k) {
         return s64{std::max(s32{info.width} >> (k + 6), 1)};
     };
@@ -236,6 +249,7 @@ ShrubBillboardRegisters ShrubBillboard::gs_registers(
         return s64{v} + base;
     };
     ShrubBillboardRegisters r;
+
     r.tex1 = loaded_tex1(info.levels, tex1.data_lo, tex1.data_hi);
     const s64 t0 = tbp(info.texture_block) | tbw(0) << 14 | ee_log2(info.width) << 26 | 0x0130'0000
                    | ee_log2(info.height) << 30 | tbp(info.palette_block) << 37 | s64{1} << 34;
@@ -243,6 +257,7 @@ ShrubBillboardRegisters ShrubBillboard::gs_registers(
     const s64 m1 = tbp(info.mip1_block) | tbw(1) << 14 | tbp(info.mip2_block) << 20 | tbw(2) << 34
                    | tbp(info.mip3_block) << 40 | tbw(3) << 54;
     r.miptbp1 = static_cast<u64>(m1);
+
     return r;
 }
 
@@ -254,31 +269,19 @@ std::optional<std::array<f32, 3>> ShrubClass::normal(u8 index) const {
     }
 
     const auto& n = normals[index];
+
     return std::array<f32, 3>{n[0] / 32767.0f, n[1] / 32767.0f, n[2] / 32767.0f};
 }
 
-// Replays the list, reads the header, GIF tags, ad-gif blocks and vertex tables from the buffer,
-// works out which vertices VU1 writes and where, and then follows the GIF through the output
-// buffer to get the draws. Every inconsistency throws.
-ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32& texture) {
-    const InputBuffer in = run_vif(list);
-    const auto h = in.record<ShrubPacketHeader>(0, "packet header");
+namespace {
 
-    // VU1's copy loops are do-whiles, so a packet always has at least one of each.
-    if (h.texture_count < 1 || h.gif_tag_count < 1) {
-        packet_fail("texture_count and gif_tag_count must be >= 1");
-    }
+// The GS packet's quadwords by what VU1 last wrote into each.
+using GsSlots = std::array<Slot, kShrubOutputQwc>;
 
-    // Both vertex tables must lie inside the input buffer.
-    if (h.vertex_count < 0 || h.vertex_offset < 0
-        || static_cast<std::size_t>(h.vertex_offset) + 2 * static_cast<std::size_t>(h.vertex_count)
-               > kShrubInputQwc) {
-        packet_fail("vertex tables outside the input buffer");
-    }
-
-    ShrubPacket pk;
-    pk.entry = entry;
-    pk.header = h;
+// Copies the packet's GIF tags, ad-gif blocks and both vertex tables out of the input buffer into
+// `pk`, whose header is already set.
+void read_packet_tables(const InputBuffer& in, ShrubPacket& pk) {
+    const ShrubPacketHeader& h = pk.header;
     const auto tags = static_cast<std::size_t>(h.gif_tag_count);
 
     // The GIF tags start at quadword 1.
@@ -290,6 +293,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
     for (std::size_t k = 0; k < static_cast<std::size_t>(h.texture_count); ++k) {
         const std::size_t base = 1 + tags + 4 * k;
         ShrubAdGifs a;
+
         a.tex1 = in.record<AdGif>(base, "ad-gif");
         a.clamp = in.record<AdGif>(base + 1, "ad-gif");
         a.miptbp1 = in.record<AdGif>(base + 2, "ad-gif");
@@ -298,15 +302,24 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
     }
 
     const auto p1 = static_cast<std::size_t>(h.vertex_offset);
-    const auto p2 = static_cast<std::size_t>(h.vertex_offset + h.vertex_count);
+    const auto p2 = p1 + static_cast<std::size_t>(h.vertex_count);
 
     // Keep both vertex tables as stored.
     for (std::size_t i = 0; i < static_cast<std::size_t>(h.vertex_count); ++i) {
         const auto a = in.halves(p1 + i, "vertex part 1");
         const auto b = in.halves(p2 + i, "vertex part 2");
+
         pk.part1.push_back({a[0], a[1], a[2], a[3]});
         pk.part2.push_back({b[0], b[1], b[2], static_cast<u16>(b[3])});
     }
+}
+
+// Resolves the vertices VU1 writes into `pk.vertices`: from vertex 0 through the first with its
+// stop flag set, plus the three after it. A normal index past the class's 24 throws.
+void resolve_written_vertices(const InputBuffer& in, ShrubPacket& pk) {
+    const ShrubPacketHeader& h = pk.header;
+    const auto p1 = static_cast<std::size_t>(h.vertex_offset);
+    const auto p2 = p1 + static_cast<std::size_t>(h.vertex_count);
 
     // The vertex loop tests the stop bit from vertex 2 on and drains three
     // more vertices after it.
@@ -337,10 +350,14 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
              static_cast<u8>(n >> 15)}
         );
     }
+}
 
+// Fills the GS packet's slots in VU1's write order. A write outside the output buffer throws.
+GsSlots place_gs_slots(const ShrubPacket& pk) {
     // GS-packet slots in VU1's write order: tags, ad-gif blocks, vertices;
     // later writes win.
-    std::array<Slot, kShrubOutputQwc> slot{};
+    GsSlots slot{};
+
     auto put = [&](s32 at, Slot s) {
         // A write outside the output buffer would corrupt VU1 memory on the console.
         if (at < 0 || static_cast<std::size_t>(at) >= kShrubOutputQwc) {
@@ -371,7 +388,81 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
         }
     }
 
-    // The GIF from slot 0 to the EOP tag.
+    return slot;
+}
+
+// Checks the ad-gif block that starts at slot `cursor` is intact and returns the texture slot its
+// TEX0 names; a block partly overwritten or a slot past 15 throws.
+s32 read_ad_gif_texture(
+    const GsSlots& slot, std::size_t cursor, const std::vector<ShrubAdGifs>& ad_gifs
+) {
+    const Slot s = slot[cursor];
+
+    // The other four quadwords must still belong to this block.
+    for (u8 j = 1; j < 5; ++j) {
+        // A later write over part of the block would make the GIF read garbage.
+        if (cursor + j >= kShrubOutputQwc
+            || slot[cursor + j] != Slot{Slot::Kind::AdGif, s.index, j}) {
+            packet_fail("ad-gif block partly overwritten");
+        }
+    }
+
+    const s32 tex = ad_gifs[s.index].tex0.data_lo;
+
+    // The class has at most 16 texture slots.
+    if (tex < 0 || tex > 15) {
+        packet_fail("ad-gif texture slot {} out of range", tex);
+    }
+
+    return tex;
+}
+
+// Reads the draw of the vertex GIF tag `g` at slot `cursor` with the current `texture`. A tag in
+// another format, a draw before any texture or a vertex slot not written whole throws.
+ShrubDraw read_tag_draw(
+    const GsSlots& slot, std::size_t cursor, const ShrubGifTag& g, s32 texture
+) {
+    // Only triangle lists (3) and strips (4) appear on the disc.
+    if (g.prim() != 3 && g.prim() != 4) {
+        packet_fail("unexpected GS primitive type {}", g.prim());
+    }
+
+    // Vertices need a texture, set by an ad-gif block of this or an earlier packet.
+    if (texture < 0) {
+        packet_fail("vertices drawn before any ad-gif");
+    }
+
+    ShrubDraw draw{static_cast<u8>(texture), g.prim(), {}};
+
+    // Read the NLOOP vertices that follow the tag, three slots each.
+    for (std::size_t m = 0; m < g.nloop(); ++m) {
+        const std::size_t q = cursor + 1 + 3 * m;
+
+        // The vertex must lie inside the output buffer.
+        if (q + 2 >= kShrubOutputQwc) {
+            packet_fail("GIF runs past the output buffer");
+        }
+
+        const Slot& a = slot[q];
+        const Slot& b = slot[q + 1];
+        const Slot& c = slot[q + 2];
+
+        // The three slots must come from the same vertex, in ST, RGBAQ, XYZF2 order.
+        if (a.kind != Slot::Kind::Vertex || b != Slot{Slot::Kind::Vertex, a.index, 1}
+            || c != Slot{Slot::Kind::Vertex, a.index, 2} || a.part != 0) {
+            packet_fail("GIF reads a vertex slot not written by one vertex at {}", q);
+        }
+
+        draw.vertices.push_back(a.index);
+    }
+
+    return draw;
+}
+
+// Follows the GIF from slot 0 to the EOP tag, packet by packet: ad-gif blocks set `texture`, tags
+// append their draws to `pk.draws`. A misread layout throws.
+void follow_gif(const GsSlots& slot, ShrubPacket& pk, s32& texture) {
+    // The GIF starts at slot 0.
     std::size_t cursor = 0;
 
     // Follow the GIF packet by packet: ad-gif blocks set the texture, tags draw vertices.
@@ -385,23 +476,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
 
         // An ad-gif block starts here: it must be intact, and it sets the texture slot.
         if (s.kind == Slot::Kind::AdGif && s.part == 0) {
-            // The other four quadwords must still belong to this block.
-            for (u8 j = 1; j < 5; ++j) {
-                // A later write over part of the block would make the GIF read garbage.
-                if (cursor + j >= kShrubOutputQwc
-                    || slot[cursor + j] != Slot{Slot::Kind::AdGif, s.index, j}) {
-                    packet_fail("ad-gif block partly overwritten");
-                }
-            }
-
-            const s32 tex = pk.ad_gifs[s.index].tex0.data_lo;
-
-            // The class has at most 16 texture slots.
-            if (tex < 0 || tex > 15) {
-                packet_fail("ad-gif texture slot {} out of range", tex);
-            }
-
-            texture = tex;
+            texture = read_ad_gif_texture(slot, cursor, pk.ad_gifs);
             cursor += 5;
         } else if (s.kind == Slot::Kind::Tag) {
             // A vertex GIF tag is here: check it is the one format the shrub program emits.
@@ -412,41 +487,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
                 packet_fail("vertex GIF tag is not PACKED ST/RGBAQ/XYZF2 with PRIM");
             }
 
-            // Only triangle lists (3) and strips (4) appear on the disc.
-            if (g.prim() != 3 && g.prim() != 4) {
-                packet_fail("unexpected GS primitive type {}", g.prim());
-            }
-
-            // Vertices need a texture, set by an ad-gif block of this or an earlier packet.
-            if (texture < 0) {
-                packet_fail("vertices drawn before any ad-gif");
-            }
-
-            ShrubDraw draw{static_cast<u8>(texture), g.prim(), {}};
-
-            // Read the NLOOP vertices that follow the tag, three slots each.
-            for (std::size_t m = 0; m < g.nloop(); ++m) {
-                const std::size_t q = cursor + 1 + 3 * m;
-
-                // The vertex must lie inside the output buffer.
-                if (q + 2 >= kShrubOutputQwc) {
-                    packet_fail("GIF runs past the output buffer");
-                }
-
-                const Slot& a = slot[q];
-                const Slot& b = slot[q + 1];
-                const Slot& c = slot[q + 2];
-
-                // The three slots must come from the same vertex, in ST, RGBAQ, XYZF2 order.
-                if (a.kind != Slot::Kind::Vertex || b != Slot{Slot::Kind::Vertex, a.index, 1}
-                    || c != Slot{Slot::Kind::Vertex, a.index, 2} || a.part != 0) {
-                    packet_fail("GIF reads a vertex slot not written by one vertex at {}", q);
-                }
-
-                draw.vertices.push_back(a.index);
-            }
-
-            pk.draws.push_back(std::move(draw));
+            pk.draws.push_back(read_tag_draw(slot, cursor, g, texture));
             cursor += 1 + 3 * std::size_t{g.nloop()};
 
             // The tag with EOP is the last one the GIF reads.
@@ -458,6 +499,40 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
             packet_fail("no GIF tag at GS slot {}", cursor);
         }
     }
+}
+
+}  // namespace
+
+// Replays the list, reads the header, GIF tags, ad-gif blocks and vertex tables from the buffer,
+// works out which vertices VU1 writes and where, and then follows the GIF through the output
+// buffer to get the draws. Every inconsistency throws.
+ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32& texture) {
+    const InputBuffer in = run_vif(list);
+    const auto h = in.record<ShrubPacketHeader>(0, "packet header");
+
+    // VU1's copy loops are do-whiles, so a packet always has at least one of each.
+    if (h.texture_count < 1 || h.gif_tag_count < 1) {
+        packet_fail("texture_count and gif_tag_count must be >= 1");
+    }
+
+    // Both vertex tables must lie inside the input buffer.
+    if (h.vertex_count < 0 || h.vertex_offset < 0
+        || static_cast<std::size_t>(h.vertex_offset) + 2 * static_cast<std::size_t>(h.vertex_count)
+               > kShrubInputQwc) {
+        packet_fail("vertex tables outside the input buffer");
+    }
+
+    ShrubPacket pk;
+
+    pk.entry = entry;
+    pk.header = h;
+
+    // Read the records, then lay out the GS packet VU1 builds and read the draws from it.
+    read_packet_tables(in, pk);
+    resolve_written_vertices(in, pk);
+    const GsSlots slot = place_gs_slots(pk);
+
+    follow_gif(slot, pk, texture);
 
     return pk;
 }
@@ -465,6 +540,7 @@ ShrubPacket read_shrub_packet(ByteView list, const ShrubPacketEntry& entry, s32&
 // Reads the header, the packet table at 0x40, every packet, the normals and the billboard.
 ShrubClass parse_shrub_class(ByteView blob) {
     ShrubClass sc;
+
     sc.header = blob.read<ShrubClassHeader>(0, "shrub class header");
     const ShrubClassHeader& h = sc.header;
 
@@ -548,6 +624,7 @@ Mesh shrub_mesh(const ShrubClass& shrub) {
         // Convert each vertex; its normal is the class normal of its normal index.
         for (const ShrubVertex& v : p.vertices) {
             MeshVertex out;
+
             out.position = v.class_position(shrub.header.scale);
             out.uv = v.uv();
             out.normal = shrub.normal(v.normal).value_or(std::array<f32, 3>{});
@@ -616,6 +693,7 @@ std::array<f32, 3> billboard_extent(const ShrubBillboard& b, f32 class_scale, u3
     // times the scale; its projection takes 1024-scaled coordinates.
     const f32 lo = static_cast<f32>(packed & 0xffff) / 4096.0f;
     const f32 hi = static_cast<f32>(packed >> 16) / 4096.0f;
+
     return {
         b.width * lo * class_scale / 1024.0f,
         b.height * hi * class_scale / 1024.0f,
@@ -638,6 +716,7 @@ std::array<std::array<f32, 3>, 4> billboard_corners(
     for (std::size_t i = 0; i < 4; ++i) {
         const f32 h = kBillboardCorners[i][0] * extent[0];
         const f32 v = kBillboardCorners[i][1] * extent[1] + extent[2];
+
         out[i] = {t[0] + h * dy, t[1] - h * dx, t[2] + v};
     }
 
@@ -649,6 +728,7 @@ std::array<std::array<f32, 3>, 4> billboard_corners(
 // fades in, and the billboard alone fades out towards the draw distance.
 ShrubFade shrub_fade(f32 z, f32 d, std::optional<u8> f) {
     const s32 dz = trunc_s32((d - z) * 4096.0f);  // vftoi12 (D - z)
+
     // The billboard's fade-out towards the draw distance, at half the mesh's rate.
     auto far = [&] {
         return static_cast<u8>(std::min(dz >> 1, 0x8000) >> 8);
@@ -684,6 +764,7 @@ ShrubFade shrub_fade(f32 z, f32 d, std::optional<u8> f) {
 // The table is 256 entries of -127 sin(2 pi i / 256), truncated towards zero.
 s8 sway_table(u32 i) {
     const double angle = 2.0 * std::numbers::pi * static_cast<double>(i & 0xff) / 256.0;
+
     return static_cast<s8>(std::trunc(-127.0 * std::sin(angle)));
 }
 
@@ -728,24 +809,6 @@ std::optional<std::array<f32, 2>> wind_sway(
 
 // ---- Instances ----
 
-// The loader leaves 0.01 in [3][3]; the world matrix needs 1 there.
-std::array<std::array<f32, 4>, 4> ShrubInstance::world_matrix() const {
-    auto m = matrix;
-    m[3][3] = 1.0f;
-    return m;
-}
-
-std::array<f32, 3> ShrubInstance::transform_point(const std::array<f32, 3>& p) const {
-    std::array<f32, 3> out{};
-
-    // Each output row is the dot of the point with a matrix row, plus the translation.
-    for (std::size_t r = 0; r < 3; ++r) {
-        out[r] = matrix[0][r] * p[0] + matrix[1][r] * p[1] + matrix[2][r] * p[2] + matrix[3][r];
-    }
-
-    return out;
-}
-
 std::array<u8, 4> ShrubInstance::ambient_rgba() const {
     return {
         static_cast<u8>(colour[0]), static_cast<u8>(colour[1]), static_cast<u8>(colour[2]), 0x80
@@ -754,6 +817,7 @@ std::array<u8, 4> ShrubInstance::ambient_rgba() const {
 
 ShrubInstance::LightSets ShrubInstance::light_sets() const {
     const auto s = static_cast<u16>(dir_lights);
+
     return {static_cast<u8>(s & 0xf), static_cast<u8>((s >> 4) & 0xf), static_cast<u8>(s >> 8)};
 }
 

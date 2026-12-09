@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "fill_light": false,
+  "main": {
+    "intensity": 4.16,
+    "colour": [0.5881104, 0.97114164, 1],
+    "direction": [0.053754292, 0.10549877, 0.99296546],
+    "shadow_distance": 390
+  }
+}

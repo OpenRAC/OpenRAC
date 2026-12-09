@@ -9,7 +9,8 @@
 
 namespace openrac::renderer::graph::detail {
 namespace {
-// Checks that every requested stage belongs to the permitted scope, including explicit external imports.
+// Checks that every requested stage belongs to the permitted scope, including explicit external
+// imports.
 bool within(Stage stages, Stage allowed) {
     return stages == Stage::All
            || (static_cast<unsigned>(stages) & ~static_cast<unsigned>(allowed)) == 0;
@@ -32,6 +33,7 @@ bool valid_state(State state, bool image) {
         const Stage writable = kShaders | Stage::Transfer | Stage::Host | Stage::AccelerationBuild;
         const Stage allowed = writable | Stage::VertexInput | Stage::DrawIndirect;
         const auto writers = static_cast<unsigned>(state.stages) & static_cast<unsigned>(writable);
+
         // A read/write scope can include read-only stages alongside its writers.
         return state.layout == Layout::Buffer && within(state.stages, allowed)
                && (!writes(state.access)
@@ -68,14 +70,17 @@ bool valid_state(State state, bool image) {
 
 bool valid_aspects(Layout layout, Aspect aspects) {
     const bool depth = layout == Layout::DepthAttachment || layout == Layout::DepthReadOnly;
+
     const bool colour =
         (static_cast<unsigned>(aspects) & static_cast<unsigned>(Aspect::Colour)) != 0;
     const bool colour_only = layout == Layout::ColourAttachment || layout == Layout::Present;
+
     return !(depth && colour) && (!colour_only || aspects == Aspect::Colour);
 }
 
 bool valid_range(const ImageDesc& image, const ImageRange& range) {
     const unsigned aspects = static_cast<unsigned>(range.aspects);
+
     return range.mip_count && range.layer_count && aspects
            && (aspects & ~static_cast<unsigned>(image.aspects)) == 0 && range.first_mip < image.mips
            && range.mip_count <= image.mips - range.first_mip && range.first_layer < image.layers
@@ -105,6 +110,8 @@ bool valid_operations(const ImageUse& use, PassKind kind) {
         && !writes(use.state.access)) {
         return false;
     }
+
+    // A partial write must also declare a write access.
     if (use.partial_write && !writes(use.state.access)) {
         return false;
     }
@@ -134,6 +141,8 @@ Result<void> image_uses(
 
     const auto* image = std::get_if<ImageDesc>(&resources[use.image.index].description);
     const auto& range = use.range;
+
+    // A handle to a buffer, or a range outside the image, is refused.
     if (!image || !valid_range(*image, range)) {
         return unexpected(Error{"invalid image subresource range"});
     }
@@ -152,6 +161,7 @@ Result<void> image_uses(
     return {};
 }
 
+// Orders uses by resource, then by start.
 bool range_order(const Use& a, const Use& b) {
     return std::tie(a.resource, a.begin) < std::tie(b.resource, b.begin);
 }
@@ -159,19 +169,27 @@ bool range_order(const Use& a, const Use& b) {
 // On sorted input all active intervals must already be compatible with each other.
 bool conflicting_ranges(std::span<const Use> sorted) {
     const Use* furthest = nullptr;
+
+    // Walk the sorted uses, keeping the one that reaches furthest, to find overlaps.
     for (const auto& use : sorted) {
+        // A new resource, or a range past the furthest end, starts a new run with no overlap.
         if (!furthest || furthest->resource != use.resource || furthest->end <= use.begin) {
             furthest = &use;
             continue;
         }
+
+        // Overlapping uses conflict when either writes or their layouts differ.
         if (writes(furthest->state.access) || writes(use.state.access)
             || furthest->state.layout != use.state.layout) {
             return true;
         }
+
+        // Keep the use that reaches furthest, so later overlaps are still seen.
         if (use.end > furthest->end) {
             furthest = &use;
         }
     }
+
     return false;
 }
 }  // namespace
@@ -226,11 +244,15 @@ Result<void> normalise(
 
     // Validate in range order without changing the order in which barriers are emitted.
     std::span<const Use> sorted = std::span(output).subspan(first);
+
+    // Sort a copy when the uses are out of range order; the output keeps its order.
     if (!std::is_sorted(sorted.begin(), sorted.end(), range_order)) {
         scratch.assign(sorted.begin(), sorted.end());
         std::sort(scratch.begin(), scratch.end(), range_order);
         sorted = scratch;
     }
+
+    // Two uses of the same bytes or subresources in one pass must agree.
     if (conflicting_ranges(sorted)) {
         return unexpected(Error{"overlapping writes or incompatible reads within one pass"});
     }
@@ -242,6 +264,7 @@ Range public_range(const Resource& resource, std::uint64_t begin, std::uint64_t 
     // Image intervals never cross a layer or aspect boundary after normalisation.
     if (const auto* image = std::get_if<ImageDesc>(&resource.description)) {
         const auto layer = begin / image->mips;
+
         return ImageRange{
             static_cast<Aspect>(1u << (layer / image->layers)),
             static_cast<unsigned>(begin % image->mips),

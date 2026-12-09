@@ -1,40 +1,23 @@
 # Copies tools/dup_check.py accepts (docs/CODING_CONVENTIONS.md, 22.6): file, file,
 # hash of the repeated tokens, and optionally a tab and why the copy stays.
 port/assets/disc/boot.cpp	port/platform/controls_file.cpp	eab9dbbb7cd7deeef79776f7
-port/assets/disc/checksum.cpp	port/assets/disc/checksum.cpp	64a1362e9bc772aeee580472
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	66646bacc234bf6d7b8231ee
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	84034356f01e6094bb49536b
 port/assets/disc/checksum.cpp	port/media/mpeg2.cpp	2a84d14976d77414e7d9d9f6
 port/assets/disc/checksum.cpp	port/media/mpeg2.cpp	66646bacc234bf6d7b8231ee
 port/assets/disc/wad.cpp	port/assets/disc/wad.cpp	42d21fbb11fda7defa180c1a
-port/assets/disc/wad.cpp	port/assets/disc/wad.cpp	4e3d59d436fdd5ec7e51a42f
-port/assets/disc/wad.cpp	port/assets/disc/wad.cpp	853aec6bc118ded1c1032ba5
 port/assets/geometry/moby.cpp	port/assets/geometry/moby.cpp	1417dc75e84eca0df10aaeab
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	0b59b296573441b6b4b2eb1f
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	3895832a744a4676006f4518
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	60b32b33d10ef16285b464f3
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	7a98f50d3808eafa9aa446b9
-port/assets/geometry/moby_animation.cpp	port/assets/geometry/moby_animation.cpp	9109fb47108865aafefc6915
 port/assets/geometry/shrub.cpp	port/assets/geometry/tie.cpp	12fb0cb63eb84e471c034294
-port/assets/geometry/shrub.cpp	port/assets/geometry/tie.cpp	f014043d2bfe9b35d946eb95
 port/assets/geometry/shrub.cpp	port/assets/world/collision_query.cpp	ce3cb288ec5fdf9ecd448adf
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tfrag_lighting.cpp	b744d12553d8424dc3bb4b3c
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	3d4190c1717b2196723c4d91
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	3ece91105619ef32b2aaa664
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	505ba8b7a4d6db01766f8840
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	5afdcea1210e4fee5ec82703
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	9db018f51151e3b4a2c9d73b
-port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	bfa43f3e8fc98248716c3098
 port/assets/geometry/shrub_lighting.cpp	port/assets/geometry/tie_lighting.cpp	f763b61ff74e06daa2098636
-port/assets/geometry/tfrag_lighting.cpp	port/assets/geometry/tie_lighting.cpp	56d188e43ed5d8286d0363f7
 port/assets/world/collision.cpp	port/assets/world/collision.cpp	a43b4ea3a226ea0122f35106
-port/assets/world/collision.cpp	port/assets/world/collision.cpp	c4de909d02ae2736282d2b0a
-port/assets/world/collision_query.cpp	port/assets/world/collision_query.cpp	93625384f1cf227ffe3a1da7
 port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	6e5801d4bb92088894dfd805	two lists alike by accident: the actions' names, a gameplay file's sections
 port/assets/world/gameplay.cpp	port/game/common/keyboard_mouse/controls.hpp	90abef0976a46b069d550e8f	two lists alike by accident: the actions' names, a gameplay file's sections
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	17b64b2f937248398aa5ff65
 port/assets/world/gameplay.cpp	port/game/common/menu_catalog.cpp	6e5801d4bb92088894dfd805
-port/audio/ui_sounds.cpp	port/audio/ui_sounds.cpp	a3bed82b79599510e10c353d
 port/common/hdr.h	port/enhanced/lighting/environment_merge_policy.cpp	3445dc05defcf4ab146818af
 port/common/ps2_float.cpp	port/common/ps2_float.cpp	8dcc8e3c10b1f79f69b758f5
 port/common/result.h	port/common/result.h	394ed4a23fc62a16342526e0	Result<void, E> repeats Result<T, E>'s error side (a specialisation)
@@ -55,7 +38,6 @@ port/enhanced/lighting/bake_math.h	port/enhanced/tools/water/water_source_strips
 port/enhanced/lighting/bake_math.h	port/renderer/math.h	57b087c646f3a465f007a281
 port/enhanced/lighting/bake_math.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment.cpp	port/enhanced/viewer/environment_overlay.cpp	720d1895b7bf02d00eb67cc6
-port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_filter.cpp	e989416c2c411584a9d81fa4
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	e7193e692268b30016b8df22
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
@@ -63,8 +45,6 @@ port/enhanced/lighting/environment_filter.cpp	port/renderer/math.h	61b1b2e80d0c1
 port/enhanced/lighting/environment_filter.cpp	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_gi.h	port/game/rac1/host/collision.c	211d8be55125a0e35cd30f4f
 port/enhanced/lighting/environment_gi.h	port/game/rac2/host/collision_triangles.c	211d8be55125a0e35cd30f4f
-port/enhanced/lighting/environment_influence_coverage.cpp	port/enhanced/lighting/spatial_volume_fit.cpp	f894b81d6df79c6d4f02eabf
-port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	3502c62a591575e8f6a38669
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_surface_coverage.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/environment_surface_coverage.cpp	port/renderer/math.h	61b1b2e80d0c15be400bf7c5
@@ -74,16 +54,14 @@ port/enhanced/lighting/environment_water.cpp	port/enhanced/tools/water/water_ras
 port/enhanced/lighting/interior_inference_internal.h	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9
 port/enhanced/lighting/interior_inference_internal.h	port/renderer/math.h	5b54b8ff491742edde9959e3
 port/enhanced/lighting/interior_inference_internal.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
-port/enhanced/lighting/interiors.cpp	port/enhanced/lighting/room_backbone_connections.cpp	245a600f3de33e2e170e5bd8
-port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	e40799178bee67b126536719
-port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	4fd247bab9dc20629ce93512
+port/enhanced/lighting/object_lights_io.cpp	port/game/common/debug/object_viewer_report.cpp	0e746bfc40d425e141879d6d	the same known copy; a const on its loop variable changed the hash
+port/enhanced/lighting/probe_density.cpp	port/enhanced/tools/baker/planning/structure_hints.cpp	793de1b7ee3afe4ae914cd19	the same walk over a probe grid's cells; the split moved it into mark_box_probes
 port/enhanced/lighting/probe_fit.cpp	port/enhanced/lighting/room_grid.cpp	3202dc7368831a38ebdbe1ca
 port/enhanced/lighting/probe_texture_encode.cpp	port/enhanced/tools/baker/sources/emission_catalog.cpp	584b112fa74e603e7fb96791
-port/enhanced/lighting/room_backbone.cpp	port/enhanced/lighting/room_backbone_connections.cpp	0256e1693c2c0c120ac489ff
 port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	46442ed5418a95e7a515bfc0
-port/enhanced/lighting/room_distance_field.cpp	port/enhanced/lighting/room_distance_field.cpp	e3e0a458a54570dc863d00f0
 port/enhanced/lighting/room_grid.cpp	port/enhanced/lighting/room_grid.cpp	674b315723d1dec1d0c69c68
 port/enhanced/lighting/surface_coverage_queries.cpp	port/enhanced/tools/baker/planning/region_seeds.cpp	66eabf907c23f75659a2e869
+port/enhanced/renderer/agx.cpp	port/renderer/effects/haze.cpp	770be103df7a86bd8b9ef157	a full-screen pass sets the GL state it draws with; haze keeps depth writes off
 port/enhanced/renderer/compute_graph.cpp	port/enhanced/renderer/water_graph.cpp	dd642b691ee64bfc4a51d006
 port/enhanced/renderer/gtao.cpp	port/renderer/renderer.cpp	3baf6fdd7eddfbda52f16711
 port/enhanced/renderer/shader_recipe_sources.h	port/enhanced/renderer/shader_recipe_sources.h	6d766ccca887f8a683596e55
@@ -104,7 +82,6 @@ port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/tools/baker/out
 port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	49cde0f25a45bae7b52839cf
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	0d2bbaaf01c39ec45766e949
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_water_inputs.cpp	5019b1b9dcabf9a64e6791e9
-port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/planning/batch_grids.cpp	21621943d29ea9381f2346b0
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	e98928882f760bdae88457cd
 port/enhanced/tools/baker/pipeline/coordinator_protocol.cpp	port/enhanced/tools/water/water_source_image.cpp	a3535cea6f734ebb4eea90ed
 port/enhanced/tools/baker/pipeline/pipeline_config.cpp	port/enhanced/viewer/probe_lighting.cpp	5685e08d39220ffdb96d690a
@@ -112,10 +89,6 @@ port/enhanced/tools/baker/planning/coverage_stage.cpp	port/enhanced/tools/baker/
 port/enhanced/tools/baker/sources/activation.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	a121e4bff33912077e04a05e
 port/enhanced/tools/baker/sources/level_scene.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	fb5d8b005dc90206f2bb68ba
 port/enhanced/tools/baker/sources/level_scene.cpp	port/enhanced/tools/baker/sources/level_scene.cpp	fd5e9e5fe88cd06679232c93
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	0634e72ec2733abc049d9e5f
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	33de57eec2b20388afba11b7
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	4311a8f1dfc5a33e6a7e52fb
-port/enhanced/tools/baker/sources/liquids.cpp	port/enhanced/tools/baker/sources/liquids.cpp	66d004bc8cf88c0d0585d6f0
 port/enhanced/tools/water/water_raster.cpp	port/enhanced/tools/water/water_raster.cpp	3ed8c3350684bf2e3becf87e
 port/enhanced/tools/water/water_source_strips.cpp	port/renderer/math.h	102b213d2c7ea2444b7d78a9
 port/enhanced/tools/water/water_source_strips.cpp	port/scene/mesh_winding.cpp	102b213d2c7ea2444b7d78a9
@@ -1100,8 +1073,6 @@ port/game/rac1/host/destinations.c	port/game/rac1/host/destinations.c	a1f5730871
 port/game/rac1/host/effect_quad.c	port/game/rac2/host/render.c	36cf87c20fb379479da42010
 port/game/rac1/host/effect_quad.c	port/game/rac3-pal/host/render.c	cae4fa0b39d4d3c3c623fc38
 port/game/rac1/host/hand.c	port/game/rac2/host/print.c	4f0e17bcb8740ab30cdf4f0f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac1/host/hand.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac1/host/item_pose.c	port/game/rac1/host/item_pose.c	9cf85b1ef032fc3ef55e0b61
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	8e6ff0a86f4fd37ae27b948e
 port/game/rac1/host/moby_grid.c	port/game/rac1/host/moby_grid.c	df538e0ce8eb43bef5c73aea
@@ -1473,8 +1444,6 @@ port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	c4dba5318a68fc92b99cf7
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	d143d1896aacc90fa2938839
 port/game/rac2/host/play.c	port/game/rac3-pal/host/play.c	f4854a49165bd9fae7866a49
 port/game/rac2/host/print.c	port/game/rac2/host/print.c	508f1ea2a5cfc9c18d4ecb28
-port/game/rac2/host/print.c	port/game/rac3-pal/host/mp.c	4237b355ceb156588e3b0a6f
-port/game/rac2/host/print.c	port/game/rac3-pal/host/print.c	4f0e17bcb8740ab30cdf4f0f
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	0c5621de82e1a597669cad42
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	56d48e326ee1615f39cc1bd9
 port/game/rac2/host/render.c	port/game/rac3-pal/host/render.c	7db56997c6e240dc6482e543
@@ -1510,7 +1479,6 @@ port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	48c34c0145370e
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	76d8e789a0dbf979ebec1e35
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	82873bbb1bcc5ff0ac0414fb
 port/game/rac3-pal/host/movie.c	port/game/rac3-pal/host/picture.c	fb4e3170efec19d17e237d65
-port/game/rac3-pal/host/mp.c	port/game/rac3-pal/host/print.c	4237b355ceb156588e3b0a6f
 port/game/rac3-pal/host/mp_net.c	port/game/rac3-pal/host/mp_net.c	5c1ba22ffc83106f9e7fcbea
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	153a229f146827934a15629e
 port/game/rac3-pal/host/mp_wide.c	port/renderer/textures/texture.cpp	f4cd3941701856bc76fdc133
@@ -1567,10 +1535,7 @@ port/platform/bindings.cpp	port/platform/players.cpp	4134a38f3b5aa91f2dc1903c
 port/platform/bindings.cpp	port/platform/shortcut_keys.cpp	1f4b155a151610761eac5312
 port/platform/players.cpp	port/platform/shortcut_keys.cpp	ec155e94340c01dd232ad5db
 port/platform/window.h	port/renderer/vulkan/vkgl.h	7c5676d9a39417d603868116
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	319be5c1d4b6e8a77bef0f2e
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	81a345a6ee4875f6dc47dac4
 port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	9b28fb8c649c5112821dd202
-port/renderer/direct/direct.cpp	port/renderer/direct/direct.cpp	d3980a80ab9870f4fc5676c7
 port/renderer/direct/gs.h	port/renderer/direct/gs.h	ba73a2ff2525e11a810b8060
 port/renderer/effects/screen_effect.cpp	port/renderer/gl/framebuffer.cpp	56641262826ec911e8c6cdb8
 port/renderer/effects/screen_effect.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec
@@ -1578,32 +1543,23 @@ port/renderer/frame/surface_chain.h	port/renderer/frame/surface_chain.h	bbe34fdb
 port/renderer/gl/framebuffer.cpp	port/renderer/ui/touch_overlay.cpp	900d5fdbb50222931b0541ec
 port/renderer/gl/gl.h	port/renderer/world/gl_world.h	62a5f01839f010d8f263bf52
 port/renderer/math.h	port/scene/mesh_winding.cpp	33bdceb8324794c1ed2a2663
-port/renderer/textures/sharp_cells.cpp	port/renderer/textures/sharp_cells.cpp	8b1cccc22ca3ac22f075290c
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	570564d2d112253ad6231ed5
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	97bf7aa04f467214a16dabad
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	c39f3a3e63be8374564236aa
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	d438476661415bbcb7b6c944
-port/renderer/textures/texture.cpp	port/renderer/textures/texture.cpp	fb361978b271e05b75ccbf75
 port/renderer/textures/texture.cpp	port/renderer/textures/texture.h	67c4f6ea23de33dad56354ea
-port/renderer/textures/texture_pool.cpp	port/renderer/textures/texture_pool.cpp	ebe67126d6fa55154547d706
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	071c9720505f9534927137c6
 port/renderer/ui/canvas.cpp	port/renderer/ui/fps_counter.cpp	d111a3b3f33e3474ff437e4e
 port/renderer/ui/menu_icons.cpp	port/renderer/ui/touch_icons.cpp	cda6b360802a6ead42ec2c9f
 port/renderer/ui/touch_overlay_sources.h	port/renderer/ui/touch_overlay_sources.h	28116566fa17cfafdd23ab2b
-port/renderer/vulkan/context/vkgl_device.cpp	port/renderer/vulkan/context/vkgl_device.cpp	9580a4956b6b21b1ee04dec9
 port/renderer/vulkan/context/vkgl_gl.cpp	port/renderer/vulkan/draw/vkgl_draw.cpp	0641dc58df8373e1c71854ae
-port/renderer/vulkan/context/vkgl_gl.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	b7e46a5eb54db804ba5eef37
-port/renderer/vulkan/context/vkgl_gl.cpp	port/renderer/vulkan/presentation/vkgl_present.cpp	f8e6dbaf8efb4299cd3f4bc0
-port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/passes/depth_combine.cpp	b04ad9cde77b55f37605b71f
-port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	181765d54603c18ff9bed9fb
-port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	52209755576f842cc9c125e7
-port/renderer/vulkan/passes/depth_combine.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	a7352f08d176adbbb4c11267
+port/renderer/vulkan/graph/graph_execution.cpp	port/renderer/vulkan/graph/graph_presentation.cpp	8dbe9c76416668336c582bd5	two recordings' exception handlers, each naming its own callback
+port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/passes/depth_combine.cpp	43feeab1a8a42b6c0aeed253	each full-screen pass's own pipeline state; moved by the module's conventions pass
+port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	40907a2ef3871d1d1d5912b8	each full-screen pass's own pipeline state; moved by the module's conventions pass
+port/renderer/vulkan/passes/colour_transform.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	9f8d93684c91ca9ae40ab630	each full-screen pass's own pipeline state; moved by the module's conventions pass
+port/renderer/vulkan/passes/depth_combine.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	43feeab1a8a42b6c0aeed253	each full-screen pass's own pipeline state; moved by the module's conventions pass
 port/renderer/vulkan/passes/depth_combine.cpp	port/renderer/vulkan/presentation/hdr_output.cpp	f5cab6c08cc8703014393f04
 port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	3820a919cbd65a4d0a67e5bc
-port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	78495b099e2e3852d2a00059
 port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	db294d8bc1d2206a3ae47f19
-port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/resources/vkgl_resources.cpp	4ccddf124643e071e617ad4a
-port/renderer/vulkan/presentation/hdr_output.cpp	port/renderer/vulkan/presentation/vkgl_present.cpp	525770772be62f73424b7817
+port/renderer/vulkan/pipelines/vkgl_pipelines.cpp	port/renderer/vulkan/resources/vkgl_resources.cpp	30b79e6a7bc28b14bb361cd1	two files of one module that include the same headers
 port/renderer/vulkan/presentation/vkgl_present.cpp	port/renderer/vulkan/vkgl_internal.h	99a233af478f4287e7158ce9
 port/runtime/guest.cpp	port/runtime/guest.cpp	5057ac1853101ec046497160
 port/runtime/guest.cpp	port/runtime/guest.cpp	9c8ac6ff7e2463d6caae0817
@@ -1612,19 +1568,15 @@ port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	9192
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	a5c2d9e6f5bb32497f24b521
 port/runtime/include/openrac/ee_ops.h	port/runtime/include/openrac/ee_ops.h	cf96101eaa822529c374f0e3
 port/scene/camera_glide.cpp	port/scene/camera_glide.cpp	664375990bfea7a1c5011678
-port/scene/level.cpp	port/scene/prop_rig.cpp	7d1dd07b59b4110a950d20a4
 port/scene/level_instances.cpp	port/scene/level_lighting_pass.cpp	1372baec3c43f9f5e6ad5501
 port/scene/level_instances.cpp	port/scene/level_shadows.cpp	99e1850ca6ea1bbf0256dd2f
 port/scene/level_instances.cpp	port/scene/shadow_atlas_renderer.cpp	74e4e54dc8b76be2e7e5b4fe
-port/scene/level_instances.cpp	port/scene/shadow_casters.cpp	df486119bb4125a4cf587cc8
-port/scene/level_lighting_pass.cpp	port/scene/level_shadows.cpp	332650ea5be249ce49ae9dbe
-port/scene/level_lighting_pass.cpp	port/scene/shadow_atlas_renderer.cpp	332650ea5be249ce49ae9dbe
+port/scene/level_instances.cpp	port/scene/shadow_casters.cpp	99e1850ca6ea1bbf0256dd2f	include lists: files of one module include the same headers
+port/scene/level_lighting_pass.cpp	port/scene/level_shadows.cpp	1372baec3c43f9f5e6ad5501	include lists: files of one module include the same headers
+port/scene/level_lighting_pass.cpp	port/scene/shadow_atlas_renderer.cpp	1372baec3c43f9f5e6ad5501	include lists: files of one module include the same headers
 port/scene/level_lighting_pass.cpp	port/scene/shadow_casters.cpp	1372baec3c43f9f5e6ad5501
 port/scene/level_shadows.cpp	port/scene/shadow_atlas_renderer.cpp	7f7956f48c1d3f006bbf641f
 port/scene/level_shadows.cpp	port/scene/shadow_casters.cpp	d41fb6bb4e1045ff782af2c3
-port/scene/mesh_winding.cpp	port/scene/mesh_winding.cpp	7efc55182d90e29a4711a5d4
-port/scene/moby_shadow.cpp	port/scene/moby_shadow.cpp	6474df4dda265f3cc8026ec2
-port/scene/moby_shadow.cpp	port/scene/moby_shadow.cpp	690587e752e159408ea36655
 port/scene/shadow_atlas_renderer.cpp	port/scene/shadow_casters.cpp	99e1850ca6ea1bbf0256dd2f
 port/scene/shadow_atlas_renderer.cpp	port/scene/shadow_casters.cpp	cfee12c22f88fa03dcdb3732
 port/scene/vendor_preview.h	port/scene/vendor_preview.h	025b6789c1a7b76e92c5c82c

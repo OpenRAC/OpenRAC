@@ -15,6 +15,7 @@ namespace openrac::vkgl {
 std::span<const char> embedded_shader_package() {
     std::size_t size = 0;
     const char* data = openrac_shader_package(&size);
+
     return {data, size};
 }
 
@@ -23,16 +24,19 @@ const ShaderPackage& builtin_shader_package() {
         ShaderPackage out;
         std::string error;
 
+        // A build with no embedded package returns an empty one.
         if (embedded_shader_package().empty()) {
             return out;
         }
 
+        // An embedded package that fails to load is a build error, so it throws.
         if (!out.load(embedded_shader_package(), shader_package_fingerprint(), error)) {
             throw std::runtime_error(error);
         }
 
         return out;
     }();
+
     return package;
 }
 }  // namespace openrac::vkgl

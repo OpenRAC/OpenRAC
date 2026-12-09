@@ -765,6 +765,7 @@ void Input::hold_back_held() {
 
         std::copy_n(state, std::min(static_cast<std::size_t>(key_count), kKeyCount), keys.begin());
         latch_held_keys(keys, m_key_latch);
+        latch_held_keys(keys, m_mod_key_latch);
     }
 }
 
@@ -939,12 +940,16 @@ void Input::update() {
     ++m_km.tick;
     m_km.focused = keyboard_ours;
 
-    // Each key: held now, and whether it went down since the last frame.
+    // Each key: held now, and whether it went down since the last frame. A key held back
+    // (hold_back_held) reads as let go until it is let go indeed.
     for (std::size_t k = 0; k < kKeyCount; ++k) {
-        const bool held = k < keys.size() && keys[k];
+        const bool down = k < keys.size() && keys[k];
 
-        m_km.keys[k] =
-            static_cast<std::uint8_t>((held ? 1 : 0) | (keyboard_ours && m_went_down[k] ? 2 : 0));
+        m_mod_key_latch[k] = m_mod_key_latch[k] && down;
+        const bool held = down && !m_mod_key_latch[k];
+        const bool went_down = keyboard_ours && m_went_down[k] != 0 && !m_mod_key_latch[k];
+
+        m_km.keys[k] = static_cast<std::uint8_t>((held ? 1 : 0) | (went_down ? 2 : 0));
     }
 
     m_went_down.fill(0);

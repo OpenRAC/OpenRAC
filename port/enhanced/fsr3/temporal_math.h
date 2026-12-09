@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Extents and camera transforms shared by temporal rendering and its synthetic tests.
+
 #pragma once
 
 #include <algorithm>
@@ -19,6 +20,7 @@ inline std::array<int, 2> render_extent(
     // Off and native AA retain display resolution; remaining ratios are AMD's published presets.
     constexpr std::array<float, 5> kRatios{1, 2, 1.7f, 1.5f, 1};
     const auto index = std::min(static_cast<std::size_t>(quality), kRatios.size() - 1);
+
     return {
         std::max(1, static_cast<int>(static_cast<float>(display[0]) / kRatios[index])),
         std::max(1, static_cast<int>(static_cast<float>(display[1]) / kRatios[index]))
@@ -124,11 +126,13 @@ inline bool camera_transforms(
 
     // Share one inversion between clip-to-world consumers and the precise velocity transform.
     for (std::size_t column = 0; column < rows.size(); ++column) {
+        // Read the inverse out of the reduced matrix's right half.
         for (std::size_t row = 0; row < rows.size(); ++row) {
             inverse[column * rows.size() + row] =
                 static_cast<float>(rows[row][column + rows.size()]);
             double value = 0;
 
+            // Each entry of the previous matrix times the inverse.
             for (std::size_t k = 0; k < rows.size(); ++k) {
                 value += static_cast<double>(previous[k * rows.size() + row])
                          * rows[k][column + rows.size()];

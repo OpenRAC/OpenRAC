@@ -43,64 +43,81 @@
 
 namespace openrac::assets::disc {
 
+// The size in pixels of a boot picture's frame (seen in game code: startlevel).
 inline constexpr u32 kBootPictureWidth = 512;
 inline constexpr u32 kBootPictureHeight = 416;
+
+// The size in pixels of the title logo (seen in game code: transition_load_wad).
 inline constexpr u32 kTitleLogoWidth = 256;
 inline constexpr u32 kTitleLogoHeight = 128;
 
 // An RGBA image as the GS holds it (alpha 0..0x80).
 struct GsImage {
-    u32 width;
-    u32 height;
-    std::vector<u8> rgba;
+    u32 width;             // width in pixels
+    u32 height;            // height in pixels
+    std::vector<u8> rgba;  // four bytes a pixel, row after row
 };
 
+// One FX texture's entry in the title world's header: where its palette and pixels lie in the FX
+// bank and its size (seen in game code: transition_load_wad).
 struct FxTextureEntry {
     s32 palette;  // offsets into the FX bank
-    s32 texture;
-    s32 width;
-    s32 height;
+    s32 texture;  // offset of the pixels
+    s32 width;    // width in pixels
+    s32 height;   // height in pixels
 
-    bool present() const { return palette >= 0 && texture >= 0 && width > 0 && height > 0; }
+    // Returns whether the entry names a texture: offsets set and a size above zero.
+    [[nodiscard]] bool present() const {
+        return palette >= 0 && texture >= 0 && width > 0 && height > 0;
+    }
 };
 
+// The title world lump read for what the title screen shows: the logo and the FX textures.
 struct TitleLump {
-    std::vector<u8> bytes;  // decompressed
-    GsImage logo;
-    std::vector<FxTextureEntry> fx;
-    std::size_t fx_bank;  // where the FX bank starts in `bytes`
+    std::vector<u8> bytes;           // decompressed
+    GsImage logo;                    // the title logo, decoded
+    std::vector<FxTextureEntry> fx;  // the FX texture entries, in bank order
+    std::size_t fx_bank;             // where the FX bank starts in `bytes`
 
-    // From the lump's bytes, WAD-compressed or not.
+    // Reads the lump from its bytes, WAD-compressed or not. Throws when the header does not fit.
     static TitleLump parse(ByteView lump);
 };
 
+// Which boot picture to show.
 enum class BootPictureKind : u8 {
     Still,    // the still while the title loads
     NoCard,   // no memory card
     NoSpace,  // not enough space on it
 };
 
+// The boot pictures of the IRX lump; each picture's own WAD is decompressed when it is asked for.
 class BootPictures {
 public:
+    // Reads the lump from its bytes, WAD-compressed or not. Throws when its header is short.
     static BootPictures parse(ByteView lump);
 
-    // `pal` selects the still's region; `language` the warnings' language.
-    GsImage picture(BootPictureKind kind, bool pal, u32 language) const;
+    // Decodes one picture. `pal` selects the still's region; `language` the warnings' language.
+    // Throws when the picture's frame is not the size it should be.
+    [[nodiscard]] GsImage picture(BootPictureKind kind, bool pal, u32 language) const;
 
 private:
+    // The lump, decompressed.
     std::vector<u8> m_bytes;
 };
 
+// The title world lump rebuilt in the level layout, so the level readers read it (file comment).
 struct TitleWorld {
     static constexpr std::size_t kIndexTables = 0x100;  // where the lump's tables start in `index`
 
-    std::vector<u8> index;  // a core index in the level layout
-    LevelCore core;
+    std::vector<u8> index;     // a core index in the level layout
+    LevelCore core;            // `index` read
     std::vector<u8> data;      // the data block: the core data
     std::vector<u8> gs;        // the GS upload image
     std::vector<u8> gameplay;  // the gameplay block
     std::vector<u8> scene;     // the space-scene chunk lump
 
+    // Reads the lump from its bytes, WAD-compressed or not. Throws when its data base lies outside
+    // the lump.
     static TitleWorld parse(ByteView lump);
 };
 

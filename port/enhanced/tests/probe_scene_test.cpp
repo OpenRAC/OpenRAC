@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the probe scene: the bake reports, profiles and grid bounds.
+
 #include <cfenv>
 #include <chrono>
 #include <cmath>
@@ -21,12 +25,15 @@ namespace {
 // Printed settings retain both default transport and per-room gains for reproducible bake records.
 void test_profile_report_includes_local_emission() {
     LevelBakeProfile profile;
+
     profile.activation.bake.surface_emission_regions.push_back({{1, 2, 3}, {4, 5, 6}, 8});
     json::Value report;
     std::string error;
+
     CHECK(json::parse(describe_level_bake_profile(profile), report, error));
     CHECK(report["surface_emission_scale"].number() == 1);
     const auto& regions = report["surface_emission_regions"];
+
     CHECK(regions.items().size() == 1);
     CHECK(regions[0]["minimum"][1].number() == 2);
     CHECK(regions[0]["maximum"][2].number() == 6);
@@ -40,8 +47,10 @@ void test_profile_report_includes_local_emission() {
 // Inspection reports the same padded payload size as all three GPU-ready texture planes.
 void test_bake_report_counts_gpu_payload() {
     ProbeGrid grid;
+
     grid.map_resolution = 2;
     const auto packed = decode_gpu_probes(encode_probes(ProbeVolume::allocate(grid)));
+
     const auto bytes =
         packed.gpu_plane(0).size() + packed.gpu_plane(1).size() + packed.gpu_plane(2).size();
     const auto report =
@@ -50,6 +59,7 @@ void test_bake_report_counts_gpu_payload() {
         report.find("\nmap_and_metadata_bytes " + std::to_string(bytes) + "\n") != std::string::npos
     );
     const ProbeBakeReport cached(scene::LevelData{}, BakeSceneExport{}, BakeSettings{}, 0);
+
     CHECK(cached.describe(grid) == report);
     grid.origin = {2, 3, 4};
     CHECK(cached.describe(grid).find("\nprobe_origin 2 3 4\n") != std::string::npos);
@@ -62,10 +72,12 @@ void test_bake_report_counts_gpu_payload() {
 // Fractional spacing and large scenes must not add cells to an exact repartitioned grid.
 void test_lattice_grid_bounds() {
     BakeSceneExport scene;
+
     scene.bounds_min = {-1000, -1000, -1000};
     scene.bounds_max = {1000, 1000, 1000};
     const Float3 spacing{8.0f / 3.0f, 4, 2};
     const auto grid = lattice_probe_grid(scene, {-5, 10, 20, 5, 14, 23}, spacing, 6);
+
     CHECK(grid.origin == (Float3{-5 * spacing[0], 40, 40}));
     CHECK(grid.dimensions == (std::array<std::uint32_t, 3>{11, 5, 4}));
 
@@ -77,6 +89,7 @@ void test_lattice_grid_bounds() {
           std::array<float, 6>{0, 0, 0, std::numeric_limits<float>::infinity(), 4, 4}}) {
         bool rejected = false;
 
+        // A bad grid must throw.
         try {
             [[maybe_unused]] const auto rejected_grid =
                 lattice_probe_grid(scene, cells, spacing, 6);
@@ -94,6 +107,7 @@ int main() {
     test_bake_report_counts_gpu_payload();
     test_lattice_grid_bounds();
     scene::LevelData level;
+
     level.level = 3;
     level.light_sets.resize(256);
     level.light_sets[0] = 1;
@@ -102,6 +116,7 @@ int main() {
     level.light_sets[6] = -1;
     level.materials.push_back({});
     scene::Vertex a{}, b{}, c{};
+
     b.position[0] = 1;
     c.position[1] = 1;
     a.colour[0] = 100;
@@ -110,9 +125,11 @@ int main() {
     level.vertices = {a, b, c};
     level.indices = {0, 1, 2};
     scene::Model model;
+
     model.primitives.push_back({0, 3, 0, -1});
     level.models.push_back(model);
     scene::Instance instance;
+
     instance.matrix = renderer::translation({10, 20, 30});
     level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].push_back(instance);
     instance.matrix = renderer::translation({40, 50, 60});
@@ -120,6 +137,7 @@ int main() {
     instance.matrix = renderer::translation({100, 200, 300});
     level.instances[static_cast<std::size_t>(scene::Layer::Mobys)].push_back(instance);
     auto exported = export_probe_scene(level, 0, {0.1f, 0.1f, 0.1f});
+
     CHECK(exported.scene.triangles.size() == 2);
     CHECK((exported.scene.triangles[0].vertices[0] == Float3{10, 20, 30}));
     CHECK((exported.scene.triangles[1].vertices[0] == Float3{40, 50, 60}));
@@ -135,6 +153,7 @@ int main() {
         CHECK(lava.scene.triangles.size() == exported.scene.triangles.size() + 1);
         CHECK(lava.scene_hash != exported.scene_hash);
 
+        // Each layer keeps its instances.
         for (unsigned layer = 0; layer < scene::kLayerCount; ++layer) {
             CHECK(liquid.instances[layer].size() == level.instances[layer].size());
         }
@@ -200,6 +219,7 @@ int main() {
         prop.bake_static = true;
         prop.tint = {.5f, 1, 1, 1};
 
+        // Make every vertex white.
         for (auto& v : props.vertices) {
             std::fill(std::begin(v.colour), std::end(v.colour), 1.0f);
         }
@@ -260,7 +280,9 @@ int main() {
         );
         sky_level.sky_panorama = renderer::Rgba8Image(512, 256);
 
+        // Fill the panorama.
         for (int y = 0; y < 256; ++y) {
+            // Each column.
             for (int x = 0; x < 512; ++x) {
                 sky_level.sky_panorama
                     .set_texel(x, y, (x % 2 == 0 && y % 2 == 0) ? 0xffffffffu : 0xff000000u);
@@ -270,6 +292,7 @@ int main() {
         sky_export = export_probe_scene(sky_level, 0, {.1f, .1f, .1f});
         CHECK(sky_export.scene.sky_width == 256 && sky_export.scene.sky_height == 128);
 
+        // Every sky texel is a quarter.
         for (const auto& pixel : sky_export.scene.sky_radiance) {
             CHECK(std::abs(pixel[0] - .25f) < .00001f);
         }
@@ -287,17 +310,21 @@ int main() {
           Float3{100, -50, 4},
           Float3{std::numeric_limits<float>::quiet_NaN(), 0, 0},
           Float3{0, std::numeric_limits<float>::infinity(), 0}}) {
+        // Set every normal.
         for (auto& vertex : level.vertices) {
             std::copy(normal.begin(), normal.end(), vertex.normal);
         }
 
         const auto changed = export_probe_scene(level, 0, {0.1f, 0.1f, 0.1f});
+
         CHECK(changed.scene_hash == exported.scene_hash);
         CHECK(changed.scene.triangles.size() == exported.scene.triangles.size());
 
+        // Check each triangle.
         for (std::size_t i = 0; i < changed.scene.triangles.size(); ++i) {
             const auto& actual = changed.scene.triangles[i];
             const auto& expected = exported.scene.triangles[i];
+
             CHECK(actual.vertices == expected.vertices);
             CHECK(actual.diffuse == expected.diffuse);
             CHECK(actual.uv == expected.uv);
@@ -309,9 +336,11 @@ int main() {
     level.materials[0].colour[0] = 0.5f;
     CHECK(export_probe_scene(level, 0, {0.1f, 0.1f, 0.1f}).scene_hash != exported.scene_hash);
     const auto grid = sparse_probe_grid(exported, 128, 8);
+
     grid.validate();
     CHECK(grid.probe_count() > 0);
     const auto local = bounded_probe_grid(exported, {10, 20, 30}, {30, 40, 50}, 4, 8);
+
     CHECK((local.origin == Float3{8, 20, 28}));
     CHECK((local.dimensions == std::array<std::uint32_t, 3>{7, 6, 7}));
     CHECK(local.scene_hash == grid.scene_hash);
@@ -324,9 +353,11 @@ int main() {
     CHECK(vertical.max_distance == 9);  // 1.5 times the 4x4x2 cell diagonal
     vertical.validate();
     auto large_scene = exported;
+
     large_scene.bounds_min = {-1000, -1000, -1000};
     large_scene.bounds_max = {1000, 1000, 1000};
     const auto fine_local = bounded_probe_grid(large_scene, {0, 0, 0}, {8, 8, 8}, 2, 8);
+
     CHECK(fine_local.probe_count() == 125);
     CHECK(std::abs(fine_local.max_distance - 1.5f * std::sqrt(12.0f)) < 0.0001f);
     CHECK(
@@ -334,6 +365,7 @@ int main() {
         == fine_local.max_distance
     );  // far-away scene bounds cannot inflate wall moments
 
+    // Each axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         CHECK(grid.origin[axis] < exported.bounds_min[axis]);
         CHECK(
@@ -345,6 +377,7 @@ int main() {
     BakeSettings settings;
     const auto hash = probe_bake_settings_hash(grid, settings);
     auto sky_settings = settings;
+
     sky_settings.use_level_sky = false;
     CHECK(probe_bake_settings_hash(grid, sky_settings) != hash);
     sky_settings = settings;
@@ -360,6 +393,7 @@ int main() {
     sky_settings.sunlight_direction = Float3{0, 1, -1};
     CHECK(probe_bake_settings_hash(grid, sky_settings) != hash);
     auto placement_settings = settings;
+
     placement_settings.min_inside_fraction = 0.875f;
     CHECK(probe_bake_settings_hash(grid, placement_settings) != hash);
     settings.rays_per_probe *= 2;
@@ -367,6 +401,7 @@ int main() {
     level.materials[0].blend = true;
     bool rejected = false;
 
+    // A bad export must throw.
     try {
         export_probe_scene(level, 0, {0.1f, 0.1f, 0.1f});
     } catch (const std::runtime_error&) {
@@ -379,15 +414,19 @@ int main() {
     level.materials[0].colour[0] = 1;
     level.materials[0].blend = false;
     auto active_grid = grid;
+
     active_grid.game_version = "rac1-ntsc";
     active_grid.level = 3;
     ProbeActivation expected;
+
     active_grid.settings_hash = probe_bake_settings_hash(active_grid, expected.bake);
     auto volume = ProbeVolume::allocate(active_grid);
     const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
+
     const auto root = std::filesystem::temp_directory_path()
                       / ("openrac_probe_activation_" + std::to_string(unique));
 
+    // Stop when the directory exists.
     if (!std::filesystem::create_directory(root)) {
         throw std::runtime_error("test directory already exists");
     }
@@ -402,9 +441,11 @@ int main() {
     CHECK(load_level_bake_profile(root).activation.bake.terrain_vertex_albedo);
     CHECK(load_level_bake_profile(root).activation.bake.sky_intensity == 1.0f);
     const auto defaults = load_level_bake_profile(root);
+
     CHECK(defaults.activation.bake.adaptive_rays);
     CHECK(!defaults.explicit_ray_policy);
     const auto profile_path = root / "probe-bake.json";
+
     auto profile_source = [&](const char* text) {
         std::ofstream output(profile_path);
         output << text;
@@ -413,6 +454,7 @@ int main() {
         R"({"version":1,"rays":128,"adaptive_rays":true,"adaptive_split_visibility":false})"
     );
     const auto adaptive = load_level_bake_profile(root);
+
     CHECK(adaptive.explicit_ray_policy);
     CHECK(adaptive.activation.bake.adaptive_rays);
     CHECK(!adaptive.legacy_sampling.split_visibility);
@@ -429,6 +471,7 @@ int main() {
     CHECK(load_level_bake_profile(root).activation.bake.relocation_max_fraction == 0.45f);
     profile_source(R"({"version":1,"sunlight_direction":[0,3,-4]})");
     const auto direction_profile = load_level_bake_profile(root);
+
     CHECK(direction_profile.activation.bake.sunlight_direction.has_value());
     CHECK(std::abs((*direction_profile.activation.bake.sunlight_direction)[1] - .6f) < 1e-6f);
     CHECK(std::abs((*direction_profile.activation.bake.sunlight_direction)[2] + .8f) < 1e-6f);
@@ -440,6 +483,7 @@ int main() {
         R"({"version":1,"environment_probes":{"enabled":true,"resolution":64,"maximum_probes":8,"normal_bias":0.25}})"
     );
     const auto reflection_profile = load_level_bake_profile(root);
+
     CHECK(reflection_profile.environment.enabled);
     CHECK(reflection_profile.environment.resolution == 64);
     CHECK(reflection_profile.environment.maximum_probes == 8);
@@ -447,6 +491,7 @@ int main() {
         R"({"version":1,"environment_probes":{"merge_enabled":false,"merge_overlap":0.97,"merge_loss_fraction":0,"merge_max_misses":0,"minimum_space_area":8,"merge_brightness_ratio":3,"merge_colour_distance":0.08}})"
     );
     const auto merging = load_level_bake_profile(root).environment;
+
     CHECK(
         !merging.merge_enabled && merging.merge_overlap == .97f && merging.merge_loss_fraction == 0
         && merging.merge_max_misses == 0 && merging.minimum_space_area == 8
@@ -457,12 +502,14 @@ int main() {
     CHECK(reflection_profile.environment.normal_bias == .25f);
     profile_source(R"({"version":1,"strategy":"scene","environment_probes":{"global_probe":{}}})");
     const auto global = load_level_bake_profile(root).environment;
+
     CHECK(global.enabled && !global.uses_floor_placement());
     CHECK(global.global_probe && !global.global_probe->origin);
     profile_source(
         R"({"version":1,"strategy":"scene","environment_probes":{"global_probe":{"origin":[0,-12,5]}}})"
     );
     const auto positioned = load_level_bake_profile(root).environment;
+
     CHECK((positioned.global_probe && positioned.global_probe->origin == Float3{0, -12, 5}));
     profile_source(R"({"version":1,"environment_probes":{"enabled":false,"global_probe":{}}})");
     CHECK(!load_level_bake_profile(root).environment.enabled);
@@ -472,13 +519,16 @@ int main() {
         "sunlight_direction":[0,3,-4]})");
 
     auto profile = load_level_bake_profile(root);
+
     CHECK(profile.activation.bake.sky_intensity == 0.75f);
     CHECK(profile.activation.bake.sky_weight == 0.3f);
     CHECK(profile.activation.bake.terrain_vertex_albedo);
     CHECK((profile.activation.bake.sunlight_scale == Float3{.4f, .7f, 1.2f}));
     const int profile_rounding = std::fegetround();
+
     std::fesetround(FE_TOWARDZERO);
     const auto game_profile = load_level_bake_profile(root);
+
     CHECK(std::fegetround() == FE_TOWARDZERO);
     std::fesetround(profile_rounding);
     CHECK(game_profile.activation.bake.sunlight_scale == profile.activation.bake.sunlight_scale);
@@ -495,6 +545,7 @@ int main() {
     CHECK(profile.dense_spacing[2] == 2);
     CHECK(profile.activation.bake.surface_emission_scale == 1);
     const auto mod = root / "mod";
+
     std::filesystem::create_directory(mod);
     {
         std::ofstream output(mod / "probe-bake.json");
@@ -512,6 +563,7 @@ int main() {
     std::filesystem::remove(mod / "probe-bake.json");
     std::filesystem::remove(mod);
 
+    // Each bad profile.
     for (const auto* invalid :
          {R"({"version":2})",
           R"({"version":1,"sky_intensitty":1})",
@@ -538,6 +590,7 @@ int main() {
         profile_source(invalid);
         bool denied = false;
 
+        // A bad profile must throw.
         try {
             load_level_bake_profile(root);
         } catch (const std::runtime_error&) {
@@ -550,12 +603,14 @@ int main() {
     std::filesystem::remove(profile_path);
     level.dir = root;
     const auto asset = root / "test.orpg", manifest = root / "manifest.json";
+
     auto identity = [&](const char* version) {
         std::ofstream output(manifest);
         output << "{\"game\":\"rac1\",\"version\":\"" << version << "\"}";
     };
     identity("ntsc");
     const auto geometry = root / "fixture.glb";
+
     auto geometry_source = [&](const char* text) {
         std::ofstream output(geometry);
         output << text;
@@ -583,10 +638,13 @@ int main() {
     }
     {
         const auto profile = root / "directional-lighting.json";
+
+        // Both fill light states.
         for (const auto state : {"true", "false"}) {
             std::ofstream(profile) << "{\"version\":1,\"fill_light\":" << state << '}';
             CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
         }
+
         std::filesystem::remove(profile);
     }
     {
@@ -596,6 +654,7 @@ int main() {
         std::filesystem::remove(profile);
     }
     const auto bytes = encode_probes(volume);
+
     {
         std::ofstream output(asset, std::ios::binary);
         output.write(
@@ -605,6 +664,7 @@ int main() {
     auto refuses = [&](const ProbeActivation& wanted) {
         bool denied = false;
 
+        // Loading must throw.
         try {
             load_level_probes(asset, level, wanted);
         } catch (const std::runtime_error&) {
@@ -615,9 +675,11 @@ int main() {
     };
     CHECK(load_level_probes(asset, level, expected).grid.scene_hash == volume.grid.scene_hash);
     auto adaptive_default = expected;
+
     adaptive_default.bake.adaptive_rays = true;
     refuses(adaptive_default);
     ProbeAssetLoader previous_default_session(level, adaptive_default);
+
     CHECK(
         previous_default_session.load_with_previous_defaults(asset, {}).grid.settings_hash
         == volume.grid.settings_hash
@@ -657,8 +719,9 @@ int main() {
         }
         bool denied = false;
 
+        // Loading must throw.
         try {
-            session.load(asset);
+            (void)session.load(asset);
         } catch (const std::runtime_error&) {
             denied = true;
         }
@@ -671,6 +734,7 @@ int main() {
         CHECK(session.load(asset).grid.scene_hash == volume.grid.scene_hash);
     }
     const auto previous_rounding = std::fegetround();
+
     std::fesetround(FE_TOWARDZERO);
     CHECK(load_level_probes(asset, level, expected).grid.scene_hash == volume.grid.scene_hash);
     std::fesetround(previous_rounding);
@@ -683,6 +747,7 @@ int main() {
     refuses(expected);
     geometry_source("first geometry fixture");
     ProbeActivation different = expected;
+
     different.bake.rays_per_probe *= 2;
     refuses(different);
     identity("pal");
@@ -691,5 +756,6 @@ int main() {
     std::filesystem::remove(manifest);
     std::filesystem::remove(geometry);
     std::filesystem::remove(root);
+
     return test::result();
 }

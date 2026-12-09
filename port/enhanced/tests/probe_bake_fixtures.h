@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shared analytic geometry and comparisons for offline bake fixtures.
+
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,7 @@ inline std::vector<BakeTriangle> box(Float3 low, Float3 high) {
          {3, 4, 7}};
     std::vector<BakeTriangle> triangles;
 
+    // Add each face.
     for (const auto& face : faces) {
         triangles.push_back({{vertices[face[0]], vertices[face[1]], vertices[face[2]]}, {0, 0, 0}});
     }
@@ -47,19 +49,24 @@ inline std::vector<BakeTriangle> box(Float3 low, Float3 high) {
 inline void equivalent(const ProbeVolume& a, const ProbeVolume& b) {
     CHECK(a.probes.size() == b.probes.size());
 
+    // Compare each probe.
     for (std::size_t i = 0; i < a.probes.size(); ++i) {
         CHECK(a.probes[i].valid == b.probes[i].valid);
 
+        // Each axis.
         for (unsigned c = 0; c < 3; ++c) {
             CHECK(std::abs(a.probes[i].offset[c] - b.probes[i].offset[c]) < 0.0001f);
         }
     }
 
+    // Compare each texel.
     for (std::size_t i = 0; i < a.irradiance.size(); ++i) {
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             CHECK(std::abs(a.irradiance[i][c] - b.irradiance[i][c]) < 0.0001f);
         }
 
+        // Each moment.
         for (unsigned c = 0; c < 2; ++c) {
             CHECK(std::abs(a.distance_moments[i][c] - b.distance_moments[i][c]) < 0.001f);
         }
@@ -70,7 +77,9 @@ inline void equivalent(const ProbeVolume& a, const ProbeVolume& b) {
 inline float texel_up_cosine(unsigned x, unsigned y, unsigned resolution) {
     float cosine = 0;
 
+    // Four sub-samples.
     for (const float v : {.25f, .75f}) {
+        // Each U.
         for (const float u : {.25f, .75f}) {
             const auto direction = oct_decode(
                 {(static_cast<float>(x) + u) / static_cast<float>(resolution),
@@ -89,10 +98,13 @@ inline void winding_invariant(
 ) {
     const auto reference = bake_probes(grid, scene, settings);
 
+    // Three winding patterns.
     for (unsigned pattern : {0u, 1u, 2u}) {
         auto changed = scene;
 
+        // Flip the chosen triangles.
         for (std::size_t i = 0; i < changed.triangles.size(); ++i) {
+            // Even, odd or all.
             if (pattern == 2 || i % 2 == pattern) {
                 std::swap(changed.triangles[i].vertices[1], changed.triangles[i].vertices[2]);
                 std::swap(changed.triangles[i].uv[1], changed.triangles[i].uv[2]);

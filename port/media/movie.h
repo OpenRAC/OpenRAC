@@ -10,9 +10,9 @@
 // player that hands out the frame due at a time and the audio as the output
 // pulls it.
 //
-// Audio channel: RAC1 (NTSC-U `StartPssMovie`) passes the game's language
-// as the ADPCM channel (0 English, 2 French, 3 German, 4 Spanish, 5
-// Italian); the files carry channel 0 only or 0, 2, 3, 4, 5. A language
+// Audio channel: RAC1 (NTSC-U) passes the game's language as the ADPCM channel (0 English, 2
+// French, 3 German, 4 Spanish, 5 Italian) (seen in game code: StartPssMovie); the files carry
+// channel 0 only or 0, 2, 3, 4, 5. A language
 // whose channel is missing falls back to channel 0 here (the game would get
 // no audio). The other games' channel numbering is not known yet; the caller
 // passes the channel it wants.
@@ -51,29 +51,29 @@ public:
     static Movie open(std::span<const std::uint8_t> file, std::uint8_t channel);
 
     // The video stream's sequence header.
-    const VideoSequence& sequence() const { return m_sequence; }
+    [[nodiscard]] const VideoSequence& sequence() const { return m_sequence; }
 
     // The video's frames per second.
-    double fps() const { return m_sequence.fps(); }
+    [[nodiscard]] double fps() const { return m_sequence.fps(); }
 
     // The chosen channel's audio at 48 kHz, interleaved left, right; empty
     // when the file has no audio.
-    const std::vector<std::int16_t>& audio() const { return m_audio; }
+    [[nodiscard]] const std::vector<std::int16_t>& audio() const { return m_audio; }
 
     // The channel the audio was taken from; none when the file has no audio.
-    std::optional<std::uint8_t> audio_channel() const { return m_audio_channel; }
+    [[nodiscard]] std::optional<std::uint8_t> audio_channel() const { return m_audio_channel; }
 
     // The audio's sample rate in the file, before it was resampled.
-    std::uint32_t audio_rate() const { return m_audio_rate; }
+    [[nodiscard]] std::uint32_t audio_rate() const { return m_audio_rate; }
 
     // The audio channels the file carries.
-    const std::vector<std::uint8_t>& channels() const { return m_channels; }
+    [[nodiscard]] const std::vector<std::uint8_t>& channels() const { return m_channels; }
 
     // The next frame in display order; null at the end.
     std::shared_ptr<const VideoFrame> next_frame() { return m_decoder->next_frame(); }
 
     // What the video decoder has counted so far (VideoStats, mpeg2.h).
-    const VideoStats& video_stats() const { return m_decoder->stats(); }
+    [[nodiscard]] const VideoStats& video_stats() const { return m_decoder->stats(); }
 
 private:
     // Only open() builds a movie.
@@ -98,16 +98,17 @@ private:
     std::vector<std::uint8_t> m_channels;
 };
 
-// Plays a Movie against a clock. The audio may be pulled from the audio
-// thread while the game's thread asks for frames: the audio is fixed after
-// open and its cursor is atomic.
+// Plays a Movie against a clock.
+//
+// Owns the movie. read_audio() may run on the audio thread while the game's thread asks for frames:
+// the audio is fixed after open and its cursor is atomic.
 class MoviePlayer {
 public:
     // Takes the movie to play; playback starts at its beginning.
     explicit MoviePlayer(Movie movie) : m_movie(std::move(movie)) {}
 
     // The movie being played.
-    const Movie& movie() const { return m_movie; }
+    [[nodiscard]] const Movie& movie() const { return m_movie; }
 
     // Copies the next audio into `out` (interleaved stereo, 48 kHz) and
     // returns the frames copied; the rest of `out` is silence.
@@ -115,7 +116,7 @@ public:
 
     // Seconds of audio handed out so far: the clock to show frames by when
     // the movie has audio.
-    double audio_time() const;
+    [[nodiscard]] double audio_time() const;
 
     // The frame to show at `seconds` from the start (frame k is due at
     // k / fps): decodes forward as needed and keeps the last frame shown.
@@ -123,10 +124,10 @@ public:
     std::shared_ptr<const VideoFrame> frame_at(double seconds);
 
     // The video has ended (and the last frame is shown).
-    bool video_finished() const { return m_video_ended; }
+    [[nodiscard]] bool video_finished() const { return m_video_ended; }
 
     // True once all the audio has been handed out.
-    bool audio_finished() const;
+    [[nodiscard]] bool audio_finished() const;
 
 private:
     // The movie. Its audio is fixed after open, so both threads may read it.

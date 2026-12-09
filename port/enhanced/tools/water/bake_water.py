@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Bake Novalis water boundaries (NTSC-U or PAL) from a local initialized game-memory snapshot.
 
 No captured assets belong in source control. The snapshot is obtained with

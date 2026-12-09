@@ -28,6 +28,7 @@ u32 fb(f32 x) {
 
 void vu1_quirk() {
     const u16 base = shrub_vu1_palette_base(0xee, 0);
+
     CHECK(base == 0xf3);
     CHECK(shrub_vu1_colour_address(6, 2, 7, base) == 0xf3 + 7);
     CHECK(shrub_vu1_colour_address(8, 3, 7, base) == 0xf3 + 7);
@@ -57,12 +58,15 @@ void vu1_quirk() {
 
 ShrubClass class_with_normals(std::initializer_list<std::array<s16, 4>> normals) {
     ShrubClass c;
+
     c.header.scale = 1.0f;
     c.normals.assign(kShrubNormals, {0, 0, 0, 0});
     std::size_t i = 0;
+
     for (const auto& n : normals) {
         c.normals[i++] = n;
     }
+
     return c;
 }
 
@@ -70,10 +74,12 @@ ShrubInstance shrub_instance(
     const std::array<std::array<f32, 4>, 4>& m, s32 select, std::array<s32, 3> colour
 ) {
     ShrubInstance inst;
+
     inst.matrix = m;
     inst.dir_lights = select;
     inst.colour = colour;
     inst.draw_distance = 32;
+
     return inst;
 }
 
@@ -86,9 +92,11 @@ constexpr std::array<std::array<f32, 4>, 4> kAtFiveSixSeven = {{
 
 LightBank sun_bank() {
     LightBank bank;
+
     bank.sets[2] =
         {{1.0f, 0.5f, 0.25f, 0}, {0, 0, -1, 0}, {0.25f, 0.25f, 0.25f, -0.5f}, {1, 0, 0, 0}};
     bank.count = 3;
+
     return bank;
 }
 
@@ -105,6 +113,7 @@ void normals_by_32768() {
 
 void back_factor() {
     const ShrubClass c = class_with_normals({{-32767, 0, 0, 0}, {32767, 0, 0, 0}});
+
     const ShrubPalette p =
         light_shrub_instance(c, shrub_instance(kAtFiveSixSeven, 2, {40, 48, 56}), sun_bank());
     CHECK((p[0] == Rgba{40 + 31, 48 + 31, 56 + 31, 0x80}));
@@ -113,6 +122,7 @@ void back_factor() {
 
 void clamp_and_alpha() {
     const ShrubClass c = class_with_normals({{0, 0, 32767, 0}});
+
     CHECK(
         (light_shrub_instance(c, shrub_instance(kAtFiveSixSeven, 2, {248, 200, 255}), sun_bank())[0]
          == Rgba{243, 243, 243, 0x80})
@@ -124,12 +134,15 @@ void clamp_and_alpha() {
 
 void blend() {
     const ShrubClass c = class_with_normals({{0, 0, 32767, 0}, {32767, 0, 0, 0}});
+
     const ShrubInstance inst =
         shrub_instance(kAtFiveSixSeven, 0x80 << 8 | 3 << 4 | 2, {40, 48, 56});
     const ShrubPalette p = light_shrub_instance(c, inst, sun_bank());
+
     CHECK((p[0] == Rgba{40 + 63, 48 + 31, 56 + 15, 0x80}));
     // B's back factor stays -0.5 (not -0.25 as a xyzw blend would give).
     const ShrubLightRegs regs = shrub_light_regs(c, inst, sun_bank());
+
     CHECK((regs.lights.back == std::array<u32, 3>{0, fb(-0.5f), 0}));
     CHECK((regs.lights.colors[1] == ps2::V4{fb(0.125f), fb(0.125f), fb(0.125f), 0}));
     CHECK((p[1] == Rgba{40 + 7, 48 + 7, 56 + 7, 0x80}));
@@ -141,6 +154,7 @@ void blend() {
 
 void rotation_and_mirror() {
     const ShrubClass c = class_with_normals({{32767, 0, 0, 0}});
+
     std::array<std::array<f32, 4>, 4> m = {
         {{0, 0, 3, 0}, {0, 3, 0, 0}, {-3, 0, 0, 0}, {0, 0, 0, 0.01f}}
     };
@@ -161,15 +175,19 @@ void rotation_and_mirror() {
 
 void point_lights() {
     ShrubClass c = class_with_normals({{0, 0, 32767, 0}});
+
     c.header.bsphere = {0, 0, 1, 1.5f};
     c.header.scale = 2.0f;
     const ShrubInstance inst = shrub_instance(kAtFiveSixSeven, 15, {0, 0, 0});
+
     CHECK((shrub_instance_centre(c, inst) == std::array<f32, 4>{5, 6, 9, 3}));
     PointLightBank points{};
+
     points[3] = {{1, 1, 1, 0}, {5, 6, 17, 16}};
     points[4] = {{1, 0, 0, 0}, {5, 6, 40, 16}};
     const ShrubPointLights list{&points, 0xff43};
     const ShrubLightRegs regs = shrub_light_regs(c, inst, LightBank{}, list);
+
     CHECK((regs.lights.colors[2] == ps2::V4{fb(0.5f), fb(0.5f), fb(0.5f), 0}));
     CHECK(
         regs.lights.rows[0][2] == 0 && regs.lights.rows[1][2] == 0
@@ -184,8 +202,41 @@ void point_lights() {
 
 void average() {
     ShrubPalette p{};
+
     p[0] = {24, 48, 47, 0x80};
     CHECK((shrub_average_colour(p) == std::array<u8, 3>{1, 2, 1}));
+}
+
+// The test below pins today's behaviour of shrub_light_regs before a refactor splits it; its
+// expected values come from a run of today's code.
+
+// Point lights without a bank add nothing, and a centre the caller gives replaces the loader's:
+// one far from the light leaves the vertex dark.
+void test_point_lights_need_a_bank_and_take_the_given_centre() {
+    ShrubClass c = class_with_normals({{0, 0, 32767, 0}});
+
+    c.header.bsphere = {0, 0, 1, 1.5f};
+    c.header.scale = 2.0f;
+    const ShrubInstance inst = shrub_instance(kAtFiveSixSeven, 15, {0, 0, 0});
+    PointLightBank points{};
+
+    points[3] = {{1, 1, 1, 0}, {5, 6, 17, 16}};
+    CHECK(
+        (light_shrub_instance(c, inst, LightBank{}, ShrubPointLights{nullptr, 0xff43})[0]
+         == Rgba{0, 0, 0, 0x80})
+    );
+    const std::array<f32, 4> far = {500, 600, 700, 3};
+
+    CHECK(
+        (light_shrub_instance(c, inst, LightBank{}, ShrubPointLights{&points, 0xff43, &far})[0]
+         == Rgba{0, 0, 0, 0x80})
+    );
+    const std::array<f32, 4> near = {5, 6, 9, 3};
+
+    CHECK(
+        (light_shrub_instance(c, inst, LightBank{}, ShrubPointLights{&points, 0xff43, &near})[0]
+         == Rgba{63, 63, 63, 0x80})
+    );
 }
 
 }  // namespace
@@ -199,5 +250,7 @@ int main() {
     rotation_and_mirror();
     point_lights();
     average();
+    test_point_lights_need_a_bank_and_take_the_given_centre();
+
     return openrac::test::result();
 }

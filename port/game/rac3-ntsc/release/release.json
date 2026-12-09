@@ -97,7 +97,10 @@
         "func_L01_003EB2F0": "int (int, int, int, int, int, int)",
         "func_L39_005A2628": "int (int, int, int, int, int, int)",
         "func_L39_006095C0": "int (int, int, int, int, int, int)",
-        "func_0038EB10": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)"
+        "func_0038EB10": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)",
+        "func_L01_00340DD0": "unsigned int (int)",
+        "func_L01_0034DAA0": "int (int, int, int, int, int)",
+        "func_003EF368": "unsigned int (unsigned int)"
       },
       "signature_allow": {
         "func_001369D0": "a hidden entry inside a function on both discs, with no inventory row (no NTSC-U name): its translation from 0x001369D0 is the tail of the function around it and never sets $f0, while the multiplayer menu's callers (func_L39_0066C540, func_L39_0066C910) read the float the PAL C declares (f32 func_001369D0(f32)); the entry's real code is to be found",
@@ -114,19 +117,12 @@
         "func_L01_0038A648": null,
         "func_L01_003B15F8": null,
         "func_L01_00481200": null,
-        "func_L01_0048CB78": "still from assembly on NTSC-U (PAL has its C now): hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees",
-        "func_L01_0048E2F8": "still from assembly on NTSC-U (PAL has its C now): hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees",
-        "func_L01_0048F508": "still from assembly on NTSC-U (PAL has its C now): hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees",
-        "func_L01_00498098": "still from assembly on NTSC-U (PAL has its C now): hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees",
-        "func_L01_004991C8": "still from assembly on NTSC-U (PAL has its C now): hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees",
-        "func_L01_0049A2D0": "still from assembly on NTSC-U (PAL has its C now): hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees",
-        "func_L01_004BD480": "still from assembly on NTSC-U (PAL has its C now): hands registers it leaves unset on to a widened folded wrapper (the EE's leftovers): variant_callees",
         "func_L01_0047C838": null,
         "func_L01_0047C858": null,
         "func_L01_0049EB78": null,
         "func_L03_00502C58": null,
         "func_L04_0051FB50": null,
-        "func_L20_00400958": "hands registers it leaves unset on to a copy's other callee (the EE's leftovers): its tail call func_L03_00502C58 (void (float, float, int)) gets $f12 and $f13 as func_L20_00400958's caller left them; its own signature, void (int), is rac3-decomp's C for its PAL twin func_L20_00402D48 (one pointer)"
+        "func_L39_005A43D8": "hands registers it leaves unset on to a variadic callee (the EE's leftovers): its sprintf calls (func_00120048, translated with six integer arguments) get $a3, $t0 and $t1 as the format left them; rac3-decomp's matching C is void func_L39_005A43D8(void)"
       },
       "variant_callees": null,
       "variant_callees_why": "rac3-pal's folded-wrapper table (variant_callees.py) is written for PAL's places; NTSC-U has none yet, so its check runs without that part",
@@ -181,7 +177,10 @@
     ],
     "roots_why": "func_003932B0__frontbin: NTSC-U's twin of PAL's func_00397B10 (one constant changed, so map.tsv has no pair), whose address func_00391E78 stores; reached only through it.",
     "from_assembly_why": "func_00387778 (the clip view, PAL func_003877A0), func_003AD9F0 (PAL func_003ADB90), func_003C0160 (PAL func_003C0268): map.tsv's match, but their C reads globals and calls functions config/us/names.tsv places for the front end or not at all (func_00387778's D_001D9A10, D_00334F00 to D_00335D50 and func_0027AB40; func_003C0160's D_001DA348 to D_001DA390 aliases, all moved by +0x30 or +0x80 on NTSC-U), so hostgen made each a stub that does nothing. func_00391E78__frontbin (PAL func_003966D8) stores the address of PAL's func_00397B10, which NTSC-U has as 0x003932B0 with one constant changed (5, not 4). Run from the disc's instructions instead. func_003BE710 (PAL func_003BE800, the level loader's state that levels 27 and 28 run through the table at 0x0031C910): map.tsv's match since rac3-decomp 45baf7e5, but its C reads the per-caller aliases D_001D8D28_003BE800 to D_001DA2D0_003BE800g, which config/us/names.tsv gives no boot_elf value, so hostgen made it a stub that does nothing (before, NTSC-U ran it from assembly as a twin of a left-out definition).",
-    "skip_why": "rac3-pal's level files Clang cannot read, and three of NTSC-U's own (func_L07_0030FC78.c and func_L07_003BDB38.c include only vu0.h, which does not give the base types; func_L39_0054D478.c declares pos twice): their functions are translated from the disc's level code (places_are_functions)"
+    "skip_why": "rac3-pal's level files Clang cannot read, and three of NTSC-U's own (func_L07_0030FC78.c and func_L07_003BDB38.c include only vu0.h, which does not give the base types; func_L39_0054D478.c declares pos twice): their functions are translated from the disc's level code (places_are_functions); and src/frontbin/3C6360.c, which rac3-pal translates: its func_003C6368 calls the front end's functions by PAL's addresses (func_0038CED8, func_0038DBA0, func_003C4B50 and others), which config/us/names.tsv does not place on NTSC-U, so it is translated from the disc's instructions",
+    "stub_allow": null,
+    "stub_callers_left_out": null,
+    "stub_allow_why": "rac3-pal's stub guard is not on here yet: with NTSC-U's disc it finds stubs NTSC-U's code calls that PAL's does not (PAL's names NTSC-U has no function for, func_PAL_*; C reading PAL globals NTSC-U has no address for; level names no code is at; NTSC-U's own VU0 routine 0x003DBA38), which want C or a reason each before the guard can stop the build"
   },
   "pairs": {
     "about": "Function pairs taken as they are where map.tsv pairs nothing: PAL's name, NTSC-U's, the evidence.",
@@ -256,6 +255,10 @@
     "func_L01_00460A70": {
       "is": "func_L01_0045D5C8",
       "why": "PAL's func_003A2DC8 row places the reader at L01 0x00460A70; NTSC-U's func_0039DB38 frontbin row places it at L01 0x0045D5C8. Both discs' Veldin programs give one masked-window match there across all 603 words, differing only in three relocated calls and the two NTSC-U flick-history lookback bounds also present in frontbin. The paired NTSC-U update 0x0045DF40 calls 0x0045D5C8 at +0xE8 and +0x3B0."
+    },
+    "func_L01_003303B8": {
+      "is": "func_L01_0032FE90",
+      "why": "map.tsv pairs nothing (state none): the matched caller pair func_L01_00423C48 (NTSC-U func_L01_00420F18) calls PAL 0x003303B8 and NTSC-U 0x0032FE90 at the same instruction, +0x164, between the same neighbours (+0x0A8 and +0x17C); the two callees' 281 and 282 words have the same opcodes but for one instruction NTSC-U inserts at word 190 (Veldin's programs of both discs)"
     }
   },
   "addresses": {
@@ -335,6 +338,10 @@
     "0x001D4CA0": {
       "is": "0x001D4CA0",
       "why": "Veldin's program (rac3_level_pairs.py): between the same code's 0x001D4C80 and 0x001D4CA8, both moved by +0x0 (NTSC-U 0x001D4C80, 0x001D4CA8)"
+    },
+    "0x0013DBEC": {
+      "is": "0x0013DBEC",
+      "why": "newlib's heap end, which sbrk moves (host/kernel.c, func_0011F4F0): NTSC-U's sbrk is the same code at the same place (config/us/map.tsv match) and reads and writes it as PAL's does, lui 0x14 and -0x2414 (asm/us/boot_elf/2_core_text/f_0011F4F0.s at 0x0011F514 and 0x0011F538)"
     }
   },
   "libraries_left_out": {
@@ -957,5 +964,9 @@
       "is": "0x0024145C",
       "why": "the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140)"
     }
+  },
+  "result_allow": {
+    "about": "Rows NTSC-U's checks/result_allow.tsv takes besides rac3-pal's: \"caller callee\": why 0 is right.",
+    "func_L39_00519E98 func_1488A8": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, so the error code the multiplayer menu's C reads is 0, no error, as it was before this call's caller had its C"
   }
 }

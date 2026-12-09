@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The on-screen pad's drawing (touch_overlay.h): one quad per control, its shape and symbol drawn
+// by the fragment shader from signed distances; the options button shows the logo's mark (logo.h),
+// and the d-pad's arms sit on one plate drawn first.
 
 #include "renderer/ui/touch_overlay.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -103,55 +108,99 @@ constexpr float kIconHalf = 0.66f;
 // The seconds a let-go control takes to ease most of the way out.
 constexpr float kPressEase = 0.06f;
 
-State s;
-// The accent (ui_colors.h's amber): the launcher's own until the game says.
-float g_accent[3] = {1.0f, 0.706f, 0.263f};
+// Returns the overlay's GL objects and scratch; only the render thread uses them.
+State& state() {
+    static State s;
+
+    return s;
+}
+
+// Returns the accent (ui_colors.h's amber): the launcher's own until the game says. Kept apart
+// from the State, which release() empties, so a release keeps the game's accent.
+std::array<float, 3>& accent() {
+    static std::array<float, 3> colour{1.0f, 0.706f, 0.263f};
+
+    return colour;
+}
 
 Look look(const TouchControl& c) {
+    // A control with a known icon draws that icon in white.
     if (!c.icon.empty() && touch_icons::has(c.icon)) {
         return {kIcon, 1.0f, 1.0f, 1.0f};
     }
+
+    // The menu button has its own look.
     if (c.kind == TouchControl::Kind::Menu) {
         return {kMenu, 0.95f, 0.92f, 0.88f};
     }
+
+    // Anything that is not a button is drawn as a stick.
     if (c.kind != TouchControl::Kind::Button) {
         return {kStick, 1.0f, 0.56f, 0.14f};
     }
+
     // The DualShock's own colours, a little brighter over a game.
     switch (c.button) {
-        case Button::Triangle: return {kTriangle, 0.35f, 0.92f, 0.78f};
-        case Button::Circle: return {kCircle, 1.0f, 0.42f, 0.45f};
-        case Button::Cross: return {kCross, 0.55f, 0.72f, 1.0f};
-        case Button::Square: return {kSquare, 1.0f, 0.55f, 0.88f};
-        case Button::Up: return {kArrow, 0.93f, 0.91f, 0.88f, 0.0f};
-        case Button::Right: return {kArrow, 0.93f, 0.91f, 0.88f, 1.5708f};
-        case Button::Down: return {kArrow, 0.93f, 0.91f, 0.88f, 3.1416f};
-        case Button::Left: return {kArrow, 0.93f, 0.91f, 0.88f, -1.5708f};
-        case Button::L1: return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphL, kGlyph1};
-        case Button::L2: return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphL, kGlyph2};
-        case Button::R1: return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphR, kGlyph1};
-        case Button::R2: return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphR, kGlyph2};
-        case Button::Select: return {kSelect, 0.95f, 0.92f, 0.88f};
-        case Button::Start: return {kStart, 0.95f, 0.92f, 0.88f};
-        default: return {kNone, 0.9f, 0.9f, 0.9f};
+        case Button::Triangle:
+            return {kTriangle, 0.35f, 0.92f, 0.78f};
+        case Button::Circle:
+            return {kCircle, 1.0f, 0.42f, 0.45f};
+        case Button::Cross:
+            return {kCross, 0.55f, 0.72f, 1.0f};
+        case Button::Square:
+            return {kSquare, 1.0f, 0.55f, 0.88f};
+        case Button::Up:
+            return {kArrow, 0.93f, 0.91f, 0.88f, 0.0f};
+        case Button::Right:
+            return {kArrow, 0.93f, 0.91f, 0.88f, 1.5708f};
+        case Button::Down:
+            return {kArrow, 0.93f, 0.91f, 0.88f, 3.1416f};
+        case Button::Left:
+            return {kArrow, 0.93f, 0.91f, 0.88f, -1.5708f};
+        case Button::L1:
+            return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphL, kGlyph1};
+        case Button::L2:
+            return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphL, kGlyph2};
+        case Button::R1:
+            return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphR, kGlyph1};
+        case Button::R2:
+            return {kNone, 0.95f, 0.92f, 0.88f, 0.0f, kGlyphR, kGlyph2};
+        case Button::Select:
+            return {kSelect, 0.95f, 0.92f, 0.88f};
+        case Button::Start:
+            return {kStart, 0.95f, 0.92f, 0.88f};
+        case Button::L3:
+        case Button::R3:
+        default:
+            return {kNone, 0.9f, 0.9f, 0.9f};
     }
 }
 
 // The options button's mark made `height` pixels high, white with the logo's coverage as alpha,
 // when it is not that size yet.
 void make_mark(int height) {
+    State& s = state();
+
     height = std::max(height, 8);
+
+    // A mark already this size is kept.
     if (s.mark != 0 && s.mark_height == height) {
         return;
     }
+
     const logo::Mask mask = logo::draw(height, false);
     std::vector<std::uint8_t> rgba(mask.alpha.size() * 4, 255);
+
+    // White pixels, with the logo's coverage as their alpha.
     for (std::size_t i = 0; i < mask.alpha.size(); ++i) {
         rgba[i * 4 + 3] = mask.alpha[i];
     }
+
+    // The mark's texture is made on its first use.
     if (s.mark == 0) {
         glGenTextures(1, &s.mark);
     }
+
     glBindTexture(GL_TEXTURE_2D, s.mark);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(
@@ -183,23 +232,34 @@ bool is_arm(const TouchControl& c) {
 }
 
 bool ready() {
+    State& s = state();
+
+    // After a failed build the pad stays off.
     if (s.failed) {
         return false;
     }
+
+    // The shader and vertex array are made on the first draw.
     if (s.vao == 0) {
         std::string error;
+
+        // A shader that fails to build turns the pad off for the session.
         if (!s.shader.build("touch overlay", kVertex, kFragment, error)) {
             log::warn("the on-screen pad cannot be drawn: {}", error);
             s.failed = true;
             return false;
         }
+
         glGenVertexArrays(1, &s.vao);
     }
+
     return true;
 }
 
 // Adds the plate before the overlapping controls, in the box spanned by the d-pad's arms.
 void prepare_plate(std::span<const TouchControl> controls) {
+    State& s = state();
+
     float left = 1.0f;
     float right = 0.0f;
     float top = 1.0f;
@@ -237,14 +297,18 @@ void prepare_plate(std::span<const TouchControl> controls) {
 
 // Uploads stale textures and prepares the complete draw list before the graph imports them.
 void prepare_controls(const platform::TouchPad& touch, int height) {
+    State& s = state();
+
     const auto controls = touch.controls();
     const auto now = std::chrono::steady_clock::now();
+
     // A first draw or a long pause presents the resting state immediately.
     const float dt = s.last == std::chrono::steady_clock::time_point{}
                          ? 1.0f
                          : std::min(std::chrono::duration<float>(now - s.last).count(), 1.0f);
     s.last = now;
     const float ease = 1.0f - std::exp(-dt / kPressEase);
+
     s.press.resize(controls.size(), 0.0f);
     s.quads.clear();
     s.textures.clear();
@@ -254,6 +318,7 @@ void prepare_controls(const platform::TouchPad& touch, int height) {
     // The layout order controls overlap between neighbouring buttons.
     for (std::size_t i = 0; i < controls.size(); ++i) {
         const TouchControl& control = controls[i];
+
         // A hidden menu entry has no texture dependency.
         if (control.kind == TouchControl::Kind::Menu && !touch.menu_button()) {
             continue;
@@ -277,6 +342,7 @@ void prepare_controls(const platform::TouchPad& touch, int height) {
 
         float& press = s.press[i];
         const bool picked = touch.editing() && control.group == touch.selected();
+
         // Presses and selections show at once and releases ease out.
         press = touch.held(i) || touch.toggled(i) || picked ? 1.0f : press - press * ease;
         quad.held = press;
@@ -290,16 +356,21 @@ void prepare_controls(const platform::TouchPad& touch, int height) {
 
 // Binds the program once when the graph starts recording the quads.
 void bind_overlay() {
+    const State& s = state();
+
     s.shader.use();
     glBindVertexArray(s.vao);
     glUniform1i(s.shader.uniform("tex_T0"), 0);
-    glUniform3f(s.shader.uniform("accent"), g_accent[0], g_accent[1], g_accent[2]);
+    glUniform3f(s.shader.uniform("accent"), accent()[0], accent()[1], accent()[2]);
 }
 
 // Writes the prepared uniforms for one draw. The graph executor binds its texture.
 void bind_quad(const Quad& quad, float aspect) {
+    const State& s = state();
+
     // Convert the window's 0..1 coordinates to clip space, with y increasing upwards.
     const float across = quad.stretch - 1.0f + quad.reach;
+
     glUniform4f(
         s.shader.uniform("box"),
         quad.x * 2.0f - 1.0f,
@@ -313,6 +384,7 @@ void bind_quad(const Quad& quad, float aspect) {
     // Icon and logo coverage use different coordinates in the same sampler.
     if (quad.look.symbol == kIcon) {
         const auto& icon = quad.icon;
+
         glUniform4f(s.shader.uniform("icon_rect"), icon.u0, icon.v0, icon.u1, icon.v1);
         glUniform1f(s.shader.uniform("icon_half"), kIconHalf);
     } else if (quad.look.symbol == kMenu) {
@@ -320,6 +392,7 @@ void bind_quad(const Quad& quad, float aspect) {
     }
 
     const Look& look = quad.look;
+
     glUniform3f(s.shader.uniform("tint"), look.r, look.g, look.b);
     glUniform1f(s.shader.uniform("held"), quad.held);
     glUniform1i(s.shader.uniform("symbol"), look.symbol);
@@ -332,6 +405,8 @@ void bind_quad(const Quad& quad, float aspect) {
 }  // namespace
 
 void draw(platform::TouchPad& touch, int width, int height) {
+    State& s = state();
+
     // Minimized windows have no drawable to import.
     if (width <= 0 || height <= 0) {
         return;
@@ -346,28 +421,36 @@ void draw(platform::TouchPad& touch, int width, int height) {
 
     prepare_controls(touch, height);
     const float aspect = touch.aspect();
+
     draw_window_quads(
-        "touch overlay", {width, height}, s.textures, bind_overlay, [aspect](std::size_t index) {
-            bind_quad(s.quads[index], aspect);
-        }
+        "touch overlay",
+        {width, height},
+        s.textures,
+        bind_overlay,
+        [aspect, &s](std::size_t index) { bind_quad(s.quads[index], aspect); }
     );
 }
 
 void set_accent(float r, float g, float b) {
-    g_accent[0] = r;
-    g_accent[1] = g;
-    g_accent[2] = b;
+    accent() = {r, g, b};
 }
 
 void release() {
+    State& s = state();
+
     touch_icons::release();
     s.shader.release();
+
+    // Each GL object is freed only if it was made.
     if (s.vao != 0) {
         glDeleteVertexArrays(1, &s.vao);
     }
+
+    // The mark texture goes too, if it was made.
     if (s.mark != 0) {
         glDeleteTextures(1, &s.mark);
     }
+
     s = State{};
 }
 

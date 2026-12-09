@@ -56,12 +56,14 @@ std::array<s16, kAdpcmFrameSamples> decode_adpcm_frame(
 std::vector<s16> decode_adpcm(ByteView adpcm, AdpcmRounding rounding) {
     const std::size_t frames = adpcm.size() / kAdpcmFrameBytes;
     std::vector<s16> out;
+
     out.reserve(frames * kAdpcmFrameSamples);
     AdpcmHistory history;
 
     // Decode frame after frame; the history carries from one frame to the next.
     for (std::size_t f = 0; f < frames; ++f) {
         const auto pcm = decode_adpcm_frame(adpcm.data() + f * kAdpcmFrameBytes, history, rounding);
+
         out.insert(out.end(), pcm.begin(), pcm.end());
     }
 
@@ -97,6 +99,7 @@ FrameTry try_frame(
         const int delta = static_cast<s16>(static_cast<u16>(nibble << 12)) >> shift;
         const int decoded = std::clamp(predicted + delta, -32768, 32767);
         const std::int64_t off = samples[i] - decoded;
+
         out.error += off * off;
         out.nibbles[i] = static_cast<u8>(nibble & 0x0f);
         history.h2 = history.h1;
@@ -104,7 +107,55 @@ FrameTry try_frame(
     }
 
     out.history = history;
+
     return out;
+}
+
+// The try with the least error, and the filter and shift it was made with.
+struct BestFrame {
+    FrameTry result;
+    int filter = 0;
+    int shift = 0;
+};
+
+// Returns frame `f` of `samples`, silent past the last sample.
+std::array<s16, kAdpcmFrameSamples> frame_samples(std::span<const s16> samples, std::size_t f) {
+    std::array<s16, kAdpcmFrameSamples> frame{};
+    const std::size_t start = f * kAdpcmFrameSamples;
+
+    // Past the last sample the frame stays silent.
+    if (start < samples.size()) {
+        const std::size_t count = std::min(kAdpcmFrameSamples, samples.size() - start);
+
+        std::copy_n(samples.begin() + static_cast<std::ptrdiff_t>(start), count, frame.begin());
+    }
+
+    return frame;
+}
+
+// Returns the try of `frame` with the least error over the first `filters` filters and every
+// shift, from `history`; the first such try on a tie.
+BestFrame best_frame(
+    const std::array<s16, kAdpcmFrameSamples>& frame, int filters, const AdpcmHistory& history
+) {
+    BestFrame best;
+    bool found = false;
+
+    // The hardware's five filters, each with the shifts the disc's own samples use.
+    for (int filter = 0; filter < filters; ++filter) {
+        // Each filter is tried with every shift; the smallest error wins.
+        for (int shift = 0; shift <= 12; ++shift) {
+            const FrameTry candidate = try_frame(frame, filter, shift, history);
+
+            // The first try, or a better one, is kept.
+            if (!found || candidate.error < best.result.error) {
+                best = {candidate, filter, shift};
+                found = true;
+            }
+        }
+    }
+
+    return best;
 }
 
 }  // namespace
@@ -117,41 +168,18 @@ std::vector<u8> encode_adpcm(std::span<const s16> samples, bool loop) {
 
     // Each frame takes the filter and shift with the least error against what it will decode to.
     for (std::size_t f = 0; f < frames; ++f) {
-        std::array<s16, kAdpcmFrameSamples> frame{};
-        const std::size_t start = f * kAdpcmFrameSamples;
-
-        // Past the last sample the frame stays silent.
-        if (start < samples.size()) {
-            const std::size_t count = std::min(kAdpcmFrameSamples, samples.size() - start);
-            std::copy_n(samples.begin() + static_cast<std::ptrdiff_t>(start), count, frame.begin());
-        }
-
-        FrameTry best;
-        int best_filter = 0;
-        int best_shift = 0;
-        bool found = false;
-
+        const std::array<s16, kAdpcmFrameSamples> frame = frame_samples(samples, f);
         // A voice comes back to a loop's first frame with the history of its last, so that frame
         // takes the one filter that does not predict from it.
         const int filters = loop && f == 0 ? 1 : 5;
-
-        // The hardware's five filters, each with the shifts the disc's own samples use.
-        for (int filter = 0; filter < filters; ++filter) {
-            for (int shift = 0; shift <= 12; ++shift) {
-                FrameTry candidate = try_frame(frame, filter, shift, history);
-
-                // The first try, or a better one, is kept.
-                if (!found || candidate.error < best.error) {
-                    best = candidate;
-                    best_filter = filter;
-                    best_shift = shift;
-                    found = true;
-                }
-            }
-        }
+        const BestFrame chosen = best_frame(frame, filters, history);
+        const FrameTry& best = chosen.result;
+        const int best_filter = chosen.filter;
+        const int best_shift = chosen.shift;
 
         history = best.history;
         u8* bytes = out.data() + f * kAdpcmFrameBytes;
+
         bytes[0] = static_cast<u8>(best_shift | best_filter << 4);
 
         // Two samples a byte after the header, low nibble first.
@@ -187,6 +215,7 @@ SampleExtent sample_extent(ByteView adpcm, std::size_t offset) {
     }
 
     SampleExtent extent;
+
     extent.offset = offset;
 
     // Walk frame by frame until the end flag; the loop exits from inside.

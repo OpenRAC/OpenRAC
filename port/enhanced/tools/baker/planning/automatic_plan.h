@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Resolved resident scene inspection to the automatic native plan, without a client exchange.
+
 #pragma once
 #include <filesystem>
 #include <string>

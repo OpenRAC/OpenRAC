@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // floor_matching.h's sorted spatial queries retain the original exhaustive matching decisions.
+
 #include "enhanced/tools/baker/planning/floor_matching.h"
 
 #include <algorithm>
@@ -24,13 +25,14 @@ public:
         std::iota(m_order.begin(), m_order.end(), 0u);
         // Stable floor IDs break equal-coordinate ties independently of the sorting implementation.
         std::sort(m_order.begin(), m_order.end(), [&](unsigned first, unsigned second) {
-            const float a = m_floors[first].position[0], b = m_floors[second].position[0];
+            const float a = m_floors[first].position[0];
+            const float b = m_floors[second].position[0];
             return a < b || (a == b && first < second);
         });
     }
 
     // Returns only floors in the inclusive X interval; callers retain exact Y/Z and distance tests.
-    std::span<const unsigned> candidates(double low, double high) const {
+    [[nodiscard]] std::span<const unsigned> candidates(double low, double high) const {
         // Reversed or nonnumeric bounds contain no finite floor positions.
         if (!(low <= high)) {
             return {};
@@ -44,6 +46,7 @@ public:
             std::upper_bound(first, m_order.end(), high, [&](double value, unsigned id) {
                 return value < m_floors[id].position[0];
             });
+
         return std::span<const unsigned>(first, last);
     }
 
@@ -56,14 +59,18 @@ private:
 // Selects the same closest supported storey and original-index winner as exhaustive floor order.
 void mark_anchor(std::span<EnvironmentFloorSample> floors, const FloorIndex& index, Float3 anchor) {
     constexpr float kMaximumScore = 16;  // Original weighted squared-distance threshold.
-    constexpr float kRadius = 4, kHeightTolerance = 1.25f;  // Existing anchor search envelope.
+    // The existing anchor search envelope.
+    constexpr float kRadius = 4;
+    constexpr float kHeightTolerance = 1.25f;
     float best = kMaximumScore;
     unsigned selected = ~0u;
 
+    // Find the nearest floor near the anchor.
     for (const unsigned id :
          index.candidates(double(anchor[0]) - kRadius, double(anchor[0]) + kRadius)) {
         const auto position = floors[id].position;
-        const float dx = position[0] - anchor[0], dy = position[1] - anchor[1];
+        const float dx = position[0] - anchor[0];
+        const float dy = position[1] - anchor[1];
         const float dz = position[2] - anchor[2];
         const float score = dx * dx + dy * dy + 4 * dz * dz;  // Original vertical weighting.
 
@@ -85,6 +92,7 @@ void mark_anchor(std::span<EnvironmentFloorSample> floors, const FloorIndex& ind
 void mark_anchors(
     std::span<EnvironmentFloorSample> floors, const FloorIndex& index, const json::Value& anchors
 ) {
+    // Mark each anchor.
     for (const auto& seed : anchors.items()) {
         // Only ground-snapped three-coordinate anchors identify a playable storey.
         if (!seed["position"].is_array() || seed["position"].items().size() != 3
@@ -105,6 +113,8 @@ void mark_anchors(
 // Tests predecoded bounds with the original double-precision containment tolerance.
 bool contains(Float3 point, const std::array<double, 6>& bounds) {
     constexpr double kBoundsTolerance = .001;  // Preserve exterior coverage at authored boundaries.
+
+    // Check each axis.
     for (unsigned axis = 0; axis < point.size(); ++axis) {
         // Every axis must contain the floor, including its original height.
         if (!(point[axis] >= bounds[axis] - kBoundsTolerance
@@ -122,6 +132,8 @@ void match_bounds(
 ) {
     constexpr double kBoundsTolerance =
         .001;  // Same inclusive tolerance as the complete bounds test.
+
+    // Match each region's bounds.
     for (const auto& region : regions.items()) {
         const auto& values = region["bounds"];
 
@@ -131,10 +143,13 @@ void match_bounds(
         }
 
         std::array<double, 6> bounds{};
+
+        // Read the six bounds.
         for (unsigned axis = 0; axis < bounds.size(); ++axis) {
             bounds[axis] = values[axis].number();
         }
 
+        // Mark each floor inside.
         for (const unsigned id :
              index.candidates(bounds[0] - kBoundsTolerance, bounds[3] + kBoundsTolerance)) {
             auto& floor = floors[id];
@@ -161,8 +176,10 @@ void match_bounds(
 Result<void> match_floor_evidence(
     std::span<EnvironmentFloorSample> floors, const json::Value& seeds
 ) {
+    // A thrown error is returned as the result's error.
     try {
         const profiling::Zone timing("Match playable floor evidence");
+
         // Explicit reflection anchors remain independent of optional GI seeding controls.
         const auto& anchors =
             seeds["floor_anchors"].is_array() ? seeds["floor_anchors"] : seeds["moby_seeds"];
@@ -173,6 +190,7 @@ Result<void> match_floor_evidence(
         }
 
         const FloorIndex index(floors);
+
         mark_anchors(floors, index, anchors);
         match_bounds(floors, index, seeds["regions"]);
         return {};

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Persistent offline workers shared by GI grids and environment capture stages.
+
 #pragma once
 
 #include <condition_variable>
@@ -34,7 +35,7 @@ public:
     BakeThreadPool& operator=(BakeThreadPool&&) = delete;
 
     // Returns the fixed maximum number of concurrent tasks, including serial execution.
-    unsigned size() const { return m_count; }
+    [[nodiscard]] unsigned size() const { return m_count; }
 
     // Submits one independently owned task; its future propagates execution errors.
     // One-thread pools execute inline under the serial permit. Borrowed inputs outlive the future.

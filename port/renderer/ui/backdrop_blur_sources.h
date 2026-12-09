@@ -8,7 +8,9 @@
 #include "renderer/gl/fullscreen_sources.h"
 
 namespace openrac::shader_sources::renderer_ui_backdrop_blur {
+// The vertex shader of the menu's backdrop blur, the shared full-screen triangle.
 inline constexpr const char* kVertex = fullscreen::kVertex;
+// The fragment shader of the menu's backdrop blur.
 inline constexpr const char* kFragment = R"glsl(#version 410 core
 
 in vec2 v_uv;

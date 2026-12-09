@@ -52,6 +52,7 @@ Movie Movie::open(std::span<const std::uint8_t> file, std::uint8_t channel) {
             assets::PssAudio::parse(assets::ByteView(streams.audio.at(*m.m_audio_channel)));
         m.m_audio_rate = audio.header.rate;
         const std::vector<std::int16_t> pcm = audio.decode();
+
         m.m_audio = resample_stereo(pcm, audio.header.rate, kMovieOutputRate);
     }
 
@@ -64,6 +65,7 @@ Movie Movie::open(std::span<const std::uint8_t> file, std::uint8_t channel) {
     }
 
     m.m_sequence = *sequence;
+
     return m;
 }
 
@@ -74,10 +76,12 @@ std::size_t MoviePlayer::read_audio(std::span<std::int16_t> out) {
     const std::size_t wanted = out.size() / 2;
     const std::size_t at = m_audio_cursor.load();
     const std::size_t n = std::min(wanted, total - std::min(at, total));
+
     // Copy what is left of the audio, then fill the rest of `out` with silence.
     std::copy_n(audio.data() + 2 * at, 2 * n, out.data());
     std::fill(out.begin() + static_cast<std::ptrdiff_t>(2 * n), out.end(), std::int16_t{0});
     m_audio_cursor.store(at + n);
+
     return n;
 }
 
@@ -138,6 +142,7 @@ std::vector<std::int16_t> resample_stereo(
         for (std::size_t c = 0; c < 2; ++c) {
             const std::int64_t a = pcm[2 * k + c];
             const std::int64_t b = pcm[2 * k1 + c];
+
             out[2 * i + c] =
                 static_cast<std::int16_t>(a + (b - a) * frac / static_cast<std::int64_t>(to));
         }
@@ -168,6 +173,7 @@ std::array<std::uint8_t, 3> ycbcr_to_rgb(std::uint8_t y, std::uint8_t cb, std::u
     const int yy = (y - 16) * kLuma + 32'768;
     const int u = cb - 128;
     const int v = cr - 128;
+
     return {
         to_byte(yy + kRedV * v), to_byte(yy - kGreenU * u - kGreenV * v), to_byte(yy + kBlueU * u)
     };
@@ -177,6 +183,7 @@ void frame_to_rgba(const VideoFrame& frame, std::vector<std::uint8_t>& out) {
     const std::size_t w = frame.width;
     const std::size_t h = frame.height;
     const std::size_t cw = w / 2;
+
     out.resize(w * h * 4);
 
     // One row at a time; one chroma row serves two luma rows.
@@ -189,6 +196,7 @@ void frame_to_rgba(const VideoFrame& frame, std::vector<std::uint8_t>& out) {
         // One chroma sample serves two pixels across.
         for (std::size_t x = 0; x < w; ++x) {
             const auto rgb = ycbcr_to_rgb(row[x], cb[x / 2], cr[x / 2]);
+
             // The pixel is R, G, B and an alpha of 255: opaque.
             o[4 * x + 0] = rgb[0];
             o[4 * x + 1] = rgb[1];

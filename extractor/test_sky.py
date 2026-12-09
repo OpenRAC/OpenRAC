@@ -73,6 +73,22 @@ class SkyTests(unittest.TestCase):
         with self.assertRaises(FormatError):
             sky(data)
 
+    def test_rac4_unswizzles_sky_textures_forward(self):
+        from level import unswizzle
+
+        width, height = 32, 4
+        rows = bytes(i & 0xFF for i in range(width * height))
+        swizzled = unswizzle(rows, width, inverse=True)
+        data = bytearray(0x540 + len(swizzled))
+        struct.pack_into("<h", data, 6, 1)
+        struct.pack_into("<h", data, 0xc, 1)
+        struct.pack_into("<II", data, 0x10, 0x50, 0x140)
+        struct.pack_into("<I", data, 0x20, 0x80)
+        struct.pack_into("<4I", data, 0x50, 0, 1024, width, height)
+        struct.pack_into("<hh", data, 0x80, 0, 0)
+        data[0x540:0x540 + len(swizzled)] = swizzled
+        self.assertEqual(sky(bytes(data), games.RAC4).textures[0].pixels, rows)
+
 
 class ClearColourTests(unittest.TestCase):
     """The colour behind the sky is the level settings' background, not the sky header's +0."""

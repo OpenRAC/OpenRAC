@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded asynchronous output work with caller-owned, submission-ordered diagnostics.
+
 #pragma once
 #include <cfenv>
 #include <deque>
@@ -39,7 +40,7 @@ public:
     [[nodiscard]] Result<void> finish();
 
     // Returns queued jobs, including completed jobs awaiting ordered report publication.
-    std::size_t size() const { return m_pending.size(); }
+    [[nodiscard]] std::size_t size() const { return m_pending.size(); }
 
 private:
     // Worker and controller share this result until its completion future is consumed.

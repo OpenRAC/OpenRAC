@@ -228,6 +228,17 @@ class FrontEndNamesInLevels(unittest.TestCase):
         # Not in a front end's own files.
         self.assertIsNone(program.level_copy_named("src/frontbin/3D1030.c", "fe_func_003D3CB0"))
 
+    def test_an_fe_name_with_its_callers_address(self):
+        # func_L20_003D0910 declares five front-end functions by such names; read as names of their
+        # own they had no C, and the final boss's calls did nothing.
+        program = Program()
+        program.kind_renames = {"func_0038CB00": "func_L01_0040DFF0", "func_003C2880": "func_L01_00439300"}
+        unit = "src/levels/20_final_boss/L20_003CFBF0.c"
+        self.assertEqual(program.level_copy_named(unit, "fe_func_0038CB00_003D0910"), "func_L01_0040DFF0")
+        self.assertEqual(program.level_copy_named(unit, "fe_func_003C2880_003D0910"), "func_L01_00439300")
+        # Only an address after it: a longer name is someone else's.
+        self.assertIsNone(program.level_copy_named(unit, "fe_func_0038CB00_extra"))
+
 
 class Vu0AssemblyFromRetail(unittest.TestCase):
     """hostgen.json "vu0_assembly_from_retail": C whose inline assembly runs VU0 instructions on named

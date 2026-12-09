@@ -30,8 +30,10 @@
 
 namespace openrac::renderer::world {
 
+// The tie renderer: draws a level's ties, instanced, with TieProc's cull and LOD per frame.
 class TieRenderer final : public WorldRenderer {
 public:
+    // Makes the renderer for the ties bucket on the shared world context.
     explicit TieRenderer(std::shared_ptr<WorldContext> context)
         : WorldRenderer("tie", Bucket::Ties, std::move(context)) {}
 
@@ -39,38 +41,60 @@ public:
     void render(const FrameInput& input, RenderState& state) override;
     void release() override;
 
+    // Uploads a level's ties (the GL context must be current).
     bool load(const TieDrawData& data, std::string& error);
+    // Frees the level's meshes and tables; the shader stays.
     void unload();
 
     // This frame's TieProc record per instance (tie_lod.h tie_record).
     std::span<const std::uint32_t> records() const { return m_records; }
 
 private:
+    // One part of a tie class and the instances that draw it this frame.
     struct Part {
-        Mesh mesh;
-        std::uint32_t texture = 0;
-        SamplerState sampler;
-        std::uint64_t slots = 0;
+        Mesh mesh;                  // the part's triangles
+        std::uint32_t texture = 0;  // index into m_textures
+        SamplerState sampler;       // CLAMP_1 and TEX1
+        std::uint64_t slots = 0;    // bit per colour slot the part reads
         // This frame's instances per draw: Opaque, OpaqueTested, ColorOnlyLowAlpha.
         std::array<std::vector<std::uint32_t>, 3> lists;
     };
 
+    // One tie class: its LOD distances and parts.
     struct Class {
-        std::array<float, 3> distances{};
-        std::vector<Part> parts;
+        std::array<float, 3> distances{};  // near, mid and far
+        std::vector<Part> parts;           // its parts
     };
 
-    Shader m_shader;
-    WorldConstants m_constants;
-    std::vector<Class> m_classes;
-    std::vector<TieInstance> m_instances;
-    std::vector<WorldTexture> m_textures;
+    // Uploads each class's parts as meshes.
+    void load_classes(std::span<const TieClass> classes);
+    // Packs and uploads each instance's record, and notes the draws each of its parts needs.
+    void load_instances();
+    // Notes the draws each part of instance `index`'s class needs, from its slots' alpha.
+    void note_part_draws(std::size_t index);
+    // Empties last frame's instance lists.
+    void clear_lists();
+    // Runs TieProc's cull and LOD for each instance and files the visible ones into part lists;
+    // returns the frame record buffer's words.
+    std::vector<std::uint32_t> cull_instances(const WorldFrame& frame, const WorldCamera& cam);
+    // Files visible instance `index` of class `cls` into each list its parts' draws need.
+    void file_instance(Class& cls, std::size_t index);
+    // Draws each part once per non-empty list, instanced over that list.
+    void draw_lists(WorldContext& ctx, RenderState& state);
+    // Draws `part` once per non-empty list, with its texture bound.
+    void draw_part(WorldContext& ctx, RenderState& state, Part& part, int max_level_uniform);
+
+    Shader m_shader;                       // the tie program
+    WorldConstants m_constants;            // the loaded level's constants
+    std::vector<Class> m_classes;          // one per tie class
+    std::vector<TieInstance> m_instances;  // the level's instances
+    std::vector<WorldTexture> m_textures;  // the level's textures
     // Per instance and part of its class: the draws it needs (bit 0 Opaque,
     // 1 OpaqueTested, 2 ColorOnlyLowAlpha), from its slot alphas.
     std::vector<std::vector<std::uint8_t>> m_part_draws;
-    RecordBuffer m_instance_records;
-    RecordBuffer m_frame;
-    std::vector<std::uint32_t> m_records;
+    RecordBuffer m_instance_records;       // per-instance records: matrix, sphere, colours, normals
+    RecordBuffer m_frame;                  // this frame's record and lights per instance
+    std::vector<std::uint32_t> m_records;  // this frame's TieProc record per instance
 };
 
 }  // namespace openrac::renderer::world

@@ -39,6 +39,7 @@ using namespace openrac;
 
 scene::Pvs pvs_fixture(unsigned height = 0) {
     scene::Pvs pvs;
+
     pvs.grid.resize(32 + 256);
     auto put = [&](unsigned at, unsigned value) {
         pvs.grid[at] = static_cast<std::uint8_t>(value);
@@ -57,6 +58,7 @@ scene::Pvs pvs_fixture(unsigned height = 0) {
     put(26, 1);
     pvs.grid[32] = 1;
     pvs.grid[160] = 2;
+
     return pvs;
 }
 
@@ -64,11 +66,12 @@ void pvs_lookup() {
     auto pvs = pvs_fixture();
     auto a = pvs.select({0, 0, 0});
     auto b = pvs.select({4, 0, 0});
+
     CHECK(scene::Pvs::visible(a, 1));
     CHECK(!scene::Pvs::visible(a, 2));
     CHECK(!scene::Pvs::visible(b, 1));
     CHECK(scene::Pvs::visible(b, 2));
-    CHECK(scene::Pvs::visible(a, scene::Pvs::always));
+    CHECK(scene::Pvs::visible(a, scene::Pvs::kAlways));
     CHECK(scene::Pvs::visible(a, 0));
     CHECK(scene::Pvs::visible(a, 3));
     CHECK(scene::Pvs::visible(a, 0xff01));
@@ -79,13 +82,16 @@ void pvs_lookup() {
     CHECK(pvs.select({INFINITY, 0, 0}) == scene::Pvs::all_visible());
     // Retail keeps the last mask outside the grid; before any cell, everything shows.
     auto follow = pvs_fixture();
+
     CHECK(follow.follow({400, 0, 0}) == scene::Pvs::all_visible());
     CHECK(follow.follow({4, 0, 0}) == b);
     CHECK(follow.follow({400, 0, 0}) == b);
     CHECK(follow.follow({NAN, 0, 0}) == b);
     CHECK(follow.follow({0, 0, 0}) == a);
+
     for (const unsigned size : {0u, 7u, 31u, 33u}) {
         auto broken = pvs;
+
         broken.grid.resize(size);
         CHECK(broken.select({0, 0, 0}) == scene::Pvs::all_visible());
     }
@@ -96,6 +102,7 @@ void pvs_loader(const fs::path& dir) {
     // already covered by the normal loader fixture below.
     const auto pvs = pvs_fixture();
     std::ofstream grid(dir / "pvs.bin", std::ios::binary);
+
     grid.write(
         reinterpret_cast<const char*>(pvs.grid.data()),
         static_cast<std::streamsize>(pvs.grid.size())
@@ -108,6 +115,7 @@ void pvs_loader(const fs::path& dir) {
     };
     scene::LevelData loaded;
     std::string error;
+
     metadata("ntsc");
     CHECK(scene::load_level(dir, loaded, error));
     CHECK(loaded.pvs.grid.empty());
@@ -122,16 +130,19 @@ std::string base64(const std::vector<std::uint8_t>& data) {
     static const char* const kAlphabet =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
+
     for (std::size_t i = 0; i < data.size(); i += 3) {
         const std::uint32_t a = data[i];
         const std::uint32_t b = i + 1 < data.size() ? data[i + 1] : 0;
         const std::uint32_t c = i + 2 < data.size() ? data[i + 2] : 0;
         const std::uint32_t v = (a << 16) | (b << 8) | c;
+
         out += kAlphabet[(v >> 18) & 63];
         out += kAlphabet[(v >> 12) & 63];
         out += i + 1 < data.size() ? kAlphabet[(v >> 6) & 63] : '=';
         out += i + 2 < data.size() ? kAlphabet[v & 63] : '=';
     }
+
     return out;
 }
 
@@ -149,6 +160,7 @@ void write_square(const fs::path& path, float size, float z, const std::string& 
     const float uvs[] = {0, 1, 1, 1, 0, 0, 1, 0};
     const std::uint32_t indices[] = {0, 1, 2, 1, 3, 2};
     std::vector<std::uint8_t> buffer;
+
     auto append = [&](const void* data, std::size_t bytes) {
         const auto* p = static_cast<const std::uint8_t*>(data);
         buffer.insert(buffer.end(), p, p + bytes);
@@ -182,6 +194,7 @@ void write_square(const fs::path& path, float size, float z, const std::string& 
 void write_png(const fs::path& path, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
     fs::create_directories(path.parent_path());
     const std::uint8_t pixels[] = {r, g, b, 255, r, g, b, 255, r, g, b, 255, r, g, b, 255};
+
     stbi_write_png(path.string().c_str(), 2, 2, 4, pixels, 8);
 }
 
@@ -216,6 +229,7 @@ void write_level(const fs::path& dir) {
 // and renderer leave them.
 void draw_distances(const fs::path& dir) {
     const fs::path ties = dir / "tie-distances";
+
     write_level(ties);
     const std::string manifest = R"({
   "format": 4, "game": "rac1", "version": "pal", "level": 3,
@@ -231,6 +245,7 @@ void draw_distances(const fs::path& dir) {
     write_text(ties / "manifest.json", manifest);
     scene::LevelData level;
     std::string error;
+
     CHECK(scene::load_level(ties, level, error));
     // The tie's own (100, under the cap of 720); no shrub limits without the shrub classes'
     // billboard fades.
@@ -242,10 +257,12 @@ void draw_distances(const fs::path& dir) {
 
     // Shrubs: raised to 16, and to a billboard class's fade distance + 24; capped at 500.
     const fs::path shrubs = dir / "shrub-distances";
+
     write_level(shrubs);
     write_square(shrubs / "shrubs" / "shrub_6.gltf", 2.0f, 0.0f, "../textures/tie_0001.png");
     write_square(shrubs / "shrubs" / "shrub_7.gltf", 2.0f, 0.0f, "../textures/tie_0001.png");
     std::string with_shrubs = manifest;
+
     with_shrubs.replace(
         with_shrubs.find(R"("shrub": {})"),
         std::strlen(R"("shrub": {})"),
@@ -265,6 +282,7 @@ void draw_distances(const fs::path& dir) {
   "mobys": []
 })");
     scene::LevelData limited;
+
     CHECK(scene::load_level(shrubs, limited, error));
     CHECK(
         (limited.draw_distances[static_cast<std::size_t>(scene::Layer::Shrubs)]
@@ -280,6 +298,7 @@ void json_reader() {
     using json::Value;
     Value v;
     std::string error;
+
     CHECK(
         json::parse(R"({"a": [1, 2.5e1, -3], "b": {"c": "xé\n"}, "t": true, "n": null})", v, error)
     );
@@ -298,10 +317,13 @@ void json_reader() {
 
 void loader(const fs::path& dir, scene::LevelData& level) {
     std::string error;
+
     CHECK(scene::load_level(dir, level, error));
+
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(level.level == 3);
     CHECK(level.models.size() == 3);  // terrain, the tie class, the moby box
     CHECK(level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].size() == 1);
@@ -317,11 +339,13 @@ void loader(const fs::path& dir, scene::LevelData& level) {
     CHECK(level.vertices.size() == 4 + 4 + 24);
     CHECK(std::fabs(level.background[2] - 30.0f / 255.0f) < 1e-6f);
     const auto& moby = level.instances[static_cast<std::size_t>(scene::Layer::Mobys)][0];
+
     // A class without a mesh is a box, tinted by class; its scale is the
     // placement's alone (the class scale applies to meshes).
     CHECK(moby.tint[0] != 1.0f || moby.tint[1] != 1.0f || moby.tint[2] != 1.0f);
     CHECK(moby.matrix[0] == 2.0f && moby.matrix[12] == 6.0f);
     const auto& tie = level.instances[static_cast<std::size_t>(scene::Layer::Ties)][0];
+
     CHECK(tie.matrix[14] == 1.0f);
     CHECK(level.bounds_min[0] == -10.0f && level.bounds_max[0] >= 6.5f);
     {
@@ -348,6 +372,7 @@ void loader(const fs::path& dir, scene::LevelData& level) {
         })");
         CHECK(scene::load_level(ooze_dir, ooze, error));
         CHECK(ooze.materials[0].emission_contrast == 1.5f);
+
         for (const char* value : {"0", "4.1", "\"bad\"", "true"}) {
             write_text(
                 ooze_dir / "probe-emission.json",
@@ -367,6 +392,7 @@ void loader(const fs::path& dir, scene::LevelData& level) {
         })");
         CHECK(scene::load_level(ooze_dir, ooze, error));
         CHECK(ooze.materials[0].emission == source_emission);
+
         for (const char* window : {"textures/tie_0048.png", "textures/terrain_0059.png"}) {
             write_png(ooze_dir / window, 80, 220, 30);
             write_square(ooze_dir / "terrain.glb.gltf", 20, 0, window);
@@ -379,6 +405,7 @@ void loader(const fs::path& dir, scene::LevelData& level) {
             CHECK(ooze.materials[0].diffuse_scale == 1);
             CHECK(ooze.materials[0].emission == source_emission);
         }
+
         write_square(ooze_dir / "lava.gltf", 20, 0, "textures/probe_gaspar_lava.png");
         write_png(ooze_dir / "textures/probe_gaspar_lava.png", 255, 255, 255);
         write_text(ooze_dir / "manifest.json", R"({
@@ -512,6 +539,7 @@ void write_triangle(
     const float uvs[] = {0, 1, 1, 1, 0, 0};
     const std::uint32_t indices[] = {0, 1, 2};
     std::vector<std::uint8_t> buffer;
+
     auto append = [&](const void* data, std::size_t bytes) {
         const auto* p = static_cast<const std::uint8_t*>(data);
         buffer.insert(buffer.end(), p, p + bytes);
@@ -560,6 +588,7 @@ void write_triangle(
 // model added later has to be aligned past them), three props, one textured, added in two calls.
 void added_models(const fs::path& dir) {
     const fs::path mods = dir / "added-models";
+
     fs::remove_all(mods);
     write_png(mods / "checker.png", 20, 220, 20);
     write_triangle(mods / "red.gltf", {0.9f, 0.1f, 0.1f, 1.0f}, "");
@@ -577,6 +606,7 @@ void added_models(const fs::path& dir) {
 
             for (const auto& p : {std::array<float, 2>{-4, -4}, {4, -4}, {-4, 4}, {4, 4}}) {
                 scene::Vertex v{};
+
                 v.position[0] = p[0];
                 v.position[1] = p[1];
                 v.position[2] = z;
@@ -597,11 +627,13 @@ void added_models(const fs::path& dir) {
             level.materials.push_back({});
             level.materials.back().colour = {0.2f, 0.5f, 0.3f, 1.0f};
             scene::Model model;
+
             model.name = "ground";
             model.primitives.push_back({firsts, 3, 2 * ground});
             model.primitives.push_back({firsts + 3, 3, 2 * ground + 1});
             level.models.push_back(model);
             scene::Instance instance;
+
             instance.model = static_cast<std::uint32_t>(ground);
             level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].push_back(instance);
         }
@@ -617,6 +649,7 @@ void added_models(const fs::path& dir) {
 
         for (std::size_t i = 0; i < models.size(); ++i) {
             scene::Instance instance;
+
             instance.model = models[i];
             instance.matrix = renderer::translation({-3.0f + 2.5f * static_cast<float>(i), -1, 0});
             live.push_back(instance);
@@ -624,6 +657,7 @@ void added_models(const fs::path& dir) {
 
         scene.set_instances(scene::Layer::Mobys, live);
         renderer::FrameInput input;
+
         input.camera.position = {0, 0, 4};
         input.camera.view = renderer::look_along(input.camera.position, {0, 0, -1}, {0, 1, 0});
         input.camera.projection = renderer::identity();
@@ -641,6 +675,7 @@ void added_models(const fs::path& dir) {
             const int c = rgba[i + channel];
             const int o1 = rgba[i + (channel + 1) % 3];
             const int o2 = rgba[i + (channel + 2) % 3];
+
             n += c > 150 && c > o1 + 80 && c > o2 + 80;
         }
 
@@ -648,6 +683,7 @@ void added_models(const fs::path& dir) {
     };
 
     std::string error;
+
     // The reference: the props read with the level, so they come before the scene's own copies.
     const auto reference = [&](std::size_t n) {
         scene::LevelData level = base_level();
@@ -655,6 +691,7 @@ void added_models(const fs::path& dir) {
 
         for (std::size_t i = 0; i < n; ++i) {
             const auto model = scene::load_model(props[i], level, error);
+
             CHECK(model.has_value());
             models.push_back(model.value_or(0));
         }
@@ -679,6 +716,7 @@ void added_models(const fs::path& dir) {
     };
     const auto two = reference(2);
     const auto three = reference(3);
+
     // Red, and the checker's green; and with the third, blue as well.
     CHECK(count(two, 0) > 20 && count(two, 1) > 20 && count(two, 2) == 0);
     CHECK(count(three, 2) > 20 && two != three);
@@ -687,6 +725,7 @@ void added_models(const fs::path& dir) {
     scene::LevelData level = base_level();
     renderer::Renderer renderer;
     scene::LevelScene scene;
+
     scene.lighting = false;
     CHECK(scene.upload(level, renderer.textures(), error));
 
@@ -696,6 +735,7 @@ void added_models(const fs::path& dir) {
 
     CHECK(renderer.init(error));
     renderer::FrameBuffer frame;
+
     CHECK(frame.create(64, 64, error));
     // The scene has the level's two models and a copy of each in material order.
     CHECK(scene.model_count() == 4);
@@ -720,6 +760,7 @@ void added_models(const fs::path& dir) {
 
     for (std::size_t i = 0; i < 2; ++i) {
         const auto model = scene::load_model(props[i], level, error);
+
         CHECK(model.has_value());
         models.push_back(model.value_or(0));
     }
@@ -731,6 +772,7 @@ void added_models(const fs::path& dir) {
     // The draw has made groups for the first chunk's models, which the next call does not disturb.
     scene.align_models(level);
     const auto blue = scene::load_model(props[2], level, error);
+
     CHECK(blue.has_value() && *blue == 6);
     models.push_back(blue.value_or(0));
     CHECK(scene.add_loaded_models(level, renderer.textures(), error));
@@ -744,43 +786,56 @@ void added_models(const fs::path& dir) {
 int draw(scene::LevelData& level, const fs::path& dir) {
     test::GlContext context;
     std::string why;
+
     if (!context.open(why)) {
         std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
         return test::kSkip;
     }
+
     renderer::Renderer renderer;
     scene::LevelScene scene;
+
     lighting::use_scene_lighting(scene);
     std::string error;
+
     CHECK(scene.upload(level, renderer.textures(), error));
+
     for (std::size_t layer = 0; layer < scene::kLayerCount; ++layer) {
         renderer.add(
             std::make_unique<scene::LayerRenderer>(scene, static_cast<scene::Layer>(layer)), error
         );
     }
+
     CHECK(renderer.init(error));
     renderer::FrameBuffer frame;
+
     CHECK(frame.create(128, 128, error));
 
     // Looking straight down from 30 units: the terrain square fills the
     // middle, the tie sits on it at the centre, the sky colour round it.
     viewer::FlyCamera camera;
+
     camera.position = {0.0f, 0.0f, 30.0f};
     camera.pitch = -1.55f;
     renderer::FrameInput input;
+
     input.camera.view = camera.view();
     input.camera.projection = camera.projection(1.0f);
     input.clear_colour = {level.background[0], level.background[1], level.background[2], 1.0f};
     renderer.render(input, {frame.id(), 128, 128});
     const std::vector<std::uint8_t> px = frame.read_rgba();
+
     auto at = [&](int x, int y) {
         return &px[static_cast<std::size_t>((y * 128 + x) * 4)];
     };
     const std::uint8_t* corner = at(2, 2);
+
     CHECK(corner[0] == 10 && corner[1] == 20 && corner[2] == 30);
     const std::uint8_t* terrain = at(64, 40);
+
     CHECK(terrain[0] > 150 && terrain[1] < 60 && terrain[2] < 60);
     const std::uint8_t* tie = at(64, 64);
+
     CHECK(tie[2] > 150 && tie[0] < 60);
     // Terrain, tie and moby each draw once. The mobys' glow pass leaves out primitives without a
     // glow face (moby-glow-skip, scene/moby_passes.h): this fixture has none, so it draws nothing.
@@ -802,16 +857,19 @@ int draw(scene::LevelData& level, const fs::path& dir) {
     // PVS rejects camera geometry, independently of frustum culling. Re-upload
     // does not keep the previous level's mask or compacted instance buffers.
     auto baked = level;
+
     baked.pvs = pvs_fixture(7);
     baked.models[baked.instances[1][0].model].primitives[0].occlusion = 1;
     auto& fragments = baked.models[baked.instances[1][0].model].primitives;
     auto hidden_fragment = fragments[0];
+
     hidden_fragment.occlusion = 2;
     fragments.push_back(hidden_fragment);
     fragments.push_back(fragments[0]);
     baked.instances[2][0].occlusion = 2;
     baked.instances[4][0].occlusion = 2;
     auto second_tie = baked.instances[2][0];
+
     second_tie.matrix[12] = 6;
     second_tie.occlusion = 1;
     baked.instances[2].push_back(second_tie);
@@ -824,6 +882,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
     renderer.render(input, {frame.id(), 128, 128});
     CHECK(renderer.last_stats().draw_calls == 2);
     auto pvs_pixels = frame.read_rgba();
+
     CHECK(pvs_pixels[(64 * 128 + 64) * 4] > 150);  // hidden blue tie exposes red terrain
     camera.position[0] = 4;
     input.camera.position = camera.position;
@@ -851,6 +910,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
     // A distant inspected camera rejects the scene, leaving only the two debug-line passes.
     const auto inspected = *input.culling_camera;
     auto distant = camera;
+
     distant.position[2] += 100000;
     input.culling_camera->position = distant.position;
     input.culling_camera->view = distant.view();
@@ -867,28 +927,36 @@ int draw(scene::LevelData& level, const fs::path& dir) {
 
     if (gl::is_vulkan()) {
         stats::set_enabled(stats::Client::Overlay, true);
+
         // Exercise multiple compaction chunks and order-sensitive blended objects.
         for (unsigned n = 0; n < 300; ++n) {
             auto tie_copy = second_tie;
+
             tie_copy.matrix =
                 renderer::translation({n % 3 == 0 ? 5000.f : float(n % 11) - 5, 0, 1});
             tie_copy.occlusion = n % 2 ? 1 : 2;
+
             if (n % 7 == 0) {
                 tie_copy.palette = 0;
             }
+
             baked.instances[2].push_back(tie_copy);
         }
+
         for (unsigned n = 0; n < 130; ++n) {
             auto blended = baked.instances[4][0];
+
             blended.blend = 1;
             blended.occlusion = n % 2 ? 1 : 2;
             blended.matrix = renderer::translation({0, 0, 1});
             blended.tint = {n % 3 ? 1.f : .2f, n % 3 ? .2f : 1.f, .5f, .1f};
             baked.instances[4].push_back(blended);
         }
+
         scene.release();
         CHECK(scene.upload(baked, renderer.textures(), error));
         scene.lighting = false;
+
         for (float x : {0.f, 4.f, 0.f}) {
             camera.position[0] = x;
             input.camera.position = camera.position;
@@ -898,20 +966,25 @@ int draw(scene::LevelData& level, const fs::path& dir) {
             const auto cpu_reference = frame.read_rgba();
             const auto cpu_draws = renderer.last_stats().draw_calls;
             const auto cpu_triangles = renderer.last_stats().triangles;
+
             test::gpu_draw_reference(false);
             CHECK(test::gpu_draw_active());
             renderer.render(input, {frame.id(), 128, 128});
             CHECK(frame.read_rgba() == cpu_reference);
 #if defined(OPENRAC_VULKAN)
             const auto completed = vkgl::gpu_completed_draws();
+
             CHECK(completed.draws == static_cast<std::uint64_t>(cpu_draws));
             CHECK(completed.triangles == cpu_triangles);
 #endif
         }
+
         // An independently inspected frustum must reject the same blended instances on CPU and GPU.
         input.culling_inspection = 0;
+
         for (float x : {0.f, 50000.f}) {
             auto inspected_camera = camera;
+
             inspected_camera.position[0] = x;
             input.culling_camera = input.camera;
             input.culling_camera->position = inspected_camera.position;
@@ -921,6 +994,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
             const auto expected = frame.read_rgba();
             const auto expected_draws = renderer.last_stats().draw_calls;
             const auto expected_triangles = renderer.last_stats().triangles;
+
             test::gpu_draw_reference(false);
             CHECK(test::gpu_draw_active());
             renderer.render(input, {frame.id(), 128, 128});
@@ -933,13 +1007,16 @@ int draw(scene::LevelData& level, const fs::path& dir) {
             CHECK(vkgl::gpu_completed_draws().triangles == expected_triangles);
 #endif
         }
+
         input.culling_inspection.reset();
         input.culling_camera.reset();
 #if defined(OPENRAC_VULKAN)
         // Counters arrive when a slot is reused, now deferred until its first GPU
         // operation. Match recording IDs rather than assuming collection at present.
         std::array<std::uint64_t, 2> expected_draws{}, expected_triangles{};
+
         test::gpu_draw_reference(true);
+
         for (unsigned n = 0; n < 2; ++n) {
             camera.position[0] = n ? 50000.f : 0.f;
             input.camera.position = camera.position;
@@ -949,33 +1026,42 @@ int draw(scene::LevelData& level, const fs::path& dir) {
             expected_triangles[n] = renderer.last_stats().triangles;
             frame.read_rgba();
         }
+
         test::gpu_draw_reference(false);
         const auto baseline = vkgl::gpu_completed_draws().recording;
         unsigned collected = 0;
+
         for (unsigned n = 0; n < 8; ++n) {
             const auto before = vkgl::gpu_completed_draws();
+
             camera.position[0] = n % 2 ? 50000.f : 0.f;
             input.camera.position = camera.position;
             input.camera.view = camera.view();
             renderer.render(input, {frame.id(), 128, 128});
             vkgl::present();
             const auto completed = vkgl::gpu_completed_draws();
+
             CHECK(completed.recording >= before.recording);
+
             if (completed.recording > baseline) {
                 const auto sample = completed.recording - baseline - 1;
+
                 CHECK(sample <= n);
                 CHECK(completed.draws == expected_draws[sample % 2]);
                 CHECK(completed.triangles == expected_triangles[sample % 2]);
+
                 if (completed.recording > before.recording) {
                     ++collected;
                 }
             }
         }
+
         CHECK(collected >= 6);
         // Synchronous pixel readback completes a newer, empty recording. An
         // older in-flight slot retiring afterward must not rewind that result.
         frame.read_rgba();
         const auto empty = vkgl::gpu_completed_draws();
+
         CHECK(empty.draws == 0 && empty.triangles == 0 && empty.visible_instances == 0);
         vkgl::present();
         CHECK(vkgl::gpu_completed_draws().recording >= empty.recording);
@@ -986,12 +1072,14 @@ int draw(scene::LevelData& level, const fs::path& dir) {
         stats::set_enabled(stats::Client::Overlay, false);
         CHECK(vkgl::gpu_completed_draws().recording == 0);
         const auto no_stats = vkgl::submission_counters();
+
         camera.position[0] = 0;
         input.camera.position = camera.position;
         input.camera.view = camera.view();
         renderer.render(input, {frame.id(), 128, 128});
         const auto without_stats = frame.read_rgba();
         const auto disabled_work = vkgl::submission_counters();
+
         CHECK(disabled_work.gpu_counter_dispatches == no_stats.gpu_counter_dispatches);
         CHECK(disabled_work.gpu_counter_copies == no_stats.gpu_counter_copies);
         stats::set_enabled(stats::Client::Overlay, true);
@@ -1002,6 +1090,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
         renderer.render(input, {frame.id(), 128, 128});
         CHECK(frame.read_rgba() == without_stats);
         const auto enabled_work = vkgl::submission_counters();
+
         CHECK(enabled_work.gpu_counter_dispatches > disabled_work.gpu_counter_dispatches);
         CHECK(enabled_work.gpu_counter_copies > disabled_work.gpu_counter_copies);
         CHECK(vkgl::gpu_completed_draws().draws == expected_draws[0]);
@@ -1009,17 +1098,21 @@ int draw(scene::LevelData& level, const fs::path& dir) {
         // Exceed the 4096-group page limit. Each distinct model has one group;
         // both page summaries must be included, and must survive slot reuse.
         auto paged = baked;
+
         paged.instances[2].clear();
         paged.instances[4].clear();
         const auto model = paged.models[second_tie.model];
+
         for (unsigned n = 0; n < 4200; ++n) {
             auto instance = second_tie;
+
             instance.model = static_cast<unsigned>(paged.models.size());
-            instance.occlusion = scene::Pvs::always;
+            instance.occlusion = scene::Pvs::kAlways;
             instance.matrix = renderer::Mat4{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
             paged.models.push_back(model);
             paged.instances[2].push_back(instance);
         }
+
         scene.release();
         CHECK(scene.upload(paged, renderer.textures(), error));
         scene.lighting = false;
@@ -1028,16 +1121,20 @@ int draw(scene::LevelData& level, const fs::path& dir) {
         const auto paged_reference = frame.read_rgba();
         const auto paged_draws = renderer.last_stats().draw_calls;
         const auto paged_triangles = renderer.last_stats().triangles;
+
         test::gpu_draw_reference(false);
+
         for (unsigned n = 0; n < 3; ++n) {
             renderer.render(input, {frame.id(), 128, 128});
             CHECK(frame.read_rgba() == paged_reference);
             const auto completed = vkgl::gpu_completed_draws();
+
             CHECK(completed.draws == std::uint64_t(paged_draws));
             CHECK(completed.triangles == paged_triangles);
             CHECK(completed.readback_bytes == 32);
             vkgl::present();
         }
+
         stats::set_enabled(stats::Client::Overlay, false);
 #endif
         test::gpu_draw_reference(true);
@@ -1049,19 +1146,24 @@ int draw(scene::LevelData& level, const fs::path& dir) {
         // materials and different meshes. Compare actual legacy/bindless shaders,
         // not just two instance-culling paths using the same material shader.
         scene::LevelData many;
+
         for (const auto& position : std::array<renderer::Vec3, 4>{
                  renderer::Vec3{-.7f, -.7f, 0}, {.7f, -.7f, 0}, {.7f, .7f, 0}, {-.7f, .7f, 0}
              }) {
             scene::Vertex vertex{};
+
             std::copy(position.begin(), position.end(), vertex.position);
             vertex.normal[2] = 1;
             vertex.light_slot = -1;
             std::fill_n(vertex.colour, 4, 1.f);
             many.vertices.push_back(vertex);
         }
+
         many.indices = {0, 1, 2, 0, 2, 3};
+
         for (unsigned i = 0; i < 1050; ++i) {
             renderer::Rgba8Image image(1, 1);
+
             image.set_texel(
                 0,
                 0,
@@ -1071,17 +1173,22 @@ int draw(scene::LevelData& level, const fs::path& dir) {
             many.images.push_back(std::move(image));
             many.image_paths.push_back("material_fixture_" + std::to_string(i));
             scene::Material material;
+
             material.image = static_cast<int>(i);
             material.colour = {.5f + float(i % 5) * .1f, .7f, .9f, 1.f};
             many.materials.push_back(material);
+
             for (unsigned copy = 0; copy < (i % 32 == 0 ? 2u : 1u); ++copy) {
                 scene::Model model;
+
                 model.min = {-.7f, -.7f, 0};
                 model.max = {.7f, .7f, 0};
                 model.primitives.push_back({0, 6, static_cast<int>(i)});
                 scene::Instance instance;
+
                 instance.model = static_cast<std::uint32_t>(many.models.size());
                 const auto n = many.instances[2].size();
+
                 instance.matrix = renderer::translation(
                     {float(n % 34) * 2.f - 33.f, float(n / 34) * 2.f - 31.f, 0}
                 );
@@ -1089,6 +1196,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
                 many.instances[2].push_back(instance);
             }
         }
+
         test::gpu_draw_reference(false);
         camera.position = {0, 0, 100};
         camera.pitch = -1.57f;
@@ -1096,24 +1204,29 @@ int draw(scene::LevelData& level, const fs::path& dir) {
         input.camera.view = camera.view();
         std::vector<std::uint8_t> legacy;
         std::uint64_t legacy_calls = 0;
+
         for (bool reference : {true, false}) {
             test::gpu_material_reference(reference);
             scene.release();
             CHECK(scene.upload(many, renderer.textures(), error));
             scene.lighting = false;
             const auto before = vkgl::gpu_material_counters();
+
             renderer.render(input, {frame.id(), 128, 128});
             const auto pixels = frame.read_rgba();
             const auto after = vkgl::gpu_material_counters();
+
             if (reference) {
                 legacy = pixels;
                 std::vector<std::uint32_t> colours;
+
                 for (std::size_t i = 0; i < pixels.size(); i += 4) {
                     colours.push_back(
                         std::uint32_t(pixels[i]) | (std::uint32_t(pixels[i + 1]) << 8)
                         | (std::uint32_t(pixels[i + 2]) << 16)
                     );
                 }
+
                 std::sort(colours.begin(), colours.end());
                 CHECK(std::unique(colours.begin(), colours.end()) - colours.begin() > 64);
                 legacy_calls = after.native_draws - before.native_draws;
@@ -1138,6 +1251,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
                 CHECK(frame.read_rgba() == legacy);
             }
         }
+
         test::gpu_draw_reference(true);
     }
 #endif
@@ -1152,17 +1266,21 @@ int draw(scene::LevelData& level, const fs::path& dir) {
         const auto& moby = glowing.models[moby_model];
         CHECK(!moby.primitives.empty() && moby.primitives[0].index_count >= 6);
         const std::uint32_t first = moby.primitives[0].first_index;
+
         for (std::uint32_t k = 0; k < 3; ++k) {
             scene::Vertex vertex = glowing.vertices[glowing.indices[first + k]];
+
             vertex.light_slot = -2.0f;
             glowing.indices[first + k] = static_cast<std::uint32_t>(glowing.vertices.size());
             glowing.vertices.push_back(vertex);
         }
+
         camera.position = {0.0f, 0.0f, 30.0f};
         input.camera.position = camera.position;
         input.camera.view = camera.view();
         std::uint64_t triangles[2]{};
         std::uint64_t draws[2]{};
+
         for (int with_glow = 0; with_glow < 2; ++with_glow) {
             scene.release();
             CHECK(scene.upload(with_glow != 0 ? glowing : level, renderer.textures(), error));
@@ -1171,6 +1289,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
             triangles[with_glow] = renderer.last_stats().triangles;
             draws[with_glow] = renderer.last_stats().draw_calls;
         }
+
         CHECK(draws[1] == draws[0] + 2);
         CHECK(triangles[1] == triangles[0] + 2);
     }
@@ -1203,6 +1322,7 @@ int draw(scene::LevelData& level, const fs::path& dir) {
     frame.release();
     scene.release();
     renderer.release();
+
     return openrac::test::result();
 }
 
@@ -1211,13 +1331,16 @@ int draw(scene::LevelData& level, const fs::path& dir) {
 // names a texture of the level it does not carry (the tie's), which comes from the level.
 void overrides(const fs::path& dir) {
     const fs::path mods = dir.parent_path() / (dir.filename().string() + "_mods") / "level_03";
+
     fs::remove_all(mods.parent_path());
     fs::create_directories(mods / "textures");
     std::vector<std::uint8_t> green(8 * 8 * 4);
+
     for (std::size_t i = 0; i < green.size(); i += 4) {
         green[i + 1] = 200;
         green[i + 3] = 255;
     }
+
     stbi_write_png(
         (mods / "textures" / "terrain_0000.png").string().c_str(), 8, 8, 4, green.data(), 8 * 4
     );
@@ -1225,13 +1348,15 @@ void overrides(const fs::path& dir) {
 
     scene::LevelData level;
     std::string error;
-    CHECK(scene::load_level(dir, level, error, mods / "placements.json"));
+
+    CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
     CHECK(level.overridden_images == 1);
     CHECK(level.missing_images == 0);
     CHECK(level.images.size() == 2);
     // The tie's mesh is the mod's: 6 units across.
     const auto& tie = level.instances[static_cast<std::size_t>(scene::Layer::Ties)][0];
+
     CHECK(std::fabs(level.models[tie.model].max[0] - 3.0f) < 1e-6f);
     // The terrain's texture is the mod's 8 x 8 green one; the tie's the level's blue one.
     CHECK(level.images[0].width == 8 && ((level.images[0].texel(0, 0) >> 8) & 0xFF) == 200);
@@ -1242,20 +1367,24 @@ void overrides(const fs::path& dir) {
     write_png(dir / "textures" / "sky_0000.png", 10, 20, 30);
     write_png(dir / "textures" / "sky_0001.png", 40, 50, 60);
     std::vector<std::uint8_t> hd(16 * 8 * 4, 255);
+
     stbi_write_png(
         (mods / "textures" / "sky_0001.png").string().c_str(), 16, 8, 4, hd.data(), 16 * 4
     );
     const auto sky = scene::load_sky_textures(dir, level.overrides);
+
     CHECK(sky.size() == 2);
     CHECK(sky.size() == 2 && sky[0].width == 2 && (sky[0].texel(0, 0) & 0xFF) == 10);
     CHECK(sky.size() == 2 && sky[1].width == 16 && sky[1].height == 8);
     const auto own = scene::load_sky_textures(dir);
+
     CHECK(own.size() == 2 && own[1].width == 2 && (own[1].texel(0, 0) & 0xFF) == 40);
     fs::remove(dir / "textures" / "sky_0000.png");
     fs::remove(dir / "textures" / "sky_0001.png");
 
     // Without the mod's folder, the level's own.
     scene::LevelData plain;
+
     CHECK(scene::load_level(dir, plain, error));
     CHECK(
         plain.overridden_models == 0 && plain.overridden_images == 0 && plain.images[0].width == 2
@@ -1275,24 +1404,30 @@ void write_grid(
     std::vector<float> colours;
     std::vector<std::uint32_t> indices;
     const auto side = static_cast<std::uint32_t>(n + 1);
+
     for (std::uint32_t j = 0; j < side; ++j) {
         for (std::uint32_t i = 0; i < side; ++i) {
             const float u = static_cast<float>(i) / static_cast<float>(n);
             const float v = static_cast<float>(j) / static_cast<float>(n);
+
             positions.insert(positions.end(), {(u - 0.5f) * size, (v - 0.5f) * size, z});
             normals.insert(normals.end(), {0.0f, 0.0f, 1.0f});
             uvs.insert(uvs.end(), {u, 1.0f - v});
             colours.insert(colours.end(), {colour, colour, colour, 1.0f});
         }
     }
+
     for (std::uint32_t j = 0; j + 1 < side; ++j) {
         for (std::uint32_t i = 0; i + 1 < side; ++i) {
             const std::uint32_t a = j * side + i;
+
             indices.insert(indices.end(), {a, a + 1, a + side, a + 1, a + side + 1, a + side});
         }
     }
+
     std::vector<std::uint8_t> buffer;
     std::vector<std::size_t> offsets;
+
     auto append = [&](const void* data, std::size_t bytes) {
         offsets.push_back(buffer.size());
         const auto* p = static_cast<const std::uint8_t*>(data);
@@ -1307,11 +1442,13 @@ void write_grid(
     const std::string count = std::to_string(side * side);
     const float h = size / 2;
     std::string views;
+
     for (std::size_t k = 0; k + 1 < offsets.size(); ++k) {
         views += (k != 0 ? "," : "") + std::string(R"({"buffer":0,"byteOffset":)")
                  + std::to_string(offsets[k]) + R"(,"byteLength":)"
                  + std::to_string(offsets[k + 1] - offsets[k]) + "}";
     }
+
     const std::string gltf =
         std::string(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)")
         + R"("nodes":[{"name":"Terrain_000","mesh":0}],)"
@@ -1344,6 +1481,7 @@ void mod_assets(const fs::path& dir) {
     fs::create_directories(pack / "textures");
     const auto solid = [](const fs::path& path, int size, std::uint8_t red) {
         std::vector<std::uint8_t> pixels(static_cast<std::size_t>(size * size * 4), 255);
+
         for (std::size_t i = 0; i < pixels.size(); i += 4) {
             pixels[i] = red;
         }
@@ -1357,23 +1495,31 @@ void mod_assets(const fs::path& dir) {
 
     scene::LevelData level;
     std::string error;
-    CHECK(scene::load_level(dir, level, error, pack / "placements.json", {first, second}));
+    CHECK(
+        scene::load_level(
+            dir, level, error, {.edited = pack / "placements.json", .mod_roots = {first, second}}
+        )
+    );
     // The first mod's terrain texture wins over the second's and the data pack's.
     CHECK(level.images[0].width == 4 && (level.images[0].texel(0, 0) & 0xFF) == 11);
     // The second mod's class is there, its mesh 4 units across; the level's own class 7 too.
     CHECK(level.moby_classes.contains(1234) && level.moby_classes.contains(7));
+
     if (level.moby_classes.contains(1234)) {
         const auto& added = level.models[level.moby_classes.at(1234).first];
         CHECK(std::fabs(added.max[0] - 2.0f) < 1e-6f);
     }
     // Without the first mod, the second's texture.
     scene::LevelData one;
-    CHECK(scene::load_level(dir, one, error, {}, {second}));
+    CHECK(scene::load_level(dir, one, error, {.mod_roots = {second}}));
     CHECK(one.images[0].width == 8 && (one.images[0].texel(0, 0) & 0xFF) == 22);
     // A broken classes.json is an error, not a silent skip.
     write_text(second / "classes.json", R"({"moby": {"5": {"scale": 2}}})");
     scene::LevelData broken;
-    CHECK(!scene::load_level(dir, broken, error, {}, {second}) && error.find("no mesh") != std::string::npos);
+    CHECK(
+        !scene::load_level(dir, broken, error, {.mod_roots = {second}})
+        && error.find("no mesh") != std::string::npos
+    );
     fs::remove_all(base);
 }
 
@@ -1389,7 +1535,7 @@ void denser_terrain(const fs::path& dir) {
 
     scene::LevelData level;
     std::string error;
-    CHECK(scene::load_level(dir, level, error, mods / "placements.json"));
+    CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
     CHECK(level.overridden_images == 0);  // the texture is the level's
     CHECK(level.missing_images == 0);
@@ -1402,6 +1548,7 @@ void denser_terrain(const fs::path& dir) {
     // The mod's grid in place of the level's square, then the tie (4 vertices) and the box (24).
     CHECK(level.vertices.size() == static_cast<std::size_t>((kQuads + 1) * (kQuads + 1)) + 4 + 24);
     std::uint32_t highest = 0;
+
     for (std::uint32_t i = 0; i < model.primitives[0].index_count; ++i) {
         highest = std::max(highest, level.indices[model.primitives[0].first_index + i]);
     }
@@ -1480,6 +1627,7 @@ void moby_world_sphere() {
     CHECK(live.has_value());
     CHECK((live->world_sphere == std::array<float, 4>{10, -20, 30, 4}));
     CHECK(live->matrix[0] == 2);
+
     for (auto sphere :
          {std::array<float, 4>{0, 0, 0, 0},
           std::array<float, 4>{1024, 2048, 3072, -4096},
@@ -1495,9 +1643,11 @@ void moby_world_sphere() {
 int main(int argc, char** argv) {
     // The gameplay allowlist stays sorted for binary lookup and excludes scenery and effects.
     CHECK(std::is_sorted(game::rac1::kEssentialMobys.begin(), game::rac1::kEssentialMobys.end()));
+
     for (int id : {0, 11, 13, 71, 87, 188, 280, 419, 500, 607, 615, 758, 803, 909, 1048, 1134}) {
         CHECK(game::rac1::essential_moby(id));
     }
+
     for (int id : {-1, 41, 348, 357, 462, 704, 754, 831, 1042, 1973, 65535}) {
         CHECK(!game::rac1::essential_moby(id));
     }
@@ -1517,6 +1667,7 @@ int main(int argc, char** argv) {
     translucent_texels(dir);
     pvs_loader(dir);
     draw_distances(dir);
+
     if (openrac::test::failures() != 0) {
         return openrac::test::result();
     }

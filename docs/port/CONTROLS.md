@@ -262,7 +262,6 @@ launcher's Settings, Controls change them.
 | Frame counter | `shortcut_frame_counter` | `F2` |
 | Enhanced graphics | `shortcut_enhanced_graphics` | `F4` |
 | Show or hide the texture pack | `shortcut_texture_pack` | `Ctrl+F2` |
-| Photo mode ([PHOTO_MODE.md](PHOTO_MODE.md)) | `shortcut_photo_mode` | `Ctrl+F12` |
 | Stats panel (Developer) | `shortcut_stats_panel` | `F3` |
 | Record diagnostics (Developer) | `shortcut_record_diagnostics` | `Ctrl+F3` |
 | Pause and resume (Developer) | `shortcut_pause` | `F5` |

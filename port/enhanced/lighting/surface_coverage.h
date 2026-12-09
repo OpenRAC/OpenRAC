@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Two-sided collision coverage expansion used before dense-region partitioning.
+
 #pragma once
 
 #include <array>

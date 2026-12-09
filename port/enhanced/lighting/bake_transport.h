@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Deterministic two-sided transport and occupancy for offline probes.
+
 #pragma once
 #include <limits>
 #include <span>
@@ -32,23 +33,33 @@ struct Placement {
 // Analytic lights retain their original selection probabilities.
 class ProbeLightDistribution {
 public:
+    // Builds the distribution of mesh lights near `origin`.
     ProbeLightDistribution(const Scene& scene, Float3 origin);
 
+    // Returns true when there are mesh lights nearby.
     [[nodiscard]] bool local() const { return m_size != 0; }
 
+    // Returns the emitter for a uniform `choice` in 0 to 1.
     [[nodiscard]] std::size_t pick(double choice) const;
+    // Returns the probability of picking `emitter`.
     [[nodiscard]] double probability(std::size_t emitter) const;
 
 private:
+    // Adds the cell at `key` to the distribution, weighted by its distance from `origin`; skips
+    // missing and dark cells. `cumulative` is the running weight.
+    void add_cell(std::array<int, 3> key, Float3 origin, double& cumulative);
+
+    // One nearby emitter cell and its weight.
     struct Cell {
-        std::size_t index;
-        double scale;
-        double cumulative;
+        std::size_t index;  // Index into the scene's cells.
+        double scale;       // Weight from its distance.
+        double cumulative;  // Running weight.
     };
 
-    const Scene& m_scene;
+    const Scene& m_scene;  // The bake scene; owned by the caller.
+    // The 27 cells around the origin.
     std::array<Cell, 27> m_cells;
-    std::size_t m_size = 0;
+    std::size_t m_size = 0;  // Cells in use.
 };
 
 // Sample a visible emitter without depending on authored shading normals.

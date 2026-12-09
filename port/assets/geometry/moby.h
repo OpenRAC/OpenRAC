@@ -62,7 +62,7 @@ struct MobyClassHeader {
     s32 sound_defs = 0;     // 0x28
     u8 bangles = 0;         // 0x2c: quadwords (0 on every RAC1 class)
     u8 mip_dist = 0;        // 0x2d
-    s16 short_2e = 0;
+    s16 short_2e = 0;       // 0x2e: meaning unknown
     std::array<f32, 4> bsphere{};  // 0x30: world units
     // 0x40: glow colour (RGBA, R low); non-zero gives the moby mode 0x10.
     s32 glow_rgba = 0;
@@ -89,31 +89,31 @@ static_assert(sizeof(MobyPacketEntry) == 0x10);
 
 // A regular packet's vertex table header (0x20 bytes).
 struct MobyVertexTableHeader {
-    u32 matrix_transfer_count = 0;
+    u32 matrix_transfer_count = 0;         // MobyMatrixTransfer records after this header
     u32 two_way_blend_vertex_count = 0;    // first
     u32 three_way_blend_vertex_count = 0;  // next
     u32 main_vertex_count = 0;             // single-matrix, last
-    u32 duplicate_vertex_count = 0;
-    u32 transfer_vertex_count = 0;  // in-file + duplicates
-    u32 vertex_table_offset = 0;    // the vertex array, from this header
-    u32 multipliers_offset = 0;     // the RGBA multipliers, from this header (ends the epilogue)
+    u32 duplicate_vertex_count = 0;        // duplicate entries after the transfers
+    u32 transfer_vertex_count = 0;         // in-file + duplicates
+    u32 vertex_table_offset = 0;           // the vertex array, from this header
+    u32 multipliers_offset = 0;  // the RGBA multipliers, from this header (ends the epilogue)
 };
 
 static_assert(sizeof(MobyVertexTableHeader) == 0x20);
 
 // A metal packet's vertex table header (0x10 bytes).
 struct MobyMetalVertexTableHeader {
-    s32 vertex_count = 0;  // 16-byte vertices follow
-    s32 positions_out = 0;
-    s32 colours_out = 0;
-    s32 output_size = 0;
+    s32 vertex_count = 0;   // 16-byte vertices follow
+    s32 positions_out = 0;  // VU1's output positions; not read by the port
+    s32 colours_out = 0;    // VU1's output colours; not read by the port
+    s32 output_size = 0;    // VU1's output size; not read by the port
 };
 
 static_assert(sizeof(MobyMetalVertexTableHeader) == 0x10);
 
 // A pre-loop matrix transfer: VU0[vu0_dest_addr] = palette[joint].
 struct MobyMatrixTransfer {
-    u8 joint = 0;
+    u8 joint = 0;          // the palette matrix to copy
     u8 vu0_dest_addr = 0;  // a multiple of 4
 
     bool operator==(const MobyMatrixTransfer&) const = default;
@@ -135,15 +135,17 @@ static_assert(sizeof(MobyTrans) == 0x10);
 // with F the moby's joint palette (F_j = pose_j * skeleton_j). Only the first
 // `count` entries mean anything.
 struct MobySkin {
-    u8 count = 0;
-    std::array<u8, 3> joints{};
+    u8 count = 0;                  // the entries in use
+    std::array<u8, 3> joints{};    // the palette joints
     std::array<u16, 3> weights{};  // sum 256
 
+    // Returns the skin of a vertex bound to joint `j` alone.
     static MobySkin joint(u8 j) { return {1, {j, 0, 0}, {256, 0, 0}}; }
 
     bool operator==(const MobySkin&) const = default;
 };
 
+// How a regular vertex sets its skin (the order of the vertex table), or a metal vertex.
 enum class MobyVertexKind : u8 {
     TwoWay = 1,
     ThreeWay = 2,
@@ -156,16 +158,16 @@ struct MobyVertex {
     // Regular: bytes 0-7 of the record (the skinning bytes). Metal: bytes 8-15
     // (joint[3], count, weight[3], pad). Duplicates carry their source's.
     std::array<u8, 8> raw{};
-    u8 normal_azimuth = 0;
-    u8 normal_elevation = 0;
-    s16 x = 0;  // packed; world units = value * scale / 1024
-    s16 y = 0;
-    s16 z = 0;
-    u16 id = 0;  // the 9-bit cache id (metal: the vertex number)
-    MobyVertexKind kind = MobyVertexKind::Single;
-    bool duplicate = false;
-    MobySkin skin;
-    std::array<s16, 2> st{};  // 4.12; 0 for metal (sphere-mapped at run time)
+    u8 normal_azimuth = 0;                         // 2 pi / 256 per step (spherical_normal)
+    u8 normal_elevation = 0;                       // as the azimuth
+    s16 x = 0;                                     // packed; world units = value * scale / 1024
+    s16 y = 0;                                     // as x
+    s16 z = 0;                                     // as x
+    u16 id = 0;                                    // the 9-bit cache id (metal: the vertex number)
+    MobyVertexKind kind = MobyVertexKind::Single;  // how its skin was set
+    bool duplicate = false;                        // true for a copy of a cached vertex
+    MobySkin skin;                                 // the joints and weights that move it
+    std::array<s16, 2> st{};                       // 4.12; 0 for metal (sphere-mapped at run time)
 
     bool operator==(const MobyVertex&) const = default;
 };
@@ -174,9 +176,9 @@ struct MobyVertex {
 // (strip positions n-2, n-1, n; winding not normalised) and the texture in
 // effect when it was kicked.
 struct MobyTriangle {
-    u32 a = 0;
-    u32 b = 0;
-    u32 c = 0;
+    u32 a = 0;  // strip position n-2
+    u32 b = 0;  // strip position n-1
+    u32 c = 0;  // strip position n
     // TEX0 data_lo: the class texture slot, or -1 none, -2 chrome, -3 glass.
     s32 texture = -1;
 
@@ -185,12 +187,12 @@ struct MobyTriangle {
 
 // One packet ("submesh"): up to about 0x60 vertices VU1 processes at once.
 struct MobyPacket {
-    MobyPacketEntry entry;
-    MobyVertexTableHeader vertex_table;       // zero for metal packets
-    MobyMetalVertexTableHeader metal_header;  // zero for regular packets
-    std::vector<MobyMatrixTransfer> transfers;
-    std::vector<u16> duplicates;   // raw entries (cache id << 7)
-    std::vector<u8> raw_vertices;  // the records as stored
+    MobyPacketEntry entry;                      // its packet table entry
+    MobyVertexTableHeader vertex_table;         // zero for metal packets
+    MobyMetalVertexTableHeader metal_header;    // zero for regular packets
+    std::vector<MobyMatrixTransfer> transfers;  // the pre-loop matrix transfers
+    std::vector<u16> duplicates;                // raw entries (cache id << 7)
+    std::vector<u8> raw_vertices;               // the records as stored
     // An RGBA lighting multiplier per transfer vertex (0x80 = 1.0, every one
     // on the disc), zero-padded to 16 bytes. Empty for metal.
     std::vector<u8> rgba_multipliers;
@@ -202,32 +204,36 @@ struct MobyPacket {
     std::vector<s32> texture_indices;  // TEX0 data_lo of each ad-gif block, in switch order
     s32 initial_texture = -1;          // the GS texture left by the previous packet of the list
     u32 unresolved_duplicates = 0;     // duplicates of a never-written cache slot (0 on the disc)
-    std::vector<MobyTriangle> triangles;
-    bool is_metal = false;
+    std::vector<MobyTriangle> triangles;  // from moby_triangles
+    bool is_metal = false;                // true for a packet of the metal list
 
     // One RGBA multiplier per vertex (in-file then duplicates).
-    std::vector<std::array<u8, 4>> rgba_multiplier_records() const;
+    [[nodiscard]] std::vector<std::array<u8, 4>> rgba_multiplier_records() const;
 };
 
+// A class's skeleton: each joint's inverse bind matrix and its rest translation.
 struct MobySkeleton {
     // Row-major as stored: rows 0-2 rotation, row 3 translation in packed units.
     std::vector<std::array<std::array<f32, 4>, 4>> matrices;
+    // The joints' common_trans records.
     std::vector<MobyTrans> trans;
 
     // parent_offset / 0x40; joint 0 is the root.
-    std::optional<std::size_t> parent(std::size_t joint) const;
+    [[nodiscard]] std::optional<std::size_t> parent(std::size_t joint) const;
 };
 
+// One parsed moby class: its header, animation sequence pointers, packets of each list and
+// skeleton.
 struct MobyClass {
-    MobyClassHeader header;
-    std::vector<s32> sequence_pointers;
-    std::vector<MobyPacket> high_lod;
-    std::vector<MobyPacket> low_lod;
-    std::vector<MobyPacket> metal;
-    MobySkeleton skeleton;
+    MobyClassHeader header;              // the header at byte 0
+    std::vector<s32> sequence_pointers;  // sequence_count pointers
+    std::vector<MobyPacket> high_lod;    // high_lod_count packets
+    std::vector<MobyPacket> low_lod;     // low_lod_count packets
+    std::vector<MobyPacket> metal;       // metal_count packets
+    MobySkeleton skeleton;               // joint_count joints
 
     // The bind-pose position in world units (no skinning, no instance).
-    std::array<f32, 3> position(const MobyVertex& v) const;
+    [[nodiscard]] std::array<f32, 3> position(const MobyVertex& v) const;
 };
 
 // The cache id of a duplicate entry (index << 7).
@@ -245,8 +251,11 @@ std::vector<u16> vertex_cache_ids(std::span<const std::array<u8, 16>> records, s
 // blend of them. Carried across the packets of one LOD list.
 class Vu0Slots {
 public:
+    // Writes `skin` at `address`. Throws if the address is not a multiple of 4.
     void store(u8 address, const MobySkin& skin);
-    MobySkin load(u8 address) const;
+    // Returns the skin at `address`. Throws if the address is unaligned, past the slots (0xf4 on)
+    // or never written.
+    [[nodiscard]] MobySkin load(u8 address) const;
 
     // Runs one regular vertex record (bytes 0-7) through the slot machine.
     // Two-way: store palette[b1 >> 1] at b6, blend b2/b3 by b4/b5, store at b7.
@@ -255,8 +264,10 @@ public:
     MobySkin vertex(MobyVertexKind kind, const std::array<u8, 8>& record);
 
 private:
-    u8 load_joint(u8 address) const;
+    // Returns the joint at `address`, which must hold a single joint, not a blend.
+    [[nodiscard]] u8 load_joint(u8 address) const;
 
+    // The slot each quadword address holds; empty until a store writes it.
     std::array<std::optional<MobySkin>, 256> m_slots{};
 };
 
@@ -280,16 +291,17 @@ MobyClass parse_moby_class(ByteView blob);
 // are lit per moby, moby_lighting.h); triangles carry the class texture slot
 // or -1 / -2 / -3.
 struct MobyMesh {
-    Mesh mesh;
+    Mesh mesh;                    // the plain mesh
     std::vector<MobySkin> skins;  // one per mesh vertex
 };
 
+// Builds the MobyMesh of `packets`, a LOD list of `moby`.
 MobyMesh moby_mesh(const MobyClass& moby, std::span<const MobyPacket> packets);
 
 // A level moby class: its core table entry and the parsed blob.
 struct LevelMobyClass {
-    CoreClassEntry entry;
-    MobyClass moby;
+    CoreClassEntry entry;  // its moby class table entry
+    MobyClass moby;        // the class read from its blob
 };
 
 // Every class of the moby class table with a blob (entries with offset 0 have

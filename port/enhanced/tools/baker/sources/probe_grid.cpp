@@ -19,21 +19,25 @@ ProbeGrid scene_probe_grid(
     const BakeSceneExport& scene, Float3 spacing, unsigned resolution, bool validate
 ) {
     // Allocation arithmetic requires a finite positive step on every axis.
-    for (float s : spacing) {
+    for (const float s : spacing) {
+        // Each step must be finite and positive.
         if (!std::isfinite(s) || s <= 0) {
             throw std::runtime_error("probe spacing must be positive");
         }
     }
 
     ProbeGrid grid;
+
     grid.spacing = spacing;
     grid.map_resolution = resolution;
     grid.scene_hash = scene.scene_hash;
     double cell_diagonal_squared = 0;
 
+    // Pad and align each axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         // One full cell of padding and cell-aligned extents.
         const float step = spacing[axis];
+
         grid.origin[axis] = std::floor(scene.bounds_min[axis] / step) * step - step;
         const double upper = std::ceil(scene.bounds_max[axis] / step) * step + step;
         const double count = std::ceil((upper - grid.origin[axis]) / step) + 1;
@@ -99,6 +103,7 @@ ProbeGrid bounded_probe_grid(
         }
 
         const float step = spacing[axis];
+
         grid.origin[axis] = std::floor(minimum[axis] / step) * step;
         const double end = std::ceil(maximum[axis] / step) * step;
         const double count = std::ceil((end - grid.origin[axis]) / step) + 1;
@@ -112,6 +117,7 @@ ProbeGrid bounded_probe_grid(
     }
 
     grid.validate();
+
     return grid;
 }
 
@@ -126,6 +132,7 @@ ProbeGrid lattice_probe_grid(
     constexpr float kMaximumCellIndex = 1'000'000;
     constexpr float kMaximumDimension = 65'536;
 
+    // Check each axis's cell range.
     for (std::size_t axis = 0; axis < spacing.size(); ++axis) {
         const float lower = cells[axis];
         const float upper = cells[axis + spacing.size()];
@@ -143,6 +150,7 @@ ProbeGrid lattice_probe_grid(
     }
 
     grid.validate();
+
     return grid;
 }
 

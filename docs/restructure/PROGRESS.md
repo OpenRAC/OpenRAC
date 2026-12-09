@@ -160,12 +160,12 @@ phase 3 package owns keeps its layout and comment changes only.
 | C-01 | common: `port/common/` |  | in progress | Lynder063 | |
 | C-02 | runtime: `port/runtime/` | C-01 | in progress | Lynder063 | |
 | C-03 | platform: `port/platform/` | C-02 | in progress | Lynder063 | |
-| C-04 | assets: `port/assets/` | C-03 | todo |  | |
-| C-05 | audio: `port/audio/` | C-04 | todo |  | |
-| C-06 | media: `port/media/` | C-05 | todo |  | |
-| C-07 | renderer: `port/renderer/` (with `gl/`, `vulkan/`, `world/`) | C-06 | todo |  | |
-| C-08 | scene: `port/scene/` | C-07 | todo |  | |
-| C-09 | enhanced: `port/enhanced/` (split) | C-08 | todo |  | |
+| C-04 | assets: `port/assets/` | C-03 | in progress | Lynder063 | |
+| C-05 | audio: `port/audio/` | C-04 | in progress | Lynder063 | |
+| C-06 | media: `port/media/` | C-05 | in progress | Lynder063 | |
+| C-07 | renderer: `port/renderer/` (with `gl/`, `vulkan/`, `world/`) | C-06 | in progress | Lynder063 | |
+| C-08 | scene: `port/scene/` | C-07 | in progress | Lynder063 | |
+| C-09 | enhanced: `port/enhanced/` (split) | C-08 | in progress | Lynder063 | |
 | C-10 | game/common: `port/game/common/` (split, each part after an announced freeze) | C-09 | todo |  | |
 | C-11 | game/<id>: `port/game/<id>/` (host C and C++) | C-10 | todo |  | |
 | C-12 | viewer: `port/viewer/` | C-11 | todo |  | |

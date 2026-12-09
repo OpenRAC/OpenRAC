@@ -606,9 +606,9 @@ void set_movie_playing(bool on) {
     }
 }
 
-void set_full_width_view() {
+void set_scene_crop(bool wanted) {
     if (g) {
-        g->full_width_view = true;
+        g->scene_crop_wanted = wanted;
     }
 }
 

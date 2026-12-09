@@ -47,6 +47,16 @@ static int format(char* out, size_t size, const char* f, ...) {
     return n;
 }
 
+static int sprint(gaddr buffer, const char* f, ...) {
+    va_list args;
+    int n;
+
+    va_start(args, f);
+    n = openrac_guest_vsprintf(buffer, f, args);
+    va_end(args);
+    return n;
+}
+
 int main(void) {
     char out[64];
 
@@ -80,6 +90,12 @@ int main(void) {
     /* The output is cut to the buffer and terminated. */
     CHECK(format(out, 5, "%s%s", 0x100, 0x100) == 4);
     CHECK(strcmp(out, "YesY") == 0);
+
+    /* sprintf: the text lands in the game's memory, terminated over what was there. */
+    memset(memory + 0x200, 'x', 16);
+    CHECK(sprint(0x200, "%s %d", 0x100, 7) == 5);
+    CHECK(strcmp((const char*)memory + 0x200, "Yes 7") == 0);
+    CHECK(memory[0x206] == 'x');
     free(memory);
     return 0;
 }

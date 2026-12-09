@@ -133,6 +133,42 @@ class ProgramIdentity(unittest.TestCase):
         self.assertEqual(front, {"func_0037D200"})
 
 
+class NtscLevelNames(unittest.TestCase):
+    """NTSC-U's level calls reach the functions its disc calls (release_rac3.py, release_carry_rac3.py)."""
+
+    def setUp(self):
+        port = Path(__file__).resolve().parents[2]
+        self.game = port / "game/rac3-ntsc"
+        self.table = json.loads((self.game / "release/release_names.json").read_text(encoding="utf-8"))
+
+    def test_pal_front_end_name_with_no_ntsc_level_copy_is_pals(self):
+        """func_0038CAD0 in NTSC-U's level C is PAL's (the disc calls func_00388398's copy)."""
+        units = self.table["units"]
+        self.assertEqual(units["src/us/levels/func_L01_00306658.c"]["func_0038CAD0"], "func_00388398")
+
+    def test_ntsc_front_end_name_with_a_level_copy_stays(self):
+        """func_0039BEC0 has an NTSC-U level copy, which the disc calls: the name stays NTSC-U's."""
+        units = self.table["units"]
+        self.assertEqual(units["src/us/levels/func_L01_0032A998.c"]["func_0039BEC0"], "func_0039BEC0")
+
+    def test_hand_pair_of_a_level_function_renames_it(self):
+        """release.json's level pairs reach the release table, not a func_PAL_ stub."""
+        self.assertEqual(self.table["names"]["func_L01_003303B8"], "func_L01_0032FE90")
+
+    def test_level_per_caller_spelling_is_renamed_and_kept(self):
+        """func_LNN_X_Y: X renamed to NTSC-U's, PAL's caller place kept, present when NTSC-U has X."""
+        names = mock.Mock(us_level_names={"func_L39_006ABFA8"})
+        self.assertFalse(carry.absent("func_L39_006ABFA8_006AE3D8", names))
+        self.assertTrue(carry.absent("func_L39_00000000_006AE3D8", names))
+        cfg = json.loads((self.game / "hostgen.json").read_text(encoding="utf-8"))
+        self.assertIn("func_L39_006ABFA8_006AE3D8", cfg["asm"]["signatures"])
+
+    def test_release_result_allow_rows_are_carried(self):
+        """release.json's own result_allow rows join PAL's in checks/result_allow.tsv."""
+        rows = (self.game / "checks/result_allow.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(any(r.startswith("func_L39_00519E98\tfunc_1488A8\t") for r in rows))
+
+
 class CarryEncoding(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -200,6 +236,32 @@ class CarryEncoding(unittest.TestCase):
         for path in self.release.rglob("*"):
             if path.is_file():
                 self.assertNotIn(b"\r\n", path.read_bytes(), str(path))
+
+    def test_stub_allow_rows_are_carried_in_ntsc_names(self):
+        (self.primary / "hostgen.json").write_text(json.dumps({"stub_allow": "checks/stub_allow.tsv"}),
+                                                   encoding="utf-8")
+        (self.primary / "checks/stub_allow.tsv").write_text(
+            "# " + self.note + "\nfunc_00100000\ta system call\n", encoding="utf-8")
+        with self.default_encoding("utf-8"):
+            self.assertEqual(carry.main(["--source", str(self.source)]), 0)
+        rows = (self.release / "checks/stub_allow.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertIn("func_00100004\ta system call", rows)
+        self.assertIn("# " + self.note, rows)
+        self.assertEqual(json.loads((self.release / "hostgen.json").read_text(encoding="utf-8"))["stub_allow"],
+                         "checks/stub_allow.tsv")
+
+    def test_a_release_that_turns_the_stub_guard_off_gets_no_table(self):
+        (self.primary / "hostgen.json").write_text(json.dumps({"stub_allow": "checks/stub_allow.tsv"}),
+                                                   encoding="utf-8")
+        (self.primary / "checks/stub_allow.tsv").write_text("func_00100000\ta system call\n", encoding="utf-8")
+        release = self.release / "release/release.json"
+        hand = json.loads(release.read_text(encoding="utf-8"))
+        hand["hostgen"] = {"stub_allow": None}
+        release.write_text(json.dumps(hand), encoding="utf-8")
+        with self.default_encoding("utf-8"):
+            self.assertEqual(carry.main(["--source", str(self.source)]), 0)
+        self.assertNotIn("stub_allow", json.loads((self.release / "hostgen.json").read_text(encoding="utf-8")))
+        self.assertFalse((self.release / "checks/stub_allow.tsv").exists())
 
     def test_check_reports_stale_utf8_output_without_rewriting_it(self):
         with self.default_encoding("utf-8"):

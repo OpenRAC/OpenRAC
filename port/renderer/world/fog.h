@@ -37,27 +37,29 @@ inline constexpr float kNear = 32.0f;
 // The view context's far plane (integer units).
 inline constexpr float kFar = 745472.0f;
 
+// The four fog values of the game's view context, with the fog colour, for one frame.
 struct WorldFog {
     std::array<std::uint8_t, 3> colour{0, 0, 0};  // FOGCOL, display bytes
     float near_dist = 0.0f;                       // integer units
-    float far_dist = 1.0f;
-    float near_intensity = 255.0f;  // F at near_dist (255 = no fog)
-    float far_intensity = 255.0f;   // F at far_dist
-    bool enabled = true;
+    float far_dist = 1.0f;                        // integer units
+    float near_intensity = 255.0f;                // F at near_dist (255 = no fog)
+    float far_intensity = 255.0f;                 // F at far_dist
+    bool enabled = true;                          // false: no fog this frame
 
     // UpdateViewContext's terms in f32, the EE's order: the Q numerator, the
     // w-lane slope per integer unit of depth and the offset.
     struct Terms {
-        float q_numerator;
-        float slope;
-        float offset;
+        float q_numerator;  // the Q numerator
+        float slope;        // w-lane slope per integer unit of depth
+        float offset;       // the line's offset
     };
 
-    Terms terms() const;
+    // Returns UpdateViewContext's terms for these values.
+    [[nodiscard]] Terms terms() const;
 
     // F for a depth in integer units, as the tfrag program computes it
     // (0..255, before the truncation).
-    float vertex_f(float depth_int) const;
+    [[nodiscard]] float vertex_f(float depth_int) const;
 };
 
 // The four floats the shaders read (WorldView.fog_params): slope, offset,

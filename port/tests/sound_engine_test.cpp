@@ -68,7 +68,13 @@ void render_ms(int ms) {
     openrac_sound_render(out.data(), out.size() / 2);
 }
 
-std::vector<std::uint8_t> make_test_bank() {
+// A bank of one sound with one grain of `grain_type` (24: a stop grain), its 32 bytes of data, and
+// the sample chunk `samples` (ADPCM frames).
+std::vector<std::uint8_t> make_test_bank(
+    std::uint32_t grain_type = 24,
+    const std::vector<std::uint8_t>& grain_data = std::vector<std::uint8_t>(32),
+    const std::vector<std::uint8_t>& samples = std::vector<std::uint8_t>(16)
+) {
     openrac::assets::ByteWriter block;
     block.put_bytes(std::vector<std::uint8_t>{'S', 'B', 'l', 'k'});
     block.put<std::uint32_t>(1);
@@ -85,20 +91,64 @@ std::vector<std::uint8_t> make_test_bank() {
     block.put<std::int8_t>(0);
     block.put<std::uint16_t>(0);
     block.put<std::uint32_t>(0);
-    block.put<std::uint32_t>(24);  // stop grain
+    block.put<std::uint32_t>(grain_type);
     block.put<std::int32_t>(0);
-    block.put_bytes(std::vector<std::uint8_t>(32));
+    block.put_bytes(grain_data);
 
     openrac::assets::ByteWriter file;
     const auto block_size = static_cast<std::uint32_t>(block.size());
+    const auto samples_size = static_cast<std::uint32_t>(samples.size());
 
-    for (const std::uint32_t word : {3u, 2u, 0x18u, block_size, 0x18u + block_size, 16u}) {
+    // The bank file's header: chunk count, then each chunk's offset and size.
+    for (const std::uint32_t word : {3u, 2u, 0x18u, block_size, 0x18u + block_size, samples_size}) {
         file.put(word);
     }
 
     file.put_bytes(block.bytes());
-    file.put_bytes(std::vector<std::uint8_t>(16));
+    file.put_bytes(samples);
     return file.bytes();
+}
+
+// A bank whose one sound is a loud tone flagged for the reverb (a tone grain, type 1).
+std::vector<std::uint8_t> make_reverb_test_bank() {
+    constexpr std::uint32_t kToneGrain = 1;
+    constexpr std::size_t kToneFrames = 200;  // 5,600 samples, about 117 ms
+    std::vector<std::uint8_t> tone(32);
+    tone[1] = 127;                              // volume
+    tone[2] = static_cast<std::uint8_t>(-60);   // a sample at the console's rate
+    tone[7] = 127;                              // the highest note it maps
+    tone[10] = 0x0f;                            // ADSR 1: fastest attack, full sustain
+    tone[13] = 0x1f;                            // ADSR 2: a long sustain
+    tone[14] = openrac::assets::kToneToReverb;  // flags
+    std::vector<std::uint8_t> samples(kToneFrames * 16, 0x4c);
+
+    // Each frame: shift 0 and filter 0, no flags; the last one ends the sample.
+    for (std::size_t f = 0; f < kToneFrames; ++f) {
+        samples[f * 16] = 0;
+        samples[f * 16 + 1] = f + 1 == kToneFrames ? 1 : 0;
+    }
+
+    return make_test_bank(kToneGrain, tone, samples);
+}
+
+// The sum of the absolute samples of `ms` milliseconds of output.
+std::uint64_t render_energy_ms(int ms) {
+    std::vector<std::int16_t> out(static_cast<std::size_t>(kRate / 1000 * ms) * 2);
+    openrac_sound_render(out.data(), out.size() / 2);
+    std::uint64_t sum = 0;
+
+    // Every sample of both channels counts.
+    for (const std::int16_t s : out) {
+        sum += static_cast<std::uint64_t>(std::abs(static_cast<int>(s)));
+    }
+
+    return sum;
+}
+
+// snd_SetReverbEx as the game's batch carries it (core, type, depth, delay, feedback).
+void send_reverb(std::int32_t type, std::int32_t depth) {
+    const std::int32_t words[5] = {2, type, depth, 0, 0};  // core 2: both cores
+    openrac_sound_command(OPENRAC_SND_SET_REVERB_EX, words, sizeof words);
 }
 
 }  // namespace
@@ -420,6 +470,34 @@ int main() {
     CHECK(after != 0);
     CHECK(!openrac_stream_buffered(after));
     openrac_stream_stop(0);
+
+    // The reverb RAC1 asks for through its batch (snd_SetReverbEx): without it, a tone flagged
+    // for the reverb leaves nothing once it ends; with it, its tail is still heard.
+    {
+        const auto reverb_file = make_reverb_test_bank();
+        const std::uint32_t reverb_bank =
+            openrac_sound_load_bank(reverb_file.data(), reverb_file.size());
+        CHECK(reverb_bank != 0);
+        constexpr int kStudioC = 4;
+        constexpr int kFullDepth = 0x7fff;
+        constexpr int kToneMs = 200;  // longer than the tone
+        constexpr int kTailMs = 100;
+
+        send_reverb(0, 0);
+        CHECK(openrac_sound_play(reverb_bank, 0, 0x400, -1, 0, 0) != 0);
+        const std::uint64_t dry = render_energy_ms(kToneMs);
+        const std::uint64_t dry_tail = render_energy_ms(kTailMs);
+        CHECK(dry > 0);
+        CHECK(dry_tail == 0);
+
+        send_reverb(kStudioC, kFullDepth);
+        CHECK(openrac_sound_play(reverb_bank, 0, 0x400, -1, 0, 0) != 0);
+        render_energy_ms(kToneMs);
+        CHECK(render_energy_ms(kTailMs) > 0);
+
+        send_reverb(0, 0);
+        openrac_sound_unload_bank(reverb_bank);
+    }
 
     std::error_code ignored;
     std::filesystem::remove_all(disc_folder, ignored);

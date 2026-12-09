@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned native shader bytecode and the SDK's synchronous shader-lookup bridge.
+
 #pragma once
 #include <map>
 #include <memory>
@@ -25,6 +26,7 @@ public:
     // Copies a stable shader view; false for a permutation outside the prepared contract.
     [[nodiscard]] bool find(unsigned pass, unsigned permutation, FfxShaderBlob& out) const;
 
+    // Returns true when the SDK picked a half-precision pipeline.
     [[nodiscard]] bool float16_selected() const { return m_selected_float16; }
 
     // Makes this owner available only during synchronous SDK context creation on the render thread.

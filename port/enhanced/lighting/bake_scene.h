@@ -2,24 +2,27 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Embree acceleration shared by the offline level bake.
+
 #pragma once
 #include "enhanced/lighting/bake.h"
 
 #include <embree4/rtcore.h>
 
 namespace openrac::lighting::bake_detail {
+// How to build a bake scene.
 struct SceneOptions {
-    std::uint32_t threads = 0;
-    BakeThreadPool* pool = nullptr;
-    EmissionAverageCache* emission_cache = nullptr;
-    bool prepare_emission_averages = true;
-    bool prepare_nearby_mesh_lights = false;
-    bool high_build_quality = false;
+    std::uint32_t threads = 0;                       // Build threads; 0 for every CPU thread.
+    BakeThreadPool* pool = nullptr;                  // Borrowed worker pool, or null.
+    EmissionAverageCache* emission_cache = nullptr;  // Borrowed emission cache, or null.
+    bool prepare_emission_averages = true;           // True to average textured emission now.
+    bool prepare_nearby_mesh_lights = false;         // True to bin mesh lights by position.
+    bool high_build_quality = false;                 // True for the slower, better Embree build.
 };
 
 // Build identical query intervals for closest-hit and occlusion traversal.
 inline RTCRay make_ray(Float3 origin, Float3 direction, float near, float far) {
     RTCRay ray{};
+
     ray.org_x = origin[0];
     ray.org_y = origin[1];
     ray.org_z = origin[2];
@@ -29,6 +32,7 @@ inline RTCRay make_ray(Float3 origin, Float3 direction, float near, float far) {
     ray.tnear = near;
     ray.tfar = far;
     ray.mask = 0xFFFFFFFFu;
+
     return ray;
 }
 
@@ -51,20 +55,24 @@ struct Scene {
     std::vector<Emitter> emitters;  // Stable source order for deterministic sampling.
     double emission_weight = 0;     // Total weight of the emitter distribution.
 
+    // A grid cell of mesh emitters, for picking nearby lights.
     struct EmitterCell {
+        // One emitter in the cell.
         struct Entry {
-            std::size_t emitter;
-            double cumulative;
+            std::size_t emitter;  // Index into `emitters`.
+            double cumulative;    // Running weight in the cell.
         };
 
+        // Cell coordinates.
         std::array<int, 3> key;
-        Float3 center;
-        std::vector<Entry> entries;
+        Float3 center;               // Cell centre.
+        std::vector<Entry> entries;  // Its emitters.
     };
 
-    std::vector<EmitterCell> emitter_cells;
-    std::vector<std::size_t> cell_by_mesh_emitter;
-    double mesh_emission_weight = 0;
+    std::vector<EmitterCell> emitter_cells;         // Every cell.
+    std::vector<std::size_t> cell_by_mesh_emitter;  // Cell of each mesh emitter.
+    double mesh_emission_weight = 0;                // Total weight of the mesh emitters.
+    // Bins the mesh emitters into `emitter_cells`.
     void prepare_emitter_cells();
     // Separate geometry keeps opaque hits out of the alpha callback.
     // Transport resolves local primitive IDs only when it needs material data.
@@ -111,22 +119,25 @@ struct Scene {
     void check_error() const;
 
     // Resolve a local Embree hit to its original material and geometry.
-    const BakeTriangle& triangle(const RTCHit& hit) const {
+    [[nodiscard]] const BakeTriangle& triangle(const RTCHit& hit) const {
         return input.triangles[triangle_ids[hit.geomID][hit.primID]];
     }
 
     // Return the nearest accepted two-sided surface hit.
-    RTCRayHit trace(Float3 origin, Float3 direction, float near, float far) const {
+    [[nodiscard]] RTCRayHit trace(Float3 origin, Float3 direction, float near, float far) const {
         RTCRayHit hit{};
+
         hit.ray = make_ray(origin, direction, near, far);
         hit.hit.geomID = RTC_INVALID_GEOMETRY_ID;
         rtcIntersect1(handle, &hit);
+
         return hit;
     }
 
     // Test visibility without resolving the closest blocker or its material.
-    bool occluded(Float3 origin, Float3 direction, float near, float far) const {
+    [[nodiscard]] bool occluded(Float3 origin, Float3 direction, float near, float far) const {
         auto ray = make_ray(origin, direction, near, far);
+
         rtcOccluded1(handle, &ray);
         return ray.tfar < 0;  // Embree marks an accepted occlusion with negative tfar.
     }

@@ -26,27 +26,29 @@
 #include "renderer/gl/gl.h"
 
 namespace openrac::renderer::shader_variants {
+// The variant tracker of one GL context (shader_variants.h).
 class Context;
-}
+}  // namespace openrac::renderer::shader_variants
 
 namespace openrac::renderer::program_cache {
 
 // The key of a program made of these final stage sources (as handed to glShaderSource).
 struct Key {
-    std::uint64_t name = 0;   // names the file
-    std::uint64_t check = 0;  // a second hash, compared on loading
+    std::uint64_t name = 0;   // Names the file.
+    std::uint64_t check = 0;  // A second hash, compared on loading.
 };
 
+// Returns the key of the program linked from `vertex` and `fragment`.
 Key key(std::string_view vertex, std::string_view fragment);
 
 // True when programs are kept: a GL context with binary formats, and the cache not turned off.
 bool enabled();
 
-// A new program loaded from the binary kept under `key` and linked; 0 when there is none, or the
-// driver refused it (which forgets it).
+// Returns a new program loaded from the binary kept under `key` and linked; 0 when there is none,
+// or the driver refused it (which forgets it).
 gl::GLuint load(const Key& key);
 
-// Before glLinkProgram: asks the driver to keep the program's binary retrievable.
+// Asks the driver to keep the program's binary retrievable. Call it before glLinkProgram.
 void prepare(gl::GLuint program);
 
 // Keeps linked `program`'s binary under `key`, in memory and in its file.
@@ -54,11 +56,12 @@ void store(const Key& key, gl::GLuint program);
 
 // What load() and store() did since the start (the tests, and the log at the first level).
 struct Counts {
-    int loaded = 0;    // programs made from a binary
-    int compiled = 0;  // binaries kept after a compile
-    int refused = 0;   // binaries the driver did not take
+    int loaded = 0;    // Programs made from a binary.
+    int compiled = 0;  // Binaries kept after a compile.
+    int refused = 0;   // Binaries the driver did not take.
 };
 
+// Returns the counts since the start or the last reset().
 Counts counts();
 
 // Forgets the binaries kept in memory and the driver they belong to, and reads the environment

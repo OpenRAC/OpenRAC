@@ -29,12 +29,13 @@ struct AdGif {
     // shrubs: the block's GS-packet slot).
     std::array<u8, 7> pad{};
 
-    u64 value() const {
+    // Returns the 64-bit register value the two data words make.
+    [[nodiscard]] u64 value() const {
         return static_cast<u64>(static_cast<u32>(data_hi)) << 32 | static_cast<u32>(data_lo);
     }
 
     // The w lane (bytes 0x0c..0x10) as a signed word.
-    s32 w_lane() const {
+    [[nodiscard]] s32 w_lane() const {
         return static_cast<s32>(
             u32{pad[3]} | u32{pad[4]} << 8 | u32{pad[5]} << 16 | u32{pad[6]} << 24
         );
@@ -51,6 +52,7 @@ enum class GsWrap : u8 {
     RegionRepeat,
 };
 
+// Returns the wrap mode in the low two bits of `bits` (a WMS or WMT field).
 inline GsWrap gs_wrap(u64 bits) {
     return static_cast<GsWrap>(bits & 3);
 }
@@ -65,8 +67,12 @@ enum class GsFilter : u8 {
     LinearMipmapLinear,
 };
 
+// Returns the filter in the low three bits of `bits` (an MMAG or MMIN field). The values 6 and 7
+// are not filters the GS names; they read as LinearMipmapLinear.
 inline GsFilter gs_filter(u64 bits) {
     const u64 v = bits & 7;
+
+    // 6 and 7 are past the last filter, so they take the last one.
     return static_cast<GsFilter>(v > 5 ? 5 : v);
 }
 
@@ -74,6 +80,7 @@ inline GsFilter gs_filter(u64 bits) {
 // 0x1f97a0); used for the TW / TH fields.
 inline s64 ee_log2(s32 x) {
     const u32 v = x >= 0 ? static_cast<u32>(x) : ~static_cast<u32>(x);
+
     return 30 - (static_cast<s64>(std::countl_zero(v)) - 1);
 }
 

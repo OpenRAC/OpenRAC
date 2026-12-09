@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shared bounded source-image reads and declarative table operations for water_source.h.
+
 #pragma once
 
 #include <initializer_list>

@@ -21,6 +21,7 @@ extern "C" {
 enum {
     OPENRAC_SND_PLAY_VOL_PAN_PMPB = 0x11,
     OPENRAC_SND_SET_SOUND_PARAMS = 0x21,
+    OPENRAC_SND_SET_REVERB_EX = 0x50,
 };
 
 /* A bank file in host memory, or read from the disc image at sector + offset. */

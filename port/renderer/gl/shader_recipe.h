@@ -11,9 +11,10 @@
 namespace openrac::renderer {
 // An owned source assembly request, with native Vulkan and raw-GLSL paths marked explicitly.
 struct ShaderRecipe {
+    // The diagnostic name, the graphics or compute sources, and a native recipe's definitions.
     std::string name, vertex, fragment, compute, definitions;
-    bool native = false;
-    bool raw = false;  // Internal Vulkan shaders bypass Shader's enhanced preamble.
+    bool native = false;  // True for a native Vulkan source with its own bindings.
+    bool raw = false;     // Internal Vulkan shaders bypass Shader's enhanced preamble.
 };
 
 // Appends source requests in a stable order shared by production assembly and package tests.
@@ -44,8 +45,12 @@ struct ShaderRecipes {
 
 // Appends the renderer, scene, enhanced and native families without creating a graphics context.
 void renderer_shader_recipes(ShaderRecipes& recipes, bool enhanced);
+// Appends the scene renderers' recipes, for enhanced or plain rendering by `enhanced`.
 void scene_shader_recipes(ShaderRecipes& recipes, bool enhanced);
+// Appends the enhanced renderer's recipes.
 void enhanced_shader_recipes(ShaderRecipes& recipes);
+// Appends the native Vulkan recipes.
 void native_shader_recipes(ShaderRecipes& recipes);
+// Appends the FSR recipes.
 void fsr_shader_recipes(ShaderRecipes& recipes);
 }  // namespace openrac::renderer

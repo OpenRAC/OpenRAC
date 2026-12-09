@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The 8-bit image decode that image.h declares: each index looked up in the CSM1 palette.
 
 #include "assets/image.h"
 
@@ -24,16 +26,19 @@ RgbaImage decode_indexed8(ByteView indices, u32 width, u32 height, ByteView clut
 
     // Resolve the palette's CSM1 order once, so the pixel loop is a plain lookup.
     for (u32 i = 0; i < 256; ++i) {
-        const u8* e = clut.data() + clut_index(i) * 4;
+        const u8* e = clut.data() + (static_cast<std::size_t>(clut_index(i)) * 4);
+
         palette[i] = {e[0], e[1], e[2], alpha == GsAlpha::Scaled ? scale_alpha(e[3]) : e[3]};
     }
 
     RgbaImage image{width, height, {}};
+
     image.rgba.reserve(n * 4);
 
     // Expand each index into its RGBA pixel.
     for (std::size_t p = 0; p < n; ++p) {
         const auto& c = palette[indices.data()[p]];
+
         image.rgba.insert(image.rgba.end(), c.begin(), c.end());
     }
 

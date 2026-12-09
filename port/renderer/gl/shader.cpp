@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The GLSL program's code (shader.h): the desktop source rewritten as GLSL ES 3.20 on an ES
+// context, the stages started compiling before the link (GL can compile them in parallel), the
+// compiler's diagnostics logged on failure, and the program cache asked first.
 
 #include "renderer/gl/shader.h"
 
@@ -26,6 +30,7 @@ using namespace openrac::gl;
 
 namespace {
 
+// The texture units a program's tex_T<n> samplers are bound to, tex_T0 to tex_T7.
 constexpr int kSamplerUnits = 8;
 
 }  // namespace
@@ -34,17 +39,24 @@ std::string es_source(std::string_view source, bool noperspective, bool clip_dis
     // The version line, and the first line after it that is not a comment, are where the ES
     // preamble goes; a source without "#version 410 core" first is given as it is.
     constexpr std::string_view kDesktop = "#version 410 core";
+
+    // Only a desktop 4.1 source has a known translation to ES.
     if (source.substr(0, kDesktop.size()) != kDesktop) {
         return std::string(source);
     }
+
     std::string body(source.substr(kDesktop.size()));
+
     const auto replace_all = [&body](std::string_view from, std::string_view to) {
+        // Every occurrence is replaced, searching on past each replacement.
         for (std::size_t at = body.find(from); at != std::string::npos;
              at = body.find(from, at + to.size())) {
             body.replace(at, from.size(), to);
         }
     };
     std::string out = "#version 320 es\n";
+
+    // With the extension the qualifier stays; without it the qualifier is dropped.
     if (noperspective) {
         out += "#extension GL_NV_shader_noperspective_interpolation : require\n";
     } else {
@@ -52,7 +64,10 @@ std::string es_source(std::string_view source, bool noperspective, bool clip_dis
         // large triangle seen at an angle, and nothing else.
         replace_all("noperspective ", "");
     }
+
+    // Only a source that writes clip distances needs either form.
     if (body.find("gl_ClipDistance") != std::string::npos) {
+        // With the extension the distances are real; without it they go to a dummy array.
         if (clip_distance) {
             out += "#extension GL_EXT_clip_cull_distance : require\n";
         } else {
@@ -62,6 +77,7 @@ std::string es_source(std::string_view source, bool noperspective, bool clip_dis
             out += "float openrac_clip_distance[8];\n";
         }
     }
+
     // ES has no default precision for floats in a fragment shader or for the sampler types beyond
     // sampler2D and samplerCube; the desktop's is high everywhere.
     out += "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
@@ -72,16 +88,19 @@ std::string es_source(std::string_view source, bool noperspective, bool clip_dis
     // Keep the source's own line numbers in compiler logs.
     out += "#line 1\n";
     out += body;
+
     return out;
 }
 
 namespace {
 
-// The source handed to the driver for a stage written for the desktop's GL: in ES's words on an ES
-// context, with the enhanced rendering's switch, and the precision aliases.
+// Returns the source handed to the driver for a stage written for the desktop's GL: in ES's words
+// on an ES context, with the enhanced rendering's switch, and the precision aliases.
 std::string stage_source(std::string_view desktop_source) {
     std::string translated;
     std::string_view source = desktop_source;
+
+    // An ES context takes the source in ES's words first.
     if (is_es()) {
         translated = es_source(
             desktop_source,
@@ -90,54 +109,153 @@ std::string stage_source(std::string_view desktop_source) {
         );
         source = translated;
     }
+
     // Give shader stages the same single opt-in as the C++ resource gates.
     if (enhanced_rendering_available()) {
         translated = shader_enhanced_source(source, true);
         source = translated;
     }
+
     // Desktop GL and ES retain the same arithmetic sources with ordinary FP32 aliases.
     if (!is_vulkan()) {
         return renderer::shader_precision_source(source, false);
     }
+
     return std::string(source);
 }
 
+// A shader object made for one stage, and which stage it is.
 struct ShaderStage {
-    GLuint object;
-    GLenum type;
+    GLuint object;  // The shader object.
+    GLenum type;    // GL_VERTEX_SHADER, GL_FRAGMENT_SHADER or GL_COMPUTE_SHADER.
 };
 
-// GL can compile stages in parallel before linking. Vulkan parses them during program linking.
+// Makes a shader object of `type` from `source`, and starts its compile on GL. GL can compile
+// stages in parallel before linking. Vulkan parses them during program linking.
 ShaderStage create_stage(GLenum type, const std::string& source) {
     const GLuint shader = glCreateShader(type);
     const GLchar* text = source.data();
     const auto length = static_cast<GLint>(source.size());
+
     glShaderSource(shader, 1, &text, &length);
+
+    // On Vulkan the source goes on as it is; GL and ES get the FP32 aliases here.
     if (!is_vulkan()) {
         glCompileShader(shader);
     }
+
     return {shader, type};
+}
+
+// The name a compile error gives the stage of `type`.
+const char* stage_label(GLenum type) {
+    // Vertex and fragment by name; anything else is the compute stage.
+    if (type == GL_VERTEX_SHADER) {
+        return "vertex shader";
+    }
+
+    return type == GL_FRAGMENT_SHADER ? "fragment shader" : "compute shader";
 }
 
 // Waits for the stage and reports its compiler diagnostics on failure.
 bool check_stage(ShaderStage stage, std::string_view name, std::string& error) {
     GLint ok = 0;
+
     glGetShaderiv(stage.object, GL_COMPILE_STATUS, &ok);
+
+    // A stage that compiled has nothing to report.
     if (ok != 0) {
         return true;
     }
 
     GLint size = 0;
+
     glGetShaderiv(stage.object, GL_INFO_LOG_LENGTH, &size);
     std::string log(static_cast<std::size_t>(std::max(size, 1)), '\0');
+
     glGetShaderInfoLog(stage.object, size, nullptr, log.data());
-    const char* label = stage.type == GL_VERTEX_SHADER     ? "vertex shader"
-                        : stage.type == GL_FRAGMENT_SHADER ? "fragment shader"
-                                                           : "compute shader";
-    error = std::format("{}: {}: {}", name, label, log);
+    error = std::format("{}: {}: {}", name, stage_label(stage.type), log);
+
     return false;
 }
 
+// Deletes the stages' shader objects when it goes out of scope, on every way out of
+// build_stages, once linking has used them.
+class StageRelease {
+public:
+    explicit StageRelease(std::span<const ShaderStage> stages) : m_stages(stages) {}
+
+    StageRelease(const StageRelease&) = delete;
+    StageRelease& operator=(const StageRelease&) = delete;
+    StageRelease(StageRelease&&) = delete;
+    StageRelease& operator=(StageRelease&&) = delete;
+
+    // Deletes each stage's shader object.
+    ~StageRelease() {
+        // Every stage, whether it compiled or not.
+        for (const auto& stage : m_stages) {
+            glDeleteShader(stage.object);
+        }
+    }
+
+private:
+    std::span<const ShaderStage> m_stages;  // The stages to delete.
+};
+
+// Logs the diagnosis a substituted Vulkan program keeps after linking successfully (a missing
+// variant).
+void log_vulkan_diagnostic(GLuint program, std::string_view name) {
+    GLint size = 0;
+
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
+
+    // A log of one byte holds only its terminator, so there is nothing to print.
+    if (size > 1) {
+        std::string diagnostic(static_cast<std::size_t>(size), '\0');
+        GLsizei length = 0;
+
+        glGetProgramInfoLog(program, size, &length, diagnostic.data());
+        diagnostic.resize(static_cast<std::size_t>(std::max(length, 0)));
+        log::error("{}: {}", name, diagnostic);
+    }
+}
+
+// Frees a program whose link failed and puts the driver's log, labelled `step`, in `error`. On
+// Vulkan, where a link failure stands for a source that did not parse, compiles each stage now to
+// put the first failing stage's own diagnostics there instead.
+void report_link_failure(
+    GLuint program,
+    std::string_view name,
+    std::string_view step,
+    std::span<const ShaderStage> stages,
+    std::string& error
+) {
+    GLint size = 0;
+
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
+    std::string log(static_cast<std::size_t>(std::max(size, 1)), '\0');
+
+    glGetProgramInfoLog(program, size, nullptr, log.data());
+    glDeleteProgram(program);
+    error = std::format("{}: {}: {}", name, step, log);
+
+    // GL already checked each stage before linking.
+    if (!is_vulkan()) {
+        return;
+    }
+
+    // Compile each stage now to find the one that fails.
+    for (const auto& stage : stages) {
+        glCompileShader(stage.object);
+
+        // The first stage that fails has its own diagnostics in `error`.
+        if (!check_stage(stage, name, error)) {
+            break;
+        }
+    }
+}
+
+// Links `stages` into a program and returns it, or 0 with the error (labelled `step`) in `error`.
 // Owns these stages until compilation and linking have finished.
 GLuint build_stages(
     std::string_view name,
@@ -145,25 +263,21 @@ GLuint build_stages(
     std::span<const ShaderStage> stages,
     std::string& error
 ) {
-    struct ReleaseStages {
-        std::span<const ShaderStage> stages;
-
-        ~ReleaseStages() {
-            for (const auto& stage : stages) {
-                glDeleteShader(stage.object);
-            }
-        }
-    } release{stages};
-
+    const StageRelease release{stages};
     const bool vulkan = is_vulkan();
+
+    // On GL each stage is checked first, so a compile error names its stage.
     if (!vulkan && !std::ranges::all_of(stages, [&](auto stage) {
             return check_stage(stage, name, error);
         })) {
         return 0;
     }
+
     const GLuint program = glCreateProgram();
+
     program_cache::prepare(program);
 
+    // Every stage goes into the one program.
     for (const auto& stage : stages) {
         glAttachShader(program, stage.object);
     }
@@ -171,40 +285,21 @@ GLuint build_stages(
     glLinkProgram(program);
 
     GLint ok = 0;
+
     glGetProgramiv(program, GL_LINK_STATUS, &ok);
 
     // A substituted Vulkan program links successfully but retains its missing-variant diagnosis.
     if (vulkan && ok != 0) {
-        GLint size = 0;
-        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
-        if (size > 1) {
-            std::string diagnostic(static_cast<std::size_t>(size), '\0');
-            GLsizei length = 0;
-            glGetProgramInfoLog(program, size, &length, diagnostic.data());
-            diagnostic.resize(static_cast<std::size_t>(std::max(length, 0)));
-            log::error("{}: {}", name, diagnostic);
-        }
+        log_vulkan_diagnostic(program, name);
     }
 
+    // A failed link frees the program and puts the driver's log in `error`.
     if (ok == 0) {
-        GLint size = 0;
-        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &size);
-        std::string log(static_cast<std::size_t>(std::max(size, 1)), '\0');
-        glGetProgramInfoLog(program, size, nullptr, log.data());
-        glDeleteProgram(program);
-        error = std::format("{}: {}: {}", name, step, log);
-        // Recover the stage-specific error when a Vulkan link failed to parse its source.
-        if (vulkan) {
-            for (const auto& stage : stages) {
-                glCompileShader(stage.object);
-                if (!check_stage(stage, name, error)) {
-                    break;
-                }
-            }
-        }
+        report_link_failure(program, name, step, stages, error);
+        return 0;
     }
 
-    return ok != 0 ? program : 0;
+    return program;
 }
 
 // Compiles and links a graphics program from final stage sources, or returns 0 with an error.
@@ -223,6 +318,7 @@ GLuint compile_program(
 std::vector<std::string> feature_modes(const std::string& vertex, const std::string& fragment) {
     std::vector<std::string> modes;
 
+    // GL and ES read the modes from the sources' markers here.
     if (!is_vulkan()) {
         shader_modes::append_names(vertex, modes);
         shader_modes::append_names(fragment, modes);
@@ -244,6 +340,7 @@ GLuint cached_program(const program_cache::Key& key, Link link, std::string& err
     if (program == 0) {
         program = link(error);
 
+        // The linker's error is already in `error`.
         if (program == 0) {
             return 0;
         }
@@ -252,6 +349,7 @@ GLuint cached_program(const program_cache::Key& key, Link link, std::string& err
     }
 
     gl_warmup::note_program(program, key);
+
     return program;
 }
 
@@ -291,6 +389,7 @@ std::string compute_source(std::string_view source) {
 // Links one native compute executable from final, already specialised stage source.
 GLuint compile_compute(std::string_view name, const std::string& source, std::string& error) {
     const auto stage = create_stage(GL_COMPUTE_SHADER, source);
+
     return build_stages(name, "compute link", std::span(&stage, 1), error);
 }
 
@@ -314,10 +413,12 @@ shader_variants::Compiler compute_variants(
 void initialise_samplers(GLuint program) {
     glUseProgram(program);
 
+    // Each sampler tex_T<n> reads texture unit n.
     for (int unit = 0; unit < kSamplerUnits; ++unit) {
         const std::string sampler = std::format("tex_T{}", unit);
         const GLint location = glGetUniformLocation(program, sampler.c_str());
 
+        // A sampler the program does not declare has no location to set.
         if (location >= 0) {
             glUniform1i(location, unit);
         }
@@ -330,21 +431,22 @@ void initialise_samplers(GLuint program) {
 
 }  // namespace
 
-Shader::~Shader() {
-    // The program belongs to a context that may be gone by now; release()
-    // frees it while the context is current.
-}
+// The program belongs to a context that may be gone by now; release() frees it while the context
+// is current.
+Shader::~Shader() = default;
 
 Shader::Shader(Shader&& other) noexcept
     : m_program(std::exchange(other.m_program, 0)),
       m_locations(std::move(other.m_locations)) {}
 
 Shader& Shader::operator=(Shader&& other) noexcept {
+    // Moving into itself leaves the shader as it is.
     if (this != &other) {
         m_program = std::exchange(other.m_program, 0);
         m_locations = std::move(other.m_locations);
         other.m_locations.clear();
     }
+
     return *this;
 }
 
@@ -352,6 +454,7 @@ bool Shader::build(
     std::string_view name, std::string_view vertex, std::string_view fragment, std::string& error
 ) {
     const std::string assembled = shader_fragment_source(fragment, enhanced_rendering_available());
+
     fragment = assembled;
     // The same sources as a program built before (this run, or an earlier one): the driver's
     // binary of it, without a compile (renderer/gl/program_cache.h).
@@ -379,6 +482,7 @@ bool Shader::build(
     }
 
     initialise_samplers(m_program);
+
     return true;
 }
 
@@ -410,19 +514,26 @@ void Shader::use() const {
 
 int Shader::uniform(const char* name) const {
     const auto found = m_locations.find(name);
+
+    // A cached location counts only if the name at that address is still the same.
     if (found != m_locations.end() && found->second.name == name) {
         return found->second.location;
     }
+
     const int location = glGetUniformLocation(m_program, name);
+
     m_locations[name] = Location{name, location};
+
     return location;
 }
 
 void Shader::release() {
+    // Only a built program has anything to delete.
     if (m_program != 0) {
         glDeleteProgram(m_program);
         m_program = 0;
     }
+
     m_locations.clear();
 }
 

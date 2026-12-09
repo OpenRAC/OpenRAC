@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Geometry for every loaded reflection capture, independent of the active per-pixel blend.
+
 #pragma once
 #include "enhanced/lighting/environment.h"
 #include "enhanced/viewer/debug_lines.h"

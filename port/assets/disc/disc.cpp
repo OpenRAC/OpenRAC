@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <map>
+#include <optional>
 
 #include "assets/disc/boot.h"
 
@@ -37,13 +39,124 @@ std::vector<std::pair<std::string, ByteRange>> data_members(const LevelDataHeade
     }
 
     m.emplace_back("core_data", dh.core_data);
+
     return m;
+}
+
+// Returns the files of the data container's members, which starts at byte `data_at` and is
+// `data_length` bytes long, under `dir`. Throws when a member runs past the container.
+std::vector<DiscFile> data_member_files(
+    const std::string& dir, u32 id, const LevelDataHeader& dh, u64 data_at, u64 data_length
+) {
+    std::vector<DiscFile> out;
+
+    // Check every range the data header names.
+    for (const auto& [name, r] : data_members(dh)) {
+        // Ranges that are not present are skipped.
+        if (!r.present()) {
+            continue;
+        }
+
+        // A range must stay inside the data container.
+        if (static_cast<u64>(r.offset) + static_cast<u64>(r.size) > data_length) {
+            fail("level {}: {} runs past the data container", id, name);
+        }
+
+        out.push_back(
+            {std::format("{}/{}.bin", dir, name),
+             data_at + static_cast<u64>(r.offset),
+             static_cast<u64>(r.size)}
+        );
+    }
+
+    return out;
+}
+
+// Returns the files of the sector ranges level `id`'s header `h` names (gameplay and occlusion),
+// under `dir`. Throws when a range is negative.
+std::vector<DiscFile> sector_range_files(const std::string& dir, u32 id, const LevelHeader& h) {
+    const std::pair<std::string_view, SectorRange> ranges[] = {
+        {"gameplay_ntsc", h.gameplay_ntsc},
+        {"gameplay_pal", h.gameplay_pal},
+        {"occlusion", h.occlusion},
+    };
+    std::vector<DiscFile> out;
+
+    // Check every range the level names.
+    for (const auto& [name, r] : ranges) {
+        // Empty ranges are skipped.
+        if (r.empty()) {
+            continue;
+        }
+
+        // Negative values would wrap when cast to unsigned.
+        if (r.offset < 0 || r.size < 0) {
+            fail("level {}: negative {} range", id, name);
+        }
+
+        out.push_back(
+            {std::format("{}/{}.bin", dir, name),
+             static_cast<u64>(r.offset) * kSector,
+             static_cast<u64>(r.size) * kSector}
+        );
+    }
+
+    return out;
+}
+
+// Returns entry `i` of the sector field `f` in the table of contents `b`, named `base`, its size
+// from `probe`; nothing when the entry is absent. Throws when its sector is negative.
+template <typename Probe>
+std::optional<StreamLump> global_sector_entry(
+    ByteView b, const GlobalField& f, u32 i, const std::string& base, const Probe& probe
+) {
+    const s32 off = b.s32_at(f.offset + i * 4);
+
+    // A zero sector means the entry is absent.
+    if (off == 0) {
+        return std::nullopt;
+    }
+
+    // A negative sector is a damaged table.
+    if (off < 0) {
+        fail("table of contents: negative sector for global {}", base);
+    }
+
+    const u32 sector = static_cast<u32>(off);
+
+    return StreamLump{base, sector, probe(sector)};
+}
+
+// Returns entry `i` of the range field `f` in the table of contents `b`, named `base`; nothing
+// when the entry is absent. A zero start with a size is kept, as a lump at sector 0. Throws when
+// the range is negative.
+std::optional<StreamLump> global_range_entry(
+    ByteView b, const GlobalField& f, u32 i, const std::string& base
+) {
+    const s32 off = b.s32_at(f.offset + i * 8);
+    const s32 size = b.s32_at(f.offset + i * 8 + 4);
+
+    // A zero start and size means the entry is absent.
+    if (off == 0 && size == 0) {
+        return std::nullopt;
+    }
+
+    // Negative values would wrap when cast to unsigned.
+    if (off < 0 || size < 0) {
+        fail("table of contents: negative range for global {}", base);
+    }
+
+    const u64 bytes = f.kind == FieldKind::SectorRange ? static_cast<u64>(size) * kSector
+                                                       : static_cast<u64>(size);
+
+    return StreamLump{base, static_cast<u32>(off), bytes};
 }
 
 }  // namespace
 
 std::vector<std::pair<std::string, ByteView>> LevelFiles::files() const {
     std::vector<std::pair<std::string, ByteView>> out;
+
     out.emplace_back("level_header.bin", ByteView(level_header));
     auto add = [&](std::string name, const std::optional<std::vector<u8>>& m) {
         // Optional lumps are listed only when the level has them.
@@ -66,6 +179,7 @@ std::vector<std::pair<std::string, ByteView>> LevelFiles::files() const {
     add("gameplay_ntsc.bin", gameplay_ntsc);
     add("gameplay_pal.bin", gameplay_pal);
     add("occlusion.bin", occlusion);
+
     return out;
 }
 
@@ -115,12 +229,14 @@ Disc::Disc(IsoImage iso, const DiscLayout& layout) : m_iso(std::move(iso)), m_la
 
     // Read the header of each level the table lists.
     for (std::size_t i = 0; i < sectors.size(); ++i) {
+        const std::optional<u32>& slot = sectors[i];
+
         // An empty slot has no level.
-        if (!sectors[i]) {
+        if (!slot) {
             continue;
         }
 
-        const u32 sector = *sectors[i];
+        const u32 sector = *slot;
 
         // A level whose header would lie past the end of the image is not on this disc.
         if (u64{sector} + 5 > m_iso.sector_count()) {
@@ -143,6 +259,8 @@ Disc::Disc(IsoImage iso, const DiscLayout& layout) : m_iso(std::move(iso)), m_la
 std::vector<u32> Disc::level_ids() const {
     std::vector<u32> ids;
 
+    ids.reserve(m_levels.size());
+
     // Collect the level ids in table order.
     for (const TocLevel& l : m_levels) {
         ids.push_back(static_cast<u32>(l.header.id));
@@ -160,8 +278,9 @@ std::string Disc::boot_executable_path() const {
     }
 
     const std::vector<u8> bytes = m_iso.read_file(*cnf);
-    const auto parsed =
-        SystemCnf::parse({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+
+    const std::string text(bytes.begin(), bytes.end());
+    const auto parsed = SystemCnf::parse(text);
 
     // A SYSTEM.CNF without a BOOT2 line does not name a boot program.
     if (!parsed) {
@@ -178,6 +297,8 @@ std::vector<u8> Disc::boot_executable() const {
         if (const IsoEntry* e = m_iso.find(boot_executable_path())) {
             return m_iso.read_file(*e);
         }
+
+        // NOLINTNEXTLINE(bugprone-empty-catch): a path that does not resolve falls back below
     } catch (const AssetError&) {
         // fall back to the first ELF in the root
     }
@@ -241,6 +362,7 @@ LevelFiles Disc::level(u32 id) const {
     const TocLevel& lv = toc_level(id);
     const LevelHeader& h = lv.header;
     LevelFiles f;
+
     f.id = id;
     f.header = h;
     f.level_header = m_iso.read_bytes(u64{lv.header_sector} * kSector, m_layout->level_header_size);
@@ -255,6 +377,7 @@ LevelFiles Disc::level(u32 id) const {
         static_cast<u64>(h.data.offset) * kSector, static_cast<u64>(h.data.size) * kSector
     );
     const LevelDataHeader dh = parse_level_data_header(data);
+
     auto lump = [&](ByteRange r, std::string_view what) -> std::optional<std::vector<u8>> {
         // A lump that is not present has no bytes.
         if (!r.present()) {
@@ -280,6 +403,7 @@ LevelFiles Disc::level(u32 id) const {
     f.gameplay_ntsc = sector_range(h.gameplay_ntsc);
     f.gameplay_pal = sector_range(h.gameplay_pal);
     f.occlusion = sector_range(h.occlusion);
+
     return f;
 }
 
@@ -288,6 +412,7 @@ std::vector<DiscFile> Disc::level_group_files(u32 id) const {
     const LevelHeader& h = lv.header;
     const std::string dir = std::format("levels/{:02}", id);
     std::vector<DiscFile> out;
+
     out.push_back(
         {dir + "/level_header.bin", u64{lv.header_sector} * kSector, m_layout->level_header_size}
     );
@@ -302,49 +427,11 @@ std::vector<DiscFile> Disc::level_group_files(u32 id) const {
     const std::vector<u8> first = m_iso.read_bytes(data_at, std::min(kSector, data_length));
     const LevelDataHeader dh = parse_level_data_header(first);
 
-    // Check every range the data header names.
-    for (const auto& [name, r] : data_members(dh)) {
-        // Ranges that are not present are skipped.
-        if (!r.present()) {
-            continue;
-        }
-
-        // A range must stay inside the data container.
-        if (static_cast<u64>(r.offset) + static_cast<u64>(r.size) > data_length) {
-            fail("level {}: {} runs past the data container", id, name);
-        }
-
-        out.push_back(
-            {std::format("{}/{}.bin", dir, name),
-             data_at + static_cast<u64>(r.offset),
-             static_cast<u64>(r.size)}
-        );
-    }
-
-    const std::pair<std::string_view, SectorRange> ranges[] = {
-        {"gameplay_ntsc", h.gameplay_ntsc},
-        {"gameplay_pal", h.gameplay_pal},
-        {"occlusion", h.occlusion},
-    };
-
-    // Check every range the level names.
-    for (const auto& [name, r] : ranges) {
-        // Empty ranges are skipped.
-        if (r.empty()) {
-            continue;
-        }
-
-        // Negative values would wrap when cast to unsigned.
-        if (r.offset < 0 || r.size < 0) {
-            fail("level {}: negative {} range", id, name);
-        }
-
-        out.push_back(
-            {std::format("{}/{}.bin", dir, name),
-             static_cast<u64>(r.offset) * kSector,
-             static_cast<u64>(r.size) * kSector}
-        );
-    }
+    // The data container's members, then the sector ranges the header names.
+    std::ranges::move(
+        data_member_files(dir, id, dh, data_at, data_length), std::back_inserter(out)
+    );
+    std::ranges::move(sector_range_files(dir, id, h), std::back_inserter(out));
 
     return out;
 }
@@ -360,46 +447,25 @@ std::vector<StreamLump> Disc::global_lumps() const {
         for (u32 i = 0; i < f.count; ++i) {
             const std::string base =
                 f.count == 1 ? std::string(f.name) : std::format("{}/{:03}", f.name, i);
-            u32 sector = 0;
-            u64 bytes = 0;
-
             // Sector fields hold only a start sector; range fields hold a start and a size.
-            if (f.kind == FieldKind::Sector) {
-                const s32 off = b.s32_at(f.offset + i * 4);
+            std::optional<StreamLump> entry =
+                f.kind == FieldKind::Sector
+                    ? global_sector_entry(b, f, i, base, [this](u32 s) { return probe(s); })
+                    : global_range_entry(b, f, i, base);
 
-                // A zero sector means the entry is absent.
-                if (off == 0) {
-                    continue;
-                }
-
-                // A negative sector is a damaged table.
-                if (off < 0) {
-                    fail("table of contents: negative sector for global {}", base);
-                }
-
-                sector = static_cast<u32>(off);
-                bytes = probe(sector);
-            } else {
-                const s32 off = b.s32_at(f.offset + i * 8);
-                const s32 size = b.s32_at(f.offset + i * 8 + 4);
-
-                // A zero start and size means the entry is absent.
-                if (off == 0 && size == 0) {
-                    continue;
-                }
-
-                // Negative values would wrap when cast to unsigned.
-                if (off < 0 || size < 0) {
-                    fail("table of contents: negative range for global {}", base);
-                }
-
-                sector = static_cast<u32>(off);
-                bytes = f.kind == FieldKind::SectorRange ? static_cast<u64>(size) * kSector
-                                                         : static_cast<u64>(size);
+            // An absent entry has no lump.
+            if (!entry) {
+                continue;
             }
 
             const u32 n = ++seen[base];
-            out.push_back({n > 1 ? std::format("{}.{}", base, n) : base, sector, bytes});
+
+            // A name met again takes a count after it.
+            if (n > 1) {
+                entry->name = std::format("{}.{}", base, n);
+            }
+
+            out.push_back(*entry);
         }
     }
 
@@ -431,6 +497,8 @@ std::vector<DiscFile> Disc::archive_files() const {
     std::sort(entries.begin(), entries.end(), [](const IsoEntry* a, const IsoEntry* b) {
         return a->path < b->path;
     });
+
+    out.reserve(entries.size() + 1);
 
     // Each file the ISO names becomes a lump under boot/.
     for (const IsoEntry* e : entries) {
@@ -519,6 +587,7 @@ std::optional<std::vector<u8>> Disc::scene_speech(u32 id, std::size_t k, std::si
     }
 
     const u32 sector = static_cast<u32>(s);
+
     return m_iso.read_bytes(u64{sector} * kSector, probe(sector));
 }
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Verified fur coverage, directional surface detail and lighting.
+
 #pragma once
 
 #include <array>
@@ -14,6 +16,7 @@
 #include "scene/level.h"
 
 namespace openrac::enhanced {
+// The fur debug views.
 enum class FurDebug {
     Off,
     Mask,
@@ -22,20 +25,21 @@ enum class FurDebug {
 };
 // Reads or selects a session-only diagnostic; invalid values select Off.
 [[nodiscard]] FurDebug fur_debug_view();
+// Selects the session's fur debug view.
 void set_fur_debug_view(FurDebug view);
 
 // Session-only short-fur detail, directional highlights and scattering.
 struct FurMaterialSettings {
-    bool enabled = true;
-    float strength = .21f;
-    float contrast = .036f;
-    float fade_distance = 103;
-    bool lighting_enabled = true;
-    float highlight = .52f;
-    float softness = .53f;
-    float directionality = .88f;
-    float scattering = .33f;
-    float environment_strength = 1.85f;
+    bool enabled = true;                 // True to draw fur detail.
+    float strength = .21f;               // Strength of the strand normals.
+    float contrast = .036f;              // Strand colour variation.
+    float fade_distance = 103;           // Distance where the detail has faded out.
+    bool lighting_enabled = true;        // True to light the fur.
+    float highlight = .52f;              // Strength of the strand highlight.
+    float softness = .53f;               // Width of the highlight.
+    float directionality = .88f;         // How much the highlight follows the groom.
+    float scattering = .33f;             // Light scattered through the fur.
+    float environment_strength = 1.85f;  // Scale on the probe and reflection light.
     bool shells_enabled = false;  // Optional geometry prototype, separate from surface shading.
     int shell_layers = 10;        // Bounded extra copies of the verified body surface.
     float shell_length = .02f;    // Fraction of the verified bind-pose body's largest extent.
@@ -43,33 +47,42 @@ struct FurMaterialSettings {
     float shell_distance = 24;    // Geometry fades out before the surface material does.
 };
 
+// Returns the session's fur settings.
 [[nodiscard]] FurMaterialSettings fur_material_settings();
+// Replaces the session's fur settings.
 void set_fur_material_settings(FurMaterialSettings settings);
 // Deterministic UV-space slopes and strand variation, generated along the authored groom.
 [[nodiscard]] renderer::Rgba8Image make_fur_detail_map(const renderer::Rgba8Image& groom);
 
 // Authored coordinates use the original atlas's top-left pixel origin, including flow +V down.
 struct FurRegion {
+    // Outline in atlas pixels.
     std::vector<std::array<float, 2>> polygon;
+    // Groom direction inside it.
     std::array<float, 2> direction{};
-    bool exclude = false;
+    bool exclude = false;  // True when the polygon removes fur.
 };
 
+// A run of body triangles and their groom direction.
 struct FurPatch {
     // Inclusive triangle-number ranges in the verified body material, not copied geometry.
     std::vector<std::array<unsigned, 2>> triangles;
+    // Groom direction of the run.
     std::array<float, 2> direction{};
 };
 
 // Asset identity and authored selections, verified against the body's topology before use.
 struct FurProfile {
+    // Game and material name the profile is for.
     std::string game, material;
-    int class_id = -1;
+    int class_id = -1;  // Moby class of the body.
+    // Atlas size in pixels.
     int width = 0, height = 0;
+    // Body index and vertex counts.
     unsigned index_count = 0, vertex_count = 0;
-    std::uint64_t uv_signature = 0;
-    std::vector<FurPatch> patches;
-    std::vector<FurRegion> regions;
+    std::uint64_t uv_signature = 0;  // Hash of the body's UVs.
+    std::vector<FurPatch> patches;   // Triangle runs with fur.
+    std::vector<FurRegion> regions;  // Atlas regions with fur.
 };
 
 // Built-in original-atlas profile, authored from the exported rac1 body mesh.
@@ -85,8 +98,9 @@ struct FurProfile {
 
 // Verified material, its vertex range and the eligible fur vertices within that range.
 struct FurSurface {
+    // Model, first vertex and vertex count of the body material.
     unsigned model = 0, first = 0, count = 0;
-    unsigned primitive = 0;
+    unsigned primitive = 0;  // Primitive of the body material.
     std::vector<unsigned>
         vertices;  // Eligible vertices within first/count; no mixed island sharing.
 };
@@ -103,6 +117,7 @@ struct FurSurface {
 // Render-thread ownership of a map and eligibility buffer, including complete fallback resources.
 class HeroFur {
 public:
+    // Frees the GPU resources.
     ~HeroFur();
     HeroFur() = default;
     HeroFur(const HeroFur&) = delete;
@@ -140,11 +155,13 @@ public:
     void release();  // Called with the owning render context current.
 
 private:
-    std::optional<FurSurface> m_surface;
-    unsigned m_map = 0;
-    unsigned m_detail = 0;
-    unsigned m_vertices = 0;
-    int m_palette = -1;
+    // Builds and uploads the coat and detail maps; a map that fails turns the fur off.
+    void create_maps(const scene::LevelData& level, const FurProfile& profile);
+    std::optional<FurSurface> m_surface;  // The verified body; unset when the level has none.
+    unsigned m_map = 0;                   // Fur map texture.
+    unsigned m_detail = 0;                // Detail map texture.
+    unsigned m_vertices = 0;              // Eligible vertex buffer.
+    int m_palette = -1;                   // Body's palette; -1 when not drawn.
     std::uint32_t m_first_index = 0, m_index_count = 0;  // Verified material's index range.
     float m_eye_distance = 0;  // Shared fade for colour and current/previous velocity poses.
     float m_body_extent = 0;   // Coat length converted to the model's own vertex units.

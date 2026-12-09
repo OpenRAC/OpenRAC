@@ -267,9 +267,7 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
         sources.dir,
         g->render.level,
         error,
-        sources.edited,
-        sources.mod_roots,
-        sources.prepare_geometry
+        {sources.edited, sources.mod_roots, sources.prepare_geometry}
     );
     crash::level_breadcrumb(read ? "level data ready" : "level data failed", wanted);
     return read;
@@ -350,9 +348,7 @@ void preload_level(int number) {
             sources.dir,
             read.level,
             read.error,
-            sources.edited,
-            sources.mod_roots,
-            sources.prepare_geometry
+            {sources.edited, sources.mod_roots, sources.prepare_geometry}
         );
         return read;
     });
@@ -605,6 +601,17 @@ void use_level(int number) {
     // Reward displays may need a class absent from this level. Import only extracted meshes;
     // game resource tables and the two weapon decode buffers remain untouched.
     auto visual_classes = mods::visual_classes();
+    // Every extracted level, in order: Going Commando's go past 19 (20 to 30, 95 to 98).
+    std::vector<std::filesystem::path> visual_sources;
+    if (!visual_classes.empty()) {
+        std::error_code listed;
+        for (const auto& entry : std::filesystem::directory_iterator(g->levels, listed)) {
+            if (entry.is_directory() && entry.path().filename().string().starts_with("level_")) {
+                visual_sources.push_back(entry.path());
+            }
+        }
+        std::sort(visual_sources.begin(), visual_sources.end());
+    }
     for (const int id : visual_classes) {
         const int mesh_class =
             g->render.level.game == "rac1" ? scene::vendor_preview::model_class(id) : id;
@@ -658,9 +665,8 @@ void use_level(int number) {
             && !found->second.second) {
             continue;
         }
-        for (int source = 0; source < 20; ++source) {
-            const auto mesh =
-                g->levels / std::format("level_{:02d}/mobys/moby_{}.glb", source, mesh_class);
+        for (const auto& source : visual_sources) {
+            const auto mesh = source / std::format("mobys/moby_{}.glb", mesh_class);
             if (!std::filesystem::is_regular_file(mesh)) {
                 continue;
             }
