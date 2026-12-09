@@ -67,6 +67,7 @@ Result<graph::Pass> compute_pass(
 }  // namespace
 #endif
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, a public API with defaults
 bool run_compute_graph(
     std::string_view name,
     std::span<const ComputeOutput> outputs,

@@ -119,7 +119,8 @@ std::optional<FurSurface> find_surface(
             return std::nullopt;
         }
 
-        unsigned first = std::numeric_limits<unsigned>::max(), last = 0;
+        unsigned first = std::numeric_limits<unsigned>::max();
+        unsigned last = 0;
 
         // Find the vertex range the primitive uses.
         for (unsigned n = 0; n < primitive.index_count; ++n) {
@@ -253,7 +254,17 @@ const FurProfile& rac2_fur_profile() {
 const FurProfile& fur_profile(std::string_view game) {
     static const FurProfile none;
 
-    return game == "rac1" ? rac1_fur_profile() : game == "rac2" ? rac2_fur_profile() : none;
+    // A known game has its own profile.
+    if (game == "rac1") {
+        return rac1_fur_profile();
+    }
+
+    // The second game.
+    if (game == "rac2") {
+        return rac2_fur_profile();
+    }
+
+    return none;
 }
 
 std::uint64_t fur_uv_signature(const scene::LevelData& level, const scene::Primitive& primitive) {
@@ -276,7 +287,7 @@ std::uint64_t fur_uv_signature(const scene::LevelData& level, const scene::Primi
         }
 
         // Both UV coordinates.
-        for (float uv : level.vertices[index].uv) {
+        for (const float uv : level.vertices[index].uv) {
             // A non-finite UV has no signature.
             if (!std::isfinite(uv)) {
                 return 0;

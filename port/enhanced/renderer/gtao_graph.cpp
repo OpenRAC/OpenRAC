@@ -127,6 +127,8 @@ void declare_hierarchy(
     // Every destination range is disjoint from the preceding level's source range.
     for (unsigned level = 0; level < levels.size(); ++level) {
         const auto& destination = levels[level];
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): only Hi-Z graphs call this
+        const auto& hierarchy = *inputs.hierarchy;
         auto pass = execution.make_pass("GTAO depth mip ");
 
         pass.name += std::to_string(level);
@@ -134,9 +136,7 @@ void declare_hierarchy(
         // The reduction indexes adjacent mip ranges relative to the allocation's start.
         pass.compute_indexed_storage = level > 0;
         pass.compute_metadata_only = level > 0;
-        pass.buffers.push_back(
-            {*inputs.hierarchy, {destination.offset, destination.bytes}, kWrite}
-        );
+        pass.buffers.push_back({hierarchy, {destination.offset, destination.bytes}, kWrite});
 
         // The first reduction reads full-resolution depth; later reductions read stored bounds.
         if (level == 0) {
@@ -144,7 +144,7 @@ void declare_hierarchy(
         } else {
             const auto& source = levels[level - 1];
 
-            pass.buffers.push_back({*inputs.hierarchy, {source.offset, source.bytes}, kRead});
+            pass.buffers.push_back({hierarchy, {source.offset, source.bytes}, kRead});
         }
 
         execution.add_pass(std::move(pass));

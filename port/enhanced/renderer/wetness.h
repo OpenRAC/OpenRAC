@@ -34,8 +34,15 @@ void set_wetness_debug_view(bool enabled);
 // Persistent surface samples: only the GPU computes contact and wet/dry history.
 class HeroWetness {
 public:
+    // Holds no GPU resources until first used.
+    HeroWetness() = default;
     // Frees the GPU resources.
     ~HeroWetness();
+    // Owns GPU objects, so it is neither copied nor moved.
+    HeroWetness(const HeroWetness&) = delete;
+    HeroWetness& operator=(const HeroWetness&) = delete;
+    HeroWetness(HeroWetness&&) = delete;
+    HeroWetness& operator=(HeroWetness&&) = delete;
     // Finds the hero's body in `level` and makes its sample buffers.
     void load(const scene::LevelData& level);
     // Frees the GPU resources.
@@ -60,6 +67,15 @@ public:
     ) const;
 
 private:
+    // Creates the stand-in texture and builds the update; a failed build leaves the hero dry.
+    void create_update();
+    // Binds the vertex and state buffers and the stand-in maps for the update.
+    void bind_update_buffers() const;
+    // Sets the update's uniforms: water contact, the hero's `palette` and `model`, a history
+    // `reset` and the drying over `dt` seconds.
+    void set_update_uniforms(
+        bool water, unsigned palette, bool reset, float dt, const renderer::Mat4& model
+    ) const;
     renderer::Shader m_update;  // Update compute shader.
     // Sample buffer, wetness state buffer and stand-in texture.
     unsigned m_vertices = 0, m_state = 0, m_dummy = 0;

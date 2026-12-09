@@ -19,7 +19,7 @@ inline bool water_window_visible(
     // Test the box against the left, right, bottom and top clip planes.
     for (int axis = 0; axis < 2; ++axis) {
         // Both sides of the axis.
-        for (float sign : {-1.f, 1.f}) {
+        for (const float sign : {-1.f, 1.f}) {
             float distance = m[15] + sign * m[12 + axis];
 
             // The box corner farthest along the plane's normal, plus half a cell.

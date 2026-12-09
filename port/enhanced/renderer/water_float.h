@@ -40,6 +40,17 @@ public:
 private:
     // Binds the shared water maps to `shader`.
     void bind_maps(const renderer::Shader& shader) const;
+    // Takes the level's floating anchors, sorted, one per position.
+    void collect_anchors(const scene::LevelScene& scene);
+    // Returns the index of `attachment`'s pose last frame: by identity within a short distance,
+    // else by position; -1 when it is new.
+    float previous_index(const std::pair<renderer::Vec3, std::uint64_t>& attachment) const;
+    // Makes a record per anchor with its previous pose, none after a `reset`.
+    void add_records(bool reset);
+    // Runs the pose filter over the records, `dt` seconds on, with the lily `momentum`.
+    void run_filter(float momentum, double dt);
+    // Keeps the anchors, indexed by identity, for the next frame.
+    void remember_anchors();
     renderer::Shader m_filter;     // Pose filter compute shader.
     unsigned m_anchor_buffer = 0;  // Anchor buffer.
     // Pose buffers of this and the last frame, and their texture views.

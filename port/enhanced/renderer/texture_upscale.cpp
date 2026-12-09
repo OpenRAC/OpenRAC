@@ -218,6 +218,29 @@ void TextureUpscaler::forget(unsigned source) {
     }
 }
 
+#if defined(OPENRAC_VULKAN) && OPENRAC_VULKAN
+bool TextureUpscaler::build_shader(unsigned wrap, std::string& error) {
+    auto& shader = m_shaders[wrap];
+
+    // Each wrap mode's shader is built on first use.
+    if (!shader.id()) {
+        const auto source_code = recipe_sources::texture_upscale(wrap);
+
+        // A failed build gives no texture.
+        if (!shader.build_compute("texture upscale", source_code, error)) {
+            return false;
+        }
+
+        // The scratch buffer is made once.
+        if (!m_buffer) {
+            glGenBuffers(1, &m_buffer);
+        }
+    }
+
+    return true;
+}
+#endif
+
 unsigned TextureUpscaler::create(
     unsigned source, int width, int height, unsigned wrap, std::string& error
 ) {
@@ -227,23 +250,12 @@ unsigned TextureUpscaler::create(
         return 0;
     }
 
-    auto& shader = m_shaders[wrap];
-
-    // Each wrap mode's shader is built on first use.
-    if (!shader.id()) {
-        const auto source_code = recipe_sources::texture_upscale(wrap);
-
-        // A failed build gives no texture.
-        if (!shader.build_compute("texture upscale", source_code, error)) {
-            return 0;
-        }
-
-        // The scratch buffer is made once.
-        if (!m_buffer) {
-            glGenBuffers(1, &m_buffer);
-        }
+    // Each wrap mode's shader is built on first use; a failed build gives no texture.
+    if (!build_shader(wrap, error)) {
+        return 0;
     }
 
+    auto& shader = m_shaders[wrap];
     const unsigned result = allocate_upscaled_texture(width, height, wrap);
 
     shader.use();
