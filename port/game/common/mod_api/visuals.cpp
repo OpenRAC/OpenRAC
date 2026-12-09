@@ -1020,6 +1020,12 @@ openrac_gaddr text(std::uint32_t kind, std::uint32_t key) {
             openrac_guest_get_allocation_state(&state);
             const std::uint32_t used = state.strings_end - GUEST_STRINGS;
             if (used + t.bytes.size() + 1 + detail::kTextReserve > GUEST_STRINGS_SIZE) {
+                static bool told = false;
+                if (!told) {
+                    told = true;
+                    log::warn("the game's string space is nearly full ({} of {} bytes): the mods' "
+                              "texts not shown yet stay the game's", used, GUEST_STRINGS_SIZE);
+                }
                 return 0;
             }
             t.address = openrac_guest_string(t.bytes.c_str(), t.bytes.size() + 1);

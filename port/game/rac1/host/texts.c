@@ -19,9 +19,11 @@
  */
 #include "rac1.h"
 
+/* The executable's globals read here, where the port keeps them (OPENRAC_DATA): the bare
+ * address is another word. */
 /* The help messages in use (help_msgs, a pointer) and the help window's state (g_help_state). */
-#define HELP_MSGS RAC1_ADDR(0x0015F780u)
-#define HELP_STATE RAC1_ADDR(0x001997D0u)
+#define HELP_MSGS OPENRAC_DATA(RAC1_ADDR(0x0015F780u))
+#define HELP_STATE OPENRAC_DATA(RAC1_ADDR(0x001997D0u))
 /* g_help_state: the entry shown, and the entries in the table. */
 #define HELP_SHOWN 0x20u
 #define HELP_COUNT 0x2Cu
@@ -31,7 +33,7 @@
 #define HELP_ID 0x4u
 
 /* The scene playing (render_sequence): its time and its subtitles' list. */
-#define SEQUENCE RAC1_ADDR(0x0018CC20u)
+#define SEQUENCE OPENRAC_DATA(RAC1_ADDR(0x0018CC20u))
 #define SEQUENCE_TIME 0x34u
 #define SEQUENCE_SUBS 0x4Cu
 /* A subtitle's line: its start and end times, then the offset of each language's text. */
