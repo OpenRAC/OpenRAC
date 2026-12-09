@@ -158,11 +158,24 @@ void WorldContext::bind_texture(
     glBindTexture(GL_TEXTURE_2D, id);
     // An animated replacement's frames are GL textures of their own: each is known by its own id.
     const bool animated = pool.animated(handle);
+    // Search for the exact frame id when animated, or the first entry for this handle.
+    const Uploaded target{animated ? id : 0u, handle};
+    const auto known = std::lower_bound(
+        m_uploaded.begin(),
+        m_uploaded.end(),
+        target,
+        [](const Uploaded& entry, const Uploaded& wanted) {
+            // Order by texture handle first, then by GL texture id.
+            if (entry.handle != wanted.handle) {
+                return entry.handle < wanted.handle;
+            }
 
-    const auto known = std::find_if(m_uploaded.begin(), m_uploaded.end(), [&](const Uploaded& u) {
-        return animated ? u.gl == id : u.handle == handle;
-    });
-    const bool fresh = known == m_uploaded.end() || known->gl != id;
+            return entry.gl < wanted.gl;
+        }
+    );
+    const bool found =
+        known != m_uploaded.end() && known->handle == handle && (!animated || known->gl == id);
+    const bool fresh = !found || known->gl != id;
 
     // A texture pack KTX2's blocks come with their own levels, in their format: the game's are
     // not put over them.
@@ -183,9 +196,9 @@ void WorldContext::bind_texture(
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels);
     }
 
-    // Remember a new texture, or the new GL id of a known one, so its levels upload once.
-    if (known == m_uploaded.end()) {
-        m_uploaded.push_back({id, handle});
+    // Remember a new texture in sorted order, or update the GL id of a known one.
+    if (!found) {
+        m_uploaded.insert(known, {id, handle});
     } else if (fresh) {
         known->gl = id;
     }
