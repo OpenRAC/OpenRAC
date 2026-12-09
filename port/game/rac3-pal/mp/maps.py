@@ -31,6 +31,7 @@ The level programs' entries are read from rac3-decomp's baserom/levels/<NN>_*.el
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import re
 import struct
@@ -208,13 +209,31 @@ ROW_SIGNATURES = {
     "func_L40_003F21B8": "float (int, int, int, int, float)",
 }
 
+# The catalogue folds copies by a fingerprint that leaves address fields out, so small routines with
+# the same instructions are one row however their copies differ: a wrapper of one jal is one row
+# whatever it calls (tools/hostgen/variant_callees.py, whose 64 bytes these are). Such a row's
+# signature is not its map copies': map 41's copy of func_L01_0047E548 calls a copy of
+# func_L39_00584568, which returns a float, where Veldin's calls func_L01_0047E4B8, typed void, so
+# the maps' copies went void and dropped the float. Each map translates its copies from their own
+# instructions, so hostgen types them from their own code instead.
+FOLDED_SIZE = 64
+
+
+def folded_rows(source: Path) -> set[str]:
+    """The catalogue's rows of FOLDED_SIZE bytes or less whose fingerprint another row has too."""
+    rows = [line.split("\t") for line in (source / "config/levels/functions.tsv").read_text().splitlines()
+            if not line.startswith("#") and len(line.split("\t")) >= 7]
+    shared = Counter(cols[3] for cols in rows)
+    return {cols[0] for cols in rows if shared[cols[3]] > 1 and int(cols[2]) <= FOLDED_SIZE}
+
 
 def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
     """The "asm" "signatures" a map's copies take: level 39's (this executable's hostgen.json) and
     the single-player levels' and frontbin's (the boot program's hostgen.json), which are the same
     routines' (the catalogue's rows), at each map's place, and ROW_SIGNATURES' rows at theirs.
-    Level 39's win where both give one."""
+    Level 39's win where both give one. A folded row's (folded_rows) copies take none."""
     by_place, by_name = all_places(source)
+    folded = {id(by_name[name]) for name in folded_rows(source) if name in by_name}
     rows: dict[str, str] = {}
     for name, sig in ROW_SIGNATURES.items():
         for m_ in MAPS:
@@ -231,6 +250,8 @@ def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
             elif name.endswith("__frontbin"):
                 places = by_name.get(name[: -len("__frontbin")])
             else:
+                continue
+            if id(places) in folded:
                 continue
             for m_ in MAPS:
                 if places and m_ in places:
@@ -349,6 +370,24 @@ def keep_wrap_signatures(cfg: dict) -> None:
     cfg["asm"]["copy_signatures"] = dict(sorted(copies.items()))
 
 
+def write_signatures(source: Path, cfg: dict) -> None:
+    """Level 39's own "asm" "signatures" (the maps' entries left out) and its copies' at each map's
+    place in "copy_signatures", from map_signatures alone: a signature written there by hand is
+    lost on the next write, and one the catalogue no longer gives that place goes. The rows the port
+    answers itself (CARRIED's "host" rows, CARRIED_VU0's named ones) take theirs from the row. Then
+    the references' and the wraps' (refresh_references, keep_wrap_signatures). Reads the catalogue,
+    not the level programs, so a test can hold hostgen.json to it without the disc."""
+    rows = catalogue(source)
+    answered = [r[0] for r in CARRIED if r[3] == "host"] + [r[0] for r in CARRIED_VU0 if r[1]]
+    host_rows = {f"func_L{m}_{rows[l39][m]}" for l39 in answered for m in MAPS if m in rows.get(l39, {})}
+    own = {k: v for k, v in cfg["asm"]["signatures"].items() if not re.match(r"func_L(4\d|5\d)_", k)}
+    cfg["asm"]["signatures"] = own
+    cfg["asm"]["copy_signatures"] = {k: v for k, v in sorted(map_signatures(
+        source, {"asm": {"signatures": own}}).items()) if k not in host_rows}
+    refresh_references(cfg, source)
+    keep_wrap_signatures(cfg)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", type=Path, default=ROOT / "games/rac3/decomp")
@@ -359,8 +398,7 @@ def main() -> int:
     if args.references_only:
         cfg_path = HERE / "hostgen.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        refresh_references(cfg, args.source)
-        keep_wrap_signatures(cfg)
+        write_signatures(args.source, cfg)
         text = json.dumps(cfg, indent=2) + "\n"
         stale = cfg_path.read_text(encoding="utf-8") != text
         if stale and args.check:
@@ -390,14 +428,7 @@ def main() -> int:
     cfg["asm"]["discover_levels"] = levels
     cfg["asm"]["retail"]["levels"] = levels
     cfg["level_copies"] = {"places": "config/levels/functions.tsv", "from": 39, "levels": list(MAPS)}
-    own = {k: v for k, v in cfg["asm"]["signatures"].items() if not re.match(r"func_L(4\d|5\d)_", k)}
-    # A row the port answers itself (port host) takes its signature from the row, not "asm".
-    host_rows = {line.split("\t")[0] for line in lines if line.split("\t")[3] == "host"}
-    cfg["asm"]["signatures"] = own
-    cfg["asm"]["copy_signatures"] = {k: v for k, v in sorted(map_signatures(
-        args.source, {"asm": {"signatures": own}}).items()) if k not in host_rows}
-    refresh_references(cfg, args.source)
-    keep_wrap_signatures(cfg)
+    write_signatures(args.source, cfg)
     outputs = {cfg_path: json.dumps(cfg, indent=2) + "\n"}
 
     lib_path = HERE / "libraries.tsv"

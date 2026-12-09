@@ -202,7 +202,12 @@ overlay, and `level_copies` tells the runtime which of the map's functions are c
 level 39's (`openrac_guest_add_level_copies`), so `OPENRAC_LDATA(39, ...)` pairs them. The
 single-player levels' and level 39's `asm` `signatures` reach the maps' copies as
 `copy_signatures`. NTSC-U's are carried by `release_carry_rac3.py` (its maps 54 and 55, builds of
-44 and 45, are not yet).
+44 and 45, are not yet). A row of 64 bytes or less whose fingerprint another row shares gives its
+copies none: the catalogue folds a one-`jal` wrapper into one row whatever it calls (map 41's copy
+of `func_L01_0047E548` calls its own copy of `func_L39_00584568`, a float, where Veldin's calls a
+`void`), so hostgen types those copies from their own code. `asm` `relay_results` lets it: a
+function declared nowhere that writes neither `$v0` nor `$f0` and makes one call, straight on,
+returns a float when its callee does (without it, an `int`, and the float was dropped).
 
 The maps' stock bugs that online play meets are fixed in `host/mp_fixes.c`, around each map's copy
 of the game's functions (`mp/fixes.py` writes their rows and `host/mp_fixes.h` from the
