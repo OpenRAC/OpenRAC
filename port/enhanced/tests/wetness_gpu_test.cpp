@@ -28,6 +28,7 @@
 #include "scene/material_overrides.h"
 #include "scene_shaders.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 #ifdef OPENRAC_VULKAN
@@ -416,6 +417,7 @@ int main() {
         return test::kSkip;
     }
 
+    const test::GlTrace trace;  // Records the GL calls while it lives.
     const auto defaults = enhanced::wetness_material_settings();
 
     CHECK(defaults.diffuse_scale == .28f && defaults.specular_strength == 1);
@@ -633,6 +635,8 @@ result=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;})",
     glDeleteVertexArrays(1, &vao);
     glDeleteTextures(1, &palette);
     CHECK(vkgl::submission_counters().validation_errors == 0);
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    test::check_trace(trace, "wetness", "1d3660b3c894abbe");
     std::printf(
         "GPU wetness: submersion, skinning, persistence, 20-second drying and resets checked\n"
     );

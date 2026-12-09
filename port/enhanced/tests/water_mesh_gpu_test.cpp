@@ -19,6 +19,7 @@
 #include "renderer/renderer.h"
 #include "renderer/vulkan/vkgl.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -54,6 +55,7 @@ int main() {
         return test::kSkip;
     }
 
+    const test::GlTrace trace;  // Records the GL calls while it lives.
     test::WaterTestBake data;
     enhanced::WaterMesh mesh(data.folder / "water.bin", data.fingerprint);
     const bool initialized = mesh.init(error);
@@ -181,6 +183,8 @@ void main(){
     mesh.release();
     CHECK(vkgl::submission_counters().validation_errors == 0);
     CHECK(glGetError() == GL_NO_ERROR);
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    test::check_trace(trace, "water mesh", "ebddd47caf1f8a6b");
 
     return test::result();
 }

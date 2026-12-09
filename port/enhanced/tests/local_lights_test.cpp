@@ -24,6 +24,7 @@
 #include "renderer/world/gl_world.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -631,6 +632,7 @@ int run(int argc) {
         return test::kSkip;
     }
 
+    const test::GlTrace trace;  // Records the GL calls while it lives.
     Fixture f;
 
     CHECK(f.open());
@@ -670,6 +672,8 @@ int run(int argc) {
     check_views(f, camera);
     CHECK(vkgl::submission_counters().validation_errors == 0);
     CHECK(glGetError() == GL_NO_ERROR);
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    test::check_trace(trace, "local lights", "238ecc5ade58dfc4");
 
     // Any argument runs the benchmark.
     if (argc > 1) {
