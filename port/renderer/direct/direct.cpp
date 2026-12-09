@@ -4219,6 +4219,7 @@ void DirectRenderer::release() {
     }
 
     m_bound_sampler = 0xFFFFFFFF;
+    m_draw_cache = {};
 }
 
 bool DirectRenderer::submit(std::span<const std::uint8_t> packets) {
@@ -4421,6 +4422,7 @@ const DirectRenderer::Offscreen& DirectRenderer::offscreen(std::uint32_t block) 
 void DirectRenderer::use_program(bool masked) {
     m_masked = masked;
     m_uniforms = m_program_uniforms[masked ? 1 : 0];
+    m_draw_cache = {};
     (masked ? m_shader_masked : m_shader).use();
 }
 
@@ -4440,12 +4442,35 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
     }
 
     // Allocate the draw target before binding any sampled textures.
+    const bool new_panel =
+        s.target != 0
+        && std::none_of(
+            m_offscreen_targets.begin(),
+            m_offscreen_targets.end(),
+            [&](const auto& entry) { return entry.first == s.target; }
+        );
     const unsigned framebuffer =
         s.target != 0 ? offscreen(s.target).framebuffer : render_state.target.framebuffer;
 
+    // A newly created off-screen target clears itself and changes the bound framebuffer.
+    if (new_panel) {
+        m_draw_cache.framebuffer = framebuffer;
+    }
+
     set_viewport(s, render_state);
-    glUniform1i(m_uniforms.textured, s.textured ? 1 : 0);
-    glUniform1i(m_uniforms.sharpen_alpha, s.sharpen_alpha);
+    const auto textured = static_cast<int>(s.textured);
+
+    // Upload `textured` only when it changes between draws.
+    if (textured != m_draw_cache.textured) {
+        glUniform1i(m_uniforms.textured, textured);
+        m_draw_cache.textured = textured;
+    }
+
+    // Upload `sharpen_alpha` only when it changes between draws.
+    if (s.sharpen_alpha != m_draw_cache.sharpen_alpha) {
+        glUniform1i(m_uniforms.sharpen_alpha, s.sharpen_alpha);
+        m_draw_cache.sharpen_alpha = s.sharpen_alpha;
+    }
 
     // A textured draw binds what it samples on unit 0.
     if (s.textured) {
@@ -4453,15 +4478,31 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
     }
 
     bind_placeholders(s, render_state, textures);
-    // A sampled panel's first clear or a frame resolve can change framebuffer bindings.
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glUniform1i(m_uniforms.fog_enable, s.fog ? 1 : 0);
-    glUniform3f(
-        m_uniforms.fog_colour,
-        static_cast<float>(s.fog_colour & 0xFF),
-        static_cast<float>((s.fog_colour >> 8) & 0xFF),
-        static_cast<float>((s.fog_colour >> 16) & 0xFF)
-    );
+
+    // Bind the target framebuffer only when it changes or a frame resolve altered it.
+    if (framebuffer != m_draw_cache.framebuffer || s.frame_source) {
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        m_draw_cache.framebuffer = framebuffer;
+    }
+
+    const auto fog_enable = static_cast<int>(s.fog);
+
+    // Upload `fog_enable` only when it changes between draws.
+    if (fog_enable != m_draw_cache.fog_enable) {
+        glUniform1i(m_uniforms.fog_enable, fog_enable);
+        m_draw_cache.fog_enable = fog_enable;
+    }
+
+    // Upload `fog_colour` only when it changes between draws.
+    if (s.fog_colour != m_draw_cache.fog_colour) {
+        glUniform3f(
+            m_uniforms.fog_colour,
+            static_cast<float>(s.fog_colour & 0xFF),
+            static_cast<float>((s.fog_colour >> 8) & 0xFF),
+            static_cast<float>((s.fog_colour >> 16) & 0xFF)
+        );
+        m_draw_cache.fog_colour = s.fog_colour;
+    }
 
     set_blend(s.blend);
 
@@ -4476,19 +4517,19 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 }
 
 void DirectRenderer::set_viewport(const DirectState& s, const RenderState& render_state) {
-    // Where the draw goes: an off-screen target's square, or the frame.
-    if (s.target != 0) {
-        glViewport(0, 0, m_offscreen_side, m_offscreen_side);
-        const float side = static_cast<float>(m_offscreen_side);
+    const int width = s.target != 0 ? m_offscreen_side : render_state.target.width;
+    const int height = s.target != 0 ? m_offscreen_side : render_state.target.height;
 
-        glUniform2f(m_uniforms.pixel_offset, 0.5f / side, -0.5f / side);
-    } else {
-        glViewport(0, 0, render_state.target.width, render_state.target.height);
+    // Update viewport and pixel offset only when target dimensions change.
+    if (width != m_draw_cache.viewport_w || height != m_draw_cache.viewport_h) {
+        glViewport(0, 0, width, height);
         glUniform2f(
             m_uniforms.pixel_offset,
-            0.5f / static_cast<float>(std::max(render_state.target.width, 1)),
-            -0.5f / static_cast<float>(std::max(render_state.target.height, 1))
+            0.5f / static_cast<float>(std::max(width, 1)),
+            -0.5f / static_cast<float>(std::max(height, 1))
         );
+        m_draw_cache.viewport_w = width;
+        m_draw_cache.viewport_h = height;
     }
 }
 
@@ -4501,6 +4542,7 @@ std::array<unsigned, 2> DirectRenderer::bind_sampled(
     textures[0] = sampled_texture(s, render_state);
     glBindTexture(GL_TEXTURE_2D, textures[0]);
     const unsigned sampler_idx = (s.linear_mag ? 1u : 0u) | (s.linear_min ? 2u : 0u)
+
                                  | (s.clamp_s ? 4u : 0u) | (s.clamp_t ? 8u : 0u);
     const unsigned sampler = m_samplers[sampler_idx];
 
@@ -4510,11 +4552,45 @@ std::array<unsigned, 2> DirectRenderer::bind_sampled(
         m_bound_sampler = sampler;
     }
 
-    glUniform1i(m_uniforms.tcc, s.tcc ? 1 : 0);
-    glUniform1i(m_uniforms.tfx, static_cast<GLint>(s.combine));
-    glUniform1f(m_uniforms.tex_alpha_scale, s.texture_full_alpha ? 0.5f : 1.0f);
-    glUniform1i(m_uniforms.distance_field, s.distance_field ? 1 : 0);
-    glUniform1i(m_uniforms.sharp_scale, s.sharp_scale ? 1 : 0);
+    const auto tcc = static_cast<int>(s.tcc);
+
+    // Upload `tcc` only when it changes between draws.
+    if (tcc != m_draw_cache.tcc) {
+        glUniform1i(m_uniforms.tcc, tcc);
+        m_draw_cache.tcc = tcc;
+    }
+
+    const auto tfx = static_cast<int>(s.combine);
+
+    // Upload `tfx` only when it changes between draws.
+    if (tfx != m_draw_cache.tfx) {
+        glUniform1i(m_uniforms.tfx, tfx);
+        m_draw_cache.tfx = tfx;
+    }
+
+    const float alpha_scale = s.texture_full_alpha ? 0.5f : 1.0f;
+
+    // Upload `tex_alpha_scale` only when it changes between draws.
+    if (alpha_scale != m_draw_cache.tex_alpha_scale) {
+        glUniform1f(m_uniforms.tex_alpha_scale, alpha_scale);
+        m_draw_cache.tex_alpha_scale = alpha_scale;
+    }
+
+    const auto distance_field = static_cast<int>(s.distance_field);
+
+    // Upload `distance_field` only when it changes between draws.
+    if (distance_field != m_draw_cache.distance_field) {
+        glUniform1i(m_uniforms.distance_field, distance_field);
+        m_draw_cache.distance_field = distance_field;
+    }
+
+    const auto sharp_scale = static_cast<int>(s.sharp_scale);
+
+    // Upload `sharp_scale` only when it changes between draws.
+    if (sharp_scale != m_draw_cache.sharp_scale) {
+        glUniform1i(m_uniforms.sharp_scale, sharp_scale);
+        m_draw_cache.sharp_scale = sharp_scale;
+    }
 
     // A glyph's distance field goes on unit 1, read smoothly and clamped.
     if (s.distance_field) {
@@ -4522,7 +4598,13 @@ std::array<unsigned, 2> DirectRenderer::bind_sampled(
         textures[1] = render_state.textures.gl_texture(s.field);
         glBindTexture(GL_TEXTURE_2D, textures[1]);
         glBindSampler(1, m_samplers[15]);  // linear mag/min + clamp s/t
-        glUniform1i(m_uniforms.tex_t1, 1);
+
+        // Upload `tex_t1` only when it has not been bound for this program yet.
+        if (m_draw_cache.tex_t1 != 1) {
+            glUniform1i(m_uniforms.tex_t1, 1);
+            m_draw_cache.tex_t1 = 1;
+        }
+
         glActiveTexture(GL_TEXTURE0);
     }
 
@@ -4623,7 +4705,13 @@ void DirectRenderer::bind_placeholders(
         glActiveTexture(GL_TEXTURE0 + 1);
         textures[1] = none;
         glBindTexture(GL_TEXTURE_2D, none);
-        glUniform1i(m_uniforms.tex_t1, 1);
+
+        // Upload `tex_t1` only when it has not been bound for this program yet.
+        if (m_draw_cache.tex_t1 != 1) {
+            glUniform1i(m_uniforms.tex_t1, 1);
+            m_draw_cache.tex_t1 = 1;
+        }
+
         glActiveTexture(GL_TEXTURE0);
     }
 }
@@ -4651,11 +4739,27 @@ void DirectRenderer::set_blend(const Blend& blend) {
         // The chip writes the source alpha as it is; it never blends alpha.
         glBlendFuncSeparate(b.src, b.dst, GL_ONE, GL_ZERO);
         glBlendColor(0.0f, 0.0f, 0.0f, b.constant);
-        glUniform1i(m_uniforms.source_scale, static_cast<GLint>(b.source_scale));
-        glUniform1f(m_uniforms.source_fix, b.fix);
+        const auto source_scale = static_cast<int>(b.source_scale);
+
+        // Upload `source_scale` only when it changes between draws.
+        if (source_scale != m_draw_cache.source_scale) {
+            glUniform1i(m_uniforms.source_scale, source_scale);
+            m_draw_cache.source_scale = source_scale;
+        }
+
+        // Upload `source_fix` only when it changes between draws.
+        if (b.fix != m_draw_cache.source_fix) {
+            glUniform1f(m_uniforms.source_fix, b.fix);
+            m_draw_cache.source_fix = b.fix;
+        }
     } else {
         glDisable(GL_BLEND);
-        glUniform1i(m_uniforms.source_scale, 0);
+
+        // Upload `source_scale` only when it changes between draws.
+        if (m_draw_cache.source_scale != 0) {
+            glUniform1i(m_uniforms.source_scale, 0);
+            m_draw_cache.source_scale = 0;
+        }
     }
 }
 
@@ -5192,12 +5296,12 @@ std::vector<DirectRenderer::DrawRun> DirectRenderer::upload_vertices(
         nullptr,
         GL_STREAM_DRAW
     );
-    std::vector<DirectVertex> placed(vertices.begin(), vertices.end());
+    m_placed.assign(vertices.begin(), vertices.end());
 
     std::vector<DrawRun> runs =
-        place_vertices(m_interpreter->draws(), hold_targets, placed, target);
+        place_vertices(m_interpreter->draws(), hold_targets, m_placed, target);
 
-    glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), placed.data());
+    glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), m_placed.data());
     m_vbo_bytes = std::max(bytes, m_vbo_bytes);
 
     return runs;
@@ -5340,6 +5444,7 @@ void DirectRenderer::restore_gl(const RenderState& state) {
     glBindSampler(0, 0);
     glBindSampler(1, 0);
     m_bound_sampler = 0xFFFFFFFF;
+    m_draw_cache = {};
 }
 
 void DirectRenderer::carry_held(const std::vector<std::uint32_t>& hold_targets) {
