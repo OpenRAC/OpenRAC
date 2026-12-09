@@ -13,6 +13,7 @@
     "src/libgcc",
     "src/libm",
     "src/pal",
+    "src/core/0012B338.c",
     "src/game/00496B68.c",
     "src/game/00496B88.c",
     "src/game/00496BD0.c",
@@ -39,6 +40,8 @@
     "src/game/00497000.c",
     "src/game/004981F8.c",
     "src/game/004989C0.c",
+    "src/game/004B6740.c",
+    "src/game/004C9090.c",
     "src/game/005005A8.c",
     "src/game/005005E8.c",
     "src/game/00500608.c",
@@ -47,7 +50,11 @@
     "src/game/00500D30.c",
     "src/game/00506B70.c",
     "src/game/0050CDB0.c",
-    "src/game/0050EA00.c"
+    "src/game/0050EA00.c",
+    "src/overlays/l00_multiplayer_menu/L00_005009D0.c",
+    "src/overlays/l00_multiplayer_menu/L00_00541CF8.c",
+    "src/overlays/shared/L01_004A70D8.c",
+    "src/overlays/shared/L15_004D6800.c"
   ],
   "includes": [
     "include",
@@ -186,7 +193,6 @@
       "exe": "baserom/SCUS_974.65.elf"
     },
     "signatures": {
-      "func_0044A410": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_0044A5C8": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_0044A7D0": "int (int, int, int, int, int, unsigned long long, unsigned long long, int, float, float, float, float, float, float)"
     }

@@ -740,6 +740,9 @@ class Unit:
             sig_t = ctype.parse(decl["type"]["qualType"])
         except ctype.TypeError_ as e:
             raise SystemExit(f"{self.unit}: {sym}: {e}")
+        # A definition whose first declaration named a function typedef (`UiObjectFlagCallback
+        # func_00508C90;` in rac4's ui_object.h) keeps that typedef as its type.
+        sig_t = self.resolve(sig_t)
         if not isinstance(sig_t, ctype.Func):
             raise SystemExit(f"{self.unit}: {sym} has type {sig_t}")
         params = [c for c in _inner(decl) if c.get("kind") == "ParmVarDecl"]

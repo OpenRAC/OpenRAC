@@ -180,6 +180,17 @@ class Translate(unittest.TestCase):
                 self.assertEqual(out, ["200000", "4040c8", "4040c8", "305419896",
                                        "200000", "292424", "292424", "305419896"])
 
+    def test_a_function_first_declared_through_a_function_typedef(self):
+        # rac4-decomp's ui_object.h declares its flag setters as `UiObjectFlagCallback func_00508C90;`:
+        # Clang then gives the definition the typedef as its type, not a function type.
+        out = self.run_program({"a.c": """
+            typedef int FlagCallback(void *object, unsigned mask, unsigned value);
+            FlagCallback func_00100000;
+            int func_00100000(void *object, unsigned mask, unsigned value) { return (int)mask + (int)value; }
+            int test_main(void) { test_print(func_00100000(0, 3, 4)); return 0; }
+        """})
+        self.assertEqual(out, ["7"])
+
     def test_a_caller_of_another_units_record_by_value_function_is_left_to_its_assembly(self):
         # The shared prototypes have no form for a record by value, so a.c's generated C would call
         # func_00100000 and func_00100040 undeclared (rac4's net/01EB8488.c, core/00120378.c): its two

@@ -12,8 +12,8 @@
     "repo": "https://github.com/OpenRAC/rac4-decomp",
     "branch": "main",
     "license": "MIT (GPL libgcc, newlib libm)",
-    "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
-    "date": "2026-11-08",
+    "commit": "cc94d84a5a38f042b4517096ab9a131c28645791",
+    "date": "2026-12-08",
     "imported": "2026-11-08"
   },
   "versions": {
@@ -61,8 +61,8 @@
         "repo": "https://github.com/OpenRAC/rac4-decomp",
         "branch": "main",
         "license": "MIT (GPL libgcc, newlib libm)",
-        "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
-        "date": "2026-11-08",
+        "commit": "cc94d84a5a38f042b4517096ab9a131c28645791",
+        "date": "2026-12-08",
         "imported": "2026-11-08"
       },
       "build": {
@@ -138,8 +138,8 @@
         "repo": "https://github.com/OpenRAC/rac4-decomp",
         "branch": "main",
         "license": "MIT (GPL libgcc, newlib libm)",
-        "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
-        "date": "2026-11-08",
+        "commit": "cc94d84a5a38f042b4517096ab9a131c28645791",
+        "date": "2026-12-08",
         "imported": "2026-11-08"
       },
       "build": {
